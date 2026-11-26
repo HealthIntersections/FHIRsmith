@@ -183,10 +183,19 @@ tx-import loinc import \
   --dest ./data/loinc.db \
   --version "LOINC-2.78" \
   --yes
+
+# Import selected language variants only
+tx-import loinc import \
+  --source /path/to/loinc_distribution \
+  --dest ./data/loinc.db \
+  --version "LOINC-2.78" \
+  --languages cs,fr,de \
+  --yes
 ```
 
 **Options:**
 - `--main-only`: Import only main codes (skip language variants)
+- `--languages <codes>`: Import selected language variants by comma-separated ISO codes (for example `cs,fr,de` or `cs-CZ,fr-FR`). Missing requested variants fail before importing. Cannot be combined with `--main-only`.
 - `--no-indexes`: Skip index creation for faster import
 
 **Required Source Structure:**
