@@ -6,7 +6,7 @@
 // succeeds (or if it can't be reached), the dated headings in this server's own
 // CHANGELOG.md are used instead - those only go up to this server's own version.
 
-const { readReleaseDates } = require('../library/changelog');
+const { readReleaseDates } = require('../library/utils/changelog');
 const path = require('path');
 const axios = require('axios');
 

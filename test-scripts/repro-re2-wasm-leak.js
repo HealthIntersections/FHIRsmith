@@ -11,7 +11,7 @@
 // could not free its WASM heap. Under re2js both modes now run indefinitely
 // (unique-pattern is bounded only by ordinary V8 heap growth from the cache).
 
-const re = require('../library/regex-utilities');
+const re = require('../library/utils/regex-utilities');
 
 const mode = process.argv.includes('--unique') ? 'unique' : 'same';
 const basePattern =

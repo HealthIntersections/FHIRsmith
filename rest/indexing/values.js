@@ -26,7 +26,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { dateRange, periodRange, numberRange } = require('../../library/fhir-search-values');
+const { dateRange, periodRange, numberRange } = require('../../library/fhir/fhir-search-values');
 
 const MAX_NORM = 255;
 const MAX_EXACT = 1024;

@@ -13,9 +13,9 @@
 
 const { TerminologyWorker, Unknown_Code_in_VersionSCT, SCTVersion } = require('./worker');
 const { splitFilters, supplementFilter } = require('./supplement-filters');
-const {Languages, Language} = require("../../library/languages");
+const {Languages, Language} = require("../../library/i18n/languages");
 const {Extensions} = require("../library/extensions");
-const {validateParameter, isAbsoluteUrl, validateOptionalParameter, getValuePrimitive} = require("../../library/utilities");
+const {validateParameter, isAbsoluteUrl, validateOptionalParameter, getValuePrimitive} = require("../../library/utils/utilities");
 const {TxParameters} = require("../params");
 const { OperationOutcome, Issue, buildOperationOutcome } = require('../library/operation-outcome');
 const {Parameters} = require("../library/parameters");
@@ -24,7 +24,7 @@ const ValueSet = require("../library/valueset");
 const {ValueSetExpander, filterConceptCodes} = require("./expand");
 const {FhirCodeSystemProvider} = require("../cs/cs-cs");
 const {CodeSystem} = require("../library/codesystem");
-const {VersionUtilities} = require("../../library/version-utilities");
+const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const {debugLog} = require("../operation-context");
 const { storedList, hasConcepts, listedConcepts } = require('../library/stored-concepts');
 const { CodingsChecker } = require('./check-codings');

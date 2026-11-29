@@ -10,7 +10,7 @@
 
 const { Provider } = require('../../tx/provider');
 const { OperationContext } = require('../../tx/operation-context');
-const { Languages } = require('../../library/languages');
+const { Languages } = require('../../library/i18n/languages');
 const { CodeSystemFactoryProvider } = require('../../tx/cs/cs-api');
 
 const SYSTEM = 'http://example.org/states';

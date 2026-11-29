@@ -4,7 +4,7 @@
 // Licensed under BSD-3: https://opensource.org/license/bsd-3-clause
 //
 
-// The tx module's XML by the model-driven converter (library/fhir-xml.js, modules.tx.xmlConverter):
+// The tx module's XML by the model-driven converter (library/fhir/fhir-xml.js, modules.tx.xmlConverter):
 // what it writes is what the JSON says, it reads XML request bodies, and comparing it with the
 // tx/xml classes finds nothing different in real responses.
 
@@ -13,7 +13,7 @@ const path = require('path');
 const express = require('express');
 const request = require('supertest');
 const TXModule = require('../../tx/tx');
-const fhirXml = require('../../library/fhir-xml');
+const fhirXml = require('../../library/fhir/fhir-xml');
 
 const LIBRARY = path.join(__dirname, 'fixtures', 'test-library.yaml');
 const XML = 'application/fhir+xml';

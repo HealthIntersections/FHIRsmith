@@ -118,7 +118,7 @@ describe('the IPS presenter', () => {
     const out = await new Presenter().render(d);
     expect(out.html).not.toMatch(/<img|<svg/);
     expect(out.html).toContain('&lt;img src=x onerror=alert(1)&gt;-&lt;b&gt; times per &lt;i&gt;-&quot;&gt;&lt;svg onload=x&gt; d');
-    expect(require('../../library/narrative-check').checkNarrative(out.html)).toBeNull();
+    expect(require('../../library/fhir/narrative-check').checkNarrative(out.html)).toBeNull();
   });
 
   test('copes without a lookup, without a Composition, and with odd content', async () => {

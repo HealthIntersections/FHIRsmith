@@ -5,13 +5,13 @@ const validation = require('./validation');
 const gitRemote = require('./git-remote');
 const githubRelease = require('./github-release');
 const Database = require('sqlite3').Database;
-const auth = require('../library/auth');
+const auth = require('../library/security/auth');
 const rateLimit = require('express-rate-limit');
-const folders = require('../library/folder-setup');
+const folders = require('../library/server/folder-setup');
 const escape = require('escape-html');
-const { requireSameOrigin } = require('../library/same-origin');
-const {Utilities} = require("../library/utilities");
-const { guarded } = require('../library/sqlite-utilities');
+const { requireSameOrigin } = require('../library/security/same-origin');
+const {Utilities} = require("../library/utils/utilities");
+const { guarded } = require('../library/sql/sqlite-utilities');
 
 // GitHub refuses any file larger than this at the pre-receive hook, and the rejection takes down
 // the whole push rather than just the offending file.
@@ -21,7 +21,7 @@ const GITHUB_MAX_FILE_SIZE = 100 * 1024 * 1024;
 class PublisherModule {
   constructor(stats) {
     this.router = express.Router();
-    // routes that look up who is asking (library/auth) are rate limited, for requests that bring
+    // routes that look up who is asking (library/security/auth) are rate limited, for requests that bring
     // a login or a token (anonymous requests aren't counted)
     this.router.use(rateLimit(auth.credentialLimits()));
     this.db = null;
@@ -36,14 +36,14 @@ class PublisherModule {
 
   async initialize(config) {
     this.config = config;
-    this.logger = require('../library/logger').getInstance().child({ module: 'publisher' });
+    this.logger = require('../library/server/logger').getInstance().child({ module: 'publisher' });
 
     // Initialize database first
     await this.initializeDatabase();
     this.websiteList = [];
     await this.refreshWebsiteList();
 
-    // users, logins and the session are the server's (library/auth). The module's roles: queue
+    // users, logins and the session are the server's (library/security/auth). The module's roles: queue
     // and approve, each for a website; the server's administrators manage the websites
     auth.defineRoles('publisher', [
       { role: 'queue', label: 'Queue publications', scope: { label: 'Website', values: () => this.websiteList } },
@@ -51,7 +51,7 @@ class PublisherModule {
     ], { title: 'Publisher', path: '/publisher' });
     for (const old of ['adminPassword', 'sessionSecret']) {
       if (this.config[old]) {
-        this.logger.warn(`publisher: modules.publisher.${old} is no longer used - users and logins are the server's (library/auth)`);
+        this.logger.warn(`publisher: modules.publisher.${old} is no longer used - users and logins are the server's (library/security/auth)`);
       }
     }
     this.router.use(auth.session);
@@ -62,7 +62,7 @@ class PublisherModule {
       next();
     });
 
-    // every POST must come from one of our own pages - see library/same-origin.js
+    // every POST must come from one of our own pages - see library/security/same-origin.js
     this.router.use(requireSameOrigin());
 
     // Parse form data
@@ -262,7 +262,7 @@ class PublisherModule {
     });
     const websiteColumnNames = websiteColumns.map(c => c.name);
     // who queued and approved a task, and who took an action, by name: the users are the
-    // server's (library/auth), in another database, so the pages can't join to them
+    // server's (library/security/auth), in another database, so the pages can't join to them
     for (const [table, column] of [['tasks', 'created_by_label'], ['tasks', 'approved_by_label'], ['user_actions', 'actor_label']]) {
       const cols = await new Promise((resolve, reject) => {
         this.db.all(`PRAGMA table_info(${table})`, guarded(reject, (err, rows) => err ? reject(err) : resolve(rows || [])));
@@ -314,7 +314,7 @@ class PublisherModule {
       legacyHeaders: false
     });
 
-    // logging in is the server's (library/auth); the nav bar's Login and Logout come here
+    // logging in is the server's (library/security/auth); the nav bar's Login and Logout come here
     this.router.get('/login', (req, res) => res.redirect(auth.loginUrl(req, '/publisher')));
     this.router.post('/logout', this.csrf, this.handleLogout.bind(this));
 
@@ -1524,7 +1524,7 @@ class PublisherModule {
     try {
 
       try {
-        const htmlServer = require('../library/html-server');
+        const htmlServer = require('../library/html/html-server');
 
         // Get recent tasks
         const tasks = await this.getTasks(10);
@@ -1606,7 +1606,7 @@ class PublisherModule {
     try {
 
       try {
-        const htmlServer = require('../library/html-server');
+        const htmlServer = require('../library/html/html-server');
         const tasks = await this.getTasks();
         const userWebsites = req.pub.userId ? await this.getUserWebsites(req.pub.userId) : [];
 
@@ -2004,7 +2004,7 @@ class PublisherModule {
         }
 
         if (req.headers.accept && req.headers.accept.includes('text/html')) {
-          const htmlServer = require('../library/html-server');
+          const htmlServer = require('../library/html/html-server');
           let content = '<h3>Task Output: #' + task.id + ' - ' + escape(task.npm_package_id) + '#' + escape(task.version) + '</h3>';
           content += '<p><strong>Status:</strong> <span class="badge bg-' + this.getStatusColor(task.status) + '">' + escape(task.status) + '</span></p>';
           content += '<p><strong>GitHub:</strong> ' + escape(task.github_org) + '/' + escape(task.github_repo) + ' (' + escape(task.git_branch) + ')</p>';
@@ -2136,7 +2136,7 @@ class PublisherModule {
         const logs = await this.getTaskLogs(taskId);
         const actions = await this.getTaskActions(taskId);
 
-        const htmlServer = require('../library/html-server');
+        const htmlServer = require('../library/html/html-server');
 
         let content = '<h3>Task History: #' + task.id + ' — ' + escape(task.npm_package_id) + '#' + escape(task.version) + '</h3>';
 
@@ -2317,7 +2317,7 @@ class PublisherModule {
   async renderEditWebsite(req, res) {
     const start = Date.now();
     try {
-      const htmlServer = require('../library/html-server');
+      const htmlServer = require('../library/html/html-server');
       const website = await this.getWebsite(req.params.id);
       if (!website) return res.status(404).send('Website not found');
 
@@ -2383,7 +2383,7 @@ class PublisherModule {
     const start = Date.now();
     try {
       try {
-        const htmlServer = require('../library/html-server');
+        const htmlServer = require('../library/html/html-server');
         const websites = await this.getWebsites();
 
         let content = '<div class="row mb-4">';
@@ -2557,7 +2557,7 @@ class PublisherModule {
     });
   }
 
-  /** The active websites a user may queue for (the publisher "queue" role, library/auth) */
+  /** The active websites a user may queue for (the publisher "queue" role, library/security/auth) */
   async getUserWebsites(userId) {
     const p = auth.principalById(userId);
     if (!p) {
@@ -2732,7 +2732,7 @@ class PublisherModule {
    * the period, and how many finished successfully.
    */
   async dailyReport({since, now}) {
-    const {plural} = require('../library/daily-report');
+    const {plural} = require('../library/server/daily-report');
     if (!this.db) {
       return 'The database is not open.';
     }

@@ -1,6 +1,6 @@
 const { OCLCodeSystemProvider, OCLSourceCodeSystemProvider } = require('../../tx/ocl/cs-ocl');
 const { OperationContext } = require('../../tx/operation-context');
-const { Languages } = require('../../library/languages');
+const { Languages } = require('../../library/i18n/languages');
 
 describe('OCLCodeSystemProvider', () => {
   it('should instantiate with default config', () => {

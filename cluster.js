@@ -45,7 +45,7 @@
  *  - restarts a tx-worker held over the memory guard's refusal threshold for recycleSeconds
  *    with no request at work
  *  - every statusSeconds, passes the master a snapshot of every process's memory, caches and
- *    work, for its status panel (library/cluster-status.js)
+ *    work, for its status panel (library/cluster/cluster-status.js)
  *  - on SIGTERM or SIGINT, stops taking connections, lets the requests in progress finish,
  *    then stops the processes (each shuts down as a single server does)
  *
@@ -55,19 +55,19 @@
 const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
-const { checkInstanceCode, bindAddress, connectAddress, ROLE_TRIM_ALLOCATOR, READY, workerModules, jobsProcess, FRONT_DOOR_ENV } = require('./library/role');
+const { checkInstanceCode, bindAddress, connectAddress, ROLE_TRIM_ALLOCATOR, READY, workerModules, jobsProcess, FRONT_DOOR_ENV } = require('./library/cluster/role');
 
-// the jobs process's instance code (library/role.js): it issues no cache-ids, so gets no requests
+// the jobs process's instance code (library/cluster/role.js): it issues no cache-ids, so gets no requests
 const JOBS_CODE = 'j1';
-const { ClusterMetrics, METRIC, SNAPSHOT } = require('./library/cluster-metrics');
-const { PendingCounts, COUNTS, COUNTS_INTERVAL_MS } = require('./library/cluster-counts');
-const { CacheFanout, ASK: CACHES_ASK, DONE: CACHES_DONE } = require('./library/cluster-caches');
-const { PendingClusterEvents, CLUSTER_EVENTS, KINDS } = require('./library/cluster-events');
-const { readCgroupAnon, readCgroupStat, readProcessMemory } = require('./library/cgroup-memory');
-const { buildSnapshot, STATUS, CLUSTER_STATUS, STATUS_INTERVAL_MS } = require('./library/cluster-status');
-const { thresholds } = require('./library/memory-guard');
-const { defaultWorkers, describeDecision } = require('./library/worker-count');
-const { englishMessage } = require('./library/i18nsupport');
+const { ClusterMetrics, METRIC, SNAPSHOT } = require('./library/cluster/cluster-metrics');
+const { PendingCounts, COUNTS, COUNTS_INTERVAL_MS } = require('./library/cluster/cluster-counts');
+const { CacheFanout, ASK: CACHES_ASK, DONE: CACHES_DONE } = require('./library/cluster/cluster-caches');
+const { PendingClusterEvents, CLUSTER_EVENTS, KINDS } = require('./library/cluster/cluster-events');
+const { readCgroupAnon, readCgroupStat, readProcessMemory } = require('./library/monitor/cgroup-memory');
+const { buildSnapshot, STATUS, CLUSTER_STATUS, STATUS_INTERVAL_MS } = require('./library/cluster/cluster-status');
+const { thresholds } = require('./library/monitor/memory-guard');
+const { defaultWorkers, describeDecision } = require('./library/cluster/worker-count');
+const { englishMessage } = require('./library/i18n/i18nsupport');
 const { formatDuration } = require('./tx/operation-context');
 
 const TX_ISSUE_TYPE = 'http://hl7.org/fhir/tools/CodeSystem/tx-issue-type';
@@ -145,7 +145,7 @@ const HOP_BY_HOP = ['connection', 'keep-alive', 'proxy-connection', 'transfer-en
  * @param {string[]} argv - process.argv.slice(2)
  * @param {Object} env - process.env
  * @param {Object} config - config.json
- * @param {Object} [cpu] - for tests: the CPU inputs (library/worker-count.js, cpuInputs)
+ * @param {Object} [cpu] - for tests: the CPU inputs (library/cluster/worker-count.js, cpuInputs)
  */
 function loadSettings(argv, env, config, cpu = {}) {
   const flags = {};
@@ -166,7 +166,7 @@ function loadSettings(argv, env, config, cpu = {}) {
   if (workersGiven !== undefined && !/^\d+$/.test(String(workersGiven))) {
     throw new Error(`the number of workers (--workers, FHIRSMITH_WORKERS or server.cluster.workers) must be a whole number, not '${workersGiven}'`);
   }
-  // not given: from the CPUs, by the engine's rule (library/worker-count.js; cluster.md)
+  // not given: from the CPUs, by the engine's rule (library/cluster/worker-count.js; cluster.md)
   const workerDecision = defaultWorkers({ ...cpu, cores: cluster.cores ?? cpu.cores, rule: cluster.workerRule });
   const workers = Number(workersGiven ?? workerDecision.workers);
   const internalPort = Number(flags['internal-port'] || cluster.internalPort || port + 1);
@@ -437,7 +437,7 @@ function pickTarget(route, procs, hasRoom = () => true) {
 
 /**
  * The launcher's view of the memory guard's refusal threshold: the same limit, fraction and
- * cgroup (thresholds in library/memory-guard.js). sample(procs) gives each proc's RssAnon (0:
+ * cgroup (thresholds in library/monitor/memory-guard.js). sample(procs) gives each proc's RssAnon (0:
  * not known; Linux only) and, with the cgroup measured, how far it is over (`excess`; else null).
  * @param {Object} memory - config.server.memory
  */
@@ -450,7 +450,7 @@ function memorySampler(memory = {}) {
   };
   return {
     rejectAt,
-    // for the status snapshot (library/cluster-status.js): the guard's limit and thresholds,
+    // for the status snapshot (library/cluster/cluster-status.js): the guard's limit and thresholds,
     // and the cgroup's memory.stat when the guard measures the cgroup (else null)
     guard,
     cgroupStat: () => (group ? readCgroupStat(group) : null),
@@ -515,7 +515,7 @@ function createLauncher(settings) {
   const heavyLaneMinBytes = settings.heavyLaneMinBytes ?? HEAVY_LANE_MIN_BYTES; // 0: no heavy lane
   const heavyLaneProcesses = settings.heavyLaneProcesses ?? HEAVY_LANE_PROCESSES;
   const heavyLaneXml = settings.heavyLaneXml ?? HEAVY_LANE_XML;
-  // what each process does: every one has a role (library/role.js)
+  // what each process does: every one has a role (library/cluster/role.js)
   const trimAllocator = (settings.memory && settings.memory.trimAllocator) ?? ROLE_TRIM_ALLOCATOR;
   const command = settings.command || ((proc) => [process.execPath, [
     ...new Set(['--expose-gc', ...childExecArgv(process.execArgv)]), path.join(__dirname, 'server.js'),
@@ -526,7 +526,7 @@ function createLauncher(settings) {
     // for checkMemory: when each request in flight was sent, since when it has been over with
     // none at work, whether it is being restarted, its memory when it was ready
     sentAt: new Set(), overSince: 0, recycling: false, readyMemory: null,
-    // the figures it last sent for the status snapshot (library/cluster-status.js)
+    // the figures it last sent for the status snapshot (library/cluster/cluster-status.js)
     statusFigures: null,
     // since when it has been unavailable after an exit or recycle (0: it hasn't), for the daily report
     downSince: 0,
@@ -549,9 +549,9 @@ function createLauncher(settings) {
   });
   // the workers' request counts, on their way to the master's statistics
   const pendingCounts = new PendingCounts();
-  // the caches page, server wide: every process's caches (library/cluster-caches.js)
+  // the caches page, server wide: every process's caches (library/cluster/cluster-caches.js)
   const cacheFanout = new CacheFanout(procs, { timeoutMs: settings.cachesTimeoutMs });
-  // what the launcher saw, on its way to the master's daily report (library/cluster-events.js)
+  // what the launcher saw, on its way to the master's daily report (library/cluster/cluster-events.js)
   const pendingEvents = new PendingClusterEvents();
   let eventsTimer = null;
   let server = null;
@@ -609,7 +609,7 @@ function createLauncher(settings) {
     return own.length ? own.reduce((a, m) => a + m.anon, 0) : null;
   }
 
-  // The status snapshot (library/cluster-status.js): what each process last sent, and what the
+  // The status snapshot (library/cluster/cluster-status.js): what each process last sent, and what the
   // launcher reads itself
   function statusSnapshot(now = Date.now()) {
     const self = readProcessMemory('self');
@@ -650,8 +650,8 @@ function createLauncher(settings) {
     }
   }
 
-  // Pass the workers' request counts (library/cluster-counts.js) and what the launcher saw
-  // (library/cluster-events.js) on to the master, once it is ready: it is listening by then.
+  // Pass the workers' request counts (library/cluster/cluster-counts.js) and what the launcher saw
+  // (library/cluster/cluster-events.js) on to the master, once it is ready: it is listening by then.
   // One lot at a time; a lot that can't be delivered is kept for the next try (more arriving,
   // or the master becoming ready)
   function delivery(pending, type) {
@@ -1357,14 +1357,14 @@ function createLauncher(settings) {
 
 async function main() {
   // cluster.js --check: config.json, the launcher's settings, and each process's configuration
-  // (library/config-check.js); nothing is started
-  if (require('./library/config-check').wantsCheck(process.argv.slice(2))) {
-    process.exit(require('./library/config-check').runCheck(process.argv.slice(2), process.env, { cluster: true, loadSettings }));
+  // (library/server/config-check.js); nothing is started
+  if (require('./library/server/config-check').wantsCheck(process.argv.slice(2))) {
+    process.exit(require('./library/server/config-check').runCheck(process.argv.slice(2), process.env, { cluster: true, loadSettings }));
   }
-  const folders = require('./library/folder-setup');
+  const folders = require('./library/server/folder-setup');
   let launcher;
   try {
-    const config = require('./library/config-reader').readConfig(folders.filePath('config.json'));
+    const config = require('./library/utils/config-reader').readConfig(folders.filePath('config.json'));
     launcher = createLauncher(loadSettings(process.argv.slice(2), process.env, config));
   } catch (error) {
     console.error(`cluster.js: ${error.message}`);

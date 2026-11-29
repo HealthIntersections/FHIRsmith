@@ -208,7 +208,7 @@ test('an empty cluster snapshot still renders without an invented process', asyn
 });
 
 test.each([[false, 'this process'], [true, 'the cgroup, every process']])('a server without the launcher\'s snapshot: one series of its private memory, and its guard\'s threshold (group %s)', async (group, scope) => {
-  const { graphData } = require('../../library/cluster-metrics');
+  const { graphData } = require('../../library/cluster/cluster-metrics');
   const GiB = 2 ** 30;
   const history = [{ ...point(now, 1), anon:GiB, intervalStart:now - 600000 }, { ...point(now + 600000, 2), anon:1.5 * GiB, intervalStart:now }];
   const data = JSON.parse(graphData({ startTime:now - 1000, intervalMs:600000, history }, 'This process', now + 600000,

@@ -31,7 +31,7 @@ The same tests run in jest against this server's own rest endpoint
 | Setting | Default | |
 |---|---|---|
 | `database` | `tester.db` | The runs and their results, in the databases folder (or an absolute path) |
-| `allowPrivateAddresses` | false | Servers on private addresses too (localhost, 10.x, 192.168.x...): only on a server that isn't public. Otherwise, as for every request this server makes to an address someone gave it (library/ssrf-guard.js), only public addresses: checked when the run is asked for, and again on every connection, so redirects and DNS changes can't get round it |
+| `allowPrivateAddresses` | false | Servers on private addresses too (localhost, 10.x, 192.168.x...): only on a server that isn't public. Otherwise, as for every request this server makes to an address someone gave it (library/security/ssrf-guard.js), only public addresses: checked when the run is asked for, and again on every connection, so redirects and DNS changes can't get round it |
 | `keepDays` | 183 | Runs are deleted this many days (about 6 months) after they finish |
 | `detailDays` | 30 | A run's step details (each test's requests and responses, and the resources it made) are cleared this many days after it finishes; the run and its results stay until `keepDays` |
 | `reportServer` | none | Where each completed run's TestReport is sent (`POST [reportServer]/TestReport`): a FHIRsmith /testing module ([testing/readme.md](../testing/readme.md)), or anything else that takes TestReports. Without it, reports are only kept here |

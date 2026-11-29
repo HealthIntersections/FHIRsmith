@@ -51,7 +51,7 @@ Not in the spec, deliberately:
   `/packages/status`.
 * `POST /packages/crawl`, which starts a full crawl now. It is the *Start a crawl* button on
   `/packages/log`, for the server's administrators, logged in
-  ([library/auth](../library/auth/README.md)): a form post, with the session and its CSRF
+  ([library/security/auth](../library/security/auth/README.md)): a form post, with the session and its CSRF
   token. The crawl runs in the background and the post goes back to the log page; while a
   crawl is running, another isn't started.
 

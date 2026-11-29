@@ -1,10 +1,10 @@
-// The npm advisory self-check (library/npm-audit.js)
+// The npm advisory self-check (library/security/npm-audit.js)
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const axios = require('axios');
-const { NpmAudit, describeAgo, compareVersions } = require('../../library/npm-audit');
+const { NpmAudit, describeAgo, compareVersions } = require('../../library/security/npm-audit');
 
 
 const NOW = new Date('2026-10-06T12:00:00Z').getTime();

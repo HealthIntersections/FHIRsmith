@@ -1,4 +1,4 @@
-const {VersionUtilities} = require("../../library/version-utilities");
+const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const { mapShared } = require("./xv-shared");
 
 /**

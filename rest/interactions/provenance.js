@@ -26,8 +26,8 @@
  * @module rest/interactions/provenance
  */
 
-const fhirJson = require('../../library/fhir-json');
-const { duplicateIssues } = require('../../library/json-duplicates');
+const fhirJson = require('../../library/fhir/fhir-json');
+const { duplicateIssues } = require('../../library/fhir/json-duplicates');
 const { badRequest } = require('../library/errors');
 
 const HEADER = 'x-provenance';

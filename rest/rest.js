@@ -32,9 +32,9 @@
 
 const rateLimit = require('express-rate-limit');
 const { RestAdmin, VALUESETS, PACKAGES, RESET } = require('./admin');
-const auth = require('../library/auth');
-const folders = require('../library/folder-setup');
-const { PackageManager } = require('../library/package-manager');
+const auth = require('../library/security/auth');
+const folders = require('../library/server/folder-setup');
+const { PackageManager } = require('../library/fhir/package-manager');
 const { Endpoint } = require('./endpoint/endpoint');
 const { MODULE, READ, WRITE, MANAGE } = require('./access');
 
@@ -51,7 +51,7 @@ class RestModule {
     if (log) {
       this.log = log;
     } else {
-      const Logger = require('../library/logger');
+      const Logger = require('../library/server/logger');
       this.log = Logger.getInstance().child({ module: 'rest' });
     }
   }

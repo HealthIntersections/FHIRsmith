@@ -5,7 +5,7 @@ const { ADMIN_PASSWORD, setupAuth, mountAuth, makeUser, tokenFor, login: authLog
 const TestingModule = require('../../testing/testing');
 const { validateReport } = require('../../testing/testing');
 const { parseSearch, dateRange, splitValues } = require('../../testing/search');
-const htmlServer = require('../../library/html-server');
+const htmlServer = require('../../library/html/html-server');
 
 const quietLog = { info() {}, warn() {}, error() {}, debug() {} };
 htmlServer.useLog(quietLog);
@@ -40,7 +40,7 @@ async function makeApp(config = {}) {
   app.use(express.raw({ type: 'application/fhir+json', limit: '50mb' }));
   app.use(express.raw({ type: 'application/fhir+xml', limit: '50mb' }));
   app.use(express.json({ limit: '50mb' }));
-  // the server's users (library/auth): a fresh database, with the administrator 'admin'
+  // the server's users (library/security/auth): a fresh database, with the administrator 'admin'
   setupAuth();
   await makeUser('admin', ADMIN_PASSWORD, { admin: true, name: 'Administrator' });
   mountAuth(app);

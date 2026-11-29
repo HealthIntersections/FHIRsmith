@@ -1,6 +1,6 @@
-// Logging in, in tests: the server's one login system (library/auth), in memory
+// Logging in, in tests: the server's one login system (library/security/auth), in memory
 const request = require('supertest');
-const auth = require('../../library/auth');
+const auth = require('../../library/security/auth');
 
 const ADMIN_PASSWORD = 'admin-secret-password';
 const quiet = { info() {}, warn() {}, error() {} };

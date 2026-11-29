@@ -5,7 +5,7 @@ const express = require('express');
 const request = require('supertest');
 const parse5 = require('parse5');
 const TestingModule = require('../../testing/testing');
-const htmlServer = require('../../library/html-server');
+const htmlServer = require('../../library/html/html-server');
 
 const quietLog = { info() {}, warn() {}, error() {}, debug() {} };
 htmlServer.useLog(quietLog);

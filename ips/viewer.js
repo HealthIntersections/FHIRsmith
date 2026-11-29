@@ -33,8 +33,8 @@ const zlib = require('zlib');
 const axios = require('axios');
 const CBOR = require('cbor');
 const base45 = require('base45');
-const { createGuardedAgents } = require('../library/ssrf-guard');
-const { requestDeadline, describeRequestFailure } = require('../library/http-limits');
+const { createGuardedAgents } = require('../library/security/ssrf-guard');
+const { requestDeadline, describeRequestFailure } = require('../library/server/http-limits');
 
 const LOINC = 'http://loinc.org';
 const IPS_CODE = '60591-5';

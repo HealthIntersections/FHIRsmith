@@ -8,6 +8,6 @@
 // the comment at its top.
 
 const path = require('path');
-const { createOpenApiDoc } = require('../library/openapi-doc');
+const { createOpenApiDoc } = require('../library/html/openapi-doc');
 
 module.exports = createOpenApiDoc(path.join(__dirname, 'openapi.yaml'), '/tx-reg');

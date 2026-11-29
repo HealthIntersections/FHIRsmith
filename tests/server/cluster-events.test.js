@@ -1,5 +1,5 @@
 /**
- * library/cluster-events.js: what the launcher saw reaches the master's statistics database,
+ * library/cluster/cluster-events.js: what the launcher saw reaches the master's statistics database,
  * and the daily report's cluster paragraph. tests/server/cluster-launcher.test.js has the
  * launcher's side with real processes.
  */
@@ -8,8 +8,8 @@ const os = require('os');
 const path = require('path');
 const { EventEmitter } = require('events');
 const ServerStats = require('../../stats');
-const DailyReport = require('../../library/daily-report');
-const { PendingClusterEvents, connectClusterEvents, validRow, CLUSTER_EVENTS, KINDS } = require('../../library/cluster-events');
+const DailyReport = require('../../library/server/daily-report');
+const { PendingClusterEvents, connectClusterEvents, validRow, CLUSTER_EVENTS, KINDS } = require('../../library/cluster/cluster-events');
 
 const HOUR = 60 * 60 * 1000;
 

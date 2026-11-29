@@ -22,7 +22,7 @@
  */
 
 const crypto = require('crypto');
-const fhirJson = require('../library/fhir-json');
+const fhirJson = require('../library/fhir/fhir-json');
 const escape = require('escape-html');
 const parse5 = require('parse5');
 const { HEADER, SECTIONS, EMPTY_REASONS, EMPTY_REASON_SYSTEM, LOINC } = require('./editor-schema');
@@ -90,7 +90,7 @@ function quantityOf(v) {
     return null;
   }
   const q = { value: n };
-  // as it was written (1.50, not 1.5: library/fhir-json)
+  // as it was written (1.50, not 1.5: library/fhir/fhir-json)
   const written = typeof v.value === 'number' ? fhirJson.writtenAs(v, 'value') : str(v.value).trim();
   if (written && String(n) !== written && NUMBER_RE.test(written)) {
     fhirJson.remember(q, 'value', written);

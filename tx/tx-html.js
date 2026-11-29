@@ -5,11 +5,11 @@
 //
 
 const path = require('path');
-const htmlServer = require('../library/html-server');
-const Logger = require('../library/logger');
+const htmlServer = require('../library/html/html-server');
+const Logger = require('../library/server/logger');
 const packageJson = require("../package.json");
 const escape = require('escape-html');
-const { checkResourceNarratives } = require('../library/narrative-check');
+const { checkResourceNarratives } = require('../library/fhir/narrative-check');
 const parse5 = require('parse5');
 const {ExpandWorker} = require("./workers/expand");
 const ValueSet = require("./library/valueset");

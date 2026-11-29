@@ -14,9 +14,9 @@ const { validateReport } = require('../../testing/testing');
 const { PARAMS, CONTROL } = require('../../testing/search');
 const openapi = require('../../testing/openapi');
 const config = require('../../testing/openapi-schemas.config');
-const { generateSchemas } = require('../../library/fhir-openapi-schema');
+const { generateSchemas } = require('../../library/fhir/fhir-openapi-schema');
 const { packageDir } = require('../../utilities/generate-openapi-schemas');
-const htmlServer = require('../../library/html-server');
+const htmlServer = require('../../library/html/html-server');
 const packageJson = require('../../package.json');
 const { parametersOf, describeSpecBasics } = require('../utils/openapi-helpers');
 

@@ -1,9 +1,9 @@
 const { monitorEventLoopDelay } = require('perf_hooks');
-const {Utilities} = require("./library/utilities");
+const {Utilities} = require("./library/utils/utilities");
 const escape = require('escape-html');
 const StatsDatabase = require('./stats-db');
-const { validRow: validClusterEvent } = require('./library/cluster-events');
-const { readProcessMemory } = require('./library/cgroup-memory');
+const { validRow: validClusterEvent } = require('./library/cluster/cluster-events');
+const { readProcessMemory } = require('./library/monitor/cgroup-memory');
 
 // Requests that aren't counted by a module (the root page, the dashboard) are
 // attributed here, and requests that have no endpoint dimension (everything
@@ -104,7 +104,7 @@ class ServerStats {
       this.flushMs = this.intervalMs;
     }
     // the graphs' sample interval, when it isn't the counters' (with a role, a minute at most:
-    // library/role.js)
+    // library/cluster/role.js)
     if (this.config.sampleSeconds > 0) {
       this.intervalMs = this.config.sampleSeconds * 1000;
     }
@@ -177,7 +177,7 @@ class ServerStats {
 
       const point = {time: now, mem: currentMem - this.startMem, rpm: requestsPerMin, tat: requestsTat, block: loopDelay, blockMax: loopMax, clientConcepts: clientConcepts};
       // where the interval began, and this process's private memory (RssAnon: RSS less mapped
-      // files; null where /proc can't be read), for the graphs (library/cluster-metrics.js)
+      // files; null where /proc can't be read), for the graphs (library/cluster/cluster-metrics.js)
       point.intervalStart = intervalStart;
       // the external requests in the interval, and their mean turnaround (null: none)
       point.ext = externalDelta;
@@ -363,7 +363,7 @@ class ServerStats {
 
   /**
    * Count something that happened to the server that isn't a request (an event-loop block:
-   * library/block-monitor.js), under the (server) module, with how long it took. Persisted and
+   * library/server/block-monitor.js), under the (server) module, with how long it took. Persisted and
    * merged like the request counts, but kept out of the request count and turnaround time.
    */
   countEvent(name, ms = 0) {
@@ -381,7 +381,7 @@ class ServerStats {
   }
 
   /**
-   * For a tx-worker under the launcher (library/cluster-counts.js): the requests counted
+   * For a tx-worker under the launcher (library/cluster/cluster-counts.js): the requests counted
    * since the last call, [{module, endpoint, operation, count, time}], and start again
    * from zero. A worker has no statistics database; the master merges these into its
    * own counters (mergeCounts), so the master's database and daily report count every
@@ -435,7 +435,7 @@ class ServerStats {
   }
 
   /**
-   * On the master under the launcher: what the launcher saw (library/cluster-events.js),
+   * On the master under the launcher: what the launcher saw (library/cluster/cluster-events.js),
    * written straight to the database - there are few, and the daily report reads them from
    * there. Rows that aren't well formed are ignored; without a database, all of them are.
    * @returns {number} the rows written

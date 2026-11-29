@@ -165,7 +165,7 @@ function csrfField(token) {
 /**
  * The links at the top of every page for someone who may edit the named links. Who is logged
  * in (or Login) is the right-most item of the top menu, as on every module's pages
- * ([%account%], library/auth)
+ * ([%account%], library/security/auth)
  * @param {{base: string, user?: Object}} ctx
  */
 function userBar(ctx) {

@@ -1,12 +1,12 @@
 const path = require('path');
-const { assertNoActiveContent } = require('../../library/narrative-check');
+const { assertNoActiveContent } = require('../../library/fhir/narrative-check');
 const fs = require('fs').promises;
 const { AbstractValueSetProvider } = require('./vs-api');
-const { PackageContentLoader } = require('../../library/package-manager');
+const { PackageContentLoader } = require('../../library/fhir/package-manager');
 const { ValueSetDatabase } = require('./vs-database');
 const { checkContained } = require('../library/canonical-resource');
-const { VersionUtilities } = require('../../library/version-utilities');
-const {validateParameter} = require("../../library/utilities");
+const { VersionUtilities } = require('../../library/fhir/version-utilities');
+const {validateParameter} = require("../../library/utils/utilities");
 const { applyIdPrefix, stripIdPrefix } = require('../library/resource-ids');
 const { keepForPinnedReference } = require('../library/tho-precedence');
 const { waitForCache } = require('../library/wait-for-cache');
@@ -69,7 +69,7 @@ class PackageValueSetProvider extends AbstractValueSetProvider {
     // silently missing whatever hadn't been written yet
     let dbExists = await this.database.exists();
     if (dbExists && !(await this.database.isComplete())) {
-      require('../../library/logger').getInstance().child({ module: 'tx' })
+      require('../../library/server/logger').getInstance().child({ module: 'tx' })
         .warn(`Package ${this.packageLoader.pid ? this.packageLoader.pid() : ''}: value set cache ${this.dbPath} is incomplete - rebuilding it`);
       await this.#discardDatabase();
       dbExists = false;
@@ -186,7 +186,7 @@ class PackageValueSetProvider extends AbstractValueSetProvider {
           // its narrative is shown as-is in a page, so it must not carry script
           assertNoActiveContent(valueSet);
         } catch (e) {
-          require('../../library/logger').getInstance().child({ module: 'tx' })
+          require('../../library/server/logger').getInstance().child({ module: 'tx' })
             .warn(`Package ${this.packageLoader.pid ? this.packageLoader.pid() : ''}: skipping ValueSet ${valueSet.url}: ${e.message}`);
           continue;
         }

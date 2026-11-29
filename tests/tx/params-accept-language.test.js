@@ -4,7 +4,7 @@
 // (RFC 9110 12.5.4); one bad entry used to fail the whole request with a 400.
 
 const { TxParameters } = require('../../tx/params');
-const { Languages } = require('../../library/languages');
+const { Languages } = require('../../library/i18n/languages');
 const { Issue } = require('../../tx/library/operation-outcome');
 const { TestUtilities } = require('../test-utilities');
 

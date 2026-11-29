@@ -950,7 +950,7 @@ class SnomedExpressionServices {
    */
   get log() {
     if (!this._log) {
-      this._log = require('../../library/logger').getInstance().child({ module: 'tx-sct' });
+      this._log = require('../../library/server/logger').getInstance().child({ module: 'tx-sct' });
     }
     return this._log;
   }

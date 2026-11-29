@@ -1,10 +1,10 @@
 const { TerminologyError} = require('../library/errors');
 const { CodeSystem } = require('../library/codesystem');
 const ValueSet = require('../library/valueset');
-const {VersionUtilities} = require("../../library/version-utilities");
-const {getValuePrimitive} = require("../../library/utilities");
+const {VersionUtilities} = require("../../library/fhir/version-utilities");
+const {getValuePrimitive} = require("../../library/utils/utilities");
 const {Issue, OperationOutcome, outcomeFromError} = require("../library/operation-outcome");
-const {Languages} = require("../../library/languages");
+const {Languages} = require("../../library/i18n/languages");
 const {ConceptMap} = require("../library/conceptmap");
 const {Renderer} = require("../library/renderer");
 const {editionName} = require("../sct/editions");
@@ -14,7 +14,7 @@ const {editionName} = require("../sct/editions");
 // Defined here (the base worker) so both the worker and cache-control share one
 // source of truth without a circular require. Express lower-cases header names.
 const CACHE_ID_HEADER = 'x-cache-id';
-const auth = require('../../library/auth');
+const auth = require('../../library/security/auth');
 // the cache limit issues, to which a client not logged in is told it could have a bigger cache
 const LIMIT_ISSUES = new Set(['CACHE_ID_DISCARDED_TOO_BIG', 'CACHE_REQUEST_TOO_BIG', 'CACHE_START_TOO_BIG']);
 

@@ -3,8 +3,8 @@ const path = require('path');
 const ini = require('ini');
 const { describe, beforeAll, afterAll, test, expect } = require('@jest/globals');
 const { VSACValueSetProvider } = require('../../tx/vs/vs-vsac');
-const folders = require('../../library/folder-setup');
-const { readConfig } = require('../../library/config-reader');
+const folders = require('../../library/server/folder-setup');
+const { readConfig } = require('../../library/utils/config-reader');
 const { checkThrottle, recordRun } = require('../utils/run-throttle');
 
 // These tests use VSAC itself: to keep the load off it, they run at most once every 2 hours

@@ -9,7 +9,7 @@
  * and through it the entry's context and log, reachable until the batch ended.
  */
 
-const { Languages } = require('../../library/languages');
+const { Languages } = require('../../library/i18n/languages');
 const { OperationContext } = require('../../tx/operation-context');
 const { Renderer, MAX_INCLUDE_CODES_SHOWN } = require('../../tx/library/renderer');
 

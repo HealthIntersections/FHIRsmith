@@ -8,7 +8,7 @@ const {CodeSystem} = require('../../tx/library/codesystem');
 const {FhirCodeSystemFactory} = require('../../tx/cs/cs-cs');
 const {OperationContext} = require('../../tx/operation-context');
 const {Designations} = require('../../tx/library/designations');
-const {Languages} = require('../../library/languages');
+const {Languages} = require('../../library/i18n/languages');
 const {TestUtilities} = require('../test-utilities');
 
 const BASE = 'http://example.org/fhir/CodeSystem/ec-base';

@@ -12,8 +12,8 @@
 
 const { FhirError, badRequest } = require('./library/errors');
 const { toXml, toXmlChunks, fromXml, XmlProblem } = require('./xml');
-const fhirJson = require('../library/fhir-json');
-const { duplicateIssues } = require('../library/json-duplicates');
+const fhirJson = require('../library/fhir/fhir-json');
+const { duplicateIssues } = require('../library/fhir/json-duplicates');
 
 const FHIR_JSON = 'application/fhir+json';
 const FHIR_XML = 'application/fhir+xml';
@@ -218,7 +218,7 @@ function serialise(req, body, fmt = 'json', xmlModel = null) {
 
 /**
  * serialise, in parts, without holding the event loop for a large resource (XML: see
- * library/fhir-xml.js toXmlChunks; JSON is one string, as JSON.stringify makes it).
+ * library/fhir/fhir-xml.js toXmlChunks; JSON is one string, as JSON.stringify makes it).
  * @param {Object} req
  * @param {Object} body
  * @param {string} fmt

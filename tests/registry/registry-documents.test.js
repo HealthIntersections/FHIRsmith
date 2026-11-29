@@ -90,7 +90,7 @@ describe('documents', () => {
     expect((await request(app).get('/tx-reg/docs/config.v1')).status).toBe(404);
 
     // an API token is not a login, even a member's
-    const token = tokenFor(require('../../library/auth').store.userByLogin('reader').id);
+    const token = tokenFor(require('../../library/security/auth').store.userByLogin('reader').id);
     expect((await request(app).get('/tx-reg/docs/config.v1').set('Authorization', `Bearer ${token}`)).status).toBe(404);
 
     // a logged in user who is not a member doesn't see it

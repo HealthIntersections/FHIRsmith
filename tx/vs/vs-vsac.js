@@ -3,12 +3,12 @@ const crypto = require('crypto');
 const axios = require('axios');
 const { AbstractValueSetProvider } = require('./vs-api');
 const { ValueSetDatabase } = require('./vs-database');
-const { VersionUtilities } = require('../../library/version-utilities');
-const folders = require('../../library/folder-setup');
+const { VersionUtilities } = require('../../library/fhir/version-utilities');
+const folders = require('../../library/server/folder-setup');
 const {debugLog} = require("../operation-context");
 const { applyIdPrefix, stripIdPrefix } = require("../library/resource-ids");
 // the server log ({vsac}): sync progress for each value set and page is at debug level
-const vsacLog = require('../../library/logger').getInstance().child({ module: 'vsac' });
+const vsacLog = require('../../library/server/logger').getInstance().child({ module: 'vsac' });
 
 // Persisted watermark for the phase-1b _lastUpdated scan.
 const VSAC_LAST_UPDATED_KEY = 'vsac_last_updated_date';
@@ -145,7 +145,7 @@ class VSACValueSetProvider extends AbstractValueSetProvider {
    *   value sets kept parsed (see RecentValueSets); 0 for none. This is measured in stored JSON,
    *   not memory: parsed, they take several times this much heap, and in cluster mode each
    *   worker has its own
-   * @param {string} [config.cluster] - set by --role (library/role.js), else absent: 'leader'
+   * @param {string} [config.cluster] - set by --role (library/cluster/role.js), else absent: 'leader'
    *   (the master) syncs, and bumps the database's generation after each sync; 'follower' (a
    *   tx-worker) never syncs, and catches up when the generation moves (catchUp)
    */
@@ -1312,7 +1312,7 @@ class VSACValueSetProvider extends AbstractValueSetProvider {
 
   /**
    * Whether the on-demand resync form is there at all: unless resync is false in the
-   * configuration. Only the server's administrators (library/auth) see and use it.
+   * configuration. Only the server's administrators (library/security/auth) see and use it.
    */
   _resyncEnabled() {
     // a follower doesn't write: the info pages are routed to the master
@@ -1321,7 +1321,7 @@ class VSACValueSetProvider extends AbstractValueSetProvider {
 
   /** Is the request from one of the server's administrators? @private */
   _isAdministrator(req) {
-    const user = req ? require('../../library/auth').currentUser(req) : null;
+    const user = req ? require('../../library/security/auth').currentUser(req) : null;
     return !!(user && user.isAdmin);
   }
 
@@ -1403,7 +1403,7 @@ class VSACValueSetProvider extends AbstractValueSetProvider {
     }
     const escape = require('escape-html');
     if (!this._isAdministrator(req)) {
-      const auth = require('../../library/auth');
+      const auth = require('../../library/security/auth');
       return req ? `<p style="font-size: 85%"><a href="${escape(auth.loginUrl(req))}">Log in</a> as an administrator to resync a ValueSet.</p>` : '';
     }
     const csrf = res && res.locals && res.locals._csrf ? `<input type="hidden" name="_csrf" value="${escape(res.locals._csrf)}">` : '';

@@ -23,7 +23,7 @@ function runChild(body) {
     const repo = ${JSON.stringify(repo)};
     const sqlite3 = require(repo + '/node_modules/sqlite3');
     const { OperationContext } = require(repo + '/tx/operation-context');
-    const { Languages } = require(repo + '/library/languages');
+    const { Languages } = require(repo + '/library/i18n/languages');
     process.on('uncaughtException', (e) => { console.log('uncaught: ' + e.message); });
     const exec = (db, sql) => new Promise((resolve, reject) => db.exec(sql, (err) => err ? reject(err) : resolve()));
     (async () => { ${body} })().then(
@@ -114,7 +114,7 @@ describe('a throw inside a sqlite3 callback', () => {
 
 describe('guarded()', () => {
   test('a throw after resolve() is logged as a warning, not lost', () => {
-    const Logger = require('../../library/logger');
+    const Logger = require('../../library/server/logger');
     const warn = jest.fn();
     const child = jest.spyOn(Logger.getInstance(), 'child').mockReturnValue({ warn });
     const { guarded } = require('../../tx/library/sqlite-utilities');

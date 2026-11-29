@@ -1,7 +1,7 @@
 // The registry page footer: "last updated ..." only once a crawl has completed
 
 const path = require('path');
-const htmlServer = require('../../library/html-server');
+const htmlServer = require('../../library/html/html-server');
 const RegistryAPI = require('../../registry/api');
 const { ServerRegistries, ServerRegistry, ServerInformation } = require('../../registry/model');
 

@@ -7,7 +7,7 @@ const escape = require('escape-html');
 function safeHref(url) {
   return typeof url === 'string' && /^https?:\/\//i.test(url.trim()) ? escape(url) : '#';
 }
-const { Utilities } = require('../library/utilities');
+const { Utilities } = require('../library/utils/utilities');
 
 const RELEASE_VERSIONS = {
   R2: '1.0',

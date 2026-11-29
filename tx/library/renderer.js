@@ -1,8 +1,8 @@
 const {CodeSystemProvider} = require("../cs/cs-api");
 const {Extensions} = require("./extensions");
-const {div} = require("../../library/html");
-const {getValuePrimitive} = require("../../library/utilities");
-const {getValueName} = require("../../library/utilities");
+const {div} = require("../../library/html/html");
+const {getValuePrimitive} = require("../../library/utils/utilities");
+const {getValueName} = require("../../library/utils/utilities");
 const {InvalidError} = require("./errors");
 const { storedList } = require("./stored-concepts");
 

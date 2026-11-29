@@ -7,7 +7,7 @@
 const { SupplementTextIndex } = require('../../tx/library/supplement-text-index');
 const { SearchFilterText } = require('../../tx/library/designations');
 const { CodeSystemProvider } = require('../../tx/cs/cs-api');
-const { Language } = require('../../library/languages');
+const { Language } = require('../../library/i18n/languages');
 
 function supplement(concepts, language = 'uz') {
   return { jsonObj: { language }, getAllConcepts: () => concepts };

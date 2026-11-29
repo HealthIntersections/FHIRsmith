@@ -6,7 +6,7 @@ servers are listed. The registry stores and serves such documents itself, so an 
 can keep them next to the registry without a separate website.
 
 Who may read and edit them is decided by the server's logins and roles
-([library/auth](../../library/auth/README.md)): its administrators edit them, and the registry's
+([library/security/auth](../../library/security/auth/README.md)): its administrators edit them, and the registry's
 members (the registry "member" role) read the ones that aren't public.
 
 ## What a document is

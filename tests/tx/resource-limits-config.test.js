@@ -6,10 +6,10 @@
 const path = require('path');
 const express = require('express');
 const TXModule = require('../../tx/tx');
-const Logger = require('../../library/logger');
+const Logger = require('../../library/server/logger');
 const { ResourceCache } = require('../../tx/operation-context');
 const ConceptUsageTracker = require('../../tx/usage-tracker');
-const { LanguageDefinitions } = require('../../library/languages');
+const { LanguageDefinitions } = require('../../library/i18n/languages');
 const { LibraryFilterMemos } = require('../../tx/library/filter-memo');
 
 const DEFAULTS = {

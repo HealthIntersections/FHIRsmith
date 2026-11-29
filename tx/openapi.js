@@ -10,7 +10,7 @@
 // FHIR resource schemas generated into openapi-schemas.json (see openapi-schemas.config.js).
 
 const path = require('path');
-const { createOpenApiDoc } = require('../library/openapi-doc');
+const { createOpenApiDoc } = require('../library/html/openapi-doc');
 const { OPERATIONS, COMMON } = require('./openapi-operations');
 
 const ref = (name) => ({ $ref: `#/components/schemas/${name}` });

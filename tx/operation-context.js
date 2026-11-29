@@ -1,12 +1,12 @@
 const assert = require("assert");
 const inspector = require("inspector");
 const crypto = require("crypto");
-const {Languages} = require("../library/languages");
+const {Languages} = require("../library/i18n/languages");
 const {Issue} = require("./library/operation-outcome");
 const {CanonicalResource} = require("./library/canonical-resource");
-const Logger = require("../library/logger");
-const memoryGuard = require('../library/memory-guard');
-const { englishMessage } = require('../library/i18nsupport');
+const Logger = require("../library/server/logger");
+const memoryGuard = require('../library/monitor/memory-guard');
+const { englishMessage } = require('../library/i18n/i18nsupport');
 const { markFilters } = require('./library/filter-memo');
 
 // on a resource a client cache holds: the concepts of what providers remembered on its filters
@@ -1445,7 +1445,7 @@ class OperationContext {
       throw error;
     }
 
-    // Memory check (piggyback on same sample). Threshold and limit: library/memory-guard.js
+    // Memory check (piggyback on same sample). Threshold and limit: library/monitor/memory-guard.js
     const rss = memoryGuard.overAbortThreshold(place);
     if (rss) {
       const usedGB = memoryGuard.gb(rss);

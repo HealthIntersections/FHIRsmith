@@ -21,7 +21,7 @@ client address, scheme and host from the `X-Forwarded-*` headers, so nginx has t
 | Header | nginx value | What FHIRsmith uses it for |
 |---|---|---|
 | `Host` | `$host` | The base URL in the CapabilityStatement, TerminologyCapabilities and other self-references. It is taken from the host the client asked for. Every form post (logins included) has its `Origin` checked against it, and posts from anywhere else are refused - so if nginx sends a different `Host` (e.g. `proxy_pass` with the default `$proxy_host`), every login and form fails with a 403 |
-| `X-Forwarded-Proto` | `$scheme` | The scheme of those same base URLs, and the `Secure` login cookie ([library/auth](library/auth/README.md)). If this header is missing, an HTTPS server advertises `http://` URLs and logging in fails silently: you are sent back to the login page, still logged out |
+| `X-Forwarded-Proto` | `$scheme` | The scheme of those same base URLs, and the `Secure` login cookie ([library/security/auth](library/security/auth/README.md)). If this header is missing, an HTTPS server advertises `http://` URLs and logging in fails silently: you are sent back to the login page, still logged out |
 | `X-Forwarded-For` | `$proxy_add_x_forwarded_for` | The client IP address in audit and security logs (`req.ip`). If this header is missing, every request is logged as coming from `127.0.0.1` |
 | `X-Request-Id` | `$request_id` | Optional. FHIRsmith echoes it back on the response, so a client's report can be matched to a line in the nginx log (add `$request_id` to your `log_format`) |
 

@@ -1,10 +1,10 @@
 const express = require('express');
 const path = require('path');
 const Database = require('better-sqlite3');
-const htmlServer = require('../library/html-server');
+const htmlServer = require('../library/html/html-server');
 const escape = require('escape-html');
 const packageJson = require('../package.json');
-const { tokenMatches, tokenConfigured } = require('../library/request-token');
+const { tokenMatches, tokenConfigured } = require('../library/security/request-token');
 
 const TEMPLATE_NAME = 'ext-tracker';
 

@@ -26,8 +26,8 @@ const {SnomedImporter} = require("../../tx/importers/import-sct.module");
 const { OperationContext } = require('../../tx/operation-context');
 const {Designations, SearchFilterText} = require("../../tx/library/designations");
 const {TestUtilities} = require("../test-utilities");
-const { Languages } = require('../../library/languages');
-const folders = require('../../library/folder-setup');
+const { Languages } = require('../../library/i18n/languages');
+const folders = require('../../library/server/folder-setup');
 
 // Shared cache file paths and utilities.
 // testCachePath is the scratch location the import test (below) writes/deletes.

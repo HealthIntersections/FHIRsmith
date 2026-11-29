@@ -19,8 +19,8 @@ const { OCLBackgroundJobQueue } = require('./jobs/background-queue');
 const { OCLConceptFilterContext } = require('./model/concept-filter-context');
 const { toConceptContext } = require('./mappers/concept-mapper');
 const { patchSearchWorkerForOCLCodeFiltering, patchProviderForOCLFactorySync } = require('./shared/patches');
-const regexUtilities = require("../../library/regex-utilities");
-const Logger = require('../../library/logger');
+const regexUtilities = require("../../library/utils/regex-utilities");
+const Logger = require('../../library/server/logger');
 const oclLog = Logger.getInstance().child({ module: 'ocl' });
 
 patchSearchWorkerForOCLCodeFiltering();

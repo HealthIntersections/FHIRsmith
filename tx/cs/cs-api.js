@@ -2,12 +2,12 @@
 
 const assert = require('assert');
 const {CodeSystem, CodeSystemContentMode} = require("../library/codesystem");
-const {Languages, Language, LanguageDefinitions} = require("../../library/languages");
+const {Languages, Language, LanguageDefinitions} = require("../../library/i18n/languages");
 const { OperationContext } = require("../operation-context");
 const {Extensions} = require("../library/extensions");
-const {validateParameter, validateArrayParameter} = require("../../library/utilities");
-const {I18nSupport} = require("../../library/i18nsupport");
-const {VersionUtilities} = require("../../library/version-utilities");
+const {validateParameter, validateArrayParameter} = require("../../library/utils/utilities");
+const {I18nSupport} = require("../../library/i18n/i18nsupport");
+const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const { Issue } = require("../library/operation-outcome");
 const { SupplementTextIndex } = require("../library/supplement-text-index");
 const { NameIndex } = require("../library/text-match");

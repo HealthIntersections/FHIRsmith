@@ -6,19 +6,19 @@
 
 const express = require('express');
 const sqlite3 = require('sqlite3').verbose();
-const { SqlitePool } = require('../library/sqlite-pool');
+const { SqlitePool } = require('../library/sql/sqlite-pool');
 const cron = require('node-cron');
 const path = require('path');
 const fs = require('fs');
 const PackageCrawler = require('./package-crawler.js');
-const htmlServer = require('../library/html-server');
-const folders = require('../library/folder-setup');
+const htmlServer = require('../library/html/html-server');
+const folders = require('../library/server/folder-setup');
 const escape = require('escape-html');
-const Logger = require('../library/logger');
-const {validateParameter, Utilities} = require("../library/utilities");
-const {describeCron} = require("../library/cron-utilities");
-const auth = require('../library/auth');
-const { guarded } = require('../library/sqlite-utilities');
+const Logger = require('../library/server/logger');
+const {validateParameter, Utilities} = require("../library/utils/utilities");
+const {describeCron} = require("../library/utils/cron-utilities");
+const auth = require('../library/security/auth');
+const { guarded } = require('../library/sql/sqlite-utilities');
 const pckLog = Logger.getInstance().child({ module: 'packages' });
 const packagesOpenApi = require('./openapi');
 const rateLimit = require('express-rate-limit');
@@ -990,7 +990,7 @@ class PackagesModule {
 
   /**
    * The connections the requests read through (this.reader). A connection runs one query at a
-   * time (library/sqlite-pool.js), and with one for everything, /id, /download (which reads the
+   * time (library/sql/sqlite-pool.js), and with one for everything, /id, /download (which reads the
    * tarball out of the database), the catalog and the crawler's writes all queued behind each
    * other. this.db stays the only one that writes; the readers are opened once the tables are
    * made, read-write but only read through (WAL: they don't wait for the writer, nor it for
@@ -1538,7 +1538,7 @@ class PackagesModule {
       }
     });
 
-    // the session (library/auth), so the page can offer an administrator "Start a crawl"; rate
+    // the session (library/security/auth), so the page can offer an administrator "Start a crawl"; rate
     // limited for requests that bring a login
     this.router.get('/log', rateLimit(auth.credentialLimits()), auth.session, auth.csrfIfLoggedIn, async (req, res) => {
       const start = Date.now();
@@ -3343,7 +3343,7 @@ class PackagesModule {
    * downloads) and package versions newly indexed by the crawler in the period.
    */
   async dailyReport({since, now}) {
-    const {plural} = require('../library/daily-report');
+    const {plural} = require('../library/server/daily-report');
     const counts = this.stats.countsSince(since, now);
     const downloads = counts.operations.download || 0;
     const sentences = [`${plural(downloads, 'package')} ${downloads === 1 ? 'was' : 'were'} served (${plural(counts.total, 'request')} in all).`];

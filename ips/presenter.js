@@ -29,7 +29,7 @@
  */
 
 const escape = require('escape-html');
-const fhirJson = require('../library/fhir-json');
+const fhirJson = require('../library/fhir/fhir-json');
 const parse5 = require('parse5');
 const { compositionOf, resolveInBundle } = require('./search');
 const { SECTION_ORDER, sectionRank } = require('./terminology');
@@ -101,7 +101,7 @@ function periodText(p) {
   return '';
 }
 
-/** A number as it was written (1.50, not 1.5: library/fhir-json) */
+/** A number as it was written (1.50, not 1.5: library/fhir/fhir-json) */
 function asWritten(holder, key) {
   const t = fhirJson.writtenAs(holder, key);
   return t !== undefined ? t : String(holder[key]);

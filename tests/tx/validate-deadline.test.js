@@ -9,7 +9,7 @@
  * end, however long that took, before the next loop noticed the time limit had passed.
  */
 
-const { Languages } = require('../../library/languages');
+const { Languages } = require('../../library/i18n/languages');
 const { OperationContext } = require('../../tx/operation-context');
 const { Renderer } = require('../../tx/library/renderer');
 const { ValueSetChecker } = require('../../tx/workers/validate');

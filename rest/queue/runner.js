@@ -9,7 +9,7 @@
  * task runs every so often and never overlaps itself; a task that claims work from a queue
  * table (async requests, later subscriptions) does one piece at a time.
  *
- * One process runs it: the jobs process under the cluster (`--role=jobs`, library/role.js),
+ * One process runs it: the jobs process under the cluster (`--role=jobs`, library/cluster/role.js),
  * or the only process without one. Nothing in a task depends on which process that is: what
  * it works on is all in the database.
  *

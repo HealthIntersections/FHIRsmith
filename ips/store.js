@@ -20,7 +20,7 @@
 const Database = require('better-sqlite3');
 const { indexDocument, parseSearch, compositionOf, patientOf, identifierClause } = require('./search');
 const patients = require('./patients');
-const fhirJson = require('../library/fhir-json');
+const fhirJson = require('../library/fhir/fhir-json');
 
 // the most document JSON one search page carries
 const MAX_PAGE_BYTES = 32 * 1024 * 1024;
@@ -38,7 +38,7 @@ const SCHEMA = `
   );
 
   -- users and project_managers are no longer used: users, logins and the managers of projects
-  -- are the server's (library/auth). Kept so a database from before still opens
+  -- are the server's (library/security/auth). Kept so a database from before still opens
   CREATE TABLE IF NOT EXISTS users (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     login          TEXT UNIQUE NOT NULL,

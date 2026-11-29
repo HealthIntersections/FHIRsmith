@@ -1,11 +1,11 @@
 /**
- * Shared-secret checks for administrative endpoints (library/request-token).
+ * Shared-secret checks for administrative endpoints (library/security/request-token).
  *
  * The behaviour that matters: an unconfigured token never matches anything, so an
  * endpoint gated on this fails closed rather than defaulting to open.
  */
 
-const { tokenMatches, tokenConfigured } = require('../../library/request-token');
+const { tokenMatches, tokenConfigured } = require('../../library/security/request-token');
 
 describe('tokenMatches', () => {
   test('accepts the configured token', () => {

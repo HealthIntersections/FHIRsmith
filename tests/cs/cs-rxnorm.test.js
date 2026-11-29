@@ -7,7 +7,7 @@ const { OperationContext } = require('../../tx/operation-context');
 const { SearchFilterText } = require('../../tx/library/designations');
 const {Designations} = require("../../tx/library/designations");
 const {TestUtilities, testOrSkip} = require("../test-utilities");
-const folders = require('../../library/folder-setup');
+const folders = require('../../library/server/folder-setup');
 
 describe('RxNorm Import', () => {
   const sourceDir = path.resolve(__dirname, '../../tx/data/rxnorm');

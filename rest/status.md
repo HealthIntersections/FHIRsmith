@@ -70,7 +70,7 @@ search engine and the reference index already do.
 
 ## ViewDefinition
 
-The SQL on FHIR runner is in library/sql (and passes the shared tests), so
+The SQL on FHIR runner is in library/fhir/sql-on-fhir (and passes the shared tests), so
 `ViewDefinition/$run` over the endpoint's resources is close. Views kept as database tables,
 up to date as resources are written, is the bigger version.
 

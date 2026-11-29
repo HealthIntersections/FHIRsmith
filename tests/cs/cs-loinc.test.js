@@ -5,11 +5,11 @@ const path = require('path');
 const { normaliseExternalSystem } = require('../../tx/importers/import-loinc.module');
 const { LoincServices, LoincServicesFactory, LoincProviderContext } = require('../../tx/cs/cs-loinc');
 const { OperationContext } = require('../../tx/operation-context');
-const {validateParameter} = require("../../library/utilities");
+const {validateParameter} = require("../../library/utils/utilities");
 const {Designations, SearchFilterText} = require("../../tx/library/designations");
 const {TestUtilities} = require("../test-utilities");
 const {CodeSystem} = require('../../tx/library/codesystem');
-const { Languages, Language } = require('../../library/languages');
+const { Languages, Language } = require('../../library/i18n/languages');
 const { LOINC_TESTING_DB, importLoincTestingDb, loincTestingDbCopy } = require('../loinc-testing-db');
 
 describe('LOINC Module Import', () => {

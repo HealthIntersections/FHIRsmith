@@ -1,4 +1,4 @@
-const {getValuePrimitive, getValueDT} = require("../../library/utilities");
+const {getValuePrimitive, getValueDT} = require("../../library/utils/utilities");
 const {parametersToR5} = require("../xversion/xv-parameters");
 
 class Parameters {

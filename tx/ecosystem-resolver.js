@@ -1,8 +1,8 @@
 const axios = require('axios');
-const Logger = require('../library/logger');
-const { ServerCredentials } = require('../library/server-credentials');
-const { createGuardedAgents } = require('../library/ssrf-guard');
-const { requestDeadline, describeRequestFailure } = require('../library/http-limits');
+const Logger = require('../library/server/logger');
+const { ServerCredentials } = require('../library/security/server-credentials');
+const { createGuardedAgents } = require('../library/security/ssrf-guard');
+const { requestDeadline, describeRequestFailure } = require('../library/server/http-limits');
 
 /**
  * Finds another server in the terminology ecosystem for a code system (and version) that this
@@ -30,7 +30,7 @@ const { requestDeadline, describeRequestFailure } = require('../library/http-lim
  * that host's other code systems at that FHIR version in that time
  *
  * Every request (to the registry, to the servers it names, and for OAuth tokens) goes through the
- * SSRF guard (library/ssrf-guard.js): only public addresses, unless allowPrivateAddresses is set
+ * SSRF guard (library/security/ssrf-guard.js): only public addresses, unless allowPrivateAddresses is set
  */
 
 /**

@@ -192,7 +192,7 @@ describe('server statistics', () => {
   });
 
   test('a worker\'s counts, merged on the master, are in its database and its daily report, once each', () => {
-    // a tx-worker: no database (library/role.js turns it off)
+    // a tx-worker: no database (library/cluster/role.js turns it off)
     const worker = new ServerStats({ enabled: false }, log);
     running.push(worker);
     const workerTx = worker.forModule('tx');

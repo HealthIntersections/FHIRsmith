@@ -43,11 +43,11 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { newCacheGeneration, TOKEN } = require('../library/cache-generation');
+const { newCacheGeneration, TOKEN } = require('../library/server/cache-generation');
 const Database = require('better-sqlite3');
 const { ResourceCache, formatDuration } = require('./operation-context');
 const { Issue } = require('./library/operation-outcome');
-const { englishMessage } = require('../library/i18nsupport');
+const { englishMessage } = require('../library/i18n/i18nsupport');
 
 // An Issue with its message id and parameters, in English (the worker puts it in the
 // request's language where it can: msgParams, translateCacheIssue)

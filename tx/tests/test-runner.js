@@ -5,12 +5,12 @@ const path = require('path');
 const fs = require('fs');
 const TXModule = require('../tx.js');
 const ServerStats = require("../../stats");
-const Logger = require("../../library/logger");
+const Logger = require("../../library/server/logger");
 const {txTestVersion} = require("./test-cases-version");
 const { PACKAGE_ID, txTestsPackageVersion, txTestsBranch, txTestsSource } = require('./tx-tests-package');
-const folders = require('../../library/folder-setup');
-const { PackageManager } = require('../../library/package-manager');
-const {VersionUtilities} = require("../../library/version-utilities");
+const folders = require('../../library/server/folder-setup');
+const { PackageManager } = require('../../library/fhir/package-manager');
+const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const packageJson = require('../../package.json');
 const axios = require('axios');
 const { pipeline } = require('stream/promises');
@@ -230,7 +230,7 @@ async function startServer() {
     // Load test configuration
     let config;
     try {
-        config = require('../../library/config-reader').readConfig(TEST_CONFIG_FILE);
+        config = require('../../library/utils/config-reader').readConfig(TEST_CONFIG_FILE);
     } catch (error) {
         throw new Error(`Failed to load test config: ${error.message}`);
     }

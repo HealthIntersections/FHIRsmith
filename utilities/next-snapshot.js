@@ -7,7 +7,7 @@
 //  - package.json and package-lock.json (version, and packages[""].version) go to the next
 //    patch snapshot: 1.0.6 -> 1.0.7-snapshot
 //  - CHANGELOG.md gets an empty section for 1.0.7 (from changelog-template.md), above the
-//    newest section. Its date stays 2026-mm-dd, so the release checks and library/changelog.js
+//    newest section. Its date stays 2026-mm-dd, so the release checks and library/utils/changelog.js
 //    don't take it for a release until it is dated
 //
 // It changes the files and commits nothing. Run again, it changes nothing that is already done.

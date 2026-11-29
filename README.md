@@ -1,6 +1,6 @@
 # ![🔥](static/FHIRsmith64.png) FHIRsmith - FHIR Server toolkit
 
-This server provides a set of server-side services that are useful for the FHIR Community. Each is a module, turned on and configured in `config.json`. The modules share [one login system](library/auth/README.md): users log in with a password or GitHub, software uses API tokens, and the server's administrators give users the modules' roles. The modules are at different stages, and stability varies between them: a module in production can still be changing in places (and the terminology server's behaviour follows decisions about its content - ICD-11, SNOMED CT - as they are made).
+This server provides a set of server-side services that are useful for the FHIR Community. Each is a module, turned on and configured in `config.json`. The modules share [one login system](library/security/auth/README.md): users log in with a password or GitHub, software uses API tokens, and the server's administrators give users the modules' roles. The modules are at different stages, and stability varies between them: a module in production can still be changing in places (and the terminology server's behaviour follows decisions about its content - ICD-11, SNOMED CT - as they are made).
 
 ## In general production
 

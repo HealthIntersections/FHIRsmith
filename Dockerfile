@@ -46,5 +46,5 @@ LABEL org.opencontainers.image.title="FHIRsmith" \
 
 # Expose port and define command
 EXPOSE 3000
-# --expose-gc: the memory guard forces a GC while it refuses requests (library/memory-guard.js)
+# --expose-gc: the memory guard forces a GC while it refuses requests (library/monitor/memory-guard.js)
 CMD ["node", "--expose-gc", "server.js"]

@@ -13,12 +13,12 @@ const CBOR = require('cbor');
 const pako = require('pako');
 const base45 = require('base45');
 const fs = require('fs');
-const folders = require('../library/folder-setup');
-const auth = require('../library/auth');
+const folders = require('../library/server/folder-setup');
+const auth = require('../library/security/auth');
 const rateLimit = require('express-rate-limit');
-const { guarded, failRequest } = require('../library/sqlite-utilities');
+const { guarded, failRequest } = require('../library/sql/sqlite-utilities');
 
-const Logger = require('../library/logger');
+const Logger = require('../library/server/logger');
 const shlLog = Logger.getInstance().child({ module: 'shl' });
 
 // Import the FHIR Validator
@@ -38,7 +38,7 @@ class SHLModule {
     this.db = null;
     this.config = null;
     this.router = express.Router();
-    // routes that look up who is asking (library/auth) are rate limited, for requests that bring
+    // routes that look up who is asking (library/security/auth) are rate limited, for requests that bring
     // a login or a token (anonymous requests aren't counted)
     this.router.use(rateLimit(auth.credentialLimits()));
     this.cleanupJob = null;
@@ -1113,7 +1113,7 @@ class SHLModule {
    * documents stored behind them.
    */
   async dailyReport({since, now}) {
-    const {plural} = require('../library/daily-report');
+    const {plural} = require('../library/server/daily-report');
     if (!this.db) {
       return 'The database is not open.';
     }

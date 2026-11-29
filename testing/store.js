@@ -50,7 +50,7 @@ const SCHEMA = `
     display      TEXT
   );
 
-  -- no longer used: users, logins and rights are the server's (library/auth). Kept so a
+  -- no longer used: users, logins and rights are the server's (library/security/auth). Kept so a
   -- database from before still opens
   CREATE TABLE IF NOT EXISTS users (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,

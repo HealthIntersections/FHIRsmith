@@ -14,8 +14,8 @@
 
 const path = require('path');
 const { OperationContext } = require('../../tx/operation-context');
-const { LanguageDefinitions } = require('../../library/languages');
-const { I18nSupport } = require('../../library/i18nsupport');
+const { LanguageDefinitions } = require('../../library/i18n/languages');
+const { I18nSupport } = require('../../library/i18n/i18nsupport');
 
 jest.setTimeout(30000);
 

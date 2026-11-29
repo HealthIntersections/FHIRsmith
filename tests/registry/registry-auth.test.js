@@ -1,4 +1,4 @@
-// Securing the registry API: users of the server (library/auth) with the registry "member"
+// Securing the registry API: users of the server (library/security/auth) with the registry "member"
 // role and their API tokens, OIDC JWTs, the failed-authentication limit, and usage counts
 
 const http = require('http');

@@ -1,6 +1,6 @@
 const fs = require('fs/promises');
 const fsSync = require('fs');
-const Logger = require('../../../library/logger');
+const Logger = require('../../../library/server/logger');
 const oclLog = Logger.getInstance().child({ module: 'ocl' });
 
 async function ensureCacheDirectories(...dirs) {

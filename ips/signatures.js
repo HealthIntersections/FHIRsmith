@@ -20,7 +20,7 @@
  *   `meta.lastUpdated` (when it was received), and no `meta.versionId`, in place of whatever
  *   the submitter sent
  * - `keys`: where public keys come from - a KeyProvider (below). Don't go to the key store
- *   (library/keystore) directly: other key stores may be added
+ *   (library/security/keystore) directly: other key stores may be added
  * - `options.receivedAt`: when the server received the document (ISO 8601). A time the server
  *   trusts, unlike the time a signature says it was made: use it for a revoked key's expiry
  * - `options.log`: the module's log (info, warn, error)

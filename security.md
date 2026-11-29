@@ -36,7 +36,7 @@ This server doesn't provide SSL support - use an NGINX reverse proxy for that.
 
 ## Logins
 
-There is one login system for the server ([library/auth](library/auth/README.md)): users log in
+There is one login system for the server ([library/security/auth](library/security/auth/README.md)): users log in
 with a password (at least 15 characters, set only from an emailed one-time link, stored as a
 bcrypt hash) or with GitHub or Google, and software uses API tokens (stored as SHA-256 hashes, shown
 once). No module has a login or a password of its own, and the configuration holds no

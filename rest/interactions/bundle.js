@@ -17,7 +17,7 @@
  */
 
 const http = require('http');
-const fhirJson = require('../../library/fhir-json');
+const fhirJson = require('../../library/fhir/fhir-json');
 const { FhirError, badRequest, preconditionFailed, unprocessable, notFound } = require('../library/errors');
 const { fromEntry, parseQuery, preferReturn } = require('../request');
 const access = require('../access');

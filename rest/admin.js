@@ -14,7 +14,7 @@
  *                             (rest/maintenance.js); while that goes on it is the only page
  *                             that answers: everything else is 503, under maintenance
  *
- * Pages for a browser: a form post is checked for its origin and CSRF token (library/auth),
+ * Pages for a browser: a form post is checked for its origin and CSRF token (library/security/auth),
  * and answered with a redirect back to the page.
  *
  * @module rest/admin
@@ -22,7 +22,7 @@
 
 const express = require('express');
 const escape = require('escape-html');
-const auth = require('../library/auth');
+const auth = require('../library/security/auth');
 const access = require('./access');
 const { FhirError, badRequest } = require('./library/errors');
 const { PackageLoader, STATUS_NAMES, QUEUED, RUNNING } = require('./packages');

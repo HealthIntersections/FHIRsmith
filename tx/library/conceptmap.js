@@ -1,5 +1,5 @@
 const {CanonicalResource} = require("./canonical-resource");
-const {VersionUtilities} = require("../../library/version-utilities");
+const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const {conceptMapToR5, conceptMapFromR5} = require("../xversion/xv-conceptmap");
 
 /**

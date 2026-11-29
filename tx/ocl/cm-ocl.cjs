@@ -5,7 +5,7 @@ const { createOclHttpClient } = require('./http/client');
 const { fetchAllPages, extractItemsAndNext } = require('./http/pagination');
 const { stripIdPrefix } = require('../library/resource-ids');
 const { OclReferenceResolver, isOclRepoPath } = require('./resolve/reference-resolver');
-const Logger = require('../../library/logger');
+const Logger = require('../../library/server/logger');
 const oclCmLog = Logger.getInstance().child({ module: 'ocl-cm' });
 
 const DEFAULT_MAX_SEARCH_PAGES = 10;

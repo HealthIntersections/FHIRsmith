@@ -7,7 +7,7 @@
 const express = require('express');
 const {parseVCLAndSetId, validateVCLExpression, VCLParseException} = require('./vcl-parser.js');
 
-const Logger = require('../library/logger');
+const Logger = require('../library/server/logger');
 const vclLog = Logger.getInstance().child({ module: 'vcl' });
 
 class VCLModule {

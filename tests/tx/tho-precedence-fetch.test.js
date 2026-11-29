@@ -10,7 +10,7 @@ const { AbstractValueSetProvider } = require('../../tx/vs/vs-api');
 const { PackageConceptMapProvider } = require('../../tx/cm/cm-package');
 const { AbstractConceptMapProvider } = require('../../tx/cm/cm-api');
 const { keepForPinnedReference, thoVersionsOf } = require('../../tx/library/tho-precedence');
-const { VersionUtilities } = require('../../library/version-utilities');
+const { VersionUtilities } = require('../../library/fhir/version-utilities');
 
 const URL_A = 'http://terminology.hl7.org/ValueSet/a';
 const URL_B = 'http://terminology.hl7.org/ValueSet/b';

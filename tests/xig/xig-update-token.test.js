@@ -5,7 +5,7 @@ const express = require('express');
 const request = require('supertest');
 const path = require('path');
 const xig = require('../../xig/xig');
-const htmlServer = require('../../library/html-server');
+const htmlServer = require('../../library/html/html-server');
 const { setupAuth, mountAuth, makeUser, tokenFor, login } = require('../helpers/auth');
 
 const PASSWORD = 'a-long-enough-password';

@@ -6,7 +6,7 @@
 
 /**
  * The KeyProvider the signatures step gives verify() (signatures.js): the server's key store
- * (library/keystore). When the key store isn't enabled, it knows no keys.
+ * (library/security/keystore). When the key store isn't enabled, it knows no keys.
  *
  * @module ips/signature-keys
  */
@@ -15,9 +15,9 @@ const crypto = require('crypto');
 
 class KeyStoreKeyProvider {
   /**
-   * @param {Object} [keystore] library/keystore (default: the server's)
+   * @param {Object} [keystore] library/security/keystore (default: the server's)
    */
-  constructor(keystore = require('../library/keystore')) {
+  constructor(keystore = require('../library/security/keystore')) {
     this.keystore = keystore;
   }
 

@@ -6,9 +6,11 @@
 
 /**
  * A rest endpoint's terminology, published by the tx server: the CodeSystems, ValueSets and
- * ConceptMaps stored in a rest module endpoint (library source `rest:<endpoint path>`, e.g.
- * `rest:/r4`). Every tx process reads the endpoint's database itself, read only, so it doesn't
- * matter which processes run the rest module.
+ * ConceptMaps stored in a rest module endpoint, published by the tx endpoint that is the rest
+ * endpoint's txServer (its initialSettings.txServer, a path on this server: /tx/r4), and by
+ * that one only (tx/library.js restSetsFor). Nothing in the library names it. Every tx process
+ * reads the endpoint's database itself, read only, so it doesn't matter which processes run
+ * the rest module.
  *
  *  - what: the current version of each resource of the three types that isn't deleted (the
  *    resource's own version element is its version, not its history version)
@@ -39,8 +41,8 @@ const { CodeSystem } = require('../library/codesystem');
 const ValueSet = require('../library/valueset');
 const { ConceptMap } = require('../library/conceptmap');
 const { applyIdPrefix, stripIdPrefix } = require('../library/resource-ids');
-const { VersionUtilities } = require('../../library/version-utilities');
-const { assertNoActiveContent } = require('../../library/narrative-check');
+const { VersionUtilities } = require('../../library/fhir/version-utilities');
+const { assertNoActiveContent } = require('../../library/fhir/narrative-check');
 
 const TYPES = ['CodeSystem', 'ValueSet', 'ConceptMap'];
 // value sets and concept maps: how often a request may check for changes
@@ -59,6 +61,8 @@ class RestSource {
    * @param {string} options.databasesDir - where a relative SQLite file is
    * @param {Object} [options.log]
    * @param {Object} [options.db] - an open database to use (tests)
+   * @param {string} [options.txServer] - the tx endpoint publishing it (what config.json says
+   *   the endpoint's txServer is): a warning if the database says otherwise
    */
   constructor(options) {
     this.path = options.path;
@@ -67,6 +71,8 @@ class RestSource {
     this.log = options.log || null;
     this.db = options.db || null;
     this.ownsDb = !options.db;
+    this.txServer = options.txServer || null;
+    this.checkedTxServer = false;
     this.opening = null;
     this.failedAt = 0;
     this.fhirVersion = null;
@@ -75,7 +81,7 @@ class RestSource {
   }
 
   get name() {
-    return `rest:${this.path}`;
+    return `rest endpoint ${this.path}`;
   }
 
   /** The database, opened (null while it can't be: it is tried again after RETRY_MS) */
@@ -93,6 +99,7 @@ class RestSource {
           // (the rest module migrates it: not ready yet is not an error, only empty for now)
           this.db = await openDatabase(this.cfg, { databasesDir: this.databasesDir, master: false, schemaWaitMs: 0 });
           this.failedAt = 0;
+          await this.checkTxServer();
         } catch (e) {
           this.failedAt = Date.now();
           this.warn(`can't read the rest endpoint's database yet: ${e.message}`);
@@ -103,6 +110,28 @@ class RestSource {
       })();
     }
     return this.opening;
+  }
+
+  /**
+   * The tx endpoint publishing this is the one config.json gives as the endpoint's txServer
+   * (initialSettings): the endpoint itself uses the txServer in its database, which is only
+   * set from config.json when the database is made. If the two differ, say so (once)
+   */
+  async checkTxServer() {
+    if (this.checkedTxServer || !this.txServer || !this.db) {
+      return;
+    }
+    this.checkedTxServer = true;
+    try {
+      const row = await this.db.read(q => q.get("SELECT Value FROM Config WHERE Name = 'txServer'"));
+      const stored = row && row.Value != null ? String(row.Value).trim().replace(/\/+$/, '') : '';
+      if (stored && stored !== this.txServer) {
+        this.warn(`its database's txServer is ${stored}, not ${this.txServer} as config.json's initialSettings say (they are only used when the database is made): ` +
+          `${this.txServer} publishes its terminology, but its own terminology requests go to ${stored}`);
+      }
+    } catch (e) {
+      // (a database from before the setting: nothing to compare)
+    }
   }
 
   warn(msg) {
@@ -520,23 +549,34 @@ class RestConceptMapProvider extends AbstractConceptMapProvider {
 }
 
 /**
- * The providers for a `rest:` library source.
+ * The providers for a rest endpoint's terminology (tx/library.js restSetsFor).
  * @param {string} details - the endpoint's path
  * @param {Object[]} endpoints - modules.rest.endpoints
- * @param {Object} options - databasesDir, log
+ * @param {Object} options - databasesDir, log, db, txServer
  */
 function restProviders(details, endpoints, options = {}) {
   const want = String(details || '').trim().replace(/\/+$/, '');
   if (!want.startsWith('/')) {
-    throw new Error(`A rest source names a rest endpoint by its path, e.g. rest:/fhir/r4 (not '${details}')`);
+    throw new Error(`A rest endpoint is named by its path, e.g. /fhir/r4 (not '${details}')`);
   }
   const ep = (endpoints || []).find(e => String(e.path || '').replace(/\/+$/, '') === want);
   if (!ep || !ep.database) {
-    throw new Error(`The rest source ${want}: there is no rest endpoint at ${want} in modules.rest.endpoints`);
+    throw new Error(`There is no rest endpoint at ${want} in modules.rest.endpoints`);
   }
   const source = new RestSource({ path: want, database: ep.database, databasesDir: options.databasesDir || path.join(__dirname, '..', '..', 'data', 'databases'),
-    log: options.log, db: options.db });
+    log: options.log, db: options.db, txServer: options.txServer });
   return { source, codeSystems: new RestCodeSystemProvider(source), valueSets: new RestValueSetProvider(source), conceptMaps: new RestConceptMapProvider(source) };
+}
+
+/**
+ * The id space of a rest endpoint's resources on the tx server, from its path: rest.fhir.r4
+ * for /fhir/r4 (a resource's id there is this, '-', and its id in the endpoint)
+ * @param {string} restPath
+ * @returns {string}
+ */
+function restSpaceId(restPath) {
+  const parts = String(restPath || '').split('/').filter(x => x).map(x => x.replace(/[^A-Za-z0-9-]/g, '-'));
+  return ['rest', ...parts].join('.');
 }
 
 /** Whether the rest endpoint is under maintenance (a database from before it could be, never) */
@@ -548,4 +588,4 @@ async function underMaintenance(q) {
   }
 }
 
-module.exports = { RestSource, RestCodeSystemProvider, RestValueSetProvider, RestConceptMapProvider, restProviders, matches, REFRESH_MS, TYPES };
+module.exports = { RestSource, RestCodeSystemProvider, RestValueSetProvider, RestConceptMapProvider, restProviders, restSpaceId, matches, REFRESH_MS, TYPES };

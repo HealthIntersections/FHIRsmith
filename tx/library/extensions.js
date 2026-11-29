@@ -1,4 +1,4 @@
-const {getValuePrimitive} = require("../../library/utilities");
+const {getValuePrimitive} = require("../../library/utils/utilities");
 const {Issue} = require("./operation-outcome");
 
 const Extensions = {
