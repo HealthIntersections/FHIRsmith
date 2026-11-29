@@ -6526,6 +6526,22 @@ describe('search', () => {
     await runTest({"suite":"search","test":"search-lang-own"}, "4.0");
   });
 
+  it("search-exclude" + 'R5', async () => {
+    await runTest({"suite":"search","test":"search-exclude"}, "5.0");
+  });
+
+  it("search-exclude" + 'R4', async () => {
+    await runTest({"suite":"search","test":"search-exclude"}, "4.0");
+  });
+
+  it("search-exclude-no-filter" + 'R5', async () => {
+    await runTest({"suite":"search","test":"search-exclude-no-filter"}, "5.0");
+  });
+
+  it("search-exclude-no-filter" + 'R4', async () => {
+    await runTest({"suite":"search","test":"search-exclude-no-filter"}, "4.0");
+  });
+
 });
 
 describe('default-valueset-version', () => {
@@ -19027,6 +19043,14 @@ describe('search', () => {
 
   it("search-lang-own" + 'R5-cached', async () => {
     await runTest({"suite":"search","test":"search-lang-own"}, "5.0");
+  });
+
+  it("search-exclude" + 'R5-cached', async () => {
+    await runTest({"suite":"search","test":"search-exclude"}, "5.0");
+  });
+
+  it("search-exclude-no-filter" + 'R5-cached', async () => {
+    await runTest({"suite":"search","test":"search-exclude-no-filter"}, "5.0");
   });
 
 });
