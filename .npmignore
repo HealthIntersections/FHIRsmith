@@ -7,9 +7,13 @@
 jest.config.js
 nodemon.json
 
-# Test files
-test/
-tests/
+# Test files (anchored: an unanchored tests/ also drops tx/tests/, and the tester module
+# needs tx/tests/test-case-gates.js and tx/tests/tx-tests-package.js at runtime)
+/test/
+/tests/
+tx/tests/test-runner.js
+tx/tests/testcases-generator.js
+tx/tests/test-cases-version.js
 bin/
 __tests__/
 *.test.js
