@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - 
+- tx: a client with a cache (cache-id) that sends a `tx-resource` the cache already has (the same type, url and version), when the copy held has more than `cacheResendMaxConcepts` concepts (default 20000; 0 = no limit), is refused: 422 too-costly, message id `CACHE_RESOURCE_RESENT`, and the cache is kept. A client that keeps track of what it has sent (fhir-core does) never needs to; one that doesn't was sending the same 12-40 MB with request after request. The operation's own `valueSet` or `codeSystem` isn't checked (fhir-core sends the value set of an `$expand` every time)
 
 ### Changed
 
@@ -22,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - 
+- tx: the check of a JSON body for properties that are in an object more than once scanned the whole body at once, with nothing else running: on tx.fhir.org, bodies of 12-40 MB (value sets sent inline, tx-resource uploads) stopped the server for 2-3.5s. The body is now scanned a megabyte at a time, letting other requests run between
 
 ### Removed
 

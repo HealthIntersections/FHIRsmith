@@ -349,6 +349,9 @@
       // concepts an endpoint's client side caches hold between them; the least recently used
       // caches are dropped (their cache-id then gets a 404 cache-id-unknown)
       "cacheMaxTotalConcepts": 1000000,
+      // a tx-resource sent again for a cache that already has it, when the copy held has more
+      // concepts than this, is refused with 422 too-costly (CACHE_RESOURCE_RESENT)
+      "cacheResendMaxConcepts": 20000,
       // concepts the filter results remembered on package value sets hold between them (a
       // resolved ECL expression, the concepts a full scan found); least recently used dropped
       "filterMemoMaxConcepts": 10000000,

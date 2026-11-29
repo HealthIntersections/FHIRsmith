@@ -220,7 +220,8 @@ describe('the rest source on its own', () => {
       const library = path.join(dir, 'library.yaml');
       fs.writeFileSync(library, 'base:\n  url: https://storage.googleapis.com/tx-fhir-org\n\nsources:\n  - rest:/r4=r4db\n');
       const tx = new TXModule();
-      await expect(tx.initialize({ librarySource: library, endpoints: [] }, require('express')(), { restEndpoints: [] }))
+      // (the library is loaded before the endpoints are made, so this endpoint is never loaded)
+      await expect(tx.initialize({ librarySource: library, endpoints: [{ path: '/tx/r4', fhirVersion: '4.0', context: null }] }, require('express')(), { restEndpoints: [] }))
         .rejects.toThrow(/'rest:\/r4' is no longer used: a rest endpoint's terminology is published by the tx endpoint that is its txServer/);
       await tx.shutdown().catch(() => {});
     } finally {

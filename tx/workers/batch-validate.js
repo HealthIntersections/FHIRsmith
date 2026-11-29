@@ -242,6 +242,7 @@ class BatchValidateWorker extends TerminologyWorker {
       }
     }
     const { txResources, primaryResources } = await this.collectSuppliedResources({ parameter: allParams });
+    this.refuseResent(cacheId, txResources);
     const pool = txResources.concat(primaryResources);
     if (pool.length > 0) {
       this.addToClientCache(cacheId, pool);

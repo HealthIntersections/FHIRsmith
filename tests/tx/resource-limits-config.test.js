@@ -16,6 +16,7 @@ const DEFAULTS = {
   cacheMaxConcepts: ResourceCache.MAX_CONCEPTS_PER_CACHE,
   cacheMaxConceptsLoggedIn: ResourceCache.MAX_CONCEPTS_PER_CACHE,
   cacheMaxTotalConcepts: ResourceCache.MAX_TOTAL_CONCEPTS,
+  cacheResendMaxConcepts: ResourceCache.MAX_RESEND_CONCEPTS,
   usageTrackerMaxCodes: ConceptUsageTracker.MAX_CODES,
   usageTrackerMaxCodeLength: ConceptUsageTracker.MAX_CODE_LENGTH,
   languageTagCacheSize: LanguageDefinitions.MAX_PARSED,
@@ -27,13 +28,13 @@ describe('TXModule.resourceLimits', () => {
     expect(TXModule.resourceLimits({})).toEqual(DEFAULTS);
     expect(TXModule.resourceLimits({ cacheMaxConcepts: null, languageTagCacheSize: undefined })).toEqual(DEFAULTS);
     expect(DEFAULTS).toEqual({ cacheMaxConcepts: 250000, cacheMaxConceptsLoggedIn: 250000, cacheMaxTotalConcepts: 1000000,
-      usageTrackerMaxCodes: 1000000, usageTrackerMaxCodeLength: 100, languageTagCacheSize: 1000, filterMemoMaxConcepts: 10000000 });
+      cacheResendMaxConcepts: 20000, usageTrackerMaxCodes: 1000000, usageTrackerMaxCodeLength: 100, languageTagCacheSize: 1000, filterMemoMaxConcepts: 10000000 });
   });
 
   test('set values are used; 0 = no limit; anything not a number = the default', () => {
     expect(TXModule.resourceLimits({ cacheMaxConcepts: 7, cacheMaxTotalConcepts: 0, usageTrackerMaxCodes: '3',
       usageTrackerMaxCodeLength: 'lots', languageTagCacheSize: -1, filterMemoMaxConcepts: 0 })).toEqual({ cacheMaxConcepts: 7,
-      cacheMaxConceptsLoggedIn: 7, cacheMaxTotalConcepts: Infinity, usageTrackerMaxCodes: 3, usageTrackerMaxCodeLength: 100, languageTagCacheSize: 1000,
+      cacheMaxConceptsLoggedIn: 7, cacheMaxTotalConcepts: Infinity, cacheResendMaxConcepts: 20000, usageTrackerMaxCodes: 3, usageTrackerMaxCodeLength: 100, languageTagCacheSize: 1000,
       filterMemoMaxConcepts: Infinity });
   });
 
@@ -75,6 +76,7 @@ describe('the tx module applies the configured limits, and logs them', () => {
     const cache = tx.endpoints[0].resourceCache;
     expect(cache.maxConceptsPerCache).toBe(7);
     expect(cache.maxTotalConcepts).toBe(Infinity);
+    expect(cache.maxResendConcepts).toBe(20000);
     expect(tx.usageTracker.maxCodes).toBe(3);
     expect(tx.usageTracker.maxCodeLength).toBe(Infinity);
     expect(tx.languages.maxParsed).toBe(5);
@@ -82,7 +84,7 @@ describe('the tx module applies the configured limits, and logs them', () => {
 
   test('one startup line gives them all', () => {
     expect(logged.filter(m => m.includes('Limits: '))).toEqual([expect.stringContaining(
-      'Limits: operationTimeLimit=20s, cacheTimeout=30min, cacheMaxConcepts=7, cacheMaxConceptsLoggedIn=7, cacheMaxTotalConcepts=unlimited, ' +
+      'Limits: operationTimeLimit=20s, cacheTimeout=30min, cacheMaxConcepts=7, cacheMaxConceptsLoggedIn=7, cacheMaxTotalConcepts=unlimited, cacheResendMaxConcepts=20000, ' +
       'usageTrackerMaxCodes=3, usageTrackerMaxCodeLength=unlimited, languageTagCacheSize=5')]);
   });
 });

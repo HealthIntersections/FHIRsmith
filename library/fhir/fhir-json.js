@@ -164,22 +164,13 @@ function copyNotes(from, to) {
 }
 
 /**
- * The properties that are in an object more than once: [{ path, name, offset }], path as
- * "entry[2].resource" (empty for the top), offset where the second (or later) name starts in
- * the text. The text must be JSON (else: what it found before the problem); anything but a
- * string or Buffer has none.
- * @param {string|Buffer} text
- * @returns {Array<{path: string, name: string, offset: number}>}
+ * A scan of some JSON text for the properties that are in an object more than once, which can
+ * be run to the end at once (findDuplicates) or a piece at a time (findDuplicatesAsync).
+ * scan(limit) goes on from where it was to about offset limit (it finishes the string it is in)
+ * and says whether it has got to the end; out is what it has found so far.
+ * @param {string} s
  */
-function findDuplicates(text) {
-  // only text is scanned (a Buffer as UTF-8): its length is the text's, not a value someone sent
-  if (Buffer.isBuffer(text)) {
-    text = text.toString('utf8');
-  }
-  if (typeof text !== 'string') {
-    return [];
-  }
-  const s = text;
+function duplicateScanner(s) {
   const out = [];
   // a stack of containers: { keys: Set (objects) | null (arrays), parent, step (how it is
   // reached from its parent: a name, or an index), index (arrays: the item now) }. The path is
@@ -200,64 +191,121 @@ function findDuplicates(text) {
     }
     return out;
   };
-  while (i < n) {
-    const c = s.charCodeAt(i);
-    if (c === 34) {
-      // a string: a name (in an object, before a colon) or a value
-      let j = i + 1;
-      let raw = false;
-      while (j < n) {
-        const d = s.charCodeAt(j);
-        if (d === 92) {
-          raw = true;
-          j += 2;
-        } else if (d === 34) {
-          break;
-        } else {
-          j++;
-        }
-      }
-      const top = stack[stack.length - 1];
-      let k = j + 1;
-      while (k < n && (s.charCodeAt(k) === 32 || s.charCodeAt(k) === 9 || s.charCodeAt(k) === 10 || s.charCodeAt(k) === 13)) {
-        k++;
-      }
-      if (top && top.keys && s.charCodeAt(k) === 58) {
-        let name = s.substring(i + 1, j);
-        if (raw) {
-          try {
-            name = JSON.parse(s.substring(i, j + 1));
-          } catch (e) {
-            // left as written
+  const scan = (limit) => {
+    const end = Math.min(n, limit);
+    while (i < end) {
+      const c = s.charCodeAt(i);
+      if (c === 34) {
+        // a string: a name (in an object, before a colon) or a value
+        let j = i + 1;
+        let raw = false;
+        while (j < n) {
+          const d = s.charCodeAt(j);
+          if (d === 92) {
+            raw = true;
+            j += 2;
+          } else if (d === 34) {
+            break;
+          } else {
+            j++;
           }
         }
-        if (top.keys.has(name)) {
-          out.push({ path: pathOf(top), name, offset: i });
+        const top = stack[stack.length - 1];
+        let k = j + 1;
+        while (k < n && (s.charCodeAt(k) === 32 || s.charCodeAt(k) === 9 || s.charCodeAt(k) === 10 || s.charCodeAt(k) === 13)) {
+          k++;
         }
-        top.keys.add(name);
-        pendingName = name;
-        i = k + 1;
-        continue;
+        if (top && top.keys && s.charCodeAt(k) === 58) {
+          let name = s.substring(i + 1, j);
+          if (raw) {
+            try {
+              name = JSON.parse(s.substring(i, j + 1));
+            } catch (e) {
+              // left as written
+            }
+          }
+          if (top.keys.has(name)) {
+            out.push({ path: pathOf(top), name, offset: i });
+          }
+          top.keys.add(name);
+          pendingName = name;
+          i = k + 1;
+          continue;
+        }
+        i = j + 1;
+      } else if (c === 123 || c === 91) {
+        const top = stack[stack.length - 1];
+        stack.push({ keys: c === 123 ? new Set() : null, parent: top || null, step: top ? (top.keys ? pendingName : top.index) : null, index: 0 });
+        i++;
+      } else if (c === 125 || c === 93) {
+        stack.pop();
+        i++;
+      } else if (c === 44) {
+        const top = stack[stack.length - 1];
+        if (top && !top.keys) {
+          top.index++;
+        }
+        i++;
+      } else {
+        i++;
       }
-      i = j + 1;
-    } else if (c === 123 || c === 91) {
-      const top = stack[stack.length - 1];
-      stack.push({ keys: c === 123 ? new Set() : null, parent: top || null, step: top ? (top.keys ? pendingName : top.index) : null, index: 0 });
-      i++;
-    } else if (c === 125 || c === 93) {
-      stack.pop();
-      i++;
-    } else if (c === 44) {
-      const top = stack[stack.length - 1];
-      if (top && !top.keys) {
-        top.index++;
-      }
-      i++;
-    } else {
-      i++;
     }
-  }
-  return out;
+    return i >= n;
+  };
+  return { scan, out };
 }
 
-module.exports = { parse, reviver, stringify, clone, copyNotes, writtenAs, remember, findDuplicates };
+/** only text is scanned (a Buffer as UTF-8): its length is the text's, not a value someone sent */
+function scanText(text) {
+  if (Buffer.isBuffer(text)) {
+    return text.toString('utf8');
+  }
+  return typeof text === 'string' ? text : null;
+}
+
+/**
+ * The properties that are in an object more than once: [{ path, name, offset }], path as
+ * "entry[2].resource" (empty for the top), offset where the second (or later) name starts in
+ * the text. The text must be JSON (else: what it found before the problem); anything but a
+ * string or Buffer has none.
+ * @param {string|Buffer} text
+ * @returns {Array<{path: string, name: string, offset: number}>}
+ */
+function findDuplicates(text) {
+  const s = scanText(text);
+  if (s === null) {
+    return [];
+  }
+  const scanner = duplicateScanner(s);
+  scanner.scan(Infinity);
+  return scanner.out;
+}
+
+// how much of the text findDuplicatesAsync scans before it lets other work run (characters)
+const DUPLICATE_SCAN_CHUNK = 1024 * 1024;
+
+/**
+ * findDuplicates, a piece (DUPLICATE_SCAN_CHUNK characters) at a time, letting other work run
+ * between the pieces: a 40 MB body (tx.fhir.org, 2026-11: tx-resource uploads and inline value
+ * sets) took a second or more to scan, with nothing else running
+ * @param {string|Buffer} text
+ * @param {Function} [pause] - awaited between the pieces (default: setImmediate)
+ * @returns {Promise<Array<{path: string, name: string, offset: number}>>}
+ */
+async function findDuplicatesAsync(text, pause = defaultPause) {
+  const s = scanText(text);
+  if (s === null) {
+    return [];
+  }
+  const scanner = duplicateScanner(s);
+  for (let limit = module.exports.DUPLICATE_SCAN_CHUNK; !scanner.scan(limit); limit += module.exports.DUPLICATE_SCAN_CHUNK) {
+    await pause();
+  }
+  return scanner.out;
+}
+
+function defaultPause() {
+  return new Promise(resolve => setImmediate(resolve));
+}
+
+module.exports = { parse, reviver, stringify, clone, copyNotes, writtenAs, remember, findDuplicates, findDuplicatesAsync, DUPLICATE_SCAN_CHUNK };

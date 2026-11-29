@@ -775,6 +775,16 @@ class SqliteResourceCache extends ResourceCache {
     }
   }
 
+  /** As ResourceCache.heldConcepts: what the cache holds of resource (by type, url and version) */
+  heldConcepts(cacheId, resource) {
+    if (!resource) {
+      return null;
+    }
+    this._assertGeneration(cacheId);
+    const held = this.q.resourceHash.get(this.scope, cacheId, this._resourceKey(resource));
+    return held ? (held.concepts || 0) : null;
+  }
+
   add(cacheId, resources) {
     this._assertGeneration(cacheId);
     if (!resources || resources.length === 0) return;

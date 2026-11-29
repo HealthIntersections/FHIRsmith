@@ -333,6 +333,7 @@ const MODULES = {
     cacheMaxConcepts: count(),
     cacheMaxTotalConcepts: count(),
     cacheMaxConceptsLoggedIn: count(),
+    cacheResendMaxConcepts: count(),
     usageTrackerMaxCodes: count(),
     usageTrackerMaxCodeLength: count(),
     languageTagCacheSize: count(),

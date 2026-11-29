@@ -34,26 +34,8 @@ function lineAndColumn(s, offset) {
   return [line, offset - start + 1];
 }
 
-/**
- * The issues for the duplicate properties in some JSON: [] when there are none.
- * @param {string|Buffer} text - the body as it came
- * @param {Object} [options]
- * @param {string} [options.acceptLanguage] - the request's Accept-Language header
- * @param {string} [options.resourceType] - the body's resourceType, to start the expressions
- * @returns {Object[]} OperationOutcome.issue
- */
-function duplicateIssues(text, options = {}) {
-  if (Buffer.isBuffer(text)) {
-    text = text.toString('utf8');
-  }
-  if (typeof text !== 'string') {
-    return [];
-  }
-  const s = text;
-  const dups = fhirJson.findDuplicates(s);
-  if (!dups.length) {
-    return dups;
-  }
+/** The issues for what findDuplicates found in s */
+function issuesFor(s, dups, options) {
   const root = typeof options.resourceType === 'string' && options.resourceType ? options.resourceType : '';
   return dups.map(d => {
     const [line, col] = lineAndColumn(s, d.offset);
@@ -72,6 +54,45 @@ function duplicateIssues(text, options = {}) {
   });
 }
 
+function asText(text) {
+  if (Buffer.isBuffer(text)) {
+    return text.toString('utf8');
+  }
+  return typeof text === 'string' ? text : null;
+}
+
+/**
+ * The issues for the duplicate properties in some JSON: [] when there are none.
+ * @param {string|Buffer} text - the body as it came
+ * @param {Object} [options]
+ * @param {string} [options.acceptLanguage] - the request's Accept-Language header
+ * @param {string} [options.resourceType] - the body's resourceType, to start the expressions
+ * @returns {Object[]} OperationOutcome.issue
+ */
+function duplicateIssues(text, options = {}) {
+  const s = asText(text);
+  if (s === null) {
+    return [];
+  }
+  const dups = fhirJson.findDuplicates(s);
+  return dups.length ? issuesFor(s, dups, options) : dups;
+}
+
+/**
+ * duplicateIssues, letting other work run while a big body is scanned (findDuplicatesAsync)
+ * @param {string|Buffer} text
+ * @param {Object} [options] - as duplicateIssues
+ * @returns {Promise<Object[]>}
+ */
+async function duplicateIssuesAsync(text, options = {}) {
+  const s = asText(text);
+  if (s === null) {
+    return [];
+  }
+  const dups = await fhirJson.findDuplicatesAsync(s);
+  return dups.length ? issuesFor(s, dups, options) : dups;
+}
+
 /**
  * An OperationOutcome for the duplicate properties in some JSON, or null when there are none.
  * @param {string|Buffer} text
@@ -82,4 +103,10 @@ function duplicatesOutcome(text, options) {
   return issue.length ? { resourceType: 'OperationOutcome', issue } : null;
 }
 
-module.exports = { duplicateIssues, duplicatesOutcome, MESSAGE_ID };
+/** duplicatesOutcome, letting other work run while a big body is scanned */
+async function duplicatesOutcomeAsync(text, options) {
+  const issue = await duplicateIssuesAsync(text, options);
+  return issue.length ? { resourceType: 'OperationOutcome', issue } : null;
+}
+
+module.exports = { duplicateIssues, duplicatesOutcome, duplicateIssuesAsync, duplicatesOutcomeAsync, MESSAGE_ID };

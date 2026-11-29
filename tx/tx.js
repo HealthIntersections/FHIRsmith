@@ -27,7 +27,7 @@ const { Library } = require('./library');
 const { OperationContext, ResourceCache, ExpansionCache, ExpansionCacheBudget, debugLog} = require('./operation-context');
 const { LanguageDefinitions } = require('../library/i18n/languages');
 const { I18nSupport } = require('../library/i18n/i18nsupport');
-const { duplicatesOutcome } = require('../library/fhir/json-duplicates');
+const { duplicatesOutcomeAsync } = require('../library/fhir/json-duplicates');
 const { CodeSystemXML } = require('./xml/codesystem-xml');
 const { FhirXmlBase } = require('./xml/xml-base');
 const { XmlFragmentCache } = require('./xml/xml-fragment-cache');
@@ -340,6 +340,7 @@ class TXModule {
       // a client logged in (an API token) may have a bigger cache; never a smaller one
       cacheMaxConceptsLoggedIn: Math.max(cacheMaxConcepts, limit('cacheMaxConceptsLoggedIn', cacheMaxConcepts === Infinity ? 0 : cacheMaxConcepts)),
       cacheMaxTotalConcepts: limit('cacheMaxTotalConcepts', ResourceCache.MAX_TOTAL_CONCEPTS),
+      cacheResendMaxConcepts: limit('cacheResendMaxConcepts', ResourceCache.MAX_RESEND_CONCEPTS),
       usageTrackerMaxCodes: limit('usageTrackerMaxCodes', ConceptUsageTracker.MAX_CODES),
       usageTrackerMaxCodeLength: limit('usageTrackerMaxCodeLength', ConceptUsageTracker.MAX_CODE_LENGTH),
       languageTagCacheSize: limit('languageTagCacheSize', LanguageDefinitions.MAX_PARSED),
@@ -697,6 +698,7 @@ class TXModule {
     endpointInfo.resourceCache.setIdleTimeout(cacheTimeoutMs);
     endpointInfo.resourceCache.setInstanceCode(this.config.instanceCode);
     endpointInfo.resourceCache.setLimits(this.limits.cacheMaxConcepts, this.limits.cacheMaxTotalConcepts);
+    endpointInfo.resourceCache.setResendLimit(this.limits.cacheResendMaxConcepts);
     if (this.stats) {
       this.stats.addTask("Client Cache", "5 min");
     }
@@ -940,6 +942,17 @@ class TXModule {
     // Handle body that may already be read as a Buffer by app-level middleware
     router.use((req, res, next) => {
       const contentType = req.get('Content-Type') || '';
+      // the body as R5, then on
+      const finish = () => {
+        try {
+          if (req.body) {
+            req.body = convertResourceToR5(req.body, req.txEndpoint.fhirVersion);
+          }
+        } catch (e) {
+          return next(e);
+        }
+        next();
+      };
 
       // The body was bigger than the server accepts (server.maxBodyMB; see below)
       if (req.bodyTooLarge) {
@@ -974,15 +987,14 @@ class TXModule {
         }
 
         // a property more than once in an object is refused: parsing kept only the last, so
-        // the request isn't the one that was sent (library/fhir/json-duplicates)
+        // the request isn't the one that was sent (library/fhir/json-duplicates). Scanned a
+        // piece at a time, letting other requests run: a 40 MB body took a second or more
         if (text) {
-          const duplicates = duplicatesOutcome(text, {
+          duplicatesOutcomeAsync(text, {
             acceptLanguage: req.get('Accept-Language'),
             resourceType: req.body && typeof req.body === 'object' ? req.body.resourceType : undefined
-          });
-          if (duplicates) {
-            return res.status(400).json(duplicates);
-          }
+          }).then(duplicates => (duplicates ? res.status(400).json(duplicates) : finish()), next);
+          return;
         }
 
       } else if (contentType.includes('application/xml') ||
@@ -1013,10 +1025,7 @@ class TXModule {
         return res.status(415).json(buildOperationOutcome('error', 'invalid', message));
       }
 
-      if (req.body) {
-        req.body = convertResourceToR5(req.body, req.txEndpoint.fhirVersion);
-      }
-      next();
+      finish();
     });
 
     app.use(express.urlencoded({ extended: true }));
