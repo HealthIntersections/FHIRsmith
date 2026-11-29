@@ -5,6 +5,16 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.11] - 2026-11-29
+
+### Fixed
+
+- fix .npmIgnore so that install doesn't fail
+
+### Tx Conformance Statement
+
+FHIRsmith v1.0.10 passed all 5788 HL7 terminology service tests (modes tx.fhir.org+omop+general+snomed+mimetypes+icd-11+icf+closure+loinc, tests v1.11.1-snapshot, runner v7.0.8)
+
 ## [1.0.10] - 2026-11-29
 
 ### Security
