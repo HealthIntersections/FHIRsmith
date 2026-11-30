@@ -138,6 +138,8 @@ class ResourceCache {
     // Most concepts a resource the cache holds may have for a client to send it again (as a
     // tx-resource, for the same cache): cacheResendMaxConcepts. Infinity = any
     this.maxResendConcepts = ResourceCache.MAX_RESEND_CONCEPTS;
+    // whether that also applies to the operation's own valueSet or codeSystem: cacheResendPrimary
+    this.resendCheckPrimary = false;
   }
 
   // Defaults for cacheMaxConcepts and cacheMaxTotalConcepts. 250,000 is about 10x the
@@ -161,11 +163,13 @@ class ResourceCache {
   }
 
   /**
-   * Set cacheResendMaxConcepts (see the constructor). Infinity = no limit
+   * Set cacheResendMaxConcepts and cacheResendPrimary (see the constructor). Infinity = no limit
    * @param {number} n
+   * @param {boolean} [checkPrimary=false]
    */
-  setResendLimit(n) {
+  setResendLimit(n, checkPrimary = false) {
     this.maxResendConcepts = n;
+    this.resendCheckPrimary = !!checkPrimary;
   }
 
   /**

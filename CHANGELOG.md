@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - 
-- tx: a client with a cache (cache-id) that sends a `tx-resource` the cache already has (the same type, url and version), when the copy held has more than `cacheResendMaxConcepts` concepts (default 20000; 0 = no limit), is refused: 422 too-costly, message id `CACHE_RESOURCE_RESENT`, and the cache is kept. A client that keeps track of what it has sent (fhir-core does) never needs to; one that doesn't was sending the same 12-40 MB with request after request. The operation's own `valueSet` or `codeSystem` isn't checked (fhir-core sends the value set of an `$expand` every time)
+- tx: a client with a cache (cache-id) that sends a `tx-resource` the cache already has (the same type, url and version), when the copy held has more than `cacheResendMaxConcepts` concepts (default 20000; 0 = no limit), is refused: 422 too-costly, message id `CACHE_RESOURCE_RESENT`, and the cache is kept. A client that keeps track of what it has sent (fhir-core does) never needs to; one that doesn't was sending the same 12-40 MB with request after request. With `cacheResendPrimary` (default false), the operation's own `valueSet` or `codeSystem` is checked too: fhir-core before 7.0.9 sends the value set of an `$expand` every time; from 7.0.9 it names it by url once the cache has it
 
 ### Changed
 

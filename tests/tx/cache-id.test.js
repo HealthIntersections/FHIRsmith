@@ -313,14 +313,14 @@ describe('cache-id protocol (integration)', () => {
 
     // tx.fhir.org, 2026-11: clients sending the same 12-40 MB again and again
     describe('a tx-resource the cache already has, sent again (cacheResendMaxConcepts)', () => {
-      const withLimit = async (n, fn) => {
+      const withLimit = async (n, fn, checkPrimary = false) => {
         const cache = getTxModule().endpoints.find(e => e.path === '/tx/r5').resourceCache;
-        const saved = cache.maxResendConcepts;
+        const saved = [cache.maxResendConcepts, cache.resendCheckPrimary];
         try {
-          cache.setResendLimit(n);
+          cache.setResendLimit(n, checkPrimary);
           await fn(cache);
         } finally {
-          cache.setResendLimit(saved);
+          cache.setResendLimit(...saved);
         }
       };
       const send = (cid, cs) => post(app, VALIDATE, [
@@ -363,18 +363,34 @@ describe('cache-id protocol (integration)', () => {
         });
       }));
 
-      test('the operation\'s own value set isn\'t checked (fhir-core sends an $expand\'s every time)', () => withLimit(0.5, async () => {
-        const cid = await startCache(app);
+      // the operation's own value set, sent twice (a tx-resource that changes each time, so that isn't what's refused)
+      const sendOwnTwice = async (cid) => {
+        const out = [];
         for (let i = 0; i < 2; i++) {
-          const r = await post(app, VALIDATE, [
+          out.push(await post(app, VALIDATE, [
             cacheIdParam(cid, 'valueId'),
             { name: 'valueSet', resource: { ...colorsVS, compose: { include: [{ system: colorsCS.url, concept: [{ code: 'red' }] }] } } },
             { name: 'tx-resource', resource: i === 0 ? colorsCS : { ...colorsCS, url: colorsCS.url + '-other', version: '2' } },
             { name: 'coding', valueCoding: { system: colorsCS.url, code: 'red' } }
-          ]);
-          expect(r.status).toBe(200);
+          ]));
         }
+        return out;
+      };
+
+      test('the operation\'s own value set isn\'t checked by default (fhir-core before 7.0.9 sends an $expand\'s every time)', () => withLimit(0.5, async () => {
+        const [first, second] = await sendOwnTwice(await startCache(app));
+        expect(first.status).toBe(200);
+        expect(second.status).toBe(200);
       }));
+
+      test('with cacheResendPrimary, it is', () => withLimit(0.5, async () => {
+        const cid = await startCache(app);
+        const [first, second] = await sendOwnTwice(cid);
+        expect(first.status).toBe(200);
+        expect(second.status).toBe(422);
+        expect(second.body.issue[0].extension[0].valueString).toBe('CACHE_RESOURCE_RESENT');
+        expect(second.body.issue[0].details.text).toContain(`already has ValueSet/${colorsVS.url}|1.0.0, which holds 1 concepts`);
+      }, true));
 
       test('a $batch-validate-code that sends it again is refused too', () => withLimit(2, async () => {
         const cid = await startCache(app);

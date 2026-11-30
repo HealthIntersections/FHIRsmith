@@ -65,7 +65,7 @@ describe('the tx module applies the configured limits, and logs them', () => {
       librarySource: path.join(__dirname, 'fixtures', 'test-library.yaml'),
       endpoints: [{ path: '/tx/r5', fhirVersion: '5.0', context: null }],
       cacheMaxConcepts: 7, cacheMaxTotalConcepts: 0,
-      usageTrackerMaxCodes: 3, usageTrackerMaxCodeLength: 0, languageTagCacheSize: 5
+      usageTrackerMaxCodes: 3, usageTrackerMaxCodeLength: 0, languageTagCacheSize: 5, cacheResendPrimary: true
     }, express());
     logged = spy.mock.calls.map(c => String(c[1]));
     spy.mockRestore();
@@ -77,6 +77,7 @@ describe('the tx module applies the configured limits, and logs them', () => {
     expect(cache.maxConceptsPerCache).toBe(7);
     expect(cache.maxTotalConcepts).toBe(Infinity);
     expect(cache.maxResendConcepts).toBe(20000);
+    expect(cache.resendCheckPrimary).toBe(true);
     expect(tx.usageTracker.maxCodes).toBe(3);
     expect(tx.usageTracker.maxCodeLength).toBe(Infinity);
     expect(tx.languages.maxParsed).toBe(5);

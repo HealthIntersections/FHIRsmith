@@ -698,7 +698,7 @@ class TXModule {
     endpointInfo.resourceCache.setIdleTimeout(cacheTimeoutMs);
     endpointInfo.resourceCache.setInstanceCode(this.config.instanceCode);
     endpointInfo.resourceCache.setLimits(this.limits.cacheMaxConcepts, this.limits.cacheMaxTotalConcepts);
-    endpointInfo.resourceCache.setResendLimit(this.limits.cacheResendMaxConcepts);
+    endpointInfo.resourceCache.setResendLimit(this.limits.cacheResendMaxConcepts, this.config.cacheResendPrimary === true);
     if (this.stats) {
       this.stats.addTask("Client Cache", "5 min");
     }
@@ -993,7 +993,10 @@ class TXModule {
           duplicatesOutcomeAsync(text, {
             acceptLanguage: req.get('Accept-Language'),
             resourceType: req.body && typeof req.body === 'object' ? req.body.resourceType : undefined
-          }).then(duplicates => (duplicates ? res.status(400).json(duplicates) : finish()), next);
+          })
+            .then(duplicates => (duplicates ? res.status(400).json(duplicates) : finish()))
+            // (a failure in the scan, or in sending the answer)
+            .catch(e => next(e));
           return;
         }
 

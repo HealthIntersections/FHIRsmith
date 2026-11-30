@@ -830,7 +830,7 @@ class TerminologyWorker {
       // fixed at what it was created with: resources supplied now are still used
       // for this request (via additionalResources below) but are NOT added to the
       // shared cache, so a sealed cache never grows.
-      this.refuseResent(cacheId, txResources);
+      this.refuseResent(cacheId, txResources, primaryResources);
       if (!this.opContext.resourceCache.isSealed(cacheId)) {
         const toCache = txResources.concat(primaryResources);
         if (toCache.length > 0) {
@@ -855,18 +855,21 @@ class TerminologyWorker {
    * and version), when the one held has more than cacheResendMaxConcepts concepts, is refused
    * (422 too-costly, CACHE_RESOURCE_RESENT), and the cache is kept as it is: a client that keeps
    * track of what it has sent (fhir-core does) never sends a resource twice, and one that doesn't
-   * sent the same 12-40 MB again and again (tx.fhir.org, 2026-11). The primary valueSet or
-   * codeSystem isn't checked: fhir-core sends the value set of an $expand every time
+   * sent the same 12-40 MB again and again (tx.fhir.org, 2026-11). With cacheResendPrimary, the
+   * operation's own valueSet or codeSystem is checked too (the cache keeps those as well):
+   * fhir-core before 7.0.9 sends the value set of an $expand every time, so that is off by default
    * @param {string} cacheId
    * @param {Object[]} txResources - this request's tx-resources
+   * @param {Object[]} [primaryResources] - its valueSet or codeSystem, if it sends one
    */
-  refuseResent(cacheId, txResources) {
+  refuseResent(cacheId, txResources, primaryResources = []) {
     const cache = this.opContext.resourceCache;
     const max = cache.maxResendConcepts;
     if (!(max < Infinity)) {
       return;
     }
-    for (const resource of txResources) {
+    const checked = cache.resendCheckPrimary ? txResources.concat(primaryResources) : txResources;
+    for (const resource of checked) {
       const held = cache.heldConcepts(cacheId, resource);
       if (held !== null && held > max) {
         const what = `${resource.resourceType}/${resource.url || resource.id || ''}${resource.version ? '|' + resource.version : ''}`;

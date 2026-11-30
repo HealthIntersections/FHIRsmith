@@ -101,8 +101,12 @@ describe.each(STORES)('ResourceCache ($name store)', (store) => {
     test('the resend limit defaults, and can be set', () => {
       expect(cache.maxResendConcepts).toBe(ResourceCache.MAX_RESEND_CONCEPTS);
       expect(ResourceCache.MAX_RESEND_CONCEPTS).toBe(20000);
+      expect(cache.resendCheckPrimary).toBe(false);
       cache.setResendLimit(Infinity);
       expect(cache.maxResendConcepts).toBe(Infinity);
+      cache.setResendLimit(100, true);
+      expect(cache.maxResendConcepts).toBe(100);
+      expect(cache.resendCheckPrimary).toBe(true);
     });
   });
 
