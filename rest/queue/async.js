@@ -35,7 +35,7 @@
 
 const crypto = require('crypto');
 const os = require('os');
-const fhirJson = require('../../library/fhir-json');
+const fhirJson = require('../../library/fhir/fhir-json');
 const { FhirError, badRequest, notFound, operationOutcome } = require('../library/errors');
 const { DatabaseJobFiles } = require('./files');
 const format = require('../format');

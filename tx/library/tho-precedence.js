@@ -7,7 +7,7 @@
 // version (url|5.0.0) means, so it stays available to that reference, and only to it.
 //
 
-const { VersionUtilities } = require('../../library/version-utilities');
+const { VersionUtilities } = require('../../library/fhir/version-utilities');
 
 /**
  * Whether a package provider should keep a map key for a resource that THO also provides.

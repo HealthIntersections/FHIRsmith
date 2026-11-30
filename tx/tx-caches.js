@@ -17,8 +17,8 @@ const { SupplementTextIndex } = require('./library/supplement-text-index');
 const { libraryFilterMemos } = require('./library/filter-memo');
 const { hasMemoryTextIndex, dropMemoryTextIndex } = require('./cs/cs-cs');
 const { ResourceCache } = require('./operation-context');
-const regexUtilities = require('../library/regex-utilities');
-const memoryGuard = require('../library/memory-guard');
+const regexUtilities = require('../library/utils/regex-utilities');
+const memoryGuard = require('../library/monitor/memory-guard');
 
 const TEXT_INDEX_FILE = path.join('text-indexes', 'text-indexes.db');
 
@@ -379,10 +379,10 @@ function processTables(report) {
 /**
  * The content of the caches page
  * @param {Object} opts
- * @param {Object} opts.answer - library/cluster-caches.js ask(): {cluster, note, results: [{code, name, role,
+ * @param {Object} opts.answer - library/cluster/cluster-caches.js ask(): {cluster, note, results: [{code, name, role,
  *   result: TXModule.localCaches(), or error}]}
  * @param {string|null} opts.message - the outcome of an action, in words (or null)
- * @param {boolean} opts.isAdmin - whether the request is from one of the server's administrators (library/auth)
+ * @param {boolean} opts.isAdmin - whether the request is from one of the server's administrators (library/security/auth)
  * @param {string} [opts.csrf] - the session's CSRF token, for the form
  * @param {string} [opts.loginUrl] - where to log in
  * @returns {string} HTML
@@ -475,7 +475,7 @@ function buildCachesPage({ answer, message, isAdmin, csrf = '', loginUrl = '/aut
 /**
  * The page of one cache's entries, in each process
  * @param {Object} opts
- * @param {Object} opts.answer - library/cluster-caches.js ask('list', id): each result {process, list}
+ * @param {Object} opts.answer - library/cluster/cluster-caches.js ask('list', id): each result {process, list}
  * @returns {string} HTML
  */
 function buildCacheListPage({ answer }) {

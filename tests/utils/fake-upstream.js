@@ -1,7 +1,7 @@
 // A stand-in for a server process, for tests/server/cluster-launcher.test.js:
 //   node fake-upstream.js <code> <port> [keepAliveTimeout ms] [hang | no-ready | fail-after:<ms>]
 // /health answers 200; /cluster-events lists the launcher's events it was sent; /cluster-status the
-// launcher's last status snapshot (library/cluster-status.js); anything else answers {code, url, xff, proto} as JSON, after
+// launcher's last status snapshot (library/cluster/cluster-status.js); anything else answers {code, url, xff, proto} as JSON, after
 // ?delay=<ms>, with ?status=<code> (503 with Retry-After), with the request body it read
 // (`body`), and ?bytes=<n> more. /r4/seen lists the requests it was sent. With `hang` (a
 // wedged process), nothing but /health is ever answered. Once listening it sends the launcher
@@ -9,7 +9,7 @@
 const http = require('http');
 const [code, port, keepAlive, hang] = process.argv.slice(2);
 let metrics = null;
-// what the launcher saw, as the master is sent it (library/cluster-events.js)
+// what the launcher saw, as the master is sent it (library/cluster/cluster-events.js)
 const clusterEvents = [];
 let clusterStatus = null;
 const startedAt = Date.now();

@@ -44,7 +44,7 @@ function all(dbPath, sql) {
 const indexes = async (dbPath) => (await all(dbPath, "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%'")).map(r => r.name);
 const journalMode = async (dbPath) => (await all(dbPath, 'PRAGMA journal_mode'))[0].journal_mode;
 const sha = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-// all(), not run(): a LOINC provider's db is the factory's connection pool (library/sqlite-pool.js),
+// all(), not run(): a LOINC provider's db is the factory's connection pool (library/sql/sqlite-pool.js),
 // which only has get() and all(); a write through all() is refused the same way
 const tryWrite = (db) => new Promise(resolve => db.all('CREATE TABLE write_test (x)', [], err => resolve(err ? err.code : null)));
 

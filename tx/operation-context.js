@@ -1,12 +1,12 @@
 const assert = require("assert");
 const inspector = require("inspector");
 const crypto = require("crypto");
-const {Languages} = require("../library/languages");
+const {Languages} = require("../library/i18n/languages");
 const {Issue} = require("./library/operation-outcome");
 const {CanonicalResource} = require("./library/canonical-resource");
-const Logger = require("../library/logger");
-const memoryGuard = require('../library/memory-guard');
-const { englishMessage } = require('../library/i18nsupport');
+const Logger = require("../library/server/logger");
+const memoryGuard = require('../library/monitor/memory-guard');
+const { englishMessage } = require('../library/i18n/i18nsupport');
 const { markFilters } = require('./library/filter-memo');
 
 // on a resource a client cache holds: the concepts of what providers remembered on its filters
@@ -135,6 +135,11 @@ class ResourceCache {
     // dropped to stay under it). Set from cacheMaxConcepts / cacheMaxTotalConcepts.
     this.maxConceptsPerCache = ResourceCache.MAX_CONCEPTS_PER_CACHE;
     this.maxTotalConcepts = ResourceCache.MAX_TOTAL_CONCEPTS;
+    // Most concepts a resource the cache holds may have for a client to send it again (as a
+    // tx-resource, for the same cache): cacheResendMaxConcepts. Infinity = any
+    this.maxResendConcepts = ResourceCache.MAX_RESEND_CONCEPTS;
+    // whether that also applies to the operation's own valueSet or codeSystem: cacheResendPrimary
+    this.resendCheckPrimary = false;
   }
 
   // Defaults for cacheMaxConcepts and cacheMaxTotalConcepts. 250,000 is about 10x the
@@ -142,6 +147,10 @@ class ResourceCache {
   // the total is 4 such full caches, about 250 MB of heap at about 250 bytes a concept.
   static MAX_CONCEPTS_PER_CACHE = 250000;
   static MAX_TOTAL_CONCEPTS = 1000000;
+  // Default for cacheResendMaxConcepts: a client that has a cache doesn't send what it holds
+  // again (fhir-core keeps a list of what it has sent), so sending a big one again is a client
+  // that isn't keeping track, and pays for it in uploads (tx.fhir.org, 2026-11: 12-40 MB bodies)
+  static MAX_RESEND_CONCEPTS = 20000;
 
   /**
    * Set the concept limits (see the constructor). Infinity = no limit.
@@ -151,6 +160,33 @@ class ResourceCache {
   setLimits(perCache, total) {
     this.maxConceptsPerCache = perCache;
     this.maxTotalConcepts = total;
+  }
+
+  /**
+   * Set cacheResendMaxConcepts and cacheResendPrimary (see the constructor). Infinity = no limit
+   * @param {number} n
+   * @param {boolean} [checkPrimary=false]
+   */
+  setResendLimit(n, checkPrimary = false) {
+    this.maxResendConcepts = n;
+    this.resendCheckPrimary = !!checkPrimary;
+  }
+
+  /**
+   * The concepts of the resource with the same type, url and version as resource that the cache
+   * cacheId holds (as the cache counts them), or null if it holds none
+   * @param {string} cacheId
+   * @param {Object} resource
+   * @returns {number|null}
+   */
+  heldConcepts(cacheId, resource) {
+    const entry = this.cache.get(cacheId);
+    if (!entry || !resource) {
+      return null;
+    }
+    const key = this._resourceKey(resource);
+    const held = entry.resources.find(r => r && this._resourceKey(r) === key);
+    return held ? this._conceptsOf(held) : null;
   }
 
   /**
@@ -1445,7 +1481,7 @@ class OperationContext {
       throw error;
     }
 
-    // Memory check (piggyback on same sample). Threshold and limit: library/memory-guard.js
+    // Memory check (piggyback on same sample). Threshold and limit: library/monitor/memory-guard.js
     const rss = memoryGuard.overAbortThreshold(place);
     if (rss) {
       const usedGB = memoryGuard.gb(rss);

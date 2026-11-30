@@ -48,7 +48,7 @@ const path = require('path');
 const { fork } = require('child_process');
 const Database = require('better-sqlite3');
 const r4 = require('fhirpath/fhir-context/r4');
-const { Runner, MemoryProvider, SqliteStorage, prepareView, ViewDefinitionError, defaultResourceKey } = require('../library/sql');
+const { Runner, MemoryProvider, SqliteStorage, prepareView, ViewDefinitionError, defaultResourceKey } = require('../library/fhir/sql-on-fhir');
 const { runRequest, quote } = require('./reports-query');
 
 const SOURCES = {

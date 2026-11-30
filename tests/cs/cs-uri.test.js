@@ -1,5 +1,5 @@
 const { UriServices } = require('../../tx/cs/cs-uri');
-const { Languages } = require('../../library/languages');
+const { Languages } = require('../../library/i18n/languages');
 const { CodeSystem } = require('../../tx/library/codesystem');
 const {OperationContext} = require("../../tx/operation-context");
 const {Designations} = require("../../tx/library/designations");

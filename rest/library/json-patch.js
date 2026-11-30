@@ -10,7 +10,7 @@
  * @module rest/library/json-patch
  */
 
-const fhirJson = require('../../library/fhir-json');
+const fhirJson = require('../../library/fhir/fhir-json');
 
 class PatchError extends Error {}
 
@@ -68,7 +68,7 @@ function getValue(doc, path) {
   return parent[last];
 }
 
-/** written: how a number value was written (library/fhir-json), to keep */
+/** written: how a number value was written (library/fhir/fhir-json), to keep */
 function add(doc, path, value, written) {
   const tokens = parsePointer(path);
   if (tokens.length === 0) {

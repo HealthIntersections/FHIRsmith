@@ -10,10 +10,10 @@ const fs = require('fs');
 const { SnomedServicesFactory } = require('../../tx/cs/cs-snomed');
 const { CodeSystem } = require('../../tx/library/codesystem');
 const { OperationContext } = require('../../tx/operation-context');
-const { LanguageDefinitions, Languages } = require('../../library/languages');
-const { I18nSupport } = require('../../library/i18nsupport');
+const { LanguageDefinitions, Languages } = require('../../library/i18n/languages');
+const { I18nSupport } = require('../../library/i18n/i18nsupport');
 const { SearchFilterText } = require('../../tx/library/designations');
-const folders = require('../../library/folder-setup');
+const folders = require('../../library/server/folder-setup');
 
 const testCachePath = folders.ensureFilePath('snomed-testing.cache');
 const committedCachePath = path.resolve(__dirname, '../../tx/data/snomed-testing.cache');

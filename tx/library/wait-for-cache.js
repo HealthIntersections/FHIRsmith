@@ -33,7 +33,7 @@ async function waitForCache(isReady, what, options = {}) {
     }
     if (!logged) {
       logged = true;
-      require('../../library/logger').getInstance().child({ module: 'tx' })
+      require('../../library/server/logger').getInstance().child({ module: 'tx' })
         .warn(`${what} is missing, incomplete or not yet migrated: waiting for the master to finish it`);
     }
     await new Promise(resolve => setTimeout(resolve, POLL_MS));

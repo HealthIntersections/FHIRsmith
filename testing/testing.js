@@ -17,7 +17,7 @@
  *   GET    {base}/summary           latest result per test script x participant (HTML)
  *   GET    {base}/admin/links       names for known canonical URLs (users who can edit links)
  *
- * Users and logins are the server's (library/auth). The module's roles: "submit" (post
+ * Users and logins are the server's (library/security/auth). The module's roles: "submit" (post
  * reports, when requireToken is set), "edit-links" (the named links) and "delete-reports";
  * the server's administrators have them all. They are given on the server's users pages.
  *
@@ -32,12 +32,12 @@ const path = require('path');
 const crypto = require('crypto');
 const rateLimit = require('express-rate-limit');
 const escape = require('escape-html');
-const auth = require('../library/auth');
+const auth = require('../library/security/auth');
 
-const folders = require('../library/folder-setup');
-const htmlServer = require('../library/html-server');
-const { tokenConfigured } = require('../library/request-token');
-const { requireSameOrigin } = require('../library/same-origin');
+const folders = require('../library/server/folder-setup');
+const htmlServer = require('../library/html/html-server');
+const { tokenConfigured } = require('../library/security/request-token');
+const { requireSameOrigin } = require('../library/security/same-origin');
 const packageJson = require('../package.json');
 const { TestReportStore } = require('./store');
 const { parseSearch, dateRange, capabilitySearchParams } = require('./search');
@@ -134,7 +134,7 @@ class TestingModule {
   constructor(stats, log) {
     this.stats = stats;
     this.router = express.Router();
-    // routes that look up who is asking (library/auth) are rate limited, for requests that bring
+    // routes that look up who is asking (library/security/auth) are rate limited, for requests that bring
     // a login or a token (anonymous requests aren't counted)
     this.router.use(rateLimit(auth.credentialLimits()));
     this.store = null;
@@ -143,7 +143,7 @@ class TestingModule {
     if (log) {
       this.log = log;
     } else {
-      const Logger = require('../library/logger');
+      const Logger = require('../library/server/logger');
       this.log = Logger.getInstance().child({ module: 'testing' });
     }
   }
@@ -168,7 +168,7 @@ class TestingModule {
     this.requireToken = this.config.requireToken === true || tokenConfigured(this.config.token);
     for (const old of ['token', 'adminToken', 'adminPassword', 'sessionSecret']) {
       if (this.config[old]) {
-        this.log.warn(`Testing module: modules.testing.${old} is no longer used - users, roles and API tokens are the server's (library/auth)` +
+        this.log.warn(`Testing module: modules.testing.${old} is no longer used - users, roles and API tokens are the server's (library/security/auth)` +
           (old === 'token' ? '; posting needs an API token with the testing "submit" role (set requireToken: true)' : ''));
       }
     }
@@ -182,7 +182,7 @@ class TestingModule {
   }
 
   /**
-   * The login session and CSRF protection are the server's (library/auth). Neither is put on
+   * The login session and CSRF protection are the server's (library/security/auth). Neither is put on
    * the whole router: the FHIR API (POST and DELETE of TestReports) is authenticated by an API
    * token, not a cookie, so it needs neither and must not be made to carry a CSRF token. The
    * web pages get this.web; every form post gets sameOrigin + this.session + a form parser +
@@ -271,7 +271,7 @@ class TestingModule {
    * in the period, and how many are held.
    */
   dailyReport({since, now}) {
-    const {plural} = require('../library/daily-report');
+    const {plural} = require('../library/server/daily-report');
     const sentences = [];
     if (this.stats) {
       const counts = this.stats.countsSince(since, now);
@@ -341,7 +341,7 @@ class TestingModule {
 
   /**
    * Who the request's API token (or session) is, or null. The token is looked for where
-   * library/auth looks (Authorization: Bearer, Api-Key...), and in the configured tokenHeader
+   * library/security/auth looks (Authorization: Bearer, Api-Key...), and in the configured tokenHeader
    */
   async apiUser(req) {
     if (this.tokenHeader.toLowerCase() !== 'authorization' && !auth.presentsToken(req)) {
@@ -604,7 +604,7 @@ class TestingModule {
    * Who is logged in, with their rights as they are now (not as they were at login, so
    * taking a right away, or deleting the user, takes effect at once).
    */
-  /** Who is logged in (library/auth), with the module's rights */
+  /** Who is logged in (library/security/auth), with the module's rights */
   currentUser(req) {
     const p = auth.currentUser(req);
     if (!p) {

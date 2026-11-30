@@ -2,7 +2,7 @@ const path = require('path');
 const fs = require('fs');
 const tmp = require('tmp');
 
-const HtmlServer = require('../../library/html-server').constructor;
+const HtmlServer = require('../../library/html/html-server').constructor;
 
 describe('About box', () => {
   let htmlServer;

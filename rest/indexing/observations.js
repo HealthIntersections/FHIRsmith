@@ -31,7 +31,7 @@
  */
 
 const crypto = require('crypto');
-const { dateRange, periodRange } = require('../../library/fhir-search-values');
+const { dateRange, periodRange } = require('../../library/fhir/fhir-search-values');
 const { canonicalQuantity, parseReference, normalise, truncate, UCUM } = require('./values');
 
 const CATEGORY = 1;

@@ -1,12 +1,12 @@
 /**
- * library/cluster-counts.js: a tx-worker's request counts reach the master's statistics over
+ * library/cluster/cluster-counts.js: a tx-worker's request counts reach the master's statistics over
  * the launcher's IPC channels, each request once. The channels here are stand-ins for the
  * child's `process` and the launcher's child handle; tests/server/cluster-integration.test.js
  * runs the real thing.
  */
 const { EventEmitter } = require('events');
 const ServerStats = require('../../stats');
-const { connectCounts, PendingCounts, COUNTS } = require('../../library/cluster-counts');
+const { connectCounts, PendingCounts, COUNTS } = require('../../library/cluster/cluster-counts');
 
 // a child's end of the IPC channel: what it sends goes to `onSend`
 function channel(onSend) {

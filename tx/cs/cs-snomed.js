@@ -11,7 +11,7 @@ const {
 } = require('../sct/expressions');
 const {DesignationUse} = require("../library/designations");
 const {BaseCSServices} = require("./cs-base");
-const {formatDateMMDDYYYY} = require("../../library/utilities");
+const {formatDateMMDDYYYY} = require("../../library/utils/utilities");
 const {ConceptMap} = require("../library/conceptmap");
 const {ECLLexer, ECLParser, ECLNodeType, ECLTokenType, wildTermMatcher} = require("../sct/ecl");
 const {Issue} = require("../library/operation-outcome");
@@ -25,8 +25,8 @@ const {debugLog} = require("../operation-context");
 const {editionName, editionCode, SNOMED_LINKABLE_EDITIONS} = require("../sct/editions");
 const {SnomedTextIndex, SnomedTextIndexes, rankMatches} = require("../sct/text-index");
 const { TextQuery } = require("../library/text-match");
-const {Language} = require("../../library/languages");
-const regexUtilities = require("../../library/regex-utilities");
+const {Language} = require("../../library/i18n/languages");
+const regexUtilities = require("../../library/utils/regex-utilities");
 
 // Symbol key under which a resolved ECL filter analysis is memoised directly on
 // the ValueSet compose.include.filter element (`fc`). Symbol-keyed and defined

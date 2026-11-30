@@ -15,7 +15,7 @@ const {Parameters} = require("../library/parameters");
 const { Issue, OperationOutcome, buildOperationOutcome, outcomeFromError } = require('../library/operation-outcome');
 const {debugLog} = require("../operation-context");
 const {checkAddedParameters} = require("../library/parameter-check");
-const { Languages } = require("../../library/languages");
+const { Languages } = require("../../library/i18n/languages");
 
 class LookupWorker extends TerminologyWorker {
   /**

@@ -16,7 +16,7 @@
  */
 
 const { badRequest, notFound } = require('../library/errors');
-const { dateRange } = require('../../library/fhir-search-values');
+const { dateRange } = require('../../library/fhir/fhir-search-values');
 const { decode, OP_CREATE, OP_DELETE } = require('../store');
 const { param } = require('../request');
 

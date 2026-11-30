@@ -3,7 +3,7 @@
 // slow request's log line says what it asked
 const request = require('supertest');
 const { getTestApp, getTxModule, shutdownTestApp } = require('./setup');
-const Logger = require('../../library/logger');
+const Logger = require('../../library/server/logger');
 
 let app;
 const lines = [];

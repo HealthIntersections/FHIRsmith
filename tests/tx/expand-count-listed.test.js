@@ -12,7 +12,7 @@ const path = require('path');
 const express = require('express');
 const request = require('supertest');
 const TXModule = require('../../tx/tx');
-const folders = require('../../library/folder-setup');
+const folders = require('../../library/server/folder-setup');
 const { SnomedFileReader } = require('../../tx/sct/structures');
 const { ValueSetExpander } = require('../../tx/workers/expand');
 

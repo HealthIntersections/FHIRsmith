@@ -1,12 +1,12 @@
 const { CodeSystem}  = require("../library/codesystem");
 const { CodeSystemFactoryProvider, FilterExecutionContext, CodeSystemProvider }  = require( "./cs-api");
-const { VersionUtilities }  = require("../../library/version-utilities");
-const { Language }  = require ("../../library/languages");
-const { validateOptionalParameter, getValuePrimitive, validateArrayParameter} = require("../../library/utilities");
+const { VersionUtilities }  = require("../../library/fhir/version-utilities");
+const { Language }  = require ("../../library/i18n/languages");
+const { validateOptionalParameter, getValuePrimitive, validateArrayParameter} = require("../../library/utils/utilities");
 const {Issue} = require("../library/operation-outcome");
 const {Extensions} = require("../library/extensions");
 const {BaseCSServices} = require("./cs-base");
-const regexUtilities = require("../../library/regex-utilities");
+const regexUtilities = require("../../library/utils/regex-utilities");
 const { NameIndex } = require("../library/text-match");
 const { TextIndexStore } = require("../library/text-index-store");
 

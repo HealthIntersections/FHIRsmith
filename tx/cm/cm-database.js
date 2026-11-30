@@ -1,6 +1,6 @@
 const fs = require('fs').promises;
 const sqlite3 = require('sqlite3').verbose();
-const { VersionUtilities } = require('../../library/version-utilities');
+const { VersionUtilities } = require('../../library/fhir/version-utilities');
 const { ConceptMap } = require('../library/conceptmap');
 const { guarded } = require('../library/sqlite-utilities');
 // Key of the row written once the cache has been fully populated (see isComplete)
@@ -417,7 +417,7 @@ class ConceptMapDatabase {
                 conceptMap = new ConceptMap(JSON.parse(row.content));
               } catch (e) {
                 // one unacceptable concept map must not take the rest with it
-                require('../../library/logger').getInstance().child({ module: 'tx' })
+                require('../../library/server/logger').getInstance().child({ module: 'tx' })
                   .warn(`ConceptMap database: skipping ConceptMap ${row.url || row.id}: ${e.message}`);
                 this.cmCount--;
                 continue;

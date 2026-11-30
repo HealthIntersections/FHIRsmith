@@ -10,7 +10,7 @@ const express = require('express');
 const cors = require('cors');
 const request = require('supertest');
 const TXModule = require('../../tx/tx');
-const folders = require('../../library/folder-setup');
+const folders = require('../../library/server/folder-setup');
 const { SnomedFileReader } = require('../../tx/sct/structures');
 
 const SCT = 'http://snomed.info/sct';

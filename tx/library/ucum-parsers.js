@@ -10,7 +10,7 @@ const {
   BaseUnit, DefinedUnit, Prefix, Value, Term, Symbol, Factor, Canonical, CanonicalUnit,
   Registry
 } = require('./ucum-types.js');
-const regexUtilities = require("../../library/regex-utilities");
+const regexUtilities = require("../../library/utils/regex-utilities");
 
 // Lexer for tokenizing UCUM expressions (port of Lexer.java)
 class Lexer {

@@ -1,8 +1,8 @@
-const { CodeSystemProvider, FilterExecutionContext } = require('../../tx/cs/cs-api');
+const { CodeSystemProvider, FilterExecutionContext } = require('./cs-api');
 const assert = require('assert');
 const { CodeSystem } = require("../library/codesystem");
 const {CodeSystemFactoryProvider} = require("./cs-api");
-const regexUtilities = require("../../library/regex-utilities");
+const regexUtilities = require("../../library/utils/regex-utilities");
 const { Issue } = require('../library/operation-outcome');
 
 class CountryCodeConcept {

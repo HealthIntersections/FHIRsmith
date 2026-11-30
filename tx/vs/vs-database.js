@@ -1,11 +1,11 @@
 const fs = require('fs').promises;
 const crypto = require('crypto');
 const sqlite3 = require('sqlite3').verbose();
-const { VersionUtilities } = require('../../library/version-utilities');
+const { VersionUtilities } = require('../../library/fhir/version-utilities');
 const ValueSet = require("../library/valueset");
 const { guarded } = require('../library/sqlite-utilities');
 // the server log ({tx}), looked up when used (the database is opened by importers and tests too)
-const txLog = () => require('../../library/logger').getInstance().child({ module: 'tx' });
+const txLog = () => require('../../library/server/logger').getInstance().child({ module: 'tx' });
 
 // Settings key written once a package cache has been fully populated (see isComplete)
 const CACHE_COMPLETE_KEY = 'cache-complete';
@@ -998,7 +998,7 @@ class ValueSetDatabase {
     } catch (e) {
       // one unacceptable value set (e.g. one containing a CodeSystem, which the
       // server doesn't support) must not take the whole package's value sets with it
-      require('../../library/logger').getInstance().child({ module: 'tx' })
+      require('../../library/server/logger').getInstance().child({ module: 'tx' })
         .warn(`${source || 'ValueSet database'}: skipping ValueSet ${row.url || row.id}${row.version ? '|' + row.version : ''}: ${e.message}`);
       return null;
     }

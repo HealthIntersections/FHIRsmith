@@ -4,10 +4,10 @@ const fs = require('fs');
 const { SnomedServicesFactory, SnomedServices, SnomedProvider } = require('../../tx/cs/cs-snomed');
 const { SnomedTextIndex, filterTokens, tokenize } = require('../../tx/sct/text-index');
 const { OperationContext } = require('../../tx/operation-context');
-const { LanguageDefinitions } = require('../../library/languages');
-const { I18nSupport } = require('../../library/i18nsupport');
+const { LanguageDefinitions } = require('../../library/i18n/languages');
+const { I18nSupport } = require('../../library/i18n/i18nsupport');
 const { SearchFilterText } = require('../../tx/library/designations');
-const folders = require('../../library/folder-setup');
+const folders = require('../../library/server/folder-setup');
 
 // Same cache resolution as cs-snomed.test.js: the scratch copy if a run has
 // produced one, else the copy committed under tx/data.

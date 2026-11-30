@@ -5,9 +5,9 @@
 //
 
 /**
- * FHIR XML: the converter is shared with the tx module (library/fhir-xml.js).
+ * FHIR XML: the converter is shared with the tx module (library/fhir/fhir-xml.js).
  *
  * @module rest/xml
  */
 
-module.exports = require('../library/fhir-xml');
+module.exports = require('../library/fhir/fhir-xml');

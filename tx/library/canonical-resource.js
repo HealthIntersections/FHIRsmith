@@ -1,5 +1,5 @@
 const crypto = require("crypto");
-const {VersionUtilities, VersionPrecision} = require("../../library/version-utilities");
+const {VersionUtilities, VersionPrecision} = require("../../library/fhir/version-utilities");
 const {Issue} = require("./operation-outcome");
 const { runStepsAsync, jsonPieces } = require("./steps");
 

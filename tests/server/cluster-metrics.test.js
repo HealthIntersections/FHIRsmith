@@ -1,5 +1,5 @@
 const { EventEmitter } = require('events');
-const { ClusterMetrics, connectMetrics, graphData, externalSummary, METRIC, SNAPSHOT, HISTORY_MS, MAX_POINTS } = require('../../library/cluster-metrics');
+const { ClusterMetrics, connectMetrics, graphData, externalSummary, METRIC, SNAPSHOT, HISTORY_MS, MAX_POINTS } = require('../../library/cluster/cluster-metrics');
 
 const procs = [{ code:'m0', role:'master', servesTx:false }, { code:'tx1', role:'tx-worker', servesTx:true }];
 const now = 1800000000000;

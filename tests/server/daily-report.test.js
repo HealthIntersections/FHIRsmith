@@ -3,9 +3,9 @@ const os = require('os');
 const path = require('path');
 const Database = require('better-sqlite3');
 
-const DailyReport = require('../../library/daily-report');
-const { nextMidnight, localDate, formatSpan, describeSpan } = require('../../library/daily-report');
-const Mailer = require('../../library/mailer');
+const DailyReport = require('../../library/server/daily-report');
+const { nextMidnight, localDate, formatSpan, describeSpan } = require('../../library/server/daily-report');
+const Mailer = require('../../library/utils/mailer');
 const ServerStats = require('../../stats');
 
 const HOUR = 60 * 60 * 1000;

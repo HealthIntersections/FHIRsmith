@@ -1,7 +1,7 @@
 const path = require('path');
 const fs = require('fs');
 const Database = require('better-sqlite3');
-const folders = require('./library/folder-setup');
+const folders = require('./library/server/folder-setup');
 
 /**
  * Persistent storage for the server's request statistics (issue #255).
@@ -94,7 +94,7 @@ class StatsDatabase {
     this.touchRunStatement = this.db.prepare(`UPDATE server_runs SET last_seen = ? WHERE id = ?`);
 
     // Under the launcher (cluster.js): what it saw - processes exiting, being recycled and
-    // coming back, and what it answered itself. See library/cluster-events.js
+    // coming back, and what it answered itself. See library/cluster/cluster-events.js
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS cluster_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -223,7 +223,7 @@ class StatsDatabase {
   }
 
   /**
-   * Record what the launcher saw (rows as library/cluster-events.js validRow gives them).
+   * Record what the launcher saw (rows as library/cluster/cluster-events.js validRow gives them).
    */
   writeClusterEvents(rows) {
     if (this.db && rows && rows.length > 0) {

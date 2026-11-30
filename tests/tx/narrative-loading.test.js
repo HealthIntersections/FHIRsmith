@@ -1,4 +1,4 @@
-// Resources whose narrative has active content are not loaded (library/narrative-check.js),
+// Resources whose narrative has active content are not loaded (library/fhir/narrative-check.js),
 // and the Original Narrative tab won't show such a narrative if one gets through
 
 const fs = require('fs');
@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 const { Library } = require('../../tx/library');
 const { TxHtmlRenderer } = require('../../tx/tx-html');
-const Logger = require('../../library/logger');
+const Logger = require('../../library/server/logger');
 
 const div = (inner) => `<div xmlns="http://www.w3.org/1999/xhtml">${inner}</div>`;
 const GOOD = div('<p>A fine narrative, with <a href="http://example.org">a link</a></p>');

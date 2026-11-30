@@ -20,7 +20,7 @@ tx.fhir.org and npm.fhir.org stay open to anyone, but a few operations that cost
 | **XIG** (npm.fhir.org) | Any **filtered** list past its first page (any of `ver`, `auth`, `realm`, `type`, `rt`, `text`, `pkg`, `onlyUsed` with `offset` > 0), in HTML, JSON or CSV | Resource pages, the sitemap, the first page of every list, the unfiltered list's paging (`/xig?offset=N`, which robots.txt allows) |
 | **Package API** (npm registry, package downloads, feeds) | Nothing | Everything, as now |
 
-"Logged in" means `library/auth` finds a principal for the request: a session cookie (browser) or an API token (`Authorization: Bearer fhs_...`, or `Api-Key` / `X-API-Key`). Any account will do: no role is needed. Anyone can get an account with GitHub or Google.
+"Logged in" means `library/security/auth` finds a principal for the request: a session cookie (browser) or an API token (`Authorization: Bearer fhs_...`, or `Api-Key` / `X-API-Key`). Any account will do: no role is needed. Anyone can get an account with GitHub or Google.
 
 ## How it looks to users
 
@@ -29,7 +29,7 @@ The user experience matters as much as the limit. Someone who meets the limit sh
 ### People in a browser
 
 - **The links say so before you click.** For someone not logged in, the links that would cross the line are drawn as *Log in to see more* (with a small lock), linking to the login page with a return address: the *Next* link past page one of a search or a filtered XIG list, *Show all* on a code system or value set, the next page past 1,000 rows of an expansion. The first page is exactly as today.
-- **After logging in you come back** to the page you asked for (`/auth/login?return=...`, the return address checked as a path on this server, as `library/auth` already does).
+- **After logging in you come back** to the page you asked for (`/auth/login?return=...`, the return address checked as a path on this server, as `library/security/auth` already does).
 - **A direct request for a gated page** (a bookmarked link, a crawler) gets **401** with a short HTML page: what was asked for, why it needs a login ("this page costs the server a lot to make, and crawlers were making it thousands of times a minute"), a *Log in* button (GitHub, Google), and a link back to the first page. Not a redirect: a 401 tells crawlers plainly to stop, and the page is marked `noindex`.
 - **A single page explains the policy:** `/auth/why-login`, linked from every refusal and the login page. What needs a login, what doesn't, that any GitHub or Google account will do, that the account is used for nothing else, and how to get an API token for software.
 - **The top menu** already has *Login* at the right-hand side of every page (the single-login UI rule), so the way in is always visible.
@@ -74,7 +74,7 @@ What needs a login (XML, search past page one, `_showAll`, XIG past page one) is
 
 ## Implementation sketch
 
-- **`library/auth`**
+- **`library/security/auth`**
   - `auth.loggedIn(req)`: the principal or null, cached per request (`PRINCIPALS` already does this). Token lookups cached in memory for a short time, so a busy API client doesn't hit `auth.db` per request.
   - `auth.requireLoginFor(req, res, { what, format })`: sends the standard refusal (HTML 401 page, OperationOutcome in XML or JSON, or `{error, message}` JSON) and counts it. One function so every module refuses the same way.
   - `auth.loginLink(req, label)`: the *Log in to see more* link with a return address, for page builders.
@@ -85,7 +85,7 @@ What needs a login (XML, search past page one, `_showAll`, XIG past page one) is
   - Web UI: search paging links, `_showAll`, expansion paging (`tx-html.js`, the renderer) use `loginLink` for anonymous users; the handlers refuse the gated parameters when they come anyway.
 - **XIG:** the list route refuses a filtered list with `offset` > 0 for anonymous users (HTML, JSON and CSV); `buildPager` draws *Log in to see more* in place of *Next*.
 - **Reporting:** the daily report's auth section adds refusals by kind (XML, search paging, show-all, expansion rows, XIG paging, cache limit) and how many distinct addresses they came from; API token use per day.
-- **Documentation:** `/auth/why-login` (users), `library/auth/README.md` (the setting and the rule table), `tx/README.md` (XML, caches, `cacheMaxConceptsLoggedIn`), `xig/readme.md`, CHANGELOG.
+- **Documentation:** `/auth/why-login` (users), `library/security/auth/README.md` (the setting and the rule table), `tx/README.md` (XML, caches, `cacheMaxConceptsLoggedIn`), `xig/readme.md`, CHANGELOG.
 
 ## Rollout
 

@@ -1,7 +1,7 @@
 /**
  * The tx module's caches (tx/tx-caches.js): the text indexes of what was loaded at startup kept in
  * the text index store, every cache in one registry, and the /caches page that lists them and,
- * for the server's administrators (library/auth), empties them
+ * for the server's administrators (library/security/auth), empties them
  */
 
 const express = require('express');
@@ -10,7 +10,7 @@ const request = require('supertest');
 const TXModule = require('../../tx/tx');
 const { TextIndexStore, StoredNameIndex } = require('../../tx/library/text-index-store');
 const { loadedCodeSystems } = require('../../tx/tx-caches');
-const memoryGuard = require('../../library/memory-guard');
+const memoryGuard = require('../../library/monitor/memory-guard');
 const { ADMIN_PASSWORD, setupAuth, mountAuth, makeUser, login, csrfOf } = require('../helpers/auth');
 
 const LIBRARY = path.join(__dirname, 'fixtures', 'test-library.yaml');

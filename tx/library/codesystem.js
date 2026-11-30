@@ -1,11 +1,11 @@
-const { Language } = require("../../library/languages");
+const { Language } = require("../../library/i18n/languages");
 const {CanonicalResource} = require("./canonical-resource");
 const {codeSystemFromR5, codeSystemToR5} = require("../xversion/xv-codesystem");
-const {getValuePrimitive} = require("../../library/utilities");
-const {VersionUtilities} = require("../../library/version-utilities");
+const {getValuePrimitive} = require("../../library/utils/utilities");
+const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const {countNested} = require("./nesting-limit");
 const {runSteps, runStepsAsync} = require("./steps");
-const regexUtilities = require("../../library/regex-utilities");
+const regexUtilities = require("../../library/utils/regex-utilities");
 
 const CodeSystemContentMode = Object.freeze({
   Complete: 'complete',

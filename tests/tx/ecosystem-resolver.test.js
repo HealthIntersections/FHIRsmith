@@ -482,7 +482,7 @@ describe('EcosystemResolver', () => {
   });
 
   // the addresses come from the registry, which may not be the public one: requests only go to
-  // public addresses (library/ssrf-guard.js), unless allowPrivateAddresses is set
+  // public addresses (library/security/ssrf-guard.js), unless allowPrivateAddresses is set
   describe('the SSRF guard', () => {
     let server;
     let local;

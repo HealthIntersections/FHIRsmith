@@ -1,6 +1,6 @@
-// The shared OpenAPI page renderer (library/openapi-doc.js): the "try it" forms, and markdown.
+// The shared OpenAPI page renderer (library/html/openapi-doc.js): the "try it" forms, and markdown.
 
-const { buildTryItRequest, curlCommand, markdown } = require('../../library/openapi-doc');
+const { buildTryItRequest, curlCommand, markdown } = require('../../library/html/openapi-doc');
 const packagesOpenApi = require('../../packages/openapi');
 const testingOpenApi = require('../../testing/openapi');
 

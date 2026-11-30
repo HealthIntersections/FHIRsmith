@@ -21,7 +21,7 @@
  * Every resource written is checked first (narratives): every narrative in it, wherever it
  * is, has no active content (script, event attributes, forms, frames, embedded documents,
  * external style) and no images, or other content, from other sites
- * (library/narrative-check, strictly). A resource that has is refused (422), however it
+ * (library/fhir/narrative-check, strictly). A resource that has is refused (422), however it
  * came: a create, an update, a patch, a transaction or batch, a package load, X-Provenance.
  * (Until the narrative is fully validated. The web pages check again as they show it, for
  * what was stored before.)
@@ -31,8 +31,8 @@
 
 const zlib = require('zlib');
 const crypto = require('crypto');
-const fhirJson = require('../library/fhir-json');
-const { checkResourceNarratives } = require('../library/narrative-check');
+const fhirJson = require('../library/fhir/fhir-json');
+const { checkResourceNarratives } = require('../library/fhir/narrative-check');
 const { FhirError, preconditionFailed, conflict, badRequest, unprocessable } = require('./library/errors');
 
 const OP_CREATE = 1;

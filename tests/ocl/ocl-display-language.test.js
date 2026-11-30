@@ -13,7 +13,7 @@
 
 const { extractDesignations, toConceptContext } = require('../../tx/ocl/mappers/concept-mapper');
 const { Designations } = require('../../tx/library/designations');
-const { LanguageDefinitions, Languages } = require('../../library/languages');
+const { LanguageDefinitions, Languages } = require('../../library/i18n/languages');
 
 // ---------------------------------------------------------------------------
 // Helpers

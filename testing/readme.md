@@ -87,7 +87,7 @@ The spec is in two parts:
 * [openapi.yaml](openapi.yaml) - the paths, parameters and responses, written by hand
 * [openapi-schemas.json](openapi-schemas.json) - the FHIR schemas (TestReport, Bundle,
   OperationOutcome, the datatypes they use, and `TestReportSearchBundle`), generated from the R5
-  StructureDefinitions by `library/fhir-openapi-schema.js`, as configured in
+  StructureDefinitions by `library/fhir/fhir-openapi-schema.js`, as configured in
   [openapi-schemas.config.js](openapi-schemas.config.js). The loader merges them into the spec.
 
 The generated schemas are closed (no properties FHIR doesn't define), include the `_x`
@@ -136,7 +136,7 @@ full URL in the tooltip and the version after the name.
 
 ## Administration
 
-Users and logins are the server's ([library/auth](../library/auth/README.md)): people log in at
+Users and logins are the server's ([library/security/auth](../library/security/auth/README.md)): people log in at
 `/auth/login`, and the server's administrators give users the module's roles on the users pages
 (`/auth/admin/users`):
 

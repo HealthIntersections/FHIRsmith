@@ -1,6 +1,6 @@
 const path = require('path');
 const sqlite3 = require('sqlite3').verbose();
-const folders = require('../../library/folder-setup');
+const folders = require('../../library/server/folder-setup');
 const { NdcDataMigrator, findNdcSources, findNdcJsonSources } = require('../../tx/importers/import-ndc.module');
 const { NdcServicesFactory, ndcVersionName } = require('../../tx/cs/cs-ndc');
 const { OperationContext } = require('../../tx/operation-context');

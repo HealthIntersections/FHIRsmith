@@ -1,9 +1,9 @@
 /**
- * library/cluster-status.js: the processes' figures over IPC, the launcher's merged snapshot,
+ * library/cluster/cluster-status.js: the processes' figures over IPC, the launcher's merged snapshot,
  * and the master's status table.
  */
 const { EventEmitter } = require('events');
-const { connectStatus, buildSnapshot, clusterView, processView, storageView, jobsView, jobProblems, problems, clusterSummary, processSummary, PALETTE, STATUS, CLUSTER_STATUS } = require('../../library/cluster-status');
+const { connectStatus, buildSnapshot, clusterView, processView, storageView, jobsView, jobProblems, problems, clusterSummary, processSummary, PALETTE, STATUS, CLUSTER_STATUS } = require('../../library/cluster/cluster-status');
 
 const GiB = 2 ** 30;
 const MiB = 2 ** 20;

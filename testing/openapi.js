@@ -9,7 +9,7 @@
 // by utilities/generate-openapi-schemas.js - see openapi-schemas.config.js).
 
 const path = require('path');
-const { createOpenApiDoc } = require('../library/openapi-doc');
+const { createOpenApiDoc } = require('../library/html/openapi-doc');
 
 module.exports = createOpenApiDoc(path.join(__dirname, 'openapi.yaml'), '/testing',
   { schemasPath: path.join(__dirname, 'openapi-schemas.json') });

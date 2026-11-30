@@ -9,7 +9,7 @@ const { loincTestingDbCopy } = require('../loinc-testing-db');
 const { Designations } = require('../../tx/library/designations');
 
 /**
- * LOINC requests share the factory's connections (library/sqlite-pool.js) rather than each
+ * LOINC requests share the factory's connections (library/sql/sqlite-pool.js) rather than each
  * opening and closing one of its own; modules.tx.loincConnections sets how many, and 0 goes back
  * to a connection per request. Either way a request has to get the same answers.
  */

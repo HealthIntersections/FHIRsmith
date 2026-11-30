@@ -1,4 +1,4 @@
-const {validateParameter} = require("../../library/utilities");
+const {validateParameter} = require("../../library/utils/utilities");
 
 const TX_ISSUE_TYPE_SYSTEM = "http://hl7.org/fhir/tools/CodeSystem/tx-issue-type";
 

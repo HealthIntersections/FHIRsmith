@@ -1,6 +1,6 @@
 const { OperationContext } = require('../../tx/operation-context');
 const { AreaCodeFactoryProvider } = require('../../tx/cs/cs-areacode');
-const { Languages } = require('../../library/languages');
+const { Languages } = require('../../library/i18n/languages');
 const {TestUtilities} = require("../test-utilities");
 const { SearchFilterText } = require("../../tx/library/designations");
 

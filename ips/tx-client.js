@@ -26,7 +26,7 @@ const http = require('http');
 const { Duplex } = require('stream');
 
 const FHIR_JSON = 'application/fhir+json';
-const fhirJson = require('../library/fhir-json');
+const fhirJson = require('../library/fhir/fhir-json');
 
 /**
  * Send a request into an Express app without a network: a real http.IncomingMessage and
@@ -162,7 +162,7 @@ class TxClient {
     let body;
     if (options.body !== undefined) {
       headers['Content-Type'] = FHIR_JSON;
-      // (decimals as they were written: library/fhir-json)
+      // (decimals as they were written: library/fhir/fhir-json)
       body = fhirJson.stringify(options.body);
     }
     let status;

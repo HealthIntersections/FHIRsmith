@@ -24,7 +24,7 @@
  */
 
 const crypto = require('crypto');
-const fhirJson = require('../library/fhir-json');
+const fhirJson = require('../library/fhir/fhir-json');
 const jose = require('jose');
 const qrcode = require('qrcode-generator');
 const zlib = require('zlib');
@@ -90,7 +90,7 @@ class ShlClient {
     const target = `${this.base}${path}`;
     const headers = { 'Content-Type': 'application/json', Accept: 'application/json',
       // who is asking: this server itself (in process), or the user the token belongs to
-      ...(this.internal ? require('../library/auth').internalHeaders() : { Authorization: `Bearer ${this.token}` }) };
+      ...(this.internal ? require('../library/security/auth').internalHeaders() : { Authorization: `Bearer ${this.token}` }) };
     let status;
     let text;
     if (this.internal) {

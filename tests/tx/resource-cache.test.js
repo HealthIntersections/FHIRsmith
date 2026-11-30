@@ -87,6 +87,29 @@ describe.each(STORES)('ResourceCache ($name store)', (store) => {
     });
   });
 
+  // cacheResendMaxConcepts: the worker asks what a cache holds of a resource sent again
+  describe('heldConcepts', () => {
+    test('the concepts of the copy held, by type, url and version; null when none is', () => {
+      cache.add('c1', [sized(CS('http://cs', '1.0.0'), 30000), sized(VS('http://vs', '1'), 5)]);
+      expect(cache.heldConcepts('c1', CS('http://cs', '1.0.0'))).toBe(30000);
+      expect(cache.heldConcepts('c1', VS('http://vs', '1'))).toBe(5);
+      expect(cache.heldConcepts('c1', CS('http://cs', '2.0.0'))).toBeNull();
+      expect(cache.heldConcepts('c1', VS('http://cs', '1.0.0'))).toBeNull();
+      expect(cache.heldConcepts('other', CS('http://cs', '1.0.0'))).toBeNull();
+    });
+
+    test('the resend limit defaults, and can be set', () => {
+      expect(cache.maxResendConcepts).toBe(ResourceCache.MAX_RESEND_CONCEPTS);
+      expect(ResourceCache.MAX_RESEND_CONCEPTS).toBe(20000);
+      expect(cache.resendCheckPrimary).toBe(false);
+      cache.setResendLimit(Infinity);
+      expect(cache.maxResendConcepts).toBe(Infinity);
+      cache.setResendLimit(100, true);
+      expect(cache.maxResendConcepts).toBe(100);
+      expect(cache.resendCheckPrimary).toBe(true);
+    });
+  });
+
   describe('add', () => {
     test('stores resources under a cache-id and reports has()', () => {
       cache.add('c1', [CS('http://cs', '1.0.0')]);

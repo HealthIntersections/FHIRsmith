@@ -14,9 +14,9 @@
  */
 
 const path = require('path');
-const folders = require('../../library/folder-setup');
-const { PackageManager } = require('../../library/package-manager');
-const { loadXmlModel, fromXml } = require('../../library/fhir-xml');
+const folders = require('../../library/server/folder-setup');
+const { PackageManager } = require('../../library/fhir/package-manager');
+const { loadXmlModel, fromXml } = require('../../library/fhir/fhir-xml');
 const { readTestCase } = require('../helpers/fhir-test-cases');
 const { applyFhirPathPatch, PatchError } = require('../../rest/library/fhirpath-patch');
 const { modelFor, fhirpathOptions } = require('../../rest/indexing/definitions');

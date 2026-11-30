@@ -1,8 +1,8 @@
 const path = require('path');
 const { describe, beforeAll, afterAll, test, expect } = require('@jest/globals');
-const { PackageManager, PackageContentLoader} = require('../../library/package-manager');
+const { PackageManager, PackageContentLoader} = require('../../library/fhir/package-manager');
 const { PackageValueSetProvider } = require('../../tx/vs/vs-package');
-const folders = require('../../library/folder-setup');
+const folders = require('../../library/server/folder-setup');
 
 describe('PackageValueSetProvider', () => {
   let packageManager;

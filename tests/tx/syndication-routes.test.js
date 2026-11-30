@@ -10,7 +10,7 @@ const path = require('path');
 const fs = require('fs');
 const { XMLParser } = require('fast-xml-parser');
 const TXModule = require('../../tx/tx');
-const folders = require('../../library/folder-setup');
+const folders = require('../../library/server/folder-setup');
 
 const LIBRARY = path.join(__dirname, 'fixtures', 'test-library-syndication.yaml');
 const BASE = '/tx/r5';

@@ -1,18 +1,18 @@
 const sqlite3 = require('sqlite3').verbose();
 const assert = require('assert');
 const { CodeSystem } = require('../library/codesystem');
-const { Language, Languages} = require('../../library/languages');
+const { Language, Languages} = require('../../library/i18n/languages');
 const { CodeSystemFactoryProvider, CodeSystemProvider } = require('./cs-api');
-const { validateOptionalParameter, validateArrayParameter} = require("../../library/utilities");
+const { validateOptionalParameter, validateArrayParameter} = require("../../library/utils/utilities");
 const {BaseCSServices} = require("./cs-base");
-const {sqlEscapeString} = require("../../library/sqlite-utilities");
-const regexUtilities = require('../../library/regex-utilities');
+const {sqlEscapeString} = require("../../library/sql/sqlite-utilities");
+const regexUtilities = require('../../library/utils/regex-utilities');
 const {ConceptMap} = require("../library/conceptmap");
 const { guarded } = require('../library/sqlite-utilities');
 const { Issue } = require('../library/operation-outcome');
 const { isCurrentTextIndex } = require('../importers/loinc-text-index');
 const { languageOf, bestRanks } = require('../library/text-match');
-const { SqlitePool } = require('../../library/sqlite-pool');
+const { SqlitePool } = require('../../library/sql/sqlite-pool');
 
 // how many connections the requests share (LoincServicesFactory.#pool), unless the library says
 const DEFAULT_CONNECTIONS = 4;
@@ -1790,7 +1790,7 @@ class LoincServicesFactory extends CodeSystemFactoryProvider {
     indexHintGiven.add(this.dbPath);
     const file = /^[\w./-]+$/.test(this.dbPath) ? this.dbPath : `'${this.dbPath.replace(/'/g, `'\\''`)}'`;
     // fetched here: importers and tests require this module too
-    require('../../library/logger').getInstance().child({ module: 'tx-loinc' }).warn(
+    require('../../library/server/logger').getInstance().child({ module: 'tx-loinc' }).warn(
       `LOINC: ${this.dbPath} has no index on Codes.Description, so a filter that names a part ` +
       `(SCALE_TYP = Doc) reads every code the first time. Add it once, while the server isn't using the file: ` +
       `sqlite3 ${file} "${CODES_DESCRIPTION_INDEX}"`);
@@ -1814,7 +1814,7 @@ class LoincServicesFactory extends CodeSystemFactoryProvider {
     const current = isCurrentTextIndex(row && row.sql);
     if (!current && !this.readOnly && !textIndexHintGiven.has(this.dbPath)) {
       textIndexHintGiven.add(this.dbPath);
-      require('../../library/logger').getInstance().child({ module: 'tx-loinc' }).warn(
+      require('../../library/server/logger').getInstance().child({ module: 'tx-loinc' }).warn(
         `LOINC: ${this.dbPath} has an old text index, so a text filter looks for the whole filter text in the display, ` +
         `rather than for each word in every name, as other code systems do. Bring it up to date, while the server isn't using the file: ` +
         `tx-import loinc upgrade-text-index -d ${this.dbPath}`);
@@ -2180,7 +2180,7 @@ class LoincServicesFactory extends CodeSystemFactoryProvider {
    * connection of its own and close it at the end: opening it, setting it up, and starting
    * with an empty page cache, every time - a share of a LOINC $validate-code, which takes 4ms
    * on tx.fhir.org. Several, because a connection runs one query at a time
-   * (library/sqlite-pool.js). Nothing LOINC does needs a connection to itself (no
+   * (library/sql/sqlite-pool.js). Nothing LOINC does needs a connection to itself (no
    * transactions or temporary tables), so any query can go to any of them. If they can't be
    * opened, requests open their own as before, and the next request tries again.
    * @returns {Promise<SqlitePool|null>}
@@ -2198,7 +2198,7 @@ class LoincServicesFactory extends CodeSystemFactoryProvider {
         })
       }).catch((error) => {
         this._poolPromise = null;
-        require('../../library/logger').getInstance().child({ module: 'tx-loinc' }).warn(`Unable to open the LOINC connections (${this.dbPath}), so each request opens its own: ${error.message}`);
+        require('../../library/server/logger').getInstance().child({ module: 'tx-loinc' }).warn(`Unable to open the LOINC connections (${this.dbPath}), so each request opens its own: ${error.message}`);
         return null;
       });
     }

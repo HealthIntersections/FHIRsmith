@@ -17,7 +17,7 @@
  */
 
 const crypto = require('crypto');
-const { createGuardedAgents } = require('../../library/ssrf-guard');
+const { createGuardedAgents } = require('../../library/security/ssrf-guard');
 const { runNpmCheck, makeGetter, STEPS } = require('./checks');
 
 // the most a run takes

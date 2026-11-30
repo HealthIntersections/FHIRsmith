@@ -1,6 +1,6 @@
 const express = require('express');
 const request = require('supertest');
-const { isSameOrigin, requireSameOrigin } = require('../../library/same-origin');
+const { isSameOrigin, requireSameOrigin } = require('../../library/security/same-origin');
 
 function app() {
   const a = express();

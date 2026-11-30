@@ -2,7 +2,7 @@
 // Securing the registry's API. With modules.registry.security.required (or OIDC configured),
 // every JSON API call must come from:
 //
-//   - a user of this server (library/auth) with the registry "member" role - software sends
+//   - a user of this server (library/security/auth) with the registry "member" role - software sends
 //     the user's API token (Authorization: Bearer {token}, or Api-Key: {token}, the two headers
 //     the HL7 Java tooling sends for a server in fhir-settings.json; X-API-Key works too), and a
 //     person logged in with a browser works too
@@ -14,15 +14,15 @@
 // JSON, /choose-server) is protected. The HTML pages, the OpenAPI description and the login page
 // stay open, so that a client can find out how to authenticate.
 //
-// Users, logins, roles and tokens are the server's (library/auth); the registry keeps its
+// Users, logins, roles and tokens are the server's (library/security/auth); the registry keeps its
 // documents, and counts the requests each user and OIDC client makes, in its own database.
 
 const path = require('path');
 const rateLimit = require('express-rate-limit');
 const escape = require('escape-html');
-const auth = require('../library/auth');
-const folders = require('../library/folder-setup');
-const { tokenConfigured } = require('../library/request-token');
+const auth = require('../library/security/auth');
+const folders = require('../library/server/folder-setup');
+const { tokenConfigured } = require('../library/security/request-token');
 const { AuthStore } = require('./auth-store');
 const { RegistryDocuments } = require('./documents');
 
@@ -380,7 +380,7 @@ class RegistryAuth {
   }
 
   /**
-   * Who is logged in (library/auth): {id, login, name, isAdmin, member}. member: may read the
+   * Who is logged in (library/security/auth): {id, login, name, isAdmin, member}. member: may read the
    * documents that are not public
    */
   currentUser(req) {

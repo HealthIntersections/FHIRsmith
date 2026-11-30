@@ -15,7 +15,7 @@ const { Issue, OperationOutcome, buildOperationOutcome, outcomeFromError } = req
 const ValueSet = require("../library/valueset");
 const {ValueSetExpander} = require("./expand");
 const {SearchFilterText} = require("../library/designations");
-const {ArrayMatcher} = require("../../library/utilities");
+const {ArrayMatcher} = require("../../library/utils/utilities");
 const {debugLog} = require("../operation-context");
 
 class CompareWorker extends TerminologyWorker {

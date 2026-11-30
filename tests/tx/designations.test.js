@@ -8,7 +8,7 @@ const {
   DisplayCheckingStyle,
   DisplayDifference
 } = require('../../tx/library/designations');
-const { LanguageDefinitions, Languages, Language } = require('../../library/languages');
+const { LanguageDefinitions, Languages, Language } = require('../../library/i18n/languages');
 
 describe('Designations', () => {
   let languageDefinitions;

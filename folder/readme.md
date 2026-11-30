@@ -33,7 +33,7 @@ Any GET request under the configured URL serves files directly. If the path is a
 
 PUT writes a file to the path specified in the URL. The parent directory is created automatically if it doesn't exist.
 
-Every PUT needs an API token of one of the server's users ([library/auth](../library/auth/README.md)): HTTP Basic, with the token as the password (`curl -u {login}:{token} -T file.zip {url}`), or `Authorization: Bearer {token}`. The user may upload if they have the folder "upload" role for the folder (or every folder), given on the server's users pages, or are named in a `.users.json` (see below). A bad token is answered after a delay.
+Every PUT needs an API token of one of the server's users ([library/security/auth](../library/security/auth/README.md)): HTTP Basic, with the token as the password (`curl -u {login}:{token} -T file.zip {url}`), or `Authorization: Bearer {token}`. The user may upload if they have the folder "upload" role for the folder (or every folder), given on the server's users pages, or are named in a `.users.json` (see below). A bad token is answered after a delay.
 
 Special case: uploading `main.zip` or `master.zip` automatically creates a copy named `default.zip` in the same directory.
 

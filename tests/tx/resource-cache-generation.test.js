@@ -10,7 +10,7 @@ const os = require('os');
 const path = require('path');
 const { SqliteResourceCache } = require('../../tx/resource-cache-sqlite');
 const { CodeSystem } = require('../../tx/library/codesystem');
-const { newCacheGeneration, TOKEN } = require('../../library/cache-generation');
+const { newCacheGeneration, TOKEN } = require('../../library/server/cache-generation');
 
 describe('shared client cache lifecycle', () => {
   let dir;

@@ -25,7 +25,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const fhirJson = require('../library/fhir-json');
+const fhirJson = require('../library/fhir/fhir-json');
 const { ID_RE } = require('./store');
 
 const QUEUED = 0;

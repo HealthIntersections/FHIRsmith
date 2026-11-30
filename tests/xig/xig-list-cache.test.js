@@ -7,7 +7,7 @@ const path = require('path');
 const express = require('express');
 const request = require('supertest');
 const xig = require('../../xig/xig');
-const htmlServer = require('../../library/html-server');
+const htmlServer = require('../../library/html/html-server');
 
 const { ListCache, filterKey, clientGone, makeSelect, buildBaseUrl, buildVersionLinkUrl,
   buildAuthorityLinkUrl, buildRealmLinkUrl } = xig;

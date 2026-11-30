@@ -7,7 +7,9 @@
 // A rest endpoint's terminology on the tx server (tx/rest/rest-source.js): CodeSystems,
 // ValueSets and ConceptMaps written to /r4 are used by $expand, $validate-code, $lookup and
 // $translate on /tx/r4, take precedence over the core's, follow changes, and serve the
-// endpoint's own :in searches (its txServer is /tx/r4).
+// endpoint's own :in searches. /tx/r4 publishes them because it is the endpoint's txServer
+// (initialSettings.txServer in modules.rest.endpoints): nothing in the library names them, and
+// another tx endpoint doesn't have them.
 
 const fs = require('fs');
 const os = require('os');
@@ -59,14 +61,15 @@ describe.each(engines())('a rest endpoint\'s terminology on the tx server (%s)',
     // then the server again, with the tx module publishing it
     libDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rest-tx-source-'));
     const library = path.join(libDir, 'library.yaml');
-    fs.writeFileSync(library, 'base:\n  url: https://storage.googleapis.com/tx-fhir-org\n\nsources:\n  - rest:/r4=r4db\n');
+    fs.writeFileSync(library, 'base:\n  url: https://storage.googleapis.com/tx-fhir-org\n\nsources: []\n');
     const database = engine === 'mysql' ? mysqlConfig() : { type: 'sqlite', file: path.join(first.dir, 'test.db') };
     t = await makeApp(engine, {
       dir: first.dir, keep: true,
       before: async (app) => {
         tx = new TXModule();
-        await tx.initialize({ librarySource: library, endpoints: [{ path: '/tx/r4', fhirVersion: '4.0', context: null }] }, app,
-          { restEndpoints: [{ path: '/r4', database }] });
+        // (/tx2/r4: a tx endpoint that isn't the rest endpoint's txServer)
+        await tx.initialize({ librarySource: library, endpoints: [{ path: '/tx/r4', fhirVersion: '4.0', context: null }, { path: '/tx2/r4', fhirVersion: '4.0', context: null }] }, app,
+          { restEndpoints: [{ path: '/r4', database, initialSettings: { txServer: '/tx/r4/' } }] });
       }
     });
   }, 240000);
@@ -98,11 +101,22 @@ describe.each(engines())('a rest endpoint\'s terminology on the tx server (%s)',
     expect(tr.status).toBe(200);
     expect(params(tr).result).toBe(true);
     // and they are read, in the source's id space
-    const read = await request(t.app).get('/tx/r4/ValueSet/r4db-warm').set('Accept', FHIR_JSON);
+    const read = await request(t.app).get('/tx/r4/ValueSet/rest.r4-warm').set('Accept', FHIR_JSON);
     expect(read.status).toBe(200);
     expect(read.body.url).toBe(VS);
     const s = await request(t.app).get('/tx/r4/ValueSet').query({ url: VS }).set('Accept', FHIR_JSON);
-    expect(s.body.entry.map(x => x.resource.id)).toEqual(['r4db-warm']);
+    expect(s.body.entry.map(x => x.resource.id)).toEqual(['rest.r4-warm']);
+  });
+
+  test('only the tx endpoint that is its txServer has them', async () => {
+    const e = await request(t.app).get('/tx2/r4/ValueSet/$expand').query({ url: VS }).set('Accept', FHIR_JSON);
+    expect(e.status).not.toBe(200);
+    expect((await request(t.app).get('/tx2/r4/ValueSet/rest.r4-warm').set('Accept', FHIR_JSON)).status).toBe(404);
+    const l = await request(t.app).get('/tx2/r4/CodeSystem/$lookup').query({ system: CS, code: 'orange' }).set('Accept', FHIR_JSON);
+    expect(l.status).not.toBe(200);
+    // and the core's value set is the core's there
+    const g = await request(t.app).get('/tx2/r4/ValueSet/$expand').query({ url: GENDER }).set('Accept', FHIR_JSON);
+    expect(g.body.expansion.contains.map(c => c.code)).toEqual(expect.arrayContaining(['male', 'female']));
   });
 
   test('they take precedence over the core\'s', async () => {
@@ -122,7 +136,7 @@ describe.each(engines())('a rest endpoint\'s terminology on the tx server (%s)',
     // deleted: gone
     expect((await request(t.app).delete('/r4/ConceptMap/c2g')).status).toBe(200);
     await catchUp();
-    expect((await request(t.app).get('/tx/r4/ConceptMap/r4db-c2g').set('Accept', FHIR_JSON)).status).toBe(404);
+    expect((await request(t.app).get('/tx/r4/ConceptMap/rest.r4-c2g').set('Accept', FHIR_JSON)).status).toBe(404);
   });
 
   test('the endpoint\'s own searches use them: :in with a value set stored there', async () => {
@@ -150,7 +164,7 @@ describe.each(engines())('a rest endpoint\'s terminology on the tx server (%s)',
     expect(await t.ep.maintenance.current(true)).toBeNull();
     await catchUp();
     expect((await expand()).status).not.toBe(200);
-    expect((await request(t.app).get('/tx/r4/ValueSet/r4db-warm').set('Accept', FHIR_JSON)).status).toBe(404);
+    expect((await request(t.app).get('/tx/r4/ValueSet/rest.r4-warm').set('Accept', FHIR_JSON)).status).toBe(404);
   });
 });
 
@@ -159,7 +173,60 @@ describe('the rest source on its own', () => {
 
   test('a path that isn\'t an endpoint, or isn\'t a path, is refused', () => {
     expect(() => restProviders('/nowhere', [{ path: '/r4', database: {} }])).toThrow(/no rest endpoint at \/nowhere/);
-    expect(() => restProviders('r4', [])).toThrow(/names a rest endpoint by its path/);
+    expect(() => restProviders('r4', [])).toThrow(/is named by its path/);
+  });
+
+  test('the id space comes from the path', () => {
+    const { restSpaceId } = require('../../tx/rest/rest-source');
+    expect(restSpaceId('/fhir/r4')).toBe('rest.fhir.r4');
+    expect(restSpaceId('/r5')).toBe('rest.r5');
+    expect(restSpaceId('/a b/c_d')).toBe('rest.a-b.c-d');
+  });
+
+  test('a txServer in the database that isn\'t the one config.json gives: a warning', async () => {
+    const warnings = [];
+    const log = { warn: (m) => warnings.push(m) };
+    const db = (value) => ({ read: async (fn) => fn({ get: async () => ({ Value: value }) }) });
+    const other = restProviders('/r4', [{ path: '/r4', database: {} }], { db: db('/tx/r5'), txServer: '/tx/r4', log });
+    await other.source.checkTxServer();
+    expect(warnings).toEqual([expect.stringMatching(/its database's txServer is \/tx\/r5, not \/tx\/r4/)]);
+    const same = restProviders('/r4', [{ path: '/r4', database: {} }], { db: db('/tx/r4/'), txServer: '/tx/r4', log });
+    await same.source.checkTxServer();
+    expect(warnings.length).toBe(1);
+  });
+
+  test('which rest endpoints a tx endpoint publishes: those whose txServer is its path', () => {
+    const { Library } = require('../../tx/library');
+    const lib = new Library('unused', null, { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} });
+    lib.restEndpoints = [
+      { path: '/fhir/r4', database: {}, initialSettings: { txServer: '/tx/r4' } },
+      { path: '/fhir/r4b', database: {}, initialSettings: { txServer: '/tx/r4/' } },
+      { path: '/fhir/r5', database: {}, initialSettings: { txServer: '/tx/r5' } },
+      { path: '/elsewhere', database: {}, initialSettings: { txServer: 'https://tx.fhir.org/r4' } },
+      { path: '/none', database: {} }
+    ];
+    lib.restDatabases = Object.fromEntries(lib.restEndpoints.map(e => [e.path, { read: async () => null }]));
+    expect(lib.restSetsFor('/tx/r4').map(s => s.source.path)).toEqual(['/fhir/r4', '/fhir/r4b']);
+    expect(lib.restSetsFor('/tx/r5').map(s => s.source.path)).toEqual(['/fhir/r5']);
+    expect(lib.restSetsFor('/r4')).toEqual([]);
+    // made once
+    expect(lib.restSetsFor('/tx/r4')[0]).toBe(lib.restSetsFor('/tx/r4')[0]);
+    expect(lib.restSetsFor('/tx/r4')[0].valueSets.spaceId).toBe('rest.fhir.r4');
+  });
+
+  test('a rest source in the library is refused, with what to do instead', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rest-tx-yaml-'));
+    try {
+      const library = path.join(dir, 'library.yaml');
+      fs.writeFileSync(library, 'base:\n  url: https://storage.googleapis.com/tx-fhir-org\n\nsources:\n  - rest:/r4=r4db\n');
+      const tx = new TXModule();
+      // (the library is loaded before the endpoints are made, so this endpoint is never loaded)
+      await expect(tx.initialize({ librarySource: library, endpoints: [{ path: '/tx/r4', fhirVersion: '4.0', context: null }] }, require('express')(), { restEndpoints: [] }))
+        .rejects.toThrow(/'rest:\/r4' is no longer used: a rest endpoint's terminology is published by the tx endpoint that is its txServer/);
+      await tx.shutdown().catch(() => {});
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('a database the rest module hasn\'t made yet: empty, and tried again later', async () => {
@@ -204,14 +271,14 @@ describe.each(engines())('terminology requests to the endpoint go to its termino
     await first.stop();
     libDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rest-tx-proxy-'));
     const library = path.join(libDir, 'library.yaml');
-    fs.writeFileSync(library, 'base:\n  url: https://storage.googleapis.com/tx-fhir-org\n\nsources:\n  - rest:/r4\n');
+    fs.writeFileSync(library, 'base:\n  url: https://storage.googleapis.com/tx-fhir-org\n\nsources: []\n');
     const database = engine === 'mysql' ? mysqlConfig() : { type: 'sqlite', file: path.join(first.dir, 'test.db') };
     t = await makeApp(engine, {
       dir: first.dir, keep: true,
       before: async (app) => {
         tx = new TXModule();
         await tx.initialize({ librarySource: library, endpoints: [{ path: '/tx/r4', fhirVersion: '4.0', context: null }] }, app,
-          { restEndpoints: [{ path: '/r4', database }] });
+          { restEndpoints: [{ path: '/r4', database, initialSettings: { txServer: '/tx/r4' } }] });
       }
     });
   }, 240000);

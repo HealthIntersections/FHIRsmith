@@ -25,7 +25,7 @@
  */
 
 const { badRequest } = require('../library/errors');
-const { dateRange, numberRange } = require('../../library/fhir-search-values');
+const { dateRange, numberRange } = require('../../library/fhir/fhir-search-values');
 const { normalise } = require('../indexing/values');
 const { parseQuery } = require('../indexing/fulltext');
 
@@ -343,7 +343,7 @@ class FilterParser {
         if (!['eq', 'gt', 'lt', 'ge', 'le', 'ap', 'sa', 'eb'].includes(prefix)) {
           throw badRequest(`_filter: ${op} can't be used on the date parameter ${path}`);
         }
-        const range = op === 'ap' ? require('../../library/fhir-search-values').approxDateRange(r) : r;
+        const range = op === 'ap' ? require('../../library/fhir/fhir-search-values').approxDateRange(r) : r;
         return node([{ prefix, range, negate }]);
       }
       case 'number':

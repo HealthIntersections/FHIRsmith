@@ -14,7 +14,7 @@ const request = require('supertest');
 const { ADMIN_PASSWORD, setupAuth, mountAuth, makeUser, login, csrfOf } = require('../helpers/auth');
 const TesterModule = require('../../tester/tester');
 const TestingModule = require('../../testing/testing');
-const htmlServer = require('../../library/html-server');
+const htmlServer = require('../../library/html/html-server');
 const { CHECKS } = require('../../tester/npm/checks');
 const { PKG, startLocalRegistry } = require('../packages/npm-registry-fixtures');
 

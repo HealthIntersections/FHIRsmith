@@ -15,7 +15,7 @@ const { extractValues, parseReference, canonicalQuantity, normalise } = require(
 const { shape } = require('../../rest/search/shape');
 const { decide } = require('../../rest/access');
 const { auditBuilder } = require('../../rest/audit/audit');
-const { applyRole, workerModules } = require('../../library/role');
+const { applyRole, workerModules } = require('../../library/cluster/role');
 const { loadSettings, classify: route } = require('../../cluster');
 const { DEFINITIONS } = require('./helpers');
 

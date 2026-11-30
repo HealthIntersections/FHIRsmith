@@ -12,12 +12,12 @@ const { TerminologyWorker } = require('./worker');
 const {TxParameters} = require("../params");
 const {Designations, SearchFilterText} = require("../library/designations");
 const {Extensions} = require("../library/extensions");
-const {getValuePrimitive, getValueName, validateParameter} = require("../../library/utilities");
-const {div} = require("../../library/html");
+const {getValuePrimitive, getValueName, validateParameter} = require("../../library/utils/utilities");
+const {div} = require("../../library/html/html");
 const { Issue, buildOperationOutcome } = require('../library/operation-outcome');
 const crypto = require('crypto');
 const ValueSet = require("../library/valueset");
-const {VersionUtilities} = require("../../library/version-utilities");
+const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const {debugLog} = require("../operation-context");
 const { splitFilters, supplementFilter } = require('./supplement-filters');
 

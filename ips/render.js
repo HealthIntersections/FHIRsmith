@@ -13,16 +13,16 @@
  * The one exception is the narrative view, which shows the document's own XHTML
  * (Composition.text.div and the sections' text.div): that is the point of the view, and
  * it is safe to show because every narrative in a document is checked for active content
- * (library/narrative-check) before the document is accepted.
+ * (library/fhir/narrative-check) before the document is accepted.
  *
  * @module ips/render
  */
 
 const escape = require('escape-html');
-const fhirJson = require('../library/fhir-json');
+const fhirJson = require('../library/fhir/fhir-json');
 const parse5 = require('parse5');
-const { checkNarrative } = require('../library/narrative-check');
-const { tokenConfigured } = require('../library/request-token');
+const { checkNarrative } = require('../library/fhir/narrative-check');
+const { tokenConfigured } = require('../library/security/request-token');
 const { STATUSES } = require('./search');
 const profiles = require('./profiles');
 const { terminologyOf, systemName, describeVersion, linkForSystem, linkForCode, isExternalSystem, SECTION_ORDER } = require('./terminology');
@@ -353,7 +353,7 @@ function alert(message, kind = 'warning') {
 
 /**
  * The administrators' links at the top of every page. Who is logged in (or Login) is the
- * right-most item of the top menu, as on every module's pages ([%account%], library/auth)
+ * right-most item of the top menu, as on every module's pages ([%account%], library/security/auth)
  * @param {{base: string, user?: Object}} ctx
  */
 function userBar(ctx) {
@@ -1083,7 +1083,7 @@ function renderSignatures(row) {
     return '';
   }
   // a key id links to the key store's page for it, when there is one
-  const keysListed = require('../library/keystore').initialized;
+  const keysListed = require('../library/security/keystore').initialized;
   const items = r.result.outcomes.map(o => {
     const sev = SIGNATURE_LABELS[o.status] ? o.status : 'error';
     return `<li><span class="ips-badge" style="background-color: ${SEVERITY_COLOURS[sev]}">${SIGNATURE_LABELS[sev]}</span> ` +

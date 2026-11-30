@@ -1,5 +1,5 @@
-const {VersionUtilities} = require("../../library/version-utilities");
-const {getValueName, getValuePrimitive} = require("../../library/utilities");
+const {VersionUtilities} = require("../../library/fhir/version-utilities");
+const {getValueName, getValuePrimitive} = require("../../library/utils/utilities");
 const {Extensions} = require("../library/extensions");
 const { mapShared, designationsFromR5, convertOnce, VS_ADDITIONAL_USE_EXT } = require("./xv-shared");
 

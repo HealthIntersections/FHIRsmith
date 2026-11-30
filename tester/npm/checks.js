@@ -28,12 +28,12 @@
  */
 
 const crypto = require('crypto');
-const { requestDeadline } = require('../../library/http-limits');
+const { requestDeadline } = require('../../library/server/http-limits');
 const zlib = require('zlib');
 const axios = require('axios');
 const { verifySignature } = require('../../packages/npm-signing');
-const { MAX_UNPACKED_BYTES, MAX_UNPACKED_MB } = require('../../library/package-limits');
-const { EntryNames, pathProblem } = require('../../library/package-names');
+const { MAX_UNPACKED_BYTES, MAX_UNPACKED_MB } = require('../../library/fhir/package-limits');
+const { EntryNames, pathProblem } = require('../../library/fhir/package-names');
 
 // What the npm CLI sends when it fetches a package document
 const NPM_ACCEPT = 'application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*';
@@ -431,7 +431,7 @@ async function digestsOf(buffer, algs) {
 
 /**
  * package/package.json from a .tgz, any files in it with the same name, and any names with a ..
- * segment (see library/package-names.js): unzipped as a stream (on libuv's pool, not the event loop), the
+ * segment (see library/fhir/package-names.js): unzipped as a stream (on libuv's pool, not the event loop), the
  * tar read as it comes, so only package.json is held in memory. A tarball that unzips to more
  * than MAX_UNPACKED_BYTES (a decompression bomb, or a package.json that claims to be huge) is
  * an error. Duplicate and .. names aren't: they are problems the checks report, and package.json
@@ -591,7 +591,7 @@ function packageUrl(base, name, version) {
  *
  * The URLs come from whoever asks for a check (the registry), and from the registry itself
  * (the tarball URL, redirects), so every request must go through SSRF-guarded agents
- * (library/ssrf-guard.js createGuardedAgents, or PackageCrawler.guardedAgents()), which refuse
+ * (library/security/ssrf-guard.js createGuardedAgents, or PackageCrawler.guardedAgents()), which refuse
  * non-public addresses at connection time, redirects included. httpAgent and httpsAgent are
  * required for that reason.
  * options: httpAgent, httpsAgent, timeout (ms), maxBytes (per response), userAgent, signal
@@ -600,7 +600,7 @@ function packageUrl(base, name, version) {
  */
 function makeGetter(options = {}) {
   if (!options.httpAgent || !options.httpsAgent) {
-    throw new Error('makeGetter needs the SSRF-guarded httpAgent and httpsAgent (library/ssrf-guard.js)');
+    throw new Error('makeGetter needs the SSRF-guarded httpAgent and httpsAgent (library/security/ssrf-guard.js)');
   }
   return async (url, accept = 'application/json') => {
     if (!/^https?:\/\//i.test(url)) {

@@ -10,8 +10,8 @@
 const path = require('path');
 const fs = require('fs');
 const request = require('supertest');
-const folders = require('../../library/folder-setup');
-const { PackageManager } = require('../../library/package-manager');
+const folders = require('../../library/server/folder-setup');
+const { PackageManager } = require('../../library/fhir/package-manager');
 const { deriveXmlModel, XmlModel, toXml, fromXml, XmlProblem } = require('../../rest/xml');
 const { engines, makeApp, body, DEFINITIONS, FHIR_JSON } = require('./helpers');
 

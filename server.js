@@ -20,16 +20,16 @@ process.env.UV_THREADPOOL_SIZE ??= '16';
 // node server.js --check (or -t, as nginx has it): check the configuration - config.json, the
 // files it names, the folders the server writes to, and with --role what the role makes of it -
 // print what's wrong, and exit 0 if nothing is, 1 if something is. Before anything else, so
-// nothing is made, logged or started (library/config-check.js)
-if (require('./library/config-check').wantsCheck(process.argv.slice(2))) {
-  process.exit(require('./library/config-check').runCheck(process.argv.slice(2)));
+// nothing is made, logged or started (library/server/config-check.js)
+if (require('./library/server/config-check').wantsCheck(process.argv.slice(2))) {
+  process.exit(require('./library/server/config-check').runCheck(process.argv.slice(2)));
 }
 
 // Logging starts before anything else, so that a server that fails to start (bad config.json, a
 // missing dependency, an unwritable folder) says why in the log as well as on stderr. It starts with
 // the logger defaults; config.logging is applied once config.json has been read
-const folders = require('./library/folder-setup');
-const Logger = require('./library/logger');
+const folders = require('./library/server/folder-setup');
+const Logger = require('./library/server/logger');
 let bootLog;
 try {
   bootLog = Logger.getInstance().child({ module: 'server' });
@@ -56,25 +56,25 @@ const fs = require('fs');
 const os = require('os');
 const { statSync, readdirSync } = require('fs');
 const escape = require('escape-html');
-const { resolveWithin } = require('./library/path-safety');
-const { readProcessMemory } = require('./library/cgroup-memory');
-const memoryGuard = require('./library/memory-guard');
-const { applyKeepAliveTimeouts } = require('./library/keep-alive');
-const { countStaticResponses } = require('./library/static-response-stats');
-const { trimNativeMemory } = require('./library/native-memory');
-const { NpmAudit } = require('./library/npm-audit');
-const Mailer = require('./library/mailer');
-const DailyReport = require('./library/daily-report');
-const BlockMonitor = require('./library/block-monitor');
-const { maxBodyBytes } = require('./library/body-limit');
+const { resolveWithin } = require('./library/security/path-safety');
+const { readProcessMemory } = require('./library/monitor/cgroup-memory');
+const memoryGuard = require('./library/monitor/memory-guard');
+const { applyKeepAliveTimeouts } = require('./library/server/keep-alive');
+const { countStaticResponses } = require('./library/server/static-response-stats');
+const { trimNativeMemory } = require('./library/monitor/native-memory');
+const { NpmAudit } = require('./library/security/npm-audit');
+const Mailer = require('./library/utils/mailer');
+const DailyReport = require('./library/server/daily-report');
+const BlockMonitor = require('./library/server/block-monitor');
+const { maxBodyBytes } = require('./library/server/body-limit');
 
 // Load configuration (from the data directory)
 let config;
 const configPath = folders.filePath('config.json');
 bootLog.info(`Reading configuration from ${configPath}`);
 try {
-  // JSON, with // and /* */ comments allowed (library/config-reader.js)
-  config = require('./library/config-reader').readConfig(configPath);
+  // JSON, with // and /* */ comments allowed (library/utils/config-reader.js)
+  config = require('./library/utils/config-reader').readConfig(configPath);
   // the server block is optional (every setting in it has a default)
   config.server = config.server || {};
 } catch (error) {
@@ -83,19 +83,19 @@ try {
   process.exit(1);
 }
 
-// what --check would say about it (library/config-check.js): logged once logging is configured,
+// what --check would say about it (library/server/config-check.js): logged once logging is configured,
 // below. Checked before the role changes it. Nothing here stops the server - what it can't run
 // with, it refuses as it starts, as before
 let configReport = null;
 try {
-  configReport = require('./library/config-check').checkParsedConfig(config, { dataDir: folders.dataDir(), environment: false });
+  configReport = require('./library/server/config-check').checkParsedConfig(config, { dataDir: folders.dataDir(), environment: false });
 } catch (error) {
   bootLog.warn(`The configuration couldn't be checked: ${error.message}`);
 }
 
 // --role=master|tx-worker (cluster.md). With no role this is null and the configuration is
 // untouched: every `if (role)` below is skipped
-const { parseRole, applyRole, describeRole, roleLabel } = require('./library/role');
+const { parseRole, applyRole, describeRole, roleLabel } = require('./library/cluster/role');
 let role;
 try {
   role = parseRole(process.argv.slice(2), process.env);
@@ -111,9 +111,9 @@ Logger.getInstance().configure(config.logging || {});
 const serverLog = Logger.getInstance().child({ module: 'server' });
 
 // node server.js --password-link {login or email}: print a link that sets an account's password,
-// and exit (library/auth/cli.js)
-if (require('./library/auth/cli').wantsPasswordLink(process.argv.slice(2))) {
-  process.exit(require('./library/auth/cli').runPasswordLink(process.argv.slice(2), config, { databasesDir: folders.databasesDir() }));
+// and exit (library/security/auth/cli.js)
+if (require('./library/security/auth/cli').wantsPasswordLink(process.argv.slice(2))) {
+  process.exit(require('./library/security/auth/cli').runPasswordLink(process.argv.slice(2), config, { databasesDir: folders.databasesDir() }));
 }
 if (configReport) {
   for (const e of configReport.errors) {
@@ -162,15 +162,15 @@ const TesterModule = require('./tester/tester.js');
 const IpsModule = require('./ips/ips.js');
 const RestModule = require('./rest/rest.js');
 
-const htmlServer = require('./library/html-server');
-const auth = require('./library/auth');
-const keystore = require('./library/keystore');
+const htmlServer = require('./library/html/html-server');
+const auth = require('./library/security/auth');
+const keystore = require('./library/security/keystore');
 const ServerStats = require("./stats");
-const { connectMetrics, graphData, externalSummary } = require('./library/cluster-metrics');
-const { connectCounts } = require('./library/cluster-counts');
-const { startStallWatchdog } = require('./library/stall-watchdog');
-const { connectClusterEvents } = require('./library/cluster-events');
-const { connectStatus, ownFigures, clusterView, processView, storageView, jobsView, jobProblems, clusterSummary, processSummary, STATUS_INTERVAL_MS } = require('./library/cluster-status');
+const { connectMetrics, graphData, externalSummary } = require('./library/cluster/cluster-metrics');
+const { connectCounts } = require('./library/cluster/cluster-counts');
+const { startStallWatchdog } = require('./library/monitor/stall-watchdog');
+const { connectClusterEvents } = require('./library/cluster/cluster-events');
+const { connectStatus, ownFigures, clusterView, processView, storageView, jobsView, jobProblems, clusterSummary, processSummary, STATUS_INTERVAL_MS } = require('./library/cluster/cluster-status');
 const {Liquid} = require("liquidjs");
 const FolderModule = require("./folder/folder");
 const ExtensionTrackerModule = require("./extension-tracker/extension-tracker");
@@ -190,20 +190,20 @@ const app = express();
 const DEFAULT_TRUST_PROXY = 'loopback, linklocal, uniquelocal';
 app.set('trust proxy', config.server.trustProxy ?? DEFAULT_TRUST_PROXY);
 // no ETag from Express (a hash of every response body): the tx module gives stored resources
-// their own, without hashing, and nothing else is revalidated (library/etags.js)
+// their own, without hashing, and nothing else is revalidated (library/fhir/etags.js)
 app.set('etag', false);
 
 const PORT = (role && role.port) || process.env.PORT || config.server.port || 3000;
 // with a role, loopback unless server.cluster.bindAddress says otherwise (cluster.md); with
 // none, every interface, as before
-const HOST = role ? require('./library/role').bindAddress(config) : null;
+const HOST = role ? require('./library/cluster/role').bindAddress(config) : null;
 
 // Middleware
 // The event loop held for 2 seconds or more: logged with the requests in flight, and counted for
-// the daily report (library/block-monitor.js). It knows the requests from here on
+// the daily report (library/server/block-monitor.js). It knows the requests from here on
 const blockMonitor = new BlockMonitor({ log: serverLog });
 app.use(blockMonitor.middleware());
-// The requests this process has in flight, for the status panel (library/cluster-status.js)
+// The requests this process has in flight, for the status panel (library/cluster/cluster-status.js)
 let inFlight = 0;
 app.use((req, res, next) => {
   inFlight++;
@@ -253,7 +253,7 @@ app.use(cors(config.server.cors));
 
 // Who is logged in, for every module's pages: the session when the browser sent its cookie,
 // and the request, for the user's name (or Login) at the right of every page's top menu
-// (library/auth, [%account%] in the templates)
+// (library/security/auth, [%account%] in the templates)
 // The browsers that send the session cookie are rate limited (auth.requestsPerMinute); nobody
 // else is counted here
 app.use(rateLimit(auth.credentialLimits({ sessionOnly: true })));
@@ -267,7 +267,7 @@ let disconnectMetrics = () => {};
 let disconnectCounts = null;
 let disconnectClusterEvents = () => {};
 let disconnectStatus = () => {};
-// The graphs on / and /dashboard, one component for every server (library/cluster-metrics.js):
+// The graphs on / and /dashboard, one component for every server (library/cluster/cluster-metrics.js):
 // on the master under the launcher, every process it reports; otherwise this process's own
 // samples as one series, with its memory guard's refusal threshold. `level`: the graphs' titles'
 function metricsTemplate(page, level = 4) {
@@ -276,13 +276,13 @@ function metricsTemplate(page, level = 4) {
   // (legend: false - statusContent puts the graphs' key under "More")
   return [`cluster-${page}`, { metricsJson: graphData(stats, label, Date.now(), { rejectAt: guard.rejectAt, group: Boolean(guard.group) }), level, legend: false }];
 }
-// periodic npm advisory check of the installed packages - see library/npm-audit.js
+// periodic npm advisory check of the installed packages - see library/security/npm-audit.js
 let npmAudit = null;
-// watches the event loop: see library/stall-watchdog.js
+// watches the event loop: see library/monitor/stall-watchdog.js
 let stallWatchdog = null;
-// the daily report, emailed at midnight when "email" and "dailyReport.to" are configured - see library/daily-report.js
+// the daily report, emailed at midnight when "email" and "dailyReport.to" are configured - see library/server/daily-report.js
 let dailyReport = null;
-// outbound email (the daily report, password links), when config.email says how - see library/mailer.js
+// outbound email (the daily report, password links), when config.email says how - see library/utils/mailer.js
 const mailer = new Mailer(config.email, Logger.getInstance().child({ module: 'email' }));
 
 // Initialize modules based on configuration
@@ -291,12 +291,12 @@ async function initializeModules() {
   blockMonitor.stats = stats;
   if (role) {
     disconnectMetrics = connectMetrics(stats);
-    // a worker's request counts go to the master's statistics (library/cluster-counts.js)
+    // a worker's request counts go to the master's statistics (library/cluster/cluster-counts.js)
     disconnectCounts = connectCounts(stats, process, { role: role.role });
-    // and on the master, what the launcher saw, for the daily report (library/cluster-events.js)
+    // and on the master, what the launcher saw, for the daily report (library/cluster/cluster-events.js)
     disconnectClusterEvents = connectClusterEvents(stats, process, { role: role.role });
     // this process's figures for the status panel, and on the master the launcher's snapshot
-    // of them all (library/cluster-status.js)
+    // of them all (library/cluster/cluster-status.js)
     disconnectStatus = connectStatus(stats, process, { role: role.role,
       intervalMs: Number(config.server.cluster?.statusSeconds ?? STATUS_INTERVAL_MS / 1000) * 1000,
       // (with the rest module's background work, from the process that runs it)
@@ -305,7 +305,7 @@ async function initializeModules() {
   }
   npmAudit = new NpmAudit(config.npmAudit || {}, Logger.getInstance().child({ module: 'npm-audit' }), __dirname, stats);
 
-  // The one login system, before any module: they all ask it who a request is (library/auth)
+  // The one login system, before any module: they all ask it who a request is (library/security/auth)
   auth.initialize(config.auth || {}, {
     log: Logger.getInstance().child({ module: 'auth' }),
     mailer,
@@ -315,7 +315,7 @@ async function initializeModules() {
   app.use('/auth', auth.router());
 
   // The key store, after the login system: public keys, and the key pairs the server holds for
-  // users and for itself (library/keystore)
+  // users and for itself (library/security/keystore)
   if (config.keystore?.enabled) {
     keystore.initialize(config.keystore, {
       log: Logger.getInstance().child({ module: 'keystore' }),
@@ -493,12 +493,12 @@ async function initializeModules() {
   // Initialize the rest module: database-backed FHIR endpoints, mounted at their own paths
   // like the tx module's. After tx, so an endpoint's terminology server can be the tx module's
   // own endpoint, in process. Only the master migrates; the jobs and queues run in the jobs
-  // process (--role=jobs) when the cluster has one, else on the master (library/role.js)
+  // process (--role=jobs) when the cluster has one, else on the master (library/cluster/role.js)
   if (config.modules?.rest?.enabled) {
     try {
       serverLog.info('Initializing module: rest...');
       modules.rest = new RestModule(stats.forModule('rest'));
-      const { runsRestJobs, FRONT_DOOR_ENV } = require('./library/role');
+      const { runsRestJobs, FRONT_DOOR_ENV } = require('./library/cluster/role');
       await modules.rest.initialize(config.modules.rest, app, {
         hostName: config.hostName, master: !role || role.role === 'master', jobs: runsRestJobs(role, config), maxBody,
         localBase: role && role.role === 'jobs' ? process.env[FRONT_DOOR_ENV] : undefined
@@ -552,7 +552,7 @@ async function loadTemplates() {
 }
 
 // The request count in /dashboard/status.json: on the master under the launcher, what its
-// statistics hold, its own and the workers' it has merged (library/cluster-counts.js), which
+// statistics hold, its own and the workers' it has merged (library/cluster/cluster-counts.js), which
 // arrive up to a minute late; otherwise this process's
 function requestCounts() {
   if (role && role.role === 'master' && process.send) {
@@ -564,7 +564,7 @@ function requestCounts() {
   return { count: stats.requestCount, detail: `static: ${stats.staticRequestCount}` };
 }
 
-// The status panel's view (library/cluster-status.js, tx/html/status-panel.liquid): the
+// The status panel's view (library/cluster/cluster-status.js, tx/html/status-panel.liquid): the
 // cluster's on the master under the launcher, once its first snapshot has come; else this
 // process's own, labelled as what it is
 function statusView() {
@@ -689,7 +689,7 @@ function externalStatus(now = Date.now()) {
   };
 }
 
-// Where the rest module's background work is reported from (library/cluster-status.js
+// Where the rest module's background work is reported from (library/cluster/cluster-status.js
 // jobsView): on the master under the launcher, the processes that sent it (the jobs process);
 // else this process, if it runs the jobs
 function jobSources() {
@@ -714,7 +714,7 @@ function storageStatusView() {
   });
 }
 
-// The launcher's snapshot of every process (library/cluster-status.js), on the master under
+// The launcher's snapshot of every process (library/cluster/cluster-status.js), on the master under
 // the launcher once one has come; else null, and the table is this process's
 function clusterStatus() {
   return role && role.role === 'master' && stats.clusterStatus ? stats.clusterStatus : null;
@@ -828,7 +828,7 @@ async function buildRootPageContent() {
 
   content += '<hr/>';
 
-  // the status line, the graphs and the tasks at work; the rest under "More" (library/cluster-status.js)
+  // the status line, the graphs and the tasks at work; the rest under "More" (library/cluster/cluster-status.js)
   const liquid = new Liquid({
     root: path.join(__dirname, 'tx', 'html'),
     extname: '.liquid'
@@ -922,7 +922,7 @@ const staticFiles = express.Router();
 if (config.server?.webBase) {
   const overrideDir = path.resolve(config.server.webBase);
   // Anything under overrideDir may be served; nothing outside it may - see
-  // library/path-safety.js for why path.join is not enough on its own.
+  // library/security/path-safety.js for why path.join is not enough on its own.
   staticFiles.use((req, res, next) => {
     const filePath = resolveWithin(overrideDir, req.path);
     if (filePath === null) {
@@ -945,7 +945,7 @@ app.use(countStaticResponses(staticFiles, () => { stats.staticRequestCount++; })
 
 // The status panel's figures, machine-readable (cluster.md, "Status"). Under /dashboard, so the
 // memory guard never refuses it. On the master under the launcher: the launcher's snapshot of
-// every process (library/cluster-status.js); otherwise this process's own figures
+// every process (library/cluster/cluster-status.js); otherwise this process's own figures
 app.get('/dashboard/status.json', (req, res) => {
   stats.requestCount++;
   const requests = requestCounts();
@@ -981,7 +981,7 @@ app.get('/dashboard', async (req, res) => {
     }
 
     const startTime = Date.now();
-    // the status line, the graphs and the tasks at work; the rest under "More" (library/cluster-status.js)
+    // the status line, the graphs and the tasks at work; the rest under "More" (library/cluster/cluster-status.js)
     const liquid = new Liquid({
       root: path.join(__dirname, 'tx', 'html'),
       extname: '.liquid'
@@ -1145,20 +1145,20 @@ async function startServer() {
       if (role && process.send) {
         // to the launcher (cluster.js): ready, from this process itself
         try {
-          process.send({ type: require('./library/role').READY, pid: process.pid });
+          process.send({ type: require('./library/cluster/role').READY, pid: process.pid });
         } catch {
           // the launcher has gone; the disconnect handler below shuts this process down
         }
       }
     };
     const server = HOST ? app.listen(PORT, HOST, listening) : app.listen(PORT, listening);
-    // idle connections stay open longer than nginx keeps them (see library/keep-alive.js)
+    // idle connections stay open longer than nginx keeps them (see library/server/keep-alive.js)
     applyKeepAliveTimeouts(server);
     npmAudit.start();
     dailyReport = new DailyReport(config.dailyReport, {
       log: Logger.getInstance().child({ module: 'daily-report' }),
       stats: stats,
-      // the login system's paragraph (library/auth) comes before the modules'
+      // the login system's paragraph (library/security/auth) comes before the modules'
       modules: { auth, ...(keystore.initialized ? { keystore } : {}), ...modules },
       mailer,
       npmAudit: npmAudit,

@@ -1,7 +1,7 @@
-const {Languages, LanguageDefinitions} = require("../library/languages");
-const { validateResource, strToBool, getValuePrimitive, getValueName, validateParameter, Utilities} = require("../library/utilities");
+const {Languages, LanguageDefinitions} = require("../library/i18n/languages");
+const { validateResource, strToBool, getValuePrimitive, getValueName, validateParameter, Utilities} = require("../library/utils/utilities");
 const {Issue} = require("./library/operation-outcome");
-const {I18nSupport} = require("../library/i18nsupport");
+const {I18nSupport} = require("../library/i18n/i18nsupport");
 
 class VersionRule {
   system;

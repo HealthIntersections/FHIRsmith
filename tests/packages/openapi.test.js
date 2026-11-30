@@ -164,7 +164,7 @@ describe('discovery', () => {
 
 describe('page footer version', () => {
   test('[%ver%] is the FHIRsmith version, whatever the caller passes', () => {
-    const htmlServer = require('../../library/html-server');
+    const htmlServer = require('../../library/html/html-server');
     htmlServer.loadTemplate('ver-test', require('path').join(__dirname, '../../packages/packages-template.html'));
     const html = htmlServer.renderPage('ver-test', 'Test', '<p>x</p>', { version: '4.0.1' });
     expect(html).toMatch(new RegExp(`FHIRsmith</a>\\s+${packageJson.version.replace(/\./g, '\\.')}`));

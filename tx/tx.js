@@ -5,14 +5,14 @@
 // with support for multiple endpoints at different FHIR versions.
 //
 
-const { reportedReleaseDate } = require('../library/changelog');
+const { reportedReleaseDate } = require('../library/utils/changelog');
 
 // serialising a response that takes this long is shown in the request's log line
 const SERIALISE_LOG_MS = 10;
 // the most XML kept for large resources, by default (modules.tx.xmlCacheMB)
 const DEFAULT_XML_CACHE_MB = 256;
 // how XML is written and read (modules.tx.xmlConverter): the model-driven converter
-// (library/fhir-xml.js: 'model', the default), the classes in tx/xml ('legacy'), or the classes, with the converter's
+// (library/fhir/fhir-xml.js: 'model', the default), the classes in tx/xml ('legacy'), or the classes, with the converter's
 // result compared and the differences logged ('compare')
 const XML_CONVERTERS = ['legacy', 'model', 'compare'];
 // the core package each FHIR version's XML model comes from (R4B is served as R4)
@@ -22,27 +22,27 @@ const SERVER_STARTED = new Date(Date.now() - process.uptime() * 1000);
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
-const Logger = require('../library/logger');
+const Logger = require('../library/server/logger');
 const { Library } = require('./library');
 const { OperationContext, ResourceCache, ExpansionCache, ExpansionCacheBudget, debugLog} = require('./operation-context');
-const { LanguageDefinitions } = require('../library/languages');
-const { I18nSupport } = require('../library/i18nsupport');
-const { duplicatesOutcome } = require('../library/json-duplicates');
+const { LanguageDefinitions } = require('../library/i18n/languages');
+const { I18nSupport } = require('../library/i18n/i18nsupport');
+const { duplicatesOutcomeAsync } = require('../library/fhir/json-duplicates');
 const { CodeSystemXML } = require('./xml/codesystem-xml');
 const { FhirXmlBase } = require('./xml/xml-base');
 const { XmlFragmentCache } = require('./xml/xml-fragment-cache');
 const { resourceToJson } = require('./json-serialise');
 const { SupplementTextIndex } = require('./library/supplement-text-index');
-const memoryGuard = require('../library/memory-guard');
+const memoryGuard = require('../library/monitor/memory-guard');
 const { prepareTextIndexes, registerCaches, buildCachesPage, buildCacheListPage } = require('./tx-caches');
 const escapeHtml = require('escape-html');
-const auth = require('../library/auth');
-const { identifyClient, isOldTool } = require('../library/client-identity');
+const auth = require('../library/security/auth');
+const { identifyClient, isOldTool } = require('../library/security/client-identity');
 const rateLimit = require('express-rate-limit');
-const { trimNativeMemory } = require('../library/native-memory');
-const { connectCaches } = require('../library/cluster-caches');
+const { trimNativeMemory } = require('../library/monitor/native-memory');
+const { connectCaches } = require('../library/cluster/cluster-caches');
 const { LibraryFilterMemos, libraryFilterMemos } = require('./library/filter-memo');
-const { storedResourceETag } = require('../library/etags');
+const { storedResourceETag } = require('../library/fhir/etags');
 const txHtml = require('./tx-html');
 const { Liquid } = require('liquidjs');
 const packageJson = require("../package.json");
@@ -59,7 +59,7 @@ const { MetadataHandler } = require('./workers/metadata');
 const { BatchValidateWorker } = require('./workers/batch-validate');
 const { CacheControlWorker } = require('./workers/cache-control');
 const {CapabilityStatementXML} = require("./xml/capabilitystatement-xml");
-const fhirXml = require('../library/fhir-xml');
+const fhirXml = require('../library/fhir/fhir-xml');
 const {TerminologyCapabilitiesXML} = require("./xml/terminologycapabilities-xml");
 const {ParametersXML} = require("./xml/parameters-xml");
 const {OperationOutcomeXML} = require("./xml/operationoutcome-xml");
@@ -123,7 +123,7 @@ class TXModule {
   }
 
   /**
-   * Who is asking, and whether they may (library/auth). Someone logged in (a session, or an API
+   * Who is asking, and whether they may (library/security/auth). Someone logged in (a session, or an API
    * token: any account) gets the bigger client side cache (cacheMaxConceptsLoggedIn). With
    * auth.loginForExpensive on, someone not logged in can't have (401, auth.refuseAnonymous):
    *  - an answer in XML, or send XML (JSON needs no login): the most expensive to parse and make
@@ -340,6 +340,7 @@ class TXModule {
       // a client logged in (an API token) may have a bigger cache; never a smaller one
       cacheMaxConceptsLoggedIn: Math.max(cacheMaxConcepts, limit('cacheMaxConceptsLoggedIn', cacheMaxConcepts === Infinity ? 0 : cacheMaxConcepts)),
       cacheMaxTotalConcepts: limit('cacheMaxTotalConcepts', ResourceCache.MAX_TOTAL_CONCEPTS),
+      cacheResendMaxConcepts: limit('cacheResendMaxConcepts', ResourceCache.MAX_RESEND_CONCEPTS),
       usageTrackerMaxCodes: limit('usageTrackerMaxCodes', ConceptUsageTracker.MAX_CODES),
       usageTrackerMaxCodeLength: limit('usageTrackerMaxCodeLength', ConceptUsageTracker.MAX_CODE_LENGTH),
       languageTagCacheSize: limit('languageTagCacheSize', LanguageDefinitions.MAX_PARSED),
@@ -514,7 +515,7 @@ class TXModule {
     this.library = new Library(config.librarySource, config.vsacCfg, this.log, this.stats, config.snomed);
     // the rest module's endpoints, for the library's rest: sources (tx/rest/rest-source.js)
     this.library.restEndpoints = Array.isArray(server.restEndpoints) ? server.restEndpoints : [];
-    this.library.restDatabasesDir = server.databasesDir || require('../library/folder-setup').databasesDir();
+    this.library.restDatabasesDir = server.databasesDir || require('../library/server/folder-setup').databasesDir();
     this.library.restDatabases = server.restDatabases || null;
     if (config.pruneTerminologyCache !== undefined && typeof config.pruneTerminologyCache !== 'boolean') {
       throw new Error(`modules.tx.pruneTerminologyCache must be true or false, not '${config.pruneTerminologyCache}'`);
@@ -566,7 +567,7 @@ class TXModule {
     this.textIndexStore = await prepareTextIndexes(this);
     // every cache, for the caches page and the memory guard
     this.caches = registerCaches(this);
-    // the caches page asks every process, under the launcher (library/cluster-caches.js)
+    // the caches page asks every process, under the launcher (library/cluster/cluster-caches.js)
     this.cachesChannel = connectCaches((action, arg) => this.localCaches(action, arg), process,
       { cluster: !!config.clusterRole && typeof process.send === 'function' });
     // everything the library and the endpoints use is loaded: with pruneTerminologyCache, the
@@ -697,6 +698,7 @@ class TXModule {
     endpointInfo.resourceCache.setIdleTimeout(cacheTimeoutMs);
     endpointInfo.resourceCache.setInstanceCode(this.config.instanceCode);
     endpointInfo.resourceCache.setLimits(this.limits.cacheMaxConcepts, this.limits.cacheMaxTotalConcepts);
+    endpointInfo.resourceCache.setResendLimit(this.limits.cacheResendMaxConcepts, this.config.cacheResendPrimary === true);
     if (this.stats) {
       this.stats.addTask("Client Cache", "5 min");
     }
@@ -830,7 +832,7 @@ class TXModule {
           if (opContext.clientGone) {
             return abandon();
           }
-          // a stored resource that was read: its ETag, from where it came from (library/etags.js),
+          // a stored resource that was read: its ETag, from where it came from (library/fhir/etags.js),
           // and a 304 at once if the client has it already. Not for HTML, where the page around
           // the resource varies
           if (!isHtml && req.txStoredResource === data && data && (req.method === 'GET' || req.method === 'HEAD') && res.statusCode === 200) {
@@ -940,6 +942,17 @@ class TXModule {
     // Handle body that may already be read as a Buffer by app-level middleware
     router.use((req, res, next) => {
       const contentType = req.get('Content-Type') || '';
+      // the body as R5, then on
+      const finish = () => {
+        try {
+          if (req.body) {
+            req.body = convertResourceToR5(req.body, req.txEndpoint.fhirVersion);
+          }
+        } catch (e) {
+          return next(e);
+        }
+        next();
+      };
 
       // The body was bigger than the server accepts (server.maxBodyMB; see below)
       if (req.bodyTooLarge) {
@@ -974,15 +987,17 @@ class TXModule {
         }
 
         // a property more than once in an object is refused: parsing kept only the last, so
-        // the request isn't the one that was sent (library/json-duplicates)
+        // the request isn't the one that was sent (library/fhir/json-duplicates). Scanned a
+        // piece at a time, letting other requests run: a 40 MB body took a second or more
         if (text) {
-          const duplicates = duplicatesOutcome(text, {
+          duplicatesOutcomeAsync(text, {
             acceptLanguage: req.get('Accept-Language'),
             resourceType: req.body && typeof req.body === 'object' ? req.body.resourceType : undefined
-          });
-          if (duplicates) {
-            return res.status(400).json(duplicates);
-          }
+          })
+            .then(duplicates => (duplicates ? res.status(400).json(duplicates) : finish()))
+            // (a failure in the scan, or in sending the answer)
+            .catch(e => next(e));
+          return;
         }
 
       } else if (contentType.includes('application/xml') ||
@@ -1013,10 +1028,7 @@ class TXModule {
         return res.status(415).json(buildOperationOutcome('error', 'invalid', message));
       }
 
-      if (req.body) {
-        req.body = convertResourceToR5(req.body, req.txEndpoint.fhirVersion);
-      }
-      next();
+      finish();
     });
 
     app.use(express.urlencoded({ extended: true }));
@@ -1720,14 +1732,14 @@ class TXModule {
         this.countRequest(endpointPath, 'info', Date.now() - start, req);
       }
     };
-    // the session (library/auth), so a source can offer an administrator its actions (VSAC: resync a ValueSet)
+    // the session (library/security/auth), so a source can offer an administrator its actions (VSAC: resync a ValueSet)
     // the pages that look up who is asking are rate limited, for requests that bring a login or
     // a token - only these routes: the terminology API is heavy, anonymous and not limited here
     const credentialLimit = rateLimit(auth.credentialLimits());
     router.get('/info/:id', credentialLimit, auth.session, auth.csrfIfLoggedIn, infoHandler);
     router.post('/info/:id', credentialLimit, auth.sameOrigin, auth.session, auth.form, auth.csrf, infoHandler);
 
-    // The caches page: what each cache holds; and, for the server's administrators (library/auth),
+    // The caches page: what each cache holds; and, for the server's administrators (library/security/auth),
     // emptying them (all but the client caches, or all of them), in every process (tx-caches.js)
     const cachesHandler = async (req, res) => {
       const start = Date.now();
@@ -1764,7 +1776,7 @@ class TXModule {
             action = body.action;
           }
         }
-        // every process, under the launcher (library/cluster-caches.js); else this one
+        // every process, under the launcher (library/cluster/cluster-caches.js); else this one
         const answer = await this.cachesChannel.ask(action);
         if (action !== 'report') {
           const done = answer.results.filter(r => r.result);
@@ -1937,7 +1949,7 @@ class TXModule {
    * were performed, over all the endpoints.
    */
   dailyReport({since, now}) {
-    const {plural} = require('../library/daily-report');
+    const {plural} = require('../library/server/daily-report');
     if (!this.stats) {
       return null;
     }
@@ -1965,10 +1977,10 @@ class TXModule {
    */
   createSharedResourceCache(endpointPath) {
     const { SqliteResourceCache } = require('./resource-cache-sqlite');
-    const { newCacheGeneration } = require('../library/cache-generation');
-    const folders = require('../library/folder-setup');
+    const { newCacheGeneration } = require('../library/server/cache-generation');
+    const folders = require('../library/server/folder-setup');
     const file = path.join(folders.databasesDir(), 'resource-cache.db');
-    // from server.cluster.sharedCacheMaxMB, by applyRole (library/role.js, where the default
+    // from server.cluster.sharedCacheMaxMB, by applyRole (library/cluster/role.js, where the default
     // is); 0: no cap
     const maxBytes = this.config.sharedCacheMaxBytes ?? 0;
     if (this.sharedCacheGeneration === undefined) {

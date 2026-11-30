@@ -18,8 +18,8 @@ const { ADMIN_PASSWORD, setupAuth, mountAuth, makeUser, login, csrfOf, auth } = 
 const { makeApp: makeRest } = require('../rest/helpers');
 const TesterModule = require('../../tester/tester');
 const TestingModule = require('../../testing/testing');
-const { XmlModel } = require('../../library/fhir-model');
-const htmlServer = require('../../library/html-server');
+const { XmlModel } = require('../../library/fhir/fhir-model');
+const htmlServer = require('../../library/html/html-server');
 const { count } = require('../../tester/suite');
 
 const quiet = { info() {}, warn() {}, error() {}, debug() {} };

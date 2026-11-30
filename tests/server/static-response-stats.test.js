@@ -3,7 +3,7 @@ const request = require('supertest');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { countStaticResponses } = require('../../library/static-response-stats');
+const { countStaticResponses } = require('../../library/server/static-response-stats');
 
 test('counts served files and overrides without also counting later API responses', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fhirsmith-static-count-'));

@@ -1,4 +1,4 @@
-// The paragraphs each module contributes to the daily report (library/daily-report.js),
+// The paragraphs each module contributes to the daily report (library/server/daily-report.js),
 // and the request counting over a period they're built on (ServerStats.countsSince).
 
 const fs = require('fs');

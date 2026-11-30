@@ -1,4 +1,4 @@
-const {VersionUtilities} = require("../../library/version-utilities");
+const {VersionUtilities} = require("../../library/fhir/version-utilities");
 
 /**
  * Converts input NamingSystem to R5 format (modifies input object for performance)

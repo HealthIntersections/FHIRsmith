@@ -2,14 +2,14 @@
 
 const express = require('express');
 const rateLimit = require('express-rate-limit');
-const auth = require('../library/auth');
+const auth = require('../library/security/auth');
 const path = require('path');
 const RegistryCrawler = require('./crawler');
 const RegistryAPI = require('./api');
-const htmlServer = require('../library/html-server');
-const Logger = require('../library/logger');
+const htmlServer = require('../library/html/html-server');
+const Logger = require('../library/server/logger');
 const regLog = Logger.getInstance().child({ module: 'registry' });
-const folders = require('../library/folder-setup');
+const folders = require('../library/server/folder-setup');
 const escape = require('escape-html');
 const registryOpenApi = require('./openapi');
 const { FhirsmithReleases, isFhirsmith, describeAge } = require('./fhirsmith-releases');
@@ -62,7 +62,7 @@ function commonBaseUrl(urls) {
 class RegistryModule {
   constructor(stats) {
     this.router = express.Router();
-    // routes that look up who is asking (library/auth) are rate limited, for requests that bring
+    // routes that look up who is asking (library/security/auth) are rate limited, for requests that bring
     // a login or a token (anonymous requests aren't counted)
     this.router.use(rateLimit(auth.credentialLimits()));
     this.logger = Logger.getInstance().child({ module: 'registry' });
@@ -1301,7 +1301,7 @@ class RegistryModule {
    * answered none of the registry's scans in the period.
    */
   dailyReport({since, now}) {
-    const {plural} = require('../library/daily-report');
+    const {plural} = require('../library/server/daily-report');
     const counts = this.stats.countsSince(since, now);
     const api = counts.operations.resolve || 0;
     const sentences = [`The API answered ${plural(api, 'client request')} (${plural(counts.total, 'request')} in all, including the web pages).`];
