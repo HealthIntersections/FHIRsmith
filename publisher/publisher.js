@@ -805,7 +805,9 @@ class PublisherModule {
         '-Xmx20000m',
         publisherJar,
         '-ig',
-        '.'
+        '.',
+        // part of a publication run: the IG publisher leaves out checks that are only for editors (committed scripts)
+        '-publish-process'
       ], {
         cwd: draftDir,
         stdio: ['pipe', 'pipe', 'pipe'],

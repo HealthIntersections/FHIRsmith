@@ -1596,17 +1596,25 @@ class SnomedServices {
       if (membersRef === 0 || membersRef === 0xFFFFFFFF) {
         continue; // a reference set with no members
       }
-      const memberList = this.refSetMembers.getMembers(membersRef) || [];
+      // the members to look at: those an "=" on a field picks (from the field's index: see
+      // _eclMemberIndex), or all of them
+      const indexed = memberFilters ? this._eclIndexedCandidates(membersRef, refSet, memberFilters) : null;
+      const memberList = indexed ? indexed.candidates : (this.refSetMembers.getMembers(membersRef) || []);
       // A reference set whose members are descriptions (a language reference
       // set, say) has no concept members to return. When it was named
       // explicitly, say so rather than answering with an empty set, which would
       // read as "no members". When it merely falls inside a computed operand
       // (^ *, ^ (< 900000000000455006)) it contributes nothing and the rest of
       // the operand still counts.
-      if (explicit && memberList.length > 0 && !memberList.some(m => m.kind === 0)) {
+      const hasConcepts = indexed ? indexed.hasConcepts : memberList.some(m => m.kind === 0);
+      const any = indexed ? indexed.size > 0 : memberList.length > 0;
+      if (explicit && any && !hasConcepts) {
         throw new Error(`The members of reference set ${this.concepts.getConceptId(refsetIdx)} are descriptions, not concepts, so ^ cannot be evaluated for it`);
       }
       for (const m of memberList) {
+        // a big reference set, filtered member by member, lets other requests run as it goes
+        // (tx.fhir.org, 2026-11: the ICD-10 map, 447562003, held the server for 70s)
+        if (this._eclTick(opContext, 'ecl:memberOf')) await opContext.checkAndYield('ecl:memberOf');
         // Concept referenced components only (kind 0). Description/other members
         // are excluded, which also prevents the no-component sentinel (0xFFFFFFFF)
         // from leaking in. The referenced concept may itself be INACTIVE and is
@@ -1970,6 +1978,12 @@ class SnomedServices {
     }
     const prepared = [];
     for (const f of filters) {
+      if ((f.valueType === 'string' || f.valueType === 'time') && (f.operator === '=' || f.operator === '!=') && Array.isArray(f.values)) {
+        // = and != against a list are looked up, not compared one by one: a filter can list
+        // thousands of codes (mapTarget = ("A00" "A00.0" ...)), and every member is checked
+        prepared.push({ ...f, valueSet: new Set(f.values.map(v => String(v).normalize('NFC'))) });
+        continue;
+      }
       if (f.valueType !== 'expression') {
         prepared.push(f);
         continue;
@@ -2041,14 +2055,16 @@ class SnomedServices {
             if (fv.type !== 'string') {
               throw new Error(`Reference set field ${f.field} is not a string field`);
             }
-            ok = this._eclCompareValues(fv.value, f.operator, f.values, (a, b) => a.localeCompare(b));
+            ok = f.valueSet ? f.valueSet.has(fv.value.normalize('NFC')) === (f.operator === '=')
+              : this._eclCompareValues(fv.value, f.operator, f.values, (a, b) => a.localeCompare(b));
             break;
           }
           case 'time': {
             if (fv.type !== 'string') {
               throw new Error(`Reference set field ${f.field} is not a time field`);
             }
-            ok = this._eclCompareValues(fv.value, f.operator, f.values, (a, b) => a.localeCompare(b));
+            ok = f.valueSet ? f.valueSet.has(fv.value.normalize('NFC')) === (f.operator === '=')
+              : this._eclCompareValues(fv.value, f.operator, f.values, (a, b) => a.localeCompare(b));
             break;
           }
           case 'boolean': {
@@ -2096,8 +2112,7 @@ class SnomedServices {
     if (!refSet.fieldNames) {
       return undefined;
     }
-    const names = this.refs.getReferences(refSet.fieldNames) || [];
-    const idx = names.findIndex(n => this.strings.getEntry(n).trim().toLowerCase() === fieldName.toLowerCase());
+    const idx = this._eclFieldPosition(refSet, fieldName);
     if (idx < 0) {
       return undefined;
     }
@@ -2115,6 +2130,113 @@ class SnomedServices {
       default: return null;
     }
   };
+
+  /**
+   * Where a named field is among a reference set's additional fields (-1: it isn't one).
+   * Looked up once for each reference set and name: it was looked up for every member
+   */
+  _eclFieldPosition = function (refSet, fieldName) {
+    const key = `${refSet.fieldNames}|${fieldName.toLowerCase()}`;
+    let idx = this.#eclFieldPositions.get(key);
+    if (idx === undefined) {
+      const names = this.refs.getReferences(refSet.fieldNames) || [];
+      idx = names.findIndex(n => this.strings.getEntry(n).trim().toLowerCase() === fieldName.toLowerCase());
+      this.#eclFieldPositions.set(key, idx);
+    }
+    return idx;
+  };
+
+  #eclFieldPositions = new Map();
+
+  /**
+   * For the member filters of ^ on one reference set: when one of them is an = on a string or
+   * integer field (mapTarget = "R10.4", mapGroup = #1), the members it picks, from the index of
+   * that field (_eclMemberIndex), as {candidates, size, hasConcepts}; the other filters are still
+   * checked on each. null when there is no such filter, or the field isn't one the reference set
+   * has (then every member is looked at, and the filter says what's wrong). An ECL that asks
+   * about one map target after another (tx.fhir.org, 2026-11: hundreds, ORed) then looks at a
+   * few members each time, instead of all of them
+   */
+  _eclIndexedCandidates = function (membersRef, refSet, filters) {
+    const f = filters.find(x => x.operator === '=' && (x.valueType === 'string' || x.valueType === 'numeric')
+      && !['active', 'effectivetime', 'moduleid'].includes(x.field.toLowerCase()));
+    if (!f || !refSet.fieldNames || this._eclFieldPosition(refSet, f.field) < 0) {
+      return null;
+    }
+    const index = this._eclMemberIndex(membersRef, refSet, f.field);
+    if (index.wrongType(f.valueType)) {
+      return null; // (every member is looked at, and the filter says it's the wrong type)
+    }
+    const keys = f.valueType === 'string' ? [...(f.valueSet || f.values.map(v => String(v).normalize('NFC')))] : [Number(f.value)];
+    const candidates = [];
+    for (const k of keys) {
+      const ms = index.byValue.get(k);
+      if (ms) {
+        for (const m of ms) {
+          candidates.push(m);
+        }
+      }
+    }
+    // in the reference set's own order (by referenced component), as when every member is looked at
+    candidates.sort((a, b) => a.ref - b.ref);
+    return { candidates, size: index.size, hasConcepts: index.hasConcepts };
+  };
+
+  /**
+   * A reference set's members by the value of one of their fields (string or integer):
+   * {byValue: Map(value -> members), size, hasConcepts, types, wrongType(valueType)}. Made once
+   * and kept (MEMBER_INDEX_MAX members in all, the least recently used going first)
+   */
+  _eclMemberIndex = function (membersRef, refSet, fieldName) {
+    const key = `${membersRef}|${fieldName.toLowerCase()}`;
+    let index = this.#eclMemberIndexes.get(key);
+    if (index) {
+      this.#eclMemberIndexes.delete(key);
+      this.#eclMemberIndexes.set(key, index);
+      return index;
+    }
+    const memberList = this.refSetMembers.getMembers(membersRef) || [];
+    const byValue = new Map();
+    const types = new Set();
+    let hasConcepts = false;
+    for (const m of memberList) {
+      if (m.kind === 0) {
+        hasConcepts = true;
+      }
+      const fv = this._eclMemberFieldValue(m, refSet, fieldName);
+      if (!fv) {
+        continue;
+      }
+      types.add(fv.type);
+      const k = fv.type === 'string' ? fv.value.normalize('NFC') : fv.value;
+      const list = byValue.get(k);
+      if (list) {
+        list.push(m);
+      } else {
+        byValue.set(k, [m]);
+      }
+    }
+    index = {
+      byValue, size: memberList.length, hasConcepts, types,
+      // a field of another type: the filter is checked member by member, and says so
+      wrongType: (valueType) => [...types].some(t => t !== (valueType === 'string' ? 'string' : 'integer'))
+    };
+    const max = SnomedServices.MEMBER_INDEX_MAX;
+    if (memberList.length <= max) {
+      while (this.#eclMemberIndexSize + memberList.length > max && this.#eclMemberIndexes.size > 0) {
+        const [oldest, gone] = this.#eclMemberIndexes.entries().next().value;
+        this.#eclMemberIndexes.delete(oldest);
+        this.#eclMemberIndexSize -= gone.size;
+      }
+      this.#eclMemberIndexes.set(key, index);
+      this.#eclMemberIndexSize += memberList.length;
+    }
+    return index;
+  };
+
+  static MEMBER_INDEX_MAX = 1000000;
+  #eclMemberIndexes = new Map();
+  #eclMemberIndexSize = 0;
 
   /**
    * Stored SNOMED dates are days since the Pascal TDateTime epoch (1899-12-30);

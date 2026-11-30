@@ -1026,7 +1026,9 @@ class TXModule {
 
       // a body sent without a Content-Length (chunked) is measured once it has been read: before
       // it is parsed, when it is FHIR JSON or XML (uncachedMaxBodyMB; see refuseUncachedBody)
-      const bodyBytes = Buffer.isBuffer(req.body) ? req.body.length : Buffer.isBuffer(req.rawBody) ? req.rawBody.length : NaN;
+      // byteLength, not length: only a Buffer has it, so a parsed body (an object, or an array
+      // from a tampered request) can't be measured by mistake - and CodeQL can see that
+      const bodyBytes = Buffer.isBuffer(req.body) ? req.body.byteLength : Buffer.isBuffer(req.rawBody) ? req.rawBody.byteLength : NaN;
       if (this.refuseUncachedBody(req, res, bodyBytes)) {
         return;
       }

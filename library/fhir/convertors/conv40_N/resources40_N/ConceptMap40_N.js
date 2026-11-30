@@ -186,12 +186,12 @@ function convertConceptMapGroupComponentToR6(src, tgtMap) {
   const source = S.getPrimitive(src, 'source');
   const sourceVersion = S.getPrimitive(src, 'sourceVersion');
   if (S.hasPrimitive(source) || S.hasPrimitive(sourceVersion)) {
-    S.setPrimitive(tgt, 'source', convertUriAndVersionToCanonical(source, sourceVersion));
+    S.setPrimitive(tgt, 'source', convertUriAndVersionToCanonical(source, sourceVersion, 'sourceVersion'));
   }
   const target = S.getPrimitive(src, 'target');
   const targetVersion = S.getPrimitive(src, 'targetVersion');
   if (S.hasPrimitive(target) || S.hasPrimitive(targetVersion)) {
-    S.setPrimitive(tgt, 'target', convertUriAndVersionToCanonical(target, targetVersion));
+    S.setPrimitive(tgt, 'target', convertUriAndVersionToCanonical(target, targetVersion, 'targetVersion'));
   }
   for (const t of S.getList(src, 'element')) {
     S.addComplex(tgt, 'element', convertSourceElementComponentToR6(t, tgtMap));
@@ -202,12 +202,21 @@ function convertConceptMapGroupComponentToR6(src, tgtMap) {
   return tgt;
 }
 
-// (Java's getSourceElement() is never null: an absent element is an empty one)
-function convertUriAndVersionToCanonical(srcUri, srcVersion) {
-  srcUri = srcUri || {};
-  srcVersion = srcVersion || {};
+/**
+ * R4 group.source + sourceVersion (or target + targetVersion) to the R6 canonical (url|version). The
+ * canonical takes the url's id and extensions; the version's have nowhere to go on it, so if it has
+ * any (or if there's a version but no url, which a canonical can't say), the version goes on the
+ * canonical whole in a cross-version extension (versionName: sourceVersion or targetVersion), for
+ * convertCanonicalToVersion on the way back
+ */
+function convertUriAndVersionToCanonical(srcUri, srcVersion, versionName) {
+  if (!srcUri && !srcVersion) {
+    return null;
+  }
   const tgt = {};
-  VC().copyElementToR6(srcUri, tgt);
+  if (srcUri) {
+    VC().copyElementToR6(srcUri, tgt);
+  }
   if (S.hasValue(srcUri)) {
     if (S.hasValue(srcVersion)) {
       tgt.value = srcUri.value + '|' + srcVersion.value;
@@ -215,7 +224,41 @@ function convertUriAndVersionToCanonical(srcUri, srcVersion) {
       tgt.value = srcUri.value;
     }
   }
+  if (srcVersion && (srcVersion.id || S.getList(srcVersion, 'extension').length > 0 || (S.hasValue(srcVersion) && !S.hasValue(srcUri)))) {
+    S.addExtension(tgt, S.newExtension(versionExtensionUrl(versionName), { type: 'string', v: String40_N.convertStringToR6(srcVersion) }));
+  }
   return tgt;
+}
+
+function versionExtensionUrl(versionName) {
+  return CrossVersionElements40_N.url('ConceptMap.group', '4.0', versionName);
+}
+
+/**
+ * R6 group.source (or target) to the R4 url: the url part, with the canonical's id and extensions
+ * (but not the version's extension, from convertUriAndVersionToCanonical)
+ */
+function convertCanonicalToUri(src, url, versionName) {
+  const tgt = url === null || url === undefined ? {} : { value: url };
+  VC().copyElementToR4(src, tgt, versionExtensionUrl(versionName));
+  return tgt;
+}
+
+/**
+ * R6 group.source (or target) to the R4 version: the version part, or the version kept whole in
+ * the cross-version extension by convertUriAndVersionToCanonical
+ */
+function convertCanonicalToVersion(src, version, versionName) {
+  const ext = S.getExtensionByUrl(src, versionExtensionUrl(versionName));
+  const v = ext ? S.extensionValue(ext) : null;
+  if (v && v.type === 'string') {
+    const tgt = String40_N.convertStringToR4(v.v);
+    if (!S.hasValue(tgt) && version !== null && version !== undefined) {
+      tgt.value = version;
+    }
+    return tgt;
+  }
+  return version === null || version === undefined ? null : S.newPrimitive(version);
 }
 
 function convertConceptMapGroupComponentToR4(src, srcMap) {
@@ -224,15 +267,17 @@ function convertConceptMapGroupComponentToR4(src, srcMap) {
   }
   const tgt = {};
   VC().copyBackboneElementToR4(src, tgt);
-  if (S.hasPrimitive(S.getPrimitive(src, 'source'))) {
-    const cp = S.canonicalPair(src.source);
-    S.setPrimitive(tgt, 'source', S.newPrimitive(cp.url));
-    S.setPrimitive(tgt, 'sourceVersion', S.newPrimitive(cp.version));
+  const source = S.getPrimitive(src, 'source');
+  if (S.hasPrimitive(source)) {
+    const cp = S.canonicalPair(S.hasValue(source) ? source.value : null);
+    S.setPrimitive(tgt, 'source', convertCanonicalToUri(source, cp.url, 'sourceVersion'));
+    S.setPrimitive(tgt, 'sourceVersion', convertCanonicalToVersion(source, cp.version, 'sourceVersion'));
   }
-  if (S.hasPrimitive(S.getPrimitive(src, 'target'))) {
-    const cp = S.canonicalPair(src.target);
-    S.setPrimitive(tgt, 'target', S.newPrimitive(cp.url));
-    S.setPrimitive(tgt, 'targetVersion', S.newPrimitive(cp.version));
+  const target = S.getPrimitive(src, 'target');
+  if (S.hasPrimitive(target)) {
+    const cp = S.canonicalPair(S.hasValue(target) ? target.value : null);
+    S.setPrimitive(tgt, 'target', convertCanonicalToUri(target, cp.url, 'targetVersion'));
+    S.setPrimitive(tgt, 'targetVersion', convertCanonicalToVersion(target, cp.version, 'targetVersion'));
   }
   for (const t of S.getList(src, 'element')) {
     S.addComplex(tgt, 'element', convertSourceElementComponentToR4(t, srcMap));
