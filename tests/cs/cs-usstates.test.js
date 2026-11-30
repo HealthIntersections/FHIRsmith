@@ -1,6 +1,6 @@
 const { OperationContext } = require('../../tx/operation-context');
 const { USStateFactoryProvider } = require('../../tx/cs/cs-usstates');
-const { Languages } = require('../../library/languages');
+const { Languages } = require('../../library/i18n/languages');
 const {Designations} = require("../../tx/library/designations");
 const {TestUtilities} = require("../test-utilities");
 

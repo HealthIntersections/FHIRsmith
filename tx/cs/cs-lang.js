@@ -1,5 +1,5 @@
 const { CodeSystemProvider, FilterExecutionContext, CodeSystemFactoryProvider} = require('./cs-api');
-const { Language } = require('../../library/languages');
+const { Language } = require('../../library/i18n/languages');
 const { CodeSystem } = require("../library/codesystem");
 const assert = require('assert');
 const { Issue } = require("../library/operation-outcome");

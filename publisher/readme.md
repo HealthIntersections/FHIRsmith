@@ -57,7 +57,7 @@ In `config.json`, under `modules`:
 
 ## Administration
 
-Users and logins are the server's ([library/auth](../library/auth/README.md)): people log in at
+Users and logins are the server's ([library/security/auth](../library/security/auth/README.md)): people log in at
 `/auth/login`, with a password or GitHub. The server's administrators manage:
 
 - **Websites** (at `/publisher/admin/websites`): each has a name, its local web folder (a git checkout), the history and web

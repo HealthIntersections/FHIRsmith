@@ -5,8 +5,8 @@
 const http = require('http');
 const path = require('path');
 const { loadSettings, classify, isFastLane, isHeavyLane, isXml, laneProcs, pickTarget, createLauncher, memorySampler, childExecArgv } = require('../../cluster');
-const { defaultWorkers } = require('../../library/worker-count');
-const memoryGuard = require('../../library/memory-guard');
+const { defaultWorkers } = require('../../library/cluster/worker-count');
+const memoryGuard = require('../../library/monitor/memory-guard');
 
 const FAKE = path.join(__dirname, '..', 'utils', 'fake-upstream.js');
 const TX = ['/r4', '/r5'];

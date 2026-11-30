@@ -13,18 +13,18 @@ const cron = require('node-cron');
 const sqlite3 = require('sqlite3').verbose();
 const { EventEmitter } = require('events');
 const zlib = require('zlib');
-const htmlServer = require('../library/html-server');
-const folders = require('../library/folder-setup');
+const htmlServer = require('../library/html/html-server');
+const folders = require('../library/server/folder-setup');
 const escape = require('escape-html');
-const { guarded } = require('../library/sqlite-utilities');
-const { SqlitePool } = require('../library/sqlite-pool');
+const { guarded } = require('../library/sql/sqlite-utilities');
+const { SqlitePool } = require('../library/sql/sqlite-pool');
 
-const Logger = require('../library/logger');
-const {describeCron} = require("../library/cron-utilities");
+const Logger = require('../library/server/logger');
+const {describeCron} = require("../library/utils/cron-utilities");
 const rateLimit = require('express-rate-limit');
-const auth = require('../library/auth');
+const auth = require('../library/security/auth');
 const parse5 = require('parse5');
-const { checkNarrative } = require('../library/narrative-check');
+const { checkNarrative } = require('../library/fhir/narrative-check');
 const xigLog = Logger.getInstance().child({ module: 'xig' });
 
 const router = express.Router();
@@ -1966,7 +1966,7 @@ function initializeDatabase() {
       return;
     }
 
-    // Several connections (library/sqlite-pool.js): one runs one query at a time, and a crawler
+    // Several connections (library/sql/sqlite-pool.js): one runs one query at a time, and a crawler
     // paging deep into the lists queued every XIG request behind its slow pages (npm.fhir.org)
     SqlitePool.open(XIG_DB_PATH, { size: xigSettings.connections }).then(async (pool) => {
       xigDb = pool;
@@ -3477,7 +3477,7 @@ function scheduledUpdatesBetween(since, now) {
  * @param dbModified - when the database file in use was written (ms), or null if there isn't one
  */
 function describeUpdates(history, {since, now, autoUpdate = true, dbModified = null}) {
-  const {localDateTime, formatSpan, formatBytes} = require('../library/daily-report');
+  const {localDateTime, formatSpan, formatBytes} = require('../library/server/daily-report');
   // just the time of day, unless it's more than a day before the report
   const time = (t) => now - t <= 24 * 60 * 60 * 1000 ? localDateTime(t).substring(11) : localDateTime(t);
   const at = (e) => (e.timestamp instanceof Date ? e.timestamp : new Date(e.timestamp)).getTime();
@@ -3553,7 +3553,7 @@ function describeUpdates(history, {since, now, autoUpdate = true, dbModified = n
  * was updated on schedule (it's downloaded afresh each day), and whether it can be read.
  */
 async function dailyReport({since, now}) {
-  const {plural} = require('../library/daily-report');
+  const {plural} = require('../library/server/daily-report');
   const sentences = [];
   if (globalStats) {
     const counts = globalStats.countsSince(since, now);

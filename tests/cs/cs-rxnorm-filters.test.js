@@ -20,7 +20,7 @@ const { RxNormImporter } = require('../../tx/importers/import-rxnorm.module');
 const { RxNormServicesFactory, RxNormConcept } = require('../../tx/cs/cs-rxnorm');
 const { OperationContext } = require('../../tx/operation-context');
 const { TestUtilities } = require('../test-utilities');
-const folders = require('../../library/folder-setup');
+const folders = require('../../library/server/folder-setup');
 
 
 describe('RxNorm filters, totals, status and lookup', () => {

@@ -9,7 +9,7 @@
  * bearer token, recording every exchange (the request and response, trimmed) so a test's
  * outcome can show what happened.
  *
- * Connections go through the SSRF guard (library/ssrf-guard.js): only public addresses,
+ * Connections go through the SSRF guard (library/security/ssrf-guard.js): only public addresses,
  * unless allowPrivate (the module's allowPrivateAddresses, or the jest run against this
  * server's own endpoint). Every request has a time limit; the run's signal aborts them all
  * (cancelled, or out of time). Requests may only go to the server under test: a link it
@@ -19,8 +19,8 @@
  */
 
 const axios = require('axios');
-const { createGuardedAgents } = require('../library/ssrf-guard');
-const { toXml, fromXml } = require('../library/fhir-xml');
+const { createGuardedAgents } = require('../library/security/ssrf-guard');
+const { toXml, fromXml } = require('../library/fhir/fhir-xml');
 
 const REQUEST_TIMEOUT_MS = 30000;
 // what is kept of a body, in an exchange
@@ -60,7 +60,7 @@ class FhirClient {
    * @param {string} [options.token] - a bearer token
    * @param {boolean} [options.allowPrivate] - private addresses too
    * @param {function(string): Object} [options.xmlModel] - the XML model for a FHIR version
-   *   (library/fhir-model.js): without it, XML can't be sent or read
+   *   (library/fhir/fhir-model.js): without it, XML can't be sent or read
    * @param {AbortSignal} [options.signal] - aborts every request
    * @param {number} [options.timeoutMs]
    */

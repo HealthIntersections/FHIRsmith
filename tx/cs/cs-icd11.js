@@ -17,7 +17,7 @@ const sqlite3 = require('sqlite3').verbose();
 const { CodeSystem } = require('../library/codesystem');
 const { CodeSystemFactoryProvider, FilterExecutionContext } = require('./cs-api');
 const { BaseCSServices } = require('./cs-base');
-const { validateArrayParameter } = require('../../library/utilities');
+const { validateArrayParameter } = require('../../library/utils/utilities');
 const { ICD11Expression, parseExpression, plainCodeIssues, axisLabel } = require('./icd11-expressions');
 const { Issue } = require('../library/operation-outcome');
 const { DesignationUse } = require('../library/designations');
@@ -1163,7 +1163,7 @@ class ICD11ServicesFactory extends CodeSystemFactoryProvider {
       };
       if (!this._shared.textIndex && !textIndexHintGiven.has(this.dbPath)) {
         textIndexHintGiven.add(this.dbPath);
-        require('../../library/logger').getInstance().child({ module: 'tx-icd11' }).warn(
+        require('../../library/server/logger').getInstance().child({ module: 'tx-icd11' }).warn(
           `ICD-11: ${this.dbPath} has no text index, so a text filter looks for the whole filter text in the names, ` +
           `rather than for each word, as other code systems do. Bring it up to date, while the server isn't using the file: ` +
           `node tx/importers/import-icd11.js --text-index-only --dest ${this.dbPath}`);

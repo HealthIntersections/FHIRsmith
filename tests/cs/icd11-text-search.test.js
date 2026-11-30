@@ -14,7 +14,7 @@ const { ICD11ServicesFactory } = require('../../tx/cs/cs-icd11');
 const { SCHEMA } = require('../../tx/importers/import-icd11');
 const { buildTextIndex } = require('../../tx/importers/icd11-text-index');
 const { SearchFilterText } = require('../../tx/library/designations');
-const { Languages } = require('../../library/languages');
+const { Languages } = require('../../library/i18n/languages');
 const { OperationContext } = require('../../tx/operation-context');
 const { TestUtilities } = require('../test-utilities');
 

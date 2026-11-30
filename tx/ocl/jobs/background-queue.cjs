@@ -1,4 +1,4 @@
-const Logger = require('../../../library/logger');
+const Logger = require('../../../library/server/logger');
 const oclLog = Logger.getInstance().child({ module: 'ocl' });
 
 class OCLBackgroundJobQueue {

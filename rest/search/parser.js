@@ -26,7 +26,7 @@
  */
 
 const { badRequest } = require('../library/errors');
-const { dateRange, approxDateRange, numberRange, splitPrefix, PREFIXES } = require('../../library/fhir-search-values');
+const { dateRange, approxDateRange, numberRange, splitPrefix, PREFIXES } = require('../../library/fhir/fhir-search-values');
 const { normalise, parseReference } = require('../indexing/values');
 const { TAG, SECURITY, PROFILE, PROFILE_SYSTEM } = require('../store');
 

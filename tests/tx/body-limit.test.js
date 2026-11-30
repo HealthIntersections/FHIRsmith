@@ -10,7 +10,7 @@ const express = require('express');
 const path = require('path');
 const request = require('supertest');
 const TXModule = require('../../tx/tx');
-const { maxBodyBytes, DEFAULT_MAX_BODY_MB } = require('../../library/body-limit');
+const { maxBodyBytes, DEFAULT_MAX_BODY_MB } = require('../../library/server/body-limit');
 
 const LIBRARY = path.join(__dirname, 'fixtures', 'test-library.yaml');
 const R5 = '/tx/r5';

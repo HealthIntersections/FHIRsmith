@@ -46,7 +46,7 @@
  */
 
 const { badRequest } = require('../library/errors');
-const { periodRange } = require('../../library/fhir-search-values');
+const { periodRange } = require('../../library/fhir/fhir-search-values');
 const { parseReference, UCUM } = require('../indexing/values');
 const { CODE, PANEL } = require('../indexing/observations');
 const { majorMinor } = require('../indexing/definitions');

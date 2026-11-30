@@ -5,7 +5,7 @@
  * entry (copy({ ownProviders: true })) has its own list, closed when the entry is done.
  */
 const { OperationContext } = require('../../tx/operation-context');
-const { Languages } = require('../../library/languages');
+const { Languages } = require('../../library/i18n/languages');
 
 const context = () => new OperationContext(new Languages());
 const provider = () => ({ close: jest.fn().mockResolvedValue() });

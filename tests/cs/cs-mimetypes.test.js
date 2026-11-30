@@ -1,6 +1,6 @@
 const { OperationContext } = require('../../tx/operation-context');
 const { MimeTypeServices, MimeTypeServicesFactory, MimeTypeConcept } = require('../../tx/cs/cs-mimetypes');
-const { Languages } = require('../../library/languages');
+const { Languages } = require('../../library/i18n/languages');
 const { CodeSystem } = require('../../tx/library/codesystem');
 const {Designations} = require("../../tx/library/designations");
 const {TestUtilities} = require("../test-utilities");

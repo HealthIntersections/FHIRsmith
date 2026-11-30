@@ -3,7 +3,7 @@
 //
 // Every cache the tx module keeps registers here: how many entries it holds, and how to
 // empty it. The caches page (tx.js, /caches) lists them and lets an administrator empty
-// them, and the memory guard (library/memory-guard.js) empties them when memory is short.
+// them, and the memory guard (library/monitor/memory-guard.js) empties them when memory is short.
 //
 // There are three kinds:
 //  - 'cache': kept by an endpoint or by the process, for speed (expansions, XML, recently

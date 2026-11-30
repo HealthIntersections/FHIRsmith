@@ -261,7 +261,7 @@ describe('compareVersions', () => {
 });
 
 describe('database age', () => {
-  const folders = require('../../library/folder-setup');
+  const folders = require('../../library/server/folder-setup');
   const fs = require('fs');
   const path = require('path');
 

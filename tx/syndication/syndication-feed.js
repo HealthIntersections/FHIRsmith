@@ -14,7 +14,7 @@
  */
 
 const crypto = require('crypto');
-const { VersionUtilities } = require('../../library/version-utilities');
+const { VersionUtilities } = require('../../library/fhir/version-utilities');
 
 const PAGE_SIZE = 30;
 const ATOM_NS = 'http://www.w3.org/2005/Atom';

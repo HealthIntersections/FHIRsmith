@@ -8,7 +8,7 @@ const path = require('path');
 const sqlite3 = require('sqlite3');
 const { LoincDataMigrator } = require('../../tx/importers/import-loinc.module');
 const { LoincServicesFactory } = require('../../tx/cs/cs-loinc');
-const Logger = require('../../library/logger');
+const Logger = require('../../library/server/logger');
 const { TestUtilities } = require('../test-utilities');
 
 const INDEX_SQL = 'CREATE INDEX IF NOT EXISTS idx_codes_description ON Codes(Description COLLATE NOCASE)';

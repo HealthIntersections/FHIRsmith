@@ -5,15 +5,15 @@
  * Ordinary errors, and the time limit, still belong to the one entry.
  */
 const { OperationContext } = require('../../tx/operation-context');
-const { Languages, LanguageDefinitions } = require('../../library/languages');
-const { I18nSupport } = require('../../library/i18nsupport');
+const { Languages, LanguageDefinitions } = require('../../library/i18n/languages');
+const { I18nSupport } = require('../../library/i18n/i18nsupport');
 const { BatchValidateWorker } = require('../../tx/workers/batch-validate');
 const BatchWorker = require('../../tx/workers/batch');
 const { ValidateWorker, ValueSetChecker } = require('../../tx/workers/validate');
 const { TxParameters } = require('../../tx/params');
 const ValueSet = require('../../tx/library/valueset');
 const { Issue } = require('../../tx/library/operation-outcome');
-const memoryGuard = require('../../library/memory-guard');
+const memoryGuard = require('../../library/monitor/memory-guard');
 
 const languages = new LanguageDefinitions();
 const i18n = new I18nSupport('.', languages);

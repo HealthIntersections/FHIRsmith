@@ -1,6 +1,6 @@
 const { Renderer } = require('../../tx/library/renderer');
 const { OperationContext } = require('../../tx/operation-context');
-const { Languages } = require('../../library/languages');
+const { Languages } = require('../../library/i18n/languages');
 const { TestUtilities } = require('../test-utilities');
 
 /**

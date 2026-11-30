@@ -3,7 +3,7 @@ const path = require('path');
 
 const {CodeSystem} = require('../../tx/library/codesystem');
 const {FhirCodeSystemFactory, FhirCodeSystemProvider, FhirCodeSystemProviderContext} = require('../../tx/cs/cs-cs');
-const {Languages, Language} = require('../../library/languages');
+const {Languages, Language} = require('../../library/i18n/languages');
 const {OperationContext} = require("../../tx/operation-context");
 const {Designations, SearchFilterText} = require("../../tx/library/designations");
 const {TestUtilities} = require("../test-utilities");

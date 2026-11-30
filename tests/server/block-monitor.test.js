@@ -5,10 +5,10 @@ const { EventEmitter } = require('events');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const BlockMonitor = require('../../library/block-monitor');
-const { TICK_MS, blockSummary } = require('../../library/block-monitor');
+const BlockMonitor = require('../../library/server/block-monitor');
+const { TICK_MS, blockSummary } = require('../../library/server/block-monitor');
 const ServerStats = require('../../stats');
-const DailyReport = require('../../library/daily-report');
+const DailyReport = require('../../library/server/daily-report');
 
 describe('block monitor', () => {
   let clock;
@@ -135,7 +135,7 @@ describe('block counts in the statistics and the daily report', () => {
 });
 
 describe('block monitor: garbage collection', () => {
-  const { describeBlock } = require('../../library/block-monitor');
+  const { describeBlock } = require('../../library/server/block-monitor');
 
   test('the line says how much of the block was garbage collection', () => {
     expect(describeBlock(3900, 0, [], 3600)).toBe('Event loop blocked for 3.9s, of which 3.6s was garbage collection; no request was in flight when it began');

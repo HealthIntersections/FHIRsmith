@@ -311,6 +311,104 @@ describe('cache-id protocol (integration)', () => {
       }
     });
 
+    // tx.fhir.org, 2026-11: clients sending the same 12-40 MB again and again
+    describe('a tx-resource the cache already has, sent again (cacheResendMaxConcepts)', () => {
+      const withLimit = async (n, fn, checkPrimary = false) => {
+        const cache = getTxModule().endpoints.find(e => e.path === '/tx/r5').resourceCache;
+        const saved = [cache.maxResendConcepts, cache.resendCheckPrimary];
+        try {
+          cache.setResendLimit(n, checkPrimary);
+          await fn(cache);
+        } finally {
+          cache.setResendLimit(...saved);
+        }
+      };
+      const send = (cid, cs) => post(app, VALIDATE, [
+        cacheIdParam(cid, 'valueId'),
+        { name: 'tx-resource', resource: cs },
+        { name: 'valueSet', resource: colorsVS },
+        { name: 'coding', valueCoding: { system: colorsCS.url, code: 'red' } }
+      ]);
+
+      test('bigger than the limit: refused, 422 too-costly, and the cache is kept', () => withLimit(2, async (cache) => {
+        const cid = await startCache(app);
+        expect((await send(cid, colorsCS)).status).toBe(200);
+        const again = await send(cid, colorsCS);
+        expect(again.status).toBe(422);
+        expect(again.body.resourceType).toBe('OperationOutcome');
+        const issue = again.body.issue[0];
+        expect(issue.code).toBe('too-costly');
+        expect(issue.extension).toEqual([{ url: 'http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id', valueString: 'CACHE_RESOURCE_RESENT' }]);
+        expect(issue.details.text).toBe(`The cache '${cid}' already has CodeSystem/${colorsCS.url}|1.0.0, which holds 3 concepts: ` +
+          'once a cache has a resource with more than 2 concepts (cacheResendMaxConcepts), it is not to be sent again. ' +
+          'Leave it out of the request (the server uses the cache\'s copy), or start a new cache');
+        expect(isUnknownCacheError(again)).toBe(false);
+        // the cache still works, by reference
+        expect(cache.has(cid)).toBe(true);
+        const byUrl = await post(app, VALIDATE, [
+          cacheIdParam(cid, 'valueId'),
+          { name: 'url', valueString: colorsVS.url },
+          { name: 'coding', valueCoding: { system: colorsCS.url, code: 'red' } }
+        ]);
+        expect(resultOf(byUrl.body)).toBe(true);
+      }));
+
+      test('within the limit, another version, or another cache: fine', () => withLimit(3, async () => {
+        const cid = await startCache(app);
+        expect((await send(cid, colorsCS)).status).toBe(200);
+        expect((await send(cid, colorsCS)).status).toBe(200); // 3 concepts: not more than 3
+        await withLimit(2, async () => {
+          expect((await send(cid, { ...colorsCS, version: '1.0.1' })).status).toBe(200);
+          expect((await send(await startCache(app), colorsCS)).status).toBe(200);
+        });
+      }));
+
+      // the operation's own value set, sent twice (a tx-resource that changes each time, so that isn't what's refused)
+      const sendOwnTwice = async (cid) => {
+        const out = [];
+        for (let i = 0; i < 2; i++) {
+          out.push(await post(app, VALIDATE, [
+            cacheIdParam(cid, 'valueId'),
+            { name: 'valueSet', resource: { ...colorsVS, compose: { include: [{ system: colorsCS.url, concept: [{ code: 'red' }] }] } } },
+            { name: 'tx-resource', resource: i === 0 ? colorsCS : { ...colorsCS, url: colorsCS.url + '-other', version: '2' } },
+            { name: 'coding', valueCoding: { system: colorsCS.url, code: 'red' } }
+          ]));
+        }
+        return out;
+      };
+
+      test('the operation\'s own value set isn\'t checked by default (fhir-core before 7.0.9 sends an $expand\'s every time)', () => withLimit(0.5, async () => {
+        const [first, second] = await sendOwnTwice(await startCache(app));
+        expect(first.status).toBe(200);
+        expect(second.status).toBe(200);
+      }));
+
+      test('with cacheResendPrimary, it is', () => withLimit(0.5, async () => {
+        const cid = await startCache(app);
+        const [first, second] = await sendOwnTwice(cid);
+        expect(first.status).toBe(200);
+        expect(second.status).toBe(422);
+        expect(second.body.issue[0].extension[0].valueString).toBe('CACHE_RESOURCE_RESENT');
+        expect(second.body.issue[0].details.text).toContain(`already has ValueSet/${colorsVS.url}|1.0.0, which holds 1 concepts`);
+      }, true));
+
+      test('a $batch-validate-code that sends it again is refused too', () => withLimit(2, async () => {
+        const cid = await startCache(app);
+        expect((await send(cid, colorsCS)).status).toBe(200);
+        const r = await request(app).post('/tx/r5/ValueSet/$batch-validate-code')
+          .set('Accept', 'application/json').set('Content-Type', 'application/json').set('x-cache-id', cid)
+          .send({ resourceType: 'Parameters', parameter: [
+            { name: 'tx-resource', resource: colorsCS },
+            { name: 'valueSet', resource: colorsVS },
+            { name: 'validation', resource: { resourceType: 'Parameters', parameter: [
+              { name: 'coding', valueCoding: { system: colorsCS.url, code: 'red' } }
+            ] } }
+          ] });
+        expect(r.status).toBe(422);
+        expect(r.body.issue[0].extension[0].valueString).toBe('CACHE_RESOURCE_RESENT');
+      }));
+    });
+
     test('by url with no cache-id and a VS not in the library fails (not a silent pass)', async () => {
       const r = await post(app, VALIDATE, [
         { name: 'url', valueString: colorsVS.url },

@@ -78,7 +78,7 @@ test('seeCompose tolerates absent/odd compose', () => {
 });
 
 test('showsDisplayOnly: no designations asked for, and English or no languages', () => {
-  const { Languages } = require('../../library/languages');
+  const { Languages } = require('../../library/i18n/languages');
   const en = Languages.fromAcceptLanguage('en-US', langDefs);
   const de = Languages.fromAcceptLanguage('de', langDefs);
   expect(mk().showsDisplayOnly(null)).toBe(true);

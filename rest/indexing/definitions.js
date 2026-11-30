@@ -306,7 +306,7 @@ function slimSearchParameter(r) {
  * @param {Object} options
  * @param {string} options.fhirVersion
  * @param {string[]} options.packages - 'id#version'
- * @param {Object} options.packageManager - library/package-manager PackageManager
+ * @param {Object} options.packageManager - library/fhir/package-manager PackageManager
  * @param {string} options.cacheFolder
  */
 async function loadDerived(options) {

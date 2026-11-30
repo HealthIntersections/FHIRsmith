@@ -11,7 +11,7 @@ const fs = require('fs');
 const { SnomedFileReader } = require('../../tx/sct/structures');
 const { SnomedServices } = require('../../tx/cs/cs-snomed');
 const { SnomedExpressionParser } = require('../../tx/sct/expressions');
-const folders = require('../../library/folder-setup');
+const folders = require('../../library/server/folder-setup');
 
 const cachePath = folders.ensureFilePath('sct_intl_20250201.cache');
 const describeIfCache = fs.existsSync(cachePath) ? describe : describe.skip;

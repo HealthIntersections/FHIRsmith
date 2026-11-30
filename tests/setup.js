@@ -1,6 +1,6 @@
 const fs = require('fs');
 const TestUtils = require('./utils/test-utils');
-const folders = require('../library/folder-setup');
+const folders = require('../library/server/folder-setup');
 
 // Global test setup
 beforeAll(() => {

@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { VSACValueSetProvider, vsacLog } = require('../../tx/vs/vs-vsac');
 const { ValueSetDatabase } = require('../../tx/vs/vs-database');
-const folders = require('../../library/folder-setup');
+const folders = require('../../library/server/folder-setup');
 
 const URL1 = 'http://cts.nlm.nih.gov/fhir/ValueSet/2.16.840.1.113883.3.1';
 const URL2 = 'http://cts.nlm.nih.gov/fhir/ValueSet/2.16.840.1.113883.3.2';

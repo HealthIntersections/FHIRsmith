@@ -1,4 +1,4 @@
-// The publisher's users and logins are the server's (library/auth): its administrators manage
+// The publisher's users and logins are the server's (library/security/auth): its administrators manage
 // the websites, and the "queue" and "approve" roles, each for a website, say who may do what
 
 const fs = require('fs');
@@ -15,7 +15,7 @@ describe('publisher logins and roles', () => {
   let app;
   beforeAll(async () => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'publisher-logins-'));
-    require('../../library/html-server').loadTemplate('publisher', path.join(__dirname, '..', '..', 'publisher', 'publisher-template.html'));
+    require('../../library/html/html-server').loadTemplate('publisher', path.join(__dirname, '..', '..', 'publisher', 'publisher-template.html'));
     setupAuth();
     await makeUser('admin', ADMIN_PASSWORD, { admin: true, name: 'Administrator' });
     app = express();

@@ -48,11 +48,11 @@ describe('$batch-validate-code yields between entries', () => {
  * checks, reached through checkAndYield; only the validations are stand-ins.
  */
 describe('$batch-validate-code: what the check between entries stops', () => {
-  const { Languages, LanguageDefinitions } = require('../../library/languages');
-  const { I18nSupport } = require('../../library/i18nsupport');
+  const { Languages, LanguageDefinitions } = require('../../library/i18n/languages');
+  const { I18nSupport } = require('../../library/i18n/i18nsupport');
   const { BatchValidateWorker } = require('../../tx/workers/batch-validate');
   const { ValidateWorker } = require('../../tx/workers/validate');
-  const memoryGuard = require('../../library/memory-guard');
+  const memoryGuard = require('../../library/monitor/memory-guard');
 
   const languages = new LanguageDefinitions();
   const i18n = new I18nSupport('.', languages);

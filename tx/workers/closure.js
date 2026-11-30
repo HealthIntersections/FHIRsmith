@@ -54,7 +54,7 @@ const { TxParameters } = require('../params');
 const { Issue, OperationOutcome, buildOperationOutcome, outcomeFromError } = require('../library/operation-outcome');
 const { debugLog } = require('../operation-context');
 const { NARROWER, EQUIVALENT } = require('../closure/closure-store');
-const { VersionUtilities } = require('../../library/version-utilities');
+const { VersionUtilities } = require('../../library/fhir/version-utilities');
 
 // parameters that configure a table, and so are only accepted when it is initialised
 const CONFIG_PARAMS = ['tx-resource', 'useSupplement', 'system-version', 'check-system-version', 'force-system-version'];

@@ -4,14 +4,14 @@
 // Licensed under BSD-3: https://opensource.org/license/bsd-3-clause
 //
 
-// Decimals in IPS documents keep their precision (library/fhir-json.js): 70.50 is stored,
+// Decimals in IPS documents keep their precision (library/fhir/fhir-json.js): 70.50 is stored,
 // returned, searched, copied, shown and composed as 70.50.
 
 const express = require('express');
 const request = require('supertest');
 const IpsModule = require('../../ips/ips');
 const { Presenter } = require('../../ips/presenter');
-const fhirJson = require('../../library/fhir-json');
+const fhirJson = require('../../library/fhir/fhir-json');
 const { setupAuth, mountAuth } = require('../helpers/auth');
 
 const quietLog = { info() {}, warn() {}, error() {}, debug() {} };

@@ -14,7 +14,7 @@ const TXModule = require('../../tx/tx');
 const { engines, makeApp } = require('../rest/helpers');
 const { TestRun } = require('../../tester/engine');
 const { count } = require('../../tester/suite');
-const { XmlModel } = require('../../library/fhir-model');
+const { XmlModel } = require('../../library/fhir/fhir-model');
 
 const DEFINITIONS = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/rest/r4-definitions.json'), 'utf8'));
 

@@ -29,7 +29,7 @@ run it.
 - the `X-Provenance` header (see Provenance)
 - async requests (`Prefer: respond-async`; see Async requests)
 - a subscription queue (`SubscriptionQueue`), filled by every write; nothing delivers it yet
-- users and roles from the server's logins (library/auth)
+- users and roles from the server's logins (library/security/auth)
 
 What search supports, parameter by parameter, is in [search.md](search.md), and what isn't
 supported yet in [status.md](status.md).
@@ -116,11 +116,14 @@ CapabilityStatement lists them. On an instance (`ValueSet/[id]/$expand`), the en
 resource is named to the terminology server by its url and version, so that server has to know
 the endpoint's resources. Without a `txServer` they aren't supported (501).
 
-The tx module can publish an endpoint's CodeSystems, ValueSets and ConceptMaps: a source
-`rest:<endpoint path>` (e.g. `rest:/r4`) in its library (tx/README.md, Source types), read from
-the endpoint's database. With the endpoint's `txServer` set to that tx endpoint, the endpoint's
-own value sets work for `:in` and `:not-in`, its own code systems for `:below` and `:above`, and
-the operations above work on them.
+When the `txServer` (in `initialSettings`) is a tx module endpoint on this server, by its path
+(`/tx/r4`), that tx endpoint also publishes the endpoint's CodeSystems, ValueSets and
+ConceptMaps, read from the endpoint's database (tx/README.md, A rest module endpoint's
+terminology): nothing else needs setting up. So the endpoint's own value sets work for `:in` and
+`:not-in`, its own code systems for `:below` and `:above`, and the operations above work on them.
+Only that tx endpoint has them, and it only knows of it from config.json: a database made before
+the `txServer` in config.json was changed still has the one it was made with (the tx module logs
+a warning).
 
 **What that publishes.** Hooked up to a terminology server this way, every CodeSystem, ValueSet
 and ConceptMap in the endpoint is as public as the terminology server itself: anyone who can use
@@ -338,7 +341,7 @@ for a generic type (`application/json`, `text/json` or `application/xml`, in `Ac
 XML when its `Content-Type` is `application/fhir+xml`, `application/xml` or `text/xml`. Errors
 come back in the format asked for. `_pretty=true` indents either.
 
-Decimals keep their precision (library/fhir-json.js): `1.0`, `2.50` and `1E+3`, in JSON or
+Decimals keep their precision (library/fhir/fhir-json.js): `1.0`, `2.50` and `1E+3`, in JSON or
 XML, are stored and returned as they were given, through create, update, patch (what a patch
 adds too) and transactions, though the values are numbers for searching. A value a patch
 changes is written the usual way.
@@ -347,12 +350,12 @@ A JSON body with a property more than once in the same object is refused (400), 
 not resources are validated: parsers keep only one of them, so what was meant can't be known.
 The OperationOutcome has an issue for each, like the Java validator's (message id
 `DUPLICATE_JSON_PROPERTY_REJECTED`, also in core, in the request's Accept-Language), with the line and column of
-the name and the path of the object it is in (`library/json-duplicates.js`, shared with the tx
+the name and the path of the object it is in (`library/fhir/json-duplicates.js`, shared with the tx
 and ips modules).
 
-Resources are stored as JSON, and converted (library/fhir-xml.js, shared with the tx module)
+Resources are stored as JSON, and converted (library/fhir/fhir-xml.js, shared with the tx module)
 by a model of the FHIR version's types derived from the core package's StructureDefinitions
-(library/fhir-model.js, which also has what checking FHIRPath types needs: what each type
+(library/fhir/fhir-model.js, which also has what checking FHIRPath types needs: what each type
 specialises, System types, target profiles, bindings), kept with the endpoint's other derived
 definitions: for each element, its order, whether it repeats, its type or types, and whether
 it's an attribute. Every resource in the R4 and R5 core packages converts to XML and
@@ -411,7 +414,7 @@ where:
   Relative URLs (this server's own images) are fine, and so are links to anywhere
 - `<plaintext>`, `<head>`, `<body>`, `<base>`, `<meta>`
 
-This is library/narrative-check.js (strictly), until the narrative is fully validated. The
+This is library/fhir/narrative-check.js (strictly), until the narrative is fully validated. The
 page checks again as it shows a narrative (for what was stored before the check), and draws it
 in a box its styles can't escape (`contain: paint`): a narrative can't lay anything over the
 page around it.
@@ -472,7 +475,7 @@ database as it is. With SQLite the file is vacuumed, so it shrinks.
 
 ## Access
 
-Users, logins and API tokens are the server's ([library/auth](../library/auth/README.md)). The
+Users, logins and API tokens are the server's ([library/security/auth](../library/security/auth/README.md)). The
 module's roles, given per endpoint (or for all) on the users page:
 
 | Role | Allows |

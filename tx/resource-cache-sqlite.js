@@ -43,11 +43,11 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { newCacheGeneration, TOKEN } = require('../library/cache-generation');
+const { newCacheGeneration, TOKEN } = require('../library/server/cache-generation');
 const Database = require('better-sqlite3');
 const { ResourceCache, formatDuration } = require('./operation-context');
 const { Issue } = require('./library/operation-outcome');
-const { englishMessage } = require('../library/i18nsupport');
+const { englishMessage } = require('../library/i18n/i18nsupport');
 
 // An Issue with its message id and parameters, in English (the worker puts it in the
 // request's language where it can: msgParams, translateCacheIssue)
@@ -773,6 +773,16 @@ class SqliteResourceCache extends ResourceCache {
     } catch (e) {
       return null; // not known: the stand-in loads the resource to ask it
     }
+  }
+
+  /** As ResourceCache.heldConcepts: what the cache holds of resource (by type, url and version) */
+  heldConcepts(cacheId, resource) {
+    if (!resource) {
+      return null;
+    }
+    this._assertGeneration(cacheId);
+    const held = this.q.resourceHash.get(this.scope, cacheId, this._resourceKey(resource));
+    return held ? (held.concepts || 0) : null;
   }
 
   add(cacheId, resources) {

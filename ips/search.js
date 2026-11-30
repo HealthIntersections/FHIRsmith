@@ -31,7 +31,7 @@
 
 const fhirpath = require('fhirpath');
 const r4Model = require('fhirpath/fhir-context/r4');
-const { dateRange, splitPrefix, escapeLike, splitValues, dateClause } = require('../library/fhir-search-values');
+const { dateRange, splitPrefix, escapeLike, splitValues, dateClause } = require('../library/fhir/fhir-search-values');
 const { BY_RESOURCE, CHAINS } = require('./search-params');
 
 const DEFAULT_COUNT = 50;

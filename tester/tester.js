@@ -24,7 +24,7 @@
  * the background (this process: under the cluster, the master, which serves everything but
  * the tx and rest modules' paths), and each person can have one run waiting or under way.
  * The server's address is checked as every outbound request from this server to an address
- * someone gave is (library/ssrf-guard.js): public addresses only, unless allowPrivateAddresses.
+ * someone gave is (library/security/ssrf-guard.js): public addresses only, unless allowPrivateAddresses.
  *
  * At the end of a run its TestReport is sent to the repository configured (reportServer), as
  * utilities/submit-test-report.js sends the tx tests'.
@@ -43,10 +43,10 @@ const dns = require('dns');
 const net = require('net');
 const fs = require('fs');
 const rateLimit = require('express-rate-limit');
-const auth = require('../library/auth');
-const folders = require('../library/folder-setup');
-const htmlServer = require('../library/html-server');
-const { isNonPublicAddress } = require('../library/ssrf-guard');
+const auth = require('../library/security/auth');
+const folders = require('../library/server/folder-setup');
+const htmlServer = require('../library/html/html-server');
+const { isNonPublicAddress } = require('../library/security/ssrf-guard');
 const packageJson = require('../package.json');
 const { TesterStore } = require('./store');
 const { TestRun } = require('./engine');
@@ -122,7 +122,7 @@ class TesterModule {
     if (log) {
       this.log = log;
     } else {
-      const Logger = require('../library/logger');
+      const Logger = require('../library/server/logger');
       this.log = Logger.getInstance().child({ module: 'tester' });
     }
     this.store = null;
@@ -300,7 +300,7 @@ class TesterModule {
     if (this.options.txTests) {
       return this.options.txTests();
     }
-    const { PackageManager } = require('../library/package-manager');
+    const { PackageManager } = require('../library/fhir/package-manager');
     const cacheFolder = folders.subDir('terminology-cache');
     const packageManager = this.options.packageManager || new PackageManager(this.config.packageServers || PACKAGE_SERVERS, cacheFolder);
     const where = await packageManager.fetch(TX_PACKAGE, this.tx.testsVersion);
@@ -498,9 +498,9 @@ class TesterModule {
     }
     this.models = this.models || new Map();
     if (!this.models.has(release)) {
-      const { loadXmlModel } = require('../library/fhir-model');
+      const { loadXmlModel } = require('../library/fhir/fhir-model');
       const packageManager = this.options.packageManager || (this.packageManager = this.packageManager ||
-        new (require('../library/package-manager').PackageManager)(this.config.packageServers || PACKAGE_SERVERS, folders.subDir('terminology-cache')));
+        new (require('../library/fhir/package-manager').PackageManager)(this.config.packageServers || PACKAGE_SERVERS, folders.subDir('terminology-cache')));
       this.models.set(release, loadXmlModel({ corePackage: CORE_PACKAGES[release], packageManager, cacheFolder: folders.subDir('tester') })
         .catch(e => {
           this.models.delete(release);

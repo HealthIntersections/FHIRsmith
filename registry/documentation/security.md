@@ -14,7 +14,7 @@ clients that can't do OAuth. The members are mostly software - a validator in a 
 pipeline, a server resolving terminology - not people.
 
 Users, logins, roles and API tokens are the server's, for every module
-([library/auth](../../library/auth/README.md)): the registry has no users or passwords of its
+([library/security/auth](../../library/security/auth/README.md)): the registry has no users or passwords of its
 own. (Before, it had: `security.apiToken`, one token every client sent, and `security.users`,
 users with their own tokens. Neither is used any more; while either is still in the
 configuration, the API stays closed.)
@@ -88,7 +88,7 @@ role. Software sends one of its API tokens; a person logged in with a browser ca
 The server's administrators make the users, give them the role, and issue their tokens
 (`/auth/admin/users`); a user who logs in can issue and revoke their own (`/auth/account`). To
 rotate a token without an outage: issue the new one, move the client to it, revoke the old
-one. See [library/auth](../../library/auth/README.md) for tokens (stored as SHA-256 hashes,
+one. See [library/security/auth](../../library/security/auth/README.md) for tokens (stored as SHA-256 hashes,
 shown once, with an optional expiry), passwords and logins.
 
 The registry counts the requests each member makes, in memory, written to its database once a

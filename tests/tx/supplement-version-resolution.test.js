@@ -12,7 +12,7 @@
 const { ValidateWorker } = require('../../tx/workers/validate');
 const { CodeSystem } = require('../../tx/library/codesystem');
 const { FhirCodeSystemProvider } = require('../../tx/cs/cs-cs');
-const { Languages } = require('../../library/languages');
+const { Languages } = require('../../library/i18n/languages');
 const { OperationContext } = require('../../tx/operation-context');
 const { TestUtilities } = require('../test-utilities');
 

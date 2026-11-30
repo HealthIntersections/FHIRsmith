@@ -10,7 +10,7 @@
  * ("Patient/123") the request is limited to. With roles only it is always null; it is there so
  * SMART on FHIR can be added without touching the interactions.
  *
- * Roles (library/auth, module 'rest', scoped by endpoint path):
+ * Roles (library/security/auth, module 'rest', scoped by endpoint path):
  *   read    read, vread, search, history, capabilities, read operations
  *   write   create, update, patch, delete, batch, transaction, writing operations
  *   manage  the endpoint's settings, types, custom search parameters, reindexing

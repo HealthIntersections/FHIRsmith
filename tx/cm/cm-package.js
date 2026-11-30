@@ -1,11 +1,11 @@
 const path = require('path');
 const fs = require('fs').promises;
-const { assertNoActiveContent } = require('../../library/narrative-check');
+const { assertNoActiveContent } = require('../../library/fhir/narrative-check');
 const { AbstractConceptMapProvider } = require('./cm-api');
-const { PackageContentLoader } = require('../../library/package-manager');
+const { PackageContentLoader } = require('../../library/fhir/package-manager');
 const { ConceptMapDatabase } = require('./cm-database');
-const { VersionUtilities } = require('../../library/version-utilities');
-const {validateParameter} = require("../../library/utilities");
+const { VersionUtilities } = require('../../library/fhir/version-utilities');
+const {validateParameter} = require("../../library/utils/utilities");
 const {ConceptMap} = require("../library/conceptmap");
 const { applyIdPrefix, stripIdPrefix } = require('../library/resource-ids');
 const { keepForPinnedReference } = require('../library/tho-precedence');
@@ -62,7 +62,7 @@ class PackageConceptMapProvider extends AbstractConceptMapProvider {
     // silently missing whatever hadn't been written yet
     let dbExists = await this.database.exists();
     if (dbExists && !(await this.database.isComplete())) {
-      require('../../library/logger').getInstance().child({ module: 'tx' })
+      require('../../library/server/logger').getInstance().child({ module: 'tx' })
         .warn(`Package ${this.packageLoader.pid ? this.packageLoader.pid() : ''}: concept map cache ${this.dbPath} is incomplete - rebuilding it`);
       await fs.rm(this.dbPath, { force: true });
       dbExists = false;
@@ -104,7 +104,7 @@ class PackageConceptMapProvider extends AbstractConceptMapProvider {
         } catch (e) {
           // one unacceptable concept map (e.g. one with contained resources, which the
           // server doesn't support) must not stop the rest of the package loading
-          require('../../library/logger').getInstance().child({ module: 'tx' })
+          require('../../library/server/logger').getInstance().child({ module: 'tx' })
             .warn(`Package ${this.packageLoader.pid ? this.packageLoader.pid() : ''}: skipping ConceptMap ${conceptMap.url}: ${e.message}`);
         }
       }

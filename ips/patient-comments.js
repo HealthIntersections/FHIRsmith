@@ -14,7 +14,7 @@
  */
 
 const commonmark = require('commonmark');
-const fhirJson = require('../library/fhir-json');
+const fhirJson = require('../library/fhir/fhir-json');
 
 const LOINC = 'http://loinc.org';
 const PATIENT_NOTES = '51855-5';

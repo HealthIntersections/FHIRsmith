@@ -5,8 +5,8 @@
 //
 
 const axios = require('axios');
-const { requestDeadline, describeRequestFailure } = require('../library/http-limits');
-const { parseXmlOffThread } = require('../library/xml-off-thread');
+const { requestDeadline, describeRequestFailure } = require('../library/server/http-limits');
+const { parseXmlOffThread } = require('../library/utils/xml-off-thread');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const fs = require('fs');
@@ -19,8 +19,8 @@ const ipaddr = require('ipaddr.js');
 const {debugLog} = require("../tx/operation-context");
 const {Parser: TarParser} = require('tar');
 const {integrityOfSync, verifyPackageSignature} = require('./npm-signing');
-const {MAX_UNPACKED_MB} = require('../library/package-limits');
-const {EntryNames, pathProblem} = require('../library/package-names');
+const {MAX_UNPACKED_MB} = require('../library/fhir/package-limits');
+const {EntryNames, pathProblem} = require('../library/fhir/package-names');
 
 const MB = 1024 * 1024;
 
@@ -30,7 +30,7 @@ const MB = 1024 * 1024;
 //   maxDownloadMB  the package file as downloaded (or read from a local feed)
 //   maxUnpackedMB  the total of the package's files once unzipped. The files are streamed,
 //                  not held, so this limits the work, not the memory. The default is the
-//                  limit everywhere FHIRsmith unpacks a package (library/package-limits.js)
+//                  limit everywhere FHIRsmith unpacks a package (library/fhir/package-limits.js)
 //   maxFileMB      a file the crawler reads: package.json, .index.json, ig.ini, and each
 //                  .json file (for its url). Memory is bounded by this, not by the package
 //   maxFiles       the number of files in the package
@@ -1228,7 +1228,7 @@ class PackageCrawler {
   // package.json, .index.json and ig.ini, the file names, and the url of each resource. Only
   // those files are held, one at a time, so memory is bounded by maxFileMB however large
   // the package unpacks to (see crawlerLimits). A package with a name with a .. segment, or
-  // two files of the same name (library/package-names.js), is refused
+  // two files of the same name (library/fhir/package-names.js), is refused
   async unpackPackage(packageBuffer) {
     const limits = crawlerLimits(this.config);
     const meta = {};
@@ -1251,7 +1251,7 @@ class PackageCrawler {
 
       const parser = new TarParser({
         onReadEntry: (entry) => {
-          // a name with a .. segment, or two files of the same name (see library/package-names.js)
+          // a name with a .. segment, or two files of the same name (see library/fhir/package-names.js)
           const problem = failed ? null : pathProblem(entry.path) || (entry.type === 'Directory' ? null : names.add(entry.path));
           if (problem) {
             fail(new Error(problem));

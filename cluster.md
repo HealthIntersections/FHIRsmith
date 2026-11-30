@@ -73,7 +73,7 @@ as before.
 | tx module (`/r4`, `/r5` and the other endpoints) | yes (may also serve tx requests) | yes |
 | rest module (its endpoints), with `"workerModules": ["rest"]` | yes, and its schema migrations; its background jobs and queues only with `jobsProcess` false (otherwise the jobs process runs them: below) | yes: every request, since all its state is in its databases |
 | Every other module (packages, xig, registry, publisher, shl, ips, ...) | yes | no |
-| Logins (`/auth`, [library/auth](library/auth/README.md)) | yes | the users and sessions are in one database every process reads: a login on one is one on all (with `auth.sessionSecret` set) |
+| Logins (`/auth`, [library/security/auth](library/security/auth/README.md)) | yes | the users and sessions are in one database every process reads: a login on one is one on all (with `auth.sessionSecret` set) |
 | `$closure` (the closure tables) | yes | no: routed to the master (yes, with [`sharedClosure`](#options)) |
 | Syndication feed (the store) | yes | no: routed to the master |
 | VSAC sync, and the resync form on `/info/vsac` | yes | no: reads what the master wrote |
@@ -486,7 +486,7 @@ wide: whichever process a request reaches asks the launcher, the launcher asks e
 that is ready, and the page shows each process's caches and memory, with a column for each and
 the total. Emptying the caches (for the server's administrators, logged in) empties them in every process;
 each then runs a full GC. A process that doesn't answer in 30 seconds is shown as not answering,
-one that isn't ready as not running (`library/cluster-caches.js`). Without the launcher (roles
+one that isn't ready as not running (`library/cluster/cluster-caches.js`). Without the launcher (roles
 behind nginx), the page shows, and empties, only the process the request reached.
 
 ## Configuration
@@ -773,7 +773,7 @@ What it rests on (classic engine; surge goodput in req/s, the same load generato
 
 The classic engine is flat past its rule's number: a process uses about 1.4-1.9 cores under load
 (its libuv pool), so more add memory, not throughput. An engine whose processes use the CPU
-differently adds its own rule (`registerWorkerRule` in `library/worker-count.js`). Machines of
+differently adds its own rule (`registerWorkerRule` in `library/cluster/worker-count.js`). Machines of
 16 cores and more were not measured: the rule there is extrapolation, and `server.cluster.workers`
 is the way to choose.
 

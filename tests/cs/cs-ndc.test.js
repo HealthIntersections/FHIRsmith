@@ -6,7 +6,7 @@ const { NdcServices, NdcServicesFactory, NdcConcept } = require('../../tx/cs/cs-
 const { OperationContext } = require('../../tx/operation-context');
 const {Designations} = require("../../tx/library/designations");
 const {TestUtilities} = require("../test-utilities");
-const folders = require('../../library/folder-setup');
+const folders = require('../../library/server/folder-setup');
 
 describe('NDC Module Import', () => {
   const testSourceDir = path.resolve(__dirname, '../../tx/data/ndc');

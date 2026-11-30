@@ -4,7 +4,7 @@
 // the server (user:{id}), or an OIDC client - and flushed in batches.
 //
 // The users and tokens tables are from before users and tokens were the server's
-// (library/auth): no longer used, and kept so a database from before still opens.
+// (library/security/auth): no longer used, and kept so a database from before still opens.
 
 const Database = require('better-sqlite3');
 

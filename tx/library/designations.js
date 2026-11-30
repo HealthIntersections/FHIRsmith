@@ -1,5 +1,5 @@
-const { LanguagePartType, Languages, Language, LanguageDefinitions} = require('../../library/languages');
-const {validateParameter, validateOptionalParameter, validateArrayParameter} = require("../../library/utilities");
+const { LanguagePartType, Languages, Language, LanguageDefinitions} = require('../../library/i18n/languages');
+const {validateParameter, validateOptionalParameter, validateArrayParameter} = require("../../library/utils/utilities");
 const { TextQuery, words, stem, languageOf } = require('./text-match');
 /**
  * Display checking modes for concept designations

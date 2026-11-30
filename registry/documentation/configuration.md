@@ -108,7 +108,7 @@ The registry keeps its state in the server's data folder (`FHIRSMITH_DATA_DIR`, 
 |---|---|
 | `registry/registry-data.json` | The result of the last scan - what every endpoint hosts. Loaded at startup, so the registry answers immediately after a restart. |
 | `registry/registry-uptime.json` | Per-endpoint scan outcomes, for the uptime figures. |
-| `databases/registry-auth.db` | The [documents](documents.md), and the requests each client made (`security.database` names it; an absolute path or `:memory:` also works). Users, logins and API tokens are the server's ([library/auth](../../library/auth/README.md)). |
+| `databases/registry-auth.db` | The [documents](documents.md), and the requests each client made (`security.database` names it; an absolute path or `:memory:` also works). Users, logins and API tokens are the server's ([library/security/auth](../../library/security/auth/README.md)). |
 
 ## Behind a proxy
 

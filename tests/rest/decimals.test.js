@@ -4,7 +4,7 @@
 // Licensed under BSD-3: https://opensource.org/license/bsd-3-clause
 //
 
-// Decimals keep their precision (library/fhir-json.js): what goes in as 1.50 comes out as
+// Decimals keep their precision (library/fhir/fhir-json.js): what goes in as 1.50 comes out as
 // 1.50, in JSON and XML, through every way a resource is written and read. And JSON with a
 // property more than once in an object is refused.
 

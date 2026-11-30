@@ -17,7 +17,7 @@ FHIR endpoint and web pages. It runs at `/ips` when `modules.ips.enabled` is tru
 ```
 
 Everything is in one SQLite database; a relative path resolves under the data folder's
-`databases` directory. Users and logins are the server's ([library/auth](../library/auth/README.md)):
+`databases` directory. Users and logins are the server's ([library/security/auth](../library/security/auth/README.md)):
 the module has no logins or passwords of its own. `maxSize` is the
 biggest document accepted, in bytes; `rateLimit` is submissions per IP address (`max: 0`
 turns it off). `txServer` is the terminology server the module uses - for links from the
@@ -75,15 +75,15 @@ A document is an R4 `Bundle` of type `document` whose first entry is a `Composit
 subject is a `Patient` in the bundle. Nothing else about its content is checked (that is for
 processing, later), except that no narrative in it - any resource's `text.div`, or a
 section's - may have active content (script, event handlers, `javascript:` URLs, frames,
-forms and the like; see `library/narrative-check.js`), because the web site shows the
+forms and the like; see `library/fhir/narrative-check.js`), because the web site shows the
 narratives as they are.
 
-Decimals keep their precision (`library/fhir-json.js`): a `70.50` in a document is stored,
+Decimals keep their precision (`library/fhir/fhir-json.js`): a `70.50` in a document is stored,
 returned, searched, copied for processing, shared, and shown in a generated narrative as
 `70.50`, not `70.5`; so are the quantities the editors compose.
 
 A document with a property more than once in the same object is refused (400, with an issue
-for each, like the Java validator's: `library/json-duplicates.js`), on the API and the submit page:
+for each, like the Java validator's: `library/fhir/json-duplicates.js`), on the API and the submit page:
 parsing keeps only one of them, so the document would be stored without the other.
 
     POST /ips/{code}/Bundle
@@ -254,7 +254,7 @@ and when the server received the document; it returns a list of outcomes, each a
 `information`), the key id it is about (or none), and a description. The KeyProvider (`ips/signature-keys.js`)
 finds keys by id (`getKeyById`) or by the public key a signature carries (`getKeyByPublicKey`, so a key in a
 signature's certificate is still checked against the key store, where it may have been revoked), in the server's
-key store ([library/keystore](../library/keystore/README.md)); with the key store off, it knows no keys. The
+key store ([library/security/keystore](../library/security/keystore/README.md)); with the key store off, it knows no keys. The
 outcomes are kept as the step's result and shown at the top of the analysis view.
 
 Signing is `sign()` in the same file. The source view's banner has Sign choices above the downloads and shares:
@@ -950,12 +950,12 @@ A report has a title, a description, what it runs over, the ViewDefinition and i
 - **Runs over** - *the documents as submitted*, *the documents as processed* (the analysed copy: translations,
   generated narrative), or *the validation outcomes*. Over the documents, the view is of Bundle - the document - and
   walks to what it wants (`"forEach": "entry.resource.ofType(Condition)"`), with references resolved inside the
-  document (`library/sql/memory-provider.js`: `urn:uuid:` and RESTful fullUrls, then type and id). Over the validation
+  document (`library/fhir/sql-on-fhir/memory-provider.js`: `urn:uuid:` and RESTful fullUrls, then type and id). Over the validation
   outcomes, the view is of OperationOutcome, and sees the validation step's outcome for each document. National profile
   outcomes are not included.
 - **The ViewDefinition** - R4 (the documents are R4: `fhirVersion` is set to `4.0.1` when it isn't given, and must
   include it when it is). Its name names the report and its table, so it can't be changed once the report is made, and must
-  be unique. Every column needs a type. It is checked first for what the runner needs (`library/sql`), then by the FHIR
+  be unique. Every column needs a type. It is checked first for what the runner needs (`library/fhir/sql-on-fhir`), then by the FHIR
   validator, with the SQL on FHIR IG loaded (`modules.ips.reports.package`, `org.sql-on-fhir.ig#2.0.0` by default),
   against the IG's ViewDefinition logical model; its errors stop the report being saved. `getResourceKey()` and
   `getReferenceKey()` give the document's id, then the resource's key (`1234/Patient/p1`; a resource with no id is
@@ -985,7 +985,7 @@ The CSV download has the columns as they are.
 
 The tables are in a SQLite database of their own (`modules.ips.reports.database`, by default `ips-reports.db` beside the
 IPS database), so that rebuilding one, or a statement gone wrong, can't touch anything else. Each has a `ViewRowKey`,
-`_project`, `_document`, then the view's columns, typed as library/sql's SQLite storage types them. When a report is
+`_project`, `_document`, then the view's columns, typed as library/fhir/sql-on-fhir's SQLite storage types them. When a report is
 added, or its view or what it runs over changes, its table is rebuilt in the background: the processing queue, after
 the documents waiting, builds a new table (`_build_{name}`) from every document the pipeline has finished with, a few at
 a time (`buildBudgetMs`, 2000 ms a turn), then swaps it in for the old one - which is shown meanwhile, with a note.

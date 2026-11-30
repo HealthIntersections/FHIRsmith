@@ -3,8 +3,8 @@ const assert = require('assert');
 const { CodeSystem } = require('../library/codesystem');
 const { CodeSystemFactoryProvider } = require('./cs-api');
 const { BaseCSServices } = require('./cs-base');
-const {validateArrayParameter, formatDateMMDDYYYY} = require("../../library/utilities");
-const Logger = require("../../library/logger");
+const {validateArrayParameter, formatDateMMDDYYYY} = require("../../library/utils/utilities");
+const Logger = require("../../library/server/logger");
 const { guarded } = require('../library/sqlite-utilities');
 const { Issue } = require('../library/operation-outcome');
 

@@ -17,7 +17,7 @@ const express = require('express');
 const request = require('supertest');
 const { ADMIN_PASSWORD, setupAuth, mountAuth, makeUser, login, csrfOf } = require('../helpers/auth');
 const TesterModule = require('../../tester/tester');
-const htmlServer = require('../../library/html-server');
+const htmlServer = require('../../library/html/html-server');
 const { selectTests } = require('../../tester/tx/run');
 
 const quiet = { info() {}, warn() {}, error() {}, debug() {} };

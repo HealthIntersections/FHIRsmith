@@ -9,7 +9,7 @@
  */
 
 const { Renderer, MAX_RENDERED_INCLUDE_CODES } = require('../../tx/library/renderer');
-const { div } = require('../../library/html');
+const { div } = require('../../library/html/html');
 
 const SYSTEM = 'http://example.org/cs';
 

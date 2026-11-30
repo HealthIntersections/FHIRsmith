@@ -17,7 +17,7 @@
  *   the transaction (a transaction that starts as a reader and upgrades fails with
  *   SQLITE_BUSY under load instead of waiting).
  * - Reads come from a small pool, and a connection never runs two queries at once (see
- *   library/sqlite-pool.js for why).
+ *   library/sql/sqlite-pool.js for why).
  *
  * @module rest/database/sqlite
  */
@@ -123,7 +123,7 @@ class SqliteDatabase {
     await this.writer.exec('PRAGMA synchronous = NORMAL');
     for (let i = 0; i < READERS; i++) {
       // read-write connections that only read: a read-only one may not see a schema change
-      // another connection makes (library/sqlite-pool.js)
+      // another connection makes (library/sql/sqlite-pool.js)
       const r = await openConnection(this.file, sqlite3.OPEN_READWRITE);
       r.configure('busyTimeout', BUSY_TIMEOUT_MS);
       const q = new SqliteQuery(r, DIALECT);

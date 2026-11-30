@@ -6,7 +6,7 @@
 //
 
 // Generates a module's FHIR component schemas for its OpenAPI description, from the
-// StructureDefinitions in a FHIR package (see library/fhir-openapi-schema.js).
+// StructureDefinitions in a FHIR package (see library/fhir/fhir-openapi-schema.js).
 //
 //   node utilities/generate-openapi-schemas.js <module> [-package <dir>]
 //
@@ -16,10 +16,10 @@
 
 const fs = require('fs');
 const path = require('path');
-const { generateSchemas } = require('../library/fhir-openapi-schema');
+const { generateSchemas } = require('../library/fhir/fhir-openapi-schema');
 
 function packageDir(id) {
-  const folders = require('../library/folder-setup');
+  const folders = require('../library/server/folder-setup');
   return folders.filePath('terminology-cache', id, 'package');
 }
 

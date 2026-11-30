@@ -5,8 +5,8 @@ const USERS_FILE = '.users.json';
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 const SAFE_NAME = /^[a-zA-Z0-9._-]+$/;
 const AUTH_FAIL_DELAY_MS = 5000;
-const folderLog = require('../library/logger').getInstance().child({ module: 'folder' });
-const auth = require('../library/auth');
+const folderLog = require('../library/server/logger').getInstance().child({ module: 'folder' });
+const auth = require('../library/security/auth');
 const rateLimit = require('express-rate-limit');
 
 function escapeHtml(str) {
@@ -26,7 +26,7 @@ class FolderModule {
 
   initialize(config, app) {
     this.folders = [];
-    // uploads are for users of the server (library/auth) with the folder "upload" role for the
+    // uploads are for users of the server (library/security/auth) with the folder "upload" role for the
     // folder, or named in a .users.json in the directory or one above it
     auth.defineRoles('folder', [{ role: 'upload', label: 'Upload', description: 'PUT files into the folder, with an API token (curl -u {login}:{token} works)',
       scope: { label: 'Folder', values: () => this.folders.map(f => ({ value: f.name, label: `${f.name} (${f.url})` })) } }], { title: 'Folders' });
@@ -48,7 +48,7 @@ class FolderModule {
 
       const urlBase = fc.url.startsWith('/') ? fc.url : '/' + fc.url;
       const router = express.Router();
-      // uploads look up who is asking (library/auth): rate limited, for requests that bring a
+      // uploads look up who is asking (library/security/auth): rate limited, for requests that bring a
       // login or a token (anonymous downloads aren't counted)
       router.use(rateLimit(auth.credentialLimits()));
 

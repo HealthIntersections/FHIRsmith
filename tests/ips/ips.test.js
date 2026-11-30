@@ -8,7 +8,7 @@ const { STEPS, CHECK_EXTENSION, TRANSLATION_EXTENSION } = require('../../ips/pip
 const { fakeService } = require('./fake-ai');
 const render = require('../../ips/render');
 const profiles = require('../../ips/profiles');
-const htmlServer = require('../../library/html-server');
+const htmlServer = require('../../library/html/html-server');
 const { auth, ADMIN_PASSWORD, setupAuth, mountAuth, makeUser, tokenFor, login: authLogin, csrfOf: authCsrf } = require('../helpers/auth');
 
 const quietLog = { info() {}, warn() {}, error() {}, debug() {} };
@@ -88,7 +88,7 @@ async function makeApp(config = {}) {
   app.use(express.raw({ type: 'application/fhir+json', limit: '50mb' }));
   app.use(express.raw({ type: 'application/fhir+xml', limit: '50mb' }));
   app.use(express.json({ limit: '50mb' }));
-  // the server's users (library/auth): a fresh database, with the administrator 'admin'
+  // the server's users (library/security/auth): a fresh database, with the administrator 'admin'
   setupAuth();
   await makeUser('admin', ADMIN_PASSWORD, { admin: true, name: 'Administrator' });
   mountAuth(app);
@@ -2295,7 +2295,7 @@ describe('sharing as SHL / VHL', () => {
 
   test('shares a signed copy when asked: the system signs (rate limited); with no key, not shared', async () => {
     const signatures = require('../../ips/signatures');
-    const keystore = require('../../library/keystore');
+    const keystore = require('../../library/security/keystore');
     keystore.initialize({ database: ':memory:', privateDatabase: ':memory:' }, { log: quietLog, auth });
     auth.config.publicUrl = 'https://fhir.example.org';
     try {
@@ -4418,7 +4418,7 @@ describe('the signatures step', () => {
 
   test('the key store\'s key provider: by id, and by public key; nothing when the key store is off', async () => {
     const crypto = require('crypto');
-    const keystore = require('../../library/keystore');
+    const keystore = require('../../library/security/keystore');
     keystore.shutdown();
     const off = new KeyStoreKeyProvider();
     expect(await off.getKeyById('anything')).toBeNull();
@@ -4449,7 +4449,7 @@ describe('the signatures step', () => {
 
 describe('signing a document for download', () => {
   const signatures = require('../../ips/signatures');
-  const keystore = require('../../library/keystore');
+  const keystore = require('../../library/security/keystore');
   let app;
   let mod;
   beforeEach(async () => {
@@ -4618,7 +4618,7 @@ describe('signing a document for download', () => {
 
 describe('the $document operation', () => {
   const signatures = require('../../ips/signatures');
-  const keystore = require('../../library/keystore');
+  const keystore = require('../../library/security/keystore');
   const zlib = require('zlib');
   let app;
   let mod;
@@ -4785,7 +4785,7 @@ describe('the $document operation', () => {
 
 describe('signing and checking: the safeguards', () => {
   const signatures = require('../../ips/signatures');
-  const keystore = require('../../library/keystore');
+  const keystore = require('../../library/security/keystore');
   let app;
   let mod;
   beforeEach(async () => {

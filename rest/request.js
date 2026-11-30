@@ -18,7 +18,7 @@
  */
 
 const { badRequest, notAllowed } = require('./library/errors');
-const fhirJson = require('../library/fhir-json');
+const fhirJson = require('../library/fhir/fhir-json');
 
 const TYPE_RE = /^[A-Z][A-Za-z]{0,63}$/;
 

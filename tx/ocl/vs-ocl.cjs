@@ -2,7 +2,7 @@ const fs = require('fs/promises');
 const crypto = require('crypto');
 const path = require('path');
 const { AbstractValueSetProvider } = require('../vs/vs-api');
-const { VersionUtilities } = require('../../library/version-utilities');
+const { VersionUtilities } = require('../../library/fhir/version-utilities');
 const ValueSet = require('../library/valueset');
 const { SearchFilterText } = require('../library/designations');
 const { TxParameters } = require('../params');
@@ -16,7 +16,7 @@ const { CACHE_VS_DIR, VS_DISCOVERY_SNAPSHOT_PATH, getCacheFilePath } = require('
 const { ensureCacheDirectories, getColdCacheAgeMs, formatCacheAgeMinutes, atomicWriteFile, getColdCacheMtimeMs, cleanupStaleTmpFiles } = require('./cache/cache-utils');
 const { computeValueSetExpansionFingerprint } = require('./fingerprint/fingerprint');
 const { ensureTxParametersHashIncludesFilter, patchValueSetExpandWholeSystemForOcl } = require('./shared/patches');
-const Logger = require('../../library/logger');
+const Logger = require('../../library/server/logger');
 const oclVsLog = Logger.getInstance().child({ module: 'ocl-vs' });
 
 

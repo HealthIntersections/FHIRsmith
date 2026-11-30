@@ -1,4 +1,4 @@
-const {VersionUtilities} = require("../../library/version-utilities");
+const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const { mapShared, convertOnce } = require("./xv-shared");
 
 // R4/R3 have no ConceptMap.group.unmapped.valueSet or .relationship. The Java version

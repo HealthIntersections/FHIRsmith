@@ -27,7 +27,7 @@ function str(v) {
   return typeof v === 'string' ? v.trim() : '';
 }
 
-const fhirJson = require('../library/fhir-json');
+const fhirJson = require('../library/fhir/fhir-json');
 
 // the words of a name that aren't the person's: titles
 const TITLES = new Set(['mr', 'mrs', 'ms', 'miss', 'mx', 'dr', 'prof', 'sir', 'dame', 'rev']);

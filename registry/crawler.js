@@ -9,9 +9,9 @@ const {
   ServerVersionInformation,
 } = require('./model');
 const { UptimeHistory } = require('./uptime');
-const { ServerCredentials } = require('../library/server-credentials');
-const { requestDeadline, describeRequestFailure } = require('../library/http-limits');
-const { createGuardedAgents } = require('../library/ssrf-guard');
+const { ServerCredentials } = require('../library/security/server-credentials');
+const { requestDeadline, describeRequestFailure } = require('../library/server/http-limits');
+const { createGuardedAgents } = require('../library/security/ssrf-guard');
 const {Extensions} = require("../tx/library/extensions");
 const {debugLog} = require("../tx/operation-context");
 
@@ -78,7 +78,7 @@ class RegistryCrawler {
     this.log = console;
     this.abortController = null;
     // API keys and OAuth tokens for the servers that need them (shared with the tx module's
-    // ecosystem resolution: library/server-credentials.js)
+    // ecosystem resolution: library/security/server-credentials.js)
     this.credentials = new ServerCredentials({
       apiKeys: this.config.apiKeys,
       oauth: this.config.oauth,
@@ -96,7 +96,7 @@ class RegistryCrawler {
   }
 
   // http/https agents that only connect to public addresses: the SSRF guard for outbound
-  // fetches (library/ssrf-guard.js). The registry is crawled from server-supplied "next" links,
+  // fetches (library/security/ssrf-guard.js). The registry is crawled from server-supplied "next" links,
   // so the target host is not trusted. Set config.allowPrivateAddresses = true to disable (e.g.
   // for local test servers).
   guardedAgents() {

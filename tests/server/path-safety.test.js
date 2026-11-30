@@ -1,5 +1,5 @@
 /**
- * Containment tests for library/path-safety.
+ * Containment tests for library/security/path-safety.
  *
  * These exist because of a real hole: the webBase static override in server.js used
  * path.join(overrideDir, req.path) with no containment check, and `GET /../SECRET.txt`
@@ -9,7 +9,7 @@
  */
 
 const path = require('path');
-const { resolveWithin } = require('../../library/path-safety');
+const { resolveWithin } = require('../../library/security/path-safety');
 
 const ROOT = '/srv/site';
 

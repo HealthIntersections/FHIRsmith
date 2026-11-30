@@ -15,7 +15,7 @@
  * @module rest/search/sql
  */
 
-const { dateClause, escapeLikeBang } = require('../../library/fhir-search-values');
+const { dateClause, escapeLikeBang } = require('../../library/fhir/fhir-search-values');
 const { canonicalQuantity, UCUM } = require('../indexing/values');
 const { badRequest, notSupported, FhirError } = require('../library/errors');
 const { TAG, PROFILE } = require('../store');

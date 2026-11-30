@@ -6,8 +6,8 @@
 //
 
 const { TerminologyWorker } = require('./worker');
-const {Utilities} = require("../../library/utilities");
-const { VersionUtilities } = require("../../library/version-utilities");
+const {Utilities} = require("../../library/utils/utilities");
+const { VersionUtilities } = require("../../library/fhir/version-utilities");
 const {debugLog} = require("../operation-context");
 const {acceptsHtml} = require("../tx-html");
 

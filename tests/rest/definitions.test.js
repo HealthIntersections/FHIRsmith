@@ -12,8 +12,8 @@
 
 const path = require('path');
 const fs = require('fs');
-const folders = require('../../library/folder-setup');
-const { PackageManager } = require('../../library/package-manager');
+const folders = require('../../library/server/folder-setup');
+const { PackageManager } = require('../../library/fhir/package-manager');
 const { deriveDefinitions, Definitions } = require('../../rest/indexing/definitions');
 const { Indexer } = require('../../rest/indexing/indexer');
 

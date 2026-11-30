@@ -48,7 +48,7 @@ const { history } = require('../interactions/history');
 const { capabilities } = require('../interactions/capabilities');
 const { bundle } = require('../interactions/bundle');
 const { findOperation } = require('../operations/operations');
-const { writeParts } = require('../../library/fhir-xml');
+const { writeParts } = require('../../library/fhir/fhir-xml');
 const binary = require('../binary');
 const { PackageLoader } = require('../packages');
 const { QueueRunner } = require('../queue/runner');
@@ -94,7 +94,7 @@ class Endpoint {
    *   cluster's front door), for a jobs process: a terminology server that is a path on this
    *   server is reached there, since the jobs process doesn't run the tx module
    * @param {Object} options.log - a logger (info, warn, error, debug)
-   * @param {Object} [options.packageManager] - library/package-manager PackageManager
+   * @param {Object} [options.packageManager] - library/fhir/package-manager PackageManager
    * @param {string} [options.cacheFolder] - where derived definitions are cached
    * @param {Object} [options.derived] - definitions already derived (tests)
    * @param {Function} [options.app] - the express app, for a terminology server on this server

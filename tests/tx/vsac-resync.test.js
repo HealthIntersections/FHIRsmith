@@ -3,7 +3,7 @@ const { setupAuth, makeUser, auth } = require('../helpers/auth');
 
 /**
  * Tests for the operator "resync a ValueSet" action on the VSAC /info page: for the server's
- * administrators (library/auth), logged in. The provider is built with Object.create to skip
+ * administrators (library/security/auth), logged in. The provider is built with Object.create to skip
  * the real constructor (which opens the sqlite database); we only exercise the form/permission/
  * dispatch logic.
  */

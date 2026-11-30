@@ -25,10 +25,10 @@
 
 const path = require('path');
 const escape = require('escape-html');
-const fhirJson = require('../library/fhir-json');
+const fhirJson = require('../library/fhir/fhir-json');
 const parse5 = require('parse5');
-const htmlServer = require('../library/html-server');
-const { checkResourceNarratives } = require('../library/narrative-check');
+const htmlServer = require('../library/html/html-server');
+const { checkResourceNarratives } = require('../library/fhir/narrative-check');
 
 const TEMPLATE = 'rest';
 const TEMPLATE_PATH = path.join(__dirname, 'html', 'rest-template.html');
@@ -65,8 +65,8 @@ let i18nPromise = null;
 function translations() {
   if (!i18nPromise) {
     i18nPromise = (async () => {
-      const { LanguageDefinitions } = require('../library/languages');
-      const { I18nSupport } = require('../library/i18nsupport');
+      const { LanguageDefinitions } = require('../library/i18n/languages');
+      const { I18nSupport } = require('../library/i18n/i18nsupport');
       const languages = await LanguageDefinitions.fromFiles(path.join(__dirname, '..', 'tx', 'data'));
       const i18n = new I18nSupport(path.join(__dirname, '..', 'translations'), languages);
       await i18n.load();
@@ -236,7 +236,7 @@ class RestWeb {
     if (fe.status === 401) {
       let login = '/auth/login';
       try {
-        login = require('../library/auth').loginUrl(req);
+        login = require('../library/security/auth').loginUrl(req);
       } catch (e) {
         // no logins on this server
       }

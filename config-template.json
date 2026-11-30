@@ -62,7 +62,7 @@
     "password": "<!-- password -->",
     "from": "FHIRsmith <fhirsmith@example.org>"
   },
-  // The server's one login system (library/auth/README.md): users, roles and API tokens for
+  // The server's one login system (library/security/auth/README.md): users, roles and API tokens for
   // every module. People log in with a password (set from an emailed link: needs "email"
   // above), or with GitHub or Google; software uses API tokens. Optional; these are the defaults
   "auth": {
@@ -74,7 +74,7 @@
     // the administrators (server wide): email addresses (an account is made for each, and
     // the password set with Forgot password, or node server.js --password-link {email}),
     // github:{name} for a GitHub account, and google:{email} for a Google account (each tied to
-    // the first account it matches - library/auth/README.md). Others can be made administrators on the users page
+    // the first account it matches - library/security/auth/README.md). Others can be made administrators on the users page
     "administrators": ["admin@example.org"],
     // where links in emails point; without it, https://{hostName}. With neither, no links that
     // set a password are made (never from the address a request names, which can be forged)
@@ -99,7 +99,7 @@
     "requestsPerMinute": 1000,
     // the expensive things need someone logged in (any account): XML from the terminology API,
     // search results past the first page, Show all, big expansions in the web pages, a filtered
-    // XIG list past its first page (library/auth/README.md, "Login for expensive operations")
+    // XIG list past its first page (library/security/auth/README.md, "Login for expensive operations")
     "loginForExpensive": false,
     // with it, the most rows of an expansion someone not logged in is shown
     "anonymousMaxRows": 1000,
@@ -109,7 +109,7 @@
     // ... and from any other software
     "loginForOtherClients": false
   },
-  // The key store (library/keystore/README.md): public keys anyone can see at /keys (and as a
+  // The key store (library/security/keystore/README.md): public keys anyone can see at /keys (and as a
   // JWKS), and the key pairs the server holds for users and for itself, to sign with when a
   // module asks. Off unless enabled; these are the defaults
   "keystore": {
@@ -349,6 +349,12 @@
       // concepts an endpoint's client side caches hold between them; the least recently used
       // caches are dropped (their cache-id then gets a 404 cache-id-unknown)
       "cacheMaxTotalConcepts": 1000000,
+      // a tx-resource sent again for a cache that already has it, when the copy held has more
+      // concepts than this, is refused with 422 too-costly (CACHE_RESOURCE_RESENT)
+      "cacheResendMaxConcepts": 20000,
+      // ... and so is the operation's own valueSet or codeSystem sent again (fhir-core 7.0.9 and
+      // later send the value set by url once the cache has it; earlier versions send an $expand's every time)
+      "cacheResendPrimary": false,
       // concepts the filter results remembered on package value sets hold between them (a
       // resolved ECL expression, the concepts a full scan found); least recently used dropped
       "filterMemoMaxConcepts": 10000000,

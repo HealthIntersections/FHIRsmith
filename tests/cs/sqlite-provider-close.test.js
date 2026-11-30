@@ -21,7 +21,7 @@ const { CPTServices } = require('../../tx/cs/cs-cpt');
 const { OMOPServices } = require('../../tx/cs/cs-omop');
 const { ICD11Services } = require('../../tx/cs/cs-icd11');
 const { OperationContext } = require('../../tx/operation-context');
-const { Languages } = require('../../library/languages');
+const { Languages } = require('../../library/i18n/languages');
 
 function run(db, sql) {
   return new Promise((resolve, reject) => db.run(sql, (err) => err ? reject(err) : resolve()));

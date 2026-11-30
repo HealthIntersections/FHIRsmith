@@ -73,7 +73,7 @@ at startup:
 
 Usage and documents live in `databases/registry-auth.db` (better-sqlite3, WAL; the `users`
 and `tokens` tables of a database from before the server's login system are left as they
-are, unused). Users, roles and API tokens are the server's (`library/auth`). Request
+are, unused). Users, roles and API tokens are the server's (`library/security/auth`). Request
 counts are accumulated in memory and flushed once a minute and at shutdown, so a busy registry
 is not writing SQLite on every API call.
 
@@ -99,7 +99,7 @@ producing one row per endpoint.
 ## The pages
 
 All pages go through `RegistryModule.renderPage()`, which applies the template via
-`library/html-server` and fills `[%registry-links%]` with the documents link (and usage, for an
+`library/html/html-server` and fills `[%registry-links%]` with the documents link (and usage, for an
 administrator) from `RegistryAuth.navLinks()`; html-server fills `[%account%]`, as on every page. Content that came from registration files or scanned servers -
 names, URLs, errors, software names - is other people's input, and is escaped on output; URLs
 are only linked when they are http(s) (`safeHref`). `tests/registry/registry-hostile-content.test.js`
@@ -118,9 +118,9 @@ all the row's endpoints: the share of probes in the window that succeeded.
 
 ### Login and administration
 
-Logins, users and tokens are the server's (`library/auth`): `/tx-reg/login`, `/tx-reg/account`
+Logins, users and tokens are the server's (`library/security/auth`): `/tx-reg/login`, `/tx-reg/account`
 and `/tx-reg/admin/users` redirect to its pages. The session, CSRF (`lusca`) and the same-origin
-check (`library/same-origin`) are the server's middleware, written out on every route rather
+check (`library/security/same-origin`) are the server's middleware, written out on every route rather
 than composed, so that static analysis can see the CSRF middleware on each cookie-using route.
 The session comes before the API guard (`apiGuard()`), a separate middleware on `/`,
 `/resolve` and `/choose-server`, applied only when the request does not accept HTML: a member
@@ -132,7 +132,7 @@ logged in with a browser can call the API too.
   (SSRF guard, size limit, timeout). The OIDC fetches (`fetch` for discovery, `jose` for keys)
   go only to administrator-configured https URLs.
 * Everything rendered from scanned data or the database is escaped; `safeHref` for links.
-* API tokens and passwords are `library/auth`'s: tokens by SHA-256 lookup, passwords with
+* API tokens and passwords are `library/security/auth`'s: tokens by SHA-256 lookup, passwords with
   bcrypt (see its README).
 
 ## Tests

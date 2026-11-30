@@ -1,5 +1,5 @@
 const { Renderer } = require('../../tx/library/renderer');
-const { Languages } = require('../../library/languages');
+const { Languages } = require('../../library/i18n/languages');
 
 /**
  * Build a Renderer whose opContext exposes the languages parsed from an

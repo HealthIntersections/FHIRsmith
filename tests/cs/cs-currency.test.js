@@ -1,6 +1,6 @@
 const { OperationContext } = require('../../tx/operation-context');
 const { Iso4217FactoryProvider } = require('../../tx/cs/cs-currency');
-const { Languages } = require('../../library/languages');
+const { Languages } = require('../../library/i18n/languages');
 const {Designations, SearchFilterText} = require("../../tx/library/designations");
 const {TestUtilities} = require("../test-utilities");
 

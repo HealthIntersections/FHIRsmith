@@ -1,8 +1,8 @@
 const fs = require('fs');
 const path = require('path');
-const { PackageManager} = require("../../library/package-manager");
+const { PackageManager} = require("../../library/fhir/package-manager");
 const {txTestModeSet} = require("./test-runner");
-const folders = require('../../library/folder-setup');
+const folders = require('../../library/server/folder-setup');
 const { passesModes, testVersions } = require('./test-case-gates');
 const { PACKAGE_ID, txTestsPackageVersion } = require('./tx-tests-package');
 
@@ -112,7 +112,7 @@ module.exports = { txTestVersion, txTestsBuild };
 // Generated from test-cases.json
 // Regenerate with: node generate-tests.js
 
-const { runTest, startTxTests, finishTxTests, setForcedCaching } = require('../../tx/tests/test-runner');
+const { runTest, startTxTests, finishTxTests, setForcedCaching } = require('./test-runner');
 
 describe('Tx Tests', () => {
 

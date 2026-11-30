@@ -1,7 +1,7 @@
 const {Library} = require("../../tx/library");
 const path = require("path");
 const {OperationContext, debugLog} = require("../../tx/operation-context");
-const {Languages} = require("../../library/languages");
+const {Languages} = require("../../library/i18n/languages");
 
 const NO_LOAD_TEST = true;
 

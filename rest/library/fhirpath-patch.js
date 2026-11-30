@@ -24,7 +24,7 @@
  * one the element can have: for a choice element, the type picks the JSON name), a resource,
  * or parts, one per element, for anonymous (backbone) elements and other types Parameters
  * can't carry, as deep as necessary. What an element is - whether it repeats, its types, the
- * elements of the types - comes from the model the XML converter uses (library/fhir-xml.js),
+ * elements of the types - comes from the model the XML converter uses (library/fhir/fhir-xml.js),
  * derived from the core StructureDefinitions.
  *
  * Primitives are held as JSON holds them: a value, and its id and extensions in "_name" (for a
@@ -37,7 +37,7 @@
  */
 
 const fhirpath = require('fhirpath');
-const fhirJson = require('../../library/fhir-json');
+const fhirJson = require('../../library/fhir/fhir-json');
 const { PatchError } = require('./json-patch');
 
 const OPERATIONS = new Set(['add', 'insert', 'delete', 'replace', 'move']);

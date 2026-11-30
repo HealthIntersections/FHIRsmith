@@ -1,4 +1,4 @@
-const regexUtilities = require('../../library/regex-utilities');
+const regexUtilities = require('../../library/utils/regex-utilities');
 
 /**
  * A value set filter on a property that a supplement in use defines, and the code system

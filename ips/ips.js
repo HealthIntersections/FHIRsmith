@@ -33,7 +33,7 @@
  * from 'submitted' through 'processing' to 'processed' or 'error', and keeping what each
  * step made of the document for the pages to show.
  *
- * Logins are the server's (library/auth): the administrator manages the module, and the
+ * Logins are the server's (library/security/auth): the administrator manages the module, and the
  * managers of a project are the users given the ips "manager" role for it. CSRF tokens are on
  * every form.
  *
@@ -44,25 +44,25 @@ const express = require('express');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
-const fhirJson = require('../library/fhir-json');
-const { duplicatesOutcome } = require('../library/json-duplicates');
+const fhirJson = require('../library/fhir/fhir-json');
+const { duplicatesOutcome } = require('../library/fhir/json-duplicates');
 const scripts = require('./scripts');
 const assets = require('./assets');
 const { minimalIpsProblems } = require('./minimal');
 const rateLimit = require('express-rate-limit');
 const escape = require('escape-html');
-const auth = require('../library/auth');
+const auth = require('../library/security/auth');
 
 // the role of the users who can be made managers of projects
 const PROJECT_ADMIN = 'project-admin';
 // the role of the users approved to submit to a project, when it takes approved users
 const SUBMITTER = 'submitter';
 
-const folders = require('../library/folder-setup');
-const htmlServer = require('../library/html-server');
-const { tokenMatches, tokenConfigured } = require('../library/request-token');
-const { requireSameOrigin } = require('../library/same-origin');
-const { checkNarrative, checkResourceNarratives } = require('../library/narrative-check');
+const folders = require('../library/server/folder-setup');
+const htmlServer = require('../library/html/html-server');
+const { tokenMatches, tokenConfigured } = require('../library/security/request-token');
+const { requireSameOrigin } = require('../library/security/same-origin');
+const { checkNarrative, checkResourceNarratives } = require('../library/fhir/narrative-check');
 const packageJson = require('../package.json');
 const { IpsStore } = require('./store');
 const patients = require('./patients');
@@ -76,7 +76,7 @@ const { STEPS, stripChecks, withTimeout, generateNarrative, lookupDisplays } = r
 const PROFILE_LOOKUP_TIMEOUT_MS = 5000;
 const signatures = require('./signatures');
 const { KeyStoreKeyProvider } = require('./signature-keys');
-const keystore = require('../library/keystore');
+const keystore = require('../library/security/keystore');
 const { Reports, SOURCES: REPORT_SOURCES } = require('./reports');
 
 // the extension definitions remembered from the validator (the analysis step)
@@ -394,7 +394,7 @@ class IpsModule {
   constructor(stats, log) {
     this.stats = stats;
     this.router = express.Router();
-    // routes that look up who is asking (library/auth) are rate limited, for requests that bring
+    // routes that look up who is asking (library/security/auth) are rate limited, for requests that bring
     // a login or a token (anonymous requests aren't counted)
     this.router.use(rateLimit(auth.credentialLimits()));
     this.store = null;
@@ -412,7 +412,7 @@ class IpsModule {
     if (log) {
       this.log = log;
     } else {
-      const Logger = require('../library/logger');
+      const Logger = require('../library/server/logger');
       this.log = Logger.getInstance().child({ module: 'ips' });
     }
   }
@@ -447,7 +447,7 @@ class IpsModule {
 
     htmlServer.loadTemplate(TEMPLATE, path.join(__dirname, 'ips-template.html'));
 
-    // users and logins are the server's (library/auth). The manager of a project, granted on the
+    // users and logins are the server's (library/security/auth). The manager of a project, granted on the
     // projects page or the user's page; and the IPS Project Admins, the users the projects page
     // offers as managers, given by the administrator on the user's page
     auth.defineRoles('ips', [{
@@ -535,7 +535,7 @@ class IpsModule {
   }
 
   /**
-   * The login session and CSRF protection are the server's (library/auth). The FHIR API (POST
+   * The login session and CSRF protection are the server's (library/security/auth). The FHIR API (POST
    * Bundle) is authenticated by a token in a header, not a cookie, so it gets neither; the
    * pages get this.web, and every form post gets sameOrigin + this.session + a form parser +
    * this.csrf.
@@ -780,7 +780,7 @@ class IpsModule {
     const r = this.router;
     const h = (name, fn) => (req, res) => this.handle(req, res, name, () => fn(req, res));
     const posting = this.submissionLimiters();
-    // (numbers in the documents and models kept as they were written: library/fhir-json)
+    // (numbers in the documents and models kept as they were written: library/fhir/fhir-json)
     const json = express.json({ limit: Math.max(2 * 1024 * 1024, Math.ceil(this.maxSize * 1.5)), reviver: fhirJson.reviver });
     r.get('/assets/*file', assets.handler);
     r.get('/doc-actions.js', scripts.handler('doc-actions.js'));
@@ -1364,7 +1364,7 @@ class IpsModule {
    * (it failed, or the server stopped while it ran).
    */
   dailyReport({since, now}) {
-    const {plural} = require('../library/daily-report');
+    const {plural} = require('../library/server/daily-report');
     const was = (n) => n === 1 ? 'was' : 'were';
     const sentences = [];
     if (this.stats) {
@@ -2006,7 +2006,7 @@ class IpsModule {
   // ---- users ----
 
   /**
-   * Who is logged in (library/auth), with the projects they manage as they are now (not as
+   * Who is logged in (library/security/auth), with the projects they manage as they are now (not as
    * they were at login, so taking a project away, or disabling the user, takes effect at once).
    * projects: the ids; allProjects: a manager of every project
    */

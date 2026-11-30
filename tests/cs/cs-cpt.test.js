@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { CPTServices, CPTServicesFactory, CPTConcept, CPTExpression } = require('../../tx/cs/cs-cpt');
 const { OperationContext } = require('../../tx/operation-context');
-const {Languages} = require("../../library/languages");
+const {Languages} = require("../../library/i18n/languages");
 const {Designations} = require("../../tx/library/designations");
 const {TestUtilities} = require("../test-utilities");
 

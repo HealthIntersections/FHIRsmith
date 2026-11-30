@@ -18,7 +18,7 @@ const request = require('supertest');
 
 const IpsModule = require('../../ips/ips');
 const pipeline = require('../../ips/pipeline');
-const htmlServer = require('../../library/html-server');
+const htmlServer = require('../../library/html/html-server');
 
 const quietLog = { info() {}, warn() {}, error() {}, debug() {} };
 htmlServer.useLog(quietLog);

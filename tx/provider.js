@@ -1,13 +1,13 @@
 const { chooseImplicitValueSetFactory } = require('./library/implicit-valuesets');
 const { CodeSystem } = require("./library/codesystem");
-const { assertNoActiveContent } = require('../library/narrative-check');
-const {VersionUtilities} = require("../library/version-utilities");
+const { assertNoActiveContent } = require('../library/fhir/narrative-check');
+const {VersionUtilities} = require("../library/fhir/version-utilities");
 const { FhirCodeSystemProvider} = require("./cs/cs-cs");
 const {OperationContext} = require("./operation-context");
 const {TerminologyError} = require("./library/errors");
-const {validateParameter, validateOptionalParameter, validateArrayParameter} = require("../library/utilities");
+const {validateParameter, validateOptionalParameter, validateArrayParameter} = require("../library/utils/utilities");
 const path = require("path");
-const {PackageContentLoader} = require("../library/package-manager");
+const {PackageContentLoader} = require("../library/fhir/package-manager");
 const {PackageValueSetProvider} = require("./vs/vs-package");
 const ValueSet = require("./library/valueset");
 const {PackageConceptMapProvider} = require("./cm/cm-package");
@@ -415,7 +415,7 @@ class Provider {
       } catch (e) {
         // one unacceptable resource (e.g. contained resources the server doesn't support)
         // must not stop the rest of the package loading
-        require('../library/logger').getInstance().child({ module: 'tx' })
+        require('../library/server/logger').getInstance().child({ module: 'tx' })
           .warn(`Package ${contentLoader.pid()}: skipping CodeSystem ${resource.id || resource.filename || ''}: ${e.message}`);
         continue;
       }

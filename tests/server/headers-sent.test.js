@@ -1,6 +1,6 @@
 const path = require('path');
 
-const HtmlServer = require('../../library/html-server').constructor;
+const HtmlServer = require('../../library/html/html-server').constructor;
 
 describe('sendErrorResponse headers-sent guard', () => {
   let htmlServer;

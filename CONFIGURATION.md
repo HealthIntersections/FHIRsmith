@@ -197,7 +197,7 @@ nothing - is logged as a warning, with the requests that were in flight when it 
 finished as it ended first (most likely the one that held it):
 `Event loop blocked for 12.3s; in flight when it began: GET /r4/CodeSystem?url=... (finished as it ended), ...`.
 Each one is counted too, for the daily report (below). This isn't configurable; `stallReportSeconds`
-is for the long ones, while they are still going on (`library/block-monitor.js`).
+is for the long ones, while they are still going on (`library/server/block-monitor.js`).
 
 Errors that are the answer to a request - a client error (4xx) such as an unknown code, an unknown code system or cache-id, or a bad `Accept-Language` - aren't logged: the request's own log line has its status. They are logged (with their stack) when `level` is `debug`.
 
@@ -250,7 +250,7 @@ counts in the statistics database for the period. The modules that report:
 
 | Module | Reports |
 |---|---|
-| Users and logins ([library/auth](library/auth/README.md)), first, when there are any accounts | logins (with a password, with GitHub, with Google), failed logins (altogether, for names that aren't accounts, and for each account), the user accounts (disabled, new), and the sessions logged in now |
+| Users and logins ([library/security/auth](library/security/auth/README.md)), first, when there are any accounts | logins (with a password, with GitHub, with Google), failed logins (altogether, for names that aren't accounts, and for each account), the user accounts (disabled, new), and the sessions logged in now |
 | Terminology server | how many of each operation were performed, over all its endpoints |
 | Terminology server registry | client requests answered by the API, servers registered, and any server that answered none of the registry's scans in the period |
 | Packages | packages served (tarball downloads) and new package versions found by the crawler |
@@ -279,7 +279,7 @@ counts in the statistics database for the period. The modules that report:
 
 The top-level `auth` block configures the server's one login system: the users, roles and API
 tokens of every module, who the administrators are, and logging in with GitHub and Google. See
-[library/auth/README.md](library/auth/README.md). In brief:
+[library/security/auth/README.md](library/security/auth/README.md). In brief:
 
 ```json
 "auth": {
@@ -299,7 +299,7 @@ the server.
 The top-level `keystore` block turns on the server's key store: public keys anyone can see at
 `/keys` (and as a JWKS at `/keys/jwks.json`), uploaded by users, and key pairs the server makes
 and holds for users and for itself, to sign with when a module asks. See
-[library/keystore/README.md](library/keystore/README.md).
+[library/security/keystore/README.md](library/security/keystore/README.md).
 
 ```json
 "keystore": { "enabled": true }
@@ -330,14 +330,14 @@ Each module has its own entry under `modules`, documented with the module:
 ## Upgrading to the single login
 
 The modules' own logins, users and passwords are gone: the server has one login system
-([library/auth](library/auth/README.md)). Users are not carried over - start again:
+([library/security/auth](library/security/auth/README.md)). Users are not carried over - start again:
 
 1. add the `auth` block (above): `sessionSecret`, and yourself in `administrators`
 2. set your password (*Forgotten your password?*, or `node server.js --password-link {email}`), or log in with GitHub or Google
 3. give users the modules' roles on `/auth/admin/users` (IPS project managers also on the IPS projects page), and make API tokens for the software that used the old shared tokens (testing submissions and deletes, `/shl/create`, folder uploads, a secured registry's clients)
 4. take the old settings out. Until then they are warnings in the log and in `--check`, and the old shared tokens are no longer accepted - but a registry with `security.apiToken` or `users`, and a testing module with `token`, stay closed rather than open
 
-The table of old settings and what replaces each is in [library/auth/README.md](library/auth/README.md#upgrading).
+The table of old settings and what replaces each is in [library/security/auth/README.md](library/security/auth/README.md#upgrading).
 Two to keep: copy `modules.ips.sessionSecret` to `modules.ips.aiKeySecret` if projects keep
 their own AI keys (they were encrypted with it), and in a pool of instances behind one host
 name, share `auth.database` and `auth.sessionSecret` between them ([nginx.md](nginx.md)).
