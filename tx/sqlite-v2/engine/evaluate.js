@@ -24,7 +24,7 @@
 
 const { RoaringBitmap32 } = require('roaring');
 const { KIND } = require('../store');
-const regexUtilities = require('../../../library/regex-utilities');
+const regexUtilities = require('../../../library/utils/regex-utilities');
 const { ftsQuery, stripAnyAffixes } = require('./regex-literals');
 const { settings, TooCostly } = require('../settings');
 

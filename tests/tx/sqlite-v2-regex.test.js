@@ -3,7 +3,7 @@
 // display regex: required-literal extraction (trigram prefilter) and ".*" affix stripping must not
 // change which strings match.
 
-const regexUtilities = require('../../library/regex-utilities');
+const regexUtilities = require('../../library/utils/regex-utilities');
 const { requiredLiterals, ftsQuery, stripAnyAffixes } = require('../../tx/sqlite-v2/engine/regex-literals');
 
 const PATTERNS = ['tumour|neoplasm', '(tumour|tumor) of liver', '\\d+ mg tablet', 'heart.attack', 'colou?r', 'abc+de', '[Tt]umour', '.*[Tt]umou?r.*', '.*e.*', '^Fracture of.*femur.*', '^Diabetes.*', '(?i)heart attack', 'foo\\.bar+x',

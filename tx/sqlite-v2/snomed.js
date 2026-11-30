@@ -10,7 +10,7 @@ const { Issue } = require('../library/operation-outcome');
 const { ECLLexer, ECLParser } = require('../sct/ecl');
 const { ConceptMap } = require('../library/conceptmap');
 const { editionName, editionCode } = require('../sct/editions');
-const { formatDateMMDDYYYY } = require('../../library/utilities');
+const { formatDateMMDDYYYY } = require('../../library/utils/utilities');
 
 const SCT = 'http://snomed.info/sct';
 const FSN = '900000000000003001';

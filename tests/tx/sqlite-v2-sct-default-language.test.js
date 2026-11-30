@@ -25,7 +25,7 @@ const { languageByte } = require('../../tx/sct/languages');
 const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
 const { OperationContext } = require('../../tx/operation-context');
 const { SearchFilterText } = require('../../tx/library/designations');
-const { Languages } = require('../../library/languages');
+const { Languages } = require('../../library/i18n/languages');
 const { TestUtilities } = require('../test-utilities');
 
 const SRC = path.resolve(__dirname, '../../tx/data/snomed');

@@ -5,7 +5,7 @@
 const { FilterError, Unsupported, splitList } = require('./engine/compile');
 const { KIND } = require('./store');
 const { requiredLiterals } = require('./engine/regex-literals');
-const regexUtilities = require('../../library/regex-utilities');
+const regexUtilities = require('../../library/utils/regex-utilities');
 
 const FSN_ID = '900000000000003001';
 const SYNONYM_ID = '900000000000013009';

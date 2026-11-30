@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { Library } = require('../../tx/library');
-const folders = require('../../library/folder-setup');
+const folders = require('../../library/server/folder-setup');
 
 const SRC = path.resolve(__dirname, '../../tx/data/snomed');
 const NAME = 'library-sqlite-v2-tx1-test.db';

@@ -15,7 +15,7 @@ const { Issue } = require('../library/operation-outcome');
 const { CodeSystemFactoryProvider, CodeSystemProvider } = require('../cs/cs-api');
 const { BaseCSServices } = require('../cs/cs-base');
 const { CodeSystem } = require('../library/codesystem');
-const { Language } = require('../../library/languages');
+const { Language } = require('../../library/i18n/languages');
 const { openStore, KIND } = require('./store');
 const { Engine } = require('./engine/engine');
 const { Compiler, FilterError } = require('./engine/compile');
@@ -1404,7 +1404,7 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
   }
   describeVersion(v) {
     if (this.store.system === RXNORM) {
-      const { formatDateMMDDYYYY } = require('../../library/utilities');
+      const { formatDateMMDDYYYY } = require('../../library/utils/utilities');
       return formatDateMMDDYYYY(v);
     }
     return super.describeVersion(v);

@@ -19,7 +19,7 @@ const { importRxNormV2 } = require('../../tx/importers/import-rxnorm-v2.module')
 const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
 const { OperationContext } = require('../../tx/operation-context');
 const { SearchFilterText } = require('../../tx/library/designations');
-const { Languages } = require('../../library/languages');
+const { Languages } = require('../../library/i18n/languages');
 const { TestUtilities } = require('../test-utilities');
 
 const { SnomedImporter } = require('../../tx/importers/import-sct.module');
