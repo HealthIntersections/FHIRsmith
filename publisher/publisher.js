@@ -1263,7 +1263,9 @@ class PublisherModule {
     }
 
     // Step 3: Pull latest web folder before publishing into it
-    await this.runCommand('git', ['pull'], { cwd: website.git_root }, task.id, 'Pulling latest web folder');
+    // --rebase is explicit, so it doesn't depend on the server's git config: a web folder holding a commit that an
+    // earlier run couldn't push gets it replayed on top of what's upstream, and pushed with this one
+    await this.runCommand('git', ['pull', '--rebase'], { cwd: website.git_root }, task.id, 'Pulling latest web folder');
 
     // Step 3b: Update SUSHI to the latest release before the publication run. This is the
     // step that previously failed silently: the publication build runs SUSHI with
@@ -1305,21 +1307,33 @@ class PublisherModule {
     const commitMsg = 'publish ' + task.npm_package_id + '#' + task.version + ' from ' + gitUrl + ' ' + task.git_branch;
     await this.runCommand('git', ['add', '.'], { cwd: website.git_root }, task.id, 'Staging web folder changes');
     await this.runCommand('git', ['commit', '-m', commitMsg], { cwd: website.git_root }, task.id, 'Committing web folder changes');
-    await this.runCommand('git', ['push'], { cwd: website.git_root }, task.id, 'Pushing web folder changes');
+    await this.pushWithRebase(task, website.git_root, 'web folder');
+
+    // From here on the IG is published: it's on the web site. Nothing after this may stop the remaining steps (the
+    // registry, the announcement, the release, the website update script), and a failure must not read as 'the
+    // publication failed', or an operator will run it again - and the publisher will rightly refuse
+    const problems = [];
 
     // Step 7: Commit and push the ig-registry
     await this.logTaskMessage(task.id, 'info', 'Committing changes to ig-registry...');
     const registryCommitMsg = 'publish ' + task.npm_package_id + '#' + task.version;
     // A republication of a version the registry already lists (a technical correction) leaves the
     // registry as it was, and 'git commit' fails on a clean tree - which is not an error here.
-    const registryStatus = await this.runCommand('git', ['status', '--porcelain', '--untracked-files=no'],
-        { cwd: registryDir }, task.id, 'Checking for ig-registry changes');
-    if (registryStatus.trim() === '') {
-      await this.logTaskMessage(task.id, 'warn', 'The publication run made no changes to the ig-registry - nothing to commit');
-    } else {
-      await this.runCommand('git', ['commit', '-a', '-m', registryCommitMsg], { cwd: registryDir }, task.id, 'Committing ig-registry changes');
-      await this.runCommand('git', ['pull'], { cwd: registryDir }, task.id, 'Pulling latest ig-registry');
-      await this.runCommand('git', ['push'], { cwd: registryDir }, task.id, 'Pushing ig-registry changes');
+    try {
+      const registryStatus = await this.runCommand('git', ['status', '--porcelain', '--untracked-files=no'],
+          { cwd: registryDir }, task.id, 'Checking for ig-registry changes');
+      if (registryStatus.trim() === '') {
+        await this.logTaskMessage(task.id, 'warn', 'The publication run made no changes to the ig-registry - nothing to commit');
+      } else {
+        await this.runCommand('git', ['commit', '-a', '-m', registryCommitMsg], { cwd: registryDir }, task.id, 'Committing ig-registry changes');
+        try {
+          await this.pushWithRebase(task, registryDir, 'ig-registry');
+        } catch (err) {
+          problems.push(await this.saveUnpushedRegistryChange(task, taskDir, registryDir, err));
+        }
+      }
+    } catch (err) {
+      problems.push('the ig-registry changes in ' + registryDir + ' could not be committed (' + err.message + ')');
     }
 
     // Step 8: Read the announcement text and store it in the database
@@ -1343,8 +1357,63 @@ class PublisherModule {
     // Step 9: Run the website update script
     if (website.server_update_script) {
       await this.logTaskMessage(task.id, 'info', 'Running website update script: ' + website.server_update_script);
-      await this.runCommand('bash', ['-c', website.server_update_script], { logOutput: true }, task.id, 'Running website update script');
+      try {
+        await this.runCommand('bash', ['-c', website.server_update_script], { logOutput: true }, task.id, 'Running website update script');
+      } catch (err) {
+        problems.push('The website update script failed (' + err.message + ') - run it by hand');
+      }
     }
+
+    if (problems.length > 0) {
+      throw new Error('The IG is published (the web folder is pushed) - do NOT run the publication again. ' +
+          'But it needs finishing by hand: ' + problems.join('; '));
+    }
+  }
+
+  // Push the commit(s) in a working copy. Someone else may have pushed to the same repository since it was cloned or
+  // pulled (ig-registry in particular is edited by hand and by other publication runs), so when the push is refused,
+  // replay our commit(s) on top of what's upstream and try again. The rebase is asked for explicitly, so this doesn't
+  // depend on the server's git config (a plain 'git pull' refuses to reconcile divergent branches unless pull.rebase
+  // is set). A rebase that conflicts is aborted, leaving the working copy with our commit as it was
+  async pushWithRebase(task, dir, what, attempts = 3) {
+    for (let i = 1; ; i++) {
+      try {
+        await this.runCommand('git', ['push'], { cwd: dir }, task.id, 'Pushing ' + what + ' changes' + (i > 1 ? ' (attempt ' + i + ')' : ''));
+        return;
+      } catch (err) {
+        if (i >= attempts) {
+          throw new Error('Could not push the ' + what + ' after ' + attempts + ' attempts: ' + err.message);
+        }
+      }
+      try {
+        await this.runCommand('git', ['pull', '--rebase', '--no-autostash'], { cwd: dir }, task.id,
+            'Rebasing ' + what + ' changes onto the latest upstream');
+      } catch (err) {
+        try {
+          await this.runCommand('git', ['rebase', '--abort'], { cwd: dir }, task.id, 'Abandoning the ' + what + ' rebase');
+        } catch (e) {
+          // there was no rebase in progress (e.g. the fetch failed)
+        }
+        throw new Error('The ' + what + ' changes could not be rebased onto the latest upstream (a conflict?): ' + err.message);
+      }
+    }
+  }
+
+  // The registry commit couldn't be pushed. The publication itself is done, so keep the change where an operator can
+  // apply it (git am) rather than losing it with the task, and say what to do
+  async saveUnpushedRegistryChange(task, taskDir, registryDir, err) {
+    const patchFile = path.join(taskDir, 'ig-registry.patch');
+    let where;
+    try {
+      const patch = await this.runCommand('git', ['format-patch', '-1', '--stdout', 'HEAD'], { cwd: registryDir }, task.id,
+          'Saving the unpushed ig-registry change');
+      fs.writeFileSync(patchFile, patch);
+      where = 'the change is saved in ' + patchFile + ' (apply it to ig-registry with git am, then push)';
+    } catch (e) {
+      where = 'the change is committed (not pushed) in ' + registryDir;
+    }
+    await this.logTaskMessage(task.id, 'error', 'The ig-registry was not updated: ' + err.message + ' - ' + where);
+    return 'the ig-registry was not updated - ' + where;
   }
 
   // Tag the IG source repository and publish a GitHub release with a zip of the source at the
