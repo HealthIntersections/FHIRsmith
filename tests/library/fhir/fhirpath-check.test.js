@@ -207,6 +207,25 @@ describe('the check', () => {
       .toBe('SINGLETON[http://hl7.org/fhirpath/System.String]');
   });
 
+  test('extension() with a url that isn\'t a constant, or isn\'t known: a list of extensions', () => {
+    if (!ctx) {
+      return;
+    }
+    const url = '\'http://hl7.org/fhir/StructureDefinition/\' + \'patient-birthTime\'';
+    expect(check('Patient', `Patient.birthDate.extension(${url})`).toString()).toBe('ORDERED[' + SD + 'Extension]');
+    expect(check('Patient', `Patient.birthDate.extension(${url}).value.toString()`).toString()).toBe('SINGLETON[http://hl7.org/fhirpath/System.String]');
+    expect(check('Patient', 'Patient.birthDate.extension(\'http://example.org/unknown\')').toString()).toBe('ORDERED[' + SD + 'Extension]');
+  });
+
+  test('where(resolve() is X) on a Reference with no target profiles: X is its target', () => {
+    if (!ctx) {
+      return;
+    }
+    const td = makeEngine().check(null, 'Parameters', 'Parameters', 'Parameters', 'Parameters.parameter.value.ofType(Reference).where(resolve() is Patient)');
+    expect(td.toString()).toBe('SINGLETON[' + SD + 'Reference]');
+    expect([...td.getTargets()]).toEqual(['Patient']);
+  });
+
   test('errors: an unknown name, a function on the wrong type, a wrong parameter type', () => {
     if (!ctx) {
       return;

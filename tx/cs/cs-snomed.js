@@ -422,6 +422,64 @@ class SnomedServices {
   // Count of active concepts (status nibble == 0), computed once and cached.
   // Concepts are fixed-size records addressed by byte offset, so iterate by
   // ordinal via getConceptByCount. Used by the count=0 expansion fast path.
+  /**
+   * Every concept a whole-code-system expansion lists, in the order it lists them: the walk from
+   * the active roots down through the children (getConceptChildren order), each concept once, at
+   * the first place it is reached - as the expansion's own walk does (expand.js,
+   * includeCodeAndDescendants). Made once (letting other work run every few thousand concepts) and
+   * kept: a Uint32Array of concept indexes, 4 bytes a concept. With it, a page of the whole code
+   * system is a slice (tx.fhir.org, 2026-11: a client paging through all of SNOMED CT 1000 at a
+   * time took 4-9s a page by offset 300,000, as each page walked from the start)
+   * @param {function(): Promise} [pause] - awaited every few thousand concepts
+   * @returns {Promise<Uint32Array>}
+   */
+  wholeWalkOrder(pause = () => new Promise(resolve => setImmediate(resolve))) {
+    if (!this._wholeWalkOrder) {
+      this._wholeWalkOrder = this.#makeWholeWalkOrder(pause);
+      // a failure isn't kept: the next one tries again
+      this._wholeWalkOrder.catch(() => {
+        this._wholeWalkOrder = null;
+      });
+    }
+    return this._wholeWalkOrder;
+  }
+
+  async #makeWholeWalkOrder(pause) {
+    const out = [];
+    const visited = new Set();
+    let n = 0;
+    // preorder: a concept, then each of its children's walks in turn
+    const stack = [];
+    for (const rootId of this.activeRoots) {
+      const r = this.concepts.findConcept(rootId);
+      if (!r.found) {
+        continue;
+      }
+      stack.push({ list: [r.index], i: 0 });
+      while (stack.length > 0) {
+        const top = stack[stack.length - 1];
+        if (top.i >= top.list.length) {
+          stack.pop();
+          continue;
+        }
+        const index = top.list[top.i++];
+        if (visited.has(index)) {
+          continue;
+        }
+        visited.add(index);
+        out.push(index);
+        if (++n % 4096 === 0) {
+          await pause();
+        }
+        const children = this.getConceptChildren(index);
+        if (children && children.length > 0) {
+          stack.push({ list: children, i: 0 });
+        }
+      }
+    }
+    return Uint32Array.from(out);
+  }
+
   activeConceptCount() {
     if (this._activeConceptCount != null) return this._activeConceptCount;
     let n = 0;
@@ -1596,17 +1654,25 @@ class SnomedServices {
       if (membersRef === 0 || membersRef === 0xFFFFFFFF) {
         continue; // a reference set with no members
       }
-      const memberList = this.refSetMembers.getMembers(membersRef) || [];
+      // the members to look at: those an "=" on a field picks (from the field's index: see
+      // _eclMemberIndex), or all of them
+      const indexed = memberFilters ? this._eclIndexedCandidates(membersRef, refSet, memberFilters) : null;
+      const memberList = indexed ? indexed.candidates : (this.refSetMembers.getMembers(membersRef) || []);
       // A reference set whose members are descriptions (a language reference
       // set, say) has no concept members to return. When it was named
       // explicitly, say so rather than answering with an empty set, which would
       // read as "no members". When it merely falls inside a computed operand
       // (^ *, ^ (< 900000000000455006)) it contributes nothing and the rest of
       // the operand still counts.
-      if (explicit && memberList.length > 0 && !memberList.some(m => m.kind === 0)) {
+      const hasConcepts = indexed ? indexed.hasConcepts : memberList.some(m => m.kind === 0);
+      const any = indexed ? indexed.size > 0 : memberList.length > 0;
+      if (explicit && any && !hasConcepts) {
         throw new Error(`The members of reference set ${this.concepts.getConceptId(refsetIdx)} are descriptions, not concepts, so ^ cannot be evaluated for it`);
       }
       for (const m of memberList) {
+        // a big reference set, filtered member by member, lets other requests run as it goes
+        // (tx.fhir.org, 2026-11: the ICD-10 map, 447562003, held the server for 70s)
+        if (this._eclTick(opContext, 'ecl:memberOf')) await opContext.checkAndYield('ecl:memberOf');
         // Concept referenced components only (kind 0). Description/other members
         // are excluded, which also prevents the no-component sentinel (0xFFFFFFFF)
         // from leaking in. The referenced concept may itself be INACTIVE and is
@@ -1970,6 +2036,12 @@ class SnomedServices {
     }
     const prepared = [];
     for (const f of filters) {
+      if ((f.valueType === 'string' || f.valueType === 'time') && (f.operator === '=' || f.operator === '!=') && Array.isArray(f.values)) {
+        // = and != against a list are looked up, not compared one by one: a filter can list
+        // thousands of codes (mapTarget = ("A00" "A00.0" ...)), and every member is checked
+        prepared.push({ ...f, valueSet: new Set(f.values.map(v => String(v).normalize('NFC'))) });
+        continue;
+      }
       if (f.valueType !== 'expression') {
         prepared.push(f);
         continue;
@@ -2041,14 +2113,16 @@ class SnomedServices {
             if (fv.type !== 'string') {
               throw new Error(`Reference set field ${f.field} is not a string field`);
             }
-            ok = this._eclCompareValues(fv.value, f.operator, f.values, (a, b) => a.localeCompare(b));
+            ok = f.valueSet ? f.valueSet.has(fv.value.normalize('NFC')) === (f.operator === '=')
+              : this._eclCompareValues(fv.value, f.operator, f.values, (a, b) => a.localeCompare(b));
             break;
           }
           case 'time': {
             if (fv.type !== 'string') {
               throw new Error(`Reference set field ${f.field} is not a time field`);
             }
-            ok = this._eclCompareValues(fv.value, f.operator, f.values, (a, b) => a.localeCompare(b));
+            ok = f.valueSet ? f.valueSet.has(fv.value.normalize('NFC')) === (f.operator === '=')
+              : this._eclCompareValues(fv.value, f.operator, f.values, (a, b) => a.localeCompare(b));
             break;
           }
           case 'boolean': {
@@ -2096,8 +2170,7 @@ class SnomedServices {
     if (!refSet.fieldNames) {
       return undefined;
     }
-    const names = this.refs.getReferences(refSet.fieldNames) || [];
-    const idx = names.findIndex(n => this.strings.getEntry(n).trim().toLowerCase() === fieldName.toLowerCase());
+    const idx = this._eclFieldPosition(refSet, fieldName);
     if (idx < 0) {
       return undefined;
     }
@@ -2115,6 +2188,125 @@ class SnomedServices {
       default: return null;
     }
   };
+
+  /**
+   * Where a named field is among a reference set's additional fields (-1: it isn't one).
+   * Looked up once for each reference set and name: it was looked up for every member
+   */
+  _eclFieldPosition = function (refSet, fieldName) {
+    const key = `${refSet.fieldNames}|${fieldName.toLowerCase()}`;
+    let idx = this.#eclFieldPositions.get(key);
+    if (idx === undefined) {
+      const names = this.refs.getReferences(refSet.fieldNames) || [];
+      idx = names.findIndex(n => this.strings.getEntry(n).trim().toLowerCase() === fieldName.toLowerCase());
+      this.#eclFieldPositions.set(key, idx);
+    }
+    return idx;
+  };
+
+  #eclFieldPositions = new Map();
+
+  /**
+   * For the member filters of ^ on one reference set: when one of them is an = on a string or
+   * integer field (mapTarget = "R10.4", mapGroup = #1), the members it picks, from the index of
+   * that field (_eclMemberIndex), as {candidates, size, hasConcepts}; the other filters are still
+   * checked on each. null when there is no such filter, or the field isn't one the reference set
+   * has (then every member is looked at, and the filter says what's wrong). An ECL that asks
+   * about one map target after another (tx.fhir.org, 2026-11: hundreds, ORed) then looks at a
+   * few members each time, instead of all of them
+   */
+  _eclIndexedCandidates = function (membersRef, refSet, filters) {
+    const f = filters.find(x => x.operator === '=' && (x.valueType === 'string' || x.valueType === 'numeric')
+      && !['active', 'effectivetime', 'moduleid'].includes(x.field.toLowerCase()));
+    if (!f || !refSet.fieldNames || this._eclFieldPosition(refSet, f.field) < 0) {
+      return null;
+    }
+    const index = this._eclMemberIndex(membersRef, refSet, f.field);
+    if (index.wrongType(f.valueType)) {
+      return null; // (every member is looked at, and the filter says it's the wrong type)
+    }
+    const keys = f.valueType === 'string' ? [...(f.valueSet || f.values.map(v => String(v).normalize('NFC')))] : [Number(f.value)];
+    const positions = [];
+    for (const k of keys) {
+      const ps = index.byValue.get(k);
+      if (ps) {
+        for (const p of ps) {
+          positions.push(p);
+        }
+      }
+    }
+    // in the reference set's own order, as when every member is looked at; each member's record
+    // is made only now, for the few the index picked
+    positions.sort((a, b) => a - b);
+    const candidates = positions.map(p => this.refSetMembers.getMember(membersRef, p));
+    return { candidates, size: index.size, hasConcepts: index.hasConcepts };
+  };
+
+  /**
+   * A reference set's members by the value of one of their fields (string or integer):
+   * {byValue: Map(value -> Uint32Array of the members' positions in the reference set), size,
+   * hasConcepts, types, wrongType(valueType)}. Only positions are kept - 4 bytes a member, plus
+   * the map - not member records: those are made for the members an ECL picks. Made once, reading
+   * the members in place, and kept (MEMBER_INDEX_MAX members in all, the least recently used
+   * going first)
+   */
+  _eclMemberIndex = function (membersRef, refSet, fieldName) {
+    const key = `${membersRef}|${fieldName.toLowerCase()}`;
+    let index = this.#eclMemberIndexes.get(key);
+    if (index) {
+      this.#eclMemberIndexes.delete(key);
+      this.#eclMemberIndexes.set(key, index);
+      return index;
+    }
+    const { kinds, values } = this.refSetMembers.getMemberKindsAndValues(membersRef);
+    const lists = new Map();
+    const types = new Set();
+    let hasConcepts = false;
+    const row = { values: 0 };
+    for (let i = 0; i < values.length; i++) {
+      if (kinds[i] === 0) {
+        hasConcepts = true;
+      }
+      row.values = values[i];
+      const fv = this._eclMemberFieldValue(row, refSet, fieldName);
+      if (!fv) {
+        continue;
+      }
+      types.add(fv.type);
+      const k = fv.type === 'string' ? fv.value.normalize('NFC') : fv.value;
+      const list = lists.get(k);
+      if (list) {
+        list.push(i);
+      } else {
+        lists.set(k, [i]);
+      }
+    }
+    const byValue = new Map();
+    for (const [k, list] of lists) {
+      byValue.set(k, Uint32Array.from(list));
+    }
+    index = {
+      byValue, size: values.length, hasConcepts, types,
+      // a field of another type: the filter is checked member by member, and says so
+      wrongType: (valueType) => [...types].some(t => t !== (valueType === 'string' ? 'string' : 'integer'))
+    };
+    const max = SnomedServices.MEMBER_INDEX_MAX;
+    if (values.length <= max) {
+      while (this.#eclMemberIndexSize + values.length > max && this.#eclMemberIndexes.size > 0) {
+        const [oldest, gone] = this.#eclMemberIndexes.entries().next().value;
+        this.#eclMemberIndexes.delete(oldest);
+        this.#eclMemberIndexSize -= gone.size;
+      }
+      this.#eclMemberIndexes.set(key, index);
+      this.#eclMemberIndexSize += values.length;
+    }
+    return index;
+  };
+
+  // (positions, about 4 bytes each with the map: some tens of MB at most)
+  static MEMBER_INDEX_MAX = 5000000;
+  #eclMemberIndexes = new Map();
+  #eclMemberIndexSize = 0;
 
   /**
    * Stored SNOMED dates are days since the Pascal TDateTime epoch (1899-12-30);
@@ -3072,6 +3264,35 @@ class SnomedProvider extends BaseCSServices {
 
   async countAllCodes(excludeInactive) {
     return excludeInactive ? this.sct.activeConceptCount() : this.sct.totalCount;
+  }
+
+  /**
+   * The provider pages one compose itself (processSelection): all of SNOMED CT, with no filters
+   */
+  handlesSelecting() {
+    return true;
+  }
+
+  /**
+   * A compose that is the whole code system - one include, no filters, nothing excluded: the page
+   * asked for is a slice of the walk the expansion would make (SnomedServices.wholeWalkOrder), so
+   * a deep page costs no more than the first. Anything else is declined (null), and goes through
+   * the usual path. The total is the walk's length, as the usual path's is
+   */
+  async processSelection(params, includes, excludes, excludeInactive, offset, count) {
+    if (includes.length !== 1 || (excludes || []).length > 0 || (includes[0].filter || []).length > 0
+        || includes[0].concept || (params && params.excludeNotForUI) || count === 0) {
+      // (count=0 is answered by counting, on the usual path)
+      return null;
+    }
+    const order = await this.sct.wholeWalkOrder(this.opContext && typeof this.opContext.checkAndYield === 'function'
+      ? () => this.opContext.checkAndYield('snomed:walk') : undefined);
+    const start = Math.max(offset, 0);
+    const end = count < 0 ? order.length : Math.min(order.length, start + count);
+    const set = new SnomedFilterContext();
+    set.descendants = start < end ? Array.from(order.subarray(start, end)) : [];
+    // a grammar: the expansion is marked unclosed, as the usual path marks it
+    return { sets: [set], total: order.length, notClosed: this.isNotClosed() };
   }
 
   contentMode() {

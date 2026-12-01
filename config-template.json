@@ -355,6 +355,9 @@
       // ... and so is the operation's own valueSet or codeSystem sent again (fhir-core 7.0.9 and
       // later send the value set by url once the cache has it; earlier versions send an $expand's every time)
       "cacheResendPrimary": false,
+      // the biggest body (MB) a request with no client side cache (no X-Cache-Id header) may
+      // send; a bigger one is refused, 413 (UPLOAD_NEEDS_CACHE). 0 = no limit
+      "uncachedMaxBodyMB": 10,
       // concepts the filter results remembered on package value sets hold between them (a
       // resolved ECL expression, the concepts a full scan found); least recently used dropped
       "filterMemoMaxConcepts": 10000000,

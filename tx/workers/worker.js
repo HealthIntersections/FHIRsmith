@@ -1163,7 +1163,8 @@ class TerminologyWorker {
           this.foundParameters.push(t.asParam());
           b = true;
         } else if (result !== t.version) {
-          throw new Issue("error", "exception", null, 'SYSTEM_VERSION_MULTIPLE_OVERRIDE', this.FI18n.translate('SYSTEM_VERSION_MULTIPLE_OVERRIDE', params.FHTTPLanguages, [url, result, t.version]), 'version-error');
+          // the same version given twice is fine; two different ones are the client's error
+          throw new Issue("error", "exception", null, 'SYSTEM_VERSION_MULTIPLE_OVERRIDE', this.i18n.translate('SYSTEM_VERSION_MULTIPLE_OVERRIDE', params.FHTTPLanguages, [url, result, t.version]), 'version-error', 400).handleAsOO(400);
         }
       }
     }
@@ -1175,8 +1176,8 @@ class TerminologyWorker {
             result = t.version;
             this.foundParameters.push(t.asParam());
             b = true;
-          } else if (version !== t.version) {
-            throw new Issue("error", "exception", null, 'SYSTEM_VERSION_MULTIPLE_DEFAULT', this.FI18n.translate('SYSTEM_VERSION_MULTIPLE_DEFAULT', params.FHTTPLanguages, [url, result, t.version]), 'version-error');
+          } else if (result !== t.version) {
+            throw new Issue("error", "exception", null, 'SYSTEM_VERSION_MULTIPLE_DEFAULT', this.i18n.translate('SYSTEM_VERSION_MULTIPLE_DEFAULT', params.FHTTPLanguages, [url, result, t.version]), 'version-error', 400).handleAsOO(400);
           }
         }
       }

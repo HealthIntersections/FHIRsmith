@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 
 - tx: a client with a cache (cache-id) that sends a `tx-resource` the cache already has (the same type, url and version), when the copy held has more than `cacheResendMaxConcepts` concepts (default 20000; 0 = no limit), is refused: 422 too-costly, message id `CACHE_RESOURCE_RESENT`, and the cache is kept. A client that keeps track of what it has sent (fhir-core does) never needs to; one that doesn't was sending the same 12-40 MB with request after request. With `cacheResendPrimary` (default false), the operation's own `valueSet` or `codeSystem` is checked too: fhir-core before 7.0.9 sends the value set of an `$expand` every time; from 7.0.9 it names it by url once the cache has it
+- tx: a POST or PUT to a tx endpoint with no client side cache (no `X-Cache-Id` header) may send a body of at most `uncachedMaxBodyMB` (default 10; 0 = no limit): a bigger one is refused, 413 too-costly (message id `UPLOAD_NEEDS_CACHE`), by its Content-Length before it is read, or once read and before it is parsed when it came without one. `$cache-control` isn't limited. On tx.fhir.org, old clients with no cache were sending the same 12 MB value set every two seconds
 
 ### Changed
 
@@ -23,7 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - 
+- tx: `system-version` or `force-system-version` given more than once for the same code system ([#456](https://github.com/HealthIntersections/FHIRsmith/issues/456)): the same version twice is now accepted (it was a 500), and two different versions get a 400 OperationOutcome (`SYSTEM_VERSION_MULTIPLE_DEFAULT` / `SYSTEM_VERSION_MULTIPLE_OVERRIDE`) for `$expand` and `$validate-code` alike, instead of a 500. The message text also lost a stray `');` at the end
 - tx: the check of a JSON body for properties that are in an object more than once scanned the whole body at once, with nothing else running: on tx.fhir.org, bodies of 12-40 MB (value sets sent inline, tx-resource uploads) stopped the server for 2-3.5s. The body is now scanned a megabyte at a time, letting other requests run between
+- tx: SNOMED CT ECL member filters on a big reference set held the server: on tx.fhir.org, ECL on the ICD-10 map (447562003) that asked for thousands of map targets at once (`{{ M mapTarget = ("A00" "A00.0" ...) }}`), or for hundreds of `(^ 447562003 {{ M mapTarget = "x" }}) AND concept`, ORed, stopped it for up to 70s. A list of values is now looked up rather than compared one value at a time; an = on a string or integer field (mapTarget, mapGroup) takes its members from an index of that field, made once for each reference set and field and kept (the members' positions only, about 4 bytes a member: a few MB for the ICD-10 map; at most 5 million members in all); a field's position is looked up once, not for every member; and other requests run while the members of a big reference set are checked (so the operation time limit applies too)
+- tx: a page of an expansion of the whole of SNOMED CT (`?fhir_vs`, or a value set that includes the code system with no filters) walked the hierarchy from the start to reach its offset, so each page cost more than the one before: on tx.fhir.org, a client paging through it 1000 at a time took 4-9s a page by offset 300,000. The walk is made once (letting other requests run) and kept, 4 bytes a concept, and a page is a slice of it: the same codes, in the same order, with the same total
 
 ### Removed
 

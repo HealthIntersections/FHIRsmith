@@ -171,4 +171,46 @@ describe('Whole-code-system SNOMED expansion', () => {
     expect(response.body.resourceType).toBe('OperationOutcome');
     expect(response.body.issue[0].code).toBe('too-costly');
   });
+
+  // tx.fhir.org, 2026-11: a client paging through all of SNOMED CT 1000 at a time took 4-9s a
+  // page by offset 300,000, as each page walked from the start. A page is now a slice of the
+  // walk, made once
+  test('the pages of the whole code system are the whole expansion, in order, and a deep page doesn\'t walk again', async () => {
+    const whole = await expandRequest(app, []);
+    const all = whole.body.expansion.contains.map(c => c.code);
+    const paged = [];
+    let total = null;
+    for (let offset = 0; offset < all.length + 300; offset += 300) {
+      const r = await expandRequest(app, [{ name: 'count', valueInteger: 300 }, { name: 'offset', valueInteger: offset }]);
+      expect(r.status).toBe(200);
+      const e = r.body.expansion;
+      total = e.total;
+      expect(hasUnclosedExtension(e)).toBe(true);
+      paged.push(...(e.contains || []).map(c => c.code));
+    }
+    expect(paged).toEqual(all);
+    expect(total).toBe(all.length);
+
+    // the walk is made once, and kept
+    const { SnomedServices } = require('../../tx/cs/cs-snomed');
+    const children = jest.spyOn(SnomedServices.prototype, 'getConceptChildren');
+    try {
+      const deep = await expandRequest(app, [{ name: 'count', valueInteger: 10 }, { name: 'offset', valueInteger: all.length - 10 }]);
+      expect(deep.body.expansion.contains.map(c => c.code)).toEqual(all.slice(-10));
+      expect(children).not.toHaveBeenCalled();
+    } finally {
+      children.mockRestore();
+    }
+  });
+
+  test('anything but the whole code system goes the usual way', async () => {
+    // an exclude: the provider declines; the usual path pages it
+    const vs = allOfSnomedValueSet();
+    vs.compose.exclude = [{ system: SNOMED_URI, concept: [{ code: '138875005' }] }];
+    const r = await request(app).post('/tx/r5/ValueSet/$expand').set('Accept', 'application/json').set('Content-Type', 'application/json')
+      .send({ resourceType: 'Parameters', parameter: [{ name: 'valueSet', resource: vs }, { name: 'count', valueInteger: 5 }] });
+    expect(r.status).toBe(200);
+    expect(r.body.expansion.contains.map(c => c.code)).not.toContain('138875005');
+    expect(r.body.expansion.contains).toHaveLength(5);
+  });
 });

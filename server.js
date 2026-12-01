@@ -222,6 +222,9 @@ app.use((req, res, next) => {
 // doesn't even have its body parsed. /dashboard stays reachable so the state can be seen.
 app.use(memoryGuard.middleware({ log: serverLog, exempt: ['/dashboard'],
   onReject: role ? () => stats?.countRefusedRequest() : undefined }));
+// What modules refuse by a request's headers, before its body is read (library/server/pre-body:
+// the tx module's uncachedMaxBodyMB)
+app.use(require('./library/server/pre-body').preBodyMiddleware());
 // The body parsers, for every module but those that read their own bodies with their own
 // limits and checks (the ips module: a document is read only once its submitter's token has
 // been checked, and no bigger than the module's maxSize)
