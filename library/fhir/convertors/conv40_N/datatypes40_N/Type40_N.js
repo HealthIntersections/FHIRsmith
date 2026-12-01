@@ -46,6 +46,14 @@ const TYPES = {
   uri: [v => P.Uri40_N.convertUriToR6(v), v => P.Uri40_N.convertUriToR4(v)],
   Extension: [v => special('Extension40_N').convertExtensionToR6(v), v => special('Extension40_N').convertExtensionToR4(v)],
   Narrative: [v => special('Narrative40_N').convertNarrativeToR6(v), v => special('Narrative40_N').convertNarrativeToR4(v)],
+  Age: [v => general('Age40_N').convertAgeToR6(v), v => general('Age40_N').convertAgeToR4(v)],
+  Count: [v => general('Count40_N').convertCountToR6(v), v => general('Count40_N').convertCountToR4(v)],
+  Distance: [v => general('Distance40_N').convertDistanceToR6(v), v => general('Distance40_N').convertDistanceToR4(v)],
+  Duration: [v => general('Duration40_N').convertDurationToR6(v), v => general('Duration40_N').convertDurationToR4(v)],
+  DataRequirement: [v => metadata('DataRequirement40_N').convertDataRequirementToR6(v), v => metadata('DataRequirement40_N').convertDataRequirementToR4(v)],
+  Expression: [v => metadata('Expression40_N').convertExpressionToR6(v), v => metadata('Expression40_N').convertExpressionToR4(v)],
+  ParameterDefinition: [v => metadata('ParameterDefinition40_N').convertParameterDefinitionToR6(v), v => metadata('ParameterDefinition40_N').convertParameterDefinitionToR4(v)],
+  TriggerDefinition: [v => metadata('TriggerDefinition40_N').convertTriggerDefinitionToR6(v), v => metadata('TriggerDefinition40_N').convertTriggerDefinitionToR4(v)],
   Attachment: [v => general('Attachment40_N').convertAttachmentToR6(v), v => general('Attachment40_N').convertAttachmentToR4(v)],
   CodeableConcept: [v => general('CodeableConcept40_N').convertCodeableConceptToR6(v), v => general('CodeableConcept40_N').convertCodeableConceptToR4(v)],
   Coding: [v => general('Coding40_N').convertCodingToR6(v), v => general('Coding40_N').convertCodingToR4(v)],
@@ -65,9 +73,8 @@ const TYPES = {
  * The datatypes Java's Type40_N handles that aren't ported yet (they fail, as Java does for a
  * type it doesn't handle)
  */
-const NOT_YET_PORTED = ['Address', 'Age', 'Annotation', 'Count', 'DataRequirement', 'Distance', 'Dosage', 'Duration', 'Expression',
-  'HumanName', 'MarketingStatus', 'Money', 'ParameterDefinition', 'ProductShelfLife', 'MoneyQuantity', 'SimpleQuantity', 'Ratio',
-  'SampledData', 'Signature', 'Timing', 'TriggerDefinition', 'ElementDefinition'];
+const NOT_YET_PORTED = ['Address', 'Annotation', 'Dosage', 'HumanName', 'MarketingStatus', 'Money', 'ProductShelfLife', 'MoneyQuantity',
+  'SimpleQuantity', 'Ratio', 'SampledData', 'Signature', 'Timing', 'ElementDefinition'];
 
 class Type40_N {
   constructor(advisor) {

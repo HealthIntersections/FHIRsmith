@@ -106,7 +106,8 @@ function choiceElement(model, key, url) {
   return null;
 }
 
-// the value as the type, if the type is a primitive R4 doesn't have (so the value is a string)
+// the value as the type, if the type is a primitive R4 doesn't have (so the value is a string), with
+// the string's id and extensions
 function choiceValue(model, type, v) {
   type = S.uncapitalize(type);
   if (v.type === 'string' && type !== 'string' && model.isPrimitive(type)) {

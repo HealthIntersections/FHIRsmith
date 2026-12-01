@@ -155,8 +155,10 @@ function extensionsToElements(extensions, tgt, path, version, ...names) {
         const type = has ? (S.isPrimitiveType(value.type) ? S.getExtensionString(value.v, C.EXT_ORIGINAL_DATATYPE) : S.getExtensionString(value.v, C.EXT_ORIGINAL_DATATYPE, false))
           : S.getExtensionString(ext, C.EXT_ORIGINAL_DATATYPE, false);
         if (has && type) {
-          // a primitive type R4 doesn't have (see addR4Extension)
-          M.setProperty(model, key, tgt, M.propertyName(el), { type, v: primitiveFromString(model, type, S.primitiveValue(value.v)) });
+          // a primitive type R4 doesn't have (see addR4Extension): the string's id and extensions are the value's
+          const v = primitiveFromString(model, type, S.primitiveValue(value.v));
+          VC().copyElementToR6(value.v, v, C.EXT_ORIGINAL_DATATYPE);
+          M.setProperty(model, key, tgt, M.propertyName(el), { type, v });
         } else if (has) {
           M.setProperty(model, key, tgt, M.propertyName(el), VC().convertTypeToR6(value));
         } else if (type) {

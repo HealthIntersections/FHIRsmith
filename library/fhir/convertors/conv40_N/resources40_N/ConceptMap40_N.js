@@ -303,7 +303,11 @@ function convertSourceElementComponentToR6(src, tgtMap) {
   copyPrimitive(src, tgt, 'display', String40_N.convertStringToR6);
   for (const t of S.getList(src, 'target')) {
     if (t.equivalence === 'unmatched') {
-      tgt.noMap = true;
+      // the unmatched equivalence's id and extensions are noMap's
+      const noMap = S.getPrimitive(tgt, 'noMap') || {};
+      noMap.value = true;
+      VC().copyElementToR6(S.getPrimitive(t, 'equivalence'), noMap);
+      S.setPrimitive(tgt, 'noMap', noMap);
       const comment = S.getPrimitive(t, 'comment');
       if (S.hasPrimitive(comment)) {
         if (S.hasExtension(tgt, C.EXT_CM_NOMAP_COMMENT)) {
@@ -336,7 +340,11 @@ function convertSourceElementComponentToR4(src, srcMap) {
   copyPrimitive(src, tgt, 'display', String40_N.convertStringToR4);
   const noMap = S.getPrimitive(src, 'noMap');
   if (S.hasPrimitive(noMap) && noMap.value === true) {
-    const t = { equivalence: 'unmatched' };
+    // noMap's id and extensions are the unmatched equivalence's
+    const t = {};
+    const equivalence = { value: 'unmatched' };
+    VC().copyElementToR4(noMap, equivalence);
+    S.setPrimitive(t, 'equivalence', equivalence);
     if (S.hasExtension(src, C.EXT_CM_NOMAP_COMMENT)) {
       const c = VC().convertTypeToR4(S.extensionValue(S.getExtensionByUrl(src, C.EXT_CM_NOMAP_COMMENT)));
       S.setPrimitive(t, 'comment', c ? c.v : null);
@@ -488,18 +496,20 @@ function convertOtherElementComponentToR6(src, tgtMap, path) {
   const tgt = {};
   VC().copyBackboneElementToR6(src, tgt, CrossVersionElements40_N.urls(path, '5.0', ['value', 'valueSet']));
   if (S.hasValue(S.getPrimitive(src, 'property'))) {
-    tgt.attribute = attributeCode(tgtMap, src.property);
+    // the property's id and extensions are the attribute's
+    const attribute = { value: attributeCode(tgtMap, src.property) };
+    VC().copyElementToR6(S.getPrimitive(src, 'property'), attribute);
+    S.setPrimitive(tgt, 'attribute', attribute);
   }
   if (S.hasPrimitive(S.getPrimitive(src, 'system'))) {
+    // system, value and display are the coding's, each with its id and extensions
     const coding = {};
-    if (S.hasValue(S.getPrimitive(src, 'system'))) {
-      coding.system = src.system;
+    S.setPrimitive(coding, 'system', Canonical40_N.convertCanonicalToUriToR6(S.getPrimitive(src, 'system')));
+    if (S.hasPrimitive(S.getPrimitive(src, 'value'))) {
+      S.setPrimitive(coding, 'code', String40_N.convertStringToR6(S.getPrimitive(src, 'value')));
     }
-    if (S.hasValue(S.getPrimitive(src, 'value'))) {
-      coding.code = src.value;
-    }
-    if (S.hasValue(S.getPrimitive(src, 'display'))) {
-      coding.display = src.display;
+    if (S.hasPrimitive(S.getPrimitive(src, 'display'))) {
+      S.setPrimitive(coding, 'display', String40_N.convertStringToR6(S.getPrimitive(src, 'display')));
     }
     S.setChoice(tgt, 'value', { type: 'Coding', v: coding }, OTHER_VALUE_TYPES);
   } else if (S.hasPrimitive(S.getPrimitive(src, 'value'))) {
@@ -517,7 +527,7 @@ function convertOtherElementComponentToR6(src, tgtMap, path) {
  */
 function attributeNeedsExtension(aa) {
   if (!S.hasPrimitive(S.getPrimitive(aa, 'uri')) || S.hasPrimitive(S.getPrimitive(aa, 'description')) || S.hasPrimitive(S.getPrimitive(aa, 'type')) ||
-    S.getList(aa, 'extension').length > 0 || !!aa.id) {
+    S.getList(aa, 'extension').length > 0 || !!aa.id || hasElement(S.getPrimitive(aa, 'uri')) || hasElement(S.getPrimitive(aa, 'code'))) {
     return true;
   }
   const uri = String(aa.uri);
@@ -536,6 +546,11 @@ function attributeCode(tgtMap, property) {
     }
   }
   return registerAttribute(tgtMap, property);
+}
+
+// whether a holder has an id or extensions
+function hasElement(h) {
+  return !!h && (!!h.id || S.getList(h, 'extension').length > 0);
 }
 
 // ConceptMap.registerAttribute (R6 model)
@@ -590,16 +605,37 @@ function convertOtherElementComponentToR4(src, srcMap, path) {
   const tgt = {};
   VC().copyBackboneElementToR4(src, tgt);
   if (S.hasPrimitive(S.getPrimitive(src, 'attribute'))) {
-    setValue(tgt, 'property', getAttributeUri(srcMap, src.attribute));
+    // the attribute's id and extensions are the property's
+    const property = {};
+    const uri = getAttributeUri(srcMap, src.attribute);
+    if (uri !== null && uri !== undefined) {
+      property.value = uri;
+    }
+    VC().copyElementToR4(S.getPrimitive(src, 'attribute'), property);
+    S.setPrimitive(tgt, 'property', property);
   }
   const value = S.getChoice(src, 'value', OTHER_VALUE_TYPES);
   if (value && value.type === 'Coding') {
-    setValue(tgt, 'system', value.v.system);
-    setValue(tgt, 'value', value.v.code);
-    setValue(tgt, 'display', value.v.display);
+    // the coding's system, code and display are system, value and display, each with its id and extensions
+    const c = value.v;
+    if (S.hasPrimitive(S.getPrimitive(c, 'system'))) {
+      S.setPrimitive(tgt, 'system', Canonical40_N.convertUriToCanonicalToR4(S.getPrimitive(c, 'system')));
+    }
+    if (S.hasPrimitive(S.getPrimitive(c, 'code'))) {
+      S.setPrimitive(tgt, 'value', String40_N.convertStringToR4(S.getPrimitive(c, 'code')));
+    }
+    if (S.hasPrimitive(S.getPrimitive(c, 'display'))) {
+      S.setPrimitive(tgt, 'display', String40_N.convertStringToR4(S.getPrimitive(c, 'display')));
+    }
+    // what R4 has no place for (the coding's own id and extensions, version, userSelected): the whole value is kept
+    if (c.id || S.getList(c, 'extension').length > 0 || S.hasPrimitive(S.getPrimitive(c, 'version')) || S.hasPrimitive(S.getPrimitive(c, 'userSelected'))) {
+      CrossVersionElements40_N.elementsToExtensionsForPath(src, path, tgt, '5.0', 'value');
+    }
   } else if (S.hasTyped(value)) {
-    setValue(tgt, 'value', S.isPrimitiveType(value.type) ? S.primitiveValue(value.v) : null);
-    if (value.type !== 'string') {
+    if (value.type === 'string') {
+      S.setPrimitive(tgt, 'value', String40_N.convertStringToR4(value.v));
+    } else {
+      setValue(tgt, 'value', S.isPrimitiveType(value.type) ? S.primitiveValue(value.v) : null);
       CrossVersionElements40_N.elementsToExtensionsForPath(src, path, tgt, '5.0', 'value');
     }
   }
@@ -681,7 +717,14 @@ function convertConceptMapGroupUnmappedComponentToR6(src) {
   }
   if (S.hasExtension(src, UNMAPPED_RELATIONSHIP_EXTENSION_URL)) {
     const v = S.extensionValue(S.getExtensionByUrl(src, UNMAPPED_RELATIONSHIP_EXTENSION_URL));
-    setValue(tgt, 'relationship', v ? S.primitiveValue(v.v) : null);
+    const relationship = {};
+    if (v && S.hasValue(v.v)) {
+      relationship.value = S.primitiveValue(v.v);
+    }
+    if (v) {
+      VC().copyElementToR6(v.v, relationship);
+    }
+    S.setPrimitive(tgt, 'relationship', relationship);
   }
   const srcExtensions = S.getList(src, 'extension');
   CrossVersionElements40_N.extensionsToElements(srcExtensions, tgt, UNMAPPED_PATH, '6.0', 'comment');
@@ -707,7 +750,9 @@ function convertConceptMapGroupUnmappedComponentToR4(src) {
     S.addExtension(tgt, S.newExtension(UNMAPPED_VALUESET_EXTENSION_URL, { type: 'canonical', v: Canonical40_N.convertCanonicalToR4(valueSet) }));
   }
   if (S.hasValue(S.getPrimitive(src, 'relationship'))) {
-    S.addExtension(tgt, S.newExtension(UNMAPPED_RELATIONSHIP_EXTENSION_URL, S.typed('code', src.relationship)));
+    const relationship = { value: src.relationship };
+    VC().copyElementToR4(S.getPrimitive(src, 'relationship'), relationship);
+    S.addExtension(tgt, S.newExtension(UNMAPPED_RELATIONSHIP_EXTENSION_URL, { type: 'code', v: relationship }));
   }
   CrossVersionElements40_N.elementsToExtensions(src, UNMAPPED_PATH, tgt, '6.0', 'comment');
   CrossVersionElements40_N.newElementsToR4(src, UNMAPPED_PATH, tgt);

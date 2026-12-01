@@ -97,7 +97,36 @@ const Time40_N = same('convertTime');
 const Uri40_N = { ...same('convertUri'), convertUriFromCodeToR6: primitiveToR6, convertUriToCodeToR4: primitiveToR4 };
 const Url40_N = { ...same('convertUrl', 'convertUriToUrl', 'convertUrlToUri') };
 const Uuid40_N = same('convertUuid');
-const Decimal40_N = { ...same('convertDecimal') };
+const Decimal40_N = {
+  ...same('convertDecimal'),
+  /**
+   * For R4 decimals that became R6 Quantities: the decimal is the value (with its id and extensions:
+   * convertQuantityToDecimalToR4 takes them back from there), unless the R6 quantity was kept whole on
+   * the decimal, in the extension url, by convertQuantityToDecimalToR4. src is a holder; the result a Quantity
+   */
+  convertDecimalToQuantityToR6(src, url) {
+    const kept = S.hasExtension(src, url) ? S.extensionValue(S.getExtensionByUrl(src, url)) : null;
+    if (kept && kept.type === 'Quantity') {
+      return require('../general40_N/Quantity40_N').convertQuantityToR6(kept.v);
+    }
+    const value = S.hasValue(src) ? withValue(src) : {};
+    VC().copyElementToR6(src, value, url);
+    const tgt = {};
+    S.setPrimitive(tgt, 'value', value);
+    return tgt;
+  },
+  /**
+   * The reverse: the value, and if the quantity has more than that (units, a comparator, its own id or
+   * extensions), the whole quantity in the extension url on the decimal (the holder made)
+   */
+  convertQuantityToDecimalToR4(src, url) {
+    const tgt = primitiveToR4(S.getPrimitive(src, 'value')) || {};
+    if (['comparator', 'unit', 'system', 'code'].some(n => S.hasPrimitive(S.getPrimitive(src, n))) || src.id || S.getList(src, 'extension').length > 0) {
+      S.addExtension(tgt, S.newExtension(url, { type: 'Quantity', v: require('../general40_N/Quantity40_N').convertQuantityToR4(src) }));
+    }
+    return tgt;
+  }
+};
 
 const DateTime40_N = {
   ...same('convertDateTime'),
