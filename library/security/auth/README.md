@@ -302,7 +302,7 @@ starts with a paragraph on them: the logins in the period (with a password, with
 failed logins altogether, how many were for names that aren't accounts, and how many for each
 account that exists (a wrong password, or a disabled account). A GitHub or Google login that was
 cancelled or abandoned isn't a failed login. Then the user accounts (how many are disabled, how many are new)
-and the sessions logged in now, and the requests told to log in ([Login for expensive operations](#login-for-expensive-operations)). Logins and failed logins are kept in the auth database
+and the sessions logged in now. Logins and failed logins are kept in the auth database
 (`login_events`) for 90 days.
 
 ## Login for expensive operations
@@ -367,12 +367,9 @@ crawler can't be told by its User-Agent, which each registry sets (ecosystem.hl7
 The User-Agent is only what the client says: these are for telling old tools to upgrade and
 other software to identify itself, not for security.
 
-The daily report counts the requests told to log in on the day before, by what they asked for,
-with how many addresses they came from (kept as hashes, only to be counted).
-
 For a module: `auth.mustLogIn(req)` (a promise: true when `loginForExpensive` is on and no one is
 logged in for the request; looked up only when the request brings a login or a token) and
-`auth.refuseAnonymous(req, res, kind, { as, back, hint })` (the 401, counted), with `kind` one of
+`auth.refuseAnonymous(req, res, kind, { as, back, hint })` (the 401), with `kind` one of
 `LOGIN_FOR` in auth.js, which is also the list `/auth/why-login` shows. `auth.loggedIn(req)` is
 the question alone.
 
