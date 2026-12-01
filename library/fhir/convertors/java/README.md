@@ -27,3 +27,17 @@ The two written by hand:
 
 `../conv40_N/VersionConvertor_40_N.js` is the API to use: it converts resources and values between
 R4 and R6 as FHIR JSON.
+
+## Performance
+
+The emulation costs time: each `getX()` makes a view or a primitive holder, overloaded functions
+check their argument types on each call, the Java collections are emulated, and the output is
+pruned at the end. Converting takes about 0.03-0.04 ms per KB of JSON for typical resources (a 1 MB
+Bundle in about 35 ms), about three times as long as the earlier hand-written port took for
+ConceptMap.
+
+That was a choice (December 2026): it's fast enough for the validator, `$versions` and the R4/R6
+proxy, and the transpiled code stays the Java, statement by statement. If it isn't fast enough,
+the next step is in the transpiler, not here: generate the per-type classes into files instead
+of making them at run time (`classFor`), call an overload directly where the argument types are
+known, and copy primitives without holders - probably two to three times faster.

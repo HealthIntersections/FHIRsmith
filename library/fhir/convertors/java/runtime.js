@@ -252,7 +252,27 @@ function copyHolder(h) {
 
 function readHolder(obj, json, index) {
   if (index === null || index === undefined) {
-    return copyHolder(S.getPrimitive(obj, json));
+    const h = {};
+    const v = obj[json];
+    if (v !== undefined && v !== null) {
+      h.value = v;
+      if (typeof v === 'number') {
+        const t = fhirJson.writtenAs(obj, json);
+        if (t !== undefined) {
+          h.text = t;
+        }
+      }
+    }
+    const e = obj['_' + json];
+    if (e && typeof e === 'object') {
+      if (e.id !== undefined && e.id !== null) {
+        h.id = e.id;
+      }
+      if (Array.isArray(e.extension) && e.extension.length > 0) {
+        h.extension = [...e.extension];
+      }
+    }
+    return h;
   }
   const vs = Array.isArray(obj[json]) ? obj[json] : [];
   const es = Array.isArray(obj['_' + json]) ? obj['_' + json] : [];
@@ -388,13 +408,26 @@ function registerEnums(table) {
   Object.assign(ENUMS, table);
 }
 
+const ENUM_CODES = new Map();
+
+// the codes of an enumeration, as a Set (null if it's not known)
+function enumCodes(name) {
+  let c = ENUM_CODES.get(name);
+  if (c === undefined) {
+    const e = enums()[name];
+    c = e ? new Set(Object.values(e)) : null;
+    ENUM_CODES.set(name, c);
+  }
+  return c;
+}
+
 /** XEnumFactory.fromCode / X.fromCode: the code, if the enumeration has it (else Java throws) */
 function enumFromCode(name, code) {
   if (code === null || code === undefined || code === '') {
     return null;
   }
-  const e = enums()[name];
-  if (e && !Object.values(e).includes(code)) {
+  const e = enumCodes(name);
+  if (e && !e.has(code)) {
     throw new S.FHIRException(`Unknown ${name.substring(name.lastIndexOf('.') + 1)} code '${code}'`);
   }
   return code;
@@ -496,8 +529,8 @@ class JPrim {
 
   setValueAsString(s) {
     if (this.__enum && s !== null && s !== undefined) {
-      const e = enums()[this.__enum];
-      if (e && !Object.values(e).includes(s)) {
+      const e = enumCodes(this.__enum);
+      if (e && !e.has(s)) {
         throw new IllegalArgumentException(`Unknown ${this.__enum.substring(this.__enum.lastIndexOf('.') + 1)} code '${s}'`);
       }
     }
@@ -1295,15 +1328,29 @@ class JObjectBase {
   }
 
   _property(el) {
-    const values = new JList();
-    for (const v of this._values(el)) {
-      values.push(v);
+    // (the values and the type code are only worked out if they're asked for: the convertors look
+    // through all the children of an element, and most of them aren't there)
+    const values = () => (this._absent(el) ? [] : this._values(el));
+    return new JProperty(this.__ver, el.choice ? el.name + '[x]' : el.name, () => typeCodeOf(el), el.array, values, el);
+  }
+
+  // whether the JSON certainly has nothing for an element (no name, _name, or nameType for a choice)
+  _absent(el) {
+    const r = this.__raw;
+    for (const f of el.forms) {
+      if (r[f.json] !== undefined || r[f.ext] !== undefined) {
+        return false;
+      }
     }
-    const typeCode = el.types.map(t => {
-      const targets = el.targets && el.targets[t];
-      return targets ? `${t}(${targets.map(u => u.substring(u.lastIndexOf('/') + 1)).join('|')})` : t;
-    }).join('|');
-    return new JProperty(this.__ver, el.choice ? el.name + '[x]' : el.name, typeCode, el.array, values, el);
+    if (el.choice) {
+      // (a type the model doesn't list - see choiceAccessor)
+      for (const k in r) {
+        if (k.startsWith(el.name) || k.startsWith('_' + el.name)) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   // the values of an element, as views
@@ -1549,15 +1596,45 @@ class JObjectBase {
   }
 }
 
+// a Property's type code, as Java has it: Reference(Patient|Group)|string
+function typeCodeOf(el) {
+  return el.types.map(t => {
+    const targets = el.targets && el.targets[t];
+    return targets ? `${t}(${targets.map(u => u.substring(u.lastIndexOf('/') + 1)).join('|')})` : t;
+  }).join('|');
+}
+
 /** Java Property */
 class JProperty {
+  /**
+   * @param {string} ver
+   * @param {string} name
+   * @param {string|function(): string} typeCode - (a function: worked out when it's asked for)
+   * @param {boolean} list
+   * @param {Array|function(): Array} values - (a function: read when they're asked for)
+   * @param {Object} el - the model element
+   */
   constructor(ver, name, typeCode, list, values, el) {
     this.ver = ver;
     this.name = name;
-    this.typeCode = typeCode;
+    this._typeCode = typeCode;
     this.list = list;
-    this.values = values;
+    this._values = values;
     this.el = el;
+  }
+
+  get values() {
+    if (typeof this._values === 'function') {
+      this._values = this._values();
+    }
+    return this._values;
+  }
+
+  get typeCode() {
+    if (typeof this._typeCode === 'function') {
+      this._typeCode = this._typeCode();
+    }
+    return this._typeCode;
   }
 
   getName() {
@@ -1975,11 +2052,11 @@ function javaClassOf(v) {
 }
 
 // the methods of the Java class for a type (made once, from the model)
-const CLASSES = new Map();
+const CLASSES = {};
 
 function classFor(ver, key) {
-  const id = ver + '|' + key;
-  let c = CLASSES.get(id);
+  const byKey = CLASSES[ver] || (CLASSES[ver] = new Map());
+  let c = byKey.get(key);
   if (c) {
     return c;
   }
@@ -1994,8 +2071,9 @@ function classFor(ver, key) {
         // an element accessor with the name of a reflection method (CodeSystem.property gives setProperty(v),
         // as well as Base.setProperty(name, value)): Java overloads them, so pick by the number of arguments
         const acc = f;
-        f = function (...a) {
-          return a.length === acc.length ? acc.apply(this, a) : base.apply(this, a);
+        const n = acc.length;
+        f = function () {
+          return arguments.length === n ? acc.apply(this, arguments) : base.apply(this, arguments);
         };
       }
       Object.defineProperty(proto, name, { value: f, writable: true, configurable: true });
@@ -2121,7 +2199,7 @@ function classFor(ver, key) {
       });
     }
   }
-  CLASSES.set(id, c);
+  byKey.set(key, c);
   return c;
 }
 
@@ -2239,6 +2317,31 @@ function isInstance(v, ver, cls) {
   if (v === null || v === undefined) {
     return false;
   }
+  if (v instanceof JObjectBase) {
+    // (for a model object, the answer depends only on its version, type and class: worked out once)
+    if (ver && v.__ver !== ver) {
+      return false;
+    }
+    // (kept on the view's class - one per version and type - unless the value has a class of its own)
+    if (v.__cls) {
+      return isInstanceOf(v, ver, cls);
+    }
+    const C = v.constructor;
+    let known = C.__instanceOf;
+    if (!known) {
+      known = C.__instanceOf = new Map();
+    }
+    let res = known.get(cls);
+    if (res === undefined) {
+      res = isInstanceOf(v, ver, cls);
+      known.set(cls, res);
+    }
+    return res;
+  }
+  return isInstanceOf(v, ver, cls);
+}
+
+function isInstanceOf(v, ver, cls) {
   if (cls.startsWith('java:')) {
     // a class of the Java library
     const jc = cls.substring(5);

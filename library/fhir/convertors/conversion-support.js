@@ -131,20 +131,20 @@ function elementPart(h) {
 
 /** Set a (single) primitive element from a holder (as Java setXElement; nothing if the holder is empty) */
 function setPrimitive(obj, name, h) {
-  delete obj[name];
-  delete obj['_' + name];
-  if (!h) {
-    return;
-  }
-  if (h.value !== undefined && h.value !== null) {
+  // (delete only what's there: deleting slows the object down)
+  if (h && h.value !== undefined && h.value !== null) {
     obj[name] = h.value;
     if (h.text !== undefined) {
       remember(obj, name, h.text);
     }
+  } else if (name in obj) {
+    delete obj[name];
   }
-  const e = elementPart(h);
+  const e = h ? elementPart(h) : null;
   if (e) {
     obj['_' + name] = e;
+  } else if (('_' + name) in obj) {
+    delete obj['_' + name];
   }
 }
 
