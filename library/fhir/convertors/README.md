@@ -1,45 +1,41 @@
 # Version convertors
 
-A port of `org.hl7.fhir.convertors` (Java core) to FHIR JSON, so that the output is what the
-Java convertors produce, and stays that way as both change. So far: R4 <-> R6 (`conv40_N`),
-with the shared machinery, the datatypes ConceptMap needs, and ConceptMap.
+R4 (4.0.1) <-> R6 conversion of FHIR JSON resources and values, for the JS validator, the R4/R6
+proxy and `$versions`. These are the Java convertors from core (`org.hl7.fhir.convertors`,
+`conv40_N`), transpiled to JavaScript (`java/`, made by `tools/java-convertors`), so the output is
+what the Java convertors produce, and stays that way as they change.
 
-## Layout and naming
+```js
+const { loadConversionModels } = require('./conversion-models');
+const { VersionConvertor_40_N } = require('./conv40_N/VersionConvertor_40_N');
 
-The folders and files mirror the Java packages and classes (`conv40_N/datatypes40_N/general40_N/Coding40_N.js`
-is `Coding40_N.java`), and the functions keep their Java names, with `ToR6` or `ToR4` added for
-the direction, since JS can't overload on type (`convertCoding` -> `convertCodingToR6` /
-`convertCodingToR4`). The primitive convertors are all in `primitive40_N/index.js`, as objects
-named for the Java classes (`String40_N.convertStringToR6`).
+const convertor = new VersionConvertor_40_N(await loadConversionModels({ packageManager, cacheFolder }));
+const r6 = convertor.convertResourceToR6(r4Resource);
+const r4 = convertor.convertResourceToR4(r6Resource);
+const v = convertor.convertTypeToR6({ type: 'Coding', v: { system, code } });
+```
 
-Port a Java function statement by statement, in the same order: the order the Java adds
-extensions in is the order they come out in, and the round trip cases check it.
+- `conv40_N/VersionConvertor_40_N.js`: the API. The output is new objects (nothing in it is shared
+  with the input), the input isn't changed, and decimals keep their precision
+  (`library/fhir/fhir-json.js`).
+- `advisors/BaseAdvisor_40_N.js`: what a caller can change (failing on what can't be converted,
+  leaving extensions out, converting them itself). Subclass it.
+- `conversion-models.js`: the R4, R5 and R6 type models the convertors work from, made from the core
+  packages' StructureDefinitions, with the R6 resources that come from IGs
+  (`r6-additional-resources.json`, made by `tools/java-convertors/additional-resources.py`).
+- `conversion-support.js`: FHIR JSON helpers (primitives as `{ value, id, extension }` holders,
+  typed values as `{ type, v }`).
+- `java/`: the transpiled convertors and their runtime: see its README.
 
-## How JSON stands in for the Java model
+## Tests
 
-See `conversion-support.js` for the details:
+`tests/library/fhir/convertors`: `roundtrip40_N.test.js` runs every case in fhir-test-cases
+`conversion/roundtrip40_N` (the cases the Java `RoundTrip40_NTest` runs: the conversion, and the
+conversion back, must be what Java produced), and `conv40_N.test.js` has the ports of the other
+Java convertor tests, and checks what the JS API promises. The cases come from a fhir-test-cases
+clone (`$FHIR_TEST_CASES`, or `../test-cases`), or are downloaded into `test-cache`.
 
-- **primitives** are handled as one object, `{ value, id, extension, text }`: `getPrimitive` /
-  `setPrimitive` (and the list versions) join and split the JSON `name` / `_name` pair.
-  `text` keeps a decimal's precision (`library/fhir/fhir-json.js`).
-- **typed values** `{ type, v }` are what Java's `fhirType()` tells it: choice values, extension
-  values, and the generic code. A primitive type starts with a lower case letter.
-- **`if (src.hasX()) tgt.setX(convert(src.getX()))`** is `copyPrimitive(src, tgt, 'x', convert)`
-  for a primitive, and `if (!S.isEmpty(src.x)) S.setComplex(tgt, 'x', convert(src.x))` otherwise.
-- **reflection** (`getChildren()`, `getChildByName()`, `setProperty()`, `addChild()`) is
-  `model-access.js`, over the R4, R5 and R6 models from the core packages' StructureDefinitions
-  (`conversion-models.js`). Java uses an object's `fhirType()`; the JS functions take its path.
-- **the conversion context**: `ConversionContext40_N` holds the convertor doing the conversion,
-  so the module functions reach its advisor and models, as the Java static functions do.
+## When the Java changes
 
-Every convertor builds new objects: nothing in the output is shared with the input, and the
-input isn't changed. The tests check both.
-
-## Adding a resource or datatype
-
-1. Port the Java class into the matching file.
-2. Register it: a resource in `RESOURCES` (`resources40_N/Resource40_N.js`), a datatype in
-   `TYPES` (`datatypes40_N/Type40_N.js`), taking it out of `NOT_YET_PORTED`.
-3. The round trip test picks up the cases for any registered resource type from fhir-test-cases
-   `conversion/roundtrip40_N` (it needs a clone: `$FHIR_TEST_CASES`, or `../test-cases`). Port
-   any Java unit tests for the class into `tests/library/fhir/convertors`.
+See `tools/java-convertors/README.md`: fix the Java first, regenerate the cases, then regenerate
+the JavaScript.

@@ -5,7 +5,8 @@
 //
 
 /**
- * Tests for R4 <-> R6 conversion (library/fhir/convertors/conv40_N) beyond the round trip cases:
+ * Tests for R4 <-> R6 conversion (library/fhir/convertors/conv40_N, over the transpiled Java
+ * convertors in library/fhir/convertors/java) beyond the round trip cases:
  * the ports of org.hl7.fhir.convertors' ConceptMapEquivalence40_NTest and
  * CrossVersionDatatype40_NTest (on a ConceptMap, where Java uses an Organization: the
  * machinery is the same), and what the JS convertors promise that Java's don't need to (the
@@ -15,13 +16,13 @@
 const fhirJson = require('../../../../library/fhir/fhir-json');
 const { VersionConvertor_40_N } = require('../../../../library/fhir/convertors/conv40_N/VersionConvertor_40_N');
 const { BaseAdvisor_40_N } = require('../../../../library/fhir/convertors/advisors/BaseAdvisor_40_N');
-const C = require('../../../../library/fhir/convertors/VersionConvertorConstants');
+const C = require('../../../../library/fhir/convertors/java/VersionConvertorConstants');
 const { FHIRException } = require('../../../../library/fhir/convertors/conversion-support');
-const CrossVersionElements40_N = require('../../../../library/fhir/convertors/conv40_N/datatypes40_N/special40_N/CrossVersionElements40_N');
-const Reference40_N = require('../../../../library/fhir/convertors/conv40_N/datatypes40_N/special40_N/Reference40_N');
-const CodeableConcept40_N = require('../../../../library/fhir/convertors/conv40_N/datatypes40_N/general40_N/CodeableConcept40_N');
-const Utilities40_N = require('../../../../library/fhir/convertors/conv40_N/datatypes40_N/Utilities40_N');
-const { Decimal40_N } = require('../../../../library/fhir/convertors/conv40_N/datatypes40_N/primitive40_N');
+const CrossVersionElements40_N = require('../../../../library/fhir/convertors/java/conv40_N/datatypes40_N/special40_N/CrossVersionElements40_N');
+const Reference40_N = require('../../../../library/fhir/convertors/java/conv40_N/datatypes40_N/special40_N/Reference40_N');
+const CodeableConcept40_N = require('../../../../library/fhir/convertors/java/conv40_N/datatypes40_N/general40_N/CodeableConcept40_N');
+const Utilities40_N = require('../../../../library/fhir/convertors/java/conv40_N/datatypes40_N/Utilities40_N');
+const Decimal40_N = require('../../../../library/fhir/convertors/java/conv40_N/datatypes40_N/primitive40_N/Decimal40_N');
 const { conversionModels, canonicalJson, markPrimitives } = require('./convertor-test-support');
 
 let models;
@@ -31,6 +32,30 @@ beforeAll(async () => {
   models = await conversionModels();
   convertor = new VersionConvertor_40_N(models);
 }, 180000);
+
+// Calling a transpiled convertor function directly: it works on the runtime's views of the Java
+// model objects (library/fhir/convertors/java/runtime), so the values go in as views, and come
+// out as JSON. A primitive is its holder ({ value, id, extension }); a typed value is { type, v }
+function java(f) {
+  return convertor.within(J => f({
+    obj: (ver, key, json) => J.wrap(ver, key, json),
+    prim: (ver, type, h) => new J.JPrim(ver, type, { ...h }),
+    typed: (ver, tv) => (models[ver].isPrimitive(tv.type) ? new J.JPrim(ver, tv.type, { ...tv.v }) : J.obj(ver, tv.type, tv.v)),
+    json: x => (x instanceof J.JPrim ? holder(x.h) : J.prune(J.raw(x), x.__ver)),
+    typedJson: x => ({ type: x.fhirType(), v: x instanceof J.JPrim ? holder(x.h) : J.prune(J.raw(x), x.__ver) })
+  }));
+}
+
+// a primitive's holder, as JSON-ish (no text, nothing undefined)
+function holder(h) {
+  const res = {};
+  for (const k of ['id', 'value', 'extension']) {
+    if (h[k] !== undefined && h[k] !== null && !(Array.isArray(h[k]) && h[k].length === 0)) {
+      res[k] = h[k];
+    }
+  }
+  return res;
+}
 
 // every object and array in a value
 function containers(v, out = new Set()) {
@@ -184,11 +209,12 @@ describe('a primitive type R4 doesn\'t have, in a choice (integer64)', () => {
   // string in the 5.0 extension, marked with its type, and comes back as the integer64
   test('an R6 Task.input.valueInteger64 keeps its id and extensions through R4', () => {
     const src = markPrimitives(models.r6, 'Task.input', { type: { text: 't' }, valueInteger64: '12345678901' });
-    const r4 = {};
-    const back = {};
-    convertor.within(() => {
-      CrossVersionElements40_N.elementsToExtensions(src, 'Task.input', r4, '5.0', 'value');
-      CrossVersionElements40_N.extensionsToElements(r4.extension, back, 'Task.input', '5.0', 'value');
+    const [r4, back] = java(j => {
+      const r4v = j.obj('r4', 'Task.input', {});
+      const backV = j.obj('r6', 'Task.input', {});
+      CrossVersionElements40_N.elementsToExtensionsForPath(j.obj('r6', 'Task.input', src), 'Task.input', r4v.getExtension(), '5.0', 'value');
+      CrossVersionElements40_N.extensionsToElementsForPath(r4v.getExtension(), backV, 'Task.input', '5.0', 'value');
+      return [j.json(r4v), j.json(backV)];
     });
     const ext = r4.extension[0];
     expect(ext.valueString).toBe('12345678901');
@@ -200,7 +226,8 @@ describe('a primitive type R4 doesn\'t have, in a choice (integer64)', () => {
 describe('a Reference in R4 that is a canonical in R6 (Reference40_N)', () => {
   // e.g. ActivityDefinition.observationRequirement, TestScript.profile, Device.definition
   const url = 'http://hl7.org/fhir/4.0/StructureDefinition/extension-ActivityDefinition.observationRequirement';
-  const there = ref => convertor.within(() => Reference40_N.convertCanonicalToReferenceToR4(Reference40_N.convertReferenceToCanonicalToR6(ref, url), url));
+  const toCanonical = ref => java(j => j.json(Reference40_N.convertReferenceToCanonical(j.obj('r4', 'Reference', ref), url)));
+  const there = ref => java(j => j.json(Reference40_N.convertCanonicalToReference(Reference40_N.convertReferenceToCanonical(j.obj('r4', 'Reference', ref), url), url)));
 
   test('a Reference with every primitive marked comes back whole', () => {
     const ref = () => markPrimitives(models.r4, 'Reference', { reference: 'http://example.org/ObservationDefinition/o', type: 'ObservationDefinition', display: 'o' });
@@ -209,7 +236,7 @@ describe('a Reference in R4 that is a canonical in R6 (Reference40_N)', () => {
 
   test('a plain Reference is just the canonical, with its display in the display extension', () => {
     const ref = { id: 'r', reference: 'http://example.org/ObservationDefinition/o', display: 'o', extension: [{ url: 'http://example.org/e', valueString: 'x' }] };
-    const canonical = convertor.within(() => Reference40_N.convertReferenceToCanonicalToR6(ref, url));
+    const canonical = toCanonical(ref);
     expect(canonical).toEqual({ id: 'r', value: 'http://example.org/ObservationDefinition/o',
       extension: [{ url: 'http://example.org/e', valueString: 'x' }, { url: Reference40_N.EXT_DISPLAY, valueString: 'o' }] });
     expect(canonicalJson(there(ref))).toEqual(canonicalJson(ref));
@@ -223,53 +250,53 @@ describe('an R4 primitive that is part of an R6 datatype keeps its id and extens
 
   test('an R4 string with an id and extensions comes back from its R6 concept (with no copy of the concept)', () => {
     const src = { value: 'reason', ...ext(1) };
-    const r6 = convertor.within(() => CodeableConcept40_N.convertStringToCodeableConceptToR6(src, ccUrl));
+    const r6 = java(j => j.json(CodeableConcept40_N.convertStringToCodeableConcept(j.prim('r4', 'string', src), ccUrl)));
     expect(r6).toEqual({ text: 'reason', _text: ext(1) });
-    const back = convertor.within(() => CodeableConcept40_N.convertCodeableConceptToStringToR4(r6, ccUrl));
+    const back = java(j => j.json(CodeableConcept40_N.convertCodeableConceptToString(j.obj('r6', 'CodeableConcept', r6), ccUrl)));
     expect(back).toEqual(src);
   });
 
   test('an R6 concept with codings goes to R4 whole, and comes back', () => {
     const src = { id: 'c', coding: [{ system: 'http://example.org/cs', code: 'a' }], text: 'reason', _text: ext(2) };
-    const r4 = convertor.within(() => CodeableConcept40_N.convertCodeableConceptToStringToR4(src, ccUrl));
+    const r4 = java(j => j.json(CodeableConcept40_N.convertCodeableConceptToString(j.obj('r6', 'CodeableConcept', src), ccUrl)));
     expect(r4.value).toBe('reason');
     expect(r4.extension.map(e => e.url)).toContain(ccUrl);
-    expect(canonicalJson(convertor.within(() => CodeableConcept40_N.convertStringToCodeableConceptToR6(r4, ccUrl)))).toEqual(canonicalJson(src));
+    expect(canonicalJson(java(j => j.json(CodeableConcept40_N.convertStringToCodeableConcept(j.prim('r4', 'string', r4), ccUrl))))).toEqual(canonicalJson(src));
   });
 
   test('an R4 positiveInt with an id and extensions comes back from its R6 concept (with no copy of the concept)', () => {
     const src = { type: 'positiveInt', v: { value: 2, ...ext(3) } };
-    const r6 = convertor.within(() => Utilities40_N.convertPositiveIntOrStringToCodeableConceptToR6(src, doseUrl));
+    const r6 = java(j => j.json(Utilities40_N.convertPositiveIntOrStringToCodeableConcept(j.typed('r4', src), doseUrl)));
     expect(r6.text).toBe('2');
-    const back = convertor.within(() => Utilities40_N.convertCodeableConceptToPositiveIntOrStringToR4(r6, doseUrl));
+    const back = java(j => j.typedJson(Utilities40_N.convertCodeableConceptToPositiveIntOrString(j.obj('r6', 'CodeableConcept', r6), doseUrl)));
     expect(back).toEqual(src);
   });
 
   test('an R6 dose concept whose text has an id and extensions goes to R4 whole, and comes back', () => {
     const src = { text: '2', _text: ext(4) };
-    const r4 = convertor.within(() => Utilities40_N.convertCodeableConceptToPositiveIntOrStringToR4(src, doseUrl));
+    const r4 = java(j => j.typedJson(Utilities40_N.convertCodeableConceptToPositiveIntOrString(j.obj('r6', 'CodeableConcept', src), doseUrl)));
     expect(r4.v.value).toBe('2');
-    expect(canonicalJson(convertor.within(() => Utilities40_N.convertPositiveIntOrStringToCodeableConceptToR6(r4, doseUrl)))).toEqual(canonicalJson(src));
+    expect(canonicalJson(java(j => j.json(Utilities40_N.convertPositiveIntOrStringToCodeableConcept(j.typed('r4', r4), doseUrl))))).toEqual(canonicalJson(src));
   });
 
   test('an R4 decimal that is an R6 Quantity keeps its id and extensions on the value (with no copy of the Quantity)', () => {
     const url = 'http://hl7.org/fhir/5.0/StructureDefinition/extension-ClaimResponse.item.adjudication.quantity';
     const src = { value: 2.5, ...ext(5) };
-    const r6 = convertor.within(() => Decimal40_N.convertDecimalToQuantityToR6(src, url));
+    const r6 = java(j => j.json(Decimal40_N.convertDecimalToQuantity(j.prim('r4', 'decimal', src), url)));
     expect(r6).toEqual({ value: 2.5, _value: ext(5) });
-    expect(convertor.within(() => Decimal40_N.convertQuantityToDecimalToR4(r6, url))).toEqual(src);
+    expect(java(j => j.json(Decimal40_N.convertQuantityToDecimal(j.obj('r6', 'Quantity', r6), url)))).toEqual(src);
     // a Quantity with units goes whole
     const q = { value: 2.5, unit: 'mg' };
-    const r4 = convertor.within(() => Decimal40_N.convertQuantityToDecimalToR4(q, url));
+    const r4 = java(j => j.json(Decimal40_N.convertQuantityToDecimal(j.obj('r6', 'Quantity', q), url)));
     expect(r4.extension[0].url).toBe(url);
-    expect(convertor.within(() => Decimal40_N.convertDecimalToQuantityToR6(r4, url))).toEqual(q);
+    expect(java(j => j.json(Decimal40_N.convertDecimalToQuantity(j.prim('r4', 'decimal', r4), url)))).toEqual(q);
   });
 
   test('an R6 dose concept with codings goes to R4 whole, and comes back', () => {
     const src = { id: 'c', coding: [{ system: 'http://example.org/cs', code: 'two' }], text: 'second' };
-    const r4 = convertor.within(() => Utilities40_N.convertCodeableConceptToPositiveIntOrStringToR4(src, doseUrl));
+    const r4 = java(j => j.typedJson(Utilities40_N.convertCodeableConceptToPositiveIntOrString(j.obj('r6', 'CodeableConcept', src), doseUrl)));
     expect(r4.type).toBe('string');
-    expect(canonicalJson(convertor.within(() => Utilities40_N.convertPositiveIntOrStringToCodeableConceptToR6(r4, doseUrl)))).toEqual(canonicalJson(src));
+    expect(canonicalJson(java(j => j.json(Utilities40_N.convertPositiveIntOrStringToCodeableConcept(j.typed('r4', r4), doseUrl))))).toEqual(canonicalJson(src));
   });
 });
 
@@ -318,15 +345,16 @@ describe('what the JS convertors promise', () => {
     expect(back).toContain('"value":10.000');
   });
 
-  test('a resource type that isn\'t ported fails, as Java fails for one it doesn\'t handle', () => {
-    expect(() => convertor.convertResourceToR6({ resourceType: 'Patient' })).toThrow(FHIRException);
-    expect(() => convertor.convertResourceToR6({ resourceType: 'Patient' })).toThrow('The resource Patient cannot be converted from R4 to RN');
-    expect(() => convertor.convertResourceToR4({ resourceType: 'Patient' })).toThrow('The resource Patient cannot be converted from RN to R4');
+  // (Invoice: R4 has it, the convertors don't; Ingredient: R6 has it, the convertors don't - as in Java)
+  test('a resource type the convertors don\'t handle fails, as in Java', () => {
+    expect(() => convertor.convertResourceToR6({ resourceType: 'Invoice' })).toThrow(FHIRException);
+    expect(() => convertor.convertResourceToR6({ resourceType: 'Invoice' })).toThrow('The resource Invoice cannot be converted from R4 to RN');
+    expect(() => convertor.convertResourceToR4({ resourceType: 'Ingredient' })).toThrow('The resource Ingredient cannot be converted from RN to R4');
   });
 
-  test('with failFast off, a resource type that isn\'t ported is null', () => {
+  test('with failFast off, a resource type the convertors don\'t handle is null', () => {
     const lenient = new VersionConvertor_40_N(models, new BaseAdvisor_40_N(false));
-    expect(lenient.convertResourceToR6({ resourceType: 'Patient' })).toBeNull();
+    expect(lenient.convertResourceToR6({ resourceType: 'Invoice' })).toBeNull();
   });
 
   test('an advisor can leave extensions out, and convert them itself', () => {

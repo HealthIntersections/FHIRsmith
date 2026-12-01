@@ -5,10 +5,8 @@
 //
 
 /**
- * What the version convertors (library/fhir/convertors, ported from org.hl7.fhir.convertors)
- * need to work on FHIR JSON as the Java convertors work on the object models.
- *
- * The convertors always build new objects: nothing in the output is shared with the input.
+ * FHIR JSON helpers for the version convertors' runtime (library/fhir/convertors/java/runtime.js,
+ * which the transpiled Java convertors run on) and their tests.
  *
  * Primitives. In JSON a primitive is split in two: its value (name) and its id and extensions
  * (_name), and in arrays, the two are parallel arrays padded with nulls. The convertors handle a
@@ -24,10 +22,8 @@
  * (a primitive type starts with a lower case letter), or the path of a backbone element
  * (ConceptMap.group), as fhirType() is.
  *
- * Emptiness. The Java hasX() is true if the element has any content. The objects the convertors
- * make never have empty children (setComplex and addComplex leave them out, as the Java JSON
- * composer does), so they are empty if they have no properties. Source objects are checked
- * all the way down (isEmpty).
+ * Emptiness. The Java hasX() is true if the element has any content: isEmpty checks all the way
+ * down.
  *
  * @module library/fhir/convertors/conversion-support
  */
@@ -68,11 +64,6 @@ function hasPrimitive(h) {
   return !!h && ((h.value !== undefined && h.value !== null) || !!h.id || (Array.isArray(h.extension) && h.extension.length > 0));
 }
 
-/** Java hasValue() for a holder */
-function hasValue(h) {
-  return !!h && h.value !== undefined && h.value !== null && h.value !== '';
-}
-
 // ---- primitives ----
 
 function holder(value, ext, text) {
@@ -92,11 +83,6 @@ function holder(value, ext, text) {
     }
   }
   return h;
-}
-
-/** A new holder for a value (with no id or extensions) */
-function newPrimitive(value) {
-  return holder(value, null);
 }
 
 /** The holder for a primitive element, or null if it's not there */
@@ -212,23 +198,6 @@ function getList(obj, name) {
   return (Array.isArray(v) ? v : [v]).filter(x => x !== null && x !== undefined);
 }
 
-/** Set a complex element (as Java setX; nothing if the value is empty) */
-function setComplex(obj, name, v) {
-  if (v === undefined || v === null || (typeof v === 'object' && Object.keys(v).length === 0)) {
-    delete obj[name];
-    return;
-  }
-  obj[name] = v;
-}
-
-/** Add to a repeating complex element (as Java addX; nothing if the value is empty) */
-function addComplex(obj, name, v) {
-  if (v === undefined || v === null || (typeof v === 'object' && Object.keys(v).length === 0)) {
-    return;
-  }
-  (obj[name] || (obj[name] = [])).push(v);
-}
-
 // ---- typed values ----
 
 /** Whether a FHIR type name is a primitive type (they start with a lower case letter) */
@@ -236,48 +205,8 @@ function isPrimitiveType(type) {
   return !!type && type.charAt(0) >= 'a' && type.charAt(0) <= 'z';
 }
 
-function capitalize(s) {
-  return s.charAt(0).toUpperCase() + s.substring(1);
-}
-
 function uncapitalize(s) {
   return s.charAt(0).toLowerCase() + s.substring(1);
-}
-
-/** The typed value of a choice element (name[x]) that can be any of the types, or null */
-function getChoice(obj, name, types) {
-  if (!obj) {
-    return null;
-  }
-  for (const t of types) {
-    const json = name + capitalize(t);
-    if (isPrimitiveType(t)) {
-      const h = getPrimitive(obj, json);
-      if (h) {
-        return { type: t, v: h };
-      }
-    } else if (obj[json] !== undefined && obj[json] !== null) {
-      return { type: t, v: obj[json] };
-    }
-  }
-  return null;
-}
-
-/** Set a choice element (name[x]) to a typed value, removing any other value it had */
-function setChoice(obj, name, tv, types) {
-  for (const t of types || []) {
-    delete obj[name + capitalize(t)];
-    delete obj['_' + name + capitalize(t)];
-  }
-  if (!tv) {
-    return;
-  }
-  const json = name + capitalize(tv.type);
-  if (isPrimitiveType(tv.type)) {
-    setPrimitive(obj, json, tv.v);
-  } else {
-    setComplex(obj, json, tv.v);
-  }
 }
 
 /** Whether a typed value has content */
@@ -308,116 +237,6 @@ function extensionValue(ext) {
   return null;
 }
 
-/** Whether an extension has a value (Java Extension.hasValue()) */
-function extensionHasValue(ext) {
-  return hasTyped(extensionValue(ext));
-}
-
-/** Set an extension's value (replacing any it had) */
-function setExtensionValue(ext, tv) {
-  for (const k of Object.keys(ext)) {
-    if (/^_?value[A-Z]/.test(k)) {
-      delete ext[k];
-    }
-  }
-  if (tv) {
-    const json = 'value' + capitalize(tv.type);
-    if (isPrimitiveType(tv.type)) {
-      setPrimitive(ext, json, tv.v);
-    } else {
-      setComplex(ext, json, tv.v);
-    }
-  }
-}
-
-/** A new extension: new Extension(url, value) */
-function newExtension(url, tv) {
-  const ext = { url };
-  if (tv) {
-    setExtensionValue(ext, tv);
-  }
-  return ext;
-}
-
-/** A primitive's value as a typed value, for new Extension(url, new CodeType(code)) etc */
-function typed(type, value) {
-  return { type, v: newPrimitive(value) };
-}
-
-/**
- * The extensions of an element (or holder) with a url. As the Java BackboneElement and
- * DomainResource do, the modifier extensions count too (modifiers: false for only the extensions)
- */
-function getExtensionsByUrl(e, url, modifiers = true) {
-  if (!e) {
-    return [];
-  }
-  const res = getList(e, 'extension').filter(x => x.url === url);
-  if (modifiers) {
-    res.push(...getList(e, 'modifierExtension').filter(x => x.url === url));
-  }
-  return res;
-}
-
-/** Java hasExtension(url) */
-function hasExtension(e, url, modifiers = true) {
-  return getExtensionsByUrl(e, url, modifiers).length > 0;
-}
-
-/** Java getExtensionByUrl(url): the extension with the url (which must be the only one), or null */
-function getExtensionByUrl(e, url, modifiers = true) {
-  const list = getExtensionsByUrl(e, url, modifiers);
-  if (list.length > 1) {
-    throw new FHIRException(`Multiple matching extensions found for extension '${url}'`);
-  }
-  return list.length ? list[0] : null;
-}
-
-/** Java getExtensionString(url): the value of the extension with the url as a string, or null */
-function getExtensionString(e, url, modifiers = true) {
-  const ext = getExtensionByUrl(e, url, modifiers);
-  if (!ext) {
-    return null;
-  }
-  const tv = extensionValue(ext);
-  if (!tv) {
-    return null;
-  }
-  if (!isPrimitiveType(tv.type)) {
-    throw new FHIRException(`Extension '${url}' could not be converted to a string`);
-  }
-  return primitiveValue(tv.v);
-}
-
-/** Add an extension to an element's extensions */
-function addExtension(e, ext) {
-  if (ext) {
-    (e.extension || (e.extension = [])).push(ext);
-  }
-}
-
-/** Add an extension to an element's modifier extensions */
-function addModifierExtension(e, ext) {
-  if (ext) {
-    (e.modifierExtension || (e.modifierExtension = [])).push(ext);
-  }
-}
-
-/** Remove the extensions (and modifier extensions) with a url: Java getExtension().removeIf(...) */
-function removeExtensions(e, url, modifiers = false) {
-  if (!e) {
-    return;
-  }
-  for (const name of modifiers ? ['extension', 'modifierExtension'] : ['extension']) {
-    if (Array.isArray(e[name])) {
-      e[name] = e[name].filter(x => x.url !== url);
-      if (e[name].length === 0) {
-        delete e[name];
-      }
-    }
-  }
-}
-
 // ---- other things the Java convertors use ----
 
 /** org.hl7.fhir.utilities.CanonicalPair: a canonical url split into url and version */
@@ -445,35 +264,15 @@ function isAbsoluteUrl(ref) {
 module.exports = {
   FHIRException,
   isEmpty,
-  hasPrimitive,
-  hasValue,
-  newPrimitive,
   getPrimitive,
   getPrimitives,
   setPrimitive,
   addPrimitive,
   primitiveValue,
   getList,
-  setComplex,
-  addComplex,
   isPrimitiveType,
-  capitalize,
-  uncapitalize,
-  getChoice,
-  setChoice,
   hasTyped,
-  typed,
   extensionValue,
-  extensionHasValue,
-  setExtensionValue,
-  newExtension,
-  getExtensionsByUrl,
-  hasExtension,
-  getExtensionByUrl,
-  getExtensionString,
-  addExtension,
-  addModifierExtension,
-  removeExtensions,
   canonicalPair,
   isAbsoluteUrl
 };
