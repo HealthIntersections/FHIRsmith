@@ -1834,7 +1834,22 @@ describe('SNOMED CT map reference sets', () => {
     const index = sct._eclMemberIndex(refSet.membersByRef, refSet, 'mapTarget');
     expect(sct._eclMemberIndex(refSet.membersByRef, refSet, 'MAPTARGET')).toBe(index);
     expect([...index.byValue.keys()].sort()).toEqual(['S36.115', 'S36.116', 'Y92.9']);
-    expect(index.byValue.get('Y92.9').map(m => sct.concepts.getConceptId(m.ref).toString())).toEqual(['262797004']);
+    // positions in the reference set, not member records
+    expect(index.byValue.get('Y92.9')).toBeInstanceOf(Uint32Array);
+    expect([...index.byValue.get('Y92.9')].map(p => sct.concepts.getConceptId(sct.refSetMembers.getMember(refSet.membersByRef, p).ref).toString())).toEqual(['262797004']);
+  });
+
+  test('a member read by its position is the record getMembers makes for it', () => {
+    const sct = provider.sct;
+    for (const id of [SIMPLE, EXTENDED]) {
+      const ref = sct._findRefSetRecord(sct.concepts.findConcept(id).index).membersByRef;
+      const all = sct.refSetMembers.getMembers(ref);
+      expect(all.map((m, i) => sct.refSetMembers.getMember(ref, i))).toEqual(all);
+      expect(sct.refSetMembers.getMember(ref, all.length)).toBeNull();
+      const { kinds, values } = sct.refSetMembers.getMemberKindsAndValues(ref);
+      expect([...kinds]).toEqual(all.map(m => m.kind));
+      expect([...values]).toEqual(all.map(m => m.values));
+    }
   });
 });
 

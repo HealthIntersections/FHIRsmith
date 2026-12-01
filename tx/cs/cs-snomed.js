@@ -422,6 +422,64 @@ class SnomedServices {
   // Count of active concepts (status nibble == 0), computed once and cached.
   // Concepts are fixed-size records addressed by byte offset, so iterate by
   // ordinal via getConceptByCount. Used by the count=0 expansion fast path.
+  /**
+   * Every concept a whole-code-system expansion lists, in the order it lists them: the walk from
+   * the active roots down through the children (getConceptChildren order), each concept once, at
+   * the first place it is reached - as the expansion's own walk does (expand.js,
+   * includeCodeAndDescendants). Made once (letting other work run every few thousand concepts) and
+   * kept: a Uint32Array of concept indexes, 4 bytes a concept. With it, a page of the whole code
+   * system is a slice (tx.fhir.org, 2026-11: a client paging through all of SNOMED CT 1000 at a
+   * time took 4-9s a page by offset 300,000, as each page walked from the start)
+   * @param {function(): Promise} [pause] - awaited every few thousand concepts
+   * @returns {Promise<Uint32Array>}
+   */
+  wholeWalkOrder(pause = () => new Promise(resolve => setImmediate(resolve))) {
+    if (!this._wholeWalkOrder) {
+      this._wholeWalkOrder = this.#makeWholeWalkOrder(pause);
+      // a failure isn't kept: the next one tries again
+      this._wholeWalkOrder.catch(() => {
+        this._wholeWalkOrder = null;
+      });
+    }
+    return this._wholeWalkOrder;
+  }
+
+  async #makeWholeWalkOrder(pause) {
+    const out = [];
+    const visited = new Set();
+    let n = 0;
+    // preorder: a concept, then each of its children's walks in turn
+    const stack = [];
+    for (const rootId of this.activeRoots) {
+      const r = this.concepts.findConcept(rootId);
+      if (!r.found) {
+        continue;
+      }
+      stack.push({ list: [r.index], i: 0 });
+      while (stack.length > 0) {
+        const top = stack[stack.length - 1];
+        if (top.i >= top.list.length) {
+          stack.pop();
+          continue;
+        }
+        const index = top.list[top.i++];
+        if (visited.has(index)) {
+          continue;
+        }
+        visited.add(index);
+        out.push(index);
+        if (++n % 4096 === 0) {
+          await pause();
+        }
+        const children = this.getConceptChildren(index);
+        if (children && children.length > 0) {
+          stack.push({ list: children, i: 0 });
+        }
+      }
+    }
+    return Uint32Array.from(out);
+  }
+
   activeConceptCount() {
     if (this._activeConceptCount != null) return this._activeConceptCount;
     let n = 0;
@@ -2168,24 +2226,29 @@ class SnomedServices {
       return null; // (every member is looked at, and the filter says it's the wrong type)
     }
     const keys = f.valueType === 'string' ? [...(f.valueSet || f.values.map(v => String(v).normalize('NFC')))] : [Number(f.value)];
-    const candidates = [];
+    const positions = [];
     for (const k of keys) {
-      const ms = index.byValue.get(k);
-      if (ms) {
-        for (const m of ms) {
-          candidates.push(m);
+      const ps = index.byValue.get(k);
+      if (ps) {
+        for (const p of ps) {
+          positions.push(p);
         }
       }
     }
-    // in the reference set's own order (by referenced component), as when every member is looked at
-    candidates.sort((a, b) => a.ref - b.ref);
+    // in the reference set's own order, as when every member is looked at; each member's record
+    // is made only now, for the few the index picked
+    positions.sort((a, b) => a - b);
+    const candidates = positions.map(p => this.refSetMembers.getMember(membersRef, p));
     return { candidates, size: index.size, hasConcepts: index.hasConcepts };
   };
 
   /**
    * A reference set's members by the value of one of their fields (string or integer):
-   * {byValue: Map(value -> members), size, hasConcepts, types, wrongType(valueType)}. Made once
-   * and kept (MEMBER_INDEX_MAX members in all, the least recently used going first)
+   * {byValue: Map(value -> Uint32Array of the members' positions in the reference set), size,
+   * hasConcepts, types, wrongType(valueType)}. Only positions are kept - 4 bytes a member, plus
+   * the map - not member records: those are made for the members an ECL picks. Made once, reading
+   * the members in place, and kept (MEMBER_INDEX_MAX members in all, the least recently used
+   * going first)
    */
   _eclMemberIndex = function (membersRef, refSet, fieldName) {
     const key = `${membersRef}|${fieldName.toLowerCase()}`;
@@ -2195,46 +2258,53 @@ class SnomedServices {
       this.#eclMemberIndexes.set(key, index);
       return index;
     }
-    const memberList = this.refSetMembers.getMembers(membersRef) || [];
-    const byValue = new Map();
+    const { kinds, values } = this.refSetMembers.getMemberKindsAndValues(membersRef);
+    const lists = new Map();
     const types = new Set();
     let hasConcepts = false;
-    for (const m of memberList) {
-      if (m.kind === 0) {
+    const row = { values: 0 };
+    for (let i = 0; i < values.length; i++) {
+      if (kinds[i] === 0) {
         hasConcepts = true;
       }
-      const fv = this._eclMemberFieldValue(m, refSet, fieldName);
+      row.values = values[i];
+      const fv = this._eclMemberFieldValue(row, refSet, fieldName);
       if (!fv) {
         continue;
       }
       types.add(fv.type);
       const k = fv.type === 'string' ? fv.value.normalize('NFC') : fv.value;
-      const list = byValue.get(k);
+      const list = lists.get(k);
       if (list) {
-        list.push(m);
+        list.push(i);
       } else {
-        byValue.set(k, [m]);
+        lists.set(k, [i]);
       }
     }
+    const byValue = new Map();
+    for (const [k, list] of lists) {
+      byValue.set(k, Uint32Array.from(list));
+    }
     index = {
-      byValue, size: memberList.length, hasConcepts, types,
+      byValue, size: values.length, hasConcepts, types,
       // a field of another type: the filter is checked member by member, and says so
       wrongType: (valueType) => [...types].some(t => t !== (valueType === 'string' ? 'string' : 'integer'))
     };
     const max = SnomedServices.MEMBER_INDEX_MAX;
-    if (memberList.length <= max) {
-      while (this.#eclMemberIndexSize + memberList.length > max && this.#eclMemberIndexes.size > 0) {
+    if (values.length <= max) {
+      while (this.#eclMemberIndexSize + values.length > max && this.#eclMemberIndexes.size > 0) {
         const [oldest, gone] = this.#eclMemberIndexes.entries().next().value;
         this.#eclMemberIndexes.delete(oldest);
         this.#eclMemberIndexSize -= gone.size;
       }
       this.#eclMemberIndexes.set(key, index);
-      this.#eclMemberIndexSize += memberList.length;
+      this.#eclMemberIndexSize += values.length;
     }
     return index;
   };
 
-  static MEMBER_INDEX_MAX = 1000000;
+  // (positions, about 4 bytes each with the map: some tens of MB at most)
+  static MEMBER_INDEX_MAX = 5000000;
   #eclMemberIndexes = new Map();
   #eclMemberIndexSize = 0;
 
@@ -3194,6 +3264,35 @@ class SnomedProvider extends BaseCSServices {
 
   async countAllCodes(excludeInactive) {
     return excludeInactive ? this.sct.activeConceptCount() : this.sct.totalCount;
+  }
+
+  /**
+   * The provider pages one compose itself (processSelection): all of SNOMED CT, with no filters
+   */
+  handlesSelecting() {
+    return true;
+  }
+
+  /**
+   * A compose that is the whole code system - one include, no filters, nothing excluded: the page
+   * asked for is a slice of the walk the expansion would make (SnomedServices.wholeWalkOrder), so
+   * a deep page costs no more than the first. Anything else is declined (null), and goes through
+   * the usual path. The total is the walk's length, as the usual path's is
+   */
+  async processSelection(params, includes, excludes, excludeInactive, offset, count) {
+    if (includes.length !== 1 || (excludes || []).length > 0 || (includes[0].filter || []).length > 0
+        || includes[0].concept || (params && params.excludeNotForUI) || count === 0) {
+      // (count=0 is answered by counting, on the usual path)
+      return null;
+    }
+    const order = await this.sct.wholeWalkOrder(this.opContext && typeof this.opContext.checkAndYield === 'function'
+      ? () => this.opContext.checkAndYield('snomed:walk') : undefined);
+    const start = Math.max(offset, 0);
+    const end = count < 0 ? order.length : Math.min(order.length, start + count);
+    const set = new SnomedFilterContext();
+    set.descendants = start < end ? Array.from(order.subarray(start, end)) : [];
+    // a grammar: the expansion is marked unclosed, as the usual path marks it
+    return { sets: [set], total: order.length, notClosed: this.isNotClosed() };
   }
 
   contentMode() {
