@@ -26,7 +26,7 @@ const {FhirCodeSystemProvider} = require("../cs/cs-cs");
 const {CodeSystem} = require("../library/codesystem");
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const {debugLog} = require("../operation-context");
-const { storedList, hasConcepts, listedConcepts } = require('../library/stored-concepts');
+const { storedList, hasConcepts, listedConcepts, listedConceptsAnyCase } = require('../library/stored-concepts');
 const { CodingsChecker } = require('./check-codings');
 
 const DEV_IGNORE_VALUESET = false; // todo: what's going on with this (ported from pascal)
@@ -1744,29 +1744,35 @@ class ValueSetChecker {
    */
   /**
    * For value set membership found through an enumerated concept or a filter: the same
-   * normal-form reporting the whole-code-system path does, but only for code systems that
-   * have a classification code (ICD-11), so that other code systems' value set results are
-   * unchanged.
+   * normal-form reporting the whole-code-system path does, for a code written in another case
+   * than the code system has it (#434), and for any other form of the code in code systems that
+   * have a classification code (ICD-11). Other normal-form differences (a media type's spacing,
+   * say) are not reported here, so those value set results are unchanged.
    */
   async noteValueSetNormalForm(op, path, cs, context, code, normalForm) {
-    if (!(await cs.classificationCode(context))) {
-      return;
-    }
+    const classified = !!(await cs.classificationCode(context));
     const normalised = await cs.code(context);
-    if (normalised && normalised !== code) {
+    if (normalised && normalised !== code && (classified || normalised.toLowerCase() === code.toLowerCase())) {
       this.addNormalisationIssue(op, path, code, normalised, cs);
       normalForm.value = normalised;
     }
-    await this.noteClassificationCode(cs, context, code, normalForm);
+    if (classified) {
+      await this.noteClassificationCode(cs, context, code, normalForm);
+    }
   }
 
   /**
-   * The listed concept that is the code written in its other form (ICD-11's short code and
-   * entity id), or null: a listed concept that locates to the same concept, though spelled
-   * differently. Only code systems with a classification code have two spellings, so the code
-   * is located and asked for one first, once; the listed codes are located and compared only
-   * when it has one, in list order (a code system may read them together: prefetchCodes). Takes
-   * the include, so that an empty stored list (see stored-concepts.js) isn't read.
+   * The listed concept that is the code written in another form, or null: a listed concept that
+   * is the same concept, though spelled differently. The code is located once, then
+   * - the code system's own form of it is looked for in the list: a code in another case, in a
+   *   code system that isn't case-sensitive (alpha for Alpha), and BCP 47 tags and media types,
+   *   which have one form for codes written in several (en-us for en-US) (#434);
+   * - in a code system that isn't case-sensitive, the code in any case (the list may have it in
+   *   another case than the code system does);
+   * - in a code system with a classification code (ICD-11's short code and entity id), the
+   *   listed codes are located and compared, in list order (a code system may read them
+   *   together: prefetchCodes).
+   * Takes the include, so that an empty stored list (see stored-concepts.js) isn't read.
    */
   async otherFormMatch(cs, code, cset) {
     const stored = storedList(cset);
@@ -1774,11 +1780,26 @@ class ValueSetChecker {
       return null;
     }
     const a = await cs.locate(code, await this.batchPrefetched(cs));
-    if (!a.context || !(await cs.classificationCode(a.context))) {
+    if (!a.context) {
+      return null;
+    }
+    const normal = await cs.code(a.context);
+    if (normal && normal !== code) {
+      const listed = await listedConcepts(cset, normal);
+      if (listed.length > 0) {
+        return listed[0];
+      }
+    }
+    if (!cs.isCaseSensitive()) {
+      const listed = await listedConceptsAnyCase(cset, code);
+      if (listed.length > 0) {
+        return listed[0];
+      }
+    }
+    if (!(await cs.classificationCode(a.context))) {
       return null;
     }
     const concepts = cset.concept || [];
-    const normal = await cs.code(a.context);
     // each listed code is located next: a provider may read them together, and hand back what it read
     const prefetched = await cs.prefetchCodes(concepts.map(cc => cc.code), false);
     for (const cc of concepts) {
@@ -1904,7 +1925,8 @@ class ValueSetChecker {
     }
 
     // the listed concepts with this code (a stored list - see stored-concepts.js - is asked, not
-    // read); failing that, the concept listed in the code's other form (ICD-11 short code vs id)
+    // read); failing that, the concept listed in the code's other form (another case, BCP 47's
+    // case conventions, ICD-11 short code vs id: see otherFormMatch)
     let listed = hasConcepts(cset) ? await listedConcepts(cset, code) : [];
     let altMatch = null;
     if (listed.length === 0 && hasConcepts(cset)) {
