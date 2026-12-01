@@ -513,6 +513,14 @@ class FhirCodeSystemProvider extends BaseCSServices {
   }
 
   /**
+   * The code as the code system has it: a value set may list a code in another case, when the
+   * code system isn't case sensitive (#434), and an expansion gives the code system's form
+   */
+  async expansionCode(context, requested) {
+    return (await this.code(context)) || requested;
+  }
+
+  /**
    * @param {string|FhirCodeSystemProviderContext} context - Code or context
    * @returns {Promise<boolean>} If the concept is abstract
    */
@@ -916,6 +924,11 @@ class FhirCodeSystemProvider extends BaseCSServices {
       };
     }
 
+    // compared, and walked, as the code system has them: in a code system that isn't case
+    // sensitive the codes may be written in another case (#434)
+    code = codeResult.context.code;
+    parent = parentResult.context.code;
+
     // Check if code is same as parent
     if (code === parent) {
       if (disallowSelf) {
@@ -958,6 +971,11 @@ class FhirCodeSystemProvider extends BaseCSServices {
     if (!resultB.context) {
       throw new Error(`Unknown Code "${codeB}"`);
     }
+
+    // compared, and walked, as the code system has them: in a code system that isn't case
+    // sensitive the codes may be written in another case (#434)
+    codeA = resultA.context.code;
+    codeB = resultB.context.code;
 
     // Check if they're the same
     if (codeA === codeB) {
@@ -1273,9 +1291,17 @@ class FhirCodeSystemProvider extends BaseCSServices {
       return `Code '${code}' not found: no filter results`;
     }
 
-    const concept = set.findConceptByCode(code);
+    let concept = set.findConceptByCode(code);
+    if (!concept && this.codeSystem.caseInsensitive()) {
+      // a code system that isn't case sensitive: the code in another case is the same concept
+      // (#434), so it is in the results if the concept it names is
+      const c = this.codeSystem.getConceptByCode(code);
+      if (c && set.containsConcept(c)) {
+        concept = c;
+      }
+    }
     if (concept) {
-      return new FhirCodeSystemProviderContext(code, concept);
+      return new FhirCodeSystemProviderContext(concept.code, concept);
     }
 
     return null; // `Code '${code}' not found in filter results`;
@@ -1554,6 +1580,15 @@ class FhirCodeSystemProvider extends BaseCSServices {
    */
   async _handleConceptFilter(filterContext, prop, op, value) {
     const results = new FhirCodeSystemProviderFilterContext();
+
+    // the code as the code system has it: the hierarchy is keyed by it, and a filter on a code
+    // system that isn't case sensitive may write it in another case (#434)
+    if (typeof value === 'string' && !value.includes(',')) {
+      const named = this.codeSystem.getConceptByCode(value);
+      if (named) {
+        value = named.code;
+      }
+    }
 
     if (op === 'is-a' || op === 'descendent-of') {
       // Find all descendants of the specified code

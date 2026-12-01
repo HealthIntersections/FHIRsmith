@@ -415,7 +415,7 @@ const MODULES = {
     enabled: bool(),
     folders: arr(obj({ name: str({ nonEmpty: true }), folder: str({ nonEmpty: true, required: true }), url: str({ required: true }), enabled: bool() }))
   }),
-  'ext-tracker': obj({ enabled: bool(), database: str({ nonEmpty: true }), url: str({ nonEmpty: true }), token: str() }),
+  'ext-tracker': obj({ enabled: bool(), database: str({ nonEmpty: true }), url: str({ nonEmpty: true }), token: str(), connections: int({ min: 1 }) }),
   testing: obj({
     enabled: bool(),
     database: str({ nonEmpty: true }),

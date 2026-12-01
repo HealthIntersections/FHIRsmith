@@ -58,6 +58,9 @@ class VirtualCodeSystemProvider extends CodeSystemProvider {
   name() { return this.vurl(); }
   description() { return this.vurl() + ' (on ' + this.server + ')'; }
   defLang() { return 'en'; }
+  // whether it is isn't known here; a code is compared as written, and the other server says
+  // whether a code in another case is the same code when it is asked about it (#434)
+  isCaseSensitive() { return true; }
   contentMode() { return 'complete'; }
   sourcePackage() { return null; }
   status() { return {}; }

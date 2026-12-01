@@ -32,6 +32,7 @@ function slowCodeSystem() {
     async classificationCode() { return 'other-form'; },
     async prefetchCodes() { return null; }, // (CodeSystemProvider's default: no prefetching)
     async code(context) { return context.code; },
+    isCaseSensitive: () => true,
     system: () => 'http://example.org/slow',
     version: () => null
   };

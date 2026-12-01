@@ -81,6 +81,7 @@ describe('otherFormMatch gives what the old loop gave', () => {
     locate: jest.fn(async (code) => ({ context: byForm.get(code) || null })),
     classificationCode: async (ctxt) => ctxt.short,
     code: async (ctxt) => ctxt.id,
+    isCaseSensitive: () => true,
     prefetchCodes: async () => null // (CodeSystemProvider's default: no prefetching)
   });
   const checker = Object.create(ValueSetChecker.prototype);

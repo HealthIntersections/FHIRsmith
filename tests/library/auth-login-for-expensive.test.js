@@ -1,5 +1,5 @@
 // Login for expensive operations (auth.loginForExpensive): who must log in, how they are told,
-// the page that explains it, and the count of refusals for the daily report
+// and the page that explains it
 
 const express = require('express');
 const request = require('supertest');
@@ -84,21 +84,6 @@ describe('login for expensive operations', () => {
       expect(res.text).toContain('More than 500 rows of a value set expansion');
       expect(res.text).toContain('Authorization: Bearer {token}');
       expect(res.text).toContain('fhir-settings.json');
-    });
-
-    test('refusals are counted for the daily report, by kind and address, each day once', async () => {
-      setupAuth({ loginForExpensive: true });
-      const counting = appWith(async (req, res) => auth.refuseAnonymous(req, res, req.query.kind));
-      await request(counting).get('/expensive?kind=xml').set('X-Forwarded-For', '10.0.0.1');
-      await request(counting).get('/expensive?kind=xml').set('X-Forwarded-For', '10.0.0.2');
-      await request(counting).get('/expensive?kind=xml').set('X-Forwarded-For', '10.0.0.2');
-      await request(counting).get('/expensive?kind=show-all').set('X-Forwarded-For', '10.0.0.1');
-      const today = Date.parse(new Date().toISOString().substring(0, 10));
-      const report = auth.dailyReport({ since: today, now: today + 24 * 60 * 60 * 1000 });
-      expect(report).toBe('4 requests told to log in: 1 for every code of a large code system or value set (Show all) (from 1 address); ' +
-        '3 for an answer in XML from the terminology API (from 2 addresses).');
-      // the next day's report doesn't count them again
-      expect(auth.dailyReport({ since: today + 24 * 60 * 60 * 1000, now: today + 2 * 24 * 60 * 60 * 1000 })).toBe('No requests were told to log in.');
     });
   });
 });

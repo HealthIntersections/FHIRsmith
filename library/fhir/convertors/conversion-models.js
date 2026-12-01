@@ -36,7 +36,40 @@ async function loadConversionModels(options) {
   for (const [v, corePackage] of Object.entries(CORE_PACKAGES)) {
     res[v] = await loadModel({ corePackage, packageManager: options.packageManager, cacheFolder: options.cacheFolder });
   }
+  addAdditionalResources(res.r6, require('./r6-additional-resources.json'));
   return res;
+}
+
+/**
+ * The R6 resources the core package doesn't have, because they're defined by incubator IGs
+ * (GraphDefinition, StructureMap, TestPlan, TestReport, TestScript): as the Java model
+ * (org.hl7.fhir.model.api, fml, testing) has them. r6-additional-resources.json is made from the
+ * Java model's sources by tools/java-convertors/additional-resources.py
+ * @param {FhirModel} model - the R6 model (changed)
+ * @param {Object} additional - { types, info, resources, definitions }: the types as the model's raw form has them, and the resourceDefinition of each resource
+ */
+function addAdditionalResources(model, additional) {
+  if (!model || model.has(additional.resources[0])) {
+    return;
+  }
+  const raw = model.raw;
+  const resourceBase = raw.types.DomainResource || [];
+  const backboneBase = raw.types.BackboneElement || [];
+  for (const [key, entries] of Object.entries(additional.types)) {
+    const base = key.includes('.') ? backboneBase : resourceBase;
+    raw.types[key] = [...base, ...entries];
+  }
+  for (const [type, info] of Object.entries(additional.info)) {
+    raw.info[type] = info;
+    model.infos[type] = info;
+  }
+  for (const r of additional.resources) {
+    model.resources.add(r);
+  }
+  // the definition each resource names in resourceDefinition (as the Java composer writes it)
+  model.resourceDefinitions = Object.assign(model.resourceDefinitions || {}, additional.definitions || {});
+  model.compiled.clear();
+  model.descendantCache.clear();
 }
 
 /**
@@ -66,4 +99,4 @@ function typeKey(model, path) {
   return key;
 }
 
-module.exports = { loadConversionModels, typeKey, CORE_PACKAGES };
+module.exports = { loadConversionModels, addAdditionalResources, typeKey, CORE_PACKAGES };

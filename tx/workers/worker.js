@@ -675,6 +675,7 @@ class TerminologyWorker {
     }
 
     this.applyCacheIdHeader(req, params);
+    this.addHttpParams(req, params);
     return params;
   }
 
@@ -717,12 +718,25 @@ class TerminologyWorker {
   }
 
 
+  /**
+   * Carry the Accept-Language and Content-Language headers into the parameters, as
+   * __Accept-Language and __Content-Language, which is how TxParameters sees them. Every
+   * operation that reads its parameters from the request needs this (buildParameters does it):
+   * one that doesn't ignores the header (#455). Safe to call twice.
+   * @param {express.Request} req
+   * @param {Object} params - Parameters resource (mutated in place)
+   */
   addHttpParams(req, params) {
-    if (req.headers && req.headers['accept-language']) {
-      params.parameter.push({name: '__Accept-Language', valueCode: req.headers['accept-language']});
+    if (!req.headers || !params) {
+      return;
     }
-    if (req.headers && req.headers['content-language']) {
-      params.parameter.push({name: '__Content-Language', valueCode: req.headers['content-language']});
+    if (!Array.isArray(params.parameter)) {
+      params.parameter = [];
+    }
+    for (const [header, name] of [['accept-language', '__Accept-Language'], ['content-language', '__Content-Language']]) {
+      if (req.headers[header] && !params.parameter.some(p => p.name === name)) {
+        params.parameter.push({name, valueCode: req.headers[header]});
+      }
     }
   }
 

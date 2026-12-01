@@ -275,7 +275,15 @@ class DailyReport {
       parts.push(cluster);
     }
     for (const [name, module] of Object.entries(this.modules)) {
+      // let other requests run between the modules' reports: one module's report is often
+      // synchronous (its database's queries), and one after another they held the server for
+      // seconds at midnight (npm.fhir.org, 2026-11)
+      await new Promise(resolve => setImmediate(resolve));
+      const t0 = Date.now();
       const text = await this.moduleParagraph(name, module, since, now);
+      if (Date.now() - t0 > 500) {
+        this.log.info(`Daily report: the ${name} module's report took ${Date.now() - t0}ms`);
+      }
       if (text) {
         parts.push(`## ${MODULE_TITLES[name] || name}`);
         parts.push(text);

@@ -15,6 +15,7 @@ Tracks extensions, profiles, and extension usage across FHIR Implementation Guid
 - **database**: path to the SQLite database file (auto-created if missing)
 - **url** (optional): URL base to mount at (defaults to `/ext-tracker`)
 - **token** (optional): the token a submission must carry, as `Authorization: Bearer <token>`. The IG Publisher sends `9D1C23C0-3915-4542-882E-2BCC55645DF8`. It is in the publisher's source, so it is not a secret, but it keeps out submissions that aren't from the publisher. Without it, submissions need no token
+- **connections** (optional): how many SQLite connections the pages read through (default 2). Submissions are written through one synchronous connection; the pages' queries run off the event loop, on these
 
 ## POST — Submit IG Data
 
@@ -47,6 +48,8 @@ Content-Type: application/json
 
 Submitting a new version for an existing package replaces the old data entirely — only the latest submission per package is kept.
 
+Each package id's submissions are counted (from when the count was added, in 2026-12: earlier ones aren't known), and the count is kept when the data is replaced. The package list and each package's page show it.
+
 Duplicate types in extensions are automatically deduplicated.
 
 ## GET — Browse Data
@@ -63,4 +66,4 @@ Requires `better-sqlite3` (`npm install better-sqlite3`).
 
 ## Database
 
-The SQLite database is auto-created on first run with five tables: `packages`, `extensions`, `extension_types`, `profiles`, and `usages`. Foreign keys cascade deletes, so removing a package cleans up all related data.
+The SQLite database is auto-created on first run with six tables: `packages`, `extensions`, `extension_types`, `profiles`, `usages`, and `submissions` (how many times each package id has been submitted, and since when it has been counted). Foreign keys cascade deletes, so removing a package cleans up all related data; its count in `submissions` stays.
