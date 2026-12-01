@@ -112,7 +112,7 @@ module.exports = { txTestVersion, txTestsBuild };
 // Generated from test-cases.json
 // Regenerate with: node generate-tests.js
 
-const { runTest, startTxTests, finishTxTests, setForcedCaching } = require('./test-runner');
+const { runTest, startTxTests, finishTxTests, setForcedCaching } = require('../../tx/tests/test-runner');
 
 describe('Tx Tests', () => {
 

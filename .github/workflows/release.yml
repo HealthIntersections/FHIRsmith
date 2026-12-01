@@ -80,6 +80,12 @@ jobs:
           key: test-downloads-${{ hashFiles('tx/fixtures/*.yml') }}
           restore-keys: test-downloads-
 
+      # actions/cache can't leave out a folder inside a cached folder (the ! patterns above match
+      # nothing - actions/toolkit#713), so the #current packages are cached anyway, and a restored
+      # one would be tested against for ever. They're removed here, so each run fetches them fresh
+      - name: Drop CI builds restored from the cache
+        run: rm -rf data/terminology-cache/*#current* ~/.fhir/packages/*#current*
+
       - name: Run tests
         run: npm run test:ci
         timeout-minutes: 45

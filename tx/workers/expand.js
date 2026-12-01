@@ -1830,7 +1830,9 @@ class ValueSetExpander {
             // a listed code is excluded whatever the text filter: the filter narrows what is
             // included, so excluding a code it does not match changes nothing
             if (cctxt && cctxt.context && (!this.params.activeOnly || !await cs.isInactive(cctxt.context)) && await this.passesFilters(cs, cctxt.context, prep, filters, 0)) {
-              this.excludeCode(cs, await cs.system(), await cs.version(), cc.code, expansion, valueSets);
+              // excluded as the include puts it in the expansion (expansionCode): the code system's
+              // form, when the value set writes it in another case (#434) or form
+              this.excludeCode(cs, await cs.system(), await cs.version(), await cs.expansionCode(cctxt.context, cc.code), expansion, valueSets);
             }
           }
         }
@@ -3283,6 +3285,7 @@ class ExpandWorker extends TerminologyWorker {
     } else {
       params = this.queryToParameters(req.query);
     }
+    this.addHttpParams(req, params);
 
     // Check for context parameter - not supported yet
     const contextParam = this.findParameter(params, 'context');

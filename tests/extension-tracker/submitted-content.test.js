@@ -39,7 +39,7 @@ describe('extension tracker: submitted content', () => {
     app = express();
     module = new ExtensionTrackerModule({ countRequest() {} });
     jest.spyOn(console, 'log').mockImplementation(() => {});
-    module.initialize({ database: path.join(dir, 'ext.db') }, app);
+    await module.initialize({ database: path.join(dir, 'ext.db') }, app);
     // straight into the database: submissions are checked (see below), but the pages must
     // be safe whatever is in it
     module.ingestData({
@@ -51,7 +51,7 @@ describe('extension tracker: submitted content', () => {
   });
 
   afterAll(() => {
-    module.db.close();
+    module.shutdown();
     jest.restoreAllMocks();
     fs.rmSync(dir, { recursive: true, force: true });
   });
@@ -121,16 +121,16 @@ describe('extension tracker: what a submission must look like', () => {
 describe('extension tracker: submitting', () => {
   let dir, app, module;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ext-tracker-'));
     app = express();
     module = new ExtensionTrackerModule({ countRequest() {} });
     jest.spyOn(console, 'log').mockImplementation(() => {});
-    module.initialize({ database: path.join(dir, 'ext.db'), token: 'the-token' }, app);
+    await module.initialize({ database: path.join(dir, 'ext.db'), token: 'the-token' }, app);
   });
 
   afterAll(() => {
-    module.db.close();
+    module.shutdown();
     jest.restoreAllMocks();
     fs.rmSync(dir, { recursive: true, force: true });
   });
@@ -147,18 +147,38 @@ describe('extension tracker: submitting', () => {
     expect(res.status).toBe(400);
     expect(res.body.issues.join()).toMatch(/is not a resource type/);
     expect(module.db.prepare('SELECT COUNT(*) AS n FROM packages WHERE package = ?').get('other.pkg').n).toBe(0);
+    expect(module.db.prepare('SELECT COUNT(*) AS n FROM submissions WHERE package = ?').get('other.pkg').n).toBe(0);
+  });
+
+  test('each package id\'s submissions are counted, across the data being replaced, and shown', async () => {
+    const submit = (body) => request(app).post('/ext-tracker').set('Authorization', 'Bearer the-token').send(body);
+    const before = module.db.prepare('SELECT n FROM submissions WHERE package = ?').get(PUBLISHER.package);
+    const n0 = before ? before.n : 0;
+    expect((await submit(PUBLISHER)).status).toBe(200);
+    expect((await submit({ ...PUBLISHER, version: '9.9.9' })).status).toBe(200);
+    expect((await submit({ ...PUBLISHER, package: 'another.pkg' })).status).toBe(200);
+    const row = module.db.prepare('SELECT n, since, last_at FROM submissions WHERE package = ?').get(PUBLISHER.package);
+    expect(row.n).toBe(n0 + 2);
+    expect(row.since <= row.last_at).toBe(true);
+    expect(module.db.prepare('SELECT n FROM submissions WHERE package = ?').get('another.pkg').n).toBe(1);
+
+    const home = await request(app).get('/ext-tracker');
+    expect(home.text).toContain('<th>Submissions</th>');
+    expect(home.text).toContain(`<td>${n0 + 2}</td>`);
+    const page = await request(app).get(`/ext-tracker/package/${encodeURIComponent(PUBLISHER.package)}`);
+    expect(page.text).toMatch(new RegExp(`<b>Submissions</b></td><td>${n0 + 2} since \\d{4}-\\d\\d-\\d\\d</td>`));
   });
 });
 
 describe('extension tracker: usage of one extension', () => {
   let dir, app, module;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ext-tracker-usage-'));
     app = express();
     module = new ExtensionTrackerModule({ countRequest() {} });
     jest.spyOn(console, 'log').mockImplementation(() => {});
-    module.initialize({ database: path.join(dir, 'ext.db') }, app);
+    await module.initialize({ database: path.join(dir, 'ext.db') }, app);
     module.ingestData({
       package: 'a.b', version: '1.0.0', fhirVersion: '4.0.1', extensions: [], profiles: {},
       usage: { 'http://x/one': ['Patient', 'Observation'], 'http://x/two': ['Patient'] }
@@ -166,7 +186,7 @@ describe('extension tracker: usage of one extension', () => {
   });
 
   afterAll(() => {
-    module.db.close();
+    module.shutdown();
     jest.restoreAllMocks();
     fs.rmSync(dir, { recursive: true, force: true });
   });
@@ -190,4 +210,60 @@ describe('extension tracker: usage of one extension', () => {
     expect(module.usageCache).toBeNull();
     expect(count((await request(app).get('/ext-tracker/usage')).text)).toBe(4);
   });
+
+  test('not kept when a submission arrives while the page is being built', async () => {
+    module.usageCache = null;
+    const realAll = module.all.bind(module);
+    jest.spyOn(module, 'all').mockImplementationOnce(async (...args) => {
+      const rows = await realAll(...args);
+      module.ingestData({
+        package: 'e.f', version: '1.0.0', fhirVersion: '4.0.1', extensions: [], profiles: {},
+        usage: { 'http://x/four': ['Encounter'] }
+      });
+      return rows;
+    });
+    expect(count((await request(app).get('/ext-tracker/usage')).text)).toBe(4);
+    expect(module.usageCache).toBeNull();
+    expect(count((await request(app).get('/ext-tracker/usage')).text)).toBe(5);
+  });
+});
+
+describe('extension tracker: long values wrap', () => {
+  let dir, app, module;
+  const LONG = 'http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status-reason';
+  const LOCATION = 'ImplementationGuide.definition.page.extension:standards-status.valueCode';
+
+  beforeAll(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ext-tracker-'));
+    app = express();
+    module = new ExtensionTrackerModule({ countRequest() {} });
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    await module.initialize({ database: path.join(dir, 'ext.db') }, app);
+    module.ingestData({
+      package: 'a.b', version: '1.0.0', fhirVersion: '4.0.1', profiles: {},
+      extensions: [{ url: LONG, title: 'T', types: ['string', 'CodeableConcept'] }],
+      usage: { [LONG]: [LOCATION] }
+    });
+  });
+
+  afterAll(() => {
+    module.shutdown();
+    jest.restoreAllMocks();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test.each(['/ext-tracker/extensions', '/ext-tracker/extensions/packages', '/ext-tracker/usage', '/ext-tracker/usage/packages', '/ext-tracker/package/a.b'])(
+    '%s: break opportunities that add no text, and a space after the commas in the types', async (url) => {
+      const res = await request(app).get(url);
+      expect(res.status).toBe(200);
+      expect(res.text).toContain('<wbr>');
+      const text = res.text.replace(/<wbr>/g, '');
+      expect(text).toContain(LONG);
+      if (url.includes('extensions') || url.includes('package/')) {
+        expect(res.text).toMatch(/(string, CodeableConcept|CodeableConcept, string)/);
+      }
+      if (url.includes('usage') || url.includes('package/')) {
+        expect(text).toContain(LOCATION);
+      }
+    });
 });

@@ -43,6 +43,14 @@ module.exports = {
   // parser so linting never errors on a file outside the TS program.
   overrides: [
     {
+      // the transpiled Java convertors (tools/java-convertors): a Java method keeps all its
+      // parameters, used or not
+      files: ['library/fhir/convertors/java/conv40_N/**/*.js'],
+      rules: {
+        'no-unused-vars': ['error', { args: 'none' }]
+      }
+    },
+    {
       // Tests don't print: a test that needs to say something says it with an assertion. The few
       // that print on purpose (why a suite is skipped, output another test reads) are marked
       // with an eslint-disable comment giving the reason

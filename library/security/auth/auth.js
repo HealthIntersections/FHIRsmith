@@ -764,9 +764,8 @@ class Auth {
     }
     const { plural } = require('../../server/daily-report');
     const s = this.store.loginStats(since, now);
-    const refusals = this.refusalReport({ since, now });
     if (s.users === 0) {
-      return refusals;
+      return '';
     }
     const how = c => [[c.password, 'with a password'], [c.github, 'with GitHub'], [c.google, 'with Google']].filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`);
     const total = c => c.password + c.github + c.google;
@@ -798,9 +797,6 @@ class Auth {
       `${s.made > 0 ? `, ${s.made} of them new` : ''}.`);
     if (s.sessions !== null) {
       sentences.push(`${plural(s.sessions, 'session')} ${s.sessions === 1 ? 'is' : 'are'} logged in now.`);
-    }
-    if (refusals) {
-      sentences.push(refusals);
     }
     return sentences.join(' ');
   }
@@ -906,9 +902,6 @@ class Auth {
    * @param {string} [options.hint] for software: a sentence more (e.g. that the same in JSON needs no login)
    */
   refuseAnonymous(req, res, kind, { as = 'html', back = null, hint = '' } = {}) {
-    if (this.store) {
-      this.store.noteRefusal(kind, req.ip || (req.socket && req.socket.remoteAddress));
-    }
     const what = this.describeLoginFor(kind);
     res.status(401);
     res.setHeader('WWW-Authenticate', 'Bearer');
@@ -938,21 +931,6 @@ class Auth {
       return res.send(JSON.stringify({ resourceType: 'OperationOutcome', issue: [{ severity: 'error', code: 'login', details: { text } }] }));
     }
     return res.json({ error: 'login-required', message: text });
-  }
-
-  /**
-   * For the daily report: the requests told to log in, on the day before (each report covers
-   * the whole days since the one before). '' when there were none
-   */
-  refusalReport({ since, now }) {
-    const { plural } = require('../../server/daily-report');
-    const rows = this.store.refusalStats(since, now);
-    const total = rows.reduce((t, r) => t + r.n, 0);
-    if (total === 0) {
-      return this.loginKinds().length > 0 ? 'No requests were told to log in.' : '';
-    }
-    const parts = rows.map(r => `${r.n.toLocaleString('en-US')} for ${this.describeLoginFor(r.kind)} (from ${r.addresses.toLocaleString('en-US')} ${r.addresses === 1 ? 'address' : 'addresses'})`);
-    return `${plural(total, 'request')} told to log in: ${parts.join('; ')}.`;
   }
 
   /** Where logging out goes (auth.afterLogout, a path on this server; default the server's home page) */
