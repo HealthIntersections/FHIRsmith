@@ -1136,6 +1136,7 @@ class Library {
       throw new Error(`${type}:${details}: the file holds ${factory.system()}, not ${expected}`);
     }
     this.registerProvider(fn, factory, isDefault);
+    this.#syndicateBinary(type, fn, factory);
   }
 
   /**

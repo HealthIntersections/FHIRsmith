@@ -49,11 +49,12 @@ afterAll(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-async function load(lines) {
+async function load(lines, syndication) {
   const yamlPath = path.join(tmpDir, 'library.yml');
   fs.writeFileSync(yamlPath, 'base:\n  url: https://storage.googleapis.com/tx-fhir-org\nsources:\n' + lines.map(l => `  - ${l}\n`).join(''));
   const log = { info: jest.fn(), error: jest.fn(), warn: jest.fn(), debug: jest.fn() };
   const library = new Library(yamlPath, undefined, log, { addStat: jest.fn() });
+  if (syndication) library.syndication = syndication;
   await library.load();
   return library;
 }
@@ -81,6 +82,18 @@ describe('Library: sqlite-v2 source lines', () => {
     const factory = library.codeSystemFactories.get('http://snomed.info/sct');
     expect(factory.constructor.name).toBe('SnomedV2Factory');
     expect(library.codeSystemFactories.get('http://snomed.info/sct|' + factory.version())).toBe(factory);
+  });
+
+  test('a sqlite-v2 file is offered to the syndication store, as the classic files are', async () => {
+    const syndication = { inductBinary: jest.fn().mockResolvedValue(undefined) };
+    const library = await load([`snomed-v2!:${NAME}`], syndication);
+    const factory = library.codeSystemFactories.get('http://snomed.info/sct');
+    expect(syndication.inductBinary).toHaveBeenCalledTimes(1);
+    expect(syndication.inductBinary.mock.calls[0][0]).toMatchObject({
+      sourceType: 'snomed-v2', baseUrl: 'https://storage.googleapis.com/tx-fhir-org',
+      system: 'http://snomed.info/sct', version: factory.version()
+    });
+    expect(syndication.inductBinary.mock.calls[0][0].filePath.endsWith(NAME)).toBe(true);
   });
 
   test('a file that holds another code system than the type names stops the load', async () => {

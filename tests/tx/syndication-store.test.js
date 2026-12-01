@@ -249,6 +249,29 @@ describe('binaries', () => {
     expect(fs.readdirSync(path.join(dir, 'files'))).toEqual([]);
   });
 
+  test('sqlite-v2 files of every terminology have one term, and are identified as the classic files are', async () => {
+    const sct = binary('sct_intl_20250201.v2.db', 'snomed v2');
+    const loinc = binary('loinc-2.82.v2.db', 'loinc v2');
+    const store = makeStore(fakeFetch({
+      [`${base}/sct_intl_20250201.v2.db`]: { length: 9 },
+      [`${base}/loinc-2.82.v2.db`]: { length: 8 }
+    }));
+    await store.inductBinary({
+      sourceType: 'snomed-v2', filePath: sct, baseUrl: base, system: 'http://snomed.info/sct',
+      version: 'http://snomed.info/sct/900000000000207008/version/20250201', name: 'SCT intl'
+    });
+    await store.inductBinary({ sourceType: 'loinc-v2', filePath: loinc, baseUrl: base, system: 'http://loinc.org', version: '2.82', name: 'LOINC' });
+    const [s, l] = ['sct_intl_20250201.v2.db', 'loinc-2.82.v2.db'].map(f => store.entries.find(e => e.link.href.endsWith(f)));
+    expect(s.category).toEqual({ scheme: FHIRSMITH_SCHEME, term: 'TX_TERMINOLOGY_DB', label: 'TX_TERMINOLOGY_DB' });
+    expect(s.identifier).toBe('http://snomed.info/sct/900000000000207008');
+    expect(s.version).toBe('http://snomed.info/sct/900000000000207008/version/20250201');
+    expect(s.rights).toMatch(/SNOMED CT/);
+    expect(l.category.term).toBe('TX_TERMINOLOGY_DB');
+    expect(l.identifier).toBe('http://loinc.org');
+    expect(l.version).toBe('http://loinc.org|2.82');
+    expect(l.rights).toMatch(/applicable licence/);
+  });
+
   test('other binaries are identified by system|version, with a generic licence note', async () => {
     const file = binary('Loinc_2.82.db', 'loinc');
     const store = makeStore(fakeFetch({ [`${base}/Loinc_2.82.db`]: { length: 5 } }));
