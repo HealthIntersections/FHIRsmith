@@ -431,12 +431,12 @@ class ValueSetChecker {
       const prefetched = listed.length > 0 ? await cs.prefetchCodes(listed.map(c => c.code), false) : null;
       for (const c of listed) {
         if (!(await this.codeKnown(cs, c.code, prefetched))) {
-          res.push(this.worker.i18n.translate('VALUESET_EXPANSION_INCLUDE_UNKNOWN_CODE_ERROR', this.params.HTTPLanguages, [c.code, system]));
+          res.push(this.worker.i18n.translate('VALUESET_INVALID_INCLUDE_UNKNOWN_CODE', this.params.HTTPLanguages, [c.code, system]));
         }
       }
       for (const f of cc.filter || []) {
         if (await this.filterNamesUnknownCode(cs, f)) {
-          res.push(this.worker.i18n.translate('VALUESET_EXPANSION_FILTER_UNKNOWN_CODE_ERROR', this.params.HTTPLanguages, [f.property, f.op, f.value, system]));
+          res.push(this.worker.i18n.translate('VALUESET_INVALID_FILTER_UNKNOWN_CODE', this.params.HTTPLanguages, [f.property, f.op, f.value, system]));
         }
       }
     }
@@ -1449,7 +1449,8 @@ class ValueSetChecker {
     }
 
     // the code failed: if the value set itself is invalid (it names codes its code systems don't
-    // have), say so too - that may be why
+    // have), say so too - that may be why. (The reasons are worded for validation, not
+    // expansion: nothing is being expanded)
     if (ok === false && !this.valueSet.jsonObj.internallyDefined) {
       for (const reason of await this.invalidContentMessages()) {
         const m = this.worker.i18n.translate('VALUESET_INVALID_FOR_VALIDATION', this.params.HTTPLanguages, [this.valueSet.vurlOrMsg, reason]);
