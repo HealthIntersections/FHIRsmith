@@ -11,6 +11,7 @@ const CrossVersionDatatype40_N = require('../datatypes40_N/special40_N/CrossVers
 const CrossVersionElements40_N = require('../datatypes40_N/special40_N/CrossVersionElements40_N');
 const Instant40_N = require('../datatypes40_N/primitive40_N/Instant40_N');
 const String40_N = require('../datatypes40_N/primitive40_N/String40_N');
+const Utilities40_N = require('../datatypes40_N/Utilities40_N');
 
 const EVERYTHING_TOPIC = "http://hl7.org/fhir/SubscriptionTopic/everything";
 const BACKPORT = "http://hl7.org/fhir/uv/subscriptions-backport/StructureDefinition/";
@@ -44,13 +45,13 @@ function convertSubscription$1(src) {
     tgt.getStatusElement().setValueAsString(src.getStatusElement().hasExtension(STATUS_URL) ? src.getStatusElement().getExtensionString(STATUS_URL) : src.getStatusElement().getValueAsString());
   }
   for (let t of $J.iter(src.getContact())) {
-    tgt.addContact(ContactPoint40_N.convertContactPoint(t));
+    tgt.addContact(ContactPoint40_N.convertContactPoint$1(t));
   }
   if (src.hasEnd()) {
-    tgt.setEndElement(Instant40_N.convertInstant(src.getEndElement()));
+    tgt.setEndElement(Instant40_N.convertInstant$1(src.getEndElement()));
   }
   if (src.hasReason()) {
-    tgt.setReasonElement(String40_N.convertString(src.getReasonElement()));
+    tgt.setReasonElement(String40_N.convertString$1(src.getReasonElement()));
   }
   CrossVersionElements40_N.r4ElementsToExtensions(src, SUB, tgt.getExtension(), "error");
   if (src.hasCriteria()) {
@@ -71,7 +72,7 @@ function convertSubscription$1(src) {
         }
       }
     } else {
-      tgt.addExtension(CrossVersionElements40_N.url(SUB, "4.0", "criteria"), String40_N.convertString(src.getCriteriaElement()));
+      tgt.addExtension(CrossVersionElements40_N.url(SUB, "4.0", "criteria"), String40_N.convertString$1(src.getCriteriaElement()));
       tgt.setTopic(EVERYTHING_TOPIC);
       $J.m(tgt.getFilterByList(), "addAll", decompose(criteria));
     }
@@ -84,7 +85,7 @@ function convertSubscription$1(src) {
   if (src.hasChannel()) {
     let ch = src.getChannel();
     if (ch.getTypeElement().hasExtension(EXT_CHANNEL_TYPE)) {
-      tgt.setChannelType(Coding40_N.convertCoding($J.cast(ch.getTypeElement().getExtensionByUrl(EXT_CHANNEL_TYPE).getValue(), 'r4', 'Coding')));
+      tgt.setChannelType(Coding40_N.convertCoding$1($J.cast(ch.getTypeElement().getExtensionByUrl(EXT_CHANNEL_TYPE).getValue(), 'r4', 'Coding')));
     } else if (ch.hasType()) {
       tgt.setChannelType($J.construct('r6', 'Coding', null, CHANNEL_TYPE_SYSTEM, ch.getTypeElement().getValueAsString(), null));
       $J.context('40_N').getVersionConvertor_40_N().copyElement(ch.getTypeElement(), tgt.getChannelType().getCodeElement());
@@ -104,7 +105,7 @@ function convertSubscription$1(src) {
       if ((((p != null) && $J.m(h.getValue(), "equals", parameterToHeader(p))) && !h.hasExtension()) && !h.hasId()) {
         $J.m(tgt.getParameterList(), "add", p);
       } else {
-        tgt.addExtension(HEADER_URL, String40_N.convertString(h));
+        tgt.addExtension(HEADER_URL, String40_N.convertString$1(h));
       }
     }
     if (ch.hasPayload()) {
@@ -148,17 +149,17 @@ function convertSubscription$2(src) {
     }
   }
   for (let t of $J.iter(src.getContactList())) {
-    tgt.addContact(ContactPoint40_N.convertContactPoint(t));
+    tgt.addContact(ContactPoint40_N.convertContactPoint$2(t));
   }
   if (src.hasEnd()) {
-    tgt.setEndElement(Instant40_N.convertInstant(src.getEndElement()));
+    tgt.setEndElement(Instant40_N.convertInstant$2(src.getEndElement()));
   }
   if (src.hasReason()) {
-    tgt.setReasonElement(String40_N.convertString(src.getReasonElement()));
+    tgt.setReasonElement(String40_N.convertString$2(src.getReasonElement()));
   }
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, SUB, "error");
   if (src.hasExtension(CRITERIA_URL)) {
-    tgt.setCriteriaElement(String40_N.convertString($J.cast(src.getExtensionByUrl(CRITERIA_URL).getValue(), 'r6', 'StringType')));
+    tgt.setCriteriaElement(String40_N.convertString$2($J.cast(src.getExtensionByUrl(CRITERIA_URL).getValue(), 'r6', 'StringType')));
     if (src.hasTopic() && !$J.m(EVERYTHING_TOPIC, "equals", src.getTopic())) {
       CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "topic");
     }
@@ -196,7 +197,7 @@ function convertSubscription$2(src) {
       $J.context('40_N').getVersionConvertor_40_N().copyElement(ct.getCodeElement(), ch.getTypeElement());
     }
     if (!r4Code || Coding40_N.hasMoreThanCode(ct, CHANNEL_TYPE_SYSTEM)) {
-      ch.getTypeElement().addExtension(EXT_CHANNEL_TYPE, Coding40_N.convertCoding(ct));
+      ch.getTypeElement().addExtension(EXT_CHANNEL_TYPE, Coding40_N.convertCoding$2(ct));
     }
   }
   if (src.hasEndpoint()) {
@@ -210,7 +211,7 @@ function convertSubscription$2(src) {
     }
   }
   for (let e of $J.iter(src.getExtensionsByUrl(HEADER_URL))) {
-    $J.m(ch.getHeader(), "add", String40_N.convertString($J.cast(e.getValue(), 'r6', 'StringType')));
+    $J.m(ch.getHeader(), "add", String40_N.convertString$2($J.cast(e.getValue(), 'r6', 'StringType')));
   }
   if (src.hasContentType()) {
     ch.setPayload(src.getContentType());
@@ -272,17 +273,9 @@ function decompose(criteria) {
     let name = (eq < 0) ? part : part.substring(0, eq);
     let value = (eq < 0) ? null : part.substring(eq + 1);
     let colon = $J.m(name, "indexOf", ":");
-    if (colon >= 0) {
-      try {
-        f.getModifierElement().setValueAsString(name.substring(colon + 1));
-        name = name.substring(0, colon);
-      } catch ($e) {
-        if ($J.isException($e, ["Exception"])) {
-          f.setModifierElement(null);
-        } else {
-          throw $e;
-        }
-      }
+    if ((colon >= 0) && Utilities40_N.canHoldR6(f.getModifierElement(), name.substring(colon + 1))) {
+      f.getModifierElement().setValueAsString(name.substring(colon + 1));
+      name = name.substring(0, colon);
     }
     f.setFilterParameter(name);
     if (value != null) {
@@ -399,6 +392,8 @@ Object.assign(module.exports, {
   V5,
   PARAMETER_URL,
   convertSubscription,
+  convertSubscription$1,
+  convertSubscription$2,
   isTopic,
   decompose,
   compose,

@@ -37,7 +37,7 @@ class ToR6 {
         $J.context('40_N').getVersionConvertor_40_N().copyElement(src.getStartElement(), node$.getTypeElement());
       }
       if (src.hasProfile()) {
-        node$.setProfileElement(Canonical40_N.convertCanonical(src.getProfileElement()));
+        node$.setProfileElement(Canonical40_N.convertCanonical$1(src.getProfileElement()));
       }
       this.tgt.setStart(node$.getNodeId());
       if (src.hasExtension(START_URL)) {
@@ -70,7 +70,7 @@ class ToR6 {
     if (!src.hasTarget()) {
       let link$ = this.tgt.addLink();
       $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, link$);
-      CrossVersionElements40_N.copySameElements(src, link$, "description", "min", "max", "path", "sliceName");
+      CrossVersionElements40_N.copySameElements$1(src, link$, "description", "min", "max", "path", "sliceName");
       link$.setSourceId(sourceId);
     }
     let first = true;
@@ -80,7 +80,7 @@ class ToR6 {
         $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, link$);
       }
       first = false;
-      CrossVersionElements40_N.copySameElements(src, link$, "description", "min", "max", "path", "sliceName");
+      CrossVersionElements40_N.copySameElements$1(src, link$, "description", "min", "max", "path", "sliceName");
       link$.setSourceId(sourceId);
       let node$ = this.node(target.getExtension());
       $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(target, node$, NODE_ID_URL, NODE_DESCRIPTION_URL);
@@ -89,16 +89,16 @@ class ToR6 {
         $J.context('40_N').getVersionConvertor_40_N().copyElement(target.getTypeElement(), node$.getTypeElement());
       }
       if (target.hasProfile()) {
-        node$.setProfileElement(Canonical40_N.convertCanonical(target.getProfileElement()));
+        node$.setProfileElement(Canonical40_N.convertCanonical$1(target.getProfileElement()));
       }
       link$.setTargetId(node$.getNodeId());
       if (target.hasParams()) {
-        link$.setParamsElement(String40_N.convertString(target.getParamsElement()));
+        link$.setParamsElement(String40_N.convertString$1(target.getParamsElement()));
       }
       for (let c of $J.iter(target.getCompartment())) {
         let tc = link$.addCompartment();
         $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(c, tc);
-        CrossVersionElements40_N.copySameElements(c, tc, "code", "rule", "expression", "description");
+        CrossVersionElements40_N.copySameElements$1(c, tc, "code", "rule", "expression", "description");
         if (c.hasUse()) {
           $J.context('40_N').getVersionConvertor_40_N().copyElement(c.getUseElement(), tc.getUseElement());
           tc.getUseElement().setValueAsString($J.m("condition", "equals", c.getUseElement().getValueAsString()) ? "where" : ($J.m("requirement", "equals", c.getUseElement().getValueAsString()) ? "requires" : c.getUseElement().getValueAsString()));
@@ -133,7 +133,7 @@ class ToR4 {
         tgt.addExtension(START_URL, id);
       }
       if (start.hasProfile()) {
-        tgt.setProfileElement(Canonical40_N.convertCanonical(start.getProfileElement()));
+        tgt.setProfileElement(Canonical40_N.convertCanonical$2(start.getProfileElement()));
       }
       this.nodeExtensions(start, tgt.getExtension());
       let path = new $J.JList();
@@ -169,7 +169,7 @@ class ToR4 {
       $J.m(tgt, "add", $J.construct('r4', 'Extension', null, NODE_ID_URL, nodeId));
     }
     if (node$.hasDescriptionElement()) {
-      $J.m(tgt, "add", $J.construct('r4', 'Extension', null, NODE_DESCRIPTION_URL, String40_N.convertString(node$.getDescriptionElement())));
+      $J.m(tgt, "add", $J.construct('r4', 'Extension', null, NODE_DESCRIPTION_URL, String40_N.convertString$2(node$.getDescriptionElement())));
     }
   }
 
@@ -185,7 +185,7 @@ class ToR4 {
         let link = $J.create('r4', 'GraphDefinition.link');
         $J.m(tgtList, "add", link);
         $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(l, link);
-        CrossVersionElements40_N.copySameElements(l, link, "description", "min", "max", "path", "sliceName");
+        CrossVersionElements40_N.copySameElements$2(l, link, "description", "min", "max", "path", "sliceName");
         current = null;
         continue;
       }
@@ -199,7 +199,7 @@ class ToR4 {
         current = $J.create('r4', 'GraphDefinition.link');
         $J.m(tgtList, "add", current);
         $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(l, current);
-        CrossVersionElements40_N.copySameElements(l, current, "description", "min", "max", "path", "sliceName");
+        CrossVersionElements40_N.copySameElements$2(l, current, "description", "min", "max", "path", "sliceName");
         currentSrc = l;
       }
       let target = current.addTarget();
@@ -210,15 +210,15 @@ class ToR4 {
         $J.context('40_N').getVersionConvertor_40_N().copyElement(node$.getTypeElement(), target.getTypeElement());
       }
       if (node$.hasProfile()) {
-        target.setProfileElement(Canonical40_N.convertCanonical(node$.getProfileElement()));
+        target.setProfileElement(Canonical40_N.convertCanonical$2(node$.getProfileElement()));
       }
       if (l.hasParams()) {
-        target.setParamsElement(String40_N.convertString(l.getParamsElement()));
+        target.setParamsElement(String40_N.convertString$2(l.getParamsElement()));
       }
       for (let c of $J.iter(l.getCompartmentList())) {
         let tc = target.addCompartment();
         $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(c, tc);
-        CrossVersionElements40_N.copySameElements(c, tc, "code", "rule", "expression", "description");
+        CrossVersionElements40_N.copySameElements$2(c, tc, "code", "rule", "expression", "description");
         if (c.hasUse()) {
           $J.context('40_N').getVersionConvertor_40_N().copyElement(c.getUseElement(), tc.getUseElement());
           tc.getUseElement().setValueAsString($J.m("where", "equals", c.getUseElement().getValueAsString()) ? "condition" : ($J.m("requires", "equals", c.getUseElement().getValueAsString()) ? "requirement" : c.getUseElement().getValueAsString()));
@@ -253,40 +253,40 @@ function convertGraphDefinition$1(src) {
   let tgt = $J.create('r6', 'GraphDefinition');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls(GD, "5.0", V5, CrossVersionElements40_N.urls(GD, "5.0", ["node", "link"], NODE_ID_URL, NODE_DESCRIPTION_URL, START_URL)));
   if (src.hasUrl()) {
-    tgt.setUrlElement(Uri40_N.convertUri(src.getUrlElement()));
+    tgt.setUrlElement(Uri40_N.convertUri$1(src.getUrlElement()));
   }
   if (src.hasVersion()) {
-    tgt.setVersionElement(String40_N.convertString(src.getVersionElement()));
+    tgt.setVersionElement(String40_N.convertString$1(src.getVersionElement()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus(src.getStatusElement()));
+    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus$1(src.getStatusElement()));
   }
   if (src.hasExperimental()) {
-    tgt.setExperimentalElement(Boolean40_N.convertBoolean(src.getExperimentalElement()));
+    tgt.setExperimentalElement(Boolean40_N.convertBoolean$1(src.getExperimentalElement()));
   }
   if (src.hasDate()) {
-    tgt.setDateElement(DateTime40_N.convertDateTime(src.getDateElement()));
+    tgt.setDateElement(DateTime40_N.convertDateTime$1(src.getDateElement()));
   }
   if (src.hasPublisher()) {
-    tgt.setPublisherElement(String40_N.convertString(src.getPublisherElement()));
+    tgt.setPublisherElement(String40_N.convertString$1(src.getPublisherElement()));
   }
   for (let t of $J.iter(src.getContact())) {
-    tgt.addContact(ContactDetail40_N.convertContactDetail(t));
+    tgt.addContact(ContactDetail40_N.convertContactDetail$1(t));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown(src.getDescriptionElement()));
+    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown$1(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getUseContext())) {
-    tgt.addUseContext(UsageContext40_N.convertUsageContext(t));
+    tgt.addUseContext(UsageContext40_N.convertUsageContext$1(t));
   }
   for (let t of $J.iter(src.getJurisdiction())) {
-    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasPurpose()) {
-    tgt.setPurposeElement(MarkDown40_N.convertMarkdown(src.getPurposeElement()));
+    tgt.setPurposeElement(MarkDown40_N.convertMarkdown$1(src.getPurposeElement()));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", V5);
   new ToR6(tgt).convert(src);
@@ -300,40 +300,40 @@ function convertGraphDefinition$2(src) {
   let tgt = $J.create('r4', 'GraphDefinition');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   if (src.hasUrl()) {
-    tgt.setUrlElement(Uri40_N.convertUri(src.getUrlElement()));
+    tgt.setUrlElement(Uri40_N.convertUri$2(src.getUrlElement()));
   }
   if (src.hasVersion()) {
-    tgt.setVersionElement(String40_N.convertString(src.getVersionElement()));
+    tgt.setVersionElement(String40_N.convertString$2(src.getVersionElement()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus(src.getStatusElement()));
+    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus$2(src.getStatusElement()));
   }
   if (src.hasExperimental()) {
-    tgt.setExperimentalElement(Boolean40_N.convertBoolean(src.getExperimentalElement()));
+    tgt.setExperimentalElement(Boolean40_N.convertBoolean$2(src.getExperimentalElement()));
   }
   if (src.hasDate()) {
-    tgt.setDateElement(DateTime40_N.convertDateTime(src.getDateElement()));
+    tgt.setDateElement(DateTime40_N.convertDateTime$2(src.getDateElement()));
   }
   if (src.hasPublisher()) {
-    tgt.setPublisherElement(String40_N.convertString(src.getPublisherElement()));
+    tgt.setPublisherElement(String40_N.convertString$2(src.getPublisherElement()));
   }
   for (let t of $J.iter(src.getContactList())) {
-    tgt.addContact(ContactDetail40_N.convertContactDetail(t));
+    tgt.addContact(ContactDetail40_N.convertContactDetail$2(t));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown(src.getDescriptionElement()));
+    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown$2(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getUseContextList())) {
-    tgt.addUseContext(UsageContext40_N.convertUsageContext(t));
+    tgt.addUseContext(UsageContext40_N.convertUsageContext$2(t));
   }
   for (let t of $J.iter(src.getJurisdictionList())) {
-    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasPurpose()) {
-    tgt.setPurposeElement(MarkDown40_N.convertMarkdown(src.getPurposeElement()));
+    tgt.setPurposeElement(MarkDown40_N.convertMarkdown$2(src.getPurposeElement()));
   }
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", V5);
   new ToR4(src).convert(tgt);
@@ -357,5 +357,7 @@ Object.assign(module.exports, {
   START_URL,
   ToR6,
   ToR4,
-  convertGraphDefinition
+  convertGraphDefinition,
+  convertGraphDefinition$1,
+  convertGraphDefinition$2
 });

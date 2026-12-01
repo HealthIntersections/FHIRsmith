@@ -21,40 +21,40 @@ function convertSlot$1(src) {
   let tgt = $J.create('r6', 'Slot');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("Slot", "5.0", [], CrossVersionElements40_N.urls("Slot", "6.0", [], "http://hl7.org/fhir/5.0/StructureDefinition/extension-Slot.appointmentType")));
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   for (let t of $J.iter(src.getServiceCategory())) {
-    tgt.addServiceCategory(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addServiceCategory(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   for (let t of $J.iter(src.getServiceType())) {
     tgt.addServiceType(CodeableConcept40_N.convertCodeableConceptToCodeableReference(t));
   }
   for (let t of $J.iter(src.getSpecialty())) {
-    tgt.addSpecialty(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addSpecialty(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasAppointmentType()) {
-    tgt.addAppointmentType(CodeableConcept40_N.convertCodeableConcept(src.getAppointmentType()));
+    tgt.addAppointmentType(CodeableConcept40_N.convertCodeableConcept$1(src.getAppointmentType()));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl("http://hl7.org/fhir/5.0/StructureDefinition/extension-Slot.appointmentType"))) {
-    tgt.addAppointmentType(CodeableConcept40_N.convertCodeableConcept($J.cast(ext.getValue(), 'r4', 'CodeableConcept')));
+    tgt.addAppointmentType(CodeableConcept40_N.convertCodeableConcept$1($J.cast(ext.getValue(), 'r4', 'CodeableConcept')));
   }
   if (src.hasSchedule()) {
-    tgt.setSchedule(Reference40_N.convertReference(src.getSchedule()));
+    tgt.setSchedule(Reference40_N.convertReference$1(src.getSchedule()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertSlotStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertSlotStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasStart()) {
-    tgt.setStartElement(Instant40_N.convertInstant(src.getStartElement()));
+    tgt.setStartElement(Instant40_N.convertInstant$1(src.getStartElement()));
   }
   if (src.hasEnd()) {
-    tgt.setEndElement(Instant40_N.convertInstant(src.getEndElement()));
+    tgt.setEndElement(Instant40_N.convertInstant$1(src.getEndElement()));
   }
   if (src.hasOverbooked()) {
-    tgt.setOverbookedElement(Boolean40_N.convertBoolean(src.getOverbookedElement()));
+    tgt.setOverbookedElement(Boolean40_N.convertBoolean$1(src.getOverbookedElement()));
   }
   if (src.hasComment()) {
-    tgt.setCommentElement(String40_N.convertString(src.getCommentElement()));
+    tgt.setCommentElement(String40_N.convertString$1(src.getCommentElement()));
   }
   return tgt;
 }
@@ -66,41 +66,41 @@ function convertSlot$2(src) {
   let tgt = $J.create('r4', 'Slot');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   for (let t of $J.iter(src.getServiceCategoryList())) {
-    tgt.addServiceCategory(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addServiceCategory(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   for (let t of $J.iter(src.getServiceTypeList())) {
     tgt.addServiceType(CodeableConcept40_N.convertCodeableReferenceToCodeableConcept(t));
   }
   for (let t of $J.iter(src.getSpecialtyList())) {
-    tgt.addSpecialty(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addSpecialty(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   for (let t of $J.iter(src.getAppointmentTypeList())) {
     if (!tgt.hasAppointmentType()) {
-      tgt.setAppointmentType(CodeableConcept40_N.convertCodeableConcept(t));
+      tgt.setAppointmentType(CodeableConcept40_N.convertCodeableConcept$2(t));
     } else {
-      tgt.addExtension("http://hl7.org/fhir/5.0/StructureDefinition/extension-Slot.appointmentType", CodeableConcept40_N.convertCodeableConcept(t));
+      tgt.addExtension("http://hl7.org/fhir/5.0/StructureDefinition/extension-Slot.appointmentType", CodeableConcept40_N.convertCodeableConcept$2(t));
     }
   }
   if (src.hasSchedule()) {
-    tgt.setSchedule(Reference40_N.convertReference(src.getSchedule()));
+    tgt.setSchedule(Reference40_N.convertReference$2(src.getSchedule()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertSlotStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertSlotStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasStart()) {
-    tgt.setStartElement(Instant40_N.convertInstant(src.getStartElement()));
+    tgt.setStartElement(Instant40_N.convertInstant$2(src.getStartElement()));
   }
   if (src.hasEnd()) {
-    tgt.setEndElement(Instant40_N.convertInstant(src.getEndElement()));
+    tgt.setEndElement(Instant40_N.convertInstant$2(src.getEndElement()));
   }
   if (src.hasOverbooked()) {
-    tgt.setOverbookedElement(Boolean40_N.convertBoolean(src.getOverbookedElement()));
+    tgt.setOverbookedElement(Boolean40_N.convertBoolean$2(src.getOverbookedElement()));
   }
   if (src.hasComment()) {
-    tgt.setCommentElement(String40_N.convertString(src.getCommentElement()));
+    tgt.setCommentElement(String40_N.convertString$2(src.getCommentElement()));
   }
   return tgt;
 }
@@ -191,5 +191,9 @@ function convertSlotStatus(...a) {
 }
 Object.assign(module.exports, {
   convertSlot,
-  convertSlotStatus
+  convertSlot$1,
+  convertSlot$2,
+  convertSlotStatus,
+  convertSlotStatus$1,
+  convertSlotStatus$2
 });

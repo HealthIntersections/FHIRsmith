@@ -24,37 +24,37 @@ function convertAccount$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "billingStatus", "diagnosis", "procedure", "currency", "balance", "calculatedAt");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "covers");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertAccountStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertAccountStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   for (let t of $J.iter(src.getSubject())) {
-    tgt.addSubject(Reference40_N.convertReference(t));
+    tgt.addSubject(Reference40_N.convertReference$1(t));
   }
   if (src.hasServicePeriod()) {
-    tgt.setServicePeriod(Period40_N.convertPeriod(src.getServicePeriod()));
+    tgt.setServicePeriod(Period40_N.convertPeriod$1(src.getServicePeriod()));
   }
   for (let t of $J.iter(src.getCoverage())) {
-    tgt.addCoverage(convertCoverageComponent(t));
+    tgt.addCoverage(convertCoverageComponent$1(t));
   }
   if (src.hasOwner()) {
-    tgt.setOwner(Reference40_N.convertReference(src.getOwner()));
+    tgt.setOwner(Reference40_N.convertReference$1(src.getOwner()));
   }
   if (src.hasDescription()) {
     tgt.setDescriptionElement(String40_N.convertStringToMarkdown(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getGuarantor())) {
-    tgt.addGuarantor(convertGuarantorComponent(t));
+    tgt.addGuarantor(convertGuarantorComponent$1(t));
   }
   if (src.hasPartOf()) {
-    tgt.setParent(Reference40_N.convertReference(src.getPartOf()));
+    tgt.setParent(Reference40_N.convertReference$1(src.getPartOf()));
   }
   return tgt;
 }
@@ -68,37 +68,37 @@ function convertAccount$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "billingStatus", "diagnosis", "procedure", "currency", "balance", "calculatedAt");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "covers");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertAccountStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertAccountStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   for (let t of $J.iter(src.getSubjectList())) {
-    tgt.addSubject(Reference40_N.convertReference(t));
+    tgt.addSubject(Reference40_N.convertReference$2(t));
   }
   if (src.hasServicePeriod()) {
-    tgt.setServicePeriod(Period40_N.convertPeriod(src.getServicePeriod()));
+    tgt.setServicePeriod(Period40_N.convertPeriod$2(src.getServicePeriod()));
   }
   for (let t of $J.iter(src.getCoverageList())) {
-    tgt.addCoverage(convertCoverageComponent(t));
+    tgt.addCoverage(convertCoverageComponent$2(t));
   }
   if (src.hasOwner()) {
-    tgt.setOwner(Reference40_N.convertReference(src.getOwner()));
+    tgt.setOwner(Reference40_N.convertReference$2(src.getOwner()));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$2(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getGuarantorList())) {
-    tgt.addGuarantor(convertGuarantorComponent(t));
+    tgt.addGuarantor(convertGuarantorComponent$2(t));
   }
   if (src.hasParent()) {
-    tgt.setPartOf(Reference40_N.convertReference(src.getParent()));
+    tgt.setPartOf(Reference40_N.convertReference$2(src.getParent()));
   }
   return tgt;
 }
@@ -194,10 +194,10 @@ function convertCoverageComponent$1(src) {
   let tgt = $J.create('r6', 'Account.coverage');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasCoverage()) {
-    tgt.setCoverage(Reference40_N.convertReference(src.getCoverage()));
+    tgt.setCoverage(Reference40_N.convertReference$1(src.getCoverage()));
   }
   if (src.hasPriority()) {
-    tgt.setPriorityElement(PositiveInt40_N.convertPositiveInt(src.getPriorityElement()));
+    tgt.setPriorityElement(PositiveInt40_N.convertPositiveInt$1(src.getPriorityElement()));
   }
   return tgt;
 }
@@ -209,10 +209,10 @@ function convertCoverageComponent$2(src) {
   let tgt = $J.create('r4', 'Account.coverage');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasCoverage()) {
-    tgt.setCoverage(Reference40_N.convertReference(src.getCoverage()));
+    tgt.setCoverage(Reference40_N.convertReference$2(src.getCoverage()));
   }
   if (src.hasPriority()) {
-    tgt.setPriorityElement(PositiveInt40_N.convertPositiveInt(src.getPriorityElement()));
+    tgt.setPriorityElement(PositiveInt40_N.convertPositiveInt$2(src.getPriorityElement()));
   }
   return tgt;
 }
@@ -234,13 +234,13 @@ function convertGuarantorComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("Account.guarantor", "5.0", [], CrossVersionElements40_N.urls("Account.guarantor", "6.0", ["account", "responsibility", "limit", "rank"])));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "account", "responsibility", "limit", "rank");
   if (src.hasParty()) {
-    tgt.setParty(Reference40_N.convertReference(src.getParty()));
+    tgt.setParty(Reference40_N.convertReference$1(src.getParty()));
   }
   if (src.hasOnHold()) {
-    tgt.setOnHoldElement(Boolean40_N.convertBoolean(src.getOnHoldElement()));
+    tgt.setOnHoldElement(Boolean40_N.convertBoolean$1(src.getOnHoldElement()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getPeriod()));
   }
   return tgt;
 }
@@ -253,13 +253,13 @@ function convertGuarantorComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "account", "responsibility", "limit", "rank");
   if (src.hasParty()) {
-    tgt.setParty(Reference40_N.convertReference(src.getParty()));
+    tgt.setParty(Reference40_N.convertReference$2(src.getParty()));
   }
   if (src.hasOnHold()) {
-    tgt.setOnHoldElement(Boolean40_N.convertBoolean(src.getOnHoldElement()));
+    tgt.setOnHoldElement(Boolean40_N.convertBoolean$2(src.getOnHoldElement()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getPeriod()));
   }
   return tgt;
 }
@@ -275,7 +275,15 @@ function convertGuarantorComponent(...a) {
 }
 Object.assign(module.exports, {
   convertAccount,
+  convertAccount$1,
+  convertAccount$2,
   convertAccountStatus,
+  convertAccountStatus$1,
+  convertAccountStatus$2,
   convertCoverageComponent,
-  convertGuarantorComponent
+  convertCoverageComponent$1,
+  convertCoverageComponent$2,
+  convertGuarantorComponent,
+  convertGuarantorComponent$1,
+  convertGuarantorComponent$2
 });

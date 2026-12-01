@@ -42,6 +42,8 @@ function convertDateToDateTime(src) {
 
 Object.assign(module.exports, {
   convertDateTime,
+  convertDateTime$1,
+  convertDateTime$2,
   convertDateTimeToDate,
   convertDateToDateTime
 });

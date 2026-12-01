@@ -30,85 +30,85 @@ function convertClaimResponse$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "traceNumber", "decision", "event", "encounter", "diagnosisRelatedGroup");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "statusReason", "supportingInfo");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertClaimResponseStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertClaimResponseStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   if (src.hasSubType()) {
-    tgt.setSubType(CodeableConcept40_N.convertCodeableConcept(src.getSubType()));
+    tgt.setSubType(CodeableConcept40_N.convertCodeableConcept$1(src.getSubType()));
   }
   if (src.hasUse()) {
-    tgt.setUseElement(CrossVersionElements40_N.toR6Code(src.getUseElement(), convertUse(src.getUseElement()), src.fhirType(), "use"));
+    tgt.setUseElement(CrossVersionElements40_N.toR6Code(src.getUseElement(), convertUse$1(src.getUseElement()), src.fhirType(), "use"));
   }
   if (src.hasPatient()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getPatient()));
+    tgt.setSubject(Reference40_N.convertReference$1(src.getPatient()));
   }
   if (src.hasCreated()) {
-    tgt.setCreatedElement(DateTime40_N.convertDateTime(src.getCreatedElement()));
+    tgt.setCreatedElement(DateTime40_N.convertDateTime$1(src.getCreatedElement()));
   }
   if (src.hasInsurer()) {
-    tgt.setInsurer(Reference40_N.convertReference(src.getInsurer()));
+    tgt.setInsurer(Reference40_N.convertReference$1(src.getInsurer()));
   }
   if (src.hasRequestor()) {
-    tgt.setRequestor(Reference40_N.convertReference(src.getRequestor()));
+    tgt.setRequestor(Reference40_N.convertReference$1(src.getRequestor()));
   }
   if (src.hasRequest()) {
-    tgt.setRequest(Reference40_N.convertReference(src.getRequest()));
+    tgt.setRequest(Reference40_N.convertReference$1(src.getRequest()));
   }
   if (src.hasOutcome()) {
-    tgt.setOutcomeElement(CrossVersionElements40_N.toR6Code(src.getOutcomeElement(), convertRemittanceOutcome(src.getOutcomeElement()), src.fhirType(), "outcome"));
+    tgt.setOutcomeElement(CrossVersionElements40_N.toR6Code(src.getOutcomeElement(), convertRemittanceOutcome$1(src.getOutcomeElement()), src.fhirType(), "outcome"));
   }
   if (src.hasDisposition()) {
-    tgt.setDispositionElement(String40_N.convertString(src.getDispositionElement()));
+    tgt.setDispositionElement(String40_N.convertString$1(src.getDispositionElement()));
   }
   if (src.hasPreAuthRef()) {
-    tgt.setPreAuthRefElement(String40_N.convertString(src.getPreAuthRefElement()));
+    tgt.setPreAuthRefElement(String40_N.convertString$1(src.getPreAuthRefElement()));
   }
   if (src.hasPreAuthPeriod()) {
-    tgt.setPreAuthPeriod(Period40_N.convertPeriod(src.getPreAuthPeriod()));
+    tgt.setPreAuthPeriod(Period40_N.convertPeriod$1(src.getPreAuthPeriod()));
   }
   if (src.hasPayeeType()) {
-    tgt.setPayeeType(CodeableConcept40_N.convertCodeableConcept(src.getPayeeType()));
+    tgt.setPayeeType(CodeableConcept40_N.convertCodeableConcept$1(src.getPayeeType()));
   }
   for (let t of $J.iter(src.getItem())) {
-    tgt.addItem(convertItemComponent(t));
+    tgt.addItem(convertItemComponent$1(t));
   }
   for (let t of $J.iter(src.getAddItem())) {
-    tgt.addAddItem(convertAddedItemComponent(t));
+    tgt.addAddItem(convertAddedItemComponent$1(t));
   }
   for (let t of $J.iter(src.getAdjudication())) {
-    tgt.addAdjudication(convertAdjudicationComponent(t));
+    tgt.addAdjudication(convertAdjudicationComponent$1(t));
   }
   for (let t of $J.iter(src.getTotal())) {
-    tgt.addTotal(convertTotalComponent(t));
+    tgt.addTotal(convertTotalComponent$1(t));
   }
   if (src.hasPayment()) {
-    tgt.setPayment(convertPaymentComponent(src.getPayment()));
+    tgt.setPayment(convertPaymentComponent$1(src.getPayment()));
   }
   if (src.hasFundsReserve()) {
-    tgt.setFundsReserve(CodeableConcept40_N.convertCodeableConcept(src.getFundsReserve()));
+    tgt.setFundsReserve(CodeableConcept40_N.convertCodeableConcept$1(src.getFundsReserve()));
   }
   if (src.hasFormCode()) {
-    tgt.setFormCode(CodeableConcept40_N.convertCodeableConcept(src.getFormCode()));
+    tgt.setFormCode(CodeableConcept40_N.convertCodeableConcept$1(src.getFormCode()));
   }
   if (src.hasForm()) {
-    tgt.setForm(Attachment40_N.convertAttachment(src.getForm()));
+    tgt.setForm(Attachment40_N.convertAttachment$1(src.getForm()));
   }
   for (let t of $J.iter(src.getProcessNote())) {
-    tgt.addProcessNote(convertNoteComponent(t));
+    tgt.addProcessNote(convertNoteComponent$1(t));
   }
   for (let t of $J.iter(src.getCommunicationRequest())) {
-    tgt.addCommunicationRequest(Reference40_N.convertReference(t));
+    tgt.addCommunicationRequest(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getInsurance())) {
-    tgt.addInsurance(convertInsuranceComponent(t));
+    tgt.addInsurance(convertInsuranceComponent$1(t));
   }
   for (let t of $J.iter(src.getError())) {
-    tgt.addError(convertErrorComponent(t));
+    tgt.addError(convertErrorComponent$1(t));
   }
   return tgt;
 }
@@ -122,85 +122,85 @@ function convertClaimResponse$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "traceNumber", "decision", "event", "encounter", "diagnosisRelatedGroup");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "statusReason", "supportingInfo");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertClaimResponseStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertClaimResponseStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   if (src.hasSubType()) {
-    tgt.setSubType(CodeableConcept40_N.convertCodeableConcept(src.getSubType()));
+    tgt.setSubType(CodeableConcept40_N.convertCodeableConcept$2(src.getSubType()));
   }
   if (src.hasUse()) {
-    tgt.setUseElement(CrossVersionElements40_N.toR4Code(src.getUseElement(), convertUse(src.getUseElement()), src.fhirType(), "use"));
+    tgt.setUseElement(CrossVersionElements40_N.toR4Code(src.getUseElement(), convertUse$2(src.getUseElement()), src.fhirType(), "use"));
   }
   if (src.hasSubject()) {
-    tgt.setPatient(Reference40_N.convertReference(src.getSubject()));
+    tgt.setPatient(Reference40_N.convertReference$2(src.getSubject()));
   }
   if (src.hasCreated()) {
-    tgt.setCreatedElement(DateTime40_N.convertDateTime(src.getCreatedElement()));
+    tgt.setCreatedElement(DateTime40_N.convertDateTime$2(src.getCreatedElement()));
   }
   if (src.hasInsurer()) {
-    tgt.setInsurer(Reference40_N.convertReference(src.getInsurer()));
+    tgt.setInsurer(Reference40_N.convertReference$2(src.getInsurer()));
   }
   if (src.hasRequestor()) {
-    tgt.setRequestor(Reference40_N.convertReference(src.getRequestor()));
+    tgt.setRequestor(Reference40_N.convertReference$2(src.getRequestor()));
   }
   if (src.hasRequest()) {
-    tgt.setRequest(Reference40_N.convertReference(src.getRequest()));
+    tgt.setRequest(Reference40_N.convertReference$2(src.getRequest()));
   }
   if (src.hasOutcome()) {
-    tgt.setOutcomeElement(CrossVersionElements40_N.toR4Code(src.getOutcomeElement(), convertRemittanceOutcome(src.getOutcomeElement()), src.fhirType(), "outcome"));
+    tgt.setOutcomeElement(CrossVersionElements40_N.toR4Code(src.getOutcomeElement(), convertRemittanceOutcome$2(src.getOutcomeElement()), src.fhirType(), "outcome"));
   }
   if (src.hasDisposition()) {
-    tgt.setDispositionElement(String40_N.convertString(src.getDispositionElement()));
+    tgt.setDispositionElement(String40_N.convertString$2(src.getDispositionElement()));
   }
   if (src.hasPreAuthRef()) {
-    tgt.setPreAuthRefElement(String40_N.convertString(src.getPreAuthRefElement()));
+    tgt.setPreAuthRefElement(String40_N.convertString$2(src.getPreAuthRefElement()));
   }
   if (src.hasPreAuthPeriod()) {
-    tgt.setPreAuthPeriod(Period40_N.convertPeriod(src.getPreAuthPeriod()));
+    tgt.setPreAuthPeriod(Period40_N.convertPeriod$2(src.getPreAuthPeriod()));
   }
   if (src.hasPayeeType()) {
-    tgt.setPayeeType(CodeableConcept40_N.convertCodeableConcept(src.getPayeeType()));
+    tgt.setPayeeType(CodeableConcept40_N.convertCodeableConcept$2(src.getPayeeType()));
   }
   for (let t of $J.iter(src.getItemList())) {
-    tgt.addItem(convertItemComponent(t));
+    tgt.addItem(convertItemComponent$2(t));
   }
   for (let t of $J.iter(src.getAddItemList())) {
-    tgt.addAddItem(convertAddedItemComponent(t));
+    tgt.addAddItem(convertAddedItemComponent$2(t));
   }
   for (let t of $J.iter(src.getAdjudicationList())) {
-    tgt.addAdjudication(convertAdjudicationComponent(t));
+    tgt.addAdjudication(convertAdjudicationComponent$2(t));
   }
   for (let t of $J.iter(src.getTotalList())) {
-    tgt.addTotal(convertTotalComponent(t));
+    tgt.addTotal(convertTotalComponent$2(t));
   }
   if (src.hasPayment()) {
-    tgt.setPayment(convertPaymentComponent(src.getPayment()));
+    tgt.setPayment(convertPaymentComponent$2(src.getPayment()));
   }
   if (src.hasFundsReserve()) {
-    tgt.setFundsReserve(CodeableConcept40_N.convertCodeableConcept(src.getFundsReserve()));
+    tgt.setFundsReserve(CodeableConcept40_N.convertCodeableConcept$2(src.getFundsReserve()));
   }
   if (src.hasFormCode()) {
-    tgt.setFormCode(CodeableConcept40_N.convertCodeableConcept(src.getFormCode()));
+    tgt.setFormCode(CodeableConcept40_N.convertCodeableConcept$2(src.getFormCode()));
   }
   if (src.hasForm()) {
-    tgt.setForm(Attachment40_N.convertAttachment(src.getForm()));
+    tgt.setForm(Attachment40_N.convertAttachment$2(src.getForm()));
   }
   for (let t of $J.iter(src.getProcessNoteList())) {
-    tgt.addProcessNote(convertNoteComponent(t));
+    tgt.addProcessNote(convertNoteComponent$2(t));
   }
   for (let t of $J.iter(src.getCommunicationRequestList())) {
-    tgt.addCommunicationRequest(Reference40_N.convertReference(t));
+    tgt.addCommunicationRequest(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getInsuranceList())) {
-    tgt.addInsurance(convertInsuranceComponent(t));
+    tgt.addInsurance(convertInsuranceComponent$2(t));
   }
   for (let t of $J.iter(src.getErrorList())) {
-    tgt.addError(convertErrorComponent(t));
+    tgt.addError(convertErrorComponent$2(t));
   }
   return tgt;
 }
@@ -424,16 +424,16 @@ function convertItemComponent$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "traceNumber", "reviewOutcome");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "informationSequence");
   if (src.hasItemSequence()) {
-    tgt.setItemSequenceElement(PositiveInt40_N.convertPositiveInt(src.getItemSequenceElement()));
+    tgt.setItemSequenceElement(PositiveInt40_N.convertPositiveInt$1(src.getItemSequenceElement()));
   }
   for (let t of $J.iter(src.getNoteNumber())) {
-    $J.m(tgt.getNoteNumberList(), "add", PositiveInt40_N.convertPositiveInt(t));
+    $J.m(tgt.getNoteNumberList(), "add", PositiveInt40_N.convertPositiveInt$1(t));
   }
   for (let t of $J.iter(src.getAdjudication())) {
-    tgt.addAdjudication(convertAdjudicationComponent(t));
+    tgt.addAdjudication(convertAdjudicationComponent$1(t));
   }
   for (let t of $J.iter(src.getDetail())) {
-    tgt.addDetail(convertItemDetailComponent(t));
+    tgt.addDetail(convertItemDetailComponent$1(t));
   }
   return tgt;
 }
@@ -447,16 +447,16 @@ function convertItemComponent$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "traceNumber", "reviewOutcome");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "informationSequence");
   if (src.hasItemSequence()) {
-    tgt.setItemSequenceElement(PositiveInt40_N.convertPositiveInt(src.getItemSequenceElement()));
+    tgt.setItemSequenceElement(PositiveInt40_N.convertPositiveInt$2(src.getItemSequenceElement()));
   }
   for (let t of $J.iter(src.getNoteNumberList())) {
-    $J.m(tgt.getNoteNumber(), "add", PositiveInt40_N.convertPositiveInt(t));
+    $J.m(tgt.getNoteNumber(), "add", PositiveInt40_N.convertPositiveInt$2(t));
   }
   for (let t of $J.iter(src.getAdjudicationList())) {
-    tgt.addAdjudication(convertAdjudicationComponent(t));
+    tgt.addAdjudication(convertAdjudicationComponent$2(t));
   }
   for (let t of $J.iter(src.getDetailList())) {
-    tgt.addDetail(convertItemDetailComponent(t));
+    tgt.addDetail(convertItemDetailComponent$2(t));
   }
   return tgt;
 }
@@ -478,13 +478,13 @@ function convertAdjudicationComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("ClaimResponse.item.adjudication", "5.0", [], CrossVersionElements40_N.urls("ClaimResponse.item.adjudication", "6.0", ["decisionDate"])));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "decisionDate");
   if (src.hasCategory()) {
-    tgt.setCategory(CodeableConcept40_N.convertCodeableConcept(src.getCategory()));
+    tgt.setCategory(CodeableConcept40_N.convertCodeableConcept$1(src.getCategory()));
   }
   if (src.hasReason()) {
-    tgt.setReason(CodeableConcept40_N.convertCodeableConcept(src.getReason()));
+    tgt.setReason(CodeableConcept40_N.convertCodeableConcept$1(src.getReason()));
   }
   if (src.hasAmount()) {
-    tgt.setAmount(Money40_N.convertMoney(src.getAmount()));
+    tgt.setAmount(Money40_N.convertMoney$1(src.getAmount()));
   }
   if (src.hasValue()) {
     tgt.setQuantity(Decimal40_N.convertDecimalToQuantity(src.getValueElement(), "http://hl7.org/fhir/5.0/StructureDefinition/extension-ClaimResponse.item.adjudication.quantity"));
@@ -500,13 +500,13 @@ function convertAdjudicationComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "decisionDate");
   if (src.hasCategory()) {
-    tgt.setCategory(CodeableConcept40_N.convertCodeableConcept(src.getCategory()));
+    tgt.setCategory(CodeableConcept40_N.convertCodeableConcept$2(src.getCategory()));
   }
   if (src.hasReason()) {
-    tgt.setReason(CodeableConcept40_N.convertCodeableConcept(src.getReason()));
+    tgt.setReason(CodeableConcept40_N.convertCodeableConcept$2(src.getReason()));
   }
   if (src.hasAmount()) {
-    tgt.setAmount(Money40_N.convertMoney(src.getAmount()));
+    tgt.setAmount(Money40_N.convertMoney$2(src.getAmount()));
   }
   if (src.hasQuantity()) {
     tgt.setValueElement(Decimal40_N.convertQuantityToDecimal(src.getQuantity(), "http://hl7.org/fhir/5.0/StructureDefinition/extension-ClaimResponse.item.adjudication.quantity"));
@@ -531,16 +531,16 @@ function convertItemDetailComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("ClaimResponse.item.detail", "5.0", ["traceNumber", "reviewOutcome"], CrossVersionElements40_N.urls("ClaimResponse.item.detail", "6.0", [])));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "traceNumber", "reviewOutcome");
   if (src.hasDetailSequence()) {
-    tgt.setDetailSequenceElement(PositiveInt40_N.convertPositiveInt(src.getDetailSequenceElement()));
+    tgt.setDetailSequenceElement(PositiveInt40_N.convertPositiveInt$1(src.getDetailSequenceElement()));
   }
   for (let t of $J.iter(src.getNoteNumber())) {
-    $J.m(tgt.getNoteNumberList(), "add", PositiveInt40_N.convertPositiveInt(t));
+    $J.m(tgt.getNoteNumberList(), "add", PositiveInt40_N.convertPositiveInt$1(t));
   }
   for (let t of $J.iter(src.getAdjudication())) {
-    tgt.addAdjudication(convertAdjudicationComponent(t));
+    tgt.addAdjudication(convertAdjudicationComponent$1(t));
   }
   for (let t of $J.iter(src.getSubDetail())) {
-    tgt.addSubDetail(convertSubDetailComponent(t));
+    tgt.addSubDetail(convertSubDetailComponent$1(t));
   }
   return tgt;
 }
@@ -553,16 +553,16 @@ function convertItemDetailComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "traceNumber", "reviewOutcome");
   if (src.hasDetailSequence()) {
-    tgt.setDetailSequenceElement(PositiveInt40_N.convertPositiveInt(src.getDetailSequenceElement()));
+    tgt.setDetailSequenceElement(PositiveInt40_N.convertPositiveInt$2(src.getDetailSequenceElement()));
   }
   for (let t of $J.iter(src.getNoteNumberList())) {
-    $J.m(tgt.getNoteNumber(), "add", PositiveInt40_N.convertPositiveInt(t));
+    $J.m(tgt.getNoteNumber(), "add", PositiveInt40_N.convertPositiveInt$2(t));
   }
   for (let t of $J.iter(src.getAdjudicationList())) {
-    tgt.addAdjudication(convertAdjudicationComponent(t));
+    tgt.addAdjudication(convertAdjudicationComponent$2(t));
   }
   for (let t of $J.iter(src.getSubDetailList())) {
-    tgt.addSubDetail(convertSubDetailComponent(t));
+    tgt.addSubDetail(convertSubDetailComponent$2(t));
   }
   return tgt;
 }
@@ -584,13 +584,13 @@ function convertSubDetailComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("ClaimResponse.item.detail.subDetail", "5.0", ["traceNumber", "reviewOutcome"], CrossVersionElements40_N.urls("ClaimResponse.item.detail.subDetail", "6.0", [])));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "traceNumber", "reviewOutcome");
   if (src.hasSubDetailSequence()) {
-    tgt.setSubDetailSequenceElement(PositiveInt40_N.convertPositiveInt(src.getSubDetailSequenceElement()));
+    tgt.setSubDetailSequenceElement(PositiveInt40_N.convertPositiveInt$1(src.getSubDetailSequenceElement()));
   }
   for (let t of $J.iter(src.getNoteNumber())) {
-    $J.m(tgt.getNoteNumberList(), "add", PositiveInt40_N.convertPositiveInt(t));
+    $J.m(tgt.getNoteNumberList(), "add", PositiveInt40_N.convertPositiveInt$1(t));
   }
   for (let t of $J.iter(src.getAdjudication())) {
-    tgt.addAdjudication(convertAdjudicationComponent(t));
+    tgt.addAdjudication(convertAdjudicationComponent$1(t));
   }
   return tgt;
 }
@@ -603,13 +603,13 @@ function convertSubDetailComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "traceNumber", "reviewOutcome");
   if (src.hasSubDetailSequence()) {
-    tgt.setSubDetailSequenceElement(PositiveInt40_N.convertPositiveInt(src.getSubDetailSequenceElement()));
+    tgt.setSubDetailSequenceElement(PositiveInt40_N.convertPositiveInt$2(src.getSubDetailSequenceElement()));
   }
   for (let t of $J.iter(src.getNoteNumberList())) {
-    $J.m(tgt.getNoteNumber(), "add", PositiveInt40_N.convertPositiveInt(t));
+    $J.m(tgt.getNoteNumber(), "add", PositiveInt40_N.convertPositiveInt$2(t));
   }
   for (let t of $J.iter(src.getAdjudicationList())) {
-    tgt.addAdjudication(convertAdjudicationComponent(t));
+    tgt.addAdjudication(convertAdjudicationComponent$2(t));
   }
   return tgt;
 }
@@ -632,55 +632,55 @@ function convertAddedItemComponent$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "traceNumber", "revenue", "productOrServiceEnd", "request", "tax", "reviewOutcome");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "subject", "informationSequence", "category");
   for (let t of $J.iter(src.getItemSequence())) {
-    $J.m(tgt.getItemSequenceList(), "add", PositiveInt40_N.convertPositiveInt(t));
+    $J.m(tgt.getItemSequenceList(), "add", PositiveInt40_N.convertPositiveInt$1(t));
   }
   for (let t of $J.iter(src.getDetailSequence())) {
-    $J.m(tgt.getDetailSequenceList(), "add", PositiveInt40_N.convertPositiveInt(t));
+    $J.m(tgt.getDetailSequenceList(), "add", PositiveInt40_N.convertPositiveInt$1(t));
   }
   for (let t of $J.iter(src.getSubdetailSequence())) {
-    $J.m(tgt.getSubdetailSequenceList(), "add", PositiveInt40_N.convertPositiveInt(t));
+    $J.m(tgt.getSubdetailSequenceList(), "add", PositiveInt40_N.convertPositiveInt$1(t));
   }
   for (let t of $J.iter(src.getProvider())) {
-    tgt.addProvider(Reference40_N.convertReference(t));
+    tgt.addProvider(Reference40_N.convertReference$1(t));
   }
   if (src.hasProductOrService()) {
-    tgt.setProductOrService(CodeableConcept40_N.convertCodeableConcept(src.getProductOrService()));
+    tgt.setProductOrService(CodeableConcept40_N.convertCodeableConcept$1(src.getProductOrService()));
   }
   for (let t of $J.iter(src.getModifier())) {
-    tgt.addModifier(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addModifier(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   for (let t of $J.iter(src.getProgramCode())) {
-    tgt.addProgramCode(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addProgramCode(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "serviced", tgt, tgt.getExtension());
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "location", tgt, tgt.getExtension());
   if (src.hasQuantity()) {
-    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity(src.getQuantity()));
+    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity$1(src.getQuantity()));
   }
   if (src.hasUnitPrice()) {
-    tgt.setUnitPrice(Money40_N.convertMoney(src.getUnitPrice()));
+    tgt.setUnitPrice(Money40_N.convertMoney$1(src.getUnitPrice()));
   }
   if (src.hasFactor()) {
-    tgt.setFactorElement(Decimal40_N.convertDecimal(src.getFactorElement()));
+    tgt.setFactorElement(Decimal40_N.convertDecimal$1(src.getFactorElement()));
   }
   if (src.hasNet()) {
-    tgt.setNet(Money40_N.convertMoney(src.getNet()));
+    tgt.setNet(Money40_N.convertMoney$1(src.getNet()));
   }
   if (src.hasBodySite()) {
     tgt.getBodySiteFirstRep().addSite(CodeableConcept40_N.convertCodeableConceptToCodeableReference(src.getBodySite()));
   }
   for (let t of $J.iter(src.getSubSite())) {
-    tgt.getBodySiteFirstRep().addSubSite(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.getBodySiteFirstRep().addSubSite(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "ClaimResponse.addItem", "5.0", "bodySite");
   for (let t of $J.iter(src.getNoteNumber())) {
-    $J.m(tgt.getNoteNumberList(), "add", PositiveInt40_N.convertPositiveInt(t));
+    $J.m(tgt.getNoteNumberList(), "add", PositiveInt40_N.convertPositiveInt$1(t));
   }
   for (let t of $J.iter(src.getAdjudication())) {
-    tgt.addAdjudication(convertAdjudicationComponent(t));
+    tgt.addAdjudication(convertAdjudicationComponent$1(t));
   }
   for (let t of $J.iter(src.getDetail())) {
-    tgt.addDetail(convertAddedItemDetailComponent(t));
+    tgt.addDetail(convertAddedItemDetailComponent$1(t));
   }
   return tgt;
 }
@@ -694,58 +694,58 @@ function convertAddedItemComponent$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "traceNumber", "revenue", "productOrServiceEnd", "request", "tax", "reviewOutcome");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "subject", "informationSequence", "category");
   for (let t of $J.iter(src.getItemSequenceList())) {
-    $J.m(tgt.getItemSequence(), "add", PositiveInt40_N.convertPositiveInt(t));
+    $J.m(tgt.getItemSequence(), "add", PositiveInt40_N.convertPositiveInt$2(t));
   }
   for (let t of $J.iter(src.getDetailSequenceList())) {
-    $J.m(tgt.getDetailSequence(), "add", PositiveInt40_N.convertPositiveInt(t));
+    $J.m(tgt.getDetailSequence(), "add", PositiveInt40_N.convertPositiveInt$2(t));
   }
   for (let t of $J.iter(src.getSubdetailSequenceList())) {
-    $J.m(tgt.getSubdetailSequence(), "add", PositiveInt40_N.convertPositiveInt(t));
+    $J.m(tgt.getSubdetailSequence(), "add", PositiveInt40_N.convertPositiveInt$2(t));
   }
   for (let t of $J.iter(src.getProviderList())) {
-    tgt.addProvider(Reference40_N.convertReference(t));
+    tgt.addProvider(Reference40_N.convertReference$2(t));
   }
   if (src.hasProductOrService()) {
-    tgt.setProductOrService(CodeableConcept40_N.convertCodeableConcept(src.getProductOrService()));
+    tgt.setProductOrService(CodeableConcept40_N.convertCodeableConcept$2(src.getProductOrService()));
   }
   for (let t of $J.iter(src.getModifierList())) {
-    tgt.addModifier(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addModifier(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   for (let t of $J.iter(src.getProgramCodeList())) {
-    tgt.addProgramCode(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addProgramCode(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "serviced", tgt, tgt.getExtension());
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "location", tgt, tgt.getExtension());
   if (src.hasQuantity()) {
-    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity(src.getQuantity()));
+    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity$2(src.getQuantity()));
   }
   if (src.hasUnitPrice()) {
-    tgt.setUnitPrice(Money40_N.convertMoney(src.getUnitPrice()));
+    tgt.setUnitPrice(Money40_N.convertMoney$2(src.getUnitPrice()));
   }
   if (src.hasFactor()) {
-    tgt.setFactorElement(Decimal40_N.convertDecimal(src.getFactorElement()));
+    tgt.setFactorElement(Decimal40_N.convertDecimal$2(src.getFactorElement()));
   }
   if (src.hasNet()) {
-    tgt.setNet(Money40_N.convertMoney(src.getNet()));
+    tgt.setNet(Money40_N.convertMoney$2(src.getNet()));
   }
   if ((((($J.m(src.getBodySiteList(), "size") === 1) && ($J.m(src.getBodySiteFirstRep().getSiteList(), "size") <= 1)) && !src.getBodySiteFirstRep().hasId()) && !src.getBodySiteFirstRep().hasExtension()) && !src.getBodySiteFirstRep().hasModifierExtension()) {
     if (src.getBodySiteFirstRep().hasSite()) {
       tgt.setBodySite(CodeableConcept40_N.convertCodeableReferenceToCodeableConcept(src.getBodySiteFirstRep().getSiteFirstRep()));
     }
     for (let t of $J.iter(src.getBodySiteFirstRep().getSubSiteList())) {
-      tgt.addSubSite(CodeableConcept40_N.convertCodeableConcept(t));
+      tgt.addSubSite(CodeableConcept40_N.convertCodeableConcept$2(t));
     }
   } else {
     CrossVersionElements40_N.elementsToExtensionsForPath(src, "ClaimResponse.addItem", tgt.getExtension(), "5.0", "bodySite");
   }
   for (let t of $J.iter(src.getNoteNumberList())) {
-    $J.m(tgt.getNoteNumber(), "add", PositiveInt40_N.convertPositiveInt(t));
+    $J.m(tgt.getNoteNumber(), "add", PositiveInt40_N.convertPositiveInt$2(t));
   }
   for (let t of $J.iter(src.getAdjudicationList())) {
-    tgt.addAdjudication(convertAdjudicationComponent(t));
+    tgt.addAdjudication(convertAdjudicationComponent$2(t));
   }
   for (let t of $J.iter(src.getDetailList())) {
-    tgt.addDetail(convertAddedItemDetailComponent(t));
+    tgt.addDetail(convertAddedItemDetailComponent$2(t));
   }
   return tgt;
 }
@@ -767,31 +767,31 @@ function convertAddedItemDetailComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("ClaimResponse.addItem.detail", "5.0", ["traceNumber", "revenue", "productOrServiceEnd", "tax", "reviewOutcome"], CrossVersionElements40_N.urls("ClaimResponse.addItem.detail", "6.0", [])));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "traceNumber", "revenue", "productOrServiceEnd", "tax", "reviewOutcome");
   if (src.hasProductOrService()) {
-    tgt.setProductOrService(CodeableConcept40_N.convertCodeableConcept(src.getProductOrService()));
+    tgt.setProductOrService(CodeableConcept40_N.convertCodeableConcept$1(src.getProductOrService()));
   }
   for (let t of $J.iter(src.getModifier())) {
-    tgt.addModifier(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addModifier(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasQuantity()) {
-    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity(src.getQuantity()));
+    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity$1(src.getQuantity()));
   }
   if (src.hasUnitPrice()) {
-    tgt.setUnitPrice(Money40_N.convertMoney(src.getUnitPrice()));
+    tgt.setUnitPrice(Money40_N.convertMoney$1(src.getUnitPrice()));
   }
   if (src.hasFactor()) {
-    tgt.setFactorElement(Decimal40_N.convertDecimal(src.getFactorElement()));
+    tgt.setFactorElement(Decimal40_N.convertDecimal$1(src.getFactorElement()));
   }
   if (src.hasNet()) {
-    tgt.setNet(Money40_N.convertMoney(src.getNet()));
+    tgt.setNet(Money40_N.convertMoney$1(src.getNet()));
   }
   for (let t of $J.iter(src.getNoteNumber())) {
-    $J.m(tgt.getNoteNumberList(), "add", PositiveInt40_N.convertPositiveInt(t));
+    $J.m(tgt.getNoteNumberList(), "add", PositiveInt40_N.convertPositiveInt$1(t));
   }
   for (let t of $J.iter(src.getAdjudication())) {
-    tgt.addAdjudication(convertAdjudicationComponent(t));
+    tgt.addAdjudication(convertAdjudicationComponent$1(t));
   }
   for (let t of $J.iter(src.getSubDetail())) {
-    tgt.addSubDetail(convertAddedItemSubDetailComponent(t));
+    tgt.addSubDetail(convertAddedItemSubDetailComponent$1(t));
   }
   return tgt;
 }
@@ -804,31 +804,31 @@ function convertAddedItemDetailComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "traceNumber", "revenue", "productOrServiceEnd", "tax", "reviewOutcome");
   if (src.hasProductOrService()) {
-    tgt.setProductOrService(CodeableConcept40_N.convertCodeableConcept(src.getProductOrService()));
+    tgt.setProductOrService(CodeableConcept40_N.convertCodeableConcept$2(src.getProductOrService()));
   }
   for (let t of $J.iter(src.getModifierList())) {
-    tgt.addModifier(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addModifier(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasQuantity()) {
-    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity(src.getQuantity()));
+    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity$2(src.getQuantity()));
   }
   if (src.hasUnitPrice()) {
-    tgt.setUnitPrice(Money40_N.convertMoney(src.getUnitPrice()));
+    tgt.setUnitPrice(Money40_N.convertMoney$2(src.getUnitPrice()));
   }
   if (src.hasFactor()) {
-    tgt.setFactorElement(Decimal40_N.convertDecimal(src.getFactorElement()));
+    tgt.setFactorElement(Decimal40_N.convertDecimal$2(src.getFactorElement()));
   }
   if (src.hasNet()) {
-    tgt.setNet(Money40_N.convertMoney(src.getNet()));
+    tgt.setNet(Money40_N.convertMoney$2(src.getNet()));
   }
   for (let t of $J.iter(src.getNoteNumberList())) {
-    $J.m(tgt.getNoteNumber(), "add", PositiveInt40_N.convertPositiveInt(t));
+    $J.m(tgt.getNoteNumber(), "add", PositiveInt40_N.convertPositiveInt$2(t));
   }
   for (let t of $J.iter(src.getAdjudicationList())) {
-    tgt.addAdjudication(convertAdjudicationComponent(t));
+    tgt.addAdjudication(convertAdjudicationComponent$2(t));
   }
   for (let t of $J.iter(src.getSubDetailList())) {
-    tgt.addSubDetail(convertAddedItemSubDetailComponent(t));
+    tgt.addSubDetail(convertAddedItemSubDetailComponent$2(t));
   }
   return tgt;
 }
@@ -850,28 +850,28 @@ function convertAddedItemSubDetailComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("ClaimResponse.addItem.detail.subDetail", "5.0", ["traceNumber", "revenue", "productOrServiceEnd", "tax", "reviewOutcome"], CrossVersionElements40_N.urls("ClaimResponse.addItem.detail.subDetail", "6.0", [])));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "traceNumber", "revenue", "productOrServiceEnd", "tax", "reviewOutcome");
   if (src.hasProductOrService()) {
-    tgt.setProductOrService(CodeableConcept40_N.convertCodeableConcept(src.getProductOrService()));
+    tgt.setProductOrService(CodeableConcept40_N.convertCodeableConcept$1(src.getProductOrService()));
   }
   for (let t of $J.iter(src.getModifier())) {
-    tgt.addModifier(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addModifier(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasQuantity()) {
-    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity(src.getQuantity()));
+    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity$1(src.getQuantity()));
   }
   if (src.hasUnitPrice()) {
-    tgt.setUnitPrice(Money40_N.convertMoney(src.getUnitPrice()));
+    tgt.setUnitPrice(Money40_N.convertMoney$1(src.getUnitPrice()));
   }
   if (src.hasFactor()) {
-    tgt.setFactorElement(Decimal40_N.convertDecimal(src.getFactorElement()));
+    tgt.setFactorElement(Decimal40_N.convertDecimal$1(src.getFactorElement()));
   }
   if (src.hasNet()) {
-    tgt.setNet(Money40_N.convertMoney(src.getNet()));
+    tgt.setNet(Money40_N.convertMoney$1(src.getNet()));
   }
   for (let t of $J.iter(src.getNoteNumber())) {
-    $J.m(tgt.getNoteNumberList(), "add", PositiveInt40_N.convertPositiveInt(t));
+    $J.m(tgt.getNoteNumberList(), "add", PositiveInt40_N.convertPositiveInt$1(t));
   }
   for (let t of $J.iter(src.getAdjudication())) {
-    tgt.addAdjudication(convertAdjudicationComponent(t));
+    tgt.addAdjudication(convertAdjudicationComponent$1(t));
   }
   return tgt;
 }
@@ -884,28 +884,28 @@ function convertAddedItemSubDetailComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "traceNumber", "revenue", "productOrServiceEnd", "tax", "reviewOutcome");
   if (src.hasProductOrService()) {
-    tgt.setProductOrService(CodeableConcept40_N.convertCodeableConcept(src.getProductOrService()));
+    tgt.setProductOrService(CodeableConcept40_N.convertCodeableConcept$2(src.getProductOrService()));
   }
   for (let t of $J.iter(src.getModifierList())) {
-    tgt.addModifier(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addModifier(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasQuantity()) {
-    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity(src.getQuantity()));
+    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity$2(src.getQuantity()));
   }
   if (src.hasUnitPrice()) {
-    tgt.setUnitPrice(Money40_N.convertMoney(src.getUnitPrice()));
+    tgt.setUnitPrice(Money40_N.convertMoney$2(src.getUnitPrice()));
   }
   if (src.hasFactor()) {
-    tgt.setFactorElement(Decimal40_N.convertDecimal(src.getFactorElement()));
+    tgt.setFactorElement(Decimal40_N.convertDecimal$2(src.getFactorElement()));
   }
   if (src.hasNet()) {
-    tgt.setNet(Money40_N.convertMoney(src.getNet()));
+    tgt.setNet(Money40_N.convertMoney$2(src.getNet()));
   }
   for (let t of $J.iter(src.getNoteNumberList())) {
-    $J.m(tgt.getNoteNumber(), "add", PositiveInt40_N.convertPositiveInt(t));
+    $J.m(tgt.getNoteNumber(), "add", PositiveInt40_N.convertPositiveInt$2(t));
   }
   for (let t of $J.iter(src.getAdjudicationList())) {
-    tgt.addAdjudication(convertAdjudicationComponent(t));
+    tgt.addAdjudication(convertAdjudicationComponent$2(t));
   }
   return tgt;
 }
@@ -926,10 +926,10 @@ function convertTotalComponent$1(src) {
   let tgt = $J.create('r6', 'ClaimResponse.total');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasCategory()) {
-    tgt.setCategory(CodeableConcept40_N.convertCodeableConcept(src.getCategory()));
+    tgt.setCategory(CodeableConcept40_N.convertCodeableConcept$1(src.getCategory()));
   }
   if (src.hasAmount()) {
-    tgt.setAmount(Money40_N.convertMoney(src.getAmount()));
+    tgt.setAmount(Money40_N.convertMoney$1(src.getAmount()));
   }
   return tgt;
 }
@@ -941,10 +941,10 @@ function convertTotalComponent$2(src) {
   let tgt = $J.create('r4', 'ClaimResponse.total');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasCategory()) {
-    tgt.setCategory(CodeableConcept40_N.convertCodeableConcept(src.getCategory()));
+    tgt.setCategory(CodeableConcept40_N.convertCodeableConcept$2(src.getCategory()));
   }
   if (src.hasAmount()) {
-    tgt.setAmount(Money40_N.convertMoney(src.getAmount()));
+    tgt.setAmount(Money40_N.convertMoney$2(src.getAmount()));
   }
   return tgt;
 }
@@ -965,22 +965,22 @@ function convertPaymentComponent$1(src) {
   let tgt = $J.create('r6', 'ClaimResponse.payment');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   if (src.hasAdjustment()) {
-    tgt.setAdjustment(Money40_N.convertMoney(src.getAdjustment()));
+    tgt.setAdjustment(Money40_N.convertMoney$1(src.getAdjustment()));
   }
   if (src.hasAdjustmentReason()) {
-    tgt.setAdjustmentReason(CodeableConcept40_N.convertCodeableConcept(src.getAdjustmentReason()));
+    tgt.setAdjustmentReason(CodeableConcept40_N.convertCodeableConcept$1(src.getAdjustmentReason()));
   }
   if (src.hasDate()) {
-    tgt.setDateElement(Date40_N.convertDate(src.getDateElement()));
+    tgt.setDateElement(Date40_N.convertDate$1(src.getDateElement()));
   }
   if (src.hasAmount()) {
-    tgt.setAmount(Money40_N.convertMoney(src.getAmount()));
+    tgt.setAmount(Money40_N.convertMoney$1(src.getAmount()));
   }
   if (src.hasIdentifier()) {
-    tgt.setIdentifier(Identifier40_N.convertIdentifier(src.getIdentifier()));
+    tgt.setIdentifier(Identifier40_N.convertIdentifier$1(src.getIdentifier()));
   }
   return tgt;
 }
@@ -992,22 +992,22 @@ function convertPaymentComponent$2(src) {
   let tgt = $J.create('r4', 'ClaimResponse.payment');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   if (src.hasAdjustment()) {
-    tgt.setAdjustment(Money40_N.convertMoney(src.getAdjustment()));
+    tgt.setAdjustment(Money40_N.convertMoney$2(src.getAdjustment()));
   }
   if (src.hasAdjustmentReason()) {
-    tgt.setAdjustmentReason(CodeableConcept40_N.convertCodeableConcept(src.getAdjustmentReason()));
+    tgt.setAdjustmentReason(CodeableConcept40_N.convertCodeableConcept$2(src.getAdjustmentReason()));
   }
   if (src.hasDate()) {
-    tgt.setDateElement(Date40_N.convertDate(src.getDateElement()));
+    tgt.setDateElement(Date40_N.convertDate$2(src.getDateElement()));
   }
   if (src.hasAmount()) {
-    tgt.setAmount(Money40_N.convertMoney(src.getAmount()));
+    tgt.setAmount(Money40_N.convertMoney$2(src.getAmount()));
   }
   if (src.hasIdentifier()) {
-    tgt.setIdentifier(Identifier40_N.convertIdentifier(src.getIdentifier()));
+    tgt.setIdentifier(Identifier40_N.convertIdentifier$2(src.getIdentifier()));
   }
   return tgt;
 }
@@ -1029,7 +1029,7 @@ function convertNoteComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("ClaimResponse.processNote", "5.0", [], CrossVersionElements40_N.urls("ClaimResponse.processNote", "6.0", ["class"], CrossVersionElements40_N.url("ClaimResponse.processNote", "5.0", "type"))));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "class");
   if (src.hasNumber()) {
-    tgt.setNumberElement(PositiveInt40_N.convertPositiveInt(src.getNumberElement()));
+    tgt.setNumberElement(PositiveInt40_N.convertPositiveInt$1(src.getNumberElement()));
   }
   if (src.hasType()) {
     let kept = CodeableConcept40_N.keptCodeableConcept(src.getTypeElement(), CrossVersionElements40_N.url("ClaimResponse.processNote", "5.0", "type"));
@@ -1044,7 +1044,7 @@ function convertNoteComponent$1(src) {
     tgt.setTextElement(String40_N.convertStringToMarkdown(src.getTextElement()));
   }
   if (src.hasLanguage()) {
-    tgt.setLanguage(CodeableConcept40_N.convertCodeableConcept(src.getLanguage()));
+    tgt.setLanguage(CodeableConcept40_N.convertCodeableConcept$1(src.getLanguage()));
   }
   return tgt;
 }
@@ -1057,7 +1057,7 @@ function convertNoteComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "class");
   if (src.hasNumber()) {
-    tgt.setNumberElement(PositiveInt40_N.convertPositiveInt(src.getNumberElement()));
+    tgt.setNumberElement(PositiveInt40_N.convertPositiveInt$2(src.getNumberElement()));
   }
   if (src.hasType()) {
     let noteType = null;
@@ -1080,10 +1080,10 @@ function convertNoteComponent$2(src) {
     CodeableConcept40_N.keepCodeableConcept(src.getType(), tgt.getTypeElement(), regen, CrossVersionElements40_N.url("ClaimResponse.processNote", "5.0", "type"));
   }
   if (src.hasText()) {
-    tgt.setTextElement(String40_N.convertString(src.getTextElement()));
+    tgt.setTextElement(String40_N.convertString$2(src.getTextElement()));
   }
   if (src.hasLanguage()) {
-    tgt.setLanguage(CodeableConcept40_N.convertCodeableConcept(src.getLanguage()));
+    tgt.setLanguage(CodeableConcept40_N.convertCodeableConcept$2(src.getLanguage()));
   }
   return tgt;
 }
@@ -1104,19 +1104,19 @@ function convertInsuranceComponent$1(src) {
   let tgt = $J.create('r6', 'ClaimResponse.insurance');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasSequence()) {
-    tgt.setSequenceElement(PositiveInt40_N.convertPositiveInt(src.getSequenceElement()));
+    tgt.setSequenceElement(PositiveInt40_N.convertPositiveInt$1(src.getSequenceElement()));
   }
   if (src.hasFocal()) {
-    tgt.setFocalElement(Boolean40_N.convertBoolean(src.getFocalElement()));
+    tgt.setFocalElement(Boolean40_N.convertBoolean$1(src.getFocalElement()));
   }
   if (src.hasCoverage()) {
-    tgt.setCoverage(Reference40_N.convertReference(src.getCoverage()));
+    tgt.setCoverage(Reference40_N.convertReference$1(src.getCoverage()));
   }
   if (src.hasBusinessArrangement()) {
-    tgt.setBusinessArrangementElement(String40_N.convertString(src.getBusinessArrangementElement()));
+    tgt.setBusinessArrangementElement(String40_N.convertString$1(src.getBusinessArrangementElement()));
   }
   if (src.hasClaimResponse()) {
-    tgt.setClaimResponse(Reference40_N.convertReference(src.getClaimResponse()));
+    tgt.setClaimResponse(Reference40_N.convertReference$1(src.getClaimResponse()));
   }
   return tgt;
 }
@@ -1128,19 +1128,19 @@ function convertInsuranceComponent$2(src) {
   let tgt = $J.create('r4', 'ClaimResponse.insurance');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasSequence()) {
-    tgt.setSequenceElement(PositiveInt40_N.convertPositiveInt(src.getSequenceElement()));
+    tgt.setSequenceElement(PositiveInt40_N.convertPositiveInt$2(src.getSequenceElement()));
   }
   if (src.hasFocal()) {
-    tgt.setFocalElement(Boolean40_N.convertBoolean(src.getFocalElement()));
+    tgt.setFocalElement(Boolean40_N.convertBoolean$2(src.getFocalElement()));
   }
   if (src.hasCoverage()) {
-    tgt.setCoverage(Reference40_N.convertReference(src.getCoverage()));
+    tgt.setCoverage(Reference40_N.convertReference$2(src.getCoverage()));
   }
   if (src.hasBusinessArrangement()) {
-    tgt.setBusinessArrangementElement(String40_N.convertString(src.getBusinessArrangementElement()));
+    tgt.setBusinessArrangementElement(String40_N.convertString$2(src.getBusinessArrangementElement()));
   }
   if (src.hasClaimResponse()) {
-    tgt.setClaimResponse(Reference40_N.convertReference(src.getClaimResponse()));
+    tgt.setClaimResponse(Reference40_N.convertReference$2(src.getClaimResponse()));
   }
   return tgt;
 }
@@ -1162,16 +1162,16 @@ function convertErrorComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("ClaimResponse.error", "5.0", ["expression"], CrossVersionElements40_N.urls("ClaimResponse.error", "6.0", [])));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "expression");
   if (src.hasItemSequence()) {
-    tgt.setItemSequenceElement(PositiveInt40_N.convertPositiveInt(src.getItemSequenceElement()));
+    tgt.setItemSequenceElement(PositiveInt40_N.convertPositiveInt$1(src.getItemSequenceElement()));
   }
   if (src.hasDetailSequence()) {
-    tgt.setDetailSequenceElement(PositiveInt40_N.convertPositiveInt(src.getDetailSequenceElement()));
+    tgt.setDetailSequenceElement(PositiveInt40_N.convertPositiveInt$1(src.getDetailSequenceElement()));
   }
   if (src.hasSubDetailSequence()) {
-    tgt.setSubDetailSequenceElement(PositiveInt40_N.convertPositiveInt(src.getSubDetailSequenceElement()));
+    tgt.setSubDetailSequenceElement(PositiveInt40_N.convertPositiveInt$1(src.getSubDetailSequenceElement()));
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$1(src.getCode()));
   }
   return tgt;
 }
@@ -1184,16 +1184,16 @@ function convertErrorComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "expression");
   if (src.hasItemSequence()) {
-    tgt.setItemSequenceElement(PositiveInt40_N.convertPositiveInt(src.getItemSequenceElement()));
+    tgt.setItemSequenceElement(PositiveInt40_N.convertPositiveInt$2(src.getItemSequenceElement()));
   }
   if (src.hasDetailSequence()) {
-    tgt.setDetailSequenceElement(PositiveInt40_N.convertPositiveInt(src.getDetailSequenceElement()));
+    tgt.setDetailSequenceElement(PositiveInt40_N.convertPositiveInt$2(src.getDetailSequenceElement()));
   }
   if (src.hasSubDetailSequence()) {
-    tgt.setSubDetailSequenceElement(PositiveInt40_N.convertPositiveInt(src.getSubDetailSequenceElement()));
+    tgt.setSubDetailSequenceElement(PositiveInt40_N.convertPositiveInt$2(src.getSubDetailSequenceElement()));
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$2(src.getCode()));
   }
   return tgt;
 }
@@ -1209,19 +1209,51 @@ function convertErrorComponent(...a) {
 }
 Object.assign(module.exports, {
   convertClaimResponse,
+  convertClaimResponse$1,
+  convertClaimResponse$2,
   convertClaimResponseStatus,
+  convertClaimResponseStatus$1,
+  convertClaimResponseStatus$2,
   convertUse,
+  convertUse$1,
+  convertUse$2,
   convertRemittanceOutcome,
+  convertRemittanceOutcome$1,
+  convertRemittanceOutcome$2,
   convertItemComponent,
+  convertItemComponent$1,
+  convertItemComponent$2,
   convertAdjudicationComponent,
+  convertAdjudicationComponent$1,
+  convertAdjudicationComponent$2,
   convertItemDetailComponent,
+  convertItemDetailComponent$1,
+  convertItemDetailComponent$2,
   convertSubDetailComponent,
+  convertSubDetailComponent$1,
+  convertSubDetailComponent$2,
   convertAddedItemComponent,
+  convertAddedItemComponent$1,
+  convertAddedItemComponent$2,
   convertAddedItemDetailComponent,
+  convertAddedItemDetailComponent$1,
+  convertAddedItemDetailComponent$2,
   convertAddedItemSubDetailComponent,
+  convertAddedItemSubDetailComponent$1,
+  convertAddedItemSubDetailComponent$2,
   convertTotalComponent,
+  convertTotalComponent$1,
+  convertTotalComponent$2,
   convertPaymentComponent,
+  convertPaymentComponent$1,
+  convertPaymentComponent$2,
   convertNoteComponent,
+  convertNoteComponent$1,
+  convertNoteComponent$2,
   convertInsuranceComponent,
-  convertErrorComponent
+  convertInsuranceComponent$1,
+  convertInsuranceComponent$2,
+  convertErrorComponent,
+  convertErrorComponent$1,
+  convertErrorComponent$2
 });

@@ -15,10 +15,10 @@ function convertRatio$1(src) {
   let tgt = $J.create('r6', 'Ratio');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasNumerator()) {
-    tgt.setNumerator(Quantity40_N.convertQuantity(src.getNumerator()));
+    tgt.setNumerator(Quantity40_N.convertQuantity$1(src.getNumerator()));
   }
   if (src.hasDenominator()) {
-    tgt.setDenominator(Quantity40_N.convertQuantity(src.getDenominator()));
+    tgt.setDenominator(Quantity40_N.convertQuantity$1(src.getDenominator()));
   }
   return tgt;
 }
@@ -30,10 +30,10 @@ function convertRatio$2(src) {
   let tgt = $J.create('r4', 'Ratio');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasNumerator()) {
-    tgt.setNumerator(Quantity40_N.convertQuantity(src.getNumerator()));
+    tgt.setNumerator(Quantity40_N.convertQuantity$2(src.getNumerator()));
   }
   if (src.hasDenominator()) {
-    tgt.setDenominator(Quantity40_N.convertQuantity(src.getDenominator()));
+    tgt.setDenominator(Quantity40_N.convertQuantity$2(src.getDenominator()));
   }
   return tgt;
 }
@@ -48,5 +48,7 @@ function convertRatio(...a) {
   throw new $J.IllegalArgumentException('No overload of convertRatio for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertRatio
+  convertRatio,
+  convertRatio$1,
+  convertRatio$2
 });

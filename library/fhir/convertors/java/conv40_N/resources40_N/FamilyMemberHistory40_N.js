@@ -25,38 +25,38 @@ function convertFamilyMemberHistory$1(src) {
   CrossVersionElements40_N.r4ElementsToExtensions(src, "FamilyMemberHistory", tgt.getExtension(), "instantiatesCanonical", "instantiatesUri", "estimatedAge");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "recorder", "asserter");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertFamilyHistoryStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertFamilyHistoryStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasDataAbsentReason()) {
-    tgt.setDataAbsentReason(CodeableConcept40_N.convertCodeableConcept(src.getDataAbsentReason()));
+    tgt.setDataAbsentReason(CodeableConcept40_N.convertCodeableConcept$1(src.getDataAbsentReason()));
   }
   if (src.hasPatient()) {
-    tgt.setPatient(Reference40_N.convertReference(src.getPatient()));
+    tgt.setPatient(Reference40_N.convertReference$1(src.getPatient()));
   }
   if (src.hasDate()) {
-    tgt.setDateElement(DateTime40_N.convertDateTime(src.getDateElement()));
+    tgt.setDateElement(DateTime40_N.convertDateTime$1(src.getDateElement()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   if (src.hasRelationship()) {
-    tgt.setRelationship(CodeableConcept40_N.convertCodeableConcept(src.getRelationship()));
+    tgt.setRelationship(CodeableConcept40_N.convertCodeableConcept$1(src.getRelationship()));
   }
   if (src.hasSex()) {
-    tgt.setSex(CodeableConcept40_N.convertCodeableConcept(src.getSex()));
+    tgt.setSex(CodeableConcept40_N.convertCodeableConcept$1(src.getSex()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "born", tgt, tgt.getExtension());
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "age", tgt, tgt.getExtension());
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "deceased", tgt, tgt.getExtension());
   CodeableConcept40_N.convertReasonsToR6(src.getReasonCode(), src.getReasonReference(), tgt.getReasonList());
   for (let t of $J.iter(src.getNote())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$1(t));
   }
   for (let t of $J.iter(src.getCondition())) {
-    tgt.addCondition(convertFamilyMemberHistoryConditionComponent(t));
+    tgt.addCondition(convertFamilyMemberHistoryConditionComponent$1(t));
   }
   return tgt;
 }
@@ -71,38 +71,38 @@ function convertFamilyMemberHistory$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "procedure");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "recorder", "asserter");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertFamilyHistoryStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertFamilyHistoryStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasDataAbsentReason()) {
-    tgt.setDataAbsentReason(CodeableConcept40_N.convertCodeableConcept(src.getDataAbsentReason()));
+    tgt.setDataAbsentReason(CodeableConcept40_N.convertCodeableConcept$2(src.getDataAbsentReason()));
   }
   if (src.hasPatient()) {
-    tgt.setPatient(Reference40_N.convertReference(src.getPatient()));
+    tgt.setPatient(Reference40_N.convertReference$2(src.getPatient()));
   }
   if (src.hasDate()) {
-    tgt.setDateElement(DateTime40_N.convertDateTime(src.getDateElement()));
+    tgt.setDateElement(DateTime40_N.convertDateTime$2(src.getDateElement()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasRelationship()) {
-    tgt.setRelationship(CodeableConcept40_N.convertCodeableConcept(src.getRelationship()));
+    tgt.setRelationship(CodeableConcept40_N.convertCodeableConcept$2(src.getRelationship()));
   }
   if (src.hasSex()) {
-    tgt.setSex(CodeableConcept40_N.convertCodeableConcept(src.getSex()));
+    tgt.setSex(CodeableConcept40_N.convertCodeableConcept$2(src.getSex()));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "born", tgt, tgt.getExtension());
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "age", tgt, tgt.getExtension());
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "deceased", tgt, tgt.getExtension());
   CodeableConcept40_N.convertReasonsToR4(src.getReasonList(), tgt.getReasonCode(), tgt.getReasonReference());
   for (let t of $J.iter(src.getNoteList())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$2(t));
   }
   for (let t of $J.iter(src.getConditionList())) {
-    tgt.addCondition(convertFamilyMemberHistoryConditionComponent(t));
+    tgt.addCondition(convertFamilyMemberHistoryConditionComponent$2(t));
   }
   return tgt;
 }
@@ -192,17 +192,17 @@ function convertFamilyMemberHistoryConditionComponent$1(src) {
   let tgt = $J.create('r6', 'FamilyMemberHistory.condition');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$1(src.getCode()));
   }
   if (src.hasOutcome()) {
-    tgt.setOutcome(CodeableConcept40_N.convertCodeableConcept(src.getOutcome()));
+    tgt.setOutcome(CodeableConcept40_N.convertCodeableConcept$1(src.getOutcome()));
   }
   if (src.hasContributedToDeath()) {
-    tgt.setContributedToDeathElement(Boolean40_N.convertBoolean(src.getContributedToDeathElement()));
+    tgt.setContributedToDeathElement(Boolean40_N.convertBoolean$1(src.getContributedToDeathElement()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "onset", tgt, tgt.getExtension());
   for (let t of $J.iter(src.getNote())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$1(t));
   }
   return tgt;
 }
@@ -214,17 +214,17 @@ function convertFamilyMemberHistoryConditionComponent$2(src) {
   let tgt = $J.create('r4', 'FamilyMemberHistory.condition');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$2(src.getCode()));
   }
   if (src.hasOutcome()) {
-    tgt.setOutcome(CodeableConcept40_N.convertCodeableConcept(src.getOutcome()));
+    tgt.setOutcome(CodeableConcept40_N.convertCodeableConcept$2(src.getOutcome()));
   }
   if (src.hasContributedToDeath()) {
-    tgt.setContributedToDeathElement(Boolean40_N.convertBoolean(src.getContributedToDeathElement()));
+    tgt.setContributedToDeathElement(Boolean40_N.convertBoolean$2(src.getContributedToDeathElement()));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "onset", tgt, tgt.getExtension());
   for (let t of $J.iter(src.getNoteList())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$2(t));
   }
   return tgt;
 }
@@ -240,6 +240,12 @@ function convertFamilyMemberHistoryConditionComponent(...a) {
 }
 Object.assign(module.exports, {
   convertFamilyMemberHistory,
+  convertFamilyMemberHistory$1,
+  convertFamilyMemberHistory$2,
   convertFamilyHistoryStatus,
-  convertFamilyMemberHistoryConditionComponent
+  convertFamilyHistoryStatus$1,
+  convertFamilyHistoryStatus$2,
+  convertFamilyMemberHistoryConditionComponent,
+  convertFamilyMemberHistoryConditionComponent$1,
+  convertFamilyMemberHistoryConditionComponent$2
 });

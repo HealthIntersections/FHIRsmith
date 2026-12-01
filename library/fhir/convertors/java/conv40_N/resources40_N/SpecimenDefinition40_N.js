@@ -23,23 +23,23 @@ function convertSpecimenDefinition$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "url", "version", "versionAlgorithm", "name", "title", "derivedFromCanonical", "derivedFromUri", "status", "experimental", "date", "publisher", "contact", "description", "useContext", "jurisdiction", "purpose", "copyright", "copyrightLabel", "approvalDate", "lastReviewDate", "effectivePeriod");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "subjectReference");
   if (src.hasIdentifier()) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(src.getIdentifier()));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(src.getIdentifier()));
   }
   CrossVersionElements40_N.extraValuesToR6(src.getExtension(), tgt, "identifier", tgt.getExtension());
   if (src.hasTypeCollected()) {
-    tgt.setTypeCollected(CodeableConcept40_N.convertCodeableConcept(src.getTypeCollected()));
+    tgt.setTypeCollected(CodeableConcept40_N.convertCodeableConcept$1(src.getTypeCollected()));
   }
   for (let t of $J.iter(src.getPatientPreparation())) {
-    tgt.addPatientPreparation(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addPatientPreparation(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasTimeAspect()) {
-    tgt.setTimeAspectElement(String40_N.convertString(src.getTimeAspectElement()));
+    tgt.setTimeAspectElement(String40_N.convertString$1(src.getTimeAspectElement()));
   }
   for (let t of $J.iter(src.getCollection())) {
-    tgt.addCollection(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addCollection(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   for (let t of $J.iter(src.getTypeTested())) {
-    tgt.addTypeTested(convertSpecimenDefinitionTypeTestedComponent(t));
+    tgt.addTypeTested(convertSpecimenDefinitionTypeTestedComponent$1(t));
   }
   return tgt;
 }
@@ -53,23 +53,23 @@ function convertSpecimenDefinition$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "url", "version", "versionAlgorithm", "name", "title", "derivedFromCanonical", "derivedFromUri", "status", "experimental", "date", "publisher", "contact", "description", "useContext", "jurisdiction", "purpose", "copyright", "copyrightLabel", "approvalDate", "lastReviewDate", "effectivePeriod");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "subjectReference");
   if (src.hasIdentifier()) {
-    tgt.setIdentifier(Identifier40_N.convertIdentifier(src.getIdentifierFirstRep()));
+    tgt.setIdentifier(Identifier40_N.convertIdentifier$2(src.getIdentifierFirstRep()));
   }
   CrossVersionElements40_N.extraValuesToR4(src, "identifier", tgt.getExtension());
   if (src.hasTypeCollected()) {
-    tgt.setTypeCollected(CodeableConcept40_N.convertCodeableConcept(src.getTypeCollected()));
+    tgt.setTypeCollected(CodeableConcept40_N.convertCodeableConcept$2(src.getTypeCollected()));
   }
   for (let t of $J.iter(src.getPatientPreparationList())) {
-    tgt.addPatientPreparation(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addPatientPreparation(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasTimeAspect()) {
-    tgt.setTimeAspectElement(String40_N.convertString(src.getTimeAspectElement()));
+    tgt.setTimeAspectElement(String40_N.convertString$2(src.getTimeAspectElement()));
   }
   for (let t of $J.iter(src.getCollectionList())) {
-    tgt.addCollection(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addCollection(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   for (let t of $J.iter(src.getTypeTestedList())) {
-    tgt.addTypeTested(convertSpecimenDefinitionTypeTestedComponent(t));
+    tgt.addTypeTested(convertSpecimenDefinitionTypeTestedComponent$2(t));
   }
   return tgt;
 }
@@ -91,28 +91,28 @@ function convertSpecimenDefinitionTypeTestedComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("SpecimenDefinition.typeTested", "5.0", ["singleUse", "testingDestination"], CrossVersionElements40_N.urls("SpecimenDefinition.typeTested", "6.0", [])));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "singleUse", "testingDestination");
   if (src.hasIsDerived()) {
-    tgt.setIsDerivedElement(Boolean40_N.convertBoolean(src.getIsDerivedElement()));
+    tgt.setIsDerivedElement(Boolean40_N.convertBoolean$1(src.getIsDerivedElement()));
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   if (src.hasPreference()) {
-    tgt.setPreferenceElement(CrossVersionElements40_N.toR6Code(src.getPreferenceElement(), convertSpecimenContainedPreference(src.getPreferenceElement()), src.fhirType(), "preference"));
+    tgt.setPreferenceElement(CrossVersionElements40_N.toR6Code(src.getPreferenceElement(), convertSpecimenContainedPreference$1(src.getPreferenceElement()), src.fhirType(), "preference"));
   }
   if (src.hasContainer()) {
-    tgt.setContainer(convertSpecimenDefinitionTypeTestedContainerComponent(src.getContainer()));
+    tgt.setContainer(convertSpecimenDefinitionTypeTestedContainerComponent$1(src.getContainer()));
   }
   if (src.hasRequirement()) {
     tgt.setRequirementElement(String40_N.convertStringToMarkdown(src.getRequirementElement()));
   }
   if (src.hasRetentionTime()) {
-    tgt.setRetentionTime(Duration40_N.convertDuration(src.getRetentionTime()));
+    tgt.setRetentionTime(Duration40_N.convertDuration$1(src.getRetentionTime()));
   }
   for (let t of $J.iter(src.getRejectionCriterion())) {
-    tgt.addRejectionCriterion(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addRejectionCriterion(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   for (let t of $J.iter(src.getHandling())) {
-    tgt.addHandling(convertSpecimenDefinitionTypeTestedHandlingComponent(t));
+    tgt.addHandling(convertSpecimenDefinitionTypeTestedHandlingComponent$1(t));
   }
   return tgt;
 }
@@ -125,28 +125,28 @@ function convertSpecimenDefinitionTypeTestedComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "singleUse", "testingDestination");
   if (src.hasIsDerived()) {
-    tgt.setIsDerivedElement(Boolean40_N.convertBoolean(src.getIsDerivedElement()));
+    tgt.setIsDerivedElement(Boolean40_N.convertBoolean$2(src.getIsDerivedElement()));
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   if (src.hasPreference()) {
-    tgt.setPreferenceElement(CrossVersionElements40_N.toR4Code(src.getPreferenceElement(), convertSpecimenContainedPreference(src.getPreferenceElement()), src.fhirType(), "preference"));
+    tgt.setPreferenceElement(CrossVersionElements40_N.toR4Code(src.getPreferenceElement(), convertSpecimenContainedPreference$2(src.getPreferenceElement()), src.fhirType(), "preference"));
   }
   if (src.hasContainer()) {
-    tgt.setContainer(convertSpecimenDefinitionTypeTestedContainerComponent(src.getContainer()));
+    tgt.setContainer(convertSpecimenDefinitionTypeTestedContainerComponent$2(src.getContainer()));
   }
   if (src.hasRequirement()) {
-    tgt.setRequirementElement(String40_N.convertString(src.getRequirementElement()));
+    tgt.setRequirementElement(String40_N.convertString$2(src.getRequirementElement()));
   }
   if (src.hasRetentionTime()) {
-    tgt.setRetentionTime(Duration40_N.convertDuration(src.getRetentionTime()));
+    tgt.setRetentionTime(Duration40_N.convertDuration$2(src.getRetentionTime()));
   }
   for (let t of $J.iter(src.getRejectionCriterionList())) {
-    tgt.addRejectionCriterion(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addRejectionCriterion(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   for (let t of $J.iter(src.getHandlingList())) {
-    tgt.addHandling(convertSpecimenDefinitionTypeTestedHandlingComponent(t));
+    tgt.addHandling(convertSpecimenDefinitionTypeTestedHandlingComponent$2(t));
   }
   return tgt;
 }
@@ -225,12 +225,12 @@ function convertSpecimenDefinitionTypeTestedContainerComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.url("SpecimenDefinition.typeTested.container", "6.0", "device"));
   CrossVersionElements40_N.r4ElementsToExtensions(src, "SpecimenDefinition.typeTested.container", tgt.getExtension(), "material", "cap", "description", "capacity");
   if (src.hasType()) {
-    tgt.setDevice(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setDevice(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "SpecimenDefinition.typeTested.container", "6.0", "device");
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "minimumVolume", tgt, tgt.getExtension());
   for (let t of $J.iter(src.getAdditive())) {
-    tgt.addAdditive(convertSpecimenDefinitionTypeTestedContainerAdditiveComponent(t));
+    tgt.addAdditive(convertSpecimenDefinitionTypeTestedContainerAdditiveComponent$1(t));
   }
   if (src.hasPreparation()) {
     tgt.setPreparationElement(String40_N.convertStringToMarkdown(src.getPreparationElement()));
@@ -246,16 +246,16 @@ function convertSpecimenDefinitionTypeTestedContainerComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("SpecimenDefinition.typeTested.container", "4.0", ["material", "cap", "description", "capacity"]));
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "SpecimenDefinition.typeTested.container", "material", "cap", "description", "capacity");
   if (src.hasDeviceCodeableConcept()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getDeviceCodeableConcept()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getDeviceCodeableConcept()));
   } else if (src.hasDevice()) {
     CrossVersionElements40_N.elementsToExtensionsForPath(src, "SpecimenDefinition.typeTested.container", tgt.getExtension(), "6.0", "device");
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "minimumVolume", tgt, tgt.getExtension());
   for (let t of $J.iter(src.getAdditiveList())) {
-    tgt.addAdditive(convertSpecimenDefinitionTypeTestedContainerAdditiveComponent(t));
+    tgt.addAdditive(convertSpecimenDefinitionTypeTestedContainerAdditiveComponent$2(t));
   }
   if (src.hasPreparation()) {
-    tgt.setPreparationElement(String40_N.convertString(src.getPreparationElement()));
+    tgt.setPreparationElement(String40_N.convertString$2(src.getPreparationElement()));
   }
   return tgt;
 }
@@ -311,13 +311,13 @@ function convertSpecimenDefinitionTypeTestedHandlingComponent$1(src) {
   let tgt = $J.create('r6', 'SpecimenDefinition.typeTested.handling');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasTemperatureQualifier()) {
-    tgt.setTemperatureQualifier(CodeableConcept40_N.convertCodeableConcept(src.getTemperatureQualifier()));
+    tgt.setTemperatureQualifier(CodeableConcept40_N.convertCodeableConcept$1(src.getTemperatureQualifier()));
   }
   if (src.hasTemperatureRange()) {
-    tgt.setTemperatureRange(Range40_N.convertRange(src.getTemperatureRange()));
+    tgt.setTemperatureRange(Range40_N.convertRange$1(src.getTemperatureRange()));
   }
   if (src.hasMaxDuration()) {
-    tgt.setMaxDuration(Duration40_N.convertDuration(src.getMaxDuration()));
+    tgt.setMaxDuration(Duration40_N.convertDuration$1(src.getMaxDuration()));
   }
   if (src.hasInstruction()) {
     tgt.setInstructionElement(String40_N.convertStringToMarkdown(src.getInstructionElement()));
@@ -332,16 +332,16 @@ function convertSpecimenDefinitionTypeTestedHandlingComponent$2(src) {
   let tgt = $J.create('r4', 'SpecimenDefinition.typeTested.handling');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasTemperatureQualifier()) {
-    tgt.setTemperatureQualifier(CodeableConcept40_N.convertCodeableConcept(src.getTemperatureQualifier()));
+    tgt.setTemperatureQualifier(CodeableConcept40_N.convertCodeableConcept$2(src.getTemperatureQualifier()));
   }
   if (src.hasTemperatureRange()) {
-    tgt.setTemperatureRange(Range40_N.convertRange(src.getTemperatureRange()));
+    tgt.setTemperatureRange(Range40_N.convertRange$2(src.getTemperatureRange()));
   }
   if (src.hasMaxDuration()) {
-    tgt.setMaxDuration(Duration40_N.convertDuration(src.getMaxDuration()));
+    tgt.setMaxDuration(Duration40_N.convertDuration$2(src.getMaxDuration()));
   }
   if (src.hasInstruction()) {
-    tgt.setInstructionElement(String40_N.convertString(src.getInstructionElement()));
+    tgt.setInstructionElement(String40_N.convertString$2(src.getInstructionElement()));
   }
   return tgt;
 }
@@ -357,9 +357,21 @@ function convertSpecimenDefinitionTypeTestedHandlingComponent(...a) {
 }
 Object.assign(module.exports, {
   convertSpecimenDefinition,
+  convertSpecimenDefinition$1,
+  convertSpecimenDefinition$2,
   convertSpecimenDefinitionTypeTestedComponent,
+  convertSpecimenDefinitionTypeTestedComponent$1,
+  convertSpecimenDefinitionTypeTestedComponent$2,
   convertSpecimenContainedPreference,
+  convertSpecimenContainedPreference$1,
+  convertSpecimenContainedPreference$2,
   convertSpecimenDefinitionTypeTestedContainerComponent,
+  convertSpecimenDefinitionTypeTestedContainerComponent$1,
+  convertSpecimenDefinitionTypeTestedContainerComponent$2,
   convertSpecimenDefinitionTypeTestedContainerAdditiveComponent,
-  convertSpecimenDefinitionTypeTestedHandlingComponent
+  convertSpecimenDefinitionTypeTestedContainerAdditiveComponent$1,
+  convertSpecimenDefinitionTypeTestedContainerAdditiveComponent$2,
+  convertSpecimenDefinitionTypeTestedHandlingComponent,
+  convertSpecimenDefinitionTypeTestedHandlingComponent$1,
+  convertSpecimenDefinitionTypeTestedHandlingComponent$2
 });

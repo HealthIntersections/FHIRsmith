@@ -22,32 +22,32 @@ function convertProcedure$1(src) {
   CrossVersionElements40_N.r4ElementsToExtensions(src, "Procedure", tgt.getExtension(), "instantiatesCanonical", "instantiatesUri");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "focus", "recorded", "supportingInfo");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   for (let t of $J.iter(src.getBasedOn())) {
-    tgt.addBasedOn(Reference40_N.convertReference(t));
+    tgt.addBasedOn(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getPartOf())) {
-    tgt.addPartOf(Reference40_N.convertReference(t));
+    tgt.addPartOf(Reference40_N.convertReference$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertProcedureStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertProcedureStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasStatusReason()) {
-    tgt.setStatusReason(CodeableConcept40_N.convertCodeableConcept(src.getStatusReason()));
+    tgt.setStatusReason(CodeableConcept40_N.convertCodeableConcept$1(src.getStatusReason()));
   }
   if (src.hasCategory()) {
-    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept(src.getCategory()));
+    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept$1(src.getCategory()));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "category");
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$1(src.getCode()));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$1(src.getSubject()));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$1(src.getEncounter()));
   }
   if (src.hasPerformed()) {
     tgt.setOccurrence($J.context('40_N').getVersionConvertor_40_N().convertType(src.getPerformed()));
@@ -56,17 +56,17 @@ function convertProcedure$1(src) {
   let occurrenceUrl = CrossVersionElements40_N.url("Procedure", "5.0", "occurrence");
   $J.m(tgt.getExtension(), "removeIf", (e) => $J.m(occurrenceUrl, "equals", e.getUrl()));
   if (src.hasRecorder()) {
-    tgt.setRecorder(Reference40_N.convertReference(src.getRecorder()));
+    tgt.setRecorder(Reference40_N.convertReference$1(src.getRecorder()));
   }
   if (src.hasAsserter()) {
-    tgt.setReported(Reference40_N.convertReference(src.getAsserter()));
+    tgt.setReported(Reference40_N.convertReference$1(src.getAsserter()));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "reported");
   for (let t of $J.iter(src.getPerformer())) {
-    tgt.addPerformer(convertProcedurePerformerComponent(t));
+    tgt.addPerformer(convertProcedurePerformerComponent$1(t));
   }
   if (src.hasLocation()) {
-    tgt.setLocation(Reference40_N.convertReference(src.getLocation()));
+    tgt.setLocation(Reference40_N.convertReference$1(src.getLocation()));
   }
   CodeableConcept40_N.convertReasonsToR6(src.getReasonCode(), src.getReasonReference(), tgt.getReasonList());
   for (let t of $J.iter(src.getBodySite())) {
@@ -79,17 +79,17 @@ function convertProcedure$1(src) {
     tgt.addOutcome(CodeableConcept40_N.convertChoiceToCodeableReference(ext.getValue()));
   }
   for (let t of $J.iter(src.getReport())) {
-    tgt.addReport(Reference40_N.convertReference(t));
+    tgt.addReport(Reference40_N.convertReference$1(t));
   }
   CodeableConcept40_N.convertReasonsToR6(src.getComplication(), src.getComplicationDetail(), tgt.getComplicationList());
   for (let t of $J.iter(src.getFollowUp())) {
     tgt.addFollowUp(CodeableConcept40_N.convertCodeableConceptToCodeableReference(t));
   }
   for (let t of $J.iter(src.getNote())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$1(t));
   }
   for (let t of $J.iter(src.getFocalDevice())) {
-    tgt.addFocalDevice(convertProcedureFocalDeviceComponent(t));
+    tgt.addFocalDevice(convertProcedureFocalDeviceComponent$1(t));
   }
   CodeableConcept40_N.convertReasonsToR6(src.getUsedCode(), src.getUsedReference(), tgt.getUsedList());
   return tgt;
@@ -104,35 +104,35 @@ function convertProcedure$2(src) {
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "Procedure", "instantiatesCanonical", "instantiatesUri");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "focus", "recorded", "supportingInfo");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   for (let t of $J.iter(src.getBasedOnList())) {
-    tgt.addBasedOn(Reference40_N.convertReference(t));
+    tgt.addBasedOn(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getPartOfList())) {
-    tgt.addPartOf(Reference40_N.convertReference(t));
+    tgt.addPartOf(Reference40_N.convertReference$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertProcedureStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertProcedureStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasStatusReason()) {
-    tgt.setStatusReason(CodeableConcept40_N.convertCodeableConcept(src.getStatusReason()));
+    tgt.setStatusReason(CodeableConcept40_N.convertCodeableConcept$2(src.getStatusReason()));
   }
   for (let t of $J.iter(src.getCategoryList())) {
     if (!tgt.hasCategory()) {
-      tgt.setCategory(CodeableConcept40_N.convertCodeableConcept(t));
+      tgt.setCategory(CodeableConcept40_N.convertCodeableConcept$2(t));
     } else {
-      tgt.addExtension(CrossVersionElements40_N.url("Procedure", "5.0", "category"), CodeableConcept40_N.convertCodeableConcept(t));
+      tgt.addExtension(CrossVersionElements40_N.url("Procedure", "5.0", "category"), CodeableConcept40_N.convertCodeableConcept$2(t));
     }
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$2(src.getCode()));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$2(src.getSubject()));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$2(src.getEncounter()));
   }
   if (src.hasOccurrence()) {
     if ($J.isInstance(src.getOccurrence(), 'r6', 'Timing')) {
@@ -142,18 +142,18 @@ function convertProcedure$2(src) {
     }
   }
   if (src.hasRecorder()) {
-    tgt.setRecorder(Reference40_N.convertReference(src.getRecorder()));
+    tgt.setRecorder(Reference40_N.convertReference$2(src.getRecorder()));
   }
   if (src.hasReportedReference()) {
-    tgt.setAsserter(Reference40_N.convertReference(src.getReportedReference()));
+    tgt.setAsserter(Reference40_N.convertReference$2(src.getReportedReference()));
   } else if (src.hasReported()) {
     tgt.addExtension(CrossVersionElements40_N.url("Procedure", "5.0", "reported"), $J.context('40_N').getVersionConvertor_40_N().convertType(src.getReported()));
   }
   for (let t of $J.iter(src.getPerformerList())) {
-    tgt.addPerformer(convertProcedurePerformerComponent(t));
+    tgt.addPerformer(convertProcedurePerformerComponent$2(t));
   }
   if (src.hasLocation()) {
-    tgt.setLocation(Reference40_N.convertReference(src.getLocation()));
+    tgt.setLocation(Reference40_N.convertReference$2(src.getLocation()));
   }
   CodeableConcept40_N.convertReasonsToR4(src.getReasonList(), tgt.getReasonCode(), tgt.getReasonReference());
   for (let t of $J.iter(src.getBodyStructureList())) {
@@ -170,17 +170,17 @@ function convertProcedure$2(src) {
     }
   }
   for (let t of $J.iter(src.getReportList())) {
-    tgt.addReport(Reference40_N.convertReference(t));
+    tgt.addReport(Reference40_N.convertReference$2(t));
   }
   CodeableConcept40_N.convertReasonsToR4(src.getComplicationList(), tgt.getComplication(), tgt.getComplicationDetail());
   for (let t of $J.iter(src.getFollowUpList())) {
     tgt.addFollowUp(CodeableConcept40_N.convertCodeableReferenceToCodeableConcept(t));
   }
   for (let t of $J.iter(src.getNoteList())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$2(t));
   }
   for (let t of $J.iter(src.getFocalDeviceList())) {
-    tgt.addFocalDevice(convertProcedureFocalDeviceComponent(t));
+    tgt.addFocalDevice(convertProcedureFocalDeviceComponent$2(t));
   }
   CodeableConcept40_N.convertReasonsToR4(src.getUsedList(), tgt.getUsedCode(), tgt.getUsedReference());
   return tgt;
@@ -296,13 +296,13 @@ function convertProcedurePerformerComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.url("Procedure.performer", "5.0", "period"));
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "Procedure.performer", "5.0", "period");
   if (src.hasFunction()) {
-    tgt.setFunction(CodeableConcept40_N.convertCodeableConcept(src.getFunction()));
+    tgt.setFunction(CodeableConcept40_N.convertCodeableConcept$1(src.getFunction()));
   }
   if (src.hasActor()) {
-    tgt.setActor(Reference40_N.convertReference(src.getActor()));
+    tgt.setActor(Reference40_N.convertReference$1(src.getActor()));
   }
   if (src.hasOnBehalfOf()) {
-    tgt.setOnBehalfOf(Reference40_N.convertReference(src.getOnBehalfOf()));
+    tgt.setOnBehalfOf(Reference40_N.convertReference$1(src.getOnBehalfOf()));
   }
   return tgt;
 }
@@ -315,13 +315,13 @@ function convertProcedurePerformerComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensionsForPath(src, "Procedure.performer", tgt.getExtension(), "5.0", "period");
   if (src.hasFunction()) {
-    tgt.setFunction(CodeableConcept40_N.convertCodeableConcept(src.getFunction()));
+    tgt.setFunction(CodeableConcept40_N.convertCodeableConcept$2(src.getFunction()));
   }
   if (src.hasActor()) {
-    tgt.setActor(Reference40_N.convertReference(src.getActor()));
+    tgt.setActor(Reference40_N.convertReference$2(src.getActor()));
   }
   if (src.hasOnBehalfOf()) {
-    tgt.setOnBehalfOf(Reference40_N.convertReference(src.getOnBehalfOf()));
+    tgt.setOnBehalfOf(Reference40_N.convertReference$2(src.getOnBehalfOf()));
   }
   return tgt;
 }
@@ -342,10 +342,10 @@ function convertProcedureFocalDeviceComponent$1(src) {
   let tgt = $J.create('r6', 'Procedure.focalDevice');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasAction()) {
-    tgt.setAction(CodeableConcept40_N.convertCodeableConcept(src.getAction()));
+    tgt.setAction(CodeableConcept40_N.convertCodeableConcept$1(src.getAction()));
   }
   if (src.hasManipulated()) {
-    tgt.setManipulated(Reference40_N.convertReference(src.getManipulated()));
+    tgt.setManipulated(Reference40_N.convertReference$1(src.getManipulated()));
   }
   return tgt;
 }
@@ -357,10 +357,10 @@ function convertProcedureFocalDeviceComponent$2(src) {
   let tgt = $J.create('r4', 'Procedure.focalDevice');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasAction()) {
-    tgt.setAction(CodeableConcept40_N.convertCodeableConcept(src.getAction()));
+    tgt.setAction(CodeableConcept40_N.convertCodeableConcept$2(src.getAction()));
   }
   if (src.hasManipulated()) {
-    tgt.setManipulated(Reference40_N.convertReference(src.getManipulated()));
+    tgt.setManipulated(Reference40_N.convertReference$2(src.getManipulated()));
   }
   return tgt;
 }
@@ -376,7 +376,15 @@ function convertProcedureFocalDeviceComponent(...a) {
 }
 Object.assign(module.exports, {
   convertProcedure,
+  convertProcedure$1,
+  convertProcedure$2,
   convertProcedureStatus,
+  convertProcedureStatus$1,
+  convertProcedureStatus$2,
   convertProcedurePerformerComponent,
-  convertProcedureFocalDeviceComponent
+  convertProcedurePerformerComponent$1,
+  convertProcedurePerformerComponent$2,
+  convertProcedureFocalDeviceComponent,
+  convertProcedureFocalDeviceComponent$1,
+  convertProcedureFocalDeviceComponent$2
 });

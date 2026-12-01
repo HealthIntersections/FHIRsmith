@@ -71,173 +71,126 @@ class Type40_N {
     if ((src == null) || $J.m(src, "isEmpty")) {
       return null;
     }
-    if ($J.isInstance(src, 'r4', 'Base64BinaryType')) {
-      return Base64Binary40_N.convertBase64Binary($J.cast(src, 'r4', 'Base64BinaryType'));
-    }
-    if ($J.isInstance(src, 'r4', 'BooleanType')) {
-      return Boolean40_N.convertBoolean($J.cast(src, 'r4', 'BooleanType'));
-    }
-    if ($J.isInstance(src, 'r4', 'CanonicalType')) {
-      return Canonical40_N.convertCanonical($J.cast(src, 'r4', 'CanonicalType'));
-    }
-    if ($J.isInstance(src, 'r4', 'CodeType')) {
-      return Code40_N.convertCode($J.cast(src, 'r4', 'CodeType'));
-    }
-    if ($J.isInstance(src, 'r4', 'DateType')) {
-      return Date40_N.convertDate($J.cast(src, 'r4', 'DateType'));
-    }
-    if ($J.isInstance(src, 'r4', 'DateTimeType')) {
-      return DateTime40_N.convertDateTime($J.cast(src, 'r4', 'DateTimeType'));
-    }
-    if ($J.isInstance(src, 'r4', 'DecimalType')) {
-      return Decimal40_N.convertDecimal($J.cast(src, 'r4', 'DecimalType'));
-    }
-    if ($J.isInstance(src, 'r4', 'IdType')) {
-      return Id40_N.convertId($J.cast(src, 'r4', 'IdType'));
-    }
-    if ($J.isInstance(src, 'r4', 'InstantType')) {
-      return Instant40_N.convertInstant($J.cast(src, 'r4', 'InstantType'));
-    }
-    if ($J.isInstance(src, 'r4', 'UnsignedIntType')) {
-      return UnsignedInt40_N.convertUnsignedInt($J.cast(src, 'r4', 'UnsignedIntType'));
-    }
-    if ($J.isInstance(src, 'r4', 'PositiveIntType')) {
-      return PositiveInt40_N.convertPositiveInt($J.cast(src, 'r4', 'PositiveIntType'));
-    }
-    if ($J.isInstance(src, 'r4', 'IntegerType')) {
-      return Integer40_N.convertInteger($J.cast(src, 'r4', 'IntegerType'));
-    }
-    if ($J.isInstance(src, 'r4', 'MarkdownType')) {
-      return MarkDown40_N.convertMarkdown($J.cast(src, 'r4', 'MarkdownType'));
-    }
-    if ($J.isInstance(src, 'r4', 'OidType')) {
-      return Oid40_N.convertOid($J.cast(src, 'r4', 'OidType'));
-    }
-    if ($J.isInstance(src, 'r4', 'TimeType')) {
-      return Time40_N.convertTime($J.cast(src, 'r4', 'TimeType'));
-    }
-    if ($J.isInstance(src, 'r4', 'UrlType')) {
-      return Url40_N.convertUrl($J.cast(src, 'r4', 'UrlType'));
-    }
-    if ($J.isInstance(src, 'r4', 'UuidType')) {
-      return Uuid40_N.convertUuid($J.cast(src, 'r4', 'UuidType'));
-    }
-    if ($J.isInstance(src, 'r4', 'UriType')) {
-      return Uri40_N.convertUri($J.cast(src, 'r4', 'UriType'));
-    }
-    if ($J.isInstance(src, 'r4', 'StringType')) {
-      return String40_N.convertString($J.cast(src, 'r4', 'StringType'));
-    }
-    if ($J.isInstance(src, 'r4', 'Extension')) {
-      return Extension40_N.convertExtension($J.cast(src, 'r4', 'Extension'));
-    }
-    if ($J.isInstance(src, 'r4', 'Narrative')) {
-      return Narrative40_N.convertNarrative($J.cast(src, 'r4', 'Narrative'));
-    }
-    if ($J.isInstance(src, 'r4', 'Address')) {
-      return Address40_N.convertAddress($J.cast(src, 'r4', 'Address'));
-    }
-    if ($J.isInstance(src, 'r4', 'Age')) {
-      return Age40_N.convertAge($J.cast(src, 'r4', 'Age'));
-    }
-    if ($J.isInstance(src, 'r4', 'Annotation')) {
-      return Annotation40_N.convertAnnotation($J.cast(src, 'r4', 'Annotation'));
-    }
-    if ($J.isInstance(src, 'r4', 'Attachment')) {
-      return Attachment40_N.convertAttachment($J.cast(src, 'r4', 'Attachment'));
-    }
-    if ($J.isInstance(src, 'r4', 'CodeableConcept')) {
-      return CodeableConcept40_N.convertCodeableConcept($J.cast(src, 'r4', 'CodeableConcept'));
-    }
-    if ($J.isInstance(src, 'r4', 'Coding')) {
-      return Coding40_N.convertCoding($J.cast(src, 'r4', 'Coding'));
-    }
-    if ($J.isInstance(src, 'r4', 'ContactDetail')) {
-      return ContactDetail40_N.convertContactDetail($J.cast(src, 'r4', 'ContactDetail'));
-    }
-    if ($J.isInstance(src, 'r4', 'ContactPoint')) {
-      return ContactPoint40_N.convertContactPoint($J.cast(src, 'r4', 'ContactPoint'));
-    }
-    if ($J.isInstance(src, 'r4', 'Count')) {
-      return Count40_N.convertCount($J.cast(src, 'r4', 'Count'));
-    }
-    if ($J.isInstance(src, 'r4', 'DataRequirement')) {
-      return DataRequirement40_N.convertDataRequirement($J.cast(src, 'r4', 'DataRequirement'));
-    }
-    if ($J.isInstance(src, 'r4', 'Distance')) {
-      return Distance40_N.convertDistance($J.cast(src, 'r4', 'Distance'));
-    }
-    if ($J.isInstance(src, 'r4', 'Dosage')) {
-      return Dosage40_N.convertDosage($J.cast(src, 'r4', 'Dosage'));
-    }
-    if ($J.isInstance(src, 'r4', 'Duration')) {
-      return Duration40_N.convertDuration($J.cast(src, 'r4', 'Duration'));
-    }
-    if ($J.isInstance(src, 'r4', 'Expression')) {
-      return Expression40_N.convertExpression($J.cast(src, 'r4', 'Expression'));
-    }
-    if ($J.isInstance(src, 'r4', 'HumanName')) {
-      return HumanName40_N.convertHumanName($J.cast(src, 'r4', 'HumanName'));
-    }
-    if ($J.isInstance(src, 'r4', 'Identifier')) {
-      return Identifier40_N.convertIdentifier($J.cast(src, 'r4', 'Identifier'));
-    }
-    if ($J.isInstance(src, 'r4', 'MarketingStatus')) {
-      return MarketingStatus40_N.convertMarketingStatus($J.cast(src, 'r4', 'MarketingStatus'));
-    }
-    if ($J.isInstance(src, 'r4', 'Meta')) {
-      return Meta40_N.convertMeta($J.cast(src, 'r4', 'Meta'));
-    }
-    if ($J.isInstance(src, 'r4', 'Money')) {
-      return Money40_N.convertMoney($J.cast(src, 'r4', 'Money'));
-    }
-    if ($J.isInstance(src, 'r4', 'ParameterDefinition')) {
-      return ParameterDefinition40_N.convertParameterDefinition($J.cast(src, 'r4', 'ParameterDefinition'));
-    }
-    if ($J.isInstance(src, 'r4', 'Period')) {
-      return Period40_N.convertPeriod($J.cast(src, 'r4', 'Period'));
-    }
-    if ($J.isInstance(src, 'r4', 'ProductShelfLife')) {
-      return ProductShelfLife40_N.convertProductShelfLife($J.cast(src, 'r4', 'ProductShelfLife'));
-    }
-    if ($J.isInstance(src, 'r4', 'MoneyQuantity')) {
-      return MoneyQuantity40_N.convertMoneyQuantity($J.cast(src, 'r4', 'MoneyQuantity'));
-    }
-    if ($J.isInstance(src, 'r4', 'SimpleQuantity')) {
-      return SimpleQuantity40_N.convertSimpleQuantity($J.cast(src, 'r4', 'SimpleQuantity'));
-    }
-    if ($J.isInstance(src, 'r4', 'Quantity')) {
-      return Quantity40_N.convertQuantity($J.cast(src, 'r4', 'Quantity'));
-    }
-    if ($J.isInstance(src, 'r4', 'Range')) {
-      return Range40_N.convertRange($J.cast(src, 'r4', 'Range'));
-    }
-    if ($J.isInstance(src, 'r4', 'Ratio')) {
-      return Ratio40_N.convertRatio($J.cast(src, 'r4', 'Ratio'));
-    }
-    if ($J.isInstance(src, 'r4', 'Reference')) {
-      return Reference40_N.convertReference($J.cast(src, 'r4', 'Reference'));
-    }
-    if ($J.isInstance(src, 'r4', 'RelatedArtifact')) {
-      return RelatedArtifact40_N.convertRelatedArtifact($J.cast(src, 'r4', 'RelatedArtifact'));
-    }
-    if ($J.isInstance(src, 'r4', 'SampledData')) {
-      return SampledData40_N.convertSampledData($J.cast(src, 'r4', 'SampledData'));
-    }
-    if ($J.isInstance(src, 'r4', 'Signature')) {
-      return Signature40_N.convertSignature($J.cast(src, 'r4', 'Signature'));
-    }
-    if ($J.isInstance(src, 'r4', 'Timing')) {
-      return Timing40_N.convertTiming($J.cast(src, 'r4', 'Timing'));
-    }
-    if ($J.isInstance(src, 'r4', 'TriggerDefinition')) {
-      return TriggerDefinition40_N.convertTriggerDefinition($J.cast(src, 'r4', 'TriggerDefinition'));
-    }
-    if ($J.isInstance(src, 'r4', 'UsageContext')) {
-      return UsageContext40_N.convertUsageContext($J.cast(src, 'r4', 'UsageContext'));
-    }
-    if ($J.isInstance(src, 'r4', 'ElementDefinition')) {
-      return ElementDefinition40_N.convertElementDefinition($J.cast(src, 'r4', 'ElementDefinition'));
+    switch (src.fhirType()) {
+      case "base64Binary":
+        return Base64Binary40_N.convertBase64Binary$1($J.cast(src, 'r4', 'Base64BinaryType'));
+      case "boolean":
+        return Boolean40_N.convertBoolean$1($J.cast(src, 'r4', 'BooleanType'));
+      case "canonical":
+        return Canonical40_N.convertCanonical$1($J.cast(src, 'r4', 'CanonicalType'));
+      case "code":
+        if ($J.isInstance(src, 'r4', 'CodeType')) {
+          return Code40_N.convertCode$1($J.cast(src, 'r4', 'CodeType'));
+        }
+        break;
+      case "date":
+        return Date40_N.convertDate$1($J.cast(src, 'r4', 'DateType'));
+      case "dateTime":
+        return DateTime40_N.convertDateTime$1($J.cast(src, 'r4', 'DateTimeType'));
+      case "decimal":
+        return Decimal40_N.convertDecimal$1($J.cast(src, 'r4', 'DecimalType'));
+      case "id":
+        return Id40_N.convertId$1($J.cast(src, 'r4', 'IdType'));
+      case "instant":
+        return Instant40_N.convertInstant$1($J.cast(src, 'r4', 'InstantType'));
+      case "unsignedInt":
+        return UnsignedInt40_N.convertUnsignedInt$1($J.cast(src, 'r4', 'UnsignedIntType'));
+      case "positiveInt":
+        return PositiveInt40_N.convertPositiveInt$1($J.cast(src, 'r4', 'PositiveIntType'));
+      case "integer":
+        return Integer40_N.convertInteger$1($J.cast(src, 'r4', 'IntegerType'));
+      case "markdown":
+        return MarkDown40_N.convertMarkdown$1($J.cast(src, 'r4', 'MarkdownType'));
+      case "oid":
+        return Oid40_N.convertOid$1($J.cast(src, 'r4', 'OidType'));
+      case "time":
+        return Time40_N.convertTime$1($J.cast(src, 'r4', 'TimeType'));
+      case "url":
+        return Url40_N.convertUrl$1($J.cast(src, 'r4', 'UrlType'));
+      case "uuid":
+        return Uuid40_N.convertUuid$1($J.cast(src, 'r4', 'UuidType'));
+      case "uri":
+        return Uri40_N.convertUri$1($J.cast(src, 'r4', 'UriType'));
+      case "string":
+        return String40_N.convertString$1($J.cast(src, 'r4', 'StringType'));
+      case "Extension":
+        return Extension40_N.convertExtension$1($J.cast(src, 'r4', 'Extension'));
+      case "Narrative":
+        return Narrative40_N.convertNarrative$1($J.cast(src, 'r4', 'Narrative'));
+      case "Address":
+        return Address40_N.convertAddress$1($J.cast(src, 'r4', 'Address'));
+      case "Age":
+        return Age40_N.convertAge$1($J.cast(src, 'r4', 'Age'));
+      case "Annotation":
+        return Annotation40_N.convertAnnotation$1($J.cast(src, 'r4', 'Annotation'));
+      case "Attachment":
+        return Attachment40_N.convertAttachment$1($J.cast(src, 'r4', 'Attachment'));
+      case "CodeableConcept":
+        return CodeableConcept40_N.convertCodeableConcept$1($J.cast(src, 'r4', 'CodeableConcept'));
+      case "Coding":
+        return Coding40_N.convertCoding$1($J.cast(src, 'r4', 'Coding'));
+      case "ContactDetail":
+        return ContactDetail40_N.convertContactDetail$1($J.cast(src, 'r4', 'ContactDetail'));
+      case "ContactPoint":
+        return ContactPoint40_N.convertContactPoint$1($J.cast(src, 'r4', 'ContactPoint'));
+      case "Count":
+        return Count40_N.convertCount$1($J.cast(src, 'r4', 'Count'));
+      case "DataRequirement":
+        return DataRequirement40_N.convertDataRequirement$1($J.cast(src, 'r4', 'DataRequirement'));
+      case "Distance":
+        return Distance40_N.convertDistance$1($J.cast(src, 'r4', 'Distance'));
+      case "Dosage":
+        return Dosage40_N.convertDosage$1($J.cast(src, 'r4', 'Dosage'));
+      case "Duration":
+        return Duration40_N.convertDuration$1($J.cast(src, 'r4', 'Duration'));
+      case "Expression":
+        return Expression40_N.convertExpression$1($J.cast(src, 'r4', 'Expression'));
+      case "HumanName":
+        return HumanName40_N.convertHumanName$1($J.cast(src, 'r4', 'HumanName'));
+      case "Identifier":
+        return Identifier40_N.convertIdentifier$1($J.cast(src, 'r4', 'Identifier'));
+      case "MarketingStatus":
+        return MarketingStatus40_N.convertMarketingStatus$1($J.cast(src, 'r4', 'MarketingStatus'));
+      case "Meta":
+        return Meta40_N.convertMeta$1($J.cast(src, 'r4', 'Meta'));
+      case "Money":
+        return Money40_N.convertMoney$1($J.cast(src, 'r4', 'Money'));
+      case "ParameterDefinition":
+        return ParameterDefinition40_N.convertParameterDefinition$1($J.cast(src, 'r4', 'ParameterDefinition'));
+      case "Period":
+        return Period40_N.convertPeriod$1($J.cast(src, 'r4', 'Period'));
+      case "ProductShelfLife":
+        return ProductShelfLife40_N.convertProductShelfLife$1($J.cast(src, 'r4', 'ProductShelfLife'));
+      case "Quantity":
+        if ($J.isInstance(src, 'r4', 'MoneyQuantity')) {
+          return MoneyQuantity40_N.convertMoneyQuantity$1($J.cast(src, 'r4', 'MoneyQuantity'));
+        }
+        if ($J.isInstance(src, 'r4', 'SimpleQuantity')) {
+          return SimpleQuantity40_N.convertSimpleQuantity$1($J.cast(src, 'r4', 'SimpleQuantity'));
+        }
+        return Quantity40_N.convertQuantity$1($J.cast(src, 'r4', 'Quantity'));
+      case "Range":
+        return Range40_N.convertRange$1($J.cast(src, 'r4', 'Range'));
+      case "Ratio":
+        return Ratio40_N.convertRatio$1($J.cast(src, 'r4', 'Ratio'));
+      case "Reference":
+        return Reference40_N.convertReference$1($J.cast(src, 'r4', 'Reference'));
+      case "RelatedArtifact":
+        return RelatedArtifact40_N.convertRelatedArtifact$1($J.cast(src, 'r4', 'RelatedArtifact'));
+      case "SampledData":
+        return SampledData40_N.convertSampledData$1($J.cast(src, 'r4', 'SampledData'));
+      case "Signature":
+        return Signature40_N.convertSignature$1($J.cast(src, 'r4', 'Signature'));
+      case "Timing":
+        return Timing40_N.convertTiming$2($J.cast(src, 'r4', 'Timing'));
+      case "TriggerDefinition":
+        return TriggerDefinition40_N.convertTriggerDefinition$1($J.cast(src, 'r4', 'TriggerDefinition'));
+      case "UsageContext":
+        return UsageContext40_N.convertUsageContext$1($J.cast(src, 'r4', 'UsageContext'));
+      case "ElementDefinition":
+        return ElementDefinition40_N.convertElementDefinition$1($J.cast(src, 'r4', 'ElementDefinition'));
+      default:
+        break;
     }
     if (this.advisor.failFastOnNullOrUnknownEntry()) {
       throw new $J.FHIRException(("The type " + src.fhirType()) + " cannot be converted from R4 to RN");
@@ -250,173 +203,125 @@ class Type40_N {
     if ((src == null) || $J.m(src, "isEmpty")) {
       return null;
     }
-    if ($J.isInstance(src, 'r6', 'Base64BinaryType')) {
-      return Base64Binary40_N.convertBase64Binary($J.cast(src, 'r6', 'Base64BinaryType'));
-    }
-    if ($J.isInstance(src, 'r6', 'BooleanType')) {
-      return Boolean40_N.convertBoolean($J.cast(src, 'r6', 'BooleanType'));
-    }
-    if ($J.isInstance(src, 'r6', 'CanonicalType')) {
-      return Canonical40_N.convertCanonical($J.cast(src, 'r6', 'CanonicalType'));
-    }
-    if ($J.isInstance(src, 'r6', 'CodeType')) {
-      return Code40_N.convertCode($J.cast(src, 'r6', 'CodeType'));
-    }
-    if ($J.isInstance(src, 'r6', 'DateType')) {
-      return Date40_N.convertDate($J.cast(src, 'r6', 'DateType'));
-    }
-    if ($J.isInstance(src, 'r6', 'DateTimeType')) {
-      return DateTime40_N.convertDateTime($J.cast(src, 'r6', 'DateTimeType'));
-    }
-    if ($J.isInstance(src, 'r6', 'DecimalType')) {
-      return Decimal40_N.convertDecimal($J.cast(src, 'r6', 'DecimalType'));
-    }
-    if ($J.isInstance(src, 'r6', 'IdType')) {
-      return Id40_N.convertId($J.cast(src, 'r6', 'IdType'));
-    }
-    if ($J.isInstance(src, 'r6', 'InstantType')) {
-      return Instant40_N.convertInstant($J.cast(src, 'r6', 'InstantType'));
-    }
-    if ($J.isInstance(src, 'r6', 'MarkdownType')) {
-      return MarkDown40_N.convertMarkdown($J.cast(src, 'r6', 'MarkdownType'));
-    }
-    if ($J.isInstance(src, 'r6', 'OidType')) {
-      return Oid40_N.convertOid($J.cast(src, 'r6', 'OidType'));
-    }
-    if ($J.isInstance(src, 'r6', 'PositiveIntType')) {
-      return PositiveInt40_N.convertPositiveInt($J.cast(src, 'r6', 'PositiveIntType'));
-    }
-    if ($J.isInstance(src, 'r6', 'StringType')) {
-      return String40_N.convertString($J.cast(src, 'r6', 'StringType'));
-    }
-    if ($J.isInstance(src, 'r6', 'TimeType')) {
-      return Time40_N.convertTime($J.cast(src, 'r6', 'TimeType'));
-    }
-    if ($J.isInstance(src, 'r6', 'UnsignedIntType')) {
-      return UnsignedInt40_N.convertUnsignedInt($J.cast(src, 'r6', 'UnsignedIntType'));
-    }
-    if ($J.isInstance(src, 'r6', 'IntegerType')) {
-      return Integer40_N.convertInteger($J.cast(src, 'r6', 'IntegerType'));
-    }
-    if ($J.isInstance(src, 'r6', 'Integer64Type')) {
-      return Integer40_N.convertInteger64($J.cast(src, 'r6', 'Integer64Type'));
-    }
-    if ($J.isInstance(src, 'r6', 'UrlType')) {
-      return Url40_N.convertUrl($J.cast(src, 'r6', 'UrlType'));
-    }
-    if ($J.isInstance(src, 'r6', 'UuidType')) {
-      return Uuid40_N.convertUuid($J.cast(src, 'r6', 'UuidType'));
-    }
-    if ($J.isInstance(src, 'r6', 'UriType')) {
-      return Uri40_N.convertUri($J.cast(src, 'r6', 'UriType'));
-    }
-    if ($J.isInstance(src, 'r6', 'Extension')) {
-      return Extension40_N.convertExtension($J.cast(src, 'r6', 'Extension'));
-    }
-    if ($J.isInstance(src, 'r6', 'Narrative')) {
-      return Narrative40_N.convertNarrative($J.cast(src, 'r6', 'Narrative'));
-    }
-    if ($J.isInstance(src, 'r6', 'Address')) {
-      return Address40_N.convertAddress($J.cast(src, 'r6', 'Address'));
-    }
-    if ($J.isInstance(src, 'r6', 'Age')) {
-      return Age40_N.convertAge($J.cast(src, 'r6', 'Age'));
-    }
-    if ($J.isInstance(src, 'r6', 'Annotation')) {
-      return Annotation40_N.convertAnnotation($J.cast(src, 'r6', 'Annotation'));
-    }
-    if ($J.isInstance(src, 'r6', 'Attachment')) {
-      return Attachment40_N.convertAttachment($J.cast(src, 'r6', 'Attachment'));
-    }
-    if ($J.isInstance(src, 'r6', 'CodeableConcept')) {
-      return CodeableConcept40_N.convertCodeableConcept($J.cast(src, 'r6', 'CodeableConcept'));
-    }
-    if ($J.isInstance(src, 'r6', 'Coding')) {
-      return Coding40_N.convertCoding($J.cast(src, 'r6', 'Coding'));
-    }
-    if ($J.isInstance(src, 'r6', 'ContactDetail')) {
-      return ContactDetail40_N.convertContactDetail($J.cast(src, 'r6', 'ContactDetail'));
-    }
-    if ($J.isInstance(src, 'r6', 'ContactPoint')) {
-      return ContactPoint40_N.convertContactPoint($J.cast(src, 'r6', 'ContactPoint'));
-    }
-    if ($J.isInstance(src, 'r6', 'Count')) {
-      return Count40_N.convertCount($J.cast(src, 'r6', 'Count'));
-    }
-    if ($J.isInstance(src, 'r6', 'DataRequirement')) {
-      return DataRequirement40_N.convertDataRequirement($J.cast(src, 'r6', 'DataRequirement'));
-    }
-    if ($J.isInstance(src, 'r6', 'Distance')) {
-      return Distance40_N.convertDistance($J.cast(src, 'r6', 'Distance'));
-    }
-    if ($J.isInstance(src, 'r6', 'Dosage')) {
-      return Dosage40_N.convertDosage($J.cast(src, 'r6', 'Dosage'));
-    }
-    if ($J.isInstance(src, 'r6', 'Duration')) {
-      return Duration40_N.convertDuration($J.cast(src, 'r6', 'Duration'));
-    }
-    if ($J.isInstance(src, 'r6', 'Expression')) {
-      return Expression40_N.convertExpression($J.cast(src, 'r6', 'Expression'));
-    }
-    if ($J.isInstance(src, 'r6', 'HumanName')) {
-      return HumanName40_N.convertHumanName($J.cast(src, 'r6', 'HumanName'));
-    }
-    if ($J.isInstance(src, 'r6', 'Identifier')) {
-      return Identifier40_N.convertIdentifier($J.cast(src, 'r6', 'Identifier'));
-    }
-    if ($J.isInstance(src, 'r6', 'MarketingStatus')) {
-      return MarketingStatus40_N.convertMarketingStatus($J.cast(src, 'r6', 'MarketingStatus'));
-    }
-    if ($J.isInstance(src, 'r6', 'Meta')) {
-      return Meta40_N.convertMeta($J.cast(src, 'r6', 'Meta'));
-    }
-    if ($J.isInstance(src, 'r6', 'Money')) {
-      return Money40_N.convertMoney($J.cast(src, 'r6', 'Money'));
-    }
-    if ($J.isInstance(src, 'r6', 'ParameterDefinition')) {
-      return ParameterDefinition40_N.convertParameterDefinition($J.cast(src, 'r6', 'ParameterDefinition'));
-    }
-    if ($J.isInstance(src, 'r6', 'Period')) {
-      return Period40_N.convertPeriod($J.cast(src, 'r6', 'Period'));
-    }
-    if ($J.isInstance(src, 'r6', 'ProductShelfLife')) {
-      return ProductShelfLife40_N.convertProductShelfLife($J.cast(src, 'r6', 'ProductShelfLife'));
-    }
-    if ($J.isInstance(src, 'r6', 'SimpleQuantity')) {
-      return SimpleQuantity40_N.convertSimpleQuantity($J.cast(src, 'r6', 'SimpleQuantity'));
-    }
-    if ($J.isInstance(src, 'r6', 'Quantity')) {
-      return Quantity40_N.convertQuantity($J.cast(src, 'r6', 'Quantity'));
-    }
-    if ($J.isInstance(src, 'r6', 'Range')) {
-      return Range40_N.convertRange($J.cast(src, 'r6', 'Range'));
-    }
-    if ($J.isInstance(src, 'r6', 'Ratio')) {
-      return Ratio40_N.convertRatio($J.cast(src, 'r6', 'Ratio'));
-    }
-    if ($J.isInstance(src, 'r6', 'Reference')) {
-      return Reference40_N.convertReference($J.cast(src, 'r6', 'Reference'));
-    }
-    if ($J.isInstance(src, 'r6', 'RelatedArtifact')) {
-      return RelatedArtifact40_N.convertRelatedArtifact($J.cast(src, 'r6', 'RelatedArtifact'));
-    }
-    if ($J.isInstance(src, 'r6', 'SampledData')) {
-      return SampledData40_N.convertSampledData($J.cast(src, 'r6', 'SampledData'));
-    }
-    if ($J.isInstance(src, 'r6', 'Signature')) {
-      return Signature40_N.convertSignature($J.cast(src, 'r6', 'Signature'));
-    }
-    if ($J.isInstance(src, 'r6', 'Timing')) {
-      return Timing40_N.convertTiming($J.cast(src, 'r6', 'Timing'));
-    }
-    if ($J.isInstance(src, 'r6', 'TriggerDefinition')) {
-      return TriggerDefinition40_N.convertTriggerDefinition($J.cast(src, 'r6', 'TriggerDefinition'));
-    }
-    if ($J.isInstance(src, 'r6', 'UsageContext')) {
-      return UsageContext40_N.convertUsageContext($J.cast(src, 'r6', 'UsageContext'));
-    }
-    if ($J.isInstance(src, 'r6', 'ElementDefinition')) {
-      return ElementDefinition40_N.convertElementDefinition($J.cast(src, 'r6', 'ElementDefinition'));
+    switch (src.fhirType()) {
+      case "base64Binary":
+        return Base64Binary40_N.convertBase64Binary$2($J.cast(src, 'r6', 'Base64BinaryType'));
+      case "boolean":
+        return Boolean40_N.convertBoolean$2($J.cast(src, 'r6', 'BooleanType'));
+      case "canonical":
+        return Canonical40_N.convertCanonical$2($J.cast(src, 'r6', 'CanonicalType'));
+      case "code":
+        if ($J.isInstance(src, 'r6', 'CodeType')) {
+          return Code40_N.convertCode$2($J.cast(src, 'r6', 'CodeType'));
+        }
+        break;
+      case "date":
+        return Date40_N.convertDate$2($J.cast(src, 'r6', 'DateType'));
+      case "dateTime":
+        return DateTime40_N.convertDateTime$2($J.cast(src, 'r6', 'DateTimeType'));
+      case "decimal":
+        return Decimal40_N.convertDecimal$2($J.cast(src, 'r6', 'DecimalType'));
+      case "id":
+        return Id40_N.convertId$2($J.cast(src, 'r6', 'IdType'));
+      case "instant":
+        return Instant40_N.convertInstant$2($J.cast(src, 'r6', 'InstantType'));
+      case "markdown":
+        return MarkDown40_N.convertMarkdown$2($J.cast(src, 'r6', 'MarkdownType'));
+      case "oid":
+        return Oid40_N.convertOid$2($J.cast(src, 'r6', 'OidType'));
+      case "positiveInt":
+        return PositiveInt40_N.convertPositiveInt$2($J.cast(src, 'r6', 'PositiveIntType'));
+      case "string":
+        return String40_N.convertString$2($J.cast(src, 'r6', 'StringType'));
+      case "time":
+        return Time40_N.convertTime$2($J.cast(src, 'r6', 'TimeType'));
+      case "unsignedInt":
+        return UnsignedInt40_N.convertUnsignedInt$2($J.cast(src, 'r6', 'UnsignedIntType'));
+      case "integer":
+        return Integer40_N.convertInteger$2($J.cast(src, 'r6', 'IntegerType'));
+      case "integer64":
+        return Integer40_N.convertInteger64$2($J.cast(src, 'r6', 'Integer64Type'));
+      case "url":
+        return Url40_N.convertUrl$2($J.cast(src, 'r6', 'UrlType'));
+      case "uuid":
+        return Uuid40_N.convertUuid$2($J.cast(src, 'r6', 'UuidType'));
+      case "uri":
+        return Uri40_N.convertUri$2($J.cast(src, 'r6', 'UriType'));
+      case "Extension":
+        return Extension40_N.convertExtension$2($J.cast(src, 'r6', 'Extension'));
+      case "Narrative":
+        return Narrative40_N.convertNarrative$2($J.cast(src, 'r6', 'Narrative'));
+      case "Address":
+        return Address40_N.convertAddress$2($J.cast(src, 'r6', 'Address'));
+      case "Age":
+        return Age40_N.convertAge$2($J.cast(src, 'r6', 'Age'));
+      case "Annotation":
+        return Annotation40_N.convertAnnotation$2($J.cast(src, 'r6', 'Annotation'));
+      case "Attachment":
+        return Attachment40_N.convertAttachment$2($J.cast(src, 'r6', 'Attachment'));
+      case "CodeableConcept":
+        return CodeableConcept40_N.convertCodeableConcept$2($J.cast(src, 'r6', 'CodeableConcept'));
+      case "Coding":
+        return Coding40_N.convertCoding$2($J.cast(src, 'r6', 'Coding'));
+      case "ContactDetail":
+        return ContactDetail40_N.convertContactDetail$2($J.cast(src, 'r6', 'ContactDetail'));
+      case "ContactPoint":
+        return ContactPoint40_N.convertContactPoint$2($J.cast(src, 'r6', 'ContactPoint'));
+      case "Count":
+        return Count40_N.convertCount$2($J.cast(src, 'r6', 'Count'));
+      case "DataRequirement":
+        return DataRequirement40_N.convertDataRequirement$2($J.cast(src, 'r6', 'DataRequirement'));
+      case "Distance":
+        return Distance40_N.convertDistance$2($J.cast(src, 'r6', 'Distance'));
+      case "Dosage":
+        return Dosage40_N.convertDosage$2($J.cast(src, 'r6', 'Dosage'));
+      case "Duration":
+        return Duration40_N.convertDuration$2($J.cast(src, 'r6', 'Duration'));
+      case "Expression":
+        return Expression40_N.convertExpression$3($J.cast(src, 'r6', 'Expression'));
+      case "HumanName":
+        return HumanName40_N.convertHumanName$2($J.cast(src, 'r6', 'HumanName'));
+      case "Identifier":
+        return Identifier40_N.convertIdentifier$2($J.cast(src, 'r6', 'Identifier'));
+      case "MarketingStatus":
+        return MarketingStatus40_N.convertMarketingStatus$2($J.cast(src, 'r6', 'MarketingStatus'));
+      case "Meta":
+        return Meta40_N.convertMeta$2($J.cast(src, 'r6', 'Meta'));
+      case "Money":
+        return Money40_N.convertMoney$2($J.cast(src, 'r6', 'Money'));
+      case "ParameterDefinition":
+        return ParameterDefinition40_N.convertParameterDefinition$2($J.cast(src, 'r6', 'ParameterDefinition'));
+      case "Period":
+        return Period40_N.convertPeriod$2($J.cast(src, 'r6', 'Period'));
+      case "ProductShelfLife":
+        return ProductShelfLife40_N.convertProductShelfLife$2($J.cast(src, 'r6', 'ProductShelfLife'));
+      case "Quantity":
+        if ($J.isInstance(src, 'r6', 'SimpleQuantity')) {
+          return SimpleQuantity40_N.convertSimpleQuantity$2($J.cast(src, 'r6', 'SimpleQuantity'));
+        }
+        return Quantity40_N.convertQuantity$2($J.cast(src, 'r6', 'Quantity'));
+      case "Range":
+        return Range40_N.convertRange$2($J.cast(src, 'r6', 'Range'));
+      case "Ratio":
+        return Ratio40_N.convertRatio$2($J.cast(src, 'r6', 'Ratio'));
+      case "Reference":
+        return Reference40_N.convertReference$2($J.cast(src, 'r6', 'Reference'));
+      case "RelatedArtifact":
+        return RelatedArtifact40_N.convertRelatedArtifact$2($J.cast(src, 'r6', 'RelatedArtifact'));
+      case "SampledData":
+        return SampledData40_N.convertSampledData$2($J.cast(src, 'r6', 'SampledData'));
+      case "Signature":
+        return Signature40_N.convertSignature$2($J.cast(src, 'r6', 'Signature'));
+      case "Timing":
+        return Timing40_N.convertTiming$1($J.cast(src, 'r6', 'Timing'));
+      case "TriggerDefinition":
+        return TriggerDefinition40_N.convertTriggerDefinition$2($J.cast(src, 'r6', 'TriggerDefinition'));
+      case "UsageContext":
+        return UsageContext40_N.convertUsageContext$2($J.cast(src, 'r6', 'UsageContext'));
+      case "ElementDefinition":
+        return ElementDefinition40_N.convertElementDefinition$2($J.cast(src, 'r6', 'ElementDefinition'));
+      default:
+        break;
     }
     if (this.advisor.failFastOnNullOrUnknownEntry()) {
       throw new $J.FHIRException(("The type " + src.fhirType()) + " cannot be converted from RN to R4");

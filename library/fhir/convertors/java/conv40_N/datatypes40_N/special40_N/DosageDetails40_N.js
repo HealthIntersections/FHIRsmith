@@ -33,7 +33,7 @@ function convertDosages(src, srcExtensions, tgtExtensions, path, tgt) {
     i++;
     let step = tgt.addStep();
     for (let d of $J.iter(group)) {
-      let c = Dosage40_N.convertDosage(d);
+      let c = Dosage40_N.convertDosage$1(d);
       if (reordered) {
         c.addExtension(VersionConvertorConstants.EXT_GROUP_INDEX, $J.prim('r6', 'integer', $J.m(src, "indexOf", d)));
       }
@@ -71,7 +71,7 @@ function convertDosageDetails(src, path, tgt, tgtExtensions) {
     i++;
     let first = true;
     for (let c of $J.iter(step.getComponentList())) {
-      let d = Dosage40_N.convertDosage(c);
+      let d = Dosage40_N.convertDosage$2(c);
       if ((d.hasSequenceElement() && !d.getSequenceElement().hasValue()) && d.getSequenceElement().hasExtension(DATA_ABSENT_REASON)) {
         d.setSequenceElement(null);
       } else if (!d.hasSequence() && several) {

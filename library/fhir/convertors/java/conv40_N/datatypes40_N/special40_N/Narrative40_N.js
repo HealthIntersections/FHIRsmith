@@ -16,7 +16,7 @@ function convertNarrative$1(src) {
   let tgt = $J.create('r6', 'Narrative');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertNarrativeStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertNarrativeStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasDiv()) {
     tgt.setDiv(xhtml40_N.convertXhtml(src.getDiv()));
@@ -31,7 +31,7 @@ function convertNarrative$2(src) {
   let tgt = $J.create('r4', 'Narrative');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertNarrativeStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertNarrativeStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasDiv()) {
     tgt.setDiv(xhtml40_N.convertXhtml(src.getDiv()));
@@ -119,5 +119,9 @@ function convertNarrativeStatus(...a) {
 }
 Object.assign(module.exports, {
   convertNarrative,
-  convertNarrativeStatus
+  convertNarrative$1,
+  convertNarrative$2,
+  convertNarrativeStatus,
+  convertNarrativeStatus$1,
+  convertNarrativeStatus$2
 });

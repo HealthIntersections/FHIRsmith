@@ -53,83 +53,83 @@ function convertTestPlan$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   tgt.getCode().getCodingFirstRep().setSystem("http://hl7.org/fhir/fhir-types").setCode("TestPlan");
   for (let t of $J.iter(src.getIdentifierList())) {
-    $J.m(tgt.getIdentifier(), "add", Identifier40_N.convertIdentifier(t));
+    $J.m(tgt.getIdentifier(), "add", Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasUrl()) {
-    tgt.addExtension(TP_URL, Uri40_N.convertUri(src.getUrlElement()));
+    tgt.addExtension(TP_URL, Uri40_N.convertUri$2(src.getUrlElement()));
   }
   if (src.hasVersion()) {
-    tgt.addExtension(TP_VERSION, String40_N.convertString(src.getVersionElement()));
+    tgt.addExtension(TP_VERSION, String40_N.convertString$2(src.getVersionElement()));
   }
   if (src.hasVersionAlgorithm()) {
     tgt.addExtension(TP_VERSION_ALGORITHM, $J.context('40_N').getVersionConvertor_40_N().convertType(src.getVersionAlgorithm()));
   }
   if (src.hasName()) {
-    tgt.addExtension(TP_NAME, String40_N.convertString(src.getNameElement()));
+    tgt.addExtension(TP_NAME, String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasTitle()) {
-    tgt.addExtension(TP_TITLE, String40_N.convertString(src.getTitleElement()));
+    tgt.addExtension(TP_TITLE, String40_N.convertString$2(src.getTitleElement()));
   }
   if (src.hasStatus()) {
     tgt.addExtension(TP_STATUS, codeWithElement($J.m(src.getStatus(), "toCode"), src.getStatusElement()));
   }
   if (src.hasExperimental()) {
-    tgt.addExtension(TP_EXPERIMENTAL, Boolean40_N.convertBoolean(src.getExperimentalElement()));
+    tgt.addExtension(TP_EXPERIMENTAL, Boolean40_N.convertBoolean$2(src.getExperimentalElement()));
   }
   if (src.hasDate()) {
-    tgt.addExtension(TP_DATE, DateTime40_N.convertDateTime(src.getDateElement()));
+    tgt.addExtension(TP_DATE, DateTime40_N.convertDateTime$2(src.getDateElement()));
   }
   if (src.hasPublisher()) {
-    tgt.addExtension(TP_PUBLISHER, String40_N.convertString(src.getPublisherElement()));
+    tgt.addExtension(TP_PUBLISHER, String40_N.convertString$2(src.getPublisherElement()));
   }
   for (let t of $J.iter(src.getContactList())) {
-    tgt.addExtension(TP_CONTACT, ContactDetail40_N.convertContactDetail(t));
+    tgt.addExtension(TP_CONTACT, ContactDetail40_N.convertContactDetail$2(t));
   }
   if (src.hasDescription()) {
-    tgt.addExtension(TP_DESCRIPTION, MarkDown40_N.convertMarkdown(src.getDescriptionElement()));
+    tgt.addExtension(TP_DESCRIPTION, MarkDown40_N.convertMarkdown$2(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getUseContextList())) {
-    tgt.addExtension(TP_USE_CONTEXT, UsageContext40_N.convertUsageContext(t));
+    tgt.addExtension(TP_USE_CONTEXT, UsageContext40_N.convertUsageContext$2(t));
   }
   for (let t of $J.iter(src.getJurisdictionList())) {
-    tgt.addExtension(TP_JURISDICTION, CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addExtension(TP_JURISDICTION, CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasPurpose()) {
-    tgt.addExtension(TP_PURPOSE, MarkDown40_N.convertMarkdown(src.getPurposeElement()));
+    tgt.addExtension(TP_PURPOSE, MarkDown40_N.convertMarkdown$2(src.getPurposeElement()));
   }
   if (src.hasCopyright()) {
-    tgt.addExtension(TP_COPYRIGHT, MarkDown40_N.convertMarkdown(src.getCopyrightElement()));
+    tgt.addExtension(TP_COPYRIGHT, MarkDown40_N.convertMarkdown$2(src.getCopyrightElement()));
   }
   if (src.hasCopyrightLabel()) {
-    tgt.addExtension(TP_COPYRIGHT_LABEL, String40_N.convertString(src.getCopyrightLabelElement()));
+    tgt.addExtension(TP_COPYRIGHT_LABEL, String40_N.convertString$2(src.getCopyrightLabelElement()));
   }
   for (let t of $J.iter(src.getScopeList())) {
     let tgte = $J.construct('r4', 'Extension', null, TP_SCOPE);
     tgt.addExtension(tgte);
-    convertTestPlanScope(t, tgte);
+    convertTestPlanScope$1(t, tgte);
   }
   for (let t of $J.iter(src.getDependencyList())) {
     let tgte = $J.construct('r4', 'Extension', null, TP_DEPENDENCY);
     tgt.addExtension(tgte);
-    convertTestPlanDependency(t, tgte);
+    convertTestPlanDependency$1(t, tgte);
   }
   if (src.hasRunner()) {
-    tgt.addExtension(TP_RUNNER, Url40_N.convertUrl(src.getRunnerElement()));
+    tgt.addExtension(TP_RUNNER, Url40_N.convertUrl$2(src.getRunnerElement()));
   }
   for (let t of $J.iter(src.getModeList())) {
     let tgte = $J.construct('r4', 'Extension', null, TP_MODE);
     tgt.addExtension(tgte);
-    convertTestPlanMode(t, tgte);
+    convertTestPlanMode$1(t, tgte);
   }
   for (let t of $J.iter(src.getParameterList())) {
     let tgte = $J.construct('r4', 'Extension', null, TP_PARAMETER);
     tgt.addExtension(tgte);
-    convertTestPlanParameter(t, tgte);
+    convertTestPlanParameter$1(t, tgte);
   }
   for (let t of $J.iter(src.getSuiteList())) {
     let tgte = $J.construct('r4', 'Extension', null, TP_SUITE);
     tgt.addExtension(tgte);
-    convertTestPlanSuite(t, tgte, tgt);
+    convertTestPlanSuite$1(t, tgte, tgt);
   }
   return tgt;
 }
@@ -144,74 +144,74 @@ function convertTestPlan$2(src) {
   let tgt = $J.create('r6', 'TestPlan');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, TP_IGNORED_EXTENSION_URLS);
   for (let t of $J.iter(src.getIdentifier())) {
-    $J.m(tgt.getIdentifierList(), "add", Identifier40_N.convertIdentifier(t));
+    $J.m(tgt.getIdentifierList(), "add", Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasExtension(TP_URL)) {
-    tgt.setUrlElement(Uri40_N.convertUri($J.cast(src.getExtensionByUrl(TP_URL).getValue(), 'r4', 'UriType')));
+    tgt.setUrlElement(Uri40_N.convertUri$1($J.cast(src.getExtensionByUrl(TP_URL).getValue(), 'r4', 'UriType')));
   }
   if (src.hasExtension(TP_VERSION)) {
-    tgt.setVersionElement(String40_N.convertString($J.cast(src.getExtensionByUrl(TP_VERSION).getValue(), 'r4', 'StringType')));
+    tgt.setVersionElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl(TP_VERSION).getValue(), 'r4', 'StringType')));
   }
   if (src.hasExtension(TP_VERSION_ALGORITHM)) {
     tgt.setVersionAlgorithm($J.context('40_N').getVersionConvertor_40_N().convertType(src.getExtensionByUrl(TP_VERSION_ALGORITHM).getValue()));
   }
   if (src.hasExtension(TP_NAME)) {
-    tgt.setNameElement(String40_N.convertString($J.cast(src.getExtensionByUrl(TP_NAME).getValue(), 'r4', 'StringType')));
+    tgt.setNameElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl(TP_NAME).getValue(), 'r4', 'StringType')));
   }
   if (src.hasExtension(TP_TITLE)) {
-    tgt.setTitleElement(String40_N.convertString($J.cast(src.getExtensionByUrl(TP_TITLE).getValue(), 'r4', 'StringType')));
+    tgt.setTitleElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl(TP_TITLE).getValue(), 'r4', 'StringType')));
   }
   if (src.hasExtension(TP_STATUS)) {
     tgt.setStatus($J.enumFromCode('org.hl7.fhir.model.core.Enumerations.PublicationStatus', src.getExtensionByUrl(TP_STATUS).getValue().primitiveValue()));
     $J.context('40_N').getVersionConvertor_40_N().copyElement(src.getExtensionByUrl(TP_STATUS).getValue(), tgt.getStatusElement());
   }
   if (src.hasExtension(TP_EXPERIMENTAL)) {
-    tgt.setExperimentalElement(Boolean40_N.convertBoolean($J.cast(src.getExtensionByUrl(TP_EXPERIMENTAL).getValue(), 'r4', 'BooleanType')));
+    tgt.setExperimentalElement(Boolean40_N.convertBoolean$1($J.cast(src.getExtensionByUrl(TP_EXPERIMENTAL).getValue(), 'r4', 'BooleanType')));
   }
   if (src.hasExtension(TP_DATE)) {
-    tgt.setDateElement(DateTime40_N.convertDateTime($J.cast(src.getExtensionByUrl(TP_DATE).getValue(), 'r4', 'DateTimeType')));
+    tgt.setDateElement(DateTime40_N.convertDateTime$1($J.cast(src.getExtensionByUrl(TP_DATE).getValue(), 'r4', 'DateTimeType')));
   }
   if (src.hasExtension(TP_PUBLISHER)) {
-    tgt.setPublisherElement(String40_N.convertString($J.cast(src.getExtensionByUrl(TP_PUBLISHER).getValue(), 'r4', 'StringType')));
+    tgt.setPublisherElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl(TP_PUBLISHER).getValue(), 'r4', 'StringType')));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl(TP_CONTACT))) {
-    $J.m(tgt.getContactList(), "add", ContactDetail40_N.convertContactDetail($J.cast(ext.getValue(), 'r4', 'ContactDetail')));
+    $J.m(tgt.getContactList(), "add", ContactDetail40_N.convertContactDetail$1($J.cast(ext.getValue(), 'r4', 'ContactDetail')));
   }
   if (src.hasExtension(TP_DESCRIPTION)) {
-    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown($J.cast(src.getExtensionByUrl(TP_DESCRIPTION).getValue(), 'r4', 'MarkdownType')));
+    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown$1($J.cast(src.getExtensionByUrl(TP_DESCRIPTION).getValue(), 'r4', 'MarkdownType')));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl(TP_USE_CONTEXT))) {
-    $J.m(tgt.getUseContextList(), "add", UsageContext40_N.convertUsageContext($J.cast(ext.getValue(), 'r4', 'UsageContext')));
+    $J.m(tgt.getUseContextList(), "add", UsageContext40_N.convertUsageContext$1($J.cast(ext.getValue(), 'r4', 'UsageContext')));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl(TP_JURISDICTION))) {
-    $J.m(tgt.getJurisdictionList(), "add", CodeableConcept40_N.convertCodeableConcept($J.cast(ext.getValue(), 'r4', 'CodeableConcept')));
+    $J.m(tgt.getJurisdictionList(), "add", CodeableConcept40_N.convertCodeableConcept$1($J.cast(ext.getValue(), 'r4', 'CodeableConcept')));
   }
   if (src.hasExtension(TP_PURPOSE)) {
-    tgt.setPurposeElement(MarkDown40_N.convertMarkdown($J.cast(src.getExtensionByUrl(TP_PURPOSE).getValue(), 'r4', 'MarkdownType')));
+    tgt.setPurposeElement(MarkDown40_N.convertMarkdown$1($J.cast(src.getExtensionByUrl(TP_PURPOSE).getValue(), 'r4', 'MarkdownType')));
   }
   if (src.hasExtension(TP_COPYRIGHT)) {
-    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown($J.cast(src.getExtensionByUrl(TP_COPYRIGHT).getValue(), 'r4', 'MarkdownType')));
+    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown$1($J.cast(src.getExtensionByUrl(TP_COPYRIGHT).getValue(), 'r4', 'MarkdownType')));
   }
   if (src.hasExtension(TP_COPYRIGHT_LABEL)) {
-    tgt.setCopyrightLabelElement(String40_N.convertString($J.cast(src.getExtensionByUrl(TP_COPYRIGHT_LABEL).getValue(), 'r4', 'StringType')));
+    tgt.setCopyrightLabelElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl(TP_COPYRIGHT_LABEL).getValue(), 'r4', 'StringType')));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl(TP_SCOPE))) {
-    convertTestPlanScope(ext, tgt.addScope());
+    convertTestPlanScope$2(ext, tgt.addScope());
   }
   for (let ext of $J.iter(src.getExtensionsByUrl(TP_DEPENDENCY))) {
-    convertTestPlanDependency(ext, tgt.addDependency());
+    convertTestPlanDependency$2(ext, tgt.addDependency());
   }
   if (src.hasExtension(TP_RUNNER)) {
-    tgt.setRunnerElement(Url40_N.convertUrl($J.cast(src.getExtensionByUrl(TP_RUNNER).getValue(), 'r4', 'UrlType')));
+    tgt.setRunnerElement(Url40_N.convertUrl$1($J.cast(src.getExtensionByUrl(TP_RUNNER).getValue(), 'r4', 'UrlType')));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl(TP_MODE))) {
-    convertTestPlanMode(ext, tgt.addMode());
+    convertTestPlanMode$2(ext, tgt.addMode());
   }
   for (let ext of $J.iter(src.getExtensionsByUrl(TP_PARAMETER))) {
-    convertTestPlanParameter(ext, tgt.addParameter());
+    convertTestPlanParameter$2(ext, tgt.addParameter());
   }
   for (let ext of $J.iter(src.getExtensionsByUrl(TP_SUITE))) {
-    convertTestPlanSuite(ext, tgt.addSuite(), src);
+    convertTestPlanSuite$2(ext, tgt.addSuite(), src);
   }
   $J.m(tgt.getContained(), "removeIf", (r) => ((r.hasId() && (r.getIdPart() != null)) && r.getIdPart().startsWith("tpc-")));
   return tgt;
@@ -229,20 +229,20 @@ function convertTestPlan(...a) {
 function convertTestPlanScope$1(src, tgt) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasReference()) {
-    tgt.addExtension("reference", Canonical40_N.convertCanonical(src.getReferenceElement()));
+    tgt.addExtension("reference", Canonical40_N.convertCanonical$2(src.getReferenceElement()));
   }
   if (src.hasDescription()) {
-    tgt.addExtension("description", String40_N.convertString(src.getDescriptionElement()));
+    tgt.addExtension("description", String40_N.convertString$2(src.getDescriptionElement()));
   }
 }
 
 function convertTestPlanScope$2(src, tgt) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt, "reference", "description");
   if (src.hasExtension("reference")) {
-    tgt.setReferenceElement(Canonical40_N.convertCanonical($J.cast(src.getExtensionByUrl("reference").getValue(), 'r4', 'CanonicalType')));
+    tgt.setReferenceElement(Canonical40_N.convertCanonical$1($J.cast(src.getExtensionByUrl("reference").getValue(), 'r4', 'CanonicalType')));
   }
   if (src.hasExtension("description")) {
-    tgt.setDescriptionElement(String40_N.convertString($J.cast(src.getExtensionByUrl("description").getValue(), 'r4', 'StringType')));
+    tgt.setDescriptionElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl("description").getValue(), 'r4', 'StringType')));
   }
 }
 
@@ -258,20 +258,20 @@ function convertTestPlanScope(...a) {
 function convertTestPlanDependency$1(src, tgt) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasReference()) {
-    tgt.addExtension("reference", Canonical40_N.convertCanonical(src.getReferenceElement()));
+    tgt.addExtension("reference", Canonical40_N.convertCanonical$2(src.getReferenceElement()));
   }
   if (src.hasDescription()) {
-    tgt.addExtension("description", String40_N.convertString(src.getDescriptionElement()));
+    tgt.addExtension("description", String40_N.convertString$2(src.getDescriptionElement()));
   }
 }
 
 function convertTestPlanDependency$2(src, tgt) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt, "reference", "description");
   if (src.hasExtension("reference")) {
-    tgt.setReferenceElement(Canonical40_N.convertCanonical($J.cast(src.getExtensionByUrl("reference").getValue(), 'r4', 'CanonicalType')));
+    tgt.setReferenceElement(Canonical40_N.convertCanonical$1($J.cast(src.getExtensionByUrl("reference").getValue(), 'r4', 'CanonicalType')));
   }
   if (src.hasExtension("description")) {
-    tgt.setDescriptionElement(String40_N.convertString($J.cast(src.getExtensionByUrl("description").getValue(), 'r4', 'StringType')));
+    tgt.setDescriptionElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl("description").getValue(), 'r4', 'StringType')));
   }
 }
 
@@ -287,20 +287,20 @@ function convertTestPlanDependency(...a) {
 function convertTestPlanMode$1(src, tgt) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasCode()) {
-    tgt.addExtension("code", String40_N.convertString(src.getCodeElement()));
+    tgt.addExtension("code", String40_N.convertString$2(src.getCodeElement()));
   }
   if (src.hasDescription()) {
-    tgt.addExtension("description", String40_N.convertString(src.getDescriptionElement()));
+    tgt.addExtension("description", String40_N.convertString$2(src.getDescriptionElement()));
   }
 }
 
 function convertTestPlanMode$2(src, tgt) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt, "code", "description");
   if (src.hasExtension("code")) {
-    tgt.setCodeElement(String40_N.convertString($J.cast(src.getExtensionByUrl("code").getValue(), 'r4', 'StringType')));
+    tgt.setCodeElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl("code").getValue(), 'r4', 'StringType')));
   }
   if (src.hasExtension("description")) {
-    tgt.setDescriptionElement(String40_N.convertString($J.cast(src.getExtensionByUrl("description").getValue(), 'r4', 'StringType')));
+    tgt.setDescriptionElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl("description").getValue(), 'r4', 'StringType')));
   }
 }
 
@@ -316,26 +316,26 @@ function convertTestPlanMode(...a) {
 function convertTestPlanParameter$1(src, tgt) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasName()) {
-    tgt.addExtension("name", String40_N.convertString(src.getNameElement()));
+    tgt.addExtension("name", String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasValue()) {
     tgt.addExtension("value", $J.context('40_N').getVersionConvertor_40_N().convertType(src.getValue()));
   }
   if (src.hasMode()) {
-    tgt.addExtension("mode", Code40_N.convertCode(src.getModeElement()));
+    tgt.addExtension("mode", Code40_N.convertCode$2(src.getModeElement()));
   }
 }
 
 function convertTestPlanParameter$2(src, tgt) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt, "name", "value", "mode");
   if (src.hasExtension("name")) {
-    tgt.setNameElement(String40_N.convertString($J.cast(src.getExtensionByUrl("name").getValue(), 'r4', 'StringType')));
+    tgt.setNameElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl("name").getValue(), 'r4', 'StringType')));
   }
   if (src.hasExtension("value")) {
     tgt.setValue($J.context('40_N').getVersionConvertor_40_N().convertType(src.getExtensionByUrl("value").getValue()));
   }
   if (src.hasExtension("mode")) {
-    tgt.setModeElement(Code40_N.convertCode($J.cast(src.getExtensionByUrl("mode").getValue(), 'r4', 'CodeType')));
+    tgt.setModeElement(Code40_N.convertCode$1($J.cast(src.getExtensionByUrl("mode").getValue(), 'r4', 'CodeType')));
   }
 }
 
@@ -351,64 +351,64 @@ function convertTestPlanParameter(...a) {
 function convertTestPlanSuite$1(src, tgt, basic) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasName()) {
-    tgt.addExtension("name", String40_N.convertString(src.getNameElement()));
+    tgt.addExtension("name", String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasDescription()) {
-    tgt.addExtension("description", String40_N.convertString(src.getDescriptionElement()));
+    tgt.addExtension("description", String40_N.convertString$2(src.getDescriptionElement()));
   }
   if (src.hasMode()) {
-    tgt.addExtension("mode", Code40_N.convertCode(src.getModeElement()));
+    tgt.addExtension("mode", Code40_N.convertCode$2(src.getModeElement()));
   }
   for (let t of $J.iter(src.getInputList())) {
     let e = $J.construct('r4', 'Extension', null, "input");
     tgt.addExtension(e);
-    convertTestPlanSuiteInput(t, e, basic);
+    convertTestPlanSuiteInput$1(t, e, basic);
   }
   for (let t of $J.iter(src.getParameterList())) {
     let e = $J.construct('r4', 'Extension', null, "parameter");
     tgt.addExtension(e);
-    convertTestPlanParameter(t, e);
+    convertTestPlanParameter$1(t, e);
   }
   for (let t of $J.iter(src.getTestList())) {
     let e = $J.construct('r4', 'Extension', null, "test");
     tgt.addExtension(e);
-    convertTestPlanSuiteTest(t, e, basic);
+    convertTestPlanSuiteTest$1(t, e, basic);
   }
   for (let t of $J.iter(src.getSuiteList())) {
     let e = $J.construct('r4', 'Extension', null, "suite");
     tgt.addExtension(e);
-    convertTestPlanSuite(t, e, basic);
+    convertTestPlanSuite$1(t, e, basic);
   }
   for (let t of $J.iter(src.getPlanList())) {
-    tgt.addExtension("plan", Reference40_N.convertReference(t));
+    tgt.addExtension("plan", Reference40_N.convertReference$2(t));
   }
 }
 
 function convertTestPlanSuite$2(src, tgt, basic) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt, "name", "description", "mode", "input", "parameter", "test", "suite", "plan");
   if (src.hasExtension("name")) {
-    tgt.setNameElement(String40_N.convertString($J.cast(src.getExtensionByUrl("name").getValue(), 'r4', 'StringType')));
+    tgt.setNameElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl("name").getValue(), 'r4', 'StringType')));
   }
   if (src.hasExtension("description")) {
-    tgt.setDescriptionElement(String40_N.convertString($J.cast(src.getExtensionByUrl("description").getValue(), 'r4', 'StringType')));
+    tgt.setDescriptionElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl("description").getValue(), 'r4', 'StringType')));
   }
   if (src.hasExtension("mode")) {
-    tgt.setModeElement(Code40_N.convertCode($J.cast(src.getExtensionByUrl("mode").getValue(), 'r4', 'CodeType')));
+    tgt.setModeElement(Code40_N.convertCode$1($J.cast(src.getExtensionByUrl("mode").getValue(), 'r4', 'CodeType')));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl("input"))) {
-    convertTestPlanSuiteInput(ext, tgt.addInput(), basic);
+    convertTestPlanSuiteInput$2(ext, tgt.addInput(), basic);
   }
   for (let ext of $J.iter(src.getExtensionsByUrl("parameter"))) {
-    convertTestPlanParameter(ext, tgt.addParameter());
+    convertTestPlanParameter$2(ext, tgt.addParameter());
   }
   for (let ext of $J.iter(src.getExtensionsByUrl("test"))) {
-    convertTestPlanSuiteTest(ext, tgt.addTest(), basic);
+    convertTestPlanSuiteTest$2(ext, tgt.addTest(), basic);
   }
   for (let ext of $J.iter(src.getExtensionsByUrl("suite"))) {
-    convertTestPlanSuite(ext, tgt.addSuite(), basic);
+    convertTestPlanSuite$2(ext, tgt.addSuite(), basic);
   }
   for (let ext of $J.iter(src.getExtensionsByUrl("plan"))) {
-    $J.m(tgt.getPlanList(), "add", Reference40_N.convertReference($J.cast(ext.getValue(), 'r4', 'Reference')));
+    $J.m(tgt.getPlanList(), "add", Reference40_N.convertReference$1($J.cast(ext.getValue(), 'r4', 'Reference')));
   }
 }
 
@@ -424,10 +424,10 @@ function convertTestPlanSuite(...a) {
 function convertTestPlanSuiteInput$1(src, tgt, basic) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasName()) {
-    tgt.addExtension("name", String40_N.convertString(src.getNameElement()));
+    tgt.addExtension("name", String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasFile()) {
-    tgt.addExtension("file", String40_N.convertString(src.getFileElement()));
+    tgt.addExtension("file", String40_N.convertString$2(src.getFileElement()));
   }
   if (src.hasResource()) {
     let r = $J.factory('40_N').convertResource(src.getResource());
@@ -437,17 +437,17 @@ function convertTestPlanSuiteInput$1(src, tgt, basic) {
     tgt.addExtension("resource", $J.construct('r4', 'Reference', null, "#" + id));
   }
   if (src.hasMode()) {
-    tgt.addExtension("mode", Code40_N.convertCode(src.getModeElement()));
+    tgt.addExtension("mode", Code40_N.convertCode$2(src.getModeElement()));
   }
 }
 
 function convertTestPlanSuiteInput$2(src, tgt, basic) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt, "name", "file", "resource", "mode");
   if (src.hasExtension("name")) {
-    tgt.setNameElement(String40_N.convertString($J.cast(src.getExtensionByUrl("name").getValue(), 'r4', 'StringType')));
+    tgt.setNameElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl("name").getValue(), 'r4', 'StringType')));
   }
   if (src.hasExtension("file")) {
-    tgt.setFileElement(String40_N.convertString($J.cast(src.getExtensionByUrl("file").getValue(), 'r4', 'StringType')));
+    tgt.setFileElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl("file").getValue(), 'r4', 'StringType')));
   }
   if (src.hasExtension("resource")) {
     let ref = ($J.cast(src.getExtensionByUrl("resource").getValue(), 'r4', 'Reference')).getReference();
@@ -463,7 +463,7 @@ function convertTestPlanSuiteInput$2(src, tgt, basic) {
     }
   }
   if (src.hasExtension("mode")) {
-    tgt.setModeElement(Code40_N.convertCode($J.cast(src.getExtensionByUrl("mode").getValue(), 'r4', 'CodeType')));
+    tgt.setModeElement(Code40_N.convertCode$1($J.cast(src.getExtensionByUrl("mode").getValue(), 'r4', 'CodeType')));
   }
 }
 
@@ -479,64 +479,64 @@ function convertTestPlanSuiteInput(...a) {
 function convertTestPlanSuiteTest$1(src, tgt, basic) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasName()) {
-    tgt.addExtension("name", String40_N.convertString(src.getNameElement()));
+    tgt.addExtension("name", String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasDescription()) {
-    tgt.addExtension("description", String40_N.convertString(src.getDescriptionElement()));
+    tgt.addExtension("description", String40_N.convertString$2(src.getDescriptionElement()));
   }
   if (src.hasOperation()) {
-    tgt.addExtension("operation", Code40_N.convertCode(src.getOperationElement()));
+    tgt.addExtension("operation", Code40_N.convertCode$2(src.getOperationElement()));
   }
   if (src.hasMode()) {
-    tgt.addExtension("mode", Code40_N.convertCode(src.getModeElement()));
+    tgt.addExtension("mode", Code40_N.convertCode$2(src.getModeElement()));
   }
   for (let t of $J.iter(src.getParameterList())) {
     let e = $J.construct('r4', 'Extension', null, "parameter");
     tgt.addExtension(e);
-    convertTestPlanParameter(t, e);
+    convertTestPlanParameter$1(t, e);
   }
   for (let t of $J.iter(src.getInputList())) {
     let e = $J.construct('r4', 'Extension', null, "input");
     tgt.addExtension(e);
-    convertTestPlanSuiteInput(t, e, basic);
+    convertTestPlanSuiteInput$1(t, e, basic);
   }
   for (let t of $J.iter(src.getExpectedList())) {
     let e = $J.construct('r4', 'Extension', null, "expected");
     tgt.addExtension(e);
-    convertTestPlanSuiteInput(t, e, basic);
+    convertTestPlanSuiteInput$1(t, e, basic);
   }
   for (let t of $J.iter(src.getAssertionList())) {
     let e = $J.construct('r4', 'Extension', null, "assertion");
     tgt.addExtension(e);
-    convertTestPlanAssertion(t, e);
+    convertTestPlanAssertion$1(t, e);
   }
 }
 
 function convertTestPlanSuiteTest$2(src, tgt, basic) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt, "name", "description", "operation", "mode", "parameter", "input", "expected", "assertion");
   if (src.hasExtension("name")) {
-    tgt.setNameElement(String40_N.convertString($J.cast(src.getExtensionByUrl("name").getValue(), 'r4', 'StringType')));
+    tgt.setNameElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl("name").getValue(), 'r4', 'StringType')));
   }
   if (src.hasExtension("description")) {
-    tgt.setDescriptionElement(String40_N.convertString($J.cast(src.getExtensionByUrl("description").getValue(), 'r4', 'StringType')));
+    tgt.setDescriptionElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl("description").getValue(), 'r4', 'StringType')));
   }
   if (src.hasExtension("operation")) {
-    tgt.setOperationElement(Code40_N.convertCode($J.cast(src.getExtensionByUrl("operation").getValue(), 'r4', 'CodeType')));
+    tgt.setOperationElement(Code40_N.convertCode$1($J.cast(src.getExtensionByUrl("operation").getValue(), 'r4', 'CodeType')));
   }
   if (src.hasExtension("mode")) {
-    tgt.setModeElement(Code40_N.convertCode($J.cast(src.getExtensionByUrl("mode").getValue(), 'r4', 'CodeType')));
+    tgt.setModeElement(Code40_N.convertCode$1($J.cast(src.getExtensionByUrl("mode").getValue(), 'r4', 'CodeType')));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl("parameter"))) {
-    convertTestPlanParameter(ext, tgt.addParameter());
+    convertTestPlanParameter$2(ext, tgt.addParameter());
   }
   for (let ext of $J.iter(src.getExtensionsByUrl("input"))) {
-    convertTestPlanSuiteInput(ext, tgt.addInput(), basic);
+    convertTestPlanSuiteInput$2(ext, tgt.addInput(), basic);
   }
   for (let ext of $J.iter(src.getExtensionsByUrl("expected"))) {
-    convertTestPlanSuiteInput(ext, tgt.addExpected(), basic);
+    convertTestPlanSuiteInput$2(ext, tgt.addExpected(), basic);
   }
   for (let ext of $J.iter(src.getExtensionsByUrl("assertion"))) {
-    convertTestPlanAssertion(ext, tgt.addAssertion());
+    convertTestPlanAssertion$2(ext, tgt.addAssertion());
   }
 }
 
@@ -552,38 +552,38 @@ function convertTestPlanSuiteTest(...a) {
 function convertTestPlanAssertion$1(src, tgt) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasFocus()) {
-    tgt.addExtension("focus", String40_N.convertString(src.getFocusElement()));
+    tgt.addExtension("focus", String40_N.convertString$2(src.getFocusElement()));
   }
   if (src.hasSeverity()) {
-    tgt.addExtension("severity", Code40_N.convertCode(src.getSeverityElement()));
+    tgt.addExtension("severity", Code40_N.convertCode$2(src.getSeverityElement()));
   }
   if (src.hasExpression()) {
-    tgt.addExtension("expression", Expression40_N.convertExpression(src.getExpression()));
+    tgt.addExtension("expression", Expression40_N.convertExpression$3(src.getExpression()));
   }
   if (src.hasHuman()) {
-    tgt.addExtension("human", String40_N.convertString(src.getHumanElement()));
+    tgt.addExtension("human", String40_N.convertString$2(src.getHumanElement()));
   }
   if (src.hasMode()) {
-    tgt.addExtension("mode", Code40_N.convertCode(src.getModeElement()));
+    tgt.addExtension("mode", Code40_N.convertCode$2(src.getModeElement()));
   }
 }
 
 function convertTestPlanAssertion$2(src, tgt) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt, "focus", "severity", "expression", "human", "mode");
   if (src.hasExtension("focus")) {
-    tgt.setFocusElement(String40_N.convertString($J.cast(src.getExtensionByUrl("focus").getValue(), 'r4', 'StringType')));
+    tgt.setFocusElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl("focus").getValue(), 'r4', 'StringType')));
   }
   if (src.hasExtension("severity")) {
-    tgt.setSeverityElement(Code40_N.convertCode($J.cast(src.getExtensionByUrl("severity").getValue(), 'r4', 'CodeType')));
+    tgt.setSeverityElement(Code40_N.convertCode$1($J.cast(src.getExtensionByUrl("severity").getValue(), 'r4', 'CodeType')));
   }
   if (src.hasExtension("expression")) {
-    tgt.setExpression(Expression40_N.convertExpression($J.cast(src.getExtensionByUrl("expression").getValue(), 'r4', 'Expression')));
+    tgt.setExpression(Expression40_N.convertExpression$1($J.cast(src.getExtensionByUrl("expression").getValue(), 'r4', 'Expression')));
   }
   if (src.hasExtension("human")) {
-    tgt.setHumanElement(String40_N.convertString($J.cast(src.getExtensionByUrl("human").getValue(), 'r4', 'StringType')));
+    tgt.setHumanElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl("human").getValue(), 'r4', 'StringType')));
   }
   if (src.hasExtension("mode")) {
-    tgt.setModeElement(Code40_N.convertCode($J.cast(src.getExtensionByUrl("mode").getValue(), 'r4', 'CodeType')));
+    tgt.setModeElement(Code40_N.convertCode$1($J.cast(src.getExtensionByUrl("mode").getValue(), 'r4', 'CodeType')));
   }
 }
 
@@ -628,13 +628,31 @@ Object.assign(module.exports, {
   TP_SUITE,
   TP_IGNORED_EXTENSION_URLS,
   convertTestPlan,
+  convertTestPlan$1,
+  convertTestPlan$2,
   convertTestPlanScope,
+  convertTestPlanScope$1,
+  convertTestPlanScope$2,
   convertTestPlanDependency,
+  convertTestPlanDependency$1,
+  convertTestPlanDependency$2,
   convertTestPlanMode,
+  convertTestPlanMode$1,
+  convertTestPlanMode$2,
   convertTestPlanParameter,
+  convertTestPlanParameter$1,
+  convertTestPlanParameter$2,
   convertTestPlanSuite,
+  convertTestPlanSuite$1,
+  convertTestPlanSuite$2,
   convertTestPlanSuiteInput,
+  convertTestPlanSuiteInput$1,
+  convertTestPlanSuiteInput$2,
   convertTestPlanSuiteTest,
+  convertTestPlanSuiteTest$1,
+  convertTestPlanSuiteTest$2,
   convertTestPlanAssertion,
+  convertTestPlanAssertion$1,
+  convertTestPlanAssertion$2,
   codeWithElement
 });

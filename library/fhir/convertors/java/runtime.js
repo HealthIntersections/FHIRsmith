@@ -541,6 +541,15 @@ class JPrim {
     return this.getValue();
   }
 
+  /** Enumeration.getEnumFactory(): reads and writes the codes of this enumeration */
+  getEnumFactory() {
+    const name = this.__enum;
+    return {
+      fromCode: code => enumFromCode(name, code),
+      toCode: code => code
+    };
+  }
+
   hasCode() {
     return this.hasValue();
   }

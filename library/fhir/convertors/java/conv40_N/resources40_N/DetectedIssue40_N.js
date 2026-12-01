@@ -24,40 +24,40 @@ function convertDetectedIssue$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "category", "encounter");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "qualityOfEvidence", "expectedOnsetType", "medicationClass", "managementCode");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertDetectedIssueStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertDetectedIssueStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
-  CrossVersionElements40_N.keepR4Code(src.getStatusElement(), tgt.getStatusElement(), convertDetectedIssueStatus(tgt.getStatusElement()), CrossVersionElements40_N.url("DetectedIssue", "4.0", "status"));
+  CrossVersionElements40_N.keepR4Code(src.getStatusElement(), tgt.getStatusElement(), convertDetectedIssueStatus$2(tgt.getStatusElement()), CrossVersionElements40_N.url("DetectedIssue", "4.0", "status"));
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$1(src.getCode()));
   }
   if (src.hasSeverity()) {
     let kept = CodeableConcept40_N.keptCodeableConcept(src.getSeverityElement(), SEVERITY_EXTENSION_URL);
-    tgt.setSeverity((kept != null) ? kept : convertDetectedIssueSeverity(src.getSeverityElement()));
+    tgt.setSeverity((kept != null) ? kept : convertDetectedIssueSeverity$1(src.getSeverityElement()));
   }
   if (src.hasPatient()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getPatient()));
+    tgt.setSubject(Reference40_N.convertReference$1(src.getPatient()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "identified", tgt, tgt.getExtension());
   if (src.hasAuthor()) {
-    tgt.setAuthor(Reference40_N.convertReference(src.getAuthor()));
+    tgt.setAuthor(Reference40_N.convertReference$1(src.getAuthor()));
   }
   for (let t of $J.iter(src.getImplicated())) {
-    tgt.addImplicated(Reference40_N.convertReference(t));
+    tgt.addImplicated(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getEvidence())) {
-    tgt.addEvidence(convertDetectedIssueEvidenceComponent(t));
+    tgt.addEvidence(convertDetectedIssueEvidenceComponent$1(t));
   }
   if (src.hasDetail()) {
     tgt.setDetailElement(String40_N.convertStringToMarkdown(src.getDetailElement()));
   }
   if (src.hasReference()) {
-    tgt.setReferenceElement(Uri40_N.convertUri(src.getReferenceElement()));
+    tgt.setReferenceElement(Uri40_N.convertUri$1(src.getReferenceElement()));
   }
   for (let t of $J.iter(src.getMitigation())) {
-    tgt.addMitigation(convertDetectedIssueMitigationComponent(t));
+    tgt.addMitigation(convertDetectedIssueMitigationComponent$1(t));
   }
   return tgt;
 }
@@ -71,40 +71,40 @@ function convertDetectedIssue$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "category", "encounter");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "qualityOfEvidence", "expectedOnsetType", "medicationClass", "managementCode");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertDetectedIssueStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertDetectedIssueStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   CrossVersionElements40_N.restoreR4Code(tgt.getStatusElement(), CrossVersionElements40_N.url("DetectedIssue", "4.0", "status"));
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$2(src.getCode()));
   }
   if (src.hasSeverity()) {
-    tgt.setSeverityElement(convertDetectedIssueSeverity(src.getSeverity()));
-    CodeableConcept40_N.keepCodeableConcept(src.getSeverity(), tgt.getSeverityElement(), convertDetectedIssueSeverity(tgt.getSeverityElement()), SEVERITY_EXTENSION_URL);
+    tgt.setSeverityElement(convertDetectedIssueSeverity$2(src.getSeverity()));
+    CodeableConcept40_N.keepCodeableConcept(src.getSeverity(), tgt.getSeverityElement(), convertDetectedIssueSeverity$1(tgt.getSeverityElement()), SEVERITY_EXTENSION_URL);
   }
   if (src.hasSubject()) {
-    tgt.setPatient(Reference40_N.convertReference(src.getSubject()));
+    tgt.setPatient(Reference40_N.convertReference$2(src.getSubject()));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "identified", tgt, tgt.getExtension());
   if (src.hasAuthor()) {
-    tgt.setAuthor(Reference40_N.convertReference(src.getAuthor()));
+    tgt.setAuthor(Reference40_N.convertReference$2(src.getAuthor()));
   }
   for (let t of $J.iter(src.getImplicatedList())) {
-    tgt.addImplicated(Reference40_N.convertReference(t));
+    tgt.addImplicated(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getEvidenceList())) {
-    tgt.addEvidence(convertDetectedIssueEvidenceComponent(t));
+    tgt.addEvidence(convertDetectedIssueEvidenceComponent$2(t));
   }
   if (src.hasDetail()) {
-    tgt.setDetailElement(String40_N.convertString(src.getDetailElement()));
+    tgt.setDetailElement(String40_N.convertString$2(src.getDetailElement()));
   }
   if (src.hasReference()) {
-    tgt.setReferenceElement(Uri40_N.convertUri(src.getReferenceElement()));
+    tgt.setReferenceElement(Uri40_N.convertUri$2(src.getReferenceElement()));
   }
   for (let t of $J.iter(src.getMitigationList())) {
-    tgt.addMitigation(convertDetectedIssueMitigationComponent(t));
+    tgt.addMitigation(convertDetectedIssueMitigationComponent$2(t));
   }
   return tgt;
 }
@@ -255,10 +255,10 @@ function convertDetectedIssueEvidenceComponent$1(src) {
   let tgt = $J.create('r6', 'DetectedIssue.evidence');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   for (let t of $J.iter(src.getCode())) {
-    tgt.addCode(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addCode(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   for (let t of $J.iter(src.getDetail())) {
-    tgt.addDetail(Reference40_N.convertReference(t));
+    tgt.addDetail(Reference40_N.convertReference$1(t));
   }
   return tgt;
 }
@@ -270,10 +270,10 @@ function convertDetectedIssueEvidenceComponent$2(src) {
   let tgt = $J.create('r4', 'DetectedIssue.evidence');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   for (let t of $J.iter(src.getCodeList())) {
-    tgt.addCode(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addCode(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   for (let t of $J.iter(src.getDetailList())) {
-    tgt.addDetail(Reference40_N.convertReference(t));
+    tgt.addDetail(Reference40_N.convertReference$2(t));
   }
   return tgt;
 }
@@ -295,13 +295,13 @@ function convertDetectedIssueMitigationComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("DetectedIssue.mitigation", "5.0", ["note"], CrossVersionElements40_N.urls("DetectedIssue.mitigation", "6.0", [])));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "note");
   if (src.hasAction()) {
-    tgt.setAction(CodeableConcept40_N.convertCodeableConcept(src.getAction()));
+    tgt.setAction(CodeableConcept40_N.convertCodeableConcept$1(src.getAction()));
   }
   if (src.hasDate()) {
-    tgt.setDateElement(DateTime40_N.convertDateTime(src.getDateElement()));
+    tgt.setDateElement(DateTime40_N.convertDateTime$1(src.getDateElement()));
   }
   if (src.hasAuthor()) {
-    tgt.setAuthor(Reference40_N.convertReference(src.getAuthor()));
+    tgt.setAuthor(Reference40_N.convertReference$1(src.getAuthor()));
   }
   return tgt;
 }
@@ -314,13 +314,13 @@ function convertDetectedIssueMitigationComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "note");
   if (src.hasAction()) {
-    tgt.setAction(CodeableConcept40_N.convertCodeableConcept(src.getAction()));
+    tgt.setAction(CodeableConcept40_N.convertCodeableConcept$2(src.getAction()));
   }
   if (src.hasDate()) {
-    tgt.setDateElement(DateTime40_N.convertDateTime(src.getDateElement()));
+    tgt.setDateElement(DateTime40_N.convertDateTime$2(src.getDateElement()));
   }
   if (src.hasAuthor()) {
-    tgt.setAuthor(Reference40_N.convertReference(src.getAuthor()));
+    tgt.setAuthor(Reference40_N.convertReference$2(src.getAuthor()));
   }
   return tgt;
 }
@@ -337,8 +337,18 @@ function convertDetectedIssueMitigationComponent(...a) {
 Object.assign(module.exports, {
   SEVERITY_EXTENSION_URL,
   convertDetectedIssue,
+  convertDetectedIssue$1,
+  convertDetectedIssue$2,
   convertDetectedIssueStatus,
+  convertDetectedIssueStatus$1,
+  convertDetectedIssueStatus$2,
   convertDetectedIssueSeverity,
+  convertDetectedIssueSeverity$1,
+  convertDetectedIssueSeverity$2,
   convertDetectedIssueEvidenceComponent,
-  convertDetectedIssueMitigationComponent
+  convertDetectedIssueEvidenceComponent$1,
+  convertDetectedIssueEvidenceComponent$2,
+  convertDetectedIssueMitigationComponent,
+  convertDetectedIssueMitigationComponent$1,
+  convertDetectedIssueMitigationComponent$2
 });

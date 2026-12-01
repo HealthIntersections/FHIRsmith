@@ -29,5 +29,7 @@ function convertUuid(...a) {
   throw new $J.IllegalArgumentException('No overload of convertUuid for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertUuid
+  convertUuid,
+  convertUuid$1,
+  convertUuid$2
 });

@@ -18,10 +18,10 @@ function convertCodeableConcept$1(src) {
   let tgt = $J.create('r6', 'CodeableConcept');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   for (let t of $J.iter(src.getCoding())) {
-    tgt.addCoding(Coding40_N.convertCoding(t));
+    tgt.addCoding(Coding40_N.convertCoding$1(t));
   }
   if (src.hasText()) {
-    tgt.setTextElement(String40_N.convertString(src.getTextElement()));
+    tgt.setTextElement(String40_N.convertString$1(src.getTextElement()));
   }
   return tgt;
 }
@@ -33,10 +33,10 @@ function convertCodeableConcept$2(src) {
   let tgt = $J.create('r4', 'CodeableConcept');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   for (let t of $J.iter(src.getCodingList())) {
-    tgt.addCoding(Coding40_N.convertCoding(t));
+    tgt.addCoding(Coding40_N.convertCoding$2(t));
   }
   if (src.hasText()) {
-    tgt.setTextElement(String40_N.convertString(src.getTextElement()));
+    tgt.setTextElement(String40_N.convertString$2(src.getTextElement()));
   }
   return tgt;
 }
@@ -58,9 +58,9 @@ function convertCodeableReferenceToCodeableConcept(src) {
   if (src == null) {
     return null;
   }
-  let tgt = src.hasConcept() ? convertCodeableConcept(src.getConcept()) : $J.create('r4', 'CodeableConcept');
+  let tgt = src.hasConcept() ? convertCodeableConcept$2(src.getConcept()) : $J.create('r4', 'CodeableConcept');
   if (src.hasReference()) {
-    tgt.addExtension(VersionConvertorConstants.EXT_CODEABLE_REFERENCE_REFERENCE, Reference40_N.convertReference(src.getReference()));
+    tgt.addExtension(VersionConvertorConstants.EXT_CODEABLE_REFERENCE_REFERENCE, Reference40_N.convertReference$2(src.getReference()));
   }
   return tgt;
 }
@@ -70,13 +70,13 @@ function convertCodeableReferenceToChoice(src) {
     return null;
   }
   if (src.hasConcept()) {
-    let tgt = convertCodeableConcept(src.getConcept());
+    let tgt = convertCodeableConcept$2(src.getConcept());
     if (src.hasReference()) {
-      tgt.addExtension(VersionConvertorConstants.EXT_CODEABLE_REFERENCE_REFERENCE, Reference40_N.convertReference(src.getReference()));
+      tgt.addExtension(VersionConvertorConstants.EXT_CODEABLE_REFERENCE_REFERENCE, Reference40_N.convertReference$2(src.getReference()));
     }
     return tgt;
   } else if (src.hasReference()) {
-    return Reference40_N.convertReference(src.getReference());
+    return Reference40_N.convertReference$2(src.getReference());
   } else {
     return null;
   }
@@ -89,17 +89,17 @@ function convertChoiceToCodeableReference(src) {
   let tgt = $J.create('r6', 'CodeableReference');
   if ($J.isInstance(src, 'r4', 'CodeableConcept')) {
     let cc = $J.cast(src, 'r4', 'CodeableConcept');
-    tgt.setConcept(convertCodeableConcept(cc));
+    tgt.setConcept(convertCodeableConcept$1(cc));
     let ext = cc.getExtensionByUrl(VersionConvertorConstants.EXT_CODEABLE_REFERENCE_REFERENCE);
     if ((ext != null) && ($J.isInstance(ext.getValue(), 'r4', 'Reference'))) {
       tgt.getConcept().removeExtension(VersionConvertorConstants.EXT_CODEABLE_REFERENCE_REFERENCE);
-      tgt.setReference(Reference40_N.convertReference($J.cast(ext.getValue(), 'r4', 'Reference')));
+      tgt.setReference(Reference40_N.convertReference$1($J.cast(ext.getValue(), 'r4', 'Reference')));
       if ($J.m(tgt.getConcept(), "isEmpty")) {
         tgt.setConcept(null);
       }
     }
   } else if ($J.isInstance(src, 'r4', 'Reference')) {
-    tgt.setReference(Reference40_N.convertReference($J.cast(src, 'r4', 'Reference')));
+    tgt.setReference(Reference40_N.convertReference$1($J.cast(src, 'r4', 'Reference')));
   } else {
     throw new $J.FHIRException(("Unable to convert a " + src.fhirType()) + " to a CodeableReference");
   }
@@ -110,9 +110,9 @@ function convertCodeableConceptToCoding(src, url) {
   if (src == null) {
     return null;
   }
-  let tgt = src.hasCoding() ? Coding40_N.convertCoding(src.getCodingFirstRep()) : $J.create('r4', 'Coding');
+  let tgt = src.hasCoding() ? Coding40_N.convertCoding$2(src.getCodingFirstRep()) : $J.create('r4', 'Coding');
   if (((($J.m(src.getCodingList(), "size") !== 1) || src.hasText()) || src.hasId()) || src.hasExtension()) {
-    tgt.addExtension(url, convertCodeableConcept(src));
+    tgt.addExtension(url, convertCodeableConcept$2(src));
   }
   return tgt;
 }
@@ -122,10 +122,10 @@ function convertCodingToCodeableConcept(src, url) {
     return null;
   }
   if (src.hasExtension(url) && ($J.isInstance(src.getExtensionByUrl(url).getValue(), 'r4', 'CodeableConcept'))) {
-    return convertCodeableConcept($J.cast(src.getExtensionByUrl(url).getValue(), 'r4', 'CodeableConcept'));
+    return convertCodeableConcept$1($J.cast(src.getExtensionByUrl(url).getValue(), 'r4', 'CodeableConcept'));
   }
   let tgt = $J.create('r6', 'CodeableConcept');
-  tgt.addCoding(Coding40_N.convertCoding(src));
+  tgt.addCoding(Coding40_N.convertCoding$1(src));
   return tgt;
 }
 
@@ -133,9 +133,9 @@ function convertCodeableConceptToString(src, url) {
   if (src == null) {
     return null;
   }
-  let tgt = src.hasText() ? String40_N.convertString(src.getTextElement()) : $J.prim('r4', 'string', src.hasCoding() ? src.getCodingFirstRep().getCode() : null);
+  let tgt = src.hasText() ? String40_N.convertString$2(src.getTextElement()) : $J.prim('r4', 'string', src.hasCoding() ? src.getCodingFirstRep().getCode() : null);
   if ((src.hasCoding() || src.hasId()) || src.hasExtension()) {
-    tgt.addExtension(url, convertCodeableConcept(src));
+    tgt.addExtension(url, convertCodeableConcept$2(src));
   }
   return tgt;
 }
@@ -145,10 +145,10 @@ function convertStringToCodeableConcept(src, url) {
     return null;
   }
   if (src.hasExtension(url) && ($J.isInstance(src.getExtensionByUrl(url).getValue(), 'r4', 'CodeableConcept'))) {
-    return convertCodeableConcept($J.cast(src.getExtensionByUrl(url).getValue(), 'r4', 'CodeableConcept'));
+    return convertCodeableConcept$1($J.cast(src.getExtensionByUrl(url).getValue(), 'r4', 'CodeableConcept'));
   }
   let tgt = $J.create('r6', 'CodeableConcept');
-  tgt.setTextElement(String40_N.convertString(src));
+  tgt.setTextElement(String40_N.convertString$1(src));
   return tgt;
 }
 
@@ -199,7 +199,7 @@ function convertReasonsToR4(src, codes, references) {
       e = convertCodeableReferenceToCodeableConcept(t);
       $J.m(codes, "add", $J.cast(e, 'r4', 'CodeableConcept'));
     } else if (t.hasReference()) {
-      e = Reference40_N.convertReference(t.getReference());
+      e = Reference40_N.convertReference$2(t.getReference());
       $J.m(references, "add", $J.cast(e, 'r4', 'Reference'));
     }
     if ((e != null) && reordered) {
@@ -210,19 +210,21 @@ function convertReasonsToR4(src, codes, references) {
 
 function keepCodeableConcept(src, tgt, regenerated, url) {
   if (((tgt != null) && (src != null)) && ((regenerated == null) || !src.equalsDeep(regenerated))) {
-    tgt.addExtension(url, convertCodeableConcept(src));
+    tgt.addExtension(url, convertCodeableConcept$2(src));
   }
 }
 
 function keptCodeableConcept(src, url) {
   if (((src != null) && src.hasExtension(url)) && ($J.isInstance(src.getExtensionByUrl(url).getValue(), 'r4', 'CodeableConcept'))) {
-    return convertCodeableConcept($J.cast(src.getExtensionByUrl(url).getValue(), 'r4', 'CodeableConcept'));
+    return convertCodeableConcept$1($J.cast(src.getExtensionByUrl(url).getValue(), 'r4', 'CodeableConcept'));
   }
   return null;
 }
 
 Object.assign(module.exports, {
   convertCodeableConcept,
+  convertCodeableConcept$1,
+  convertCodeableConcept$2,
   convertCodeableConceptToCodeableReference,
   convertCodeableReferenceToCodeableConcept,
   convertCodeableReferenceToChoice,

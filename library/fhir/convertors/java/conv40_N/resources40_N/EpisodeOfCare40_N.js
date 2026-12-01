@@ -21,40 +21,40 @@ function convertEpisodeOfCare$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("EpisodeOfCare", "5.0", ["reason"], CrossVersionElements40_N.urls("EpisodeOfCare", "6.0", [])));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "reason");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertEpisodeOfCareStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertEpisodeOfCareStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   for (let t of $J.iter(src.getStatusHistory())) {
-    tgt.addStatusHistory(convertEpisodeOfCareStatusHistoryComponent(t));
+    tgt.addStatusHistory(convertEpisodeOfCareStatusHistoryComponent$1(t));
   }
   for (let t of $J.iter(src.getType())) {
-    tgt.addType(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addType(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   for (let t of $J.iter(src.getDiagnosis())) {
-    tgt.addDiagnosis(convertDiagnosisComponent(t));
+    tgt.addDiagnosis(convertDiagnosisComponent$1(t));
   }
   if (src.hasPatient()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getPatient()));
+    tgt.setSubject(Reference40_N.convertReference$1(src.getPatient()));
   }
   if (src.hasManagingOrganization()) {
-    tgt.setManagingOrganization(Reference40_N.convertReference(src.getManagingOrganization()));
+    tgt.setManagingOrganization(Reference40_N.convertReference$1(src.getManagingOrganization()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getPeriod()));
   }
   for (let t of $J.iter(src.getReferralRequest())) {
-    tgt.addReferralRequest(Reference40_N.convertReference(t));
+    tgt.addReferralRequest(Reference40_N.convertReference$1(t));
   }
   if (src.hasCareManager()) {
-    tgt.setCareManager(Reference40_N.convertReference(src.getCareManager()));
+    tgt.setCareManager(Reference40_N.convertReference$1(src.getCareManager()));
   }
   for (let t of $J.iter(src.getTeam())) {
-    tgt.addCareTeam(Reference40_N.convertReference(t));
+    tgt.addCareTeam(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getAccount())) {
-    tgt.addAccount(Reference40_N.convertReference(t));
+    tgt.addAccount(Reference40_N.convertReference$1(t));
   }
   return tgt;
 }
@@ -67,40 +67,40 @@ function convertEpisodeOfCare$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "reason");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertEpisodeOfCareStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertEpisodeOfCareStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   for (let t of $J.iter(src.getStatusHistoryList())) {
-    tgt.addStatusHistory(convertEpisodeOfCareStatusHistoryComponent(t));
+    tgt.addStatusHistory(convertEpisodeOfCareStatusHistoryComponent$2(t));
   }
   for (let t of $J.iter(src.getTypeList())) {
-    tgt.addType(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addType(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   for (let t of $J.iter(src.getDiagnosisList())) {
-    tgt.addDiagnosis(convertDiagnosisComponent(t));
+    tgt.addDiagnosis(convertDiagnosisComponent$2(t));
   }
   if (src.hasSubject()) {
-    tgt.setPatient(Reference40_N.convertReference(src.getSubject()));
+    tgt.setPatient(Reference40_N.convertReference$2(src.getSubject()));
   }
   if (src.hasManagingOrganization()) {
-    tgt.setManagingOrganization(Reference40_N.convertReference(src.getManagingOrganization()));
+    tgt.setManagingOrganization(Reference40_N.convertReference$2(src.getManagingOrganization()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getPeriod()));
   }
   for (let t of $J.iter(src.getReferralRequestList())) {
-    tgt.addReferralRequest(Reference40_N.convertReference(t));
+    tgt.addReferralRequest(Reference40_N.convertReference$2(t));
   }
   if (src.hasCareManager()) {
-    tgt.setCareManager(Reference40_N.convertReference(src.getCareManager()));
+    tgt.setCareManager(Reference40_N.convertReference$2(src.getCareManager()));
   }
   for (let t of $J.iter(src.getCareTeamList())) {
-    tgt.addTeam(Reference40_N.convertReference(t));
+    tgt.addTeam(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getAccountList())) {
-    tgt.addAccount(Reference40_N.convertReference(t));
+    tgt.addAccount(Reference40_N.convertReference$2(t));
   }
   return tgt;
 }
@@ -208,10 +208,10 @@ function convertEpisodeOfCareStatusHistoryComponent$1(src) {
   let tgt = $J.create('r6', 'EpisodeOfCare.statusHistory');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertEpisodeOfCareStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertEpisodeOfCareStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getPeriod()));
   }
   return tgt;
 }
@@ -223,10 +223,10 @@ function convertEpisodeOfCareStatusHistoryComponent$2(src) {
   let tgt = $J.create('r4', 'EpisodeOfCare.statusHistory');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertEpisodeOfCareStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertEpisodeOfCareStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getPeriod()));
   }
   return tgt;
 }
@@ -250,7 +250,7 @@ function convertDiagnosisComponent$1(src) {
     tgt.addCondition(Reference40_N.convertReferenceToCodeableReference(src.getCondition()));
   }
   if (src.hasRole()) {
-    tgt.addUse(CodeableConcept40_N.convertCodeableConcept(src.getRole()));
+    tgt.addUse(CodeableConcept40_N.convertCodeableConcept$1(src.getRole()));
   }
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "EpisodeOfCare.diagnosis", "5.0", "condition", "use");
   CrossVersionElements40_N.r4ElementsToExtensions(src, "EpisodeOfCare.diagnosis", tgt.getExtension(), "rank");
@@ -266,16 +266,16 @@ function convertDiagnosisComponent$2(src) {
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "EpisodeOfCare.diagnosis", "rank");
   for (let t of $J.iter(src.getConditionList())) {
     if ((((!tgt.hasCondition() && t.hasReference()) && !t.hasConcept()) && !t.hasId()) && !t.hasExtension()) {
-      tgt.setCondition(Reference40_N.convertReference(t.getReference()));
+      tgt.setCondition(Reference40_N.convertReference$2(t.getReference()));
     } else {
       tgt.addExtension(CrossVersionDatatype40_N.convertToExtension(CrossVersionElements40_N.url("EpisodeOfCare.diagnosis", "5.0", "condition"), t));
     }
   }
   for (let t of $J.iter(src.getUseList())) {
     if (!tgt.hasRole()) {
-      tgt.setRole(CodeableConcept40_N.convertCodeableConcept(t));
+      tgt.setRole(CodeableConcept40_N.convertCodeableConcept$2(t));
     } else {
-      tgt.addExtension(CrossVersionElements40_N.url("EpisodeOfCare.diagnosis", "5.0", "use"), CodeableConcept40_N.convertCodeableConcept(t));
+      tgt.addExtension(CrossVersionElements40_N.url("EpisodeOfCare.diagnosis", "5.0", "use"), CodeableConcept40_N.convertCodeableConcept$2(t));
     }
   }
   return tgt;
@@ -292,7 +292,15 @@ function convertDiagnosisComponent(...a) {
 }
 Object.assign(module.exports, {
   convertEpisodeOfCare,
+  convertEpisodeOfCare$1,
+  convertEpisodeOfCare$2,
   convertEpisodeOfCareStatus,
+  convertEpisodeOfCareStatus$1,
+  convertEpisodeOfCareStatus$2,
   convertEpisodeOfCareStatusHistoryComponent,
-  convertDiagnosisComponent
+  convertEpisodeOfCareStatusHistoryComponent$1,
+  convertEpisodeOfCareStatusHistoryComponent$2,
+  convertDiagnosisComponent,
+  convertDiagnosisComponent$1,
+  convertDiagnosisComponent$2
 });

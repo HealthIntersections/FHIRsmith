@@ -25,25 +25,25 @@ function convertMedication$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "definition");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "packageSize");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$1(src.getCode()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertMedicationStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertMedicationStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasManufacturer()) {
-    tgt.setMarketingAuthorizationHolder(Reference40_N.convertReference(src.getManufacturer()));
+    tgt.setMarketingAuthorizationHolder(Reference40_N.convertReference$1(src.getManufacturer()));
   }
   if (src.hasForm()) {
-    tgt.setDoseForm(CodeableConcept40_N.convertCodeableConcept(src.getForm()));
+    tgt.setDoseForm(CodeableConcept40_N.convertCodeableConcept$1(src.getForm()));
   }
   for (let t of $J.iter(src.getIngredient())) {
-    tgt.addIngredient(convertMedicationIngredientComponent(t));
+    tgt.addIngredient(convertMedicationIngredientComponent$1(t));
   }
   if (src.hasBatch()) {
-    tgt.setInstance(convertMedicationBatchComponent(src.getBatch()));
+    tgt.setInstance(convertMedicationBatchComponent$1(src.getBatch()));
   }
   return tgt;
 }
@@ -58,25 +58,25 @@ function convertMedication$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "definition");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "packageSize");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$2(src.getCode()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertMedicationStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertMedicationStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasMarketingAuthorizationHolder()) {
-    tgt.setManufacturer(Reference40_N.convertReference(src.getMarketingAuthorizationHolder()));
+    tgt.setManufacturer(Reference40_N.convertReference$2(src.getMarketingAuthorizationHolder()));
   }
   if (src.hasDoseForm()) {
-    tgt.setForm(CodeableConcept40_N.convertCodeableConcept(src.getDoseForm()));
+    tgt.setForm(CodeableConcept40_N.convertCodeableConcept$2(src.getDoseForm()));
   }
   for (let t of $J.iter(src.getIngredientList())) {
-    tgt.addIngredient(convertMedicationIngredientComponent(t));
+    tgt.addIngredient(convertMedicationIngredientComponent$2(t));
   }
   if (src.hasInstance()) {
-    tgt.setBatch(convertMedicationBatchComponent(src.getInstance()));
+    tgt.setBatch(convertMedicationBatchComponent$2(src.getInstance()));
   }
   return tgt;
 }
@@ -164,10 +164,10 @@ function convertMedicationIngredientComponent$1(src) {
     tgt.setItem(CodeableConcept40_N.convertChoiceToCodeableReference(src.getItem()));
   }
   if (src.hasIsActive()) {
-    tgt.setIsActiveElement(Boolean40_N.convertBoolean(src.getIsActiveElement()));
+    tgt.setIsActiveElement(Boolean40_N.convertBoolean$1(src.getIsActiveElement()));
   }
   if (src.hasStrength()) {
-    tgt.setStrength(Ratio40_N.convertRatio(src.getStrength()));
+    tgt.setStrength(Ratio40_N.convertRatio$1(src.getStrength()));
   }
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "Medication.ingredient", "5.0", "strength");
   return tgt;
@@ -184,10 +184,10 @@ function convertMedicationIngredientComponent$2(src) {
     tgt.setItem(CodeableConcept40_N.convertCodeableReferenceToChoice(src.getItem()));
   }
   if (src.hasIsActive()) {
-    tgt.setIsActiveElement(Boolean40_N.convertBoolean(src.getIsActiveElement()));
+    tgt.setIsActiveElement(Boolean40_N.convertBoolean$2(src.getIsActiveElement()));
   }
   if (src.hasStrengthRatio()) {
-    tgt.setStrength(Ratio40_N.convertRatio(src.getStrengthRatio()));
+    tgt.setStrength(Ratio40_N.convertRatio$2(src.getStrengthRatio()));
   } else if (src.hasStrength()) {
     tgt.addExtension(CrossVersionElements40_N.url("Medication.ingredient", "5.0", "strength"), $J.context('40_N').getVersionConvertor_40_N().convertType(src.getStrength()));
   }
@@ -211,10 +211,10 @@ function convertMedicationBatchComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.url("Medication.instance", "6.0", "identifier"));
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "Medication.instance", "6.0", "identifier");
   if (src.hasLotNumber()) {
-    tgt.setLotNumberElement(String40_N.convertString(src.getLotNumberElement()));
+    tgt.setLotNumberElement(String40_N.convertString$1(src.getLotNumberElement()));
   }
   if (src.hasExpirationDate()) {
-    tgt.setExpirationDateElement(DateTime40_N.convertDateTime(src.getExpirationDateElement()));
+    tgt.setExpirationDateElement(DateTime40_N.convertDateTime$1(src.getExpirationDateElement()));
   }
   return tgt;
 }
@@ -227,10 +227,10 @@ function convertMedicationBatchComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensionsForPath(src, "Medication.instance", tgt.getExtension(), "6.0", "identifier");
   if (src.hasLotNumber()) {
-    tgt.setLotNumberElement(String40_N.convertString(src.getLotNumberElement()));
+    tgt.setLotNumberElement(String40_N.convertString$2(src.getLotNumberElement()));
   }
   if (src.hasExpirationDate()) {
-    tgt.setExpirationDateElement(DateTime40_N.convertDateTime(src.getExpirationDateElement()));
+    tgt.setExpirationDateElement(DateTime40_N.convertDateTime$2(src.getExpirationDateElement()));
   }
   return tgt;
 }
@@ -246,7 +246,15 @@ function convertMedicationBatchComponent(...a) {
 }
 Object.assign(module.exports, {
   convertMedication,
+  convertMedication$1,
+  convertMedication$2,
   convertMedicationStatus,
+  convertMedicationStatus$1,
+  convertMedicationStatus$2,
   convertMedicationIngredientComponent,
-  convertMedicationBatchComponent
+  convertMedicationIngredientComponent$1,
+  convertMedicationIngredientComponent$2,
+  convertMedicationBatchComponent,
+  convertMedicationBatchComponent$1,
+  convertMedicationBatchComponent$2
 });

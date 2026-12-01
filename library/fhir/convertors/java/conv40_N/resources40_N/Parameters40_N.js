@@ -16,7 +16,7 @@ function convertParameters$1(src) {
   let tgt = $J.create('r6', 'Parameters');
   $J.context('40_N').getVersionConvertor_40_N().copyResource(src, tgt);
   for (let t of $J.iter(src.getParameter())) {
-    tgt.addParameter(convertParametersParameterComponent(t));
+    tgt.addParameter(convertParametersParameterComponent$1(t));
   }
   return tgt;
 }
@@ -28,7 +28,7 @@ function convertParameters$2(src) {
   let tgt = $J.create('r4', 'Parameters');
   $J.context('40_N').getVersionConvertor_40_N().copyResource(src, tgt);
   for (let t of $J.iter(src.getParameterList())) {
-    tgt.addParameter(convertParametersParameterComponent(t));
+    tgt.addParameter(convertParametersParameterComponent$2(t));
   }
   return tgt;
 }
@@ -49,14 +49,14 @@ function convertParametersParameterComponent$1(src) {
   let tgt = $J.create('r6', 'Parameters.parameter');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "value", tgt, tgt.getExtension());
   if (src.hasResource()) {
     tgt.setResource($J.context('40_N').getVersionConvertor_40_N().convertResource(src.getResource()));
   }
   for (let t of $J.iter(src.getPart())) {
-    tgt.addPart(convertParametersParameterComponent(t));
+    tgt.addPart(convertParametersParameterComponent$1(t));
   }
   return tgt;
 }
@@ -68,14 +68,14 @@ function convertParametersParameterComponent$2(src) {
   let tgt = $J.create('r4', 'Parameters.parameter');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "value", tgt, tgt.getExtension());
   if (src.hasResource()) {
     tgt.setResource($J.context('40_N').getVersionConvertor_40_N().convertResource(src.getResource()));
   }
   for (let t of $J.iter(src.getPartList())) {
-    tgt.addPart(convertParametersParameterComponent(t));
+    tgt.addPart(convertParametersParameterComponent$2(t));
   }
   return tgt;
 }
@@ -91,5 +91,9 @@ function convertParametersParameterComponent(...a) {
 }
 Object.assign(module.exports, {
   convertParameters,
-  convertParametersParameterComponent
+  convertParameters$1,
+  convertParameters$2,
+  convertParametersParameterComponent,
+  convertParametersParameterComponent$1,
+  convertParametersParameterComponent$2
 });

@@ -18,7 +18,7 @@ function convertExtension$1(src) {
   }
   let tgt = $J.create('r6', 'Extension');
   if (src.hasUrl()) {
-    tgt.setUrlElement(Uri40_N.convertUri(src.getUrlElement()));
+    tgt.setUrlElement(Uri40_N.convertUri$1(src.getUrlElement()));
   }
   if (src.hasValue() && src.getValue().hasExtension(VersionConvertorConstants.EXT_ORIGINAL_DATATYPE)) {
     try {
@@ -74,7 +74,7 @@ function convertExtension$2(src) {
   let tgt = $J.create('r4', 'Extension');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasUrl()) {
-    tgt.setUrlElement(Uri40_N.convertUri(src.getUrlElement()));
+    tgt.setUrlElement(Uri40_N.convertUri$2(src.getUrlElement()));
   }
   if (src.hasValue()) {
     if (CrossVersionDatatype40_N.isR4Type(src.getValue())) {
@@ -111,5 +111,7 @@ function convertExtension(...a) {
 }
 Object.assign(module.exports, {
   VALUE_ID,
-  convertExtension
+  convertExtension,
+  convertExtension$1,
+  convertExtension$2
 });

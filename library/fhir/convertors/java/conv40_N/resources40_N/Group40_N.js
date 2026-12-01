@@ -31,7 +31,7 @@ function convertGroup$1(src) {
     tgt.setVersionAlgorithm($J.context('40_N').getVersionConvertor_40_N().convertType(src.getExtensionByUrl(VersionConvertorConstants.EXT_VERSION_ALGORITHM).getValue()));
   }
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasActive()) {
     if (src.getActiveElement().hasExtension(STATUS_EXTENSION_URL)) {
@@ -45,7 +45,7 @@ function convertGroup$1(src) {
     $J.context('40_N').getVersionConvertor_40_N().copyElement(src.getActiveElement(), tgt.getStatusElement(), STATUS_EXTENSION_URL);
   }
   if (src.hasType()) {
-    tgt.setTypeElement(CrossVersionElements40_N.toR6Code(src.getTypeElement(), convertGroupType(src.getTypeElement()), src.fhirType(), "type"));
+    tgt.setTypeElement(CrossVersionElements40_N.toR6Code(src.getTypeElement(), convertGroupType$1(src.getTypeElement()), src.fhirType(), "type"));
   }
   if (src.hasActual()) {
     tgt.setMembership(src.getActualElement().hasExtension(MEMBERSHIP_EXTENSION_URL) ? $J.enumFromCode('org.hl7.fhir.model.core.Group.GroupMembershipBasis', src.getActualElement().getExtensionByUrl(MEMBERSHIP_EXTENSION_URL).getValue().primitiveValue()) : (src.getActual() ? "enumerated" : "definitional"));
@@ -54,22 +54,22 @@ function convertGroup$1(src) {
     $J.context('40_N').getVersionConvertor_40_N().copyElement(src.getActualElement(), tgt.getMembershipElement(), MEMBERSHIP_EXTENSION_URL);
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$1(src.getCode()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   if (src.hasQuantity()) {
-    tgt.setQuantityElement(UnsignedInt40_N.convertUnsignedInt(src.getQuantityElement()));
+    tgt.setQuantityElement(UnsignedInt40_N.convertUnsignedInt$1(src.getQuantityElement()));
   }
   if (src.hasManagingEntity()) {
-    tgt.setManagingEntity(Reference40_N.convertReference(src.getManagingEntity()));
+    tgt.setManagingEntity(Reference40_N.convertReference$1(src.getManagingEntity()));
   }
   for (let t of $J.iter(src.getCharacteristic())) {
-    tgt.addCharacteristic(convertGroupCharacteristicComponent(t));
+    tgt.addCharacteristic(convertGroupCharacteristicComponent$1(t));
   }
   for (let t of $J.iter(src.getMember())) {
-    tgt.addMember(convertGroupMemberComponent(t));
+    tgt.addMember(convertGroupMemberComponent$1(t));
   }
   return tgt;
 }
@@ -86,7 +86,7 @@ function convertGroup$2(src) {
     tgt.addExtension(VersionConvertorConstants.EXT_VERSION_ALGORITHM, $J.context('40_N').getVersionConvertor_40_N().convertType(src.getVersionAlgorithm()));
   }
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasStatus()) {
     tgt.setActive(src.getStatus() === "active");
@@ -96,7 +96,7 @@ function convertGroup$2(src) {
     }
   }
   if (src.hasType()) {
-    tgt.setTypeElement(CrossVersionElements40_N.toR4Code(src.getTypeElement(), convertGroupType(src.getTypeElement()), src.fhirType(), "type"));
+    tgt.setTypeElement(CrossVersionElements40_N.toR4Code(src.getTypeElement(), convertGroupType$2(src.getTypeElement()), src.fhirType(), "type"));
   }
   if (src.hasMembership()) {
     tgt.setActual(src.getMembership() === "enumerated");
@@ -106,22 +106,22 @@ function convertGroup$2(src) {
     }
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$2(src.getCode()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasQuantity()) {
-    tgt.setQuantityElement(UnsignedInt40_N.convertUnsignedInt(src.getQuantityElement()));
+    tgt.setQuantityElement(UnsignedInt40_N.convertUnsignedInt$2(src.getQuantityElement()));
   }
   if (src.hasManagingEntity()) {
-    tgt.setManagingEntity(Reference40_N.convertReference(src.getManagingEntity()));
+    tgt.setManagingEntity(Reference40_N.convertReference$2(src.getManagingEntity()));
   }
   for (let t of $J.iter(src.getCharacteristicList())) {
-    tgt.addCharacteristic(convertGroupCharacteristicComponent(t));
+    tgt.addCharacteristic(convertGroupCharacteristicComponent$2(t));
   }
   for (let t of $J.iter(src.getMemberList())) {
-    tgt.addMember(convertGroupMemberComponent(t));
+    tgt.addMember(convertGroupMemberComponent$2(t));
   }
   return tgt;
 }
@@ -212,14 +212,14 @@ function convertGroupCharacteristicComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("Group.characteristic", "6.0", ["value", "description", "method", "formula", "determiner", "offset", "instances", "duration", "relativeTime"]));
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "Group.characteristic", "6.0", "value", "description", "method", "formula", "determiner", "offset", "instances", "duration", "relativeTime");
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$1(src.getCode()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "value", tgt, tgt.getExtension());
   if (src.hasExclude()) {
-    tgt.setExcludeElement(Boolean40_N.convertBoolean(src.getExcludeElement()));
+    tgt.setExcludeElement(Boolean40_N.convertBoolean$1(src.getExcludeElement()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getPeriod()));
   }
   return tgt;
 }
@@ -232,7 +232,7 @@ function convertGroupCharacteristicComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensionsForPath(src, "Group.characteristic", tgt.getExtension(), "6.0", "description", "method", "formula", "determiner", "offset", "instances", "duration", "relativeTime");
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$2(src.getCode()));
   }
   if (src.hasValue()) {
     if (($J.isInstance(src.getValue(), 'r6', 'UriType')) || ($J.isInstance(src.getValue(), 'r6', 'Expression'))) {
@@ -242,10 +242,10 @@ function convertGroupCharacteristicComponent$2(src) {
     }
   }
   if (src.hasExclude()) {
-    tgt.setExcludeElement(Boolean40_N.convertBoolean(src.getExcludeElement()));
+    tgt.setExcludeElement(Boolean40_N.convertBoolean$2(src.getExcludeElement()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getPeriod()));
   }
   return tgt;
 }
@@ -267,13 +267,13 @@ function convertGroupMemberComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("Group.member", "6.0", ["involvement"]));
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "Group.member", "6.0", "involvement");
   if (src.hasEntity()) {
-    tgt.setEntity(Reference40_N.convertReference(src.getEntity()));
+    tgt.setEntity(Reference40_N.convertReference$1(src.getEntity()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getPeriod()));
   }
   if (src.hasInactive()) {
-    tgt.setInactiveElement(Boolean40_N.convertBoolean(src.getInactiveElement()));
+    tgt.setInactiveElement(Boolean40_N.convertBoolean$1(src.getInactiveElement()));
   }
   return tgt;
 }
@@ -286,13 +286,13 @@ function convertGroupMemberComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensionsForPath(src, "Group.member", tgt.getExtension(), "6.0", "involvement");
   if (src.hasEntity()) {
-    tgt.setEntity(Reference40_N.convertReference(src.getEntity()));
+    tgt.setEntity(Reference40_N.convertReference$2(src.getEntity()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getPeriod()));
   }
   if (src.hasInactive()) {
-    tgt.setInactiveElement(Boolean40_N.convertBoolean(src.getInactiveElement()));
+    tgt.setInactiveElement(Boolean40_N.convertBoolean$2(src.getInactiveElement()));
   }
   return tgt;
 }
@@ -311,7 +311,15 @@ Object.assign(module.exports, {
   STATUS_EXTENSION_URL,
   MEMBERSHIP_EXTENSION_URL,
   convertGroup,
+  convertGroup$1,
+  convertGroup$2,
   convertGroupType,
+  convertGroupType$1,
+  convertGroupType$2,
   convertGroupCharacteristicComponent,
-  convertGroupMemberComponent
+  convertGroupCharacteristicComponent$1,
+  convertGroupCharacteristicComponent$2,
+  convertGroupMemberComponent,
+  convertGroupMemberComponent$1,
+  convertGroupMemberComponent$2
 });

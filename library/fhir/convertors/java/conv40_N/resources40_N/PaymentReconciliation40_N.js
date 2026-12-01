@@ -30,7 +30,7 @@ function convertPaymentReconciliation$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", V5);
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", V6);
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasStatus()) {
     tgt.setStatusElement($J.enumeration('r6', 'org.hl7.fhir.model.core.Enumerations.FinancialResourceStatusCodes'));
@@ -38,19 +38,19 @@ function convertPaymentReconciliation$1(src) {
     tgt.getStatusElement().setValueAsString(src.getStatusElement().getValueAsString());
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getPeriod()));
   }
   if (src.hasCreated()) {
-    tgt.setCreatedElement(DateTime40_N.convertDateTime(src.getCreatedElement()));
+    tgt.setCreatedElement(DateTime40_N.convertDateTime$1(src.getCreatedElement()));
   }
   if (src.hasPaymentIssuer()) {
-    tgt.setPaymentIssuer(Reference40_N.convertReference(src.getPaymentIssuer()));
+    tgt.setPaymentIssuer(Reference40_N.convertReference$1(src.getPaymentIssuer()));
   }
   if (src.hasRequest()) {
-    tgt.setRequest(Reference40_N.convertReference(src.getRequest()));
+    tgt.setRequest(Reference40_N.convertReference$1(src.getRequest()));
   }
   if (src.hasRequestor()) {
-    tgt.setRequestor(Reference40_N.convertReference(src.getRequestor()));
+    tgt.setRequestor(Reference40_N.convertReference$1(src.getRequestor()));
   }
   if (src.hasOutcome()) {
     tgt.setOutcomeElement($J.enumeration('r6', 'org.hl7.fhir.model.core.PaymentReconciliation.PaymentOutcome'));
@@ -58,25 +58,25 @@ function convertPaymentReconciliation$1(src) {
     tgt.getOutcomeElement().setValueAsString(src.getOutcomeElement().getValueAsString());
   }
   if (src.hasDisposition()) {
-    tgt.setDispositionElement(String40_N.convertString(src.getDispositionElement()));
+    tgt.setDispositionElement(String40_N.convertString$1(src.getDispositionElement()));
   }
   if (src.hasPaymentDate()) {
-    tgt.setDateElement(Date40_N.convertDate(src.getPaymentDateElement()));
+    tgt.setDateElement(Date40_N.convertDate$1(src.getPaymentDateElement()));
   }
   if (src.hasPaymentAmount()) {
-    tgt.setAmount(Money40_N.convertMoney(src.getPaymentAmount()));
+    tgt.setAmount(Money40_N.convertMoney$1(src.getPaymentAmount()));
   }
   if (src.hasPaymentIdentifier()) {
-    tgt.setPaymentIdentifier(Identifier40_N.convertIdentifier(src.getPaymentIdentifier()));
+    tgt.setPaymentIdentifier(Identifier40_N.convertIdentifier$1(src.getPaymentIdentifier()));
   }
   for (let t of $J.iter(src.getDetail())) {
-    tgt.addAllocation(convertDetailsComponent(t));
+    tgt.addAllocation(convertDetailsComponent$1(t));
   }
   if (src.hasFormCode()) {
-    tgt.setFormCode(CodeableConcept40_N.convertCodeableConcept(src.getFormCode()));
+    tgt.setFormCode(CodeableConcept40_N.convertCodeableConcept$1(src.getFormCode()));
   }
   for (let t of $J.iter(src.getProcessNote())) {
-    tgt.addProcessNote(convertNotesComponent(t));
+    tgt.addProcessNote(convertNotesComponent$1(t));
   }
   return tgt;
 }
@@ -90,7 +90,7 @@ function convertPaymentReconciliation$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", V5);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", V6);
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasStatus()) {
     tgt.setStatusElement($J.enumeration('r4', 'org.hl7.fhir.r4.model.PaymentReconciliation.PaymentReconciliationStatus'));
@@ -98,19 +98,19 @@ function convertPaymentReconciliation$2(src) {
     tgt.getStatusElement().setValueAsString(src.getStatusElement().getValueAsString());
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getPeriod()));
   }
   if (src.hasCreated()) {
-    tgt.setCreatedElement(DateTime40_N.convertDateTime(src.getCreatedElement()));
+    tgt.setCreatedElement(DateTime40_N.convertDateTime$2(src.getCreatedElement()));
   }
   if (src.hasPaymentIssuer()) {
-    tgt.setPaymentIssuer(Reference40_N.convertReference(src.getPaymentIssuer()));
+    tgt.setPaymentIssuer(Reference40_N.convertReference$2(src.getPaymentIssuer()));
   }
   if (src.hasRequest()) {
-    tgt.setRequest(Reference40_N.convertReference(src.getRequest()));
+    tgt.setRequest(Reference40_N.convertReference$2(src.getRequest()));
   }
   if (src.hasRequestor()) {
-    tgt.setRequestor(Reference40_N.convertReference(src.getRequestor()));
+    tgt.setRequestor(Reference40_N.convertReference$2(src.getRequestor()));
   }
   if (src.hasOutcome()) {
     tgt.setOutcomeElement($J.enumeration('r4', 'org.hl7.fhir.r4.model.Enumerations.RemittanceOutcome'));
@@ -118,25 +118,25 @@ function convertPaymentReconciliation$2(src) {
     tgt.getOutcomeElement().setValueAsString(src.getOutcomeElement().getValueAsString());
   }
   if (src.hasDisposition()) {
-    tgt.setDispositionElement(String40_N.convertString(src.getDispositionElement()));
+    tgt.setDispositionElement(String40_N.convertString$2(src.getDispositionElement()));
   }
   if (src.hasDate()) {
-    tgt.setPaymentDateElement(Date40_N.convertDate(src.getDateElement()));
+    tgt.setPaymentDateElement(Date40_N.convertDate$2(src.getDateElement()));
   }
   if (src.hasAmount()) {
-    tgt.setPaymentAmount(Money40_N.convertMoney(src.getAmount()));
+    tgt.setPaymentAmount(Money40_N.convertMoney$2(src.getAmount()));
   }
   if (src.hasPaymentIdentifier()) {
-    tgt.setPaymentIdentifier(Identifier40_N.convertIdentifier(src.getPaymentIdentifier()));
+    tgt.setPaymentIdentifier(Identifier40_N.convertIdentifier$2(src.getPaymentIdentifier()));
   }
   for (let t of $J.iter(src.getAllocationList())) {
-    tgt.addDetail(convertDetailsComponent(t));
+    tgt.addDetail(convertDetailsComponent$2(t));
   }
   if (src.hasFormCode()) {
-    tgt.setFormCode(CodeableConcept40_N.convertCodeableConcept(src.getFormCode()));
+    tgt.setFormCode(CodeableConcept40_N.convertCodeableConcept$2(src.getFormCode()));
   }
   for (let t of $J.iter(src.getProcessNoteList())) {
-    tgt.addProcessNote(convertNotesComponent(t));
+    tgt.addProcessNote(convertNotesComponent$2(t));
   }
   return tgt;
 }
@@ -159,34 +159,34 @@ function convertDetailsComponent$1(src) {
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "PaymentReconciliation.allocation", "5.0", ALLOCATION_V5);
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "PaymentReconciliation.allocation", "6.0", ALLOCATION_V6);
   if (src.hasIdentifier()) {
-    tgt.setIdentifier(Identifier40_N.convertIdentifier(src.getIdentifier()));
+    tgt.setIdentifier(Identifier40_N.convertIdentifier$1(src.getIdentifier()));
   }
   if (src.hasPredecessor()) {
-    tgt.setPredecessor(Identifier40_N.convertIdentifier(src.getPredecessor()));
+    tgt.setPredecessor(Identifier40_N.convertIdentifier$1(src.getPredecessor()));
   }
   if (src.hasRequest()) {
-    tgt.setTarget(Reference40_N.convertReference(src.getRequest()));
+    tgt.setTarget(Reference40_N.convertReference$1(src.getRequest()));
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   if (src.hasSubmitter()) {
-    tgt.setSubmitter(Reference40_N.convertReference(src.getSubmitter()));
+    tgt.setSubmitter(Reference40_N.convertReference$1(src.getSubmitter()));
   }
   if (src.hasResponse()) {
-    tgt.setResponse(Reference40_N.convertReference(src.getResponse()));
+    tgt.setResponse(Reference40_N.convertReference$1(src.getResponse()));
   }
   if (src.hasDate()) {
-    tgt.setDateElement(Date40_N.convertDate(src.getDateElement()));
+    tgt.setDateElement(Date40_N.convertDate$1(src.getDateElement()));
   }
   if (src.hasResponsible()) {
-    tgt.setResponsible(Reference40_N.convertReference(src.getResponsible()));
+    tgt.setResponsible(Reference40_N.convertReference$1(src.getResponsible()));
   }
   if (src.hasPayee()) {
-    tgt.setPayee(Reference40_N.convertReference(src.getPayee()));
+    tgt.setPayee(Reference40_N.convertReference$1(src.getPayee()));
   }
   if (src.hasAmount()) {
-    tgt.setAmount(Money40_N.convertMoney(src.getAmount()));
+    tgt.setAmount(Money40_N.convertMoney$1(src.getAmount()));
   }
   return tgt;
 }
@@ -200,34 +200,34 @@ function convertDetailsComponent$2(src) {
   CrossVersionElements40_N.elementsToExtensionsForPath(src, "PaymentReconciliation.allocation", tgt.getExtension(), "5.0", ALLOCATION_V5);
   CrossVersionElements40_N.elementsToExtensionsForPath(src, "PaymentReconciliation.allocation", tgt.getExtension(), "6.0", ALLOCATION_V6);
   if (src.hasIdentifier()) {
-    tgt.setIdentifier(Identifier40_N.convertIdentifier(src.getIdentifier()));
+    tgt.setIdentifier(Identifier40_N.convertIdentifier$2(src.getIdentifier()));
   }
   if (src.hasPredecessor()) {
-    tgt.setPredecessor(Identifier40_N.convertIdentifier(src.getPredecessor()));
+    tgt.setPredecessor(Identifier40_N.convertIdentifier$2(src.getPredecessor()));
   }
   if (src.hasTarget()) {
-    tgt.setRequest(Reference40_N.convertReference(src.getTarget()));
+    tgt.setRequest(Reference40_N.convertReference$2(src.getTarget()));
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   if (src.hasSubmitter()) {
-    tgt.setSubmitter(Reference40_N.convertReference(src.getSubmitter()));
+    tgt.setSubmitter(Reference40_N.convertReference$2(src.getSubmitter()));
   }
   if (src.hasResponse()) {
-    tgt.setResponse(Reference40_N.convertReference(src.getResponse()));
+    tgt.setResponse(Reference40_N.convertReference$2(src.getResponse()));
   }
   if (src.hasDate()) {
-    tgt.setDateElement(Date40_N.convertDate(src.getDateElement()));
+    tgt.setDateElement(Date40_N.convertDate$2(src.getDateElement()));
   }
   if (src.hasResponsible()) {
-    tgt.setResponsible(Reference40_N.convertReference(src.getResponsible()));
+    tgt.setResponsible(Reference40_N.convertReference$2(src.getResponsible()));
   }
   if (src.hasPayee()) {
-    tgt.setPayee(Reference40_N.convertReference(src.getPayee()));
+    tgt.setPayee(Reference40_N.convertReference$2(src.getPayee()));
   }
   if (src.hasAmount()) {
-    tgt.setAmount(Money40_N.convertMoney(src.getAmount()));
+    tgt.setAmount(Money40_N.convertMoney$2(src.getAmount()));
   }
   return tgt;
 }
@@ -249,7 +249,7 @@ function convertNotesComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("PaymentReconciliation.processNote", "6.0", ["class", "number"]));
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "PaymentReconciliation.processNote", "6.0", "class", "number");
   if (src.hasType()) {
-    tgt.setTypeElement(Enumerations40_N.convertNoteType(src.getTypeElement()));
+    tgt.setTypeElement(Enumerations40_N.convertNoteType$1(src.getTypeElement()));
   }
   if (src.hasText()) {
     tgt.setTextElement(String40_N.convertStringToMarkdown(src.getTextElement()));
@@ -265,10 +265,10 @@ function convertNotesComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensionsForPath(src, "PaymentReconciliation.processNote", tgt.getExtension(), "6.0", "class", "number");
   if (src.hasType()) {
-    tgt.setTypeElement(Enumerations40_N.convertNoteType(src.getTypeElement()));
+    tgt.setTypeElement(Enumerations40_N.convertNoteType$2(src.getTypeElement()));
   }
   if (src.hasText()) {
-    tgt.setTextElement(String40_N.convertString(src.getTextElement()));
+    tgt.setTextElement(String40_N.convertString$2(src.getTextElement()));
   }
   return tgt;
 }
@@ -288,6 +288,12 @@ Object.assign(module.exports, {
   ALLOCATION_V5,
   ALLOCATION_V6,
   convertPaymentReconciliation,
+  convertPaymentReconciliation$1,
+  convertPaymentReconciliation$2,
   convertDetailsComponent,
-  convertNotesComponent
+  convertDetailsComponent$1,
+  convertDetailsComponent$2,
+  convertNotesComponent,
+  convertNotesComponent$1,
+  convertNotesComponent$2
 });

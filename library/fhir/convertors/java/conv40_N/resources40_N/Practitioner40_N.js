@@ -28,37 +28,37 @@ function convertPractitioner$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("Practitioner", "5.0", ["deceased"]));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "deceased");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasActive()) {
-    tgt.setActiveElement(Boolean40_N.convertBoolean(src.getActiveElement()));
+    tgt.setActiveElement(Boolean40_N.convertBoolean$1(src.getActiveElement()));
   }
   for (let t of $J.iter(src.getName())) {
-    tgt.addName(HumanName40_N.convertHumanName(t));
+    tgt.addName(HumanName40_N.convertHumanName$1(t));
   }
   for (let t of $J.iter(src.getTelecom())) {
-    tgt.addTelecom(ContactPoint40_N.convertContactPoint(t));
+    tgt.addTelecom(ContactPoint40_N.convertContactPoint$1(t));
   }
   for (let t of $J.iter(src.getAddress())) {
-    tgt.addAddress(Address40_N.convertAddress(t));
+    tgt.addAddress(Address40_N.convertAddress$1(t));
   }
   if (src.hasGender()) {
-    tgt.setGenderElement(Enumerations40_N.convertAdministrativeGender(src.getGenderElement()));
+    tgt.setGenderElement(Enumerations40_N.convertAdministrativeGender$1(src.getGenderElement()));
   }
   if (src.hasBirthDate()) {
-    tgt.setBirthDateElement(Date40_N.convertDate(src.getBirthDateElement()));
+    tgt.setBirthDateElement(Date40_N.convertDate$1(src.getBirthDateElement()));
   }
   for (let t of $J.iter(src.getPhoto())) {
-    tgt.addPhoto(Attachment40_N.convertAttachment(t));
+    tgt.addPhoto(Attachment40_N.convertAttachment$1(t));
   }
   for (let t of $J.iter(src.getQualification())) {
-    tgt.addQualification(convertPractitionerQualificationComponent(t));
+    tgt.addQualification(convertPractitionerQualificationComponent$1(t));
   }
   for (let t of $J.iter(src.getCommunication())) {
-    let c = tgt.addCommunication().setLanguage(CodeableConcept40_N.convertCodeableConcept(t));
+    let c = tgt.addCommunication().setLanguage(CodeableConcept40_N.convertCodeableConcept$1(t));
     if (t.hasExtension(COMMUNICATION_PREFERRED_EXTENSION_URL)) {
       c.getLanguage().removeExtension(COMMUNICATION_PREFERRED_EXTENSION_URL);
-      c.setPreferredElement(Boolean40_N.convertBoolean($J.cast(t.getExtensionByUrl(COMMUNICATION_PREFERRED_EXTENSION_URL).getValue(), 'r4', 'BooleanType')));
+      c.setPreferredElement(Boolean40_N.convertBoolean$1($J.cast(t.getExtensionByUrl(COMMUNICATION_PREFERRED_EXTENSION_URL).getValue(), 'r4', 'BooleanType')));
     }
   }
   return tgt;
@@ -72,38 +72,40 @@ function convertPractitioner$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "deceased");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasActive()) {
-    tgt.setActiveElement(Boolean40_N.convertBoolean(src.getActiveElement()));
+    tgt.setActiveElement(Boolean40_N.convertBoolean$2(src.getActiveElement()));
   }
   for (let t of $J.iter(src.getNameList())) {
-    tgt.addName(HumanName40_N.convertHumanName(t));
+    tgt.addName(HumanName40_N.convertHumanName$2(t));
   }
   for (let t of $J.iter(src.getTelecomList())) {
-    tgt.addTelecom(ContactPoint40_N.convertContactPoint(t));
+    tgt.addTelecom(ContactPoint40_N.convertContactPoint$2(t));
   }
   for (let t of $J.iter(src.getAddressList())) {
-    tgt.addAddress(Address40_N.convertAddress(t));
+    tgt.addAddress(Address40_N.convertAddress$2(t));
   }
   if (src.hasGender()) {
-    tgt.setGenderElement(Enumerations40_N.convertAdministrativeGender(src.getGenderElement()));
+    tgt.setGenderElement(Enumerations40_N.convertAdministrativeGender$2(src.getGenderElement()));
   }
   if (src.hasBirthDate()) {
-    tgt.setBirthDateElement(Date40_N.convertDate(src.getBirthDateElement()));
+    tgt.setBirthDateElement(Date40_N.convertDate$2(src.getBirthDateElement()));
   }
   for (let t of $J.iter(src.getPhotoList())) {
-    tgt.addPhoto(Attachment40_N.convertAttachment(t));
+    tgt.addPhoto(Attachment40_N.convertAttachment$2(t));
   }
   for (let t of $J.iter(src.getQualificationList())) {
-    tgt.addQualification(convertPractitionerQualificationComponent(t));
+    tgt.addQualification(convertPractitionerQualificationComponent$2(t));
   }
   for (let t of $J.iter(src.getCommunicationList())) {
-    let cc = CodeableConcept40_N.convertCodeableConcept(t.getLanguage());
+    let cc = t.hasLanguage() ? CodeableConcept40_N.convertCodeableConcept$2(t.getLanguage()) : $J.create('r4', 'CodeableConcept');
     if (t.hasPreferred()) {
-      cc.addExtension(COMMUNICATION_PREFERRED_EXTENSION_URL, Boolean40_N.convertBoolean(t.getPreferredElement()));
+      cc.addExtension(COMMUNICATION_PREFERRED_EXTENSION_URL, Boolean40_N.convertBoolean$2(t.getPreferredElement()));
     }
-    tgt.addCommunication(cc);
+    if (!$J.m(cc, "isEmpty")) {
+      tgt.addCommunication(cc);
+    }
   }
   return tgt;
 }
@@ -125,16 +127,16 @@ function convertPractitionerQualificationComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("Practitioner.qualification", "6.0", ["status"]));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "status");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$1(src.getCode()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getPeriod()));
   }
   if (src.hasIssuer()) {
-    tgt.setIssuer(Reference40_N.convertReference(src.getIssuer()));
+    tgt.setIssuer(Reference40_N.convertReference$1(src.getIssuer()));
   }
   return tgt;
 }
@@ -147,16 +149,16 @@ function convertPractitionerQualificationComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "status");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$2(src.getCode()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getPeriod()));
   }
   if (src.hasIssuer()) {
-    tgt.setIssuer(Reference40_N.convertReference(src.getIssuer()));
+    tgt.setIssuer(Reference40_N.convertReference$2(src.getIssuer()));
   }
   return tgt;
 }
@@ -173,5 +175,9 @@ function convertPractitionerQualificationComponent(...a) {
 Object.assign(module.exports, {
   COMMUNICATION_PREFERRED_EXTENSION_URL,
   convertPractitioner,
-  convertPractitionerQualificationComponent
+  convertPractitioner$1,
+  convertPractitioner$2,
+  convertPractitionerQualificationComponent,
+  convertPractitionerQualificationComponent$1,
+  convertPractitionerQualificationComponent$2
 });

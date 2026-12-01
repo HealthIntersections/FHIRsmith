@@ -36,5 +36,7 @@ function convertStringToMarkdown(src) {
 
 Object.assign(module.exports, {
   convertMarkdown,
+  convertMarkdown$1,
+  convertMarkdown$2,
   convertStringToMarkdown
 });

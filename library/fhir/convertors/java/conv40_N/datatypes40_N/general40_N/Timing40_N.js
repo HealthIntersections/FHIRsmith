@@ -20,15 +20,15 @@ function convertTiming$1(src) {
     return null;
   }
   let tgt = $J.create('r4', 'Timing');
-  BackboneElement40_N.copyBackboneElement(src, tgt);
+  BackboneElement40_N.copyBackboneElement$3(src, tgt);
   for (let t of $J.iter(src.getEventList())) {
-    $J.m(tgt.getEvent(), "add", DateTime40_N.convertDateTime(t));
+    $J.m(tgt.getEvent(), "add", DateTime40_N.convertDateTime$2(t));
   }
   if (src.hasRepeat()) {
-    tgt.setRepeat(convertTimingRepeatComponent(src.getRepeat()));
+    tgt.setRepeat(convertTimingRepeatComponent$2(src.getRepeat()));
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$2(src.getCode()));
   }
   return tgt;
 }
@@ -38,15 +38,15 @@ function convertTiming$2(src) {
     return null;
   }
   let tgt = $J.create('r6', 'Timing');
-  BackboneElement40_N.copyBackboneElement(src, tgt);
+  BackboneElement40_N.copyBackboneElement$4(src, tgt);
   for (let t of $J.iter(src.getEvent())) {
-    $J.m(tgt.getEventList(), "add", DateTime40_N.convertDateTime(t));
+    $J.m(tgt.getEventList(), "add", DateTime40_N.convertDateTime$1(t));
   }
   if (src.hasRepeat()) {
-    tgt.setRepeat(convertTimingRepeatComponent(src.getRepeat()));
+    tgt.setRepeat(convertTimingRepeatComponent$1(src.getRepeat()));
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$1(src.getCode()));
   }
   return tgt;
 }
@@ -69,44 +69,44 @@ function convertTimingRepeatComponent$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "startOffset", "endOffset");
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "bounds", tgt, tgt.getExtension());
   if (src.hasCount()) {
-    tgt.setCountElement(PositiveInt40_N.convertPositiveInt(src.getCountElement()));
+    tgt.setCountElement(PositiveInt40_N.convertPositiveInt$1(src.getCountElement()));
   }
   if (src.hasCountMax()) {
-    tgt.setCountMaxElement(PositiveInt40_N.convertPositiveInt(src.getCountMaxElement()));
+    tgt.setCountMaxElement(PositiveInt40_N.convertPositiveInt$1(src.getCountMaxElement()));
   }
   if (src.hasDuration()) {
-    tgt.setDurationElement(Decimal40_N.convertDecimal(src.getDurationElement()));
+    tgt.setDurationElement(Decimal40_N.convertDecimal$1(src.getDurationElement()));
   }
   if (src.hasDurationMax()) {
-    tgt.setDurationMaxElement(Decimal40_N.convertDecimal(src.getDurationMaxElement()));
+    tgt.setDurationMaxElement(Decimal40_N.convertDecimal$1(src.getDurationMaxElement()));
   }
   if (src.hasDurationUnit()) {
-    tgt.setDurationUnitElement(CrossVersionElements40_N.toR6Code(src.getDurationUnitElement(), convertUnitsOfTime(src.getDurationUnitElement()), src.fhirType(), "durationUnit"));
+    tgt.setDurationUnitElement(CrossVersionElements40_N.toR6Code(src.getDurationUnitElement(), convertUnitsOfTime$1(src.getDurationUnitElement()), src.fhirType(), "durationUnit"));
   }
   if (src.hasFrequency()) {
-    tgt.setFrequencyElement(PositiveInt40_N.convertPositiveInt(src.getFrequencyElement()));
+    tgt.setFrequencyElement(PositiveInt40_N.convertPositiveInt$1(src.getFrequencyElement()));
   }
   if (src.hasFrequencyMax()) {
-    tgt.setFrequencyMaxElement(PositiveInt40_N.convertPositiveInt(src.getFrequencyMaxElement()));
+    tgt.setFrequencyMaxElement(PositiveInt40_N.convertPositiveInt$1(src.getFrequencyMaxElement()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriodElement(Decimal40_N.convertDecimal(src.getPeriodElement()));
+    tgt.setPeriodElement(Decimal40_N.convertDecimal$1(src.getPeriodElement()));
   }
   if (src.hasPeriodMax()) {
-    tgt.setPeriodMaxElement(Decimal40_N.convertDecimal(src.getPeriodMaxElement()));
+    tgt.setPeriodMaxElement(Decimal40_N.convertDecimal$1(src.getPeriodMaxElement()));
   }
   if (src.hasPeriodUnit()) {
-    tgt.setPeriodUnitElement(CrossVersionElements40_N.toR6Code(src.getPeriodUnitElement(), convertUnitsOfTime(src.getPeriodUnitElement()), src.fhirType(), "periodUnit"));
+    tgt.setPeriodUnitElement(CrossVersionElements40_N.toR6Code(src.getPeriodUnitElement(), convertUnitsOfTime$1(src.getPeriodUnitElement()), src.fhirType(), "periodUnit"));
   }
   tgt.setDayOfWeekList($J.m(src.getDayOfWeek(), "stream").map((...a) => convertDayOfWeek(...a)).collect($J.Collectors.toList()));
   if (src.hasWhen()) {
     tgt.setWhenList($J.m(src.getWhen(), "stream").map((...a) => convertEventTiming(...a)).collect($J.Collectors.toList()));
   }
   for (let t of $J.iter(src.getTimeOfDay())) {
-    $J.m(tgt.getTimeOfDayList(), "add", Time40_N.convertTime(t));
+    $J.m(tgt.getTimeOfDayList(), "add", Time40_N.convertTime$1(t));
   }
   if (src.hasOffset()) {
-    tgt.setOffsetElement(UnsignedInt40_N.convertUnsignedInt(src.getOffsetElement()));
+    tgt.setOffsetElement(UnsignedInt40_N.convertUnsignedInt$1(src.getOffsetElement()));
   }
   return tgt;
 }
@@ -120,44 +120,44 @@ function convertTimingRepeatComponent$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "startOffset", "endOffset");
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "bounds", tgt, tgt.getExtension());
   if (src.hasCount()) {
-    tgt.setCountElement(PositiveInt40_N.convertPositiveInt(src.getCountElement()));
+    tgt.setCountElement(PositiveInt40_N.convertPositiveInt$2(src.getCountElement()));
   }
   if (src.hasCountMax()) {
-    tgt.setCountMaxElement(PositiveInt40_N.convertPositiveInt(src.getCountMaxElement()));
+    tgt.setCountMaxElement(PositiveInt40_N.convertPositiveInt$2(src.getCountMaxElement()));
   }
   if (src.hasDuration()) {
-    tgt.setDurationElement(Decimal40_N.convertDecimal(src.getDurationElement()));
+    tgt.setDurationElement(Decimal40_N.convertDecimal$2(src.getDurationElement()));
   }
   if (src.hasDurationMax()) {
-    tgt.setDurationMaxElement(Decimal40_N.convertDecimal(src.getDurationMaxElement()));
+    tgt.setDurationMaxElement(Decimal40_N.convertDecimal$2(src.getDurationMaxElement()));
   }
   if (src.hasDurationUnit()) {
-    tgt.setDurationUnitElement(CrossVersionElements40_N.toR4Code(src.getDurationUnitElement(), convertUnitsOfTime(src.getDurationUnitElement()), src.fhirType(), "durationUnit"));
+    tgt.setDurationUnitElement(CrossVersionElements40_N.toR4Code(src.getDurationUnitElement(), convertUnitsOfTime$2(src.getDurationUnitElement()), src.fhirType(), "durationUnit"));
   }
   if (src.hasFrequency()) {
-    tgt.setFrequencyElement(PositiveInt40_N.convertPositiveInt(src.getFrequencyElement()));
+    tgt.setFrequencyElement(PositiveInt40_N.convertPositiveInt$2(src.getFrequencyElement()));
   }
   if (src.hasFrequencyMax()) {
-    tgt.setFrequencyMaxElement(PositiveInt40_N.convertPositiveInt(src.getFrequencyMaxElement()));
+    tgt.setFrequencyMaxElement(PositiveInt40_N.convertPositiveInt$2(src.getFrequencyMaxElement()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriodElement(Decimal40_N.convertDecimal(src.getPeriodElement()));
+    tgt.setPeriodElement(Decimal40_N.convertDecimal$2(src.getPeriodElement()));
   }
   if (src.hasPeriodMax()) {
-    tgt.setPeriodMaxElement(Decimal40_N.convertDecimal(src.getPeriodMaxElement()));
+    tgt.setPeriodMaxElement(Decimal40_N.convertDecimal$2(src.getPeriodMaxElement()));
   }
   if (src.hasPeriodUnit()) {
-    tgt.setPeriodUnitElement(CrossVersionElements40_N.toR4Code(src.getPeriodUnitElement(), convertUnitsOfTime(src.getPeriodUnitElement()), src.fhirType(), "periodUnit"));
+    tgt.setPeriodUnitElement(CrossVersionElements40_N.toR4Code(src.getPeriodUnitElement(), convertUnitsOfTime$2(src.getPeriodUnitElement()), src.fhirType(), "periodUnit"));
   }
   tgt.setDayOfWeek($J.m(src.getDayOfWeekList(), "stream").map((...a) => convertDayOfWeek(...a)).collect($J.Collectors.toList()));
   if (src.hasWhen()) {
     tgt.setWhen($J.m(src.getWhenList(), "stream").map((...a) => convertEventTiming(...a)).collect($J.Collectors.toList()));
   }
   for (let t of $J.iter(src.getTimeOfDayList())) {
-    $J.m(tgt.getTimeOfDay(), "add", Time40_N.convertTime(t));
+    $J.m(tgt.getTimeOfDay(), "add", Time40_N.convertTime$2(t));
   }
   if (src.hasOffset()) {
-    tgt.setOffsetElement(UnsignedInt40_N.convertUnsignedInt(src.getOffsetElement()));
+    tgt.setOffsetElement(UnsignedInt40_N.convertUnsignedInt$2(src.getOffsetElement()));
   }
   return tgt;
 }
@@ -548,8 +548,18 @@ function convertEventTiming(...a) {
 }
 Object.assign(module.exports, {
   convertTiming,
+  convertTiming$1,
+  convertTiming$2,
   convertTimingRepeatComponent,
+  convertTimingRepeatComponent$1,
+  convertTimingRepeatComponent$2,
   convertUnitsOfTime,
+  convertUnitsOfTime$1,
+  convertUnitsOfTime$2,
   convertDayOfWeek,
-  convertEventTiming
+  convertDayOfWeek$1,
+  convertDayOfWeek$2,
+  convertEventTiming,
+  convertEventTiming$1,
+  convertEventTiming$2
 });

@@ -20,26 +20,26 @@ function convertDosage$1(src) {
     return null;
   }
   let tgt = $J.create('r6', 'Dosage');
-  BackboneElement40_N.copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("Dosage", "5.0", ["asNeededFor", "asNeeded"], CrossVersionElements40_N.urls("Dosage", "6.0", ["condition", "safety"])));
+  BackboneElement40_N.copyBackboneElement$4(src, tgt, CrossVersionElements40_N.urls("Dosage", "5.0", ["asNeededFor", "asNeeded"], CrossVersionElements40_N.urls("Dosage", "6.0", ["condition", "safety"])));
   CrossVersionElements40_N.r4ElementsToExtensions(src, "Dosage", tgt.getExtension(), "sequence");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "condition");
   if (src.hasText()) {
-    tgt.setTextElement(String40_N.convertString(src.getTextElement()));
+    tgt.setTextElement(String40_N.convertString$1(src.getTextElement()));
   }
   for (let t of $J.iter(src.getAdditionalInstruction())) {
-    tgt.addAdditionalInstruction(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addAdditionalInstruction(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasPatientInstruction()) {
-    tgt.setPatientInstructionElement(String40_N.convertString(src.getPatientInstructionElement()));
+    tgt.setPatientInstructionElement(String40_N.convertString$1(src.getPatientInstructionElement()));
   }
   if (src.hasTiming()) {
-    tgt.setTiming(Timing40_N.convertTiming(src.getTiming()));
+    tgt.setTiming(Timing40_N.convertTiming$2(src.getTiming()));
   }
   if (src.hasAsNeededBooleanType()) {
-    tgt.setAsNeededElement(Boolean40_N.convertBoolean(src.getAsNeededBooleanType()));
+    tgt.setAsNeededElement(Boolean40_N.convertBoolean$1(src.getAsNeededBooleanType()));
   }
   if (src.hasAsNeededCodeableConcept()) {
-    tgt.addAsNeededFor(CodeableConcept40_N.convertCodeableConcept(src.getAsNeededCodeableConcept()));
+    tgt.addAsNeededFor(CodeableConcept40_N.convertCodeableConcept$1(src.getAsNeededCodeableConcept()));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "asNeededFor");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "asNeeded");
@@ -47,32 +47,32 @@ function convertDosage$1(src) {
     tgt.setSite(CodeableConcept40_N.convertCodeableConceptToCodeableReference(src.getSite()));
   }
   if (src.hasRoute()) {
-    tgt.setRoute(CodeableConcept40_N.convertCodeableConcept(src.getRoute()));
+    tgt.setRoute(CodeableConcept40_N.convertCodeableConcept$1(src.getRoute()));
   }
   if (src.hasMethod()) {
-    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept(src.getMethod()));
+    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept$1(src.getMethod()));
   }
   for (let t of $J.iter(src.getDoseAndRate())) {
-    tgt.addDoseAndRate(convertDosageDoseAndRateComponent(t));
+    tgt.addDoseAndRate(convertDosageDoseAndRateComponent$1(t));
   }
   if (src.hasMaxDosePerPeriod()) {
     let l = tgt.getSafety().addDoseLimit();
     l.setScope("period");
     $J.context('40_N').getVersionConvertor_40_N().copyElement(src.getMaxDosePerPeriod(), l);
     if (src.getMaxDosePerPeriod().hasNumerator()) {
-      l.setValue(Quantity40_N.convertQuantity(src.getMaxDosePerPeriod().getNumerator()));
+      l.setValue(Quantity40_N.convertQuantity$1(src.getMaxDosePerPeriod().getNumerator()));
     }
     if (src.getMaxDosePerPeriod().hasDenominator()) {
       let d = $J.create('r6', 'Duration');
-      Quantity40_N.copyQuantity(src.getMaxDosePerPeriod().getDenominator(), d);
+      Quantity40_N.copyQuantity$1(src.getMaxDosePerPeriod().getDenominator(), d);
       l.setPeriod(d);
     }
   }
   if (src.hasMaxDosePerAdministration()) {
-    tgt.getSafety().addDoseLimit().setScope("administration").setValue(SimpleQuantity40_N.convertSimpleQuantity(src.getMaxDosePerAdministration()));
+    tgt.getSafety().addDoseLimit().setScope("administration").setValue(SimpleQuantity40_N.convertSimpleQuantity$1(src.getMaxDosePerAdministration()));
   }
   if (src.hasMaxDosePerLifetime()) {
-    tgt.getSafety().addDoseLimit().setScope("lifetime").setValue(SimpleQuantity40_N.convertSimpleQuantity(src.getMaxDosePerLifetime()));
+    tgt.getSafety().addDoseLimit().setScope("lifetime").setValue(SimpleQuantity40_N.convertSimpleQuantity$1(src.getMaxDosePerLifetime()));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "safety");
   return tgt;
@@ -83,43 +83,43 @@ function convertDosage$2(src) {
     return null;
   }
   let tgt = $J.create('r4', 'Dosage');
-  BackboneElement40_N.copyBackboneElement(src, tgt, CrossVersionElements40_N.url("Dosage", "4.0", "sequence"));
+  BackboneElement40_N.copyBackboneElement$3(src, tgt, CrossVersionElements40_N.url("Dosage", "4.0", "sequence"));
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "Dosage", "sequence");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "condition");
   if (src.hasText()) {
-    tgt.setTextElement(String40_N.convertString(src.getTextElement()));
+    tgt.setTextElement(String40_N.convertString$2(src.getTextElement()));
   }
   for (let t of $J.iter(src.getAdditionalInstructionList())) {
-    tgt.addAdditionalInstruction(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addAdditionalInstruction(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasPatientInstruction()) {
-    tgt.setPatientInstructionElement(String40_N.convertString(src.getPatientInstructionElement()));
+    tgt.setPatientInstructionElement(String40_N.convertString$2(src.getPatientInstructionElement()));
   }
   if (src.hasTiming()) {
-    tgt.setTiming(Timing40_N.convertTiming(src.getTiming()));
+    tgt.setTiming(Timing40_N.convertTiming$1(src.getTiming()));
   }
   if (src.hasAsNeededFor()) {
-    tgt.setAsNeeded(CodeableConcept40_N.convertCodeableConcept(src.getAsNeededForFirstRep()));
+    tgt.setAsNeeded(CodeableConcept40_N.convertCodeableConcept$2(src.getAsNeededForFirstRep()));
     for (let t of $J.iter($J.m(src.getAsNeededForList(), "subList", 1, $J.m(src.getAsNeededForList(), "size")))) {
-      tgt.addExtension(CrossVersionElements40_N.url("Dosage", "5.0", "asNeededFor"), CodeableConcept40_N.convertCodeableConcept(t));
+      tgt.addExtension(CrossVersionElements40_N.url("Dosage", "5.0", "asNeededFor"), CodeableConcept40_N.convertCodeableConcept$2(t));
     }
     if (src.hasAsNeeded()) {
-      tgt.addExtension(CrossVersionElements40_N.url("Dosage", "5.0", "asNeeded"), Boolean40_N.convertBoolean(src.getAsNeededElement()));
+      tgt.addExtension(CrossVersionElements40_N.url("Dosage", "5.0", "asNeeded"), Boolean40_N.convertBoolean$2(src.getAsNeededElement()));
     }
   } else if (src.hasAsNeeded()) {
-    tgt.setAsNeeded(Boolean40_N.convertBoolean(src.getAsNeededElement()));
+    tgt.setAsNeeded(Boolean40_N.convertBoolean$2(src.getAsNeededElement()));
   }
   if (src.hasSite()) {
     tgt.setSite(CodeableConcept40_N.convertCodeableReferenceToCodeableConcept(src.getSite()));
   }
   if (src.hasRoute()) {
-    tgt.setRoute(CodeableConcept40_N.convertCodeableConcept(src.getRoute()));
+    tgt.setRoute(CodeableConcept40_N.convertCodeableConcept$2(src.getRoute()));
   }
   if (src.hasMethod()) {
-    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept(src.getMethod()));
+    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept$2(src.getMethod()));
   }
   for (let t of $J.iter(src.getDoseAndRateList())) {
-    tgt.addDoseAndRate(convertDosageDoseAndRateComponent(t));
+    tgt.addDoseAndRate(convertDosageDoseAndRateComponent$2(t));
   }
   if (src.hasSafety()) {
     if (isR4MaxDoses(src.getSafety())) {
@@ -130,21 +130,21 @@ function convertDosage$2(src) {
               let r = $J.create('r4', 'Ratio');
               $J.context('40_N').getVersionConvertor_40_N().copyElement(l, r);
               if (l.hasValue()) {
-                r.setNumerator(Quantity40_N.convertQuantity(l.getValueQuantity()));
+                r.setNumerator(Quantity40_N.convertQuantity$2(l.getValueQuantity()));
               }
               if (l.hasPeriod()) {
                 let q = $J.create('r4', 'Quantity');
-                Quantity40_N.copyQuantity(l.getPeriod(), q);
+                Quantity40_N.copyQuantity$2(l.getPeriod(), q);
                 r.setDenominator(q);
               }
               tgt.setMaxDosePerPeriod(r);
               break;
             }
           case "administration":
-            tgt.setMaxDosePerAdministration(SimpleQuantity40_N.convertSimpleQuantity(l.getValueQuantity()));
+            tgt.setMaxDosePerAdministration(SimpleQuantity40_N.convertSimpleQuantity$2(l.getValueQuantity()));
             break;
           case "lifetime":
-            tgt.setMaxDosePerLifetime(SimpleQuantity40_N.convertSimpleQuantity(l.getValueQuantity()));
+            tgt.setMaxDosePerLifetime(SimpleQuantity40_N.convertSimpleQuantity$2(l.getValueQuantity()));
             break;
           default:
             break;
@@ -204,7 +204,7 @@ function convertDosageDoseAndRateComponent$1(src) {
   let tgt = $J.create('r6', 'Dosage.doseAndRate');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "dose", tgt, tgt.getExtension());
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "rate", tgt, tgt.getExtension());
@@ -218,7 +218,7 @@ function convertDosageDoseAndRateComponent$2(src) {
   let tgt = $J.create('r4', 'Dosage.doseAndRate');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "dose", tgt, tgt.getExtension());
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "rate", tgt, tgt.getExtension());
@@ -236,6 +236,10 @@ function convertDosageDoseAndRateComponent(...a) {
 }
 Object.assign(module.exports, {
   convertDosage,
+  convertDosage$1,
+  convertDosage$2,
   isR4MaxDoses,
-  convertDosageDoseAndRateComponent
+  convertDosageDoseAndRateComponent,
+  convertDosageDoseAndRateComponent$1,
+  convertDosageDoseAndRateComponent$2
 });

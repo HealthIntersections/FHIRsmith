@@ -13,8 +13,12 @@ The JavaScript is the Java, statement by statement: the model methods are the sa
 (runtime.js makes them from the type models), and the rest is the Java library the convertors use.
 What changes:
 
-- overloaded methods become one function that picks the overload by its arguments (the version and
-  type of the model values)
+- overloaded methods become one function per overload (name$1, name$2...), and a call goes straight to
+  the overload the types of its arguments say it is (as javac decides it), from the declared types of
+  variables, parameters, casts and new objects, and the types the model getters return (model-meta.json).
+  A function with the method's own name picks the overload by its arguments when it's called, for calls
+  from outside, and for a call whose argument types can't be told (the transpiler notes those: say the
+  type in the Java, with a typed variable or lambda parameter, or a cast)
 - enum constants become their codes (an Enumeration's value is its code), from the Java model
   sources (see model-meta.json)
 - new X() of a model class becomes $J.create(version, type) - $J.prim() for primitives,
@@ -169,6 +173,15 @@ class Index:
                 self.const_codes.setdefault(c, set()).add(code)
         self.unresolved = set()
         self.used_enums = set()
+        self.getters = {}  # model class -> {getter: return class (X[] for a list)}
+        self.extends = {}  # model class -> the class it extends
+        for v in ['r4', 'r6']:
+            g = meta.get(v + 'getters') or {}
+            self.getters.update(g.get('getters', {}))
+            self.extends.update(g.get('extends', {}))
+        self.overloads = {}  # (class fqn, method name) -> [{impl, params, varargs, returns}]
+        self.static_returns = {}  # (class fqn, method name) -> return JType, for the ones that aren't overloaded
+        self.overload_calls = {'direct': 0, 'dispatched': 0}
 
     def enum_prefixes(self, fqn):
         if not hasattr(self, '_outer'):
@@ -178,6 +191,23 @@ class Index:
                 for i in range(1, len(parts)):
                     self._outer.setdefault('.'.join(parts[:i]), []).append(k)
         return self._outer.get(fqn, [])
+
+    def register_overloads(self, ft, t, fqn):
+        groups = {}
+        for m in t.body:
+            if isinstance(m, T.MethodDeclaration) and 'static' in m.modifiers:
+                groups.setdefault(m.name, []).append(m)
+        for name, ms in groups.items():
+            if len(ms) == 1:
+                self.static_returns[(fqn, name)] = ft.jtype(ms[0].return_type)
+            if len(ms) > 1:
+                self.overloads[(fqn, name)] = [
+                    {'impl': i + 1, 'params': [ft.jtype(p.type) for p in m.parameters],
+                     'varargs': bool(m.parameters) and m.parameters[-1].varargs, 'returns': ft.jtype(m.return_type)}
+                    for i, m in enumerate(ms)]
+        for m in t.body:
+            if isinstance(m, T.ClassDeclaration):
+                self.register_overloads(ft, m, fqn + '.' + m.name)
 
     def use_enum(self, fqn):
         if fqn in self.enums:
@@ -491,6 +521,9 @@ class FileTranspiler:
         for name, ms in groups.items():
             lines.extend(self.method_group(name, ms, static=True))
             exports.append(self.name(name))
+            if len(ms) > 1:
+                # (the overloads too, for calls that know which one they want)
+                exports.extend(self.name(name) + '$' + str(i + 1) for i in range(len(ms)))
         lines.append('Object.assign(module.exports, {')
         lines.append('  ' + ',\n  '.join(exports))
         lines.append('});')
@@ -1004,6 +1037,191 @@ class FileTranspiler:
     def strip_strings(s):
         return re.sub(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"", "''", s)
 
+    def expr_version(self, e, scope):
+        """The model version (r4, r5, r6) of what an expression is, if that can be told: a variable of a model
+        type, what a model object's methods return (the same version), a cast, a new model object, or what a
+        converter returns. None if it can't (or it isn't a model object)"""
+        if isinstance(e, Paren):
+            return self.expr_version(e.expression, scope)
+        if isinstance(e, T.Cast):
+            jt = self.jtype(e.type)
+            return ver_of(jt.fqn) if jt and is_model_package(jt.fqn) else None
+        if isinstance(e, T.ClassCreator):
+            jt = self.jtype(e.type)
+            return ver_of(jt.fqn) if jt and is_model_package(jt.fqn) else None
+        if isinstance(e, T.MemberReference) and not e.qualifier:
+            jt = scope.get(e.member)
+            return self.model_version(jt)
+        if isinstance(e, T.MethodInvocation):
+            q = e.qualifier
+            jt = self.expr_jtype(e, scope)
+            if jt is not None and self.model_version(jt):
+                return self.model_version(jt)
+            if q and '.' not in q and q in scope:
+                # a model object's methods return objects of its version (getX(), copy()...)
+                return self.model_version(scope.get(q))
+            # a converter: what the overload it calls returns
+            target = self.call_target(e)
+            if target:
+                ov = self.resolve_overload(target[0], target[1], e.arguments or [], scope)
+                if ov:
+                    return self.model_version(ov['returns'])
+                ms = self.index.overloads.get(target)
+                if not ms:
+                    ret = self.index.static_returns.get(target)
+                    return self.model_version(ret)
+        return None
+
+    def ancestors(self, fqn):
+        res = [fqn]
+        while fqn in self.index.extends:
+            fqn = self.index.extends[fqn]
+            res.append(fqn)
+        return res
+
+    def getter_type(self, jt, name):
+        """The type a model object's getter returns (as the model sources say), or None"""
+        if not isinstance(jt, JType) or jt.dims:
+            return None
+        if jt.simple == 'Property' and name in ('getTypeCode', 'getName', 'getDefinition'):
+            return JType('java.lang.String')
+        if is_model_package(jt.fqn) and name in ('fhirType', 'primitiveValue', 'getValueAsString', 'getIdBase'):
+            return JType('java.lang.String')
+        for c in self.ancestors(jt.fqn):
+            r = self.index.getters.get(c, {}).get(name)
+            if r:
+                return JType(r[:-2], [], 1) if r.endswith('[]') else JType(r)
+        return None
+
+    def expr_jtype(self, e, scope):
+        """The Java type of an expression, if that can be told (for picking an overload)"""
+        if isinstance(e, Paren):
+            return self.expr_jtype(e.expression, scope)
+        if isinstance(e, (T.Cast, T.ClassCreator)):
+            return self.jtype(e.type)
+        if isinstance(e, T.MemberReference) and not e.qualifier and not e.__dict__.get('selectors'):
+            jt = scope.get(e.member)
+            return jt if isinstance(jt, JType) else None
+        if isinstance(e, T.MethodInvocation):
+            q = e.qualifier
+            jt = None
+            if q and '.' not in q and q in scope:
+                jt = self.getter_type(scope.get(q), e.member)
+                if jt is None and e.member in ('getChildByName', 'getNamedProperty'):
+                    # (Base reflection: a Property, of the object's version)
+                    v = self.model_version(scope.get(q))
+                    jt = JType('org.hl7.fhir.r4.model.Property' if v == 'r4' else 'org.hl7.fhir.model.Property') if v else None
+            elif not q or (q and q not in scope):
+                target = self.call_target(e)
+                if target:
+                    ov = self.resolve_overload(target[0], target[1], e.arguments or [], scope)
+                    jt = ov['returns'] if ov else (None if target in self.index.overloads else self.index.static_returns.get(target))
+            for sel in e.__dict__.get('selectors') or []:
+                if jt is None:
+                    return None
+                if isinstance(sel, T.MethodInvocation) and not sel.arguments:
+                    jt = self.getter_type(jt, sel.member)
+                else:
+                    return None
+            return jt
+        return None
+
+    def assignable(self, arg, param):
+        """Whether a value of type arg can be passed as param (None: can't tell)"""
+        if not isinstance(arg, JType) or not isinstance(param, JType):
+            return None
+        if param.simple in ('List', 'ArrayList', 'Collection', 'Iterable') and param.args:
+            # (a model list: a getter's X[] here)
+            if arg.dims == 1:
+                return self.assignable(JType(arg.fqn), param.args[0])
+            if arg.simple in ('List', 'ArrayList') and arg.args:
+                return self.assignable(arg.args[0], param.args[0])
+            if is_model_package(arg.fqn):
+                return False
+            return None
+        if arg.dims != param.dims:
+            return False if (arg.dims or param.dims) else None
+        java = ('java.lang.String', 'String', 'java.lang.Boolean', 'boolean', 'java.lang.Integer', 'int', 'long', 'java.lang.Long')
+        if is_model_package(arg.fqn) and param.fqn in java or is_model_package(param.fqn) and arg.fqn in java:
+            # (a model object isn't a String, and the other way round)
+            return False
+        if arg.fqn in java and param.fqn in java:
+            return arg.simple.lower()[:3] == param.simple.lower()[:3]
+        if arg.fqn in ('java.lang.String', 'String') and param.simple not in ('Object', 'CharSequence'):
+            # (a String is nothing else)
+            return False
+        if not is_model_package(arg.fqn) or not is_model_package(param.fqn):
+            return None
+        if ver_of(arg.fqn) != ver_of(param.fqn):
+            return False
+        anc = self.ancestors(arg.fqn)
+        if param.fqn in anc:
+            return True
+        if anc[-1].split('.')[-1] == 'Base':
+            # (the whole line of classes is known, up to Base: param isn't in it)
+            return False
+        return None
+
+    def model_version(self, jt):
+        if isinstance(jt, JType) and not jt.dims and is_model_package(jt.fqn):
+            return ver_of(jt.fqn)
+        if isinstance(jt, JType) and jt.simple in ('List', 'ArrayList') and jt.args:
+            return None
+        return None
+
+    def call_target(self, e):
+        """(class fqn, method) of a static call (Class.method() or an unqualified call in its class), or None"""
+        q = e.qualifier
+        if not q:
+            for c in reversed(self.cls_stack):
+                if e.member in c['static_methods']:
+                    return (c['fqn'], e.member)
+            return None
+        if '.' in q:
+            fqn = self.resolve_class(q)
+        else:
+            fqn = self.resolve_class(q)
+        if fqn and fqn in self.index.classes:
+            return (fqn, e.member)
+        return None
+
+    def resolve_overload(self, fqn, name, arg_nodes, scope):
+        """The one overload of a static method the arguments' versions say a call is to, or None"""
+        ms = self.index.overloads.get((fqn, name))
+        if not ms:
+            return None
+        n = len(arg_nodes)
+        cands = [m for m in ms if (len(m['params']) == n and not m['varargs']) or (m['varargs'] and n >= len(m['params']) - 1)]
+        if len(cands) == 1:
+            return cands[0]
+        vers = [self.expr_version(a, scope) for a in arg_nodes]
+        types = [self.expr_jtype(a, scope) for a in arg_nodes]
+        res = []
+        for m in cands:
+            ok = True
+            for i, a in enumerate(arg_nodes):
+                if i >= len(m['params']):
+                    break
+                p = m['params'][i]
+                if m['varargs'] and i == len(m['params']) - 1 and isinstance(types[i], JType) and types[i].dims == p.dims + 1:
+                    # (the array for the varargs)
+                    p = JType(p.fqn, p.args, p.dims + 1)
+                pv = self.model_version(p)
+                if pv and vers[i] and pv != vers[i]:
+                    ok = False
+                    break
+                if self.assignable(types[i], p) is False:
+                    ok = False
+                    break
+            if ok:
+                res.append(m)
+        if len(res) > 1:
+            # as Java does, the most specific: the one whose parameters can all be passed to the others'
+            best = [m for m in res if all(o is m or all(self.assignable(p, q) is True for p, q in zip(m['params'], o['params'])) for o in res)]
+            if len(best) == 1 and all(t is not None for t in types):
+                return best[0]
+        return res[0] if len(res) == 1 else None
+
     def expr_type(self, e, scope):
         """What we can tell of an expression's type (for enum switches): a JType, or None"""
         if isinstance(e, T.MemberReference) and not e.qualifier and not (e.__dict__.get('selectors')):
@@ -1292,9 +1510,10 @@ class FileTranspiler:
                 if m in c['instance_methods']:
                     return 'this.' + self.name(m) + '(' + ', '.join(args) + ')', None
                 if m in c['static_methods']:
+                    jm = self.overload_name(c['fqn'], m, e.arguments or [], scope)
                     if c.get('as_module'):
-                        return self.name(m) + '(' + ', '.join(args) + ')', None
-                    return c['name'] + '.' + self.name(m) + '(' + ', '.join(args) + ')', None
+                        return jm + '(' + ', '.join(args) + ')', None
+                    return c['name'] + '.' + jm + '(' + ', '.join(args) + ')', None
             for c in reversed(self.cls_stack):
                 sup = c.get('extends')
                 if sup and sup in self.index.classes:
@@ -1320,22 +1539,38 @@ class FileTranspiler:
                     for r in rest[1:]:
                         recv = recv + '.' + r
                     return self.mcall(recv, m, args), None
-                return self.static_call(fqn, m, args), None
+                return self.static_call(fqn, m, args, e.arguments or [], scope), None
         self.note('unknown call ' + q + '.' + m)
         return q + '.' + m + '(' + ', '.join(args) + ')', None
 
-    def static_call(self, fqn, m, args):
+    def overload_name(self, fqn, m, arg_nodes, scope):
+        """The JS name to call a static method by: its overload's, if the call says which that is, else the
+        dispatcher's"""
+        if (fqn, m) not in self.index.overloads:
+            return self.name(m)
+        ov = self.resolve_overload(fqn, m, arg_nodes, scope)
+        if ov:
+            self.index.overload_calls['direct'] += 1
+            return self.name(m) + '$' + str(ov['impl'])
+        self.index.overload_calls['dispatched'] += 1
+        # (it works - the dispatcher picks the overload when it's called - but it's slower, and it's worth
+        # saying in the Java what the argument is: a typed variable or lambda parameter, or a cast)
+        self.note('call to overloaded %s.%s that the argument types don\'t settle' % (fqn.split('.')[-1], m))
+        return self.name(m)
+
+    def static_call(self, fqn, m, args, arg_nodes=None, scope=None):
         simple = fqn.split('.')[-1]
         if simple in STATICS and fqn.startswith(('org.hl7.fhir.convertors', 'ca.uhn', 'java.')):
             return STATICS[simple] + '.' + m + '(' + ', '.join(args) + ')'
         if fqn in self.index.classes:
             info = self.index.classes[fqn]
             alias = self.require(fqn)
+            jm = self.overload_name(fqn, m, arg_nodes or [], scope or {})
             if info.get('nested'):
-                return self.class_ref(fqn) + '.' + self.name(m) + '(' + ', '.join(args) + ')'
+                return self.class_ref(fqn) + '.' + jm + '(' + ', '.join(args) + ')'
             if alias is None:
-                return self.name(m) + '(' + ', '.join(args) + ')'
-            return alias + '.' + self.name(m) + '(' + ', '.join(args) + ')'
+                return jm + '(' + ', '.join(args) + ')'
+            return alias + '.' + jm + '(' + ', '.join(args) + ')'
         mc = self.model_class(fqn)
         if mc and mc[2] == 'enum' or fqn in self.index.enums:
             if m == 'fromCode':
@@ -1474,6 +1709,13 @@ def main():
                 has_instance = any(isinstance(m, T.ConstructorDeclaration) or (isinstance(m, T.MethodDeclaration) and 'static' not in m.modifiers) for m in t.body)
                 index.classes[fqn]['module_class'] = not has_instance
         units[rel] = (cu, pkg + '.' + cu.types[0].name)
+    # the signatures of the overloaded static methods (so that a call can go straight to its overload when the
+    # versions of its arguments say which it is)
+    for rel, (cu, fqn) in units.items():
+        ft = FileTranspiler(index, cu, fqn, module_path(rel))
+        for t in cu.types:
+            if isinstance(t, T.ClassDeclaration):
+                index.register_overloads(ft, t, cu.package.name + '.' + t.name)
     notes = {}
     for rel, (cu, fqn) in units.items():
         if only and os.path.basename(rel) not in only and rel not in only:
@@ -1509,6 +1751,7 @@ def main():
         print(rel)
         for n in ns:
             print('   ', n)
+    print('overloaded calls: %(direct)d to their overload, %(dispatched)d through the dispatcher' % index.overload_calls)
     if index.unresolved:
         print('unresolved:')
         for u in sorted(index.unresolved):

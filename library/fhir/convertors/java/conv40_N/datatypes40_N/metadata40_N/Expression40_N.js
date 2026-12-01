@@ -19,19 +19,19 @@ function convertExpression$1(src) {
   let tgt = $J.create('r6', 'Expression');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$1(src.getDescriptionElement()));
   }
   if (src.hasName()) {
     tgt.setNameElement(Id40_N.convertIdToCode(src.getNameElement()));
   }
   if (src.hasLanguage()) {
-    tgt.setLanguageElement(Code40_N.convertCode(src.getLanguageElement()));
+    tgt.setLanguageElement(Code40_N.convertCode$1(src.getLanguageElement()));
   }
   if (src.hasExpression()) {
-    tgt.setExpressionElement(String40_N.convertString(src.getExpressionElement()));
+    tgt.setExpressionElement(String40_N.convertString$1(src.getExpressionElement()));
   }
   if (src.hasReference()) {
-    tgt.setReferenceElement(Uri40_N.convertUri(src.getReferenceElement()));
+    tgt.setReferenceElement(Uri40_N.convertUri$1(src.getReferenceElement()));
   }
   return tgt;
 }
@@ -47,7 +47,7 @@ function convertExpression$2(src) {
   }
   if (src.hasExtension(VersionConvertorConstants.EXT_EXPRESSION_LANGUAGE)) {
     let code = $J.cast($J.Extensions.getExtension(src, VersionConvertorConstants.EXT_EXPRESSION_LANGUAGE).getValue(), 'r4', 'CodeType');
-    tgt.setLanguageElement(Code40_N.convertCode(code));
+    tgt.setLanguageElement(Code40_N.convertCode$1(code));
   }
   return tgt;
 }
@@ -59,19 +59,19 @@ function convertExpression$3(src) {
   let tgt = $J.create('r4', 'Expression');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$2(src.getDescriptionElement()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(Id40_N.convertId(src.getNameElement()));
+    tgt.setNameElement(Id40_N.convertId$5(src.getNameElement()));
   }
   if (src.hasLanguage()) {
-    tgt.setLanguageElement(Code40_N.convertCode(src.getLanguageElement()));
+    tgt.setLanguageElement(Code40_N.convertCode$2(src.getLanguageElement()));
   }
   if (src.hasExpression()) {
-    tgt.setExpressionElement(String40_N.convertString(src.getExpressionElement()));
+    tgt.setExpressionElement(String40_N.convertString$2(src.getExpressionElement()));
   }
   if (src.hasReference()) {
-    tgt.setReferenceElement(Uri40_N.convertUri(src.getReferenceElement()));
+    tgt.setReferenceElement(Uri40_N.convertUri$2(src.getReferenceElement()));
   }
   return tgt;
 }
@@ -98,12 +98,15 @@ function convertString(src) {
     tgt.setValue(src.getExpression());
   }
   if (src.hasLanguage()) {
-    tgt.addExtension($J.construct('r4', 'Extension', null, VersionConvertorConstants.EXT_EXPRESSION_LANGUAGE, Code40_N.convertCode(src.getLanguageElement())));
+    tgt.addExtension($J.construct('r4', 'Extension', null, VersionConvertorConstants.EXT_EXPRESSION_LANGUAGE, Code40_N.convertCode$2(src.getLanguageElement())));
   }
   return tgt;
 }
 
 Object.assign(module.exports, {
   convertExpression,
+  convertExpression$1,
+  convertExpression$2,
+  convertExpression$3,
   convertString
 });

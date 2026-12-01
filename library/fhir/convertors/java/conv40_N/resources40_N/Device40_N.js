@@ -33,83 +33,83 @@ function convertDevice$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "additive");
   CrossVersionElements40_N.r4ElementsToExtensions(src, "Device", tgt.getExtension(), "statusReason", "patient", "owner", "url");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasDefinition()) {
-    tgt.setDefinitionElement(Reference40_N.convertReferenceToCanonical(src.getDefinition(), CrossVersionElements40_N.url("Device", "4.0", "definition")));
+    tgt.setDefinitionElement(Reference40_N.convertReferenceToCanonical$2(src.getDefinition(), CrossVersionElements40_N.url("Device", "4.0", "definition")));
   }
   for (let t of $J.iter(src.getUdiCarrier())) {
-    tgt.addUdiCarrier(convertDeviceUdiCarrierComponent(t));
+    tgt.addUdiCarrier(convertDeviceUdiCarrierComponent$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertFHIRDeviceStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertFHIRDeviceStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasExtension(BIOLOGICAL_SOURCE_EVENT_EXTENSION_URL)) {
-    tgt.setBiologicalSourceEvent(Identifier40_N.convertIdentifier($J.cast(src.getExtensionByUrl(BIOLOGICAL_SOURCE_EVENT_EXTENSION_URL).getValue(), 'r4', 'Identifier')));
+    tgt.setBiologicalSourceEvent(Identifier40_N.convertIdentifier$1($J.cast(src.getExtensionByUrl(BIOLOGICAL_SOURCE_EVENT_EXTENSION_URL).getValue(), 'r4', 'Identifier')));
   } else if (src.hasDistinctIdentifier()) {
-    tgt.getBiologicalSourceEvent().setValueElement(String40_N.convertString(src.getDistinctIdentifierElement()));
+    tgt.getBiologicalSourceEvent().setValueElement(String40_N.convertString$1(src.getDistinctIdentifierElement()));
   }
   if (src.hasManufacturer()) {
-    tgt.setManufacturerElement(String40_N.convertString(src.getManufacturerElement()));
+    tgt.setManufacturerElement(String40_N.convertString$1(src.getManufacturerElement()));
   }
   if (src.hasManufactureDate()) {
-    tgt.setManufactureDateElement(DateTime40_N.convertDateTime(src.getManufactureDateElement()));
+    tgt.setManufactureDateElement(DateTime40_N.convertDateTime$1(src.getManufactureDateElement()));
   }
   if (src.hasExpirationDate()) {
-    tgt.setExpirationDateElement(DateTime40_N.convertDateTime(src.getExpirationDateElement()));
+    tgt.setExpirationDateElement(DateTime40_N.convertDateTime$1(src.getExpirationDateElement()));
   }
   if (src.hasLotNumber()) {
-    tgt.setLotNumberElement(String40_N.convertString(src.getLotNumberElement()));
+    tgt.setLotNumberElement(String40_N.convertString$1(src.getLotNumberElement()));
   }
   if (src.hasSerialNumber()) {
-    tgt.setSerialNumberElement(String40_N.convertString(src.getSerialNumberElement()));
+    tgt.setSerialNumberElement(String40_N.convertString$1(src.getSerialNumberElement()));
   }
   for (let t of $J.iter(src.getDeviceName())) {
-    tgt.addName(convertDeviceDeviceNameComponent(t));
+    tgt.addName(convertDeviceDeviceNameComponent$1(t));
   }
   if (src.hasModelNumber()) {
-    tgt.setModelNumberElement(String40_N.convertString(src.getModelNumberElement()));
+    tgt.setModelNumberElement(String40_N.convertString$1(src.getModelNumberElement()));
   }
   if (src.hasPartNumber()) {
-    tgt.setPartNumberElement(String40_N.convertString(src.getPartNumberElement()));
+    tgt.setPartNumberElement(String40_N.convertString$1(src.getPartNumberElement()));
   }
   if (src.hasType()) {
-    tgt.addType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.addType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "type");
   for (let t of $J.iter(src.getSpecialization())) {
-    tgt.addConformsTo(convertDeviceSpecializationComponent(t));
+    tgt.addConformsTo(convertDeviceSpecializationComponent$1(t));
   }
   for (let t of $J.iter(src.getVersion())) {
-    tgt.addDeviceVersion(convertDeviceVersionComponent(t));
+    tgt.addDeviceVersion(convertDeviceVersionComponent$1(t));
   }
   for (let t of $J.iter(src.getProperty())) {
     if (($J.m(t.getValueQuantity(), "size") + $J.m(t.getValueCode(), "size")) <= 1) {
-      tgt.addProperty(convertDevicePropertyComponent(t));
+      tgt.addProperty(convertDevicePropertyComponent$1(t));
     } else {
       let count = $J.m(tgt.getPropertyList(), "size");
       for (let q of $J.iter(t.getValueQuantity())) {
-        convertDevicePropertyHeader(t, tgt.addProperty(), $J.same(($J.m(tgt.getPropertyList(), "size") - 1), count)).setValue(Quantity40_N.convertQuantity(q));
+        convertDevicePropertyHeader(t, tgt.addProperty(), $J.same(($J.m(tgt.getPropertyList(), "size") - 1), count)).setValue(Quantity40_N.convertQuantity$1(q));
       }
       for (let c of $J.iter(t.getValueCode())) {
-        convertDevicePropertyHeader(t, tgt.addProperty(), $J.same(($J.m(tgt.getPropertyList(), "size") - 1), count)).setValue(CodeableConcept40_N.convertCodeableConcept(c));
+        convertDevicePropertyHeader(t, tgt.addProperty(), $J.same(($J.m(tgt.getPropertyList(), "size") - 1), count)).setValue(CodeableConcept40_N.convertCodeableConcept$1(c));
       }
     }
   }
   for (let t of $J.iter(src.getContact())) {
-    tgt.addContact(ContactPoint40_N.convertContactPoint(t));
+    tgt.addContact(ContactPoint40_N.convertContactPoint$1(t));
   }
   if (src.hasLocation()) {
-    tgt.setLocation(Reference40_N.convertReference(src.getLocation()));
+    tgt.setLocation(Reference40_N.convertReference$1(src.getLocation()));
   }
   for (let t of $J.iter(src.getNote())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$1(t));
   }
   for (let t of $J.iter(src.getSafety())) {
-    tgt.addSafety(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addSafety(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasParent()) {
-    tgt.setParent(Reference40_N.convertReference(src.getParent()));
+    tgt.setParent(Reference40_N.convertReference$1(src.getParent()));
   }
   return tgt;
 }
@@ -124,83 +124,83 @@ function convertDevice$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "additive");
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "Device", "statusReason", "patient", "owner", "url");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasDefinition()) {
-    tgt.setDefinition(Reference40_N.convertCanonicalToReference(src.getDefinitionElement(), CrossVersionElements40_N.url("Device", "4.0", "definition")));
+    tgt.setDefinition(Reference40_N.convertCanonicalToReference$1(src.getDefinitionElement(), CrossVersionElements40_N.url("Device", "4.0", "definition")));
   }
   for (let t of $J.iter(src.getUdiCarrierList())) {
-    tgt.addUdiCarrier(convertDeviceUdiCarrierComponent(t));
+    tgt.addUdiCarrier(convertDeviceUdiCarrierComponent$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertFHIRDeviceStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertFHIRDeviceStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasBiologicalSourceEvent()) {
     let bse = src.getBiologicalSourceEvent();
     if (bse.hasValue()) {
-      tgt.setDistinctIdentifierElement(String40_N.convertString(bse.getValueElement()));
+      tgt.setDistinctIdentifierElement(String40_N.convertString$2(bse.getValueElement()));
     }
     if ((((((bse.hasSystem() || bse.hasUse()) || bse.hasType()) || bse.hasPeriod()) || bse.hasAssigner()) || bse.hasId()) || bse.hasExtension()) {
-      tgt.addExtension(BIOLOGICAL_SOURCE_EVENT_EXTENSION_URL, Identifier40_N.convertIdentifier(bse));
+      tgt.addExtension(BIOLOGICAL_SOURCE_EVENT_EXTENSION_URL, Identifier40_N.convertIdentifier$2(bse));
     }
   }
   if (src.hasManufacturer()) {
-    tgt.setManufacturerElement(String40_N.convertString(src.getManufacturerElement()));
+    tgt.setManufacturerElement(String40_N.convertString$2(src.getManufacturerElement()));
   }
   if (src.hasManufactureDate()) {
-    tgt.setManufactureDateElement(DateTime40_N.convertDateTime(src.getManufactureDateElement()));
+    tgt.setManufactureDateElement(DateTime40_N.convertDateTime$2(src.getManufactureDateElement()));
   }
   if (src.hasExpirationDate()) {
-    tgt.setExpirationDateElement(DateTime40_N.convertDateTime(src.getExpirationDateElement()));
+    tgt.setExpirationDateElement(DateTime40_N.convertDateTime$2(src.getExpirationDateElement()));
   }
   if (src.hasLotNumber()) {
-    tgt.setLotNumberElement(String40_N.convertString(src.getLotNumberElement()));
+    tgt.setLotNumberElement(String40_N.convertString$2(src.getLotNumberElement()));
   }
   if (src.hasSerialNumber()) {
-    tgt.setSerialNumberElement(String40_N.convertString(src.getSerialNumberElement()));
+    tgt.setSerialNumberElement(String40_N.convertString$2(src.getSerialNumberElement()));
   }
   for (let t of $J.iter(src.getNameList())) {
-    tgt.addDeviceName(convertDeviceDeviceNameComponent(t));
+    tgt.addDeviceName(convertDeviceDeviceNameComponent$2(t));
   }
   if (src.hasModelNumber()) {
-    tgt.setModelNumberElement(String40_N.convertString(src.getModelNumberElement()));
+    tgt.setModelNumberElement(String40_N.convertString$2(src.getModelNumberElement()));
   }
   if (src.hasPartNumber()) {
-    tgt.setPartNumberElement(String40_N.convertString(src.getPartNumberElement()));
+    tgt.setPartNumberElement(String40_N.convertString$2(src.getPartNumberElement()));
   }
   for (let t of $J.iter(src.getTypeList())) {
     if (!tgt.hasType()) {
-      tgt.setType(CodeableConcept40_N.convertCodeableConcept(t));
+      tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(t));
     } else {
-      tgt.addExtension(CrossVersionElements40_N.url("Device", "5.0", "type"), CodeableConcept40_N.convertCodeableConcept(t));
+      tgt.addExtension(CrossVersionElements40_N.url("Device", "5.0", "type"), CodeableConcept40_N.convertCodeableConcept$2(t));
     }
   }
   for (let t of $J.iter(src.getConformsToList())) {
-    tgt.addSpecialization(convertDeviceSpecializationComponent(t));
+    tgt.addSpecialization(convertDeviceSpecializationComponent$2(t));
   }
   for (let t of $J.iter(src.getDeviceVersionList())) {
-    tgt.addVersion(convertDeviceVersionComponent(t));
+    tgt.addVersion(convertDeviceVersionComponent$2(t));
   }
   for (let t of $J.iter(src.getPropertyList())) {
-    let p = convertDevicePropertyComponent(t);
+    let p = convertDevicePropertyComponent$2(t);
     if ($J.m(tgt.getProperty(), "isEmpty") || !mergeProperty($J.m(tgt.getProperty(), "get", $J.m(tgt.getProperty(), "size") - 1), p)) {
       tgt.addProperty(p);
     }
   }
   for (let t of $J.iter(src.getContactList())) {
-    tgt.addContact(ContactPoint40_N.convertContactPoint(t));
+    tgt.addContact(ContactPoint40_N.convertContactPoint$2(t));
   }
   if (src.hasLocation()) {
-    tgt.setLocation(Reference40_N.convertReference(src.getLocation()));
+    tgt.setLocation(Reference40_N.convertReference$2(src.getLocation()));
   }
   for (let t of $J.iter(src.getNoteList())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$2(t));
   }
   for (let t of $J.iter(src.getSafetyList())) {
-    tgt.addSafety(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addSafety(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasParent()) {
-    tgt.setParent(Reference40_N.convertReference(src.getParent()));
+    tgt.setParent(Reference40_N.convertReference$2(src.getParent()));
   }
   return tgt;
 }
@@ -288,22 +288,22 @@ function convertDeviceUdiCarrierComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("Device.udiCarrier", "6.0", ["deviceIdentifierSystem"]));
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "Device.udiCarrier", "6.0", "deviceIdentifierSystem");
   if (src.hasDeviceIdentifier()) {
-    tgt.setDeviceIdentifierElement(String40_N.convertString(src.getDeviceIdentifierElement()));
+    tgt.setDeviceIdentifierElement(String40_N.convertString$1(src.getDeviceIdentifierElement()));
   }
   if (src.hasIssuer()) {
-    tgt.setIssuerElement(Uri40_N.convertUri(src.getIssuerElement()));
+    tgt.setIssuerElement(Uri40_N.convertUri$1(src.getIssuerElement()));
   }
   if (src.hasJurisdiction()) {
-    tgt.setJurisdictionElement(Uri40_N.convertUri(src.getJurisdictionElement()));
+    tgt.setJurisdictionElement(Uri40_N.convertUri$1(src.getJurisdictionElement()));
   }
   if (src.hasCarrierAIDC()) {
-    tgt.setCarrierAIDCElement(Base64Binary40_N.convertBase64Binary(src.getCarrierAIDCElement()));
+    tgt.setCarrierAIDCElement(Base64Binary40_N.convertBase64Binary$1(src.getCarrierAIDCElement()));
   }
   if (src.hasCarrierHRF()) {
-    tgt.setCarrierHRFElement(String40_N.convertString(src.getCarrierHRFElement()));
+    tgt.setCarrierHRFElement(String40_N.convertString$1(src.getCarrierHRFElement()));
   }
   if (src.hasEntryType()) {
-    tgt.setEntryTypeElement(CrossVersionElements40_N.toR6Code(src.getEntryTypeElement(), convertUDIEntryType(src.getEntryTypeElement()), src.fhirType(), "entryType"));
+    tgt.setEntryTypeElement(CrossVersionElements40_N.toR6Code(src.getEntryTypeElement(), convertUDIEntryType$1(src.getEntryTypeElement()), src.fhirType(), "entryType"));
   }
   return tgt;
 }
@@ -316,22 +316,22 @@ function convertDeviceUdiCarrierComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensionsForPath(src, "Device.udiCarrier", tgt.getExtension(), "6.0", "deviceIdentifierSystem");
   if (src.hasDeviceIdentifier()) {
-    tgt.setDeviceIdentifierElement(String40_N.convertString(src.getDeviceIdentifierElement()));
+    tgt.setDeviceIdentifierElement(String40_N.convertString$2(src.getDeviceIdentifierElement()));
   }
   if (src.hasIssuer()) {
-    tgt.setIssuerElement(Uri40_N.convertUri(src.getIssuerElement()));
+    tgt.setIssuerElement(Uri40_N.convertUri$2(src.getIssuerElement()));
   }
   if (src.hasJurisdiction()) {
-    tgt.setJurisdictionElement(Uri40_N.convertUri(src.getJurisdictionElement()));
+    tgt.setJurisdictionElement(Uri40_N.convertUri$2(src.getJurisdictionElement()));
   }
   if (src.hasCarrierAIDC()) {
-    tgt.setCarrierAIDCElement(Base64Binary40_N.convertBase64Binary(src.getCarrierAIDCElement()));
+    tgt.setCarrierAIDCElement(Base64Binary40_N.convertBase64Binary$2(src.getCarrierAIDCElement()));
   }
   if (src.hasCarrierHRF()) {
-    tgt.setCarrierHRFElement(String40_N.convertString(src.getCarrierHRFElement()));
+    tgt.setCarrierHRFElement(String40_N.convertString$2(src.getCarrierHRFElement()));
   }
   if (src.hasEntryType()) {
-    tgt.setEntryTypeElement(CrossVersionElements40_N.toR4Code(src.getEntryTypeElement(), convertUDIEntryType(src.getEntryTypeElement()), src.fhirType(), "entryType"));
+    tgt.setEntryTypeElement(CrossVersionElements40_N.toR4Code(src.getEntryTypeElement(), convertUDIEntryType$2(src.getEntryTypeElement()), src.fhirType(), "entryType"));
   }
   return tgt;
 }
@@ -439,10 +439,10 @@ function convertDeviceDeviceNameComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("Device.name", "5.0", ["display"]));
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "Device.name", "5.0", "display");
   if (src.hasName()) {
-    tgt.setValueElement(String40_N.convertString(src.getNameElement()));
+    tgt.setValueElement(String40_N.convertString$1(src.getNameElement()));
   }
   if (src.hasType()) {
-    tgt.setType(convertDeviceNameType(src.getTypeElement()));
+    tgt.setType(convertDeviceNameType$1(src.getTypeElement()));
   }
   return tgt;
 }
@@ -455,10 +455,10 @@ function convertDeviceDeviceNameComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensionsForPath(src, "Device.name", tgt.getExtension(), "5.0", "display");
   if (src.hasValue()) {
-    tgt.setNameElement(String40_N.convertString(src.getValueElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getValueElement()));
   }
   if (src.hasType()) {
-    tgt.setTypeElement(convertDeviceNameType(src.getType()));
+    tgt.setTypeElement(convertDeviceNameType$2(src.getType()));
   }
   return tgt;
 }
@@ -497,10 +497,10 @@ function convertDeviceSpecializationComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("Device.conformsTo", "5.0", ["category"]));
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "Device.conformsTo", "5.0", "category");
   if (src.hasSystemType()) {
-    tgt.setSpecification(CodeableConcept40_N.convertCodeableConcept(src.getSystemType()));
+    tgt.setSpecification(CodeableConcept40_N.convertCodeableConcept$1(src.getSystemType()));
   }
   if (src.hasVersion()) {
-    tgt.setVersionElement(String40_N.convertString(src.getVersionElement()));
+    tgt.setVersionElement(String40_N.convertString$1(src.getVersionElement()));
   }
   return tgt;
 }
@@ -513,10 +513,10 @@ function convertDeviceSpecializationComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensionsForPath(src, "Device.conformsTo", tgt.getExtension(), "5.0", "category");
   if (src.hasSpecification()) {
-    tgt.setSystemType(CodeableConcept40_N.convertCodeableConcept(src.getSpecification()));
+    tgt.setSystemType(CodeableConcept40_N.convertCodeableConcept$2(src.getSpecification()));
   }
   if (src.hasVersion()) {
-    tgt.setVersionElement(String40_N.convertString(src.getVersionElement()));
+    tgt.setVersionElement(String40_N.convertString$2(src.getVersionElement()));
   }
   return tgt;
 }
@@ -538,13 +538,13 @@ function convertDeviceVersionComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("Device.version", "5.0", ["installDate"]));
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "Device.version", "5.0", "installDate");
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   if (src.hasComponent()) {
-    tgt.setComponent(Identifier40_N.convertIdentifier(src.getComponent()));
+    tgt.setComponent(Identifier40_N.convertIdentifier$1(src.getComponent()));
   }
   if (src.hasValue()) {
-    tgt.setValueElement(String40_N.convertString(src.getValueElement()));
+    tgt.setValueElement(String40_N.convertString$1(src.getValueElement()));
   }
   return tgt;
 }
@@ -557,13 +557,13 @@ function convertDeviceVersionComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensionsForPath(src, "Device.version", tgt.getExtension(), "5.0", "installDate");
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   if (src.hasComponent()) {
-    tgt.setComponent(Identifier40_N.convertIdentifier(src.getComponent()));
+    tgt.setComponent(Identifier40_N.convertIdentifier$2(src.getComponent()));
   }
   if (src.hasValue()) {
-    tgt.setValueElement(String40_N.convertString(src.getValueElement()));
+    tgt.setValueElement(String40_N.convertString$2(src.getValueElement()));
   }
   return tgt;
 }
@@ -582,7 +582,7 @@ function convertDevicePropertyHeader(src, tgt, first) {
     $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   return tgt;
 }
@@ -595,13 +595,13 @@ function convertDevicePropertyComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("Device.property", "5.0", ["value"]));
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "Device.property", "5.0", "value");
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   for (let t of $J.iter(src.getValueQuantity())) {
-    tgt.setValue(Quantity40_N.convertQuantity(t));
+    tgt.setValue(Quantity40_N.convertQuantity$1(t));
   }
   for (let t of $J.iter(src.getValueCode())) {
-    tgt.setValue(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.setValue(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   return tgt;
 }
@@ -616,13 +616,13 @@ function convertDevicePropertyComponent$2(src) {
     CrossVersionElements40_N.elementsToExtensionsForPath(src, "Device.property", tgt.getExtension(), "5.0", "value");
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   if (src.hasValueQuantity()) {
-    tgt.addValueQuantity(Quantity40_N.convertQuantity(src.getValueQuantity()));
+    tgt.addValueQuantity(Quantity40_N.convertQuantity$2(src.getValueQuantity()));
   }
   if (src.hasValueCodeableConcept()) {
-    tgt.addValueCode(CodeableConcept40_N.convertCodeableConcept(src.getValueCodeableConcept()));
+    tgt.addValueCode(CodeableConcept40_N.convertCodeableConcept$2(src.getValueCodeableConcept()));
   }
   return tgt;
 }
@@ -660,14 +660,32 @@ Object.assign(module.exports, {
   UDI_ENTRY_TYPE_EXTENSION_URL,
   BIOLOGICAL_SOURCE_EVENT_EXTENSION_URL,
   convertDevice,
+  convertDevice$1,
+  convertDevice$2,
   convertFHIRDeviceStatus,
+  convertFHIRDeviceStatus$1,
+  convertFHIRDeviceStatus$2,
   convertDeviceUdiCarrierComponent,
+  convertDeviceUdiCarrierComponent$1,
+  convertDeviceUdiCarrierComponent$2,
   convertUDIEntryType,
+  convertUDIEntryType$1,
+  convertUDIEntryType$2,
   convertDeviceDeviceNameComponent,
+  convertDeviceDeviceNameComponent$1,
+  convertDeviceDeviceNameComponent$2,
   convertDeviceNameType,
+  convertDeviceNameType$1,
+  convertDeviceNameType$2,
   convertDeviceSpecializationComponent,
+  convertDeviceSpecializationComponent$1,
+  convertDeviceSpecializationComponent$2,
   convertDeviceVersionComponent,
+  convertDeviceVersionComponent$1,
+  convertDeviceVersionComponent$2,
   convertDevicePropertyHeader,
   convertDevicePropertyComponent,
+  convertDevicePropertyComponent$1,
+  convertDevicePropertyComponent$2,
   mergeProperty
 });

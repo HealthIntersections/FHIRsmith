@@ -33,64 +33,64 @@ function convertAppointment$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "class", "replaces", "virtualService", "previousAppointment", "originatingAppointment", "account", "cancellationDate", "subject", "recurrenceId", "occurrenceChanged", "recurrenceTemplate", "priority");
   CrossVersionElements40_N.r4ElementsToExtensions(src, "Appointment", tgt.getExtension(), "priority");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(convertAppointmentStatus(src.getStatusElement()));
+    tgt.setStatusElement(convertAppointmentStatus$1(src.getStatusElement()));
   }
   if (src.hasCancelationReason()) {
-    tgt.setCancellationReason(CodeableConcept40_N.convertCodeableConcept(src.getCancelationReason()));
+    tgt.setCancellationReason(CodeableConcept40_N.convertCodeableConcept$1(src.getCancelationReason()));
   }
   for (let t of $J.iter(src.getServiceCategory())) {
-    tgt.addServiceCategory(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addServiceCategory(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   for (let t of $J.iter(src.getServiceType())) {
     tgt.addServiceType(CodeableConcept40_N.convertCodeableConceptToCodeableReference(t));
   }
   for (let t of $J.iter(src.getSpecialty())) {
-    tgt.addSpecialty(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addSpecialty(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasAppointmentType()) {
-    tgt.setAppointmentType(CodeableConcept40_N.convertCodeableConcept(src.getAppointmentType()));
+    tgt.setAppointmentType(CodeableConcept40_N.convertCodeableConcept$1(src.getAppointmentType()));
   }
   CodeableConcept40_N.convertReasonsToR6(src.getReasonCode(), src.getReasonReference(), tgt.getReasonList());
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$1(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getSupportingInformation())) {
-    tgt.addSupportingInformation(Reference40_N.convertReference(t));
+    tgt.addSupportingInformation(Reference40_N.convertReference$1(t));
   }
   if (src.hasStart()) {
-    tgt.setStartElement(Instant40_N.convertInstant(src.getStartElement()));
+    tgt.setStartElement(Instant40_N.convertInstant$1(src.getStartElement()));
   }
   if (src.hasEnd()) {
-    tgt.setEndElement(Instant40_N.convertInstant(src.getEndElement()));
+    tgt.setEndElement(Instant40_N.convertInstant$1(src.getEndElement()));
   }
   if (src.hasMinutesDuration()) {
-    tgt.setMinutesDurationElement(PositiveInt40_N.convertPositiveInt(src.getMinutesDurationElement()));
+    tgt.setMinutesDurationElement(PositiveInt40_N.convertPositiveInt$1(src.getMinutesDurationElement()));
   }
   for (let t of $J.iter(src.getSlot())) {
-    tgt.addSlot(Reference40_N.convertReference(t));
+    tgt.addSlot(Reference40_N.convertReference$1(t));
   }
   if (src.hasCreated()) {
-    tgt.setCreatedElement(DateTime40_N.convertDateTime(src.getCreatedElement()));
+    tgt.setCreatedElement(DateTime40_N.convertDateTime$1(src.getCreatedElement()));
   }
   if (src.hasComment()) {
     tgt.getNoteFirstRep().setTextElement(MarkDown40_N.convertStringToMarkdown(src.getCommentElement()));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "note");
   if (src.hasPatientInstruction()) {
-    tgt.addPatientInstruction().getConcept().setTextElement(String40_N.convertString(src.getPatientInstructionElement()));
+    tgt.addPatientInstruction().getConcept().setTextElement(String40_N.convertString$1(src.getPatientInstructionElement()));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "patientInstruction");
   for (let t of $J.iter(src.getBasedOn())) {
-    tgt.addBasedOn(Reference40_N.convertReference(t));
+    tgt.addBasedOn(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getParticipant())) {
-    tgt.addParticipant(convertAppointmentParticipantComponent(t));
+    tgt.addParticipant(convertAppointmentParticipantComponent$1(t));
   }
   for (let t of $J.iter(src.getRequestedPeriod())) {
-    tgt.addRequestedPeriod(Period40_N.convertPeriod(t));
+    tgt.addRequestedPeriod(Period40_N.convertPeriod$1(t));
   }
   return tgt;
 }
@@ -104,68 +104,68 @@ function convertAppointment$2(src) {
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "Appointment", "priority");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "class", "replaces", "virtualService", "previousAppointment", "originatingAppointment", "account", "cancellationDate", "subject", "recurrenceId", "occurrenceChanged", "recurrenceTemplate", "priority");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(convertAppointmentStatus(src.getStatusElement()));
+    tgt.setStatusElement(convertAppointmentStatus$2(src.getStatusElement()));
   }
   if (src.hasCancellationReason()) {
-    tgt.setCancelationReason(CodeableConcept40_N.convertCodeableConcept(src.getCancellationReason()));
+    tgt.setCancelationReason(CodeableConcept40_N.convertCodeableConcept$2(src.getCancellationReason()));
   }
   for (let t of $J.iter(src.getServiceCategoryList())) {
-    tgt.addServiceCategory(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addServiceCategory(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   for (let t of $J.iter(src.getServiceTypeList())) {
     tgt.addServiceType(CodeableConcept40_N.convertCodeableReferenceToCodeableConcept(t));
   }
   for (let t of $J.iter(src.getSpecialtyList())) {
-    tgt.addSpecialty(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addSpecialty(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasAppointmentType()) {
-    tgt.setAppointmentType(CodeableConcept40_N.convertCodeableConcept(src.getAppointmentType()));
+    tgt.setAppointmentType(CodeableConcept40_N.convertCodeableConcept$2(src.getAppointmentType()));
   }
   CodeableConcept40_N.convertReasonsToR4(src.getReasonList(), tgt.getReasonCode(), tgt.getReasonReference());
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$2(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getSupportingInformationList())) {
-    tgt.addSupportingInformation(Reference40_N.convertReference(t));
+    tgt.addSupportingInformation(Reference40_N.convertReference$2(t));
   }
   if (src.hasStart()) {
-    tgt.setStartElement(Instant40_N.convertInstant(src.getStartElement()));
+    tgt.setStartElement(Instant40_N.convertInstant$2(src.getStartElement()));
   }
   if (src.hasEnd()) {
-    tgt.setEndElement(Instant40_N.convertInstant(src.getEndElement()));
+    tgt.setEndElement(Instant40_N.convertInstant$2(src.getEndElement()));
   }
   if (src.hasMinutesDuration()) {
-    tgt.setMinutesDurationElement(PositiveInt40_N.convertPositiveInt(src.getMinutesDurationElement()));
+    tgt.setMinutesDurationElement(PositiveInt40_N.convertPositiveInt$2(src.getMinutesDurationElement()));
   }
   for (let t of $J.iter(src.getSlotList())) {
-    tgt.addSlot(Reference40_N.convertReference(t));
+    tgt.addSlot(Reference40_N.convertReference$2(t));
   }
   if (src.hasCreated()) {
-    tgt.setCreatedElement(DateTime40_N.convertDateTime(src.getCreatedElement()));
+    tgt.setCreatedElement(DateTime40_N.convertDateTime$2(src.getCreatedElement()));
   }
   for (let t of $J.iter(src.getNoteList())) {
     if ((((($J.same(t, $J.m(src.getNoteList(), "get", 0))) && !t.hasAuthor()) && !t.hasTime()) && !t.hasId()) && !t.hasExtension()) {
-      tgt.setCommentElement(String40_N.convertString(t.getTextElement()));
+      tgt.setCommentElement(String40_N.convertString$2(t.getTextElement()));
     } else {
-      tgt.addExtension(CrossVersionElements40_N.url("Appointment", "5.0", "note"), Annotation40_N.convertAnnotation(t));
+      tgt.addExtension(CrossVersionElements40_N.url("Appointment", "5.0", "note"), Annotation40_N.convertAnnotation$2(t));
     }
   }
   if (($J.m(src.getPatientInstructionList(), "size") === 1) && isTextOnly(src.getPatientInstructionFirstRep())) {
-    tgt.setPatientInstructionElement(String40_N.convertString(src.getPatientInstructionFirstRep().getConcept().getTextElement()));
+    tgt.setPatientInstructionElement(String40_N.convertString$2(src.getPatientInstructionFirstRep().getConcept().getTextElement()));
   } else {
     CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "patientInstruction");
   }
   for (let t of $J.iter(src.getBasedOnList())) {
-    tgt.addBasedOn(Reference40_N.convertReference(t));
+    tgt.addBasedOn(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getParticipantList())) {
-    tgt.addParticipant(convertAppointmentParticipantComponent(t));
+    tgt.addParticipant(convertAppointmentParticipantComponent$2(t));
   }
   for (let t of $J.iter(src.getRequestedPeriodList())) {
-    tgt.addRequestedPeriod(Period40_N.convertPeriod(t));
+    tgt.addRequestedPeriod(Period40_N.convertPeriod$2(t));
   }
   return tgt;
 }
@@ -299,19 +299,19 @@ function convertAppointmentParticipantComponent$1(src) {
   let tgt = $J.create('r6', 'Appointment.participant');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   for (let t of $J.iter(src.getType())) {
-    tgt.addType(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addType(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasActor()) {
-    tgt.setActor(Reference40_N.convertReference(src.getActor()));
+    tgt.setActor(Reference40_N.convertReference$1(src.getActor()));
   }
   if (src.hasRequired()) {
-    tgt.setRequiredElement(convertParticipantRequired(src.getRequiredElement()));
+    tgt.setRequiredElement(convertParticipantRequired$1(src.getRequiredElement()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(convertParticipationStatus(src.getStatusElement()));
+    tgt.setStatusElement(convertParticipationStatus$1(src.getStatusElement()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getPeriod()));
   }
   return tgt;
 }
@@ -323,19 +323,19 @@ function convertAppointmentParticipantComponent$2(src) {
   let tgt = $J.create('r4', 'Appointment.participant');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   for (let t of $J.iter(src.getTypeList())) {
-    tgt.addType(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addType(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasActor()) {
-    tgt.setActor(Reference40_N.convertReference(src.getActor()));
+    tgt.setActor(Reference40_N.convertReference$2(src.getActor()));
   }
   if (src.hasRequired()) {
-    tgt.setRequiredElement(convertParticipantRequired(src.getRequiredElement()));
+    tgt.setRequiredElement(convertParticipantRequired$2(src.getRequiredElement()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(convertParticipationStatus(src.getStatusElement()));
+    tgt.setStatusElement(convertParticipationStatus$2(src.getStatusElement()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getPeriod()));
   }
   return tgt;
 }
@@ -476,10 +476,20 @@ Object.assign(module.exports, {
   PARTICIPANT_REQUIRED_EXTENSION_URL,
   isTextOnly,
   convertAppointment,
+  convertAppointment$1,
+  convertAppointment$2,
   convertAppointmentPriorityToR5,
   convertAppointmentPriorityFromR5,
   convertAppointmentStatus,
+  convertAppointmentStatus$1,
+  convertAppointmentStatus$2,
   convertAppointmentParticipantComponent,
+  convertAppointmentParticipantComponent$1,
+  convertAppointmentParticipantComponent$2,
   convertParticipantRequired,
-  convertParticipationStatus
+  convertParticipantRequired$1,
+  convertParticipantRequired$2,
+  convertParticipationStatus,
+  convertParticipationStatus$1,
+  convertParticipationStatus$2
 });

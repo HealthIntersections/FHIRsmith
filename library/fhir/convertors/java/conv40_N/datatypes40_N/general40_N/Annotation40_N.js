@@ -18,10 +18,10 @@ function convertAnnotation$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "author", tgt, tgt.getExtension());
   if (src.hasTime()) {
-    tgt.setTimeElement(DateTime40_N.convertDateTime(src.getTimeElement()));
+    tgt.setTimeElement(DateTime40_N.convertDateTime$1(src.getTimeElement()));
   }
   if (src.hasText()) {
-    tgt.setTextElement(MarkDown40_N.convertMarkdown(src.getTextElement()));
+    tgt.setTextElement(MarkDown40_N.convertMarkdown$1(src.getTextElement()));
   }
   return tgt;
 }
@@ -34,10 +34,10 @@ function convertAnnotation$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "author", tgt, tgt.getExtension());
   if (src.hasTime()) {
-    tgt.setTimeElement(DateTime40_N.convertDateTime(src.getTimeElement()));
+    tgt.setTimeElement(DateTime40_N.convertDateTime$2(src.getTimeElement()));
   }
   if (src.hasText()) {
-    tgt.setTextElement(MarkDown40_N.convertMarkdown(src.getTextElement()));
+    tgt.setTextElement(MarkDown40_N.convertMarkdown$2(src.getTextElement()));
   }
   return tgt;
 }
@@ -52,5 +52,7 @@ function convertAnnotation(...a) {
   throw new $J.IllegalArgumentException('No overload of convertAnnotation for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertAnnotation
+  convertAnnotation,
+  convertAnnotation$1,
+  convertAnnotation$2
 });

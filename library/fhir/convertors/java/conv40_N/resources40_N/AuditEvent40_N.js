@@ -55,15 +55,15 @@ function convertAuditEvent$1(src) {
     tgt.addSubtype(CodeableConcept40_N.convertCodingToCodeableConcept(t, "http://hl7.org/fhir/5.0/StructureDefinition/extension-AuditEvent.subtype"));
   }
   if (src.hasAction()) {
-    tgt.setActionElement(CrossVersionElements40_N.toR6Code(src.getActionElement(), convertAuditEventAction(src.getActionElement()), src.fhirType(), "action"));
+    tgt.setActionElement(CrossVersionElements40_N.toR6Code(src.getActionElement(), convertAuditEventAction$1(src.getActionElement()), src.fhirType(), "action"));
   }
   if (src.hasPeriod()) {
-    tgt.setOccurred(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setOccurred(Period40_N.convertPeriod$1(src.getPeriod()));
   } else if (src.hasExtension(OCCURRED_EXTENSION_URL)) {
     tgt.setOccurred($J.context('40_N').getVersionConvertor_40_N().convertType(src.getExtensionByUrl(OCCURRED_EXTENSION_URL).getValue()));
   }
   if (src.hasRecorded()) {
-    tgt.setRecordedElement(Instant40_N.convertInstant(src.getRecordedElement()));
+    tgt.setRecordedElement(Instant40_N.convertInstant$1(src.getRecordedElement()));
   }
   if (src.hasExtension(OUTCOME_EXTENSION_URL)) {
     CrossVersionDatatype40_N.populateDatatype(src.getExtensionByUrl(OUTCOME_EXTENSION_URL), tgt.getOutcome());
@@ -73,20 +73,20 @@ function convertAuditEvent$1(src) {
       $J.context('40_N').getVersionConvertor_40_N().copyElement(src.getOutcomeElement(), tgt.getOutcome().getCode().getCodeElement());
     }
     if (src.hasOutcomeDesc()) {
-      tgt.getOutcome().getDetailFirstRep().setTextElement(String40_N.convertString(src.getOutcomeDescElement()));
+      tgt.getOutcome().getDetailFirstRep().setTextElement(String40_N.convertString$1(src.getOutcomeDescElement()));
     }
   }
   for (let t of $J.iter(src.getPurposeOfEvent())) {
-    tgt.addAuthorization(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addAuthorization(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   for (let t of $J.iter(src.getAgent())) {
-    tgt.addAgent(convertAuditEventAgentComponent(t));
+    tgt.addAgent(convertAuditEventAgentComponent$1(t));
   }
   if (src.hasSource()) {
-    tgt.setSource(convertAuditEventSourceComponent(src.getSource()));
+    tgt.setSource(convertAuditEventSourceComponent$1(src.getSource()));
   }
   for (let t of $J.iter(src.getEntity())) {
-    tgt.addEntity(convertAuditEventEntityComponent(t));
+    tgt.addEntity(convertAuditEventEntityComponent$1(t));
   }
   return tgt;
 }
@@ -105,15 +105,15 @@ function convertAuditEvent$2(src) {
     tgt.addSubtype(CodeableConcept40_N.convertCodeableConceptToCoding(t, "http://hl7.org/fhir/5.0/StructureDefinition/extension-AuditEvent.subtype"));
   }
   if (src.hasAction()) {
-    tgt.setActionElement(CrossVersionElements40_N.toR4Code(src.getActionElement(), convertAuditEventAction(src.getActionElement()), src.fhirType(), "action"));
+    tgt.setActionElement(CrossVersionElements40_N.toR4Code(src.getActionElement(), convertAuditEventAction$2(src.getActionElement()), src.fhirType(), "action"));
   }
   if (src.hasOccurredPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getOccurredPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getOccurredPeriod()));
   } else if (src.hasOccurred()) {
     tgt.addExtension(OCCURRED_EXTENSION_URL, $J.context('40_N').getVersionConvertor_40_N().convertType(src.getOccurred()));
   }
   if (src.hasRecorded()) {
-    tgt.setRecordedElement(Instant40_N.convertInstant(src.getRecordedElement()));
+    tgt.setRecordedElement(Instant40_N.convertInstant$2(src.getRecordedElement()));
   }
   if (src.hasOutcome()) {
     if ($J.m(OUTCOME_SYSTEM, "equals", src.getOutcome().getCode().getSystem())) {
@@ -122,24 +122,24 @@ function convertAuditEvent$2(src) {
         $J.context('40_N').getVersionConvertor_40_N().copyElement(src.getOutcome().getCode().getCodeElement(), tgt.getOutcomeElement());
       }
     }
-    if (src.getOutcome().getDetailFirstRep().hasText()) {
-      tgt.setOutcomeDescElement(String40_N.convertString(src.getOutcome().getDetailFirstRep().getTextElement()));
+    if (src.getOutcome().hasDetail() && src.getOutcome().getDetailFirstRep().hasText()) {
+      tgt.setOutcomeDescElement(String40_N.convertString$2(src.getOutcome().getDetailFirstRep().getTextElement()));
     }
     if (!isR4Outcome(src.getOutcome())) {
       tgt.addExtension(CrossVersionDatatype40_N.convertToExtension(OUTCOME_EXTENSION_URL, src.getOutcome()));
     }
   }
   for (let t of $J.iter(src.getAuthorizationList())) {
-    tgt.addPurposeOfEvent(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addPurposeOfEvent(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   for (let t of $J.iter(src.getAgentList())) {
-    tgt.addAgent(convertAuditEventAgentComponent(t));
+    tgt.addAgent(convertAuditEventAgentComponent$2(t));
   }
   if (src.hasSource()) {
-    tgt.setSource(convertAuditEventSourceComponent(src.getSource()));
+    tgt.setSource(convertAuditEventSourceComponent$2(src.getSource()));
   }
   for (let t of $J.iter(src.getEntityList())) {
-    tgt.addEntity(convertAuditEventEntityComponent(t));
+    tgt.addEntity(convertAuditEventEntityComponent$2(t));
   }
   return tgt;
 }
@@ -235,23 +235,23 @@ function convertAuditEventAgentComponent$1(src) {
   let tgt = $J.create('r6', 'AuditEvent.agent');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("AuditEvent.agent", "4.0", ["altId", "name", "media"], NETWORK_TYPE_EXTENSION_URL));
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   for (let t of $J.iter(src.getRole())) {
-    tgt.addRole(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addRole(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasWho()) {
-    tgt.setWho(Reference40_N.convertReference(src.getWho()));
+    tgt.setWho(Reference40_N.convertReference$1(src.getWho()));
   }
   CrossVersionElements40_N.r4ElementsToExtensions(src, "AuditEvent.agent", tgt.getExtension(), "altId", "name", "media");
   if (src.hasRequestor()) {
-    tgt.setRequestorElement(Boolean40_N.convertBoolean(src.getRequestorElement()));
+    tgt.setRequestorElement(Boolean40_N.convertBoolean$1(src.getRequestorElement()));
   }
   if (src.hasLocation()) {
-    tgt.setLocation(Reference40_N.convertReference(src.getLocation()));
+    tgt.setLocation(Reference40_N.convertReference$1(src.getLocation()));
   }
   for (let t of $J.iter(src.getPolicy())) {
-    $J.m(tgt.getPolicyList(), "add", Uri40_N.convertUri(t));
+    $J.m(tgt.getPolicyList(), "add", Uri40_N.convertUri$1(t));
   }
   if (src.hasNetwork()) {
     if (src.getNetwork().hasExtension(NETWORK_EXTENSION_URL)) {
@@ -268,7 +268,7 @@ function convertAuditEventAgentComponent$1(src) {
     }
   }
   for (let t of $J.iter(src.getPurposeOfUse())) {
-    tgt.addAuthorization(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addAuthorization(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   return tgt;
 }
@@ -280,23 +280,23 @@ function convertAuditEventAgentComponent$2(src) {
   let tgt = $J.create('r4', 'AuditEvent.agent');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("AuditEvent.agent", "4.0", ["altId", "name", "media"], NETWORK_TYPE_EXTENSION_URL));
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   for (let t of $J.iter(src.getRoleList())) {
-    tgt.addRole(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addRole(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasWho()) {
-    tgt.setWho(Reference40_N.convertReference(src.getWho()));
+    tgt.setWho(Reference40_N.convertReference$2(src.getWho()));
   }
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "AuditEvent.agent", "altId", "name", "media");
   if (src.hasRequestor()) {
-    tgt.setRequestorElement(Boolean40_N.convertBoolean(src.getRequestorElement()));
+    tgt.setRequestorElement(Boolean40_N.convertBoolean$2(src.getRequestorElement()));
   }
   if (src.hasLocation()) {
-    tgt.setLocation(Reference40_N.convertReference(src.getLocation()));
+    tgt.setLocation(Reference40_N.convertReference$2(src.getLocation()));
   }
   for (let t of $J.iter(src.getPolicyList())) {
-    $J.m(tgt.getPolicy(), "add", Uri40_N.convertUri(t));
+    $J.m(tgt.getPolicy(), "add", Uri40_N.convertUri$2(t));
   }
   if (src.hasNetworkStringType() || src.hasNetworkUriType()) {
     tgt.getNetwork().setAddress(src.getNetwork().primitiveValue());
@@ -315,7 +315,7 @@ function convertAuditEventAgentComponent$2(src) {
     $J.context('40_N').getVersionConvertor_40_N().copyElement(src.getExtensionByUrl(NETWORK_TYPE_EXTENSION_URL).getValue(), tgt.getNetwork().getTypeElement());
   }
   for (let t of $J.iter(src.getAuthorizationList())) {
-    tgt.addPurposeOfUse(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addPurposeOfUse(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   return tgt;
 }
@@ -337,13 +337,13 @@ function convertAuditEventSourceComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasSite()) {
     if (src.getSiteElement().hasExtension(SITE_EXTENSION_URL)) {
-      tgt.setSite(Reference40_N.convertReference($J.cast(src.getSiteElement().getExtensionByUrl(SITE_EXTENSION_URL).getValue(), 'r4', 'Reference')));
+      tgt.setSite(Reference40_N.convertReference$1($J.cast(src.getSiteElement().getExtensionByUrl(SITE_EXTENSION_URL).getValue(), 'r4', 'Reference')));
     } else {
-      tgt.getSite().setDisplayElement(String40_N.convertString(src.getSiteElement()));
+      tgt.getSite().setDisplayElement(String40_N.convertString$1(src.getSiteElement()));
     }
   }
   if (src.hasObserver()) {
-    tgt.setObserver(Reference40_N.convertReference(src.getObserver()));
+    tgt.setObserver(Reference40_N.convertReference$1(src.getObserver()));
   }
   for (let t of $J.iter(src.getType())) {
     tgt.addType(CodeableConcept40_N.convertCodingToCodeableConcept(t, "http://hl7.org/fhir/5.0/StructureDefinition/extension-AuditEvent.source.type"));
@@ -359,15 +359,15 @@ function convertAuditEventSourceComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasSite()) {
     if (src.getSite().hasDisplayElement()) {
-      tgt.setSiteElement(String40_N.convertString(src.getSite().getDisplayElement()));
+      tgt.setSiteElement(String40_N.convertString$2(src.getSite().getDisplayElement()));
     }
     let r = src.getSite();
     if (((((r.hasReference() || r.hasIdentifier()) || r.hasType()) || r.hasId()) || r.hasExtension()) || !r.hasDisplay()) {
-      tgt.getSiteElement().addExtension(SITE_EXTENSION_URL, Reference40_N.convertReference(r));
+      tgt.getSiteElement().addExtension(SITE_EXTENSION_URL, Reference40_N.convertReference$2(r));
     }
   }
   if (src.hasObserver()) {
-    tgt.setObserver(Reference40_N.convertReference(src.getObserver()));
+    tgt.setObserver(Reference40_N.convertReference$2(src.getObserver()));
   }
   for (let t of $J.iter(src.getTypeList())) {
     tgt.addType(CodeableConcept40_N.convertCodeableConceptToCoding(t, "http://hl7.org/fhir/5.0/StructureDefinition/extension-AuditEvent.source.type"));
@@ -392,7 +392,7 @@ function convertAuditEventEntityComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("AuditEvent.entity", "5.0", ["agent"]));
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "AuditEvent.entity", "5.0", "agent");
   if (src.hasWhat()) {
-    tgt.setWhat(Reference40_N.convertReference(src.getWhat()));
+    tgt.setWhat(Reference40_N.convertReference$1(src.getWhat()));
   }
   CrossVersionElements40_N.r4ElementsToExtensions(src, "AuditEvent.entity", tgt.getExtension(), "type", "lifecycle", "name");
   if (src.hasRole()) {
@@ -402,13 +402,13 @@ function convertAuditEventEntityComponent$1(src) {
     tgt.addSecurityLabel(CodeableConcept40_N.convertCodingToCodeableConcept(t, "http://hl7.org/fhir/5.0/StructureDefinition/extension-AuditEvent.entity.securityLabel"));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$1(src.getDescriptionElement()));
   }
   if (src.hasQuery()) {
-    tgt.setQueryElement(Base64Binary40_N.convertBase64Binary(src.getQueryElement()));
+    tgt.setQueryElement(Base64Binary40_N.convertBase64Binary$1(src.getQueryElement()));
   }
   for (let t of $J.iter(src.getDetail())) {
-    tgt.addDetail(convertAuditEventEntityDetailComponent(t));
+    tgt.addDetail(convertAuditEventEntityDetailComponent$1(t));
   }
   return tgt;
 }
@@ -421,7 +421,7 @@ function convertAuditEventEntityComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("AuditEvent.entity", "4.0", ["type", "lifecycle", "name"]));
   CrossVersionElements40_N.elementsToExtensionsForPath(src, "AuditEvent.entity", tgt.getExtension(), "5.0", "agent");
   if (src.hasWhat()) {
-    tgt.setWhat(Reference40_N.convertReference(src.getWhat()));
+    tgt.setWhat(Reference40_N.convertReference$2(src.getWhat()));
   }
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "AuditEvent.entity", "type", "lifecycle", "name");
   if (src.hasRole()) {
@@ -431,13 +431,13 @@ function convertAuditEventEntityComponent$2(src) {
     tgt.addSecurityLabel(CodeableConcept40_N.convertCodeableConceptToCoding(t, "http://hl7.org/fhir/5.0/StructureDefinition/extension-AuditEvent.entity.securityLabel"));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$2(src.getDescriptionElement()));
   }
   if (src.hasQuery()) {
-    tgt.setQueryElement(Base64Binary40_N.convertBase64Binary(src.getQueryElement()));
+    tgt.setQueryElement(Base64Binary40_N.convertBase64Binary$2(src.getQueryElement()));
   }
   for (let t of $J.iter(src.getDetailList())) {
-    tgt.addDetail(convertAuditEventEntityDetailComponent(t));
+    tgt.addDetail(convertAuditEventEntityDetailComponent$2(t));
   }
   return tgt;
 }
@@ -495,9 +495,21 @@ Object.assign(module.exports, {
   SITE_EXTENSION_URL,
   isR4Outcome,
   convertAuditEvent,
+  convertAuditEvent$1,
+  convertAuditEvent$2,
   convertAuditEventAction,
+  convertAuditEventAction$1,
+  convertAuditEventAction$2,
   convertAuditEventAgentComponent,
+  convertAuditEventAgentComponent$1,
+  convertAuditEventAgentComponent$2,
   convertAuditEventSourceComponent,
+  convertAuditEventSourceComponent$1,
+  convertAuditEventSourceComponent$2,
   convertAuditEventEntityComponent,
-  convertAuditEventEntityDetailComponent
+  convertAuditEventEntityComponent$1,
+  convertAuditEventEntityComponent$2,
+  convertAuditEventEntityDetailComponent,
+  convertAuditEventEntityDetailComponent$1,
+  convertAuditEventEntityDetailComponent$2
 });

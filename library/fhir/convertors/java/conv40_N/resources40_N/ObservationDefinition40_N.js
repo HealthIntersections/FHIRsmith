@@ -28,27 +28,27 @@ function convertObservationDefinition$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "url", "version", "versionAlgorithm", "name", "title", "status", "experimental", "date", "publisher", "contact", "description", "useContext", "jurisdiction", "purpose", "copyright", "copyrightLabel", "approvalDate", "lastReviewDate", "effectivePeriod", "derivedFromCanonical", "derivedFromUri", "subject", "performerType", "specimen", "device", "hasMember", "component");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "bodyStructure", "supportingDevice");
   for (let t of $J.iter(src.getCategory())) {
-    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$1(src.getCode()));
   }
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   tgt.setPermittedDataTypeList($J.m(src.getPermittedDataType(), "stream").map((...a) => convertObservationDataType(...a)).collect($J.Collectors.toList()));
   if (src.hasMultipleResultsAllowed()) {
-    tgt.setMultipleResultsAllowedElement(Boolean40_N.convertBoolean(src.getMultipleResultsAllowedElement()));
+    tgt.setMultipleResultsAllowedElement(Boolean40_N.convertBoolean$1(src.getMultipleResultsAllowedElement()));
   }
   if (src.hasMethod()) {
-    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept(src.getMethod()));
+    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept$1(src.getMethod()));
   }
   if (src.hasPreferredReportName()) {
-    tgt.setPreferredReportNameElement(String40_N.convertString(src.getPreferredReportNameElement()));
+    tgt.setPreferredReportNameElement(String40_N.convertString$1(src.getPreferredReportNameElement()));
   }
   if (src.hasQuantitativeDetails()) {
     for (let c of $J.iter(src.getQuantitativeDetails().getUnit().getCoding())) {
-      tgt.addPermittedUnit(Coding40_N.convertCoding(c));
+      tgt.addPermittedUnit(Coding40_N.convertCoding$1(c));
     }
     CrossVersionElements40_N.r4ElementsToExtensions(src.getQuantitativeDetails(), QD, tgt.getExtension(), "customaryUnit", "conversionFactor", "decimalPrecision");
     let unit = src.getQuantitativeDetails().getUnit();
@@ -72,28 +72,28 @@ function convertObservationDefinition$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "url", "version", "versionAlgorithm", "name", "title", "status", "experimental", "date", "publisher", "contact", "description", "useContext", "jurisdiction", "purpose", "copyright", "copyrightLabel", "approvalDate", "lastReviewDate", "effectivePeriod", "derivedFromCanonical", "derivedFromUri", "subject", "performerType", "specimen", "device", "hasMember", "component");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "bodyStructure", "supportingDevice");
   for (let t of $J.iter(src.getCategoryList())) {
-    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$2(src.getCode()));
   }
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   tgt.setPermittedDataType($J.m(src.getPermittedDataTypeList(), "stream").map((...a) => convertObservationDataType(...a)).collect($J.Collectors.toList()));
   if (src.hasMultipleResultsAllowed()) {
-    tgt.setMultipleResultsAllowedElement(Boolean40_N.convertBoolean(src.getMultipleResultsAllowedElement()));
+    tgt.setMultipleResultsAllowedElement(Boolean40_N.convertBoolean$2(src.getMultipleResultsAllowedElement()));
   }
   if (src.hasMethod()) {
-    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept(src.getMethod()));
+    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept$2(src.getMethod()));
   }
   if (src.hasPreferredReportName()) {
-    tgt.setPreferredReportNameElement(String40_N.convertString(src.getPreferredReportNameElement()));
+    tgt.setPreferredReportNameElement(String40_N.convertString$2(src.getPreferredReportNameElement()));
   }
   let unitUrl = CrossVersionElements40_N.url(QD, "4.0", "unit");
   if (!src.hasExtension(unitUrl)) {
     for (let c of $J.iter(src.getPermittedUnitList())) {
-      tgt.getQuantitativeDetails().getUnit().addCoding(Coding40_N.convertCoding(c));
+      tgt.getQuantitativeDetails().getUnit().addCoding(Coding40_N.convertCoding$2(c));
     }
   }
   for (let n of $J.iter(["customaryUnit", "conversionFactor", "decimalPrecision", "unit"])) {
@@ -122,30 +122,30 @@ function convertQualifiedInterval(src) {
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, QV, "5.0", QV_V5);
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, QV, "6.0", QV_V6);
   if (src.hasContext()) {
-    tgt.setContext(CodeableConcept40_N.convertCodeableConcept(src.getContext()));
+    tgt.setContext(CodeableConcept40_N.convertCodeableConcept$1(src.getContext()));
   }
   for (let t of $J.iter(src.getAppliesTo())) {
-    tgt.addAppliesTo(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addAppliesTo(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasGender()) {
     $J.context('40_N').getVersionConvertor_40_N().copyElement(src.getGenderElement(), tgt.getSexParameterForClinicalUseElement());
     tgt.getSexParameterForClinicalUseElement().setValueAsString(src.getGenderElement().getValueAsString());
   }
   if (src.hasAge()) {
-    tgt.setAge(Range40_N.convertRange(src.getAge()));
+    tgt.setAge(Range40_N.convertRange$1(src.getAge()));
   }
   if (src.hasGestationalAge()) {
-    tgt.setGestationalAge(Range40_N.convertRange(src.getGestationalAge()));
+    tgt.setGestationalAge(Range40_N.convertRange$1(src.getGestationalAge()));
   }
   if (src.hasCondition()) {
-    tgt.setConditionElement(String40_N.convertString(src.getConditionElement()));
+    tgt.setConditionElement(String40_N.convertString$1(src.getConditionElement()));
   }
   if (src.hasCategory()) {
     $J.context('40_N').getVersionConvertor_40_N().copyElement(src.getCategoryElement(), tgt.getRangeCategoryElement());
     tgt.getRangeCategoryElement().setValueAsString(src.getCategoryElement().getValueAsString());
   }
   if (src.hasRange()) {
-    tgt.setRange(Range40_N.convertRange(src.getRange()));
+    tgt.setRange(Range40_N.convertRange$1(src.getRange()));
   }
   return tgt;
 }
@@ -160,26 +160,26 @@ function convertQualifiedValue(src) {
     tgt.getCategoryElement().setValueAsString(src.getRangeCategoryElement().getValueAsString());
   }
   if (src.hasRange()) {
-    tgt.setRange(Range40_N.convertRange(src.getRange()));
+    tgt.setRange(Range40_N.convertRange$2(src.getRange()));
   }
   if (src.hasContext()) {
-    tgt.setContext(CodeableConcept40_N.convertCodeableConcept(src.getContext()));
+    tgt.setContext(CodeableConcept40_N.convertCodeableConcept$2(src.getContext()));
   }
   for (let t of $J.iter(src.getAppliesToList())) {
-    tgt.addAppliesTo(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addAppliesTo(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasSexParameterForClinicalUse()) {
     $J.context('40_N').getVersionConvertor_40_N().copyElement(src.getSexParameterForClinicalUseElement(), tgt.getGenderElement());
     tgt.getGenderElement().setValueAsString(src.getSexParameterForClinicalUseElement().getValueAsString());
   }
   if (src.hasAge()) {
-    tgt.setAge(Range40_N.convertRange(src.getAge()));
+    tgt.setAge(Range40_N.convertRange$2(src.getAge()));
   }
   if (src.hasGestationalAge()) {
-    tgt.setGestationalAge(Range40_N.convertRange(src.getGestationalAge()));
+    tgt.setGestationalAge(Range40_N.convertRange$2(src.getGestationalAge()));
   }
   if (src.hasCondition()) {
-    tgt.setConditionElement(String40_N.convertString(src.getConditionElement()));
+    tgt.setConditionElement(String40_N.convertString$2(src.getConditionElement()));
   }
   return tgt;
 }
@@ -364,8 +364,14 @@ Object.assign(module.exports, {
   QV_V5,
   QV_V6,
   convertObservationDefinition,
+  convertObservationDefinition$1,
+  convertObservationDefinition$2,
   convertQualifiedInterval,
   convertQualifiedValue,
   convertObservationDataType,
-  convertObservationRangeCategory
+  convertObservationDataType$1,
+  convertObservationDataType$2,
+  convertObservationRangeCategory,
+  convertObservationRangeCategory$1,
+  convertObservationRangeCategory$2
 });

@@ -13,7 +13,7 @@ function convertCount$1(src) {
     return null;
   }
   let tgt = $J.create('r6', 'Count');
-  Quantity40_N.copyQuantity(src, tgt);
+  Quantity40_N.copyQuantity$1(src, tgt);
   return tgt;
 }
 
@@ -22,7 +22,7 @@ function convertCount$2(src) {
     return null;
   }
   let tgt = $J.create('r4', 'Count');
-  Quantity40_N.copyQuantity(src, tgt);
+  Quantity40_N.copyQuantity$2(src, tgt);
   return tgt;
 }
 
@@ -36,5 +36,7 @@ function convertCount(...a) {
   throw new $J.IllegalArgumentException('No overload of convertCount for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertCount
+  convertCount,
+  convertCount$1,
+  convertCount$2
 });

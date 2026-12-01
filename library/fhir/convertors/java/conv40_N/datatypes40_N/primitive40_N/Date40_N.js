@@ -36,7 +36,7 @@ function convertDatetoDateTime$1(src) {
 }
 
 function convertDatetoDateTime$2(src, path, version, name) {
-  let tgt = convertDatetoDateTime(src);
+  let tgt = convertDatetoDateTime$1(src);
   let url = CrossVersionElements40_N.url(path, version, name);
   if (tgt.hasExtension(url)) {
     tgt.setValueAsString(tgt.getExtensionByUrl(url).getValue().primitiveValue());
@@ -62,7 +62,7 @@ function convertDateTimeToDate$1(src) {
 
 function convertDateTimeToDate$2(src, path, version, name) {
   if (!src.hasValue() || ($J.m(src.getValueAsString(), "length") <= 10)) {
-    return convertDateTimeToDate(src);
+    return convertDateTimeToDate$1(src);
   }
   let tgt = $J.prim('r4', 'date', src.getValueAsString().substring(0, 10));
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
@@ -81,6 +81,12 @@ function convertDateTimeToDate(...a) {
 }
 Object.assign(module.exports, {
   convertDate,
+  convertDate$1,
+  convertDate$2,
   convertDatetoDateTime,
-  convertDateTimeToDate
+  convertDatetoDateTime$1,
+  convertDatetoDateTime$2,
+  convertDateTimeToDate,
+  convertDateTimeToDate$1,
+  convertDateTimeToDate$2
 });

@@ -50,78 +50,78 @@ function convertTerminologyCapabilities$1(src) {
     let ext = $J.create('r6', 'Extension').setUrl(CLOSURE_EXTENSION_URL);
     $J.context('40_N').getVersionConvertor_40_N().copyElement(src.getClosure(), ext);
     if (src.getClosure().hasTranslation()) {
-      ext.addExtension("translation", Boolean40_N.convertBoolean(src.getClosure().getTranslationElement()));
+      ext.addExtension("translation", Boolean40_N.convertBoolean$1(src.getClosure().getTranslationElement()));
     }
     tgt.addExtension(ext);
   }
   if (src.hasUrl()) {
-    tgt.setUrlElement(Uri40_N.convertUri(src.getUrlElement()));
+    tgt.setUrlElement(Uri40_N.convertUri$1(src.getUrlElement()));
   }
   if (src.hasVersion()) {
-    tgt.setVersionElement(String40_N.convertString(src.getVersionElement()));
+    tgt.setVersionElement(String40_N.convertString$1(src.getVersionElement()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   if (src.hasTitle()) {
-    tgt.setTitleElement(String40_N.convertString(src.getTitleElement()));
+    tgt.setTitleElement(String40_N.convertString$1(src.getTitleElement()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus(src.getStatusElement()));
+    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus$1(src.getStatusElement()));
   }
   if (src.hasExperimental()) {
-    tgt.setExperimentalElement(Boolean40_N.convertBoolean(src.getExperimentalElement()));
+    tgt.setExperimentalElement(Boolean40_N.convertBoolean$1(src.getExperimentalElement()));
   }
   if (src.hasDate()) {
-    tgt.setDateElement(DateTime40_N.convertDateTime(src.getDateElement()));
+    tgt.setDateElement(DateTime40_N.convertDateTime$1(src.getDateElement()));
   }
   if (src.hasPublisher()) {
-    tgt.setPublisherElement(String40_N.convertString(src.getPublisherElement()));
+    tgt.setPublisherElement(String40_N.convertString$1(src.getPublisherElement()));
   }
   for (let t of $J.iter(src.getContact())) {
-    tgt.addContact(ContactDetail40_N.convertContactDetail(t));
+    tgt.addContact(ContactDetail40_N.convertContactDetail$1(t));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown(src.getDescriptionElement()));
+    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown$1(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getUseContext())) {
-    tgt.addUseContext(UsageContext40_N.convertUsageContext(t));
+    tgt.addUseContext(UsageContext40_N.convertUsageContext$1(t));
   }
   for (let t of $J.iter(src.getJurisdiction())) {
-    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasPurpose()) {
-    tgt.setPurposeElement(MarkDown40_N.convertMarkdown(src.getPurposeElement()));
+    tgt.setPurposeElement(MarkDown40_N.convertMarkdown$1(src.getPurposeElement()));
   }
   if (src.hasCopyright()) {
-    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown(src.getCopyrightElement()));
+    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown$1(src.getCopyrightElement()));
   }
   if (src.hasKind()) {
-    tgt.setKindElement(CrossVersionElements40_N.toR6Code(src.getKindElement(), convertCapabilityStatementKind(src.getKindElement()), src.fhirType(), "kind"));
+    tgt.setKindElement(CrossVersionElements40_N.toR6Code(src.getKindElement(), convertCapabilityStatementKind$1(src.getKindElement()), src.fhirType(), "kind"));
   }
   if (src.hasSoftware()) {
-    tgt.setSoftware(convertTerminologyCapabilitiesSoftwareComponent(src.getSoftware()));
+    tgt.setSoftware(convertTerminologyCapabilitiesSoftwareComponent$1(src.getSoftware()));
   }
   if (src.hasImplementation()) {
-    tgt.setImplementation(convertTerminologyCapabilitiesImplementationComponent(src.getImplementation()));
+    tgt.setImplementation(convertTerminologyCapabilitiesImplementationComponent$1(src.getImplementation()));
   }
   if (src.hasLockedDate()) {
-    tgt.setLockedDateElement(Boolean40_N.convertBoolean(src.getLockedDateElement()));
+    tgt.setLockedDateElement(Boolean40_N.convertBoolean$1(src.getLockedDateElement()));
   }
   for (let t of $J.iter(src.getCodeSystem())) {
-    tgt.addCodeSystem(convertTerminologyCapabilitiesCodeSystemComponent(t));
+    tgt.addCodeSystem(convertTerminologyCapabilitiesCodeSystemComponent$1(t));
   }
   if (src.hasExpansion()) {
-    tgt.setExpansion(convertTerminologyCapabilitiesExpansionComponent(src.getExpansion()));
+    tgt.setExpansion(convertTerminologyCapabilitiesExpansionComponent$1(src.getExpansion()));
   }
   if (src.hasCodeSearch()) {
-    tgt.setCodeSearchElement(CrossVersionElements40_N.toR6Code(src.getCodeSearchElement(), convertCodeSearchSupport(src.getCodeSearchElement()), src.fhirType(), "codeSearch"));
+    tgt.setCodeSearchElement(CrossVersionElements40_N.toR6Code(src.getCodeSearchElement(), convertCodeSearchSupport$1(src.getCodeSearchElement()), src.fhirType(), "codeSearch"));
   }
   if (src.hasValidateCode()) {
-    tgt.setValidateCode(convertTerminologyCapabilitiesValidateCodeComponent(src.getValidateCode()));
+    tgt.setValidateCode(convertTerminologyCapabilitiesValidateCodeComponent$1(src.getValidateCode()));
   }
   if (src.hasTranslation()) {
-    tgt.setTranslation(convertTerminologyCapabilitiesTranslationComponent(src.getTranslation()));
+    tgt.setTranslation(convertTerminologyCapabilitiesTranslationComponent$1(src.getTranslation()));
   }
   return tgt;
 }
@@ -141,77 +141,77 @@ function convertTerminologyCapabilities$2(src) {
     let ext = src.getExtensionByUrl(CLOSURE_EXTENSION_URL);
     $J.context('40_N').getVersionConvertor_40_N().copyElement(ext, tgt.getClosure(), "translation");
     if (ext.hasExtension("translation")) {
-      tgt.getClosure().setTranslationElement(Boolean40_N.convertBoolean($J.cast(ext.getExtensionByUrl("translation").getValue(), 'r6', 'BooleanType')));
+      tgt.getClosure().setTranslationElement(Boolean40_N.convertBoolean$2($J.cast(ext.getExtensionByUrl("translation").getValue(), 'r6', 'BooleanType')));
     }
   }
   if (src.hasUrl()) {
-    tgt.setUrlElement(Uri40_N.convertUri(src.getUrlElement()));
+    tgt.setUrlElement(Uri40_N.convertUri$2(src.getUrlElement()));
   }
   if (src.hasVersion()) {
-    tgt.setVersionElement(String40_N.convertString(src.getVersionElement()));
+    tgt.setVersionElement(String40_N.convertString$2(src.getVersionElement()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasTitle()) {
-    tgt.setTitleElement(String40_N.convertString(src.getTitleElement()));
+    tgt.setTitleElement(String40_N.convertString$2(src.getTitleElement()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus(src.getStatusElement()));
+    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus$2(src.getStatusElement()));
   }
   if (src.hasExperimental()) {
-    tgt.setExperimentalElement(Boolean40_N.convertBoolean(src.getExperimentalElement()));
+    tgt.setExperimentalElement(Boolean40_N.convertBoolean$2(src.getExperimentalElement()));
   }
   if (src.hasDate()) {
-    tgt.setDateElement(DateTime40_N.convertDateTime(src.getDateElement()));
+    tgt.setDateElement(DateTime40_N.convertDateTime$2(src.getDateElement()));
   }
   if (src.hasPublisher()) {
-    tgt.setPublisherElement(String40_N.convertString(src.getPublisherElement()));
+    tgt.setPublisherElement(String40_N.convertString$2(src.getPublisherElement()));
   }
   for (let t of $J.iter(src.getContactList())) {
-    tgt.addContact(ContactDetail40_N.convertContactDetail(t));
+    tgt.addContact(ContactDetail40_N.convertContactDetail$2(t));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown(src.getDescriptionElement()));
+    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown$2(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getUseContextList())) {
-    tgt.addUseContext(UsageContext40_N.convertUsageContext(t));
+    tgt.addUseContext(UsageContext40_N.convertUsageContext$2(t));
   }
   for (let t of $J.iter(src.getJurisdictionList())) {
-    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasPurpose()) {
-    tgt.setPurposeElement(MarkDown40_N.convertMarkdown(src.getPurposeElement()));
+    tgt.setPurposeElement(MarkDown40_N.convertMarkdown$2(src.getPurposeElement()));
   }
   if (src.hasCopyright()) {
-    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown(src.getCopyrightElement()));
+    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown$2(src.getCopyrightElement()));
   }
   if (src.hasKind()) {
-    tgt.setKindElement(CrossVersionElements40_N.toR4Code(src.getKindElement(), convertCapabilityStatementKind(src.getKindElement()), src.fhirType(), "kind"));
+    tgt.setKindElement(CrossVersionElements40_N.toR4Code(src.getKindElement(), convertCapabilityStatementKind$2(src.getKindElement()), src.fhirType(), "kind"));
   }
   if (src.hasSoftware()) {
-    tgt.setSoftware(convertTerminologyCapabilitiesSoftwareComponent(src.getSoftware()));
+    tgt.setSoftware(convertTerminologyCapabilitiesSoftwareComponent$2(src.getSoftware()));
   }
   if (src.hasImplementation()) {
-    tgt.setImplementation(convertTerminologyCapabilitiesImplementationComponent(src.getImplementation()));
+    tgt.setImplementation(convertTerminologyCapabilitiesImplementationComponent$2(src.getImplementation()));
   }
   if (src.hasLockedDate()) {
-    tgt.setLockedDateElement(Boolean40_N.convertBoolean(src.getLockedDateElement()));
+    tgt.setLockedDateElement(Boolean40_N.convertBoolean$2(src.getLockedDateElement()));
   }
   for (let t of $J.iter(src.getCodeSystemList())) {
-    tgt.addCodeSystem(convertTerminologyCapabilitiesCodeSystemComponent(t));
+    tgt.addCodeSystem(convertTerminologyCapabilitiesCodeSystemComponent$2(t));
   }
   if (src.hasExpansion()) {
-    tgt.setExpansion(convertTerminologyCapabilitiesExpansionComponent(src.getExpansion()));
+    tgt.setExpansion(convertTerminologyCapabilitiesExpansionComponent$2(src.getExpansion()));
   }
   if (src.hasCodeSearch()) {
-    tgt.setCodeSearchElement(CrossVersionElements40_N.toR4Code(src.getCodeSearchElement(), convertCodeSearchSupport(src.getCodeSearchElement()), src.fhirType(), "codeSearch"));
+    tgt.setCodeSearchElement(CrossVersionElements40_N.toR4Code(src.getCodeSearchElement(), convertCodeSearchSupport$2(src.getCodeSearchElement()), src.fhirType(), "codeSearch"));
   }
   if (src.hasValidateCode()) {
-    tgt.setValidateCode(convertTerminologyCapabilitiesValidateCodeComponent(src.getValidateCode()));
+    tgt.setValidateCode(convertTerminologyCapabilitiesValidateCodeComponent$2(src.getValidateCode()));
   }
   if (src.hasTranslation()) {
-    tgt.setTranslation(convertTerminologyCapabilitiesTranslationComponent(src.getTranslation()));
+    tgt.setTranslation(convertTerminologyCapabilitiesTranslationComponent$2(src.getTranslation()));
   }
   return tgt;
 }
@@ -352,10 +352,10 @@ function convertTerminologyCapabilitiesSoftwareComponent$1(src) {
   let tgt = $J.create('r6', 'TerminologyCapabilities.software');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   if (src.hasVersion()) {
-    tgt.setVersionElement(String40_N.convertString(src.getVersionElement()));
+    tgt.setVersionElement(String40_N.convertString$1(src.getVersionElement()));
   }
   return tgt;
 }
@@ -367,10 +367,10 @@ function convertTerminologyCapabilitiesSoftwareComponent$2(src) {
   let tgt = $J.create('r4', 'TerminologyCapabilities.software');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasVersion()) {
-    tgt.setVersionElement(String40_N.convertString(src.getVersionElement()));
+    tgt.setVersionElement(String40_N.convertString$2(src.getVersionElement()));
   }
   return tgt;
 }
@@ -395,7 +395,7 @@ function convertTerminologyCapabilitiesImplementationComponent$1(src) {
     tgt.setDescriptionElement(String40_N.convertStringToMarkdown(src.getDescriptionElement()));
   }
   if (src.hasUrl()) {
-    tgt.setUrlElement(Url40_N.convertUrl(src.getUrlElement()));
+    tgt.setUrlElement(Url40_N.convertUrl$1(src.getUrlElement()));
   }
   return tgt;
 }
@@ -408,10 +408,10 @@ function convertTerminologyCapabilitiesImplementationComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", IMPLEMENTATION_R6_ELEMENTS);
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$2(src.getDescriptionElement()));
   }
   if (src.hasUrl()) {
-    tgt.setUrlElement(Url40_N.convertUrl(src.getUrlElement()));
+    tgt.setUrlElement(Url40_N.convertUrl$2(src.getUrlElement()));
   }
   return tgt;
 }
@@ -434,13 +434,13 @@ function convertTerminologyCapabilitiesCodeSystemComponent$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", CODESYSTEM_R5_ELEMENTS);
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", CODESYSTEM_R6_ELEMENTS);
   if (src.hasUri()) {
-    tgt.setUriElement(Canonical40_N.convertCanonical(src.getUriElement()));
+    tgt.setUriElement(Canonical40_N.convertCanonical$1(src.getUriElement()));
   }
   for (let t of $J.iter(src.getVersion())) {
-    tgt.addVersion(convertTerminologyCapabilitiesCodeSystemVersionComponent(t));
+    tgt.addVersion(convertTerminologyCapabilitiesCodeSystemVersionComponent$1(t));
   }
   if (src.hasSubsumption()) {
-    tgt.setSubsumptionElement(Boolean40_N.convertBoolean(src.getSubsumptionElement()));
+    tgt.setSubsumptionElement(Boolean40_N.convertBoolean$1(src.getSubsumptionElement()));
   }
   return tgt;
 }
@@ -454,13 +454,13 @@ function convertTerminologyCapabilitiesCodeSystemComponent$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", CODESYSTEM_R5_ELEMENTS);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", CODESYSTEM_R6_ELEMENTS);
   if (src.hasUri()) {
-    tgt.setUriElement(Canonical40_N.convertCanonical(src.getUriElement()));
+    tgt.setUriElement(Canonical40_N.convertCanonical$2(src.getUriElement()));
   }
   for (let t of $J.iter(src.getVersionList())) {
-    tgt.addVersion(convertTerminologyCapabilitiesCodeSystemVersionComponent(t));
+    tgt.addVersion(convertTerminologyCapabilitiesCodeSystemVersionComponent$2(t));
   }
   if (src.hasSubsumption()) {
-    tgt.setSubsumptionElement(Boolean40_N.convertBoolean(src.getSubsumptionElement()));
+    tgt.setSubsumptionElement(Boolean40_N.convertBoolean$2(src.getSubsumptionElement()));
   }
   return tgt;
 }
@@ -482,22 +482,22 @@ function convertTerminologyCapabilitiesCodeSystemVersionComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, ignore("TerminologyCapabilities.codeSystem.version", new Array(0).fill(null), VERSION_R6_ELEMENTS));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", VERSION_R6_ELEMENTS);
   if (src.hasCode()) {
-    tgt.setValueElement(String40_N.convertString(src.getCodeElement()));
+    tgt.setValueElement(String40_N.convertString$1(src.getCodeElement()));
   }
   if (src.hasIsDefault()) {
-    tgt.setIsDefaultElement(Boolean40_N.convertBoolean(src.getIsDefaultElement()));
+    tgt.setIsDefaultElement(Boolean40_N.convertBoolean$1(src.getIsDefaultElement()));
   }
   if (src.hasCompositional()) {
-    tgt.setCompositionalElement(Boolean40_N.convertBoolean(src.getCompositionalElement()));
+    tgt.setCompositionalElement(Boolean40_N.convertBoolean$1(src.getCompositionalElement()));
   }
   for (let t of $J.iter(src.getLanguage())) {
-    $J.m(tgt.getLanguageList(), "add", Code40_N.convertCode(t));
+    $J.m(tgt.getLanguageList(), "add", Code40_N.convertCode$1(t));
   }
   for (let t of $J.iter(src.getFilter())) {
-    tgt.addFilter(convertTerminologyCapabilitiesCodeSystemVersionFilterComponent(t));
+    tgt.addFilter(convertTerminologyCapabilitiesCodeSystemVersionFilterComponent$1(t));
   }
   for (let t of $J.iter(src.getProperty())) {
-    $J.m(tgt.getPropertyList(), "add", Code40_N.convertCode(t));
+    $J.m(tgt.getPropertyList(), "add", Code40_N.convertCode$1(t));
   }
   return tgt;
 }
@@ -510,22 +510,22 @@ function convertTerminologyCapabilitiesCodeSystemVersionComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", VERSION_R6_ELEMENTS);
   if (src.hasValue()) {
-    tgt.setCodeElement(String40_N.convertString(src.getValueElement()));
+    tgt.setCodeElement(String40_N.convertString$2(src.getValueElement()));
   }
   if (src.hasIsDefault()) {
-    tgt.setIsDefaultElement(Boolean40_N.convertBoolean(src.getIsDefaultElement()));
+    tgt.setIsDefaultElement(Boolean40_N.convertBoolean$2(src.getIsDefaultElement()));
   }
   if (src.hasCompositional()) {
-    tgt.setCompositionalElement(Boolean40_N.convertBoolean(src.getCompositionalElement()));
+    tgt.setCompositionalElement(Boolean40_N.convertBoolean$2(src.getCompositionalElement()));
   }
   for (let t of $J.iter(src.getLanguageList())) {
-    $J.m(tgt.getLanguage(), "add", Code40_N.convertCode(t));
+    $J.m(tgt.getLanguage(), "add", Code40_N.convertCode$2(t));
   }
   for (let t of $J.iter(src.getFilterList())) {
-    tgt.addFilter(convertTerminologyCapabilitiesCodeSystemVersionFilterComponent(t));
+    tgt.addFilter(convertTerminologyCapabilitiesCodeSystemVersionFilterComponent$2(t));
   }
   for (let t of $J.iter(src.getPropertyList())) {
-    $J.m(tgt.getProperty(), "add", Code40_N.convertCode(t));
+    $J.m(tgt.getProperty(), "add", Code40_N.convertCode$2(t));
   }
   return tgt;
 }
@@ -546,10 +546,10 @@ function convertTerminologyCapabilitiesCodeSystemVersionFilterComponent$1(src) {
   let tgt = $J.create('r6', 'TerminologyCapabilities.codeSystem.version.filter');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasCode()) {
-    tgt.setCodeElement(Code40_N.convertCode(src.getCodeElement()));
+    tgt.setCodeElement(Code40_N.convertCode$1(src.getCodeElement()));
   }
   for (let t of $J.iter(src.getOp())) {
-    $J.m(tgt.getOpList(), "add", Code40_N.convertCode(t));
+    $J.m(tgt.getOpList(), "add", Code40_N.convertCode$1(t));
   }
   return tgt;
 }
@@ -561,10 +561,10 @@ function convertTerminologyCapabilitiesCodeSystemVersionFilterComponent$2(src) {
   let tgt = $J.create('r4', 'TerminologyCapabilities.codeSystem.version.filter');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasCode()) {
-    tgt.setCodeElement(Code40_N.convertCode(src.getCodeElement()));
+    tgt.setCodeElement(Code40_N.convertCode$2(src.getCodeElement()));
   }
   for (let t of $J.iter(src.getOpList())) {
-    $J.m(tgt.getOp(), "add", Code40_N.convertCode(t));
+    $J.m(tgt.getOp(), "add", Code40_N.convertCode$2(t));
   }
   return tgt;
 }
@@ -585,19 +585,19 @@ function convertTerminologyCapabilitiesExpansionComponent$1(src) {
   let tgt = $J.create('r6', 'TerminologyCapabilities.expansion');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasHierarchical()) {
-    tgt.setHierarchicalElement(Boolean40_N.convertBoolean(src.getHierarchicalElement()));
+    tgt.setHierarchicalElement(Boolean40_N.convertBoolean$1(src.getHierarchicalElement()));
   }
   if (src.hasPaging()) {
-    tgt.setPagingElement(Boolean40_N.convertBoolean(src.getPagingElement()));
+    tgt.setPagingElement(Boolean40_N.convertBoolean$1(src.getPagingElement()));
   }
   if (src.hasIncomplete()) {
-    tgt.setIncompleteElement(Boolean40_N.convertBoolean(src.getIncompleteElement()));
+    tgt.setIncompleteElement(Boolean40_N.convertBoolean$1(src.getIncompleteElement()));
   }
   for (let t of $J.iter(src.getParameter())) {
-    tgt.addParameter(convertTerminologyCapabilitiesExpansionParameterComponent(t));
+    tgt.addParameter(convertTerminologyCapabilitiesExpansionParameterComponent$1(t));
   }
   if (src.hasTextFilter()) {
-    tgt.setTextFilterElement(MarkDown40_N.convertMarkdown(src.getTextFilterElement()));
+    tgt.setTextFilterElement(MarkDown40_N.convertMarkdown$1(src.getTextFilterElement()));
   }
   return tgt;
 }
@@ -609,19 +609,19 @@ function convertTerminologyCapabilitiesExpansionComponent$2(src) {
   let tgt = $J.create('r4', 'TerminologyCapabilities.expansion');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasHierarchical()) {
-    tgt.setHierarchicalElement(Boolean40_N.convertBoolean(src.getHierarchicalElement()));
+    tgt.setHierarchicalElement(Boolean40_N.convertBoolean$2(src.getHierarchicalElement()));
   }
   if (src.hasPaging()) {
-    tgt.setPagingElement(Boolean40_N.convertBoolean(src.getPagingElement()));
+    tgt.setPagingElement(Boolean40_N.convertBoolean$2(src.getPagingElement()));
   }
   if (src.hasIncomplete()) {
-    tgt.setIncompleteElement(Boolean40_N.convertBoolean(src.getIncompleteElement()));
+    tgt.setIncompleteElement(Boolean40_N.convertBoolean$2(src.getIncompleteElement()));
   }
   for (let t of $J.iter(src.getParameterList())) {
-    tgt.addParameter(convertTerminologyCapabilitiesExpansionParameterComponent(t));
+    tgt.addParameter(convertTerminologyCapabilitiesExpansionParameterComponent$2(t));
   }
   if (src.hasTextFilter()) {
-    tgt.setTextFilterElement(MarkDown40_N.convertMarkdown(src.getTextFilterElement()));
+    tgt.setTextFilterElement(MarkDown40_N.convertMarkdown$2(src.getTextFilterElement()));
   }
   return tgt;
 }
@@ -642,7 +642,7 @@ function convertTerminologyCapabilitiesExpansionParameterComponent$1(src) {
   let tgt = $J.create('r6', 'TerminologyCapabilities.expansion.parameter');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(Code40_N.convertCode(src.getNameElement()));
+    tgt.setNameElement(Code40_N.convertCode$1(src.getNameElement()));
   }
   if (src.hasDocumentation()) {
     tgt.setDocumentationElement(String40_N.convertStringToMarkdown(src.getDocumentationElement()));
@@ -657,10 +657,10 @@ function convertTerminologyCapabilitiesExpansionParameterComponent$2(src) {
   let tgt = $J.create('r4', 'TerminologyCapabilities.expansion.parameter');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(Code40_N.convertCode(src.getNameElement()));
+    tgt.setNameElement(Code40_N.convertCode$2(src.getNameElement()));
   }
   if (src.hasDocumentation()) {
-    tgt.setDocumentationElement(String40_N.convertString(src.getDocumentationElement()));
+    tgt.setDocumentationElement(String40_N.convertString$2(src.getDocumentationElement()));
   }
   return tgt;
 }
@@ -681,7 +681,7 @@ function convertTerminologyCapabilitiesValidateCodeComponent$1(src) {
   let tgt = $J.create('r6', 'TerminologyCapabilities.validateCode');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasTranslations()) {
-    tgt.setTranslationsElement(Boolean40_N.convertBoolean(src.getTranslationsElement()));
+    tgt.setTranslationsElement(Boolean40_N.convertBoolean$1(src.getTranslationsElement()));
   }
   return tgt;
 }
@@ -693,7 +693,7 @@ function convertTerminologyCapabilitiesValidateCodeComponent$2(src) {
   let tgt = $J.create('r4', 'TerminologyCapabilities.validateCode');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasTranslations()) {
-    tgt.setTranslationsElement(Boolean40_N.convertBoolean(src.getTranslationsElement()));
+    tgt.setTranslationsElement(Boolean40_N.convertBoolean$2(src.getTranslationsElement()));
   }
   return tgt;
 }
@@ -714,7 +714,7 @@ function convertTerminologyCapabilitiesTranslationComponent$1(src) {
   let tgt = $J.create('r6', 'TerminologyCapabilities.translation');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasNeedsMap()) {
-    tgt.setNeedsMapElement(Boolean40_N.convertBoolean(src.getNeedsMapElement()));
+    tgt.setNeedsMapElement(Boolean40_N.convertBoolean$1(src.getNeedsMapElement()));
   }
   return tgt;
 }
@@ -726,7 +726,7 @@ function convertTerminologyCapabilitiesTranslationComponent$2(src) {
   let tgt = $J.create('r4', 'TerminologyCapabilities.translation');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasNeedsMap()) {
-    tgt.setNeedsMapElement(Boolean40_N.convertBoolean(src.getNeedsMapElement()));
+    tgt.setNeedsMapElement(Boolean40_N.convertBoolean$2(src.getNeedsMapElement()));
   }
   return tgt;
 }
@@ -750,15 +750,39 @@ Object.assign(module.exports, {
   VERSION_R6_ELEMENTS,
   ignore,
   convertTerminologyCapabilities,
+  convertTerminologyCapabilities$1,
+  convertTerminologyCapabilities$2,
   convertCapabilityStatementKind,
+  convertCapabilityStatementKind$1,
+  convertCapabilityStatementKind$2,
   convertCodeSearchSupport,
+  convertCodeSearchSupport$1,
+  convertCodeSearchSupport$2,
   convertTerminologyCapabilitiesSoftwareComponent,
+  convertTerminologyCapabilitiesSoftwareComponent$1,
+  convertTerminologyCapabilitiesSoftwareComponent$2,
   convertTerminologyCapabilitiesImplementationComponent,
+  convertTerminologyCapabilitiesImplementationComponent$1,
+  convertTerminologyCapabilitiesImplementationComponent$2,
   convertTerminologyCapabilitiesCodeSystemComponent,
+  convertTerminologyCapabilitiesCodeSystemComponent$1,
+  convertTerminologyCapabilitiesCodeSystemComponent$2,
   convertTerminologyCapabilitiesCodeSystemVersionComponent,
+  convertTerminologyCapabilitiesCodeSystemVersionComponent$1,
+  convertTerminologyCapabilitiesCodeSystemVersionComponent$2,
   convertTerminologyCapabilitiesCodeSystemVersionFilterComponent,
+  convertTerminologyCapabilitiesCodeSystemVersionFilterComponent$1,
+  convertTerminologyCapabilitiesCodeSystemVersionFilterComponent$2,
   convertTerminologyCapabilitiesExpansionComponent,
+  convertTerminologyCapabilitiesExpansionComponent$1,
+  convertTerminologyCapabilitiesExpansionComponent$2,
   convertTerminologyCapabilitiesExpansionParameterComponent,
+  convertTerminologyCapabilitiesExpansionParameterComponent$1,
+  convertTerminologyCapabilitiesExpansionParameterComponent$2,
   convertTerminologyCapabilitiesValidateCodeComponent,
-  convertTerminologyCapabilitiesTranslationComponent
+  convertTerminologyCapabilitiesValidateCodeComponent$1,
+  convertTerminologyCapabilitiesValidateCodeComponent$2,
+  convertTerminologyCapabilitiesTranslationComponent,
+  convertTerminologyCapabilitiesTranslationComponent$1,
+  convertTerminologyCapabilitiesTranslationComponent$2
 });

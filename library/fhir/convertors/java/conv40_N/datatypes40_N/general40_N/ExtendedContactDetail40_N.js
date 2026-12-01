@@ -17,7 +17,7 @@ function convertContacts$1(src, telecom, extensions, url) {
   for (let c of $J.iter(src)) {
     if (($J.same(c, $J.m(src, "get", 0))) && isTelecomOnly(c)) {
       for (let cp of $J.iter(c.getTelecomList())) {
-        $J.m(telecom, "add", ContactPoint40_N.convertContactPoint(cp));
+        $J.m(telecom, "add", ContactPoint40_N.convertContactPoint$2(cp));
       }
     } else {
       $J.m(extensions, "add", CrossVersionDatatype40_N.convertToExtension(url, c));
@@ -29,7 +29,7 @@ function convertContacts$2(telecom, extensions, url, addContact) {
   if (!$J.m(telecom, "isEmpty")) {
     let c = $J.m(addContact, "get");
     for (let t of $J.iter(telecom)) {
-      c.addTelecom(ContactPoint40_N.convertContactPoint(t));
+      c.addTelecom(ContactPoint40_N.convertContactPoint$1(t));
     }
   }
   for (let ext of $J.iter(extensions)) {
@@ -50,5 +50,7 @@ function convertContacts(...a) {
 }
 Object.assign(module.exports, {
   isTelecomOnly,
-  convertContacts
+  convertContacts,
+  convertContacts$1,
+  convertContacts$2
 });

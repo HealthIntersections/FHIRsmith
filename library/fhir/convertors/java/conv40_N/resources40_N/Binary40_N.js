@@ -17,13 +17,13 @@ function convertBinary$1(src) {
   let tgt = $J.create('r6', 'Binary');
   $J.context('40_N').getVersionConvertor_40_N().copyResource(src, tgt);
   if (src.hasContentType()) {
-    tgt.setContentTypeElement(Code40_N.convertCode(src.getContentTypeElement()));
+    tgt.setContentTypeElement(Code40_N.convertCode$1(src.getContentTypeElement()));
   }
   if (src.hasSecurityContext()) {
-    tgt.setSecurityContext(Reference40_N.convertReference(src.getSecurityContext()));
+    tgt.setSecurityContext(Reference40_N.convertReference$1(src.getSecurityContext()));
   }
   if (src.hasData()) {
-    tgt.setDataElement(Base64Binary40_N.convertBase64Binary(src.getDataElement()));
+    tgt.setDataElement(Base64Binary40_N.convertBase64Binary$1(src.getDataElement()));
   }
   return tgt;
 }
@@ -35,13 +35,13 @@ function convertBinary$2(src) {
   let tgt = $J.create('r4', 'Binary');
   $J.context('40_N').getVersionConvertor_40_N().copyResource(src, tgt);
   if (src.hasContentType()) {
-    tgt.setContentTypeElement(Code40_N.convertCode(src.getContentTypeElement()));
+    tgt.setContentTypeElement(Code40_N.convertCode$2(src.getContentTypeElement()));
   }
   if (src.hasSecurityContext()) {
-    tgt.setSecurityContext(Reference40_N.convertReference(src.getSecurityContext()));
+    tgt.setSecurityContext(Reference40_N.convertReference$2(src.getSecurityContext()));
   }
   if (src.hasData()) {
-    tgt.setDataElement(Base64Binary40_N.convertBase64Binary(src.getDataElement()));
+    tgt.setDataElement(Base64Binary40_N.convertBase64Binary$2(src.getDataElement()));
   }
   return tgt;
 }
@@ -56,5 +56,7 @@ function convertBinary(...a) {
   throw new $J.IllegalArgumentException('No overload of convertBinary for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertBinary
+  convertBinary,
+  convertBinary$1,
+  convertBinary$2
 });

@@ -28,11 +28,11 @@ function convertDeviceAssociation$1(src) {
   let tgt = $J.create('r6', 'DeviceAssociation');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("DeviceAssociation", "5.0", V5, CrossVersionElements40_N.urls("DeviceAssociation", "6.0", V6)));
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", V5);
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$1(src.getSubject()));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", V6);
   return tgt;
@@ -46,11 +46,11 @@ function convertDeviceAssociation$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   tgt.getCode().addCoding().setSystem(TYPE_SYSTEM).setCode(TYPE_CODE);
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", V5);
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$2(src.getSubject()));
   }
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", V6);
   return tgt;
@@ -71,5 +71,7 @@ Object.assign(module.exports, {
   V5,
   V6,
   isDeviceAssociation,
-  convertDeviceAssociation
+  convertDeviceAssociation,
+  convertDeviceAssociation$1,
+  convertDeviceAssociation$2
 });

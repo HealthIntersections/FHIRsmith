@@ -77,6 +77,11 @@ function convertIntegerToUnsigned(src) {
 
 Object.assign(module.exports, {
   convertInteger,
+  convertInteger$1,
+  convertInteger$2,
+  convertInteger$3,
   convertInteger64,
+  convertInteger64$1,
+  convertInteger64$2,
   convertIntegerToUnsigned
 });

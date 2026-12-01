@@ -22,32 +22,32 @@ function convertProvenance$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "basedOn", "patient", "encounter");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "why");
   for (let t of $J.iter(src.getTarget())) {
-    tgt.addTarget(Reference40_N.convertReference(t));
+    tgt.addTarget(Reference40_N.convertReference$1(t));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "occurred", tgt, tgt.getExtension());
   if (src.hasRecorded()) {
-    tgt.setRecordedElement(Instant40_N.convertInstant(src.getRecordedElement()));
+    tgt.setRecordedElement(Instant40_N.convertInstant$1(src.getRecordedElement()));
   }
   for (let t of $J.iter(src.getPolicy())) {
-    $J.m(tgt.getPolicyList(), "add", Uri40_N.convertUri(t));
+    $J.m(tgt.getPolicyList(), "add", Uri40_N.convertUri$1(t));
   }
   if (src.hasLocation()) {
-    tgt.setLocation(Reference40_N.convertReference(src.getLocation()));
+    tgt.setLocation(Reference40_N.convertReference$1(src.getLocation()));
   }
   for (let t of $J.iter(src.getReason())) {
-    tgt.addAuthorization(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addAuthorization(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasActivity()) {
-    tgt.setActivity(CodeableConcept40_N.convertCodeableConcept(src.getActivity()));
+    tgt.setActivity(CodeableConcept40_N.convertCodeableConcept$1(src.getActivity()));
   }
   for (let t of $J.iter(src.getAgent())) {
-    tgt.addAgent(convertProvenanceAgentComponent(t));
+    tgt.addAgent(convertProvenanceAgentComponent$1(t));
   }
   for (let t of $J.iter(src.getEntity())) {
-    tgt.addEntity(convertProvenanceEntityComponent(t));
+    tgt.addEntity(convertProvenanceEntityComponent$1(t));
   }
   for (let t of $J.iter(src.getSignature())) {
-    tgt.addSignature(Signature40_N.convertSignature(t));
+    tgt.addSignature(Signature40_N.convertSignature$1(t));
   }
   return tgt;
 }
@@ -61,32 +61,32 @@ function convertProvenance$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "basedOn", "patient", "encounter");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "why");
   for (let t of $J.iter(src.getTargetList())) {
-    tgt.addTarget(Reference40_N.convertReference(t));
+    tgt.addTarget(Reference40_N.convertReference$2(t));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "occurred", tgt, tgt.getExtension());
   if (src.hasRecorded()) {
-    tgt.setRecordedElement(Instant40_N.convertInstant(src.getRecordedElement()));
+    tgt.setRecordedElement(Instant40_N.convertInstant$2(src.getRecordedElement()));
   }
   for (let t of $J.iter(src.getPolicyList())) {
-    $J.m(tgt.getPolicy(), "add", Uri40_N.convertUri(t));
+    $J.m(tgt.getPolicy(), "add", Uri40_N.convertUri$2(t));
   }
   if (src.hasLocation()) {
-    tgt.setLocation(Reference40_N.convertReference(src.getLocation()));
+    tgt.setLocation(Reference40_N.convertReference$2(src.getLocation()));
   }
   for (let t of $J.iter(src.getAuthorizationList())) {
-    tgt.addReason(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addReason(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasActivity()) {
-    tgt.setActivity(CodeableConcept40_N.convertCodeableConcept(src.getActivity()));
+    tgt.setActivity(CodeableConcept40_N.convertCodeableConcept$2(src.getActivity()));
   }
   for (let t of $J.iter(src.getAgentList())) {
-    tgt.addAgent(convertProvenanceAgentComponent(t));
+    tgt.addAgent(convertProvenanceAgentComponent$2(t));
   }
   for (let t of $J.iter(src.getEntityList())) {
-    tgt.addEntity(convertProvenanceEntityComponent(t));
+    tgt.addEntity(convertProvenanceEntityComponent$2(t));
   }
   for (let t of $J.iter(src.getSignatureList())) {
-    tgt.addSignature(Signature40_N.convertSignature(t));
+    tgt.addSignature(Signature40_N.convertSignature$2(t));
   }
   return tgt;
 }
@@ -107,16 +107,16 @@ function convertProvenanceAgentComponent$1(src) {
   let tgt = $J.create('r6', 'Provenance.agent');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   for (let t of $J.iter(src.getRole())) {
-    tgt.addRole(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addRole(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasWho()) {
-    tgt.setWho(Reference40_N.convertReference(src.getWho()));
+    tgt.setWho(Reference40_N.convertReference$1(src.getWho()));
   }
   if (src.hasOnBehalfOf()) {
-    tgt.setOnBehalfOf(Reference40_N.convertReference(src.getOnBehalfOf()));
+    tgt.setOnBehalfOf(Reference40_N.convertReference$1(src.getOnBehalfOf()));
   }
   return tgt;
 }
@@ -128,16 +128,16 @@ function convertProvenanceAgentComponent$2(src) {
   let tgt = $J.create('r4', 'Provenance.agent');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   for (let t of $J.iter(src.getRoleList())) {
-    tgt.addRole(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addRole(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasWho()) {
-    tgt.setWho(Reference40_N.convertReference(src.getWho()));
+    tgt.setWho(Reference40_N.convertReference$2(src.getWho()));
   }
   if (src.hasOnBehalfOf()) {
-    tgt.setOnBehalfOf(Reference40_N.convertReference(src.getOnBehalfOf()));
+    tgt.setOnBehalfOf(Reference40_N.convertReference$2(src.getOnBehalfOf()));
   }
   return tgt;
 }
@@ -158,13 +158,13 @@ function convertProvenanceEntityComponent$1(src) {
   let tgt = $J.create('r6', 'Provenance.entity');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasRole()) {
-    tgt.setRoleElement(CrossVersionElements40_N.toR6Code(src.getRoleElement(), convertProvenanceEntityRole(src.getRoleElement()), src.fhirType(), "role"));
+    tgt.setRoleElement(CrossVersionElements40_N.toR6Code(src.getRoleElement(), convertProvenanceEntityRole$1(src.getRoleElement()), src.fhirType(), "role"));
   }
   if (src.hasWhat()) {
-    tgt.setWhat(Reference40_N.convertReference(src.getWhat()));
+    tgt.setWhat(Reference40_N.convertReference$1(src.getWhat()));
   }
   for (let t of $J.iter(src.getAgent())) {
-    tgt.addAgent(convertProvenanceAgentComponent(t));
+    tgt.addAgent(convertProvenanceAgentComponent$1(t));
   }
   return tgt;
 }
@@ -176,13 +176,13 @@ function convertProvenanceEntityComponent$2(src) {
   let tgt = $J.create('r4', 'Provenance.entity');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasRole()) {
-    tgt.setRoleElement(CrossVersionElements40_N.toR4Code(src.getRoleElement(), convertProvenanceEntityRole(src.getRoleElement()), src.fhirType(), "role"));
+    tgt.setRoleElement(CrossVersionElements40_N.toR4Code(src.getRoleElement(), convertProvenanceEntityRole$2(src.getRoleElement()), src.fhirType(), "role"));
   }
   if (src.hasWhat()) {
-    tgt.setWhat(Reference40_N.convertReference(src.getWhat()));
+    tgt.setWhat(Reference40_N.convertReference$2(src.getWhat()));
   }
   for (let t of $J.iter(src.getAgentList())) {
-    tgt.addAgent(convertProvenanceAgentComponent(t));
+    tgt.addAgent(convertProvenanceAgentComponent$2(t));
   }
   return tgt;
 }
@@ -273,7 +273,15 @@ function convertProvenanceEntityRole(...a) {
 }
 Object.assign(module.exports, {
   convertProvenance,
+  convertProvenance$1,
+  convertProvenance$2,
   convertProvenanceAgentComponent,
+  convertProvenanceAgentComponent$1,
+  convertProvenanceAgentComponent$2,
   convertProvenanceEntityComponent,
-  convertProvenanceEntityRole
+  convertProvenanceEntityComponent$1,
+  convertProvenanceEntityComponent$2,
+  convertProvenanceEntityRole,
+  convertProvenanceEntityRole$1,
+  convertProvenanceEntityRole$2
 });

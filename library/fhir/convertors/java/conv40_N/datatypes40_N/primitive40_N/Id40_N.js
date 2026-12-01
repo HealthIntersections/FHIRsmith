@@ -69,6 +69,11 @@ function convertIdToCode(src) {
 
 Object.assign(module.exports, {
   convertId,
+  convertId$1,
+  convertId$2,
+  convertId$3,
+  convertId$4,
+  convertId$5,
   convertIdToString,
   convertIdToCode
 });

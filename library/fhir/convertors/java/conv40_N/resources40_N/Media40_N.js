@@ -30,10 +30,10 @@ function convertMedia$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("DocumentReference", "5.0", DR_ONLY, CrossVersionElements40_N.urls("DocumentReference", "5.0", LISTS, CrossVersionElements40_N.url("DocumentReference", "5.0", "status"), CrossVersionElements40_N.url("DocumentReference", "5.0", "period"), CrossVersionElements40_N.url("DocumentReference", "5.0", "date"))));
   CrossVersionElements40_N.r4ElementsToExtensions(src, "Media", tgt.getExtension(), R4_ONLY);
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   for (let t of $J.iter(src.getBasedOn())) {
-    tgt.addBasedOn(Reference40_N.convertReference(t));
+    tgt.addBasedOn(Reference40_N.convertReference$1(t));
   }
   if (src.hasStatus()) {
     CrossVersionElements40_N.r4ElementsToExtensions(src, "Media", tgt.getExtension(), "status");
@@ -41,19 +41,19 @@ function convertMedia$1(src) {
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "status");
   if (src.hasType()) {
-    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   if (src.hasModality()) {
-    tgt.addModality(CodeableConcept40_N.convertCodeableConcept(src.getModality()));
+    tgt.addModality(CodeableConcept40_N.convertCodeableConcept$1(src.getModality()));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$1(src.getSubject()));
   }
   if (src.hasEncounter()) {
-    tgt.addContext(Reference40_N.convertReference(src.getEncounter()));
+    tgt.addContext(Reference40_N.convertReference$1(src.getEncounter()));
   }
   if (src.hasCreatedPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getCreatedPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getCreatedPeriod()));
   } else if (src.hasCreated()) {
     CrossVersionElements40_N.r4ElementsToExtensions(src, "Media", tgt.getExtension(), "created");
   }
@@ -64,13 +64,13 @@ function convertMedia$1(src) {
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "date");
   if (src.hasOperator()) {
-    tgt.addAuthor(Reference40_N.convertReference(src.getOperator()));
+    tgt.addAuthor(Reference40_N.convertReference$1(src.getOperator()));
   }
   if (src.hasBodySite()) {
     tgt.addBodyStructure(CodeableConcept40_N.convertCodeableConceptToCodeableReference(src.getBodySite()));
   }
   if (src.hasContent()) {
-    let att = Attachment40_N.convertAttachment(src.getContent());
+    let att = Attachment40_N.convertAttachment$1(src.getContent());
     tgt.addContent().setAttachment(att);
     for (let n of $J.iter(MEDIA_SIZE)) {
       let p = src.getChildByName(n);
@@ -99,41 +99,41 @@ function convertMedia$2(src) {
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "Media", R4_ONLY);
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "Media", "status", "created");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   for (let t of $J.iter(src.getBasedOnList())) {
-    tgt.addBasedOn(Reference40_N.convertReference(t));
+    tgt.addBasedOn(Reference40_N.convertReference$2(t));
   }
   if (src.hasStatus() && !src.getStatusElement().equalsDeep(derivedStatus(tgt))) {
     CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "status");
   }
   for (let t of $J.iter(src.getCategoryList())) {
     if (!tgt.hasType()) {
-      tgt.setType(CodeableConcept40_N.convertCodeableConcept(t));
+      tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(t));
     } else {
       rest(tgt, "category", t);
     }
   }
   for (let t of $J.iter(src.getModalityList())) {
     if (!tgt.hasModality()) {
-      tgt.setModality(CodeableConcept40_N.convertCodeableConcept(t));
+      tgt.setModality(CodeableConcept40_N.convertCodeableConcept$2(t));
     } else {
       rest(tgt, "modality", t);
     }
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$2(src.getSubject()));
   }
   for (let t of $J.iter(src.getContextList())) {
     if (!tgt.hasEncounter()) {
-      tgt.setEncounter(Reference40_N.convertReference(t));
+      tgt.setEncounter(Reference40_N.convertReference$2(t));
     } else {
       rest(tgt, "context", t);
     }
   }
   if (src.hasPeriod()) {
     if (!tgt.hasCreated()) {
-      tgt.setCreated(Period40_N.convertPeriod(src.getPeriod()));
+      tgt.setCreated(Period40_N.convertPeriod$2(src.getPeriod()));
     } else {
       CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "period");
     }
@@ -153,7 +153,7 @@ function convertMedia$2(src) {
   }
   for (let t of $J.iter(src.getAuthorList())) {
     if (!tgt.hasOperator()) {
-      tgt.setOperator(Reference40_N.convertReference(t));
+      tgt.setOperator(Reference40_N.convertReference$2(t));
     } else {
       rest(tgt, "author", t);
     }
@@ -167,7 +167,7 @@ function convertMedia$2(src) {
   }
   for (let t of $J.iter(src.getContentList())) {
     if (((((!tgt.hasContent() && t.hasAttachment()) && !t.hasProfile()) && !t.hasId()) && !t.hasExtension()) && !t.hasModifierExtension()) {
-      let att = Attachment40_N.convertAttachment(t.getAttachment());
+      let att = Attachment40_N.convertAttachment$2(t.getAttachment());
       tgt.setContent(att);
       for (let n of $J.iter(MEDIA_SIZE)) {
         let url = CrossVersionElements40_N.url("Attachment", "5.0", n);
@@ -216,6 +216,8 @@ Object.assign(module.exports, {
   MEDIA_SIZE,
   isMedia,
   convertMedia,
+  convertMedia$1,
+  convertMedia$2,
   derivedStatus,
   rest
 });

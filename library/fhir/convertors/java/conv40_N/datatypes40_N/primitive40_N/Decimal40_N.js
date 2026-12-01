@@ -31,7 +31,7 @@ function convertDecimal(...a) {
 }
 function convertDecimalToQuantity(src, url) {
   if (src.hasExtension(url) && ($J.isInstance(src.getExtensionByUrl(url).getValue(), 'r4', 'Quantity'))) {
-    return Quantity40_N.convertQuantity($J.cast(src.getExtensionByUrl(url).getValue(), 'r4', 'Quantity'));
+    return Quantity40_N.convertQuantity$1($J.cast(src.getExtensionByUrl(url).getValue(), 'r4', 'Quantity'));
   }
   let tgt = $J.create('r6', 'Quantity');
   let value = src.hasValue() ? $J.prim('r6', 'decimal', src.getValueAsString()) : $J.prim('r6', 'decimal');
@@ -43,15 +43,17 @@ function convertDecimalToQuantity(src, url) {
 }
 
 function convertQuantityToDecimal(src, url) {
-  let tgt = convertDecimal(src.getValueElement());
+  let tgt = convertDecimal$2(src.getValueElement());
   if (((((src.hasComparator() || src.hasUnit()) || src.hasSystem()) || src.hasCode()) || src.hasId()) || src.hasExtension()) {
-    tgt.addExtension(url, Quantity40_N.convertQuantity(src));
+    tgt.addExtension(url, Quantity40_N.convertQuantity$2(src));
   }
   return tgt;
 }
 
 Object.assign(module.exports, {
   convertDecimal,
+  convertDecimal$1,
+  convertDecimal$2,
   convertDecimalToQuantity,
   convertQuantityToDecimal
 });

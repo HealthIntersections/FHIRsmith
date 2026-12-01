@@ -20,25 +20,25 @@ function convertParameterDefinition$1(src) {
   let tgt = $J.create('r6', 'ParameterDefinition');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(Code40_N.convertCode(src.getNameElement()));
+    tgt.setNameElement(Code40_N.convertCode$1(src.getNameElement()));
   }
   if (src.hasUse()) {
-    tgt.setUseElement(CrossVersionElements40_N.toR6Code(src.getUseElement(), convertParameterUse(src.getUseElement()), src.fhirType(), "use"));
+    tgt.setUseElement(CrossVersionElements40_N.toR6Code(src.getUseElement(), convertParameterUse$1(src.getUseElement()), src.fhirType(), "use"));
   }
   if (src.hasMin()) {
-    tgt.setMinElement(Integer40_N.convertInteger(src.getMinElement()));
+    tgt.setMinElement(Integer40_N.convertInteger$1(src.getMinElement()));
   }
   if (src.hasMax()) {
-    tgt.setMaxElement(String40_N.convertString(src.getMaxElement()));
+    tgt.setMaxElement(String40_N.convertString$1(src.getMaxElement()));
   }
   if (src.hasDocumentation()) {
-    tgt.setDocumentationElement(String40_N.convertString(src.getDocumentationElement()));
+    tgt.setDocumentationElement(String40_N.convertString$1(src.getDocumentationElement()));
   }
   if (src.hasType()) {
-    Utilities40_N.convertType(src.getTypeElement(), tgt.getTypeElement());
+    Utilities40_N.convertType$1(src.getTypeElement(), tgt.getTypeElement());
   }
   if (src.hasProfile()) {
-    tgt.setProfileElement(Canonical40_N.convertCanonical(src.getProfileElement()));
+    tgt.setProfileElement(Canonical40_N.convertCanonical$1(src.getProfileElement()));
   }
   return tgt;
 }
@@ -50,25 +50,25 @@ function convertParameterDefinition$2(src) {
   let tgt = $J.create('r4', 'ParameterDefinition');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(Code40_N.convertCode(src.getNameElement()));
+    tgt.setNameElement(Code40_N.convertCode$2(src.getNameElement()));
   }
   if (src.hasUse()) {
-    tgt.setUseElement(CrossVersionElements40_N.toR4Code(src.getUseElement(), convertParameterUse(src.getUseElement()), src.fhirType(), "use"));
+    tgt.setUseElement(CrossVersionElements40_N.toR4Code(src.getUseElement(), convertParameterUse$2(src.getUseElement()), src.fhirType(), "use"));
   }
   if (src.hasMin()) {
-    tgt.setMinElement(Integer40_N.convertInteger(src.getMinElement()));
+    tgt.setMinElement(Integer40_N.convertInteger$2(src.getMinElement()));
   }
   if (src.hasMax()) {
-    tgt.setMaxElement(String40_N.convertString(src.getMaxElement()));
+    tgt.setMaxElement(String40_N.convertString$2(src.getMaxElement()));
   }
   if (src.hasDocumentation()) {
-    tgt.setDocumentationElement(String40_N.convertString(src.getDocumentationElement()));
+    tgt.setDocumentationElement(String40_N.convertString$2(src.getDocumentationElement()));
   }
   if (src.hasType()) {
-    Utilities40_N.convertType(src.getTypeElement(), tgt.getTypeElement());
+    Utilities40_N.convertType$2(src.getTypeElement(), tgt.getTypeElement());
   }
   if (src.hasProfile()) {
-    tgt.setProfileElement(Canonical40_N.convertCanonical(src.getProfileElement()));
+    tgt.setProfileElement(Canonical40_N.convertCanonical$2(src.getProfileElement()));
   }
   return tgt;
 }
@@ -141,5 +141,9 @@ function convertParameterUse(...a) {
 }
 Object.assign(module.exports, {
   convertParameterDefinition,
-  convertParameterUse
+  convertParameterDefinition$1,
+  convertParameterDefinition$2,
+  convertParameterUse,
+  convertParameterUse$1,
+  convertParameterUse$2
 });

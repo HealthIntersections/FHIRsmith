@@ -26,61 +26,61 @@ function convertCoverage$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "kind");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "statusReason");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertCoverageStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertCoverageStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   if (src.hasPolicyHolder()) {
-    tgt.setPolicyHolder(Reference40_N.convertReference(src.getPolicyHolder()));
+    tgt.setPolicyHolder(Reference40_N.convertReference$1(src.getPolicyHolder()));
   }
   if (src.hasSubscriber()) {
-    tgt.setSubscriber(Reference40_N.convertReference(src.getSubscriber()));
+    tgt.setSubscriber(Reference40_N.convertReference$1(src.getSubscriber()));
   }
   if (src.hasSubscriberId()) {
-    tgt.addSubscriberId().setValueElement(String40_N.convertString(src.getSubscriberIdElement()));
+    tgt.addSubscriberId().setValueElement(String40_N.convertString$1(src.getSubscriberIdElement()));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "subscriberId");
   if (src.hasBeneficiary()) {
-    tgt.setBeneficiary(Reference40_N.convertReference(src.getBeneficiary()));
+    tgt.setBeneficiary(Reference40_N.convertReference$1(src.getBeneficiary()));
   }
   if (src.hasDependent()) {
-    tgt.setDependentElement(String40_N.convertString(src.getDependentElement()));
+    tgt.setDependentElement(String40_N.convertString$1(src.getDependentElement()));
   }
   if (src.hasRelationship()) {
-    tgt.setRelationship(CodeableConcept40_N.convertCodeableConcept(src.getRelationship()));
+    tgt.setRelationship(CodeableConcept40_N.convertCodeableConcept$1(src.getRelationship()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getPeriod()));
   }
   for (let t of $J.iter(src.getPayor())) {
     if (isPaymentByParty(t)) {
-      tgt.addPaymentBy().setParty(Reference40_N.convertReference(t));
+      tgt.addPaymentBy().setParty(Reference40_N.convertReference$1(t));
     } else if (!tgt.hasInsurer()) {
-      tgt.setInsurer(Reference40_N.convertReference(t));
+      tgt.setInsurer(Reference40_N.convertReference$1(t));
     } else {
-      tgt.addExtension(CrossVersionElements40_N.url("Coverage", "4.0", "payor"), Reference40_N.convertReference(t));
+      tgt.addExtension(CrossVersionElements40_N.url("Coverage", "4.0", "payor"), Reference40_N.convertReference$1(t));
     }
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "paymentBy");
   if (src.hasNetwork()) {
-    tgt.setNetwork($J.create('r6', 'Reference').setDisplayElement(String40_N.convertString(src.getNetworkElement())));
+    tgt.setNetwork($J.create('r6', 'Reference').setDisplayElement(String40_N.convertString$1(src.getNetworkElement())));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "network");
   for (let t of $J.iter(src.getClass_())) {
-    tgt.addClass_(convertClassComponent(t));
+    tgt.addClass_(convertClassComponent$1(t));
   }
   if (src.hasOrder()) {
-    tgt.setOrderElement(PositiveInt40_N.convertPositiveInt(src.getOrderElement()));
+    tgt.setOrderElement(PositiveInt40_N.convertPositiveInt$1(src.getOrderElement()));
   }
   for (let t of $J.iter(src.getCostToBeneficiary())) {
-    tgt.addCostToBeneficiary(convertCostToBeneficiaryComponent(t));
+    tgt.addCostToBeneficiary(convertCostToBeneficiaryComponent$1(t));
   }
   if (src.hasSubrogation()) {
-    tgt.setSubrogationElement(Boolean40_N.convertBoolean(src.getSubrogationElement()));
+    tgt.setSubrogationElement(Boolean40_N.convertBoolean$1(src.getSubrogationElement()));
   }
   return tgt;
 }
@@ -95,72 +95,72 @@ function convertCoverage$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "kind");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "statusReason");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertCoverageStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertCoverageStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   if (src.hasPolicyHolder()) {
-    tgt.setPolicyHolder(Reference40_N.convertReference(src.getPolicyHolder()));
+    tgt.setPolicyHolder(Reference40_N.convertReference$2(src.getPolicyHolder()));
   }
   if (src.hasSubscriber()) {
-    tgt.setSubscriber(Reference40_N.convertReference(src.getSubscriber()));
+    tgt.setSubscriber(Reference40_N.convertReference$2(src.getSubscriber()));
   }
   for (let t of $J.iter(src.getSubscriberIdList())) {
     if ((!tgt.hasSubscriberId() && $J.m(tgt.getExtensionsByUrl(CrossVersionElements40_N.url("Coverage", "5.0", "subscriberId")), "isEmpty")) && isValueOnly(t)) {
-      tgt.setSubscriberIdElement(String40_N.convertString(t.getValueElement()));
+      tgt.setSubscriberIdElement(String40_N.convertString$2(t.getValueElement()));
     } else {
-      tgt.addExtension(CrossVersionElements40_N.url("Coverage", "5.0", "subscriberId"), Identifier40_N.convertIdentifier(t));
+      tgt.addExtension(CrossVersionElements40_N.url("Coverage", "5.0", "subscriberId"), Identifier40_N.convertIdentifier$2(t));
     }
   }
   if (src.hasBeneficiary()) {
-    tgt.setBeneficiary(Reference40_N.convertReference(src.getBeneficiary()));
+    tgt.setBeneficiary(Reference40_N.convertReference$2(src.getBeneficiary()));
   }
   if (src.hasDependent()) {
-    tgt.setDependentElement(String40_N.convertString(src.getDependentElement()));
+    tgt.setDependentElement(String40_N.convertString$2(src.getDependentElement()));
   }
   if (src.hasRelationship()) {
-    tgt.setRelationship(CodeableConcept40_N.convertCodeableConcept(src.getRelationship()));
+    tgt.setRelationship(CodeableConcept40_N.convertCodeableConcept$2(src.getRelationship()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getPeriod()));
   }
   if (src.hasInsurer()) {
-    tgt.addPayor(Reference40_N.convertReference(src.getInsurer()));
+    tgt.addPayor(Reference40_N.convertReference$2(src.getInsurer()));
   }
   for (let t of $J.iter(src.getPaymentByList())) {
     if ((((t.hasParty() && !t.hasResponsibility()) && !t.hasId()) && !t.hasExtension()) && !t.hasModifierExtension()) {
-      tgt.addPayor(Reference40_N.convertReference(t.getParty()));
+      tgt.addPayor(Reference40_N.convertReference$2(t.getParty()));
     } else {
       tgt.addExtension(CrossVersionDatatype40_N.convertToExtension(CrossVersionElements40_N.url("Coverage", "5.0", "paymentBy"), t));
     }
   }
   for (let ext of $J.iter(src.getExtension())) {
     if ($J.m(CrossVersionElements40_N.url("Coverage", "4.0", "payor"), "equals", ext.getUrl())) {
-      tgt.addPayor(Reference40_N.convertReference($J.cast(ext.getValue(), 'r6', 'Reference')));
+      tgt.addPayor(Reference40_N.convertReference$2($J.cast(ext.getValue(), 'r6', 'Reference')));
     }
   }
   if (src.hasNetwork()) {
     if (((((src.getNetwork().hasDisplay() && !src.getNetwork().hasReference()) && !src.getNetwork().hasIdentifier()) && !src.getNetwork().hasType()) && !src.getNetwork().hasId()) && !src.getNetwork().hasExtension()) {
-      tgt.setNetworkElement(String40_N.convertString(src.getNetwork().getDisplayElement()));
+      tgt.setNetworkElement(String40_N.convertString$2(src.getNetwork().getDisplayElement()));
     } else {
-      tgt.addExtension(CrossVersionElements40_N.url("Coverage", "5.0", "network"), Reference40_N.convertReference(src.getNetwork()));
+      tgt.addExtension(CrossVersionElements40_N.url("Coverage", "5.0", "network"), Reference40_N.convertReference$2(src.getNetwork()));
     }
   }
   for (let t of $J.iter(src.getClass_List())) {
-    tgt.addClass_(convertClassComponent(t));
+    tgt.addClass_(convertClassComponent$2(t));
   }
   if (src.hasOrder()) {
-    tgt.setOrderElement(PositiveInt40_N.convertPositiveInt(src.getOrderElement()));
+    tgt.setOrderElement(PositiveInt40_N.convertPositiveInt$2(src.getOrderElement()));
   }
   for (let t of $J.iter(src.getCostToBeneficiaryList())) {
-    tgt.addCostToBeneficiary(convertCostToBeneficiaryComponent(t));
+    tgt.addCostToBeneficiary(convertCostToBeneficiaryComponent$2(t));
   }
   if (src.hasSubrogation()) {
-    tgt.setSubrogationElement(Boolean40_N.convertBoolean(src.getSubrogationElement()));
+    tgt.setSubrogationElement(Boolean40_N.convertBoolean$2(src.getSubrogationElement()));
   }
   return tgt;
 }
@@ -251,14 +251,14 @@ function convertClassComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("Coverage.class", "5.0", [], CrossVersionElements40_N.urls("Coverage.class", "6.0", ["code"], CrossVersionElements40_N.url("Coverage.class", "5.0", "value"))));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "code");
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   if (src.hasValue()) {
-    tgt.getValue().setValueElement(String40_N.convertString(src.getValueElement()));
+    tgt.getValue().setValueElement(String40_N.convertString$1(src.getValueElement()));
   }
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "Coverage.class", "5.0", "value");
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   return tgt;
 }
@@ -271,16 +271,16 @@ function convertClassComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "code");
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   if (src.hasValue()) {
-    tgt.setValueElement(String40_N.convertString(src.getValue().getValueElement()));
+    tgt.setValueElement(String40_N.convertString$2(src.getValue().getValueElement()));
     if (!isValueOnly(src.getValue())) {
-      tgt.addExtension(CrossVersionElements40_N.url("Coverage.class", "5.0", "value"), Identifier40_N.convertIdentifier(src.getValue()));
+      tgt.addExtension(CrossVersionElements40_N.url("Coverage.class", "5.0", "value"), Identifier40_N.convertIdentifier$2(src.getValue()));
     }
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   return tgt;
 }
@@ -302,11 +302,11 @@ function convertCostToBeneficiaryComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("Coverage.costToBeneficiary", "5.0", ["category", "network", "unit", "term"], CrossVersionElements40_N.urls("Coverage.costToBeneficiary", "6.0", [])));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "category", "network", "unit", "term");
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "value", tgt, tgt.getExtension());
   for (let t of $J.iter(src.getException())) {
-    tgt.addException(convertExemptionComponent(t));
+    tgt.addException(convertExemptionComponent$1(t));
   }
   return tgt;
 }
@@ -319,11 +319,11 @@ function convertCostToBeneficiaryComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "category", "network", "unit", "term");
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "value", tgt, tgt.getExtension());
   for (let t of $J.iter(src.getExceptionList())) {
-    tgt.addException(convertExemptionComponent(t));
+    tgt.addException(convertExemptionComponent$2(t));
   }
   return tgt;
 }
@@ -344,10 +344,10 @@ function convertExemptionComponent$1(src) {
   let tgt = $J.create('r6', 'Coverage.costToBeneficiary.exception');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getPeriod()));
   }
   return tgt;
 }
@@ -359,10 +359,10 @@ function convertExemptionComponent$2(src) {
   let tgt = $J.create('r4', 'Coverage.costToBeneficiary.exception');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getPeriod()));
   }
   return tgt;
 }
@@ -390,10 +390,20 @@ function isPaymentByParty(ref) {
 
 Object.assign(module.exports, {
   convertCoverage,
+  convertCoverage$1,
+  convertCoverage$2,
   convertCoverageStatus,
+  convertCoverageStatus$1,
+  convertCoverageStatus$2,
   convertClassComponent,
+  convertClassComponent$1,
+  convertClassComponent$2,
   convertCostToBeneficiaryComponent,
+  convertCostToBeneficiaryComponent$1,
+  convertCostToBeneficiaryComponent$2,
   convertExemptionComponent,
+  convertExemptionComponent$1,
+  convertExemptionComponent$2,
   isValueOnly,
   isPaymentByParty
 });

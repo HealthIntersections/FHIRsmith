@@ -37,70 +37,70 @@ function convertQuestionnaire$1(src) {
     tgt.setVersionAlgorithm($J.context('40_N').getVersionConvertor_40_N().convertType(src.getExtensionByUrl(VersionConvertorConstants.EXT_VERSION_ALGORITHM).getValue()));
   }
   if (src.hasUrl()) {
-    tgt.setUrlElement(Uri40_N.convertUri(src.getUrlElement()));
+    tgt.setUrlElement(Uri40_N.convertUri$1(src.getUrlElement()));
   }
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasVersion()) {
-    tgt.setVersionElement(String40_N.convertString(src.getVersionElement()));
+    tgt.setVersionElement(String40_N.convertString$1(src.getVersionElement()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   if (src.hasTitle()) {
-    tgt.setTitleElement(String40_N.convertString(src.getTitleElement()));
+    tgt.setTitleElement(String40_N.convertString$1(src.getTitleElement()));
   }
   for (let t of $J.iter(src.getDerivedFrom())) {
-    $J.m(tgt.getDerivedFromList(), "add", Canonical40_N.convertCanonical(t));
+    $J.m(tgt.getDerivedFromList(), "add", Canonical40_N.convertCanonical$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus(src.getStatusElement()));
+    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus$1(src.getStatusElement()));
   }
   if (src.hasExperimental()) {
-    tgt.setExperimentalElement(Boolean40_N.convertBoolean(src.getExperimentalElement()));
+    tgt.setExperimentalElement(Boolean40_N.convertBoolean$1(src.getExperimentalElement()));
   }
   for (let t of $J.iter(src.getSubjectType())) {
-    $J.m(tgt.getSubjectTypeList(), "add", Code40_N.convertCode(t));
+    $J.m(tgt.getSubjectTypeList(), "add", Code40_N.convertCode$1(t));
   }
   if (src.hasDate()) {
-    tgt.setDateElement(DateTime40_N.convertDateTime(src.getDateElement()));
+    tgt.setDateElement(DateTime40_N.convertDateTime$1(src.getDateElement()));
   }
   if (src.hasPublisher()) {
-    tgt.setPublisherElement(String40_N.convertString(src.getPublisherElement()));
+    tgt.setPublisherElement(String40_N.convertString$1(src.getPublisherElement()));
   }
   for (let t of $J.iter(src.getContact())) {
-    tgt.addContact(ContactDetail40_N.convertContactDetail(t));
+    tgt.addContact(ContactDetail40_N.convertContactDetail$1(t));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown(src.getDescriptionElement()));
+    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown$1(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getUseContext())) {
-    tgt.addUseContext(UsageContext40_N.convertUsageContext(t));
+    tgt.addUseContext(UsageContext40_N.convertUsageContext$1(t));
   }
   for (let t of $J.iter(src.getJurisdiction())) {
-    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasPurpose()) {
-    tgt.setPurposeElement(MarkDown40_N.convertMarkdown(src.getPurposeElement()));
+    tgt.setPurposeElement(MarkDown40_N.convertMarkdown$1(src.getPurposeElement()));
   }
   if (src.hasCopyright()) {
-    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown(src.getCopyrightElement()));
+    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown$1(src.getCopyrightElement()));
   }
   if (src.hasApprovalDate()) {
-    tgt.setApprovalDateElement(Date40_N.convertDate(src.getApprovalDateElement()));
+    tgt.setApprovalDateElement(Date40_N.convertDate$1(src.getApprovalDateElement()));
   }
   if (src.hasLastReviewDate()) {
-    tgt.setLastReviewDateElement(Date40_N.convertDate(src.getLastReviewDateElement()));
+    tgt.setLastReviewDateElement(Date40_N.convertDate$1(src.getLastReviewDateElement()));
   }
   if (src.hasEffectivePeriod()) {
-    tgt.setEffectivePeriod(Period40_N.convertPeriod(src.getEffectivePeriod()));
+    tgt.setEffectivePeriod(Period40_N.convertPeriod$1(src.getEffectivePeriod()));
   }
   for (let t of $J.iter(src.getCode())) {
-    tgt.addCode(Coding40_N.convertCoding(t));
+    tgt.addCode(Coding40_N.convertCoding$1(t));
   }
   for (let t of $J.iter(src.getItem())) {
-    tgt.addItem(convertQuestionnaireItemComponent(t));
+    tgt.addItem(convertQuestionnaireItemComponent$1(t));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -117,70 +117,70 @@ function convertQuestionnaire$2(src) {
     tgt.addExtension(VersionConvertorConstants.EXT_VERSION_ALGORITHM, $J.context('40_N').getVersionConvertor_40_N().convertType(src.getVersionAlgorithm()));
   }
   if (src.hasUrl()) {
-    tgt.setUrlElement(Uri40_N.convertUri(src.getUrlElement()));
+    tgt.setUrlElement(Uri40_N.convertUri$2(src.getUrlElement()));
   }
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasVersion()) {
-    tgt.setVersionElement(String40_N.convertString(src.getVersionElement()));
+    tgt.setVersionElement(String40_N.convertString$2(src.getVersionElement()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasTitle()) {
-    tgt.setTitleElement(String40_N.convertString(src.getTitleElement()));
+    tgt.setTitleElement(String40_N.convertString$2(src.getTitleElement()));
   }
   for (let t of $J.iter(src.getDerivedFromList())) {
-    $J.m(tgt.getDerivedFrom(), "add", Canonical40_N.convertCanonical(t));
+    $J.m(tgt.getDerivedFrom(), "add", Canonical40_N.convertCanonical$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus(src.getStatusElement()));
+    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus$2(src.getStatusElement()));
   }
   if (src.hasExperimental()) {
-    tgt.setExperimentalElement(Boolean40_N.convertBoolean(src.getExperimentalElement()));
+    tgt.setExperimentalElement(Boolean40_N.convertBoolean$2(src.getExperimentalElement()));
   }
   for (let t of $J.iter(src.getSubjectTypeList())) {
-    $J.m(tgt.getSubjectType(), "add", Code40_N.convertCode(t));
+    $J.m(tgt.getSubjectType(), "add", Code40_N.convertCode$2(t));
   }
   if (src.hasDate()) {
-    tgt.setDateElement(DateTime40_N.convertDateTime(src.getDateElement()));
+    tgt.setDateElement(DateTime40_N.convertDateTime$2(src.getDateElement()));
   }
   if (src.hasPublisher()) {
-    tgt.setPublisherElement(String40_N.convertString(src.getPublisherElement()));
+    tgt.setPublisherElement(String40_N.convertString$2(src.getPublisherElement()));
   }
   for (let t of $J.iter(src.getContactList())) {
-    tgt.addContact(ContactDetail40_N.convertContactDetail(t));
+    tgt.addContact(ContactDetail40_N.convertContactDetail$2(t));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown(src.getDescriptionElement()));
+    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown$2(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getUseContextList())) {
-    tgt.addUseContext(UsageContext40_N.convertUsageContext(t));
+    tgt.addUseContext(UsageContext40_N.convertUsageContext$2(t));
   }
   for (let t of $J.iter(src.getJurisdictionList())) {
-    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasPurpose()) {
-    tgt.setPurposeElement(MarkDown40_N.convertMarkdown(src.getPurposeElement()));
+    tgt.setPurposeElement(MarkDown40_N.convertMarkdown$2(src.getPurposeElement()));
   }
   if (src.hasCopyright()) {
-    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown(src.getCopyrightElement()));
+    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown$2(src.getCopyrightElement()));
   }
   if (src.hasApprovalDate()) {
-    tgt.setApprovalDateElement(Date40_N.convertDate(src.getApprovalDateElement()));
+    tgt.setApprovalDateElement(Date40_N.convertDate$2(src.getApprovalDateElement()));
   }
   if (src.hasLastReviewDate()) {
-    tgt.setLastReviewDateElement(Date40_N.convertDate(src.getLastReviewDateElement()));
+    tgt.setLastReviewDateElement(Date40_N.convertDate$2(src.getLastReviewDateElement()));
   }
   if (src.hasEffectivePeriod()) {
-    tgt.setEffectivePeriod(Period40_N.convertPeriod(src.getEffectivePeriod()));
+    tgt.setEffectivePeriod(Period40_N.convertPeriod$2(src.getEffectivePeriod()));
   }
   for (let t of $J.iter(src.getCodeList())) {
-    tgt.addCode(Coding40_N.convertCoding(t));
+    tgt.addCode(Coding40_N.convertCoding$2(t));
   }
   for (let t of $J.iter(src.getItemList())) {
-    tgt.addItem(convertQuestionnaireItemComponent(t));
+    tgt.addItem(convertQuestionnaireItemComponent$2(t));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -202,23 +202,23 @@ function convertQuestionnaireItemComponent$1(src) {
   let tgt = $J.create('r6', 'Questionnaire.item');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, ANSWER_CONSTRAINT_EXTENSION_URL);
   if (src.hasLinkId()) {
-    tgt.setLinkIdElement(String40_N.convertString(src.getLinkIdElement()));
+    tgt.setLinkIdElement(String40_N.convertString$1(src.getLinkIdElement()));
   }
   if (src.hasDefinition()) {
-    $J.m(tgt.getDefinitionList(), "add", Uri40_N.convertUri(src.getDefinitionElement()));
+    $J.m(tgt.getDefinitionList(), "add", Uri40_N.convertUri$1(src.getDefinitionElement()));
   }
   CrossVersionElements40_N.extraValuesToR6(src.getExtension(), tgt, "definition", tgt.getExtension());
   for (let t of $J.iter(src.getCode())) {
-    tgt.addCode(Coding40_N.convertCoding(t));
+    tgt.addCode(Coding40_N.convertCoding$1(t));
   }
   if (src.hasPrefix()) {
-    tgt.setPrefixElement(String40_N.convertString(src.getPrefixElement()));
+    tgt.setPrefixElement(String40_N.convertString$1(src.getPrefixElement()));
   }
   if (src.hasText()) {
     tgt.setTextElement(MarkDown40_N.convertStringToMarkdown(src.getTextElement()));
   }
   if (src.hasType()) {
-    tgt.setTypeElement(CrossVersionElements40_N.toR6Code(src.getTypeElement(), convertQuestionnaireItemType(src.getTypeElement()), src.fhirType(), "type"));
+    tgt.setTypeElement(CrossVersionElements40_N.toR6Code(src.getTypeElement(), convertQuestionnaireItemType$1(src.getTypeElement()), src.fhirType(), "type"));
     if (src.getType() === "open-choice") {
       tgt.setAnswerConstraint("optionsOrString");
     }
@@ -231,34 +231,34 @@ function convertQuestionnaireItemComponent$1(src) {
     }
   }
   for (let t of $J.iter(src.getEnableWhen())) {
-    tgt.addEnableWhen(convertQuestionnaireItemEnableWhenComponent(t));
+    tgt.addEnableWhen(convertQuestionnaireItemEnableWhenComponent$1(t));
   }
   if (src.hasEnableBehavior()) {
-    tgt.setEnableBehaviorElement(CrossVersionElements40_N.toR6Code(src.getEnableBehaviorElement(), convertEnableWhenBehavior(src.getEnableBehaviorElement()), src.fhirType(), "enableBehavior"));
+    tgt.setEnableBehaviorElement(CrossVersionElements40_N.toR6Code(src.getEnableBehaviorElement(), convertEnableWhenBehavior$1(src.getEnableBehaviorElement()), src.fhirType(), "enableBehavior"));
   }
   if (src.hasRequired()) {
-    tgt.setRequiredElement(Boolean40_N.convertBoolean(src.getRequiredElement()));
+    tgt.setRequiredElement(Boolean40_N.convertBoolean$1(src.getRequiredElement()));
   }
   if (src.hasRepeats()) {
-    tgt.setRepeatsElement(Boolean40_N.convertBoolean(src.getRepeatsElement()));
+    tgt.setRepeatsElement(Boolean40_N.convertBoolean$1(src.getRepeatsElement()));
   }
   if (src.hasReadOnly()) {
-    tgt.setReadOnlyElement(Boolean40_N.convertBoolean(src.getReadOnlyElement()));
+    tgt.setReadOnlyElement(Boolean40_N.convertBoolean$1(src.getReadOnlyElement()));
   }
   if (src.hasMaxLength()) {
-    tgt.setMaxLengthElement(Integer40_N.convertInteger(src.getMaxLengthElement()));
+    tgt.setMaxLengthElement(Integer40_N.convertInteger$1(src.getMaxLengthElement()));
   }
   if (src.hasAnswerValueSet()) {
-    tgt.setAnswerValueSetElement(Canonical40_N.convertCanonical(src.getAnswerValueSetElement()));
+    tgt.setAnswerValueSetElement(Canonical40_N.convertCanonical$1(src.getAnswerValueSetElement()));
   }
   for (let t of $J.iter(src.getAnswerOption())) {
-    tgt.addAnswerOption(convertQuestionnaireItemAnswerOptionComponent(t));
+    tgt.addAnswerOption(convertQuestionnaireItemAnswerOptionComponent$1(t));
   }
   for (let t of $J.iter(src.getInitial())) {
-    tgt.addInitial(convertQuestionnaireItemInitialComponent(t));
+    tgt.addInitial(convertQuestionnaireItemInitialComponent$1(t));
   }
   for (let t of $J.iter(src.getItem())) {
-    tgt.addItem(convertQuestionnaireItemComponent(t));
+    tgt.addItem(convertQuestionnaireItemComponent$1(t));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -271,23 +271,23 @@ function convertQuestionnaireItemComponent$2(src) {
   let tgt = $J.create('r4', 'Questionnaire.item');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, ANSWER_CONSTRAINT_EXTENSION_URL);
   if (src.hasLinkId()) {
-    tgt.setLinkIdElement(String40_N.convertString(src.getLinkIdElement()));
+    tgt.setLinkIdElement(String40_N.convertString$2(src.getLinkIdElement()));
   }
   if (src.hasDefinition()) {
-    tgt.setDefinitionElement(Uri40_N.convertUri($J.m(src.getDefinitionList(), "get", 0)));
+    tgt.setDefinitionElement(Uri40_N.convertUri$2($J.m(src.getDefinitionList(), "get", 0)));
   }
   CrossVersionElements40_N.extraValuesToR4(src, "definition", tgt.getExtension());
   for (let t of $J.iter(src.getCodeList())) {
-    tgt.addCode(Coding40_N.convertCoding(t));
+    tgt.addCode(Coding40_N.convertCoding$2(t));
   }
   if (src.hasPrefix()) {
-    tgt.setPrefixElement(String40_N.convertString(src.getPrefixElement()));
+    tgt.setPrefixElement(String40_N.convertString$2(src.getPrefixElement()));
   }
   if (src.hasText()) {
-    tgt.setTextElement(String40_N.convertString(src.getTextElement()));
+    tgt.setTextElement(String40_N.convertString$2(src.getTextElement()));
   }
   if (src.hasType()) {
-    tgt.setTypeElement(convertQuestionnaireItemType(src.getTypeElement(), src.getAnswerConstraint()));
+    tgt.setTypeElement(convertQuestionnaireItemType$2(src.getTypeElement(), src.getAnswerConstraint()));
   }
   if (src.hasAnswerConstraint() && (((!((src.getAnswerConstraint() === "optionsOrString") && (tgt.getType() === "open-choice"))) || src.getAnswerConstraintElement().hasId()) || src.getAnswerConstraintElement().hasExtension())) {
     let code = $J.prim('r4', 'code', $J.m(src.getAnswerConstraint(), "toCode"));
@@ -295,34 +295,34 @@ function convertQuestionnaireItemComponent$2(src) {
     tgt.addExtension(ANSWER_CONSTRAINT_EXTENSION_URL, code);
   }
   for (let t of $J.iter(src.getEnableWhenList())) {
-    tgt.addEnableWhen(convertQuestionnaireItemEnableWhenComponent(t));
+    tgt.addEnableWhen(convertQuestionnaireItemEnableWhenComponent$2(t));
   }
   if (src.hasEnableBehavior()) {
-    tgt.setEnableBehaviorElement(CrossVersionElements40_N.toR4Code(src.getEnableBehaviorElement(), convertEnableWhenBehavior(src.getEnableBehaviorElement()), src.fhirType(), "enableBehavior"));
+    tgt.setEnableBehaviorElement(CrossVersionElements40_N.toR4Code(src.getEnableBehaviorElement(), convertEnableWhenBehavior$2(src.getEnableBehaviorElement()), src.fhirType(), "enableBehavior"));
   }
   if (src.hasRequired()) {
-    tgt.setRequiredElement(Boolean40_N.convertBoolean(src.getRequiredElement()));
+    tgt.setRequiredElement(Boolean40_N.convertBoolean$2(src.getRequiredElement()));
   }
   if (src.hasRepeats()) {
-    tgt.setRepeatsElement(Boolean40_N.convertBoolean(src.getRepeatsElement()));
+    tgt.setRepeatsElement(Boolean40_N.convertBoolean$2(src.getRepeatsElement()));
   }
   if (src.hasReadOnly()) {
-    tgt.setReadOnlyElement(Boolean40_N.convertBoolean(src.getReadOnlyElement()));
+    tgt.setReadOnlyElement(Boolean40_N.convertBoolean$2(src.getReadOnlyElement()));
   }
   if (src.hasMaxLength()) {
-    tgt.setMaxLengthElement(Integer40_N.convertInteger(src.getMaxLengthElement()));
+    tgt.setMaxLengthElement(Integer40_N.convertInteger$2(src.getMaxLengthElement()));
   }
   if (src.hasAnswerValueSet()) {
-    tgt.setAnswerValueSetElement(Canonical40_N.convertCanonical(src.getAnswerValueSetElement()));
+    tgt.setAnswerValueSetElement(Canonical40_N.convertCanonical$2(src.getAnswerValueSetElement()));
   }
   for (let t of $J.iter(src.getAnswerOptionList())) {
-    tgt.addAnswerOption(convertQuestionnaireItemAnswerOptionComponent(t));
+    tgt.addAnswerOption(convertQuestionnaireItemAnswerOptionComponent$2(t));
   }
   for (let t of $J.iter(src.getInitialList())) {
-    tgt.addInitial(convertQuestionnaireItemInitialComponent(t));
+    tgt.addInitial(convertQuestionnaireItemInitialComponent$2(t));
   }
   for (let t of $J.iter(src.getItemList())) {
-    tgt.addItem(convertQuestionnaireItemComponent(t));
+    tgt.addItem(convertQuestionnaireItemComponent$2(t));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -553,10 +553,10 @@ function convertQuestionnaireItemEnableWhenComponent$1(src) {
   let tgt = $J.create('r6', 'Questionnaire.item.enableWhen');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasQuestion()) {
-    tgt.setQuestionElement(String40_N.convertString(src.getQuestionElement()));
+    tgt.setQuestionElement(String40_N.convertString$1(src.getQuestionElement()));
   }
   if (src.hasOperator()) {
-    tgt.setOperatorElement(CrossVersionElements40_N.toR6Code(src.getOperatorElement(), convertQuestionnaireItemOperator(src.getOperatorElement()), src.fhirType(), "operator"));
+    tgt.setOperatorElement(CrossVersionElements40_N.toR6Code(src.getOperatorElement(), convertQuestionnaireItemOperator$1(src.getOperatorElement()), src.fhirType(), "operator"));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "answer", tgt, tgt.getExtension());
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
@@ -570,10 +570,10 @@ function convertQuestionnaireItemEnableWhenComponent$2(src) {
   let tgt = $J.create('r4', 'Questionnaire.item.enableWhen');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasQuestion()) {
-    tgt.setQuestionElement(String40_N.convertString(src.getQuestionElement()));
+    tgt.setQuestionElement(String40_N.convertString$2(src.getQuestionElement()));
   }
   if (src.hasOperator()) {
-    tgt.setOperatorElement(CrossVersionElements40_N.toR4Code(src.getOperatorElement(), convertQuestionnaireItemOperator(src.getOperatorElement()), src.fhirType(), "operator"));
+    tgt.setOperatorElement(CrossVersionElements40_N.toR4Code(src.getOperatorElement(), convertQuestionnaireItemOperator$2(src.getOperatorElement()), src.fhirType(), "operator"));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "answer", tgt, tgt.getExtension());
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
@@ -684,7 +684,7 @@ function convertQuestionnaireItemAnswerOptionComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "value", tgt, tgt.getExtension());
   if (src.hasInitialSelected()) {
-    tgt.setInitialSelectedElement(Boolean40_N.convertBoolean(src.getInitialSelectedElement()));
+    tgt.setInitialSelectedElement(Boolean40_N.convertBoolean$1(src.getInitialSelectedElement()));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -698,7 +698,7 @@ function convertQuestionnaireItemAnswerOptionComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "value", tgt, tgt.getExtension());
   if (src.hasInitialSelected()) {
-    tgt.setInitialSelectedElement(Boolean40_N.convertBoolean(src.getInitialSelectedElement()));
+    tgt.setInitialSelectedElement(Boolean40_N.convertBoolean$2(src.getInitialSelectedElement()));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -747,11 +747,27 @@ function convertQuestionnaireItemInitialComponent(...a) {
 Object.assign(module.exports, {
   ANSWER_CONSTRAINT_EXTENSION_URL,
   convertQuestionnaire,
+  convertQuestionnaire$1,
+  convertQuestionnaire$2,
   convertQuestionnaireItemComponent,
+  convertQuestionnaireItemComponent$1,
+  convertQuestionnaireItemComponent$2,
   convertQuestionnaireItemType,
+  convertQuestionnaireItemType$1,
+  convertQuestionnaireItemType$2,
   convertEnableWhenBehavior,
+  convertEnableWhenBehavior$1,
+  convertEnableWhenBehavior$2,
   convertQuestionnaireItemEnableWhenComponent,
+  convertQuestionnaireItemEnableWhenComponent$1,
+  convertQuestionnaireItemEnableWhenComponent$2,
   convertQuestionnaireItemOperator,
+  convertQuestionnaireItemOperator$1,
+  convertQuestionnaireItemOperator$2,
   convertQuestionnaireItemAnswerOptionComponent,
-  convertQuestionnaireItemInitialComponent
+  convertQuestionnaireItemAnswerOptionComponent$1,
+  convertQuestionnaireItemAnswerOptionComponent$2,
+  convertQuestionnaireItemInitialComponent,
+  convertQuestionnaireItemInitialComponent$1,
+  convertQuestionnaireItemInitialComponent$2
 });

@@ -18,19 +18,19 @@ function convertContactPoint$1(src) {
   let tgt = $J.create('r6', 'ContactPoint');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasSystem()) {
-    tgt.setSystemElement(CrossVersionElements40_N.toR6Code(src.getSystemElement(), convertContactPointSystem(src.getSystemElement()), src.fhirType(), "system"));
+    tgt.setSystemElement(CrossVersionElements40_N.toR6Code(src.getSystemElement(), convertContactPointSystem$1(src.getSystemElement()), src.fhirType(), "system"));
   }
   if (src.hasValue()) {
-    tgt.setValueElement(String40_N.convertString(src.getValueElement()));
+    tgt.setValueElement(String40_N.convertString$1(src.getValueElement()));
   }
   if (src.hasUse()) {
-    tgt.setUseElement(CrossVersionElements40_N.toR6Code(src.getUseElement(), convertContactPointUse(src.getUseElement()), src.fhirType(), "use"));
+    tgt.setUseElement(CrossVersionElements40_N.toR6Code(src.getUseElement(), convertContactPointUse$1(src.getUseElement()), src.fhirType(), "use"));
   }
   if (src.hasRank()) {
-    tgt.setRankElement(PositiveInt40_N.convertPositiveInt(src.getRankElement()));
+    tgt.setRankElement(PositiveInt40_N.convertPositiveInt$1(src.getRankElement()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getPeriod()));
   }
   return tgt;
 }
@@ -42,19 +42,19 @@ function convertContactPoint$2(src) {
   let tgt = $J.create('r4', 'ContactPoint');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasSystem()) {
-    tgt.setSystemElement(CrossVersionElements40_N.toR4Code(src.getSystemElement(), convertContactPointSystem(src.getSystemElement()), src.fhirType(), "system"));
+    tgt.setSystemElement(CrossVersionElements40_N.toR4Code(src.getSystemElement(), convertContactPointSystem$2(src.getSystemElement()), src.fhirType(), "system"));
   }
   if (src.hasValue()) {
-    tgt.setValueElement(String40_N.convertString(src.getValueElement()));
+    tgt.setValueElement(String40_N.convertString$2(src.getValueElement()));
   }
   if (src.hasUse()) {
-    tgt.setUseElement(CrossVersionElements40_N.toR4Code(src.getUseElement(), convertContactPointUse(src.getUseElement()), src.fhirType(), "use"));
+    tgt.setUseElement(CrossVersionElements40_N.toR4Code(src.getUseElement(), convertContactPointUse$2(src.getUseElement()), src.fhirType(), "use"));
   }
   if (src.hasRank()) {
-    tgt.setRankElement(PositiveInt40_N.convertPositiveInt(src.getRankElement()));
+    tgt.setRankElement(PositiveInt40_N.convertPositiveInt$2(src.getRankElement()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getPeriod()));
   }
   return tgt;
 }
@@ -232,6 +232,12 @@ function convertContactPointUse(...a) {
 }
 Object.assign(module.exports, {
   convertContactPoint,
+  convertContactPoint$1,
+  convertContactPoint$2,
   convertContactPointSystem,
-  convertContactPointUse
+  convertContactPointSystem$1,
+  convertContactPointSystem$2,
+  convertContactPointUse,
+  convertContactPointUse$1,
+  convertContactPointUse$2
 });

@@ -19,19 +19,19 @@ function convertQuantity$1(src) {
   let tgt = $J.create('r6', 'Quantity');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasValue()) {
-    tgt.setValueElement(Decimal40_N.convertDecimal(src.getValueElement()));
+    tgt.setValueElement(Decimal40_N.convertDecimal$1(src.getValueElement()));
   }
   if (src.hasComparator()) {
-    tgt.setComparatorElement(CrossVersionElements40_N.toR6Code(src.getComparatorElement(), convertQuantityComparator(src.getComparatorElement()), src.fhirType(), "comparator"));
+    tgt.setComparatorElement(CrossVersionElements40_N.toR6Code(src.getComparatorElement(), convertQuantityComparator$1(src.getComparatorElement()), src.fhirType(), "comparator"));
   }
   if (src.hasUnit()) {
-    tgt.setUnitElement(String40_N.convertString(src.getUnitElement()));
+    tgt.setUnitElement(String40_N.convertString$1(src.getUnitElement()));
   }
   if (src.hasSystem()) {
-    tgt.setSystemElement(Uri40_N.convertUri(src.getSystemElement()));
+    tgt.setSystemElement(Uri40_N.convertUri$1(src.getSystemElement()));
   }
   if (src.hasCode()) {
-    tgt.setCodeElement(Code40_N.convertCode(src.getCodeElement()));
+    tgt.setCodeElement(Code40_N.convertCode$1(src.getCodeElement()));
   }
   return tgt;
 }
@@ -43,19 +43,19 @@ function convertQuantity$2(src) {
   let tgt = $J.create('r4', 'Quantity');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasValue()) {
-    tgt.setValueElement(Decimal40_N.convertDecimal(src.getValueElement()));
+    tgt.setValueElement(Decimal40_N.convertDecimal$2(src.getValueElement()));
   }
   if (src.hasComparator()) {
-    tgt.setComparatorElement(CrossVersionElements40_N.toR4Code(src.getComparatorElement(), convertQuantityComparator(src.getComparatorElement()), src.fhirType(), "comparator"));
+    tgt.setComparatorElement(CrossVersionElements40_N.toR4Code(src.getComparatorElement(), convertQuantityComparator$2(src.getComparatorElement()), src.fhirType(), "comparator"));
   }
   if (src.hasUnit()) {
-    tgt.setUnitElement(String40_N.convertString(src.getUnitElement()));
+    tgt.setUnitElement(String40_N.convertString$2(src.getUnitElement()));
   }
   if (src.hasSystem()) {
-    tgt.setSystemElement(Uri40_N.convertUri(src.getSystemElement()));
+    tgt.setSystemElement(Uri40_N.convertUri$2(src.getSystemElement()));
   }
   if (src.hasCode()) {
-    tgt.setCodeElement(Code40_N.convertCode(src.getCodeElement()));
+    tgt.setCodeElement(Code40_N.convertCode$2(src.getCodeElement()));
   }
   return tgt;
 }
@@ -144,19 +144,19 @@ function copyQuantity$1(src, tgt) {
   }
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasValue()) {
-    tgt.setValueElement(Decimal40_N.convertDecimal(src.getValueElement()));
+    tgt.setValueElement(Decimal40_N.convertDecimal$1(src.getValueElement()));
   }
   if (src.hasComparator()) {
-    tgt.setComparatorElement(CrossVersionElements40_N.toR6Code(src.getComparatorElement(), convertQuantityComparator(src.getComparatorElement()), src.fhirType(), "comparator"));
+    tgt.setComparatorElement(CrossVersionElements40_N.toR6Code(src.getComparatorElement(), convertQuantityComparator$1(src.getComparatorElement()), src.fhirType(), "comparator"));
   }
   if (src.hasUnit()) {
-    tgt.setUnitElement(String40_N.convertString(src.getUnitElement()));
+    tgt.setUnitElement(String40_N.convertString$1(src.getUnitElement()));
   }
   if (src.hasSystem()) {
-    tgt.setSystemElement(Uri40_N.convertUri(src.getSystemElement()));
+    tgt.setSystemElement(Uri40_N.convertUri$1(src.getSystemElement()));
   }
   if (src.hasCode()) {
-    tgt.setCodeElement(Code40_N.convertCode(src.getCodeElement()));
+    tgt.setCodeElement(Code40_N.convertCode$1(src.getCodeElement()));
   }
 }
 
@@ -166,19 +166,19 @@ function copyQuantity$2(src, tgt) {
   }
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasValue()) {
-    tgt.setValueElement(Decimal40_N.convertDecimal(src.getValueElement()));
+    tgt.setValueElement(Decimal40_N.convertDecimal$2(src.getValueElement()));
   }
   if (src.hasComparator()) {
-    tgt.setComparatorElement(CrossVersionElements40_N.toR4Code(src.getComparatorElement(), convertQuantityComparator(src.getComparatorElement()), src.fhirType(), "comparator"));
+    tgt.setComparatorElement(CrossVersionElements40_N.toR4Code(src.getComparatorElement(), convertQuantityComparator$2(src.getComparatorElement()), src.fhirType(), "comparator"));
   }
   if (src.hasUnit()) {
-    tgt.setUnitElement(String40_N.convertString(src.getUnitElement()));
+    tgt.setUnitElement(String40_N.convertString$2(src.getUnitElement()));
   }
   if (src.hasSystem()) {
-    tgt.setSystemElement(Uri40_N.convertUri(src.getSystemElement()));
+    tgt.setSystemElement(Uri40_N.convertUri$2(src.getSystemElement()));
   }
   if (src.hasCode()) {
-    tgt.setCodeElement(Code40_N.convertCode(src.getCodeElement()));
+    tgt.setCodeElement(Code40_N.convertCode$2(src.getCodeElement()));
   }
 }
 
@@ -193,6 +193,12 @@ function copyQuantity(...a) {
 }
 Object.assign(module.exports, {
   convertQuantity,
+  convertQuantity$1,
+  convertQuantity$2,
   convertQuantityComparator,
-  copyQuantity
+  convertQuantityComparator$1,
+  convertQuantityComparator$2,
+  copyQuantity,
+  copyQuantity$1,
+  copyQuantity$2
 });

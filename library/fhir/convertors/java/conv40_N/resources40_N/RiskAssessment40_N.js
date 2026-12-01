@@ -22,48 +22,48 @@ function convertRiskAssessment$1(src) {
   let tgt = $J.create('r6', 'RiskAssessment');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasBasedOn()) {
-    tgt.setBasedOn(Reference40_N.convertReference(src.getBasedOn()));
+    tgt.setBasedOn(Reference40_N.convertReference$1(src.getBasedOn()));
   }
   if (src.hasParent()) {
-    tgt.setParent(Reference40_N.convertReference(src.getParent()));
+    tgt.setParent(Reference40_N.convertReference$1(src.getParent()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertRiskAssessmentStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertRiskAssessmentStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasMethod()) {
-    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept(src.getMethod()));
+    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept$1(src.getMethod()));
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$1(src.getCode()));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$1(src.getSubject()));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$1(src.getEncounter()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "occurrence", tgt, tgt.getExtension());
   if (src.hasCondition()) {
-    tgt.setCondition(Reference40_N.convertReference(src.getCondition()));
+    tgt.setCondition(Reference40_N.convertReference$1(src.getCondition()));
   }
   if (src.hasPerformer()) {
-    tgt.setPerformer(Reference40_N.convertReference(src.getPerformer()));
+    tgt.setPerformer(Reference40_N.convertReference$1(src.getPerformer()));
   }
   CodeableConcept40_N.convertReasonsToR6(src.getReasonCode(), src.getReasonReference(), tgt.getReasonList());
   for (let t of $J.iter(src.getBasis())) {
-    tgt.addBasis(Reference40_N.convertReference(t));
+    tgt.addBasis(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getPrediction())) {
-    tgt.addPrediction(convertRiskAssessmentPredictionComponent(t));
+    tgt.addPrediction(convertRiskAssessmentPredictionComponent$1(t));
   }
   if (src.hasMitigation()) {
-    tgt.setMitigationElement(String40_N.convertString(src.getMitigationElement()));
+    tgt.setMitigationElement(String40_N.convertString$1(src.getMitigationElement()));
   }
   for (let t of $J.iter(src.getNote())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$1(t));
   }
   return tgt;
 }
@@ -75,48 +75,48 @@ function convertRiskAssessment$2(src) {
   let tgt = $J.create('r4', 'RiskAssessment');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasBasedOn()) {
-    tgt.setBasedOn(Reference40_N.convertReference(src.getBasedOn()));
+    tgt.setBasedOn(Reference40_N.convertReference$2(src.getBasedOn()));
   }
   if (src.hasParent()) {
-    tgt.setParent(Reference40_N.convertReference(src.getParent()));
+    tgt.setParent(Reference40_N.convertReference$2(src.getParent()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertRiskAssessmentStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertRiskAssessmentStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasMethod()) {
-    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept(src.getMethod()));
+    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept$2(src.getMethod()));
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$2(src.getCode()));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$2(src.getSubject()));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$2(src.getEncounter()));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "occurrence", tgt, tgt.getExtension());
   if (src.hasCondition()) {
-    tgt.setCondition(Reference40_N.convertReference(src.getCondition()));
+    tgt.setCondition(Reference40_N.convertReference$2(src.getCondition()));
   }
   if (src.hasPerformer()) {
-    tgt.setPerformer(Reference40_N.convertReference(src.getPerformer()));
+    tgt.setPerformer(Reference40_N.convertReference$2(src.getPerformer()));
   }
   CodeableConcept40_N.convertReasonsToR4(src.getReasonList(), tgt.getReasonCode(), tgt.getReasonReference());
   for (let t of $J.iter(src.getBasisList())) {
-    tgt.addBasis(Reference40_N.convertReference(t));
+    tgt.addBasis(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getPredictionList())) {
-    tgt.addPrediction(convertRiskAssessmentPredictionComponent(t));
+    tgt.addPrediction(convertRiskAssessmentPredictionComponent$2(t));
   }
   if (src.hasMitigation()) {
-    tgt.setMitigationElement(String40_N.convertString(src.getMitigationElement()));
+    tgt.setMitigationElement(String40_N.convertString$2(src.getMitigationElement()));
   }
   for (let t of $J.iter(src.getNoteList())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$2(t));
   }
   return tgt;
 }
@@ -230,21 +230,21 @@ function convertRiskAssessmentPredictionComponent$1(src) {
   let tgt = $J.create('r6', 'RiskAssessment.prediction');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, VersionConvertorConstants.EXT_RISK_PREDICTION_PROBABILITY);
   if (src.hasOutcome()) {
-    tgt.setOutcome(CodeableConcept40_N.convertCodeableConcept(src.getOutcome()));
+    tgt.setOutcome(CodeableConcept40_N.convertCodeableConcept$1(src.getOutcome()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "probability", tgt, tgt.getExtension());
   if (src.hasExtension(VersionConvertorConstants.EXT_RISK_PREDICTION_PROBABILITY)) {
     tgt.setProbability($J.context('40_N').getVersionConvertor_40_N().convertType(src.getExtensionByUrl(VersionConvertorConstants.EXT_RISK_PREDICTION_PROBABILITY).getValue()));
   }
   if (src.hasQualitativeRisk()) {
-    tgt.setQualitativeRisk(CodeableConcept40_N.convertCodeableConcept(src.getQualitativeRisk()));
+    tgt.setQualitativeRisk(CodeableConcept40_N.convertCodeableConcept$1(src.getQualitativeRisk()));
   }
   if (src.hasRelativeRisk()) {
-    tgt.setRelativeRiskElement(Decimal40_N.convertDecimal(src.getRelativeRiskElement()));
+    tgt.setRelativeRiskElement(Decimal40_N.convertDecimal$1(src.getRelativeRiskElement()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "when", tgt, tgt.getExtension());
   if (src.hasRationale()) {
-    tgt.setRationaleElement(String40_N.convertString(src.getRationaleElement()));
+    tgt.setRationaleElement(String40_N.convertString$1(src.getRationaleElement()));
   }
   return tgt;
 }
@@ -256,7 +256,7 @@ function convertRiskAssessmentPredictionComponent$2(src) {
   let tgt = $J.create('r4', 'RiskAssessment.prediction');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasOutcome()) {
-    tgt.setOutcome(CodeableConcept40_N.convertCodeableConcept(src.getOutcome()));
+    tgt.setOutcome(CodeableConcept40_N.convertCodeableConcept$2(src.getOutcome()));
   }
   if (src.hasProbability()) {
     if ($J.isInstance(src.getProbability(), 'r6', 'Quantity')) {
@@ -266,14 +266,14 @@ function convertRiskAssessmentPredictionComponent$2(src) {
     }
   }
   if (src.hasQualitativeRisk()) {
-    tgt.setQualitativeRisk(CodeableConcept40_N.convertCodeableConcept(src.getQualitativeRisk()));
+    tgt.setQualitativeRisk(CodeableConcept40_N.convertCodeableConcept$2(src.getQualitativeRisk()));
   }
   if (src.hasRelativeRisk()) {
-    tgt.setRelativeRiskElement(Decimal40_N.convertDecimal(src.getRelativeRiskElement()));
+    tgt.setRelativeRiskElement(Decimal40_N.convertDecimal$2(src.getRelativeRiskElement()));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "when", tgt, tgt.getExtension());
   if (src.hasRationale()) {
-    tgt.setRationaleElement(String40_N.convertString(src.getRationaleElement()));
+    tgt.setRationaleElement(String40_N.convertString$2(src.getRationaleElement()));
   }
   return tgt;
 }
@@ -289,6 +289,12 @@ function convertRiskAssessmentPredictionComponent(...a) {
 }
 Object.assign(module.exports, {
   convertRiskAssessment,
+  convertRiskAssessment$1,
+  convertRiskAssessment$2,
   convertRiskAssessmentStatus,
-  convertRiskAssessmentPredictionComponent
+  convertRiskAssessmentStatus$1,
+  convertRiskAssessmentStatus$2,
+  convertRiskAssessmentPredictionComponent,
+  convertRiskAssessmentPredictionComponent$1,
+  convertRiskAssessmentPredictionComponent$2
 });

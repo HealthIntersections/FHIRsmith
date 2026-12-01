@@ -26,43 +26,43 @@ function convertNutritionOrder$1(src) {
   CrossVersionElements40_N.r4ElementsToExtensions(src, "NutritionOrder", tgt.getExtension(), "instantiatesCanonical", "instantiatesUri", "instantiates");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "basedOn", "groupIdentifier", "priority", "supportingInformation", "performer", "outsideFoodAllowed");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertNutritionOrderStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertNutritionOrderStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasIntent()) {
-    tgt.setIntentElement(CrossVersionElements40_N.toR6Code(src.getIntentElement(), convertNutritiionOrderIntent(src.getIntentElement()), src.fhirType(), "intent"));
+    tgt.setIntentElement(CrossVersionElements40_N.toR6Code(src.getIntentElement(), convertNutritiionOrderIntent$1(src.getIntentElement()), src.fhirType(), "intent"));
   }
   if (src.hasPatient()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getPatient()));
+    tgt.setSubject(Reference40_N.convertReference$1(src.getPatient()));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$1(src.getEncounter()));
   }
   if (src.hasDateTime()) {
-    tgt.setDateTimeElement(DateTime40_N.convertDateTime(src.getDateTimeElement()));
+    tgt.setDateTimeElement(DateTime40_N.convertDateTime$1(src.getDateTimeElement()));
   }
   if (src.hasOrderer()) {
-    tgt.setRequester(Reference40_N.convertReference(src.getOrderer()));
+    tgt.setRequester(Reference40_N.convertReference$1(src.getOrderer()));
   }
   for (let t of $J.iter(src.getAllergyIntolerance())) {
-    tgt.addAllergyIntolerance(Reference40_N.convertReference(t));
+    tgt.addAllergyIntolerance(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getFoodPreferenceModifier())) {
-    tgt.addFoodPreferenceModifier(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addFoodPreferenceModifier(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   for (let t of $J.iter(src.getExcludeFoodModifier())) {
-    tgt.addExcludeFoodModifier(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addExcludeFoodModifier(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasOralDiet()) {
-    tgt.setOralDiet(convertNutritionOrderOralDietComponent(src.getOralDiet()));
+    tgt.setOralDiet(convertNutritionOrderOralDietComponent$1(src.getOralDiet()));
   }
   for (let t of $J.iter(src.getSupplement())) {
-    tgt.addSupplement(convertNutritionOrderSupplementComponent(t));
+    tgt.addSupplement(convertNutritionOrderSupplementComponent$1(t));
   }
   if (src.hasEnteralFormula()) {
-    tgt.setEnteralFormula(convertNutritionOrderEnteralFormulaComponent(src.getEnteralFormula()));
+    tgt.setEnteralFormula(convertNutritionOrderEnteralFormulaComponent$1(src.getEnteralFormula()));
   }
   if (src.hasEnteralFormula() && (src.getEnteralFormula().hasAdditiveType() || src.getEnteralFormula().hasAdditiveProductName())) {
     let a = tgt.addAdditive();
@@ -70,12 +70,12 @@ function convertNutritionOrder$1(src) {
       a.setModularType(CodeableConcept40_N.convertCodeableConceptToCodeableReference(src.getEnteralFormula().getAdditiveType()));
     }
     if (src.getEnteralFormula().hasAdditiveProductName()) {
-      a.setProductNameElement(String40_N.convertString(src.getEnteralFormula().getAdditiveProductNameElement()));
+      a.setProductNameElement(String40_N.convertString$1(src.getEnteralFormula().getAdditiveProductNameElement()));
     }
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "additive");
   for (let t of $J.iter(src.getNote())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$1(t));
   }
   return tgt;
 }
@@ -89,43 +89,43 @@ function convertNutritionOrder$2(src) {
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "NutritionOrder", "instantiatesCanonical", "instantiatesUri", "instantiates");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "basedOn", "groupIdentifier", "priority", "supportingInformation", "performer", "outsideFoodAllowed");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertNutritionOrderStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertNutritionOrderStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasIntent()) {
-    tgt.setIntentElement(CrossVersionElements40_N.toR4Code(src.getIntentElement(), convertNutritiionOrderIntent(src.getIntentElement()), src.fhirType(), "intent"));
+    tgt.setIntentElement(CrossVersionElements40_N.toR4Code(src.getIntentElement(), convertNutritiionOrderIntent$2(src.getIntentElement()), src.fhirType(), "intent"));
   }
   if (src.hasSubject()) {
-    tgt.setPatient(Reference40_N.convertReference(src.getSubject()));
+    tgt.setPatient(Reference40_N.convertReference$2(src.getSubject()));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$2(src.getEncounter()));
   }
   if (src.hasDateTime()) {
-    tgt.setDateTimeElement(DateTime40_N.convertDateTime(src.getDateTimeElement()));
+    tgt.setDateTimeElement(DateTime40_N.convertDateTime$2(src.getDateTimeElement()));
   }
   if (src.hasRequester()) {
-    tgt.setOrderer(Reference40_N.convertReference(src.getRequester()));
+    tgt.setOrderer(Reference40_N.convertReference$2(src.getRequester()));
   }
   for (let t of $J.iter(src.getAllergyIntoleranceList())) {
-    tgt.addAllergyIntolerance(Reference40_N.convertReference(t));
+    tgt.addAllergyIntolerance(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getFoodPreferenceModifierList())) {
-    tgt.addFoodPreferenceModifier(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addFoodPreferenceModifier(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   for (let t of $J.iter(src.getExcludeFoodModifierList())) {
-    tgt.addExcludeFoodModifier(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addExcludeFoodModifier(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasOralDiet()) {
-    tgt.setOralDiet(convertNutritionOrderOralDietComponent(src.getOralDiet()));
+    tgt.setOralDiet(convertNutritionOrderOralDietComponent$2(src.getOralDiet()));
   }
   for (let t of $J.iter(src.getSupplementList())) {
-    tgt.addSupplement(convertNutritionOrderSupplementComponent(t));
+    tgt.addSupplement(convertNutritionOrderSupplementComponent$2(t));
   }
   if (src.hasEnteralFormula()) {
-    tgt.setEnteralFormula(convertNutritionOrderEnteralFormulaComponent(src.getEnteralFormula()));
+    tgt.setEnteralFormula(convertNutritionOrderEnteralFormulaComponent$2(src.getEnteralFormula()));
   }
   let first = true;
   for (let t of $J.iter(src.getAdditiveList())) {
@@ -134,7 +134,7 @@ function convertNutritionOrder$2(src) {
         tgt.getEnteralFormula().setAdditiveType(CodeableConcept40_N.convertCodeableReferenceToCodeableConcept(t.getModularType()));
       }
       if (t.hasProductName()) {
-        tgt.getEnteralFormula().setAdditiveProductNameElement(String40_N.convertString(t.getProductNameElement()));
+        tgt.getEnteralFormula().setAdditiveProductNameElement(String40_N.convertString$2(t.getProductNameElement()));
       }
     } else {
       tgt.addExtension(CrossVersionDatatype40_N.convertToExtension(CrossVersionElements40_N.url("NutritionOrder", "6.0", "additive"), t));
@@ -142,7 +142,7 @@ function convertNutritionOrder$2(src) {
     first = false;
   }
   for (let t of $J.iter(src.getNoteList())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$2(t));
   }
   return tgt;
 }
@@ -351,20 +351,20 @@ function convertNutritionOrderOralDietComponent$1(src) {
   CrossVersionElements40_N.r4ElementsToExtensions(src, "NutritionOrder.oralDiet", tgt.getExtension(), "fluidConsistencyType");
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "NutritionOrder.oralDiet", "6.0", "caloricDensity");
   for (let t of $J.iter(src.getType())) {
-    tgt.addType(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addType(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   for (let t of $J.iter(src.getSchedule())) {
-    tgt.getSchedule().addTiming(Timing40_N.convertTiming(t));
+    tgt.getSchedule().addTiming(Timing40_N.convertTiming$2(t));
   }
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt.getSchedule(), "NutritionOrder.oralDiet.schedule", "5.0", "asNeeded", "asNeededFor");
   for (let t of $J.iter(src.getNutrient())) {
-    tgt.addNutrient(convertNutritionOrderOralDietNutrientComponent(t));
+    tgt.addNutrient(convertNutritionOrderOralDietNutrientComponent$1(t));
   }
   for (let t of $J.iter(src.getTexture())) {
-    tgt.addTexture(convertNutritionOrderOralDietTextureComponent(t));
+    tgt.addTexture(convertNutritionOrderOralDietTextureComponent$1(t));
   }
   if (src.hasInstruction()) {
-    tgt.setInstructionElement(String40_N.convertString(src.getInstructionElement()));
+    tgt.setInstructionElement(String40_N.convertString$1(src.getInstructionElement()));
   }
   return tgt;
 }
@@ -378,22 +378,22 @@ function convertNutritionOrderOralDietComponent$2(src) {
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "NutritionOrder.oralDiet", "fluidConsistencyType");
   CrossVersionElements40_N.elementsToExtensionsForPath(src, "NutritionOrder.oralDiet", tgt.getExtension(), "6.0", "caloricDensity");
   for (let t of $J.iter(src.getTypeList())) {
-    tgt.addType(CodeableConcept40_N.convertCodeableConcept(t));
-  }
-  for (let t of $J.iter(src.getSchedule().getTimingList())) {
-    tgt.addSchedule(Timing40_N.convertTiming(t));
+    tgt.addType(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasSchedule()) {
+    for (let t of $J.iter(src.getSchedule().getTimingList())) {
+      tgt.addSchedule(Timing40_N.convertTiming$1(t));
+    }
     CrossVersionElements40_N.elementsToExtensionsForPath(src.getSchedule(), "NutritionOrder.oralDiet.schedule", tgt.getExtension(), "5.0", "asNeeded", "asNeededFor");
   }
   for (let t of $J.iter(src.getNutrientList())) {
-    tgt.addNutrient(convertNutritionOrderOralDietNutrientComponent(t));
+    tgt.addNutrient(convertNutritionOrderOralDietNutrientComponent$2(t));
   }
   for (let t of $J.iter(src.getTextureList())) {
-    tgt.addTexture(convertNutritionOrderOralDietTextureComponent(t));
+    tgt.addTexture(convertNutritionOrderOralDietTextureComponent$2(t));
   }
   if (src.hasInstruction()) {
-    tgt.setInstructionElement(String40_N.convertString(src.getInstructionElement()));
+    tgt.setInstructionElement(String40_N.convertString$2(src.getInstructionElement()));
   }
   return tgt;
 }
@@ -414,10 +414,10 @@ function convertNutritionOrderOralDietNutrientComponent$1(src) {
   let tgt = $J.create('r6', 'NutritionOrder.oralDiet.nutrient');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasModifier()) {
-    tgt.setModifier(CodeableConcept40_N.convertCodeableConcept(src.getModifier()));
+    tgt.setModifier(CodeableConcept40_N.convertCodeableConcept$1(src.getModifier()));
   }
   if (src.hasAmount()) {
-    tgt.setAmount(SimpleQuantity40_N.convertSimpleQuantity(src.getAmount()));
+    tgt.setAmount(SimpleQuantity40_N.convertSimpleQuantity$1(src.getAmount()));
   }
   return tgt;
 }
@@ -429,10 +429,10 @@ function convertNutritionOrderOralDietNutrientComponent$2(src) {
   let tgt = $J.create('r4', 'NutritionOrder.oralDiet.nutrient');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasModifier()) {
-    tgt.setModifier(CodeableConcept40_N.convertCodeableConcept(src.getModifier()));
+    tgt.setModifier(CodeableConcept40_N.convertCodeableConcept$2(src.getModifier()));
   }
   if (src.hasAmount()) {
-    tgt.setAmount(SimpleQuantity40_N.convertSimpleQuantity(src.getAmount()));
+    tgt.setAmount(SimpleQuantity40_N.convertSimpleQuantity$2(src.getAmount()));
   }
   return tgt;
 }
@@ -453,10 +453,10 @@ function convertNutritionOrderOralDietTextureComponent$1(src) {
   let tgt = $J.create('r6', 'NutritionOrder.oralDiet.texture');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasModifier()) {
-    tgt.setModifier(CodeableConcept40_N.convertCodeableConcept(src.getModifier()));
+    tgt.setModifier(CodeableConcept40_N.convertCodeableConcept$1(src.getModifier()));
   }
   if (src.hasFoodType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getFoodType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getFoodType()));
   }
   return tgt;
 }
@@ -468,10 +468,10 @@ function convertNutritionOrderOralDietTextureComponent$2(src) {
   let tgt = $J.create('r4', 'NutritionOrder.oralDiet.texture');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasModifier()) {
-    tgt.setModifier(CodeableConcept40_N.convertCodeableConcept(src.getModifier()));
+    tgt.setModifier(CodeableConcept40_N.convertCodeableConcept$2(src.getModifier()));
   }
   if (src.hasType()) {
-    tgt.setFoodType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setFoodType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   return tgt;
 }
@@ -496,17 +496,17 @@ function convertNutritionOrderSupplementComponent$1(src) {
     tgt.setType(CodeableConcept40_N.convertCodeableConceptToCodeableReference(src.getType()));
   }
   if (src.hasProductName()) {
-    tgt.setProductNameElement(String40_N.convertString(src.getProductNameElement()));
+    tgt.setProductNameElement(String40_N.convertString$1(src.getProductNameElement()));
   }
   for (let t of $J.iter(src.getSchedule())) {
-    tgt.getSchedule().addTiming(Timing40_N.convertTiming(t));
+    tgt.getSchedule().addTiming(Timing40_N.convertTiming$2(t));
   }
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt.getSchedule(), "NutritionOrder.supplement.schedule", "5.0", "asNeeded", "asNeededFor");
   if (src.hasQuantity()) {
-    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity(src.getQuantity()));
+    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity$1(src.getQuantity()));
   }
   if (src.hasInstruction()) {
-    tgt.setInstructionElement(String40_N.convertString(src.getInstructionElement()));
+    tgt.setInstructionElement(String40_N.convertString$1(src.getInstructionElement()));
   }
   return tgt;
 }
@@ -522,19 +522,19 @@ function convertNutritionOrderSupplementComponent$2(src) {
     tgt.setType(CodeableConcept40_N.convertCodeableReferenceToCodeableConcept(src.getType()));
   }
   if (src.hasProductName()) {
-    tgt.setProductNameElement(String40_N.convertString(src.getProductNameElement()));
-  }
-  for (let t of $J.iter(src.getSchedule().getTimingList())) {
-    tgt.addSchedule(Timing40_N.convertTiming(t));
+    tgt.setProductNameElement(String40_N.convertString$2(src.getProductNameElement()));
   }
   if (src.hasSchedule()) {
+    for (let t of $J.iter(src.getSchedule().getTimingList())) {
+      tgt.addSchedule(Timing40_N.convertTiming$1(t));
+    }
     CrossVersionElements40_N.elementsToExtensionsForPath(src.getSchedule(), "NutritionOrder.supplement.schedule", tgt.getExtension(), "5.0", "asNeeded", "asNeededFor");
   }
   if (src.hasQuantity()) {
-    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity(src.getQuantity()));
+    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity$2(src.getQuantity()));
   }
   if (src.hasInstruction()) {
-    tgt.setInstructionElement(String40_N.convertString(src.getInstructionElement()));
+    tgt.setInstructionElement(String40_N.convertString$2(src.getInstructionElement()));
   }
   return tgt;
 }
@@ -560,20 +560,20 @@ function convertNutritionOrderEnteralFormulaComponent$1(src) {
   }
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "NutritionOrder.enteralFormula", "6.0", "type");
   if (src.hasBaseFormulaProductName()) {
-    tgt.setProductNameElement(String40_N.convertString(src.getBaseFormulaProductNameElement()));
+    tgt.setProductNameElement(String40_N.convertString$1(src.getBaseFormulaProductNameElement()));
   }
   if (src.hasCaloricDensity()) {
-    tgt.setCaloricDensity(SimpleQuantity40_N.convertSimpleQuantity(src.getCaloricDensity()));
+    tgt.setCaloricDensity(SimpleQuantity40_N.convertSimpleQuantity$1(src.getCaloricDensity()));
   }
   if (src.hasRouteofAdministration()) {
-    tgt.addRouteOfAdministration(CodeableConcept40_N.convertCodeableConcept(src.getRouteofAdministration()));
+    tgt.addRouteOfAdministration(CodeableConcept40_N.convertCodeableConcept$1(src.getRouteofAdministration()));
   }
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "NutritionOrder.enteralFormula", "5.0", "routeOfAdministration");
   for (let t of $J.iter(src.getAdministration())) {
-    tgt.addAdministration(convertNutritionOrderEnteralFormulaAdministrationComponent(t));
+    tgt.addAdministration(convertNutritionOrderEnteralFormulaAdministrationComponent$1(t));
   }
   if (src.hasMaxVolumeToDeliver()) {
-    tgt.setMaxVolumeToAdminister(SimpleQuantity40_N.convertSimpleQuantity(src.getMaxVolumeToDeliver()));
+    tgt.setMaxVolumeToAdminister(SimpleQuantity40_N.convertSimpleQuantity$1(src.getMaxVolumeToDeliver()));
   }
   if (src.hasAdministrationInstruction()) {
     tgt.setAdministrationInstructionElement(String40_N.convertStringToMarkdown(src.getAdministrationInstructionElement()));
@@ -596,26 +596,26 @@ function convertNutritionOrderEnteralFormulaComponent$2(src) {
     }
   }
   if (src.hasProductName()) {
-    tgt.setBaseFormulaProductNameElement(String40_N.convertString(src.getProductNameElement()));
+    tgt.setBaseFormulaProductNameElement(String40_N.convertString$2(src.getProductNameElement()));
   }
   if (src.hasCaloricDensity()) {
-    tgt.setCaloricDensity(SimpleQuantity40_N.convertSimpleQuantity(src.getCaloricDensity()));
+    tgt.setCaloricDensity(SimpleQuantity40_N.convertSimpleQuantity$2(src.getCaloricDensity()));
   }
   for (let t of $J.iter(src.getRouteOfAdministrationList())) {
     if (!tgt.hasRouteofAdministration()) {
-      tgt.setRouteofAdministration(CodeableConcept40_N.convertCodeableConcept(t));
+      tgt.setRouteofAdministration(CodeableConcept40_N.convertCodeableConcept$2(t));
     } else {
-      tgt.addExtension(CrossVersionElements40_N.url("NutritionOrder.enteralFormula", "5.0", "routeOfAdministration"), CodeableConcept40_N.convertCodeableConcept(t));
+      tgt.addExtension(CrossVersionElements40_N.url("NutritionOrder.enteralFormula", "5.0", "routeOfAdministration"), CodeableConcept40_N.convertCodeableConcept$2(t));
     }
   }
   for (let t of $J.iter(src.getAdministrationList())) {
-    tgt.addAdministration(convertNutritionOrderEnteralFormulaAdministrationComponent(t));
+    tgt.addAdministration(convertNutritionOrderEnteralFormulaAdministrationComponent$2(t));
   }
   if (src.hasMaxVolumeToAdminister()) {
-    tgt.setMaxVolumeToDeliver(SimpleQuantity40_N.convertSimpleQuantity(src.getMaxVolumeToAdminister()));
+    tgt.setMaxVolumeToDeliver(SimpleQuantity40_N.convertSimpleQuantity$2(src.getMaxVolumeToAdminister()));
   }
   if (src.hasAdministrationInstruction()) {
-    tgt.setAdministrationInstructionElement(String40_N.convertString(src.getAdministrationInstructionElement()));
+    tgt.setAdministrationInstructionElement(String40_N.convertString$2(src.getAdministrationInstructionElement()));
   }
   return tgt;
 }
@@ -636,11 +636,11 @@ function convertNutritionOrderEnteralFormulaAdministrationComponent$1(src) {
   let tgt = $J.create('r6', 'NutritionOrder.enteralFormula.administration');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("NutritionOrder.enteralFormula.administration.schedule", "5.0", ["timing", "asNeeded", "asNeededFor"]));
   if (src.hasSchedule()) {
-    tgt.getSchedule().addTiming(Timing40_N.convertTiming(src.getSchedule()));
+    tgt.getSchedule().addTiming(Timing40_N.convertTiming$2(src.getSchedule()));
   }
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt.getSchedule(), "NutritionOrder.enteralFormula.administration.schedule", "5.0", "timing", "asNeeded", "asNeededFor");
   if (src.hasQuantity()) {
-    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity(src.getQuantity()));
+    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity$1(src.getQuantity()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "rate", tgt, tgt.getExtension());
   return tgt;
@@ -655,15 +655,15 @@ function convertNutritionOrderEnteralFormulaAdministrationComponent$2(src) {
   if (src.hasSchedule()) {
     for (let t of $J.iter(src.getSchedule().getTimingList())) {
       if (!tgt.hasSchedule()) {
-        tgt.setSchedule(Timing40_N.convertTiming(t));
+        tgt.setSchedule(Timing40_N.convertTiming$1(t));
       } else {
-        tgt.addExtension(CrossVersionElements40_N.url("NutritionOrder.enteralFormula.administration.schedule", "5.0", "timing"), Timing40_N.convertTiming(t));
+        tgt.addExtension(CrossVersionElements40_N.url("NutritionOrder.enteralFormula.administration.schedule", "5.0", "timing"), Timing40_N.convertTiming$1(t));
       }
     }
     CrossVersionElements40_N.elementsToExtensionsForPath(src.getSchedule(), "NutritionOrder.enteralFormula.administration.schedule", tgt.getExtension(), "5.0", "asNeeded", "asNeededFor");
   }
   if (src.hasQuantity()) {
-    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity(src.getQuantity()));
+    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity$2(src.getQuantity()));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "rate", tgt, tgt.getExtension());
   return tgt;
@@ -684,13 +684,31 @@ function isSimpleAdditive(t) {
 
 Object.assign(module.exports, {
   convertNutritionOrder,
+  convertNutritionOrder$1,
+  convertNutritionOrder$2,
   convertNutritionOrderStatus,
+  convertNutritionOrderStatus$1,
+  convertNutritionOrderStatus$2,
   convertNutritiionOrderIntent,
+  convertNutritiionOrderIntent$1,
+  convertNutritiionOrderIntent$2,
   convertNutritionOrderOralDietComponent,
+  convertNutritionOrderOralDietComponent$1,
+  convertNutritionOrderOralDietComponent$2,
   convertNutritionOrderOralDietNutrientComponent,
+  convertNutritionOrderOralDietNutrientComponent$1,
+  convertNutritionOrderOralDietNutrientComponent$2,
   convertNutritionOrderOralDietTextureComponent,
+  convertNutritionOrderOralDietTextureComponent$1,
+  convertNutritionOrderOralDietTextureComponent$2,
   convertNutritionOrderSupplementComponent,
+  convertNutritionOrderSupplementComponent$1,
+  convertNutritionOrderSupplementComponent$2,
   convertNutritionOrderEnteralFormulaComponent,
+  convertNutritionOrderEnteralFormulaComponent$1,
+  convertNutritionOrderEnteralFormulaComponent$2,
   convertNutritionOrderEnteralFormulaAdministrationComponent,
+  convertNutritionOrderEnteralFormulaAdministrationComponent$1,
+  convertNutritionOrderEnteralFormulaAdministrationComponent$2,
   isSimpleAdditive
 });

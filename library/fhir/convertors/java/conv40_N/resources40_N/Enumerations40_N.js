@@ -13,7 +13,7 @@ function copyEnumeration$1(src, tgt) {
     tgt.setId(src.getId());
   }
   for (let e of $J.iter(src.getExtension())) {
-    tgt.addExtension(Extension40_N.convertExtension(e));
+    tgt.addExtension(Extension40_N.convertExtension$1(e));
   }
 }
 
@@ -22,7 +22,7 @@ function copyEnumeration$2(src, tgt) {
     tgt.setId(src.getId());
   }
   for (let e of $J.iter(src.getExtensionList())) {
-    tgt.addExtension(Extension40_N.convertExtension(e));
+    tgt.addExtension(Extension40_N.convertExtension$2(e));
   }
 }
 
@@ -823,13 +823,29 @@ function convertAdministrativeGender(...a) {
 }
 Object.assign(module.exports, {
   copyEnumeration,
+  copyEnumeration$1,
+  copyEnumeration$2,
   convertBindingStrength,
+  convertBindingStrength$1,
+  convertBindingStrength$2,
   convertPublicationStatus,
+  convertPublicationStatus$1,
+  convertPublicationStatus$2,
   convertFHIRVersion,
+  convertFHIRVersion$1,
+  convertFHIRVersion$2,
   convertSearchParamType,
+  convertSearchParamType$1,
+  convertSearchParamType$2,
   convertNoteType,
+  convertNoteType$1,
+  convertNoteType$2,
   convertConceptMapRelationship,
   convertConceptMapEquivalence,
   convertDocumentReferenceStatus,
-  convertAdministrativeGender
+  convertDocumentReferenceStatus$1,
+  convertDocumentReferenceStatus$2,
+  convertAdministrativeGender,
+  convertAdministrativeGender$1,
+  convertAdministrativeGender$2
 });

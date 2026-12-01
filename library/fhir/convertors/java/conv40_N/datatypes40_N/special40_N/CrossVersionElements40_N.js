@@ -6,6 +6,7 @@
 
 const $J = require('../../../runtime');
 const CrossVersionDatatype40_N = require('./CrossVersionDatatype40_N');
+const Utilities40_N = require('../Utilities40_N');
 const VersionConvertorConstants = require('../../../VersionConvertorConstants');
 
 const R5_METADATA = ["approvalDate", "lastReviewDate", "effectivePeriod", "topic", "author", "editor", "reviewer", "endorser", "relatedArtifact", "copyrightLabel"];
@@ -346,7 +347,7 @@ function choiceToR6(src, srcExtensions, path, name, tgt, tgtExtensions) {
   let p = r4Child(src, name);
   if ((p != null) && p.hasValues()) {
     let v = $J.m(p.getValues(), "get", 0);
-    if (allows(tgt.getChildByName(name), v.fhirType()) && hasR6Type(v.fhirType())) {
+    if (allows$1(tgt.getChildByName(name), v.fhirType()) && hasR6Type(v.fhirType())) {
       tgt.setProperty(name + "[x]", $J.context('40_N').getVersionConvertor_40_N().convertType(v));
     } else {
       r4ElementsToExtensions(src, path, tgtExtensions, name);
@@ -362,7 +363,7 @@ function choiceToR4(src, srcExtensions, path, name, tgt, tgtExtensions) {
   if ((p != null) && p.hasValues()) {
     let v = $J.m(p.getValues(), "get", 0);
     let tp = r4Child(tgt, name);
-    if (((tp != null) && allows(tp.getTypeCode(), v.fhirType())) && CrossVersionDatatype40_N.isR4Type(v)) {
+    if (((tp != null) && allows$2(tp.getTypeCode(), v.fhirType())) && CrossVersionDatatype40_N.isR4Type(v)) {
       tgt.setProperty(name + "[x]", $J.context('40_N').getVersionConvertor_40_N().convertType(v));
     } else {
       elementsToExtensionsForPath(src, path, tgtExtensions, "5.0", name);
@@ -411,15 +412,10 @@ function copyCodeToR4(src, tgt, path, name) {
     tgt.setValueAsString(tgt.getExtensionByUrl(url4).getValue().primitiveValue());
     $J.m(tgt.getExtension(), "removeIf", (e) => $J.m(url4, "equals", e.getUrl()));
   } else if (src.getValue() != null) {
-    try {
+    if (Utilities40_N.canHoldR4(tgt, src.getValueAsString())) {
       tgt.setValueAsString(src.getValueAsString());
-    } catch ($e) {
-      if ($J.isException($e, ["IllegalArgumentException", "FHIRException"])) {
-        tgt.setValue(null);
-        tgt.addExtension(url6, $J.prim('r4', 'code', src.getValueAsString()));
-      } else {
-        throw $e;
-      }
+    } else {
+      tgt.addExtension(url6, $J.prim('r4', 'code', src.getValueAsString()));
     }
   }
 }
@@ -432,15 +428,10 @@ function copyCodeToR6(src, tgt, path, name) {
     tgt.setValueAsString(tgt.getExtensionByUrl(url6).getValue().primitiveValue());
     $J.m(tgt.getExtension(), "removeIf", (e) => $J.m(url6, "equals", e.getUrl()));
   } else if (src.getValue() != null) {
-    try {
+    if (Utilities40_N.canHoldR6(tgt, src.getValueAsString())) {
       tgt.setValueAsString(src.getValueAsString());
-    } catch ($e) {
-      if ($J.isException($e, ["IllegalArgumentException", "FHIRException"])) {
-        tgt.setValue(null);
-        tgt.addExtension(url4, $J.prim('r6', 'code', src.getValueAsString()));
-      } else {
-        throw $e;
-      }
+    } else {
+      tgt.addExtension(url4, $J.prim('r6', 'code', src.getValueAsString()));
     }
   }
 }
@@ -463,7 +454,7 @@ function restoreR4Code(tgt, url$) {
 }
 
 function allows$1(p, type) {
-  return (p != null) && allows(p.getTypeCode(), type);
+  return (p != null) && allows$2(p.getTypeCode(), type);
 }
 
 function allows$2(typeCode, type) {
@@ -532,6 +523,8 @@ Object.assign(module.exports, {
   r4ElementsToExtensions,
   extensionsToR4Elements,
   copySameElements,
+  copySameElements$1,
+  copySameElements$2,
   choiceToR6,
   choiceToR4,
   toR4Code,
@@ -542,6 +535,8 @@ Object.assign(module.exports, {
   keepR4Code,
   restoreR4Code,
   allows,
+  allows$1,
+  allows$2,
   isQuantityProfile,
   isQuantity,
   hasR6Type,

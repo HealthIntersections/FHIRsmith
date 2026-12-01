@@ -13,7 +13,7 @@ function convertAge$1(src) {
     return null;
   }
   let tgt = $J.create('r6', 'Age');
-  Quantity40_N.copyQuantity(src, tgt);
+  Quantity40_N.copyQuantity$1(src, tgt);
   return tgt;
 }
 
@@ -22,7 +22,7 @@ function convertAge$2(src) {
     return null;
   }
   let tgt = $J.create('r4', 'Age');
-  Quantity40_N.copyQuantity(src, tgt);
+  Quantity40_N.copyQuantity$2(src, tgt);
   return tgt;
 }
 
@@ -36,5 +36,7 @@ function convertAge(...a) {
   throw new $J.IllegalArgumentException('No overload of convertAge for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertAge
+  convertAge,
+  convertAge$1,
+  convertAge$2
 });

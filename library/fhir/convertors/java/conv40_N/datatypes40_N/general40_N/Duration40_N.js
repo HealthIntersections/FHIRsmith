@@ -13,7 +13,7 @@ function convertDuration$1(src) {
     return null;
   }
   let tgt = $J.create('r6', 'Duration');
-  Quantity40_N.copyQuantity(src, tgt);
+  Quantity40_N.copyQuantity$1(src, tgt);
   return tgt;
 }
 
@@ -22,7 +22,7 @@ function convertDuration$2(src) {
     return null;
   }
   let tgt = $J.create('r4', 'Duration');
-  Quantity40_N.copyQuantity(src, tgt);
+  Quantity40_N.copyQuantity$2(src, tgt);
   return tgt;
 }
 
@@ -36,5 +36,7 @@ function convertDuration(...a) {
   throw new $J.IllegalArgumentException('No overload of convertDuration for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertDuration
+  convertDuration,
+  convertDuration$1,
+  convertDuration$2
 });

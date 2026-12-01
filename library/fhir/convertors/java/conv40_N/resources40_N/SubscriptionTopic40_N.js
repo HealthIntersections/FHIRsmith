@@ -21,7 +21,7 @@ function convertSubscriptionTopic$1(src) {
   let tgt = $J.create('r6', 'SubscriptionTopic');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("SubscriptionTopic", "5.0", V5, CrossVersionElements40_N.urls("SubscriptionTopic", "6.0", V6)));
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", V5);
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", V6);
@@ -36,7 +36,7 @@ function convertSubscriptionTopic$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   tgt.getCode().getCodingFirstRep().setSystem("http://hl7.org/fhir/fhir-types").setCode("SubscriptionTopic");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", V5);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", V6);
@@ -55,5 +55,7 @@ function convertSubscriptionTopic(...a) {
 Object.assign(module.exports, {
   V5,
   V6,
-  convertSubscriptionTopic
+  convertSubscriptionTopic,
+  convertSubscriptionTopic$1,
+  convertSubscriptionTopic$2
 });

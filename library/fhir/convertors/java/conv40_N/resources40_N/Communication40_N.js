@@ -23,62 +23,62 @@ function convertCommunication$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   CrossVersionElements40_N.r4ElementsToExtensions(src, "Communication", tgt.getExtension(), "instantiatesCanonical", "instantiatesUri");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   for (let t of $J.iter(src.getBasedOn())) {
-    tgt.addBasedOn(Reference40_N.convertReference(t));
+    tgt.addBasedOn(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getPartOf())) {
-    tgt.addPartOf(Reference40_N.convertReference(t));
+    tgt.addPartOf(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getInResponseTo())) {
-    tgt.addInResponseTo(Reference40_N.convertReference(t));
+    tgt.addInResponseTo(Reference40_N.convertReference$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertCommunicationStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertCommunicationStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasStatusReason()) {
-    tgt.setStatusReason(CodeableConcept40_N.convertCodeableConcept(src.getStatusReason()));
+    tgt.setStatusReason(CodeableConcept40_N.convertCodeableConcept$1(src.getStatusReason()));
   }
   for (let t of $J.iter(src.getCategory())) {
-    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasPriority()) {
-    tgt.setPriorityElement(CrossVersionElements40_N.toR6Code(src.getPriorityElement(), convertCommunicationPriority(src.getPriorityElement()), src.fhirType(), "priority"));
+    tgt.setPriorityElement(CrossVersionElements40_N.toR6Code(src.getPriorityElement(), convertCommunicationPriority$1(src.getPriorityElement()), src.fhirType(), "priority"));
   }
   for (let t of $J.iter(src.getMedium())) {
-    tgt.addMedium(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addMedium(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$1(src.getSubject()));
   }
   if (src.hasTopic()) {
-    tgt.setTopic(CodeableConcept40_N.convertCodeableConcept(src.getTopic()));
+    tgt.setTopic(CodeableConcept40_N.convertCodeableConcept$1(src.getTopic()));
   }
   for (let t of $J.iter(src.getAbout())) {
-    tgt.addAbout(Reference40_N.convertReference(t));
+    tgt.addAbout(Reference40_N.convertReference$1(t));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$1(src.getEncounter()));
   }
   if (src.hasSent()) {
-    tgt.setSentElement(DateTime40_N.convertDateTime(src.getSentElement()));
+    tgt.setSentElement(DateTime40_N.convertDateTime$1(src.getSentElement()));
   }
   if (src.hasReceived()) {
-    tgt.setReceivedElement(DateTime40_N.convertDateTime(src.getReceivedElement()));
+    tgt.setReceivedElement(DateTime40_N.convertDateTime$1(src.getReceivedElement()));
   }
   for (let t of $J.iter(src.getRecipient())) {
-    tgt.addRecipient(Reference40_N.convertReference(t));
+    tgt.addRecipient(Reference40_N.convertReference$1(t));
   }
   if (src.hasSender()) {
-    tgt.setSender(Reference40_N.convertReference(src.getSender()));
+    tgt.setSender(Reference40_N.convertReference$1(src.getSender()));
   }
   CodeableConcept40_N.convertReasonsToR6(src.getReasonCode(), src.getReasonReference(), tgt.getReasonList());
   for (let t of $J.iter(src.getPayload())) {
-    tgt.addPayload(convertCommunicationPayloadComponent(t));
+    tgt.addPayload(convertCommunicationPayloadComponent$1(t));
   }
   for (let t of $J.iter(src.getNote())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$1(t));
   }
   return tgt;
 }
@@ -91,62 +91,62 @@ function convertCommunication$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("Communication", "4.0", ["instantiatesCanonical", "instantiatesUri"]));
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "Communication", "instantiatesCanonical", "instantiatesUri");
   for (let t of $J.iter(src.getIdentifierList())) {
-    $J.m(tgt.getIdentifier(), "add", Identifier40_N.convertIdentifier(t));
+    $J.m(tgt.getIdentifier(), "add", Identifier40_N.convertIdentifier$2(t));
   }
   for (let t of $J.iter(src.getBasedOnList())) {
-    tgt.addBasedOn(Reference40_N.convertReference(t));
+    tgt.addBasedOn(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getPartOfList())) {
-    tgt.addPartOf(Reference40_N.convertReference(t));
+    tgt.addPartOf(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getInResponseToList())) {
-    tgt.addInResponseTo(Reference40_N.convertReference(t));
+    tgt.addInResponseTo(Reference40_N.convertReference$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertCommunicationStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertCommunicationStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasStatusReason()) {
-    tgt.setStatusReason(CodeableConcept40_N.convertCodeableConcept(src.getStatusReason()));
+    tgt.setStatusReason(CodeableConcept40_N.convertCodeableConcept$2(src.getStatusReason()));
   }
   for (let t of $J.iter(src.getCategoryList())) {
-    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasPriority()) {
-    tgt.setPriorityElement(CrossVersionElements40_N.toR4Code(src.getPriorityElement(), convertCommunicationPriority(src.getPriorityElement()), src.fhirType(), "priority"));
+    tgt.setPriorityElement(CrossVersionElements40_N.toR4Code(src.getPriorityElement(), convertCommunicationPriority$2(src.getPriorityElement()), src.fhirType(), "priority"));
   }
   for (let t of $J.iter(src.getMediumList())) {
-    tgt.addMedium(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addMedium(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$2(src.getSubject()));
   }
   if (src.hasTopic()) {
-    tgt.setTopic(CodeableConcept40_N.convertCodeableConcept(src.getTopic()));
+    tgt.setTopic(CodeableConcept40_N.convertCodeableConcept$2(src.getTopic()));
   }
   for (let t of $J.iter(src.getAboutList())) {
-    tgt.addAbout(Reference40_N.convertReference(t));
+    tgt.addAbout(Reference40_N.convertReference$2(t));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$2(src.getEncounter()));
   }
   if (src.hasSent()) {
-    tgt.setSentElement(DateTime40_N.convertDateTime(src.getSentElement()));
+    tgt.setSentElement(DateTime40_N.convertDateTime$2(src.getSentElement()));
   }
   if (src.hasReceived()) {
-    tgt.setReceivedElement(DateTime40_N.convertDateTime(src.getReceivedElement()));
+    tgt.setReceivedElement(DateTime40_N.convertDateTime$2(src.getReceivedElement()));
   }
   for (let t of $J.iter(src.getRecipientList())) {
-    tgt.addRecipient(Reference40_N.convertReference(t));
+    tgt.addRecipient(Reference40_N.convertReference$2(t));
   }
   if (src.hasSender()) {
-    tgt.setSender(Reference40_N.convertReference(src.getSender()));
+    tgt.setSender(Reference40_N.convertReference$2(src.getSender()));
   }
   CodeableConcept40_N.convertReasonsToR4(src.getReasonList(), tgt.getReasonCode(), tgt.getReasonReference());
   for (let t of $J.iter(src.getPayloadList())) {
-    tgt.addPayload(convertCommunicationPayloadComponent(t));
+    tgt.addPayload(convertCommunicationPayloadComponent$2(t));
   }
   for (let t of $J.iter(src.getNoteList())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$2(t));
   }
   return tgt;
 }
@@ -334,7 +334,7 @@ function convertCommunicationPayloadComponent$1(src) {
       $J.m(tgtc.getExtension(), "removeIf", (e) => $J.m(PAYLOAD_CONCEPT_URL, "equals", e.getUrl()));
       tgt.setContent(tgtc);
     } else if ($J.isInstance(src.getContent(), 'r4', 'StringType')) {
-      tgt.setContent(String40_N.convertString(src.getContentStringType()));
+      tgt.setContent(String40_N.convertString$1(src.getContentStringType()));
     } else {
       CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "content", tgt, tgt.getExtension());
     }
@@ -353,7 +353,7 @@ function convertCommunicationPayloadComponent$2(src) {
       let tgts = $J.prim('r4', 'string');
       $J.context('40_N').getVersionConvertor_40_N().copyElement(src.getContent(), tgts);
       tgts.setValue(src.getContentCodeableConcept().getText());
-      tgts.addExtension(PAYLOAD_CONCEPT_URL, CodeableConcept40_N.convertCodeableConcept(src.getContentCodeableConcept()));
+      tgts.addExtension(PAYLOAD_CONCEPT_URL, CodeableConcept40_N.convertCodeableConcept$2(src.getContentCodeableConcept()));
       tgt.setContent(tgts);
     } else {
       CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "content", tgt, tgt.getExtension());
@@ -374,7 +374,15 @@ function convertCommunicationPayloadComponent(...a) {
 Object.assign(module.exports, {
   PAYLOAD_CONCEPT_URL,
   convertCommunication,
+  convertCommunication$1,
+  convertCommunication$2,
   convertCommunicationStatus,
+  convertCommunicationStatus$1,
+  convertCommunicationStatus$2,
   convertCommunicationPriority,
-  convertCommunicationPayloadComponent
+  convertCommunicationPriority$1,
+  convertCommunicationPriority$2,
+  convertCommunicationPayloadComponent,
+  convertCommunicationPayloadComponent$1,
+  convertCommunicationPayloadComponent$2
 });

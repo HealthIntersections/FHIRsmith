@@ -9,11 +9,11 @@ const Quantity40_N = require('./Quantity40_N');
 
 
 function convertMoneyQuantity$1(src) {
-  return Quantity40_N.convertQuantity(src);
+  return Quantity40_N.convertQuantity$1(src);
 }
 
 function convertMoneyQuantity$2(src) {
-  return Quantity40_N.convertQuantity(src);
+  return Quantity40_N.convertQuantity$2(src);
 }
 
 function convertMoneyQuantity(...a) {
@@ -26,5 +26,7 @@ function convertMoneyQuantity(...a) {
   throw new $J.IllegalArgumentException('No overload of convertMoneyQuantity for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertMoneyQuantity
+  convertMoneyQuantity,
+  convertMoneyQuantity$1,
+  convertMoneyQuantity$2
 });

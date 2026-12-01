@@ -66,7 +66,7 @@ function convertNotAvailable$1(src) {
     tgt.setDescriptionElement($J.cast($J.context('40_N').getVersionConvertor_40_N().convertType(v), 'r6', 'StringType'));
   }
   for (let v of $J.iter(src.getChildByName("during").getValues())) {
-    tgt.setDuring(Period40_N.convertPeriod($J.cast(v, 'r4', 'Period')));
+    tgt.setDuring(Period40_N.convertPeriod$1($J.cast(v, 'r4', 'Period')));
   }
   return tgt;
 }
@@ -77,7 +77,7 @@ function convertNotAvailable$2(src, tgt) {
     tgt.setProperty("description", $J.context('40_N').getVersionConvertor_40_N().convertType(src.getDescriptionElement()));
   }
   if (src.hasDuring()) {
-    tgt.setProperty("during", Period40_N.convertPeriod(src.getDuring()));
+    tgt.setProperty("during", Period40_N.convertPeriod$2(src.getDuring()));
   }
 }
 
@@ -92,5 +92,9 @@ function convertNotAvailable(...a) {
 }
 Object.assign(module.exports, {
   convertAvailableTime,
-  convertNotAvailable
+  convertAvailableTime$1,
+  convertAvailableTime$2,
+  convertNotAvailable,
+  convertNotAvailable$1,
+  convertNotAvailable$2
 });

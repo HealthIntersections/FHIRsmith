@@ -19,22 +19,22 @@ function convertMeta$1(src) {
   let tgt = $J.create('r6', 'Meta');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasVersionId()) {
-    tgt.setVersionIdElement(Id40_N.convertId(src.getVersionIdElement()));
+    tgt.setVersionIdElement(Id40_N.convertId$1(src.getVersionIdElement()));
   }
   if (src.hasLastUpdated()) {
-    tgt.setLastUpdatedElement(Instant40_N.convertInstant(src.getLastUpdatedElement()));
+    tgt.setLastUpdatedElement(Instant40_N.convertInstant$1(src.getLastUpdatedElement()));
   }
   if (src.hasSource()) {
-    tgt.setSourceElement(Uri40_N.convertUri(src.getSourceElement()));
+    tgt.setSourceElement(Uri40_N.convertUri$1(src.getSourceElement()));
   }
   for (let t of $J.iter(src.getProfile())) {
-    $J.m(tgt.getProfile(), "add", Canonical40_N.convertCanonical(t));
+    $J.m(tgt.getProfile(), "add", Canonical40_N.convertCanonical$1(t));
   }
   for (let t of $J.iter(src.getSecurity())) {
-    tgt.addSecurity(Coding40_N.convertCoding(t));
+    tgt.addSecurity(Coding40_N.convertCoding$1(t));
   }
   for (let t of $J.iter(src.getTag())) {
-    tgt.addTag(Coding40_N.convertCoding(t));
+    tgt.addTag(Coding40_N.convertCoding$1(t));
   }
   return tgt;
 }
@@ -46,22 +46,22 @@ function convertMeta$2(src) {
   let tgt = $J.create('r4', 'Meta');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasVersionId()) {
-    tgt.setVersionIdElement(Id40_N.convertId(src.getVersionIdElement()));
+    tgt.setVersionIdElement(Id40_N.convertId$2(src.getVersionIdElement()));
   }
   if (src.hasLastUpdated()) {
-    tgt.setLastUpdatedElement(Instant40_N.convertInstant(src.getLastUpdatedElement()));
+    tgt.setLastUpdatedElement(Instant40_N.convertInstant$2(src.getLastUpdatedElement()));
   }
   if (src.hasSource()) {
-    tgt.setSourceElement(Uri40_N.convertUri(src.getSourceElement()));
+    tgt.setSourceElement(Uri40_N.convertUri$2(src.getSourceElement()));
   }
   for (let t of $J.iter(src.getProfileList())) {
-    $J.m(tgt.getProfile(), "add", Canonical40_N.convertCanonical(t));
+    $J.m(tgt.getProfile(), "add", Canonical40_N.convertCanonical$2(t));
   }
   for (let t of $J.iter(src.getSecurityList())) {
-    tgt.addSecurity(Coding40_N.convertCoding(t));
+    tgt.addSecurity(Coding40_N.convertCoding$2(t));
   }
   for (let t of $J.iter(src.getTagList())) {
-    tgt.addTag(Coding40_N.convertCoding(t));
+    tgt.addTag(Coding40_N.convertCoding$2(t));
   }
   return tgt;
 }
@@ -76,5 +76,7 @@ function convertMeta(...a) {
   throw new $J.IllegalArgumentException('No overload of convertMeta for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertMeta
+  convertMeta,
+  convertMeta$1,
+  convertMeta$2
 });

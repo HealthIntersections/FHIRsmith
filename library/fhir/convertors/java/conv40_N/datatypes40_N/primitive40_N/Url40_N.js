@@ -72,6 +72,12 @@ function convertUrlToUri(...a) {
 }
 Object.assign(module.exports, {
   convertUrl,
+  convertUrl$1,
+  convertUrl$2,
   convertUriToUrl,
-  convertUrlToUri
+  convertUriToUrl$1,
+  convertUriToUrl$2,
+  convertUrlToUri,
+  convertUrlToUri$1,
+  convertUrlToUri$2
 });

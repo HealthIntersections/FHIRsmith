@@ -22,43 +22,43 @@ function convertGuidanceResponse$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("GuidanceResponse", "5.0", [], CrossVersionElements40_N.urls("GuidanceResponse", "6.0", ["topic", "location", "inputParameters", "indicator"])));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "topic", "location", "inputParameters", "indicator");
   if (src.hasRequestIdentifier()) {
-    tgt.setRequestIdentifier(Identifier40_N.convertIdentifier(src.getRequestIdentifier()));
+    tgt.setRequestIdentifier(Identifier40_N.convertIdentifier$1(src.getRequestIdentifier()));
   }
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "module", tgt, tgt.getExtension());
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertGuidanceResponseStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertGuidanceResponseStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$1(src.getSubject()));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$1(src.getEncounter()));
   }
   if (src.hasOccurrenceDateTime()) {
-    tgt.setOccurrenceDateTimeElement(DateTime40_N.convertDateTime(src.getOccurrenceDateTimeElement()));
+    tgt.setOccurrenceDateTimeElement(DateTime40_N.convertDateTime$1(src.getOccurrenceDateTimeElement()));
   }
   if (src.hasPerformer()) {
-    tgt.setPerformer(Reference40_N.convertReference(src.getPerformer()));
+    tgt.setPerformer(Reference40_N.convertReference$1(src.getPerformer()));
   }
   CodeableConcept40_N.convertReasonsToR6(src.getReasonCode(), src.getReasonReference(), tgt.getReasonList());
   for (let t of $J.iter(src.getNote())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$1(t));
   }
   for (let t of $J.iter(src.getEvaluationMessage())) {
-    tgt.addEvaluationMessage(Reference40_N.convertReference(t));
+    tgt.addEvaluationMessage(Reference40_N.convertReference$1(t));
   }
   if (src.hasOutputParameters()) {
-    tgt.setOutputParameters(Reference40_N.convertReference(src.getOutputParameters()));
+    tgt.setOutputParameters(Reference40_N.convertReference$1(src.getOutputParameters()));
   }
   if (src.hasResult()) {
-    tgt.addResult(Reference40_N.convertReference(src.getResult()));
+    tgt.addResult(Reference40_N.convertReference$1(src.getResult()));
   }
   CrossVersionElements40_N.extraValuesToR6(src.getExtension(), tgt, "result", tgt.getExtension());
   for (let t of $J.iter(src.getDataRequirement())) {
-    tgt.addDataRequirement(DataRequirement40_N.convertDataRequirement(t));
+    tgt.addDataRequirement(DataRequirement40_N.convertDataRequirement$1(t));
   }
   return tgt;
 }
@@ -71,43 +71,43 @@ function convertGuidanceResponse$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "topic", "location", "inputParameters", "indicator");
   if (src.hasRequestIdentifier()) {
-    tgt.setRequestIdentifier(Identifier40_N.convertIdentifier(src.getRequestIdentifier()));
+    tgt.setRequestIdentifier(Identifier40_N.convertIdentifier$2(src.getRequestIdentifier()));
   }
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "module", tgt, tgt.getExtension());
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertGuidanceResponseStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertGuidanceResponseStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$2(src.getSubject()));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$2(src.getEncounter()));
   }
   if (src.hasOccurrenceDateTime()) {
-    tgt.setOccurrenceDateTimeElement(DateTime40_N.convertDateTime(src.getOccurrenceDateTimeElement()));
+    tgt.setOccurrenceDateTimeElement(DateTime40_N.convertDateTime$2(src.getOccurrenceDateTimeElement()));
   }
   if (src.hasPerformer()) {
-    tgt.setPerformer(Reference40_N.convertReference(src.getPerformer()));
+    tgt.setPerformer(Reference40_N.convertReference$2(src.getPerformer()));
   }
   CodeableConcept40_N.convertReasonsToR4(src.getReasonList(), tgt.getReasonCode(), tgt.getReasonReference());
   for (let t of $J.iter(src.getNoteList())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$2(t));
   }
   for (let t of $J.iter(src.getEvaluationMessageList())) {
-    tgt.addEvaluationMessage(Reference40_N.convertReference(t));
+    tgt.addEvaluationMessage(Reference40_N.convertReference$2(t));
   }
   if (src.hasOutputParameters()) {
-    tgt.setOutputParameters(Reference40_N.convertReference(src.getOutputParameters()));
+    tgt.setOutputParameters(Reference40_N.convertReference$2(src.getOutputParameters()));
   }
   if (src.hasResult()) {
-    tgt.setResult(Reference40_N.convertReference(src.getResultFirstRep()));
+    tgt.setResult(Reference40_N.convertReference$2(src.getResultFirstRep()));
   }
   CrossVersionElements40_N.extraValuesToR4(src, "result", tgt.getExtension());
   for (let t of $J.iter(src.getDataRequirementList())) {
-    tgt.addDataRequirement(DataRequirement40_N.convertDataRequirement(t));
+    tgt.addDataRequirement(DataRequirement40_N.convertDataRequirement$2(t));
   }
   return tgt;
 }
@@ -204,5 +204,9 @@ function convertGuidanceResponseStatus(...a) {
 }
 Object.assign(module.exports, {
   convertGuidanceResponse,
-  convertGuidanceResponseStatus
+  convertGuidanceResponse$1,
+  convertGuidanceResponse$2,
+  convertGuidanceResponseStatus,
+  convertGuidanceResponseStatus$1,
+  convertGuidanceResponseStatus$2
 });

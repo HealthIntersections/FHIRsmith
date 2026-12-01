@@ -22,21 +22,21 @@ function convertBodyStructure$1(src) {
   let tgt = $J.create('r6', 'BodyStructure');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("BodyStructure", "5.0", ["includedStructure", "excludedStructure"]));
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasActive()) {
-    tgt.setActiveElement(Boolean40_N.convertBoolean(src.getActiveElement()));
+    tgt.setActiveElement(Boolean40_N.convertBoolean$1(src.getActiveElement()));
   }
   if ((src.hasLocation() || src.hasLocationQualifier()) || src.hasMorphology()) {
     let is = tgt.addIncludedStructure();
     if (src.hasLocation()) {
-      is.setStructure(CodeableConcept40_N.convertCodeableConcept(src.getLocation()));
+      is.setStructure(CodeableConcept40_N.convertCodeableConcept$1(src.getLocation()));
     }
     for (let t of $J.iter(src.getLocationQualifier())) {
-      is.addQualifier(CodeableConcept40_N.convertCodeableConcept(t));
+      is.addQualifier(CodeableConcept40_N.convertCodeableConcept$1(t));
     }
     if (src.hasMorphology()) {
-      is.addMorphology(CodeableConcept40_N.convertCodeableConcept(src.getMorphology()));
+      is.addMorphology(CodeableConcept40_N.convertCodeableConcept$1(src.getMorphology()));
     }
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "includedStructure", "excludedStructure");
@@ -44,10 +44,10 @@ function convertBodyStructure$1(src) {
     tgt.setDescriptionElement(String40_N.convertStringToMarkdown(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getImage())) {
-    tgt.addImage(Attachment40_N.convertAttachment(t));
+    tgt.addImage(Attachment40_N.convertAttachment$1(t));
   }
   if (src.hasPatient()) {
-    tgt.setPatient(Reference40_N.convertReference(src.getPatient()));
+    tgt.setPatient(Reference40_N.convertReference$1(src.getPatient()));
   }
   return tgt;
 }
@@ -59,22 +59,22 @@ function convertBodyStructure$2(src) {
   let tgt = $J.create('r4', 'BodyStructure');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasActive()) {
-    tgt.setActiveElement(Boolean40_N.convertBoolean(src.getActiveElement()));
+    tgt.setActiveElement(Boolean40_N.convertBoolean$2(src.getActiveElement()));
   }
   let first = true;
   for (let t of $J.iter(src.getIncludedStructureList())) {
     if (first && isSimpleIncludedStructure(t)) {
       if (t.hasStructure()) {
-        tgt.setLocation(CodeableConcept40_N.convertCodeableConcept(t.getStructure()));
+        tgt.setLocation(CodeableConcept40_N.convertCodeableConcept$2(t.getStructure()));
       }
       for (let q of $J.iter(t.getQualifierList())) {
-        tgt.addLocationQualifier(CodeableConcept40_N.convertCodeableConcept(q));
+        tgt.addLocationQualifier(CodeableConcept40_N.convertCodeableConcept$2(q));
       }
       if (t.hasMorphology()) {
-        tgt.setMorphology(CodeableConcept40_N.convertCodeableConcept(t.getMorphologyFirstRep()));
+        tgt.setMorphology(CodeableConcept40_N.convertCodeableConcept$2(t.getMorphologyFirstRep()));
       }
     } else {
       tgt.addExtension(CrossVersionDatatype40_N.convertToExtension(CrossVersionElements40_N.url("BodyStructure", "5.0", "includedStructure"), t));
@@ -83,13 +83,13 @@ function convertBodyStructure$2(src) {
   }
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "excludedStructure");
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$2(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getImageList())) {
-    tgt.addImage(Attachment40_N.convertAttachment(t));
+    tgt.addImage(Attachment40_N.convertAttachment$2(t));
   }
   if (src.hasPatient()) {
-    tgt.setPatient(Reference40_N.convertReference(src.getPatient()));
+    tgt.setPatient(Reference40_N.convertReference$2(src.getPatient()));
   }
   return tgt;
 }
@@ -109,5 +109,7 @@ function isSimpleIncludedStructure(t) {
 
 Object.assign(module.exports, {
   convertBodyStructure,
+  convertBodyStructure$1,
+  convertBodyStructure$2,
   isSimpleIncludedStructure
 });

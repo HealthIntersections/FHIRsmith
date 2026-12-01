@@ -18,19 +18,19 @@ function convertMarketingStatus$1(src) {
   let tgt = $J.create('r6', 'MarketingStatus');
   BackboneElement40_N.copyBackboneElement(src, tgt);
   if (src.hasCountry()) {
-    tgt.setCountry(CodeableConcept40_N.convertCodeableConcept(src.getCountry()));
+    tgt.setCountry(CodeableConcept40_N.convertCodeableConcept$1(src.getCountry()));
   }
   if (src.hasJurisdiction()) {
-    tgt.setJurisdiction(CodeableConcept40_N.convertCodeableConcept(src.getJurisdiction()));
+    tgt.setJurisdiction(CodeableConcept40_N.convertCodeableConcept$1(src.getJurisdiction()));
   }
   if (src.hasStatus()) {
-    tgt.setStatus(CodeableConcept40_N.convertCodeableConcept(src.getStatus()));
+    tgt.setStatus(CodeableConcept40_N.convertCodeableConcept$1(src.getStatus()));
   }
   if (src.hasDateRange()) {
-    tgt.setDateRange(Period40_N.convertPeriod(src.getDateRange()));
+    tgt.setDateRange(Period40_N.convertPeriod$1(src.getDateRange()));
   }
   if (src.hasRestoreDate()) {
-    tgt.setRestoreDateElement(DateTime40_N.convertDateTime(src.getRestoreDateElement()));
+    tgt.setRestoreDateElement(DateTime40_N.convertDateTime$1(src.getRestoreDateElement()));
   }
   return tgt;
 }
@@ -42,19 +42,19 @@ function convertMarketingStatus$2(src) {
   let tgt = $J.create('r4', 'MarketingStatus');
   BackboneElement40_N.copyBackboneElement(src, tgt);
   if (src.hasCountry()) {
-    tgt.setCountry(CodeableConcept40_N.convertCodeableConcept(src.getCountry()));
+    tgt.setCountry(CodeableConcept40_N.convertCodeableConcept$2(src.getCountry()));
   }
   if (src.hasJurisdiction()) {
-    tgt.setJurisdiction(CodeableConcept40_N.convertCodeableConcept(src.getJurisdiction()));
+    tgt.setJurisdiction(CodeableConcept40_N.convertCodeableConcept$2(src.getJurisdiction()));
   }
   if (src.hasStatus()) {
-    tgt.setStatus(CodeableConcept40_N.convertCodeableConcept(src.getStatus()));
+    tgt.setStatus(CodeableConcept40_N.convertCodeableConcept$2(src.getStatus()));
   }
   if (src.hasDateRange()) {
-    tgt.setDateRange(Period40_N.convertPeriod(src.getDateRange()));
+    tgt.setDateRange(Period40_N.convertPeriod$2(src.getDateRange()));
   }
   if (src.hasRestoreDate()) {
-    tgt.setRestoreDateElement(DateTime40_N.convertDateTime(src.getRestoreDateElement()));
+    tgt.setRestoreDateElement(DateTime40_N.convertDateTime$2(src.getRestoreDateElement()));
   }
   return tgt;
 }
@@ -69,5 +69,7 @@ function convertMarketingStatus(...a) {
   throw new $J.IllegalArgumentException('No overload of convertMarketingStatus for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertMarketingStatus
+  convertMarketingStatus,
+  convertMarketingStatus$1,
+  convertMarketingStatus$2
 });

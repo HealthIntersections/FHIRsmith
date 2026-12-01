@@ -27,10 +27,10 @@ function convertEndpoint$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "description", "environmentType");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "availability");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertEndpointStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertEndpointStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasExtension(CrossVersionElements40_N.url("Endpoint", "5.0", "connectionType"))) {
     CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "connectionType");
@@ -38,33 +38,33 @@ function convertEndpoint$1(src) {
     tgt.addConnectionType(Coding40_N.convertCodingToCodeableConcept(src.getConnectionType()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   if (src.hasManagingOrganization()) {
-    tgt.setManagingOrganization(Reference40_N.convertReference(src.getManagingOrganization()));
+    tgt.setManagingOrganization(Reference40_N.convertReference$1(src.getManagingOrganization()));
   }
   for (let t of $J.iter(src.getContact())) {
-    tgt.addContact(ContactPoint40_N.convertContactPoint(t));
+    tgt.addContact(ContactPoint40_N.convertContactPoint$1(t));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getPeriod()));
   }
   if (((src.hasPayloadType() || src.hasPayloadMimeType()) || src.hasExtension(CrossVersionElements40_N.url("Endpoint.payload", "6.0", "profileCanonical"))) || src.hasExtension(CrossVersionElements40_N.url("Endpoint.payload", "6.0", "profileUri"))) {
     let p = tgt.addPayload();
     for (let t of $J.iter(src.getPayloadType())) {
-      p.addType(CodeableConcept40_N.convertCodeableConcept(t));
+      p.addType(CodeableConcept40_N.convertCodeableConcept$1(t));
     }
     for (let t of $J.iter(src.getPayloadMimeType())) {
-      $J.m(p.getMimeTypeList(), "add", Code40_N.convertCode(t));
+      $J.m(p.getMimeTypeList(), "add", Code40_N.convertCode$1(t));
     }
     CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), p, "Endpoint.payload", "6.0", "profileCanonical", "profileUri");
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "payload");
   if (src.hasAddress()) {
-    tgt.setAddressElement(Url40_N.convertUrl(src.getAddressElement()));
+    tgt.setAddressElement(Url40_N.convertUrl$1(src.getAddressElement()));
   }
   for (let t of $J.iter(src.getHeader())) {
-    $J.m(tgt.getHeaderList(), "add", String40_N.convertString(t));
+    $J.m(tgt.getHeaderList(), "add", String40_N.convertString$1(t));
   }
   return tgt;
 }
@@ -78,40 +78,40 @@ function convertEndpoint$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "description", "environmentType");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "availability");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertEndpointStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertEndpointStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasConnectionType()) {
     let ct = src.getConnectionTypeFirstRep();
     if (ct.hasCoding()) {
-      tgt.setConnectionType(Coding40_N.convertCoding(ct.getCodingFirstRep()));
+      tgt.setConnectionType(Coding40_N.convertCoding$2(ct.getCodingFirstRep()));
     }
     if ((((($J.m(src.getConnectionTypeList(), "size") > 1) || ($J.m(ct.getCodingList(), "size") !== 1)) || ct.hasText()) || ct.hasId()) || ct.hasExtension()) {
       CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "connectionType");
     }
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasManagingOrganization()) {
-    tgt.setManagingOrganization(Reference40_N.convertReference(src.getManagingOrganization()));
+    tgt.setManagingOrganization(Reference40_N.convertReference$2(src.getManagingOrganization()));
   }
   for (let t of $J.iter(src.getContactList())) {
-    tgt.addContact(ContactPoint40_N.convertContactPoint(t));
+    tgt.addContact(ContactPoint40_N.convertContactPoint$2(t));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getPeriod()));
   }
   let first = ((!$J.m(src.getPayloadList(), "isEmpty") && !$J.m(src.getPayloadList(), "get", 0).hasId()) && !$J.m(src.getPayloadList(), "get", 0).hasExtension()) && !$J.m(src.getPayloadList(), "get", 0).hasModifierExtension();
   for (let t of $J.iter(src.getPayloadList())) {
     if (first) {
       for (let c of $J.iter(t.getTypeList())) {
-        tgt.addPayloadType(CodeableConcept40_N.convertCodeableConcept(c));
+        tgt.addPayloadType(CodeableConcept40_N.convertCodeableConcept$2(c));
       }
       for (let c of $J.iter(t.getMimeTypeList())) {
-        $J.m(tgt.getPayloadMimeType(), "add", Code40_N.convertCode(c));
+        $J.m(tgt.getPayloadMimeType(), "add", Code40_N.convertCode$2(c));
       }
       CrossVersionElements40_N.elementsToExtensionsForPath(t, "Endpoint.payload", tgt.getExtension(), "6.0", "profileCanonical", "profileUri");
       first = false;
@@ -120,10 +120,10 @@ function convertEndpoint$2(src) {
     }
   }
   if (src.hasAddress()) {
-    tgt.setAddressElement(Url40_N.convertUrl(src.getAddressElement()));
+    tgt.setAddressElement(Url40_N.convertUrl$2(src.getAddressElement()));
   }
   for (let t of $J.iter(src.getHeaderList())) {
-    $J.m(tgt.getHeader(), "add", String40_N.convertString(t));
+    $J.m(tgt.getHeader(), "add", String40_N.convertString$2(t));
   }
   return tgt;
 }
@@ -214,5 +214,9 @@ function convertEndpointStatus(...a) {
 }
 Object.assign(module.exports, {
   convertEndpoint,
-  convertEndpointStatus
+  convertEndpoint$1,
+  convertEndpoint$2,
+  convertEndpointStatus,
+  convertEndpointStatus$1,
+  convertEndpointStatus$2
 });

@@ -21,25 +21,25 @@ function convertAppointmentResponse$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("AppointmentResponse", "5.0", ["occurrenceDate", "proposedNewTime", "recurrenceId", "recurring"], CrossVersionElements40_N.urls("AppointmentResponse", "6.0", [])));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "occurrenceDate", "proposedNewTime", "recurrenceId", "recurring");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasAppointment()) {
-    tgt.setAppointment(Reference40_N.convertReference(src.getAppointment()));
+    tgt.setAppointment(Reference40_N.convertReference$1(src.getAppointment()));
   }
   if (src.hasStart()) {
-    tgt.setStartElement(Instant40_N.convertInstant(src.getStartElement()));
+    tgt.setStartElement(Instant40_N.convertInstant$1(src.getStartElement()));
   }
   if (src.hasEnd()) {
-    tgt.setEndElement(Instant40_N.convertInstant(src.getEndElement()));
+    tgt.setEndElement(Instant40_N.convertInstant$1(src.getEndElement()));
   }
   for (let t of $J.iter(src.getParticipantType())) {
-    tgt.addParticipantType(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addParticipantType(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasActor()) {
-    tgt.setActor(Reference40_N.convertReference(src.getActor()));
+    tgt.setActor(Reference40_N.convertReference$1(src.getActor()));
   }
   if (src.hasParticipantStatus()) {
-    tgt.setParticipantStatusElement(CrossVersionElements40_N.toR6Code(src.getParticipantStatusElement(), convertParticipantStatus(src.getParticipantStatusElement()), src.fhirType(), "participantStatus"));
+    tgt.setParticipantStatusElement(CrossVersionElements40_N.toR6Code(src.getParticipantStatusElement(), convertParticipantStatus$1(src.getParticipantStatusElement()), src.fhirType(), "participantStatus"));
   }
   if (src.hasComment()) {
     tgt.setCommentElement(String40_N.convertStringToMarkdown(src.getCommentElement()));
@@ -55,28 +55,28 @@ function convertAppointmentResponse$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "occurrenceDate", "proposedNewTime", "recurrenceId", "recurring");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasAppointment()) {
-    tgt.setAppointment(Reference40_N.convertReference(src.getAppointment()));
+    tgt.setAppointment(Reference40_N.convertReference$2(src.getAppointment()));
   }
   if (src.hasStart()) {
-    tgt.setStartElement(Instant40_N.convertInstant(src.getStartElement()));
+    tgt.setStartElement(Instant40_N.convertInstant$2(src.getStartElement()));
   }
   if (src.hasEnd()) {
-    tgt.setEndElement(Instant40_N.convertInstant(src.getEndElement()));
+    tgt.setEndElement(Instant40_N.convertInstant$2(src.getEndElement()));
   }
   for (let t of $J.iter(src.getParticipantTypeList())) {
-    tgt.addParticipantType(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addParticipantType(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasActor()) {
-    tgt.setActor(Reference40_N.convertReference(src.getActor()));
+    tgt.setActor(Reference40_N.convertReference$2(src.getActor()));
   }
   if (src.hasParticipantStatus()) {
-    tgt.setParticipantStatusElement(CrossVersionElements40_N.toR4Code(src.getParticipantStatusElement(), convertParticipantStatus(src.getParticipantStatusElement()), src.fhirType(), "participantStatus"));
+    tgt.setParticipantStatusElement(CrossVersionElements40_N.toR4Code(src.getParticipantStatusElement(), convertParticipantStatus$2(src.getParticipantStatusElement()), src.fhirType(), "participantStatus"));
   }
   if (src.hasComment()) {
-    tgt.setCommentElement(String40_N.convertString(src.getCommentElement()));
+    tgt.setCommentElement(String40_N.convertString$2(src.getCommentElement()));
   }
   return tgt;
 }
@@ -161,5 +161,9 @@ function convertParticipantStatus(...a) {
 }
 Object.assign(module.exports, {
   convertAppointmentResponse,
-  convertParticipantStatus
+  convertAppointmentResponse$1,
+  convertAppointmentResponse$2,
+  convertParticipantStatus,
+  convertParticipantStatus$1,
+  convertParticipantStatus$2
 });

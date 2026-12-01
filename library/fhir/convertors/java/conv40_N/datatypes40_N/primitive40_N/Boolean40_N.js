@@ -29,5 +29,7 @@ function convertBoolean(...a) {
   throw new $J.IllegalArgumentException('No overload of convertBoolean for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertBoolean
+  convertBoolean,
+  convertBoolean$1,
+  convertBoolean$2
 });

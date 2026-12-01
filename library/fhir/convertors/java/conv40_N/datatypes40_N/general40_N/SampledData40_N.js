@@ -24,26 +24,26 @@ function convertSampledData$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt, CrossVersionElements40_N.urls("SampledData", "5.0", ["interval", "intervalUnit", "codeMap", "offsets"], CrossVersionElements40_N.urls("SampledData", "6.0", [])));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "interval", "intervalUnit", "codeMap", "offsets");
   if (src.hasOrigin()) {
-    tgt.setOrigin(SimpleQuantity40_N.convertSimpleQuantity(src.getOrigin()));
+    tgt.setOrigin(SimpleQuantity40_N.convertSimpleQuantity$1(src.getOrigin()));
   }
   if (src.hasPeriod()) {
-    tgt.setIntervalElement(Decimal40_N.convertDecimal(src.getPeriodElement()));
+    tgt.setIntervalElement(Decimal40_N.convertDecimal$1(src.getPeriodElement()));
     tgt.setIntervalUnit("ms");
   }
   if (src.hasFactor()) {
-    tgt.setFactorElement(Decimal40_N.convertDecimal(src.getFactorElement()));
+    tgt.setFactorElement(Decimal40_N.convertDecimal$1(src.getFactorElement()));
   }
   if (src.hasLowerLimit()) {
-    tgt.setLowerLimitElement(Decimal40_N.convertDecimal(src.getLowerLimitElement()));
+    tgt.setLowerLimitElement(Decimal40_N.convertDecimal$1(src.getLowerLimitElement()));
   }
   if (src.hasUpperLimit()) {
-    tgt.setUpperLimitElement(Decimal40_N.convertDecimal(src.getUpperLimitElement()));
+    tgt.setUpperLimitElement(Decimal40_N.convertDecimal$1(src.getUpperLimitElement()));
   }
   if (src.hasDimensions()) {
-    tgt.setDimensionsElement(PositiveInt40_N.convertPositiveInt(src.getDimensionsElement()));
+    tgt.setDimensionsElement(PositiveInt40_N.convertPositiveInt$1(src.getDimensionsElement()));
   }
   if (src.hasData()) {
-    tgt.setDataElement(String40_N.convertString(src.getDataElement()));
+    tgt.setDataElement(String40_N.convertString$1(src.getDataElement()));
   }
   return tgt;
 }
@@ -59,25 +59,25 @@ function convertSampledData$2(src) {
     CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "interval", "intervalUnit");
   }
   if (src.hasOrigin()) {
-    tgt.setOrigin(SimpleQuantity40_N.convertSimpleQuantity(src.getOrigin()));
+    tgt.setOrigin(SimpleQuantity40_N.convertSimpleQuantity$2(src.getOrigin()));
   }
   if (src.hasInterval() && isMilliseconds(src)) {
-    tgt.setPeriodElement(Decimal40_N.convertDecimal(src.getIntervalElement()));
+    tgt.setPeriodElement(Decimal40_N.convertDecimal$2(src.getIntervalElement()));
   }
   if (src.hasFactor()) {
-    tgt.setFactorElement(Decimal40_N.convertDecimal(src.getFactorElement()));
+    tgt.setFactorElement(Decimal40_N.convertDecimal$2(src.getFactorElement()));
   }
   if (src.hasLowerLimit()) {
-    tgt.setLowerLimitElement(Decimal40_N.convertDecimal(src.getLowerLimitElement()));
+    tgt.setLowerLimitElement(Decimal40_N.convertDecimal$2(src.getLowerLimitElement()));
   }
   if (src.hasUpperLimit()) {
-    tgt.setUpperLimitElement(Decimal40_N.convertDecimal(src.getUpperLimitElement()));
+    tgt.setUpperLimitElement(Decimal40_N.convertDecimal$2(src.getUpperLimitElement()));
   }
   if (src.hasDimensions()) {
-    tgt.setDimensionsElement(PositiveInt40_N.convertPositiveInt(src.getDimensionsElement()));
+    tgt.setDimensionsElement(PositiveInt40_N.convertPositiveInt$2(src.getDimensionsElement()));
   }
   if (src.hasData()) {
-    tgt.setDataElement(String40_N.convertString(src.getDataElement()));
+    tgt.setDataElement(String40_N.convertString$2(src.getDataElement()));
   }
   return tgt;
 }
@@ -93,5 +93,7 @@ function convertSampledData(...a) {
 }
 Object.assign(module.exports, {
   isMilliseconds,
-  convertSampledData
+  convertSampledData,
+  convertSampledData$1,
+  convertSampledData$2
 });

@@ -24,56 +24,56 @@ function convertMedicationAdministration$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("MedicationAdministration", "5.0", ["basedOn", "recorded", "isSubPotent", "subPotentReason"], CrossVersionElements40_N.urls("MedicationAdministration", "6.0", [], CrossVersionElements40_N.url("MedicationAdministration", "5.0", "category"), CrossVersionElements40_N.url("MedicationAdministration", "6.0", "occurrence"), CrossVersionElements40_N.url("MedicationAdministration", "5.0", "device"))));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "basedOn", "recorded", "isSubPotent", "subPotentReason");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   for (let t of $J.iter(src.getPartOf())) {
-    tgt.addPartOf(Reference40_N.convertReference(t));
+    tgt.addPartOf(Reference40_N.convertReference$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertMedicationAdministrationStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertMedicationAdministrationStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   for (let t of $J.iter(src.getStatusReason())) {
-    tgt.addStatusReason(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addStatusReason(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasCategory()) {
-    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept(src.getCategory()));
+    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept$1(src.getCategory()));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "category");
   if (src.hasMedication()) {
     tgt.setMedication(CodeableConcept40_N.convertChoiceToCodeableReference(src.getMedication()));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$1(src.getSubject()));
   }
   if (src.hasContext()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getContext()));
+    tgt.setEncounter(Reference40_N.convertReference$1(src.getContext()));
   }
   for (let t of $J.iter(src.getSupportingInformation())) {
-    tgt.addSupportingInformation(Reference40_N.convertReference(t));
+    tgt.addSupportingInformation(Reference40_N.convertReference$1(t));
   }
   if (src.hasEffective()) {
     tgt.setOccurrence($J.context('40_N').getVersionConvertor_40_N().convertType(src.getEffective()));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "occurrence");
   for (let t of $J.iter(src.getPerformer())) {
-    tgt.addPerformer(convertMedicationAdministrationPerformerComponent(t));
+    tgt.addPerformer(convertMedicationAdministrationPerformerComponent$1(t));
   }
   CodeableConcept40_N.convertReasonsToR6(src.getReasonCode(), src.getReasonReference(), tgt.getReasonList());
   if (src.hasRequest()) {
-    tgt.setRequest(Reference40_N.convertReference(src.getRequest()));
+    tgt.setRequest(Reference40_N.convertReference$1(src.getRequest()));
   }
   for (let t of $J.iter(src.getDevice())) {
     tgt.addDevice(Reference40_N.convertReferenceToCodeableReference(t));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "device");
   for (let t of $J.iter(src.getNote())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$1(t));
   }
   if (src.hasDosage()) {
-    tgt.setDosage(convertMedicationAdministrationDosageComponent(src.getDosage()));
+    tgt.setDosage(convertMedicationAdministrationDosageComponent$1(src.getDosage()));
   }
   for (let t of $J.iter(src.getEventHistory())) {
-    tgt.addEventHistory(Reference40_N.convertReference(t));
+    tgt.addEventHistory(Reference40_N.convertReference$1(t));
   }
   return tgt;
 }
@@ -87,35 +87,35 @@ function convertMedicationAdministration$2(src) {
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "MedicationAdministration", "instantiates");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "basedOn", "recorded", "isSubPotent", "subPotentReason");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   for (let t of $J.iter(src.getPartOfList())) {
-    tgt.addPartOf(Reference40_N.convertReference(t));
+    tgt.addPartOf(Reference40_N.convertReference$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertMedicationAdministrationStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertMedicationAdministrationStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   for (let t of $J.iter(src.getStatusReasonList())) {
-    tgt.addStatusReason(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addStatusReason(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   for (let t of $J.iter(src.getCategoryList())) {
     if (!tgt.hasCategory()) {
-      tgt.setCategory(CodeableConcept40_N.convertCodeableConcept(t));
+      tgt.setCategory(CodeableConcept40_N.convertCodeableConcept$2(t));
     } else {
-      tgt.addExtension(CrossVersionElements40_N.url("MedicationAdministration", "5.0", "category"), CodeableConcept40_N.convertCodeableConcept(t));
+      tgt.addExtension(CrossVersionElements40_N.url("MedicationAdministration", "5.0", "category"), CodeableConcept40_N.convertCodeableConcept$2(t));
     }
   }
   if (src.hasMedication()) {
     tgt.setMedication(CodeableConcept40_N.convertCodeableReferenceToChoice(src.getMedication()));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$2(src.getSubject()));
   }
   if (src.hasEncounter()) {
-    tgt.setContext(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setContext(Reference40_N.convertReference$2(src.getEncounter()));
   }
   for (let t of $J.iter(src.getSupportingInformationList())) {
-    tgt.addSupportingInformation(Reference40_N.convertReference(t));
+    tgt.addSupportingInformation(Reference40_N.convertReference$2(t));
   }
   if (src.hasOccurrenceDateTimeType() || src.hasOccurrencePeriod()) {
     tgt.setEffective($J.context('40_N').getVersionConvertor_40_N().convertType(src.getOccurrence()));
@@ -123,27 +123,27 @@ function convertMedicationAdministration$2(src) {
     tgt.addExtension(CrossVersionElements40_N.url("MedicationAdministration", "6.0", "occurrence"), $J.context('40_N').getVersionConvertor_40_N().convertType(src.getOccurrence()));
   }
   for (let t of $J.iter(src.getPerformerList())) {
-    tgt.addPerformer(convertMedicationAdministrationPerformerComponent(t));
+    tgt.addPerformer(convertMedicationAdministrationPerformerComponent$2(t));
   }
   CodeableConcept40_N.convertReasonsToR4(src.getReasonList(), tgt.getReasonCode(), tgt.getReasonReference());
   if (src.hasRequest()) {
-    tgt.setRequest(Reference40_N.convertReference(src.getRequest()));
+    tgt.setRequest(Reference40_N.convertReference$2(src.getRequest()));
   }
   for (let t of $J.iter(src.getDeviceList())) {
     if (((t.hasReference() && !t.hasConcept()) && !t.hasId()) && !t.hasExtension()) {
-      tgt.addDevice(Reference40_N.convertReference(t.getReference()));
+      tgt.addDevice(Reference40_N.convertReference$2(t.getReference()));
     } else {
       tgt.addExtension(CrossVersionDatatype40_N.convertToExtension(CrossVersionElements40_N.url("MedicationAdministration", "5.0", "device"), t));
     }
   }
   for (let t of $J.iter(src.getNoteList())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$2(t));
   }
   if (src.hasDosage()) {
-    tgt.setDosage(convertMedicationAdministrationDosageComponent(src.getDosage()));
+    tgt.setDosage(convertMedicationAdministrationDosageComponent$2(src.getDosage()));
   }
   for (let t of $J.iter(src.getEventHistoryList())) {
-    tgt.addEventHistory(Reference40_N.convertReference(t));
+    tgt.addEventHistory(Reference40_N.convertReference$2(t));
   }
   return tgt;
 }
@@ -252,7 +252,7 @@ function convertMedicationAdministrationPerformerComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.url("MedicationAdministration.performer", "5.0", "actor"));
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "MedicationAdministration.performer", "5.0", "actor");
   if (src.hasFunction()) {
-    tgt.setFunction(CodeableConcept40_N.convertCodeableConcept(src.getFunction()));
+    tgt.setFunction(CodeableConcept40_N.convertCodeableConcept$1(src.getFunction()));
   }
   if (src.hasActor() && !tgt.hasActor()) {
     tgt.setActor(Reference40_N.convertReferenceToCodeableReference(src.getActor()));
@@ -267,11 +267,11 @@ function convertMedicationAdministrationPerformerComponent$2(src) {
   let tgt = $J.create('r4', 'MedicationAdministration.performer');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasFunction()) {
-    tgt.setFunction(CodeableConcept40_N.convertCodeableConcept(src.getFunction()));
+    tgt.setFunction(CodeableConcept40_N.convertCodeableConcept$2(src.getFunction()));
   }
   if (src.hasActor()) {
     if (src.getActor().hasReference()) {
-      tgt.setActor(Reference40_N.convertReference(src.getActor().getReference()));
+      tgt.setActor(Reference40_N.convertReference$2(src.getActor().getReference()));
     }
     if ((src.getActor().hasConcept() || src.getActor().hasId()) || src.getActor().hasExtension()) {
       tgt.addExtension(CrossVersionDatatype40_N.convertToExtension(CrossVersionElements40_N.url("MedicationAdministration.performer", "5.0", "actor"), src.getActor()));
@@ -296,19 +296,19 @@ function convertMedicationAdministrationDosageComponent$1(src) {
   let tgt = $J.create('r6', 'MedicationAdministration.dosage');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasText()) {
-    tgt.setTextElement(String40_N.convertString(src.getTextElement()));
+    tgt.setTextElement(String40_N.convertString$1(src.getTextElement()));
   }
   if (src.hasSite()) {
-    tgt.setSite(CodeableConcept40_N.convertCodeableConcept(src.getSite()));
+    tgt.setSite(CodeableConcept40_N.convertCodeableConcept$1(src.getSite()));
   }
   if (src.hasRoute()) {
-    tgt.setRoute(CodeableConcept40_N.convertCodeableConcept(src.getRoute()));
+    tgt.setRoute(CodeableConcept40_N.convertCodeableConcept$1(src.getRoute()));
   }
   if (src.hasMethod()) {
-    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept(src.getMethod()));
+    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept$1(src.getMethod()));
   }
   if (src.hasDose()) {
-    tgt.setDose(SimpleQuantity40_N.convertSimpleQuantity(src.getDose()));
+    tgt.setDose(SimpleQuantity40_N.convertSimpleQuantity$1(src.getDose()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "rate", tgt, tgt.getExtension());
   return tgt;
@@ -321,19 +321,19 @@ function convertMedicationAdministrationDosageComponent$2(src) {
   let tgt = $J.create('r4', 'MedicationAdministration.dosage');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasText()) {
-    tgt.setTextElement(String40_N.convertString(src.getTextElement()));
+    tgt.setTextElement(String40_N.convertString$2(src.getTextElement()));
   }
   if (src.hasSite()) {
-    tgt.setSite(CodeableConcept40_N.convertCodeableConcept(src.getSite()));
+    tgt.setSite(CodeableConcept40_N.convertCodeableConcept$2(src.getSite()));
   }
   if (src.hasRoute()) {
-    tgt.setRoute(CodeableConcept40_N.convertCodeableConcept(src.getRoute()));
+    tgt.setRoute(CodeableConcept40_N.convertCodeableConcept$2(src.getRoute()));
   }
   if (src.hasMethod()) {
-    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept(src.getMethod()));
+    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept$2(src.getMethod()));
   }
   if (src.hasDose()) {
-    tgt.setDose(SimpleQuantity40_N.convertSimpleQuantity(src.getDose()));
+    tgt.setDose(SimpleQuantity40_N.convertSimpleQuantity$2(src.getDose()));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "rate", tgt, tgt.getExtension());
   return tgt;
@@ -350,7 +350,15 @@ function convertMedicationAdministrationDosageComponent(...a) {
 }
 Object.assign(module.exports, {
   convertMedicationAdministration,
+  convertMedicationAdministration$1,
+  convertMedicationAdministration$2,
   convertMedicationAdministrationStatus,
+  convertMedicationAdministrationStatus$1,
+  convertMedicationAdministrationStatus$2,
   convertMedicationAdministrationPerformerComponent,
-  convertMedicationAdministrationDosageComponent
+  convertMedicationAdministrationPerformerComponent$1,
+  convertMedicationAdministrationPerformerComponent$2,
+  convertMedicationAdministrationDosageComponent,
+  convertMedicationAdministrationDosageComponent$1,
+  convertMedicationAdministrationDosageComponent$2
 });

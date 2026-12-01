@@ -42,6 +42,8 @@ function convertInstantFromDateTime(src) {
 
 Object.assign(module.exports, {
   convertInstant,
+  convertInstant$1,
+  convertInstant$2,
   convertInstantToDateTime,
   convertInstantFromDateTime
 });

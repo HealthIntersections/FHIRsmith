@@ -45,55 +45,55 @@ function convertDocumentReference$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "version", "basedOn", "modality");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "bodyStructure");
   if (src.hasMasterIdentifier()) {
-    let mi = Identifier40_N.convertIdentifier(src.getMasterIdentifier());
+    let mi = Identifier40_N.convertIdentifier$1(src.getMasterIdentifier());
     mi.addExtension(MASTER_IDENTIFIER_EXTENSION_URL, $J.prim('r6', 'boolean', true));
     tgt.addIdentifier(mi);
   }
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(Enumerations40_N.convertDocumentReferenceStatus(src.getStatusElement()));
+    tgt.setStatusElement(Enumerations40_N.convertDocumentReferenceStatus$1(src.getStatusElement()));
   }
   if (src.hasDocStatus()) {
-    tgt.setDocStatusElement(CrossVersionElements40_N.toR6Code(src.getDocStatusElement(), convertReferredDocumentStatus(src.getDocStatusElement()), src.fhirType(), "docStatus"));
+    tgt.setDocStatusElement(CrossVersionElements40_N.toR6Code(src.getDocStatusElement(), convertReferredDocumentStatus$1(src.getDocStatusElement()), src.fhirType(), "docStatus"));
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   for (let t of $J.iter(src.getCategory())) {
-    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$1(src.getSubject()));
   }
   if (src.hasDate()) {
     tgt.setDateElement(Instant40_N.convertInstantToDateTime(src.getDateElement()));
   }
   for (let t of $J.iter(src.getAuthor())) {
-    tgt.addAuthor(Reference40_N.convertReference(t));
+    tgt.addAuthor(Reference40_N.convertReference$1(t));
   }
   if (src.hasAuthenticator()) {
-    tgt.addAttester().setMode($J.create('r6', 'CodeableConcept').addCoding($J.construct('r6', 'Coding', null, ATTESTATION_MODE_SYSTEM, "official", null))).setParty(Reference40_N.convertReference(src.getAuthenticator()));
+    tgt.addAttester().setMode($J.create('r6', 'CodeableConcept').addCoding($J.construct('r6', 'Coding', null, ATTESTATION_MODE_SYSTEM, "official", null))).setParty(Reference40_N.convertReference$1(src.getAuthenticator()));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "attester");
   if (src.hasCustodian()) {
-    tgt.setCustodian(Reference40_N.convertReference(src.getCustodian()));
+    tgt.setCustodian(Reference40_N.convertReference$1(src.getCustodian()));
   }
   for (let t of $J.iter(src.getRelatesTo())) {
-    tgt.addRelatesTo(convertDocumentReferenceRelatesToComponent(t));
+    tgt.addRelatesTo(convertDocumentReferenceRelatesToComponent$1(t));
   }
   if (src.hasDescription()) {
     tgt.setDescriptionElement(MarkDown40_N.convertStringToMarkdown(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getSecurityLabel())) {
-    tgt.addSecurityLabel(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addSecurityLabel(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   for (let t of $J.iter(src.getContent())) {
-    tgt.addContent(convertDocumentReferenceContentComponent(t));
+    tgt.addContent(convertDocumentReferenceContentComponent$1(t));
   }
   if (src.hasContext()) {
-    convertDocumentReferenceContextComponent(src.getContext(), tgt);
+    convertDocumentReferenceContextComponent$1(src.getContext(), tgt);
     let c = src.getContext();
     if ((c.hasId() || c.hasExtension()) || c.hasModifierExtension()) {
       let own = $J.create('r4', 'DocumentReference.context');
@@ -117,56 +117,56 @@ function convertDocumentReference$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "bodyStructure");
   for (let t of $J.iter(src.getIdentifierList())) {
     if (t.hasExtension(MASTER_IDENTIFIER_EXTENSION_URL) && !tgt.hasMasterIdentifier()) {
-      tgt.setMasterIdentifier(Identifier40_N.convertIdentifier(t));
+      tgt.setMasterIdentifier(Identifier40_N.convertIdentifier$2(t));
       tgt.getMasterIdentifier().removeExtension(MASTER_IDENTIFIER_EXTENSION_URL);
     } else {
-      tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+      tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
     }
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(Enumerations40_N.convertDocumentReferenceStatus(src.getStatusElement()));
+    tgt.setStatusElement(Enumerations40_N.convertDocumentReferenceStatus$2(src.getStatusElement()));
   }
   if (src.hasDocStatus()) {
-    tgt.setDocStatusElement(CrossVersionElements40_N.toR4Code(src.getDocStatusElement(), convertReferredDocumentStatus(src.getDocStatusElement()), src.fhirType(), "docStatus"));
+    tgt.setDocStatusElement(CrossVersionElements40_N.toR4Code(src.getDocStatusElement(), convertReferredDocumentStatus$2(src.getDocStatusElement()), src.fhirType(), "docStatus"));
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   for (let t of $J.iter(src.getCategoryList())) {
-    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$2(src.getSubject()));
   }
   if (src.hasDate()) {
     tgt.setDateElement(Instant40_N.convertInstantFromDateTime(src.getDateElement()));
   }
   for (let t of $J.iter(src.getAuthorList())) {
-    tgt.addAuthor(Reference40_N.convertReference(t));
+    tgt.addAuthor(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getAttesterList())) {
     if (!tgt.hasAuthenticator() && isAuthenticator(t)) {
-      tgt.setAuthenticator(Reference40_N.convertReference(t.getParty()));
+      tgt.setAuthenticator(Reference40_N.convertReference$2(t.getParty()));
     } else {
       tgt.addExtension(CrossVersionDatatype40_N.convertToExtension(CrossVersionElements40_N.url("DocumentReference", "5.0", "attester"), t));
     }
   }
   if (src.hasCustodian()) {
-    tgt.setCustodian(Reference40_N.convertReference(src.getCustodian()));
+    tgt.setCustodian(Reference40_N.convertReference$2(src.getCustodian()));
   }
   for (let t of $J.iter(src.getRelatesToList())) {
-    tgt.addRelatesTo(convertDocumentReferenceRelatesToComponent(t));
+    tgt.addRelatesTo(convertDocumentReferenceRelatesToComponent$2(t));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$2(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getSecurityLabelList())) {
-    tgt.addSecurityLabel(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addSecurityLabel(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   for (let t of $J.iter(src.getContentList())) {
-    tgt.addContent(convertDocumentReferenceContentComponent(t));
+    tgt.addContent(convertDocumentReferenceContentComponent$2(t));
   }
-  convertDocumentReferenceContextComponent(src, tgt.getContext());
+  convertDocumentReferenceContextComponent$2(src, tgt.getContext());
   if (src.hasExtension(CONTEXT_URL)) {
     CrossVersionDatatype40_N.populateR4Element(src.getExtensionByUrl(CONTEXT_URL), tgt.getContext());
     $J.m(tgt.getExtension(), "removeIf", (e) => $J.m(CONTEXT_URL, "equals", e.getUrl()));
@@ -267,10 +267,10 @@ function convertDocumentReferenceRelatesToComponent$1(src) {
   let tgt = $J.create('r6', 'DocumentReference.relatesTo');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasCode()) {
-    tgt.setCode(convertDocumentRelationshipType(src.getCodeElement()));
+    tgt.setCode(convertDocumentRelationshipType$1(src.getCodeElement()));
   }
   if (src.hasTarget()) {
-    tgt.setTarget(Reference40_N.convertReference(src.getTarget()));
+    tgt.setTarget(Reference40_N.convertReference$1(src.getTarget()));
   }
   return tgt;
 }
@@ -282,10 +282,10 @@ function convertDocumentReferenceRelatesToComponent$2(src) {
   let tgt = $J.create('r4', 'DocumentReference.relatesTo');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasCode()) {
-    tgt.setCodeElement(convertDocumentRelationshipType(src.getCode()));
+    tgt.setCodeElement(convertDocumentRelationshipType$2(src.getCode()));
   }
   if (src.hasTarget()) {
-    tgt.setTarget(Reference40_N.convertReference(src.getTarget()));
+    tgt.setTarget(Reference40_N.convertReference$2(src.getTarget()));
   }
   return tgt;
 }
@@ -360,7 +360,7 @@ function convertDocumentRelationshipType$2(src) {
   }
   let plain = tgt.copy();
   plain.setId(tgt.getId());
-  CodeableConcept40_N.keepCodeableConcept(src, tgt, plain.hasValue() ? convertDocumentRelationshipType(plain) : null, RELATES_TO_CODE_URL);
+  CodeableConcept40_N.keepCodeableConcept(src, tgt, plain.hasValue() ? convertDocumentRelationshipType$1(plain) : null, RELATES_TO_CODE_URL);
   return tgt;
 }
 
@@ -380,10 +380,10 @@ function convertDocumentReferenceContentComponent$1(src) {
   let tgt = $J.create('r6', 'DocumentReference.content');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("DocumentReference.content", "5.0", ["profile"]));
   if (src.hasAttachment()) {
-    tgt.setAttachment(Attachment40_N.convertAttachment(src.getAttachment()));
+    tgt.setAttachment(Attachment40_N.convertAttachment$1(src.getAttachment()));
   }
   if (src.hasFormat()) {
-    tgt.addProfile().setValue(Coding40_N.convertCoding(src.getFormat()));
+    tgt.addProfile().setValue(Coding40_N.convertCoding$1(src.getFormat()));
   }
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "DocumentReference.content", "5.0", "profile");
   return tgt;
@@ -396,11 +396,11 @@ function convertDocumentReferenceContentComponent$2(src) {
   let tgt = $J.create('r4', 'DocumentReference.content');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasAttachment()) {
-    tgt.setAttachment(Attachment40_N.convertAttachment(src.getAttachment()));
+    tgt.setAttachment(Attachment40_N.convertAttachment$2(src.getAttachment()));
   }
   for (let p of $J.iter(src.getProfileList())) {
     if ((((!tgt.hasFormat() && p.hasValueCoding()) && !p.hasId()) && !p.hasExtension()) && !p.hasModifierExtension()) {
-      tgt.setFormat(Coding40_N.convertCoding(p.getValueCoding()));
+      tgt.setFormat(Coding40_N.convertCoding$2(p.getValueCoding()));
     } else {
       tgt.addExtension(CrossVersionDatatype40_N.convertToExtension(CrossVersionElements40_N.url("DocumentReference.content", "5.0", "profile"), p));
     }
@@ -419,50 +419,50 @@ function convertDocumentReferenceContentComponent(...a) {
 }
 function convertDocumentReferenceContextComponent$1(src, tgt) {
   for (let t of $J.iter(src.getEncounter())) {
-    tgt.addContext(Reference40_N.convertReference(t));
+    tgt.addContext(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getEvent())) {
     tgt.addEvent(CodeableConcept40_N.convertCodeableConceptToCodeableReference(t));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getPeriod()));
   }
   if (src.hasFacilityType()) {
-    tgt.setFacilityType(CodeableConcept40_N.convertCodeableConcept(src.getFacilityType()));
+    tgt.setFacilityType(CodeableConcept40_N.convertCodeableConcept$1(src.getFacilityType()));
   }
   if (src.hasPracticeSetting()) {
-    tgt.setPracticeSetting(CodeableConcept40_N.convertCodeableConcept(src.getPracticeSetting()));
+    tgt.setPracticeSetting(CodeableConcept40_N.convertCodeableConcept$1(src.getPracticeSetting()));
   }
   if (src.hasSourcePatientInfo()) {
-    tgt.addExtension(SOURCE_PATIENT_INFO_EXTENSION_URL, Reference40_N.convertReference(src.getSourcePatientInfo()));
+    tgt.addExtension(SOURCE_PATIENT_INFO_EXTENSION_URL, Reference40_N.convertReference$1(src.getSourcePatientInfo()));
   }
   for (let t of $J.iter(src.getRelated())) {
-    tgt.addRelated().setTarget(Reference40_N.convertReference(t));
+    tgt.addRelated().setTarget(Reference40_N.convertReference$1(t));
   }
 }
 
 function convertDocumentReferenceContextComponent$2(src, tgt) {
   for (let t of $J.iter(src.getContextList())) {
-    tgt.addEncounter(Reference40_N.convertReference(t));
+    tgt.addEncounter(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getEventList())) {
     tgt.addEvent(CodeableConcept40_N.convertCodeableReferenceToCodeableConcept(t));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getPeriod()));
   }
   if (src.hasFacilityType()) {
-    tgt.setFacilityType(CodeableConcept40_N.convertCodeableConcept(src.getFacilityType()));
+    tgt.setFacilityType(CodeableConcept40_N.convertCodeableConcept$2(src.getFacilityType()));
   }
   if (src.hasPracticeSetting()) {
-    tgt.setPracticeSetting(CodeableConcept40_N.convertCodeableConcept(src.getPracticeSetting()));
+    tgt.setPracticeSetting(CodeableConcept40_N.convertCodeableConcept$2(src.getPracticeSetting()));
   }
   if (src.hasExtension(SOURCE_PATIENT_INFO_EXTENSION_URL)) {
-    tgt.setSourcePatientInfo(Reference40_N.convertReference($J.cast(src.getExtensionByUrl(SOURCE_PATIENT_INFO_EXTENSION_URL).getValue(), 'r6', 'Reference')));
+    tgt.setSourcePatientInfo(Reference40_N.convertReference$2($J.cast(src.getExtensionByUrl(SOURCE_PATIENT_INFO_EXTENSION_URL).getValue(), 'r6', 'Reference')));
   }
   for (let t of $J.iter(src.getRelatedList())) {
     if ((((t.hasTarget() && !t.hasCode()) && !t.hasId()) && !t.hasExtension()) && !t.hasModifierExtension()) {
-      tgt.addRelated(Reference40_N.convertReference(t.getTarget()));
+      tgt.addRelated(Reference40_N.convertReference$2(t.getTarget()));
     }
   }
 }
@@ -484,9 +484,21 @@ Object.assign(module.exports, {
   SOURCE_PATIENT_INFO_EXTENSION_URL,
   isAuthenticator,
   convertDocumentReference,
+  convertDocumentReference$1,
+  convertDocumentReference$2,
   convertReferredDocumentStatus,
+  convertReferredDocumentStatus$1,
+  convertReferredDocumentStatus$2,
   convertDocumentReferenceRelatesToComponent,
+  convertDocumentReferenceRelatesToComponent$1,
+  convertDocumentReferenceRelatesToComponent$2,
   convertDocumentRelationshipType,
+  convertDocumentRelationshipType$1,
+  convertDocumentRelationshipType$2,
   convertDocumentReferenceContentComponent,
-  convertDocumentReferenceContextComponent
+  convertDocumentReferenceContentComponent$1,
+  convertDocumentReferenceContentComponent$2,
+  convertDocumentReferenceContextComponent,
+  convertDocumentReferenceContextComponent$1,
+  convertDocumentReferenceContextComponent$2
 });

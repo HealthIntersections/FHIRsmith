@@ -24,68 +24,68 @@ function convertCarePlan$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.url("CarePlan", "5.0", "addresses"));
   CrossVersionElements40_N.r4ElementsToExtensions(src, "CarePlan", tgt.getExtension(), "instantiatesCanonical", "instantiatesUri");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   for (let t of $J.iter(src.getBasedOn())) {
-    tgt.addBasedOn(Reference40_N.convertReference(t));
+    tgt.addBasedOn(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getReplaces())) {
-    tgt.addReplaces(Reference40_N.convertReference(t));
+    tgt.addReplaces(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getPartOf())) {
-    tgt.addPartOf(Reference40_N.convertReference(t));
+    tgt.addPartOf(Reference40_N.convertReference$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertCarePlanStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertCarePlanStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasIntent()) {
-    tgt.setIntentElement(CrossVersionElements40_N.toR6Code(src.getIntentElement(), convertCarePlanIntent(src.getIntentElement()), src.fhirType(), "intent"));
+    tgt.setIntentElement(CrossVersionElements40_N.toR6Code(src.getIntentElement(), convertCarePlanIntent$1(src.getIntentElement()), src.fhirType(), "intent"));
   }
   for (let t of $J.iter(src.getCategory())) {
-    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasTitle()) {
-    tgt.setTitleElement(String40_N.convertString(src.getTitleElement()));
+    tgt.setTitleElement(String40_N.convertString$1(src.getTitleElement()));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$1(src.getDescriptionElement()));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$1(src.getSubject()));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$1(src.getEncounter()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getPeriod()));
   }
   if (src.hasCreated()) {
-    tgt.setCreatedElement(DateTime40_N.convertDateTime(src.getCreatedElement()));
+    tgt.setCreatedElement(DateTime40_N.convertDateTime$1(src.getCreatedElement()));
   }
   if (src.hasAuthor()) {
-    tgt.setCustodian(Reference40_N.convertReference(src.getAuthor()));
+    tgt.setCustodian(Reference40_N.convertReference$1(src.getAuthor()));
   }
   for (let t of $J.iter(src.getContributor())) {
-    tgt.addContributor(Reference40_N.convertReference(t));
+    tgt.addContributor(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getCareTeam())) {
-    tgt.addCareTeam(Reference40_N.convertReference(t));
+    tgt.addCareTeam(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getAddresses())) {
     tgt.addAddresses(Reference40_N.convertReferenceToCodeableReference(t));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "addresses");
   for (let t of $J.iter(src.getSupportingInfo())) {
-    tgt.addSupportingInfo(Reference40_N.convertReference(t));
+    tgt.addSupportingInfo(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getGoal())) {
-    tgt.addGoal(Reference40_N.convertReference(t));
+    tgt.addGoal(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getActivity())) {
-    tgt.addActivity(convertCarePlanActivityComponent(t));
+    tgt.addActivity(convertCarePlanActivityComponent$1(t));
   }
   for (let t of $J.iter(src.getNote())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$1(t));
   }
   return tgt;
 }
@@ -98,71 +98,71 @@ function convertCarePlan$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("CarePlan", "4.0", ["instantiatesCanonical", "instantiatesUri"]));
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "CarePlan", "instantiatesCanonical", "instantiatesUri");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   for (let t of $J.iter(src.getBasedOnList())) {
-    tgt.addBasedOn(Reference40_N.convertReference(t));
+    tgt.addBasedOn(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getReplacesList())) {
-    tgt.addReplaces(Reference40_N.convertReference(t));
+    tgt.addReplaces(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getPartOfList())) {
-    tgt.addPartOf(Reference40_N.convertReference(t));
+    tgt.addPartOf(Reference40_N.convertReference$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertCarePlanStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertCarePlanStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasIntent()) {
-    tgt.setIntentElement(CrossVersionElements40_N.toR4Code(src.getIntentElement(), convertCarePlanIntent(src.getIntentElement()), src.fhirType(), "intent"));
+    tgt.setIntentElement(CrossVersionElements40_N.toR4Code(src.getIntentElement(), convertCarePlanIntent$2(src.getIntentElement()), src.fhirType(), "intent"));
   }
   for (let t of $J.iter(src.getCategoryList())) {
-    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasTitle()) {
-    tgt.setTitleElement(String40_N.convertString(src.getTitleElement()));
+    tgt.setTitleElement(String40_N.convertString$2(src.getTitleElement()));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$2(src.getDescriptionElement()));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$2(src.getSubject()));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$2(src.getEncounter()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getPeriod()));
   }
   if (src.hasCreated()) {
-    tgt.setCreatedElement(DateTime40_N.convertDateTime(src.getCreatedElement()));
+    tgt.setCreatedElement(DateTime40_N.convertDateTime$2(src.getCreatedElement()));
   }
   if (src.hasCustodian()) {
-    tgt.setAuthor(Reference40_N.convertReference(src.getCustodian()));
+    tgt.setAuthor(Reference40_N.convertReference$2(src.getCustodian()));
   }
   for (let t of $J.iter(src.getContributorList())) {
-    tgt.addContributor(Reference40_N.convertReference(t));
+    tgt.addContributor(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getCareTeamList())) {
-    tgt.addCareTeam(Reference40_N.convertReference(t));
+    tgt.addCareTeam(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getAddressesList())) {
     if (((t.hasReference() && !t.hasConcept()) && !t.hasId()) && !t.hasExtension()) {
-      tgt.addAddresses(Reference40_N.convertReference(t.getReference()));
+      tgt.addAddresses(Reference40_N.convertReference$2(t.getReference()));
     } else {
       tgt.addExtension(CrossVersionDatatype40_N.convertToExtension(CrossVersionElements40_N.url("CarePlan", "5.0", "addresses"), t));
     }
   }
   for (let t of $J.iter(src.getSupportingInfoList())) {
-    tgt.addSupportingInfo(Reference40_N.convertReference(t));
+    tgt.addSupportingInfo(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getGoalList())) {
-    tgt.addGoal(Reference40_N.convertReference(t));
+    tgt.addGoal(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getActivityList())) {
-    tgt.addActivity(convertCarePlanActivityComponent(t));
+    tgt.addActivity(convertCarePlanActivityComponent$2(t));
   }
   for (let t of $J.iter(src.getNoteList())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$2(t));
   }
   return tgt;
 }
@@ -340,10 +340,10 @@ function convertCarePlanActivityComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CodeableConcept40_N.convertReasonsToR6(src.getOutcomeCodeableConcept(), src.getOutcomeReference(), tgt.getPerformedActivityList());
   for (let t of $J.iter(src.getProgress())) {
-    tgt.addProgress(Annotation40_N.convertAnnotation(t));
+    tgt.addProgress(Annotation40_N.convertAnnotation$1(t));
   }
   if (src.hasReference()) {
-    tgt.setPlannedActivityReference(Reference40_N.convertReference(src.getReference()));
+    tgt.setPlannedActivityReference(Reference40_N.convertReference$1(src.getReference()));
   }
   CrossVersionElements40_N.r4ElementsToExtensions(src, "CarePlan.activity", tgt.getExtension(), "detail");
   return tgt;
@@ -358,10 +358,10 @@ function convertCarePlanActivityComponent$2(src) {
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "CarePlan.activity", "detail");
   CodeableConcept40_N.convertReasonsToR4(src.getPerformedActivityList(), tgt.getOutcomeCodeableConcept(), tgt.getOutcomeReference());
   for (let t of $J.iter(src.getProgressList())) {
-    tgt.addProgress(Annotation40_N.convertAnnotation(t));
+    tgt.addProgress(Annotation40_N.convertAnnotation$2(t));
   }
   if (src.hasPlannedActivityReference()) {
-    tgt.setReference(Reference40_N.convertReference(src.getPlannedActivityReference()));
+    tgt.setReference(Reference40_N.convertReference$2(src.getPlannedActivityReference()));
   }
   return tgt;
 }
@@ -377,7 +377,15 @@ function convertCarePlanActivityComponent(...a) {
 }
 Object.assign(module.exports, {
   convertCarePlan,
+  convertCarePlan$1,
+  convertCarePlan$2,
   convertCarePlanStatus,
+  convertCarePlanStatus$1,
+  convertCarePlanStatus$2,
   convertCarePlanIntent,
-  convertCarePlanActivityComponent
+  convertCarePlanIntent$1,
+  convertCarePlanIntent$2,
+  convertCarePlanActivityComponent,
+  convertCarePlanActivityComponent$1,
+  convertCarePlanActivityComponent$2
 });

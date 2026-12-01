@@ -22,40 +22,40 @@ function convertPaymentNotice$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("PaymentNotice", "5.0", [], CrossVersionElements40_N.urls("PaymentNotice", "6.0", ["statusReason", "claimIdentifier", "patient"])));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "statusReason", "claimIdentifier", "patient");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertPaymentNoticeStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertPaymentNoticeStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasRequest()) {
-    tgt.setRequest(Reference40_N.convertReference(src.getRequest()));
+    tgt.setRequest(Reference40_N.convertReference$1(src.getRequest()));
   }
   if (src.hasResponse()) {
-    tgt.setResponse(Reference40_N.convertReference(src.getResponse()));
+    tgt.setResponse(Reference40_N.convertReference$1(src.getResponse()));
   }
   if (src.hasCreated()) {
-    tgt.setCreatedElement(DateTime40_N.convertDateTime(src.getCreatedElement()));
+    tgt.setCreatedElement(DateTime40_N.convertDateTime$1(src.getCreatedElement()));
   }
   if (src.hasProvider()) {
-    tgt.setReporter(Reference40_N.convertReference(src.getProvider()));
+    tgt.setReporter(Reference40_N.convertReference$1(src.getProvider()));
   }
   if (src.hasPayment()) {
-    tgt.setPayment(Reference40_N.convertReference(src.getPayment()));
+    tgt.setPayment(Reference40_N.convertReference$1(src.getPayment()));
   }
   if (src.hasPaymentDate()) {
-    tgt.setPaymentDateElement(Date40_N.convertDate(src.getPaymentDateElement()));
+    tgt.setPaymentDateElement(Date40_N.convertDate$1(src.getPaymentDateElement()));
   }
   if (src.hasPayee()) {
-    tgt.setPayee(Reference40_N.convertReference(src.getPayee()));
+    tgt.setPayee(Reference40_N.convertReference$1(src.getPayee()));
   }
   if (src.hasRecipient()) {
-    tgt.setRecipient(Reference40_N.convertReference(src.getRecipient()));
+    tgt.setRecipient(Reference40_N.convertReference$1(src.getRecipient()));
   }
   if (src.hasAmount()) {
-    tgt.setAmount(Money40_N.convertMoney(src.getAmount()));
+    tgt.setAmount(Money40_N.convertMoney$1(src.getAmount()));
   }
   if (src.hasPaymentStatus()) {
-    tgt.setPaymentStatus(CodeableConcept40_N.convertCodeableConcept(src.getPaymentStatus()));
+    tgt.setPaymentStatus(CodeableConcept40_N.convertCodeableConcept$1(src.getPaymentStatus()));
   }
   return tgt;
 }
@@ -68,40 +68,40 @@ function convertPaymentNotice$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "statusReason", "claimIdentifier", "patient");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertPaymentNoticeStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertPaymentNoticeStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasRequest()) {
-    tgt.setRequest(Reference40_N.convertReference(src.getRequest()));
+    tgt.setRequest(Reference40_N.convertReference$2(src.getRequest()));
   }
   if (src.hasResponse()) {
-    tgt.setResponse(Reference40_N.convertReference(src.getResponse()));
+    tgt.setResponse(Reference40_N.convertReference$2(src.getResponse()));
   }
   if (src.hasCreated()) {
-    tgt.setCreatedElement(DateTime40_N.convertDateTime(src.getCreatedElement()));
+    tgt.setCreatedElement(DateTime40_N.convertDateTime$2(src.getCreatedElement()));
   }
   if (src.hasReporter()) {
-    tgt.setProvider(Reference40_N.convertReference(src.getReporter()));
+    tgt.setProvider(Reference40_N.convertReference$2(src.getReporter()));
   }
   if (src.hasPayment()) {
-    tgt.setPayment(Reference40_N.convertReference(src.getPayment()));
+    tgt.setPayment(Reference40_N.convertReference$2(src.getPayment()));
   }
   if (src.hasPaymentDate()) {
-    tgt.setPaymentDateElement(Date40_N.convertDate(src.getPaymentDateElement()));
+    tgt.setPaymentDateElement(Date40_N.convertDate$2(src.getPaymentDateElement()));
   }
   if (src.hasPayee()) {
-    tgt.setPayee(Reference40_N.convertReference(src.getPayee()));
+    tgt.setPayee(Reference40_N.convertReference$2(src.getPayee()));
   }
   if (src.hasRecipient()) {
-    tgt.setRecipient(Reference40_N.convertReference(src.getRecipient()));
+    tgt.setRecipient(Reference40_N.convertReference$2(src.getRecipient()));
   }
   if (src.hasAmount()) {
-    tgt.setAmount(Money40_N.convertMoney(src.getAmount()));
+    tgt.setAmount(Money40_N.convertMoney$2(src.getAmount()));
   }
   if (src.hasPaymentStatus()) {
-    tgt.setPaymentStatus(CodeableConcept40_N.convertCodeableConcept(src.getPaymentStatus()));
+    tgt.setPaymentStatus(CodeableConcept40_N.convertCodeableConcept$2(src.getPaymentStatus()));
   }
   return tgt;
 }
@@ -186,5 +186,9 @@ function convertPaymentNoticeStatus(...a) {
 }
 Object.assign(module.exports, {
   convertPaymentNotice,
-  convertPaymentNoticeStatus
+  convertPaymentNotice$1,
+  convertPaymentNotice$2,
+  convertPaymentNoticeStatus,
+  convertPaymentNoticeStatus$1,
+  convertPaymentNoticeStatus$2
 });

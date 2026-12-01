@@ -25,28 +25,28 @@ function convertVisionPrescription$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("VisionPrescription", "5.0", [], CrossVersionElements40_N.urls("VisionPrescription", "6.0", ["basedOn", "groupIdentifier", "intent", "priority", "effectiveEndDate"])));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "basedOn", "groupIdentifier", "intent", "priority", "effectiveEndDate");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertVisionStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertVisionStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasCreated()) {
-    tgt.setCreatedElement(DateTime40_N.convertDateTime(src.getCreatedElement()));
+    tgt.setCreatedElement(DateTime40_N.convertDateTime$1(src.getCreatedElement()));
   }
   if (src.hasPatient()) {
-    tgt.setPatient(Reference40_N.convertReference(src.getPatient()));
+    tgt.setPatient(Reference40_N.convertReference$1(src.getPatient()));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$1(src.getEncounter()));
   }
   if (src.hasDateWritten()) {
-    tgt.setDateWrittenElement(DateTime40_N.convertDateTime(src.getDateWrittenElement()));
+    tgt.setDateWrittenElement(DateTime40_N.convertDateTime$1(src.getDateWrittenElement()));
   }
   if (src.hasPrescriber()) {
-    tgt.setPrescriber(Reference40_N.convertReference(src.getPrescriber()));
+    tgt.setPrescriber(Reference40_N.convertReference$1(src.getPrescriber()));
   }
   for (let t of $J.iter(src.getLensSpecification())) {
-    tgt.addLensSpecification(convertVisionPrescriptionLensSpecificationComponent(t));
+    tgt.addLensSpecification(convertVisionPrescriptionLensSpecificationComponent$1(t));
   }
   return tgt;
 }
@@ -59,28 +59,28 @@ function convertVisionPrescription$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "basedOn", "groupIdentifier", "intent", "priority", "effectiveEndDate");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertVisionStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertVisionStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasCreated()) {
-    tgt.setCreatedElement(DateTime40_N.convertDateTime(src.getCreatedElement()));
+    tgt.setCreatedElement(DateTime40_N.convertDateTime$2(src.getCreatedElement()));
   }
   if (src.hasPatient()) {
-    tgt.setPatient(Reference40_N.convertReference(src.getPatient()));
+    tgt.setPatient(Reference40_N.convertReference$2(src.getPatient()));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$2(src.getEncounter()));
   }
   if (src.hasDateWritten()) {
-    tgt.setDateWrittenElement(DateTime40_N.convertDateTime(src.getDateWrittenElement()));
+    tgt.setDateWrittenElement(DateTime40_N.convertDateTime$2(src.getDateWrittenElement()));
   }
   if (src.hasPrescriber()) {
-    tgt.setPrescriber(Reference40_N.convertReference(src.getPrescriber()));
+    tgt.setPrescriber(Reference40_N.convertReference$2(src.getPrescriber()));
   }
   for (let t of $J.iter(src.getLensSpecificationList())) {
-    tgt.addLensSpecification(convertVisionPrescriptionLensSpecificationComponent(t));
+    tgt.addLensSpecification(convertVisionPrescriptionLensSpecificationComponent$2(t));
   }
   return tgt;
 }
@@ -170,46 +170,46 @@ function convertVisionPrescriptionLensSpecificationComponent$1(src) {
   let tgt = $J.create('r6', 'VisionPrescription.lensSpecification');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasProduct()) {
-    tgt.setProduct(CodeableConcept40_N.convertCodeableConcept(src.getProduct()));
+    tgt.setProduct(CodeableConcept40_N.convertCodeableConcept$1(src.getProduct()));
   }
   if (src.hasEye()) {
-    tgt.setEyeElement(CrossVersionElements40_N.toR6Code(src.getEyeElement(), convertVisionEyes(src.getEyeElement()), src.fhirType(), "eye"));
+    tgt.setEyeElement(CrossVersionElements40_N.toR6Code(src.getEyeElement(), convertVisionEyes$1(src.getEyeElement()), src.fhirType(), "eye"));
   }
   if (src.hasSphere()) {
-    tgt.setSphereElement(Decimal40_N.convertDecimal(src.getSphereElement()));
+    tgt.setSphereElement(Decimal40_N.convertDecimal$1(src.getSphereElement()));
   }
   if (src.hasCylinder()) {
-    tgt.setCylinderElement(Decimal40_N.convertDecimal(src.getCylinderElement()));
+    tgt.setCylinderElement(Decimal40_N.convertDecimal$1(src.getCylinderElement()));
   }
   if (src.hasAxis()) {
-    tgt.setAxisElement(Integer40_N.convertInteger(src.getAxisElement()));
+    tgt.setAxisElement(Integer40_N.convertInteger$1(src.getAxisElement()));
   }
   for (let t of $J.iter(src.getPrism())) {
-    tgt.addPrism(convertPrismComponent(t));
+    tgt.addPrism(convertPrismComponent$1(t));
   }
   if (src.hasAdd()) {
-    tgt.setAddElement(Decimal40_N.convertDecimal(src.getAddElement()));
+    tgt.setAddElement(Decimal40_N.convertDecimal$1(src.getAddElement()));
   }
   if (src.hasPower()) {
-    tgt.setPowerElement(Decimal40_N.convertDecimal(src.getPowerElement()));
+    tgt.setPowerElement(Decimal40_N.convertDecimal$1(src.getPowerElement()));
   }
   if (src.hasBackCurve()) {
-    tgt.setBackCurveElement(Decimal40_N.convertDecimal(src.getBackCurveElement()));
+    tgt.setBackCurveElement(Decimal40_N.convertDecimal$1(src.getBackCurveElement()));
   }
   if (src.hasDiameter()) {
-    tgt.setDiameterElement(Decimal40_N.convertDecimal(src.getDiameterElement()));
+    tgt.setDiameterElement(Decimal40_N.convertDecimal$1(src.getDiameterElement()));
   }
   if (src.hasDuration()) {
-    tgt.setDuration(SimpleQuantity40_N.convertSimpleQuantity(src.getDuration()));
+    tgt.setDuration(SimpleQuantity40_N.convertSimpleQuantity$1(src.getDuration()));
   }
   if (src.hasColor()) {
-    tgt.setColorElement(String40_N.convertString(src.getColorElement()));
+    tgt.setColorElement(String40_N.convertString$1(src.getColorElement()));
   }
   if (src.hasBrand()) {
-    tgt.setBrandElement(String40_N.convertString(src.getBrandElement()));
+    tgt.setBrandElement(String40_N.convertString$1(src.getBrandElement()));
   }
   for (let t of $J.iter(src.getNote())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$1(t));
   }
   return tgt;
 }
@@ -221,46 +221,46 @@ function convertVisionPrescriptionLensSpecificationComponent$2(src) {
   let tgt = $J.create('r4', 'VisionPrescription.lensSpecification');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasProduct()) {
-    tgt.setProduct(CodeableConcept40_N.convertCodeableConcept(src.getProduct()));
+    tgt.setProduct(CodeableConcept40_N.convertCodeableConcept$2(src.getProduct()));
   }
   if (src.hasEye()) {
-    tgt.setEyeElement(CrossVersionElements40_N.toR4Code(src.getEyeElement(), convertVisionEyes(src.getEyeElement()), src.fhirType(), "eye"));
+    tgt.setEyeElement(CrossVersionElements40_N.toR4Code(src.getEyeElement(), convertVisionEyes$2(src.getEyeElement()), src.fhirType(), "eye"));
   }
   if (src.hasSphere()) {
-    tgt.setSphereElement(Decimal40_N.convertDecimal(src.getSphereElement()));
+    tgt.setSphereElement(Decimal40_N.convertDecimal$2(src.getSphereElement()));
   }
   if (src.hasCylinder()) {
-    tgt.setCylinderElement(Decimal40_N.convertDecimal(src.getCylinderElement()));
+    tgt.setCylinderElement(Decimal40_N.convertDecimal$2(src.getCylinderElement()));
   }
   if (src.hasAxis()) {
-    tgt.setAxisElement(Integer40_N.convertInteger(src.getAxisElement()));
+    tgt.setAxisElement(Integer40_N.convertInteger$2(src.getAxisElement()));
   }
   for (let t of $J.iter(src.getPrismList())) {
-    tgt.addPrism(convertPrismComponent(t));
+    tgt.addPrism(convertPrismComponent$2(t));
   }
   if (src.hasAdd()) {
-    tgt.setAddElement(Decimal40_N.convertDecimal(src.getAddElement()));
+    tgt.setAddElement(Decimal40_N.convertDecimal$2(src.getAddElement()));
   }
   if (src.hasPower()) {
-    tgt.setPowerElement(Decimal40_N.convertDecimal(src.getPowerElement()));
+    tgt.setPowerElement(Decimal40_N.convertDecimal$2(src.getPowerElement()));
   }
   if (src.hasBackCurve()) {
-    tgt.setBackCurveElement(Decimal40_N.convertDecimal(src.getBackCurveElement()));
+    tgt.setBackCurveElement(Decimal40_N.convertDecimal$2(src.getBackCurveElement()));
   }
   if (src.hasDiameter()) {
-    tgt.setDiameterElement(Decimal40_N.convertDecimal(src.getDiameterElement()));
+    tgt.setDiameterElement(Decimal40_N.convertDecimal$2(src.getDiameterElement()));
   }
   if (src.hasDuration()) {
-    tgt.setDuration(SimpleQuantity40_N.convertSimpleQuantity(src.getDuration()));
+    tgt.setDuration(SimpleQuantity40_N.convertSimpleQuantity$2(src.getDuration()));
   }
   if (src.hasColor()) {
-    tgt.setColorElement(String40_N.convertString(src.getColorElement()));
+    tgt.setColorElement(String40_N.convertString$2(src.getColorElement()));
   }
   if (src.hasBrand()) {
-    tgt.setBrandElement(String40_N.convertString(src.getBrandElement()));
+    tgt.setBrandElement(String40_N.convertString$2(src.getBrandElement()));
   }
   for (let t of $J.iter(src.getNoteList())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$2(t));
   }
   return tgt;
 }
@@ -338,10 +338,10 @@ function convertPrismComponent$1(src) {
   let tgt = $J.create('r6', 'VisionPrescription.lensSpecification.prism');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasAmount()) {
-    tgt.setAmountElement(Decimal40_N.convertDecimal(src.getAmountElement()));
+    tgt.setAmountElement(Decimal40_N.convertDecimal$1(src.getAmountElement()));
   }
   if (src.hasBase()) {
-    tgt.setBaseElement(CrossVersionElements40_N.toR6Code(src.getBaseElement(), convertVisionBase(src.getBaseElement()), src.fhirType(), "base"));
+    tgt.setBaseElement(CrossVersionElements40_N.toR6Code(src.getBaseElement(), convertVisionBase$1(src.getBaseElement()), src.fhirType(), "base"));
   }
   return tgt;
 }
@@ -353,10 +353,10 @@ function convertPrismComponent$2(src) {
   let tgt = $J.create('r4', 'VisionPrescription.lensSpecification.prism');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasAmount()) {
-    tgt.setAmountElement(Decimal40_N.convertDecimal(src.getAmountElement()));
+    tgt.setAmountElement(Decimal40_N.convertDecimal$2(src.getAmountElement()));
   }
   if (src.hasBase()) {
-    tgt.setBaseElement(CrossVersionElements40_N.toR4Code(src.getBaseElement(), convertVisionBase(src.getBaseElement()), src.fhirType(), "base"));
+    tgt.setBaseElement(CrossVersionElements40_N.toR4Code(src.getBaseElement(), convertVisionBase$2(src.getBaseElement()), src.fhirType(), "base"));
   }
   return tgt;
 }
@@ -441,9 +441,21 @@ function convertVisionBase(...a) {
 }
 Object.assign(module.exports, {
   convertVisionPrescription,
+  convertVisionPrescription$1,
+  convertVisionPrescription$2,
   convertVisionStatus,
+  convertVisionStatus$1,
+  convertVisionStatus$2,
   convertVisionPrescriptionLensSpecificationComponent,
+  convertVisionPrescriptionLensSpecificationComponent$1,
+  convertVisionPrescriptionLensSpecificationComponent$2,
   convertVisionEyes,
+  convertVisionEyes$1,
+  convertVisionEyes$2,
   convertPrismComponent,
-  convertVisionBase
+  convertPrismComponent$1,
+  convertPrismComponent$2,
+  convertVisionBase,
+  convertVisionBase$1,
+  convertVisionBase$2
 });

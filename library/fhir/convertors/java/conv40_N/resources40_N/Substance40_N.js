@@ -25,13 +25,13 @@ function convertSubstance$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   CrossVersionElements40_N.r4ElementsToExtensions(src, "Substance", tgt.getExtension(), "ingredient");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertFHIRSubstanceStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertFHIRSubstanceStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   for (let t of $J.iter(src.getCategory())) {
-    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasCode()) {
     tgt.setCode(CodeableConcept40_N.convertCodeableConceptToCodeableReference(src.getCode()));
@@ -42,10 +42,10 @@ function convertSubstance$1(src) {
   if (($J.m(src.getInstance(), "size") === 1) && isSimpleInstance(src.getInstanceFirstRep())) {
     let t = src.getInstanceFirstRep();
     if (t.hasExpiry()) {
-      tgt.setExpiryElement(DateTime40_N.convertDateTime(t.getExpiryElement()));
+      tgt.setExpiryElement(DateTime40_N.convertDateTime$1(t.getExpiryElement()));
     }
     if (t.hasQuantity()) {
-      tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity(t.getQuantity()));
+      tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity$1(t.getQuantity()));
     }
   } else {
     CrossVersionElements40_N.r4ElementsToExtensions(src, "Substance", tgt.getExtension(), "instance");
@@ -61,27 +61,27 @@ function convertSubstance$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("Substance", "4.0", ["ingredient", "instance"]));
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "Substance", "ingredient");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertFHIRSubstanceStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertFHIRSubstanceStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   for (let t of $J.iter(src.getCategoryList())) {
-    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasCode()) {
     tgt.setCode(CodeableConcept40_N.convertCodeableReferenceToCodeableConcept(src.getCode()));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$2(src.getDescriptionElement()));
   }
   if (src.hasExpiry() || src.hasQuantity()) {
     let t = tgt.addInstance();
     if (src.hasExpiry()) {
-      t.setExpiryElement(DateTime40_N.convertDateTime(src.getExpiryElement()));
+      t.setExpiryElement(DateTime40_N.convertDateTime$2(src.getExpiryElement()));
     }
     if (src.hasQuantity()) {
-      t.setQuantity(SimpleQuantity40_N.convertSimpleQuantity(src.getQuantity()));
+      t.setQuantity(SimpleQuantity40_N.convertSimpleQuantity$2(src.getQuantity()));
     }
   }
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "Substance", "instance");
@@ -162,26 +162,26 @@ function convertFHIRSubstanceStatus(...a) {
 }
 function convertSubstanceInstanceComponent$1(src, tgt) {
   if (src.hasIdentifier()) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(src.getIdentifier()));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(src.getIdentifier()));
   }
   if (src.hasExpiry()) {
-    tgt.setExpiryElement(DateTime40_N.convertDateTime(src.getExpiryElement()));
+    tgt.setExpiryElement(DateTime40_N.convertDateTime$1(src.getExpiryElement()));
   }
   if (src.hasQuantity()) {
-    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity(src.getQuantity()));
+    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity$1(src.getQuantity()));
   }
 }
 
 function convertSubstanceInstanceComponent$2(src) {
   let tgt = $J.create('r4', 'Substance.instance');
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.setIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.setIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasExpiry()) {
-    tgt.setExpiryElement(DateTime40_N.convertDateTime(src.getExpiryElement()));
+    tgt.setExpiryElement(DateTime40_N.convertDateTime$2(src.getExpiryElement()));
   }
   if (src.hasQuantity()) {
-    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity(src.getQuantity()));
+    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity$2(src.getQuantity()));
   }
   return tgt;
 }
@@ -198,6 +198,12 @@ function convertSubstanceInstanceComponent(...a) {
 Object.assign(module.exports, {
   isSimpleInstance,
   convertSubstance,
+  convertSubstance$1,
+  convertSubstance$2,
   convertFHIRSubstanceStatus,
-  convertSubstanceInstanceComponent
+  convertFHIRSubstanceStatus$1,
+  convertFHIRSubstanceStatus$2,
+  convertSubstanceInstanceComponent,
+  convertSubstanceInstanceComponent$1,
+  convertSubstanceInstanceComponent$2
 });

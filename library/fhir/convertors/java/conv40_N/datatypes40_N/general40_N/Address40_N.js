@@ -17,34 +17,34 @@ function convertAddress$1(src) {
   let tgt = $J.create('r6', 'Address');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasUse()) {
-    tgt.setUseElement(CrossVersionElements40_N.toR6Code(src.getUseElement(), convertAddressUse(src.getUseElement()), src.fhirType(), "use"));
+    tgt.setUseElement(CrossVersionElements40_N.toR6Code(src.getUseElement(), convertAddressUse$1(src.getUseElement()), src.fhirType(), "use"));
   }
   if (src.hasType()) {
-    tgt.setTypeElement(CrossVersionElements40_N.toR6Code(src.getTypeElement(), convertAddressType(src.getTypeElement()), src.fhirType(), "type"));
+    tgt.setTypeElement(CrossVersionElements40_N.toR6Code(src.getTypeElement(), convertAddressType$1(src.getTypeElement()), src.fhirType(), "type"));
   }
   if (src.hasText()) {
-    tgt.setTextElement(String40_N.convertString(src.getTextElement()));
+    tgt.setTextElement(String40_N.convertString$1(src.getTextElement()));
   }
   for (let t of $J.iter(src.getLine())) {
-    $J.m(tgt.getLineList(), "add", String40_N.convertString(t));
+    $J.m(tgt.getLineList(), "add", String40_N.convertString$1(t));
   }
   if (src.hasCity()) {
-    tgt.setCityElement(String40_N.convertString(src.getCityElement()));
+    tgt.setCityElement(String40_N.convertString$1(src.getCityElement()));
   }
   if (src.hasDistrict()) {
-    tgt.setDistrictElement(String40_N.convertString(src.getDistrictElement()));
+    tgt.setDistrictElement(String40_N.convertString$1(src.getDistrictElement()));
   }
   if (src.hasState()) {
-    tgt.setStateElement(String40_N.convertString(src.getStateElement()));
+    tgt.setStateElement(String40_N.convertString$1(src.getStateElement()));
   }
   if (src.hasPostalCode()) {
-    tgt.setPostalCodeElement(String40_N.convertString(src.getPostalCodeElement()));
+    tgt.setPostalCodeElement(String40_N.convertString$1(src.getPostalCodeElement()));
   }
   if (src.hasCountry()) {
-    tgt.setCountryElement(String40_N.convertString(src.getCountryElement()));
+    tgt.setCountryElement(String40_N.convertString$1(src.getCountryElement()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getPeriod()));
   }
   return tgt;
 }
@@ -56,34 +56,34 @@ function convertAddress$2(src) {
   let tgt = $J.create('r4', 'Address');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasUse()) {
-    tgt.setUseElement(CrossVersionElements40_N.toR4Code(src.getUseElement(), convertAddressUse(src.getUseElement()), src.fhirType(), "use"));
+    tgt.setUseElement(CrossVersionElements40_N.toR4Code(src.getUseElement(), convertAddressUse$2(src.getUseElement()), src.fhirType(), "use"));
   }
   if (src.hasType()) {
-    tgt.setTypeElement(CrossVersionElements40_N.toR4Code(src.getTypeElement(), convertAddressType(src.getTypeElement()), src.fhirType(), "type"));
+    tgt.setTypeElement(CrossVersionElements40_N.toR4Code(src.getTypeElement(), convertAddressType$2(src.getTypeElement()), src.fhirType(), "type"));
   }
   if (src.hasText()) {
-    tgt.setTextElement(String40_N.convertString(src.getTextElement()));
+    tgt.setTextElement(String40_N.convertString$2(src.getTextElement()));
   }
   for (let t of $J.iter(src.getLineList())) {
-    $J.m(tgt.getLine(), "add", String40_N.convertString(t));
+    $J.m(tgt.getLine(), "add", String40_N.convertString$2(t));
   }
   if (src.hasCity()) {
-    tgt.setCityElement(String40_N.convertString(src.getCityElement()));
+    tgt.setCityElement(String40_N.convertString$2(src.getCityElement()));
   }
   if (src.hasDistrict()) {
-    tgt.setDistrictElement(String40_N.convertString(src.getDistrictElement()));
+    tgt.setDistrictElement(String40_N.convertString$2(src.getDistrictElement()));
   }
   if (src.hasState()) {
-    tgt.setStateElement(String40_N.convertString(src.getStateElement()));
+    tgt.setStateElement(String40_N.convertString$2(src.getStateElement()));
   }
   if (src.hasPostalCode()) {
-    tgt.setPostalCodeElement(String40_N.convertString(src.getPostalCodeElement()));
+    tgt.setPostalCodeElement(String40_N.convertString$2(src.getPostalCodeElement()));
   }
   if (src.hasCountry()) {
-    tgt.setCountryElement(String40_N.convertString(src.getCountryElement()));
+    tgt.setCountryElement(String40_N.convertString$2(src.getCountryElement()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getPeriod()));
   }
   return tgt;
 }
@@ -237,6 +237,12 @@ function convertAddressType(...a) {
 }
 Object.assign(module.exports, {
   convertAddress,
+  convertAddress$1,
+  convertAddress$2,
   convertAddressUse,
-  convertAddressType
+  convertAddressUse$1,
+  convertAddressUse$2,
+  convertAddressType,
+  convertAddressType$1,
+  convertAddressType$2
 });

@@ -25,52 +25,52 @@ function convertAllergyIntolerance$1(src) {
   let tgt = $J.create('r6', 'AllergyIntolerance');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasClinicalStatus()) {
-    tgt.setClinicalStatus(CodeableConcept40_N.convertCodeableConcept(src.getClinicalStatus()));
+    tgt.setClinicalStatus(CodeableConcept40_N.convertCodeableConcept$1(src.getClinicalStatus()));
   }
   if (src.hasVerificationStatus()) {
-    tgt.setVerificationStatus(CodeableConcept40_N.convertCodeableConcept(src.getVerificationStatus()));
+    tgt.setVerificationStatus(CodeableConcept40_N.convertCodeableConcept$1(src.getVerificationStatus()));
   }
   if (src.hasType()) {
     let kept = CodeableConcept40_N.keptCodeableConcept(src.getTypeElement(), TYPE_EXTENSION_URL);
-    tgt.setType((kept != null) ? kept : convertAllergyIntoleranceType(src.getTypeElement()));
+    tgt.setType((kept != null) ? kept : convertAllergyIntoleranceType$1(src.getTypeElement()));
   }
   for (let t of $J.iter(src.getCategory())) {
     let kept = CodeableConcept40_N.keptCodeableConcept(t, CATEGORY_EXTENSION_URL);
-    tgt.addCategory((kept != null) ? kept : convertAllergyIntoleranceCategory(t));
+    tgt.addCategory((kept != null) ? kept : convertAllergyIntoleranceCategory$1(t));
   }
   if (src.hasCriticality()) {
-    tgt.setCriticalityElement(CrossVersionElements40_N.toR6Code(src.getCriticalityElement(), convertAllergyIntoleranceCriticality(src.getCriticalityElement()), src.fhirType(), "criticality"));
+    tgt.setCriticalityElement(CrossVersionElements40_N.toR6Code(src.getCriticalityElement(), convertAllergyIntoleranceCriticality$1(src.getCriticalityElement()), src.fhirType(), "criticality"));
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$1(src.getCode()));
   }
   if (src.hasPatient()) {
-    tgt.setPatient(Reference40_N.convertReference(src.getPatient()));
+    tgt.setPatient(Reference40_N.convertReference$1(src.getPatient()));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$1(src.getEncounter()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "onset", tgt, tgt.getExtension());
   if (src.hasRecordedDate()) {
-    tgt.setRecordedDateElement(DateTime40_N.convertDateTime(src.getRecordedDateElement()));
+    tgt.setRecordedDateElement(DateTime40_N.convertDateTime$1(src.getRecordedDateElement()));
   }
   if (src.hasRecorder()) {
-    tgt.setRecorder(Reference40_N.convertReference(src.getRecorder()));
+    tgt.setRecorder(Reference40_N.convertReference$1(src.getRecorder()));
   }
   if (src.hasAsserter()) {
-    tgt.setAsserter(Reference40_N.convertReference(src.getAsserter()));
+    tgt.setAsserter(Reference40_N.convertReference$1(src.getAsserter()));
   }
   if (src.hasLastOccurrence()) {
-    tgt.setLastOccurrenceElement(DateTime40_N.convertDateTime(src.getLastOccurrenceElement()));
+    tgt.setLastOccurrenceElement(DateTime40_N.convertDateTime$1(src.getLastOccurrenceElement()));
   }
   for (let t of $J.iter(src.getNote())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$1(t));
   }
   for (let t of $J.iter(src.getReaction())) {
-    tgt.addReaction(convertAllergyIntoleranceReactionComponent(t));
+    tgt.addReaction(convertAllergyIntoleranceReactionComponent$1(t));
   }
   return tgt;
 }
@@ -82,53 +82,53 @@ function convertAllergyIntolerance$2(src) {
   let tgt = $J.create('r4', 'AllergyIntolerance');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasClinicalStatus()) {
-    tgt.setClinicalStatus(CodeableConcept40_N.convertCodeableConcept(src.getClinicalStatus()));
+    tgt.setClinicalStatus(CodeableConcept40_N.convertCodeableConcept$2(src.getClinicalStatus()));
   }
   if (src.hasVerificationStatus()) {
-    tgt.setVerificationStatus(CodeableConcept40_N.convertCodeableConcept(src.getVerificationStatus()));
+    tgt.setVerificationStatus(CodeableConcept40_N.convertCodeableConcept$2(src.getVerificationStatus()));
   }
   if (src.hasType()) {
-    tgt.setTypeElement(convertAllergyIntoleranceType(src.getType()));
-    CodeableConcept40_N.keepCodeableConcept(src.getType(), tgt.getTypeElement(), convertAllergyIntoleranceType(tgt.getTypeElement()), TYPE_EXTENSION_URL);
+    tgt.setTypeElement(convertAllergyIntoleranceType$2(src.getType()));
+    CodeableConcept40_N.keepCodeableConcept(src.getType(), tgt.getTypeElement(), convertAllergyIntoleranceType$1(tgt.getTypeElement()), TYPE_EXTENSION_URL);
   }
   for (let t of $J.iter(src.getCategoryList())) {
-    let c = convertAllergyIntoleranceCategory(t);
-    CodeableConcept40_N.keepCodeableConcept(t, c, convertAllergyIntoleranceCategory(c), CATEGORY_EXTENSION_URL);
+    let c = convertAllergyIntoleranceCategory$2(t);
+    CodeableConcept40_N.keepCodeableConcept(t, c, convertAllergyIntoleranceCategory$1(c), CATEGORY_EXTENSION_URL);
     $J.m(tgt.getCategory(), "add", c);
   }
   if (src.hasCriticality()) {
-    tgt.setCriticalityElement(CrossVersionElements40_N.toR4Code(src.getCriticalityElement(), convertAllergyIntoleranceCriticality(src.getCriticalityElement()), src.fhirType(), "criticality"));
+    tgt.setCriticalityElement(CrossVersionElements40_N.toR4Code(src.getCriticalityElement(), convertAllergyIntoleranceCriticality$2(src.getCriticalityElement()), src.fhirType(), "criticality"));
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$2(src.getCode()));
   }
   if (src.hasPatient()) {
-    tgt.setPatient(Reference40_N.convertReference(src.getPatient()));
+    tgt.setPatient(Reference40_N.convertReference$2(src.getPatient()));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$2(src.getEncounter()));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "onset", tgt, tgt.getExtension());
   if (src.hasRecordedDate()) {
-    tgt.setRecordedDateElement(DateTime40_N.convertDateTime(src.getRecordedDateElement()));
+    tgt.setRecordedDateElement(DateTime40_N.convertDateTime$2(src.getRecordedDateElement()));
   }
   if (src.hasRecorder()) {
-    tgt.setRecorder(Reference40_N.convertReference(src.getRecorder()));
+    tgt.setRecorder(Reference40_N.convertReference$2(src.getRecorder()));
   }
   if (src.hasAsserter()) {
-    tgt.setAsserter(Reference40_N.convertReference(src.getAsserter()));
+    tgt.setAsserter(Reference40_N.convertReference$2(src.getAsserter()));
   }
   if (src.hasLastOccurrence()) {
-    tgt.setLastOccurrenceElement(DateTime40_N.convertDateTime(src.getLastOccurrenceElement()));
+    tgt.setLastOccurrenceElement(DateTime40_N.convertDateTime$2(src.getLastOccurrenceElement()));
   }
   for (let t of $J.iter(src.getNoteList())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$2(t));
   }
   for (let t of $J.iter(src.getReactionList())) {
-    tgt.addReaction(convertAllergyIntoleranceReactionComponent(t));
+    tgt.addReaction(convertAllergyIntoleranceReactionComponent$2(t));
   }
   return tgt;
 }
@@ -312,25 +312,25 @@ function convertAllergyIntoleranceReactionComponent$1(src) {
   let tgt = $J.create('r6', 'AllergyIntolerance.reaction');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasSubstance()) {
-    tgt.setSubstance(CodeableConcept40_N.convertCodeableConcept(src.getSubstance()));
+    tgt.setSubstance(CodeableConcept40_N.convertCodeableConcept$1(src.getSubstance()));
   }
   for (let t of $J.iter(src.getManifestation())) {
     tgt.addManifestation(CodeableConcept40_N.convertCodeableConceptToCodeableReference(t));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$1(src.getDescriptionElement()));
   }
   if (src.hasOnset()) {
-    tgt.setOnsetElement(DateTime40_N.convertDateTime(src.getOnsetElement()));
+    tgt.setOnsetElement(DateTime40_N.convertDateTime$1(src.getOnsetElement()));
   }
   if (src.hasSeverity()) {
-    tgt.setSeverityElement(CrossVersionElements40_N.toR6Code(src.getSeverityElement(), convertAllergyIntoleranceSeverity(src.getSeverityElement()), src.fhirType(), "severity"));
+    tgt.setSeverityElement(CrossVersionElements40_N.toR6Code(src.getSeverityElement(), convertAllergyIntoleranceSeverity$1(src.getSeverityElement()), src.fhirType(), "severity"));
   }
   if (src.hasExposureRoute()) {
-    tgt.setExposureRoute(CodeableConcept40_N.convertCodeableConcept(src.getExposureRoute()));
+    tgt.setExposureRoute(CodeableConcept40_N.convertCodeableConcept$1(src.getExposureRoute()));
   }
   for (let t of $J.iter(src.getNote())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$1(t));
   }
   return tgt;
 }
@@ -342,25 +342,25 @@ function convertAllergyIntoleranceReactionComponent$2(src) {
   let tgt = $J.create('r4', 'AllergyIntolerance.reaction');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasSubstance()) {
-    tgt.setSubstance(CodeableConcept40_N.convertCodeableConcept(src.getSubstance()));
+    tgt.setSubstance(CodeableConcept40_N.convertCodeableConcept$2(src.getSubstance()));
   }
   for (let t of $J.iter(src.getManifestationList())) {
     tgt.addManifestation(CodeableConcept40_N.convertCodeableReferenceToCodeableConcept(t));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$2(src.getDescriptionElement()));
   }
   if (src.hasOnset()) {
-    tgt.setOnsetElement(DateTime40_N.convertDateTime(src.getOnsetElement()));
+    tgt.setOnsetElement(DateTime40_N.convertDateTime$2(src.getOnsetElement()));
   }
   if (src.hasSeverity()) {
-    tgt.setSeverityElement(CrossVersionElements40_N.toR4Code(src.getSeverityElement(), convertAllergyIntoleranceSeverity(src.getSeverityElement()), src.fhirType(), "severity"));
+    tgt.setSeverityElement(CrossVersionElements40_N.toR4Code(src.getSeverityElement(), convertAllergyIntoleranceSeverity$2(src.getSeverityElement()), src.fhirType(), "severity"));
   }
   if (src.hasExposureRoute()) {
-    tgt.setExposureRoute(CodeableConcept40_N.convertCodeableConcept(src.getExposureRoute()));
+    tgt.setExposureRoute(CodeableConcept40_N.convertCodeableConcept$2(src.getExposureRoute()));
   }
   for (let t of $J.iter(src.getNoteList())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$2(t));
   }
   return tgt;
 }
@@ -443,9 +443,21 @@ Object.assign(module.exports, {
   TYPE_EXTENSION_URL,
   CATEGORY_EXTENSION_URL,
   convertAllergyIntolerance,
+  convertAllergyIntolerance$1,
+  convertAllergyIntolerance$2,
   convertAllergyIntoleranceType,
+  convertAllergyIntoleranceType$1,
+  convertAllergyIntoleranceType$2,
   convertAllergyIntoleranceCategory,
+  convertAllergyIntoleranceCategory$1,
+  convertAllergyIntoleranceCategory$2,
   convertAllergyIntoleranceCriticality,
+  convertAllergyIntoleranceCriticality$1,
+  convertAllergyIntoleranceCriticality$2,
   convertAllergyIntoleranceReactionComponent,
-  convertAllergyIntoleranceSeverity
+  convertAllergyIntoleranceReactionComponent$1,
+  convertAllergyIntoleranceReactionComponent$2,
+  convertAllergyIntoleranceSeverity,
+  convertAllergyIntoleranceSeverity$1,
+  convertAllergyIntoleranceSeverity$2
 });

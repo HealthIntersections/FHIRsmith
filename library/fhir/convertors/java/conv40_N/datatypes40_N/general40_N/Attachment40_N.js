@@ -22,28 +22,28 @@ function convertAttachment$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt, CrossVersionElements40_N.urls("Attachment", "5.0", ["height", "width", "frames", "duration", "pages"], CrossVersionElements40_N.urls("Attachment", "6.0", [])));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "height", "width", "frames", "duration", "pages");
   if (src.hasContentType()) {
-    tgt.setContentTypeElement(Code40_N.convertCode(src.getContentTypeElement()));
+    tgt.setContentTypeElement(Code40_N.convertCode$1(src.getContentTypeElement()));
   }
   if (src.hasLanguage()) {
-    tgt.setLanguageElement(Code40_N.convertCode(src.getLanguageElement()));
+    tgt.setLanguageElement(Code40_N.convertCode$1(src.getLanguageElement()));
   }
   if (src.hasData()) {
-    tgt.setDataElement(Base64Binary40_N.convertBase64Binary(src.getDataElement()));
+    tgt.setDataElement(Base64Binary40_N.convertBase64Binary$1(src.getDataElement()));
   }
   if (src.hasUrl()) {
-    tgt.setUrlElement(Url40_N.convertUrl(src.getUrlElement()));
+    tgt.setUrlElement(Url40_N.convertUrl$1(src.getUrlElement()));
   }
   if (src.hasSize()) {
     tgt.setSizeElement(UnsignedInt40_N.convertUnsignedIntToInteger64(src.getSizeElement()));
   }
   if (src.hasHash()) {
-    tgt.setHashElement(Base64Binary40_N.convertBase64Binary(src.getHashElement()));
+    tgt.setHashElement(Base64Binary40_N.convertBase64Binary$1(src.getHashElement()));
   }
   if (src.hasTitle()) {
-    tgt.setTitleElement(String40_N.convertString(src.getTitleElement()));
+    tgt.setTitleElement(String40_N.convertString$1(src.getTitleElement()));
   }
   if (src.hasCreation()) {
-    tgt.setCreationElement(DateTime40_N.convertDateTime(src.getCreationElement()));
+    tgt.setCreationElement(DateTime40_N.convertDateTime$1(src.getCreationElement()));
   }
   return tgt;
 }
@@ -56,28 +56,28 @@ function convertAttachment$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "height", "width", "frames", "duration", "pages");
   if (src.hasContentType()) {
-    tgt.setContentTypeElement(Code40_N.convertCode(src.getContentTypeElement()));
+    tgt.setContentTypeElement(Code40_N.convertCode$2(src.getContentTypeElement()));
   }
   if (src.hasLanguage()) {
-    tgt.setLanguageElement(Code40_N.convertCode(src.getLanguageElement()));
+    tgt.setLanguageElement(Code40_N.convertCode$2(src.getLanguageElement()));
   }
   if (src.hasData()) {
-    tgt.setDataElement(Base64Binary40_N.convertBase64Binary(src.getDataElement()));
+    tgt.setDataElement(Base64Binary40_N.convertBase64Binary$2(src.getDataElement()));
   }
   if (src.hasUrl()) {
-    tgt.setUrlElement(Url40_N.convertUrl(src.getUrlElement()));
+    tgt.setUrlElement(Url40_N.convertUrl$2(src.getUrlElement()));
   }
   if (src.hasSize()) {
     tgt.setSizeElement(UnsignedInt40_N.convertInteger64ToUnsignedInt(src.getSizeElement()));
   }
   if (src.hasHash()) {
-    tgt.setHashElement(Base64Binary40_N.convertBase64Binary(src.getHashElement()));
+    tgt.setHashElement(Base64Binary40_N.convertBase64Binary$2(src.getHashElement()));
   }
   if (src.hasTitle()) {
-    tgt.setTitleElement(String40_N.convertString(src.getTitleElement()));
+    tgt.setTitleElement(String40_N.convertString$2(src.getTitleElement()));
   }
   if (src.hasCreation()) {
-    tgt.setCreationElement(DateTime40_N.convertDateTime(src.getCreationElement()));
+    tgt.setCreationElement(DateTime40_N.convertDateTime$2(src.getCreationElement()));
   }
   return tgt;
 }
@@ -92,5 +92,7 @@ function convertAttachment(...a) {
   throw new $J.IllegalArgumentException('No overload of convertAttachment for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertAttachment
+  convertAttachment,
+  convertAttachment$1,
+  convertAttachment$2
 });

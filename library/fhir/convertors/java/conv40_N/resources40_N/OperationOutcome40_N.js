@@ -20,7 +20,7 @@ function convertOperationOutcome$1(src) {
   let tgt = $J.create('r6', 'OperationOutcome');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   for (let t of $J.iter(src.getIssue())) {
-    tgt.addIssue(convertOperationOutcomeIssueComponent(t));
+    tgt.addIssue(convertOperationOutcomeIssueComponent$1(t));
   }
   return tgt;
 }
@@ -32,7 +32,7 @@ function convertOperationOutcome$2(src) {
   let tgt = $J.create('r4', 'OperationOutcome');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   for (let t of $J.iter(src.getIssueList())) {
-    tgt.addIssue(convertOperationOutcomeIssueComponent(t));
+    tgt.addIssue(convertOperationOutcomeIssueComponent$2(t));
   }
   return tgt;
 }
@@ -53,22 +53,22 @@ function convertOperationOutcomeIssueComponent$1(src) {
   let tgt = $J.create('r6', 'OperationOutcome.issue');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   for (let t of $J.iter(src.getLocation())) {
-    tgt.addExtension(ISSUE_LOCATION_EXTENSION_URL, String40_N.convertString(t));
+    tgt.addExtension(ISSUE_LOCATION_EXTENSION_URL, String40_N.convertString$1(t));
   }
   if (src.hasSeverity()) {
-    tgt.setSeverityElement(CrossVersionElements40_N.toR6Code(src.getSeverityElement(), convertIssueSeverity(src.getSeverityElement()), src.fhirType(), "severity"));
+    tgt.setSeverityElement(CrossVersionElements40_N.toR6Code(src.getSeverityElement(), convertIssueSeverity$1(src.getSeverityElement()), src.fhirType(), "severity"));
   }
   if (src.hasCode()) {
-    tgt.setCodeElement(CrossVersionElements40_N.toR6Code(src.getCodeElement(), convertIssueType(src.getCodeElement()), src.fhirType(), "code"));
+    tgt.setCodeElement(CrossVersionElements40_N.toR6Code(src.getCodeElement(), convertIssueType$1(src.getCodeElement()), src.fhirType(), "code"));
   }
   if (src.hasDetails()) {
-    tgt.setDetails(CodeableConcept40_N.convertCodeableConcept(src.getDetails()));
+    tgt.setDetails(CodeableConcept40_N.convertCodeableConcept$1(src.getDetails()));
   }
   if (src.hasDiagnostics()) {
-    tgt.setDiagnosticsElement(String40_N.convertString(src.getDiagnosticsElement()));
+    tgt.setDiagnosticsElement(String40_N.convertString$1(src.getDiagnosticsElement()));
   }
   for (let t of $J.iter(src.getExpression())) {
-    $J.m(tgt.getExpressionList(), "add", String40_N.convertString(t));
+    $J.m(tgt.getExpressionList(), "add", String40_N.convertString$1(t));
   }
   return tgt;
 }
@@ -80,22 +80,22 @@ function convertOperationOutcomeIssueComponent$2(src) {
   let tgt = $J.create('r4', 'OperationOutcome.issue');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, ISSUE_LOCATION_EXTENSION_URL);
   for (let ext of $J.iter(src.getExtensionsByUrl(ISSUE_LOCATION_EXTENSION_URL))) {
-    $J.m(tgt.getLocation(), "add", String40_N.convertString($J.cast(ext.getValue(), 'r6', 'StringType')));
+    $J.m(tgt.getLocation(), "add", String40_N.convertString$2($J.cast(ext.getValue(), 'r6', 'StringType')));
   }
   if (src.hasSeverity()) {
-    tgt.setSeverityElement(CrossVersionElements40_N.toR4Code(src.getSeverityElement(), convertIssueSeverity(src.getSeverityElement()), src.fhirType(), "severity"));
+    tgt.setSeverityElement(CrossVersionElements40_N.toR4Code(src.getSeverityElement(), convertIssueSeverity$2(src.getSeverityElement()), src.fhirType(), "severity"));
   }
   if (src.hasCode()) {
-    tgt.setCodeElement(CrossVersionElements40_N.toR4Code(src.getCodeElement(), convertIssueType(src.getCodeElement()), src.fhirType(), "code"));
+    tgt.setCodeElement(CrossVersionElements40_N.toR4Code(src.getCodeElement(), convertIssueType$2(src.getCodeElement()), src.fhirType(), "code"));
   }
   if (src.hasDetails()) {
-    tgt.setDetails(CodeableConcept40_N.convertCodeableConcept(src.getDetails()));
+    tgt.setDetails(CodeableConcept40_N.convertCodeableConcept$2(src.getDetails()));
   }
   if (src.hasDiagnostics()) {
-    tgt.setDiagnosticsElement(String40_N.convertString(src.getDiagnosticsElement()));
+    tgt.setDiagnosticsElement(String40_N.convertString$2(src.getDiagnosticsElement()));
   }
   for (let t of $J.iter(src.getExpressionList())) {
-    $J.m(tgt.getExpression(), "add", String40_N.convertString(t));
+    $J.m(tgt.getExpression(), "add", String40_N.convertString$2(t));
   }
   return tgt;
 }
@@ -427,7 +427,15 @@ Object.assign(module.exports, {
   TYPE_EXTENSION_URL,
   ISSUE_LOCATION_EXTENSION_URL,
   convertOperationOutcome,
+  convertOperationOutcome$1,
+  convertOperationOutcome$2,
   convertOperationOutcomeIssueComponent,
+  convertOperationOutcomeIssueComponent$1,
+  convertOperationOutcomeIssueComponent$2,
   convertIssueSeverity,
-  convertIssueType
+  convertIssueSeverity$1,
+  convertIssueSeverity$2,
+  convertIssueType,
+  convertIssueType$1,
+  convertIssueType$2
 });

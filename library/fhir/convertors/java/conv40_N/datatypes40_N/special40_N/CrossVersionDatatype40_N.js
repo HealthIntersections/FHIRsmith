@@ -6,6 +6,7 @@
 
 const $J = require('../../../runtime');
 const Extension40_N = require('./Extension40_N');
+const Utilities40_N = require('../Utilities40_N');
 
 const MODIFIER = "modifierExtension";
 
@@ -14,16 +15,7 @@ function isR4Type(value) {
   if ((t == null) || $J.m(t, "contains", ".")) {
     return false;
   }
-  try {
-    $J.enumFromCode('org.hl7.fhir.r4.model.Enumerations.FHIRDefinedType', t);
-    return true;
-  } catch ($e) {
-    if ($J.isException($e, ["FHIRException"])) {
-      return false;
-    } else {
-      throw $e;
-    }
-  }
+  return Utilities40_N.canHoldR4($J.enumeration('r4', 'org.hl7.fhir.r4.model.Enumerations.FHIRDefinedType'), t);
 }
 
 function addModifierExtension$1(tgt, ext) {
@@ -80,9 +72,9 @@ function populateExtension(src, tgt) {
     }
     for (let v of $J.iter(p.getValues())) {
       if ($J.m("modifierExtension", "equals", name)) {
-        tgt.addExtension().setUrl(MODIFIER).addExtension(Extension40_N.convertExtension($J.cast(v, 'r6', 'Extension')));
+        tgt.addExtension().setUrl(MODIFIER).addExtension(Extension40_N.convertExtension$2($J.cast(v, 'r6', 'Extension')));
       } else if ($J.m("extension", "equals", name)) {
-        tgt.addExtension(Extension40_N.convertExtension($J.cast(v, 'r6', 'Extension')));
+        tgt.addExtension(Extension40_N.convertExtension$2($J.cast(v, 'r6', 'Extension')));
       } else if ($J.isInstance(v, 'r6', 'Enumeration')) {
         let code = $J.prim('r4', 'code', v.primitiveValue());
         $J.context('40_N').getVersionConvertor_40_N().copyElement(v, code);
@@ -166,10 +158,10 @@ function populateDatatype(src, tgt, ...urlsToIgnore) {
       continue;
     }
     if ($J.Utilities.isAbsoluteUrl(url)) {
-      (tgt).addExtension(Extension40_N.convertExtension(sub));
+      (tgt).addExtension(Extension40_N.convertExtension$1(sub));
     } else if ($J.m(MODIFIER, "equals", url)) {
       for (let m of $J.iter(sub.getExtension())) {
-        addModifierExtension(tgt, Extension40_N.convertExtension(m));
+        addModifierExtension$1(tgt, Extension40_N.convertExtension$1(m));
       }
     } else if (sub.hasValue()) {
       let v = $J.context('40_N').getVersionConvertor_40_N().convertType(sub.getValue());
@@ -208,10 +200,10 @@ function populateR6Extension(src, tgt) {
     for (let v of $J.iter(p.getValues())) {
       if ($J.m("modifierExtension", "equals", name)) {
         let m = $J.create('r6', 'Extension').setUrl(MODIFIER);
-        m.addExtension(Extension40_N.convertExtension($J.cast(v, 'r4', 'Extension')));
+        m.addExtension(Extension40_N.convertExtension$1($J.cast(v, 'r4', 'Extension')));
         tgt.addExtension(m);
       } else if ($J.m("extension", "equals", name)) {
-        tgt.addExtension(Extension40_N.convertExtension($J.cast(v, 'r4', 'Extension')));
+        tgt.addExtension(Extension40_N.convertExtension$1($J.cast(v, 'r4', 'Extension')));
       } else if ($J.isInstance(v, 'r4', 'Enumeration')) {
         let code = $J.prim('r6', 'code', v.primitiveValue());
         $J.context('40_N').getVersionConvertor_40_N().copyElement(v, code);
@@ -237,10 +229,10 @@ function populateR4Element(src, tgt) {
       continue;
     }
     if ($J.Utilities.isAbsoluteUrl(url)) {
-      (tgt).addExtension(Extension40_N.convertExtension(sub));
+      (tgt).addExtension(Extension40_N.convertExtension$2(sub));
     } else if ($J.m(MODIFIER, "equals", url)) {
       for (let m of $J.iter(sub.getExtensionList())) {
-        addModifierExtension(tgt, Extension40_N.convertExtension(m));
+        addModifierExtension$2(tgt, Extension40_N.convertExtension$2(m));
       }
     } else if (sub.hasValue()) {
       tgt.setProperty(r4PropertyName(tgt, url), $J.context('40_N').getVersionConvertor_40_N().convertType(sub.getValue()));
@@ -263,6 +255,8 @@ Object.assign(module.exports, {
   MODIFIER,
   isR4Type,
   addModifierExtension,
+  addModifierExtension$1,
+  addModifierExtension$2,
   convertToExtension,
   populateExtension,
   convertFromExtension,

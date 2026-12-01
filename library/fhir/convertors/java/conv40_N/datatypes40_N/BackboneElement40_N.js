@@ -14,7 +14,7 @@ function copyBackboneElement$1(src, tgt, ...extensionUrlsToIgnore) {
   if (src.hasModifierExtension()) {
     for (let e of $J.iter(src.getModifierExtension())) {
       if (!isExemptExtension(e.getUrl(), extensionUrlsToIgnore)) {
-        tgt.addModifierExtension(Extension40_N.convertExtension(e));
+        tgt.addModifierExtension(Extension40_N.convertExtension$1(e));
       }
     }
   }
@@ -26,7 +26,7 @@ function copyBackboneElement$2(src, tgt, ...extensionUrlsToIgnore) {
   if (src.hasModifierExtension()) {
     for (let e of $J.iter(src.getModifierExtensionList())) {
       if (!isExemptExtension(e.getUrl(), extensionUrlsToIgnore)) {
-        tgt.addModifierExtension(Extension40_N.convertExtension(e));
+        tgt.addModifierExtension(Extension40_N.convertExtension$2(e));
       }
     }
   }
@@ -37,7 +37,7 @@ function copyBackboneElement$3(src, tgt, ...var_) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt, var_);
   if (src.hasModifierExtension()) {
     for (let e of $J.iter(src.getModifierExtensionList())) {
-      tgt.addModifierExtension(Extension40_N.convertExtension(e));
+      tgt.addModifierExtension(Extension40_N.convertExtension$2(e));
     }
   }
 }
@@ -47,7 +47,7 @@ function copyBackboneElement$4(src, tgt, ...var_) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt, var_);
   if (src.hasModifierExtension()) {
     for (let e of $J.iter(src.getModifierExtension())) {
-      tgt.addModifierExtension(Extension40_N.convertExtension(e));
+      tgt.addModifierExtension(Extension40_N.convertExtension$1(e));
     }
   }
 }
@@ -73,5 +73,9 @@ function isExemptExtension(url, extensionsToIgnore) {
 
 Object.assign(module.exports, {
   copyBackboneElement,
+  copyBackboneElement$1,
+  copyBackboneElement$2,
+  copyBackboneElement$3,
+  copyBackboneElement$4,
   isExemptExtension
 });

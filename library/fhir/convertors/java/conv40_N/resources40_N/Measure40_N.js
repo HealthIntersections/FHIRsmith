@@ -37,104 +37,104 @@ function convertMeasure$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "versionAlgorithm", "copyrightLabel");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "reportingFrequency");
   if (src.hasScoring()) {
-    tgt.addExtension(SCORING_EXTENSION_URL, CodeableConcept40_N.convertCodeableConcept(src.getScoring()));
+    tgt.addExtension(SCORING_EXTENSION_URL, CodeableConcept40_N.convertCodeableConcept$1(src.getScoring()));
   }
   if (src.hasCompositeScoring()) {
-    tgt.addExtension(COMPOSITE_SCORING_EXTENSION_URL, CodeableConcept40_N.convertCodeableConcept(src.getCompositeScoring()));
+    tgt.addExtension(COMPOSITE_SCORING_EXTENSION_URL, CodeableConcept40_N.convertCodeableConcept$1(src.getCompositeScoring()));
   }
   for (let t of $J.iter(src.getType())) {
-    tgt.addExtension(TYPE_EXTENSION_URL, CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addExtension(TYPE_EXTENSION_URL, CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasImprovementNotation()) {
-    tgt.addExtension(IMPROVEMENT_NOTATION_EXTENSION_URL, CodeableConcept40_N.convertCodeableConcept(src.getImprovementNotation()));
+    tgt.addExtension(IMPROVEMENT_NOTATION_EXTENSION_URL, CodeableConcept40_N.convertCodeableConcept$1(src.getImprovementNotation()));
   }
   if (src.hasGuidance()) {
-    tgt.addExtension(GUIDANCE_EXTENSION_URL, MarkDown40_N.convertMarkdown(src.getGuidanceElement()));
+    tgt.addExtension(GUIDANCE_EXTENSION_URL, MarkDown40_N.convertMarkdown$1(src.getGuidanceElement()));
   }
   if (src.hasUrl()) {
-    tgt.setUrlElement(Uri40_N.convertUri(src.getUrlElement()));
+    tgt.setUrlElement(Uri40_N.convertUri$1(src.getUrlElement()));
   }
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasVersion()) {
-    tgt.setVersionElement(String40_N.convertString(src.getVersionElement()));
+    tgt.setVersionElement(String40_N.convertString$1(src.getVersionElement()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   if (src.hasTitle()) {
-    tgt.setTitleElement(String40_N.convertString(src.getTitleElement()));
+    tgt.setTitleElement(String40_N.convertString$1(src.getTitleElement()));
   }
   if (src.hasSubtitle()) {
-    tgt.setSubtitleElement(String40_N.convertString(src.getSubtitleElement()));
+    tgt.setSubtitleElement(String40_N.convertString$1(src.getSubtitleElement()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus(src.getStatusElement()));
+    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus$1(src.getStatusElement()));
   }
   if (src.hasExperimental()) {
-    tgt.setExperimentalElement(Boolean40_N.convertBoolean(src.getExperimentalElement()));
+    tgt.setExperimentalElement(Boolean40_N.convertBoolean$1(src.getExperimentalElement()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "subject", tgt, tgt.getExtension());
   if (src.hasDate()) {
-    tgt.setDateElement(DateTime40_N.convertDateTime(src.getDateElement()));
+    tgt.setDateElement(DateTime40_N.convertDateTime$1(src.getDateElement()));
   }
   if (src.hasPublisher()) {
-    tgt.setPublisherElement(String40_N.convertString(src.getPublisherElement()));
+    tgt.setPublisherElement(String40_N.convertString$1(src.getPublisherElement()));
   }
   for (let t of $J.iter(src.getContact())) {
-    tgt.addContact(ContactDetail40_N.convertContactDetail(t));
+    tgt.addContact(ContactDetail40_N.convertContactDetail$1(t));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown(src.getDescriptionElement()));
+    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown$1(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getUseContext())) {
-    tgt.addUseContext(UsageContext40_N.convertUsageContext(t));
+    tgt.addUseContext(UsageContext40_N.convertUsageContext$1(t));
   }
   for (let t of $J.iter(src.getJurisdiction())) {
-    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasPurpose()) {
-    tgt.setPurposeElement(MarkDown40_N.convertMarkdown(src.getPurposeElement()));
+    tgt.setPurposeElement(MarkDown40_N.convertMarkdown$1(src.getPurposeElement()));
   }
   if (src.hasUsage()) {
     tgt.setUsageElement(String40_N.convertStringToMarkdown(src.getUsageElement()));
   }
   if (src.hasCopyright()) {
-    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown(src.getCopyrightElement()));
+    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown$1(src.getCopyrightElement()));
   }
   if (src.hasApprovalDate()) {
-    tgt.setApprovalDateElement(Date40_N.convertDate(src.getApprovalDateElement()));
+    tgt.setApprovalDateElement(Date40_N.convertDate$1(src.getApprovalDateElement()));
   }
   if (src.hasLastReviewDate()) {
-    tgt.setLastReviewDateElement(Date40_N.convertDate(src.getLastReviewDateElement()));
+    tgt.setLastReviewDateElement(Date40_N.convertDate$1(src.getLastReviewDateElement()));
   }
   if (src.hasEffectivePeriod()) {
-    tgt.setEffectivePeriod(Period40_N.convertPeriod(src.getEffectivePeriod()));
+    tgt.setEffectivePeriod(Period40_N.convertPeriod$1(src.getEffectivePeriod()));
   }
   for (let t of $J.iter(src.getTopic())) {
-    tgt.addTopic(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addTopic(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   for (let t of $J.iter(src.getAuthor())) {
-    tgt.addAuthor(ContactDetail40_N.convertContactDetail(t));
+    tgt.addAuthor(ContactDetail40_N.convertContactDetail$1(t));
   }
   for (let t of $J.iter(src.getEditor())) {
-    tgt.addEditor(ContactDetail40_N.convertContactDetail(t));
+    tgt.addEditor(ContactDetail40_N.convertContactDetail$1(t));
   }
   for (let t of $J.iter(src.getReviewer())) {
-    tgt.addReviewer(ContactDetail40_N.convertContactDetail(t));
+    tgt.addReviewer(ContactDetail40_N.convertContactDetail$1(t));
   }
   for (let t of $J.iter(src.getEndorser())) {
-    tgt.addEndorser(ContactDetail40_N.convertContactDetail(t));
+    tgt.addEndorser(ContactDetail40_N.convertContactDetail$1(t));
   }
   for (let t of $J.iter(src.getRelatedArtifact())) {
-    tgt.addRelatedArtifact(RelatedArtifact40_N.convertRelatedArtifact(t));
+    tgt.addRelatedArtifact(RelatedArtifact40_N.convertRelatedArtifact$1(t));
   }
   for (let t of $J.iter(src.getLibrary())) {
-    $J.m(tgt.getLibraryList(), "add", Canonical40_N.convertCanonical(t));
+    $J.m(tgt.getLibraryList(), "add", Canonical40_N.convertCanonical$1(t));
   }
   if (src.hasDisclaimer()) {
-    tgt.setDisclaimerElement(MarkDown40_N.convertMarkdown(src.getDisclaimerElement()));
+    tgt.setDisclaimerElement(MarkDown40_N.convertMarkdown$1(src.getDisclaimerElement()));
   }
   if (src.hasRiskAdjustment()) {
     tgt.setRiskAdjustmentElement(String40_N.convertStringToMarkdown(src.getRiskAdjustmentElement()));
@@ -143,24 +143,24 @@ function convertMeasure$1(src) {
     tgt.setRateAggregationElement(String40_N.convertStringToMarkdown(src.getRateAggregationElement()));
   }
   if (src.hasRationale()) {
-    tgt.setRationaleElement(MarkDown40_N.convertMarkdown(src.getRationaleElement()));
+    tgt.setRationaleElement(MarkDown40_N.convertMarkdown$1(src.getRationaleElement()));
   }
   if (src.hasClinicalRecommendationStatement()) {
-    tgt.setClinicalRecommendationStatementElement(MarkDown40_N.convertMarkdown(src.getClinicalRecommendationStatementElement()));
+    tgt.setClinicalRecommendationStatementElement(MarkDown40_N.convertMarkdown$1(src.getClinicalRecommendationStatementElement()));
   }
   let termCode = CrossVersionElements40_N.url("Measure.term", "5.0", "code");
   for (let t of $J.iter(src.getDefinition())) {
-    let term = tgt.addTerm().setDefinitionElement(MarkDown40_N.convertMarkdown(t));
+    let term = tgt.addTerm().setDefinitionElement(MarkDown40_N.convertMarkdown$1(t));
     if (t.hasExtension(termCode) && ($J.isInstance(t.getExtensionByUrl(termCode).getValue(), 'r4', 'CodeableConcept'))) {
-      term.setCode(CodeableConcept40_N.convertCodeableConcept($J.cast(t.getExtensionByUrl(termCode).getValue(), 'r4', 'CodeableConcept')));
+      term.setCode(CodeableConcept40_N.convertCodeableConcept$1($J.cast(t.getExtensionByUrl(termCode).getValue(), 'r4', 'CodeableConcept')));
     }
     $J.m(term.getDefinitionElement().getExtension(), "removeIf", (e) => $J.m(termCode, "equals", e.getUrl()));
   }
   for (let t of $J.iter(src.getGroup())) {
-    tgt.addGroup(convertMeasureGroupComponent(t));
+    tgt.addGroup(convertMeasureGroupComponent$1(t));
   }
   for (let t of $J.iter(src.getSupplementalData())) {
-    tgt.addSupplementalData(convertMeasureSupplementalDataComponent(t));
+    tgt.addSupplementalData(convertMeasureSupplementalDataComponent$1(t));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -175,129 +175,129 @@ function convertMeasure$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "versionAlgorithm", "copyrightLabel");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "reportingFrequency");
   if (src.hasExtension(SCORING_EXTENSION_URL)) {
-    tgt.setScoring(CodeableConcept40_N.convertCodeableConcept($J.cast(src.getExtensionByUrl(SCORING_EXTENSION_URL).getValue(), 'r6', 'CodeableConcept')));
+    tgt.setScoring(CodeableConcept40_N.convertCodeableConcept$2($J.cast(src.getExtensionByUrl(SCORING_EXTENSION_URL).getValue(), 'r6', 'CodeableConcept')));
   }
   if (src.hasExtension(COMPOSITE_SCORING_EXTENSION_URL)) {
-    tgt.setCompositeScoring(CodeableConcept40_N.convertCodeableConcept($J.cast(src.getExtensionByUrl(COMPOSITE_SCORING_EXTENSION_URL).getValue(), 'r6', 'CodeableConcept')));
+    tgt.setCompositeScoring(CodeableConcept40_N.convertCodeableConcept$2($J.cast(src.getExtensionByUrl(COMPOSITE_SCORING_EXTENSION_URL).getValue(), 'r6', 'CodeableConcept')));
   }
   for (let t of $J.iter(src.getExtensionsByUrl(TYPE_EXTENSION_URL))) {
-    tgt.addType(CodeableConcept40_N.convertCodeableConcept($J.cast(t.getValue(), 'r6', 'CodeableConcept')));
+    tgt.addType(CodeableConcept40_N.convertCodeableConcept$2($J.cast(t.getValue(), 'r6', 'CodeableConcept')));
   }
   if (src.hasExtension(IMPROVEMENT_NOTATION_EXTENSION_URL)) {
-    tgt.setImprovementNotation(CodeableConcept40_N.convertCodeableConcept($J.cast(src.getExtensionByUrl(IMPROVEMENT_NOTATION_EXTENSION_URL).getValue(), 'r6', 'CodeableConcept')));
+    tgt.setImprovementNotation(CodeableConcept40_N.convertCodeableConcept$2($J.cast(src.getExtensionByUrl(IMPROVEMENT_NOTATION_EXTENSION_URL).getValue(), 'r6', 'CodeableConcept')));
   }
   if (src.hasExtension(GUIDANCE_EXTENSION_URL)) {
-    tgt.setGuidanceElement(MarkDown40_N.convertMarkdown($J.cast(src.getExtensionByUrl(GUIDANCE_EXTENSION_URL).getValue(), 'r6', 'MarkdownType')));
+    tgt.setGuidanceElement(MarkDown40_N.convertMarkdown$2($J.cast(src.getExtensionByUrl(GUIDANCE_EXTENSION_URL).getValue(), 'r6', 'MarkdownType')));
   }
   if (src.hasUrl()) {
-    tgt.setUrlElement(Uri40_N.convertUri(src.getUrlElement()));
+    tgt.setUrlElement(Uri40_N.convertUri$2(src.getUrlElement()));
   }
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasVersion()) {
-    tgt.setVersionElement(String40_N.convertString(src.getVersionElement()));
+    tgt.setVersionElement(String40_N.convertString$2(src.getVersionElement()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasTitle()) {
-    tgt.setTitleElement(String40_N.convertString(src.getTitleElement()));
+    tgt.setTitleElement(String40_N.convertString$2(src.getTitleElement()));
   }
   if (src.hasSubtitle()) {
-    tgt.setSubtitleElement(String40_N.convertString(src.getSubtitleElement()));
+    tgt.setSubtitleElement(String40_N.convertString$2(src.getSubtitleElement()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus(src.getStatusElement()));
+    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus$2(src.getStatusElement()));
   }
   if (src.hasExperimental()) {
-    tgt.setExperimentalElement(Boolean40_N.convertBoolean(src.getExperimentalElement()));
+    tgt.setExperimentalElement(Boolean40_N.convertBoolean$2(src.getExperimentalElement()));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "subject", tgt, tgt.getExtension());
   if (src.hasDate()) {
-    tgt.setDateElement(DateTime40_N.convertDateTime(src.getDateElement()));
+    tgt.setDateElement(DateTime40_N.convertDateTime$2(src.getDateElement()));
   }
   if (src.hasPublisher()) {
-    tgt.setPublisherElement(String40_N.convertString(src.getPublisherElement()));
+    tgt.setPublisherElement(String40_N.convertString$2(src.getPublisherElement()));
   }
   for (let t of $J.iter(src.getContactList())) {
-    tgt.addContact(ContactDetail40_N.convertContactDetail(t));
+    tgt.addContact(ContactDetail40_N.convertContactDetail$2(t));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown(src.getDescriptionElement()));
+    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown$2(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getUseContextList())) {
-    tgt.addUseContext(UsageContext40_N.convertUsageContext(t));
+    tgt.addUseContext(UsageContext40_N.convertUsageContext$2(t));
   }
   for (let t of $J.iter(src.getJurisdictionList())) {
-    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasPurpose()) {
-    tgt.setPurposeElement(MarkDown40_N.convertMarkdown(src.getPurposeElement()));
+    tgt.setPurposeElement(MarkDown40_N.convertMarkdown$2(src.getPurposeElement()));
   }
   if (src.hasUsage()) {
-    tgt.setUsageElement(String40_N.convertString(src.getUsageElement()));
+    tgt.setUsageElement(String40_N.convertString$2(src.getUsageElement()));
   }
   if (src.hasCopyright()) {
-    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown(src.getCopyrightElement()));
+    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown$2(src.getCopyrightElement()));
   }
   if (src.hasApprovalDate()) {
-    tgt.setApprovalDateElement(Date40_N.convertDate(src.getApprovalDateElement()));
+    tgt.setApprovalDateElement(Date40_N.convertDate$2(src.getApprovalDateElement()));
   }
   if (src.hasLastReviewDate()) {
-    tgt.setLastReviewDateElement(Date40_N.convertDate(src.getLastReviewDateElement()));
+    tgt.setLastReviewDateElement(Date40_N.convertDate$2(src.getLastReviewDateElement()));
   }
   if (src.hasEffectivePeriod()) {
-    tgt.setEffectivePeriod(Period40_N.convertPeriod(src.getEffectivePeriod()));
+    tgt.setEffectivePeriod(Period40_N.convertPeriod$2(src.getEffectivePeriod()));
   }
   for (let t of $J.iter(src.getTopicList())) {
-    tgt.addTopic(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addTopic(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   for (let t of $J.iter(src.getAuthorList())) {
-    tgt.addAuthor(ContactDetail40_N.convertContactDetail(t));
+    tgt.addAuthor(ContactDetail40_N.convertContactDetail$2(t));
   }
   for (let t of $J.iter(src.getEditorList())) {
-    tgt.addEditor(ContactDetail40_N.convertContactDetail(t));
+    tgt.addEditor(ContactDetail40_N.convertContactDetail$2(t));
   }
   for (let t of $J.iter(src.getReviewerList())) {
-    tgt.addReviewer(ContactDetail40_N.convertContactDetail(t));
+    tgt.addReviewer(ContactDetail40_N.convertContactDetail$2(t));
   }
   for (let t of $J.iter(src.getEndorserList())) {
-    tgt.addEndorser(ContactDetail40_N.convertContactDetail(t));
+    tgt.addEndorser(ContactDetail40_N.convertContactDetail$2(t));
   }
   for (let t of $J.iter(src.getRelatedArtifactList())) {
-    tgt.addRelatedArtifact(RelatedArtifact40_N.convertRelatedArtifact(t));
+    tgt.addRelatedArtifact(RelatedArtifact40_N.convertRelatedArtifact$2(t));
   }
   for (let t of $J.iter(src.getLibraryList())) {
-    $J.m(tgt.getLibrary(), "add", Canonical40_N.convertCanonical(t));
+    $J.m(tgt.getLibrary(), "add", Canonical40_N.convertCanonical$2(t));
   }
   if (src.hasDisclaimer()) {
-    tgt.setDisclaimerElement(MarkDown40_N.convertMarkdown(src.getDisclaimerElement()));
+    tgt.setDisclaimerElement(MarkDown40_N.convertMarkdown$2(src.getDisclaimerElement()));
   }
   if (src.hasRiskAdjustment()) {
-    tgt.setRiskAdjustmentElement(String40_N.convertString(src.getRiskAdjustmentElement()));
+    tgt.setRiskAdjustmentElement(String40_N.convertString$2(src.getRiskAdjustmentElement()));
   }
   if (src.hasRateAggregation()) {
-    tgt.setRateAggregationElement(String40_N.convertString(src.getRateAggregationElement()));
+    tgt.setRateAggregationElement(String40_N.convertString$2(src.getRateAggregationElement()));
   }
   if (src.hasRationale()) {
-    tgt.setRationaleElement(MarkDown40_N.convertMarkdown(src.getRationaleElement()));
+    tgt.setRationaleElement(MarkDown40_N.convertMarkdown$2(src.getRationaleElement()));
   }
   if (src.hasClinicalRecommendationStatement()) {
-    tgt.setClinicalRecommendationStatementElement(MarkDown40_N.convertMarkdown(src.getClinicalRecommendationStatementElement()));
+    tgt.setClinicalRecommendationStatementElement(MarkDown40_N.convertMarkdown$2(src.getClinicalRecommendationStatementElement()));
   }
   for (let t of $J.iter(src.getTermList())) {
-    let d = t.hasDefinitionElement() ? MarkDown40_N.convertMarkdown(t.getDefinitionElement()) : $J.prim('r4', 'markdown');
+    let d = t.hasDefinitionElement() ? MarkDown40_N.convertMarkdown$2(t.getDefinitionElement()) : $J.prim('r4', 'markdown');
     if (t.hasCode()) {
-      d.addExtension(CrossVersionElements40_N.url("Measure.term", "5.0", "code"), CodeableConcept40_N.convertCodeableConcept(t.getCode()));
+      d.addExtension(CrossVersionElements40_N.url("Measure.term", "5.0", "code"), CodeableConcept40_N.convertCodeableConcept$2(t.getCode()));
     }
     $J.m(tgt.getDefinition(), "add", d);
   }
   for (let t of $J.iter(src.getGroupList())) {
-    tgt.addGroup(convertMeasureGroupComponent(t));
+    tgt.addGroup(convertMeasureGroupComponent$2(t));
   }
   for (let t of $J.iter(src.getSupplementalDataList())) {
-    tgt.addSupplementalData(convertMeasureSupplementalDataComponent(t));
+    tgt.addSupplementalData(convertMeasureSupplementalDataComponent$2(t));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -321,16 +321,16 @@ function convertMeasureGroupComponent$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "linkId", "type", "subject", "basis", "scoring", "scoringUnit", "rateAggregation", "improvementNotation", "library");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "title", "basisRequirement", "scoringPrecision", "compositeScoring", "component", "improvementNotationGuidance");
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$1(src.getCode()));
   }
   if (src.hasDescription()) {
     tgt.setDescriptionElement(String40_N.convertStringToMarkdown(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getPopulation())) {
-    tgt.addPopulation(convertMeasureGroupPopulationComponent(t));
+    tgt.addPopulation(convertMeasureGroupPopulationComponent$1(t));
   }
   for (let t of $J.iter(src.getStratifier())) {
-    tgt.addStratifier(convertMeasureGroupStratifierComponent(t));
+    tgt.addStratifier(convertMeasureGroupStratifierComponent$1(t));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -345,16 +345,16 @@ function convertMeasureGroupComponent$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "linkId", "type", "subject", "basis", "scoring", "scoringUnit", "rateAggregation", "improvementNotation", "library");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "title", "basisRequirement", "scoringPrecision", "compositeScoring", "component", "improvementNotationGuidance");
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$2(src.getCode()));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$2(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getPopulationList())) {
-    tgt.addPopulation(convertMeasureGroupPopulationComponent(t));
+    tgt.addPopulation(convertMeasureGroupPopulationComponent$2(t));
   }
   for (let t of $J.iter(src.getStratifierList())) {
-    tgt.addStratifier(convertMeasureGroupStratifierComponent(t));
+    tgt.addStratifier(convertMeasureGroupStratifierComponent$2(t));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -378,13 +378,13 @@ function convertMeasureGroupPopulationComponent$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "linkId", "groupDefinition", "inputPopulationId", "aggregateMethod");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "title");
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$1(src.getCode()));
   }
   if (src.hasDescription()) {
     tgt.setDescriptionElement(String40_N.convertStringToMarkdown(src.getDescriptionElement()));
   }
   if (src.hasCriteria()) {
-    tgt.setCriteria(Expression40_N.convertExpression(src.getCriteria()));
+    tgt.setCriteria(Expression40_N.convertExpression$1(src.getCriteria()));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -399,13 +399,13 @@ function convertMeasureGroupPopulationComponent$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "linkId", "groupDefinition", "inputPopulationId", "aggregateMethod");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "title");
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$2(src.getCode()));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$2(src.getDescriptionElement()));
   }
   if (src.hasCriteria()) {
-    tgt.setCriteria(Expression40_N.convertExpression(src.getCriteria()));
+    tgt.setCriteria(Expression40_N.convertExpression$3(src.getCriteria()));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -429,16 +429,16 @@ function convertMeasureGroupStratifierComponent$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "linkId", "groupDefinition");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "title");
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$1(src.getCode()));
   }
   if (src.hasDescription()) {
     tgt.setDescriptionElement(String40_N.convertStringToMarkdown(src.getDescriptionElement()));
   }
   if (src.hasCriteria()) {
-    tgt.setCriteria(Expression40_N.convertExpression(src.getCriteria()));
+    tgt.setCriteria(Expression40_N.convertExpression$1(src.getCriteria()));
   }
   for (let t of $J.iter(src.getComponent())) {
-    tgt.addComponent(convertMeasureGroupStratifierComponentComponent(t));
+    tgt.addComponent(convertMeasureGroupStratifierComponentComponent$1(t));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -453,16 +453,16 @@ function convertMeasureGroupStratifierComponent$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "linkId", "groupDefinition");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "title");
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$2(src.getCode()));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$2(src.getDescriptionElement()));
   }
   if (src.hasCriteria()) {
-    tgt.setCriteria(Expression40_N.convertExpression(src.getCriteria()));
+    tgt.setCriteria(Expression40_N.convertExpression$3(src.getCriteria()));
   }
   for (let t of $J.iter(src.getComponentList())) {
-    tgt.addComponent(convertMeasureGroupStratifierComponentComponent(t));
+    tgt.addComponent(convertMeasureGroupStratifierComponentComponent$2(t));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -486,13 +486,13 @@ function convertMeasureGroupStratifierComponentComponent$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "linkId", "groupDefinition");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "valueSet", "unit");
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$1(src.getCode()));
   }
   if (src.hasDescription()) {
     tgt.setDescriptionElement(String40_N.convertStringToMarkdown(src.getDescriptionElement()));
   }
   if (src.hasCriteria()) {
-    tgt.setCriteria(Expression40_N.convertExpression(src.getCriteria()));
+    tgt.setCriteria(Expression40_N.convertExpression$1(src.getCriteria()));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -507,13 +507,13 @@ function convertMeasureGroupStratifierComponentComponent$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "linkId", "groupDefinition");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "valueSet", "unit");
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$2(src.getCode()));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$2(src.getDescriptionElement()));
   }
   if (src.hasCriteria()) {
-    tgt.setCriteria(Expression40_N.convertExpression(src.getCriteria()));
+    tgt.setCriteria(Expression40_N.convertExpression$3(src.getCriteria()));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -537,16 +537,16 @@ function convertMeasureSupplementalDataComponent$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "linkId");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "valueSet", "unit");
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$1(src.getCode()));
   }
   for (let t of $J.iter(src.getUsage())) {
-    tgt.addUsage(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addUsage(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasDescription()) {
     tgt.setDescriptionElement(String40_N.convertStringToMarkdown(src.getDescriptionElement()));
   }
   if (src.hasCriteria()) {
-    tgt.setCriteria(Expression40_N.convertExpression(src.getCriteria()));
+    tgt.setCriteria(Expression40_N.convertExpression$1(src.getCriteria()));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -561,16 +561,16 @@ function convertMeasureSupplementalDataComponent$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "linkId");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "valueSet", "unit");
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$2(src.getCode()));
   }
   for (let t of $J.iter(src.getUsageList())) {
-    tgt.addUsage(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addUsage(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$2(src.getDescriptionElement()));
   }
   if (src.hasCriteria()) {
-    tgt.setCriteria(Expression40_N.convertExpression(src.getCriteria()));
+    tgt.setCriteria(Expression40_N.convertExpression$3(src.getCriteria()));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -592,9 +592,21 @@ Object.assign(module.exports, {
   IMPROVEMENT_NOTATION_EXTENSION_URL,
   GUIDANCE_EXTENSION_URL,
   convertMeasure,
+  convertMeasure$1,
+  convertMeasure$2,
   convertMeasureGroupComponent,
+  convertMeasureGroupComponent$1,
+  convertMeasureGroupComponent$2,
   convertMeasureGroupPopulationComponent,
+  convertMeasureGroupPopulationComponent$1,
+  convertMeasureGroupPopulationComponent$2,
   convertMeasureGroupStratifierComponent,
+  convertMeasureGroupStratifierComponent$1,
+  convertMeasureGroupStratifierComponent$2,
   convertMeasureGroupStratifierComponentComponent,
-  convertMeasureSupplementalDataComponent
+  convertMeasureGroupStratifierComponentComponent$1,
+  convertMeasureGroupStratifierComponentComponent$2,
+  convertMeasureSupplementalDataComponent,
+  convertMeasureSupplementalDataComponent$1,
+  convertMeasureSupplementalDataComponent$2
 });

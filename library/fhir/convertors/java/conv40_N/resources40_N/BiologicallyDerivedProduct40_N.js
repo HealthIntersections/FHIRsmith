@@ -29,7 +29,7 @@ function convertBiologicallyDerivedProduct$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls(BDP, "5.0", V5, CrossVersionElements40_N.urls(BDP, "6.0", V6, CATEGORY_URL, STATUS_URL)));
   CrossVersionElements40_N.r4ElementsToExtensions(src, BDP, tgt.getExtension(), R4_ONLY);
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", V6);
   if (src.hasProductCategory()) {
@@ -38,13 +38,13 @@ function convertBiologicallyDerivedProduct$1(src) {
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "productCategory");
   if (src.hasProductCode()) {
-    tgt.setProductCode(CodeableConcept40_N.convertCodeableConcept(src.getProductCode()));
+    tgt.setProductCode(CodeableConcept40_N.convertCodeableConcept$1(src.getProductCode()));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "biologicalSourceEvent", "processingFacility", "division");
   if (src.hasStatus()) {
     let kept = src.getStatusElement().getExtensionByUrl(STATUS_URL);
     if (kept != null) {
-      tgt.setProductStatus(Coding40_N.convertCoding($J.cast(kept.getValue(), 'r4', 'Coding')));
+      tgt.setProductStatus(Coding40_N.convertCoding$1($J.cast(kept.getValue(), 'r4', 'Coding')));
     } else {
       tgt.setProductStatus(statusFor(src.getStatusElement()));
     }
@@ -53,13 +53,13 @@ function convertBiologicallyDerivedProduct$1(src) {
   }
   $J.m(tgt.getExtension(), "removeIf", (e) => $J.m(STATUS_URL, "equals", e.getUrl()));
   for (let t of $J.iter(src.getRequest())) {
-    tgt.addRequest(Reference40_N.convertReference(t));
+    tgt.addRequest(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getParent())) {
-    tgt.addParent(Reference40_N.convertReference(t));
+    tgt.addParent(Reference40_N.convertReference$1(t));
   }
   if (src.hasCollection()) {
-    tgt.setCollection(convertBiologicallyDerivedProductCollectionComponent(src.getCollection()));
+    tgt.setCollection(convertBiologicallyDerivedProductCollectionComponent$1(src.getCollection()));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "expirationDate", "storageTempRequirements", "property");
   return tgt;
@@ -73,7 +73,7 @@ function convertBiologicallyDerivedProduct$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls(BDP, "4.0", R4_ONLY));
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, BDP, R4_ONLY);
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", V6);
   for (let t of $J.iter(src.getProductCategoryList())) {
@@ -83,11 +83,11 @@ function convertBiologicallyDerivedProduct$2(src) {
       tgt.getProductCategoryElement().setValueAsString(code);
       CodeableConcept40_N.keepCodeableConcept(t, tgt.getProductCategoryElement(), categoryFor(tgt.getProductCategoryElement()), CATEGORY_URL);
     } else {
-      tgt.addExtension(CATEGORY_URL, CodeableConcept40_N.convertCodeableConcept(t));
+      tgt.addExtension(CATEGORY_URL, CodeableConcept40_N.convertCodeableConcept$2(t));
     }
   }
   if (src.hasProductCode()) {
-    tgt.setProductCode(CodeableConcept40_N.convertCodeableConcept(src.getProductCode()));
+    tgt.setProductCode(CodeableConcept40_N.convertCodeableConcept$2(src.getProductCode()));
   }
   if (src.hasProductStatus()) {
     let c = src.getProductStatus();
@@ -95,20 +95,20 @@ function convertBiologicallyDerivedProduct$2(src) {
       $J.context('40_N').getVersionConvertor_40_N().copyElement(c, tgt.getStatusElement());
       tgt.getStatusElement().setValueAsString(c.getCode());
       if (!c.equalsDeep(statusFor(tgt.getStatusElement()))) {
-        tgt.getStatusElement().addExtension(STATUS_URL, Coding40_N.convertCoding(c));
+        tgt.getStatusElement().addExtension(STATUS_URL, Coding40_N.convertCoding$2(c));
       }
     } else {
       CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "productStatus");
     }
   }
   for (let t of $J.iter(src.getRequestList())) {
-    tgt.addRequest(Reference40_N.convertReference(t));
+    tgt.addRequest(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getParentList())) {
-    tgt.addParent(Reference40_N.convertReference(t));
+    tgt.addParent(Reference40_N.convertReference$2(t));
   }
   if (src.hasCollection()) {
-    tgt.setCollection(convertBiologicallyDerivedProductCollectionComponent(src.getCollection()));
+    tgt.setCollection(convertBiologicallyDerivedProductCollectionComponent$2(src.getCollection()));
   }
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", V5);
   return tgt;
@@ -154,13 +154,13 @@ function convertBiologicallyDerivedProductCollectionComponent$1(src) {
   let tgt = $J.create('r6', 'BiologicallyDerivedProduct.collection');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls(COLLECTION, "6.0", ["sourcePatient", "sourceOrganization", "procedure"]));
   if (src.hasCollector()) {
-    tgt.setCollector(Reference40_N.convertReference(src.getCollector()));
+    tgt.setCollector(Reference40_N.convertReference$1(src.getCollector()));
   }
   if (src.hasSource() && !src.hasExtension(CrossVersionElements40_N.url(COLLECTION, "6.0", "sourcePatient"))) {
     if ((src.getSource().getReference() != null) && $J.m(src.getSource().getReference(), "contains", "Organization/")) {
-      tgt.setSourceOrganization(Reference40_N.convertReference(src.getSource()));
+      tgt.setSourceOrganization(Reference40_N.convertReference$1(src.getSource()));
     } else {
-      tgt.setSourcePatient(Reference40_N.convertReference(src.getSource()));
+      tgt.setSourcePatient(Reference40_N.convertReference$1(src.getSource()));
     }
   }
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, COLLECTION, "6.0", "sourcePatient", "sourceOrganization", "procedure");
@@ -175,10 +175,10 @@ function convertBiologicallyDerivedProductCollectionComponent$2(src) {
   let tgt = $J.create('r4', 'BiologicallyDerivedProduct.collection');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasCollector()) {
-    tgt.setCollector(Reference40_N.convertReference(src.getCollector()));
+    tgt.setCollector(Reference40_N.convertReference$2(src.getCollector()));
   }
   if (src.hasSourcePatient()) {
-    tgt.setSource(Reference40_N.convertReference(src.getSourcePatient()));
+    tgt.setSource(Reference40_N.convertReference$2(src.getSourcePatient()));
     if (!isType(src.getSourcePatient(), false)) {
       CrossVersionElements40_N.elementsToExtensionsForPath(src, COLLECTION, tgt.getExtension(), "6.0", "sourcePatient");
     }
@@ -186,7 +186,7 @@ function convertBiologicallyDerivedProductCollectionComponent$2(src) {
       CrossVersionElements40_N.elementsToExtensionsForPath(src, COLLECTION, tgt.getExtension(), "6.0", "sourceOrganization");
     }
   } else if (src.hasSourceOrganization()) {
-    tgt.setSource(Reference40_N.convertReference(src.getSourceOrganization()));
+    tgt.setSource(Reference40_N.convertReference$2(src.getSourceOrganization()));
     if (!isType(src.getSourceOrganization(), true)) {
       CrossVersionElements40_N.elementsToExtensionsForPath(src, COLLECTION, tgt.getExtension(), "6.0", "sourceOrganization");
     }
@@ -221,9 +221,13 @@ Object.assign(module.exports, {
   STATUS_URL,
   COLLECTION,
   convertBiologicallyDerivedProduct,
+  convertBiologicallyDerivedProduct$1,
+  convertBiologicallyDerivedProduct$2,
   codeIn,
   categoryFor,
   statusFor,
   convertBiologicallyDerivedProductCollectionComponent,
+  convertBiologicallyDerivedProductCollectionComponent$1,
+  convertBiologicallyDerivedProductCollectionComponent$2,
   isType
 });

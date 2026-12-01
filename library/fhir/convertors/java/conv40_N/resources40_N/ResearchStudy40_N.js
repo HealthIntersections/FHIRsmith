@@ -11,6 +11,7 @@ const CrossVersionElements40_N = require('../datatypes40_N/special40_N/CrossVers
 const MarkDown40_N = require('../datatypes40_N/primitive40_N/MarkDown40_N');
 const Reference40_N = require('../datatypes40_N/special40_N/Reference40_N');
 const String40_N = require('../datatypes40_N/primitive40_N/String40_N');
+const Utilities40_N = require('../datatypes40_N/Utilities40_N');
 
 const STATUS_SYSTEM = "http://hl7.org/fhir/research-study-status";
 const ROLE_SYSTEM = "http://hl7.org/fhir/research-study-party-role";
@@ -40,7 +41,7 @@ function convertResearchStudy$1(src) {
   let tgt = $J.create('r6', 'ResearchStudy');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls(RS, "5.0", V5, CrossVersionElements40_N.urls(RS, "6.0", V6, CrossVersionElements40_N.urls(RECRUITMENT, "5.0", RECRUITMENT_V5, CrossVersionElements40_N.urls(RECRUITMENT, "6.0", RECRUITMENT_V6, STATUS_URL, PROGRESS_URL, PURPOSE_URL, PARTY_URL)))));
   CrossVersionElements40_N.r4ElementsToExtensions(src, RS, tgt.getExtension(), R4_ONLY);
-  CrossVersionElements40_N.copySameElements(src, tgt, SAME);
+  CrossVersionElements40_N.copySameElements$1(src, tgt, SAME);
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", V5);
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", V6);
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "status", "progressStatus");
@@ -48,29 +49,29 @@ function convertResearchStudy$1(src) {
     tgt.setStatus("unknown");
   }
   if (src.hasStatus() && !hasProgress(tgt, src.getStatusElement().getValueAsString())) {
-    tgt.addProgressStatus(progressFor(src.getStatusElement()));
+    tgt.addProgressStatus(progressFor$1(src.getStatusElement()));
   }
   if (src.hasPrimaryPurposeType()) {
-    tgt.addPurposeType(CodeableConcept40_N.convertCodeableConcept(src.getPrimaryPurposeType()));
+    tgt.addPurposeType(CodeableConcept40_N.convertCodeableConcept$1(src.getPrimaryPurposeType()));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "purposeType");
   for (let t of $J.iter(src.getCategory())) {
-    tgt.addClassifier(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addClassifier(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   for (let t of $J.iter(src.getLocation())) {
-    tgt.addRegion(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addRegion(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasReasonStopped()) {
-    tgt.setWhyStopped(CodeableConcept40_N.convertCodeableConcept(src.getReasonStopped()));
+    tgt.setWhyStopped(CodeableConcept40_N.convertCodeableConcept$1(src.getReasonStopped()));
   }
   for (let t of $J.iter(src.getFocus())) {
     tgt.addFocus(CodeableConcept40_N.convertCodeableConceptToCodeableReference(t));
   }
   for (let t of $J.iter(src.getEnrollment())) {
     if (!tgt.getRecruitment().hasEligibility()) {
-      tgt.getRecruitment().setEligibility(Reference40_N.convertReference(t));
+      tgt.getRecruitment().setEligibility(Reference40_N.convertReference$1(t));
     } else {
-      tgt.addExtension(ENROLLMENT_URL, Reference40_N.convertReference(t));
+      tgt.addExtension(ENROLLMENT_URL, Reference40_N.convertReference$1(t));
     }
   }
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt.getRecruitment(), RECRUITMENT, "5.0", RECRUITMENT_V5);
@@ -79,23 +80,23 @@ function convertResearchStudy$1(src) {
   let others = $J.JList.from(tgt.getAssociatedPartyList());
   $J.m(tgt.getAssociatedPartyList(), "clear");
   if (src.hasSponsor()) {
-    let p = partyFor("sponsor", Reference40_N.convertReference(src.getSponsor()));
+    let p = partyFor("sponsor", Reference40_N.convertReference$1(src.getSponsor()));
     if ($J.m(others, "stream").noneMatch((o) => o.equalsDeep(p))) {
       tgt.addAssociatedParty(p);
     }
   }
   if (src.hasPrincipalInvestigator()) {
-    let p = partyFor("primary-investigator", Reference40_N.convertReference(src.getPrincipalInvestigator()));
+    let p = partyFor("primary-investigator", Reference40_N.convertReference$1(src.getPrincipalInvestigator()));
     if ($J.m(others, "stream").noneMatch((o) => o.equalsDeep(p))) {
       tgt.addAssociatedParty(p);
     }
   }
   $J.m(tgt.getAssociatedPartyList(), "addAll", others);
   for (let t of $J.iter(src.getArm())) {
-    tgt.addComparisonGroup(convertArm(t));
+    tgt.addComparisonGroup(convertArm$1(t));
   }
   for (let t of $J.iter(src.getObjective())) {
-    tgt.addObjective(convertObjective(t));
+    tgt.addObjective(convertObjective$1(t));
   }
   return tgt;
 }
@@ -107,7 +108,7 @@ function convertResearchStudy$2(src) {
   let tgt = $J.create('r4', 'ResearchStudy');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls(RS, "4.0", R4_ONLY, ENROLLMENT_URL));
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, RS, R4_ONLY);
-  CrossVersionElements40_N.copySameElements(src, tgt, SAME);
+  CrossVersionElements40_N.copySameElements$2(src, tgt, SAME);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", V5);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", V6);
   if (src.hasStatus() && (((src.getStatus() !== "unknown") || src.getStatusElement().hasExtension()) || src.getStatusElement().hasId())) {
@@ -120,51 +121,47 @@ function convertResearchStudy$2(src) {
     }
   }
   if (status != null) {
-    try {
+    if (Utilities40_N.canHoldR4(tgt.getStatusElement(), codeInSystem(status.getState()))) {
       tgt.getStatusElement().setValueAsString(codeInSystem(status.getState()));
       $J.context('40_N').getVersionConvertor_40_N().copyElement(codingInSystem(status.getState()).getCodeElement(), tgt.getStatusElement());
-    } catch ($e) {
-      if ($J.isException($e, ["Exception"])) {
-        tgt.setStatusElement(null);
-        status = null;
-      } else {
-        throw $e;
-      }
+    } else {
+      tgt.setStatusElement(null);
+      status = null;
     }
   }
   for (let t of $J.iter(src.getProgressStatusList())) {
-    if ((!$J.same(t, status)) || !t.equalsDeep(progressFor(tgt.getStatusElement()))) {
+    if ((!$J.same(t, status)) || !t.equalsDeep(progressFor$1(tgt.getStatusElement()))) {
       tgt.addExtension(CrossVersionDatatype40_N.convertToExtension(PROGRESS_URL, t));
     }
   }
   for (let t of $J.iter(src.getPurposeTypeList())) {
     if (!tgt.hasPrimaryPurposeType()) {
-      tgt.setPrimaryPurposeType(CodeableConcept40_N.convertCodeableConcept(t));
+      tgt.setPrimaryPurposeType(CodeableConcept40_N.convertCodeableConcept$2(t));
     } else {
-      tgt.addExtension(PURPOSE_URL, CodeableConcept40_N.convertCodeableConcept(t));
+      tgt.addExtension(PURPOSE_URL, CodeableConcept40_N.convertCodeableConcept$2(t));
     }
   }
   for (let t of $J.iter(src.getClassifierList())) {
-    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addCategory(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   for (let t of $J.iter(src.getRegionList())) {
-    tgt.addLocation(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addLocation(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasWhyStopped()) {
-    tgt.setReasonStopped(CodeableConcept40_N.convertCodeableConcept(src.getWhyStopped()));
+    tgt.setReasonStopped(CodeableConcept40_N.convertCodeableConcept$2(src.getWhyStopped()));
   }
   for (let t of $J.iter(src.getFocusList())) {
     tgt.addFocus(CodeableConcept40_N.convertCodeableReferenceToCodeableConcept(t));
   }
   if (src.hasRecruitment()) {
     if (src.getRecruitment().hasEligibility()) {
-      tgt.addEnrollment(Reference40_N.convertReference(src.getRecruitment().getEligibility()));
+      tgt.addEnrollment(Reference40_N.convertReference$2(src.getRecruitment().getEligibility()));
     }
     CrossVersionElements40_N.elementsToExtensionsForPath(src.getRecruitment(), RECRUITMENT, tgt.getExtension(), "5.0", RECRUITMENT_V5);
     CrossVersionElements40_N.elementsToExtensionsForPath(src.getRecruitment(), RECRUITMENT, tgt.getExtension(), "6.0", RECRUITMENT_V6);
   }
   for (let e of $J.iter(src.getExtensionsByUrl(ENROLLMENT_URL))) {
-    tgt.addEnrollment(Reference40_N.convertReference($J.cast(e.getValue(), 'r6', 'Reference')));
+    tgt.addEnrollment(Reference40_N.convertReference$2($J.cast(e.getValue(), 'r6', 'Reference')));
   }
   let sponsor = null;
   let pi = null;
@@ -192,10 +189,10 @@ function convertResearchStudy$2(src) {
     all = all || (!$J.same($J.m(order, "get", i), $J.m(src.getAssociatedPartyList(), "get", i)));
   }
   if (sponsor != null) {
-    tgt.setSponsor(Reference40_N.convertReference(sponsor.getParty()));
+    tgt.setSponsor(Reference40_N.convertReference$2(sponsor.getParty()));
   }
   if (pi != null) {
-    tgt.setPrincipalInvestigator(Reference40_N.convertReference(pi.getParty()));
+    tgt.setPrincipalInvestigator(Reference40_N.convertReference$2(pi.getParty()));
   }
   for (let t of $J.iter(src.getAssociatedPartyList())) {
     if (all || ((!$J.same(t, sponsor)) && (!$J.same(t, pi)))) {
@@ -203,10 +200,10 @@ function convertResearchStudy$2(src) {
     }
   }
   for (let t of $J.iter(src.getComparisonGroupList())) {
-    tgt.addArm(convertArm(t));
+    tgt.addArm(convertArm$2(t));
   }
   for (let t of $J.iter(src.getObjectiveList())) {
-    tgt.addObjective(convertObjective(t));
+    tgt.addObjective(convertObjective$2(t));
   }
   return tgt;
 }
@@ -230,7 +227,7 @@ function codingInSystem(cc) {
 }
 
 function progressFor$1(status) {
-  let tgt = progressFor(status.getValueAsString());
+  let tgt = progressFor$2(status.getValueAsString());
   $J.context('40_N').getVersionConvertor_40_N().copyElement(status, tgt.getState().getCodingFirstRep().getCodeElement());
   return tgt;
 }
@@ -285,7 +282,7 @@ function convertArm$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls(GROUP, "5.0", GROUP_V5, CrossVersionElements40_N.urls(GROUP, "6.0", GROUP_V6)));
   CrossVersionElements40_N.r4ElementsToExtensions(src, ARM, tgt.getExtension(), "type");
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   if (src.hasDescription()) {
     tgt.setDescriptionElement(MarkDown40_N.convertStringToMarkdown(src.getDescriptionElement()));
@@ -300,7 +297,7 @@ function convertArm$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.url(ARM, "4.0", "type"));
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, ARM, "type");
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasDescription()) {
     tgt.setDescription(src.getDescription());
@@ -324,10 +321,10 @@ function convertObjective$1(src) {
   let tgt = $J.create('r6', 'ResearchStudy.objective');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.url(OBJECTIVE, "5.0", "description"), CrossVersionElements40_N.url(OBJECTIVE, "6.0", "outcomeMeasure"));
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, OBJECTIVE, "5.0", "description");
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, OBJECTIVE, "6.0", "outcomeMeasure");
@@ -338,10 +335,10 @@ function convertObjective$2(src) {
   let tgt = $J.create('r4', 'ResearchStudy.objective');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   CrossVersionElements40_N.elementsToExtensionsForPath(src, OBJECTIVE, tgt.getExtension(), "5.0", "description");
   CrossVersionElements40_N.elementsToExtensionsForPath(src, OBJECTIVE, tgt.getExtension(), "6.0", "outcomeMeasure");
@@ -379,12 +376,20 @@ Object.assign(module.exports, {
   GROUP_V6,
   OBJECTIVE,
   convertResearchStudy,
+  convertResearchStudy$1,
+  convertResearchStudy$2,
   codingInSystem,
   progressFor,
+  progressFor$1,
+  progressFor$2,
   codeInSystem,
   hasProgress,
   partyFor,
   isParty,
   convertArm,
-  convertObjective
+  convertArm$1,
+  convertArm$2,
+  convertObjective,
+  convertObjective$1,
+  convertObjective$2
 });

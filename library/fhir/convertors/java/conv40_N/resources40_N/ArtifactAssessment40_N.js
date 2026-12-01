@@ -27,7 +27,7 @@ function convertArtifactAssessment$1(src) {
   let tgt = $J.create('r6', 'ArtifactAssessment');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("ArtifactAssessment", "5.0", V5, CrossVersionElements40_N.urls("ArtifactAssessment", "6.0", V6)));
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "title", "citeAs");
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", V6);
@@ -43,7 +43,7 @@ function convertArtifactAssessment$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   tgt.getCode().addCoding().setSystem(TYPE_SYSTEM).setCode(TYPE_CODE);
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", V5);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", V6);
@@ -65,5 +65,7 @@ Object.assign(module.exports, {
   V5,
   V6,
   isArtifactAssessment,
-  convertArtifactAssessment
+  convertArtifactAssessment,
+  convertArtifactAssessment$1,
+  convertArtifactAssessment$2
 });

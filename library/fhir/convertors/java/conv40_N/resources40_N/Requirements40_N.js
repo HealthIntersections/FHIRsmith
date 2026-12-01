@@ -46,12 +46,12 @@ function convertRequirements$1(src) {
   let tgt = $J.create('r6', 'Requirements');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("Requirements", "5.0", V5, CrossVersionElements40_N.urls("Requirements", "6.0", V6, ACTOR_EXTENSION_URL, STATEMENT_EXTENSION_URL)));
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", V5);
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", V6);
   for (let ext of $J.iter(src.getExtensionsByUrl(ACTOR_EXTENSION_URL))) {
-    tgt.addActor().setReferenceElement(Canonical40_N.convertCanonical($J.cast(ext.getValue(), 'r4', 'CanonicalType')));
+    tgt.addActor().setReferenceElement(Canonical40_N.convertCanonical$1($J.cast(ext.getValue(), 'r4', 'CanonicalType')));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl(STATEMENT_EXTENSION_URL))) {
     convertRequirementsStatement(ext, tgt.addStatement());
@@ -67,7 +67,7 @@ function convertRequirements$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   tgt.getCode().getCodingFirstRep().setSystem("http://hl7.org/fhir/fhir-types").setCode("Requirements");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", V5);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", V6);
@@ -86,28 +86,28 @@ function convertRequirements(...a) {
 function convertRequirementsStatement(src, tgt) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt, "http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.key", "http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.label", "http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.conformance", "http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.requirement", "http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.derivedFrom", "http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.satisfiedBy", "http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.reference", "http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.source");
   if (src.hasExtension("http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.key")) {
-    tgt.setKeyElement(Id40_N.convertId($J.cast(src.getExtensionByUrl("http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.key").getValue(), 'r4', 'IdType')));
+    tgt.setKeyElement(Id40_N.convertId$1($J.cast(src.getExtensionByUrl("http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.key").getValue(), 'r4', 'IdType')));
   }
   if (src.hasExtension("http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.label")) {
-    tgt.setLabelElement(String40_N.convertString($J.cast(src.getExtensionByUrl("http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.label").getValue(), 'r4', 'StringType')));
+    tgt.setLabelElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl("http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.label").getValue(), 'r4', 'StringType')));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl("http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.conformance"))) {
     tgt.addConformance($J.enumFromCode('org.hl7.fhir.model.core.Requirements.ConformanceExpectation', ext.getValue().primitiveValue()));
   }
   if (src.hasExtension("http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.requirement")) {
-    tgt.setRequirementElement(MarkDown40_N.convertMarkdown($J.cast(src.getExtensionByUrl("http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.requirement").getValue(), 'r4', 'MarkdownType')));
+    tgt.setRequirementElement(MarkDown40_N.convertMarkdown$1($J.cast(src.getExtensionByUrl("http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.requirement").getValue(), 'r4', 'MarkdownType')));
   }
   if (src.hasExtension("http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.derivedFrom")) {
-    tgt.getDerivedFrom().setReferenceElement(Canonical40_N.convertCanonical($J.cast(src.getExtensionByUrl("http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.derivedFrom").getValue(), 'r4', 'CanonicalType')));
+    tgt.getDerivedFrom().setReferenceElement(Canonical40_N.convertCanonical$1($J.cast(src.getExtensionByUrl("http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.derivedFrom").getValue(), 'r4', 'CanonicalType')));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl("http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.satisfiedBy"))) {
-    $J.m(tgt.getSatisfiedByList(), "add", Url40_N.convertUrl($J.cast(ext.getValue(), 'r4', 'UrlType')));
+    $J.m(tgt.getSatisfiedByList(), "add", Url40_N.convertUrl$1($J.cast(ext.getValue(), 'r4', 'UrlType')));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl("http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.reference"))) {
-    $J.m(tgt.getReferenceList(), "add", Url40_N.convertUrl($J.cast(ext.getValue(), 'r4', 'UrlType')));
+    $J.m(tgt.getReferenceList(), "add", Url40_N.convertUrl$1($J.cast(ext.getValue(), 'r4', 'UrlType')));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl("http://hl7.org/fhir/5.0/StructureDefinition/extension-Requirements.statement.source"))) {
-    $J.m(tgt.getSourceList(), "add", Reference40_N.convertReference($J.cast(ext.getValue(), 'r4', 'Reference')));
+    $J.m(tgt.getSourceList(), "add", Reference40_N.convertReference$1($J.cast(ext.getValue(), 'r4', 'Reference')));
   }
 }
 
@@ -134,5 +134,7 @@ Object.assign(module.exports, {
   V5,
   V6,
   convertRequirements,
+  convertRequirements$1,
+  convertRequirements$2,
   convertRequirementsStatement
 });

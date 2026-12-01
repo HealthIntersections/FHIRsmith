@@ -27,48 +27,48 @@ function convertPatient$1(src) {
   let tgt = $J.create('r6', 'Patient');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasActive()) {
-    tgt.setActiveElement(Boolean40_N.convertBoolean(src.getActiveElement()));
+    tgt.setActiveElement(Boolean40_N.convertBoolean$1(src.getActiveElement()));
   }
   for (let t of $J.iter(src.getName())) {
-    tgt.addName(HumanName40_N.convertHumanName(t));
+    tgt.addName(HumanName40_N.convertHumanName$1(t));
   }
   for (let t of $J.iter(src.getTelecom())) {
-    tgt.addTelecom(ContactPoint40_N.convertContactPoint(t));
+    tgt.addTelecom(ContactPoint40_N.convertContactPoint$1(t));
   }
   if (src.hasGender()) {
-    tgt.setGenderElement(Enumerations40_N.convertAdministrativeGender(src.getGenderElement()));
+    tgt.setGenderElement(Enumerations40_N.convertAdministrativeGender$1(src.getGenderElement()));
   }
   if (src.hasBirthDate()) {
-    tgt.setBirthDateElement(Date40_N.convertDate(src.getBirthDateElement()));
+    tgt.setBirthDateElement(Date40_N.convertDate$1(src.getBirthDateElement()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "deceased", tgt, tgt.getExtension());
   for (let t of $J.iter(src.getAddress())) {
-    tgt.addAddress(Address40_N.convertAddress(t));
+    tgt.addAddress(Address40_N.convertAddress$1(t));
   }
   if (src.hasMaritalStatus()) {
-    tgt.setMaritalStatus(CodeableConcept40_N.convertCodeableConcept(src.getMaritalStatus()));
+    tgt.setMaritalStatus(CodeableConcept40_N.convertCodeableConcept$1(src.getMaritalStatus()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "multipleBirth", tgt, tgt.getExtension());
   for (let t of $J.iter(src.getPhoto())) {
-    tgt.addPhoto(Attachment40_N.convertAttachment(t));
+    tgt.addPhoto(Attachment40_N.convertAttachment$1(t));
   }
   for (let t of $J.iter(src.getContact())) {
-    tgt.addContact(convertContactComponent(t));
+    tgt.addContact(convertContactComponent$1(t));
   }
   for (let t of $J.iter(src.getCommunication())) {
-    tgt.addCommunication(convertPatientCommunicationComponent(t));
+    tgt.addCommunication(convertPatientCommunicationComponent$1(t));
   }
   for (let t of $J.iter(src.getGeneralPractitioner())) {
-    tgt.addGeneralPractitioner(Reference40_N.convertReference(t));
+    tgt.addGeneralPractitioner(Reference40_N.convertReference$1(t));
   }
   if (src.hasManagingOrganization()) {
-    tgt.setManagingOrganization(Reference40_N.convertReference(src.getManagingOrganization()));
+    tgt.setManagingOrganization(Reference40_N.convertReference$1(src.getManagingOrganization()));
   }
   for (let t of $J.iter(src.getLink())) {
-    tgt.addLink(convertPatientLinkComponent(t));
+    tgt.addLink(convertPatientLinkComponent$1(t));
   }
   return tgt;
 }
@@ -80,48 +80,48 @@ function convertPatient$2(src) {
   let tgt = $J.create('r4', 'Patient');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasActive()) {
-    tgt.setActiveElement(Boolean40_N.convertBoolean(src.getActiveElement()));
+    tgt.setActiveElement(Boolean40_N.convertBoolean$2(src.getActiveElement()));
   }
   for (let t of $J.iter(src.getNameList())) {
-    tgt.addName(HumanName40_N.convertHumanName(t));
+    tgt.addName(HumanName40_N.convertHumanName$2(t));
   }
   for (let t of $J.iter(src.getTelecomList())) {
-    tgt.addTelecom(ContactPoint40_N.convertContactPoint(t));
+    tgt.addTelecom(ContactPoint40_N.convertContactPoint$2(t));
   }
   if (src.hasGender()) {
-    tgt.setGenderElement(Enumerations40_N.convertAdministrativeGender(src.getGenderElement()));
+    tgt.setGenderElement(Enumerations40_N.convertAdministrativeGender$2(src.getGenderElement()));
   }
   if (src.hasBirthDate()) {
-    tgt.setBirthDateElement(Date40_N.convertDate(src.getBirthDateElement()));
+    tgt.setBirthDateElement(Date40_N.convertDate$2(src.getBirthDateElement()));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "deceased", tgt, tgt.getExtension());
   for (let t of $J.iter(src.getAddressList())) {
-    tgt.addAddress(Address40_N.convertAddress(t));
+    tgt.addAddress(Address40_N.convertAddress$2(t));
   }
   if (src.hasMaritalStatus()) {
-    tgt.setMaritalStatus(CodeableConcept40_N.convertCodeableConcept(src.getMaritalStatus()));
+    tgt.setMaritalStatus(CodeableConcept40_N.convertCodeableConcept$2(src.getMaritalStatus()));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "multipleBirth", tgt, tgt.getExtension());
   for (let t of $J.iter(src.getPhotoList())) {
-    tgt.addPhoto(Attachment40_N.convertAttachment(t));
+    tgt.addPhoto(Attachment40_N.convertAttachment$2(t));
   }
   for (let t of $J.iter(src.getContactList())) {
-    tgt.addContact(convertContactComponent(t));
+    tgt.addContact(convertContactComponent$2(t));
   }
   for (let t of $J.iter(src.getCommunicationList())) {
-    tgt.addCommunication(convertPatientCommunicationComponent(t));
+    tgt.addCommunication(convertPatientCommunicationComponent$2(t));
   }
   for (let t of $J.iter(src.getGeneralPractitionerList())) {
-    tgt.addGeneralPractitioner(Reference40_N.convertReference(t));
+    tgt.addGeneralPractitioner(Reference40_N.convertReference$2(t));
   }
   if (src.hasManagingOrganization()) {
-    tgt.setManagingOrganization(Reference40_N.convertReference(src.getManagingOrganization()));
+    tgt.setManagingOrganization(Reference40_N.convertReference$2(src.getManagingOrganization()));
   }
   for (let t of $J.iter(src.getLinkList())) {
-    tgt.addLink(convertPatientLinkComponent(t));
+    tgt.addLink(convertPatientLinkComponent$2(t));
   }
   return tgt;
 }
@@ -143,25 +143,25 @@ function convertContactComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("Patient.contact", "6.0", CONTACT_R6_ELEMENTS));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", CONTACT_R6_ELEMENTS);
   for (let t of $J.iter(src.getRelationship())) {
-    tgt.addRelationship(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addRelationship(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasName()) {
-    tgt.setName(HumanName40_N.convertHumanName(src.getName()));
+    tgt.setName(HumanName40_N.convertHumanName$1(src.getName()));
   }
   for (let t of $J.iter(src.getTelecom())) {
-    tgt.addTelecom(ContactPoint40_N.convertContactPoint(t));
+    tgt.addTelecom(ContactPoint40_N.convertContactPoint$1(t));
   }
   if (src.hasAddress()) {
-    tgt.setAddress(Address40_N.convertAddress(src.getAddress()));
+    tgt.setAddress(Address40_N.convertAddress$1(src.getAddress()));
   }
   if (src.hasGender()) {
-    tgt.setGenderElement(Enumerations40_N.convertAdministrativeGender(src.getGenderElement()));
+    tgt.setGenderElement(Enumerations40_N.convertAdministrativeGender$1(src.getGenderElement()));
   }
   if (src.hasOrganization()) {
-    tgt.setOrganization(Reference40_N.convertReference(src.getOrganization()));
+    tgt.setOrganization(Reference40_N.convertReference$1(src.getOrganization()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getPeriod()));
   }
   return tgt;
 }
@@ -174,25 +174,25 @@ function convertContactComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", CONTACT_R6_ELEMENTS);
   for (let t of $J.iter(src.getRelationshipList())) {
-    tgt.addRelationship(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addRelationship(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasName()) {
-    tgt.setName(HumanName40_N.convertHumanName(src.getName()));
+    tgt.setName(HumanName40_N.convertHumanName$2(src.getName()));
   }
   for (let t of $J.iter(src.getTelecomList())) {
-    tgt.addTelecom(ContactPoint40_N.convertContactPoint(t));
+    tgt.addTelecom(ContactPoint40_N.convertContactPoint$2(t));
   }
   if (src.hasAddress()) {
-    tgt.setAddress(Address40_N.convertAddress(src.getAddress()));
+    tgt.setAddress(Address40_N.convertAddress$2(src.getAddress()));
   }
   if (src.hasGender()) {
-    tgt.setGenderElement(Enumerations40_N.convertAdministrativeGender(src.getGenderElement()));
+    tgt.setGenderElement(Enumerations40_N.convertAdministrativeGender$2(src.getGenderElement()));
   }
   if (src.hasOrganization()) {
-    tgt.setOrganization(Reference40_N.convertReference(src.getOrganization()));
+    tgt.setOrganization(Reference40_N.convertReference$2(src.getOrganization()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getPeriod()));
   }
   return tgt;
 }
@@ -213,10 +213,10 @@ function convertPatientCommunicationComponent$1(src) {
   let tgt = $J.create('r6', 'Patient.communication');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasLanguage()) {
-    tgt.setLanguage(CodeableConcept40_N.convertCodeableConcept(src.getLanguage()));
+    tgt.setLanguage(CodeableConcept40_N.convertCodeableConcept$1(src.getLanguage()));
   }
   if (src.hasPreferred()) {
-    tgt.setPreferredElement(Boolean40_N.convertBoolean(src.getPreferredElement()));
+    tgt.setPreferredElement(Boolean40_N.convertBoolean$1(src.getPreferredElement()));
   }
   return tgt;
 }
@@ -228,10 +228,10 @@ function convertPatientCommunicationComponent$2(src) {
   let tgt = $J.create('r4', 'Patient.communication');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasLanguage()) {
-    tgt.setLanguage(CodeableConcept40_N.convertCodeableConcept(src.getLanguage()));
+    tgt.setLanguage(CodeableConcept40_N.convertCodeableConcept$2(src.getLanguage()));
   }
   if (src.hasPreferred()) {
-    tgt.setPreferredElement(Boolean40_N.convertBoolean(src.getPreferredElement()));
+    tgt.setPreferredElement(Boolean40_N.convertBoolean$2(src.getPreferredElement()));
   }
   return tgt;
 }
@@ -252,10 +252,10 @@ function convertPatientLinkComponent$1(src) {
   let tgt = $J.create('r6', 'Patient.link');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasOther()) {
-    tgt.setOther(Reference40_N.convertReference(src.getOther()));
+    tgt.setOther(Reference40_N.convertReference$1(src.getOther()));
   }
   if (src.hasType()) {
-    tgt.setTypeElement(CrossVersionElements40_N.toR6Code(src.getTypeElement(), convertLinkType(src.getTypeElement()), src.fhirType(), "type"));
+    tgt.setTypeElement(CrossVersionElements40_N.toR6Code(src.getTypeElement(), convertLinkType$1(src.getTypeElement()), src.fhirType(), "type"));
   }
   return tgt;
 }
@@ -267,10 +267,10 @@ function convertPatientLinkComponent$2(src) {
   let tgt = $J.create('r4', 'Patient.link');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasOther()) {
-    tgt.setOther(Reference40_N.convertReference(src.getOther()));
+    tgt.setOther(Reference40_N.convertReference$2(src.getOther()));
   }
   if (src.hasType()) {
-    tgt.setTypeElement(CrossVersionElements40_N.toR4Code(src.getTypeElement(), convertLinkType(src.getTypeElement()), src.fhirType(), "type"));
+    tgt.setTypeElement(CrossVersionElements40_N.toR4Code(src.getTypeElement(), convertLinkType$2(src.getTypeElement()), src.fhirType(), "type"));
   }
   return tgt;
 }
@@ -356,8 +356,18 @@ function convertLinkType(...a) {
 Object.assign(module.exports, {
   CONTACT_R6_ELEMENTS,
   convertPatient,
+  convertPatient$1,
+  convertPatient$2,
   convertContactComponent,
+  convertContactComponent$1,
+  convertContactComponent$2,
   convertPatientCommunicationComponent,
+  convertPatientCommunicationComponent$1,
+  convertPatientCommunicationComponent$2,
   convertPatientLinkComponent,
-  convertLinkType
+  convertPatientLinkComponent$1,
+  convertPatientLinkComponent$2,
+  convertLinkType,
+  convertLinkType$1,
+  convertLinkType$2
 });

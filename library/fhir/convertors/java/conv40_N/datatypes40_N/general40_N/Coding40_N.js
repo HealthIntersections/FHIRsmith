@@ -18,19 +18,19 @@ function convertCoding$1(src) {
   let tgt = $J.create('r6', 'Coding');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasSystem()) {
-    tgt.setSystemElement(Uri40_N.convertUri(src.getSystemElement()));
+    tgt.setSystemElement(Uri40_N.convertUri$1(src.getSystemElement()));
   }
   if (src.hasVersion()) {
-    tgt.setVersionElement(String40_N.convertString(src.getVersionElement()));
+    tgt.setVersionElement(String40_N.convertString$1(src.getVersionElement()));
   }
   if (src.hasCode()) {
-    tgt.setCodeElement(Code40_N.convertCode(src.getCodeElement()));
+    tgt.setCodeElement(Code40_N.convertCode$1(src.getCodeElement()));
   }
   if (src.hasDisplay()) {
-    tgt.setDisplayElement(String40_N.convertString(src.getDisplayElement()));
+    tgt.setDisplayElement(String40_N.convertString$1(src.getDisplayElement()));
   }
   if (src.hasUserSelected()) {
-    tgt.setUserSelectedElement(Boolean40_N.convertBoolean(src.getUserSelectedElement()));
+    tgt.setUserSelectedElement(Boolean40_N.convertBoolean$1(src.getUserSelectedElement()));
   }
   return tgt;
 }
@@ -42,19 +42,19 @@ function convertCoding$2(src) {
   let tgt = $J.create('r4', 'Coding');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasSystem()) {
-    tgt.setSystemElement(Uri40_N.convertUri(src.getSystemElement()));
+    tgt.setSystemElement(Uri40_N.convertUri$2(src.getSystemElement()));
   }
   if (src.hasVersion()) {
-    tgt.setVersionElement(String40_N.convertString(src.getVersionElement()));
+    tgt.setVersionElement(String40_N.convertString$2(src.getVersionElement()));
   }
   if (src.hasCode()) {
-    tgt.setCodeElement(Code40_N.convertCode(src.getCodeElement()));
+    tgt.setCodeElement(Code40_N.convertCode$2(src.getCodeElement()));
   }
   if (src.hasDisplay()) {
-    tgt.setDisplayElement(String40_N.convertString(src.getDisplayElement()));
+    tgt.setDisplayElement(String40_N.convertString$2(src.getDisplayElement()));
   }
   if (src.hasUserSelected()) {
-    tgt.setUserSelectedElement(Boolean40_N.convertBoolean(src.getUserSelectedElement()));
+    tgt.setUserSelectedElement(Boolean40_N.convertBoolean$2(src.getUserSelectedElement()));
   }
   return tgt;
 }
@@ -67,19 +67,19 @@ function convertCoding$3(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasCoding()) {
     if (src.getCodingFirstRep().hasSystem()) {
-      tgt.setSystemElement(Uri40_N.convertUri(src.getCodingFirstRep().getSystemElement()));
+      tgt.setSystemElement(Uri40_N.convertUri$1(src.getCodingFirstRep().getSystemElement()));
     }
     if (src.getCodingFirstRep().hasVersion()) {
-      tgt.setVersionElement(String40_N.convertString(src.getCodingFirstRep().getVersionElement()));
+      tgt.setVersionElement(String40_N.convertString$1(src.getCodingFirstRep().getVersionElement()));
     }
     if (src.getCodingFirstRep().hasCode()) {
-      tgt.setCodeElement(Code40_N.convertCode(src.getCodingFirstRep().getCodeElement()));
+      tgt.setCodeElement(Code40_N.convertCode$1(src.getCodingFirstRep().getCodeElement()));
     }
     if (src.getCodingFirstRep().hasDisplay()) {
-      tgt.setDisplayElement(String40_N.convertString(src.getCodingFirstRep().getDisplayElement()));
+      tgt.setDisplayElement(String40_N.convertString$1(src.getCodingFirstRep().getDisplayElement()));
     }
     if (src.getCodingFirstRep().hasUserSelected()) {
-      tgt.setUserSelectedElement(Boolean40_N.convertBoolean(src.getCodingFirstRep().getUserSelectedElement()));
+      tgt.setUserSelectedElement(Boolean40_N.convertBoolean$1(src.getCodingFirstRep().getUserSelectedElement()));
     }
   }
   return tgt;
@@ -93,19 +93,19 @@ function convertCoding$4(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasCoding()) {
     if (src.getCodingFirstRep().hasSystem()) {
-      tgt.setSystemElement(Uri40_N.convertUri(src.getCodingFirstRep().getSystemElement()));
+      tgt.setSystemElement(Uri40_N.convertUri$2(src.getCodingFirstRep().getSystemElement()));
     }
     if (src.getCodingFirstRep().hasVersion()) {
-      tgt.setVersionElement(String40_N.convertString(src.getCodingFirstRep().getVersionElement()));
+      tgt.setVersionElement(String40_N.convertString$2(src.getCodingFirstRep().getVersionElement()));
     }
     if (src.getCodingFirstRep().hasCode()) {
-      tgt.setCodeElement(Code40_N.convertCode(src.getCodingFirstRep().getCodeElement()));
+      tgt.setCodeElement(Code40_N.convertCode$2(src.getCodingFirstRep().getCodeElement()));
     }
     if (src.getCodingFirstRep().hasDisplay()) {
-      tgt.setDisplayElement(String40_N.convertString(src.getCodingFirstRep().getDisplayElement()));
+      tgt.setDisplayElement(String40_N.convertString$2(src.getCodingFirstRep().getDisplayElement()));
     }
     if (src.getCodingFirstRep().hasUserSelected()) {
-      tgt.setUserSelectedElement(Boolean40_N.convertBoolean(src.getCodingFirstRep().getUserSelectedElement()));
+      tgt.setUserSelectedElement(Boolean40_N.convertBoolean$2(src.getCodingFirstRep().getUserSelectedElement()));
     }
   }
   return tgt;
@@ -135,12 +135,16 @@ function convertCodingToCodeableConcept(src) {
     return null;
   }
   let tgt = $J.create('r6', 'CodeableConcept');
-  tgt.addCoding(convertCoding(src));
+  tgt.addCoding(convertCoding$1(src));
   return tgt;
 }
 
 Object.assign(module.exports, {
   convertCoding,
+  convertCoding$1,
+  convertCoding$2,
+  convertCoding$3,
+  convertCoding$4,
   hasMoreThanCode,
   convertCodingToCodeableConcept
 });

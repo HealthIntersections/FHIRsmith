@@ -15,10 +15,10 @@ function convertRange$1(src) {
   let tgt = $J.create('r6', 'Range');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasLow()) {
-    tgt.setLow(SimpleQuantity40_N.convertSimpleQuantity(src.getLow()));
+    tgt.setLow(SimpleQuantity40_N.convertSimpleQuantity$1(src.getLow()));
   }
   if (src.hasHigh()) {
-    tgt.setHigh(SimpleQuantity40_N.convertSimpleQuantity(src.getHigh()));
+    tgt.setHigh(SimpleQuantity40_N.convertSimpleQuantity$1(src.getHigh()));
   }
   return tgt;
 }
@@ -30,10 +30,10 @@ function convertRange$2(src) {
   let tgt = $J.create('r4', 'Range');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasLow()) {
-    tgt.setLow(SimpleQuantity40_N.convertSimpleQuantity(src.getLow()));
+    tgt.setLow(SimpleQuantity40_N.convertSimpleQuantity$2(src.getLow()));
   }
   if (src.hasHigh()) {
-    tgt.setHigh(SimpleQuantity40_N.convertSimpleQuantity(src.getHigh()));
+    tgt.setHigh(SimpleQuantity40_N.convertSimpleQuantity$2(src.getHigh()));
   }
   return tgt;
 }
@@ -48,5 +48,7 @@ function convertRange(...a) {
   throw new $J.IllegalArgumentException('No overload of convertRange for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertRange
+  convertRange,
+  convertRange$1,
+  convertRange$2
 });

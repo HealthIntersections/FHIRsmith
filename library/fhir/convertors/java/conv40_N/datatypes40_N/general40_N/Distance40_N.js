@@ -13,7 +13,7 @@ function convertDistance$1(src) {
     return null;
   }
   let tgt = $J.create('r6', 'Distance');
-  Quantity40_N.copyQuantity(src, tgt);
+  Quantity40_N.copyQuantity$1(src, tgt);
   return tgt;
 }
 
@@ -22,7 +22,7 @@ function convertDistance$2(src) {
     return null;
   }
   let tgt = $J.create('r4', 'Distance');
-  Quantity40_N.copyQuantity(src, tgt);
+  Quantity40_N.copyQuantity$2(src, tgt);
   return tgt;
 }
 
@@ -36,5 +36,7 @@ function convertDistance(...a) {
   throw new $J.IllegalArgumentException('No overload of convertDistance for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertDistance
+  convertDistance,
+  convertDistance$1,
+  convertDistance$2
 });

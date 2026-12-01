@@ -16,7 +16,7 @@ function convertUsageContext$1(src) {
   let tgt = $J.create('r6', 'UsageContext');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasCode()) {
-    tgt.setCode(Coding40_N.convertCoding(src.getCode()));
+    tgt.setCode(Coding40_N.convertCoding$1(src.getCode()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "value", tgt, tgt.getExtension());
   return tgt;
@@ -29,7 +29,7 @@ function convertUsageContext$2(src) {
   let tgt = $J.create('r4', 'UsageContext');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasCode()) {
-    tgt.setCode(Coding40_N.convertCoding(src.getCode()));
+    tgt.setCode(Coding40_N.convertCoding$2(src.getCode()));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "value", tgt, tgt.getExtension());
   return tgt;
@@ -45,5 +45,7 @@ function convertUsageContext(...a) {
   throw new $J.IllegalArgumentException('No overload of convertUsageContext for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertUsageContext
+  convertUsageContext,
+  convertUsageContext$1,
+  convertUsageContext$2
 });

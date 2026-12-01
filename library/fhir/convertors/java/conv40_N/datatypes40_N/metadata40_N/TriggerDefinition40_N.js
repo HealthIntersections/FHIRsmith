@@ -19,17 +19,17 @@ function convertTriggerDefinition$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt, CrossVersionElements40_N.urls("TriggerDefinition", "5.0", ["code", "subscriptionTopic"], CrossVersionElements40_N.urls("TriggerDefinition", "6.0", [])));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "code", "subscriptionTopic");
   if (src.hasType()) {
-    tgt.setTypeElement(CrossVersionElements40_N.toR6Code(src.getTypeElement(), convertTriggerType(src.getTypeElement()), src.fhirType(), "type"));
+    tgt.setTypeElement(CrossVersionElements40_N.toR6Code(src.getTypeElement(), convertTriggerType$1(src.getTypeElement()), src.fhirType(), "type"));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), "TriggerDefinition", "timing", tgt, tgt.getExtension());
   for (let t of $J.iter(src.getData())) {
-    tgt.addData(DataRequirement40_N.convertDataRequirement(t));
+    tgt.addData(DataRequirement40_N.convertDataRequirement$1(t));
   }
   if (src.hasCondition()) {
-    tgt.setCondition(Expression40_N.convertExpression(src.getCondition()));
+    tgt.setCondition(Expression40_N.convertExpression$1(src.getCondition()));
   }
   return tgt;
 }
@@ -42,17 +42,17 @@ function convertTriggerDefinition$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "code", "subscriptionTopic");
   if (src.hasType()) {
-    tgt.setTypeElement(CrossVersionElements40_N.toR4Code(src.getTypeElement(), convertTriggerType(src.getTypeElement()), src.fhirType(), "type"));
+    tgt.setTypeElement(CrossVersionElements40_N.toR4Code(src.getTypeElement(), convertTriggerType$2(src.getTypeElement()), src.fhirType(), "type"));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), "TriggerDefinition", "timing", tgt, tgt.getExtension());
   for (let t of $J.iter(src.getDataList())) {
-    tgt.addData(DataRequirement40_N.convertDataRequirement(t));
+    tgt.addData(DataRequirement40_N.convertDataRequirement$2(t));
   }
   if (src.hasCondition()) {
-    tgt.setCondition(Expression40_N.convertExpression(src.getCondition()));
+    tgt.setCondition(Expression40_N.convertExpression$3(src.getCondition()));
   }
   return tgt;
 }
@@ -161,5 +161,9 @@ function convertTriggerType(...a) {
 }
 Object.assign(module.exports, {
   convertTriggerDefinition,
-  convertTriggerType
+  convertTriggerDefinition$1,
+  convertTriggerDefinition$2,
+  convertTriggerType,
+  convertTriggerType$1,
+  convertTriggerType$2
 });

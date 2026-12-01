@@ -18,19 +18,19 @@ function convertBasic$1(src) {
   let tgt = $J.create('r6', 'Basic');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$1(src.getCode()));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$1(src.getSubject()));
   }
   if (src.hasCreated()) {
-    tgt.setCreatedElement(Date40_N.convertDatetoDateTime(src.getCreatedElement(), "Basic", "6.0", "created"));
+    tgt.setCreatedElement(Date40_N.convertDatetoDateTime$2(src.getCreatedElement(), "Basic", "6.0", "created"));
   }
   if (src.hasAuthor()) {
-    tgt.setAuthor(Reference40_N.convertReference(src.getAuthor()));
+    tgt.setAuthor(Reference40_N.convertReference$1(src.getAuthor()));
   }
   return tgt;
 }
@@ -42,19 +42,19 @@ function convertBasic$2(src) {
   let tgt = $J.create('r4', 'Basic');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$2(src.getCode()));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$2(src.getSubject()));
   }
   if (src.hasCreated()) {
-    tgt.setCreatedElement(Date40_N.convertDateTimeToDate(src.getCreatedElement(), "Basic", "6.0", "created"));
+    tgt.setCreatedElement(Date40_N.convertDateTimeToDate$2(src.getCreatedElement(), "Basic", "6.0", "created"));
   }
   if (src.hasAuthor()) {
-    tgt.setAuthor(Reference40_N.convertReference(src.getAuthor()));
+    tgt.setAuthor(Reference40_N.convertReference$2(src.getAuthor()));
   }
   return tgt;
 }
@@ -69,5 +69,7 @@ function convertBasic(...a) {
   throw new $J.IllegalArgumentException('No overload of convertBasic for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertBasic
+  convertBasic,
+  convertBasic$1,
+  convertBasic$2
 });

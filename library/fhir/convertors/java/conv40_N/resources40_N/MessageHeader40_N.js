@@ -32,46 +32,46 @@ function convertMessageHeader$1(src) {
   let tgt = $J.create('r6', 'MessageHeader');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   if (src.hasEnterer()) {
-    tgt.addExtension(ENTERER_EXTENSION_URL, Reference40_N.convertReference(src.getEnterer()));
+    tgt.addExtension(ENTERER_EXTENSION_URL, Reference40_N.convertReference$1(src.getEnterer()));
   }
   if (src.hasAuthor()) {
-    tgt.addExtension(AUTHOR_EXTENSION_URL, Reference40_N.convertReference(src.getAuthor()));
+    tgt.addExtension(AUTHOR_EXTENSION_URL, Reference40_N.convertReference$1(src.getAuthor()));
   }
   if (src.hasResponsible()) {
-    tgt.addExtension(RESPONSIBLE_EXTENSION_URL, Reference40_N.convertReference(src.getResponsible()));
+    tgt.addExtension(RESPONSIBLE_EXTENSION_URL, Reference40_N.convertReference$1(src.getResponsible()));
   }
   if (src.hasEventUriType()) {
     if ($J.m("uri", "equals", src.getEventUriType().getExtensionString(VersionConvertorConstants.EXT_ORIGINAL_DATATYPE))) {
-      let u = Uri40_N.convertUri(src.getEventUriType());
+      let u = Uri40_N.convertUri$1(src.getEventUriType());
       $J.m(u.getExtension(), "removeIf", (e) => $J.m(VersionConvertorConstants.EXT_ORIGINAL_DATATYPE, "equals", e.getUrl()));
       tgt.setEvent(u);
     } else {
-      tgt.setEvent(Canonical40_N.convertUriToCanonical(src.getEventUriType()));
+      tgt.setEvent(Canonical40_N.convertUriToCanonical$1(src.getEventUriType()));
     }
   }
   if (src.hasEventCoding()) {
-    tgt.setEvent(Coding40_N.convertCoding(src.getEventCoding()));
+    tgt.setEvent(Coding40_N.convertCoding$1(src.getEventCoding()));
   }
   for (let t of $J.iter(src.getDestination())) {
-    tgt.addDestination(convertMessageDestinationComponent(t));
+    tgt.addDestination(convertMessageDestinationComponent$1(t));
   }
   if (src.hasSource()) {
-    tgt.setSource(convertMessageSourceComponent(src.getSource()));
+    tgt.setSource(convertMessageSourceComponent$1(src.getSource()));
   }
   if (src.hasSender()) {
-    tgt.getSource().setSender(Reference40_N.convertReference(src.getSender()));
+    tgt.getSource().setSender(Reference40_N.convertReference$1(src.getSender()));
   }
   if (src.hasReason()) {
-    tgt.setReason(CodeableConcept40_N.convertCodeableConcept(src.getReason()));
+    tgt.setReason(CodeableConcept40_N.convertCodeableConcept$1(src.getReason()));
   }
   if (src.hasResponse()) {
-    tgt.setResponse(convertMessageHeaderResponseComponent(src.getResponse()));
+    tgt.setResponse(convertMessageHeaderResponseComponent$1(src.getResponse()));
   }
   for (let t of $J.iter(src.getFocus())) {
-    tgt.addFocus(Reference40_N.convertReference(t));
+    tgt.addFocus(Reference40_N.convertReference$1(t));
   }
   if (src.hasDefinition()) {
-    tgt.setDefinitionElement(Canonical40_N.convertCanonical(src.getDefinitionElement()));
+    tgt.setDefinitionElement(Canonical40_N.convertCanonical$1(src.getDefinitionElement()));
   }
   return tgt;
 }
@@ -83,45 +83,45 @@ function convertMessageHeader$2(src) {
   let tgt = $J.create('r4', 'MessageHeader');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, ENTERER_EXTENSION_URL, AUTHOR_EXTENSION_URL, RESPONSIBLE_EXTENSION_URL);
   if (src.hasExtension(ENTERER_EXTENSION_URL)) {
-    tgt.setEnterer(Reference40_N.convertReference($J.cast(src.getExtensionByUrl(ENTERER_EXTENSION_URL).getValue(), 'r6', 'Reference')));
+    tgt.setEnterer(Reference40_N.convertReference$2($J.cast(src.getExtensionByUrl(ENTERER_EXTENSION_URL).getValue(), 'r6', 'Reference')));
   }
   if (src.hasExtension(AUTHOR_EXTENSION_URL)) {
-    tgt.setAuthor(Reference40_N.convertReference($J.cast(src.getExtensionByUrl(AUTHOR_EXTENSION_URL).getValue(), 'r6', 'Reference')));
+    tgt.setAuthor(Reference40_N.convertReference$2($J.cast(src.getExtensionByUrl(AUTHOR_EXTENSION_URL).getValue(), 'r6', 'Reference')));
   }
   if (src.hasExtension(RESPONSIBLE_EXTENSION_URL)) {
-    tgt.setResponsible(Reference40_N.convertReference($J.cast(src.getExtensionByUrl(RESPONSIBLE_EXTENSION_URL).getValue(), 'r6', 'Reference')));
+    tgt.setResponsible(Reference40_N.convertReference$2($J.cast(src.getExtensionByUrl(RESPONSIBLE_EXTENSION_URL).getValue(), 'r6', 'Reference')));
   }
   if (src.hasEventCanonicalType()) {
-    tgt.setEvent(Canonical40_N.convertCanonicalToUri(src.getEventCanonicalType()));
+    tgt.setEvent(Canonical40_N.convertCanonicalToUri$2(src.getEventCanonicalType()));
   }
   if (src.hasEvent() && $J.m("uri", "equals", src.getEvent().fhirType())) {
-    let u = Uri40_N.convertUri($J.cast(src.getEvent(), 'r6', 'UriType'));
+    let u = Uri40_N.convertUri$2($J.cast(src.getEvent(), 'r6', 'UriType'));
     u.addExtension(VersionConvertorConstants.EXT_ORIGINAL_DATATYPE, $J.prim('r4', 'code', "uri"));
     tgt.setEvent(u);
   }
   if (src.hasEventCoding()) {
-    tgt.setEvent(Coding40_N.convertCoding(src.getEventCoding()));
+    tgt.setEvent(Coding40_N.convertCoding$2(src.getEventCoding()));
   }
   for (let t of $J.iter(src.getDestinationList())) {
-    tgt.addDestination(convertMessageDestinationComponent(t));
+    tgt.addDestination(convertMessageDestinationComponent$2(t));
   }
   if (src.hasSource()) {
-    tgt.setSource(convertMessageSourceComponent(src.getSource()));
+    tgt.setSource(convertMessageSourceComponent$2(src.getSource()));
   }
   if (src.hasSource() && src.getSource().hasSender()) {
-    tgt.setSender(Reference40_N.convertReference(src.getSource().getSender()));
+    tgt.setSender(Reference40_N.convertReference$2(src.getSource().getSender()));
   }
   if (src.hasReason()) {
-    tgt.setReason(CodeableConcept40_N.convertCodeableConcept(src.getReason()));
+    tgt.setReason(CodeableConcept40_N.convertCodeableConcept$2(src.getReason()));
   }
   if (src.hasResponse()) {
-    tgt.setResponse(convertMessageHeaderResponseComponent(src.getResponse()));
+    tgt.setResponse(convertMessageHeaderResponseComponent$2(src.getResponse()));
   }
   for (let t of $J.iter(src.getFocusList())) {
-    tgt.addFocus(Reference40_N.convertReference(t));
+    tgt.addFocus(Reference40_N.convertReference$2(t));
   }
   if (src.hasDefinition()) {
-    tgt.setDefinitionElement(Canonical40_N.convertCanonical(src.getDefinitionElement()));
+    tgt.setDefinitionElement(Canonical40_N.convertCanonical$2(src.getDefinitionElement()));
   }
   return tgt;
 }
@@ -142,19 +142,19 @@ function convertMessageDestinationComponent$1(src) {
   let tgt = $J.create('r6', 'MessageHeader.destination');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, DESTINATION_ENDPOINT_EXTENSION_URL);
   if (src.hasTarget()) {
-    tgt.addExtension(DESTINATION_TARGET_EXTENSION_URL, Reference40_N.convertReference(src.getTarget()));
+    tgt.addExtension(DESTINATION_TARGET_EXTENSION_URL, Reference40_N.convertReference$1(src.getTarget()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   if (src.hasEndpoint()) {
-    tgt.setEndpoint(Url40_N.convertUrl(src.getEndpointElement()));
+    tgt.setEndpoint(Url40_N.convertUrl$1(src.getEndpointElement()));
   }
   if (src.hasExtension(DESTINATION_ENDPOINT_EXTENSION_URL)) {
-    tgt.setEndpoint(Reference40_N.convertReference($J.cast(src.getExtensionByUrl(DESTINATION_ENDPOINT_EXTENSION_URL).getValue(), 'r4', 'Reference')));
+    tgt.setEndpoint(Reference40_N.convertReference$1($J.cast(src.getExtensionByUrl(DESTINATION_ENDPOINT_EXTENSION_URL).getValue(), 'r4', 'Reference')));
   }
   if (src.hasReceiver()) {
-    tgt.setReceiver(Reference40_N.convertReference(src.getReceiver()));
+    tgt.setReceiver(Reference40_N.convertReference$1(src.getReceiver()));
   }
   return tgt;
 }
@@ -166,18 +166,18 @@ function convertMessageDestinationComponent$2(src) {
   let tgt = $J.create('r4', 'MessageHeader.destination');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, DESTINATION_TARGET_EXTENSION_URL);
   if (src.hasExtension(DESTINATION_TARGET_EXTENSION_URL)) {
-    tgt.setTarget(Reference40_N.convertReference($J.cast(src.getExtensionByUrl(DESTINATION_TARGET_EXTENSION_URL).getValue(), 'r6', 'Reference')));
+    tgt.setTarget(Reference40_N.convertReference$2($J.cast(src.getExtensionByUrl(DESTINATION_TARGET_EXTENSION_URL).getValue(), 'r6', 'Reference')));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasEndpointUrlType()) {
-    tgt.setEndpointElement(Url40_N.convertUrl(src.getEndpointUrlType()));
+    tgt.setEndpointElement(Url40_N.convertUrl$2(src.getEndpointUrlType()));
   } else if (src.hasEndpointReference()) {
-    tgt.addExtension(DESTINATION_ENDPOINT_EXTENSION_URL, Reference40_N.convertReference(src.getEndpointReference()));
+    tgt.addExtension(DESTINATION_ENDPOINT_EXTENSION_URL, Reference40_N.convertReference$2(src.getEndpointReference()));
   }
   if (src.hasReceiver()) {
-    tgt.setReceiver(Reference40_N.convertReference(src.getReceiver()));
+    tgt.setReceiver(Reference40_N.convertReference$2(src.getReceiver()));
   }
   return tgt;
 }
@@ -198,22 +198,22 @@ function convertMessageSourceComponent$1(src) {
   let tgt = $J.create('r6', 'MessageHeader.source');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, SOURCE_ENDPOINT_EXTENSION_URL);
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   if (src.hasSoftware()) {
-    tgt.setSoftwareElement(String40_N.convertString(src.getSoftwareElement()));
+    tgt.setSoftwareElement(String40_N.convertString$1(src.getSoftwareElement()));
   }
   if (src.hasVersion()) {
-    tgt.setVersionElement(String40_N.convertString(src.getVersionElement()));
+    tgt.setVersionElement(String40_N.convertString$1(src.getVersionElement()));
   }
   if (src.hasContact()) {
-    tgt.setContact(ContactPoint40_N.convertContactPoint(src.getContact()));
+    tgt.setContact(ContactPoint40_N.convertContactPoint$1(src.getContact()));
   }
   if (src.hasEndpoint()) {
-    tgt.setEndpoint(Url40_N.convertUrl(src.getEndpointElement()));
+    tgt.setEndpoint(Url40_N.convertUrl$1(src.getEndpointElement()));
   }
   if (src.hasExtension(SOURCE_ENDPOINT_EXTENSION_URL)) {
-    tgt.setEndpoint(Reference40_N.convertReference($J.cast(src.getExtensionByUrl(SOURCE_ENDPOINT_EXTENSION_URL).getValue(), 'r4', 'Reference')));
+    tgt.setEndpoint(Reference40_N.convertReference$1($J.cast(src.getExtensionByUrl(SOURCE_ENDPOINT_EXTENSION_URL).getValue(), 'r4', 'Reference')));
   }
   return tgt;
 }
@@ -225,21 +225,21 @@ function convertMessageSourceComponent$2(src) {
   let tgt = $J.create('r4', 'MessageHeader.source');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasSoftware()) {
-    tgt.setSoftwareElement(String40_N.convertString(src.getSoftwareElement()));
+    tgt.setSoftwareElement(String40_N.convertString$2(src.getSoftwareElement()));
   }
   if (src.hasVersion()) {
-    tgt.setVersionElement(String40_N.convertString(src.getVersionElement()));
+    tgt.setVersionElement(String40_N.convertString$2(src.getVersionElement()));
   }
   if (src.hasContact()) {
-    tgt.setContact(ContactPoint40_N.convertContactPoint(src.getContact()));
+    tgt.setContact(ContactPoint40_N.convertContactPoint$2(src.getContact()));
   }
   if (src.hasEndpointUrlType()) {
-    tgt.setEndpointElement(Url40_N.convertUrl(src.getEndpointUrlType()));
+    tgt.setEndpointElement(Url40_N.convertUrl$2(src.getEndpointUrlType()));
   } else if (src.hasEndpointReference()) {
-    tgt.addExtension(SOURCE_ENDPOINT_EXTENSION_URL, Reference40_N.convertReference(src.getEndpointReference()));
+    tgt.addExtension(SOURCE_ENDPOINT_EXTENSION_URL, Reference40_N.convertReference$2(src.getEndpointReference()));
   }
   return tgt;
 }
@@ -260,17 +260,17 @@ function convertMessageHeaderResponseComponent$1(src) {
   let tgt = $J.create('r6', 'MessageHeader.response');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, RESPONSE_IDENTIFIER_EXTENSION_URL);
   if (src.hasExtension(RESPONSE_IDENTIFIER_EXTENSION_URL)) {
-    tgt.setIdentifier(Identifier40_N.convertIdentifier($J.cast(src.getExtensionByUrl(RESPONSE_IDENTIFIER_EXTENSION_URL).getValue(), 'r4', 'Identifier')));
+    tgt.setIdentifier(Identifier40_N.convertIdentifier$1($J.cast(src.getExtensionByUrl(RESPONSE_IDENTIFIER_EXTENSION_URL).getValue(), 'r4', 'Identifier')));
   } else if (src.hasIdentifier()) {
     let value = $J.prim('r6', 'string', src.getIdentifier());
     $J.context('40_N').getVersionConvertor_40_N().copyElement(src.getIdentifierElement(), value);
     tgt.setIdentifier($J.create('r6', 'Identifier').setValueElement(value));
   }
   if (src.hasCode()) {
-    tgt.setCodeElement(CrossVersionElements40_N.toR6Code(src.getCodeElement(), convertResponseType(src.getCodeElement()), src.fhirType(), "code"));
+    tgt.setCodeElement(CrossVersionElements40_N.toR6Code(src.getCodeElement(), convertResponseType$1(src.getCodeElement()), src.fhirType(), "code"));
   }
   if (src.hasDetails()) {
-    tgt.setDetails(Reference40_N.convertReference(src.getDetails()));
+    tgt.setDetails(Reference40_N.convertReference$1(src.getDetails()));
   }
   return tgt;
 }
@@ -288,14 +288,14 @@ function convertMessageHeaderResponseComponent$2(src) {
     }
     tgt.setIdentifierElement(id);
     if (!$J.m(src.getIdentifier().copy(null).setValue(null), "isEmpty")) {
-      tgt.addExtension(RESPONSE_IDENTIFIER_EXTENSION_URL, Identifier40_N.convertIdentifier(src.getIdentifier()));
+      tgt.addExtension(RESPONSE_IDENTIFIER_EXTENSION_URL, Identifier40_N.convertIdentifier$2(src.getIdentifier()));
     }
   }
   if (src.hasCode()) {
-    tgt.setCodeElement(CrossVersionElements40_N.toR4Code(src.getCodeElement(), convertResponseType(src.getCodeElement()), src.fhirType(), "code"));
+    tgt.setCodeElement(CrossVersionElements40_N.toR4Code(src.getCodeElement(), convertResponseType$2(src.getCodeElement()), src.fhirType(), "code"));
   }
   if (src.hasDetails()) {
-    tgt.setDetails(Reference40_N.convertReference(src.getDetails()));
+    tgt.setDetails(Reference40_N.convertReference$2(src.getDetails()));
   }
   return tgt;
 }
@@ -381,8 +381,18 @@ Object.assign(module.exports, {
   SOURCE_ENDPOINT_EXTENSION_URL,
   RESPONSE_IDENTIFIER_EXTENSION_URL,
   convertMessageHeader,
+  convertMessageHeader$1,
+  convertMessageHeader$2,
   convertMessageDestinationComponent,
+  convertMessageDestinationComponent$1,
+  convertMessageDestinationComponent$2,
   convertMessageSourceComponent,
+  convertMessageSourceComponent$1,
+  convertMessageSourceComponent$2,
   convertMessageHeaderResponseComponent,
-  convertResponseType
+  convertMessageHeaderResponseComponent$1,
+  convertMessageHeaderResponseComponent$2,
+  convertResponseType,
+  convertResponseType$1,
+  convertResponseType$2
 });

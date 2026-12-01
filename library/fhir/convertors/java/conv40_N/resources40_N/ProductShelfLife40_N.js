@@ -16,21 +16,21 @@ function convertProductShelfLife$1(src) {
     return null;
   }
   let tgt = $J.create('r6', 'ProductShelfLife');
-  BackboneElement40_N.copyBackboneElement(src, tgt);
+  BackboneElement40_N.copyBackboneElement$4(src, tgt);
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   CrossVersionElements40_N.r4ElementsToExtensions(src, "ProductShelfLife", tgt.getExtension(), "identifier");
   let url5 = CrossVersionElements40_N.url("ProductShelfLife", "5.0", "period");
   $J.m(tgt.getExtension(), "removeIf", (e) => $J.m(url5, "equals", e.getUrl()));
   if (src.hasPeriod()) {
     let d = $J.create('r6', 'Duration');
-    Quantity40_N.copyQuantity(src.getPeriod(), d);
+    Quantity40_N.copyQuantity$1(src.getPeriod(), d);
     tgt.setPeriod(d);
   }
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "ProductShelfLife", "5.0", "period");
   for (let t of $J.iter(src.getSpecialPrecautionsForStorage())) {
-    tgt.addSpecialPrecautionsForStorage(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addSpecialPrecautionsForStorage(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   return tgt;
 }
@@ -40,20 +40,20 @@ function convertProductShelfLife$2(src) {
     return null;
   }
   let tgt = $J.create('r4', 'ProductShelfLife');
-  BackboneElement40_N.copyBackboneElement(src, tgt);
+  BackboneElement40_N.copyBackboneElement$3(src, tgt);
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   let idUrl = CrossVersionElements40_N.url("ProductShelfLife", "4.0", "identifier");
   $J.m(tgt.getExtension(), "removeIf", (e) => $J.m(idUrl, "equals", e.getUrl()));
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "ProductShelfLife", "identifier");
   if (src.hasPeriodDuration()) {
-    tgt.setPeriod(Quantity40_N.convertQuantity(src.getPeriodDuration()));
+    tgt.setPeriod(Quantity40_N.convertQuantity$2(src.getPeriodDuration()));
   } else if (src.hasPeriod()) {
     CrossVersionElements40_N.elementsToExtensionsForPath(src, "ProductShelfLife", tgt.getExtension(), "5.0", "period");
   }
   for (let t of $J.iter(src.getSpecialPrecautionsForStorageList())) {
-    tgt.addSpecialPrecautionsForStorage(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addSpecialPrecautionsForStorage(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   return tgt;
 }
@@ -68,5 +68,7 @@ function convertProductShelfLife(...a) {
   throw new $J.IllegalArgumentException('No overload of convertProductShelfLife for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertProductShelfLife
+  convertProductShelfLife,
+  convertProductShelfLife$1,
+  convertProductShelfLife$2
 });

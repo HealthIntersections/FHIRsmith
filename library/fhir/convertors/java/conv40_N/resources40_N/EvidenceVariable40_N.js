@@ -18,7 +18,7 @@ function convertEvidenceVariable$1(src) {
   }
   let tgt = $J.create('r6', 'EvidenceVariable');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("EvidenceVariable", "5.0", V5, CrossVersionElements40_N.urls("EvidenceVariable", "6.0", V6)));
-  CrossVersionElements40_N.copySameElements(src, tgt, SAME);
+  CrossVersionElements40_N.copySameElements$1(src, tgt, SAME);
   CrossVersionElements40_N.r4ElementsToExtensions(src, "EvidenceVariable", tgt.getExtension(), R4_ONLY);
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", V5);
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", V6);
@@ -31,7 +31,7 @@ function convertEvidenceVariable$2(src) {
   }
   let tgt = $J.create('r4', 'EvidenceVariable');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("EvidenceVariable", "4.0", R4_ONLY));
-  CrossVersionElements40_N.copySameElements(src, tgt, SAME);
+  CrossVersionElements40_N.copySameElements$2(src, tgt, SAME);
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "EvidenceVariable", R4_ONLY);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", V5);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", V6);
@@ -52,5 +52,7 @@ Object.assign(module.exports, {
   R4_ONLY,
   V5,
   V6,
-  convertEvidenceVariable
+  convertEvidenceVariable,
+  convertEvidenceVariable$1,
+  convertEvidenceVariable$2
 });

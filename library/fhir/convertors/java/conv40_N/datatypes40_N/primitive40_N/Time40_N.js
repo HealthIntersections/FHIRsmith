@@ -29,5 +29,7 @@ function convertTime(...a) {
   throw new $J.IllegalArgumentException('No overload of convertTime for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertTime
+  convertTime,
+  convertTime$1,
+  convertTime$2
 });

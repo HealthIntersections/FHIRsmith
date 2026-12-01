@@ -20,22 +20,22 @@ function convertIdentifier$1(src) {
   let tgt = $J.create('r6', 'Identifier');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasUse()) {
-    tgt.setUseElement(CrossVersionElements40_N.toR6Code(src.getUseElement(), convertIdentifierUse(src.getUseElement()), src.fhirType(), "use"));
+    tgt.setUseElement(CrossVersionElements40_N.toR6Code(src.getUseElement(), convertIdentifierUse$1(src.getUseElement()), src.fhirType(), "use"));
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   if (src.hasSystem()) {
-    tgt.setSystemElement(Uri40_N.convertUri(src.getSystemElement()));
+    tgt.setSystemElement(Uri40_N.convertUri$1(src.getSystemElement()));
   }
   if (src.hasValue()) {
-    tgt.setValueElement(String40_N.convertString(src.getValueElement()));
+    tgt.setValueElement(String40_N.convertString$1(src.getValueElement()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getPeriod()));
   }
   if (src.hasAssigner()) {
-    tgt.setAssigner(Reference40_N.convertReference(src.getAssigner()));
+    tgt.setAssigner(Reference40_N.convertReference$1(src.getAssigner()));
   }
   return tgt;
 }
@@ -47,22 +47,22 @@ function convertIdentifier$2(src) {
   let tgt = $J.create('r4', 'Identifier');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasUse()) {
-    tgt.setUseElement(CrossVersionElements40_N.toR4Code(src.getUseElement(), convertIdentifierUse(src.getUseElement()), src.fhirType(), "use"));
+    tgt.setUseElement(CrossVersionElements40_N.toR4Code(src.getUseElement(), convertIdentifierUse$2(src.getUseElement()), src.fhirType(), "use"));
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   if (src.hasSystem()) {
-    tgt.setSystemElement(Uri40_N.convertUri(src.getSystemElement()));
+    tgt.setSystemElement(Uri40_N.convertUri$2(src.getSystemElement()));
   }
   if (src.hasValue()) {
-    tgt.setValueElement(String40_N.convertString(src.getValueElement()));
+    tgt.setValueElement(String40_N.convertString$2(src.getValueElement()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getPeriod()));
   }
   if (src.hasAssigner()) {
-    tgt.setAssigner(Reference40_N.convertReference(src.getAssigner()));
+    tgt.setAssigner(Reference40_N.convertReference$2(src.getAssigner()));
   }
   return tgt;
 }
@@ -153,5 +153,9 @@ function convertIdentifierUse(...a) {
 }
 Object.assign(module.exports, {
   convertIdentifier,
-  convertIdentifierUse
+  convertIdentifier$1,
+  convertIdentifier$2,
+  convertIdentifierUse,
+  convertIdentifierUse$1,
+  convertIdentifierUse$2
 });

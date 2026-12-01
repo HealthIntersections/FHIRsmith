@@ -43,5 +43,7 @@ function convertUnsignedInt(...a) {
 Object.assign(module.exports, {
   convertUnsignedIntToInteger64,
   convertInteger64ToUnsignedInt,
-  convertUnsignedInt
+  convertUnsignedInt,
+  convertUnsignedInt$1,
+  convertUnsignedInt$2
 });

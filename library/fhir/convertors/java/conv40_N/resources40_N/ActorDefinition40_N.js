@@ -50,66 +50,66 @@ function convertActorDefinition$1(src) {
   let tgt = $J.create('r6', 'ActorDefinition');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, IGNORED_EXTENSION_URLS);
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasExtension(URL_EXTENSION_URL)) {
-    tgt.setUrlElement(Uri40_N.convertUri($J.cast(src.getExtensionByUrl(URL_EXTENSION_URL).getValue(), 'r4', 'UriType')));
+    tgt.setUrlElement(Uri40_N.convertUri$1($J.cast(src.getExtensionByUrl(URL_EXTENSION_URL).getValue(), 'r4', 'UriType')));
   }
   if (src.hasExtension(VERSION_EXTENSION_URL)) {
-    tgt.setVersionElement(String40_N.convertString($J.cast(src.getExtensionByUrl(VERSION_EXTENSION_URL).getValue(), 'r4', 'StringType')));
+    tgt.setVersionElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl(VERSION_EXTENSION_URL).getValue(), 'r4', 'StringType')));
   }
   if (src.hasExtension(NAME_EXTENSION_URL)) {
-    tgt.setNameElement(String40_N.convertString($J.cast(src.getExtensionByUrl(NAME_EXTENSION_URL).getValue(), 'r4', 'StringType')));
+    tgt.setNameElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl(NAME_EXTENSION_URL).getValue(), 'r4', 'StringType')));
   }
   if (src.hasExtension(TITLE_EXTENSION_URL)) {
-    tgt.setTitleElement(String40_N.convertString($J.cast(src.getExtensionByUrl(TITLE_EXTENSION_URL).getValue(), 'r4', 'StringType')));
+    tgt.setTitleElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl(TITLE_EXTENSION_URL).getValue(), 'r4', 'StringType')));
   }
   if (src.hasExtension(STATUS_EXTENSION_URL)) {
     tgt.setStatus($J.enumFromCode('org.hl7.fhir.model.core.Enumerations.PublicationStatus', src.getExtensionByUrl(STATUS_EXTENSION_URL).getValue().primitiveValue()));
     $J.context('40_N').getVersionConvertor_40_N().copyElement(src.getExtensionByUrl(STATUS_EXTENSION_URL).getValue(), tgt.getStatusElement());
   }
   if (src.hasExtension(EXPERIMENTAL_EXTENSION_URL)) {
-    tgt.setExperimentalElement(Boolean40_N.convertBoolean($J.cast(src.getExtensionByUrl(EXPERIMENTAL_EXTENSION_URL).getValue(), 'r4', 'BooleanType')));
+    tgt.setExperimentalElement(Boolean40_N.convertBoolean$1($J.cast(src.getExtensionByUrl(EXPERIMENTAL_EXTENSION_URL).getValue(), 'r4', 'BooleanType')));
   }
   if (src.hasExtension(DATE_EXTENSION_URL)) {
-    tgt.setDateElement(DateTime40_N.convertDateTime($J.cast(src.getExtensionByUrl(DATE_EXTENSION_URL).getValue(), 'r4', 'DateTimeType')));
+    tgt.setDateElement(DateTime40_N.convertDateTime$1($J.cast(src.getExtensionByUrl(DATE_EXTENSION_URL).getValue(), 'r4', 'DateTimeType')));
   }
   if (src.hasExtension(PUBLISHER_EXTENSION_URL)) {
-    tgt.setPublisherElement(String40_N.convertString($J.cast(src.getExtensionByUrl(PUBLISHER_EXTENSION_URL).getValue(), 'r4', 'StringType')));
+    tgt.setPublisherElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl(PUBLISHER_EXTENSION_URL).getValue(), 'r4', 'StringType')));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl(CONTACT_EXTENSION_URL))) {
-    tgt.addContact(ContactDetail40_N.convertContactDetail($J.cast(ext.getValue(), 'r4', 'ContactDetail')));
+    tgt.addContact(ContactDetail40_N.convertContactDetail$1($J.cast(ext.getValue(), 'r4', 'ContactDetail')));
   }
   if (src.hasExtension(DESCRIPTION_EXTENSION_URL)) {
-    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown($J.cast(src.getExtensionByUrl(DESCRIPTION_EXTENSION_URL).getValue(), 'r4', 'MarkdownType')));
+    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown$1($J.cast(src.getExtensionByUrl(DESCRIPTION_EXTENSION_URL).getValue(), 'r4', 'MarkdownType')));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl(USE_CONTEXT_EXTENSION_URL))) {
-    tgt.addUseContext(UsageContext40_N.convertUsageContext($J.cast(ext.getValue(), 'r4', 'UsageContext')));
+    tgt.addUseContext(UsageContext40_N.convertUsageContext$1($J.cast(ext.getValue(), 'r4', 'UsageContext')));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl(JURISDICTION_EXTENSION_URL))) {
-    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept($J.cast(ext.getValue(), 'r4', 'CodeableConcept')));
+    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept$1($J.cast(ext.getValue(), 'r4', 'CodeableConcept')));
   }
   if (src.hasExtension(PURPOSE_EXTENSION_URL)) {
-    tgt.setPurposeElement(MarkDown40_N.convertMarkdown($J.cast(src.getExtensionByUrl(PURPOSE_EXTENSION_URL).getValue(), 'r4', 'MarkdownType')));
+    tgt.setPurposeElement(MarkDown40_N.convertMarkdown$1($J.cast(src.getExtensionByUrl(PURPOSE_EXTENSION_URL).getValue(), 'r4', 'MarkdownType')));
   }
   if (src.hasExtension(COPYRIGHT_EXTENSION_URL)) {
-    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown($J.cast(src.getExtensionByUrl(COPYRIGHT_EXTENSION_URL).getValue(), 'r4', 'MarkdownType')));
+    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown$1($J.cast(src.getExtensionByUrl(COPYRIGHT_EXTENSION_URL).getValue(), 'r4', 'MarkdownType')));
   }
   if (src.hasExtension(COPYRIGHT_LABEL_EXTENSION_URL)) {
-    tgt.setCopyrightLabelElement(String40_N.convertString($J.cast(src.getExtensionByUrl(COPYRIGHT_LABEL_EXTENSION_URL).getValue(), 'r4', 'StringType')));
+    tgt.setCopyrightLabelElement(String40_N.convertString$1($J.cast(src.getExtensionByUrl(COPYRIGHT_LABEL_EXTENSION_URL).getValue(), 'r4', 'StringType')));
   }
   if (src.hasExtension(TYPE_EXTENSION_URL)) {
     tgt.setType($J.enumFromCode('org.hl7.fhir.model.core.Enumerations.ActorDefinitionActorType', src.getExtensionByUrl(TYPE_EXTENSION_URL).getValue().primitiveValue()));
     $J.context('40_N').getVersionConvertor_40_N().copyElement(src.getExtensionByUrl(TYPE_EXTENSION_URL).getValue(), tgt.getTypeElement());
   }
   if (src.hasExtension(DOCUMENTATION_EXTENSION_URL)) {
-    tgt.setDocumentationElement(MarkDown40_N.convertMarkdown($J.cast(src.getExtensionByUrl(DOCUMENTATION_EXTENSION_URL).getValue(), 'r4', 'MarkdownType')));
+    tgt.setDocumentationElement(MarkDown40_N.convertMarkdown$1($J.cast(src.getExtensionByUrl(DOCUMENTATION_EXTENSION_URL).getValue(), 'r4', 'MarkdownType')));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl(REFERENCE_EXTENSION_URL))) {
-    $J.m(tgt.getReferenceList(), "add", Url40_N.convertUrl($J.cast(ext.getValue(), 'r4', 'UrlType')));
+    $J.m(tgt.getReferenceList(), "add", Url40_N.convertUrl$1($J.cast(ext.getValue(), 'r4', 'UrlType')));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl(DERIVED_FROM_EXTENSION_URL))) {
-    $J.m(tgt.getBaseDefinitionList(), "add", Canonical40_N.convertCanonical($J.cast(ext.getValue(), 'r4', 'CanonicalType')));
+    $J.m(tgt.getBaseDefinitionList(), "add", Canonical40_N.convertCanonical$1($J.cast(ext.getValue(), 'r4', 'CanonicalType')));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -123,64 +123,64 @@ function convertActorDefinition$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   tgt.getCode().getCodingFirstRep().setSystem("http://hl7.org/fhir/fhir-types").setCode("ActorDefinition");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasUrl()) {
-    tgt.addExtension(URL_EXTENSION_URL, Uri40_N.convertUri(src.getUrlElement()));
+    tgt.addExtension(URL_EXTENSION_URL, Uri40_N.convertUri$2(src.getUrlElement()));
   }
   if (src.hasVersion()) {
-    tgt.addExtension(VERSION_EXTENSION_URL, String40_N.convertString(src.getVersionElement()));
+    tgt.addExtension(VERSION_EXTENSION_URL, String40_N.convertString$2(src.getVersionElement()));
   }
   if (src.hasName()) {
-    tgt.addExtension(NAME_EXTENSION_URL, String40_N.convertString(src.getNameElement()));
+    tgt.addExtension(NAME_EXTENSION_URL, String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasTitle()) {
-    tgt.addExtension(TITLE_EXTENSION_URL, String40_N.convertString(src.getTitleElement()));
+    tgt.addExtension(TITLE_EXTENSION_URL, String40_N.convertString$2(src.getTitleElement()));
   }
   if (src.hasStatus()) {
     tgt.addExtension(STATUS_EXTENSION_URL, codeWithElement($J.m(src.getStatus(), "toCode"), src.getStatusElement()));
   }
   if (src.hasExperimental()) {
-    tgt.addExtension(EXPERIMENTAL_EXTENSION_URL, Boolean40_N.convertBoolean(src.getExperimentalElement()));
+    tgt.addExtension(EXPERIMENTAL_EXTENSION_URL, Boolean40_N.convertBoolean$2(src.getExperimentalElement()));
   }
   if (src.hasDate()) {
-    tgt.addExtension(DATE_EXTENSION_URL, DateTime40_N.convertDateTime(src.getDateElement()));
+    tgt.addExtension(DATE_EXTENSION_URL, DateTime40_N.convertDateTime$2(src.getDateElement()));
   }
   if (src.hasPublisher()) {
-    tgt.addExtension(PUBLISHER_EXTENSION_URL, String40_N.convertString(src.getPublisherElement()));
+    tgt.addExtension(PUBLISHER_EXTENSION_URL, String40_N.convertString$2(src.getPublisherElement()));
   }
   for (let cd of $J.iter(src.getContactList())) {
-    tgt.addExtension(CONTACT_EXTENSION_URL, ContactDetail40_N.convertContactDetail(cd));
+    tgt.addExtension(CONTACT_EXTENSION_URL, ContactDetail40_N.convertContactDetail$2(cd));
   }
   if (src.hasDescription()) {
-    tgt.addExtension(DESCRIPTION_EXTENSION_URL, MarkDown40_N.convertMarkdown(src.getDescriptionElement()));
+    tgt.addExtension(DESCRIPTION_EXTENSION_URL, MarkDown40_N.convertMarkdown$2(src.getDescriptionElement()));
   }
   for (let cd of $J.iter(src.getUseContextList())) {
-    tgt.addExtension(USE_CONTEXT_EXTENSION_URL, UsageContext40_N.convertUsageContext(cd));
+    tgt.addExtension(USE_CONTEXT_EXTENSION_URL, UsageContext40_N.convertUsageContext$2(cd));
   }
   for (let cd of $J.iter(src.getJurisdictionList())) {
-    tgt.addExtension(JURISDICTION_EXTENSION_URL, CodeableConcept40_N.convertCodeableConcept(cd));
+    tgt.addExtension(JURISDICTION_EXTENSION_URL, CodeableConcept40_N.convertCodeableConcept$2(cd));
   }
   if (src.hasPurpose()) {
-    tgt.addExtension(PURPOSE_EXTENSION_URL, MarkDown40_N.convertMarkdown(src.getPurposeElement()));
+    tgt.addExtension(PURPOSE_EXTENSION_URL, MarkDown40_N.convertMarkdown$2(src.getPurposeElement()));
   }
   if (src.hasCopyright()) {
-    tgt.addExtension(COPYRIGHT_EXTENSION_URL, MarkDown40_N.convertMarkdown(src.getCopyrightElement()));
+    tgt.addExtension(COPYRIGHT_EXTENSION_URL, MarkDown40_N.convertMarkdown$2(src.getCopyrightElement()));
   }
   if (src.hasCopyrightLabel()) {
-    tgt.addExtension(COPYRIGHT_LABEL_EXTENSION_URL, String40_N.convertString(src.getCopyrightLabelElement()));
+    tgt.addExtension(COPYRIGHT_LABEL_EXTENSION_URL, String40_N.convertString$2(src.getCopyrightLabelElement()));
   }
   if (src.hasType()) {
     tgt.addExtension(TYPE_EXTENSION_URL, codeWithElement($J.m(src.getType(), "toCode"), src.getTypeElement()));
   }
   if (src.hasDocumentation()) {
-    tgt.addExtension(DOCUMENTATION_EXTENSION_URL, MarkDown40_N.convertMarkdown(src.getDocumentationElement()));
+    tgt.addExtension(DOCUMENTATION_EXTENSION_URL, MarkDown40_N.convertMarkdown$2(src.getDocumentationElement()));
   }
   for (let ref of $J.iter(src.getReferenceList())) {
-    tgt.addExtension(REFERENCE_EXTENSION_URL, Url40_N.convertUrl(ref));
+    tgt.addExtension(REFERENCE_EXTENSION_URL, Url40_N.convertUrl$2(ref));
   }
   for (let ct of $J.iter(src.getBaseDefinitionList())) {
-    tgt.addExtension(DERIVED_FROM_EXTENSION_URL, Canonical40_N.convertCanonical(ct));
+    tgt.addExtension(DERIVED_FROM_EXTENSION_URL, Canonical40_N.convertCanonical$2(ct));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -224,5 +224,7 @@ Object.assign(module.exports, {
   DERIVED_FROM_EXTENSION_URL,
   IGNORED_EXTENSION_URLS,
   convertActorDefinition,
+  convertActorDefinition$1,
+  convertActorDefinition$2,
   codeWithElement
 });

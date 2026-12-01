@@ -16,10 +16,10 @@ function convertMoney$1(src) {
   let tgt = $J.create('r6', 'Money');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasValue()) {
-    tgt.setValueElement(Decimal40_N.convertDecimal(src.getValueElement()));
+    tgt.setValueElement(Decimal40_N.convertDecimal$1(src.getValueElement()));
   }
   if (src.hasCurrency()) {
-    tgt.setCurrencyElement(Code40_N.convertCode(src.getCurrencyElement()));
+    tgt.setCurrencyElement(Code40_N.convertCode$1(src.getCurrencyElement()));
   }
   return tgt;
 }
@@ -31,10 +31,10 @@ function convertMoney$2(src) {
   let tgt = $J.create('r4', 'Money');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasValue()) {
-    tgt.setValueElement(Decimal40_N.convertDecimal(src.getValueElement()));
+    tgt.setValueElement(Decimal40_N.convertDecimal$2(src.getValueElement()));
   }
   if (src.hasCurrency()) {
-    tgt.setCurrencyElement(Code40_N.convertCode(src.getCurrencyElement()));
+    tgt.setCurrencyElement(Code40_N.convertCode$2(src.getCurrencyElement()));
   }
   return tgt;
 }
@@ -49,5 +49,7 @@ function convertMoney(...a) {
   throw new $J.IllegalArgumentException('No overload of convertMoney for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertMoney
+  convertMoney,
+  convertMoney$1,
+  convertMoney$2
 });

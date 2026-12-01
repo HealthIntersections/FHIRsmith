@@ -27,71 +27,71 @@ function convertTask$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "doNotPerform", "requestedPeriod", "performer");
   CrossVersionElements40_N.r4ElementsToExtensions(src, "Task", tgt.getExtension(), "instantiatesCanonical", "instantiatesUri");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   for (let t of $J.iter(src.getBasedOn())) {
-    tgt.addBasedOn(Reference40_N.convertReference(t));
+    tgt.addBasedOn(Reference40_N.convertReference$1(t));
   }
   if (src.hasGroupIdentifier()) {
-    tgt.setGroupIdentifier(Identifier40_N.convertIdentifier(src.getGroupIdentifier()));
+    tgt.setGroupIdentifier(Identifier40_N.convertIdentifier$1(src.getGroupIdentifier()));
   }
   for (let t of $J.iter(src.getPartOf())) {
-    tgt.addPartOf(Reference40_N.convertReference(t));
+    tgt.addPartOf(Reference40_N.convertReference$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertTaskStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertTaskStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasStatusReason()) {
     tgt.addStatusReason(CodeableConcept40_N.convertCodeableConceptToCodeableReference(src.getStatusReason()));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "statusReason");
   if (src.hasBusinessStatus()) {
-    tgt.setBusinessStatus(CodeableConcept40_N.convertCodeableConcept(src.getBusinessStatus()));
+    tgt.setBusinessStatus(CodeableConcept40_N.convertCodeableConcept$1(src.getBusinessStatus()));
   }
   if (src.hasIntent()) {
-    tgt.setIntentElement(CrossVersionElements40_N.toR6Code(src.getIntentElement(), convertTaskIntent(src.getIntentElement()), src.fhirType(), "intent"));
+    tgt.setIntentElement(CrossVersionElements40_N.toR6Code(src.getIntentElement(), convertTaskIntent$1(src.getIntentElement()), src.fhirType(), "intent"));
   }
   if (src.hasPriority()) {
-    tgt.setPriorityElement(CrossVersionElements40_N.toR6Code(src.getPriorityElement(), convertTaskPriority(src.getPriorityElement()), src.fhirType(), "priority"));
+    tgt.setPriorityElement(CrossVersionElements40_N.toR6Code(src.getPriorityElement(), convertTaskPriority$1(src.getPriorityElement()), src.fhirType(), "priority"));
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$1(src.getCode()));
   }
   if (src.hasDescription()) {
     tgt.setDescriptionElement(String40_N.convertStringToMarkdown(src.getDescriptionElement()));
   }
   if (src.hasFocus()) {
-    tgt.addFocus().setValue(Reference40_N.convertReference(src.getFocus()));
+    tgt.addFocus().setValue(Reference40_N.convertReference$1(src.getFocus()));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl(VersionConvertorConstants.EXT_TASK_FOCUS))) {
     tgt.addFocus().setValue($J.context('40_N').getVersionConvertor_40_N().convertType(ext.getValue()));
   }
   if (src.hasFor()) {
-    tgt.setFor(Reference40_N.convertReference(src.getFor()));
+    tgt.setFor(Reference40_N.convertReference$1(src.getFor()));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$1(src.getEncounter()));
   }
   if (src.hasExecutionPeriod()) {
-    tgt.setExecutionPeriod(Period40_N.convertPeriod(src.getExecutionPeriod()));
+    tgt.setExecutionPeriod(Period40_N.convertPeriod$1(src.getExecutionPeriod()));
   }
   if (src.hasAuthoredOn()) {
-    tgt.setAuthoredOnElement(DateTime40_N.convertDateTime(src.getAuthoredOnElement()));
+    tgt.setAuthoredOnElement(DateTime40_N.convertDateTime$1(src.getAuthoredOnElement()));
   }
   if (src.hasLastModified()) {
-    tgt.setLastModifiedElement(DateTime40_N.convertDateTime(src.getLastModifiedElement()));
+    tgt.setLastModifiedElement(DateTime40_N.convertDateTime$1(src.getLastModifiedElement()));
   }
   if (src.hasRequester()) {
-    tgt.setRequester(Reference40_N.convertReference(src.getRequester()));
+    tgt.setRequester(Reference40_N.convertReference$1(src.getRequester()));
   }
   for (let t of $J.iter(src.getPerformerType())) {
     tgt.addRequestedPerformer(CodeableConcept40_N.convertCodeableConceptToCodeableReference(t));
   }
   if (src.hasOwner()) {
-    tgt.setOwner(Reference40_N.convertReference(src.getOwner()));
+    tgt.setOwner(Reference40_N.convertReference$1(src.getOwner()));
   }
   if (src.hasLocation()) {
-    tgt.setLocation(Reference40_N.convertReference(src.getLocation()));
+    tgt.setLocation(Reference40_N.convertReference$1(src.getLocation()));
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "reason");
   let others = $J.JList.from(tgt.getReasonList());
@@ -110,22 +110,22 @@ function convertTask$1(src) {
   }
   $J.m(tgt.getReasonList(), "addAll", others);
   for (let t of $J.iter(src.getInsurance())) {
-    tgt.addInsurance(Reference40_N.convertReference(t));
+    tgt.addInsurance(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getNote())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$1(t));
   }
   for (let t of $J.iter(src.getRelevantHistory())) {
-    tgt.addRelevantHistory(Reference40_N.convertReference(t));
+    tgt.addRelevantHistory(Reference40_N.convertReference$1(t));
   }
   if (src.hasRestriction()) {
-    tgt.setRestriction(convertTaskRestrictionComponent(src.getRestriction()));
+    tgt.setRestriction(convertTaskRestrictionComponent$1(src.getRestriction()));
   }
   for (let t of $J.iter(src.getInput())) {
-    tgt.addInput(convertParameterComponent(t));
+    tgt.addInput(convertParameterComponent$1(t));
   }
   for (let t of $J.iter(src.getOutput())) {
-    tgt.addOutput(convertTaskOutputComponent(t));
+    tgt.addOutput(convertTaskOutputComponent$1(t));
   }
   return tgt;
 }
@@ -139,19 +139,19 @@ function convertTask$2(src) {
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "Task", "instantiatesCanonical", "instantiatesUri");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "doNotPerform", "requestedPeriod", "performer");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   for (let t of $J.iter(src.getBasedOnList())) {
-    tgt.addBasedOn(Reference40_N.convertReference(t));
+    tgt.addBasedOn(Reference40_N.convertReference$2(t));
   }
   if (src.hasGroupIdentifier()) {
-    tgt.setGroupIdentifier(Identifier40_N.convertIdentifier(src.getGroupIdentifier()));
+    tgt.setGroupIdentifier(Identifier40_N.convertIdentifier$2(src.getGroupIdentifier()));
   }
   for (let t of $J.iter(src.getPartOfList())) {
-    tgt.addPartOf(Reference40_N.convertReference(t));
+    tgt.addPartOf(Reference40_N.convertReference$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertTaskStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertTaskStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   for (let t of $J.iter(src.getStatusReasonList())) {
     if (!tgt.hasStatusReason()) {
@@ -161,55 +161,55 @@ function convertTask$2(src) {
     }
   }
   if (src.hasBusinessStatus()) {
-    tgt.setBusinessStatus(CodeableConcept40_N.convertCodeableConcept(src.getBusinessStatus()));
+    tgt.setBusinessStatus(CodeableConcept40_N.convertCodeableConcept$2(src.getBusinessStatus()));
   }
   if (src.hasIntent()) {
-    tgt.setIntentElement(CrossVersionElements40_N.toR4Code(src.getIntentElement(), convertTaskIntent(src.getIntentElement()), src.fhirType(), "intent"));
+    tgt.setIntentElement(CrossVersionElements40_N.toR4Code(src.getIntentElement(), convertTaskIntent$2(src.getIntentElement()), src.fhirType(), "intent"));
   }
   if (src.hasPriority()) {
-    tgt.setPriorityElement(CrossVersionElements40_N.toR4Code(src.getPriorityElement(), convertTaskPriority(src.getPriorityElement()), src.fhirType(), "priority"));
+    tgt.setPriorityElement(CrossVersionElements40_N.toR4Code(src.getPriorityElement(), convertTaskPriority$2(src.getPriorityElement()), src.fhirType(), "priority"));
   }
   if (src.hasCode()) {
-    tgt.setCode(CodeableConcept40_N.convertCodeableConcept(src.getCode()));
+    tgt.setCode(CodeableConcept40_N.convertCodeableConcept$2(src.getCode()));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$2(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getFocusList())) {
     if (t.hasValue()) {
       if ((!tgt.hasFocus() && !tgt.hasExtension(VersionConvertorConstants.EXT_TASK_FOCUS)) && ($J.isInstance(t.getValue(), 'r6', 'Reference'))) {
-        tgt.setFocus(Reference40_N.convertReference($J.cast(t.getValue(), 'r6', 'Reference')));
+        tgt.setFocus(Reference40_N.convertReference$2($J.cast(t.getValue(), 'r6', 'Reference')));
       } else {
         tgt.addExtension(VersionConvertorConstants.EXT_TASK_FOCUS, $J.context('40_N').getVersionConvertor_40_N().convertType(t.getValue()));
       }
     }
   }
   if (src.hasFor()) {
-    tgt.setFor(Reference40_N.convertReference(src.getFor()));
+    tgt.setFor(Reference40_N.convertReference$2(src.getFor()));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$2(src.getEncounter()));
   }
   if (src.hasExecutionPeriod()) {
-    tgt.setExecutionPeriod(Period40_N.convertPeriod(src.getExecutionPeriod()));
+    tgt.setExecutionPeriod(Period40_N.convertPeriod$2(src.getExecutionPeriod()));
   }
   if (src.hasAuthoredOn()) {
-    tgt.setAuthoredOnElement(DateTime40_N.convertDateTime(src.getAuthoredOnElement()));
+    tgt.setAuthoredOnElement(DateTime40_N.convertDateTime$2(src.getAuthoredOnElement()));
   }
   if (src.hasLastModified()) {
-    tgt.setLastModifiedElement(DateTime40_N.convertDateTime(src.getLastModifiedElement()));
+    tgt.setLastModifiedElement(DateTime40_N.convertDateTime$2(src.getLastModifiedElement()));
   }
   if (src.hasRequester()) {
-    tgt.setRequester(Reference40_N.convertReference(src.getRequester()));
+    tgt.setRequester(Reference40_N.convertReference$2(src.getRequester()));
   }
   for (let t of $J.iter(src.getRequestedPerformerList())) {
     tgt.addPerformerType(CodeableConcept40_N.convertCodeableReferenceToCodeableConcept(t));
   }
   if (src.hasOwner()) {
-    tgt.setOwner(Reference40_N.convertReference(src.getOwner()));
+    tgt.setOwner(Reference40_N.convertReference$2(src.getOwner()));
   }
   if (src.hasLocation()) {
-    tgt.setLocation(Reference40_N.convertReference(src.getLocation()));
+    tgt.setLocation(Reference40_N.convertReference$2(src.getLocation()));
   }
   let code = null;
   let ref = null;
@@ -240,7 +240,7 @@ function convertTask$2(src) {
     tgt.setReasonCode(CodeableConcept40_N.convertCodeableReferenceToCodeableConcept(code));
   }
   if (ref != null) {
-    tgt.setReasonReference(Reference40_N.convertReference(ref.getReference()));
+    tgt.setReasonReference(Reference40_N.convertReference$2(ref.getReference()));
   }
   for (let t of $J.iter(src.getReasonList())) {
     if (all || ((!$J.same(t, code)) && (!$J.same(t, ref)))) {
@@ -248,22 +248,22 @@ function convertTask$2(src) {
     }
   }
   for (let t of $J.iter(src.getInsuranceList())) {
-    tgt.addInsurance(Reference40_N.convertReference(t));
+    tgt.addInsurance(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getNoteList())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$2(t));
   }
   for (let t of $J.iter(src.getRelevantHistoryList())) {
-    tgt.addRelevantHistory(Reference40_N.convertReference(t));
+    tgt.addRelevantHistory(Reference40_N.convertReference$2(t));
   }
   if (src.hasRestriction()) {
-    tgt.setRestriction(convertTaskRestrictionComponent(src.getRestriction()));
+    tgt.setRestriction(convertTaskRestrictionComponent$2(src.getRestriction()));
   }
   for (let t of $J.iter(src.getInputList())) {
-    tgt.addInput(convertParameterComponent(t));
+    tgt.addInput(convertParameterComponent$2(t));
   }
   for (let t of $J.iter(src.getOutputList())) {
-    tgt.addOutput(convertTaskOutputComponent(t));
+    tgt.addOutput(convertTaskOutputComponent$2(t));
   }
   return tgt;
 }
@@ -569,13 +569,13 @@ function convertTaskRestrictionComponent$1(src) {
   let tgt = $J.create('r6', 'Task.restriction');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasRepetitions()) {
-    tgt.setRepetitionsElement(PositiveInt40_N.convertPositiveInt(src.getRepetitionsElement()));
+    tgt.setRepetitionsElement(PositiveInt40_N.convertPositiveInt$1(src.getRepetitionsElement()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getPeriod()));
   }
   for (let t of $J.iter(src.getRecipient())) {
-    tgt.addRecipient(Reference40_N.convertReference(t));
+    tgt.addRecipient(Reference40_N.convertReference$1(t));
   }
   return tgt;
 }
@@ -587,13 +587,13 @@ function convertTaskRestrictionComponent$2(src) {
   let tgt = $J.create('r4', 'Task.restriction');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasRepetitions()) {
-    tgt.setRepetitionsElement(PositiveInt40_N.convertPositiveInt(src.getRepetitionsElement()));
+    tgt.setRepetitionsElement(PositiveInt40_N.convertPositiveInt$2(src.getRepetitionsElement()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getPeriod()));
   }
   for (let t of $J.iter(src.getRecipientList())) {
-    tgt.addRecipient(Reference40_N.convertReference(t));
+    tgt.addRecipient(Reference40_N.convertReference$2(t));
   }
   return tgt;
 }
@@ -614,7 +614,7 @@ function convertParameterComponent$1(src) {
   let tgt = $J.create('r6', 'Task.input');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "value", tgt, tgt.getExtension());
   return tgt;
@@ -627,7 +627,7 @@ function convertParameterComponent$2(src) {
   let tgt = $J.create('r4', 'Task.input');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "value", tgt, tgt.getExtension());
   return tgt;
@@ -649,7 +649,7 @@ function convertTaskOutputComponent$1(src) {
   let tgt = $J.create('r6', 'Task.output');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "value", tgt, tgt.getExtension());
   return tgt;
@@ -662,7 +662,7 @@ function convertTaskOutputComponent$2(src) {
   let tgt = $J.create('r4', 'Task.output');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "value", tgt, tgt.getExtension());
   return tgt;
@@ -679,10 +679,24 @@ function convertTaskOutputComponent(...a) {
 }
 Object.assign(module.exports, {
   convertTask,
+  convertTask$1,
+  convertTask$2,
   convertTaskStatus,
+  convertTaskStatus$1,
+  convertTaskStatus$2,
   convertTaskIntent,
+  convertTaskIntent$1,
+  convertTaskIntent$2,
   convertTaskPriority,
+  convertTaskPriority$1,
+  convertTaskPriority$2,
   convertTaskRestrictionComponent,
+  convertTaskRestrictionComponent$1,
+  convertTaskRestrictionComponent$2,
   convertParameterComponent,
-  convertTaskOutputComponent
+  convertParameterComponent$1,
+  convertParameterComponent$2,
+  convertTaskOutputComponent,
+  convertTaskOutputComponent$1,
+  convertTaskOutputComponent$2
 });

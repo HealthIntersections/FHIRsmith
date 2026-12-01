@@ -19,25 +19,25 @@ function convertSignature$1(src) {
   let tgt = $J.create('r6', 'Signature');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   for (let t of $J.iter(src.getType())) {
-    tgt.addType(Coding40_N.convertCoding(t));
+    tgt.addType(Coding40_N.convertCoding$1(t));
   }
   if (src.hasWhen()) {
-    tgt.setWhenElement(Instant40_N.convertInstant(src.getWhenElement()));
+    tgt.setWhenElement(Instant40_N.convertInstant$1(src.getWhenElement()));
   }
   if (src.hasWho()) {
-    tgt.setWho(Reference40_N.convertReference(src.getWho()));
+    tgt.setWho(Reference40_N.convertReference$1(src.getWho()));
   }
   if (src.hasOnBehalfOf()) {
-    tgt.setOnBehalfOf(Reference40_N.convertReference(src.getOnBehalfOf()));
+    tgt.setOnBehalfOf(Reference40_N.convertReference$1(src.getOnBehalfOf()));
   }
   if (src.hasTargetFormat()) {
-    tgt.setTargetFormatElement(Code40_N.convertCode(src.getTargetFormatElement()));
+    tgt.setTargetFormatElement(Code40_N.convertCode$1(src.getTargetFormatElement()));
   }
   if (src.hasSigFormat()) {
-    tgt.setSigFormatElement(Code40_N.convertCode(src.getSigFormatElement()));
+    tgt.setSigFormatElement(Code40_N.convertCode$1(src.getSigFormatElement()));
   }
   if (src.hasData()) {
-    tgt.setDataElement(Base64Binary40_N.convertBase64Binary(src.getDataElement()));
+    tgt.setDataElement(Base64Binary40_N.convertBase64Binary$1(src.getDataElement()));
   }
   return tgt;
 }
@@ -49,25 +49,25 @@ function convertSignature$2(src) {
   let tgt = $J.create('r4', 'Signature');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   for (let t of $J.iter(src.getTypeList())) {
-    tgt.addType(Coding40_N.convertCoding(t));
+    tgt.addType(Coding40_N.convertCoding$2(t));
   }
   if (src.hasWhen()) {
-    tgt.setWhenElement(Instant40_N.convertInstant(src.getWhenElement()));
+    tgt.setWhenElement(Instant40_N.convertInstant$2(src.getWhenElement()));
   }
   if (src.hasWho()) {
-    tgt.setWho(Reference40_N.convertReference(src.getWho()));
+    tgt.setWho(Reference40_N.convertReference$2(src.getWho()));
   }
   if (src.hasOnBehalfOf()) {
-    tgt.setOnBehalfOf(Reference40_N.convertReference(src.getOnBehalfOf()));
+    tgt.setOnBehalfOf(Reference40_N.convertReference$2(src.getOnBehalfOf()));
   }
   if (src.hasTargetFormat()) {
-    tgt.setTargetFormatElement(Code40_N.convertCode(src.getTargetFormatElement()));
+    tgt.setTargetFormatElement(Code40_N.convertCode$2(src.getTargetFormatElement()));
   }
   if (src.hasSigFormat()) {
-    tgt.setSigFormatElement(Code40_N.convertCode(src.getSigFormatElement()));
+    tgt.setSigFormatElement(Code40_N.convertCode$2(src.getSigFormatElement()));
   }
   if (src.hasData()) {
-    tgt.setDataElement(Base64Binary40_N.convertBase64Binary(src.getDataElement()));
+    tgt.setDataElement(Base64Binary40_N.convertBase64Binary$2(src.getDataElement()));
   }
   return tgt;
 }
@@ -82,5 +82,7 @@ function convertSignature(...a) {
   throw new $J.IllegalArgumentException('No overload of convertSignature for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertSignature
+  convertSignature,
+  convertSignature$1,
+  convertSignature$2
 });

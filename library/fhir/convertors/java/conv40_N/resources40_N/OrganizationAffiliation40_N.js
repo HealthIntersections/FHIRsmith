@@ -22,38 +22,38 @@ function convertOrganizationAffiliation$1(src) {
   let tgt = $J.create('r6', 'OrganizationAffiliation');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CONTACT_EXTENSION_URL);
   for (let t of $J.iter(src.getNetwork())) {
-    tgt.addExtension(NETWORK_EXTENSION_URL, Reference40_N.convertReference(t));
+    tgt.addExtension(NETWORK_EXTENSION_URL, Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasActive()) {
-    tgt.setActiveElement(Boolean40_N.convertBoolean(src.getActiveElement()));
+    tgt.setActiveElement(Boolean40_N.convertBoolean$1(src.getActiveElement()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$1(src.getPeriod()));
   }
   if (src.hasOrganization()) {
-    tgt.setOrganization(Reference40_N.convertReference(src.getOrganization()));
+    tgt.setOrganization(Reference40_N.convertReference$1(src.getOrganization()));
   }
   if (src.hasParticipatingOrganization()) {
-    tgt.setParticipatingOrganization(Reference40_N.convertReference(src.getParticipatingOrganization()));
+    tgt.setParticipatingOrganization(Reference40_N.convertReference$1(src.getParticipatingOrganization()));
   }
   for (let t of $J.iter(src.getCode())) {
-    tgt.addCode(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addCode(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   for (let t of $J.iter(src.getSpecialty())) {
-    tgt.addSpecialty(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addSpecialty(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   for (let t of $J.iter(src.getLocation())) {
-    tgt.addLocation(Reference40_N.convertReference(t));
+    tgt.addLocation(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getHealthcareService())) {
-    tgt.addHealthcareService(Reference40_N.convertReference(t));
+    tgt.addHealthcareService(Reference40_N.convertReference$1(t));
   }
-  ExtendedContactDetail40_N.convertContacts(src.getTelecom(), src.getExtension(), CONTACT_EXTENSION_URL, (...a) => tgt.addContact(...a));
+  ExtendedContactDetail40_N.convertContacts$2(src.getTelecom(), src.getExtension(), CONTACT_EXTENSION_URL, (...a) => tgt.addContact(...a));
   for (let t of $J.iter(src.getEndpoint())) {
-    tgt.addEndpoint(Reference40_N.convertReference(t));
+    tgt.addEndpoint(Reference40_N.convertReference$1(t));
   }
   return tgt;
 }
@@ -65,38 +65,38 @@ function convertOrganizationAffiliation$2(src) {
   let tgt = $J.create('r4', 'OrganizationAffiliation');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, NETWORK_EXTENSION_URL);
   for (let ext of $J.iter(src.getExtensionsByUrl(NETWORK_EXTENSION_URL))) {
-    tgt.addNetwork(Reference40_N.convertReference($J.cast(ext.getValue(), 'r6', 'Reference')));
+    tgt.addNetwork(Reference40_N.convertReference$2($J.cast(ext.getValue(), 'r6', 'Reference')));
   }
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasActive()) {
-    tgt.setActiveElement(Boolean40_N.convertBoolean(src.getActiveElement()));
+    tgt.setActiveElement(Boolean40_N.convertBoolean$2(src.getActiveElement()));
   }
   if (src.hasPeriod()) {
-    tgt.setPeriod(Period40_N.convertPeriod(src.getPeriod()));
+    tgt.setPeriod(Period40_N.convertPeriod$2(src.getPeriod()));
   }
   if (src.hasOrganization()) {
-    tgt.setOrganization(Reference40_N.convertReference(src.getOrganization()));
+    tgt.setOrganization(Reference40_N.convertReference$2(src.getOrganization()));
   }
   if (src.hasParticipatingOrganization()) {
-    tgt.setParticipatingOrganization(Reference40_N.convertReference(src.getParticipatingOrganization()));
+    tgt.setParticipatingOrganization(Reference40_N.convertReference$2(src.getParticipatingOrganization()));
   }
   for (let t of $J.iter(src.getCodeList())) {
-    tgt.addCode(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addCode(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   for (let t of $J.iter(src.getSpecialtyList())) {
-    tgt.addSpecialty(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addSpecialty(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   for (let t of $J.iter(src.getLocationList())) {
-    tgt.addLocation(Reference40_N.convertReference(t));
+    tgt.addLocation(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getHealthcareServiceList())) {
-    tgt.addHealthcareService(Reference40_N.convertReference(t));
+    tgt.addHealthcareService(Reference40_N.convertReference$2(t));
   }
-  ExtendedContactDetail40_N.convertContacts(src.getContactList(), tgt.getTelecom(), tgt.getExtension(), CONTACT_EXTENSION_URL);
+  ExtendedContactDetail40_N.convertContacts$1(src.getContactList(), tgt.getTelecom(), tgt.getExtension(), CONTACT_EXTENSION_URL);
   for (let t of $J.iter(src.getEndpointList())) {
-    tgt.addEndpoint(Reference40_N.convertReference(t));
+    tgt.addEndpoint(Reference40_N.convertReference$2(t));
   }
   return tgt;
 }
@@ -113,5 +113,7 @@ function convertOrganizationAffiliation(...a) {
 Object.assign(module.exports, {
   NETWORK_EXTENSION_URL,
   CONTACT_EXTENSION_URL,
-  convertOrganizationAffiliation
+  convertOrganizationAffiliation,
+  convertOrganizationAffiliation$1,
+  convertOrganizationAffiliation$2
 });

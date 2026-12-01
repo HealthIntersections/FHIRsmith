@@ -29,5 +29,7 @@ function convertPositiveInt(...a) {
   throw new $J.IllegalArgumentException('No overload of convertPositiveInt for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertPositiveInt
+  convertPositiveInt,
+  convertPositiveInt$1,
+  convertPositiveInt$2
 });

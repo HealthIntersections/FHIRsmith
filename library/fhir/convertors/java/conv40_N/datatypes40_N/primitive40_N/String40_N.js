@@ -54,6 +54,8 @@ function convertStringFromUri(src) {
 
 Object.assign(module.exports, {
   convertString,
+  convertString$1,
+  convertString$2,
   convertStringToMarkdown,
   convertMarkdownToString,
   convertStringToUri,

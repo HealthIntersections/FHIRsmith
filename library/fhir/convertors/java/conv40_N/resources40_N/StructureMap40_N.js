@@ -29,58 +29,58 @@ function convertStructureMap$1(src) {
   let tgt = $J.create('r6', 'StructureMap');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   if (src.hasUrl()) {
-    tgt.setUrlElement(Uri40_N.convertUri(src.getUrlElement()));
+    tgt.setUrlElement(Uri40_N.convertUri$1(src.getUrlElement()));
   }
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasVersion()) {
-    tgt.setVersionElement(String40_N.convertString(src.getVersionElement()));
+    tgt.setVersionElement(String40_N.convertString$1(src.getVersionElement()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   if (src.hasTitle()) {
-    tgt.setTitleElement(String40_N.convertString(src.getTitleElement()));
+    tgt.setTitleElement(String40_N.convertString$1(src.getTitleElement()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus(src.getStatusElement()));
+    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus$1(src.getStatusElement()));
   }
   if (src.hasExperimental()) {
-    tgt.setExperimentalElement(Boolean40_N.convertBoolean(src.getExperimentalElement()));
+    tgt.setExperimentalElement(Boolean40_N.convertBoolean$1(src.getExperimentalElement()));
   }
   if (src.hasDate()) {
-    tgt.setDateElement(DateTime40_N.convertDateTime(src.getDateElement()));
+    tgt.setDateElement(DateTime40_N.convertDateTime$1(src.getDateElement()));
   }
   if (src.hasPublisher()) {
-    tgt.setPublisherElement(String40_N.convertString(src.getPublisherElement()));
+    tgt.setPublisherElement(String40_N.convertString$1(src.getPublisherElement()));
   }
   for (let t of $J.iter(src.getContact())) {
-    tgt.addContact(ContactDetail40_N.convertContactDetail(t));
+    tgt.addContact(ContactDetail40_N.convertContactDetail$1(t));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown(src.getDescriptionElement()));
+    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown$1(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getUseContext())) {
-    tgt.addUseContext(UsageContext40_N.convertUsageContext(t));
+    tgt.addUseContext(UsageContext40_N.convertUsageContext$1(t));
   }
   for (let t of $J.iter(src.getJurisdiction())) {
-    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   if (src.hasPurpose()) {
-    tgt.setPurposeElement(MarkDown40_N.convertMarkdown(src.getPurposeElement()));
+    tgt.setPurposeElement(MarkDown40_N.convertMarkdown$1(src.getPurposeElement()));
   }
   if (src.hasCopyright()) {
-    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown(src.getCopyrightElement()));
+    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown$1(src.getCopyrightElement()));
   }
   for (let t of $J.iter(src.getStructure())) {
-    tgt.addStructure(convertStructureMapStructureComponent(t));
+    tgt.addStructure(convertStructureMapStructureComponent$1(t));
   }
   for (let t of $J.iter(src.getImport())) {
-    $J.m(tgt.getImportList(), "add", Canonical40_N.convertCanonical(t));
+    $J.m(tgt.getImportList(), "add", Canonical40_N.convertCanonical$1(t));
   }
   for (let t of $J.iter(src.getGroup())) {
-    tgt.addGroup(convertStructureMapGroupComponent(t));
+    tgt.addGroup(convertStructureMapGroupComponent$1(t));
   }
   return tgt;
 }
@@ -92,58 +92,58 @@ function convertStructureMap$2(src) {
   let tgt = $J.create('r4', 'StructureMap');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   if (src.hasUrl()) {
-    tgt.setUrlElement(Uri40_N.convertUri(src.getUrlElement()));
+    tgt.setUrlElement(Uri40_N.convertUri$2(src.getUrlElement()));
   }
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasVersion()) {
-    tgt.setVersionElement(String40_N.convertString(src.getVersionElement()));
+    tgt.setVersionElement(String40_N.convertString$2(src.getVersionElement()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasTitle()) {
-    tgt.setTitleElement(String40_N.convertString(src.getTitleElement()));
+    tgt.setTitleElement(String40_N.convertString$2(src.getTitleElement()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus(src.getStatusElement()));
+    tgt.setStatusElement(Enumerations40_N.convertPublicationStatus$2(src.getStatusElement()));
   }
   if (src.hasExperimental()) {
-    tgt.setExperimentalElement(Boolean40_N.convertBoolean(src.getExperimentalElement()));
+    tgt.setExperimentalElement(Boolean40_N.convertBoolean$2(src.getExperimentalElement()));
   }
   if (src.hasDate()) {
-    tgt.setDateElement(DateTime40_N.convertDateTime(src.getDateElement()));
+    tgt.setDateElement(DateTime40_N.convertDateTime$2(src.getDateElement()));
   }
   if (src.hasPublisher()) {
-    tgt.setPublisherElement(String40_N.convertString(src.getPublisherElement()));
+    tgt.setPublisherElement(String40_N.convertString$2(src.getPublisherElement()));
   }
   for (let t of $J.iter(src.getContactList())) {
-    tgt.addContact(ContactDetail40_N.convertContactDetail(t));
+    tgt.addContact(ContactDetail40_N.convertContactDetail$2(t));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown(src.getDescriptionElement()));
+    tgt.setDescriptionElement(MarkDown40_N.convertMarkdown$2(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getUseContextList())) {
-    tgt.addUseContext(UsageContext40_N.convertUsageContext(t));
+    tgt.addUseContext(UsageContext40_N.convertUsageContext$2(t));
   }
   for (let t of $J.iter(src.getJurisdictionList())) {
-    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addJurisdiction(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   if (src.hasPurpose()) {
-    tgt.setPurposeElement(MarkDown40_N.convertMarkdown(src.getPurposeElement()));
+    tgt.setPurposeElement(MarkDown40_N.convertMarkdown$2(src.getPurposeElement()));
   }
   if (src.hasCopyright()) {
-    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown(src.getCopyrightElement()));
+    tgt.setCopyrightElement(MarkDown40_N.convertMarkdown$2(src.getCopyrightElement()));
   }
   for (let t of $J.iter(src.getStructureList())) {
-    tgt.addStructure(convertStructureMapStructureComponent(t));
+    tgt.addStructure(convertStructureMapStructureComponent$2(t));
   }
   for (let t of $J.iter(src.getImportList())) {
-    $J.m(tgt.getImport(), "add", Canonical40_N.convertCanonical(t));
+    $J.m(tgt.getImport(), "add", Canonical40_N.convertCanonical$2(t));
   }
   for (let t of $J.iter(src.getGroupList())) {
-    tgt.addGroup(convertStructureMapGroupComponent(t));
+    tgt.addGroup(convertStructureMapGroupComponent$2(t));
   }
   return tgt;
 }
@@ -164,16 +164,16 @@ function convertStructureMapStructureComponent$1(src) {
   let tgt = $J.create('r6', 'StructureMap.structure');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasUrl()) {
-    tgt.setUrlElement(Canonical40_N.convertCanonical(src.getUrlElement()));
+    tgt.setUrlElement(Canonical40_N.convertCanonical$1(src.getUrlElement()));
   }
   if (src.hasMode()) {
-    tgt.setModeElement(CrossVersionElements40_N.toR6Code(src.getModeElement(), convertStructureMapModelMode(src.getModeElement()), src.fhirType(), "mode"));
+    tgt.setModeElement(CrossVersionElements40_N.toR6Code(src.getModeElement(), convertStructureMapModelMode$1(src.getModeElement()), src.fhirType(), "mode"));
   }
   if (src.hasAlias()) {
-    tgt.setAliasElement(String40_N.convertString(src.getAliasElement()));
+    tgt.setAliasElement(String40_N.convertString$1(src.getAliasElement()));
   }
   if (src.hasDocumentation()) {
-    tgt.setDocumentationElement(String40_N.convertString(src.getDocumentationElement()));
+    tgt.setDocumentationElement(String40_N.convertString$1(src.getDocumentationElement()));
   }
   return tgt;
 }
@@ -185,16 +185,16 @@ function convertStructureMapStructureComponent$2(src) {
   let tgt = $J.create('r4', 'StructureMap.structure');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasUrl()) {
-    tgt.setUrlElement(Canonical40_N.convertCanonical(src.getUrlElement()));
+    tgt.setUrlElement(Canonical40_N.convertCanonical$2(src.getUrlElement()));
   }
   if (src.hasMode()) {
-    tgt.setModeElement(CrossVersionElements40_N.toR4Code(src.getModeElement(), convertStructureMapModelMode(src.getModeElement()), src.fhirType(), "mode"));
+    tgt.setModeElement(CrossVersionElements40_N.toR4Code(src.getModeElement(), convertStructureMapModelMode$2(src.getModeElement()), src.fhirType(), "mode"));
   }
   if (src.hasAlias()) {
-    tgt.setAliasElement(String40_N.convertString(src.getAliasElement()));
+    tgt.setAliasElement(String40_N.convertString$2(src.getAliasElement()));
   }
   if (src.hasDocumentation()) {
-    tgt.setDocumentationElement(String40_N.convertString(src.getDocumentationElement()));
+    tgt.setDocumentationElement(String40_N.convertString$2(src.getDocumentationElement()));
   }
   return tgt;
 }
@@ -287,19 +287,19 @@ function convertStructureMapGroupComponent$1(src) {
     tgt.setNameElement(Id40_N.convertIdToString(src.getNameElement()));
   }
   if (src.hasExtends()) {
-    tgt.setExtendsElement(Id40_N.convertId(src.getExtendsElement()));
+    tgt.setExtendsElement(Id40_N.convertId$1(src.getExtendsElement()));
   }
   if (src.hasTypeMode()) {
-    tgt.setTypeModeElement(CrossVersionElements40_N.toR6Code(src.getTypeModeElement(), convertStructureMapGroupTypeMode(src.getTypeModeElement()), src.fhirType(), "typeMode"));
+    tgt.setTypeModeElement(CrossVersionElements40_N.toR6Code(src.getTypeModeElement(), convertStructureMapGroupTypeMode$1(src.getTypeModeElement()), src.fhirType(), "typeMode"));
   }
   if (src.hasDocumentation()) {
-    tgt.setDocumentationElement(String40_N.convertString(src.getDocumentationElement()));
+    tgt.setDocumentationElement(String40_N.convertString$1(src.getDocumentationElement()));
   }
   for (let t of $J.iter(src.getInput())) {
-    tgt.addInput(convertStructureMapGroupInputComponent(t));
+    tgt.addInput(convertStructureMapGroupInputComponent$1(t));
   }
   for (let t of $J.iter(src.getRule())) {
-    tgt.addRule(convertStructureMapGroupRuleComponent(t));
+    tgt.addRule(convertStructureMapGroupRuleComponent$1(t));
   }
   return tgt;
 }
@@ -311,24 +311,24 @@ function convertStructureMapGroupComponent$2(src) {
   let tgt = $J.create('r4', 'StructureMap.group');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(Id40_N.convertId(src.getNameElement()));
+    tgt.setNameElement(Id40_N.convertId$3(src.getNameElement()));
   }
   if (src.hasExtends()) {
-    tgt.setExtendsElement(Id40_N.convertId(src.getExtendsElement()));
+    tgt.setExtendsElement(Id40_N.convertId$2(src.getExtendsElement()));
   }
   if (src.hasTypeMode()) {
-    tgt.setTypeModeElement(CrossVersionElements40_N.toR4Code(src.getTypeModeElement(), convertStructureMapGroupTypeMode(src.getTypeModeElement()), src.fhirType(), "typeMode"));
+    tgt.setTypeModeElement(CrossVersionElements40_N.toR4Code(src.getTypeModeElement(), convertStructureMapGroupTypeMode$2(src.getTypeModeElement()), src.fhirType(), "typeMode"));
   } else {
     tgt.setTypeMode("none");
   }
   if (src.hasDocumentation()) {
-    tgt.setDocumentationElement(String40_N.convertString(src.getDocumentationElement()));
+    tgt.setDocumentationElement(String40_N.convertString$2(src.getDocumentationElement()));
   }
   for (let t of $J.iter(src.getInputList())) {
-    tgt.addInput(convertStructureMapGroupInputComponent(t));
+    tgt.addInput(convertStructureMapGroupInputComponent$2(t));
   }
   for (let t of $J.iter(src.getRuleList())) {
-    tgt.addRule(convertStructureMapGroupRuleComponent(t));
+    tgt.addRule(convertStructureMapGroupRuleComponent$2(t));
   }
   return tgt;
 }
@@ -413,16 +413,16 @@ function convertStructureMapGroupInputComponent$1(src) {
   let tgt = $J.create('r6', 'StructureMap.group.input');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(Id40_N.convertId(src.getNameElement()));
+    tgt.setNameElement(Id40_N.convertId$1(src.getNameElement()));
   }
   if (src.hasType()) {
-    tgt.setTypeElement(String40_N.convertString(src.getTypeElement()));
+    tgt.setTypeElement(String40_N.convertString$1(src.getTypeElement()));
   }
   if (src.hasMode()) {
-    tgt.setModeElement(CrossVersionElements40_N.toR6Code(src.getModeElement(), convertStructureMapInputMode(src.getModeElement()), src.fhirType(), "mode"));
+    tgt.setModeElement(CrossVersionElements40_N.toR6Code(src.getModeElement(), convertStructureMapInputMode$1(src.getModeElement()), src.fhirType(), "mode"));
   }
   if (src.hasDocumentation()) {
-    tgt.setDocumentationElement(String40_N.convertString(src.getDocumentationElement()));
+    tgt.setDocumentationElement(String40_N.convertString$1(src.getDocumentationElement()));
   }
   return tgt;
 }
@@ -434,16 +434,16 @@ function convertStructureMapGroupInputComponent$2(src) {
   let tgt = $J.create('r4', 'StructureMap.group.input');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(Id40_N.convertId(src.getNameElement()));
+    tgt.setNameElement(Id40_N.convertId$2(src.getNameElement()));
   }
   if (src.hasType()) {
-    tgt.setTypeElement(String40_N.convertString(src.getTypeElement()));
+    tgt.setTypeElement(String40_N.convertString$2(src.getTypeElement()));
   }
   if (src.hasMode()) {
-    tgt.setModeElement(CrossVersionElements40_N.toR4Code(src.getModeElement(), convertStructureMapInputMode(src.getModeElement()), src.fhirType(), "mode"));
+    tgt.setModeElement(CrossVersionElements40_N.toR4Code(src.getModeElement(), convertStructureMapInputMode$2(src.getModeElement()), src.fhirType(), "mode"));
   }
   if (src.hasDocumentation()) {
-    tgt.setDocumentationElement(String40_N.convertString(src.getDocumentationElement()));
+    tgt.setDocumentationElement(String40_N.convertString$2(src.getDocumentationElement()));
   }
   return tgt;
 }
@@ -521,22 +521,22 @@ function convertStructureMapGroupRuleComponent$1(src) {
   let tgt = $J.create('r6', 'StructureMap.group.rule');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(Id40_N.convertId(src.getNameElement()));
+    tgt.setNameElement(Id40_N.convertId$1(src.getNameElement()));
   }
   for (let t of $J.iter(src.getSource())) {
-    tgt.addSource(convertStructureMapGroupRuleSourceComponent(t));
+    tgt.addSource(convertStructureMapGroupRuleSourceComponent$1(t));
   }
   for (let t of $J.iter(src.getTarget())) {
-    tgt.addTarget(convertStructureMapGroupRuleTargetComponent(t));
+    tgt.addTarget(convertStructureMapGroupRuleTargetComponent$1(t));
   }
   for (let t of $J.iter(src.getRule())) {
-    tgt.addRule(convertStructureMapGroupRuleComponent(t));
+    tgt.addRule(convertStructureMapGroupRuleComponent$1(t));
   }
   for (let t of $J.iter(src.getDependent())) {
-    tgt.addDependent(convertStructureMapGroupRuleDependentComponent(t));
+    tgt.addDependent(convertStructureMapGroupRuleDependentComponent$1(t));
   }
   if (src.hasDocumentation()) {
-    tgt.setDocumentationElement(String40_N.convertString(src.getDocumentationElement()));
+    tgt.setDocumentationElement(String40_N.convertString$1(src.getDocumentationElement()));
   }
   return tgt;
 }
@@ -548,22 +548,22 @@ function convertStructureMapGroupRuleComponent$2(src) {
   let tgt = $J.create('r4', 'StructureMap.group.rule');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(Id40_N.convertId(src.getNameElement()));
+    tgt.setNameElement(Id40_N.convertId$2(src.getNameElement()));
   }
   for (let t of $J.iter(src.getSourceList())) {
-    tgt.addSource(convertStructureMapGroupRuleSourceComponent(t));
+    tgt.addSource(convertStructureMapGroupRuleSourceComponent$2(t));
   }
   for (let t of $J.iter(src.getTargetList())) {
-    tgt.addTarget(convertStructureMapGroupRuleTargetComponent(t));
+    tgt.addTarget(convertStructureMapGroupRuleTargetComponent$2(t));
   }
   for (let t of $J.iter(src.getRuleList())) {
-    tgt.addRule(convertStructureMapGroupRuleComponent(t));
+    tgt.addRule(convertStructureMapGroupRuleComponent$2(t));
   }
   for (let t of $J.iter(src.getDependentList())) {
-    tgt.addDependent(convertStructureMapGroupRuleDependentComponent(t));
+    tgt.addDependent(convertStructureMapGroupRuleDependentComponent$2(t));
   }
   if (src.hasDocumentation()) {
-    tgt.setDocumentationElement(String40_N.convertString(src.getDocumentationElement()));
+    tgt.setDocumentationElement(String40_N.convertString$2(src.getDocumentationElement()));
   }
   return tgt;
 }
@@ -584,37 +584,37 @@ function convertStructureMapGroupRuleSourceComponent$1(src) {
   let tgt = $J.create('r6', 'StructureMap.group.rule.source');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasContext()) {
-    tgt.setContextElement(Id40_N.convertId(src.getContextElement()));
+    tgt.setContextElement(Id40_N.convertId$1(src.getContextElement()));
   }
   if (src.hasMin()) {
     tgt.setMinElement(Integer40_N.convertIntegerToUnsigned(src.getMinElement()));
   }
   if (src.hasMax()) {
-    tgt.setMaxElement(String40_N.convertString(src.getMaxElement()));
+    tgt.setMaxElement(String40_N.convertString$1(src.getMaxElement()));
   }
   if (src.hasType()) {
-    tgt.setTypeElement(String40_N.convertString(src.getTypeElement()));
+    tgt.setTypeElement(String40_N.convertString$1(src.getTypeElement()));
   }
   if (src.hasDefaultValue()) {
     tgt.setDefaultValueElement($J.cast($J.context('40_N').getVersionConvertor_40_N().convertType(src.getDefaultValue()), 'r6', 'StringType'));
   }
   if (src.hasElement()) {
-    $J.m(tgt.getElementList(), "add", String40_N.convertString(src.getElementElement()));
+    $J.m(tgt.getElementList(), "add", String40_N.convertString$1(src.getElementElement()));
   }
   if (src.hasListMode()) {
-    tgt.setListModeElement(CrossVersionElements40_N.toR6Code(src.getListModeElement(), convertStructureMapSourceListMode(src.getListModeElement()), src.fhirType(), "listMode"));
+    tgt.setListModeElement(CrossVersionElements40_N.toR6Code(src.getListModeElement(), convertStructureMapSourceListMode$1(src.getListModeElement()), src.fhirType(), "listMode"));
   }
   if (src.hasVariable()) {
-    tgt.setVariableElement(Id40_N.convertId(src.getVariableElement()));
+    tgt.setVariableElement(Id40_N.convertId$1(src.getVariableElement()));
   }
   if (src.hasCondition()) {
-    tgt.setConditionElement(String40_N.convertString(src.getConditionElement()));
+    tgt.setConditionElement(String40_N.convertString$1(src.getConditionElement()));
   }
   if (src.hasCheck()) {
-    tgt.setCheckElement(String40_N.convertString(src.getCheckElement()));
+    tgt.setCheckElement(String40_N.convertString$1(src.getCheckElement()));
   }
   if (src.hasLogMessage()) {
-    tgt.setLogMessageElement(String40_N.convertString(src.getLogMessageElement()));
+    tgt.setLogMessageElement(String40_N.convertString$1(src.getLogMessageElement()));
   }
   return tgt;
 }
@@ -626,37 +626,37 @@ function convertStructureMapGroupRuleSourceComponent$2(src) {
   let tgt = $J.create('r4', 'StructureMap.group.rule.source');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasContext()) {
-    tgt.setContextElement(Id40_N.convertId(src.getContextElement()));
+    tgt.setContextElement(Id40_N.convertId$2(src.getContextElement()));
   }
   if (src.hasMin()) {
-    tgt.setMinElement(Integer40_N.convertInteger(src.getMinElement()));
+    tgt.setMinElement(Integer40_N.convertInteger$3(src.getMinElement()));
   }
   if (src.hasMax()) {
-    tgt.setMaxElement(String40_N.convertString(src.getMaxElement()));
+    tgt.setMaxElement(String40_N.convertString$2(src.getMaxElement()));
   }
   if (src.hasType()) {
-    tgt.setTypeElement(String40_N.convertString(src.getTypeElement()));
+    tgt.setTypeElement(String40_N.convertString$2(src.getTypeElement()));
   }
   if (src.hasDefaultValue()) {
     tgt.setDefaultValue($J.context('40_N').getVersionConvertor_40_N().convertType(src.getDefaultValueElement()));
   }
   if (src.hasElement()) {
-    tgt.setElementElement(String40_N.convertString(src.getElementElement()));
+    tgt.setElementElement(String40_N.convertString$2(src.getElementElement()));
   }
   if (src.hasListMode()) {
-    tgt.setListModeElement(CrossVersionElements40_N.toR4Code(src.getListModeElement(), convertStructureMapSourceListMode(src.getListModeElement()), src.fhirType(), "listMode"));
+    tgt.setListModeElement(CrossVersionElements40_N.toR4Code(src.getListModeElement(), convertStructureMapSourceListMode$2(src.getListModeElement()), src.fhirType(), "listMode"));
   }
   if (src.hasVariable()) {
-    tgt.setVariableElement(Id40_N.convertId(src.getVariableElement()));
+    tgt.setVariableElement(Id40_N.convertId$2(src.getVariableElement()));
   }
   if (src.hasCondition()) {
-    tgt.setConditionElement(String40_N.convertString(src.getConditionElement()));
+    tgt.setConditionElement(String40_N.convertString$2(src.getConditionElement()));
   }
   if (src.hasCheck()) {
-    tgt.setCheckElement(String40_N.convertString(src.getCheckElement()));
+    tgt.setCheckElement(String40_N.convertString$2(src.getCheckElement()));
   }
   if (src.hasLogMessage()) {
-    tgt.setLogMessageElement(String40_N.convertString(src.getLogMessageElement()));
+    tgt.setLogMessageElement(String40_N.convertString$2(src.getLogMessageElement()));
   }
   return tgt;
 }
@@ -762,20 +762,20 @@ function convertStructureMapGroupRuleTargetComponent$1(src) {
     tgt.addExtension(CONTEXT_TYPE_URL, ct);
   }
   if (src.hasElement()) {
-    $J.m(tgt.getElementList(), "add", String40_N.convertString(src.getElementElement()));
+    $J.m(tgt.getElementList(), "add", String40_N.convertString$1(src.getElementElement()));
   }
   if (src.hasVariable()) {
-    tgt.setVariableElement(Id40_N.convertId(src.getVariableElement()));
+    tgt.setVariableElement(Id40_N.convertId$1(src.getVariableElement()));
   }
   tgt.setListModeList($J.m(src.getListMode(), "stream").map((...a) => convertStructureMapTargetListMode(...a)).collect($J.Collectors.toList()));
   if (src.hasListRuleId()) {
-    tgt.setListRuleIdElement(Id40_N.convertId(src.getListRuleIdElement()));
+    tgt.setListRuleIdElement(Id40_N.convertId$1(src.getListRuleIdElement()));
   }
   if (src.hasTransform()) {
-    tgt.setTransformElement(CrossVersionElements40_N.toR6Code(src.getTransformElement(), convertStructureMapTransform(src.getTransformElement()), src.fhirType(), "transform"));
+    tgt.setTransformElement(CrossVersionElements40_N.toR6Code(src.getTransformElement(), convertStructureMapTransform$1(src.getTransformElement()), src.fhirType(), "transform"));
   }
   for (let t of $J.iter(src.getParameter())) {
-    tgt.addParameter(convertStructureMapGroupRuleTargetParameterComponent(t));
+    tgt.addParameter(convertStructureMapGroupRuleTargetParameterComponent$1(t));
   }
   return tgt;
 }
@@ -787,7 +787,7 @@ function convertStructureMapGroupRuleTargetComponent$2(src) {
   let tgt = $J.create('r4', 'StructureMap.group.rule.target');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasContext()) {
-    tgt.setContextElement(Id40_N.convertId(src.getContextElement()));
+    tgt.setContextElement(Id40_N.convertId$3(src.getContextElement()));
   }
   $J.m(tgt.getExtension(), "removeIf", (e) => $J.m(CONTEXT_TYPE_URL, "equals", e.getUrl()));
   if (src.hasExtension(CONTEXT_TYPE_URL)) {
@@ -800,20 +800,20 @@ function convertStructureMapGroupRuleTargetComponent$2(src) {
     tgt.setContextType("variable");
   }
   if (src.hasElement()) {
-    tgt.setElementElement(String40_N.convertString(src.getElementElement()));
+    tgt.setElementElement(String40_N.convertString$2(src.getElementElement()));
   }
   if (src.hasVariable()) {
-    tgt.setVariableElement(Id40_N.convertId(src.getVariableElement()));
+    tgt.setVariableElement(Id40_N.convertId$2(src.getVariableElement()));
   }
   tgt.setListMode($J.m(src.getListModeList(), "stream").map((...a) => convertStructureMapTargetListMode(...a)).collect($J.Collectors.toList()));
   if (src.hasListRuleId()) {
-    tgt.setListRuleIdElement(Id40_N.convertId(src.getListRuleIdElement()));
+    tgt.setListRuleIdElement(Id40_N.convertId$2(src.getListRuleIdElement()));
   }
   if (src.hasTransform()) {
-    tgt.setTransformElement(CrossVersionElements40_N.toR4Code(src.getTransformElement(), convertStructureMapTransform(src.getTransformElement()), src.fhirType(), "transform"));
+    tgt.setTransformElement(CrossVersionElements40_N.toR4Code(src.getTransformElement(), convertStructureMapTransform$2(src.getTransformElement()), src.fhirType(), "transform"));
   }
   for (let t of $J.iter(src.getParameterList())) {
-    tgt.addParameter(convertStructureMapGroupRuleTargetParameterComponent(t));
+    tgt.addParameter(convertStructureMapGroupRuleTargetParameterComponent$2(t));
   }
   return tgt;
 }
@@ -1079,7 +1079,7 @@ function convertStructureMapGroupRuleDependentComponent$1(src) {
   let tgt = $J.create('r6', 'StructureMap.group.rule.dependent');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(Id40_N.convertId(src.getNameElement()));
+    tgt.setNameElement(Id40_N.convertId$1(src.getNameElement()));
   }
   for (let t of $J.iter(src.getVariable())) {
     tgt.addParameter().setValue(convertVariableStringToParameterDataType(t));
@@ -1094,7 +1094,7 @@ function convertStructureMapGroupRuleDependentComponent$2(src) {
   let tgt = $J.create('r4', 'StructureMap.group.rule.dependent');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(Id40_N.convertId(src.getNameElement()));
+    tgt.setNameElement(Id40_N.convertId$2(src.getNameElement()));
   }
   for (let t of $J.iter(src.getParameterList())) {
     $J.m(tgt.getVariable(), "add", convertStructureMapGroupRuleDependentParameterComponentToString(t));
@@ -1174,20 +1174,50 @@ function convertStructureMapGroupRuleDependentParameterComponentToString(src) {
 Object.assign(module.exports, {
   CONTEXT_TYPE_URL,
   convertStructureMap,
+  convertStructureMap$1,
+  convertStructureMap$2,
   convertStructureMapStructureComponent,
+  convertStructureMapStructureComponent$1,
+  convertStructureMapStructureComponent$2,
   convertStructureMapModelMode,
+  convertStructureMapModelMode$1,
+  convertStructureMapModelMode$2,
   convertStructureMapGroupComponent,
+  convertStructureMapGroupComponent$1,
+  convertStructureMapGroupComponent$2,
   convertStructureMapGroupTypeMode,
+  convertStructureMapGroupTypeMode$1,
+  convertStructureMapGroupTypeMode$2,
   convertStructureMapGroupInputComponent,
+  convertStructureMapGroupInputComponent$1,
+  convertStructureMapGroupInputComponent$2,
   convertStructureMapInputMode,
+  convertStructureMapInputMode$1,
+  convertStructureMapInputMode$2,
   convertStructureMapGroupRuleComponent,
+  convertStructureMapGroupRuleComponent$1,
+  convertStructureMapGroupRuleComponent$2,
   convertStructureMapGroupRuleSourceComponent,
+  convertStructureMapGroupRuleSourceComponent$1,
+  convertStructureMapGroupRuleSourceComponent$2,
   convertStructureMapSourceListMode,
+  convertStructureMapSourceListMode$1,
+  convertStructureMapSourceListMode$2,
   convertStructureMapGroupRuleTargetComponent,
+  convertStructureMapGroupRuleTargetComponent$1,
+  convertStructureMapGroupRuleTargetComponent$2,
   convertStructureMapTargetListMode,
+  convertStructureMapTargetListMode$1,
+  convertStructureMapTargetListMode$2,
   convertStructureMapTransform,
+  convertStructureMapTransform$1,
+  convertStructureMapTransform$2,
   convertStructureMapGroupRuleTargetParameterComponent,
+  convertStructureMapGroupRuleTargetParameterComponent$1,
+  convertStructureMapGroupRuleTargetParameterComponent$2,
   convertStructureMapGroupRuleDependentComponent,
+  convertStructureMapGroupRuleDependentComponent$1,
+  convertStructureMapGroupRuleDependentComponent$2,
   convertVariableStringToParameterDataType,
   convertVariableStringToGuessedParameterDataType,
   convertVariableStringToGuessedParameterConstantType,

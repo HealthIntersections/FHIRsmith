@@ -22,25 +22,25 @@ function convertSchedule$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("Schedule", "5.0", ["name"], CrossVersionElements40_N.urls("Schedule", "6.0", [])));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "name");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasActive()) {
-    tgt.setActiveElement(Boolean40_N.convertBoolean(src.getActiveElement()));
+    tgt.setActiveElement(Boolean40_N.convertBoolean$1(src.getActiveElement()));
   }
   for (let t of $J.iter(src.getServiceCategory())) {
-    tgt.addServiceCategory(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addServiceCategory(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   for (let t of $J.iter(src.getServiceType())) {
     tgt.addServiceType(CodeableConcept40_N.convertCodeableConceptToCodeableReference(t));
   }
   for (let t of $J.iter(src.getSpecialty())) {
-    tgt.addSpecialty(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addSpecialty(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   for (let t of $J.iter(src.getActor())) {
-    tgt.addActor(Reference40_N.convertReference(t));
+    tgt.addActor(Reference40_N.convertReference$1(t));
   }
   if (src.hasPlanningHorizon()) {
-    tgt.setPlanningHorizon(Period40_N.convertPeriod(src.getPlanningHorizon()));
+    tgt.setPlanningHorizon(Period40_N.convertPeriod$1(src.getPlanningHorizon()));
   }
   if (src.hasComment()) {
     tgt.setCommentElement(String40_N.convertStringToMarkdown(src.getCommentElement()));
@@ -56,28 +56,28 @@ function convertSchedule$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "name");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasActive()) {
-    tgt.setActiveElement(Boolean40_N.convertBoolean(src.getActiveElement()));
+    tgt.setActiveElement(Boolean40_N.convertBoolean$2(src.getActiveElement()));
   }
   for (let t of $J.iter(src.getServiceCategoryList())) {
-    tgt.addServiceCategory(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addServiceCategory(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   for (let t of $J.iter(src.getServiceTypeList())) {
     tgt.addServiceType(CodeableConcept40_N.convertCodeableReferenceToCodeableConcept(t));
   }
   for (let t of $J.iter(src.getSpecialtyList())) {
-    tgt.addSpecialty(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addSpecialty(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   for (let t of $J.iter(src.getActorList())) {
-    tgt.addActor(Reference40_N.convertReference(t));
+    tgt.addActor(Reference40_N.convertReference$2(t));
   }
   if (src.hasPlanningHorizon()) {
-    tgt.setPlanningHorizon(Period40_N.convertPeriod(src.getPlanningHorizon()));
+    tgt.setPlanningHorizon(Period40_N.convertPeriod$2(src.getPlanningHorizon()));
   }
   if (src.hasComment()) {
-    tgt.setCommentElement(String40_N.convertString(src.getCommentElement()));
+    tgt.setCommentElement(String40_N.convertString$2(src.getCommentElement()));
   }
   return tgt;
 }
@@ -92,5 +92,7 @@ function convertSchedule(...a) {
   throw new $J.IllegalArgumentException('No overload of convertSchedule for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertSchedule
+  convertSchedule,
+  convertSchedule$1,
+  convertSchedule$2
 });

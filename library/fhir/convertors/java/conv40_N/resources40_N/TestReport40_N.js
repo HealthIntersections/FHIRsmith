@@ -22,40 +22,40 @@ function convertTestReport$1(src) {
   let tgt = $J.create('r6', 'TestReport');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   if (src.hasIdentifier()) {
-    tgt.setIdentifier(Identifier40_N.convertIdentifier(src.getIdentifier()));
+    tgt.setIdentifier(Identifier40_N.convertIdentifier$1(src.getIdentifier()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertTestReportStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertTestReportStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasTestScript()) {
-    tgt.setTestScriptElement(Reference40_N.convertReferenceToCanonical(src.getTestScript(), CrossVersionElements40_N.url("TestReport", "4.0", "testScript")));
+    tgt.setTestScriptElement(Reference40_N.convertReferenceToCanonical$2(src.getTestScript(), CrossVersionElements40_N.url("TestReport", "4.0", "testScript")));
   }
   if (src.hasResult()) {
-    tgt.setResultElement(CrossVersionElements40_N.toR6Code(src.getResultElement(), convertTestReportResult(src.getResultElement()), src.fhirType(), "result"));
+    tgt.setResultElement(CrossVersionElements40_N.toR6Code(src.getResultElement(), convertTestReportResult$1(src.getResultElement()), src.fhirType(), "result"));
   }
   if (src.hasScore()) {
-    tgt.setScoreElement(Decimal40_N.convertDecimal(src.getScoreElement()));
+    tgt.setScoreElement(Decimal40_N.convertDecimal$1(src.getScoreElement()));
   }
   if (src.hasTester()) {
-    tgt.setTesterElement(String40_N.convertString(src.getTesterElement()));
+    tgt.setTesterElement(String40_N.convertString$1(src.getTesterElement()));
   }
   if (src.hasIssued()) {
-    tgt.setIssuedElement(DateTime40_N.convertDateTime(src.getIssuedElement()));
+    tgt.setIssuedElement(DateTime40_N.convertDateTime$1(src.getIssuedElement()));
   }
   for (let t of $J.iter(src.getParticipant())) {
-    tgt.addParticipant(convertTestReportParticipantComponent(t));
+    tgt.addParticipant(convertTestReportParticipantComponent$1(t));
   }
   if (src.hasSetup()) {
-    tgt.setSetup(convertTestReportSetupComponent(src.getSetup()));
+    tgt.setSetup(convertTestReportSetupComponent$1(src.getSetup()));
   }
   for (let t of $J.iter(src.getTest())) {
-    tgt.addTest(convertTestReportTestComponent(t));
+    tgt.addTest(convertTestReportTestComponent$1(t));
   }
   if (src.hasTeardown()) {
-    tgt.setTeardown(convertTestReportTeardownComponent(src.getTeardown()));
+    tgt.setTeardown(convertTestReportTeardownComponent$1(src.getTeardown()));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -68,40 +68,40 @@ function convertTestReport$2(src) {
   let tgt = $J.create('r4', 'TestReport');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   if (src.hasIdentifier()) {
-    tgt.setIdentifier(Identifier40_N.convertIdentifier(src.getIdentifier()));
+    tgt.setIdentifier(Identifier40_N.convertIdentifier$2(src.getIdentifier()));
   }
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertTestReportStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertTestReportStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasTestScript()) {
-    tgt.setTestScript(Reference40_N.convertCanonicalToReference(src.getTestScriptElement(), CrossVersionElements40_N.url("TestReport", "4.0", "testScript")));
+    tgt.setTestScript(Reference40_N.convertCanonicalToReference$1(src.getTestScriptElement(), CrossVersionElements40_N.url("TestReport", "4.0", "testScript")));
   }
   if (src.hasResult()) {
-    tgt.setResultElement(CrossVersionElements40_N.toR4Code(src.getResultElement(), convertTestReportResult(src.getResultElement()), src.fhirType(), "result"));
+    tgt.setResultElement(CrossVersionElements40_N.toR4Code(src.getResultElement(), convertTestReportResult$2(src.getResultElement()), src.fhirType(), "result"));
   }
   if (src.hasScore()) {
-    tgt.setScoreElement(Decimal40_N.convertDecimal(src.getScoreElement()));
+    tgt.setScoreElement(Decimal40_N.convertDecimal$2(src.getScoreElement()));
   }
   if (src.hasTester()) {
-    tgt.setTesterElement(String40_N.convertString(src.getTesterElement()));
+    tgt.setTesterElement(String40_N.convertString$2(src.getTesterElement()));
   }
   if (src.hasIssued()) {
-    tgt.setIssuedElement(DateTime40_N.convertDateTime(src.getIssuedElement()));
+    tgt.setIssuedElement(DateTime40_N.convertDateTime$2(src.getIssuedElement()));
   }
   for (let t of $J.iter(src.getParticipantList())) {
-    tgt.addParticipant(convertTestReportParticipantComponent(t));
+    tgt.addParticipant(convertTestReportParticipantComponent$2(t));
   }
   if (src.hasSetup()) {
-    tgt.setSetup(convertTestReportSetupComponent(src.getSetup()));
+    tgt.setSetup(convertTestReportSetupComponent$2(src.getSetup()));
   }
   for (let t of $J.iter(src.getTestList())) {
-    tgt.addTest(convertTestReportTestComponent(t));
+    tgt.addTest(convertTestReportTestComponent$2(t));
   }
   if (src.hasTeardown()) {
-    tgt.setTeardown(convertTestReportTeardownComponent(src.getTeardown()));
+    tgt.setTeardown(convertTestReportTeardownComponent$2(src.getTeardown()));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -261,13 +261,13 @@ function convertTestReportParticipantComponent$1(src) {
   let tgt = $J.create('r6', 'TestReport.participant');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasType()) {
-    tgt.setTypeElement(CrossVersionElements40_N.toR6Code(src.getTypeElement(), convertTestReportParticipantType(src.getTypeElement()), src.fhirType(), "type"));
+    tgt.setTypeElement(CrossVersionElements40_N.toR6Code(src.getTypeElement(), convertTestReportParticipantType$1(src.getTypeElement()), src.fhirType(), "type"));
   }
   if (src.hasUri()) {
-    tgt.setUriElement(Uri40_N.convertUri(src.getUriElement()));
+    tgt.setUriElement(Uri40_N.convertUri$1(src.getUriElement()));
   }
   if (src.hasDisplay()) {
-    tgt.setDisplayElement(String40_N.convertString(src.getDisplayElement()));
+    tgt.setDisplayElement(String40_N.convertString$1(src.getDisplayElement()));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -280,13 +280,13 @@ function convertTestReportParticipantComponent$2(src) {
   let tgt = $J.create('r4', 'TestReport.participant');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasType()) {
-    tgt.setTypeElement(CrossVersionElements40_N.toR4Code(src.getTypeElement(), convertTestReportParticipantType(src.getTypeElement()), src.fhirType(), "type"));
+    tgt.setTypeElement(CrossVersionElements40_N.toR4Code(src.getTypeElement(), convertTestReportParticipantType$2(src.getTypeElement()), src.fhirType(), "type"));
   }
   if (src.hasUri()) {
-    tgt.setUriElement(Uri40_N.convertUri(src.getUriElement()));
+    tgt.setUriElement(Uri40_N.convertUri$2(src.getUriElement()));
   }
   if (src.hasDisplay()) {
-    tgt.setDisplayElement(String40_N.convertString(src.getDisplayElement()));
+    tgt.setDisplayElement(String40_N.convertString$2(src.getDisplayElement()));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -371,7 +371,7 @@ function convertTestReportSetupComponent$1(src) {
   let tgt = $J.create('r6', 'TestReport.setup');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   for (let t of $J.iter(src.getAction())) {
-    tgt.addAction(convertSetupActionComponent(t));
+    tgt.addAction(convertSetupActionComponent$1(t));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -384,7 +384,7 @@ function convertTestReportSetupComponent$2(src) {
   let tgt = $J.create('r4', 'TestReport.setup');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   for (let t of $J.iter(src.getActionList())) {
-    tgt.addAction(convertSetupActionComponent(t));
+    tgt.addAction(convertSetupActionComponent$2(t));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -406,10 +406,10 @@ function convertSetupActionComponent$1(src) {
   let tgt = $J.create('r6', 'TestReport.setup.action');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasOperation()) {
-    tgt.setOperation(convertSetupActionOperationComponent(src.getOperation()));
+    tgt.setOperation(convertSetupActionOperationComponent$1(src.getOperation()));
   }
   if (src.hasAssert()) {
-    tgt.setAssert(convertSetupActionAssertComponent(src.getAssert()));
+    tgt.setAssert(convertSetupActionAssertComponent$1(src.getAssert()));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -422,10 +422,10 @@ function convertSetupActionComponent$2(src) {
   let tgt = $J.create('r4', 'TestReport.setup.action');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasOperation()) {
-    tgt.setOperation(convertSetupActionOperationComponent(src.getOperation()));
+    tgt.setOperation(convertSetupActionOperationComponent$2(src.getOperation()));
   }
   if (src.hasAssert()) {
-    tgt.setAssert(convertSetupActionAssertComponent(src.getAssert()));
+    tgt.setAssert(convertSetupActionAssertComponent$2(src.getAssert()));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -447,13 +447,13 @@ function convertSetupActionOperationComponent$1(src) {
   let tgt = $J.create('r6', 'TestReport.setup.action.operation');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasResult()) {
-    tgt.setResultElement(CrossVersionElements40_N.toR6Code(src.getResultElement(), convertTestReportActionResult(src.getResultElement()), src.fhirType(), "result"));
+    tgt.setResultElement(CrossVersionElements40_N.toR6Code(src.getResultElement(), convertTestReportActionResult$1(src.getResultElement()), src.fhirType(), "result"));
   }
   if (src.hasMessage()) {
-    tgt.setMessageElement(MarkDown40_N.convertMarkdown(src.getMessageElement()));
+    tgt.setMessageElement(MarkDown40_N.convertMarkdown$1(src.getMessageElement()));
   }
   if (src.hasDetail()) {
-    tgt.setDetailElement(Uri40_N.convertUri(src.getDetailElement()));
+    tgt.setDetailElement(Uri40_N.convertUri$1(src.getDetailElement()));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -466,13 +466,13 @@ function convertSetupActionOperationComponent$2(src) {
   let tgt = $J.create('r4', 'TestReport.setup.action.operation');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasResult()) {
-    tgt.setResultElement(CrossVersionElements40_N.toR4Code(src.getResultElement(), convertTestReportActionResult(src.getResultElement()), src.fhirType(), "result"));
+    tgt.setResultElement(CrossVersionElements40_N.toR4Code(src.getResultElement(), convertTestReportActionResult$2(src.getResultElement()), src.fhirType(), "result"));
   }
   if (src.hasMessage()) {
-    tgt.setMessageElement(MarkDown40_N.convertMarkdown(src.getMessageElement()));
+    tgt.setMessageElement(MarkDown40_N.convertMarkdown$2(src.getMessageElement()));
   }
   if (src.hasDetail()) {
-    tgt.setDetailElement(Uri40_N.convertUri(src.getDetailElement()));
+    tgt.setDetailElement(Uri40_N.convertUri$2(src.getDetailElement()));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -569,13 +569,13 @@ function convertSetupActionAssertComponent$1(src) {
   let tgt = $J.create('r6', 'TestReport.setup.action.assert');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasResult()) {
-    tgt.setResultElement(CrossVersionElements40_N.toR6Code(src.getResultElement(), convertTestReportActionResult(src.getResultElement()), src.fhirType(), "result"));
+    tgt.setResultElement(CrossVersionElements40_N.toR6Code(src.getResultElement(), convertTestReportActionResult$1(src.getResultElement()), src.fhirType(), "result"));
   }
   if (src.hasMessage()) {
-    tgt.setMessageElement(MarkDown40_N.convertMarkdown(src.getMessageElement()));
+    tgt.setMessageElement(MarkDown40_N.convertMarkdown$1(src.getMessageElement()));
   }
   if (src.hasDetail()) {
-    tgt.setDetailElement(String40_N.convertString(src.getDetailElement()));
+    tgt.setDetailElement(String40_N.convertString$1(src.getDetailElement()));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -588,13 +588,13 @@ function convertSetupActionAssertComponent$2(src) {
   let tgt = $J.create('r4', 'TestReport.setup.action.assert');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasResult()) {
-    tgt.setResultElement(CrossVersionElements40_N.toR4Code(src.getResultElement(), convertTestReportActionResult(src.getResultElement()), src.fhirType(), "result"));
+    tgt.setResultElement(CrossVersionElements40_N.toR4Code(src.getResultElement(), convertTestReportActionResult$2(src.getResultElement()), src.fhirType(), "result"));
   }
   if (src.hasMessage()) {
-    tgt.setMessageElement(MarkDown40_N.convertMarkdown(src.getMessageElement()));
+    tgt.setMessageElement(MarkDown40_N.convertMarkdown$2(src.getMessageElement()));
   }
   if (src.hasDetail()) {
-    tgt.setDetailElement(String40_N.convertString(src.getDetailElement()));
+    tgt.setDetailElement(String40_N.convertString$2(src.getDetailElement()));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -616,13 +616,13 @@ function convertTestReportTestComponent$1(src) {
   let tgt = $J.create('r6', 'TestReport.test');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$1(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getAction())) {
-    tgt.addAction(convertTestActionComponent(t));
+    tgt.addAction(convertTestActionComponent$1(t));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -635,13 +635,13 @@ function convertTestReportTestComponent$2(src) {
   let tgt = $J.create('r4', 'TestReport.test');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$2(src.getDescriptionElement()));
   }
   for (let t of $J.iter(src.getActionList())) {
-    tgt.addAction(convertTestActionComponent(t));
+    tgt.addAction(convertTestActionComponent$2(t));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -663,10 +663,10 @@ function convertTestActionComponent$1(src) {
   let tgt = $J.create('r6', 'TestReport.test.action');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasOperation()) {
-    tgt.setOperation(convertSetupActionOperationComponent(src.getOperation()));
+    tgt.setOperation(convertSetupActionOperationComponent$1(src.getOperation()));
   }
   if (src.hasAssert()) {
-    tgt.setAssert(convertSetupActionAssertComponent(src.getAssert()));
+    tgt.setAssert(convertSetupActionAssertComponent$1(src.getAssert()));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -679,10 +679,10 @@ function convertTestActionComponent$2(src) {
   let tgt = $J.create('r4', 'TestReport.test.action');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasOperation()) {
-    tgt.setOperation(convertSetupActionOperationComponent(src.getOperation()));
+    tgt.setOperation(convertSetupActionOperationComponent$2(src.getOperation()));
   }
   if (src.hasAssert()) {
-    tgt.setAssert(convertSetupActionAssertComponent(src.getAssert()));
+    tgt.setAssert(convertSetupActionAssertComponent$2(src.getAssert()));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -704,7 +704,7 @@ function convertTestReportTeardownComponent$1(src) {
   let tgt = $J.create('r6', 'TestReport.teardown');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   for (let t of $J.iter(src.getAction())) {
-    tgt.addAction(convertTeardownActionComponent(t));
+    tgt.addAction(convertTeardownActionComponent$1(t));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -717,7 +717,7 @@ function convertTestReportTeardownComponent$2(src) {
   let tgt = $J.create('r4', 'TestReport.teardown');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   for (let t of $J.iter(src.getActionList())) {
-    tgt.addAction(convertTeardownActionComponent(t));
+    tgt.addAction(convertTeardownActionComponent$2(t));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -739,7 +739,7 @@ function convertTeardownActionComponent$1(src) {
   let tgt = $J.create('r6', 'TestReport.teardown.action');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasOperation()) {
-    tgt.setOperation(convertSetupActionOperationComponent(src.getOperation()));
+    tgt.setOperation(convertSetupActionOperationComponent$1(src.getOperation()));
   }
   CrossVersionElements40_N.newElementsToR6(src.getExtension(), tgt, tgt.getExtension());
   return tgt;
@@ -752,7 +752,7 @@ function convertTeardownActionComponent$2(src) {
   let tgt = $J.create('r4', 'TestReport.teardown.action');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasOperation()) {
-    tgt.setOperation(convertSetupActionOperationComponent(src.getOperation()));
+    tgt.setOperation(convertSetupActionOperationComponent$2(src.getOperation()));
   }
   CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
@@ -769,17 +769,45 @@ function convertTeardownActionComponent(...a) {
 }
 Object.assign(module.exports, {
   convertTestReport,
+  convertTestReport$1,
+  convertTestReport$2,
   convertTestReportStatus,
+  convertTestReportStatus$1,
+  convertTestReportStatus$2,
   convertTestReportResult,
+  convertTestReportResult$1,
+  convertTestReportResult$2,
   convertTestReportParticipantComponent,
+  convertTestReportParticipantComponent$1,
+  convertTestReportParticipantComponent$2,
   convertTestReportParticipantType,
+  convertTestReportParticipantType$1,
+  convertTestReportParticipantType$2,
   convertTestReportSetupComponent,
+  convertTestReportSetupComponent$1,
+  convertTestReportSetupComponent$2,
   convertSetupActionComponent,
+  convertSetupActionComponent$1,
+  convertSetupActionComponent$2,
   convertSetupActionOperationComponent,
+  convertSetupActionOperationComponent$1,
+  convertSetupActionOperationComponent$2,
   convertTestReportActionResult,
+  convertTestReportActionResult$1,
+  convertTestReportActionResult$2,
   convertSetupActionAssertComponent,
+  convertSetupActionAssertComponent$1,
+  convertSetupActionAssertComponent$2,
   convertTestReportTestComponent,
+  convertTestReportTestComponent$1,
+  convertTestReportTestComponent$2,
   convertTestActionComponent,
+  convertTestActionComponent$1,
+  convertTestActionComponent$2,
   convertTestReportTeardownComponent,
-  convertTeardownActionComponent
+  convertTestReportTeardownComponent$1,
+  convertTestReportTeardownComponent$2,
+  convertTeardownActionComponent,
+  convertTeardownActionComponent$1,
+  convertTeardownActionComponent$2
 });

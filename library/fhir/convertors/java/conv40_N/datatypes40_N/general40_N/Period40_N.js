@@ -15,10 +15,10 @@ function convertPeriod$1(src) {
   let tgt = $J.create('r6', 'Period');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasStart()) {
-    tgt.setStartElement(DateTime40_N.convertDateTime(src.getStartElement()));
+    tgt.setStartElement(DateTime40_N.convertDateTime$1(src.getStartElement()));
   }
   if (src.hasEnd()) {
-    tgt.setEndElement(DateTime40_N.convertDateTime(src.getEndElement()));
+    tgt.setEndElement(DateTime40_N.convertDateTime$1(src.getEndElement()));
   }
   return tgt;
 }
@@ -30,10 +30,10 @@ function convertPeriod$2(src) {
   let tgt = $J.create('r4', 'Period');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasStart()) {
-    tgt.setStartElement(DateTime40_N.convertDateTime(src.getStartElement()));
+    tgt.setStartElement(DateTime40_N.convertDateTime$2(src.getStartElement()));
   }
   if (src.hasEnd()) {
-    tgt.setEndElement(DateTime40_N.convertDateTime(src.getEndElement()));
+    tgt.setEndElement(DateTime40_N.convertDateTime$2(src.getEndElement()));
   }
   return tgt;
 }
@@ -48,5 +48,7 @@ function convertPeriod(...a) {
   throw new $J.IllegalArgumentException('No overload of convertPeriod for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertPeriod
+  convertPeriod,
+  convertPeriod$1,
+  convertPeriod$2
 });

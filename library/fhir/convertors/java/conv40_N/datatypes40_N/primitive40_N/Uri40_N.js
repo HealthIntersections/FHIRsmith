@@ -42,6 +42,8 @@ function convertUriToCode(src) {
 
 Object.assign(module.exports, {
   convertUri,
+  convertUri$1,
+  convertUri$2,
   convertUriFromCode,
   convertUriToCode
 });

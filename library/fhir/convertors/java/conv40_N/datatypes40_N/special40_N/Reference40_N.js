@@ -20,16 +20,16 @@ function convertReference$1(src) {
   let tgt = $J.create('r6', 'Reference');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasReference()) {
-    tgt.setReferenceElement(String40_N.convertString(src.getReferenceElement_()));
+    tgt.setReferenceElement(String40_N.convertString$1(src.getReferenceElement_()));
   }
   if (src.hasType()) {
-    tgt.setTypeElement(Uri40_N.convertUri(src.getTypeElement()));
+    tgt.setTypeElement(Uri40_N.convertUri$1(src.getTypeElement()));
   }
   if (src.hasIdentifier()) {
-    tgt.setIdentifier(Identifier40_N.convertIdentifier(src.getIdentifier()));
+    tgt.setIdentifier(Identifier40_N.convertIdentifier$1(src.getIdentifier()));
   }
   if (src.hasDisplay()) {
-    tgt.setDisplayElement(String40_N.convertString(src.getDisplayElement()));
+    tgt.setDisplayElement(String40_N.convertString$1(src.getDisplayElement()));
   }
   return tgt;
 }
@@ -41,16 +41,16 @@ function convertReference$2(src) {
   let tgt = $J.create('r4', 'Reference');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasReference()) {
-    tgt.setReferenceElement(String40_N.convertString(src.getReferenceElement_()));
+    tgt.setReferenceElement(String40_N.convertString$2(src.getReferenceElement_()));
   }
   if (src.hasType()) {
-    tgt.setTypeElement(Uri40_N.convertUri(src.getTypeElement()));
+    tgt.setTypeElement(Uri40_N.convertUri$2(src.getTypeElement()));
   }
   if (src.hasIdentifier()) {
-    tgt.setIdentifier(Identifier40_N.convertIdentifier(src.getIdentifier()));
+    tgt.setIdentifier(Identifier40_N.convertIdentifier$2(src.getIdentifier()));
   }
   if (src.hasDisplay()) {
-    tgt.setDisplayElement(String40_N.convertString(src.getDisplayElement()));
+    tgt.setDisplayElement(String40_N.convertString$2(src.getDisplayElement()));
   }
   return tgt;
 }
@@ -66,10 +66,10 @@ function convertReference(...a) {
 }
 function convertReferenceToCodeableReference(src) {
   let tgt = $J.create('r6', 'CodeableReference');
-  tgt.setReference(convertReference(src));
+  tgt.setReference(convertReference$1(src));
   let url = VersionConvertorConstants.EXT_CODEABLE_REFERENCE_CONCEPT;
   if (src.hasExtension(url) && ($J.isInstance(src.getExtensionByUrl(url).getValue(), 'r4', 'CodeableConcept'))) {
-    tgt.setConcept(CodeableConcept40_N.convertCodeableConcept($J.cast(src.getExtensionByUrl(url).getValue(), 'r4', 'CodeableConcept')));
+    tgt.setConcept(CodeableConcept40_N.convertCodeableConcept$1($J.cast(src.getExtensionByUrl(url).getValue(), 'r4', 'CodeableConcept')));
     $J.m(tgt.getReference().getExtension(), "removeIf", (e) => $J.m(url, "equals", e.getUrl()));
     if ($J.m(tgt.getReference(), "isEmpty")) {
       tgt.setReference(null);
@@ -94,13 +94,13 @@ function convertCodeableReferenceToReference(src) {
   if (src == null) {
     return null;
   }
-  let tgt = src.hasReference() ? convertReference(src.getReference()) : $J.create('r4', 'Reference');
+  let tgt = src.hasReference() ? convertReference$2(src.getReference()) : $J.create('r4', 'Reference');
   if (((src.hasId() || src.hasExtension()) && !tgt.hasId()) && !tgt.hasExtension()) {
     $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
     tgt.addExtension(VersionConvertorConstants.EXT_ORIGINAL_DATATYPE, $J.prim('r4', 'code', "CodeableReference"));
   }
   if (src.hasConcept()) {
-    tgt.addExtension(VersionConvertorConstants.EXT_CODEABLE_REFERENCE_CONCEPT, CodeableConcept40_N.convertCodeableConcept(src.getConcept()));
+    tgt.addExtension(VersionConvertorConstants.EXT_CODEABLE_REFERENCE_CONCEPT, CodeableConcept40_N.convertCodeableConcept$2(src.getConcept()));
   }
   return tgt;
 }
@@ -121,9 +121,9 @@ function convertReferenceToCanonical$1(src) {
 }
 
 function convertReferenceToCanonical$2(src, url) {
-  let tgt = convertReferenceToCanonical(src);
+  let tgt = convertReferenceToCanonical$1(src);
   if ((tgt != null) && referenceHasMore(src)) {
-    tgt.addExtension(url, convertReference(src));
+    tgt.addExtension(url, convertReference$1(src));
   }
   return tgt;
 }
@@ -162,9 +162,9 @@ function convertCanonicalToReference$1(src, url) {
     return null;
   }
   if (src.hasExtension(url) && ($J.isInstance(src.getExtensionByUrl(url).getValue(), 'r6', 'Reference'))) {
-    return convertReference($J.cast(src.getExtensionByUrl(url).getValue(), 'r6', 'Reference'));
+    return convertReference$2($J.cast(src.getExtensionByUrl(url).getValue(), 'r6', 'Reference'));
   }
-  return convertCanonicalToReference(src);
+  return convertCanonicalToReference$2(src);
 }
 
 function convertCanonicalToReference$2(src) {
@@ -205,11 +205,18 @@ function convertReferenceFromString(src) {
 Object.assign(module.exports, {
   EXT_DISPLAY,
   convertReference,
+  convertReference$1,
+  convertReference$2,
   convertReferenceToCodeableReference,
   convertCodeableReferenceToReference,
   convertReferenceToCanonical,
+  convertReferenceToCanonical$1,
+  convertReferenceToCanonical$2,
+  convertReferenceToCanonical$3,
   referenceHasMore,
   convertCanonicalToReference,
+  convertCanonicalToReference$1,
+  convertCanonicalToReference$2,
   restoreDisplay,
   convertReferenceFromString
 });

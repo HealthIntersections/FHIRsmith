@@ -72,6 +72,12 @@ function convertUriToCanonical(...a) {
 }
 Object.assign(module.exports, {
   convertCanonical,
+  convertCanonical$1,
+  convertCanonical$2,
   convertCanonicalToUri,
-  convertUriToCanonical
+  convertCanonicalToUri$1,
+  convertCanonicalToUri$2,
+  convertUriToCanonical,
+  convertUriToCanonical$1,
+  convertUriToCanonical$2
 });

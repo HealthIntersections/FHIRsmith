@@ -27,40 +27,40 @@ function convertSpecimen$1(src) {
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "focus");
   CrossVersionElements40_N.r4ElementsToExtensions(src, "Specimen", tgt.getExtension(), "accessionIdentifier");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertSpecimenStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertSpecimenStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$1(src.getType()));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$1(src.getSubject()));
   }
   if (src.hasReceivedTime()) {
-    tgt.setReceivedTimeElement(DateTime40_N.convertDateTime(src.getReceivedTimeElement()));
+    tgt.setReceivedTimeElement(DateTime40_N.convertDateTime$1(src.getReceivedTimeElement()));
   }
   for (let t of $J.iter(src.getParent())) {
-    tgt.addParent(Reference40_N.convertReference(t));
+    tgt.addParent(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getRequest())) {
-    tgt.addRequest(Reference40_N.convertReference(t));
+    tgt.addRequest(Reference40_N.convertReference$1(t));
   }
   if (src.hasCollection()) {
-    tgt.setCollection(convertSpecimenCollectionComponent(src.getCollection()));
+    tgt.setCollection(convertSpecimenCollectionComponent$1(src.getCollection()));
   }
   for (let t of $J.iter(src.getProcessing())) {
-    tgt.addProcessing(convertSpecimenProcessingComponent(t));
+    tgt.addProcessing(convertSpecimenProcessingComponent$1(t));
   }
   for (let t of $J.iter(src.getContainer())) {
-    tgt.addContainer(convertSpecimenContainerComponent(t));
+    tgt.addContainer(convertSpecimenContainerComponent$1(t));
   }
   for (let t of $J.iter(src.getCondition())) {
-    tgt.addCondition(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addCondition(CodeableConcept40_N.convertCodeableConcept$1(t));
   }
   for (let t of $J.iter(src.getNote())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$1(t));
   }
   return tgt;
 }
@@ -75,40 +75,40 @@ function convertSpecimen$2(src) {
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "combined", "role", "feature");
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "focus");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertSpecimenStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertSpecimenStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasType()) {
-    tgt.setType(CodeableConcept40_N.convertCodeableConcept(src.getType()));
+    tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(src.getType()));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$2(src.getSubject()));
   }
   if (src.hasReceivedTime()) {
-    tgt.setReceivedTimeElement(DateTime40_N.convertDateTime(src.getReceivedTimeElement()));
+    tgt.setReceivedTimeElement(DateTime40_N.convertDateTime$2(src.getReceivedTimeElement()));
   }
   for (let t of $J.iter(src.getParentList())) {
-    tgt.addParent(Reference40_N.convertReference(t));
+    tgt.addParent(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getRequestList())) {
-    tgt.addRequest(Reference40_N.convertReference(t));
+    tgt.addRequest(Reference40_N.convertReference$2(t));
   }
   if (src.hasCollection()) {
-    tgt.setCollection(convertSpecimenCollectionComponent(src.getCollection()));
+    tgt.setCollection(convertSpecimenCollectionComponent$2(src.getCollection()));
   }
   for (let t of $J.iter(src.getProcessingList())) {
-    tgt.addProcessing(convertSpecimenProcessingComponent(t));
+    tgt.addProcessing(convertSpecimenProcessingComponent$2(t));
   }
   for (let t of $J.iter(src.getContainerList())) {
-    tgt.addContainer(convertSpecimenContainerComponent(t));
+    tgt.addContainer(convertSpecimenContainerComponent$2(t));
   }
   for (let t of $J.iter(src.getConditionList())) {
-    tgt.addCondition(CodeableConcept40_N.convertCodeableConcept(t));
+    tgt.addCondition(CodeableConcept40_N.convertCodeableConcept$2(t));
   }
   for (let t of $J.iter(src.getNoteList())) {
-    tgt.addNote(Annotation40_N.convertAnnotation(t));
+    tgt.addNote(Annotation40_N.convertAnnotation$2(t));
   }
   return tgt;
 }
@@ -199,17 +199,17 @@ function convertSpecimenCollectionComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("Specimen.collection", "5.0", ["device", "procedure"], CrossVersionElements40_N.url("Specimen.collection", "6.0", "bodyStructure")));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "device", "procedure");
   if (src.hasCollector()) {
-    tgt.setCollector(Reference40_N.convertReference(src.getCollector()));
+    tgt.setCollector(Reference40_N.convertReference$1(src.getCollector()));
   }
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "collected", tgt, tgt.getExtension());
   if (src.hasDuration()) {
-    tgt.setDuration(Duration40_N.convertDuration(src.getDuration()));
+    tgt.setDuration(Duration40_N.convertDuration$1(src.getDuration()));
   }
   if (src.hasQuantity()) {
-    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity(src.getQuantity()));
+    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity$1(src.getQuantity()));
   }
   if (src.hasMethod()) {
-    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept(src.getMethod()));
+    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept$1(src.getMethod()));
   }
   if (src.hasBodySite()) {
     tgt.addBodyStructure(CodeableConcept40_N.convertCodeableConceptToCodeableReference(src.getBodySite()));
@@ -227,17 +227,17 @@ function convertSpecimenCollectionComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "device", "procedure");
   if (src.hasCollector()) {
-    tgt.setCollector(Reference40_N.convertReference(src.getCollector()));
+    tgt.setCollector(Reference40_N.convertReference$2(src.getCollector()));
   }
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "collected", tgt, tgt.getExtension());
   if (src.hasDuration()) {
-    tgt.setDuration(Duration40_N.convertDuration(src.getDuration()));
+    tgt.setDuration(Duration40_N.convertDuration$2(src.getDuration()));
   }
   if (src.hasQuantity()) {
-    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity(src.getQuantity()));
+    tgt.setQuantity(SimpleQuantity40_N.convertSimpleQuantity$2(src.getQuantity()));
   }
   if (src.hasMethod()) {
-    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept(src.getMethod()));
+    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept$2(src.getMethod()));
   }
   for (let t of $J.iter(src.getBodyStructureList())) {
     if (!tgt.hasBodySite()) {
@@ -267,13 +267,13 @@ function convertSpecimenProcessingComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt, CrossVersionElements40_N.urls("Specimen.processing", "6.0", ["performer", "device", "additive"]));
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "Specimen.processing", "6.0", "performer", "device");
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$1(src.getDescriptionElement()));
   }
   if (src.hasProcedure()) {
-    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept(src.getProcedure()));
+    tgt.setMethod(CodeableConcept40_N.convertCodeableConcept$1(src.getProcedure()));
   }
   for (let t of $J.iter(src.getAdditive())) {
-    tgt.addAdditive().getType().setReference(Reference40_N.convertReference(t));
+    tgt.addAdditive().getType().setReference(Reference40_N.convertReference$1(t));
   }
   CrossVersionElements40_N.extensionsToElementsForPath(src.getExtension(), tgt, "Specimen.processing", "6.0", "additive");
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "time", tgt, tgt.getExtension());
@@ -288,14 +288,14 @@ function convertSpecimenProcessingComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensionsForPath(src, "Specimen.processing", tgt.getExtension(), "6.0", "performer", "device");
   if (src.hasDescription()) {
-    tgt.setDescriptionElement(String40_N.convertString(src.getDescriptionElement()));
+    tgt.setDescriptionElement(String40_N.convertString$2(src.getDescriptionElement()));
   }
   if (src.hasMethod()) {
-    tgt.setProcedure(CodeableConcept40_N.convertCodeableConcept(src.getMethod()));
+    tgt.setProcedure(CodeableConcept40_N.convertCodeableConcept$2(src.getMethod()));
   }
   for (let t of $J.iter(src.getAdditiveList())) {
     if (((((t.getType().hasReference() && !t.getType().hasConcept()) && !t.hasQuantity()) && !t.hasId()) && !t.hasExtension()) && !t.hasModifierExtension()) {
-      tgt.addAdditive(Reference40_N.convertReference(t.getType().getReference()));
+      tgt.addAdditive(Reference40_N.convertReference$2(t.getType().getReference()));
     } else {
       tgt.addExtension(CrossVersionDatatype40_N.convertToExtension(CrossVersionElements40_N.url("Specimen.processing", "6.0", "additive"), t));
     }
@@ -323,7 +323,7 @@ function convertSpecimenContainerComponent$1(src) {
     tgt.setDevice(CodeableConcept40_N.convertCodeableConceptToCodeableReference(src.getType()));
   }
   if (src.hasSpecimenQuantity()) {
-    tgt.setSpecimenQuantity(SimpleQuantity40_N.convertSimpleQuantity(src.getSpecimenQuantity()));
+    tgt.setSpecimenQuantity(SimpleQuantity40_N.convertSimpleQuantity$1(src.getSpecimenQuantity()));
   }
   CrossVersionElements40_N.r4ElementsToExtensions(src, "Specimen.container", tgt.getExtension(), "identifier", "description", "capacity", "additive");
   return tgt;
@@ -340,7 +340,7 @@ function convertSpecimenContainerComponent$2(src) {
     tgt.setType(CodeableConcept40_N.convertCodeableReferenceToCodeableConcept(src.getDevice()));
   }
   if (src.hasSpecimenQuantity()) {
-    tgt.setSpecimenQuantity(SimpleQuantity40_N.convertSimpleQuantity(src.getSpecimenQuantity()));
+    tgt.setSpecimenQuantity(SimpleQuantity40_N.convertSimpleQuantity$2(src.getSpecimenQuantity()));
   }
   return tgt;
 }
@@ -356,8 +356,18 @@ function convertSpecimenContainerComponent(...a) {
 }
 Object.assign(module.exports, {
   convertSpecimen,
+  convertSpecimen$1,
+  convertSpecimen$2,
   convertSpecimenStatus,
+  convertSpecimenStatus$1,
+  convertSpecimenStatus$2,
   convertSpecimenCollectionComponent,
+  convertSpecimenCollectionComponent$1,
+  convertSpecimenCollectionComponent$2,
   convertSpecimenProcessingComponent,
-  convertSpecimenContainerComponent
+  convertSpecimenProcessingComponent$1,
+  convertSpecimenProcessingComponent$2,
+  convertSpecimenContainerComponent,
+  convertSpecimenContainerComponent$1,
+  convertSpecimenContainerComponent$2
 });

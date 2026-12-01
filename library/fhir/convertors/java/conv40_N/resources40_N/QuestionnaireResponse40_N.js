@@ -21,38 +21,38 @@ function convertQuestionnaireResponse$1(src) {
   let tgt = $J.create('r6', 'QuestionnaireResponse');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   if (src.hasIdentifier()) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(src.getIdentifier()));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(src.getIdentifier()));
   }
   CrossVersionElements40_N.extraValuesToR6(src.getExtension(), tgt, "identifier", tgt.getExtension());
   for (let t of $J.iter(src.getBasedOn())) {
-    tgt.addBasedOn(Reference40_N.convertReference(t));
+    tgt.addBasedOn(Reference40_N.convertReference$1(t));
   }
   for (let t of $J.iter(src.getPartOf())) {
-    tgt.addPartOf(Reference40_N.convertReference(t));
+    tgt.addPartOf(Reference40_N.convertReference$1(t));
   }
   if (src.hasQuestionnaire()) {
-    tgt.setQuestionnaireElement(Canonical40_N.convertCanonical(src.getQuestionnaireElement()));
+    tgt.setQuestionnaireElement(Canonical40_N.convertCanonical$1(src.getQuestionnaireElement()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertQuestionnaireResponseStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR6Code(src.getStatusElement(), convertQuestionnaireResponseStatus$1(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$1(src.getSubject()));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$1(src.getEncounter()));
   }
   if (src.hasAuthored()) {
-    tgt.setAuthoredElement(DateTime40_N.convertDateTime(src.getAuthoredElement()));
+    tgt.setAuthoredElement(DateTime40_N.convertDateTime$1(src.getAuthoredElement()));
   }
   if (src.hasAuthor()) {
-    tgt.setAuthor(Reference40_N.convertReference(src.getAuthor()));
+    tgt.setAuthor(Reference40_N.convertReference$1(src.getAuthor()));
   }
   if (src.hasSource()) {
-    tgt.setSource(Reference40_N.convertReference(src.getSource()));
+    tgt.setSource(Reference40_N.convertReference$1(src.getSource()));
   }
   for (let t of $J.iter(src.getItem())) {
-    tgt.addItem(convertQuestionnaireResponseItemComponent(t));
+    tgt.addItem(convertQuestionnaireResponseItemComponent$1(t));
   }
   return tgt;
 }
@@ -64,38 +64,38 @@ function convertQuestionnaireResponse$2(src) {
   let tgt = $J.create('r4', 'QuestionnaireResponse');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   if (src.hasIdentifier()) {
-    tgt.setIdentifier(Identifier40_N.convertIdentifier(src.getIdentifierFirstRep()));
+    tgt.setIdentifier(Identifier40_N.convertIdentifier$2(src.getIdentifierFirstRep()));
   }
   CrossVersionElements40_N.extraValuesToR4(src, "identifier", tgt.getExtension());
   for (let t of $J.iter(src.getBasedOnList())) {
-    tgt.addBasedOn(Reference40_N.convertReference(t));
+    tgt.addBasedOn(Reference40_N.convertReference$2(t));
   }
   for (let t of $J.iter(src.getPartOfList())) {
-    tgt.addPartOf(Reference40_N.convertReference(t));
+    tgt.addPartOf(Reference40_N.convertReference$2(t));
   }
   if (src.hasQuestionnaire()) {
-    tgt.setQuestionnaireElement(Canonical40_N.convertCanonical(src.getQuestionnaireElement()));
+    tgt.setQuestionnaireElement(Canonical40_N.convertCanonical$2(src.getQuestionnaireElement()));
   }
   if (src.hasStatus()) {
-    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertQuestionnaireResponseStatus(src.getStatusElement()), src.fhirType(), "status"));
+    tgt.setStatusElement(CrossVersionElements40_N.toR4Code(src.getStatusElement(), convertQuestionnaireResponseStatus$2(src.getStatusElement()), src.fhirType(), "status"));
   }
   if (src.hasSubject()) {
-    tgt.setSubject(Reference40_N.convertReference(src.getSubject()));
+    tgt.setSubject(Reference40_N.convertReference$2(src.getSubject()));
   }
   if (src.hasEncounter()) {
-    tgt.setEncounter(Reference40_N.convertReference(src.getEncounter()));
+    tgt.setEncounter(Reference40_N.convertReference$2(src.getEncounter()));
   }
   if (src.hasAuthored()) {
-    tgt.setAuthoredElement(DateTime40_N.convertDateTime(src.getAuthoredElement()));
+    tgt.setAuthoredElement(DateTime40_N.convertDateTime$2(src.getAuthoredElement()));
   }
   if (src.hasAuthor()) {
-    tgt.setAuthor(Reference40_N.convertReference(src.getAuthor()));
+    tgt.setAuthor(Reference40_N.convertReference$2(src.getAuthor()));
   }
   if (src.hasSource()) {
-    tgt.setSource(Reference40_N.convertReference(src.getSource()));
+    tgt.setSource(Reference40_N.convertReference$2(src.getSource()));
   }
   for (let t of $J.iter(src.getItemList())) {
-    tgt.addItem(convertQuestionnaireResponseItemComponent(t));
+    tgt.addItem(convertQuestionnaireResponseItemComponent$2(t));
   }
   return tgt;
 }
@@ -191,20 +191,20 @@ function convertQuestionnaireResponseItemComponent$1(src) {
   let tgt = $J.create('r6', 'QuestionnaireResponse.item');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasLinkId()) {
-    tgt.setLinkIdElement(String40_N.convertString(src.getLinkIdElement()));
+    tgt.setLinkIdElement(String40_N.convertString$1(src.getLinkIdElement()));
   }
   if (src.hasDefinition()) {
-    $J.m(tgt.getDefinitionList(), "add", Uri40_N.convertUri(src.getDefinitionElement()));
+    $J.m(tgt.getDefinitionList(), "add", Uri40_N.convertUri$1(src.getDefinitionElement()));
   }
   CrossVersionElements40_N.extraValuesToR6(src.getExtension(), tgt, "definition", tgt.getExtension());
   if (src.hasText()) {
-    tgt.setTextElement(String40_N.convertString(src.getTextElement()));
+    tgt.setTextElement(String40_N.convertString$1(src.getTextElement()));
   }
   for (let t of $J.iter(src.getAnswer())) {
-    tgt.addAnswer(convertQuestionnaireResponseItemAnswerComponent(t));
+    tgt.addAnswer(convertQuestionnaireResponseItemAnswerComponent$1(t));
   }
   for (let t of $J.iter(src.getItem())) {
-    tgt.addItem(convertQuestionnaireResponseItemComponent(t));
+    tgt.addItem(convertQuestionnaireResponseItemComponent$1(t));
   }
   return tgt;
 }
@@ -216,20 +216,20 @@ function convertQuestionnaireResponseItemComponent$2(src) {
   let tgt = $J.create('r4', 'QuestionnaireResponse.item');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasLinkId()) {
-    tgt.setLinkIdElement(String40_N.convertString(src.getLinkIdElement()));
+    tgt.setLinkIdElement(String40_N.convertString$2(src.getLinkIdElement()));
   }
   if (src.hasDefinition()) {
-    tgt.setDefinitionElement(Uri40_N.convertUri($J.m(src.getDefinitionList(), "get", 0)));
+    tgt.setDefinitionElement(Uri40_N.convertUri$2($J.m(src.getDefinitionList(), "get", 0)));
   }
   CrossVersionElements40_N.extraValuesToR4(src, "definition", tgt.getExtension());
   if (src.hasText()) {
-    tgt.setTextElement(String40_N.convertString(src.getTextElement()));
+    tgt.setTextElement(String40_N.convertString$2(src.getTextElement()));
   }
   for (let t of $J.iter(src.getAnswerList())) {
-    tgt.addAnswer(convertQuestionnaireResponseItemAnswerComponent(t));
+    tgt.addAnswer(convertQuestionnaireResponseItemAnswerComponent$2(t));
   }
   for (let t of $J.iter(src.getItemList())) {
-    tgt.addItem(convertQuestionnaireResponseItemComponent(t));
+    tgt.addItem(convertQuestionnaireResponseItemComponent$2(t));
   }
   return tgt;
 }
@@ -251,7 +251,7 @@ function convertQuestionnaireResponseItemAnswerComponent$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.choiceToR6(src, src.getExtension(), src.fhirType(), "value", tgt, tgt.getExtension());
   for (let t of $J.iter(src.getItem())) {
-    tgt.addItem(convertQuestionnaireResponseItemComponent(t));
+    tgt.addItem(convertQuestionnaireResponseItemComponent$1(t));
   }
   return tgt;
 }
@@ -264,7 +264,7 @@ function convertQuestionnaireResponseItemAnswerComponent$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   CrossVersionElements40_N.choiceToR4(src, src.getExtension(), src.fhirType(), "value", tgt, tgt.getExtension());
   for (let t of $J.iter(src.getItemList())) {
-    tgt.addItem(convertQuestionnaireResponseItemComponent(t));
+    tgt.addItem(convertQuestionnaireResponseItemComponent$2(t));
   }
   return tgt;
 }
@@ -280,7 +280,15 @@ function convertQuestionnaireResponseItemAnswerComponent(...a) {
 }
 Object.assign(module.exports, {
   convertQuestionnaireResponse,
+  convertQuestionnaireResponse$1,
+  convertQuestionnaireResponse$2,
   convertQuestionnaireResponseStatus,
+  convertQuestionnaireResponseStatus$1,
+  convertQuestionnaireResponseStatus$2,
   convertQuestionnaireResponseItemComponent,
-  convertQuestionnaireResponseItemAnswerComponent
+  convertQuestionnaireResponseItemComponent$1,
+  convertQuestionnaireResponseItemComponent$2,
+  convertQuestionnaireResponseItemAnswerComponent,
+  convertQuestionnaireResponseItemAnswerComponent$1,
+  convertQuestionnaireResponseItemAnswerComponent$2
 });

@@ -113,7 +113,7 @@ function convertPositiveIntOrStringToCodeableConcept$1(src) {
 }
 
 function convertPositiveIntOrStringToCodeableConcept$2(src, url) {
-  let tgt = convertPositiveIntOrStringToCodeableConcept(src);
+  let tgt = convertPositiveIntOrStringToCodeableConcept$1(src);
   if ((tgt != null) && (src).hasExtension(url)) {
     let kept = $J.cast($J.context('40_N').getVersionConvertor_40_N().convertType((src).getExtensionByUrl(url).getValue()), 'r6', 'CodeableConcept');
     $J.m(tgt.getExtension(), "removeIf", (e) => $J.m(url, "equals", e.getUrl()));
@@ -148,7 +148,7 @@ function convertCodeableConceptToPositiveIntOrString$1(src) {
 }
 
 function convertCodeableConceptToPositiveIntOrString$2(src, url) {
-  let tgt = convertCodeableConceptToPositiveIntOrString(src);
+  let tgt = convertCodeableConceptToPositiveIntOrString$1(src);
   if ((tgt != null) && ((src.hasCoding() || src.getTextElement().hasId()) || src.getTextElement().hasExtension())) {
     let cc = $J.cast($J.context('40_N').getVersionConvertor_40_N().convertType(src), 'r4', 'CodeableConcept');
     $J.m(cc.getExtension(), "removeIf", (e) => $J.m(VersionConvertorConstants.EXT_ORIGINAL_DATATYPE, "equals", e.getUrl()));
@@ -166,10 +166,52 @@ function convertCodeableConceptToPositiveIntOrString(...a) {
   }
   throw new $J.IllegalArgumentException('No overload of convertCodeableConceptToPositiveIntOrString for ' + $J.describeArgs(a));
 }
+function canHoldR4(tgt, value) {
+  if (((!($J.isInstance(tgt, 'r4', 'Enumeration'))) || (value == null)) || $J.m(value, "isEmpty")) {
+    return true;
+  }
+  try {
+    (tgt).getEnumFactory().fromCode(value);
+    return true;
+  } catch ($e) {
+    if ($J.isException($e, ["IllegalArgumentException", "FHIRException"])) {
+      return false;
+    } else {
+      throw $e;
+    }
+  }
+}
+
+function canHoldR6(tgt, value) {
+  if (((!($J.isInstance(tgt, 'r6', 'Enumeration'))) || (value == null)) || $J.m(value, "isEmpty")) {
+    return true;
+  }
+  try {
+    (tgt).getEnumFactory().fromCode(value);
+    return true;
+  } catch ($e) {
+    if ($J.isException($e, ["IllegalArgumentException", "FHIRException"])) {
+      return false;
+    } else {
+      throw $e;
+    }
+  }
+}
+
 Object.assign(module.exports, {
   convertType,
+  convertType$1,
+  convertType$2,
   setType,
   convertParameterType,
+  convertParameterType$1,
+  convertParameterType$2,
   convertPositiveIntOrStringToCodeableConcept,
-  convertCodeableConceptToPositiveIntOrString
+  convertPositiveIntOrStringToCodeableConcept$1,
+  convertPositiveIntOrStringToCodeableConcept$2,
+  convertCodeableConceptToPositiveIntOrString,
+  convertCodeableConceptToPositiveIntOrString$1,
+  convertCodeableConceptToPositiveIntOrString$2,
+  canHoldR4,
+  canHoldR6
 });

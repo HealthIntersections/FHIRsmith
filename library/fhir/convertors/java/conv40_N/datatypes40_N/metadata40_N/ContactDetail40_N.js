@@ -16,10 +16,10 @@ function convertContactDetail$1(src) {
   let tgt = $J.create('r6', 'ContactDetail');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$1(src.getNameElement()));
   }
   for (let t of $J.iter(src.getTelecom())) {
-    tgt.addTelecom(ContactPoint40_N.convertContactPoint(t));
+    tgt.addTelecom(ContactPoint40_N.convertContactPoint$1(t));
   }
   return tgt;
 }
@@ -31,10 +31,10 @@ function convertContactDetail$2(src) {
   let tgt = $J.create('r4', 'ContactDetail');
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   if (src.hasName()) {
-    tgt.setNameElement(String40_N.convertString(src.getNameElement()));
+    tgt.setNameElement(String40_N.convertString$2(src.getNameElement()));
   }
   for (let t of $J.iter(src.getTelecomList())) {
-    tgt.addTelecom(ContactPoint40_N.convertContactPoint(t));
+    tgt.addTelecom(ContactPoint40_N.convertContactPoint$2(t));
   }
   return tgt;
 }
@@ -49,5 +49,7 @@ function convertContactDetail(...a) {
   throw new $J.IllegalArgumentException('No overload of convertContactDetail for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertContactDetail
+  convertContactDetail,
+  convertContactDetail$1,
+  convertContactDetail$2
 });

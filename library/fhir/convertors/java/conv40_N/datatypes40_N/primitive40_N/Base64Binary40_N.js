@@ -29,5 +29,7 @@ function convertBase64Binary(...a) {
   throw new $J.IllegalArgumentException('No overload of convertBase64Binary for ' + $J.describeArgs(a));
 }
 Object.assign(module.exports, {
-  convertBase64Binary
+  convertBase64Binary,
+  convertBase64Binary$1,
+  convertBase64Binary$2
 });

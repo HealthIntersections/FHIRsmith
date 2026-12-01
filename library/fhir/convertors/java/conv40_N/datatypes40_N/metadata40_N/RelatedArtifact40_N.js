@@ -21,25 +21,25 @@ function convertRelatedArtifact$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt, CrossVersionElements40_N.urls("RelatedArtifact", "5.0", ["resourceReference"]));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "resourceReference");
   if (src.hasType()) {
-    tgt.setTypeElement(CrossVersionElements40_N.toR6Code(src.getTypeElement(), convertRelatedArtifactType(src.getTypeElement()), src.fhirType(), "type"));
+    tgt.setTypeElement(CrossVersionElements40_N.toR6Code(src.getTypeElement(), convertRelatedArtifactType$1(src.getTypeElement()), src.fhirType(), "type"));
   }
   if (src.hasLabel()) {
-    tgt.setLabelElement(String40_N.convertString(src.getLabelElement()));
+    tgt.setLabelElement(String40_N.convertString$1(src.getLabelElement()));
   }
   if (src.hasDisplay()) {
-    tgt.setDisplayElement(String40_N.convertString(src.getDisplayElement()));
+    tgt.setDisplayElement(String40_N.convertString$1(src.getDisplayElement()));
   }
   if (src.hasCitation()) {
-    tgt.setCitationElement(MarkDown40_N.convertMarkdown(src.getCitationElement()));
+    tgt.setCitationElement(MarkDown40_N.convertMarkdown$1(src.getCitationElement()));
   }
   if (src.hasUrl()) {
-    tgt.setUrlElement(Url40_N.convertUrl(src.getUrlElement()));
+    tgt.setUrlElement(Url40_N.convertUrl$1(src.getUrlElement()));
   }
   if (src.hasDocument()) {
-    tgt.setDocument(Attachment40_N.convertAttachment(src.getDocument()));
+    tgt.setDocument(Attachment40_N.convertAttachment$1(src.getDocument()));
   }
   if (src.hasResource()) {
-    tgt.setResourceElement(Canonical40_N.convertCanonical(src.getResourceElement()));
+    tgt.setResourceElement(Canonical40_N.convertCanonical$1(src.getResourceElement()));
   }
   return tgt;
 }
@@ -52,25 +52,25 @@ function convertRelatedArtifact$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "resourceReference");
   if (src.hasType()) {
-    tgt.setTypeElement(CrossVersionElements40_N.toR4Code(src.getTypeElement(), convertRelatedArtifactType(src.getTypeElement()), src.fhirType(), "type"));
+    tgt.setTypeElement(CrossVersionElements40_N.toR4Code(src.getTypeElement(), convertRelatedArtifactType$2(src.getTypeElement()), src.fhirType(), "type"));
   }
   if (src.hasLabel()) {
-    tgt.setLabelElement(String40_N.convertString(src.getLabelElement()));
+    tgt.setLabelElement(String40_N.convertString$2(src.getLabelElement()));
   }
   if (src.hasDisplay()) {
-    tgt.setDisplayElement(String40_N.convertString(src.getDisplayElement()));
+    tgt.setDisplayElement(String40_N.convertString$2(src.getDisplayElement()));
   }
   if (src.hasCitation()) {
-    tgt.setCitationElement(MarkDown40_N.convertMarkdown(src.getCitationElement()));
+    tgt.setCitationElement(MarkDown40_N.convertMarkdown$2(src.getCitationElement()));
   }
   if (src.hasUrl()) {
-    tgt.setUrlElement(Url40_N.convertUrl(src.getUrlElement()));
+    tgt.setUrlElement(Url40_N.convertUrl$2(src.getUrlElement()));
   }
   if (src.hasDocument()) {
-    tgt.setDocument(Attachment40_N.convertAttachment(src.getDocument()));
+    tgt.setDocument(Attachment40_N.convertAttachment$2(src.getDocument()));
   }
   if (src.hasResource()) {
-    tgt.setResourceElement(Canonical40_N.convertCanonical(src.getResourceElement()));
+    tgt.setResourceElement(Canonical40_N.convertCanonical$2(src.getResourceElement()));
   }
   return tgt;
 }
@@ -179,5 +179,9 @@ function convertRelatedArtifactType(...a) {
 }
 Object.assign(module.exports, {
   convertRelatedArtifact,
-  convertRelatedArtifactType
+  convertRelatedArtifact$1,
+  convertRelatedArtifact$2,
+  convertRelatedArtifactType,
+  convertRelatedArtifactType$1,
+  convertRelatedArtifactType$2
 });

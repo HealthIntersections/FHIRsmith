@@ -29,7 +29,7 @@ class Element40_N {
             this.advisor.handleExtension(e, convertedExtension);
             tgt.addExtension(convertedExtension);
           } else {
-            tgt.addExtension(Extension40_N.convertExtension(e));
+            tgt.addExtension(Extension40_N.convertExtension$1(e));
           }
         }
       }
@@ -49,7 +49,7 @@ class Element40_N {
             this.advisor.handleExtension(e, convertedExtension);
             tgt.addExtension(convertedExtension);
           } else {
-            tgt.addExtension(Extension40_N.convertExtension(e));
+            tgt.addExtension(Extension40_N.convertExtension$2(e));
           }
         }
       }

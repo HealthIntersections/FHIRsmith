@@ -25,37 +25,37 @@ function convertPerson$1(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("Person", "5.0", ["communication", "deceased", "maritalStatus"], CrossVersionElements40_N.urls("Person", "6.0", [], "http://hl7.org/fhir/5.0/StructureDefinition/extension-Person.photo")));
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "communication", "deceased", "maritalStatus");
   for (let t of $J.iter(src.getIdentifier())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
   }
   for (let t of $J.iter(src.getName())) {
-    tgt.addName(HumanName40_N.convertHumanName(t));
+    tgt.addName(HumanName40_N.convertHumanName$1(t));
   }
   for (let t of $J.iter(src.getTelecom())) {
-    tgt.addTelecom(ContactPoint40_N.convertContactPoint(t));
+    tgt.addTelecom(ContactPoint40_N.convertContactPoint$1(t));
   }
   if (src.hasGender()) {
-    tgt.setGenderElement(Enumerations40_N.convertAdministrativeGender(src.getGenderElement()));
+    tgt.setGenderElement(Enumerations40_N.convertAdministrativeGender$1(src.getGenderElement()));
   }
   if (src.hasBirthDate()) {
-    tgt.setBirthDateElement(Date40_N.convertDate(src.getBirthDateElement()));
+    tgt.setBirthDateElement(Date40_N.convertDate$1(src.getBirthDateElement()));
   }
   for (let t of $J.iter(src.getAddress())) {
-    tgt.addAddress(Address40_N.convertAddress(t));
+    tgt.addAddress(Address40_N.convertAddress$1(t));
   }
   if (src.hasPhoto()) {
-    tgt.addPhoto(Attachment40_N.convertAttachment(src.getPhoto()));
+    tgt.addPhoto(Attachment40_N.convertAttachment$1(src.getPhoto()));
   }
   for (let ext of $J.iter(src.getExtensionsByUrl("http://hl7.org/fhir/5.0/StructureDefinition/extension-Person.photo"))) {
-    tgt.addPhoto(Attachment40_N.convertAttachment($J.cast(ext.getValue(), 'r4', 'Attachment')));
+    tgt.addPhoto(Attachment40_N.convertAttachment$1($J.cast(ext.getValue(), 'r4', 'Attachment')));
   }
   if (src.hasManagingOrganization()) {
-    tgt.setManagingOrganization(Reference40_N.convertReference(src.getManagingOrganization()));
+    tgt.setManagingOrganization(Reference40_N.convertReference$1(src.getManagingOrganization()));
   }
   if (src.hasActive()) {
-    tgt.setActiveElement(Boolean40_N.convertBoolean(src.getActiveElement()));
+    tgt.setActiveElement(Boolean40_N.convertBoolean$1(src.getActiveElement()));
   }
   for (let t of $J.iter(src.getLink())) {
-    tgt.addLink(convertPersonLinkComponent(t));
+    tgt.addLink(convertPersonLinkComponent$1(t));
   }
   return tgt;
 }
@@ -68,38 +68,38 @@ function convertPerson$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "communication", "deceased", "maritalStatus");
   for (let t of $J.iter(src.getIdentifierList())) {
-    tgt.addIdentifier(Identifier40_N.convertIdentifier(t));
+    tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));
   }
   for (let t of $J.iter(src.getNameList())) {
-    tgt.addName(HumanName40_N.convertHumanName(t));
+    tgt.addName(HumanName40_N.convertHumanName$2(t));
   }
   for (let t of $J.iter(src.getTelecomList())) {
-    tgt.addTelecom(ContactPoint40_N.convertContactPoint(t));
+    tgt.addTelecom(ContactPoint40_N.convertContactPoint$2(t));
   }
   if (src.hasGender()) {
-    tgt.setGenderElement(Enumerations40_N.convertAdministrativeGender(src.getGenderElement()));
+    tgt.setGenderElement(Enumerations40_N.convertAdministrativeGender$2(src.getGenderElement()));
   }
   if (src.hasBirthDate()) {
-    tgt.setBirthDateElement(Date40_N.convertDate(src.getBirthDateElement()));
+    tgt.setBirthDateElement(Date40_N.convertDate$2(src.getBirthDateElement()));
   }
   for (let t of $J.iter(src.getAddressList())) {
-    tgt.addAddress(Address40_N.convertAddress(t));
+    tgt.addAddress(Address40_N.convertAddress$2(t));
   }
   for (let t of $J.iter(src.getPhotoList())) {
     if (!tgt.hasPhoto()) {
-      tgt.setPhoto(Attachment40_N.convertAttachment(t));
+      tgt.setPhoto(Attachment40_N.convertAttachment$2(t));
     } else {
-      tgt.addExtension("http://hl7.org/fhir/5.0/StructureDefinition/extension-Person.photo", Attachment40_N.convertAttachment(t));
+      tgt.addExtension("http://hl7.org/fhir/5.0/StructureDefinition/extension-Person.photo", Attachment40_N.convertAttachment$2(t));
     }
   }
   if (src.hasManagingOrganization()) {
-    tgt.setManagingOrganization(Reference40_N.convertReference(src.getManagingOrganization()));
+    tgt.setManagingOrganization(Reference40_N.convertReference$2(src.getManagingOrganization()));
   }
   if (src.hasActive()) {
-    tgt.setActiveElement(Boolean40_N.convertBoolean(src.getActiveElement()));
+    tgt.setActiveElement(Boolean40_N.convertBoolean$2(src.getActiveElement()));
   }
   for (let t of $J.iter(src.getLinkList())) {
-    tgt.addLink(convertPersonLinkComponent(t));
+    tgt.addLink(convertPersonLinkComponent$2(t));
   }
   return tgt;
 }
@@ -120,10 +120,10 @@ function convertPersonLinkComponent$1(src) {
   let tgt = $J.create('r6', 'Person.link');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasTarget()) {
-    tgt.setTarget(Reference40_N.convertReference(src.getTarget()));
+    tgt.setTarget(Reference40_N.convertReference$1(src.getTarget()));
   }
   if (src.hasAssurance()) {
-    tgt.setAssuranceElement(CrossVersionElements40_N.toR6Code(src.getAssuranceElement(), convertIdentityAssuranceLevel(src.getAssuranceElement()), src.fhirType(), "assurance"));
+    tgt.setAssuranceElement(CrossVersionElements40_N.toR6Code(src.getAssuranceElement(), convertIdentityAssuranceLevel$1(src.getAssuranceElement()), src.fhirType(), "assurance"));
   }
   return tgt;
 }
@@ -135,10 +135,10 @@ function convertPersonLinkComponent$2(src) {
   let tgt = $J.create('r4', 'Person.link');
   $J.context('40_N').getVersionConvertor_40_N().copyBackboneElement(src, tgt);
   if (src.hasTarget()) {
-    tgt.setTarget(Reference40_N.convertReference(src.getTarget()));
+    tgt.setTarget(Reference40_N.convertReference$2(src.getTarget()));
   }
   if (src.hasAssurance()) {
-    tgt.setAssuranceElement(CrossVersionElements40_N.toR4Code(src.getAssuranceElement(), convertIdentityAssuranceLevel(src.getAssuranceElement()), src.fhirType(), "assurance"));
+    tgt.setAssuranceElement(CrossVersionElements40_N.toR4Code(src.getAssuranceElement(), convertIdentityAssuranceLevel$2(src.getAssuranceElement()), src.fhirType(), "assurance"));
   }
   return tgt;
 }
@@ -223,6 +223,12 @@ function convertIdentityAssuranceLevel(...a) {
 }
 Object.assign(module.exports, {
   convertPerson,
+  convertPerson$1,
+  convertPerson$2,
   convertPersonLinkComponent,
-  convertIdentityAssuranceLevel
+  convertPersonLinkComponent$1,
+  convertPersonLinkComponent$2,
+  convertIdentityAssuranceLevel,
+  convertIdentityAssuranceLevel$1,
+  convertIdentityAssuranceLevel$2
 });
