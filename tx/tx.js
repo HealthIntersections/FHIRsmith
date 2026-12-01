@@ -23,6 +23,8 @@ const express = require('express');
 const path = require('path');
 const fs = require('fs');
 const Logger = require('../library/server/logger');
+const { addPreBodyCheck } = require('../library/server/pre-body');
+const { requestMessage } = require('../library/i18n/i18nsupport');
 const { Library } = require('./library');
 const { OperationContext, ResourceCache, ExpansionCache, ExpansionCacheBudget, debugLog} = require('./operation-context');
 const { LanguageDefinitions } = require('../library/i18n/languages');
@@ -320,6 +322,56 @@ class TXModule {
   }
 
   /**
+   * uncachedMaxBodyMB in bytes: the biggest body a request without a client side cache (no
+   * X-Cache-Id header) may send to a tx endpoint. Default 10 MB; 0 = no limit (Infinity)
+   * @param {Object} config - Module configuration
+   * @returns {number}
+   */
+  static uncachedMaxBodyBytes(config) {
+    let mb = Number(config.uncachedMaxBodyMB ?? TXModule.DEFAULT_UNCACHED_MAX_BODY_MB);
+    if (!Number.isFinite(mb) || mb < 0) {
+      mb = TXModule.DEFAULT_UNCACHED_MAX_BODY_MB; // not a usable number: the default, not no limit
+    }
+    return mb === 0 ? Infinity : Math.round(mb * 1024 * 1024);
+  }
+
+  static DEFAULT_UNCACHED_MAX_BODY_MB = 10;
+
+  /**
+   * Is this a request (to one of this module's endpoints) that sends a body of length bytes with
+   * no client side cache, bigger than uncachedMaxBodyMB? Then it is answered, 413 too-costly,
+   * and this says so (true). A client with a cache sends each resource once; one without sends
+   * them all again with every request (tx.fhir.org, 2026-11: the same 12 MB value set every two
+   * seconds). $cache-control, which starts a cache, may send what it likes
+   * @param {import('express').Request} req
+   * @param {import('express').Response} res
+   * @param {number} length - the body's length in bytes (NaN: not known)
+   * @returns {boolean} whether it was refused
+   */
+  refuseUncachedBody(req, res, length) {
+    const max = this.uncachedMaxBody;
+    if (!(length > max) || (req.method !== 'POST' && req.method !== 'PUT') || req.get('X-Cache-Id')) {
+      return false;
+    }
+    // (in the endpoint's router, req.path is below the endpoint: baseUrl is the endpoint)
+    const fullPath = (req.baseUrl || '') + req.path;
+    const endpoint = (this.endpoints || []).find(e => fullPath.startsWith(e.path + '/'));
+    if (!endpoint || /\/\$cache-control$/.test(fullPath)) {
+      return false;
+    }
+    const mb = (n) => (n / (1024 * 1024)).toFixed(1).replace(/\.0$/, '');
+    const params = [mb(length), mb(max)];
+    const message = requestMessage(req.get('Accept-Language'), 'UPLOAD_NEEDS_CACHE', params);
+    const oo = buildOperationOutcome('error', 'too-costly', message);
+    oo.issue[0].extension = [{ url: 'http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id', valueString: 'UPLOAD_NEEDS_CACHE' }];
+    this.log.info(`${req.method} ${req.originalUrl}: 413, ${params[0]} MB with no cache-id ("${String(req.get('User-Agent') || '').substring(0, 100)}")`);
+    // (the body isn't read: the connection is closed after the answer, so it isn't left to read either)
+    res.set('Connection', 'close');
+    res.status(413).type('application/fhir+json').send(JSON.stringify(oo));
+    return true;
+  }
+
+  /**
    * The memory limits in effect (see "Configuration Options" in tx/README.md): each from the tx setting
    * of the same name, or its default when left out (or null); 0 = no limit (Infinity).
    * @param {Object} config - Module configuration
@@ -400,6 +452,13 @@ class TXModule {
     });
     this.limits = TXModule.resourceLimits(config);
     this.expansionLimitValues = TXModule.expansionLimits(config);
+    // the biggest body a request without a client side cache may send (uncachedMaxBodyMB), refused
+    // by its Content-Length before it is read (a body sent without one is checked once it is)
+    this.uncachedMaxBody = TXModule.uncachedMaxBodyBytes(config);
+    if (this.uncachedMaxBody < Infinity) {
+      addPreBodyCheck((req, res) => this.refuseUncachedBody(req, res, Number(req.get('Content-Length'))));
+    }
+    this.log.info(`A request with no client side cache may send a body of at most ${this.uncachedMaxBody === Infinity ? 'any size' : (this.uncachedMaxBody / (1024 * 1024)) + ' MB'} (uncachedMaxBodyMB)`);
     this.usageTracker = new ConceptUsageTracker(this.limits.usageTrackerMaxCodes, this.limits.usageTrackerMaxCodeLength);
     // what providers remember on the filters of the packages' value sets (library/filter-memo.js)
     libraryFilterMemos.maxConcepts = this.limits.filterMemoMaxConcepts;
@@ -963,6 +1022,15 @@ class TXModule {
       // Only process POST/PUT
       if (req.method !== 'POST' && req.method !== 'PUT') {
         return next();
+      }
+
+      // a body sent without a Content-Length (chunked) is measured once it has been read: before
+      // it is parsed, when it is FHIR JSON or XML (uncachedMaxBodyMB; see refuseUncachedBody)
+      // byteLength, not length: only a Buffer has it, so a parsed body (an object, or an array
+      // from a tampered request) can't be measured by mistake - and CodeQL can see that
+      const bodyBytes = Buffer.isBuffer(req.body) ? req.body.byteLength : Buffer.isBuffer(req.rawBody) ? req.rawBody.byteLength : NaN;
+      if (this.refuseUncachedBody(req, res, bodyBytes)) {
+        return;
       }
 
       if (contentType.includes('application/json') ||

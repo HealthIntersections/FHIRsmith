@@ -12,6 +12,9 @@
  *   2. a test-cases clone beside FHIRsmith (../test-cases/{path})
  *   3. test-cache/fhir-test-cases/{path}, downloaded from GitHub (master) when not there yet
  *
+ * A folder is found by its manifest (testCaseFolder, testCaseSelection), and downloaded whole,
+ * or just the files a test picks from the manifest.
+ *
  * A downloaded file isn't fetched again: delete test-cache/fhir-test-cases for the latest.
  * Everything is synchronous, so the cases can be listed when jest collects the tests.
  */
@@ -33,29 +36,43 @@ function clones() {
   return list;
 }
 
+// how many files a download fetches at once
+const PARALLEL = 8;
+
 /** Downloads files (paths in fhir-test-cases) into the cache */
 function download(files) {
-  // fetch is asynchronous, and jest needs the cases now: do it in a child process. Each file is
-  // written to a temporary name and renamed, so a test running alongside never sees half of one
+  // fetch is asynchronous, and jest needs the cases now: do it in a child process. The names go in
+  // on stdin (there can be hundreds), and a few are fetched at once. Each file is written to a
+  // temporary name and renamed, so a test running alongside never sees half of one, and a
+  // download that stops part way leaves only whole files (the rest are fetched next time)
   const script = `
     const fs = require('fs'), path = require('path');
-    const [raw, cache, ...files] = process.argv.slice(1);
+    const [raw, cache, parallel] = process.argv.slice(1);
+    const files = JSON.parse(fs.readFileSync(0, 'utf8'));
+    async function fetchOne(name) {
+      const r = await fetch(raw + name);
+      if (!r.ok) throw new Error('HTTP ' + r.status + ' fetching ' + name);
+      const dest = path.join(cache, name);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      const tmp = dest + '.' + process.pid + '.tmp';
+      fs.writeFileSync(tmp, Buffer.from(await r.arrayBuffer()));
+      fs.renameSync(tmp, dest);
+    }
     (async () => {
-      for (const name of files) {
-        const r = await fetch(raw + name);
-        if (!r.ok) throw new Error('HTTP ' + r.status + ' fetching ' + name);
-        const dest = path.join(cache, name);
-        fs.mkdirSync(path.dirname(dest), { recursive: true });
-        const tmp = dest + '.' + process.pid + '.tmp';
-        fs.writeFileSync(tmp, Buffer.from(await r.arrayBuffer()));
-        fs.renameSync(tmp, dest);
-      }
+      const queue = [...files];
+      await Promise.all(Array.from({ length: Math.min(Number(parallel), queue.length) }, async () => {
+        while (queue.length) {
+          await fetchOne(queue.shift());
+        }
+      }));
     })().catch(e => { process.stderr.write(e.message); process.exit(1); });`;
   try {
-    execFileSync(process.execPath, ['-e', script, RAW, CACHE, ...files], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 120000 });
+    execFileSync(process.execPath, ['-e', script, RAW, CACHE, String(PARALLEL)],
+      { input: JSON.stringify(files), stdio: ['pipe', 'ignore', 'pipe'], timeout: 120000 + 100 * files.length });
   } catch (e) {
     const detail = e.stderr && e.stderr.length ? e.stderr.toString() : e.message;
-    throw new Error(`Unable to find ${files.join(', ')} in fhir-test-cases. Set FHIR_TEST_CASES to a fhir-test-cases clone, ` +
+    const what = files.length > 3 ? `${files.length} files (${files.slice(0, 3).join(', ')}...)` : files.join(', ');
+    throw new Error(`Unable to find ${what} in fhir-test-cases. Set FHIR_TEST_CASES to a fhir-test-cases clone, ` +
       `put one beside FHIRsmith (../test-cases), or allow the download from GitHub (${detail})`);
   }
 }
@@ -111,9 +128,42 @@ function testCaseFolder(folder, manifest = 'manifest.json') {
   return f;
 }
 
+/**
+ * For a folder in fhir-test-cases too big to download whole: the files of it that pick chooses,
+ * by the folder's manifest. In a clone, they're the clone's; otherwise the manifest, and those
+ * of the files that aren't in the cache yet, are downloaded. (As with testCaseFolder, a
+ * downloaded manifest isn't fetched again: delete it from test-cache/fhir-test-cases for the
+ * latest.)
+ * @param {string} folder - e.g. 'conversion/roundtrip40_N'
+ * @param {function(Object): string[]} pick - given the manifest (parsed), the files wanted (paths in the folder)
+ * @param {string} [manifest] - the manifest's name in the folder
+ * @returns {{folder: string, manifest: Object, files: string[]}} the full path of the folder, the
+ *   manifest, and the files picked
+ */
+function testCaseSelection(folder, pick, manifest = 'manifest.json') {
+  for (const c of clones()) {
+    const f = path.join(c, folder);
+    if (fs.existsSync(path.join(f, manifest))) {
+      const m = JSON.parse(fs.readFileSync(path.join(f, manifest), 'utf8'));
+      return { folder: f, manifest: m, files: pick(m) };
+    }
+  }
+  const f = path.join(CACHE, folder);
+  if (!fs.existsSync(path.join(f, manifest))) {
+    download([path.posix.join(folder, manifest)]);
+  }
+  const m = JSON.parse(fs.readFileSync(path.join(f, manifest), 'utf8'));
+  const files = pick(m);
+  const missing = files.filter(n => !fs.existsSync(path.join(f, n)));
+  if (missing.length > 0) {
+    download(missing.map(n => path.posix.join(folder, n)));
+  }
+  return { folder: f, manifest: m, files };
+}
+
 /** The text of a file in fhir-test-cases */
 function readTestCase(name) {
   return fs.readFileSync(testCaseFile(name), 'utf8');
 }
 
-module.exports = { testCaseFile, testCaseFolder, readTestCase, CACHE };
+module.exports = { testCaseFile, testCaseFolder, testCaseSelection, readTestCase, CACHE };

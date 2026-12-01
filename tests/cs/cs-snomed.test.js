@@ -1799,6 +1799,58 @@ describe('SNOMED CT map reference sets', () => {
     expect(await codes('constraint', '=', `^ ${EXTENDED} {{ M mapTarget = "Y92.9" }}`)).toEqual(['262797004']);
     expect(await codes('constraint', '=', `^ ${SIMPLE} {{ M mapTarget = "K76.89" }}`)).toEqual(['16763008']);
   });
+
+  // tx.fhir.org, 2026-11: ECL on the ICD-10 map (447562003) asking for thousands of map targets
+  // at once, or for hundreds of (^ map {{ M mapTarget = "x" }}) AND concept, ORed, held the
+  // server for up to 70s: each member was compared with each value, and each clause looked at
+  // every member. Now a list is looked up, and = on a field picks its members from an index
+  test('= and != on a list of values', async () => {
+    expect(await codes('constraint', '=', `^ ${EXTENDED} {{ M mapTarget = ("S36.115" "S36.116" "Q99") }}`)).toEqual(['262797004', '262798009']);
+    expect(await codes('constraint', '=', `^ ${EXTENDED} {{ M mapTarget = ("Q98" "Q99") }}`)).toEqual([]);
+    // a member that isn't one of them: 262797004's rows are both named
+    expect(await codes('constraint', '=', `^ ${EXTENDED} {{ M mapTarget != ("S36.115" "Y92.9") }}`)).toEqual(['262798009']);
+    expect(await codes('constraint', '=', `^ ${EXTENDED} {{ M mapTarget != "Y92.9" }}`)).toEqual(['262797004', '262798009']);
+  });
+
+  test('= on a field with other filters: each row is checked against all of them', async () => {
+    expect(await codes('constraint', '=', `^ ${EXTENDED} {{ M mapTarget = "Y92.9", mapGroup = #2 }}`)).toEqual(['262797004']);
+    expect(await codes('constraint', '=', `^ ${EXTENDED} {{ M mapTarget = "Y92.9", mapGroup = #1 }}`)).toEqual([]);
+    expect(await codes('constraint', '=', `^ ${EXTENDED} {{ M mapGroup = #2 }}`)).toEqual(['262797004']);
+    expect(await codes('constraint', '=', `^ ${EXTENDED} {{ M mapGroup = #1, mapPriority = #1 }}`)).toEqual(['262797004', '262798009']);
+    expect(await codes('constraint', '=',
+      `((^ ${EXTENDED} {{ M mapTarget = "S36.115", mapGroup = #1, mapPriority = #1 }}) AND 262797004) OR ` +
+      `((^ ${EXTENDED} {{ M mapTarget = "S36.116", mapGroup = #1, mapPriority = #1 }}) AND 262798009) OR ` +
+      `((^ ${EXTENDED} {{ M mapTarget = "S36.116", mapGroup = #1, mapPriority = #1 }}) AND 262797004)`)).toEqual(['262797004', '262798009']);
+  });
+
+  test('a filter of the wrong type for its field still says so', async () => {
+    await expect(codes('constraint', '=', `^ ${EXTENDED} {{ M mapGroup = "1" }}`)).rejects.toThrow('not a string field');
+    await expect(codes('constraint', '=', `^ ${EXTENDED} {{ M mapTarget = #1 }}`)).rejects.toThrow('not a numeric field');
+  });
+
+  test('the index of a field is made once', () => {
+    const sct = provider.sct;
+    const refSet = sct._findRefSetRecord(sct.concepts.findConcept(EXTENDED).index);
+    const index = sct._eclMemberIndex(refSet.membersByRef, refSet, 'mapTarget');
+    expect(sct._eclMemberIndex(refSet.membersByRef, refSet, 'MAPTARGET')).toBe(index);
+    expect([...index.byValue.keys()].sort()).toEqual(['S36.115', 'S36.116', 'Y92.9']);
+    // positions in the reference set, not member records
+    expect(index.byValue.get('Y92.9')).toBeInstanceOf(Uint32Array);
+    expect([...index.byValue.get('Y92.9')].map(p => sct.concepts.getConceptId(sct.refSetMembers.getMember(refSet.membersByRef, p).ref).toString())).toEqual(['262797004']);
+  });
+
+  test('a member read by its position is the record getMembers makes for it', () => {
+    const sct = provider.sct;
+    for (const id of [SIMPLE, EXTENDED]) {
+      const ref = sct._findRefSetRecord(sct.concepts.findConcept(id).index).membersByRef;
+      const all = sct.refSetMembers.getMembers(ref);
+      expect(all.map((m, i) => sct.refSetMembers.getMember(ref, i))).toEqual(all);
+      expect(sct.refSetMembers.getMember(ref, all.length)).toBeNull();
+      const { kinds, values } = sct.refSetMembers.getMemberKindsAndValues(ref);
+      expect([...kinds]).toEqual(all.map(m => m.kind));
+      expect([...values]).toEqual(all.map(m => m.values));
+    }
+  });
 });
 
 // Implicit value set urls (S10): the ecl/ form, and the edition and version forms, which

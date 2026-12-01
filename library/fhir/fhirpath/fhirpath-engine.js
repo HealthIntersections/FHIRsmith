@@ -1324,9 +1324,6 @@ class FHIRPathEngine {
           }
           if (canRestrictTargets) {
             const td = focus.copy();
-            if (td.getTargets() == null) {
-              throw new TypeError('Cannot clear the targets of a Reference that has none'); // (Java: a NullPointerException)
-            }
             td.targets = new Set(targets);
             return td;
           }
@@ -1521,10 +1518,10 @@ class FHIRPathEngine {
             }
             this.warn('FHIRPATH_UNKNOWN_EXTENSION', url);
           }
-          return S('Extension');
+          return new TypeDetails(CollectionStatus.ORDERED, 'Extension');
         }
-        // (as Java: no constant url falls through to the next case)
-        return S(FP_Boolean);
+        // the url isn't a constant, so which extensions isn't known, but they are extensions
+        return new TypeDetails(CollectionStatus.ORDERED, 'Extension');
       }
       case Function.AnyTrue:
       case Function.AllTrue:
@@ -1980,7 +1977,7 @@ class FHIRPathEngine {
             for (const t of edTypes(ed)) {
               if (noString(t.code)) { // Element.id or Extension.url
                 addDep(ed);
-                result.addType('System.string');
+                result.addType(FP_String);
               } else if (t.code === 'Element' || t.code === 'BackboneElement') {
                 addDep(ed);
                 result.addType(sdi.type + '#' + ed.path);
@@ -2013,7 +2010,7 @@ class FHIRPathEngine {
               if (noString(t.code)) {
                 if (['Element.id', 'Extension.url'].includes(ed.getDefinition().id) || ['Resource.id', 'Element.id', 'Extension.url'].includes(ed.getDefinition().base?.path)) {
                   addDep(ed.definition);
-                  result.addType(FP_NS, 'System.String'); // (as Java)
+                  result.addType(FP_String);
                 }
                 break; // throw new PathEngineException("Illegal reference to primitive value attribute @ "+path);
               }

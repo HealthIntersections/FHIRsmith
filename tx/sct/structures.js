@@ -1001,6 +1001,59 @@ class SnomedReferenceSetMembers {
     return result;
   }
 
+  /**
+   * One member of a reference set's list, by its position in it: the same record getMembers
+   * makes for it, or null past the end
+   * @param {number} index - membersByRef (or membersByName)
+   * @param {number} position
+   */
+  getMember(index, position) {
+    if (index === SnomedReferenceSetMembers.MAGIC_NO_CHILDREN) {
+      return null;
+    }
+    const count = this.master.readUInt32LE(index);
+    if (position < 0 || position >= count) {
+      return null;
+    }
+    const ids = this.master.readUInt8(index + 4) !== 0;
+    let offset = index + 5 + position * (ids ? 31 : 9);
+    const member = { id: null, module: null, date: null };
+    if (ids) {
+      member.id = this.master.subarray(offset, offset + 16);
+      member.module = this.master.readUInt32LE(offset + 16);
+      member.date = this.master.readUInt16LE(offset + 20);
+      offset += 22;
+    }
+    member.kind = this.master.readUInt8(offset);
+    member.ref = this.master.readUInt32LE(offset + 1);
+    member.values = this.master.readUInt32LE(offset + 5);
+    return member;
+  }
+
+  /**
+   * The kind and the values (the additional fields) of each member of a reference set's list,
+   * read in place: no member records are made
+   * @param {number} index - membersByRef (or membersByName)
+   * @returns {{kinds: Uint8Array, values: Uint32Array}}
+   */
+  getMemberKindsAndValues(index) {
+    if (index === SnomedReferenceSetMembers.MAGIC_NO_CHILDREN) {
+      return { kinds: new Uint8Array(0), values: new Uint32Array(0) };
+    }
+    const count = this.master.readUInt32LE(index);
+    const ids = this.master.readUInt8(index + 4) !== 0;
+    const stride = ids ? 31 : 9;
+    let offset = index + 5 + (ids ? 22 : 0);
+    const kinds = new Uint8Array(count);
+    const values = new Uint32Array(count);
+    for (let i = 0; i < count; i++) {
+      kinds[i] = this.master.readUInt8(offset);
+      values[i] = this.master.readUInt32LE(offset + 5);
+      offset += stride;
+    }
+    return { kinds, values };
+  }
+
   getMembers(index) {
     if (index === SnomedReferenceSetMembers.MAGIC_NO_CHILDREN) {
       return null;
