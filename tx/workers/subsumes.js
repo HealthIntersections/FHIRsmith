@@ -216,13 +216,16 @@ class SubsumesWorker extends TerminologyWorker {
    */
   parseParameters(req) {
     // Check if body is a Parameters resource
+    let result;
     if (req.body && req.body.resourceType === 'Parameters') {
-      return req.body;
+      result = req.body;
+    } else {
+      // Parse from query params or form body and convert to Parameters resource
+      const params = req.method === 'POST' ? req.body : req.query;
+      result = this.simpleParamsToParametersResource(params);
     }
-
-    // Parse from query params or form body and convert to Parameters resource
-    const params = req.method === 'POST' ? req.body : req.query;
-    return this.simpleParamsToParametersResource(params);
+    this.addHttpParams(req, result);
+    return result;
   }
 
   /**

@@ -2283,7 +2283,6 @@ class ValidateWorker extends TerminologyWorker {
   async handleCodeSystem(req, res) {
     try {
       const params = this.buildParameters(req);
-      this.addHttpParams(req, params);
       this.log.debug('CodeSystem $validate-code with params:', params);
 
       let result = await this.handleCodeSystemInner(params);
@@ -2430,7 +2429,6 @@ class ValidateWorker extends TerminologyWorker {
   async handleValueSet(req, res) {
     try {
       const params = this.buildParameters(req);
-      this.addHttpParams(req, params);
       this.log.debug('ValueSet $validate-code with params:', params);
 
       const result = await this.handleValueSetInner(params, req);

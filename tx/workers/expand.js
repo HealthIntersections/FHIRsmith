@@ -3240,6 +3240,7 @@ class ExpandWorker extends TerminologyWorker {
     } else {
       params = this.queryToParameters(req.query);
     }
+    this.addHttpParams(req, params);
 
     // Check for context parameter - not supported yet
     const contextParam = this.findParameter(params, 'context');
