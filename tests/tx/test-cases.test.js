@@ -1003,6 +1003,30 @@ describe('language', () => {
     await runTest({"suite":"language","test":"language-xform-en-multi-de-hard"}, "4.0");
   });
 
+  it("language-lookup-en-multi-none" + 'R5', async () => {
+    await runTest({"suite":"language","test":"language-lookup-en-multi-none"}, "5.0");
+  });
+
+  it("language-lookup-en-multi-none" + 'R4', async () => {
+    await runTest({"suite":"language","test":"language-lookup-en-multi-none"}, "4.0");
+  });
+
+  it("language-lookup-en-multi-de-header" + 'R5', async () => {
+    await runTest({"suite":"language","test":"language-lookup-en-multi-de-header"}, "5.0");
+  });
+
+  it("language-lookup-en-multi-de-header" + 'R4', async () => {
+    await runTest({"suite":"language","test":"language-lookup-en-multi-de-header"}, "4.0");
+  });
+
+  it("language-lookup-en-multi-de-param" + 'R5', async () => {
+    await runTest({"suite":"language","test":"language-lookup-en-multi-de-param"}, "5.0");
+  });
+
+  it("language-lookup-en-multi-de-param" + 'R4', async () => {
+    await runTest({"suite":"language","test":"language-lookup-en-multi-de-param"}, "4.0");
+  });
+
   it("language-xform-en-multi-de-default" + 'R5', async () => {
     await runTest({"suite":"language","test":"language-xform-en-multi-de-default"}, "5.0");
   });
@@ -5862,6 +5886,142 @@ describe('case', () => {
 
   it("case-sensitive-code1-3" + 'R4', async () => {
     await runTest({"suite":"case","test":"case-sensitive-code1-3"}, "4.0");
+  });
+
+  it("case-ci-list-exact" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-ci-list-exact"}, "5.0");
+  });
+
+  it("case-ci-list-exact" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-ci-list-exact"}, "4.0");
+  });
+
+  it("case-ci-list-other-case" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-ci-list-other-case"}, "5.0");
+  });
+
+  it("case-ci-list-other-case" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-ci-list-other-case"}, "4.0");
+  });
+
+  it("case-ci-list-upper" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-ci-list-upper"}, "5.0");
+  });
+
+  it("case-ci-list-upper" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-ci-list-upper"}, "4.0");
+  });
+
+  it("case-ci-list-not-listed" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-ci-list-not-listed"}, "5.0");
+  });
+
+  it("case-ci-list-not-listed" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-ci-list-not-listed"}, "4.0");
+  });
+
+  it("case-ci-isa-other-case" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-ci-isa-other-case"}, "5.0");
+  });
+
+  it("case-ci-isa-other-case" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-ci-isa-other-case"}, "4.0");
+  });
+
+  it("case-ci-isa-root-other-case" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-ci-isa-root-other-case"}, "5.0");
+  });
+
+  it("case-ci-isa-root-other-case" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-ci-isa-root-other-case"}, "4.0");
+  });
+
+  it("case-ci-isa-filter-other-case" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-ci-isa-filter-other-case"}, "5.0");
+  });
+
+  it("case-ci-isa-filter-other-case" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-ci-isa-filter-other-case"}, "4.0");
+  });
+
+  it("case-ci-property-other-case" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-ci-property-other-case"}, "5.0");
+  });
+
+  it("case-ci-property-other-case" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-ci-property-other-case"}, "4.0");
+  });
+
+  it("case-ci-list-lower-exact" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-ci-list-lower-exact"}, "5.0");
+  });
+
+  it("case-ci-list-lower-exact" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-ci-list-lower-exact"}, "4.0");
+  });
+
+  it("case-cs-list-other-case" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-cs-list-other-case"}, "5.0");
+  });
+
+  it("case-cs-list-other-case" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-cs-list-other-case"}, "4.0");
+  });
+
+  it("case-ci-exclude-other-case" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-ci-exclude-other-case"}, "5.0");
+  });
+
+  it("case-ci-exclude-other-case" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-ci-exclude-other-case"}, "4.0");
+  });
+
+  it("case-ci-include-other-case" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-ci-include-other-case"}, "5.0");
+  });
+
+  it("case-ci-include-other-case" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-ci-include-other-case"}, "4.0");
+  });
+
+  it("case-ci-subsumes-other-case" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-ci-subsumes-other-case"}, "5.0");
+  });
+
+  it("case-ci-subsumes-other-case" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-ci-subsumes-other-case"}, "4.0");
+  });
+
+  it("case-ci-subsumed-by-other-case" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-ci-subsumed-by-other-case"}, "5.0");
+  });
+
+  it("case-ci-subsumed-by-other-case" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-ci-subsumed-by-other-case"}, "4.0");
+  });
+
+  it("case-ci-equivalent-other-case" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-ci-equivalent-other-case"}, "5.0");
+  });
+
+  it("case-ci-equivalent-other-case" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-ci-equivalent-other-case"}, "4.0");
+  });
+
+  it("case-ci-subsumes-both-other-case" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-ci-subsumes-both-other-case"}, "5.0");
+  });
+
+  it("case-ci-subsumes-both-other-case" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-ci-subsumes-both-other-case"}, "4.0");
+  });
+
+  it("case-cs-subsumes-other-case" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-cs-subsumes-other-case"}, "5.0");
+  });
+
+  it("case-cs-subsumes-other-case" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-cs-subsumes-other-case"}, "4.0");
   });
 
 });
@@ -11493,6 +11653,14 @@ describe('mimetypes', () => {
     await runTest({"suite":"mimetypes","test":"mimetype-subsumes-case"}, "4.0");
   });
 
+  it("mimetype-enumerated-case" + 'R5', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-enumerated-case"}, "5.0");
+  });
+
+  it("mimetype-enumerated-case" + 'R4', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-enumerated-case"}, "4.0");
+  });
+
   it("mimetype-subsumes-unknown-parameter" + 'R5', async () => {
     await runTest({"suite":"mimetypes","test":"mimetype-subsumes-unknown-parameter"}, "5.0");
   });
@@ -14368,6 +14536,22 @@ describe('langcodes', () => {
     await runTest({"suite":"langcodes","test":"validate-lang-filter-both-absent"}, "4.0");
   });
 
+  it("validate-lang-list-case" + 'R5', async () => {
+    await runTest({"suite":"langcodes","test":"validate-lang-list-case"}, "5.0");
+  });
+
+  it("validate-lang-list-case" + 'R4', async () => {
+    await runTest({"suite":"langcodes","test":"validate-lang-list-case"}, "4.0");
+  });
+
+  it("validate-lang-list-case-2" + 'R5', async () => {
+    await runTest({"suite":"langcodes","test":"validate-lang-list-case-2"}, "5.0");
+  });
+
+  it("validate-lang-list-case-2" + 'R4', async () => {
+    await runTest({"suite":"langcodes","test":"validate-lang-list-case-2"}, "4.0");
+  });
+
   it("expand-lang-language" + 'R5', async () => {
     await runTest({"suite":"langcodes","test":"expand-lang-language"}, "5.0");
   });
@@ -16232,6 +16416,18 @@ describe('language', () => {
 
   it("language-xform-en-multi-de-hard" + 'R5-cached', async () => {
     await runTest({"suite":"language","test":"language-xform-en-multi-de-hard"}, "5.0");
+  });
+
+  it("language-lookup-en-multi-none" + 'R5-cached', async () => {
+    await runTest({"suite":"language","test":"language-lookup-en-multi-none"}, "5.0");
+  });
+
+  it("language-lookup-en-multi-de-header" + 'R5-cached', async () => {
+    await runTest({"suite":"language","test":"language-lookup-en-multi-de-header"}, "5.0");
+  });
+
+  it("language-lookup-en-multi-de-param" + 'R5-cached', async () => {
+    await runTest({"suite":"language","test":"language-lookup-en-multi-de-param"}, "5.0");
   });
 
   it("language-xform-en-multi-de-default" + 'R5-cached', async () => {
@@ -18705,6 +18901,74 @@ describe('case', () => {
 
   it("case-sensitive-code1-3" + 'R5-cached', async () => {
     await runTest({"suite":"case","test":"case-sensitive-code1-3"}, "5.0");
+  });
+
+  it("case-ci-list-exact" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-ci-list-exact"}, "5.0");
+  });
+
+  it("case-ci-list-other-case" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-ci-list-other-case"}, "5.0");
+  });
+
+  it("case-ci-list-upper" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-ci-list-upper"}, "5.0");
+  });
+
+  it("case-ci-list-not-listed" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-ci-list-not-listed"}, "5.0");
+  });
+
+  it("case-ci-isa-other-case" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-ci-isa-other-case"}, "5.0");
+  });
+
+  it("case-ci-isa-root-other-case" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-ci-isa-root-other-case"}, "5.0");
+  });
+
+  it("case-ci-isa-filter-other-case" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-ci-isa-filter-other-case"}, "5.0");
+  });
+
+  it("case-ci-property-other-case" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-ci-property-other-case"}, "5.0");
+  });
+
+  it("case-ci-list-lower-exact" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-ci-list-lower-exact"}, "5.0");
+  });
+
+  it("case-cs-list-other-case" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-cs-list-other-case"}, "5.0");
+  });
+
+  it("case-ci-exclude-other-case" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-ci-exclude-other-case"}, "5.0");
+  });
+
+  it("case-ci-include-other-case" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-ci-include-other-case"}, "5.0");
+  });
+
+  it("case-ci-subsumes-other-case" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-ci-subsumes-other-case"}, "5.0");
+  });
+
+  it("case-ci-subsumed-by-other-case" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-ci-subsumed-by-other-case"}, "5.0");
+  });
+
+  it("case-ci-equivalent-other-case" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-ci-equivalent-other-case"}, "5.0");
+  });
+
+  it("case-ci-subsumes-both-other-case" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-ci-subsumes-both-other-case"}, "5.0");
+  });
+
+  it("case-cs-subsumes-other-case" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-cs-subsumes-other-case"}, "5.0");
   });
 
 });
@@ -21624,6 +21888,10 @@ describe('mimetypes', () => {
     await runTest({"suite":"mimetypes","test":"mimetype-subsumes-case"}, "5.0");
   });
 
+  it("mimetype-enumerated-case" + 'R5-cached', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-enumerated-case"}, "5.0");
+  });
+
   it("mimetype-subsumes-unknown-parameter" + 'R5-cached', async () => {
     await runTest({"suite":"mimetypes","test":"mimetype-subsumes-unknown-parameter"}, "5.0");
   });
@@ -23081,6 +23349,14 @@ describe('langcodes', () => {
 
   it("validate-lang-filter-both-absent" + 'R5-cached', async () => {
     await runTest({"suite":"langcodes","test":"validate-lang-filter-both-absent"}, "5.0");
+  });
+
+  it("validate-lang-list-case" + 'R5-cached', async () => {
+    await runTest({"suite":"langcodes","test":"validate-lang-list-case"}, "5.0");
+  });
+
+  it("validate-lang-list-case-2" + 'R5-cached', async () => {
+    await runTest({"suite":"langcodes","test":"validate-lang-list-case-2"}, "5.0");
   });
 
   it("expand-lang-language" + 'R5-cached', async () => {
