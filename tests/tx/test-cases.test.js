@@ -2,7 +2,7 @@
 // Generated from test-cases.json
 // Regenerate with: node generate-tests.js
 
-const { runTest, startTxTests, finishTxTests, setForcedCaching } = require('../../tx/tests/test-runner');
+const { runTest, startTxTests, finishTxTests, setForcedCaching } = require('./test-runner');
 
 describe('Tx Tests', () => {
 
@@ -4380,6 +4380,70 @@ describe('version', () => {
 
   it("vs-expand-versionless" + 'R4', async () => {
     await runTest({"suite":"version","test":"vs-expand-versionless"}, "4.0");
+  });
+
+  it("vs-expand-v-n-default-repeated" + 'R5', async () => {
+    await runTest({"suite":"version","test":"vs-expand-v-n-default-repeated"}, "5.0");
+  });
+
+  it("vs-expand-v-n-default-repeated" + 'R4', async () => {
+    await runTest({"suite":"version","test":"vs-expand-v-n-default-repeated"}, "4.0");
+  });
+
+  it("coding-vnn-vsnn-default-repeated" + 'R5', async () => {
+    await runTest({"suite":"version","test":"coding-vnn-vsnn-default-repeated"}, "5.0");
+  });
+
+  it("coding-vnn-vsnn-default-repeated" + 'R4', async () => {
+    await runTest({"suite":"version","test":"coding-vnn-vsnn-default-repeated"}, "4.0");
+  });
+
+  it("vs-expand-v-n-default-multiple" + 'R5', async () => {
+    await runTest({"suite":"version","test":"vs-expand-v-n-default-multiple"}, "5.0");
+  });
+
+  it("vs-expand-v-n-default-multiple" + 'R4', async () => {
+    await runTest({"suite":"version","test":"vs-expand-v-n-default-multiple"}, "4.0");
+  });
+
+  it("coding-vnn-vsnn-default-multiple" + 'R5', async () => {
+    await runTest({"suite":"version","test":"coding-vnn-vsnn-default-multiple"}, "5.0");
+  });
+
+  it("coding-vnn-vsnn-default-multiple" + 'R4', async () => {
+    await runTest({"suite":"version","test":"coding-vnn-vsnn-default-multiple"}, "4.0");
+  });
+
+  it("vs-expand-v-n-force-repeated" + 'R5', async () => {
+    await runTest({"suite":"version","test":"vs-expand-v-n-force-repeated"}, "5.0");
+  });
+
+  it("vs-expand-v-n-force-repeated" + 'R4', async () => {
+    await runTest({"suite":"version","test":"vs-expand-v-n-force-repeated"}, "4.0");
+  });
+
+  it("coding-vnn-vsnn-force-repeated" + 'R5', async () => {
+    await runTest({"suite":"version","test":"coding-vnn-vsnn-force-repeated"}, "5.0");
+  });
+
+  it("coding-vnn-vsnn-force-repeated" + 'R4', async () => {
+    await runTest({"suite":"version","test":"coding-vnn-vsnn-force-repeated"}, "4.0");
+  });
+
+  it("vs-expand-v-n-force-multiple" + 'R5', async () => {
+    await runTest({"suite":"version","test":"vs-expand-v-n-force-multiple"}, "5.0");
+  });
+
+  it("vs-expand-v-n-force-multiple" + 'R4', async () => {
+    await runTest({"suite":"version","test":"vs-expand-v-n-force-multiple"}, "4.0");
+  });
+
+  it("coding-vnn-vsnn-force-multiple" + 'R5', async () => {
+    await runTest({"suite":"version","test":"coding-vnn-vsnn-force-multiple"}, "5.0");
+  });
+
+  it("coding-vnn-vsnn-force-multiple" + 'R4', async () => {
+    await runTest({"suite":"version","test":"coding-vnn-vsnn-force-multiple"}, "4.0");
   });
 
 });
@@ -17875,6 +17939,38 @@ describe('version', () => {
 
   it("vs-expand-versionless" + 'R5-cached', async () => {
     await runTest({"suite":"version","test":"vs-expand-versionless"}, "5.0");
+  });
+
+  it("vs-expand-v-n-default-repeated" + 'R5-cached', async () => {
+    await runTest({"suite":"version","test":"vs-expand-v-n-default-repeated"}, "5.0");
+  });
+
+  it("coding-vnn-vsnn-default-repeated" + 'R5-cached', async () => {
+    await runTest({"suite":"version","test":"coding-vnn-vsnn-default-repeated"}, "5.0");
+  });
+
+  it("vs-expand-v-n-default-multiple" + 'R5-cached', async () => {
+    await runTest({"suite":"version","test":"vs-expand-v-n-default-multiple"}, "5.0");
+  });
+
+  it("coding-vnn-vsnn-default-multiple" + 'R5-cached', async () => {
+    await runTest({"suite":"version","test":"coding-vnn-vsnn-default-multiple"}, "5.0");
+  });
+
+  it("vs-expand-v-n-force-repeated" + 'R5-cached', async () => {
+    await runTest({"suite":"version","test":"vs-expand-v-n-force-repeated"}, "5.0");
+  });
+
+  it("coding-vnn-vsnn-force-repeated" + 'R5-cached', async () => {
+    await runTest({"suite":"version","test":"coding-vnn-vsnn-force-repeated"}, "5.0");
+  });
+
+  it("vs-expand-v-n-force-multiple" + 'R5-cached', async () => {
+    await runTest({"suite":"version","test":"vs-expand-v-n-force-multiple"}, "5.0");
+  });
+
+  it("coding-vnn-vsnn-force-multiple" + 'R5-cached', async () => {
+    await runTest({"suite":"version","test":"coding-vnn-vsnn-force-multiple"}, "5.0");
   });
 
 });
