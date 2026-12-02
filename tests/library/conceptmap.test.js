@@ -3,7 +3,16 @@
  * These tests can be run with Jest, Mocha, or any similar testing framework
  */
 
-import {ConceptMap} from "../../tx/library/conceptmap";
+const {ConceptMap: LibraryConceptMap} = require("../../tx/library/conceptmap");
+
+// A ConceptMap converts the object it is given to R5 in place (for speed, as the server loads
+// them), so the tests give it a copy: otherwise one test's conversion changes the fixture the
+// next test uses (the R3 fixture's source and sourceVersion, say)
+class ConceptMap extends LibraryConceptMap {
+  constructor(jsonObj, ...rest) {
+    super(jsonObj && typeof jsonObj === 'object' ? structuredClone(jsonObj) : jsonObj, ...rest);
+  }
+}
 
 describe('ConceptMap', () => {
   // Test data
@@ -173,10 +182,11 @@ describe('ConceptMap', () => {
       expect(() => new ConceptMap(invalid)).toThrow('Invalid ConceptMap: url is required');
     });
 
-    test('should throw error for missing name', () => {
-      const invalid = { ...validConceptMap };
-      delete invalid.name;
-      expect(() => new ConceptMap(invalid)).toThrow('Invalid ConceptMap: name is required');
+    // name is checked only when present (as for ValueSet)
+    test('should accept a ConceptMap without a name', () => {
+      const partial = structuredClone(validConceptMap);
+      delete partial.name;
+      expect(() => new ConceptMap(partial)).not.toThrow();
     });
 
     test('should throw error for invalid group structure', () => {
@@ -192,15 +202,17 @@ describe('ConceptMap', () => {
       expect(() => new ConceptMap(invalid)).toThrow('Invalid ConceptMap: group[0].element must be an array');
     });
 
-    test('should throw error for missing element code', () => {
-      const invalid = {
-        ...validConceptMap,
+    // an R5 element may have no code (ConceptMap.group.element.code is 0..1: an element can
+    // map a value set instead)
+    test('should accept an element without a code', () => {
+      const partial = {
+        ...structuredClone(validConceptMap),
         group: [{
           source: "test",
           element: [{ display: "No Code" }]
         }]
       };
-      expect(() => new ConceptMap(invalid)).toThrow('Invalid ConceptMap: group[0].element[0].code is required');
+      expect(() => new ConceptMap(partial)).not.toThrow();
     });
   });
 

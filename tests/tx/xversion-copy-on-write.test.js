@@ -137,12 +137,13 @@ describe('valueSetFromR5', () => {
     expect(r4.expansion.contains[1].designation[0].extension[0].url).toBe(VS_ADDITIONAL_USE_EXT);
   });
 
-  test('R3: operators R3 does not have also go into the extension', () => {
+  test('R3: operators R3 does not have go into the extension; generalizes, which it has, stays', () => {
+    // STU3's filter-operator has the same nine operators as R4's, generalizes and exists included
     const vs = valueSet();
-    vs.compose.include[0].filter.push({ property: 'concept', op: 'generalizes', value: 'a' }, { property: 'concept', op: 'is-a', value: 'a' });
+    vs.compose.include[0].filter.push({ property: 'concept', op: 'generalizes', value: 'a' }, { property: 'concept', op: 'descendent-leaf', value: 'a' }, { property: 'concept', op: 'is-a', value: 'a' });
     const r3 = valueSetFromR5(deepFreeze(vs), '3.0.2');
-    expect(r3.compose.include[0].filter.map(f => f.op ?? f._op.extension[0].valueCode)).toEqual(['child-of', 'generalizes', 'is-a']);
-    expect(r3.compose.include[0].filter.map(f => f.op === undefined)).toEqual([true, true, false]);
+    expect(r3.compose.include[0].filter.map(f => f.op ?? f._op.extension[0].valueCode)).toEqual(['child-of', 'generalizes', 'descendent-leaf', 'is-a']);
+    expect(r3.compose.include[0].filter.map(f => f.op === undefined)).toEqual([true, false, true, false]);
   });
 
   test('what has nothing to convert is shared with the original', () => {

@@ -3,7 +3,7 @@
  * These tests can be run with Jest, Mocha, or any similar testing framework
  */
 
-import {NamingSystem} from "../../tx/library/namingsystem";
+const {NamingSystem} = require("../../tx/library/namingsystem");
 
 describe('NamingSystem', () => {
   // Test data
@@ -299,8 +299,7 @@ describe('NamingSystem', () => {
     });
 
     test('should throw error for unsupported version', () => {
-      expect(() => new NamingSystem(validNamingSystem, 'R6')).toThrow('Unsupported FHIR version: R6');
-
+      // (R6 is a version it reads now; the versions it writes are R3, R4 and R5)
       const ns = new NamingSystem(validNamingSystem, 'R4');
       expect(() => ns.toJSONString('R6')).toThrow('Unsupported target FHIR version: R6');
     });

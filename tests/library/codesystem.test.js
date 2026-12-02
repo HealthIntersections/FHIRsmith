@@ -559,8 +559,8 @@ describe('CodeSystem', () => {
       expect(typeof parsed.identifier).toBe('object');
       expect(parsed.identifier.value).toBe('test-identifier-1'); // First one
 
-      // Only R3-compatible operators should remain
-      expect(parsed.filter[0].operator).not.toContain('generalizes');
+      // R3-compatible operators remain: generalizes is one (STU3's filter-operator has it)
+      expect(parsed.filter[0].operator).toContain('generalizes');
       expect(parsed.filter[0].operator).toContain('=');
       expect(parsed.filter[0].operator).toContain('is-a');
     });
@@ -939,7 +939,7 @@ describe('CodeSystem', () => {
 
       expect(xmlOutput).toContain('<CodeSystem xmlns="http://hl7.org/fhir">');
       expect(xmlOutput).not.toContain('versionAlgorithmString');
-      expect(xmlOutput).not.toContain('<operator value="generalizes"/>');
+      expect(xmlOutput).toContain('<operator value="generalizes"/>'); // an STU3 operator too
 
       // Should have only one identifier element in R3
       const identifierMatches = xmlOutput.match(/<identifier>/g);

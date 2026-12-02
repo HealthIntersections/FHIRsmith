@@ -3,7 +3,7 @@
  * These tests can be run with Jest, Mocha, or any similar testing framework
  */
 
-import ValueSet from "../../tx/library/valueset";
+const ValueSet = require("../../tx/library/valueset");
 
 describe('ValueSet', () => {
   // Test data
@@ -145,22 +145,20 @@ describe('ValueSet', () => {
       expect(() => new ValueSet(invalid)).toThrow('Invalid ValueSet: resourceType must be "ValueSet"');
     });
 
-    test('should throw error for missing url', () => {
-      const invalid = { ...validValueSet };
-      delete invalid.url;
-      expect(() => new ValueSet(invalid)).toThrow('Invalid ValueSet: url is required');
+    // url, name and status are checked only when present: a value set sent inline to an
+    // operation (tx-resource, or the one being expanded) needn't have them
+    test('should accept a ValueSet without url, name or status', () => {
+      for (const missing of ['url', 'name', 'status']) {
+        const partial = structuredClone(validValueSet);
+        delete partial[missing];
+        expect(() => new ValueSet(partial)).not.toThrow();
+      }
     });
 
-    test('should throw error for missing name', () => {
-      const invalid = { ...validValueSet };
-      delete invalid.name;
-      expect(() => new ValueSet(invalid)).toThrow('Invalid ValueSet: name is required');
-    });
-
-    test('should throw error for missing status', () => {
-      const invalid = { ...validValueSet };
-      delete invalid.status;
-      expect(() => new ValueSet(invalid)).toThrow('Invalid ValueSet: status is required');
+    test('should throw error for a url, name or status of the wrong type', () => {
+      expect(() => new ValueSet({ ...structuredClone(validValueSet), url: 1 })).toThrow('Invalid ValueSet: url must be a string');
+      expect(() => new ValueSet({ ...structuredClone(validValueSet), name: 1 })).toThrow('Invalid ValueSet: name must be a string');
+      expect(() => new ValueSet({ ...structuredClone(validValueSet), status: 'final' })).toThrow('Invalid ValueSet: status must be one of');
     });
 
     test('should throw error for invalid status', () => {
@@ -279,8 +277,8 @@ describe('ValueSet', () => {
       // R5-specific elements should be removed
       expect(parsed.versionAlgorithmString).toBeUndefined();
 
-      // R5-only filter operators should be removed
-      expect(parsed.compose.include[0].filter).toHaveLength(0); // generalizes removed
+      // generalizes is an R4 operator: it stays
+      expect(parsed.compose.include[0].filter).toEqual([{ property: 'concept', op: 'generalizes', value: 'parent-concept' }]);
     });
 
     test('should convert R5 to R3 format on output', () => {
@@ -291,8 +289,8 @@ describe('ValueSet', () => {
       // R5-specific elements should be removed
       expect(parsed.versionAlgorithmString).toBeUndefined();
 
-      // Only R3-compatible filter operators should remain
-      expect(parsed.compose.include[0].filter).toHaveLength(0); // generalizes removed
+      // generalizes is in STU3's filter-operator too: it stays, not moved to the filter.op extension
+      expect(parsed.compose.include[0].filter).toEqual([{ property: 'concept', op: 'generalizes', value: 'parent-concept' }]);
     });
 
     test('should handle ValueSet with mixed filter operators', () => {
@@ -317,6 +315,11 @@ describe('ValueSet', () => {
                   property: "concept",
                   op: "is-a",
                   value: "child"
+                },
+                {
+                  property: "concept",
+                  op: "child-of",
+                  value: "parent"
                 }
               ]
             }
@@ -331,15 +334,11 @@ describe('ValueSet', () => {
       const r4Parsed = JSON.parse(r4Output);
       const r3Parsed = JSON.parse(r3Output);
 
-      // R4 should remove generalizes but keep = and is-a
-      expect(r4Parsed.compose.include[0].filter).toHaveLength(2);
-      expect(r4Parsed.compose.include[0].filter.some(f => f.op === '=')).toBe(true);
-      expect(r4Parsed.compose.include[0].filter.some(f => f.op === 'is-a')).toBe(true);
-
-      // R3 should keep only R3-compatible operators
-      expect(r3Parsed.compose.include[0].filter).toHaveLength(2);
-      expect(r3Parsed.compose.include[0].filter.some(f => f.op === '=')).toBe(true);
-      expect(r3Parsed.compose.include[0].filter.some(f => f.op === 'is-a')).toBe(true);
+      // child-of is R5's: in R4 and R3 its operator goes to the filter.op extension. The rest
+      // (generalizes included) are R4's and STU3's operators, and stay
+      const ops = (filters) => filters.map(f => f.op || f._op.extension[0].valueCode + ' (extension)');
+      expect(ops(r4Parsed.compose.include[0].filter)).toEqual(['=', 'generalizes', 'is-a', 'child-of (extension)']);
+      expect(ops(r3Parsed.compose.include[0].filter)).toEqual(['=', 'generalizes', 'is-a', 'child-of (extension)']);
     });
 
     test('should include FHIR version in getInfo', () => {
