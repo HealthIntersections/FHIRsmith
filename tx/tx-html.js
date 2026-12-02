@@ -177,83 +177,29 @@ function setSyndicationFeed(enabled) {
 }
 
 /**
- * Highlight a YAML document for display.
+ * JSON, XML or YAML source on a page, as a <pre><code class="language-..."> block: the browser
+ * highlights it (static/assets/js/prism.js), and without JavaScript it is the same text, plain.
  *
- * Deliberately line-oriented and modest: this is the operator's own source file, not a
- * general YAML parser, and it has to survive anything a hand-edited file contains without
- * ever emitting the file's bytes unescaped. Each line is split into its parts FIRST and
- * every part is escaped before any markup goes near it, so no amount of angle brackets or
- * ampersands in a value can break out.
+ * @param {string} language 'json', 'markup' (Prism's name for XML) or 'yaml'
+ * @param {string} text the source, unescaped
  */
-function highlightYaml(source) {
-  const lines = String(source).replace(/\r\n/g, '\n').split('\n');
-  const out = lines.map(line => {
-    if (line.trim() === '') {
-      return '';
-    }
-    // a whole-line comment
-    const wholeComment = /^(\s*)(#.*)$/.exec(line);
-    if (wholeComment) {
-      return escape(wholeComment[1]) + '<span class="y-c">' + escape(wholeComment[2]) + '</span>';
-    }
-    // split off a trailing comment, but only one introduced by whitespace-then-#, so a
-    // '#' inside a value (a FHIR fragment URL, say) stays part of the value
-    let body = line;
-    let comment = '';
-    const trailing = /^(.*?)(\s+#.*)$/.exec(line);
-    if (trailing) {
-      body = trailing[1];
-      comment = '<span class="y-c">' + escape(trailing[2]) + '</span>';
-    }
-
-    // a mapping key needs whitespace (or end of line) after the colon - without it the
-    // colon is just part of a scalar, which is exactly what a source line like
-    // '- internal:lang' or '- snomed!:sct_intl_20250201.cache' is
-    const m = /^(\s*)(-\s+)?([A-Za-z0-9_.$-]+)(:)(\s+|$)(.*)$/.exec(body);
-    if (m) {
-      return escape(m[1])
-        + (m[2] ? '<span class="y-d">' + escape(m[2]) + '</span>' : '')
-        + '<span class="y-k">' + escape(m[3]) + '</span>'
-        + '<span class="y-p">' + escape(m[4]) + '</span>'
-        + escape(m[5])
-        + (m[6] ? '<span class="y-v">' + escape(m[6]) + '</span>' : '')
-        + comment;
-    }
-    const item = /^(\s*)(-\s+)(.*)$/.exec(body);
-    if (item) {
-      return escape(item[1])
-        + '<span class="y-d">' + escape(item[2]) + '</span>'
-        + '<span class="y-v">' + escape(item[3]) + '</span>'
-        + comment;
-    }
-    return escape(body) + comment;
-  });
-  return out.join('\n');
+function codeBlock(language, text) {
+  return `<pre class="language-${language}"><code class="language-${language}">${escape(text)}</code></pre>`;
 }
-
-const YAML_STYLE = '<style>' +
-  '.yaml-source { background: #f7f7f7; border: 1px solid #ddd; padding: 12px; overflow-x: auto; ' +
-  'font-family: Menlo, Consolas, monospace; font-size: 90%; line-height: 1.45; }' +
-  '.yaml-source .y-k { color: #0b5394; font-weight: bold; }' +
-  '.yaml-source .y-v { color: #444; }' +
-  '.yaml-source .y-p, .yaml-source .y-d { color: #444; }' +
-  '.yaml-source .y-c { color: #444; font-style: italic; }' +
-  '</style>';
 
 /**
  * The page body for the library source: what the file is, where to get the raw bytes, and
  * the file itself.
  */
 function buildLibrarySourcePage(source, filename, endpointPath) {
-  return YAML_STYLE
-    + '<p>This is the library source this server loads its content from - the code system files, '
+  return '<p>This is the library source this server loads its content from - the code system files, '
     + 'the packages, and the terminology sources it makes available. It is shown here as it is on '
     + 'disk.</p>'
     + '<p>The same URL returns the file itself to anything that does not ask for HTML: '
     + '<code>curl -H "Accept: application/yaml" ' + escape(endpointPath) + '/library</code>, or '
     + '<a href="library?_format=yaml">' + escape(endpointPath) + '/library?_format=yaml</a>.</p>'
     + '<p>Source file: <code>' + escape(filename) + '</code></p>'
-    + '<pre class="yaml-source">' + highlightYaml(source) + '</pre>';
+    + codeBlock('yaml', source);
 }
 
 
@@ -866,7 +812,7 @@ class TxHtmlRenderer {
     html += `<button type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleJsonSource('${resourceId}')">`;
     html += 'Show JSON Source</button>';
     html += `<div id="${resourceId}" class="json-content" style="display: none; margin-top: 10px;">`;
-    html += `<pre>${escape(JSON.stringify(json, null, 2))}</pre>`;
+    html += codeBlock('json', JSON.stringify(json, null, 2));
     html += '</div>';
     html += '</div>';
     return html;
@@ -1448,7 +1394,7 @@ class TxHtmlRenderer {
 
       if ((include.filter || []).length > 0) {
         html += '<h3>Filters</h3>';
-        html += `<pre>${escape(JSON.stringify(json.compose, null, 2))}</pre>`;
+        html += codeBlock('json', JSON.stringify(json.compose, null, 2));
       }
     }
 
@@ -2188,7 +2134,7 @@ class TxHtmlRenderer {
     let html = "";
     html += `<div class="json-content" style="margin-top: 10px;">`;
     html += this.cappedNote(json, capped, 'json', 'JSON');
-    html += `<pre>${escape(JSON.stringify(capped.resource, null, 2))}</pre>`;
+    html += codeBlock('json', JSON.stringify(capped.resource, null, 2));
     html += '</div>';
     return html;
   }
@@ -2240,7 +2186,7 @@ class TxHtmlRenderer {
     let html = "";
     html += `<div class="xml-content" style="margin-top: 10px;">`;
     html += this.cappedNote(json, capped, 'xml', 'XML');
-    html += `<pre>${escape(xml)}</pre>`;
+    html += codeBlock('markup', xml);
     html += '</div>';
     return html;
   }
@@ -2277,6 +2223,6 @@ class TxHtmlRenderer {
 
 module.exports = {
   TxHtmlRenderer, capResourceCodes, loadTemplate, acceptsHtml,
-  setPublishLibrarySource, publishesLibrarySource, highlightYaml, buildLibrarySourcePage,
+  setPublishLibrarySource, publishesLibrarySource, buildLibrarySourcePage,
   setSyndicationFeed
 };

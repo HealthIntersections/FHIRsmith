@@ -783,8 +783,14 @@ class Library {
         break;
       }
       case "vsac" : {
+        // vsacCfg.enabled: false - this server doesn't load VSAC, though its library names it
+        // (a library shared with servers that do, tx.fhir.org.yml say)
+        if (this.vsacCfg && this.vsacCfg.enabled === false) {
+          this.log.info(`${"".padStart(6)}${"vsac".padEnd(50)}${"not loaded".padEnd(62)}(modules.tx.vsacCfg.enabled is false)`);
+          break;
+        }
         if (!this.vsacCfg || !this.vsacCfg.apiKey) {
-          throw new Error("Unable to load VSAC provider unless vsacCfg is provided in the configuration");
+          throw new Error("Unable to load VSAC provider unless vsacCfg (with an apiKey) is provided in the configuration - or vsacCfg.enabled is false, so that it isn't loaded");
         }
         let vsac = new VSACValueSetProvider(this.vsacCfg, this.stats);
         // Intentionally not awaited: initialize() might run a full VSAC sync on first load,

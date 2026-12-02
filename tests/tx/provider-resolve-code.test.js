@@ -232,11 +232,24 @@ describe('resolveCodes', () => {
     expect(factory.builds).toBe(0);
   });
 
-  test('a code system that cannot link a code is not built or asked', async () => {
-    // Like RxNorm or LOINC: not iteratable, and codeLink() is the default, which links nothing.
+  test('a code from a code system with no link of its own links to $lookup, if it is there', async () => {
+    // Like UCUM or CPT: not iteratable, and codeLink() is the default, which links nothing.
+    // The code is still checked: a link to a code that doesn't exist is worse than none.
+    const factory = fakeFactory({ iteratable: false });
+    const provider = providerWith({ [SYSTEM + '|2']: factory });
+    const results = await provider.resolveCodes(newContext(), SYSTEM, '2', ['AL', 'XX']);
+    expect(results).toEqual([
+      { link: '/tx/r4/CodeSystem/$lookup?system=http%3A%2F%2Fexample.org%2Fstates&version=2&code=AL', description: 'Alabama' },
+      null
+    ]);
+  });
+
+  test('a code system whose locate() calls another server is not built or asked', async () => {
+    // Like HGVS: checking a code is a call to a web service, one per code on the page.
     const factory = Object.assign(Object.create(CodeSystemFactoryProvider.prototype), {
       builds: 0,
-      id: () => 'db',
+      id: () => 'remote',
+      locateCallsOut: () => true,
       async build() { factory.builds++; throw new Error('should not be built'); },
     });
     const provider = providerWith({ [SYSTEM]: factory });

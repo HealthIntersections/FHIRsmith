@@ -317,6 +317,13 @@ class HGVSServicesFactory extends CodeSystemFactoryProvider {
   id() {
     return "hgvs";
   }
+
+  /**
+   * Validating an HGVS code is a call to the variant validator web service
+   */
+  locateCallsOut() {
+    return true;
+  }
 }
 
 module.exports = {

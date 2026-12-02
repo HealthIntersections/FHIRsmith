@@ -56,6 +56,45 @@ const RXNORM_LOAD_INDEXES = [
 ];
 
 // Filter holder for query building and iteration
+/**
+ * How many codes an RxNorm (or NCI) code system remembers locating, found or not. A page that
+ * shows a value set's codes checks each one (Provider.resolveCodes), and an RxNorm value set
+ * can list thousands, many of them not current - each of those two queries, one into the
+ * archive. The same value sets are viewed again and again, so the answers are kept: a loaded
+ * release does not change, so they never go stale, and they go when the factory does.
+ * Each entry is a concept with its displays, a few hundred bytes.
+ */
+const LOCATED_CACHE_SIZE = 20000;
+
+/**
+ * The codes a code system has located, least recently used first: Map keeps insertion order,
+ * and a hit is moved to the end. null is a code that isn't there.
+ */
+class LocatedCache {
+  constructor(size) {
+    this.size = size;
+    this.map = new Map();
+  }
+
+  /** the concept, null if the code isn't there, or undefined if not known */
+  get(code) {
+    const value = this.map.get(code);
+    if (value !== undefined) {
+      this.map.delete(code);
+      this.map.set(code, value);
+    }
+    return value;
+  }
+
+  set(code, concept) {
+    this.map.delete(code);
+    this.map.set(code, concept);
+    if (this.map.size > this.size) {
+      this.map.delete(this.map.keys().next().value);
+    }
+  }
+}
+
 class RxNormFilterHolder {
   constructor() {
     this.sql = '';
@@ -120,6 +159,7 @@ class RxNormServices extends BaseCSServices {
     this.reltypes = sharedData.reltypes;
     this.totalCodeCount = sharedData.totalCodeCount;
     this.textIndex = !!sharedData.textIndex;
+    this.located = sharedData.located || null;
   }
 
   close() {
@@ -278,6 +318,20 @@ class RxNormServices extends BaseCSServices {
     assert(!code || typeof code === 'string', 'code must be string');
     if (!code) return { context: null, message: 'Empty code' };
 
+    // Concepts in the cache are shared between requests: what is filled in on one later
+    // (its SUPPRESS, by #isObsolete) is the same whoever fills it in
+    const known = this.located ? this.located.get(code) : undefined;
+    if (known !== undefined) {
+      return { context: known, message: known ? null : undefined };
+    }
+    const result = await this.#locateInDb(code);
+    if (this.located) {
+      this.located.set(code, result.context);
+    }
+    return result;
+  }
+
+  #locateInDb(code) {
     return new Promise((resolve, reject) => {
       let sql = `SELECT STR, TTY, SUPPRESS FROM rxnconso WHERE ${this.getCodeField()} = ? AND SAB = ?`;
 
@@ -919,7 +973,8 @@ class RxNormTypeServicesFactory extends CodeSystemFactoryProvider {
         rels: [],
         reltypes: [],
         totalCodeCount: 0,
-        textIndex: false
+        textIndex: false,
+        located: new LocatedCache(LOCATED_CACHE_SIZE)
       };
 
       // the text index (rxnorm-text-index.js), or a database made before it, searched in RXNSTEMS
@@ -1094,5 +1149,6 @@ module.exports = {
   RxNormServices,
   RxNormServicesFactory,
   NCIServicesFactory,
-  RxNormConcept
+  RxNormConcept,
+  LocatedCache
 };
