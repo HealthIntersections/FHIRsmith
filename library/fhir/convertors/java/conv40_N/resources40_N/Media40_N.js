@@ -14,8 +14,9 @@ const Reference40_N = require('../datatypes40_N/special40_N/Reference40_N');
 
 const STATUS_EXTENSION_URL = CrossVersionElements40_N.url("Media", "4.0", "status");
 const R4_ONLY = ["partOf", "view", "reasonCode", "deviceName", "device", "note"];
-const LISTS = ["category", "modality", "context", "author", "bodyStructure", "content"];
-const DR_ONLY = ["version", "docStatus", "type", "event", "related", "facilityType", "practiceSetting", "attester", "custodian", "relatesTo", "description", "securityLabel"];
+const LISTS = ["category", "modality", "context", "author", "content"];
+const DR_ONLY = ["version", "docStatus", "type", "event", "facilityType", "practiceSetting", "attester", "custodian", "relatesTo", "description", "securityLabel"];
+const V6 = ["bodyStructure", "related"];
 const MEDIA_SIZE = ["height", "width", "frames", "duration"];
 
 function isMedia(src) {
@@ -27,7 +28,7 @@ function convertMedia$1(src) {
     return null;
   }
   let tgt = $J.create('r6', 'DocumentReference');
-  $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("DocumentReference", "5.0", DR_ONLY, CrossVersionElements40_N.urls("DocumentReference", "5.0", LISTS, CrossVersionElements40_N.url("DocumentReference", "5.0", "status"), CrossVersionElements40_N.url("DocumentReference", "5.0", "period"), CrossVersionElements40_N.url("DocumentReference", "5.0", "date"))));
+  $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("DocumentReference", "5.0", DR_ONLY, CrossVersionElements40_N.urls("DocumentReference", "5.0", LISTS, CrossVersionElements40_N.urls("DocumentReference", "6.0", V6, CrossVersionElements40_N.url("DocumentReference", "5.0", "status"), CrossVersionElements40_N.url("DocumentReference", "5.0", "period"), CrossVersionElements40_N.url("DocumentReference", "5.0", "date")))));
   CrossVersionElements40_N.r4ElementsToExtensions(src, "Media", tgt.getExtension(), R4_ONLY);
   for (let t of $J.iter(src.getIdentifier())) {
     tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
@@ -87,6 +88,7 @@ function convertMedia$1(src) {
   }
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", LISTS);
   CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", DR_ONLY);
+  CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", V6);
   return tgt;
 }
 
@@ -111,14 +113,14 @@ function convertMedia$2(src) {
     if (!tgt.hasType()) {
       tgt.setType(CodeableConcept40_N.convertCodeableConcept$2(t));
     } else {
-      rest(tgt, "category", t);
+      rest$1(tgt, "category", t);
     }
   }
   for (let t of $J.iter(src.getModalityList())) {
     if (!tgt.hasModality()) {
       tgt.setModality(CodeableConcept40_N.convertCodeableConcept$2(t));
     } else {
-      rest(tgt, "modality", t);
+      rest$1(tgt, "modality", t);
     }
   }
   if (src.hasSubject()) {
@@ -128,7 +130,7 @@ function convertMedia$2(src) {
     if (!tgt.hasEncounter()) {
       tgt.setEncounter(Reference40_N.convertReference$2(t));
     } else {
-      rest(tgt, "context", t);
+      rest$1(tgt, "context", t);
     }
   }
   if (src.hasPeriod()) {
@@ -155,14 +157,14 @@ function convertMedia$2(src) {
     if (!tgt.hasOperator()) {
       tgt.setOperator(Reference40_N.convertReference$2(t));
     } else {
-      rest(tgt, "author", t);
+      rest$1(tgt, "author", t);
     }
   }
   for (let t of $J.iter(src.getBodyStructureList())) {
     if (!tgt.hasBodySite()) {
       tgt.setBodySite(CodeableConcept40_N.convertCodeableReferenceToCodeableConcept(t));
     } else {
-      rest(tgt, "bodyStructure", t);
+      rest$2(tgt, "bodyStructure", t, "6.0");
     }
   }
   for (let t of $J.iter(src.getContentList())) {
@@ -177,11 +179,12 @@ function convertMedia$2(src) {
         }
       }
     } else {
-      rest(tgt, "content", t);
+      rest$1(tgt, "content", t);
     }
   }
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "Media", MEDIA_SIZE);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", DR_ONLY);
+  CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "related");
   return tgt;
 }
 
@@ -202,22 +205,38 @@ function derivedStatus(tgt) {
   return dr.getStatusElement();
 }
 
-function rest(tgt, name, value) {
-  let holder = $J.create('r6', 'DocumentReference');
-  holder.setProperty(name, value);
-  CrossVersionElements40_N.elementsToExtensions(holder, tgt.getExtension(), "5.0", name);
+function rest$1(tgt, name, value) {
+  rest$2(tgt, name, value, "5.0");
 }
 
+function rest$2(tgt, name, value, version) {
+  let holder = $J.create('r6', 'DocumentReference');
+  holder.setProperty(name, value);
+  CrossVersionElements40_N.elementsToExtensions(holder, tgt.getExtension(), version, name);
+}
+
+function rest(...a) {
+  if (a.length === 4 && (a[0] == null || $J.isInstance(a[0], 'r4', 'Media')) && (a[1] == null || typeof a[1] === 'string') && (a[2] == null || $J.isInstance(a[2], 'r6', 'Base')) && (a[3] == null || typeof a[3] === 'string')) {
+    return rest$2(...a);
+  }
+  if (a.length === 3 && (a[0] == null || $J.isInstance(a[0], 'r4', 'Media')) && (a[1] == null || typeof a[1] === 'string') && (a[2] == null || $J.isInstance(a[2], 'r6', 'Base'))) {
+    return rest$1(...a);
+  }
+  throw new $J.IllegalArgumentException('No overload of rest for ' + $J.describeArgs(a));
+}
 Object.assign(module.exports, {
   STATUS_EXTENSION_URL,
   R4_ONLY,
   LISTS,
   DR_ONLY,
+  V6,
   MEDIA_SIZE,
   isMedia,
   convertMedia,
   convertMedia$1,
   convertMedia$2,
   derivedStatus,
-  rest
+  rest,
+  rest$1,
+  rest$2
 });
