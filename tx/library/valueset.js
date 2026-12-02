@@ -129,14 +129,6 @@ class ValueSet extends CanonicalResource {
   }
 
   /**
-   * Gets the FHIR version this ValueSet was loaded from
-   * @returns {string} FHIR version ('R3', 'R4', or 'R5')
-   */
-  getFHIRVersion() {
-    return this.version;
-  }
-
-  /**
    * Validates that this is a proper ValueSet resource
    * @throws {Error} If validation fails
    */
@@ -248,7 +240,13 @@ class ValueSet extends CanonicalResource {
    */
   getCode(system, code, version = null) {
     const key = this._buildCodeKey(system, version, code);
-    return this.codeMap.get(key);
+    const found = this.codeMap.get(key);
+    if (found || version) {
+      return found;
+    }
+    // no version asked for: the code in any version of the system (the map is keyed by the
+    // version each entry has)
+    return this.findContains(system, null, code) || undefined;
   }
 
   /**
@@ -259,8 +257,7 @@ class ValueSet extends CanonicalResource {
    * @returns {boolean} True if the code exists in expansion
    */
   hasCode(system, code, version = null) {
-    const key = this._buildCodeKey(system, version, code);
-    return this.codeMap.has(key);
+    return this.getCode(system, code, version) !== undefined;
   }
 
   /**
@@ -373,7 +370,7 @@ class ValueSet extends CanonicalResource {
       name: this.jsonObj.name,
       title: this.jsonObj.title,
       status: this.jsonObj.status,
-      fhirVersion: this.version,
+      fhirVersion: this.fhirVersion,
       isExpanded: this.isExpanded(),
       expansionTotal: this.getExpansionTotal(),
       codeCount: this.codeMap.size,

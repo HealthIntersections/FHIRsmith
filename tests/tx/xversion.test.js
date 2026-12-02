@@ -81,15 +81,21 @@ describe('xversion — filter op _op extension is a well-formed primitive extens
   });
 
   test('R5 -> R3 include filter (op not R3-compatible)', () => {
-    const vs = { resourceType: 'ValueSet', compose: { include: [{ system: 's', filter: [{ property: 'p', op: 'generalizes', value: 'v' }] }] } };
+    const vs = { resourceType: 'ValueSet', compose: { include: [{ system: 's', filter: [{ property: 'p', op: 'descendent-leaf', value: 'v' }] }] } };
     const out = convertResourceFromR5(vs, '3.0');
-    expectWellFormedOp(out.compose.include[0].filter[0], 'generalizes');
+    expectWellFormedOp(out.compose.include[0].filter[0], 'descendent-leaf');
   });
 
   test('R5 -> R3 exclude filter (op not R3-compatible)', () => {
-    const vs = { resourceType: 'ValueSet', compose: { exclude: [{ system: 's', filter: [{ property: 'p', op: 'generalizes', value: 'v' }] }] } };
+    const vs = { resourceType: 'ValueSet', compose: { exclude: [{ system: 's', filter: [{ property: 'p', op: 'descendent-leaf', value: 'v' }] }] } };
     const out = convertResourceFromR5(vs, '3.0');
-    expectWellFormedOp(out.compose.exclude[0].filter[0], 'generalizes');
+    expectWellFormedOp(out.compose.exclude[0].filter[0], 'descendent-leaf');
+  });
+
+  test('R5 -> R3: generalizes is an STU3 operator, and stays as it is', () => {
+    const vs = { resourceType: 'ValueSet', compose: { include: [{ system: 's', filter: [{ property: 'p', op: 'generalizes', value: 'v' }] }] } };
+    const out = convertResourceFromR5(vs, '3.0');
+    expect(out.compose.include[0].filter[0]).toEqual({ property: 'p', op: 'generalizes', value: 'v' });
   });
 });
 
@@ -203,9 +209,11 @@ describe('xversion — CodeSystem filter operator down-conversion (issue #251 pa
     expect(out.filter || []).toHaveLength(0);
   });
 
-  test('R5 -> R3 keeps only R3-compatible operators (generalizes is R4+, so dropped)', () => {
+  // STU3's filter-operator has the same nine operators as R4's, generalizes included
+  // (https://hl7.org/fhir/STU3/codesystem-filter-operator.html): only R5's are dropped
+  test('R5 -> R3 keeps only R3-compatible operators (generalizes is one; child-of is R5, so dropped)', () => {
     const out = convertResourceFromR5(cs(['is-a', 'regex', 'generalizes', 'child-of']), '3.0');
-    expect(out.filter[0].operator).toEqual(['is-a', 'regex']);
+    expect(out.filter[0].operator).toEqual(['is-a', 'regex', 'generalizes']);
   });
 });
 

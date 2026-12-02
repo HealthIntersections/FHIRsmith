@@ -264,6 +264,7 @@ function isR3CompatibleFilterOperator(operator) {
     'regex',       // Regular expression
     'in',          // In set
     'not-in',      // Not in set
+    'generalizes', // Generalizes (by subsumption): in STU3's filter-operator, as in R4
     'exists',      // Property exists
   ];
   return r3CompatibleOperators.includes(operator);

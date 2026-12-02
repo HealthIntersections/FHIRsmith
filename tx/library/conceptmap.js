@@ -72,7 +72,7 @@ class ConceptMap extends CanonicalResource {
    * @returns {string} FHIR version ('R3', 'R4', or 'R5')
    */
   getFHIRVersion() {
-    return this.version;
+    return this.fhirVersion;
   }
 
   /**
@@ -460,9 +460,9 @@ class ConceptMap extends CanonicalResource {
       name: this.jsonObj.name,
       title: this.jsonObj.title,
       status: this.jsonObj.status,
-      fhirVersion: this.version,
-      sourceScope: this.getSourceScope(),
-      targetScope: this.getTargetScope(),
+      fhirVersion: this.fhirVersion,
+      sourceScope: this.jsonObj.sourceScope,
+      targetScope: this.jsonObj.targetScope,
       groupCount: groups.length,
       sourceSystems: this.getSourceSystems(),
       targetSystems: this.getTargetSystems(),

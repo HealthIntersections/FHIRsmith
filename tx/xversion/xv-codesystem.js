@@ -118,7 +118,7 @@ function codeSystemR5ToR4(r5Obj) {
   if (r5Obj.filter && Array.isArray(r5Obj.filter)) {
     r5Obj.filter = r5Obj.filter.map(filter => {
       if (filter.operator && Array.isArray(filter.operator)) {
-        // Remove R5-only operators like 'generalizes'
+        // Remove R5-only operators (child-of, descendent-leaf)
         filter.operator = filter.operator.filter(op =>
           !isR5OnlyFilterOperator(op)
         );
@@ -210,6 +210,7 @@ function isR3CompatibleFilterOperator(operator) {
     'regex',       // Regular expression
     'in',          // In set
     'not-in',      // Not in set
+    'generalizes', // Generalizes (by subsumption): in STU3's filter-operator, as in R4
     'exists',      // Property exists
   ];
   return r3CompatibleOperators.includes(operator);
