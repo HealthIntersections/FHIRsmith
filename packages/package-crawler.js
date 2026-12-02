@@ -17,10 +17,11 @@ const http = require('http');
 const https = require('https');
 const ipaddr = require('ipaddr.js');
 const {debugLog} = require("../tx/operation-context");
-const {Parser: TarParser} = require('tar');
+const {entries: tarEntries} = require('tar');
 const {integrityOfSync, verifyPackageSignature} = require('./npm-signing');
 const {MAX_UNPACKED_MB} = require('../library/fhir/package-limits');
 const {EntryNames, pathProblem} = require('../library/fhir/package-names');
+const {unzipped} = require('../library/fhir/package-unzip');
 
 const MB = 1024 * 1024;
 
@@ -1237,104 +1238,62 @@ class PackageCrawler {
     const skipped = [];
     const names = new EntryNames();
 
-    await new Promise((resolve, reject) => {
-      let unpacked = 0;
-      let failed = false;
-      const gunzip = zlib.createGunzip();
-      const fail = (e) => {
-        if (!failed) {
-          failed = true;
-          gunzip.destroy();
-          reject(e);
-        }
-      };
-
-      const parser = new TarParser({
-        onReadEntry: (entry) => {
-          // a name with a .. segment, or two files of the same name (see library/fhir/package-names.js)
-          const problem = failed ? null : pathProblem(entry.path) || (entry.type === 'Directory' ? null : names.add(entry.path));
-          if (problem) {
-            fail(new Error(problem));
-          }
-          if (failed || !['File', 'OldFile', 'ContiguousFile'].includes(entry.type)) {
-            entry.resume();
-            return;
-          }
-          const name = entry.path.replace(/^package\//, '');
-          fileNames.push(name);
-          if (fileNames.length > limits.maxFiles) {
-            fail(new Error(`the package has more than ${limits.maxFiles} files (maxFiles)`));
-            entry.resume();
-            return;
-          }
-          const isMeta = META_FILES.has(name);
-          if (!isMeta && !name.endsWith('.json')) {
-            entry.resume();
-            return;
-          }
-          if (entry.size > limits.maxFileBytes) {
-            if (name === 'package.json') {
-              fail(new Error(`package.json is ${Math.round(entry.size / MB)} MB, more than the limit of ${limits.maxFileBytes / MB} MB (maxFileMB)`));
-            } else {
-              skipped.push(name);
-            }
-            entry.resume();
-            return;
-          }
-          const chunks = [];
-          entry.on('data', (chunk) => chunks.push(chunk));
-          entry.on('end', () => {
-            if (failed) {
-              return;
-            }
-            const text = Buffer.concat(chunks).toString('utf8');
-            if (isMeta) {
-              meta[name] = text;
-            }
-            if (name.endsWith('.json') && name !== 'package.json' && name !== '.index.json') {
-              try {
-                const json = JSON.parse(text);
-                if (json.url && json.resourceType) {
-                  resourceUrls.push(json.url);
-                }
-              } catch (e) {
-                // not a resource
-              }
-            }
-          });
-        }
-      });
-      parser.on('warn', (code, message) => {
-        if (code === 'TAR_BAD_ARCHIVE') {
-          fail(new Error(`not a tar file once unzipped (${message})`));
-        }
-      });
-      parser.on('error', fail);
-      parser.on('end', () => {
-        if (!failed) {
-          resolve();
-        }
-      });
-
-      gunzip.on('data', (chunk) => {
-        if (failed) {
-          return;
-        }
-        unpacked += chunk.length;
-        if (unpacked > limits.maxUnpackedBytes) {
-          fail(new Error(`the package unzips to more than the limit of ${limits.maxUnpackedBytes / MB} MB (maxUnpackedMB)`));
-          return;
-        }
-        parser.write(chunk);
-      });
-      gunzip.on('end', () => {
-        if (!failed) {
-          parser.end();
-        }
-      });
-      gunzip.on('error', (e) => fail(new Error(`could not unzip the package: ${e.message}`)));
-      gunzip.end(packageBuffer);
+    const input = unzipped(packageBuffer, {
+      maxBytes: limits.maxUnpackedBytes,
+      tooBig: () => new Error(`the package unzips to more than the limit of ${limits.maxUnpackedBytes / MB} MB (maxUnpackedMB)`),
+      unzipError: (e) => new Error(`could not unzip the package: ${e.message}`)
     });
+    // not strict, as before: nothing is written, so what extract() refuses (an absolute path, say)
+    // does no harm here; but data that isn't a tar at all is refused
+    let notTar = null;
+    const onwarn = (code, message) => {
+      if (code === 'TAR_BAD_ARCHIVE' && !notTar) {
+        notTar = new Error(`not a tar file once unzipped (${message})`);
+      }
+    };
+    for await (const entry of tarEntries(input, { maxDecompressionRatio: 1, onwarn })) {
+      // a name with a .. segment, or two files of the same name (see library/fhir/package-names.js)
+      const problem = pathProblem(entry.path) || (entry.type === 'Directory' ? null : names.add(entry.path));
+      if (problem) {
+        throw new Error(problem);
+      }
+      if (!['File', 'OldFile', 'ContiguousFile'].includes(entry.type)) {
+        continue;
+      }
+      const name = entry.path.replace(/^package\//, '');
+      fileNames.push(name);
+      if (fileNames.length > limits.maxFiles) {
+        throw new Error(`the package has more than ${limits.maxFiles} files (maxFiles)`);
+      }
+      const isMeta = META_FILES.has(name);
+      if (!isMeta && !name.endsWith('.json')) {
+        continue;
+      }
+      if (entry.size > limits.maxFileBytes) {
+        if (name === 'package.json') {
+          throw new Error(`package.json is ${Math.round(entry.size / MB)} MB, more than the limit of ${limits.maxFileBytes / MB} MB (maxFileMB)`);
+        }
+        skipped.push(name);
+        continue;
+      }
+      const text = await entry.text();
+      if (isMeta) {
+        meta[name] = text;
+      }
+      if (name.endsWith('.json') && name !== 'package.json' && name !== '.index.json') {
+        try {
+          const json = JSON.parse(text);
+          if (json.url && json.resourceType) {
+            resourceUrls.push(json.url);
+          }
+        } catch (e) {
+          // not a resource
+        }
+      }
+    }
+    if (notTar) {
+      throw notTar;
+    }
 
     return { meta, fileNames, resourceUrls, skipped };
   }

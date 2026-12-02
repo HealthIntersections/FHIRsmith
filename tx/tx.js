@@ -33,7 +33,7 @@ const { duplicatesOutcomeAsync } = require('../library/fhir/json-duplicates');
 const { CodeSystemXML } = require('./xml/codesystem-xml');
 const { FhirXmlBase } = require('./xml/xml-base');
 const { XmlFragmentCache } = require('./xml/xml-fragment-cache');
-const { resourceToJson } = require('./json-serialise');
+const { resourceToJsonParts } = require('./json-serialise');
 const { SupplementTextIndex } = require('./library/supplement-text-index');
 const memoryGuard = require('../library/monitor/memory-guard');
 const { prepareTextIndexes, registerCaches, buildCachesPage, buildCacheListPage } = require('./tx-caches');
@@ -365,9 +365,20 @@ class TXModule {
     const oo = buildOperationOutcome('error', 'too-costly', message);
     oo.issue[0].extension = [{ url: 'http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id', valueString: 'UPLOAD_NEEDS_CACHE' }];
     this.log.info(`${req.method} ${req.originalUrl}: 413, ${params[0]} MB with no cache-id ("${String(req.get('User-Agent') || '').substring(0, 100)}")`);
-    // (the body isn't read: the connection is closed after the answer, so it isn't left to read either)
-    res.set('Connection', 'close');
-    res.status(413).type('application/fhir+json').send(JSON.stringify(oo));
+    // The body is read and thrown away (not parsed), and the answer goes once it has all come.
+    // Answering first and closing the connection with body still coming in resets it, and the
+    // client - or the cluster launcher, still sending the body on - loses the answer: behind the
+    // launcher that was a 502 "did not answer (EPIPE)" instead of this 413, most of the time
+    // (#461). body-parser does the same for a body over server.maxBodyMB; nginx caps how much
+    // can come
+    const answer = () => res.status(413).type('application/fhir+json').send(JSON.stringify(oo));
+    if (req.complete) {
+      answer();
+    } else {
+      req.on('end', answer);
+      req.on('error', () => {}); // a client that goes away mid-body: nothing to answer
+      req.resume();
+    }
     return true;
   }
 
@@ -950,13 +961,29 @@ class TXModule {
               result = originalJson(data);
             }
           } else {
-            // the JSON of large arrays comes from the XML cache, when it's there (tx/json-serialise.js)
-            const jsonStr = resourceToJson(data, FhirXmlBase.fragmentCache);
+            // the JSON of large arrays comes from the XML cache, when it's there; a Bundle is made
+            // an entry at a time, letting other requests run between (tx/json-serialise.js)
+            let parts;
+            try {
+              parts = await resourceToJsonParts(data, FhirXmlBase.fragmentCache, undefined, () => !opContext.clientGone);
+            } catch (err) {
+              if (err.abandoned) {
+                return abandon();
+              }
+              throw err;
+            }
             res.setHeader('Content-Type', jsonFmt);
-            this.checkProperJson(jsonStr);
-            responseSize = Buffer.byteLength(jsonStr, 'utf8');
-            // send the string built above: res.json(data) would serialise the resource again
-            result = res.send(jsonStr);
+            if (parts.length === 1) {
+              this.checkProperJson(parts[0]);
+              responseSize = Buffer.byteLength(parts[0], 'utf8');
+              // send the string built above: res.json(data) would serialise the resource again
+              result = res.send(parts[0]);
+            } else {
+              // written in its parts, never joined (nor hashed for an ETag, as res.send would)
+              serialisedAt = Date.now();
+              responseSize = await FhirXmlBase.writeXmlParts(res, parts);
+              result = res;
+            }
           }
 
           // Log the request with request ID

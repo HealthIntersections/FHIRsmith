@@ -667,7 +667,6 @@ function convertExtensionToR4OtherElement(src) {
         break;
     }
   }
-  CrossVersionElements40_N.newElementsToR4(src, tgt, tgt.getExtension());
   return tgt;
 }
 

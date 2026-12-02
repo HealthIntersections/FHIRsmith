@@ -93,7 +93,7 @@ Add the `tx` section to your `config.json`:
 | `slowRequestSeconds`            | number  | No       | A request that takes at least this long (seconds) gets a second log line, a warning, saying what it asked: the method and url, the `Accept-Language`, and the body's parameters (a Coding as `system\|version#code 'display'`, a resource as its type, url and size, and a value set its include and exclude filters, an ECL constraint say), up to 4000 characters - enough to repeat it. Default: 30. 0: no such line |
 | `ecosystem`                     | object  | No       | Answering for code systems that aren't held here by asking other servers in the terminology ecosystem - see [Ecosystem Resolution](#ecosystem-resolution) below. Default: not used |
 | `endpoints`                     | array   | Yes      | List of endpoint configurations (at least one required)                                                 |
-| `vsacCfg`                       | object  | No       | Settings for the VSAC value set provider; required if the library loads VSAC (see below)              |
+| `vsacCfg`                       | object  | No       | Settings for the VSAC value set provider; required if the library loads VSAC, unless `enabled` is false (see below) |
 
 ### Ecosystem Resolution
 
@@ -164,7 +164,8 @@ they are asked for; only the recently used ones are kept parsed in memory.
 
 | Option                 | Type    | Required | Description                                                                                       |
 |------------------------|---------|----------|---------------------------------------------------------------------------------------------------|
-| `apiKey`               | string  | Yes      | UMLS API key for VSAC                                                                             |
+| `enabled`              | boolean | No       | false: VSAC isn't loaded, even though the library names it (a library shared with servers that do load it), and nothing else here is needed. Default: true |
+| `apiKey`               | string  | Yes, unless `enabled` is false | UMLS API key for VSAC                                                        |
 | `baseUrl`              | string  | No       | VSAC FHIR server. Default: `https://cts.nlm.nih.gov/fhir`                                         |
 | `refreshIntervalHours` | number  | No       | Hours between syncs. A failed sync is retried after 1, 5, then every 30 minutes. Default: 24      |
 | `timeoutMs`            | integer | No       | Timeout for requests to VSAC, in milliseconds. Default: 120000                                    |

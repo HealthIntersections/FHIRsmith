@@ -5,10 +5,38 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.13] - 2026-mm-dd
+
+### Security
+
+- Packages are read with tar 8 (was 7, which has 16 high advisories, most of them ways for an archive's links to get out of the folder it is extracted into): the package manager (the tx module's packages) and the packages crawler, which read packages from elsewhere. A package is unzipped against the unpacked size limit as before, and a second layer of compression inside one is now refused
+
+### Added
+
+- tx: `vsacCfg.enabled: false` - a server whose library names VSAC (`internal:vsac`) doesn't load it, and needs no API key: a library such as tx.fhir.org.yml can be used by a server without a VSAC account. Before, the server wouldn't start
+
+### Changed
+
+- 
+
+### Fixed
+
+- tx: a request with no client side cache over uncachedMaxBodyMB, behind the cluster launcher, mostly got a 502 "the tx process did not answer (EPIPE)", not the 413 too-costly: the process answered and closed the connection with the body still coming. It now takes the rest of the body (without parsing it) and then answers (#461)
+- tx: a JSON Bundle (a search page, say) was made in one go: a search for CodeSystems, 200 a page, with no _summary or _elements, made a page of 89 MB and held the server for 3 seconds (tx.fhir.org). A Bundle is now made an entry at a time, letting other requests run between, and written out in its parts (with no ETag: it isn't hashed)
+
+### Removed
+
+-
+
+### Tx Conformance Statement
+
+(paste)
+
 ## [1.0.12] - 2026-12-01
 
 ### Added
 
+- tx: new providers for Snomed CT, LOINC, and RxNorm
 - tx: a client with a cache (cache-id) that sends a `tx-resource` the cache already has (the same type, url and version), when the copy held has more than `cacheResendMaxConcepts` concepts (default 20000; 0 = no limit), is refused: 422 too-costly, message id `CACHE_RESOURCE_RESENT`, and the cache is kept. A client that keeps track of what it has sent (fhir-core does) never needs to; one that doesn't was sending the same 12-40 MB with request after request. With `cacheResendPrimary` (default false), the operation's own `valueSet` or `codeSystem` is checked too: fhir-core before 7.0.9 sends the value set of an `$expand` every time; from 7.0.9 it names it by url once the cache has it
 - tx: a POST or PUT to a tx endpoint with no client side cache (no `X-Cache-Id` header) may send a body of at most `uncachedMaxBodyMB` (default 10; 0 = no limit): a bigger one is refused, 413 too-costly (message id `UPLOAD_NEEDS_CACHE`), by its Content-Length before it is read, or once read and before it is parsed when it came without one. `$cache-control` isn't limited. On tx.fhir.org, old clients with no cache were sending the same 12 MB value set every two seconds
 - ext-tracker: each package id's submissions are counted from now on (a new `submissions` table: the count, since when, and the last one), kept when a new submission replaces the package's data; the package list and each package's page show it

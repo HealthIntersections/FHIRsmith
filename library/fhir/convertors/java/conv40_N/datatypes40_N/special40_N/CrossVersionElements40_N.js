@@ -79,6 +79,8 @@ function addR4Extension(extensions, url$, v) {
     let code = $J.prim('r4', 'code', v.primitiveValue());
     $J.context('40_N').getVersionConvertor_40_N().copyElement(v, code);
     $J.m(extensions, "add", $J.construct('r4', 'Extension', null, url$, code));
+  } else if ($J.isInstance(v, 'r6', 'Resource')) {
+    throw new $J.FHIRException((("Unable to carry a resource (" + v.fhirType()) + ") in the R4 extension ") + url$);
   } else if (CrossVersionDatatype40_N.isR4Type(v)) {
     $J.m(extensions, "add", $J.construct('r4', 'Extension', null, url$, $J.context('40_N').getVersionConvertor_40_N().convertType(v)));
   } else if (v.isPrimitive()) {

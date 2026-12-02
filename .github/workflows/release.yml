@@ -86,6 +86,14 @@ jobs:
       - name: Drop CI builds restored from the cache
         run: rm -rf data/terminology-cache/*#current* ~/.fhir/packages/*#current*
 
+      # as in ci.yml: the conversion round trip cases (about 10,000 files) come from a sparse clone of
+      # fhir-test-cases, not one by one from raw.githubusercontent.com
+      - name: Get the fhir-test-cases conversion cases
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/FHIR/fhir-test-cases.git "$RUNNER_TEMP/fhir-test-cases"
+          git -C "$RUNNER_TEMP/fhir-test-cases" sparse-checkout set conversion/roundtrip40_N
+          echo "FHIR_TEST_CASES=$RUNNER_TEMP/fhir-test-cases" >> "$GITHUB_ENV"
+
       - name: Run tests
         run: npm run test:ci
         timeout-minutes: 45

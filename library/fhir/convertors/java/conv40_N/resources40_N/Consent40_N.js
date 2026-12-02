@@ -42,8 +42,9 @@ function convertConsent$1(src) {
     return null;
   }
   let tgt = $J.create('r6', 'Consent');
-  $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("Consent", "5.0", ["period", "sourceAttachment", "sourceReference", "provision", "grantor", "controller", "policyBasis", "policyText", "regulatoryBasis"], CrossVersionElements40_N.urls("Consent", "6.0", [], DATETIME_EXTENSION_URL)));
-  CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "period", "policyBasis", "policyText", "regulatoryBasis");
+  $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("Consent", "5.0", ["period", "sourceAttachment", "sourceReference", "provision", "grantor", "controller", "policyText", "regulatoryBasis"], CrossVersionElements40_N.urls("Consent", "6.0", ["policyBasis"], DATETIME_EXTENSION_URL)));
+  CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "5.0", "period", "policyText", "regulatoryBasis");
+  CrossVersionElements40_N.extensionsToElements(src.getExtension(), tgt, "6.0", "policyBasis");
   CrossVersionElements40_N.r4ElementsToExtensions(src, "Consent", tgt.getExtension(), "scope", "policy", "policyRule");
   for (let t of $J.iter(src.getIdentifier())) {
     tgt.addIdentifier(Identifier40_N.convertIdentifier$1(t));
@@ -101,7 +102,9 @@ function convertConsent$2(src) {
   }
   let tgt = $J.create('r4', 'Consent');
   $J.context('40_N').getVersionConvertor_40_N().copyDomainResource(src, tgt, CrossVersionElements40_N.urls("Consent", "4.0", ["scope", "policy", "policyRule"], DATETIME_EXTENSION_URL));
-  CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "period", "grantor", "controller", "policyBasis", "policyText", "regulatoryBasis");
+  CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "period", "grantor", "controller");
+  CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "6.0", "policyBasis");
+  CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "policyText", "regulatoryBasis");
   CrossVersionElements40_N.extensionsToR4Elements(src.getExtension(), tgt, "Consent", "scope", "policy", "policyRule");
   for (let t of $J.iter(src.getIdentifierList())) {
     tgt.addIdentifier(Identifier40_N.convertIdentifier$2(t));

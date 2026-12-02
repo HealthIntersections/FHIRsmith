@@ -172,6 +172,15 @@ describe('config-check', () => {
     expect(where(report.errors).sort()).toEqual(['modules.tx.clusterRole', 'modules.tx.vsacCfg.cluster']);
   });
 
+  test('vsacCfg needs an apiKey, unless enabled is false', () => {
+    expect(where(check(txConfig({ vsacCfg: { baseUrl: 'https://cts.nlm.nih.gov/fhir' } })).errors)).toEqual(['modules.tx.vsacCfg.apiKey']);
+    expect(check(txConfig({ vsacCfg: { apiKey: 'k' } })).errors).toEqual([]);
+    expect(check(txConfig({ vsacCfg: { enabled: false } })).errors).toEqual([]);
+    expect(check(txConfig({ vsacCfg: { enabled: true, apiKey: 'k' } })).errors).toEqual([]);
+    expect(where(check(txConfig({ vsacCfg: { enabled: 'false' } })).errors).sort())
+      .toEqual(['modules.tx.vsacCfg.apiKey', 'modules.tx.vsacCfg.enabled']);
+  });
+
   test('the ecosystem block is checked as the tx module checks it', () => {
     const report = check(txConfig({ ecosystem: { use: 'yes', excludedServer: [] } }));
     expect(report.errors[0].message).toBe('use must be true or false, not "yes"');

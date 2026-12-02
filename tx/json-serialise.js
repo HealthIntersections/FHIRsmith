@@ -63,4 +63,70 @@ function arrayJson(array, cache) {
   return text;
 }
 
-module.exports = { resourceToJson };
+/**
+ * resourceToJson, for a Bundle, in parts, letting other work run between its entries: each entry
+ * is serialised on its own (its resource's large arrays from the cache, as resourceToJson does),
+ * so no single step is more than one entry. A search for CodeSystems, 200 a page, made a page of
+ * 89 MB and held the event loop for 3 seconds (tx.fhir.org, 2026-12). The parts, joined, are
+ * what resourceToJson gives. Anything but a Bundle with entries is one part.
+ *
+ * @param {Object} resource
+ * @param {XmlFragmentCache|null} cache
+ * @param {function(): Promise} [pause] - awaited between entries, once they've taken a while
+ * @param {function(): boolean} [wanted] - false when no one is waiting for it any more: stops (err.abandoned)
+ * @returns {Promise<string[]>}
+ */
+async function resourceToJsonParts(resource, cache, pause = defaultPause, wanted = () => true) {
+  if (resource === null || typeof resource !== 'object' || resource.resourceType !== 'Bundle'
+      || !Array.isArray(resource.entry) || resource.entry.length < 2 || typeof resource.toJSON === 'function') {
+    return [resourceToJson(resource, cache)];
+  }
+  const parts = [];
+  let head = '{';
+  let first = true;
+  for (const [key, value] of Object.entries(resource)) {
+    if (key === 'entry') {
+      parts.push(head + (first ? '' : ',') + '"entry":[');
+      head = '';
+      let started = performance.now();
+      for (let i = 0; i < value.length; i++) {
+        const e = value[i];
+        const text = e !== null && typeof e === 'object' && !Array.isArray(e) && cache ? objectJson(e, cache, 0) : JSON.stringify(e);
+        // (an undefined, function or symbol entry is null in an array, as JSON.stringify writes it)
+        parts.push((i > 0 ? ',' : '') + (text === undefined ? 'null' : text));
+        if (performance.now() - started > 20) {
+          await pause();
+          if (!wanted()) {
+            const err = new Error('the client has gone');
+            err.abandoned = true;
+            throw err;
+          }
+          started = performance.now();
+        }
+      }
+      head = ']';
+      first = false;
+      continue;
+    }
+    let text;
+    if (Array.isArray(value)) {
+      text = cache ? arrayJson(value, cache) : JSON.stringify(value);
+    } else if (cache && value !== null && typeof value === 'object') {
+      text = objectJson(value, cache, 1);
+    } else {
+      text = JSON.stringify(value);
+    }
+    if (text !== undefined) {
+      head += (first ? '' : ',') + JSON.stringify(key) + ':' + text;
+      first = false;
+    }
+  }
+  parts.push(head + '}');
+  return parts;
+}
+
+function defaultPause() {
+  return new Promise(resolve => setImmediate(resolve));
+}
+
+module.exports = { resourceToJson, resourceToJsonParts };

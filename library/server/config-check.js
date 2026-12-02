@@ -383,16 +383,7 @@ const MODULES = {
       context: any()
     }), { required: true }),
     ecosystem: custom(checkEcosystem),
-    vsacCfg: obj({
-      apiKey: str({ nonEmpty: true, required: true }),
-      baseUrl: url(),
-      refreshIntervalHours: positive(),
-      timeoutMs: positive(),
-      resync: bool(),
-      resyncPassword: obsolete('is no longer used: the server\'s administrators, logged in, can resync a ValueSet (resync: false turns it off)'),
-      valueSetCacheMB: num({ min: 0 }),
-      cluster: internal() // leader or follower, from the role
-    }),
+    vsacCfg: custom(checkVsacCfg),
     // what the server says about itself (metadata, TerminologyCapabilities)
     baseUrl: str(),
     host: str(),
@@ -751,6 +742,32 @@ function fits(value, spec) {
 
 function kindName(spec) {
   return { obj: 'an object', map: 'an object', arr: 'a list' }[spec.t] || 'something else';
+}
+
+const vsacCfgSpec = obj({
+  enabled: bool(),
+  apiKey: str({ nonEmpty: true }),
+  baseUrl: url(),
+  refreshIntervalHours: positive(),
+  timeoutMs: positive(),
+  resync: bool(),
+  resyncPassword: obsolete('is no longer used: the server\'s administrators, logged in, can resync a ValueSet (resync: false turns it off)'),
+  valueSetCacheMB: num({ min: 0 }),
+  cluster: internal() // leader or follower, from the role
+});
+
+/**
+ * modules.tx.vsacCfg: an apiKey is needed unless enabled is false (then VSAC isn't loaded,
+ * whether or not the library names it, and the rest is ignored)
+ */
+function checkVsacCfg(value, where, report) {
+  if (value === undefined) {
+    return;
+  }
+  check(value, vsacCfgSpec, where, report);
+  if (isObject(value) && value.enabled !== false && (value.apiKey === undefined || value.apiKey === null)) {
+    report.error(`${where}.apiKey`, 'is required (or set enabled: false, so that VSAC isn\'t loaded)');
+  }
 }
 
 function checkEcosystem(value, where, report) {

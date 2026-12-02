@@ -122,7 +122,8 @@ describe('library source published', () => {
       expect(res.status).toBe(200);
       expect(res.headers['content-type']).toContain('text/html');
       expect(res.text).toContain('Library Source');
-      expect(res.text).toContain('yaml-source');
+      // highlighted in the browser (static/assets/js/prism.js)
+      expect(res.text).toContain('<code class="language-yaml">');
     });
 
     test('?_format=html forces it past a non-browser Accept header', async () => {
@@ -156,50 +157,15 @@ describe('library source published', () => {
   });
 });
 
-describe('the YAML highlighter', () => {
-  const { highlightYaml } = require('../../tx/tx-html');
+describe('the library source page', () => {
+  const { buildLibrarySourcePage } = require('../../tx/tx-html');
 
-  test('marks up keys, values, list items and comments', () => {
-    const html = highlightYaml('# a comment\nbase:\n  url: https://example.org\nsources:\n  - internal:lang\n');
-    expect(html).toContain('<span class="y-c"># a comment</span>');
-    expect(html).toContain('<span class="y-k">base</span>');
-    expect(html).toContain('<span class="y-v">https://example.org</span>');
-    expect(html).toContain('<span class="y-d">- </span>');
-  });
-
-  test('a trailing comment is separated from its value', () => {
-    const html = highlightYaml('  - snomed!:sct_intl_20250201.cache  # the default edition');
-    expect(html).toContain('<span class="y-c">  # the default edition</span>');
-    expect(html).not.toContain('the default edition</span></span>');
-  });
-
-  test('a colon with no space after it is part of a scalar, not a mapping key', () => {
-    // '- internal:lang' is a plain scalar in YAML; colouring 'internal' as a key would
-    // misrepresent the file to anyone reading the page to learn the syntax
-    const html = highlightYaml('  - internal:lang');
-    expect(html).toContain('<span class="y-v">internal:lang</span>');
-    expect(html).not.toContain('y-k');
-    // where the colon IS followed by space, it is a key
-    expect(highlightYaml('  url: https://example.org')).toContain('<span class="y-k">url</span>');
-  });
-
-  test("a '#' inside a value is not treated as a comment", () => {
-    // package and canonical references carry one, and losing the tail would misrepresent
-    // the file
-    const html = highlightYaml('  - npm:hl7.terminology#7.0.1');
-    expect(html).toContain('hl7.terminology#7.0.1');
-    expect(html).not.toContain('y-c');
-  });
-
-  test('escapes before it marks up, so a value cannot inject markup', () => {
-    const html = highlightYaml('  note: <script>alert(1)</script> & more');
+  // the browser highlights it; the server sends the text, escaped, and nothing else
+  test('the file goes out as escaped text, for the browser to highlight', () => {
+    const html = buildLibrarySourcePage('  note: <script>alert(1)</script> & more\n  - npm:hl7.terminology#7.0.1', 'lib.yml', '/tx/r5');
+    expect(html).toContain('<pre class="language-yaml"><code class="language-yaml">');
     expect(html).not.toContain('<script>');
-    expect(html).toContain('&lt;script&gt;');
-    expect(html).toContain('&amp; more');
-  });
-
-  test('blank lines and indentation are preserved', () => {
-    expect(highlightYaml('a: 1\n\n  b: 2').split('\n')).toHaveLength(3);
-    expect(highlightYaml('  b: 2')).toMatch(/^ {2}</);
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt; &amp; more');
+    expect(html).toContain('hl7.terminology#7.0.1');
   });
 });

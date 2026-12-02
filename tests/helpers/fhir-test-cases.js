@@ -15,7 +15,9 @@
  * A folder is found by its manifest (testCaseFolder, testCaseSelection), and downloaded whole,
  * or just the files a test picks from the manifest.
  *
- * A downloaded file isn't fetched again: delete test-cache/fhir-test-cases for the latest.
+ * A downloaded file isn't fetched again: delete test-cache/fhir-test-cases for the latest. A fetch
+ * GitHub refuses for the moment (429, 5xx) is tried again, up to 5 times. For many files, a clone
+ * is better (the CI build clones the folders it needs: .github/workflows/ci.yml).
  * Everything is synchronous, so the cases can be listed when jest collects the tests.
  */
 
@@ -49,8 +51,22 @@ function download(files) {
     const fs = require('fs'), path = require('path');
     const [raw, cache, parallel] = process.argv.slice(1);
     const files = JSON.parse(fs.readFileSync(0, 'utf8'));
+    // GitHub refuses now and then (429, 5xx), or the connection drops: wait a little, and try again
+    async function fetchRetrying(url, name) {
+      for (let attempt = 1; ; attempt++) {
+        let r = null;
+        try {
+          r = await fetch(url);
+        } catch (e) {
+          if (attempt >= 5) throw new Error(e.message + ' fetching ' + name);
+        }
+        if (r && (r.ok || (r.status !== 429 && r.status < 500))) return r;
+        if (r && attempt >= 5) return r;
+        await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** (attempt - 1)));
+      }
+    }
     async function fetchOne(name) {
-      const r = await fetch(raw + name);
+      const r = await fetchRetrying(raw + name, name);
       if (!r.ok) throw new Error('HTTP ' + r.status + ' fetching ' + name);
       const dest = path.join(cache, name);
       fs.mkdirSync(path.dirname(dest), { recursive: true });

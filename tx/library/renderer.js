@@ -264,7 +264,7 @@ class Renderer {
       let tr = tbl.tr();
       tr.td().b().tx(this.translate('GENERAL_PROF'));
       if (res.meta.profile.length > 1) {
-        let ul = tr.td();
+        let ul = tr.td().ul();
         for (let u of res.meta.profile) {
           await this.renderLink(ul.li(), u);
         }
@@ -275,32 +275,29 @@ class Renderer {
   }
 
   async renderMetadataTags(res, tbl) {
-    if (res.meta?.tag) {
-      let tr = tbl.tr();
-      tr.td().b().tx(this.translate('GENERAL_PROF'));
-      if (res.meta.tag.length > 1) {
-        let ul = tr.td();
-        for (let u of res.meta.tag) {
-          await this.renderCoding(ul.li(), u);
-        }
-      } else {
-        await this.renderCoding(tr.td(), res.meta.tag[0]);
-      }
-    }
+    await this.renderMetadataCodings(tbl, 'RES_REND_TAG', res.meta?.tag);
   }
 
   async renderMetadataLabels(res, tbl) {
-    if (res.meta?.label) {
-      let tr = tbl.tr();
-      tr.td().b().tx(this.translate('GENERAL_PROF'));
-      if (res.meta.label.length > 1) {
-        let ul = tr.td();
-        for (let u of res.meta.label) {
-          await this.renderCoding(ul.li(), u);
-        }
-      } else {
-        await this.renderCoding(tr.td(), res.meta.label[0]);
+    await this.renderMetadataCodings(tbl, 'GENERAL_SECURITY_LABEL', res.meta?.security);
+  }
+
+  /**
+   * A row of the metadata table for a list of codings in Resource.meta (tag, security)
+   */
+  async renderMetadataCodings(tbl, label, codings) {
+    if (!Array.isArray(codings) || codings.length === 0) {
+      return;
+    }
+    let tr = tbl.tr();
+    tr.td().b().tx(this.translate(label));
+    if (codings.length > 1) {
+      let ul = tr.td().ul();
+      for (let c of codings) {
+        await this.renderCoding(ul.li(), c);
       }
+    } else {
+      await this.renderCoding(tr.td(), codings[0]);
     }
   }
 
@@ -415,14 +412,21 @@ class Renderer {
         (typeof coding.code !== 'string' || coding.code.trim() === '')) {
       this._invalid('Coding.code', coding.code, 'invalid code');
     }
-    let {
-      desc,
-      url
-    } = (this.linkResolver ? await this.linkResolver.resolveCode(this.opContext, coding.system, coding.version, coding.code) : null) || {};
-    if (url) {
-      x.ah(url).tx(desc);
+    // the code, linked to wherever it lives where the server has its code system, and what
+    // it means: the coding's own display, or failing that the code system's
+    const loc = this.linkResolver && typeof coding.system === 'string' && coding.code
+      ? await this.linkResolver.resolveCode(this.opContext, coding.system, coding.version || null, coding.code) : null;
+    if (loc && loc.link) {
+      x.ah(loc.link, coding.system).code(coding.code);
     } else {
       x.code(coding.code);
+      if (coding.system) {
+        x.tx(' (' + coding.system + ')');
+      }
+    }
+    const display = coding.display || (loc ? loc.description : null);
+    if (display) {
+      x.tx(': ' + display);
     }
   }
 

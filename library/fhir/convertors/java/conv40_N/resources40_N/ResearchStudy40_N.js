@@ -129,8 +129,14 @@ function convertResearchStudy$2(src) {
       status = null;
     }
   }
+  let allProgress = false;
   for (let t of $J.iter(src.getProgressStatusList())) {
     if ((!$J.same(t, status)) || !t.equalsDeep(progressFor$1(tgt.getStatusElement()))) {
+      allProgress = true;
+    }
+  }
+  if (allProgress) {
+    for (let t of $J.iter(src.getProgressStatusList())) {
       tgt.addExtension(CrossVersionDatatype40_N.convertToExtension(PROGRESS_URL, t));
     }
   }

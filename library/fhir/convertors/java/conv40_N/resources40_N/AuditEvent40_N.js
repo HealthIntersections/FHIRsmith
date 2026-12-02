@@ -16,6 +16,7 @@ const Period40_N = require('../datatypes40_N/general40_N/Period40_N');
 const Reference40_N = require('../datatypes40_N/special40_N/Reference40_N');
 const String40_N = require('../datatypes40_N/primitive40_N/String40_N');
 const Uri40_N = require('../datatypes40_N/primitive40_N/Uri40_N');
+const Utilities40_N = require('../datatypes40_N/Utilities40_N');
 
 const OUTCOME_SYSTEM = "http://terminology.hl7.org/CodeSystem/audit-event-outcome";
 const OUTCOME_EXTENSION_URL = "http://hl7.org/fhir/5.0/StructureDefinition/extension-AuditEvent.outcome";
@@ -116,7 +117,8 @@ function convertAuditEvent$2(src) {
     tgt.setRecordedElement(Instant40_N.convertInstant$2(src.getRecordedElement()));
   }
   if (src.hasOutcome()) {
-    if ($J.m(OUTCOME_SYSTEM, "equals", src.getOutcome().getCode().getSystem())) {
+    let r4Code = $J.m(OUTCOME_SYSTEM, "equals", src.getOutcome().getCode().getSystem()) && Utilities40_N.canHoldR4(tgt.getOutcomeElement(), src.getOutcome().getCode().getCode());
+    if (r4Code) {
       tgt.getOutcomeElement().setValueAsString(src.getOutcome().getCode().getCode());
       if (src.getOutcome().getCode().hasCodeElement()) {
         $J.context('40_N').getVersionConvertor_40_N().copyElement(src.getOutcome().getCode().getCodeElement(), tgt.getOutcomeElement());
@@ -125,7 +127,7 @@ function convertAuditEvent$2(src) {
     if (src.getOutcome().hasDetail() && src.getOutcome().getDetailFirstRep().hasText()) {
       tgt.setOutcomeDescElement(String40_N.convertString$2(src.getOutcome().getDetailFirstRep().getTextElement()));
     }
-    if (!isR4Outcome(src.getOutcome())) {
+    if (!isR4Outcome(src.getOutcome()) || (src.getOutcome().getCode().hasCode() && !r4Code)) {
       tgt.addExtension(CrossVersionDatatype40_N.convertToExtension(OUTCOME_EXTENSION_URL, src.getOutcome()));
     }
   }

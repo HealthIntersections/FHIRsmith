@@ -13,7 +13,6 @@ const ValueSet = require("./library/valueset");
 const {PackageConceptMapProvider} = require("./cm/cm-package");
 const { applyIdPrefix, CORE_PREFIX } = require("./library/resource-ids");
 const { thoVersionsOf } = require("./library/tho-precedence");
-const { CodeSystemFactoryProvider } = require("./cs/cs-api");
 const { VirtualCodeSystemProvider } = require("./cs/cs-virtual");
 
 
@@ -722,14 +721,15 @@ class Provider {
     if (factory == null && vurlMM) {
       factory = this.codeSystemFactories.get(vurlMM);
     }
-    // A code system from a factory gives a code a link only if the factory is iteratable
-    // (US states) or has a codeLink() of its own. For the rest (RxNorm, LOINC, SNOMED CT,
-    // ...) what locate() finds would be thrown away, so they are not built or asked.
-    // That matters: RxNorm looks for a code it does not have in its archive table, which
-    // takes 36 ms a code, and 4,529 of Medication Brand Name's codes are not current.
-    const linksCodes = factory != null
-      && (factory.iteratable() || factory.codeLink !== CodeSystemFactoryProvider.prototype.codeLink);
-    const csp = linksCodes ? await this.resolveCodeProvider(opContext, factory) : null;
+    // A code from a factory's code system is checked with locate(), and one that is there gets
+    // a link: the code system page for an iteratable one (US states), the factory's own
+    // codeLink() where it has one (RxNav, the SNOMED browser...), and $lookup on this server
+    // for the rest. A code that isn't there gets none - a link to a code that doesn't exist
+    // is worse than no link. Checking costs a locate() a code, which a database-backed code
+    // system keeps cheap (RxNorm caches what it has located), except where locate() goes to
+    // another server (HGVS, OCL): those codes aren't checked, and get no link.
+    const checksCodes = factory != null && !(factory.locateCallsOut && factory.locateCallsOut());
+    const csp = checksCodes ? await this.resolveCodeProvider(opContext, factory) : null;
     let cs = this.codeSystems.get(vurl);
     if (cs == null && vurlMM) {
       cs = this.codeSystems.get(vurlMM);
@@ -764,13 +764,10 @@ class Provider {
               description: await csp.display(c)
             }
           } else {
-             const link = factory.codeLink(c);
-             if (link) {
-               return {
-                 link: link,
-                 description: await csp.display(c)
-               }
-             }
+            return {
+              link: factory.codeLink(c) || this.lookupLink(system, version, code),
+              description: await csp.display(c)
+            };
           }
         }
       }

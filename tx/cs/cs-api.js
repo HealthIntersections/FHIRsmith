@@ -1453,6 +1453,18 @@ class CodeSystemFactoryProvider {
     return undefined;
   }
 
+  /**
+   * Whether locate() goes to another server (a web service, a remote terminology) for a
+   * code it doesn't already hold. Pages don't check codes from such a code system: a page
+   * can show hundreds of codes, and rendering one must not make a request per code to
+   * someone else's server.
+   *
+   * @returns {boolean}
+   */
+  locateCallsOut() {
+    return false;
+  }
+
   iteratable() {
     return false;
   }
