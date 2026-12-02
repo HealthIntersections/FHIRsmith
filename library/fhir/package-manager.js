@@ -8,11 +8,11 @@ const path = require('path');
 const https = require('https');
 const http = require('http');
 const { URL } = require('url');
-const zlib = require('zlib');
 const tar = require('tar');
 const axios = require('axios');
 const { VersionUtilities } = require('./version-utilities');
 const { MAX_UNPACKED_BYTES, MAX_UNPACKED_MB } = require('./package-limits');
+const { unzipped } = require('./package-unzip');
 const { EntryNames, pathProblem } = require('./package-names');
 
 const DEFAULT_ROOT_URL = 'https://build.fhir.org';
@@ -774,54 +774,24 @@ class PackageManager {
      * @param {string} folder - where to unpack it
      * @returns {Promise<void>}
      */
-    extractTgz(packageName, packageData, folder) {
-        return new Promise((resolve, reject) => {
-            const gunzip = zlib.createGunzip();
-            const names = new EntryNames();
-            let unpacked = 0;
-            let failed = false;
-            const extract = tar.extract({
-                cwd: folder,
-                strict: true,
-                filter: (entryPath, entry) => {
-                    const problem = failed ? null : pathProblem(entryPath) || (entry.type === 'Directory' ? null : names.add(entryPath));
-                    if (problem) {
-                        fail(new Error(`Package ${packageName}: ${problem}`));
-                    }
-                    return !failed;
+    async extractTgz(packageName, packageData, folder) {
+        const names = new EntryNames();
+        await tar.extract({
+            input: unzipped(packageData, {
+                maxBytes: MAX_UNPACKED_BYTES,
+                tooBig: () => new Error(`Package ${packageName} unzips to more than the limit of ${MAX_UNPACKED_MB} MB`)
+            }),
+            cwd: folder,
+            // stops at the first problem: a refused name (thrown from filter), a bad entry, too big
+            strict: true,
+            maxDecompressionRatio: 1,
+            filter: (entryPath, entry) => {
+                const problem = pathProblem(entryPath) || (entry.type === 'Directory' ? null : names.add(entryPath));
+                if (problem) {
+                    throw new Error(`Package ${packageName}: ${problem}`);
                 }
-            });
-            const fail = (e) => {
-                if (!failed) {
-                    failed = true;
-                    gunzip.unpipe(extract);
-                    gunzip.destroy();
-                    reject(e);
-                }
-            };
-
-            gunzip.on('data', (chunk) => {
-                unpacked += chunk.length;
-                if (unpacked > MAX_UNPACKED_BYTES) {
-                    fail(new Error(`Package ${packageName} unzips to more than the limit of ${MAX_UNPACKED_MB} MB`));
-                }
-            });
-            gunzip.on('error', fail);
-            extract.on('error', fail);
-            extract.on('finish', () => {
-                if (!failed) {
-                    resolve();
-                }
-            });
-
-            // Create a readable stream from the buffer and pipe through gunzip to tar
-            const stream = require('stream');
-            const bufferStream = new stream.PassThrough();
-            bufferStream.end(packageData);
-
-            bufferStream
-                .pipe(gunzip)
-                .pipe(extract);
+                return true;
+            }
         });
     }
 }

@@ -5984,6 +5984,14 @@ describe('case', () => {
     await runTest({"suite":"case","test":"case-ci-include-other-case"}, "4.0");
   });
 
+  it("case-ci-isa-filter-expand-other-case" + 'R5', async () => {
+    await runTest({"suite":"case","test":"case-ci-isa-filter-expand-other-case"}, "5.0");
+  });
+
+  it("case-ci-isa-filter-expand-other-case" + 'R4', async () => {
+    await runTest({"suite":"case","test":"case-ci-isa-filter-expand-other-case"}, "4.0");
+  });
+
   it("case-ci-subsumes-other-case" + 'R5', async () => {
     await runTest({"suite":"case","test":"case-ci-subsumes-other-case"}, "5.0");
   });
@@ -18949,6 +18957,10 @@ describe('case', () => {
 
   it("case-ci-include-other-case" + 'R5-cached', async () => {
     await runTest({"suite":"case","test":"case-ci-include-other-case"}, "5.0");
+  });
+
+  it("case-ci-isa-filter-expand-other-case" + 'R5-cached', async () => {
+    await runTest({"suite":"case","test":"case-ci-isa-filter-expand-other-case"}, "5.0");
   });
 
   it("case-ci-subsumes-other-case" + 'R5-cached', async () => {
