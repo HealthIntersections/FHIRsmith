@@ -8,6 +8,7 @@
 // module dependency refset as meta moduleDependencies).
 
 const path = require('path');
+const { addCommonOptions, resolveCommonOptions, importAction } = require('./sqlite-v2/cli-options');
 const { BaseTerminologyModule } = require('./tx-import-base');
 const { tsvRows, firstLine } = require('./sqlite-v2/text');
 const {
@@ -153,20 +154,20 @@ class SnomedV2Module extends BaseTerminologyModule {
   getSupportedFormats() { return ['directory']; }
 
   registerCommands(cmd) {
-    cmd.command('import')
+    const version = { arg: 'YYYYMMDD', help: 'release date', oldFlag: 'snomed-version', required: true };
+    addCommonOptions(cmd.command('import')
       .description('Import an RF2 Snapshot into a terminology file')
       .requiredOption('-s, --source <dir>', 'unzipped RF2 release (the Snapshot folder is used)')
       .requiredOption('-d, --dest <file>', 'destination .db')
       .requiredOption('-e, --edition <module>', 'edition module id')
-      .requiredOption('--snomed-version <YYYYMMDD>', 'release date')
       .option('--version-uri <uri>', 'version URI to record')
-      .option('--overwrite', 'replace the destination')
-      .option('-l, --language <code>', 'default language code')
-      .action(async (o) => {
-        const s = await importSnomedV2({ source: o.source, dest: o.dest, edition: o.edition, version: o.snomedVersion,
-          versionUri: o.versionUri, language: o.language, overwrite: !!o.overwrite, log: (m) => this.logInfo(m) });
+      .option('-l, --language <code>', 'default language code'), version)
+      .action(importAction(this, async (o) => {
+        const c = await resolveCommonOptions(o, version);
+        const s = await importSnomedV2({ source: o.source, dest: o.dest, edition: o.edition, version: c.version,
+          versionUri: o.versionUri, language: o.language, overwrite: c.overwrite, log: (m) => this.logInfo(m) });
         this.logSuccess(`${s.concepts.toLocaleString()} concepts -> ${o.dest}`);
-      });
+      }));
   }
 }
 

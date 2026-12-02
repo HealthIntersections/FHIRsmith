@@ -16,6 +16,7 @@
 // b082f98); known defects of older cache vintages stop the import unless forced.
 
 const path = require('path');
+const { addCommonOptions, resolveCommonOptions, importAction } = require('./sqlite-v2/cli-options');
 const { BaseTerminologyModule } = require('./tx-import-base');
 const {
   SnomedStrings, SnomedReferences, SnomedDescriptions, SnomedConceptList, SnomedRelationshipList,
@@ -367,18 +368,18 @@ class SnomedV2FromCacheModule extends BaseTerminologyModule {
   getSupportedFormats() { return ['file']; }
 
   registerCommands(cmd) {
-    cmd.command('import')
+    addCommonOptions(cmd.command('import')
       .description('Reverse-load a FHIRsmith SNOMED CT cache (*.cache) into a terminology file')
       .requiredOption('-s, --source <file>', 'the .cache file')
       .requiredOption('-d, --dest <file>', 'destination .db')
       .option('--date-shift <days|auto>', 'days to add to every cache date (auto: fix caches built east of UTC)', 'auto')
-      .option('--overwrite', 'replace the destination')
-      .option('--force', 'import a cache with known defects (see the warnings)')
-      .action(async (o) => {
-        const s = await importSnomedV2FromCache({ source: o.source, dest: o.dest, overwrite: !!o.overwrite,
+      .option('--force', 'import a cache with known defects (see the warnings)'))
+      .action(importAction(this, async (o) => {
+        const c = await resolveCommonOptions(o);
+        const s = await importSnomedV2FromCache({ source: o.source, dest: o.dest, overwrite: c.overwrite,
           dateShift: o.dateShift, force: !!o.force, log: (msg) => this.logInfo(msg) });
         this.logSuccess(`${s.concepts.toLocaleString()} concepts -> ${o.dest}`);
-      });
+      }));
     cmd.command('inspect')
       .description('Check FHIRsmith SNOMED CT caches for the known defects of older cache vintages (no import)')
       .argument('<files...>', '.cache files')

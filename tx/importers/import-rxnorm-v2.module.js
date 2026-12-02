@@ -31,6 +31,7 @@
 //   order         concepts by (primary TTY rank, ingredient group): the numbering's sort key.
 
 const fs = require('fs');
+const { addCommonOptions, resolveCommonOptions, importAction } = require('./sqlite-v2/cli-options');
 const path = require('path');
 const { BaseTerminologyModule } = require('./tx-import-base');
 const { TerminologyBuilder } = require('./sqlite-v2/builder');
@@ -289,18 +290,18 @@ class RxNormV2Module extends BaseTerminologyModule {
   getSupportedFormats() { return ['directory']; }
 
   registerCommands(cmd) {
-    cmd.command('import')
+    const version = { arg: 'MMDDYYYY', help: 'e.g. 03022026', oldFlag: 'rxnorm-version', required: true };
+    addCommonOptions(cmd.command('import')
       .description('Import an unzipped RxNorm full release (rrf folder) into a terminology file')
       .requiredOption('-s, --source <dir>', 'the rrf/ folder of the release')
       .requiredOption('-d, --dest <file>', 'destination .db')
-      .requiredOption('-v, --rxnorm-version <MMDDYYYY>', 'e.g. 03022026')
-      .option('--atom-relationships', 'also store RXNREL\'s atom-level rows, for REL / RELA = AUI:<rxaui> filters (otherwise refused)')
-      .option('--overwrite', 'replace the destination')
-      .action(async (o) => {
-        const s = await importRxNormV2({ source: o.source, dest: o.dest, version: o.rxnormVersion,
-          overwrite: !!o.overwrite, atomRelationships: !!o.atomRelationships, log: (m) => this.logInfo(m) });
+      .option('--atom-relationships', 'also store RXNREL\'s atom-level rows, for REL / RELA = AUI:<rxaui> filters (otherwise refused)'), version)
+      .action(importAction(this, async (o) => {
+        const c = await resolveCommonOptions(o, version);
+        const s = await importRxNormV2({ source: o.source, dest: o.dest, version: c.version,
+          overwrite: c.overwrite, atomRelationships: !!o.atomRelationships, log: (m) => this.logInfo(m) });
         this.logSuccess(`${s.concepts.toLocaleString()} concepts -> ${o.dest}`);
-      });
+      }));
   }
 }
 
