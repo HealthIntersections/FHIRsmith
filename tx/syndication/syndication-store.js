@@ -45,8 +45,14 @@ const BINARY_TERMS = {
   unii: 'UNII_DB',
   omop: 'OMOP_DB',
   icd11: 'ICD11_DB',
-  cpt: 'CPT_DB'
+  cpt: 'CPT_DB',
+  // one format for every terminology (tx/sqlite-v2, tx-terminology/1): the entry's identifier
+  // says which code system a file holds
+  'snomed-v2': 'TX_TERMINOLOGY_DB',
+  'loinc-v2': 'TX_TERMINOLOGY_DB',
+  'rxnorm-v2': 'TX_TERMINOLOGY_DB'
 };
+const SNOMED_TYPES = new Set(['snomed', 'snomed-v2']);
 
 const RESOURCE_TYPES = ['CodeSystem', 'ValueSet', 'ConceptMap'];
 
@@ -374,7 +380,7 @@ class SyndicationStore {
       let identifier = bin.system;
       let version = bin.version ? `${bin.system}|${bin.version}` : bin.system;
       const sct = /^(.*)\/version\/[^/]+$/.exec(bin.version || '');
-      if (bin.sourceType === 'snomed' && sct) {
+      if (SNOMED_TYPES.has(bin.sourceType) && sct) {
         // SNOMED editions are identified by their module uri, and versioned by the version uri
         identifier = sct[1];
         version = bin.version;
@@ -388,7 +394,7 @@ class SyndicationStore {
         version,
         title: `${name}${bin.version && !name.includes(bin.version) ? ' ' + bin.version : ''} (${fileName})`,
         summary: `FHIRsmith ${term} file ${fileName}`,
-        rights: bin.sourceType === 'snomed' ? SNOMED_RIGHTS : OTHER_RIGHTS,
+        rights: SNOMED_TYPES.has(bin.sourceType) ? SNOMED_RIGHTS : OTHER_RIGHTS,
         link: { href, type: 'application/octet-stream', length: stat.size, sha256 }
       });
     });
