@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- tx: new providers for Snomed CT, LOINC, and RxNorm
 - tx: a client with a cache (cache-id) that sends a `tx-resource` the cache already has (the same type, url and version), when the copy held has more than `cacheResendMaxConcepts` concepts (default 20000; 0 = no limit), is refused: 422 too-costly, message id `CACHE_RESOURCE_RESENT`, and the cache is kept. A client that keeps track of what it has sent (fhir-core does) never needs to; one that doesn't was sending the same 12-40 MB with request after request. With `cacheResendPrimary` (default false), the operation's own `valueSet` or `codeSystem` is checked too: fhir-core before 7.0.9 sends the value set of an `$expand` every time; from 7.0.9 it names it by url once the cache has it
 - tx: a POST or PUT to a tx endpoint with no client side cache (no `X-Cache-Id` header) may send a body of at most `uncachedMaxBodyMB` (default 10; 0 = no limit): a bigger one is refused, 413 too-costly (message id `UPLOAD_NEEDS_CACHE`), by its Content-Length before it is read, or once read and before it is parsed when it came without one. `$cache-control` isn't limited. On tx.fhir.org, old clients with no cache were sending the same 12 MB value set every two seconds
 - ext-tracker: each package id's submissions are counted from now on (a new `submissions` table: the count, since when, and the last one), kept when a new submission replaces the package's data; the package list and each package's page show it
