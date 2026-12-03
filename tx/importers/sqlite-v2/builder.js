@@ -28,6 +28,7 @@ const Database = require('better-sqlite3');
 const { numberConcepts } = require('../sqlite-v2/numbering');
 const { buildIndexes } = require('./indexes');
 const { readMeta, WRITTEN_FEATURES } = require('../../sqlite-v2/meta');
+const { computeIntegrity, integrityValue } = require('../../sqlite-v2/integrity');
 
 const SCHEMA_PATH = path.join(__dirname, 'schema.sql');
 const FORMAT = 'tx-terminology/1';
@@ -615,13 +616,16 @@ function vacuumFile(file) {
 
 /**
  * The step that finishes a file, after every other table, meta row and ANALYZE: the contracts of the
- * format hold (checkContracts), and every meta key is one this builder knows, with a value a reader accepts (tx/sqlite-v2/meta.js; a typo in a key is
+ * format hold (checkContracts), meta integrity states the file's facts (tx/sqlite-v2/integrity.js),
+ * and every meta key is one this builder knows, with a value a reader accepts (tx/sqlite-v2/meta.js; a typo in a key is
  * caught here, not by the readers, which ignore a key they do not know). Run again whenever a tool
  * rewrites a finished file.
  */
 function finishFile(db, file = db.name) {
   db.exec('DROP TABLE IF EXISTS sqlite_stat4');
   checkContracts(db);
+  // the integrity facts (optional in the format; verify.js checks them on request), written last
+  db.prepare("INSERT OR REPLACE INTO main.meta VALUES ('integrity', ?)").run(integrityValue(computeIntegrity(db)));
   readMeta(db.prepare('SELECT key, value FROM main.meta').raw().all(), file, { writer: true });
 }
 

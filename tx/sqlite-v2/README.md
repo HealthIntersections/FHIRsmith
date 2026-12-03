@@ -110,6 +110,29 @@ CodeSystem facts (the JS provider's `isCaseSensitive()` reads `case_sensitive`; 
 `property.n_rows` and `property.target_kind` are gone: derived, and read by no reader (a file built
 before still has them; readers ignore them).
 
+## Integrity facts
+
+meta `integrity` (optional) = `{"items": M, "schema": "<sha256 hex>", "catalog": "<sha256 hex>"}`,
+written by the step that finishes a file (`builder.js` `finishFile`, also after `node indexes.js
+<file>`), after every other table, meta row and ANALYZE; a tool that rewrites a finished file writes
+it again (the index builder removes it when it drops the indexes).
+
+- `items`: the number of `item` rows.
+- `schema`: SHA-256 (lower-case hex) of the UTF-8 text made from `SELECT type, name, tbl_name, sql
+  FROM sqlite_master ORDER BY type, name`: each row as `type TAB name TAB tbl_name TAB sql` (NULL
+  sql as the empty string), rows joined by LF, no trailing LF.
+- `catalog`: SHA-256 (lower-case hex) of the UTF-8 text made from these tables in this order:
+  `code_system` (ORDER BY cs_id), `meta` (ORDER BY key; leaving out keys that start with
+  `provenance.` and the key `integrity`), `property` (ORDER BY id), `property_member` (ORDER BY
+  parent_id, child_id), `item_use` (ORDER BY use_id), `value_label` (ORDER BY property_id, value).
+  Each row is the table name, TAB, then every column in `PRAGMA table_info` order as SQLite's
+  `quote(column)`, joined by `,`; all rows of all tables joined by LF, no trailing LF.
+
+`node tx/importers/sqlite-v2/verify.js <file>` checks a file on request, read-only: the format, the
+meta values, the contracts above (id ranges included), and, where the file states them, the
+integrity facts (file length = `page_count * page_size`, both digests, the item count). It prints
+each check and exits 1 when one fails (2 when the file cannot be read). Readers do not check digests.
+
 ## Meta
 
 `meta` is key -> text. One rule for every key:
@@ -134,6 +157,7 @@ before still has them; readers ignore them).
 |---|---|---|---|
 | `format` | `tx-terminology/1` | (required) | the format |
 | `requires` | JSON list of feature names | `[]` | above |
+| `integrity` | JSON `{items, schema, catalog}` | none | facts a tool checks on request (below); readers do not |
 | `languages` | JSON list of language tags | `[]` | the languages of the served system's items, in order of first appearance |
 | `displayContexts` | JSON `{relations, preferred, use}` | none | the language relations that rank displays (SNOMED CT) |
 | `moduleDependencies` | JSON list of `[module, target module, effective time, target effective time]` | `[]` | SNOMED CT module dependencies |

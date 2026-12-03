@@ -72,6 +72,8 @@ function dropIndexes(db) {
     if (k === 'ix.ix_word.names') continue;
     if (!keepKeys.some((p) => k.startsWith(p))) db.prepare('DELETE FROM meta WHERE key = ?').run(k);
   }
+  // the integrity facts no longer hold: the step that finishes the file writes them again
+  db.prepare("DELETE FROM meta WHERE key = 'integrity'").run();
 }
 
 /**

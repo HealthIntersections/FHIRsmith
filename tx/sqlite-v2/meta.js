@@ -28,6 +28,8 @@ const isString = (v) => typeof v === 'string';
 const isStrings = (a) => Array.isArray(a) && a.every(isString);
 const onlyKeys = (o, keys) => Object.keys(o).every((k) => keys.includes(k));
 const isBool = (v) => v === true || v === false;
+const isHex64 = (v) => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
+const isCount = (v) => Number.isSafeInteger(v) && v >= 0;
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
 
 /** one entry of behaviour.filters: {code, operator: [FHIR filter operators, at least one], values?: [strings]} */
@@ -61,6 +63,8 @@ const text = (check, dflt) => ({ json: false, check, default: dflt });
 const KEYS = Object.freeze({
   format: text((v) => v === FORMAT),
   requires: json((v) => isStrings(v) && new Set(v).size === v.length, []),
+  // optional facts a tool checks on request (integrity.js, verify.js); readers do not
+  integrity: json((v) => isPlainObject(v) && onlyKeys(v, ['items', 'schema', 'catalog']) && isCount(v.items) && isHex64(v.schema) && isHex64(v.catalog), null),
   // release facts with no column
   languages: json(isStrings, []),
   displayContexts: json((v) => isPlainObject(v) && isStrings(v.relations) && isString(v.preferred)

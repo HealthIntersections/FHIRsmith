@@ -493,3 +493,61 @@ describe('P6. contracts checked by the builder; the CodeSystem columns kept; che
     expect(() => openStore(f)).toThrow(/concept ids are not 1\.\.6 \(concept_count\)/);
   });
 });
+
+describe('P7. integrity facts written by the builder; verify.js checks a file on request', () => {
+  const { spawnSync } = require('child_process');
+  const VERIFY = path.join(__dirname, '../../tx/importers/sqlite-v2/verify.js');
+  const run = (file) => spawnSync(process.execPath, [VERIFY, file], { encoding: 'utf8' });
+  let base;
+  beforeAll(() => { base = fixture((b) => b.setMeta('ix.ix_word.names', { items: {} })); });
+  const copy = (change) => {
+    const f = path.join(dir, `v${++seq}.db`);
+    fs.copyFileSync(base, f);
+    change(f);
+    return f;
+  };
+
+  test('the builder writes meta integrity: items, schema and catalog digests', () => {
+    const db = new Database(base, { readonly: true });
+    try {
+      const v = JSON.parse(db.prepare("SELECT value FROM meta WHERE key = 'integrity'").pluck().get());
+      expect(Object.keys(v)).toEqual(['items', 'schema', 'catalog']);
+      expect(v.items).toBe(db.prepare('SELECT count(*) FROM item').pluck().get());
+      expect(v.schema).toBe(require('../../tx/sqlite-v2/integrity').schemaDigest(db));
+    } finally { db.close(); }
+  });
+
+  test('a finished file passes, and lists what was checked', () => {
+    const r = run(base);
+    expect(r.stdout).toMatch(/^ok {3}format/m);
+    expect(r.stdout).toMatch(/^ok {3}contracts/m);
+    expect(r.stdout).toMatch(/^ok {3}integrity: catalog digest/m);
+    expect(r.status).toBe(0);
+  });
+
+  test('a file without integrity facts is checked for the rest (they are optional)', () => {
+    const f = copy((p) => { const w = new Database(p); w.exec("DELETE FROM meta WHERE key = 'integrity'"); w.close(); });
+    const r = run(f);
+    expect(r.stdout).toMatch(/integrity: the file states no integrity facts/);
+    expect(r.status).toBe(0);
+    // a reader opens it as any file
+    withStore(f, (S) => expect(S.conceptCount).toBe(5));
+  });
+
+  test('corrupted copies fail with a non-zero exit, naming the check', () => {
+    const appended = copy((p) => fs.appendFileSync(p, Buffer.alloc(100)));
+    expect(run(appended).status).toBe(1);
+    expect(run(appended).stdout).toMatch(/^FAIL integrity: file length/m);
+    const catalog = copy((p) => { const w = new Database(p); w.exec("UPDATE property SET filterable = 0 WHERE code = 'colour'"); w.close(); });
+    expect(run(catalog).stdout).toMatch(/^FAIL integrity: catalog digest/m);
+    expect(run(catalog).status).toBe(1);
+    const index = copy((p) => { const w = new Database(p); w.exec('DROP INDEX item_concept'); w.close(); });
+    const r = run(index);
+    expect(r.stdout).toMatch(/^FAIL contracts: contract: the index item_concept is missing/m);
+    expect(r.stdout).toMatch(/^FAIL integrity: schema digest/m);
+    expect(r.status).toBe(1);
+    const meta = copy((p) => { const w = new Database(p); w.exec("UPDATE meta SET value = '\"sideways\"' WHERE key = 'behaviour.expansionOrder'; INSERT OR REPLACE INTO meta VALUES ('behaviour.expansionOrder', '\"sideways\"')"); w.close(); });
+    expect(run(meta).stdout).toMatch(/^FAIL meta: .*behaviour.expansionOrder = "sideways"/m);
+    expect(run(path.join(dir, 'no-such.db')).status).toBe(2);
+  });
+});
