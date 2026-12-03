@@ -126,13 +126,13 @@ refused (the builders check the same at build).
 |---|---|---|---|
 | `grammar` | `"snomed"`, `"icd11"`, `null` | `null` (plain codes) | SNOMED CT: `"snomed"` (expressions, ECL; the SNOMED CT provider). ICD-11 MMS and ICF files: `"icd11"` (postcoordinated expressions, bound over the `postcoordinationAxis` and `postcoordinationRoot` records) |
 | `expansionOrder` | `"ids"`, `"stored"`, `"stored-self-first"` | `"ids"` | SNOMED CT `"stored-self-first"`; LOINC, RxNorm `"stored"`; NDC files `"stored"` (every selection, filtered or not, in `ix_order` `rank`) |
-| `lookupName` | `"name"`, `"title"` | `"name"` | LOINC `"title"` |
-| `description` | `"name"`, `"title"` | `"title"` | LOINC `"name"` |
-| `versionAlgorithm` | a string, `null` | `null` | LOINC `"natural"`, RxNorm `"date"` |
-| `designationUses` | `"keep"`, `"drop"` | `"keep"` | RxNorm `"drop"` |
+| `lookupName` | `"name"`, `"title"` | `"name"` | the name `$lookup` reports: `code_system.name` (no name: the system URI), or the title (below; no title: the name). LOINC `"title"` |
+| `description` | `"name"`, `"title"` | `"title"` | the description a server gives the code system (its catalog entry): `code_system.title` (no title: the name), or `code_system.name`. LOINC `"name"` |
+| `versionAlgorithm` | a string, `null` | `null` | CodeSystem.versionAlgorithm, used to match a requested version. SNOMED CT `"url"`, LOINC `"natural"`, RxNorm `"date"` |
+| `designationUses` | `"keep"`, `"drop"` | `"keep"` | `"drop"`: no designation reports a use. RxNorm `"drop"` |
 | `distinctDesignationTexts` | `true`, `false` | `false` | RxNorm `true` (each atom text once, as cs-rxnorm.js) |
 | `lookupSkipsMixedLinks` | `true`, `false` | `false` | SNOMED CT `true`: a `both` attribute's links are not read where no property is named (main keeps one value kind per attribute) |
-| `aliasProperty` | a property code, `null` | `null` | ICD-11 MMS and ICF files `"classificationCode"`: $validate-code of a code written in its canonical form also returns its alias (an identifier with `resolves = 1`) as an output parameter of this name |
+| `aliasProperty` | a property code, `null` | `null` | ICD-11 MMS and ICF files `"classificationCode"`: $validate-code of a code written in its canonical form also returns its alias (an identifier with `resolves = 1`) as an output parameter of this name. The JS reader does not implement identifier aliases and refuses a file that sets this, `aliasExtension` or `aliasLiterals` |
 | `aliasExtension` | a URL, `null` | `null` | ICD-11 files: a Coding extension that restates the alias form of its code; $validate-code checks it against the code's alias (an error where the file has no `aliasProperty`, or the code is not in canonical form, has no alias, or the value is not its alias) |
 | `preferredForLanguage` | `true`, `false` | `false` | ICD-11 and NDC files `true`: a designation whose item has `preferred = 1` and no use is reported with the use `preferredForLanguage` (`http://terminology.hl7.org/CodeSystem/hl7TermMaintInfra`) in its own language; other designations keep their stored use |
 | `aliasLiterals` | an object, property code -> value | `{}` | NDC files `{"code-type": "11-digit", "synonym": "{code}"}`: a concept read through an identifier code (`resolves` 1 or 2) reports these literal values instead of its stored values of those properties; `{code}` is the concept's own code |
@@ -141,6 +141,19 @@ refused (the builders check the same at build).
 Release facts in `meta` that a reader also presents: `titles` (JSON object, language -> the system's
 title in that language; ICD-11 files). With `lookupName` = `"title"`, $lookup reports the title in the
 first requested language that has one (by primary subtag), else `code_system.title`.
+
+## Order
+
+Two plain-text meta keys say how a reader orders what no rule of its own lists:
+
+| key | values | default | meaning |
+|---|---|---|---|
+| `linkOrder` | `property`, `seq`, `property-seq`, `target-int` | `property` | the order of a concept's links in `$lookup`: `property` by property id, role group, target code; `seq` by `link.seq` (none: 0), then property, group, target code; `property-seq` by property, `link.seq`, target code; `target-int` by the target code as a number, `link.seq`, property, target code. Codes compare as binary text. ICD-11 files `property-seq`, OMOP `target-int`, LOINC `seq` |
+| `searchTieBreak` | `rank` | none | `rank`: text-search hits of equal score in the stored order (`ix_order` `rank`; by concept id where there is none); absent: the reader's own order for ties. ICD-11 files `rank` |
+
+The JS reader obeys `linkOrder` in the `$lookup` of a system with no adapter of its own; its LOINC
+and RxNorm adapters list `$lookup` properties in the order of the providers they follow (their
+property lists, `dialects.js` / `provider.js`), which no value of the key describes.
 
 Per property: `filter_ops` (JSON list of the operators a filter on it accepts; RxNorm TTY, STY, SAB
 and the relationships: `=`, `in`) and `report` (`named`: $lookup returns it only when asked for;

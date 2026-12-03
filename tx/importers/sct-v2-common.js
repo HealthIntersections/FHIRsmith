@@ -178,6 +178,8 @@ class SnomedSink {
     b.setBehaviour('grammar', 'snomed');
     b.setBehaviour('expansionOrder', 'stored-self-first');
     b.setBehaviour('lookupSkipsMixedLinks', true);
+    // versions are URIs (http://snomed.info/sct/<edition>/version/<date>)
+    b.setBehaviour('versionAlgorithm', 'url');
     // text search reads the active descriptions (and text definitions) in their own language, and
     // ranks one-word filters by each concept's distinct-word count
     b.setMeta('ix.ix_word.names', { items: { active: true, designations: true }, counts: true });

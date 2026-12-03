@@ -73,6 +73,9 @@ const KEYS = Object.freeze({
   'ix.ix_word.format': text((v) => v !== '', null),
   'ix.ix_word.stemmers': json((v) => isPlainObject(v) && Object.values(v).every((x) => isString(x) && x !== ''), null),
   'ix.ix_word.names': json(isNames, null),
+  // order (README.md "Order"): plain text values
+  linkOrder: text((v) => ['property', 'seq', 'property-seq', 'target-int'].includes(v), 'property'),
+  searchTieBreak: text((v) => v === 'rank', null),
   // behaviour settings
   'behaviour.grammar': json((v) => [null, 'snomed', 'icd11'].includes(v), null),
   'behaviour.filters': json((v) => v === null || (Array.isArray(v) && v.every(isFilterSpec)), null),
@@ -116,7 +119,8 @@ function specOf(key) {
  * @param {Map<string,string>|Iterable<[string,string]>} meta the rows of the table
  * @param {string} file the file's name, for messages
  * @param {object} [opts] { writer: true: the builder's check (a key it does not know is an error) }
- * @returns {{values: Map<string, *>, requires: string[], behaviour: object, ignored: string[]}}
+ * @returns {{values: Map<string, *>, requires: string[], behaviour: object, linkOrder: string,
+ *   searchTieBreak: string|null, ignored: string[]}}
  */
 function readMeta(meta, file, opts = {}) {
   const name = typeof file === 'string' ? file : 'the file';
@@ -148,6 +152,8 @@ function readMeta(meta, file, opts = {}) {
   return {
     values, requires, ignored,
     behaviour: Object.freeze(behaviour),
+    linkOrder: get('linkOrder'),
+    searchTieBreak: get('searchTieBreak'),
   };
 }
 

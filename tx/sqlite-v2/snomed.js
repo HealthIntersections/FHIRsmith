@@ -61,9 +61,6 @@ class NativeExprContext {
 
 class SnomedV2Provider extends SqliteV2Provider {
   name() { return `SNOMED CT ${editionName(this.f.edition()) || 'Unknown Edition'}`; }
-  description() { return this.name(); }
-  lookupName() { return this.name(); }
-  versionAlgorithm() { return 'url'; }
   isNotClosed() { return true; }
   hasParents() { return true; }
   hasMultiHierarchy() { return true; }
@@ -149,7 +146,7 @@ class SnomedV2Provider extends SqliteV2Provider {
     // the rank the builder derived (0 preferred in a display refset, 1 in another, 2 not); from the
     // acceptability where an item has none
     const rankOf = (d) => (d.rank != null ? d.rank : (!d.use || d.use.code !== SYNONYM ? 2 : isPreferredIn(d, refsets) ? 0 : isPreferredIn(d, null) ? 1 : 2));
-    const use = (d) => (d.use ? { system: SCT, code: d.use.code, display: d.use.display } : null);
+    const use = (d) => this._useOf(d, (u) => ({ system: SCT, code: u.code, display: u.display }));
     // the active preferred synonyms; which reference set prefers which matters when a language
     // has two of them, or the edition has more than one display reference set to choose between
     const prefs = c.desigs.filter((d) => d.active && d.use && d.use.code === SYNONYM && rankOf(d) <= 1);
@@ -676,9 +673,6 @@ class SnomedV2Factory extends SqliteV2Factory {
     return this.version().includes('xsct') ? 'SNOMED CT Test Set' : `SCT ${editionCode(this.edition()) || 'Unknown Edition'}`;
   }
   nameBase() { return 'SCT'; }
-  description() { return `SNOMED CT ${editionName(this.edition()) || 'Unknown Edition'}`; } // (cs-snomed.js getEditionName)
-  lookupName() { return this.description(); }
-  versionAlgorithm() { return 'url'; }
 
   getPartialVersion() {
     const v = this.version();

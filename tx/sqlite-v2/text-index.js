@@ -516,6 +516,8 @@ function sctCodeMatches(store, q, active, stats) {
  * @returns {{bm: RoaringBitmap32, ids: Uint32Array}} active matches; ids best first
  */
 function* sctTextSearchG(store, text, lang, ordinal, stats = null) {
+  // meta searchTieBreak 'rank': ties in the stored rank order
+  if (store.searchTieBreak === 'rank') ordinal = store.rankOrdinal();
   return yield* cached(store, 'sct\u0000' + lang + '\u0000' + text, function* () {
     const q = new TextQuery(text);
     const tokens = q.tokens(lang);
@@ -616,6 +618,8 @@ function rxSearchable(store, stats) {
  * @returns {{bm: RoaringBitmap32, ids: Uint32Array}}
  */
 function* loincTextSearchG(store, text, lang, ordinal, stats = null) {
+  // meta searchTieBreak 'rank': ties in the stored rank order
+  if (store.searchTieBreak === 'rank') ordinal = store.rankOrdinal();
   return yield* cached(store, 'loinc\u0000' + lang + '\u0000' + text, function* () {
     const q = new TextQuery(text);
     const rank = new Map(); // concept -> rank (cs-loinc.js: codeRank, then a better nameRank)
@@ -641,7 +645,9 @@ function* loincTextSearchG(store, text, lang, ordinal, stats = null) {
     const rows = store.conceptRows([...rank.keys()], stats);
     const disp = (id) => String(rows.get(id).display ?? '');
     // the best first; then by display (String.localeCompare, as cs-loinc.js), then CodeKey
-    const ids = yield* sortG([...rank.keys()], (a, b) => (rank.get(b) - rank.get(a)) || disp(a).localeCompare(disp(b)) || ordinal(a) - ordinal(b));
+    // (meta searchTieBreak 'rank': ties in the stored rank order instead)
+    const tie = store.searchTieBreak === 'rank' ? null : (a, b) => disp(a).localeCompare(disp(b));
+    const ids = yield* sortG([...rank.keys()], (a, b) => (rank.get(b) - rank.get(a)) || (tie ? tie(a, b) : 0) || ordinal(a) - ordinal(b));
     return { bm: new RoaringBitmap32(ids), ids: Uint32Array.from(ids) };
   });
 }
@@ -675,7 +681,9 @@ function* rxTextSearchG(store, text, eligible, stats = null) {
     const code = (id) => rows.get(id).code;
     const rank = new Map([...rows.keys()].map((id) => [id, Math.max(best.get(id) ?? 0, q.codeRank(code(id)))]));
     // cs-rxnorm.js #rank: the best first (nameRank or codeRank), then in RXCUI order (as text)
-    const ids = yield* sortG(bm.toArray(), (a, b) => (rank.get(b) - rank.get(a)) || cmpBinary(code(a), code(b)));
+    // (meta searchTieBreak 'rank': ties in the stored rank order instead)
+    const ord = store.searchTieBreak === 'rank' ? store.rankOrdinal() : null;
+    const ids = yield* sortG(bm.toArray(), (a, b) => (rank.get(b) - rank.get(a)) || (ord ? ord(a) - ord(b) : cmpBinary(code(a), code(b))));
     return { bm, ids: Uint32Array.from(ids) };
   });
 }
@@ -752,7 +760,9 @@ function* blockConcepts(store, csLang, stats) {
 /** any other code system: cs-cs.js's rules over its concepts (rateConcepts) */
 function* genericTextSearchG(store, text, lang, csLang, stats = null, supplementCodes = null) {
   const run = function* () {
-    const hits = yield* rateConceptsG(blockConcepts(store, csLang, stats), new TextQuery(text), lang, supplementCodes);
+    let hits = yield* rateConceptsG(blockConcepts(store, csLang, stats), new TextQuery(text), lang, supplementCodes);
+    // meta searchTieBreak 'rank': ties in the stored rank order (else in concept id order)
+    if (store.searchTieBreak === 'rank') { const ord = store.rankOrdinal(); hits = yield* sortG(hits, (a, b) => b.rating - a.rating || ord(a.id) - ord(b.id)); }
     const ids = hits.map((h) => h.id);
     return { bm: new RoaringBitmap32(ids), ids: Uint32Array.from(ids) };
   };

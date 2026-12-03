@@ -20,6 +20,7 @@ const { openStore, KIND } = require('./store');
 const { Engine } = require('./engine/engine');
 const { Compiler, FilterError } = require('./engine/compile');
 const { dialectFor, LOINC, RXNORM } = require('./dialects');
+const { DesignationUse } = require('../library/designations');
 const { SupplementLayers } = require('./layers');
 const { HIER_CHILD } = require('./orders');
 const { RoaringBitmap32 } = require('roaring');
@@ -96,7 +97,7 @@ class SqliteV2Provider extends BaseCSServices {
   version() { return this.store.version; }
   name() { return this.f.name(); }
   description() { return this.f.description(); }
-  lookupName() { return this.f.lookupName(); }
+  lookupName(langs) { return this.f.lookupName(langs); }
   defLang() { return this.f.defLang(); }
   totalCount() { return this.f.totalCount(); }
   /**
@@ -477,25 +478,35 @@ class SqliteV2Provider extends BaseCSServices {
       displays.addDesignation(true, 'active', 'en-US', CodeSystem.makeUseForDisplay(), (c.row.display || '').trim());
       for (const d of sortLoinc(c.desigs)) {
         if (d.use && d.use.code === 'RELATEDNAMES2') continue;
-        displays.addDesignation(false, 'active', d.language, d.use ? { system: d.use.system, code: d.use.code, display: d.use.display } : null, d.term.trim());
+        displays.addDesignation(false, 'active', d.language, this._useOf(d), d.term.trim());
       }
     } else if (this.dialect.name === 'rxnorm') {
-      // upstream: the display is the first non-SY atom; every other atom is a designation (with no
-      // use where the file says so: behaviour.designationUses)
-      const use = (d) => (this.store.behaviour.designationUses === 'drop' || !d.use ? null : { system: d.use.system, code: d.use.code, display: d.use.display });
+      // upstream: the display is the first non-SY atom; every other atom is a designation
       displays.addDesignation(true, 'active', 'en-US', null, c.row.display || '');
       let skipped = false;
       for (const d of c.desigs) {
         if (!skipped && d.term === c.row.display && !(d.use && d.use.code === 'SY')) { skipped = true; continue; }
-        displays.addDesignation(false, 'active', 'en-US', use(d), d.term);
+        displays.addDesignation(false, 'active', 'en-US', this._useOf(d), d.term);
       }
     } else {
       if (c.row.display) displays.addDesignation(true, 'active', this.defLang(), null, c.row.display);
       for (const d of c.desigs) {
-        displays.addDesignation(false, d.active ? 'active' : 'inactive', d.language, d.use, d.term);
+        displays.addDesignation(false, d.active ? 'active' : 'inactive', d.language, this._useOf(d), d.term);
       }
     }
     this._listSupplementDesignations(c.code, displays);
+  }
+
+  /**
+   * A designation's use as it is reported (map: the stored use -> the reported one): none where
+   * the file says so (behaviour.designationUses 'drop'); for a preferred item with no use,
+   * preferredForLanguage where the file says so (behaviour.preferredForLanguage)
+   */
+  _useOf(d, map = (u) => ({ system: u.system, code: u.code, display: u.display })) {
+    const b = this.store.behaviour;
+    if (b.designationUses === 'drop') return null;
+    if (d.use) return map(d.use);
+    return b.preferredForLanguage && d.preferred ? { ...DesignationUse.DISPLAY } : null;
   }
 
   /** the display as the one designation, as each dialect adds it, plus supplement designations */
@@ -819,6 +830,7 @@ class SqliteV2Provider extends BaseCSServices {
     const S = this.store;
     const links = S.linksFrom([c.id], null, true, this._stats());
     const rows = this._targetDisplays(links.map((l) => l.t));
+    sortLinks(links, S.linkOrder, (id) => (rows.get(id) || {}).code);
     for (const l of links) {
       const p = S.propsById.get(l.p);
       const t = rows.get(l.t);
@@ -1280,6 +1292,26 @@ class SqliteV2Provider extends BaseCSServices {
 /** the property definitions a file reports (data built at load) */
 const NO_PROPERTY_DEFINITIONS = new Set(['snomed', 'loinc', 'rxnorm']);
 
+/**
+ * A concept's links in the order meta linkOrder names (README.md "Order"): 'property' (by property,
+ * group, target code), 'seq' (link.seq, then property, group, target code), 'property-seq' (by
+ * property, link.seq, target code), 'target-int' (target code as a number, link.seq, property,
+ * target code). A link with no seq counts as 0; codes compare as binary text.
+ */
+function sortLinks(links, kind, codeOf) {
+  const txt = (a, b) => { const x = String(codeOf(a.t) ?? ''), y = String(codeOf(b.t) ?? ''); return x < y ? -1 : x > y ? 1 : 0; };
+  const seq = (a, b) => (a.q ?? 0) - (b.q ?? 0);
+  const prop = (a, b) => a.p - b.p || a.g - b.g;
+  const int = (a, b) => { const x = Number.parseInt(codeOf(a.t), 10), y = Number.parseInt(codeOf(b.t), 10); return (Number.isNaN(x) ? 0 : x) - (Number.isNaN(y) ? 0 : y); };
+  const cmp = {
+    property: (a, b) => prop(a, b) || txt(a, b),
+    seq: (a, b) => seq(a, b) || prop(a, b) || txt(a, b),
+    'property-seq': (a, b) => a.p - b.p || seq(a, b) || txt(a, b),
+    'target-int': (a, b) => int(a, b) || seq(a, b) || a.p - b.p || txt(a, b),
+  }[kind];
+  return links.sort(cmp);
+}
+
 function propertyDefinitionsFor(store, dialect) {
   // main's SNOMED CT, LOINC and RxNorm providers declare none (see propertyDefinitions)
   if (NO_PROPERTY_DEFINITIONS.has(dialect.name)) return null;
@@ -1375,10 +1407,23 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
   version() { return this.store.version; }
   defaultVersion() { return this.store.version; }
   name() { return this.store.cs.name || this.store.system; }
-  // behaviour.description / lookupName: the code system's name or its title (LOINC: description
-  // 'LOINC', $lookup name the title, as cs-loinc.js)
-  description() { return this.store.behaviour.description === 'name' ? this.name() : (this.store.cs.title || this.name()); }
-  lookupName() { return this.store.behaviour.lookupName === 'title' ? (this.store.cs.title || this.name()) : this.name(); }
+  // behaviour.description / lookupName: code_system.name or code_system.title (a title of the
+  // requested language from meta titles first; no title: the name; no name: the system)
+  _csName() { return this.store.cs.name || this.store.system; }
+  _csTitle(langs = null) {
+    const titles = this.store.meta.has('titles') ? JSON.parse(this.store.meta.get('titles')) : null;
+    if (titles && langs) {
+      const primary = (l) => String(l || '').toLowerCase().split('-')[0];
+      for (const l of (langs.languages || [])) {
+        const want = primary(l && (l.code || l.language));
+        const k = Object.keys(titles).find((t) => primary(t) === want);
+        if (want && k) return titles[k];
+      }
+    }
+    return this.store.cs.title || this._csName();
+  }
+  description() { return this.store.behaviour.description === 'name' ? this._csName() : this._csTitle(); }
+  lookupName(langs = null) { return this.store.behaviour.lookupName === 'title' ? this._csTitle(langs) : this._csName(); }
   defLang() { return 'en'; }
   /**
    * RxNorm: the concepts in RXNCONSO, as cs-rxnorm.js counts them (its totalCodeCount), not those

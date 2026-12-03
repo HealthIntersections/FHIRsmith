@@ -258,3 +258,122 @@ describe('P3. word index: the names selection as data, stemmers per language, li
     expect(() => openStore(withMeta(f, { 'ix.ix_word.names': '{"scope": "snomed"}' }))).toThrow(/meta ix.ix_word.names = .* is not a value/);
   });
 });
+
+describe('P4. behaviour and order keys: the file\'s value obeyed, absent = the default', () => {
+  const { OperationContext } = require('../../tx/operation-context');
+  const { TestUtilities } = require('../test-utilities');
+  const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+  const { Designations } = require('../../tx/library/designations');
+  const { writeOrderArray } = require('../../tx/importers/sqlite-v2/indexes');
+  let op, base;
+  const factories = [];
+  beforeAll(async () => {
+    op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
+    base = fixture((b, c) => {
+      const site = b.property({ code: 'site', shape: 'link' });
+      const area = b.property({ code: 'area', shape: 'link' });
+      // links of A: area -> 'B' (seq 1), site -> 'root' (seq 2), site -> 'C' (seq 0), site -> 'B' (seq 3)
+      b.link(c.A, area, c.B, { seq: 1 });
+      b.link(c.A, site, c.root, { seq: 2 });
+      b.link(c.A, site, c.C, { seq: 0 });
+      b.link(c.A, site, c.B, { seq: 3 });
+      b.item(c.C, { language: 'en', text: 'cherry preferred', preferred: true });
+    });
+  });
+  afterAll(() => { for (const f of factories) f.store.close(); });
+  const provider = async (file) => {
+    const f = new SqliteV2Factory(op.i18n, file);
+    await f.load();
+    factories.push(f);
+    return { f, p: await f.build(op, []) };
+  };
+  const designations = async (p, code) => {
+    const ds = new Designations(op.i18n.languageDefinitions);
+    await p.designations((await p.locate(code)).context, ds);
+    return ds.designations.filter((d) => !d.isDisplay && d.value !== `display ${code}`).map((d) => [d.value, d.use ? d.use.code : null]);
+  };
+  const lookup = async (p, code) => {
+    const params = [];
+    await p.extendLookup((await p.locate(code)).context, [], params);
+    return params.map((x) => x.part.find((y) => y.name === 'code').valueCode + '=' + (x.part.find((y) => y.name === 'value').valueCode || x.part.find((y) => y.name === 'value').valueString));
+  };
+
+  test('defaults: description the title, lookupName the name, versionAlgorithm none, every use kept, every text', async () => {
+    const { f, p } = await provider(base);
+    expect(f.description()).toBe('The Example System');
+    expect(p.lookupName()).toBe('Example');
+    expect(p.versionAlgorithm()).toBeNull();
+    expect(await designations(p, 'B')).toEqual([['banana tree', 'syn'], ['banana tree', 'syn']]);
+    expect(await designations(p, 'C')).toEqual([['cherry preferred', null]]);
+    expect(f.engine._order).toBeFalsy();
+  });
+
+  test('lookupName, description, versionAlgorithm', async () => {
+    const { f, p } = await provider(withMeta(base, { 'behaviour.lookupName': '"title"', 'behaviour.description': '"name"', 'behaviour.versionAlgorithm': '"semver"' }));
+    expect(f.description()).toBe('Example');
+    expect(p.lookupName()).toBe('The Example System');
+    expect(p.versionAlgorithm()).toBe('semver');
+    // with meta titles: the title of the first requested language that has one
+    const t = await provider(withMeta(base, { 'behaviour.lookupName': '"title"', titles: '{"de": "Das Beispiel"}' }));
+    expect(t.p.lookupName({ languages: [{ code: 'fr' }, { code: 'de-AT' }] })).toBe('Das Beispiel');
+    expect(t.p.lookupName({ languages: [{ code: 'fr' }] })).toBe('The Example System');
+  });
+
+  test('designationUses drop, distinctDesignationTexts, preferredForLanguage', async () => {
+    expect(await designations((await provider(withMeta(base, { 'behaviour.designationUses': '"drop"' }))).p, 'B')).toEqual([['banana tree', null], ['banana tree', null]]);
+    expect(await designations((await provider(withMeta(base, { 'behaviour.distinctDesignationTexts': 'true' }))).p, 'B')).toEqual([['banana tree', 'syn']]);
+    expect(await designations((await provider(withMeta(base, { 'behaviour.preferredForLanguage': 'true' }))).p, 'C')).toEqual([['cherry preferred', 'preferredForLanguage']]);
+  });
+
+  test('expansionOrder: stored lists in ix_order rank; ids (the default) in concept id order', async () => {
+    const stored = withMeta(base, { 'behaviour.expansionOrder': '"stored"' });
+    const w = new Database(stored);
+    const codes = w.prepare('SELECT id, code FROM concept ORDER BY code DESC').raw().all();
+    const n = codes.length;
+    const ids = new Uint32Array(n + 1), rank = new Uint32Array(n + 1);
+    codes.forEach(([id], i) => { ids[i] = id; rank[id] = i; });
+    ids[n] = 0; rank[0] = n;
+    writeOrderArray(w, 'rank', rank);
+    writeOrderArray(w, 'ids', ids);
+    w.close();
+    const { f } = await provider(stored);
+    expect(f.engine._order).toBeTruthy();
+    const listed = f.engine.ordered({ t: 'all' }).map((id) => f.store.conceptRows([id]).get(id).code);
+    expect(listed).toEqual(['root', 'X', 'C', 'B', 'A']);
+  });
+
+  test('linkOrder: property (default), seq, property-seq, target-int; a value it does not know is refused', async () => {
+    const order = async (v) => (await lookup((await provider(v ? withMeta(base, { linkOrder: v }) : base)).p, 'A')).filter((x) => !x.startsWith('colour') && !x.startsWith('parent'));
+    // property ids: parent 1, colour 2, site 3, area 4
+    expect(await order(null)).toEqual(['site=B', 'site=C', 'site=root', 'area=B']);
+    expect(await order('property')).toEqual(['site=B', 'site=C', 'site=root', 'area=B']);
+    expect(await order('seq')).toEqual(['site=C', 'area=B', 'site=root', 'site=B']);
+    expect(await order('property-seq')).toEqual(['site=C', 'site=root', 'site=B', 'area=B']);
+    expect(await order('target-int')).toEqual(['site=C', 'area=B', 'site=root', 'site=B']);
+    expect(() => openStore(withMeta(base, { linkOrder: 'random' }))).toThrow(/meta linkOrder = random is not a value/);
+  });
+
+  test('searchTieBreak rank: hits of equal score in the stored rank order', async () => {
+    const f = withMeta(base, { searchTieBreak: 'rank' });
+    const w = new Database(f);
+    // rank: B before A (both match "tree" equally)
+    const id = (c) => w.prepare('SELECT id FROM concept WHERE code = ?').pluck().get(c);
+    const n = w.prepare('SELECT count(*) FROM concept').pluck().get();
+    const order = ['B', 'A', 'C', 'X', 'root'].map(id);
+    const ids = new Uint32Array(n + 1), rank = new Uint32Array(n + 1);
+    order.forEach((x, i) => { ids[i] = x; rank[x] = i; });
+    writeOrderArray(w, 'rank', rank);
+    writeOrderArray(w, 'ids', ids);
+    w.close();
+    const codes = (S, ids2) => Array.from(ids2).map((x) => S.conceptRows([x]).get(x).code);
+    const gen = require('../../tx/sqlite-v2/text-index').genericTextSearch;
+    withStore(base, (S) => expect(codes(S, gen(S, 'tree', 'en', 'en').ids)).toEqual(['A', 'B']));
+    withStore(f, (S) => expect(codes(S, gen(S, 'tree', 'en', 'en').ids)).toEqual(['B', 'A']));
+  });
+
+  test('aliasProperty, aliasExtension, aliasLiterals: this reader does not implement them and refuses a file that sets one', () => {
+    expect(() => openStore(withMeta(base, { 'behaviour.aliasExtension': '"http://example.org/ext"' }))).toThrow(/behaviour.aliasExtension is set .* does not implement/);
+    expect(() => openStore(withMeta(base, { 'behaviour.aliasLiterals': '{"kind": "{code}"}' }))).toThrow(/behaviour.aliasLiterals is set/);
+    withStore(withMeta(base, { 'behaviour.aliasLiterals': '{}', 'behaviour.aliasProperty': 'null' }), (S) => expect(S.behaviour.aliasLiterals).toEqual({}));
+  });
+});

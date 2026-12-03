@@ -343,6 +343,16 @@ class Store {
     // included (an integer there would not match a text value); else the older typing
     this.identifierText = m.requires.includes('identifier-text');
     this.behaviour = m.behaviour;
+    // the order of a concept's links where no rule of the system's adapter lists them ($lookup), and
+    // how text-search hits of equal score are ordered (null: each search's own order)
+    this.linkOrder = m.linkOrder;
+    this.searchTieBreak = m.searchTieBreak;
+    // identifier-aliased codes (behaviour.aliasProperty, aliasExtension, aliasLiterals): this server
+    // does not implement them, and would answer such a file's codes wrongly
+    for (const k of ['aliasProperty', 'aliasExtension']) {
+      if (m.behaviour[k] !== null) throw new Error(`${this.file}: behaviour.${k} is set (identifier-aliased codes), which this server does not implement`);
+    }
+    if (Object.keys(m.behaviour.aliasLiterals).length) throw new Error(`${this.file}: behaviour.aliasLiterals is set (identifier-aliased codes), which this server does not implement`);
     // a compositional system's expansions are never closed (post-coordinated expressions are codes)
     this.notClosed = cs.compositional === 1;
     this.defaultLanguage = cs.default_language || null;
@@ -454,6 +464,21 @@ class Store {
 
   /** the languages of the served system's items (meta, a release fact) */
   languages() { return JSON.parse(this.meta.get('languages') || '[]'); }
+
+  /**
+   * concept id -> its place in the stored system order (ix_order rank), for meta searchTieBreak
+   * 'rank'; by concept id where the file stores no rank
+   */
+  rankOrdinal() {
+    if (this._rankOrdinal === undefined) {
+      if (this.ordinal) this._rankOrdinal = this.ordinal;
+      else if (this.db.prepare("SELECT 1 FROM main.ix_order WHERE name = 'rank' LIMIT 1").get()) {
+        const order = this.systemOrder('stored');
+        this._rankOrdinal = (id) => order.rank[id];
+      } else this._rankOrdinal = (id) => id;
+    }
+    return this._rankOrdinal;
+  }
 
   /** an identifier value to probe with, typed as the file stores it */
   _idProbe(v) { return this.identifierText ? String(v) : idValue(v); }
@@ -792,7 +817,7 @@ class Store {
   }
 
   /**
-   * Node-valued facts about concepts (one statement): rows {s, p, g, t, active}; pids (a Set) the
+   * Node-valued facts about concepts (one statement): rows {s, p, g, t, active, q (link.seq)}; pids (a Set) the
    * properties to read, else every link property but the closure sources and the 'both' ones (a
    * 'both' property's links are read when it is named: an ECL attribute with a concept value)
    */
@@ -803,11 +828,11 @@ class Store {
     if (pids) {
       const want = [...pids].filter((p) => p != null && p !== this.closure);
       if (!want.length) return [];
-      q = this.stmt(`SELECT subject_id AS s, property_id AS p, group_id AS g, target_id AS t, active FROM main.link
+      q = this.stmt(`SELECT subject_id AS s, property_id AS p, group_id AS g, target_id AS t, active, seq AS q FROM main.link
         WHERE subject_id IN (SELECT value FROM json_each(?)) AND property_id IN (SELECT value FROM json_each(?)) ${act} AND target_id <= ?`);
       rows = q.all(json(ids), JSON.stringify(want), this.hi);
     } else {
-      q = this.stmt(`SELECT subject_id AS s, property_id AS p, group_id AS g, target_id AS t, active FROM main.link
+      q = this.stmt(`SELECT subject_id AS s, property_id AS p, group_id AS g, target_id AS t, active, seq AS q FROM main.link
         WHERE subject_id IN (SELECT value FROM json_each(?)) AND property_id NOT IN (SELECT value FROM json_each(?)) ${act} AND target_id <= ?`);
       rows = q.all(json(ids), JSON.stringify(this.hiddenLinks), this.hi);
     }
