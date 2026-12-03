@@ -439,7 +439,8 @@ class OMOPServices extends BaseCSServices {
       name: type,
       part: [
         { name: 'code', valueCode: name },
-        { name: 'value', valueDate: value }
+        // dateTime, which can be just a date: a $lookup or expansion property value can't be a date (A6)
+        { name: 'value', valueDateTime: value }
       ]
     };
 

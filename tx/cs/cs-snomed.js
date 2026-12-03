@@ -4209,7 +4209,8 @@ class SnomedProvider extends BaseCSServices {
           this.opContext.i18n.translate('FILTER_NOT_UNDERSTOOD', this.opContext.langs, [prop, op, value]), 'vs-invalid', 422);
       }
       if (value !== 'true' && value !== 'false') {
-        throw new Error(`Invalid filter value: ${value}`);
+        throw new Issue('error', 'invalid', null, 'VALUESET_BAD_FILTER_VALUE_BOOLEAN',
+          this.opContext.i18n.translate('VALUESET_BAD_FILTER_VALUE_BOOLEAN', this.opContext.langs, [prop, value]), 'vs-invalid', 422);
       }
       filterContext.filters.push(this.sct.filterInactive(value === 'true'));
       return null;
@@ -4265,7 +4266,8 @@ class SnomedProvider extends BaseCSServices {
           this.opContext.i18n.translate('FILTER_NOT_UNDERSTOOD', this.opContext.langs, [prop, op, value]), 'vs-invalid', 422);
       }
       if (value !== 'true' && value !== 'false') {
-        throw new Error(`Invalid filter value: ${value}`);
+        throw new Issue('error', 'invalid', null, 'VALUESET_BAD_FILTER_VALUE_BOOLEAN',
+          this.opContext.i18n.translate('VALUESET_BAD_FILTER_VALUE_BOOLEAN', this.opContext.langs, [prop, value]), 'vs-invalid', 422);
       }
       const filter = new SnomedFilterContext();
       filter.mappedScheme = scheme;

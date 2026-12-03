@@ -16,11 +16,9 @@
  * was written.
  *
  * Where this differs from Java's parser:
- *  - a unary +/- applies to its operand, as the grammar says ("-a + b" is (-a) + b; Java's
- *    parser makes it -(a + b)). In an operator chain, it's a Group, since a Unary node has
- *    its own operation
- *  - an operator chain starts on the first node of its first operand, also when that operand
- *    starts with an indexer (Java's parser puts it on the indexer: "a[0] + b")
+ *  - a unary +/- applies to its operand, as the grammar says ("-a + b" is (-a) + b; when the
+ *    unary starts the expression, Java's parser makes it -(a + b)). In an operator chain, it's a
+ *    Group, since a Unary node has its own operation (as Java's parser has it too)
  *  - a function's end is after its ')' (Java: after its name)
  *  - sort()'s arguments can have asc / desc after them: the parameter's `direction`
  *  - more than one indexer in a row ("a[0][1]") is allowed
@@ -65,7 +63,7 @@ const PARAM_COUNTS = {
   HasValue: [0, 0], Encode: [1, 1], Decode: [1, 1], Escape: [1, 1], Unescape: [1, 1],
   Trim: [0, 0], Split: [1, 1], Join: [0, 1], HtmlChecks1: [0, 0], HtmlChecks2: [0, 0],
   Comparable: [1, 1], ToInteger: [0, 0], ToDecimal: [0, 0], ToString: [0, 0],
-  ToQuantity: [0, 0], ToBoolean: [0, 0], ToDateTime: [0, 0], ToTime: [0, 0],
+  ToQuantity: [0, 0], ToBoolean: [0, 0], ToDateTime: [0, 0], ToDate: [0, 0], ToTime: [0, 0],
   ConvertsToInteger: [0, 0], ConvertsToDecimal: [0, 0], ConvertsToString: [0, 0],
   ConvertsToQuantity: [0, 0], ConvertsToBoolean: [0, 0], ConvertsToDateTime: [0, 0],
   ConvertsToDate: [0, 0], ConvertsToTime: [0, 0], ConformsTo: [1, 1], Round: [0, 1],

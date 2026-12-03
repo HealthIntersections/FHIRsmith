@@ -100,13 +100,14 @@ class SqliteV2Provider extends BaseCSServices {
   defLang() { return this.f.defLang(); }
   totalCount() { return this.f.totalCount(); }
   /**
-   * expand.js asks this for count=0 of a whole code system. cs-snomed.js counts the active concepts
-   * for a compose without inactive codes; cs-loinc.js and cs-rxnorm.js don't override cs-api's
-   * default, which ignores the flag (totalCount)
+   * expand.js asks this for count=0 of a whole code system: the codes iteratorAll walks (for RxNorm,
+   * the live ones - not the archived), but the inactive ones when excludeInactive, as main's
+   * providers count them (A9)
    */
   async countAllCodes(excludeInactive) {
-    if (this.dialect.name === 'loinc' || this.dialect.name === 'rxnorm') return this.totalCount();
-    return excludeInactive ? this.store.active().size : this.totalCount();
+    if (!excludeInactive) return this.totalCount();
+    const walked = this.dialect.name === 'rxnorm' ? this._rxLive() : this.store.all();
+    return walked.andCardinality(this.store.active());
   }
   hasParents() { return !!this.store.hierarchy || this.dialect.name === 'rxnorm'; }
   isNotClosed() { return !!this.store.notClosed; }
@@ -394,12 +395,13 @@ class SqliteV2Provider extends BaseCSServices {
     if (!c) return null;
     const s = this._displayFromSupplements(c.code);
     if (s) return s;
-    if (this.dialect.name === 'loinc' && this.opContext.langs && !this.opContext.langs.isEnglishOrNothing()) {
+    const displayLangs = this.displayLanguages();
+    if (this.dialect.name === 'loinc' && displayLangs && !displayLangs.isEnglishOrNothing()) {
       this._needDesigs(c);
       const types = ['LONG_COMMON_NAME', 'SHORTNAME', 'DisplayName'];
       const cands = [{ language: 'en-US', term: c.row.display }]
         .concat(c.desigs.filter((d) => d.use && types.includes(d.use.code)).sort((a, b) => types.indexOf(a.use.code) - types.indexOf(b.use.code)));
-      const langs = this.opContext.langs.languages || [];
+      const langs = displayLangs.languages || [];
       for (const exact of [true, false]) {
         for (const l of langs) for (const d of cands) if (l.matches(d.language, exact)) return d.term;
       }
@@ -1220,15 +1222,15 @@ class SqliteV2Provider extends BaseCSServices {
     set.complete = result.complete;
     set.result = result;
     if (trace) trace.annotate({ codesReturned: page.length, total: result.complete ? result.total : null });
-    // count=0 on the whole system: what expand.js asks the built-in provider for (countAllCodes:
-    // cs-snomed.js the concepts, or the active ones for a compose without inactive codes; cs-loinc.js
-    // every code), not the walk's count (activeOnly does not change it; SNOMED CT's walk does not
-    // reach the inactive concepts)
-    // (RxNorm: its whole system is the RXNCONSO concepts, a set, not the walk; the include is the
-    // whole system whatever activeOnly or compose.inactive say, as expand.js counts it)
+    // count=0 on the whole system: what expand.js asks the built-in provider for (countAllCodes), not
+    // the walk's count (SNOMED CT's walk does not reach the inactive concepts): every code, or the
+    // active ones when the compose or activeOnly leaves the inactive ones out (A9). Not with
+    // excludeNotForUI, which expand.js doesn't count this way either (no provider counts abstract codes)
+    // (RxNorm: its whole system is the RXNCONSO concepts, a set, not the walk)
     const whole = result.wholeSystem || (this.dialect.name === 'rxnorm' && includes.length === 1 && !excludes.length
       && ['filter', 'concept', 'valueSet'].every((k) => !(includes[0][k] || []).length));
-    const total = count === 0 && whole ? await this.countAllCodes(excludeInactive) : result.total;
+    const total = count === 0 && whole && !(params && params.excludeNotForUI)
+      ? await this.countAllCodes(excludeInactive || !!(params && params.activeOnly)) : result.total;
     return { sets: [set], total: result.complete ? total : -1, notClosed: await this._selectionNotClosed(includes, excludes) };
   }
 

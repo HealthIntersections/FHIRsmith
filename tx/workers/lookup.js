@@ -7,6 +7,7 @@
 // POST /CodeSystem/{id}/$lookup
 //
 
+const { supplementProperties } = require('../library/supplement-properties');
 const { TerminologyWorker, Unknown_Code_in_VersionSCT, SCTVersion } = require('./worker');
 const { FhirCodeSystemProvider } = require('../cs/cs-cs');
 const { Designations} = require("../library/designations");
@@ -298,6 +299,10 @@ class LookupWorker extends TerminologyWorker {
       });
     }
 
+    // displays - this one, and the descriptions of related codes (parent, child, ...) - are in the
+    // language asked for, displayLanguage or else Accept-Language, as the preferred designation is (A14)
+    csProvider.useDisplayLanguages(params.workingLanguages());
+
     // display (required)
     const display = await csProvider.display(ctxt);
     const designations = new Designations(this.languages);
@@ -432,6 +437,19 @@ class LookupWorker extends TerminologyWorker {
       providerName = 'unknown';
     }
     checkAddedParameters(responseParams, providerParamsFrom, providerName);
+
+    // the properties the supplements in use give the code, whatever the provider (A12): each one
+    // asked for by its code, or by 'property' (or '*', or nothing asked for), as cs-cs.js reports
+    // a code system's own
+    for (const p of supplementProperties(csProvider.supplements, await csProvider.code(ctxt))) {
+      if (!hasProp(p.code, true) && !hasProp('property', true)) {
+        continue;
+      }
+      const vn = Object.keys(p).find(k => k.startsWith('value'));
+      if (vn) {
+        responseParams.push({ name: 'property', part: [{ name: 'code', valueCode: p.code }, { name: 'value', [vn]: p[vn] }] });
+      }
+    }
 
     // notSelectable, the property: present (true) for every concept that is not selectable;
     // for a selectable one only when asked for (false), and taken out if a provider added it

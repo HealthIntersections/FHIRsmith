@@ -40,6 +40,38 @@ class CodeSystemProvider {
    */
   supplements;
 
+  /**
+   * The languages displays are in (display(), the supplements' displays): those the request asked
+   * for. Accept-Language unless the operation says otherwise - $lookup's displayLanguage (A14).
+   * opContext.langs is still what messages are in
+   * @type {Languages|null}
+   */
+  _displayLanguages = null;
+
+  /** @returns {Languages} the languages displays are in (see _displayLanguages) */
+  displayLanguages() {
+    return this._displayLanguages || this.opContext.langs;
+  }
+
+  /**
+   * The languages displays are to be in, for an operation that has its own (displayLanguage);
+   * a wildcard is left out - display() takes the code system's display when nothing matches
+   * @param {Languages|null} languages
+   */
+  useDisplayLanguages(languages) {
+    if (!languages) {
+      this._displayLanguages = null;
+      return;
+    }
+    const langs = new Languages(languages.definitions || null);
+    for (const l of languages.languages || languages) {
+      if (l && l.code !== '*') {
+        langs.add(l);
+      }
+    }
+    this._displayLanguages = langs;
+  }
+
   constructor(opContext, supplements = null) {
     this.opContext = opContext;
     this.supplements = supplements;
@@ -66,6 +98,9 @@ class CodeSystemProvider {
       if (!(supplement instanceof CodeSystem)) {
         throw new Error(`Supplement ${index} must be a CodeSystem instance, got ${typeof supplement}`);
       }
+      // a supplement changes what the code system says, so one with a modifier extension the
+      // server doesn't understand can't be used (whatever provider it supplements)
+      Extensions.checkNoModifiersAnywhere(supplement, 'CODESYSTEM_MODIFIER_EXTENSION_UNKNOWN', 'code system', supplement.vurl);
     });
   }
 
@@ -211,12 +246,14 @@ class CodeSystemProvider {
    * contain, computed WITHOUT materialising them - used by the count=0 (count
    * only) expansion fast path. `excludeInactive` mirrors the expansion's
    * active-only handling. Defaults to totalCount(); providers that distinguish
-   * active from inactive override this to honour excludeInactive.
+   * active from inactive override this to honour excludeInactive. Returns null
+   * when excludeInactive is asked for and the provider can't count that way
+   * (the caller then walks the codes)
    * @param {boolean} excludeInactive
-   * @returns {integer}
+   * @returns {integer|null}
    */
-  async countAllCodes(excludeInactive) {  // eslint-disable-line no-unused-vars
-    return await this.totalCount();
+  async countAllCodes(excludeInactive) {
+    return excludeInactive ? null : await this.totalCount();
   }
 
   /**
@@ -532,39 +569,37 @@ class CodeSystemProvider {
 
   _displayFromSupplements(code) {
     assert(typeof code === 'string', 'code must be string');
-    if (this.supplements) {
-      const concepts = [];
-      // displays have preference
-      for (const supplement of this.supplements) {
-        // Check if supplement language matches and has displays
-        if (this.resourceLanguageMatches(supplement.jsonObj, this.opContext.langs, false)) {
-          // Check if any concept has a display
-          const concept= supplement.getConceptByCode(code);
-          if (concept) {
-            if (concept.display) {
-              return concept.display;
-            }
-            concepts.push(concept);
-          }
+    if (!this.supplements) {
+      return null;
+    }
+    const langs = this.displayLanguages();
+    // displays have preference: one in a supplement whose language the request asked for
+    for (const supplement of this.supplements) {
+      if (this.resourceLanguageMatches(supplement.jsonObj, langs, false)) {
+        const concept = supplement.getConceptByCode(code);
+        if (concept && concept.display) {
+          return concept.display;
         }
       }
-      // Check concept designations for display uses
-      for (const concept in concepts) {
-        if (concept.designation) {
-          for (const designation of concept.designation) {
-            if (CodeSystem.isUseADisplay(designation.use) && this.opContext.langs.hasMatch(designation.language)) {
-              return designation.value;
-            }
-          }
+    }
+    // then a designation for display in a language the request asked for, in any supplement - a
+    // supplement's language says nothing about its designations' (a language pack may be declared
+    // en, with de designations); one without a language is in its supplement's (A13)
+    for (const supplement of this.supplements) {
+      const concept = supplement.getConceptByCode(code);
+      for (const designation of (concept && concept.designation) || []) {
+        const lang = designation.language || supplement.jsonObj.language;
+        if (lang && CodeSystem.isUseADisplay(designation.use) && this.resourceLanguageMatches({ language: lang }, langs, false)) {
+          return designation.value;
         }
       }
-      // still here? try again, for any non-language display
-      for (const supplement of this.supplements) {
-        if (!supplement.jsonObj.language) {
-          const concept= supplement.getConceptByCode(code);
-          if (concept && concept.display) {
-            return concept.display;
-          }
+    }
+    // still here? try again, for any non-language display
+    for (const supplement of this.supplements) {
+      if (!supplement.jsonObj.language) {
+        const concept = supplement.getConceptByCode(code);
+        if (concept && concept.display) {
+          return concept.display;
         }
       }
     }

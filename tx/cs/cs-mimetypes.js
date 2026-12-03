@@ -564,20 +564,27 @@ class MimeTypeServices extends CodeSystemProvider {
   #parseBase(value) {
     const trimmed = (value || '').trim();
     if (!trimmed) {
-      throw new Error('The base filter needs a value of the form "type" or "type/subtype"');
+      throw this.#badBase(value, 'a base is of the form "type" or "type/subtype"');
     }
     if (trimmed.includes(';')) {
-      throw new Error(`Invalid base filter '${value}': a base is a type or type/subtype, and carries no parameters`);
+      throw this.#badBase(value, 'a base is a type or type/subtype, and carries no parameters');
     }
     if (trimmed.includes('*')) {
-      throw new Error(`Invalid base filter '${value}': wildcards are not supported`);
+      throw this.#badBase(value, 'wildcards are not supported');
     }
     const parts = trimmed.split('/');
     if (parts.length > 2 || parts.some(p => !p.trim())) {
-      throw new Error(`Invalid base filter '${value}': expected "type" or "type/subtype"`);
+      throw this.#badBase(value, 'expected "type" or "type/subtype"');
     }
     return new MimeTypeFilter(parts[0].trim().toLowerCase(),
       parts.length === 2 ? parts[1].trim().toLowerCase() : null);
+  }
+
+  /** A base filter value that isn't a type or type/subtype: the client's error, not the server's */
+  #badBase(value, reason) {
+    return new Issue('error', 'invalid', null, 'VALUESET_BAD_FILTER_VALUE_VALID_CODE',
+      this.opContext.i18n.translate('VALUESET_BAD_FILTER_VALUE_VALID_CODE', this.opContext.langs,
+        ['base', value, this.system(), reason]), 'vs-invalid', 422);
   }
 
   async filter(filterContext, forIteration, prop, op, value) {
@@ -627,7 +634,8 @@ class MimeTypeServices extends CodeSystemProvider {
   #parseRegistered(value) {
     const trimmed = (value || '').trim().toLowerCase();
     if (trimmed !== 'true' && trimmed !== 'false') {
-      throw new Error(`Invalid registered filter '${value}': the value must be true or false`);
+      throw new Issue('error', 'invalid', null, 'VALUESET_BAD_FILTER_VALUE_BOOLEAN',
+        this.opContext.i18n.translate('VALUESET_BAD_FILTER_VALUE_BOOLEAN', this.opContext.langs, ['registered', value]), 'vs-invalid', 422);
     }
     if (!this.registeredTypes) {
       throw new Error('The registered filter cannot be used: no copy of the IANA media types '

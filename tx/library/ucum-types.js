@@ -350,44 +350,15 @@ class Decimal {
       s2 = s3;
     }
 
-    const s = new Array(s2.length);
-
-    let t = 0;
-    for (let i = s2.length - 1; i >= 0; i--) {
-      s[i] = this._stringMultiply('0', s2.length - (i + 1));
-      let c = 0;
-      for (let j = s1.length - 1; j >= 0; j--) {
-        t = c + (this._dig(s1.charAt(j)) * this._dig(s2.charAt(i)));
-        s[i] = this._insert(String(this._cdig(t % 10)), s[i], 0);
-        c = Math.floor(t / 10);
-      }
-      while (c > 0) {
-        s[i] = this._insert(String(this._cdig(t % 10)), s[i], 0);
-        c = Math.floor(t / 10);
-      }
-    }
-
-    t = 0;
-    for (const sv of s) {
-      t = Math.max(t, sv.length);
-    }
-    for (let i = 0; i < s.length; i++) {
-      s[i] = this._stringMultiply('0', t - s[i].length) + s[i];
-    }
-
-    let res = "";
-    let c = 0;
-    for (let i = t - 1; i >= 0; i--) {
-      for (let j = 0; j < s.length; j++) {
-        c = c + this._dig(s[j].charAt(i));
-      }
-      res = this._insert(String(this._cdig(c % 10)), res, 0);
-      c = Math.floor(c / 10);
-    }
-
-    if (c > 0) {
+    // the product of the digits, as many digits as the long multiplication this replaces gave
+    // (s1.length + s2.length - 1, with leading zeros): BigInt, because multiplying digit strings
+    // one digit at a time is cubic in their length, and a unit like Ym30.Ym30 has thousands
+    const t = s1.length + s2.length - 1;
+    let res = (BigInt(s1) * BigInt(s2)).toString();
+    if (res.length > t) {
       throw new Error("internal logic error");
     }
+    res = res.padStart(t, '0');
 
     let dec = res.length - ((s1.length - (max + 1)) * 2);
 

@@ -168,6 +168,32 @@ describe('TextIndexStore', () => {
     }
   });
 
+  test.each([
+    ['damaged pages', () => {
+      // keep the header and the first page (the schema); the tables' pages are garbage
+      const bytes = fs.readFileSync(file);
+      const pageSize = bytes.readUInt16BE(16);
+      bytes.fill(0xA5, pageSize);
+      fs.writeFileSync(file, bytes);
+    }],
+    ['not a database', () => fs.writeFileSync(file, 'this is not a database, but it is long enough to look like one at first glance'.repeat(20))]
+  ])('a damaged store (%s) is started again, and its indexes built again', async (_, damage) => {
+    let store = new TextIndexStore(file).open();
+    await store.prepare([item(codeSystem(CONCEPTS))]);
+    store.close();
+    damage();
+    const warnings = [];
+    const cs = codeSystem(CONCEPTS.map(c => ({ ...c })));
+    store = new TextIndexStore(file, { log: { warn: m => warnings.push(m) } }).open();
+    try {
+      expect(warnings).toEqual([expect.stringContaining('is damaged')]);
+      expect(await store.prepare([item(cs)])).toEqual({ kept: 0, built: 1, objects: 1 });
+      expect(TextIndexStore.indexFor(cs).searchCodes(new TextQuery('ap'))).toEqual([0]);
+    } finally {
+      store.close();
+    }
+  });
+
   test('a supplement with an index in the store is searched from it, with the same answers', async () => {
     const concepts = [
       { code: '2000-8', display: 'Kaltsiy qon zardobida', designation: [{ language: 'en', value: 'Calcium [Moles/volume] in Serum or Plasma' }] },

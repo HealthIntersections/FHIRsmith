@@ -63,6 +63,23 @@ describe('RxNorm filters, totals, status and lookup', () => {
     }
   });
 
+  test('countAllCodes counts what the whole walk visits, and without the inactive codes what it doesn\'t call inactive (A9)', async () => {
+    const iter = await provider.iterator(null);
+    let all = 0;
+    let active = 0;
+    let c = await provider.nextContext(iter);
+    while (c) {
+      all++;
+      if (!await provider.isInactive(c)) {
+        active++;
+      }
+      c = await provider.nextContext(iter);
+    }
+    expect(all).toBeGreaterThan(active); // the test data has inactive codes
+    expect(await provider.countAllCodes(false)).toBe(all);
+    expect(await provider.countAllCodes(true)).toBe(active);
+  });
+
   // run the filters together, as one include does, and return the set
   async function filterSet(...filters) {
     const ctxt = await provider.getPrepContext(true);

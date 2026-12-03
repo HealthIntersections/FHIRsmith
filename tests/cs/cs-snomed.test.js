@@ -858,6 +858,12 @@ describe('SNOMED CT Subset Validation', () => {
       }
     });
 
+    test('a filter value that should be true or false is 422 invalid, not a server error', async () => {
+      const filterContext = await provider.getPrepContext(true);
+      await expect(provider.filter(filterContext, true, 'inactive', '=', 'maybe'))
+        .rejects.toMatchObject({ cause: 'invalid', msgId: 'VALUESET_BAD_FILTER_VALUE_BOOLEAN', statusCode: 422 });
+    });
+
     test('should perform text search on subset concepts', async () => {
       const searchTests = [
         { term: 'disease', expectedCodes: ['64572001'] },

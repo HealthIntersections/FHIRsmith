@@ -1,3 +1,4 @@
+const { elementsToExtensions, canonicalMetadataSpecs } = require("./xv-shared");
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
 
 /**
@@ -59,11 +60,21 @@ function namingSystemFromR5(r5Obj, targetVersion) {
  * @private
  */
 function namingSystemR5ToR4(r5Obj) {
-  if (r5Obj.versionAlgorithmString) {
-    delete r5Obj.versionAlgorithmString;
-  }
-  if (r5Obj.versionAlgorithmCoding) {
-    delete r5Obj.versionAlgorithmCoding;
+  // R4 NamingSystem isn't a canonical resource: no url, identifier, version, title and so on.
+  // They go into their cross-version extensions, as the Java convertors do
+  const v5 = name => `http://hl7.org/fhir/5.0/StructureDefinition/extension-NamingSystem.${name}`;
+  elementsToExtensions(r5Obj, [
+    ['url', v5('url'), 'Uri'],
+    ['identifier', v5('identifier'), 'Identifier'],
+    ['version', v5('version'), 'String'],
+    ['title', v5('title'), 'String'],
+    ['experimental', v5('experimental'), 'Boolean'],
+    ['purpose', v5('purpose'), 'Markdown'],
+    ['copyright', v5('copyright'), 'Markdown'],
+    ...canonicalMetadataSpecs('NamingSystem')
+  ]);
+  for (const uid of r5Obj.uniqueId || []) {
+    elementsToExtensions(uid, [['authoritative', v5('uniqueId.authoritative'), 'Boolean']]);
   }
 
   return r5Obj;

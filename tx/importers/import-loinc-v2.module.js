@@ -30,6 +30,7 @@
 //                parent / child entry order) only when the parent links' seq does not reproduce it.
 
 const fs = require('fs');
+const { addCommonOptions, resolveCommonOptions, importAction } = require('./sqlite-v2/cli-options');
 const path = require('path');
 const Database = require('better-sqlite3');
 const { TerminologyBuilder, vacuumFile, analyze } = require('./sqlite-v2/builder');
@@ -519,16 +520,16 @@ class LoincV2Module extends BaseTerminologyModule {
   getSupportedFormats() { return ['directory']; }
 
   registerCommands(cmd) {
-    cmd.command('import')
+    const version = { arg: 'version', help: 'e.g. 2.83', oldFlag: 'loinc-version', required: true };
+    addCommonOptions(cmd.command('import')
       .description('Import an unzipped LOINC release into a terminology file')
       .requiredOption('-s, --source <dir>', 'release root (contains LoincTable/ and AccessoryFiles/)')
-      .requiredOption('-d, --dest <file>', 'destination .db')
-      .requiredOption('-v, --loinc-version <version>', 'e.g. 2.83')
-      .option('--overwrite', 'replace the destination')
-      .action(async (o) => {
-        const s = await importLoincV2({ source: o.source, dest: o.dest, version: o.loincVersion, overwrite: !!o.overwrite, log: (m) => this.logInfo(m) });
+      .requiredOption('-d, --dest <file>', 'destination .db'), version)
+      .action(importAction(this, async (o) => {
+        const c = await resolveCommonOptions(o, version);
+        const s = await importLoincV2({ source: o.source, dest: o.dest, version: c.version, overwrite: c.overwrite, log: (m) => this.logInfo(m) });
         this.logSuccess(`${s.concepts.toLocaleString()} concepts -> ${o.dest}`);
-      });
+      }));
   }
 }
 

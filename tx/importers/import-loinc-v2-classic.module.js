@@ -31,6 +31,7 @@
 // literal either way, as cs-loinc.js reports them).
 
 const fs = require('fs');
+const { addCommonOptions, resolveCommonOptions, importAction } = require('./sqlite-v2/cli-options');
 const Database = require('better-sqlite3');
 const { BaseTerminologyModule } = require('./tx-import-base');
 const { TerminologyBuilder, vacuumFile } = require('./sqlite-v2/builder');
@@ -237,17 +238,17 @@ class LoincV2ClassicModule extends BaseTerminologyModule {
   getSupportedFormats() { return ['sqlite']; }
 
   registerCommands(cmd) {
-    cmd.command('import')
+    const version = { arg: 'version', help: 'checked against the classic Config (default: its version)', oldFlag: 'loinc-version' };
+    addCommonOptions(cmd.command('import')
       .description('Convert a classic FHIRsmith LOINC .db into a terminology file')
       .requiredOption('-s, --source <file>', 'classic LOINC .db (e.g. loinc-2.77-a.db)')
-      .requiredOption('-d, --dest <file>', 'destination .db')
-      .option('-v, --loinc-version <version>', 'checked against the classic Config (default: its version)')
-      .option('--overwrite', 'replace the destination')
-      .action(async (o) => {
-        const s = await importLoincV2FromClassic({ source: o.source, dest: o.dest, version: o.loincVersion,
-          overwrite: !!o.overwrite, log: (m) => this.logInfo(m) });
+      .requiredOption('-d, --dest <file>', 'destination .db'), version)
+      .action(importAction(this, async (o) => {
+        const c = await resolveCommonOptions(o, version);
+        const s = await importLoincV2FromClassic({ source: o.source, dest: o.dest, version: c.version,
+          overwrite: c.overwrite, log: (m) => this.logInfo(m) });
         this.logSuccess(`${s.concepts.toLocaleString()} concepts -> ${o.dest}`);
-      });
+      }));
   }
 }
 

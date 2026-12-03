@@ -5,9 +5,34 @@
 //
 
 /**
- * Value Set Composition Language (VCL) Parser for JavaScript FHIR
- * Based on the Java VCL parser but adapted for JavaScript
- * Compatible with ES6+ and both Node.js and browser environments
+ * ValueSet Compose Language (VCL) parser: https://build.fhir.org/ig/FHIR/ig-guidance/en/vcl.html
+ *
+ * An expression is parsed by the grammar into a tree, and the tree is then written as a
+ * ValueSet.compose. Kept in step with the Java parser in org.hl7.fhir.core (VCLParser, in
+ * org.hl7.fhir.r5 and org.hl7.fhir.model); both are tested by the shared cases in
+ * fhir-test-cases/vcl (tests/vcl/vcl-test-cases.test.js), whose readme sets out these rules.
+ *
+ * Parsing follows the grammar, with the lexer taking the longest match (so A-B is one code), and
+ * these differences:
+ * - a URI doesn't contain ';', ',' or '^' (the grammar's character set has them, so that
+ *   ^http://a/vs1;^http://a/vs2 would be one URI)
+ * - a version (uri|version) ends at '|', '(', ')', ';', ',' or white space (the grammar's
+ *   ~[|()]* would run on to the end of ^vs|1;^vs2)
+ * Newlines are not allowed (white space is spaces and tabs), and a quoted value escapes only " and \.
+ *
+ * Meaning, and the compose it gives:
+ * - a (system) scope applies to the sub-expression after it, and carries into brackets inside it,
+ *   unless they have a scope of their own
+ * - ';' is a union: each part its own include (parts that are only codes, in the same system and
+ *   version, are one include)
+ * - ',' is an intersection: one include, with the parts' system, codes (intersected), filters and
+ *   value sets (all of which an include requires a code to be in)
+ * - '-' at the top is compose.exclude
+ * - anything an include can't hold - a union, or an exclusion, inside an intersection; an
+ *   exclusion anywhere but the top; a part in another system; codes no other part has - is an
+ *   include of the implicit value set for that sub-expression (include.valueSet:
+ *   http://fhir.org/VCL?v1={the sub-expression, with its system, percent-encoded})
+ * - (system)* is all of the system: an include with just the system
  */
 
 class VCLParseException extends Error {
@@ -59,6 +84,26 @@ const FilterOperator = {
   EXISTS: 'exists'
 };
 
+// the operator tokens: their symbol, and the filter operator
+const OPERATORS = {
+  [TokenType.EQ]: ['=', FilterOperator.EQUAL],
+  [TokenType.IS_A]: ['<<', FilterOperator.IS_A],
+  [TokenType.IS_NOT_A]: ['~<<', FilterOperator.IS_NOT_A],
+  [TokenType.DESC_OF]: ['<', FilterOperator.DESCENDENT_OF],
+  [TokenType.REGEX]: ['/', FilterOperator.REGEX],
+  [TokenType.IN]: ['^', FilterOperator.IN],
+  [TokenType.NOT_IN]: ['~^', FilterOperator.NOT_IN],
+  [TokenType.GENERALIZES]: ['>>', FilterOperator.GENERALIZES],
+  [TokenType.CHILD_OF]: ['<!', FilterOperator.CHILD_OF],
+  [TokenType.DESC_LEAF]: ['!!<', FilterOperator.DESCENDENT_LEAF],
+  [TokenType.EXISTS]: ['?', FilterOperator.EXISTS]
+};
+
+const VCL_URI = 'http://fhir.org/VCL?v1=';
+
+// the R6 filter operator "of", pre-adopted in R5 as an extension on op (= is the R5 code)
+const OF_EXTENSION = 'http://hl7.org/fhir/6.0/StructureDefinition/extension-ValueSet.compose.include.filter.op';
+
 class Token {
   constructor(type, value, position) {
     this.type = type;
@@ -71,9 +116,20 @@ class Token {
   }
 }
 
+const SCODE_START = /[a-zA-Z0-9]/;
+const SCODE_CHAR = /[-_a-zA-Z0-9]/;
+const SCHEME_CHAR = /[a-zA-Z]/;
+// the grammar's URI characters, but ';', ',' and '^' (see above)
+const URI_CHAR = /[a-zA-Z0-9?=:&_%+\-.@#$!{}/]/;
+// a version runs to '|', '(', ')', ';', ',' or white space
+const VERSION_CHAR = /[^|();,\s]/;
+
 class VCLLexer {
   constructor(input) {
-    this.input = input.trim();
+    if (typeof input !== 'string') {
+      throw new VCLParseException('VCL expression must be a string');
+    }
+    this.input = input;
     this.pos = 0;
   }
 
@@ -86,232 +142,133 @@ class VCLLexer {
     return peekPos < this.input.length ? this.input[peekPos] : '\0';
   }
 
-  skipWhitespace() {
-    while (this.pos < this.input.length && /\s/.test(this.input[this.pos])) {
-      this.pos++;
-    }
-  }
-
-  isIdentifierChar(c) {
-    return /[a-zA-Z0-9:?&%+\-.@#$!{}_]/.test(c);
-  }
-
-  isUriChar(c) {
-    return /[a-zA-Z0-9?&%+\-.@#$!{}_/]/.test(c);
-  }
-
-  isCodeChar(c) {
-    return /[a-zA-Z0-9\-_]/.test(c);
-  }
-
-  isVersionChar(c) {
-    return /[a-zA-Z0-9\-_.+]/.test(c);
-  }
-
-  readIdentifierChars() {
-    let result = '';
-    while (this.pos < this.input.length && this.isIdentifierChar(this.input[this.pos])) {
-      result += this.input[this.pos];
-      this.pos++;
-    }
-    return result;
-  }
-
-  readUriChars() {
-    let result = '';
-    while (this.pos < this.input.length && this.isUriChar(this.input[this.pos])) {
-      result += this.input[this.pos];
-      this.pos++;
-    }
-    return result;
-  }
-
-  readCodeChars() {
-    let result = '';
-    while (this.pos < this.input.length && this.isCodeChar(this.input[this.pos])) {
-      result += this.input[this.pos];
-      this.pos++;
-    }
-    return result;
-  }
-
-  readVersionChars() {
-    let result = '';
-    while (this.pos < this.input.length && this.isVersionChar(this.input[this.pos])) {
-      result += this.input[this.pos];
-      this.pos++;
-    }
-    return result;
-  }
-
   readQuotedValue(startPos) {
     let value = '';
-    this.pos++; // Skip opening quote
-
+    this.pos++; // the opening quote
     while (this.pos < this.input.length) {
       const ch = this.input[this.pos];
       if (ch === '"') {
         this.pos++;
         return new Token(TokenType.QUOTED_VALUE, value, startPos);
-      } else if (ch === '\\' && this.pos + 1 < this.input.length) {
-        this.pos++;
-        const escaped = this.input[this.pos];
-        if (escaped === '"' || escaped === '\\') {
-          value += escaped;
-        } else {
-          value += '\\' + escaped;
+      } else if (ch === '\\') {
+        const escaped = this.input[this.pos + 1];
+        if (escaped !== '"' && escaped !== '\\') {
+          throw new VCLParseException('Only \\" and \\\\ can be escaped in a quoted value', this.pos);
         }
-        this.pos++;
+        value += escaped;
+        this.pos += 2;
+      } else if (ch === '\n' || ch === '\r') {
+        throw new VCLParseException('A quoted value can\'t contain a newline', this.pos);
       } else {
         value += ch;
         this.pos++;
       }
     }
-
     throw new VCLParseException('Unterminated quoted string', startPos);
+  }
+
+  /** a URI (a letters-only scheme and ':' were seen), with its version */
+  readUri(startPos) {
+    while (this.pos < this.input.length && SCHEME_CHAR.test(this.input[this.pos])) {
+      this.pos++;
+    }
+    this.pos++; // ':'
+    const restStart = this.pos;
+    while (this.pos < this.input.length && URI_CHAR.test(this.input[this.pos])) {
+      this.pos++;
+    }
+    if (this.pos === restStart) {
+      throw new VCLParseException('A URI needs something after the scheme', startPos);
+    }
+    if (this.current() === '|') {
+      this.pos++;
+      while (this.pos < this.input.length && VERSION_CHAR.test(this.input[this.pos])) {
+        this.pos++;
+      }
+    }
+    return new Token(TokenType.URI, this.input.substring(startPos, this.pos), startPos);
+  }
+
+  /** is a URI next: letters, then ':' */
+  atUri() {
+    let p = this.pos;
+    while (p < this.input.length && SCHEME_CHAR.test(this.input[p])) {
+      p++;
+    }
+    return p > this.pos && this.input[p] === ':';
   }
 
   tokenize() {
     const tokens = [];
-
+    const single = { '-': TokenType.DASH, '(': TokenType.OPEN, ')': TokenType.CLOSE, '{': TokenType.LCRLY, '}': TokenType.RCRLY,
+      ';': TokenType.SEMI, ',': TokenType.COMMA, '.': TokenType.DOT, '*': TokenType.STAR, '=': TokenType.EQ, '/': TokenType.REGEX,
+      '^': TokenType.IN, '?': TokenType.EXISTS };
     while (this.pos < this.input.length) {
-      this.skipWhitespace();
-      if (this.pos >= this.input.length) break;
-
-      const startPos = this.pos;
       const ch = this.input[this.pos];
-
-      switch (ch) {
-        case '-':
-          tokens.push(new Token(TokenType.DASH, '-', startPos));
+      if (ch === ' ' || ch === '\t') {
+        this.pos++;
+        continue;
+      }
+      const startPos = this.pos;
+      if (ch === '\n' || ch === '\r') {
+        throw new VCLParseException('Newlines are not allowed in VCL', startPos);
+      } else if (single[ch]) {
+        tokens.push(new Token(single[ch], ch, startPos));
+        this.pos++;
+      } else if (ch === '>' && this.peek() === '>') {
+        tokens.push(new Token(TokenType.GENERALIZES, '>>', startPos));
+        this.pos += 2;
+      } else if (ch === '<' && this.peek() === '<') {
+        tokens.push(new Token(TokenType.IS_A, '<<', startPos));
+        this.pos += 2;
+      } else if (ch === '<' && this.peek() === '!') {
+        tokens.push(new Token(TokenType.CHILD_OF, '<!', startPos));
+        this.pos += 2;
+      } else if (ch === '<') {
+        tokens.push(new Token(TokenType.DESC_OF, '<', startPos));
+        this.pos++;
+      } else if (ch === '~' && this.peek() === '<' && this.peek(1) === '<') {
+        tokens.push(new Token(TokenType.IS_NOT_A, '~<<', startPos));
+        this.pos += 3;
+      } else if (ch === '~' && this.peek() === '^') {
+        tokens.push(new Token(TokenType.NOT_IN, '~^', startPos));
+        this.pos += 2;
+      } else if (ch === '!' && this.peek() === '!' && this.peek(1) === '<') {
+        tokens.push(new Token(TokenType.DESC_LEAF, '!!<', startPos));
+        this.pos += 3;
+      } else if (ch === '"') {
+        tokens.push(this.readQuotedValue(startPos));
+      } else if (this.atUri()) {
+        tokens.push(this.readUri(startPos));
+      } else if (SCODE_START.test(ch)) {
+        while (this.pos < this.input.length && SCODE_CHAR.test(this.input[this.pos])) {
           this.pos++;
-          break;
-        case '(':
-          tokens.push(new Token(TokenType.OPEN, '(', startPos));
-          this.pos++;
-          break;
-        case ')':
-          tokens.push(new Token(TokenType.CLOSE, ')', startPos));
-          this.pos++;
-          break;
-        case '{':
-          tokens.push(new Token(TokenType.LCRLY, '{', startPos));
-          this.pos++;
-          break;
-        case '}':
-          tokens.push(new Token(TokenType.RCRLY, '}', startPos));
-          this.pos++;
-          break;
-        case ';':
-          tokens.push(new Token(TokenType.SEMI, ';', startPos));
-          this.pos++;
-          break;
-        case ',':
-          tokens.push(new Token(TokenType.COMMA, ',', startPos));
-          this.pos++;
-          break;
-        case '.':
-          tokens.push(new Token(TokenType.DOT, '.', startPos));
-          this.pos++;
-          break;
-        case '*':
-          tokens.push(new Token(TokenType.STAR, '*', startPos));
-          this.pos++;
-          break;
-        case '=':
-          tokens.push(new Token(TokenType.EQ, '=', startPos));
-          this.pos++;
-          break;
-        case '/':
-          tokens.push(new Token(TokenType.REGEX, '/', startPos));
-          this.pos++;
-          break;
-        case '^':
-          tokens.push(new Token(TokenType.IN, '^', startPos));
-          this.pos++;
-          break;
-        case '>':
-          if (this.peek() === '>') {
-            tokens.push(new Token(TokenType.GENERALIZES, '>>', startPos));
-            this.pos += 2;
-          } else {
-            throw new VCLParseException(`Unexpected character: ${ch}`, this.pos);
-          }
-          break;
-        case '<':
-          if (this.peek() === '<') {
-            tokens.push(new Token(TokenType.IS_A, '<<', startPos));
-            this.pos += 2;
-          } else if (this.peek() === '!') {
-            tokens.push(new Token(TokenType.CHILD_OF, '<!', startPos));
-            this.pos += 2;
-          } else {
-            tokens.push(new Token(TokenType.DESC_OF, '<', startPos));
-            this.pos++;
-          }
-          break;
-        case '~':
-          if (this.peek() === '<' && this.peek(1) === '<') {
-            tokens.push(new Token(TokenType.IS_NOT_A, '~<<', startPos));
-            this.pos += 3;
-          } else if (this.peek() === '^') {
-            tokens.push(new Token(TokenType.NOT_IN, '~^', startPos));
-            this.pos += 2;
-          } else {
-            throw new VCLParseException(`Unexpected character: ${ch}`, this.pos);
-          }
-          break;
-        case '!':
-          if (this.peek() === '!' && this.peek(1) === '<') {
-            tokens.push(new Token(TokenType.DESC_LEAF, '!!<', startPos));
-            this.pos += 3;
-          } else {
-            throw new VCLParseException(`Unexpected character: ${ch}`, this.pos);
-          }
-          break;
-        case '?':
-          tokens.push(new Token(TokenType.EXISTS, '?', startPos));
-          this.pos++;
-          break;
-        case '"':
-          tokens.push(this.readQuotedValue(startPos));
-          break;
-        default:
-          if (/[a-zA-Z]/.test(ch)) {
-            const value = this.readCodeChars();
-
-            if (this.current() === ':') {
-              this.pos++;
-              // Read rest of URI
-              const uriRest = this.readUriChars();
-              let fullValue = value + ':' + uriRest;
-
-              // Check for version
-              if (this.pos < this.input.length && this.input[this.pos] === '|') {
-                this.pos++;
-                fullValue += '|' + this.readVersionChars();
-              }
-              tokens.push(new Token(TokenType.URI, fullValue, startPos));
-            } else {
-              tokens.push(new Token(TokenType.SCODE, value, startPos));
-            }
-          } else if (/[0-9]/.test(ch)) {
-            const value = this.readCodeChars();
-            tokens.push(new Token(TokenType.SCODE, value, startPos));
-          } else {
-            throw new VCLParseException(`Unexpected character: ${ch}`, this.pos);
-          }
+        }
+        tokens.push(new Token(TokenType.SCODE, this.input.substring(startPos, this.pos), startPos));
+      } else {
+        throw new VCLParseException(`Unexpected character: ${ch}`, startPos);
       }
     }
-
     tokens.push(new Token(TokenType.EOF, '', this.pos));
     return tokens;
   }
 }
 
 // How deep brackets may nest. The parser recurses once per bracket, so without a bound a hostile
-// expression is a RangeError (stack overflow) rather than a parse error. Real VCL nests a few levels.
+// expression of thousands of brackets overflows the stack
 const MAX_VCL_DEPTH = 100;
+
+/*
+ * The tree:
+ *   { t: 'or' | 'and', parts: [...] }        ; and ,
+ *   { t: 'minus', a, b }                     a - b
+ *   { t: 'scope', system, version, e }       (uri) e
+ *   { t: 'star' }                            *
+ *   { t: 'code', code }
+ *   { t: 'filter', property, op, value }     value: { code } | { codes: [] } | { uri } | { filters: [] } | { str }
+ *   { t: 'of', source, property }            source: as a filter value, or { star: true }
+ *   { t: 'vs', uri }                         ^uri
+ */
 
 class VCLParserClass {
   constructor(tokens, fhirFactory = null) {
@@ -319,15 +276,12 @@ class VCLParserClass {
     this.pos = 0;
     this.depth = 0;
     this.fhirFactory = fhirFactory;
-    this.valueSet = this.createValueSet();
   }
 
   createValueSet() {
     if (this.fhirFactory && typeof this.fhirFactory.createValueSet === 'function') {
       return this.fhirFactory.createValueSet();
     }
-
-    // Default FHIR ValueSet structure
     return {
       resourceType: 'ValueSet',
       status: 'draft',
@@ -342,8 +296,8 @@ class VCLParserClass {
     return this.pos < this.tokens.length ? this.tokens[this.pos] : new Token(TokenType.EOF, '', -1);
   }
 
-  peek() {
-    return this.pos + 1 < this.tokens.length ? this.tokens[this.pos + 1] : new Token(TokenType.EOF, '', -1);
+  peek(offset = 1) {
+    return this.pos + offset < this.tokens.length ? this.tokens[this.pos + offset] : new Token(TokenType.EOF, '', -1);
   }
 
   consume(expected) {
@@ -352,603 +306,607 @@ class VCLParserClass {
       throw new VCLParseException(`Expected ${expected} but got ${current.type}`, current.position);
     }
     this.pos++;
-  }
-
-  expect(expected) {
-    const current = this.current();
-    if (current.type !== expected) {
-      throw new VCLParseException(`Expected ${expected} but got ${current.type}`, current.position);
-    }
+    return current;
   }
 
   isFilterOperator(tokenType) {
-    return [
-      TokenType.EQ, TokenType.IS_A, TokenType.IS_NOT_A, TokenType.DESC_OF,
-      TokenType.REGEX, TokenType.IN, TokenType.NOT_IN, TokenType.GENERALIZES,
-      TokenType.CHILD_OF, TokenType.DESC_LEAF, TokenType.EXISTS
-    ].includes(tokenType);
+    return OPERATORS[tokenType] !== undefined;
   }
 
-  tokenTypeToFilterOperator(tokenType) {
-    const mapping = {
-      [TokenType.EQ]: FilterOperator.EQUAL,
-      [TokenType.IS_A]: FilterOperator.IS_A,
-      [TokenType.IS_NOT_A]: FilterOperator.IS_NOT_A,
-      [TokenType.DESC_OF]: FilterOperator.DESCENDENT_OF,
-      [TokenType.REGEX]: FilterOperator.REGEX,
-      [TokenType.IN]: FilterOperator.IN,
-      [TokenType.NOT_IN]: FilterOperator.NOT_IN,
-      [TokenType.GENERALIZES]: FilterOperator.GENERALIZES,
-      [TokenType.CHILD_OF]: FilterOperator.CHILD_OF,
-      [TokenType.DESC_LEAF]: FilterOperator.DESCENDENT_LEAF,
-      [TokenType.EXISTS]: FilterOperator.EXISTS
-    };
-    return mapping[tokenType];
-  }
+  // ---- parsing: the grammar ----------------------------------------------------------------
 
-  isSimpleCodeList() {
-    let lookahead = this.pos;
-
-    while (lookahead < this.tokens.length) {
-      const token = this.tokens[lookahead];
-
-      if (token.type === TokenType.CLOSE) {
-        return true;
-      }
-
-      if (token.type === TokenType.OPEN && lookahead + 2 < this.tokens.length) {
-        if (this.tokens[lookahead + 1].type === TokenType.URI &&
-          this.tokens[lookahead + 2].type === TokenType.CLOSE) {
-          lookahead += 3;
-          continue;
-        }
-      }
-
-      if (token.type === TokenType.OPEN || token.type === TokenType.DASH || this.isFilterOperator(token.type)) {
-        return false;
-      }
-
-      lookahead++;
-    }
-
-    return true;
-  }
-
-  createConceptSet(systemUri, isExclusion) {
-    const conceptSet = {
-      system: '',
-      concept: [],
-      filter: [],
-      valueSet: []
-    };
-
-    if (systemUri) {
-      const pipePos = systemUri.indexOf('|');
-      if (pipePos >= 0) {
-        conceptSet.system = systemUri.substring(0, pipePos);
-        conceptSet.version = systemUri.substring(pipePos + 1);
-      } else {
-        conceptSet.system = systemUri;
-      }
-    }
-
-    if (isExclusion) {
-      this.valueSet.compose.exclude.push(conceptSet);
-    } else {
-      this.valueSet.compose.include.push(conceptSet);
-    }
-
-    return conceptSet;
-  }
-
-  getCurrentConceptSet(isExclusion) {
-    const list = isExclusion ? this.valueSet.compose.exclude : this.valueSet.compose.include;
-    return list.length > 0 ? list[list.length - 1] : this.createConceptSet('', isExclusion);
-  }
-
-  toImplicitVcl(system, expression) {
-    return 'http://fhir.org/VCL?v1='
-      + encodeURIComponent(`(${system})(${expression})`)
-        .replace(/\(/g, '%28')
-        .replace(/\)/g, '%29'); // need to encode parentheses for VCL as well
-  }
-
+  // expr : subExpr (conjunction | disjunction | exclusion)?
   parseExpr() {
-    this.parseSubExpr(false);
-
-    switch (this.current().type) {
-      case TokenType.COMMA:
-        this.parseConjunction();
-        break;
-      case TokenType.SEMI:
-        this.parseDisjunction();
-        break;
-      case TokenType.DASH:
-        this.parseExclusion();
-        break;
+    const first = this.parseSubExpr();
+    const type = this.current().type;
+    if (type === TokenType.COMMA || type === TokenType.SEMI) {
+      const parts = [first];
+      while (this.current().type === type) {
+        this.consume(type);
+        parts.push(this.parseSubExpr());
+      }
+      const other = type === TokenType.COMMA ? TokenType.SEMI : TokenType.COMMA;
+      if (this.current().type === other || this.current().type === TokenType.DASH) {
+        throw new VCLParseException('Use brackets to mix \',\', \';\' and \'-\'', this.current().position);
+      }
+      return { t: type === TokenType.COMMA ? 'and' : 'or', parts };
+    } else if (type === TokenType.DASH) {
+      this.consume(TokenType.DASH);
+      const b = this.parseSubExpr();
+      if ([TokenType.COMMA, TokenType.SEMI, TokenType.DASH].includes(this.current().type)) {
+        throw new VCLParseException('Use brackets to mix \',\', \';\' and \'-\'', this.current().position);
+      }
+      return { t: 'minus', a: first, b };
     }
+    return first;
   }
 
-  parseSubExpr(isExclusion) {
-    let systemUri = '';
-
-    // Check for system URI in parentheses
-    if (this.current().type === TokenType.OPEN && this.peek().type === TokenType.URI) {
-      this.consume(TokenType.OPEN);
-      systemUri = this.current().value;
-      this.consume(TokenType.URI);
-      this.consume(TokenType.CLOSE);
+  // subExpr : systemUri? (simpleExpr | OPEN expr CLOSE)
+  parseSubExpr() {
+    let scope = null;
+    if (this.isSystemUri()) {
+      scope = this.parseSystemUri();
     }
-
+    let e;
     if (this.current().type === TokenType.OPEN) {
-      this.consume(TokenType.OPEN);
+      const open = this.consume(TokenType.OPEN);
       if (++this.depth > MAX_VCL_DEPTH) {
-        throw new VCLParseException(`The expression nests more than ${MAX_VCL_DEPTH} levels deep`, this.current().position);
+        throw new VCLParseException(`The expression nests more than ${MAX_VCL_DEPTH} levels deep`, open.position);
       }
-
-      // Check for nested system URI
-      if (this.current().type === TokenType.OPEN && this.peek().type === TokenType.URI) {
-        this.consume(TokenType.OPEN);
-        systemUri = this.current().value;
-        this.consume(TokenType.URI);
-        this.consume(TokenType.CLOSE);
-      }
-
-      if (this.isSimpleCodeList()) {
-        this.parseSimpleCodeList(systemUri, isExclusion);
-      } else {
-        this.parseExprWithinParentheses(isExclusion);
-      }
-
-      // This should fail for unmatched parentheses
+      e = this.parseExpr();
       this.consume(TokenType.CLOSE);
       this.depth--;
     } else {
-      this.parseSimpleExpr(systemUri, isExclusion);
+      e = this.parseSimpleExpr();
     }
+    return scope ? { t: 'scope', system: scope.system, version: scope.version, e } : e;
   }
 
-  parseSimpleCodeList(systemUri, isExclusion) {
-    const conceptSet = this.createConceptSet(systemUri, isExclusion);
+  isSystemUri() {
+    return this.current().type === TokenType.OPEN && this.peek().type === TokenType.URI && this.peek(2).type === TokenType.CLOSE;
+  }
 
-    if (this.current().type === TokenType.STAR) {
-      this.consume(TokenType.STAR);
-      conceptSet.filter.push({
-        property: 'concept',
-        op: FilterOperator.EXISTS,
-        value: 'true'
-      });
-      return;
-    } else if (this.current().type === TokenType.IN) {
-      this.parseIncludeVs(conceptSet);
-      return;
-    } else {
-      const code = this.parseCode();
-      conceptSet.concept.push({code});
-    }
+  // systemUri : OPEN URI CLOSE
+  parseSystemUri() {
+    this.consume(TokenType.OPEN);
+    const uri = this.consume(TokenType.URI).value;
+    this.consume(TokenType.CLOSE);
+    return splitSystemUri(uri);
+  }
 
-    while ([TokenType.SEMI, TokenType.COMMA].includes(this.current().type)) {
-      this.consume(this.current().type);
-
-      if (this.current().type === TokenType.STAR) {
+  // simpleExpr : STAR | code | filter | includeVs
+  parseSimpleExpr() {
+    const tok = this.current();
+    switch (tok.type) {
+      case TokenType.STAR:
         this.consume(TokenType.STAR);
-        conceptSet.filter.push({
-          property: 'concept',
-          op: FilterOperator.EXISTS,
-          value: 'true'
-        });
-      } else if (this.current().type === TokenType.IN) {
-        this.parseIncludeVs(conceptSet);
-      } else {
-        const code = this.parseCode();
-        conceptSet.concept.push({code});
-      }
-    }
-  }
-
-  parseSimpleExpr(systemUri, isExclusion) {
-    const conceptSet = this.createConceptSet(systemUri, isExclusion);
-
-    if (this.peek().type === TokenType.DOT) {
-      this.parseOf(systemUri, conceptSet);
-    } else if (this.current().type === TokenType.STAR) {
-      this.consume(TokenType.STAR);
-      conceptSet.filter.push({
-        property: 'concept',
-        op: FilterOperator.EXISTS,
-        value: 'true'
-      });
-    } else if ([TokenType.SCODE, TokenType.QUOTED_VALUE].includes(this.current().type)) {
-      if (this.current().type === TokenType.SCODE && this.current().value.includes('.')) {
-        this.parseOf(systemUri, conceptSet);
-      } else {
-        const code = this.parseCode();
-
-        if (this.isFilterOperator(this.current().type)) {
-          this.parseFilter(conceptSet, code);
-        } else {
-          conceptSet.concept.push({ code });
+        if (this.current().type === TokenType.DOT) {
+          return this.parseOfRest({ star: true });
         }
-      }
-    } else if (this.current().type === TokenType.IN) {
-      this.parseIncludeVs(conceptSet);
-    } else {
-      this.parseOf(systemUri, conceptSet);
-    }
-  }
-
-  parseOf(systemUri, conceptSet) {
-    let isVcl = false;
-    const sb = [];
-
-    switch (this.current().type) {
-      case TokenType.LCRLY: {
-        // codeList or filterList
-        this.consume(TokenType.LCRLY);
-        if (this.peek().type === TokenType.COMMA) {
-          sb.push(this.parseCode());
-          while (this.current().type === TokenType.COMMA) {
-            this.consume(TokenType.COMMA);
-            sb.push(this.parseCode());
-          }
-        } else {
-          isVcl = true;
-          this.parseFilterList(sb);
-        }
-        this.consume(TokenType.RCRLY);
-        break;
-      }
-      case TokenType.STAR: {
-        sb.push(this.current().value);
-        this.consume(TokenType.STAR);
-        break;
-      }
-      case TokenType.URI: {
-        sb.push(this.current().value);
-        this.consume(TokenType.URI);
-        break;
-      }
+        return { t: 'star' };
+      case TokenType.IN:
+        return this.parseIncludeVs();
       case TokenType.SCODE:
       case TokenType.QUOTED_VALUE: {
-        sb.push(this.current().value);
-        this.parseCode();
-        break;
+        const code = this.parseCode();
+        if (this.isFilterOperator(this.current().type)) {
+          return this.parseFilterRest(code);
+        } else if (this.current().type === TokenType.DOT) {
+          return this.parseOfRest({ code });
+        }
+        return { t: 'code', code };
+      }
+      case TokenType.URI: {
+        const uri = this.consume(TokenType.URI).value;
+        if (this.current().type !== TokenType.DOT) {
+          throw new VCLParseException('A URI here must be followed by \'.\' and a property', this.current().position);
+        }
+        return this.parseOfRest({ uri });
+      }
+      case TokenType.LCRLY: {
+        const value = this.parseCodeOrFilterList();
+        if (this.current().type !== TokenType.DOT) {
+          throw new VCLParseException('A list here must be followed by \'.\' and a property', this.current().position);
+        }
+        return this.parseOfRest(value);
       }
       default:
-        throw new VCLParseException("Expected code, codeList, STAR, URI or filterList", this.current().position);
-    }
-
-    this.consume(TokenType.DOT);
-
-    const property = this.parseCode();
-    const implicitVcl = isVcl ? this.toImplicitVcl(systemUri, sb.join(',')) : sb.join(',');
-
-    conceptSet.filter.push({
-      property: property,
-      op: FilterOperator.EQUAL, // FIXME: Is this really the value to use?
-      _op: {
-        extension: [{
-          // WARNING: pre-adopting an extension that may change in before R6
-          url: 'http://hl7.org/fhir/6.0/StructureDefinition/extension-ValueSet.compose.include.filter.op',
-          valueString: 'of'
-        }]
-      },
-      value: implicitVcl,
-    });
-  }
-
-  parseExprWithinParentheses(isExclusion) {
-    this.parseSubExpr(isExclusion);
-
-    while ([TokenType.COMMA, TokenType.SEMI, TokenType.DASH].includes(this.current().type)) {
-      switch (this.current().type) {
-        case TokenType.COMMA:
-          this.parseConjunctionWithFlag(isExclusion);
-          break;
-        case TokenType.SEMI:
-          this.parseDisjunctionWithFlag(isExclusion);
-          break;
-        case TokenType.DASH:
-          this.parseExclusion();
-          break;
-      }
+        throw new VCLParseException('Expected a code, a filter, \'*\', \'^\' or \'(\'', tok.position);
     }
   }
 
-  parseFilter(conceptSet, propertyCode) {
-    const op = this.current().type;
-    this.consume(op);
+  // includeVs : IN (URI | systemUri)
+  parseIncludeVs() {
+    this.consume(TokenType.IN);
+    if (this.current().type === TokenType.URI) {
+      return { t: 'vs', uri: this.consume(TokenType.URI).value };
+    } else if (this.isSystemUri()) {
+      this.consume(TokenType.OPEN);
+      const uri = this.consume(TokenType.URI).value;
+      this.consume(TokenType.CLOSE);
+      return { t: 'vs', uri };
+    }
+    throw new VCLParseException('Expected a URI after \'^\'', this.current().position);
+  }
 
-    const filter = {
-      property: propertyCode,
-      op: this.tokenTypeToFilterOperator(op)
-    };
-
-    switch (op) {
-      case TokenType.EQ:
-      case TokenType.IS_A:
-      case TokenType.IS_NOT_A:
-      case TokenType.DESC_OF:
-      case TokenType.GENERALIZES:
-      case TokenType.CHILD_OF:
-      case TokenType.DESC_LEAF:
-      case TokenType.EXISTS:
-        filter.value = this.parseCode();
-        break;
+  // filter: property op value
+  parseFilterRest(property) {
+    const opTok = this.current();
+    this.pos++;
+    const op = OPERATORS[opTok.type][1];
+    let value;
+    switch (opTok.type) {
       case TokenType.REGEX:
-        filter.value = this.parseQuotedString();
+        if (this.current().type !== TokenType.QUOTED_VALUE) {
+          throw new VCLParseException('A regex must be a quoted value', this.current().position);
+        }
+        value = { str: this.consume(TokenType.QUOTED_VALUE).value };
         break;
       case TokenType.IN:
       case TokenType.NOT_IN:
-        filter.value = this.parseFilterValue(conceptSet.system);
+        if (this.current().type === TokenType.URI) {
+          value = { uri: this.consume(TokenType.URI).value };
+        } else if (this.current().type === TokenType.LCRLY) {
+          value = this.parseCodeOrFilterList();
+        } else {
+          throw new VCLParseException('Expected a list of codes or filters, or a URI', this.current().position);
+        }
         break;
+      case TokenType.EXISTS: {
+        const pos = this.current().position;
+        const code = this.parseCode();
+        if (code !== 'true' && code !== 'false') {
+          throw new VCLParseException('\'?\' takes true or false', pos);
+        }
+        value = { code };
+        break;
+      }
       default:
-        throw new VCLParseException(`Unexpected filter operator: ${op}`, this.current().position);
+        value = { code: this.parseCode() };
     }
-
-    conceptSet.filter.push(filter);
+    return { t: 'filter', property, op, value };
   }
 
-  parseIncludeVs(conceptSet) {
-    this.consume(TokenType.IN);
-
-    let uri;
-    if (this.current().type === TokenType.URI) {
-      uri = this.current().value;
-      this.consume(TokenType.URI);
-    } else if (this.current().type === TokenType.OPEN) {
-      this.consume(TokenType.OPEN);
-      uri = this.current().value;
-      this.consume(TokenType.URI);
-      this.consume(TokenType.CLOSE);
-    } else {
-      throw new VCLParseException('Expected URI after ^', this.current().position);
-    }
-
-    conceptSet.valueSet.push(uri);
+  // (code | codeList | STAR | URI | filterList) DOT property
+  parseOfRest(source) {
+    this.consume(TokenType.DOT);
+    return { t: 'of', source, property: this.parseCode() };
   }
 
-  parseConjunction() {
-    const currentConceptSet = this.getCurrentConceptSet(false);
-
+  // codeList : { code (, code)+ }   filterList : { filter (, filter)* }
+  parseCodeOrFilterList() {
+    const open = this.consume(TokenType.LCRLY);
+    // a filter starts with a code and an operator, or is an "of": something, then '.'
+    const t1 = this.current().type;
+    const t2 = this.peek().type;
+    const isFilter = t1 === TokenType.LCRLY || t1 === TokenType.STAR || t1 === TokenType.URI
+      || ((t1 === TokenType.SCODE || t1 === TokenType.QUOTED_VALUE) && (this.isFilterOperator(t2) || t2 === TokenType.DOT));
+    if (isFilter) {
+      if (++this.depth > MAX_VCL_DEPTH) {
+        throw new VCLParseException(`The expression nests more than ${MAX_VCL_DEPTH} levels deep`, open.position);
+      }
+      const filters = [this.parseListFilter()];
+      while (this.current().type === TokenType.COMMA) {
+        this.consume(TokenType.COMMA);
+        filters.push(this.parseListFilter());
+      }
+      this.consume(TokenType.RCRLY);
+      this.depth--;
+      return { filters };
+    }
+    const codes = [this.parseCode()];
     while (this.current().type === TokenType.COMMA) {
       this.consume(TokenType.COMMA);
-
-      if ([TokenType.SCODE, TokenType.QUOTED_VALUE].includes(this.current().type)) {
-        const code = this.parseCode();
-        if (this.isFilterOperator(this.current().type)) {
-          this.parseFilter(currentConceptSet, code);
-        } else {
-          currentConceptSet.concept.push({code});
-        }
-      } else {
-        this.parseSubExpr(false);
-      }
+      codes.push(this.parseCode());
     }
+    if (codes.length < 2) {
+      throw new VCLParseException('A list of codes has at least two', open.position);
+    }
+    this.consume(TokenType.RCRLY);
+    return { codes };
   }
 
-  parseConjunctionWithFlag(isExclusion) {
-    const currentConceptSet = this.getCurrentConceptSet(isExclusion);
-
-    while (this.current().type === TokenType.COMMA) {
-      this.consume(TokenType.COMMA);
-
-      if ([TokenType.SCODE, TokenType.QUOTED_VALUE].includes(this.current().type)) {
-        const code = this.parseCode();
-        if (this.isFilterOperator(this.current().type)) {
-          this.parseFilter(currentConceptSet, code);
-        } else {
-          currentConceptSet.concept.push({code});
-        }
-      } else {
-        this.parseSubExpr(isExclusion);
-      }
+  parseListFilter() {
+    const e = this.parseSimpleExpr();
+    if (e.t !== 'filter' && e.t !== 'of') {
+      throw new VCLParseException('Expected a filter', this.current().position);
     }
-  }
-
-  parseDisjunction() {
-    while (this.current().type === TokenType.SEMI) {
-      this.consume(TokenType.SEMI);
-      this.parseSubExpr(false);
-    }
-  }
-
-  parseDisjunctionWithFlag(isExclusion) {
-    while (this.current().type === TokenType.SEMI) {
-      this.consume(TokenType.SEMI);
-      this.parseSubExpr(isExclusion);
-    }
-  }
-
-  parseExclusion() {
-    this.consume(TokenType.DASH);
-    this.parseSubExpr(true);
+    return e;
   }
 
   parseCode() {
-    if (this.current().type === TokenType.SCODE) {
-      const code = this.current().value;
-      this.consume(TokenType.SCODE);
-      return code;
-    } else if (this.current().type === TokenType.QUOTED_VALUE) {
-      const code = this.current().value;
-      this.consume(TokenType.QUOTED_VALUE);
-      return code;
-    } else {
-      throw new VCLParseException('Expected code', this.current().position);
+    const tok = this.current();
+    if (tok.type === TokenType.SCODE || tok.type === TokenType.QUOTED_VALUE) {
+      this.pos++;
+      return tok.value;
     }
+    throw new VCLParseException('Expected code', tok.position);
   }
 
-  parseQuotedString() {
-    if (this.current().type === TokenType.QUOTED_VALUE) {
-      const value = this.current().value;
-      this.consume(TokenType.QUOTED_VALUE);
-      return value;
-    } else {
-      throw new VCLParseException('Expected quoted string', this.current().position);
-    }
-  }
-
-  cleanupEmptyArrays(obj) {
-    if (Array.isArray(obj)) {
-      return obj.map(item => this.cleanupEmptyArrays(item));
-    } else if (obj && typeof obj === 'object') {
-      const cleaned = {};
-      for (const [key, value] of Object.entries(obj)) {
-        if (Array.isArray(value)) {
-          if (value.length > 0) {
-            cleaned[key] = this.cleanupEmptyArrays(value);
-          }
-        } else if (value && typeof value === 'object') {
-          cleaned[key] = this.cleanupEmptyArrays(value);
-        } else if (value !== undefined && value !== null && value !== '') {
-          cleaned[key] = value;
-        }
-      }
-      return cleaned;
-    }
-    return obj;
-  }
-
-  parseFilterValue(systemUri) {
-    if (this.current().type === TokenType.LCRLY) {
-      this.consume(TokenType.LCRLY);
-      const codes = [this.parseCode()];
-
-      if (this.isFilterOperator(this.current().type)) {
-        this.parseFilterList(codes);
-        this.consume(TokenType.RCRLY);
-        return this.toImplicitVcl(systemUri, codes.join(''));
-      } else {
-        while (this.current().type === TokenType.COMMA) {
-          this.consume(TokenType.COMMA);
-          codes.push(this.parseCode());
-        }
-
-        this.consume(TokenType.RCRLY);
-        return codes.join(',');
-      }
-    } else if (this.current().type === TokenType.URI) {
-      const uri = this.current().value;
-      this.consume(TokenType.URI);
-      return uri;
-    } else {
-      return this.parseCode();
-    }
-  }
-
-  parseFilterList(terms) {
-    let depth = 1;
-    while (depth > 0) {
-      const tokenType = this.current().type;
-
-      switch (tokenType) {
-        case TokenType.EOF:
-          // current() answers EOF forever once the tokens run out, so without this an
-          // unterminated "{" looped here until the terms array overflowed
-          throw new VCLParseException("Expected '}' to close the filter list", this.current().position);
-        case TokenType.LCRLY:
-          depth++;
-          break;
-        case TokenType.RCRLY:
-          depth--;
-          break;
-        default:
-        // do nothing
-      }
-
-      if (depth > 0) {
-        terms.push(this.current().value);
-        this.consume(tokenType);
-      }
-    }
-  }
+  // ---- the compose -------------------------------------------------------------------------
 
   parse() {
     try {
-      this.parseExpr();
-      this.expect(TokenType.EOF);
-      return this.cleanupEmptyArrays(this.valueSet);
+      const tree = this.parseExpr();
+      if (this.current().type !== TokenType.EOF) {
+        throw new VCLParseException(`Expected EOF but got ${this.current().type}`, this.current().position);
+      }
+      const valueSet = this.createValueSet();
+      const compose = toCompose(tree);
+      valueSet.compose.include = compose.include;
+      valueSet.compose.exclude = compose.exclude;
+      return cleanupEmptyArrays(valueSet);
     } catch (error) {
-      // Make sure we're throwing VCLParseException for any parsing error
       if (error instanceof VCLParseException) {
         throw error;
-      } else {
-        throw new VCLParseException(`Parse error: ${error.message}`);
       }
+      throw new VCLParseException(`Parse error: ${error.message}`);
     }
   }
 }
 
-// Main parsing functions
+// ---- tree -> compose ---------------------------------------------------------------------------
+
+const NO_SCOPE = { system: '', version: '' };
+
+/** the compose: a top-level exclusion is the excludes */
+function toCompose(tree) {
+  let e = tree;
+  let scope = NO_SCOPE;
+  while (e.t === 'scope') {
+    scope = { system: e.system, version: e.version };
+    e = e.e;
+  }
+  if (e.t === 'minus') {
+    return { include: includes(e.a, scope), exclude: includes(e.b, scope) };
+  }
+  return { include: includes(e, scope), exclude: [] };
+}
+
+/** the includes whose union is e */
+function includes(e, scope) {
+  switch (e.t) {
+    case 'scope':
+      return includes(e.e, { system: e.system, version: e.version });
+    case 'or': {
+      const list = [];
+      // codes only, in the same system and version: one include. Found by key, and the codes
+      // de-duplicated with a set, so a long list of codes doesn't take quadratic time
+      const codesOnly = new Map(); // system|version -> { cs, seen }
+      for (const p of e.parts) {
+        for (const cs of includes(p, scope)) {
+          const key = isCodesOnly(cs) ? (cs.system || '') + '|' + (cs.version || '') : null;
+          const same = key !== null ? codesOnly.get(key) : undefined;
+          if (same) {
+            for (const c of cs.concept) {
+              if (!same.seen.has(c.code)) {
+                same.seen.add(c.code);
+                same.cs.concept.push(c);
+              }
+            }
+          } else {
+            list.push(cs);
+            if (key !== null) {
+              codesOnly.set(key, { cs, seen: new Set(cs.concept.map(c => c.code)) });
+            }
+          }
+        }
+      }
+      return list;
+    }
+    case 'minus':
+      return [implicitSet(e, scope)];
+    default:
+      return [single(e, scope)];
+  }
+}
+
+function isCodesOnly(cs) {
+  return cs.concept.length > 0 && cs.filter.length === 0 && cs.valueSet.length === 0;
+}
+
+function newSet(scope) {
+  // (in the order FHIR has them)
+  return { system: scope.system, version: scope.version || undefined, concept: [], filter: [], valueSet: [] };
+}
+
+/** an include of the implicit value set for e */
+function implicitSet(e, scope) {
+  const cs = newSet(NO_SCOPE);
+  cs.valueSet.push(implicitUrl(e, scope));
+  return cs;
+}
+
+/** one include for e (a leaf, or an intersection, or a union of codes in one system) */
+function single(e, scope) {
+  switch (e.t) {
+    case 'scope':
+      return single(e.e, { system: e.system, version: e.version });
+    case 'star':
+      return newSet(scope);
+    case 'code': {
+      const cs = newSet(scope);
+      cs.concept.push({ code: e.code });
+      return cs;
+    }
+    case 'filter': {
+      const cs = newSet(scope);
+      cs.filter.push({ property: e.property, op: e.op, value: filterValue(e.value, scope) });
+      return cs;
+    }
+    case 'of': {
+      const cs = newSet(scope);
+      cs.filter.push(ofFilter(e, scope));
+      return cs;
+    }
+    case 'vs': {
+      const cs = newSet(scope);
+      cs.valueSet.push(e.uri);
+      return cs;
+    }
+    case 'and': {
+      let acc = null;
+      for (const p of e.parts) {
+        const cs = asSingle(p, scope);
+        if (acc === null) {
+          acc = cs || implicitSet(p, scope);
+        } else if (!cs || !merge(acc, cs)) {
+          acc.valueSet.push(implicitUrl(p, scope));
+        }
+      }
+      return acc;
+    }
+    default: // or, minus: one include only as the implicit value set
+      return implicitSet(e, scope);
+  }
+}
+
+/** e as one include, if it is one (a union is, only if it is codes in one system) */
+function asSingle(e, scope) {
+  if (e.t === 'scope') {
+    return asSingle(e.e, { system: e.system, version: e.version });
+  }
+  if (e.t === 'minus') {
+    return null;
+  }
+  if (e.t === 'or') {
+    const list = includes(e, scope);
+    return list.length === 1 && isCodesOnly(list[0]) ? list[0] : null;
+  }
+  return single(e, scope);
+}
+
+/** adds cs to acc (an intersection), if one include can hold both */
+function merge(acc, cs) {
+  if (cs.system && acc.system && (cs.system !== acc.system || (cs.version || '') !== (acc.version || ''))) {
+    return false;
+  }
+  if (cs.concept.length > 0 && acc.concept.length > 0) {
+    const codes = new Set(cs.concept.map(c => c.code));
+    const both = acc.concept.filter(c => codes.has(c.code));
+    if (both.length === 0) {
+      return false; // nothing in common: the implicit value set says so (an include can't be empty)
+    }
+    acc.concept = both;
+  } else if (cs.concept.length > 0) {
+    acc.concept = cs.concept;
+  }
+  if (cs.system && !acc.system) {
+    acc.system = cs.system;
+    acc.version = cs.version;
+  }
+  acc.filter.push(...cs.filter);
+  acc.valueSet.push(...cs.valueSet);
+  return true;
+}
+
+function filterValue(value, scope) {
+  if (value.code !== undefined) {
+    return value.code;
+  } else if (value.str !== undefined) {
+    return value.str;
+  } else if (value.codes) {
+    return value.codes.join(',');
+  } else if (value.uri) {
+    return value.uri;
+  } else if (value.filters) {
+    // the codes that pass the filters: their implicit value set
+    return implicitUrl({ t: 'and', parts: value.filters }, scope);
+  }
+  return '';
+}
+
+function ofFilter(e, scope) {
+  return {
+    property: e.property,
+    op: FilterOperator.EQUAL,
+    _op: {
+      extension: [{
+        // WARNING: pre-adopting an extension that may change before R6
+        url: OF_EXTENSION,
+        valueCode: 'of'
+      }]
+    },
+    value: e.source.star ? '*' : filterValue(e.source, scope)
+  };
+}
+
+// ---- implicit value sets -------------------------------------------------------------------------
+
+/**
+ * The implicit value set URL for e: its canonical VCL, with its system, percent-encoded.
+ *
+ * Rendering is memoised on the tree, and the encoded form is built from the encoded forms of the
+ * parts (percent-encoding a concatenation is the concatenation of the encodings), so that building
+ * the URLs for nested sub-expressions doesn't take time in proportion to their depth times their size.
+ */
+function implicitUrl(e, scope) {
+  if (scope.system && e.t !== 'scope') {
+    return VCL_URI + percentEncode('(' + scope.system + (scope.version ? '|' + scope.version : '') + ')(') + render(e, true) + percentEncode(')');
+  }
+  return VCL_URI + render(e, true);
+}
+
+/** every character but the unreserved ones (RFC 3986: A-Z a-z 0-9 - . _ ~) as %XX, UTF-8 */
+function percentEncode(s) {
+  // encodeURIComponent leaves ! ' ( ) * as they are; a lone surrogate becomes U+FFFD
+  const wf = typeof s.toWellFormed === 'function' ? s.toWellFormed() : s;
+  return encodeURIComponent(wf).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+}
+
+const SIMPLE_CODE = /^[a-zA-Z0-9][-_a-zA-Z0-9]*$/;
+
+function quote(s) {
+  return '"' + s.replace(/[\\"]/g, m => '\\' + m) + '"';
+}
+
+function renderCode(code) {
+  return SIMPLE_CODE.test(code) ? code : quote(code);
+}
+
+function renderValue(v, enc) {
+  const L = enc ? percentEncode : (x => x);
+  if (v.code !== undefined) {
+    return L(renderCode(v.code));
+  } else if (v.str !== undefined) {
+    return L(quote(v.str));
+  } else if (v.codes) {
+    return L('{' + v.codes.map(renderCode).join(',') + '}');
+  } else if (v.uri) {
+    return L(v.uri);
+  } else if (v.filters) {
+    return L('{') + v.filters.map(f => render(f, enc)).join(L(',')) + L('}');
+  } else if (v.star) {
+    return L('*');
+  }
+  return '';
+}
+
+function opSymbol(op) {
+  for (const [sym, fop] of Object.values(OPERATORS)) {
+    if (fop === op) {
+      return sym;
+    }
+  }
+  return op;
+}
+
+const COMPOUND = ['or', 'and', 'minus'];
+
+/**
+ * canonical VCL for e: no white space; a union, intersection or exclusion inside another in brackets;
+ * each side of an exclusion in brackets. enc: percent-encoded. Memoised on the node.
+ */
+function render(e, enc = false) {
+  const key = enc ? '_vclEnc' : '_vcl';
+  if (e[key] !== undefined) {
+    return e[key];
+  }
+  const L = enc ? percentEncode : (x => x);
+  const bracketed = (p) => L('(') + render(p, enc) + L(')');
+  const inner = (p) => (COMPOUND.includes(p.t) ? bracketed(p) : render(p, enc));
+  let r;
+  switch (e.t) {
+    case 'or':
+      r = e.parts.map(inner).join(L(';'));
+      break;
+    case 'and':
+      r = e.parts.map(inner).join(L(','));
+      break;
+    case 'minus':
+      r = bracketed(e.a) + L('-') + bracketed(e.b);
+      break;
+    case 'scope':
+      r = L('(' + e.system + (e.version ? '|' + e.version : '') + ')') + (COMPOUND.includes(e.e.t) || e.e.t === 'scope' ? bracketed(e.e) : render(e.e, enc));
+      break;
+    case 'star':
+      r = L('*');
+      break;
+    case 'code':
+      r = L(renderCode(e.code));
+      break;
+    case 'filter':
+      r = L(renderCode(e.property) + opSymbol(e.op)) + renderValue(e.value, enc);
+      break;
+    case 'of':
+      r = renderValue(e.source, enc) + L('.' + renderCode(e.property));
+      break;
+    case 'vs':
+      r = L('^' + e.uri);
+      break;
+    default:
+      r = '';
+  }
+  e[key] = r;
+  return r;
+}
+
+function cleanupEmptyArrays(obj) {
+  if (Array.isArray(obj)) {
+    return obj.map(item => cleanupEmptyArrays(item));
+  } else if (obj && typeof obj === 'object') {
+    const cleaned = {};
+    for (const [key, value] of Object.entries(obj)) {
+      if (Array.isArray(value)) {
+        if (value.length > 0) {
+          cleaned[key] = cleanupEmptyArrays(value);
+        }
+      } else if (value && typeof value === 'object') {
+        cleaned[key] = cleanupEmptyArrays(value);
+      } else if (value !== undefined && value !== null && value !== '') {
+        cleaned[key] = value;
+      }
+    }
+    return cleaned;
+  }
+  return obj;
+}
+
+// ---- the API ---------------------------------------------------------------------------------------
+
 function parseVCL(vclExpression, fhirFactory = null) {
-  if (!vclExpression || vclExpression.trim() === '') {
+  if (typeof vclExpression !== 'string') {
+    // e.g. a repeated request parameter, which arrives as an array
+    throw new VCLParseException('VCL expression must be a string');
+  }
+  if (vclExpression.trim() === '') {
     throw new VCLParseException('VCL expression cannot be empty');
   }
-
-  const lexer = new VCLLexer(vclExpression);
-  const tokens = lexer.tokenize();
-
-  const parser = new VCLParserClass(tokens, fhirFactory);
-  const result = parser.parse();
-
+  const tokens = new VCLLexer(vclExpression).tokenize();
+  const result = new VCLParserClass(tokens, fhirFactory).parse();
   if (!result) {
     throw new VCLParseException('Parser returned null result');
   }
-
   return result;
 }
 
 function parseVCLAndSetId(vclExpression, fhirFactory = null) {
-  // Use the same parsing logic as parseVCL to avoid scope issues
-  if (!vclExpression || vclExpression.trim() === '') {
-    throw new VCLParseException('VCL expression cannot be empty');
-  }
-
-  const lexer = new VCLLexer(vclExpression);
-  const tokens = lexer.tokenize();
-  const parser = new VCLParserClass(tokens, fhirFactory);
-  const valueSet = parser.parse();
-
-  if (!valueSet) {
-    throw new VCLParseException('Failed to create ValueSet');
-  }
-
-  // Generate hash-based ID (similar to Java version)
-  const jsonString = JSON.stringify(valueSet);
-  if (!jsonString) {
-    throw new VCLParseException('Failed to serialize ValueSet to JSON');
-  }
-
-  // Create hash directly inline to avoid scoping issues
-  let hash = 0;
-  for (let i = 0; i < jsonString.length; i++) {
-    const char = jsonString.charCodeAt(i);
-    hash = ((hash << 5) - hash) + char;
-    hash = hash & hash; // Convert to 32-bit integer
-  }
-  const hashCode = Math.abs(hash);
-
-  valueSet.url = `cid:${hashCode}`;
-
+  const valueSet = parseVCL(vclExpression, fhirFactory);
+  // a hash of the content (as the Java version): the same expression always has the same url
+  valueSet.url = `cid:${simpleHash(JSON.stringify(valueSet))}`;
   return valueSet;
 }
 
-// Utility functions
-function validateVCLExpression(vclExpression) {
-  if (!vclExpression || vclExpression.trim() === '') {
-    return false;
+/**
+ * The VCL expression of an implicit VCL value set URL (http://fhir.org/VCL?v1=...), percent-decoded,
+ * or null if the url isn't one
+ */
+function vclFromImplicitUrl(url) {
+  if (typeof url !== 'string' || !url.startsWith(VCL_URI)) {
+    return null;
   }
-
   try {
-    // Make sure we call the same parseVCL function that's being exported
-    const lexer = new VCLLexer(vclExpression);
-    const tokens = lexer.tokenize();
-    const parser = new VCLParserClass(tokens, null);
-    parser.parse();
+    return decodeURIComponent(url.substring(VCL_URI.length));
+  } catch (e) {
+    throw new VCLParseException('The VCL in the URL is not validly percent-encoded');
+  }
+}
+
+function validateVCLExpression(vclExpression) {
+  try {
+    parseVCL(vclExpression);
     return true;
   } catch (e) {
-    // Return false for any parsing error, regardless of type
     return false;
   }
 }
@@ -963,66 +921,34 @@ function createVCLValueSet(id, name, description) {
       exclude: []
     }
   };
-
   if (id) valueSet.id = id;
   if (name) valueSet.name = name;
   if (description) valueSet.description = description;
-
   return valueSet;
 }
 
 function splitSystemUri(systemUri) {
   const pipePos = systemUri.indexOf('|');
   if (pipePos >= 0) {
-    return {
-      system: systemUri.substring(0, pipePos),
-      version: systemUri.substring(pipePos + 1)
-    };
+    return { system: systemUri.substring(0, pipePos), version: systemUri.substring(pipePos + 1) };
   }
-  return {
-    system: systemUri,
-    version: ''
-  };
+  return { system: systemUri, version: '' };
 }
 
 function isVCLCompatible(valueSet) {
   if (!valueSet.compose) {
     return false;
   }
-
-  const supportedOps = [
-    FilterOperator.EQUAL, FilterOperator.IS_A, FilterOperator.IS_NOT_A,
-    FilterOperator.DESCENDENT_OF, FilterOperator.REGEX, FilterOperator.IN,
-    FilterOperator.NOT_IN, FilterOperator.GENERALIZES, FilterOperator.CHILD_OF,
-    FilterOperator.DESCENDENT_LEAF, FilterOperator.EXISTS
-  ];
-
-  // Check includes
-  if (valueSet.compose.include) {
-    for (const include of valueSet.compose.include) {
-      if (include.filter) {
-        for (const filter of include.filter) {
-          if (!supportedOps.includes(filter.op)) {
-            return false;
-          }
+  const supportedOps = Object.values(FilterOperator);
+  for (const list of [valueSet.compose.include || [], valueSet.compose.exclude || []]) {
+    for (const cs of list) {
+      for (const filter of cs.filter || []) {
+        if (!supportedOps.includes(filter.op)) {
+          return false;
         }
       }
     }
   }
-
-  // Check excludes
-  if (valueSet.compose.exclude) {
-    for (const exclude of valueSet.compose.exclude) {
-      if (exclude.filter) {
-        for (const filter of exclude.filter) {
-          if (!supportedOps.includes(filter.op)) {
-            return false;
-          }
-        }
-      }
-    }
-  }
-
   return true;
 }
 
@@ -1037,77 +963,20 @@ function simpleHash(str) {
   return Math.abs(hash);
 }
 
-// Export for different module systems
-if (typeof module !== 'undefined' && module.exports) {
-  // Node.js
-  module.exports = {
-    parseVCL,
-    parseVCLAndSetId,
-    validateVCLExpression,
-    createVCLValueSet,
-    splitSystemUri,
-    isVCLCompatible,
-    VCLParseException,
-    MAX_VCL_DEPTH,
-    TokenType,
-    FilterOperator,
-    // Export classes for debugging
-    VCLLexer,
-    VCLParserClass,
-    // Export utility functions
-    simpleHash
-  };
-} else if (typeof window !== 'undefined') {
-  // Browser - attach everything to window.VCLParser
-  window.VCLParser = {
-    parseVCL,
-    parseVCLAndSetId,
-    validateVCLExpression,
-    createVCLValueSet,
-    splitSystemUri,
-    isVCLCompatible,
-    VCLParseException,
-    MAX_VCL_DEPTH,
-    TokenType,
-    FilterOperator,
-    // Export classes for debugging
-    VCLLexer,
-    VCLParserClass,
-    // Export utility functions
-    simpleHash
-  };
-
-  // Also make classes available globally for debugging
-  window.VCLLexer = VCLLexer;
-  window.VCLParseException = VCLParseException;
-}
-
-// Examples of usage:
-/*
-// Basic parsing
-const valueSet = parseVCL('(http://snomed.info/sct) 123456789; 987654321');
-
-// With filters
-const valueSet2 = parseVCL('(http://snomed.info/sct) 123456789 << 64572001');
-
-// With version and exclusions
-const valueSet3 = parseVCL('(http://snomed-alike.info/sct|20210131) * - 123456789');
-
-// With auto-generated ID
-const valueSet4 = parseVCLAndSetId('(http://snomed.info/sct) 123456789');
-
-// Validation
-if (validateVCLExpression(myExpression)) {
-  const valueSet = parseVCL(myExpression);
-}
-
-// With custom FHIR factory
-const customFactory = {
-  createValueSet: () => ({
-    resourceType: 'ValueSet',
-    status: 'active', // Different default
-    compose: { include: [], exclude: [] }
-  })
+module.exports = {
+  parseVCL,
+  parseVCLAndSetId,
+  validateVCLExpression,
+  vclFromImplicitUrl,
+  createVCLValueSet,
+  splitSystemUri,
+  isVCLCompatible,
+  VCLParseException,
+  MAX_VCL_DEPTH,
+  VCL_URI,
+  TokenType,
+  FilterOperator,
+  VCLLexer,
+  VCLParserClass,
+  simpleHash
 };
-const valueSet5 = parseVCL('(http://snomed.info/sct) 123456789', customFactory);
-*/

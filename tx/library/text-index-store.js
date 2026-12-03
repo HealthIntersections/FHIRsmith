@@ -238,53 +238,19 @@ class TextIndexStore {
       }
     } else {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      this.db = new Database(this.file);
-      this.db.pragma('busy_timeout = 5000');
-      const meta = this.db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'`).get();
-      const version = meta ? this.db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() : null;
-      if (meta && (!version || Number(version.value) !== SCHEMA_VERSION)) {
-        // another version's: start again
-        this.db.close();
-        for (const suffix of ['', '-wal', '-shm']) {
-          fs.rmSync(this.file + suffix, { force: true });
+      try {
+        this.#openWritable();
+      } catch (e) {
+        if (!TextIndexStore.#damaged(e)) {
+          throw e;
         }
-        this.db = new Database(this.file);
-        this.db.pragma('busy_timeout = 5000');
-      }
-      this.db.pragma('auto_vacuum = INCREMENTAL');
-      this.db.pragma('journal_mode = WAL');
-      this.db.pragma('synchronous = NORMAL');
-      this.db.exec(`
-        CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
-        CREATE TABLE IF NOT EXISTS indexes (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          hash TEXT NOT NULL UNIQUE,
-          kind TEXT NOT NULL,
-          url TEXT,
-          version TEXT,
-          lang TEXT,
-          size INTEGER NOT NULL,
-          names INTEGER NOT NULL,
-          codes INTEGER NOT NULL,
-          langs TEXT NOT NULL,
-          first_row INTEGER,
-          last_row INTEGER,
-          complete INTEGER NOT NULL DEFAULT 0,
-          built INTEGER NOT NULL,
-          used INTEGER NOT NULL
-        );
-        CREATE VIRTUAL TABLE IF NOT EXISTS names USING fts5(key UNINDEXED, text UNINDEXED, scope, words, stems,
-          tokenize = "${TEXT_INDEX_TOKENIZE}");
-        CREATE TABLE IF NOT EXISTS codes (idx INTEGER NOT NULL, code TEXT NOT NULL, key);
-        CREATE INDEX IF NOT EXISTS codes_by_idx ON codes (idx, code);
-      `);
-      this.db.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES ('schema', ?)`).run(String(SCHEMA_VERSION));
-      // later than any run before (two starts in the same millisecond are still two runs)
-      const last = this.db.prepare(`SELECT max(used) AS used FROM indexes`).get().used;
-      this.run = Math.max(this.run, (last || 0) + 1);
-      // an index whose build didn't finish (the server stopped part way through) is no use
-      for (const row of this.db.prepare(`SELECT * FROM indexes WHERE complete = 0`).all()) {
-        this.#drop(row);
+        // a damaged store (the machine stopped part way through a write, or its -wal was
+        // lost): it is only a cache of what can be built again, so start again
+        if (this.log) {
+          this.log.warn(`Text index store ${this.file} is damaged (${e.message}): starting it again`);
+        }
+        this.#discard();
+        this.#openWritable();
       }
     }
     // a page cache of its own: the names table is searched by every text filter
@@ -294,6 +260,77 @@ class TextIndexStore {
     this._byHash = this.db.prepare(`SELECT * FROM indexes WHERE hash = ? AND complete = 1`);
     this._byId = this.db.prepare(`SELECT hash FROM indexes WHERE id = ? AND complete = 1`);
     return this;
+  }
+
+  /**
+   * Open the database to read and write, creating what isn't there (open)
+   */
+  #openWritable() {
+    this.db = new Database(this.file);
+    this.db.pragma('busy_timeout = 5000');
+    const meta = this.db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'`).get();
+    const version = meta ? this.db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() : null;
+    if (meta && (!version || Number(version.value) !== SCHEMA_VERSION)) {
+      // another version's: start again
+      this.#discard();
+      this.db = new Database(this.file);
+      this.db.pragma('busy_timeout = 5000');
+    }
+    this.db.pragma('auto_vacuum = INCREMENTAL');
+    this.db.pragma('journal_mode = WAL');
+    this.db.pragma('synchronous = NORMAL');
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+      CREATE TABLE IF NOT EXISTS indexes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        hash TEXT NOT NULL UNIQUE,
+        kind TEXT NOT NULL,
+        url TEXT,
+        version TEXT,
+        lang TEXT,
+        size INTEGER NOT NULL,
+        names INTEGER NOT NULL,
+        codes INTEGER NOT NULL,
+        langs TEXT NOT NULL,
+        first_row INTEGER,
+        last_row INTEGER,
+        complete INTEGER NOT NULL DEFAULT 0,
+        built INTEGER NOT NULL,
+        used INTEGER NOT NULL
+      );
+      CREATE VIRTUAL TABLE IF NOT EXISTS names USING fts5(key UNINDEXED, text UNINDEXED, scope, words, stems,
+        tokenize = "${TEXT_INDEX_TOKENIZE}");
+      CREATE TABLE IF NOT EXISTS codes (idx INTEGER NOT NULL, code TEXT NOT NULL, key);
+      CREATE INDEX IF NOT EXISTS codes_by_idx ON codes (idx, code);
+    `);
+    this.db.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES ('schema', ?)`).run(String(SCHEMA_VERSION));
+    // later than any run before (two starts in the same millisecond are still two runs)
+    const last = this.db.prepare(`SELECT max(used) AS used FROM indexes`).get().used;
+    this.run = Math.max(this.run, (last || 0) + 1);
+    // an index whose build didn't finish (the server stopped part way through) is no use
+    for (const row of this.db.prepare(`SELECT * FROM indexes WHERE complete = 0`).all()) {
+      this.#drop(row);
+    }
+  }
+
+  /** Close the database and delete its files */
+  #discard() {
+    if (this.db) {
+      try {
+        this.db.close();
+      } catch (e) {
+        // it's going anyway
+      }
+      this.db = null;
+    }
+    for (const suffix of ['', '-wal', '-shm']) {
+      fs.rmSync(this.file + suffix, { force: true });
+    }
+  }
+
+  /** Whether an error says the database file is damaged (or isn't a database at all) */
+  static #damaged(e) {
+    return !!e && typeof e.code === 'string' && /^SQLITE_(CORRUPT|NOTADB)/.test(e.code);
   }
 
   /** Whether an index is still in the store (and is the same one) */

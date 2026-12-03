@@ -58,13 +58,14 @@ class NdcPropertyFilter {
 }
 
 class NdcServices extends CodeSystemProvider {
-  constructor(opContext, supplements, db, lookupTables, packageCount, productCount, version) {
+  constructor(opContext, supplements, db, lookupTables, packageCount, productCount, version, activeCount = null) {
     super(opContext, supplements);
     this.db = db;
     this._version = version;
     this._lookupTables = lookupTables;
     this._packageCount = packageCount;
     this._productCount = productCount;
+    this._activeCount = activeCount;
   }
 
   // Clean up database connection when provider is destroyed
@@ -91,6 +92,14 @@ class NdcServices extends CodeSystemProvider {
 
   async totalCount() {
     return this._packageCount + this._productCount;
+  }
+
+  /**
+   * count=0 of all of NDC: there's no iterator over all the codes, so a walk would find none - the
+   * products and packages are counted when the factory loads, the active ones too
+   */
+  async countAllCodes(excludeInactive) {
+    return excludeInactive ? this._activeCount : this.totalCount();
   }
 
   hasParents() {
@@ -671,6 +680,7 @@ class NdcServicesFactory extends CodeSystemFactoryProvider {
     this._lookupTables = null;
     this._packageCount = null;
     this._productCount = null;
+    this._activeCount = null;
     this._version = null;
   }
 
@@ -762,6 +772,15 @@ class NdcServicesFactory extends CodeSystemFactoryProvider {
         }));
       });
 
+      // the active ones, for count=0 with activeOnly (countAllCodes)
+      this._activeCount = await new Promise((resolve, reject) => {
+        tempDb.get('SELECT (SELECT COUNT(NDCKey) FROM NDCPackages WHERE Active = 1) + (SELECT COUNT(NDCKey) FROM NDCProducts WHERE Active = 1) as count',
+          guarded(reject, (err, row) => {
+            if (err) reject(err);
+            else resolve(row.count);
+          }));
+      });
+
     } finally {
       tempDb.close();
     }
@@ -785,7 +804,8 @@ class NdcServicesFactory extends CodeSystemFactoryProvider {
       this._lookupTables,
       this._packageCount,
       this._productCount,
-      this._version
+      this._version,
+      this._activeCount
     );
   }
 

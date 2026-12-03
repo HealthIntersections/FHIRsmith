@@ -190,7 +190,8 @@ describe('IETF Language CodeSystem Provider', () => {
       
       await expect(
         provider.filter(prep, true, 'language', 'exists', 'maybe')
-      ).rejects.toThrow('Invalid exists value');
+      ).rejects.toMatchObject({ cause: 'invalid', msgId: 'VALUESET_BAD_FILTER_VALUE_BOOLEAN', statusCode: 422,
+        message: 'The value for a filter based on property \'language\' must be either \'true\' or \'false\', not \'maybe\'' });
     });
 
     test('should reject unsupported properties', async () => {

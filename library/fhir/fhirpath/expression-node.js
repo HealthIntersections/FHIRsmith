@@ -61,7 +61,7 @@ const FUNCTION_CODES = {
   ConvertsToQuantity: 'convertsToQuantity', ConvertsToDateTime: 'convertsToDateTime',
   ConvertsToDate: 'convertsToDate', ConvertsToTime: 'convertsToTime', ToBoolean: 'toBoolean',
   ToInteger: 'toInteger', ToString: 'toString', ToDecimal: 'toDecimal', ToQuantity: 'toQuantity',
-  ToDateTime: 'toDateTime', ToTime: 'toTime', ConformsTo: 'conformsTo',
+  ToDateTime: 'toDateTime', ToDate: 'toDate', ToTime: 'toTime', ConformsTo: 'conformsTo',
   Round: 'round', Sqrt: 'sqrt', Abs: 'abs', Ceiling: 'ceiling', Exp: 'exp', Floor: 'floor',
   Ln: 'ln', Log: 'log', Power: 'power', Truncate: 'truncate',
   // R3 functions
@@ -95,7 +95,6 @@ function functionFromCode(name) {
 
 /**
  * The name of a function in an expression ('?custom?' for Custom, which has none of its own).
- * (Java's toCode gives 'isTime' for ConvertsToTime; this doesn't follow that.)
  * @param {string} f
  * @returns {string}
  */

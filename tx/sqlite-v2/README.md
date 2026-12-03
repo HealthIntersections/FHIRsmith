@@ -160,13 +160,17 @@ system's text-search names and ranking; the $lookup property lists and order.
 ## Importers
 
 ```
-node tx/importers/tx-import.js snomed-v2 import -s <RF2 release dir> -d sct-intl-20260701.db -e 900000000000207008 --snomed-version 20260701
+node tx/importers/tx-import.js snomed-v2 import -s <RF2 release dir> -d sct-intl-20260701.db -e 900000000000207008 -v 20260701
 node tx/importers/tx-import.js snomed-v2-from-cache import -s sct_uk_20261021.cache -d sct-uk-20261021.db
 node tx/importers/tx-import.js snomed-v2-from-cache inspect <file.cache ...>
 node tx/importers/tx-import.js loinc-v2 import -s <LOINC release dir> -d loinc-2.83.db -v 2.83
 node tx/importers/tx-import.js loinc-v2-classic import -s loinc-2.77-a.db -d loinc-2.77.db
 node tx/importers/tx-import.js rxnorm-v2 import -s <RxNorm rrf dir> -d rxnorm-03022026.db -v 03022026 [--atom-relationships]
 ```
+
+Every importer takes `-v, --version` for the release's version (not `snomed-v2-from-cache`, which
+reads it from the cache) and `-y, --yes` to replace an existing destination; see
+[tx/importers/readme.md](../importers/readme.md#sqlite-v2-terminology-files) for all the options.
 
 `snomed-v2-from-cache` and `loinc-v2-classic` reverse-load the files main's providers use, for
 releases that are not at hand. Every importer stages into `<dest>.stage` beside the destination,

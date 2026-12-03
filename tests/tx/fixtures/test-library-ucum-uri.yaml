@@ -1,0 +1,9 @@
+# Test library for the supplement property tests: the URI code system and UCUM, which have no
+# properties of their own, alongside the automatic R5 core loading.
+
+base:
+  url: https://storage.googleapis.com/tx-fhir-org
+
+sources:
+  - internal:urls
+  - ucum:tx/data/ucum-essence.xml

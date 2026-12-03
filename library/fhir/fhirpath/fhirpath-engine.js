@@ -99,9 +99,9 @@ class IssueMessage {
   }
 }
 
-/** Java's Function.toCode(): as functionToCode, but ConvertsToTime is 'isTime' */
+/** Java's Function.toCode() */
 function toCode(f) {
-  return f === Function.ConvertsToTime ? 'isTime' : functionToCode(f);
+  return functionToCode(f);
 }
 
 const uncapitalize = (s) => (s ? s.charAt(0).toLowerCase() + s.substring(1) : s);
@@ -1561,6 +1561,10 @@ class FHIRPathEngine {
       case Function.ToBoolean:
         this.checkContextPrimitive(focus, 'toBoolean', false, exp);
         return S(FP_Boolean);
+      case Function.ToDate:
+        // the engines have no Date type of their own: a date is a DateTime, as @2015 and today() are
+        this.checkContextPrimitive(focus, 'toDate', false, exp);
+        return S(FP_DateTime);
       case Function.ToDateTime:
         this.checkContextPrimitive(focus, 'ToDateTime', false, exp);
         return S(FP_DateTime);

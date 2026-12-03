@@ -6,6 +6,25 @@ const {conceptMapToR5, conceptMapFromR5} = require("../xversion/xv-conceptmap");
  * Represents a FHIR ConceptMap resource with version conversion support
  * @class
  */
+// The Java version convertors put an R4 equivalence that R5's relationship can't say (equal,
+// subsumes, inexact...) on the R5 target as this modifier extension. It's the one modifier
+// extension the tx module understands: $translate reports it as the equivalence
+const EXT_OLD_CONCEPTMAP_EQUIVALENCE = 'http://hl7.org/fhir/1.0/StructureDefinition/extension-ConceptMap.element.target.equivalence';
+
+/**
+ * A target's R4 equivalence: target.equivalence (an R4 map - the internal form keeps it), or the
+ * Java convertors' modifier extension (an R5 map converted from R4)
+ * @param {Object} target - ConceptMap.group.element.target
+ * @returns {string|undefined}
+ */
+function equivalenceOf(target) {
+  if (target.equivalence) {
+    return target.equivalence;
+  }
+  const ext = (target.modifierExtension || []).find(e => e.url === EXT_OLD_CONCEPTMAP_EQUIVALENCE);
+  return ext ? (ext.valueCode ?? ext.valueString) : undefined;
+}
+
 class ConceptMap extends CanonicalResource {
 
 
@@ -344,7 +363,7 @@ class ConceptMap extends CanonicalResource {
                 system: system,
                 code: target.code,
                 display: target.display,
-                equivalence: target.equivalence,
+                equivalence: equivalenceOf(target),
                 relationship: target.relationship
               });
             });
@@ -372,7 +391,7 @@ class ConceptMap extends CanonicalResource {
               targetSystem: group.target,
               targetCode: target.code,
               targetDisplay: target.display,
-              equivalence: target.equivalence,
+              equivalence: equivalenceOf(target),
               relationship: target.relationship,
               comment: target.comment
             });
@@ -488,4 +507,4 @@ class ConceptMap extends CanonicalResource {
 }
 
 
-module.exports = { ConceptMap };
+module.exports = { ConceptMap, equivalenceOf, EXT_OLD_CONCEPTMAP_EQUIVALENCE };

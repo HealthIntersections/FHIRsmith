@@ -85,12 +85,16 @@ function parameterR5ToR3(p, topLevel) {
       copy = { ...copy, resource };
     }
   }
+  if (topLevel && p.name == 'match' && p.part) {
+    // R3's $translate match has the same shape as R4's
+    copy = { ...copy, part: matchPartsFor4(p.part) };
+  }
   if (p.valueCanonical) {
     copy = { ...copy, valueUri: p.valueCanonical };
     delete copy.valueCanonical;
   }
-  if (Array.isArray(p.part)) {
-    const part = mapShared(p.part, pp => parameterR5ToR3(pp, false));
+  if (Array.isArray(copy.part)) {
+    const part = mapShared(copy.part, pp => parameterR5ToR3(pp, false));
     if (part !== p.part) {
       copy = { ...copy, part };
     }
@@ -149,7 +153,33 @@ function matchPartsFor4(parts) {
       out.push(pp);
     }
   }
-  return out.filter(pp => pp.name !== 'relationship');
+  return out.filter(pp => pp.name !== 'relationship').map(pp => pp.name === 'product' ? productFor4(pp) : pp);
+}
+
+/**
+ * A match.product, for R4 (and R3): R5's attribute and value[x] are R4's element and concept (a
+ * Coding). As the Java convertors do, a value that isn't a Coding is the code; a value with no
+ * code at all (a Quantity) has no concept. A new part (the part given is not changed).
+ */
+function productFor4(product) {
+  const part = [];
+  for (const pp of product.part || []) {
+    if (pp.name === 'attribute') {
+      part.push({ name: 'element', valueUri: pp.valueUri ?? pp.valueCanonical ?? pp.valueString });
+    } else if (pp.name === 'value') {
+      if (pp.valueCoding) {
+        part.push({ name: 'concept', valueCoding: pp.valueCoding });
+      } else {
+        const v = pp.valueCode ?? pp.valueString ?? pp.valueBoolean ?? pp.valueInteger;
+        if (v !== undefined) {
+          part.push({ name: 'concept', valueCoding: { code: String(v) } });
+        }
+      }
+    } else {
+      part.push(pp);
+    }
+  }
+  return { ...product, part };
 }
 
 module.exports = { parametersToR5, parametersFromR5 };

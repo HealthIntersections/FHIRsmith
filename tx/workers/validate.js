@@ -11,10 +11,12 @@
 // POST /ValueSet/{id}/$validate-code
 //
 
+const { VCL_URI } = require('../../vcl/vcl-parser');
 const { TerminologyWorker, Unknown_Code_in_VersionSCT, SCTVersion } = require('./worker');
 const { splitFilters, supplementFilter } = require('./supplement-filters');
 const {Languages, Language} = require("../../library/i18n/languages");
 const {Extensions} = require("../library/extensions");
+const { storedExpansionIssue } = require("../library/stored-expansion");
 const {validateParameter, isAbsoluteUrl, validateOptionalParameter, getValuePrimitive} = require("../../library/utils/utilities");
 const {TxParameters} = require("../params");
 const { OperationOutcome, Issue, buildOperationOutcome } = require('../library/operation-outcome');
@@ -346,7 +348,17 @@ class ValueSetChecker {
       }
 
       Extensions.checkNoImplicitRules(this.valueSet, 'ValueSetChecker.prepare', 'ValueSet');
-      Extensions.checkNoModifiers(this.valueSet, 'ValueSetChecker.prepare', 'ValueSet', this.valueSet.vurl);
+      // the whole value set: there's nowhere in it a modifier extension doesn't matter
+      Extensions.checkNoModifiersAnywhere(this.valueSet, 'VALUESET_MODIFIER_EXTENSION_UNKNOWN', 'value set', this.valueSet.vurl);
+      // with no compose, membership is the stored expansion's: only if it was made the way this
+      // request needs (stored-expansion.js). If it wasn't, there's no answer: the request is refused
+      if (!this.valueSet.jsonObj.compose && this.valueSet.jsonObj.expansion) {
+        const issue = storedExpansionIssue(this.valueSet.jsonObj, this.valueSet.vurl || this.valueSet.jsonObj.id || 'in the request',
+          this.params, 'validate', this.worker.i18n);
+        if (issue) {
+          throw issue;
+        }
+      }
 
       this.allValueSet = this.valueSet.url === 'http://hl7.org/fhir/ValueSet/@all';
 
@@ -995,6 +1007,12 @@ class ValueSetChecker {
           let msg = '';
           if ((system === '%%null%%' || cs.system() === system) && await this.checkExpansion(path, cs, ccc, code, displays, this.valueSet, msg, inactive, vstatus, op)) {
             result = true;
+            // activeOnly: an inactive code isn't in the value set as expanded with activeOnly
+            if (this.params.activeOnly && (ccc.inactive || inactive.value)) {
+              result = false;
+              const loc = await cs.locate(code);
+              await this.#excludedByActiveOnly(cs, loc ? loc.context : null, code, path, 'in', op, messages, inactive, vstatus);
+            }
           } else {
             result = false;
           }
@@ -1246,7 +1264,9 @@ class ValueSetChecker {
               op.addIssue(new Issue('error', 'invalid', addToPath(path, 'system'), 'CODESYSTEM_CS_NO_SUPPLEMENT', m, 'invalid-data'));
               cause.value = 'invalid';
             } else {
-              let prov2 = await this.worker.findCodeSystem(ws, '', this.params, ['complete', 'fragment'], op,true, true, false, this.worker.requiredSupplements);
+              // only whether the system is known at all: no version was chosen here, so there's
+              // nothing for check-system-version to check
+              let prov2 = await this.worker.findCodeSystem(ws, '', this.params, ['complete', 'fragment'], op,true, false, false, this.worker.requiredSupplements);
               let bAdd = true;
               let m, mid, vn;
               if (prov2 === null && !lookupVersion) {
@@ -2632,6 +2652,12 @@ class ValidateWorker extends TerminologyWorker {
       const fromAdditional = this.findInAdditionalResources(url, version, 'ValueSet', false);
       if (fromAdditional) {
         return fromAdditional;
+      }
+      // an implicit VCL value set (worker.findValueSet)
+      if (url.startsWith(VCL_URI)) {
+        const vs = this.implicitVclValueSet(url);
+        this.seeSourceVS(vs, url);
+        return vs;
       }
 
       // an implicit value set in the generic form is drawn from the code system version the

@@ -878,7 +878,7 @@ function checkFile(file, where, report, what) {
 }
 
 const SOURCE_TYPES = ['internal', 'ucum', 'loinc', 'rxnorm', 'ndc', 'unii', 'snomed', 'cpt', 'omop', 'icd11',
-  'npm', 'npm/cs', 'url', 'url/cs', 'ocl', 'folder', 'file'];
+  'snomed-v2', 'loinc-v2', 'rxnorm-v2', 'npm', 'npm/cs', 'url', 'url/cs', 'ocl', 'folder', 'file'];
 
 /**
  * The tx library yml: it parses, has a base url, and its sources are type[!]:details[=prefix]

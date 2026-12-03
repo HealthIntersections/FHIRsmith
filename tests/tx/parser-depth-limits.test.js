@@ -18,7 +18,7 @@ const path = require('path');
 const { parseVCL, validateVCLExpression, VCLParseException, MAX_VCL_DEPTH } = require('../../vcl/vcl-parser');
 const { ECLLexer, ECLParser, MAX_ECL_DEPTH, MAX_ECL_TERMS } = require('../../tx/sct/ecl');
 const { SnomedExpressionParser, MAX_EXPRESSION_DEPTH } = require('../../tx/sct/expressions');
-const { MAX_UCUM_TERMS } = require('../../tx/library/ucum-parsers');
+const { MAX_TERMS, MAX_COMPONENTS, MAX_NESTING } = require('../../tx/library/ucum-parsers');
 const { UcumService } = require('../../tx/library/ucum-service');
 
 const HOSTILE = 50000;
@@ -47,7 +47,10 @@ describe('VCL parser limits', () => {
   });
 
   test('a terminated filter list still parses', () => {
-    expect(() => parseVCL('(http://x){a}.b')).not.toThrow();
+    expect(() => parseVCL('(http://x){concept<<a}.b')).not.toThrow();
+    expect(() => parseVCL('(http://x){a,c}.b')).not.toThrow();
+    // ({a} is neither: a list of codes has at least two, and a is not a filter)
+    expect(() => parseVCL('(http://x){a}.b')).toThrow(VCLParseException);
   });
 
   test('nesting up to the limit parses', () => {
@@ -64,6 +67,48 @@ describe('VCL parser limits', () => {
     const e = thrown(() => parseVCL(nested(HOSTILE)));
     expect(e).toBeInstanceOf(VCLParseException);
     expect(e.message).toMatch(/nests more than/);
+  });
+
+  test('filter lists ({...}) nest too, and count towards the same limit', () => {
+    const lists = (n) => 'p^' + '{q^'.repeat(n - 1) + '{x=y' + '}'.repeat(n);
+    expect(() => parseVCL(lists(MAX_VCL_DEPTH))).not.toThrow();
+    expect(thrown(() => parseVCL(lists(MAX_VCL_DEPTH + 1)))).toBeInstanceOf(VCLParseException);
+    expect(thrown(() => parseVCL(lists(HOSTILE)))).toBeInstanceOf(VCLParseException);
+  });
+
+  // each of these took quadratic time (or time in proportion to depth times size) at one point
+  describe('large expressions take linear time', () => {
+    const list = (n, f, sep) => Array.from({ length: n }, (_, i) => f(i)).join(sep);
+    const codes = list(100000, i => 'c' + i, ';');
+    const big = list(1000, i => 'p=c' + i, ';');
+
+    test('a union of codes', () => {
+      expect(parseVCL(codes).compose.include[0].concept.length).toBe(100000);
+    });
+
+    test('an intersection of two lists of codes', () => {
+      expect(parseVCL(`(${codes}),(${codes})`).compose.include[0].concept.length).toBe(100000);
+    });
+
+    test('a union of codes in many systems', () => {
+      expect(parseVCL(list(100000, i => `(http://s${i})c${i}`, ';')).compose.include.length).toBe(100000);
+    });
+
+    test('nested unions and intersections of filters', () => {
+      let s = big;
+      for (let i = 0; i < 49; i++) {
+        s = `((${s}),q${i}=x);(${big})`;
+      }
+      expect(parseVCL(s).compose.include.length).toBeGreaterThan(0);
+    });
+
+    test('nested intersections in different systems', () => {
+      let s = 'a';
+      for (let i = 0; i < 99; i++) {
+        s = `(http://s${i})a${i},(${s}),(${big})`;
+      }
+      expect(parseVCL(s).compose.include.length).toBeGreaterThan(0);
+    });
   });
 });
 
@@ -155,22 +200,26 @@ describe('UCUM parser limits', () => {
 
   const product = (n) => Array(n).fill('m').join('.');
 
+  // the limits are UcumEssenceService.java's (ExpressionParser): see ucum-limits.test.js
+  const LIMIT = /too complex|Too many components|nested too deeply|unexpected token/;
+
   test('ordinary units are untouched', () => {
     expect(ucum.validate('kg.m2/s2')).toBeNull();
-    expect(ucum.validate('(' .repeat(20) + 'm' + ')'.repeat(20))).toBeNull();
-    expect(ucum.validate(product(MAX_UCUM_TERMS / 2))).toBeNull();
+    expect(ucum.validate('('.repeat(MAX_NESTING) + 'm' + ')'.repeat(MAX_NESTING))).toBeNull();
+    expect(ucum.validate(product(MAX_COMPONENTS))).toBeNull();
   });
 
   test('a unit past the term limit is invalid', () => {
-    expect(ucum.validate(product(MAX_UCUM_TERMS + 1))).toMatch(/more than \d+ terms/);
+    expect(ucum.validate(Array(MAX_TERMS + 1).fill('{a}').join('.'))).toMatch(/too complex/);
   });
 
   test('hostile units are our error, not a RangeError', () => {
-    for (const unit of [product(HOSTILE), '('.repeat(HOSTILE) + 'm' + ')'.repeat(HOSTILE), '/'.repeat(HOSTILE) + 'm']) {
-      expect(ucum.validate(unit)).toMatch(/more than \d+ terms/);
+    for (const unit of [product(HOSTILE), '('.repeat(HOSTILE) + 'm' + ')'.repeat(HOSTILE), '/'.repeat(HOSTILE) + 'm',
+      Array(HOSTILE).fill('{a}').join('.')]) {
+      expect(ucum.validate(unit)).toMatch(LIMIT);
       const e = thrown(() => ucum.getCanonicalUnits(unit));
       expect(e).not.toBeInstanceOf(RangeError);
-      expect(e.message).toMatch(/more than \d+ terms/);
+      expect(e.message).toMatch(LIMIT);
     }
   });
 });

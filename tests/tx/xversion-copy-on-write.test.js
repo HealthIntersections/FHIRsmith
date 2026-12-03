@@ -241,7 +241,10 @@ describe('parametersFromR5', () => {
     const r3 = parametersFromR5(deepFreeze(translateParameters()), '3.0.2');
     const om = r3.parameter[1].part.find(p => p.name === 'originMap');
     expect(om).toEqual({ name: 'originMap', valueUri: 'http://example.org/cm' });
-    expect(r3.parameter[1].part.find(p => p.name === 'relationship')).toBeDefined();
+    // R3's match has the same shape as R4's: equivalence and source, not relationship (A4)
+    expect(r3.parameter[1].part.find(p => p.name === 'relationship')).toBeUndefined();
+    expect(r3.parameter[1].part.find(p => p.name === 'equivalence')).toBeDefined();
+    expect(r3.parameter[1].part.find(p => p.name === 'source')).toEqual({ name: 'source', valueUri: 'http://example.org/cm' });
   });
 
   test('parameters with nothing to convert are shared with the original', () => {

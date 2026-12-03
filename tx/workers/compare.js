@@ -89,15 +89,15 @@ class CompareWorker extends TerminologyWorker {
   async handleTypeLevelCompare(req, res) {
     this.deadCheck('compare-type-level');
 
-    let params = req.body;
-    this.addHttpParams(req, params);
+    // a GET's query (or a form post) as a Parameters resource, as the other operations do
+    let params = this.buildParameters(req);
     await this.setupAdditionalResources(params);
     let txp = new TxParameters(this.opContext.i18n.languageDefinitions, this.opContext.i18n, false);
     txp.readParams(params);
     this.params = txp;
 
-    let thisVS = await this.readValueSet(res, "this", params, txp);
-    let otherVS = await this.readValueSet(res, "other", params, txp);
+    let thisVS = await this.readValueSet("this", params);
+    let otherVS = await this.readValueSet("other", params);
 
     const result = await this.doCompare(txp, thisVS, otherVS);
     return res.json(result);
@@ -110,8 +110,8 @@ class CompareWorker extends TerminologyWorker {
   async handleInstanceLevelCompare(req, res) {
     this.deadCheck('compare-instance-level');
 
-    let params = req.body;
-    this.addHttpParams(req, params);
+    // a GET's query (or a form post) as a Parameters resource, as the other operations do
+    let params = this.buildParameters(req);
     await this.setupAdditionalResources(params);
     let txp = new TxParameters(this.opContext.i18n.languageDefinitions, this.opContext.i18n, false);
     txp.readParams(params);
@@ -123,7 +123,7 @@ class CompareWorker extends TerminologyWorker {
       return res.status(404).json(this.operationOutcome('error', 'not-found',
         `ValueSet/${id} not found`));
     }
-    let otherVS = await this.readValueSet(res, "other", params, txp);
+    let otherVS = await this.readValueSet("other", params);
 
     const result = await this.doCompare(txp, thisVS, otherVS);
     return res.json(result);
@@ -141,7 +141,14 @@ class CompareWorker extends TerminologyWorker {
     return buildOperationOutcome(severity, code, message, txIssueType);
   }
 
-  async readValueSet(res, prefix, params) {
+  /**
+   * The value set to compare: the {prefix}ValueSet parameter, or the one {prefix}Url names
+   * (thrown as an OperationOutcome, 400 or 404, if there's neither or it isn't found)
+   * @param {string} prefix - this or other
+   * @param {Object} params - the Parameters resource
+   * @returns {Promise<ValueSet>}
+   */
+  async readValueSet(prefix, params) {
     const valueSetParam = this.findParameter(params, prefix+'ValueSet');
     if (valueSetParam && valueSetParam.resource) {
       let valueSet = new ValueSet(valueSetParam.resource);
@@ -153,8 +160,8 @@ class CompareWorker extends TerminologyWorker {
     const versionParam = this.findParameter(params, 'valueSetVersion');
 
     if (!urlParam) {
-      return res.status(400).json(this.operationOutcome('error', 'invalid',
-        `Must provide either a ${prefix}ValueSet resource or a ${prefix}Url parameter`));
+      throw new Issue('error', 'required', null, null,
+        `Must provide either a ${prefix}ValueSet resource or a ${prefix}Url parameter`, 'invalid-data').handleAsOO(400);
     }
 
     const url = this.getParameterValue(urlParam);
@@ -163,11 +170,10 @@ class CompareWorker extends TerminologyWorker {
     let valueSet = await this.findValueSet(url, version, null);
     this.seeSourceVS(valueSet, url);
     if (!valueSet) {
-      return res.status(404).json(this.operationOutcome('error', 'not-found',
-        version ? `ValueSet not found: ${url} version ${version}` : `ValueSet not found: ${url}`));
-    } else {
-      return valueSet;
+      throw new Issue('error', 'not-found', null, null,
+        version ? `ValueSet not found: ${url} version ${version}` : `ValueSet not found: ${url}`, 'not-found').handleAsOO(404);
     }
+    return valueSet;
   }
 
   async doCompare(txp, thisVS, otherVS) {
@@ -181,12 +187,12 @@ class CompareWorker extends TerminologyWorker {
     if (!thisC) {
       return this.makeOutcome("indeterminate", `The ValueSet ${thisVS.vurl} has no compose`);
     }
-    Extensions.checkNoModifiers(thisC, 'CompareWorker.doCompare', 'ValueSet.compose', thisVS.vurl)
+    Extensions.checkNoModifiersAnywhere(thisVS, 'VALUESET_MODIFIER_EXTENSION_UNKNOWN', 'value set', thisVS.vurl);
     this.checkNoLockedDate(thisVS.vurl, thisC);
     if (!otherC) {
       return this.makeOutcome("indeterminate", `The ValueSet ${otherVS.vurl} has no compose`);
     }
-    Extensions.checkNoModifiers(otherC, 'CompareWorker.doCompare', 'ValueSet.compose', otherVS.vurl)
+    Extensions.checkNoModifiersAnywhere(otherVS, 'VALUESET_MODIFIER_EXTENSION_UNKNOWN', 'value set', otherVS.vurl);
     this.checkNoLockedDate(otherVS.vurl, otherC);
 
     let systems = new Map(); // tracks whether the comparison is version dependent or not

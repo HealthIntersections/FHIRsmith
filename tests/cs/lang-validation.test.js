@@ -299,9 +299,11 @@ describe('IETF language code validation', () => {
       });
 
       test('a filter value has to be a registered subtag of the right kind', async () => {
-        await expect(build([['language', '=', 'zz']])).rejects.toThrow(/not a valid language subtag/);
-        await expect(build([['region', '=', 'AB']])).rejects.toThrow(/not a valid region subtag/);
-        await expect(build([['script', '=', 'Abcd']])).rejects.toThrow(/not a valid script subtag/);
+        await expect(build([['language', '=', 'zz']])).rejects.toThrow(/not a registered language subtag/);
+        await expect(build([['region', '=', 'AB']])).rejects.toThrow(/not a registered region subtag/);
+        await expect(build([['script', '=', 'Abcd']])).rejects.toThrow(/not a registered script subtag/);
+        // the client's mistake: a 422, not a server error
+        await expect(build([['language', '=', 'zz']])).rejects.toMatchObject({ msgId: 'VALUESET_BAD_FILTER_VALUE_VALID_CODE', statusCode: 422 });
       });
     });
 

@@ -178,7 +178,8 @@ describe('sqlite-v2 RxNorm filters, as main', () => {
     const r = await both(null, {});
     expect(r.main.codes).toEqual(['100', '200', '300', '400', '600', '90']);
     expect(r.main.total).toBe(6);
-    expect((await both(null, { count: 0, inactive: false })).main.total).toBe(6);
+    // obsolete concepts are inactive: without the inactive codes, count=0 doesn't count them (A9)
+    expect((await both(null, { count: 0, inactive: false })).main.total).toBe(5);
   });
 
   test.each([[[['STY', '=', 'T200']]], [[['has_ingredient', '=', 'CUI:200']]], [[['TTY', 'in', 'SCD,SBD']]]])('the filter API (expand.js\'s usual path) %j: the codes of main, in its order', async (filters) => {

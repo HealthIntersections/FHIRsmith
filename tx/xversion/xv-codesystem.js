@@ -1,5 +1,5 @@
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
-const { mapShared, designationsFromR5, convertOnce, CS_ADDITIONAL_USE_EXT } = require("./xv-shared");
+const { mapShared, designationsFromR5, convertOnce, elementsToExtensions, canonicalMetadataSpecs, CS_ADDITIONAL_USE_EXT } = require("./xv-shared");
 
 /**
  * Converts input CodeSystem to R5 format (modifies input object for performance)
@@ -19,6 +19,7 @@ function codeSystemToR5(jsonObj, version) {
     if (jsonObj.identifier && !Array.isArray(jsonObj.identifier)) {
       jsonObj.identifier = [jsonObj.identifier];
     }
+    subsumesToChildProperty(jsonObj);
     return jsonObj;
   }
 
@@ -28,6 +29,53 @@ function codeSystemToR5(jsonObj, version) {
   }
 
   throw new Error(`Unsupported FHIR version: ${version}`);
+}
+
+// R3's way of saying a concept has another parent: on the parent, a modifier extension naming a
+// code declared elsewhere in the code system that it also subsumes (the v3 code systems in R3 core
+// use it). It's an is-a link, as much as the nesting is - the hierarchy carries meaning, which is
+// why it's a modifier. R4 and later say it with a property, and the tx module supports the child
+// property (CodeSystem._buildHierarchyMaps), so it becomes one
+const EXT_R3_SUBSUMES = 'http://hl7.org/fhir/StructureDefinition/codesystem-subsumes';
+const CHILD_PROPERTY_URI = 'http://hl7.org/fhir/concept-properties#child';
+
+/**
+ * Each codesystem-subsumes modifier extension in an R3 code system as a child property (declared,
+ * if the code system doesn't declare one already). Changes the code system.
+ * @param {Object} cs - the code system (R3, being converted)
+ * @private
+ */
+function subsumesToChildProperty(cs) {
+  let code = null;
+  const propertyCode = () => {
+    if (code === null) {
+      cs.property = cs.property || [];
+      const declared = cs.property.find(p => p.uri === CHILD_PROPERTY_URI);
+      if (declared) {
+        code = declared.code;
+      } else {
+        code = cs.property.some(p => p.code === 'child') ? 'subsumes' : 'child';
+        cs.property.push({ code, uri: CHILD_PROPERTY_URI, description: 'A concept this concept subsumes, other than those nested under it', type: 'code' });
+      }
+    }
+    return code;
+  };
+  const walk = concepts => {
+    for (const concept of concepts || []) {
+      if (Array.isArray(concept.modifierExtension)) {
+        const subsumes = concept.modifierExtension.filter(e => e.url === EXT_R3_SUBSUMES && e.valueCode);
+        if (subsumes.length > 0) {
+          concept.property = [...(concept.property || []), ...subsumes.map(e => ({ code: propertyCode(), valueCode: e.valueCode }))];
+          concept.modifierExtension = concept.modifierExtension.filter(e => e.url !== EXT_R3_SUBSUMES);
+          if (concept.modifierExtension.length === 0) {
+            delete concept.modifierExtension;
+          }
+        }
+      }
+      walk(concept.concept);
+    }
+  };
+  walk(cs.concept);
 }
 
 /**
@@ -106,13 +154,8 @@ function conceptFromR5(concept, r3) {
  * @private
  */
 function codeSystemR5ToR4(r5Obj) {
-  // Remove R5-specific elements that don't exist in R4
-  if (r5Obj.versionAlgorithmString) {
-    delete r5Obj.versionAlgorithmString;
-  }
-  if (r5Obj.versionAlgorithmCoding) {
-    delete r5Obj.versionAlgorithmCoding;
-  }
+  // R5 elements R4 doesn't have go into their cross-version extensions
+  elementsToExtensions(r5Obj, canonicalMetadataSpecs('CodeSystem'));
 
   // Filter out R5-only filter operators
   if (r5Obj.filter && Array.isArray(r5Obj.filter)) {

@@ -1,5 +1,9 @@
 const {getValuePrimitive} = require("../../library/utils/utilities");
 const {Issue} = require("./operation-outcome");
+const { STORED_CONCEPTS } = require("./stored-concepts");
+
+// the resources checkNoModifiersAnywhere has found none in
+const checkedAnywhere = new WeakSet();
 
 const Extensions = {
 
@@ -56,6 +60,95 @@ const Extensions = {
         'vs-invalid', 422).handleAsOO(422);
     }
     return true;
+  },
+
+  /**
+   * A whole resource checked for modifier extensions, at every level. There's nowhere in a
+   * terminology resource where a modifier extension doesn't matter, so a resource with one the
+   * server doesn't understand can't be used: the first one found is refused (422), with the
+   * element's path. A resource that passes is remembered, so a large stored one is walked once,
+   * not on every request. Contained resources aren't walked here: each is checked when it's used.
+   * @param {Object} resource - the resource (or its wrapper, with jsonObj)
+   * @param {string} msgId - the message id (e.g. CONCEPTMAP_MODIFIER_EXTENSION_UNKNOWN)
+   * @param {string} kind - for the message: e.g. 'concept map'
+   * @param {string} id - for the message: the resource's url|version
+   * @param {Array<Array<string>>} [known] - the modifier extensions the server understands, and
+   *   where: [element path without indexes (e.g. ConceptMap.group.element.target), url]. One is
+   *   understood only on the element it's listed for
+   */
+  checkNoModifiersAnywhere(resource, msgId, kind, id, known = []) {
+    if (!resource) {
+      return;
+    }
+    const obj = resource.jsonObj || resource;
+    if (checkedAnywhere.has(obj)) {
+      return;
+    }
+    const walk = (o, path, element) => {
+      if (Array.isArray(o)) {
+        o.forEach((item, i) => walk(item, `${path}[${i}]`, element));
+        return;
+      }
+      if (!o || typeof o !== 'object') {
+        return;
+      }
+      const unknown = Array.isArray(o.modifierExtension)
+        ? o.modifierExtension.filter(e => !known.some(([at, url]) => at === element && url === e.url)) : [];
+      if (unknown.length > 0) {
+        const urls = [...new Set(unknown.map(e => e.url))];
+        throw new Issue('error', 'business-rule', path, msgId,
+          `The ${kind} ${id || ''} can't be processed: ${path} has a modifier extension that isn't understood (${urls.join(', ')})`,
+          'vs-invalid', 422).handleAsOO(422);
+      }
+      // the concepts of an include held in a database (stored-concepts.js) aren't read: the
+      // provider only stores the list when none of them has a modifier extension
+      const stored = o[STORED_CONCEPTS] !== undefined;
+      for (const k of Object.keys(o)) {
+        // extensions and contained resources are not the resource's own elements
+        if (k === 'extension' || k === 'modifierExtension' || k === 'contained' || k.startsWith('_') || (stored && k === 'concept')) {
+          continue;
+        }
+        const v = o[k];
+        if (v && typeof v === 'object') {
+          walk(v, `${path}.${k}`, `${element}.${k}`);
+        }
+      }
+    };
+    const type = obj.resourceType || 'Resource';
+    walk(obj, type, type);
+    checkedAnywhere.add(obj);
+  },
+
+  /**
+   * The parameters of a request (a Parameters resource), checked for modifier extensions: on a
+   * parameter, or a part of one, at any depth. The server understands none, and a modifier
+   * extension changes what a parameter means, so the request can't be done as asked (400). The
+   * resources in parameters aren't walked here: each is checked when it's used.
+   * @param {Object} params - the Parameters resource
+   */
+  checkNoParameterModifiers(params) {
+    if (!params || params.resourceType !== 'Parameters') {
+      return;
+    }
+    const walk = (list, path) => {
+      if (!Array.isArray(list)) {
+        return;
+      }
+      list.forEach((p, i) => {
+        if (!p || typeof p !== 'object') {
+          return;
+        }
+        const at = `${path}[${i}]`;
+        if (Array.isArray(p.modifierExtension) && p.modifierExtension.length > 0) {
+          const urls = [...new Set(p.modifierExtension.map(e => e.url))];
+          throw new Issue('error', 'business-rule', at, 'PARAMETERS_MODIFIER_EXTENSION_UNKNOWN',
+            `The request can't be processed: the parameter ${p.name ? "'" + p.name + "' " : ''}at ${at} has a modifier extension that isn't understood (${urls.join(', ')})`,
+            null, 400).handleAsOO(400);
+        }
+        walk(p.part, `${at}.part`);
+      });
+    };
+    walk(params.parameter, 'Parameters.parameter');
   },
 
   readString(resource, url) {

@@ -5,7 +5,7 @@
 //
 
 const express = require('express');
-const {parseVCLAndSetId, validateVCLExpression, VCLParseException} = require('./vcl-parser.js');
+const {parseVCLAndSetId, vclFromImplicitUrl, VCLParseException, VCL_URI} = require('./vcl-parser.js');
 
 const Logger = require('../library/server/logger');
 const vclLog = Logger.getInstance().child({ module: 'vcl' });
@@ -112,45 +112,6 @@ class VCLModule {
     };
   }
 
-  // VCL expression validation
-  validateVCLInput(vcl) {
-    if (!vcl || typeof vcl !== 'string') {
-      throw new Error('VCL expression must be a non-empty string');
-    }
-
-    // Length validation
-    if (vcl.length > 10000) {
-      throw new Error('VCL expression too long (max 10000 characters)');
-    }
-
-    // Basic character validation - allow VCL-specific characters
-    // VCL expressions can contain: letters, numbers, dots, hyphens, underscores, 
-    // colons, slashes, pipes, parentheses, square brackets, equals, commas, spaces
-    const allowedCharsPattern = /^[a-zA-Z0-9.\-_:/|()[\]=, \t\r\n]*$/;
-    if (!allowedCharsPattern.test(vcl)) {
-      throw new Error('VCL expression contains invalid characters');
-    }
-
-    // Check for potential injection patterns
-    const suspiciousPatterns = [
-      /<script/i,
-      /javascript:/i,
-      /on\w+\s*=/i,
-      /expression\s*\(/i,
-      /eval\s*\(/i,
-      /document\./i,
-      /window\./i
-    ];
-
-    for (const pattern of suspiciousPatterns) {
-      if (pattern.test(vcl)) {
-        throw new Error('VCL expression contains potentially malicious content');
-      }
-    }
-
-    return vcl;
-  }
-
   async initialize(config) {
     this.config = config;
   }
@@ -164,52 +125,48 @@ class VCLModule {
       }
     };
 
-    // VCL parsing endpoint
+    // VCL parsing endpoint: ?vcl= any valid VCL expression, or an implicit VCL value set URL
+    // (http://fhir.org/VCL?v1=...). The parser is the only check on the expression: it accepts
+    // exactly VCL, and has its own limits (nesting depth; time linear in the length)
     this.router.get('/', this.validateQueryParams(vclParams), (req, res) => {
       const start = Date.now();
       try {
-        var {vcl} = req.query;
-
-        // Validation
-        if (!vcl) {
+        let vcl = req.query.vcl;
+        // validateQueryParams has already refused anything but one string (?vcl=a&vcl=b is an
+        // array); checked again here, where it is used
+        if (typeof vcl !== 'string' || !vcl) {
           return res.status(400).json({
             error: 'VCL expression is required as query parameter: ?vcl=<expression>'
           });
         }
 
-        if (vcl.startsWith('http://fhir.org/VCL/')) {
-          vcl = vcl.substring(20);
-        }
-
+        let url = null;
         try {
-          // Validate the VCL expression first
-          if (!validateVCLExpression(vcl)) {
-            return res.status(400).json({
-              error: 'Invalid VCL expression syntax'
-            });
+          if (vcl.startsWith(VCL_URI)) {
+            url = vcl;
+            vcl = vclFromImplicitUrl(vcl);
+          } else if (vcl.startsWith('http://fhir.org/VCL/')) {
+            // the old form
+            vcl = vcl.substring(20);
           }
-
-          // Parse the VCL expression and generate ValueSet with ID
           const valueSet = parseVCLAndSetId(vcl);
-
-          // Return the ValueSet as JSON
+          if (url) {
+            valueSet.url = url;
+          }
           res.json(valueSet);
-
         } catch (error) {
-          vclLog.error('VCL parsing error:' + error);
-
           if (error instanceof VCLParseException) {
+            // the client's error: in the response, not the server log
             return res.status(400).json({
               error: 'VCL parsing error',
               message: error.message,
               position: error.position >= 0 ? error.position : undefined
             });
-          } else {
-            return res.status(500).json({
-              error: 'Internal server error while parsing VCL',
-              message: error.message
-            });
           }
+          vclLog.error('VCL parsing error: ' + (error.stack || error));
+          return res.status(500).json({
+            error: 'Internal server error while parsing VCL'
+          });
         }
       } finally {
         this.stats.countRequest('vcl', Date.now() - start);

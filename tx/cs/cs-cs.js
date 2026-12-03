@@ -182,6 +182,8 @@ class FhirCodeSystemProvider extends BaseCSServices {
     if (codeSystem.content == 'supplements') {
       throw new Issue('error', 'invalid', null, 'CODESYSTEM_CS_NO_SUPPLEMENT', opContext.i18n.translate('CODESYSTEM_CS_NO_SUPPLEMENT', opContext.langs, codeSystem.vurl));
     }
+    // the whole code system: there's nowhere in it a modifier extension doesn't matter
+    Extensions.checkNoModifiersAnywhere(codeSystem, 'CODESYSTEM_MODIFIER_EXTENSION_UNKNOWN', 'code system', codeSystem.vurl);
     this.codeSystem = codeSystem;
     this.hasHierarchyFlag = codeSystem.hasHierarchy();
 
@@ -279,6 +281,19 @@ class FhirCodeSystemProvider extends BaseCSServices {
    */
   totalCount() {
     return this.codeSystem.codeMap.size;
+  }
+
+  async countAllCodes(excludeInactive) {
+    if (!excludeInactive) {
+      return this.totalCount();
+    }
+    let n = 0;
+    for (const concept of this.codeSystem.codeMap.values()) {
+      if (!this._isInactive(concept, false)) {
+        n++;
+      }
+    }
+    return n;
   }
 
   /**
@@ -469,10 +484,11 @@ class FhirCodeSystemProvider extends BaseCSServices {
     }
 
     // Use language-aware display logic
-    if (this.opContext.langs && !this.opContext.langs.isEnglishOrNothing()) {
+    const langs = this.displayLanguages();
+    if (langs && !langs.isEnglishOrNothing()) {
       // Try to find exact language match in designations
       if (ctxt.concept.designation && Array.isArray(ctxt.concept.designation)) {
-        for (const lang of this.opContext.langs.languages) {
+        for (const lang of langs.languages) {
           for (const designation of ctxt.concept.designation) {
             if (designation.language) {
               const designationLang = new Language(designation.language);
@@ -486,7 +502,7 @@ class FhirCodeSystemProvider extends BaseCSServices {
 
       // Check if the CodeSystem's language matches requested languages
       if (this.defaultLanguage) {
-        for (const requestedLang of this.opContext.langs.languages) {
+        for (const requestedLang of langs.languages) {
           if (this.defaultLanguage.matchesForDisplay(requestedLang)) {
             return ctxt.concept.display?.trim() || '';
           }
@@ -844,18 +860,8 @@ class FhirCodeSystemProvider extends BaseCSServices {
       properties.push({ ...p, definition: pd });
     }
 
-    // Add properties from supplements
-    if (this.supplements) {
-      for (const supplement of this.supplements) {
-        const supplementConcept = supplement.getConceptByCode(ctxt.code);
-        if (supplementConcept) {
-          for (let p of supplementConcept.property || []) {
-            let pd = this.getPropertyDefinition(supplement.jsonObj, p.code);
-            properties.push({...p, definition: pd});
-          }
-        }
-      }
-    }
+    // (the supplements' properties are added by $expand and $lookup, for every provider:
+    // library/supplement-properties.js)
 
     return properties;
   }
@@ -1497,14 +1503,17 @@ class FhirCodeSystemProvider extends BaseCSServices {
         results = await this._handleConceptFilter(filterContext, prop, op, value);
       }
 
-      // Handle child existence filter
-      if (prop === 'child' && op === 'exists') {
+      // Handle child existence filter: whether the concept has children in the hierarchy (nesting,
+      // and parent/child properties). A child property the code system declares is the same thing
+      // unless it's declared with another uri - then it's the code system's own, and the property
+      // filter below applies (B18: it used to replace this whenever child was declared)
+      if (prop === 'child' && op === 'exists' && !this.redefinesStandardProperty('child')) {
         results = await this._handleChildExistsFilter(filterContext, value);
       }
 
       // Handle property-based filters
       const propertyDefs = this.propertyDefinitions();
-      if (propertyDefs) {
+      if (propertyDefs && !(prop === 'child' && results)) {
         const propertyDef = propertyDefs.find(p => p.code === prop);
         if (propertyDef) {
           results = await this._handlePropertyFilter(filterContext, propertyDef, op, value);

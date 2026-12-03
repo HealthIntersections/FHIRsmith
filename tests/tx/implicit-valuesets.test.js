@@ -84,10 +84,11 @@ describe('TxParameters.requestedSystemVersion', () => {
   const params = () => new TxParameters(langDefs, i18n, false);
   const SCT = 'http://snomed.info/sct';
 
-  test('force-system-version wins over system-version, which wins over check-system-version', () => {
+  test('force-system-version wins over system-version; check-system-version never names the version', () => {
     const p = params();
     p.seeVersionRule(SCT + '|http://snomed.info/sct/731000124108', false, 'check');
-    expect(p.requestedSystemVersion(SCT)).toBe('http://snomed.info/sct/731000124108');
+    // check-system-version only checks the version chosen: it doesn't choose one
+    expect(p.requestedSystemVersion(SCT)).toBeNull();
     p.seeVersionRule(SCT + '|http://snomed.info/sct/900000000000207008', false, 'default');
     expect(p.requestedSystemVersion(SCT)).toBe('http://snomed.info/sct/900000000000207008');
     p.seeVersionRule(SCT + '|http://snomed.info/sct/83821000000107', false, 'override');
