@@ -5,7 +5,7 @@
   "description": "A Node.js server that provides a collection of tools to serve the FHIR ecosystem",
   "main": "server.js",
   "engines": {
-    "node": ">=24"
+    "node": "^24"
   },
   "scripts": {
     "start": "node --expose-gc server.js",
