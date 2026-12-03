@@ -66,6 +66,8 @@ async function importRxNormV2(cfg) {
   b.setBehaviour('distinctDesignationTexts', true);
   b.setBehaviour('designationUses', 'drop');
   b.setBehaviour('versionAlgorithm', 'date');
+  // text search reads the atoms of the concepts in RXNCONSO (those with a SUPPRESS literal), as English
+  b.setMeta('ix.ix_word.names', { items: { conceptsWith: 'SUPPRESS', language: 'en' } });
   // cs-rxnorm.js takes = and in only, on TTY, STY, SAB and the relationships
   const EQ_IN = ['=', 'in'];
 

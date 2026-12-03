@@ -178,6 +178,9 @@ class SnomedSink {
     b.setBehaviour('grammar', 'snomed');
     b.setBehaviour('expansionOrder', 'stored-self-first');
     b.setBehaviour('lookupSkipsMixedLinks', true);
+    // text search reads the active descriptions (and text definitions) in their own language, and
+    // ranks one-word filters by each concept's distinct-word count
+    b.setMeta('ix.ix_word.names', { items: { active: true, designations: true }, counts: true });
     b.setMeta('derived-by-importer', DERIVED);
     this.stats = { languageRows: 0, languageRowsSkipped: 0, descriptions: 0, relationships: 0, relationshipsSkipped: 0,
       concreteTypeLinks: 0, concreteValues: 0, identifiers: 0, refsetRows: 0, refsetRowsOnDescriptions: 0,

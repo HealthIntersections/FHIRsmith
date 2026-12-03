@@ -188,10 +188,11 @@ CREATE TABLE ix_by_subject (subject_id INTEGER NOT NULL, property_id INTEGER NOT
 CREATE TABLE ix_order (name TEXT, block INTEGER, data BLOB, PRIMARY KEY (name, block)) WITHOUT ROWID;
 CREATE TABLE ix_key   (name TEXT, key TEXT, id INTEGER, PRIMARY KEY (name, key, id)) WITHOUT ROWID;
 CREATE INDEX ix_key_id ON ix_key(name, id);   -- the key of a node (SNOMED: a concept's normal form)
--- word index (tx/sqlite-v2/text-index.js rules; format in meta 'ix.ix_word.format'): per language
--- (primary subtag) every word with its stem and the concepts that have it (Roaring); the row with
--- word '' and stem '' holds the per-concept distinct-word counts (Uint16 by concept id), where the
--- rules keep them.
+-- word index (tx/sqlite-v2/text-index.js rules; format in meta 'ix.ix_word.format', the names it holds
+-- in 'ix.ix_word.names', each language's stemmer in 'ix.ix_word.stemmers'; README.md "Word index"): per
+-- language (primary subtag) every word with its stem and the concepts that have it (Roaring); the row
+-- with word '' and stem '' holds the per-concept distinct-word counts (unsigned 16-bit little-endian
+-- by concept id 0..N: 2 * (N + 1) bytes), where the names selection says counts.
 CREATE TABLE ix_word  (lang TEXT NOT NULL, word TEXT NOT NULL, stem TEXT NOT NULL, ids BLOB NOT NULL,
                        PRIMARY KEY (lang, word)) WITHOUT ROWID;
 CREATE INDEX ix_word_stem ON ix_word(lang, stem);

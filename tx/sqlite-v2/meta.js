@@ -35,6 +35,21 @@ const isFilterSpec = (f) => isPlainObject(f) && onlyKeys(f, ['code', 'operator',
   && isStrings(f.operator) && f.operator.length > 0 && f.operator.every((o) => FILTER_OPERATORS.includes(o))
   && (f.values === undefined || isStrings(f.values));
 
+/**
+ * ix.ix_word.names: which names the word index holds, and so which names text search reads
+ * (README.md "Word index"): {display?: tag, items?: {active?, designations?, excludeUses?,
+ * conceptsWith?, language?}, counts?}
+ */
+const isNames = (v) => isPlainObject(v) && onlyKeys(v, ['display', 'items', 'counts'])
+  && (v.display === undefined || (isString(v.display) && v.display !== ''))
+  && (v.counts === undefined || isBool(v.counts))
+  && (v.items === undefined || (isPlainObject(v.items) && onlyKeys(v.items, ['active', 'designations', 'excludeUses', 'conceptsWith', 'language'])
+    && (v.items.active === undefined || isBool(v.items.active))
+    && (v.items.designations === undefined || isBool(v.items.designations))
+    && (v.items.excludeUses === undefined || isStrings(v.items.excludeUses))
+    && (v.items.conceptsWith === undefined || (isString(v.items.conceptsWith) && v.items.conceptsWith !== ''))
+    && (v.items.language === undefined || (isString(v.items.language) && v.items.language !== ''))));
+
 /** a JSON value: the text parses and the value passes; text: the text itself passes */
 const json = (check, dflt) => ({ json: true, check, default: dflt });
 const text = (check, dflt) => ({ json: false, check, default: dflt });
@@ -56,6 +71,8 @@ const KEYS = Object.freeze({
   'derived-by-importer': json((v) => Array.isArray(v) && v.every((d) => isPlainObject(d) && isString(d.table) && isString(d.name)), []),
   // facts about indexes
   'ix.ix_word.format': text((v) => v !== '', null),
+  'ix.ix_word.stemmers': json((v) => isPlainObject(v) && Object.values(v).every((x) => isString(x) && x !== ''), null),
+  'ix.ix_word.names': json(isNames, null),
   // behaviour settings
   'behaviour.grammar': json((v) => [null, 'snomed', 'icd11'].includes(v), null),
   'behaviour.filters': json((v) => v === null || (Array.isArray(v) && v.every(isFilterSpec)), null),

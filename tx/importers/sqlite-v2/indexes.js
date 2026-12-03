@@ -18,8 +18,12 @@
 //   ix_text_display  concept.display, rowid = concept id
 //   ix_text_item     item.text, rowid = item id
 //   ix_order         the reader's system order (tx/sqlite-v2/orders.js computeOrder: rank and ids)
-//   ix_word          the reader's word index (tx/sqlite-v2/text-index.js rules over the names
-//                    tx/sqlite-v2/text-index.js eachName lists)
+//   ix_word          the word index (tx/sqlite-v2/text-index.js rules) over the names meta
+//                    ix.ix_word.names selects (the importer states it; it is kept across a
+//                    rebuild), with meta ix.ix_word.format and ix.ix_word.stemmers (each language's
+//                    stemmer, tx/library/text-match.js stemmerName); the counts row little-endian.
+//                    A file without ix.ix_word.names gets no word index, unless it had one before
+//                    the key existed: then the selection of tx/sqlite-v2/text-index.js LEGACY_NAMES
 //   ix_key           nothing generic (SNOMED normal forms are derived-by-importer)
 
 const Database = require('better-sqlite3');
@@ -64,6 +68,8 @@ function dropIndexes(db) {
   }
   const keepKeys = derived.map((d) => `ix.${d.table}.${d.name}.`);
   for (const k of db.prepare("SELECT key FROM meta WHERE key LIKE 'ix.%'").pluck().all()) {
+    // ix.ix_word.names is the importer's statement of what the word index holds: kept
+    if (k === 'ix.ix_word.names') continue;
     if (!keepKeys.some((p) => k.startsWith(p))) db.prepare('DELETE FROM meta WHERE key = ?').run(k);
   }
 }
@@ -74,6 +80,14 @@ function dropIndexes(db) {
  */
 function buildIndexes(db, opts = {}) {
   const time = opts.time || ((name, fn) => fn());
+  // the names the word index holds: the importer's statement, else (a file built before the key
+  // existed that has a word index) the selection the format had for its system
+  const metaOf = (k) => db.prepare('SELECT value FROM main.meta WHERE key = ?').pluck().get(k);
+  let names = metaOf('ix.ix_word.names');
+  if (names == null && metaOf('ix.ix_word.format') != null) {
+    const legacy = require('../../sqlite-v2/text-index').LEGACY_NAMES[db.prepare('SELECT uri FROM main.code_system WHERE served = 1').pluck().get()];
+    if (legacy) names = JSON.stringify(legacy);
+  }
   dropIndexes(db);
   db.exec(ixDdl());
   const cs = db.prepare('SELECT cs_id, uri, concept_count AS n, active_count AS a, default_language FROM main.code_system WHERE served = 1').get();
@@ -94,18 +108,23 @@ function buildIndexes(db, opts = {}) {
   const dialect = dialectOf(cs.uri);
   const { Store } = require('../../sqlite-v2/store');
   const { orderKind, computeOrder } = require('../../sqlite-v2/orders');
-  const { computeTextIndexFrom, indexed, FORMAT } = require('../../sqlite-v2/text-index');
-  const { stem } = require('../../library/text-match');
+  const { computeTextIndexFrom, eachSearchName, FORMAT } = require('../../sqlite-v2/text-index');
+  const { stem, stemmerName } = require('../../library/text-match');
   db.exec('BEGIN');
   const kind = orderKind(dialect);
   const derived = new Set(derivedByImporter(db).filter((d) => d.table === 'ix_order').map((d) => d.name));
   if (kind && !['rank', 'ids'].every((x) => derived.has(x))) {
     stats.order = time('ix_order', () => writeOrder(db, computeOrder(db, kind, n, { walk: false }), derived));
   }
-  if (indexed(dialect)) {
+  if (names != null) {
+    const setMeta = db.prepare('INSERT OR REPLACE INTO main.meta VALUES (?, ?)');
+    setMeta.run('ix.ix_word.names', names);
     const store = new Store(db.name, { db, unregistered: true });
-    stats.words = time('ix_word', () => writeWords(db, computeTextIndexFrom((fn) => store.eachSearchName(dialect, fn), dialect, n), stem));
-    db.prepare("INSERT OR REPLACE INTO main.meta VALUES ('ix.ix_word.format', ?)").run(FORMAT);
+    const byLang = computeTextIndexFrom((fn) => eachSearchName(store, fn), !!JSON.parse(names).counts, n);
+    stats.words = time('ix_word', () => writeWords(db, byLang, stem));
+    setMeta.run('ix.ix_word.format', FORMAT);
+    // the stemmer that made each language's stems
+    setMeta.run('ix.ix_word.stemmers', JSON.stringify(Object.fromEntries([...byLang.keys()].sort().map((l) => [l, stemmerName(l)]))));
   }
   // the 'active' order from a walk an importer kept (derived-by-importer); importers that write
   // the walk after this call it again
@@ -290,8 +309,9 @@ function toLE(a) {
   return buf;
 }
 
-/** computeTextIndex's Map(lang -> {words, counts}) -> ix_word rows; the counts in the row with word '' */
+/** computeTextIndex's Map(lang -> {words, counts}) -> ix_word rows; the counts (little-endian) in the row with word '' */
 function writeWords(db, byLang, stem) {
+  const { countsToLE } = require('../../sqlite-v2/text-index');
   const ins = db.prepare('INSERT INTO ix_word VALUES (?, ?, ?, ?)');
   let words = 0;
   for (const [lang, x] of byLang) {
@@ -300,7 +320,7 @@ function writeWords(db, byLang, stem) {
       ins.run(lang, w, stem(w, lang), new sets.RoaringBitmap32(ids).serialize('portable'));
       words++;
     }
-    if (x.counts) ins.run(lang, '', '', Buffer.from(x.counts.buffer, x.counts.byteOffset, x.counts.byteLength));
+    if (x.counts) ins.run(lang, '', '', countsToLE(x.counts));
   }
   return words;
 }

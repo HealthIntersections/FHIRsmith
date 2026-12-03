@@ -181,6 +181,8 @@ function loincCodeSystem(b, version, description) {
   b.setBehaviour('lookupName', 'title');
   b.setBehaviour('description', 'name');
   b.setBehaviour('versionAlgorithm', 'natural');
+  // text search reads the display (English) and every name but RELATEDNAMES2
+  b.setMeta('ix.ix_word.names', { display: 'en', items: { excludeUses: ['RELATEDNAMES2'] } });
 }
 
 /** @param {object} cfg { source, dest, version, overwrite, log, hierarchyArrays: 'auto' | 'always' | 'never' } */

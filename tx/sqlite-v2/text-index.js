@@ -27,20 +27,23 @@
 // in the built-in providers, which let other work run while they rank (bestRanks).
 //   anything else (cs-cs.js searchFilter): see contentTextSearch.
 //
-// Which concepts have a name with a word is a word index, one per language (primary subtag) of
-// the names: ix_word(lang, word, stem, ids), every word (text-match words: folded letters, marks
-// and digits) with its stem in that language and the concepts that have it (portable Roaring
-// bitmap of concept ids), and for SNOMED CT the row with word '', the distinct words of each
-// concept (Uint16 by concept id). A filter word matches the words it is the start of and those
+// Which names a search reads is file data: meta ix.ix_word.names (searchNamesSelection; README.md
+// "Word index"), the same selection for the stored index and one built in memory. Which concepts
+// have a name with a word is a word index, one per language (primary subtag) of the names:
+// ix_word(lang, word, stem, ids), every word (text-match words: folded letters, marks and digits)
+// with its stem in that language and the concepts that have it (portable Roaring bitmap of concept
+// ids), and where the selection says counts the row with word '', the distinct words of each
+// concept (unsigned 16-bit little-endian by concept id). A filter word matches the words it is the start of and those
 // with its stem, a single letter or digit only itself; a filter of several words is then checked
 // name by name (TextQuery.nameMatches), as every word has to be in one name.
 //
 // The index builder writes it (tx/importers/sqlite-v2/indexes.js), with meta 'ix.ix_word.format'
-// naming the rules it was made by (FORMAT); a file without one made by these rules has it built in
-// memory on the first search, as the built-in providers do.
+// naming the rules it was made by (FORMAT) and 'ix.ix_word.stemmers' the stemmer of each language. A
+// file without one made by these rules has it built in memory on the first search, as the built-in
+// providers do; so does each language whose stemmer is not this server's (usableLanguages).
 
 const { RoaringBitmap32 } = require('roaring');
-const { TextQuery, words: textWords, stem: stemOf, languageOf } = require('../library/text-match');
+const { TextQuery, words: textWords, stem: stemOf, languageOf, stemmerName } = require('../library/text-match');
 
 const FORMAT = 'text-match/1';
 const RANK_REFINE_LIMIT = 200;
@@ -61,78 +64,125 @@ function primaryLanguage(code, defLang) {
 
 // ---- the names ------------------------------------------------------------------------------
 
-/** the RELATEDNAMES2 item use (LOINC: never a searched name), or -1 */
-function relatedUse(store) {
-  if (store._relatedUse === undefined) {
-    store._relatedUse = -1;
-    for (const [id, u] of store.uses) if (u.code === 'RELATEDNAMES2') store._relatedUse = id;
+/**
+ * The selection a file's word index holds, and so the names its text search reads, for a file whose
+ * meta has no ix.ix_word.names (every file written before the key): the selection the format had for
+ * that file's system. The one table of systems for this; a file that states its names never reads it.
+ *   SNOMED CT  active designations of the served system, in their own language, with the counts row
+ *   LOINC      the displays (as en) and every item of the served system but RELATEDNAMES2
+ *   RxNorm     the items of the concepts with a SUPPRESS literal (the concepts in RXNCONSO), as en
+ */
+const LEGACY_NAMES = Object.freeze({
+  'http://snomed.info/sct': Object.freeze({ items: { active: true, designations: true }, counts: true }),
+  'http://loinc.org': Object.freeze({ display: 'en', items: { excludeUses: ['RELATEDNAMES2'] } }),
+  'http://www.nlm.nih.gov/research/umls/rxnorm': Object.freeze({ items: { conceptsWith: 'SUPPRESS', language: 'en' } }),
+});
+
+/**
+ * The names a file's text search reads (meta ix.ix_word.names, README.md "Word index"), or null for
+ * none: the file's own statement, else LEGACY_NAMES for its system
+ */
+function searchNamesSelection(store) {
+  if (store._names === undefined) {
+    const own = store.meta.get('ix.ix_word.names');
+    store._names = own != null ? JSON.parse(own) : (LEGACY_NAMES[store.system] || null);
   }
-  return store._relatedUse;
+  return store._names;
 }
 
-/** fn(id, lang, term) for every name the system's search reads, in concept order (one statement) */
-function eachSearchName(store, dialect, fn) {
-  const db = store.db;
-  const defLang = store.defaultLanguage || 'en';
-  if (dialect === 'snomed') {
-    for (const [id, language, term] of db.prepare('SELECT concept_id, language, text FROM main.item WHERE active = 1 AND cs_id = ? AND (kind = 0 OR use_id IS NOT NULL) ORDER BY concept_id').raw().iterate(store.csId)) {
-      fn(id, primaryLanguage(language, defLang), term);
+/**
+ * The selection as SQL over item and concept: { display: [lang] | null, items: {where, params,
+ * lang} | null, conceptsWith: a bitmap of the concepts selected | null }
+ */
+function selectionPlan(store, names) {
+  if (store._namesPlan && store._namesPlan.names === names) return store._namesPlan;
+  const plan = { names, display: null, items: null, concepts: null };
+  if (names && names.display) plan.display = primaryLanguage(names.display, 'en');
+  const it = names && names.items;
+  if (it) {
+    const where = ['cs_id = ' + Number(store.csId)];
+    if (it.active) where.push('active = 1');
+    if (it.designations) where.push('(kind = 0 OR use_id IS NOT NULL)');
+    const excluded = [];
+    for (const code of it.excludeUses || []) for (const [id, u] of store.uses) if (u.code === code) excluded.push(id);
+    if (excluded.length) where.push(`(use_id IS NULL OR use_id NOT IN (${excluded.map(Number).join(',')}))`);
+    plan.items = { where: where.join(' AND '), lang: it.language ? primaryLanguage(it.language, 'en') : null };
+    if (it.conceptsWith) plan.concepts = conceptsWithProperty(store, it.conceptsWith);
+  }
+  store._namesPlan = plan;
+  return plan;
+}
+
+/** the concepts with a row (active or not) of a property, as its catalog shape says; none if it is not in the catalog */
+function conceptsWithProperty(store, code) {
+  const bm = new RoaringBitmap32();
+  const d = store.catalog.get(code);
+  if (!d) return bm;
+  const stored = (x) => (x.members ? x.members.flatMap(stored) : [x]);
+  for (const p of stored(d)) {
+    const tables = p.shape === 'link' ? ['link'] : p.shape === 'literal' ? ['literal'] : p.shape === 'both' ? ['link', 'literal']
+      : p.shape === 'identifier' ? ['identifier'] : p.shape === 'record' ? ['record'] : [];
+    for (const t of tables) {
+      const col = t === 'record' ? 'relation_id' : 'property_id';
+      bm.addMany(store.db.prepare(`SELECT DISTINCT subject_id FROM main.${t} WHERE ${col} = ? AND subject_id <= ?`).pluck().all(p.id, store.hi));
     }
-  } else if (dialect === 'loinc') {
-    const q = db.prepare(`SELECT id, NULL, display FROM main.concept WHERE display IS NOT NULL AND display <> ''
-      UNION ALL SELECT concept_id, coalesce(language, @def), text FROM main.item WHERE cs_id = @cs AND use_id IS NOT @rel AND text <> '' ORDER BY 1`).raw();
-    for (const [id, language, term] of q.iterate({ def: defLang, rel: relatedUse(store), cs: store.csId })) fn(id, language == null ? 'en' : primaryLanguage(language, defLang), term);
-  } else if (dialect === 'rxnorm') {
-    // the concepts in RXNCONSO (a SUPPRESS literal), as cs-rxnorm.js searches only those
-    const sup = store.props.get('SUPPRESS');
-    const q = sup
-      ? db.prepare('SELECT concept_id, text FROM main.item WHERE cs_id = ? AND concept_id IN (SELECT DISTINCT subject_id FROM main.literal WHERE property_id = ? AND subject_id <= ?) ORDER BY concept_id').raw()
-      : db.prepare('SELECT concept_id, text FROM main.item WHERE cs_id = ? ORDER BY concept_id').raw();
-    for (const [id, term] of (sup ? q.iterate(store.csId, sup.id, store.hi) : q.iterate(store.csId))) fn(id, 'en', term);
+  }
+  return bm;
+}
+
+/**
+ * fn(id, lang, term) for every name the file's text search reads (the selection), in concept order;
+ * langs: only names in these languages (a Set), or all
+ */
+function eachSearchName(store, fn, langs = null) {
+  const plan = selectionPlan(store, searchNamesSelection(store));
+  const defLang = store.defaultLanguage || 'en';
+  const want = (l) => !langs || langs.has(l);
+  const parts = [];
+  if (plan.display && want(plan.display)) parts.push("SELECT id, 0 AS k, NULL AS language, display FROM main.concept WHERE display IS NOT NULL AND display <> ''");
+  if (plan.items && (!langs || !plan.items.lang || want(plan.items.lang))) parts.push(`SELECT concept_id, 1, language, text FROM main.item WHERE ${plan.items.where}`);
+  if (!parts.length) return;
+  const q = store.db.prepare(parts.join(' UNION ALL ') + ' ORDER BY 1, 2').raw();
+  for (const [id, k, language, term] of q.iterate()) {
+    let lang;
+    if (k === 0) lang = plan.display;
+    else {
+      if (plan.concepts && !plan.concepts.has(id)) continue;
+      lang = plan.items.lang || primaryLanguage(language, defLang);
+    }
+    if (want(lang)) fn(id, lang, term);
   }
 }
 
-/** fn(id, lang, term) for the names of some concepts the system's search reads; the rows read */
-function searchNamesOf(store, dialect, ids, fn) {
-  const def = store.defaultLanguage || 'en';
+/** fn(id, lang, term) for the names of some concepts the file's text search reads; the rows read */
+function searchNamesOf(store, ids, fn) {
+  const plan = selectionPlan(store, searchNamesSelection(store));
+  const defLang = store.defaultLanguage || 'en';
   const j = JSON.stringify(ids);
   let rows = 0;
-  if (dialect === 'snomed') {
-    for (const [id, language, term] of store.stmt('SELECT concept_id, language, text FROM main.item WHERE concept_id IN (SELECT value FROM json_each(?)) AND active = 1 AND cs_id = +? AND (kind = 0 OR use_id IS NOT NULL) ORDER BY id').raw().iterate(j, store.csId)) {
-      rows++;
-      fn(id, primaryLanguage(language, def), term);
-    }
-  } else if (dialect === 'loinc') {
+  if (plan.display) {
     for (const [id, display] of store.stmt("SELECT id, display FROM main.concept WHERE id IN (SELECT value FROM json_each(?)) AND display IS NOT NULL AND display <> ''").raw().iterate(j)) {
       rows++;
-      fn(id, 'en', display);
+      fn(id, plan.display, display);
     }
-    for (const [id, language, term] of store.stmt('SELECT concept_id, language, text FROM main.item WHERE concept_id IN (SELECT value FROM json_each(?)) AND cs_id = +? AND use_id IS NOT ?').raw().iterate(j, store.csId, relatedUse(store))) {
+  }
+  if (plan.items) {
+    const some = plan.concepts ? JSON.stringify(ids.filter((id) => plan.concepts.has(id))) : j;
+    for (const [id, language, term] of store.stmt(`SELECT concept_id, language, text FROM main.item WHERE concept_id IN (SELECT value FROM json_each(?)) AND ${plan.items.where} ORDER BY id`).raw().iterate(some)) {
       rows++;
-      fn(id, primaryLanguage(language, def), term);
-    }
-  } else {
-    for (const [id, term] of store.stmt('SELECT concept_id, text FROM main.item WHERE concept_id IN (SELECT value FROM json_each(?)) AND cs_id = +?').raw().iterate(j, store.csId)) {
-      rows++;
-      fn(id, 'en', term);
+      fn(id, plan.items.lang || primaryLanguage(language, defLang), term);
     }
   }
   return rows;
 }
 
-
-/** the dialects with a word index */
-function indexed(dialect) {
-  return dialect === 'snomed' || dialect === 'loinc' || dialect === 'rxnorm';
-}
-
 /**
- * The index of a list of names: each(fn) calls fn(id, lang, term) in id order.
+ * The index of a list of names: each(fn) calls fn(id, lang, term) in id order; counting: keep the
+ * per-concept distinct-word counts.
  * @returns {Map<string, {words: Map<string, number[]>, counts: Uint16Array|null}>} by language
  */
-function computeTextIndexFrom(each, dialect, n) {
+function computeTextIndexFrom(each, counting, n) {
   const byLang = new Map();
-  const counting = dialect === 'snomed';
   const of = (lang) => {
     let x = byLang.get(lang);
     if (!x) {
@@ -155,6 +205,20 @@ function computeTextIndexFrom(each, dialect, n) {
   return byLang;
 }
 
+/** the per-concept counts row (unsigned 16-bit, little-endian on every host) as a Uint16Array */
+function countsFromLE(b) {
+  const c = new Uint16Array(b.length >>> 1);
+  for (let i = 0; i < c.length; i++) c[i] = b.readUInt16LE(i * 2);
+  return c;
+}
+
+/** a Uint16Array of counts as the counts row stores it: little-endian */
+function countsToLE(c) {
+  const b = Buffer.alloc(c.length * 2);
+  for (let i = 0; i < c.length; i++) b.writeUInt16LE(c[i], i * 2);
+  return b;
+}
+
 // ---- reading the index ------------------------------------------------------------------------
 
 /** the word index the index builder stored (ix_word) */
@@ -169,7 +233,7 @@ class WordIndex {
     let c = this._counts.get(lang);
     if (!c) {
       const b = this.store.stmt("SELECT ids FROM main.ix_word WHERE lang = ? AND word = ''").pluck().get(lang);
-      c = b ? new Uint16Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)) : new Uint16Array(0);
+      c = b ? countsFromLE(b) : new Uint16Array(0);
       this._counts.set(lang, c);
     }
     return c;
@@ -251,16 +315,54 @@ class MemoryTextIndex {
   close() {}
 }
 
-/** the file's index: stored in the file, else built in memory now */
-function textIndexOf(store, dialect) {
-  const stored = store.textIndex();
-  if (stored) return stored;
-  // built in memory, for the names of the dialect asked for (a file serves one)
-  const built = store._textIndexBuilt || (store._textIndexBuilt = new Map());
-  if (!built.has(dialect)) {
-    built.set(dialect, new MemoryTextIndex(store.withoutMmap(() => computeTextIndexFrom((fn) => store.eachSearchName(dialect, fn), dialect, store.conceptCount))));
+/**
+ * The languages of a stored word index whose stems this server reproduces: meta ix.ix_word.stemmers
+ * names, for each language, the stemmer that made its stem column; a language whose stemmer is not
+ * this server's (text-match.js stemmerName) is searched without the stored index. A file without
+ * the key was written by this builder before it existed, with this server's stemmers.
+ */
+function usableLanguages(store, stored) {
+  const raw = store.meta.get('ix.ix_word.stemmers');
+  if (raw == null) return new Set(stored.langs);
+  const named = JSON.parse(raw);
+  return new Set([...stored.langs].filter((l) => named[l] === stemmerName(l)));
+}
+
+/**
+ * A stored index for the languages whose stemmer this server reproduces, and one built in memory
+ * (from the same selection) for the others
+ */
+class SplitTextIndex {
+  constructor(stored, memory, memLangs) {
+    this.stored = stored;
+    this.memory = memory;
+    this.memLangs = memLangs;
+    this.langs = new Set([...stored.langs, ...memory.langs]);
   }
-  return built.get(dialect);
+  _of(lang) { return this.memLangs.has(lang) ? this.memory : this.stored; }
+  counts(lang) { return this._of(lang).counts(lang); }
+  languages() { return this.stored.languages(); }
+  conceptsFor(lang, token, stats) { return this._of(lang).conceptsFor(lang, token, stats); }
+  bytes() { return this.stored.bytes() + this.memory.bytes(); }
+  close() {}
+}
+
+/** the file's index: stored in the file (per language, where this server reproduces its stems), else built in memory now */
+function textIndexOf(store) {
+  if (store._textIndexOf) return store._textIndexOf;
+  const names = searchNamesSelection(store);
+  const counting = !!(names && names.counts);
+  const build = (langs) => new MemoryTextIndex(store.withoutMmap(() => computeTextIndexFrom((fn) => eachSearchName(store, fn, langs), counting, store.conceptCount)));
+  const stored = store.textIndex();
+  let index;
+  if (!stored) index = build(null);
+  else {
+    const usable = usableLanguages(store, stored);
+    const others = new Set([...stored.langs].filter((l) => !usable.has(l)));
+    index = others.size ? new SplitTextIndex(stored, build(others), others) : stored;
+  }
+  store._textIndexOf = index;
+  return index;
 }
 
 /** the concepts with a word for each token (before checking that they are in one name) */
@@ -275,9 +377,9 @@ function* candidates(index, lang, tokens, stats) {
 }
 
 /** fn(id, lang, term) for the names of some concepts the built-in provider searches (the store's searchNames) */
-function namesOf(store, dialect, ids, stats, fn) {
+function namesOf(store, ids, stats, fn) {
   if (!ids.length) return;
-  const rows = store.searchNames(dialect, ids, fn);
+  const rows = searchNamesOf(store, ids, fn);
   if (stats) { stats.statements++; stats.rows += rows; }
 }
 
@@ -286,17 +388,17 @@ function namesOf(store, dialect, ids, stats, fn) {
  * between them: ranking a broad filter's names (TextQuery.nameRank, stemming each word) takes
  * seconds, as it does in the built-in providers (bestRanks, which lets other work run every 20 ms)
  */
-function* namesOfG(store, dialect, ids, stats, fn) {
+function* namesOfG(store, ids, stats, fn) {
   for (let i = 0; i < ids.length; i += NAMES_CHUNK) {
     if (i) yield;
-    namesOf(store, dialect, ids.slice(i, i + NAMES_CHUNK), stats, fn);
+    namesOf(store, ids.slice(i, i + NAMES_CHUNK), stats, fn);
   }
 }
 
 /** the candidates with a name (in lang) that has every word of the filter */
-function* inOneName(store, dialect, bm, q, lang, stats) {
+function* inOneName(store, bm, q, lang, stats) {
   const ok = new RoaringBitmap32();
-  yield* namesOfG(store, dialect, bm.toArray(), stats, (id, l, term) => {
+  yield* namesOfG(store, bm.toArray(), stats, (id, l, term) => {
     if (l === lang && !ok.has(id) && q.nameMatches(term, lang)) ok.add(id);
   });
   return ok;
@@ -420,7 +522,7 @@ function* sctTextSearchG(store, text, lang, ordinal, stats = null) {
     const active = store.active(stats);
     let ranked = [];
     if (tokens.length) {
-      const index = textIndexOf(store, 'snomed');
+      const index = textIndexOf(store);
       const bm = (yield* candidates(index, lang, tokens, stats)).andInPlace(active);
       const kept = Array.from(bm.toUint32Array()).sort((a, b) => ordinal(a) - ordinal(b));
       yield;
@@ -437,7 +539,7 @@ function* rankSct(store, kept, ordinal, counts, q, lang, several, stats) {
   if (!kept.length) return [];
   const rate = function* (ids) {
     const best = new Map(ids.map((id) => [id, 0]));
-    yield* namesOfG(store, 'snomed', ids, stats, (id, l, term) => {
+    yield* namesOfG(store, ids, stats, (id, l, term) => {
       if (l !== lang) return;
       const r = q.nameRank(term, lang);
       if (r > best.get(id)) best.set(id, r);
@@ -476,7 +578,7 @@ function* rankSct(store, kept, ordinal, counts, q, lang, several, stats) {
 function sctTextLanguages(store) {
   if (!store._textLangs) {
     const idx = store.textIndex();
-    const stored = idx ? idx.languages() : null;
+    const stored = idx && searchNamesSelection(store) && searchNamesSelection(store).counts ? idx.languages() : null;
     if (stored) store._textLangs = new Set(stored);
     else {
       const defLang = store.defaultLanguage || 'en';
@@ -522,13 +624,13 @@ function* loincTextSearchG(store, text, lang, ordinal, stats = null) {
     for (const id of codes) rank.set(id, q.codeRank(codeRows.get(id).code));
     const tokens = q.tokens(lang);
     if (tokens.length) {
-      const index = textIndexOf(store, 'loinc');
+      const index = textIndexOf(store);
       if (index.langs.has(lang)) {
         // every candidate's names in the search language, ranked as main ranks the TextIndex rows
         // that match (bestRanks over their words column); a candidate none of whose names ranks is
         // left out, as there
         const bm = yield* candidates(index, lang, tokens, stats);
-        yield* namesOfG(store, 'loinc', bm.toArray(), stats, (id, l, term) => {
+        yield* namesOfG(store, bm.toArray(), stats, (id, l, term) => {
           if (l !== lang) return;
           const r = q.nameRank(indexedName(term), lang);
           if (r > (rank.get(id) ?? 0)) rank.set(id, r);
@@ -557,12 +659,12 @@ function* rxTextSearchG(store, text, eligible, stats = null) {
     const tokens = q.tokens('en');
     let bm = new RoaringBitmap32();
     if (tokens.length) {
-      bm = (yield* candidates(textIndexOf(store, 'rxnorm'), 'en', tokens, stats)).andInPlace(eligible);
-      if (tokens.length > 1 && bm.size) bm = yield* inOneName(store, 'rxnorm', bm, q, 'en', stats);
+      bm = (yield* candidates(textIndexOf(store), 'en', tokens, stats)).andInPlace(eligible);
+      if (tokens.length > 1 && bm.size) bm = yield* inOneName(store, bm, q, 'en', stats);
     }
     const best = new Map(); // concept -> its best name's rank (bestRanks over RXNTEXT's words)
     if (tokens.length && bm.size) {
-      yield* namesOfG(store, 'rxnorm', bm.toArray(), stats, (id, l, term) => {
+      yield* namesOfG(store, bm.toArray(), stats, (id, l, term) => {
         const r = q.nameRank(indexedName(term), 'en');
         if (r > (best.get(id) ?? 0)) best.set(id, r);
       });
@@ -664,8 +766,8 @@ const rxTextSearch = (...a) => runSync(rxTextSearchG(...a));
 const genericTextSearch = (...a) => runSync(genericTextSearchG(...a));
 
 module.exports = {
-  FORMAT, WordIndex, blockConcepts, indexed, eachSearchName, searchNamesOf, rxSearchable,
-  computeTextIndexFrom, textIndexOf, primaryLanguage,
+  FORMAT, WordIndex, blockConcepts, eachSearchName, searchNamesOf, searchNamesSelection, LEGACY_NAMES, rxSearchable,
+  computeTextIndexFrom, textIndexOf, primaryLanguage, countsFromLE, countsToLE, usableLanguages,
   sctTextSearch, sctTextLanguages, loincTextSearch, rxTextSearch, genericTextSearch, rateConcepts,
   sctTextSearchG, loincTextSearchG, rxTextSearchG, genericTextSearchG
 };

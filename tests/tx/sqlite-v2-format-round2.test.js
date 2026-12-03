@@ -151,3 +151,110 @@ describe('P2. identifier values are TEXT (requires identifier-text)', () => {
     });
   });
 });
+
+describe('P3. word index: the names selection as data, stemmers per language, little-endian counts', () => {
+  const ti = require('../../tx/sqlite-v2/text-index');
+  const { stemmerName } = require('../../tx/library/text-match');
+  // A: display, en syn 'apple tree', de syn 'Apfelbaum', an inactive en syn, a definition without a
+  // use, a related name, an item with no language; B: two 'banana tree' syns, flagged; C: nothing
+  const rich = (names) => fixture((b, c) => {
+    b.setMeta('ix.ix_word.names', names);
+    const flag = b.property({ code: 'FLAG', shape: 'literal', fhirType: 'string' });
+    b.literal(c.B, flag, 'N');
+    b.item(c.A, { language: 'en', use: { system: 'u', code: 'syn' }, text: 'withered tree', active: false });
+    b.item(c.A, { kind: 1, language: 'en', text: 'a definition without use' });
+    b.item(c.A, { language: 'en', use: { system: 'u', code: 'RELATED' }, text: 'related wording' });
+    b.item(c.C, { use: { system: 'u', code: 'syn' }, text: 'unlabelled cherry' });
+  });
+  const names = (file) => withStore(file, (S) => {
+    const out = [];
+    S.eachSearchName((id, lang, term) => out.push([S.conceptRows([id]).get(id).code, lang, term]));
+    return out.sort((x, y) => String(x).localeCompare(String(y)));
+  });
+
+  test('display: every non-empty display under the stated language; no items', () => {
+    const got = names(rich({ display: 'en-GB' }));
+    expect(got).toEqual(['A', 'B', 'C', 'X', 'root'].map((c) => [c, 'en', `display ${c}`]).sort((x, y) => String(x).localeCompare(String(y))));
+  });
+
+  test('items: every item of the served system in its own language (none: the default language, then en)', () => {
+    const got = names(rich({ items: {} }));
+    expect(got.filter((r) => r[0] === 'A').map((r) => r[2]).sort()).toEqual(['Apfelbaum', 'a definition without use', 'apple tree', 'related wording', 'withered tree']);
+    expect(got.find((r) => r[2] === 'Apfelbaum')[1]).toBe('de');
+    expect(got.find((r) => r[2] === 'unlabelled cherry')[1]).toBe('en');
+  });
+
+  test('items.active, items.designations, items.excludeUses', () => {
+    expect(names(rich({ items: { active: true } })).map((r) => r[2])).not.toContain('withered tree');
+    expect(names(rich({ items: { designations: true } })).map((r) => r[2])).not.toContain('a definition without use');
+    const ex = names(rich({ items: { excludeUses: ['RELATED', 'not-a-use'] } })).map((r) => r[2]);
+    expect(ex).not.toContain('related wording');
+    expect(ex).toContain('apple tree');
+  });
+
+  test('items.conceptsWith: only the items of concepts with a row of that property; items.language: every item under it', () => {
+    expect(names(rich({ items: { conceptsWith: 'FLAG', language: 'en' } }))).toEqual([['B', 'en', 'banana tree'], ['B', 'en', 'banana tree']]);
+    expect(names(rich({ items: { conceptsWith: 'NO-SUCH-PROPERTY' } }))).toEqual([]);
+    expect(new Set(names(rich({ items: { language: 'fr' } })).map((r) => r[1]))).toEqual(new Set(['fr']));
+  });
+
+  test('a file without ix.ix_word.names: none for a system the format had no selection for; the legacy one for SNOMED CT, LOINC, RxNorm', () => {
+    expect(names(withMeta(rich({ items: {} }), { 'ix.ix_word.names': null }))).toEqual([]);
+    expect(ti.LEGACY_NAMES['http://loinc.org']).toEqual({ display: 'en', items: { excludeUses: ['RELATEDNAMES2'] } });
+    const sct = fixture((b) => b.setMeta('ix.ix_word.names', { items: { active: true, designations: true }, counts: true }), { uri: 'http://snomed.info/sct' });
+    const legacy = withMeta(sct, { 'ix.ix_word.names': null });
+    expect(names(legacy)).toEqual(names(sct));
+  });
+
+  test('the index builder writes the selection, the stemmer of each language, and the counts row little-endian (2 * (N + 1) bytes)', () => {
+    const f = rich({ items: { active: true, designations: true }, counts: true });
+    const db = new Database(f, { readonly: true });
+    try {
+      const meta = (k) => db.prepare('SELECT value FROM meta WHERE key = ?').pluck().get(k);
+      expect(JSON.parse(meta('ix.ix_word.names'))).toEqual({ items: { active: true, designations: true }, counts: true });
+      expect(JSON.parse(meta('ix.ix_word.stemmers'))).toEqual({ de: stemmerName('de'), en: stemmerName('en') });
+      expect(stemmerName('en')).toBe('natural:PorterStemmer');
+      expect(stemmerName('xx')).toBe('none');
+      const n = db.prepare('SELECT concept_count FROM code_system WHERE served = 1').pluck().get();
+      const row = db.prepare("SELECT ids FROM ix_word WHERE lang = 'en' AND word = ''").pluck().get();
+      expect(row.length).toBe(2 * (n + 1));
+      const B = db.prepare("SELECT id FROM concept WHERE code = 'B'").pluck().get();
+      const A = db.prepare("SELECT id FROM concept WHERE code = 'A'").pluck().get();
+      expect(row.readUInt16LE(2 * B)).toBe(2); // banana, tree
+      expect(row.readUInt16LE(2 * A)).toBe(4); // apple, tree, related, wording (the inactive syn and the definition are not names)
+      expect(Array.from(ti.countsFromLE(ti.countsToLE(Uint16Array.from([1, 258, 65535]))))).toEqual([1, 258, 65535]);
+      expect([...ti.countsToLE(Uint16Array.from([258]))]).toEqual([2, 1]);
+    } finally { db.close(); }
+    // without counts: no counts row
+    const g = rich({ items: {} });
+    const dg = new Database(g, { readonly: true });
+    try { expect(dg.prepare("SELECT count(*) FROM ix_word WHERE word = ''").pluck().get()).toBe(0); } finally { dg.close(); }
+  });
+
+  test('a language whose stemmer is not this server\'s is searched without the stored index, the others with it', () => {
+    const f = rich({ items: { active: true, designations: true }, counts: true });
+    // de named with a stemmer this server does not have; the stored de rows emptied to show they are not read
+    const g = withMeta(f, { 'ix.ix_word.stemmers': JSON.stringify({ de: 'snowball:german', en: stemmerName('en') }) });
+    const w = new Database(g);
+    w.prepare("UPDATE ix_word SET ids = ? WHERE lang = 'de' AND word <> ''").run(Buffer.from(new (require('roaring').RoaringBitmap32)().serialize('portable')));
+    w.prepare("UPDATE ix_word SET ids = ? WHERE lang = 'en' AND word = 'banana'").run(Buffer.from(new (require('roaring').RoaringBitmap32)().serialize('portable')));
+    w.close();
+    withStore(g, (S) => {
+      const index = ti.textIndexOf(S);
+      expect(index.memLangs).toEqual(new Set(['de']));
+      const codes = (bm) => bm.toArray().map((id) => S.conceptRows([id]).get(id).code);
+      expect(codes(S.searchText('apfelbaum', null, 'designation', 'de'))).toEqual(['A']);
+      // en is read from the stored index (where banana was emptied above)
+      expect(codes(S.searchText('apple', null, 'designation', 'en'))).toEqual(['A']);
+      expect(codes(S.searchText('banana', null, 'designation', 'en'))).toEqual([]);
+    });
+    // the file's own stemmers: the stored index for every language
+    withStore(f, (S) => expect(ti.textIndexOf(S)).toBeInstanceOf(ti.WordIndex));
+  });
+
+  test('a malformed selection is refused', () => {
+    const f = rich({ items: {} });
+    expect(() => openStore(withMeta(f, { 'ix.ix_word.names': '{"items": {"active": "yes"}}' }))).toThrow(/meta ix.ix_word.names = .* is not a value/);
+    expect(() => openStore(withMeta(f, { 'ix.ix_word.names': '{"scope": "snomed"}' }))).toThrow(/meta ix.ix_word.names = .* is not a value/);
+  });
+});

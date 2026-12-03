@@ -1066,16 +1066,15 @@ class Store {
   }
 
   /**
-   * fn(id, lang, term) for every name a system's text search reads, in concept order (the index
-   * builder's word index, or one built in memory): SNOMED CT every active description; LOINC the
-   * display and the designations but RELATEDNAMES2; RxNorm the atoms of concepts in RXNCONSO
+   * fn(id, lang, term) for every name the file's text search reads, in concept order (meta
+   * ix.ix_word.names, text-index.js searchNamesSelection)
    */
-  eachSearchName(dialect, fn) {
-    require('./text-index').eachSearchName(this, dialect, fn);
+  eachSearchName(fn) {
+    require('./text-index').eachSearchName(this, fn);
   }
 
-  searchNames(dialect, ids, fn) {
-    return require('./text-index').searchNamesOf(this, dialect, ids, fn);
+  searchNames(ids, fn) {
+    return require('./text-index').searchNamesOf(this, ids, fn);
   }
 
   activeLanguages() {

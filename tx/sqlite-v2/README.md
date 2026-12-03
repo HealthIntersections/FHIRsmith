@@ -75,7 +75,7 @@ Index tables (rebuildable):
 | `ix_by_subject` | identifier rows by subject (subject, property, value), for the properties with `by_subject = 1`: SNOMED CT alternate identifiers, aliases. The builder sets `by_subject = 1` on every identifier property unless the importer says otherwise; RxNorm's atom relationships (`AUI:*`, read only by value) are `by_subject = 0`. Every other identifier read goes by the primary key (property, value, subject) or `identifier_code` |
 | `ix_order` | per-concept arrays in 1,024-entry blocks: `rank`, `ids` (the system order), `walk` (the whole system in the built-in walk order; `ix.ix_order.walk.reached` in meta), `active` (walk restricted to active concepts, stored only where they are not a prefix of walk: LOINC), `hier_start` / `hier` (LOINC parent and child entries in main's order, where the parent links' seq does not give it) |
 | `ix_key` | text keys of nodes (SNOMED CT normal forms) |
-| `ix_word` | the text-filter word index per language: word, stem, concept bitmap; the row with word `''` and stem `''` holds per-concept word counts (Uint16 by concept id) |
+| `ix_word` | the text-filter word index per language over the names `ix.ix_word.names` selects: word, stem, concept bitmap; the row with word `''` and stem `''` holds per-concept word counts (below) |
 | `ix_text_display`, `ix_text_item` | FTS5 trigram indexes over displays and item texts (regex prefilter) |
 
 ## Meta
@@ -109,6 +109,8 @@ Index tables (rebuildable):
 | `titles` | JSON object, language -> title | `{}` | the system's title per language (ICD-11) |
 | `derived-by-importer` | JSON list of `{table, name}` | `[]` | index rows the importer writes (below) |
 | `ix.ix_word.format` | text | none | the word index's rules (`text-match/1`); absent: no word index |
+| `ix.ix_word.names` | JSON object | below | which names the word index holds, and so which names text search reads |
+| `ix.ix_word.stemmers` | JSON object, language -> stemmer name | below | the stemmer that made each language's `stem` column |
 | `ix.ix_order.<name>.reached` | decimal integer | none | how many concepts a stored walk reaches |
 | `behaviour.*` | JSON | per key | below |
 
@@ -145,6 +147,53 @@ and the relationships: `=`, `in`) and `report` (`named`: $lookup returns it only
 `always`: also on expansions; NULL: the server's rule; none of the three systems sets it; ICD-11 files
 set `named` on `child`, `browserUrl` and `residual`, and `always` on `classificationCode` in MMS and ICF;
 NDC files `named` on `kind`).
+
+## Word index
+
+`ix.ix_word.names` says which names the word index holds, and so which names a reader's text search
+reads (the stored index or, where a reader does without it, its own built from the same names):
+
+```json
+{"display": "en", "items": {"active": true, "designations": true, "excludeUses": ["RELATEDNAMES2"], "language": "en", "conceptsWith": "SUPPRESS"}, "counts": true}
+```
+
+- `display` (a language tag, optional): each concept's non-empty `concept.display`, under this
+  language. Absent: displays are not names.
+- `items` (object, optional; absent: items are not names): the items of the served system
+  (`item.cs_id` = the served `cs_id`), filtered by `active` (bool, default false: only `active = 1`),
+  `designations` (bool, default false: only designations, `kind = 0 OR use_id IS NOT NULL`),
+  `excludeUses` (list of `item_use.code`, default `[]`: not the items with one of these uses),
+  `conceptsWith` (a property code, optional: only the items of concepts with a row of that property,
+  active or not, in the table its catalog shape says; a code not in the catalog selects nothing) and
+  `language` (a tag, optional: every item under it; absent: the item's own language, NULL ->
+  `code_system.default_language`, then `en`).
+- `counts` (bool, default false): the row with word `''` holds per-concept distinct-word counts.
+
+Languages are compared by primary subtag. A value with any other field is malformed. The importers
+write:
+
+| system | `ix.ix_word.names` |
+|---|---|
+| SNOMED CT | `{"items": {"active": true, "designations": true}, "counts": true}` |
+| LOINC | `{"display": "en", "items": {"excludeUses": ["RELATEDNAMES2"]}}` |
+| RxNorm | `{"items": {"conceptsWith": "SUPPRESS", "language": "en"}}` |
+
+A file without the key was written before it existed: a reader uses the selection above for the
+file's system (SNOMED CT, LOINC, RxNorm; `LEGACY_NAMES` in `text-index.js`, the one table of systems
+for this), and no names for any other. The index builder keeps the key across a rebuild, and writes
+it from that table when it rebuilds such a file.
+
+`ix.ix_word.stemmers`: for each language of the word index, the stemmer that made its `stem` column,
+an open string: `none` (a word is its own stem), `natural:<class>` (a stemmer class of the `natural`
+package: `natural:PorterStemmer` for en, `natural:PorterStemmerDe`, `...Es`, `...Fa`, `...Fr`,
+`natural:StemmerId`, `...It`, `...No` for nb / nn / no, `...Nl`, `...Pt`, `...Ru`, `...Sv`, `...Uk`),
+`snowball:<algorithm>` (a Snowball algorithm: `snowball:german`, ...). A reader that cannot
+reproduce a language's stemmer searches that language without the stored index (the JS reader
+builds the names of that language in memory on the first search); other languages keep using it. A
+file without the key was written with the stemmers of `tx/library/text-match.js`.
+
+The counts row: for each concept id 0..N an unsigned 16-bit count, little-endian, `2 * (N + 1)`
+bytes, written and read little-endian on every host.
 
 ## How each terminology maps
 

@@ -633,10 +633,13 @@ describe('sqlite-v2 provider (cs-api contract)', () => {
 // LOINC-style ('display' mode) English searches the display and English designations, another
 // language its designations in that language, never RELATEDNAMES2 (#398); SNOMED-style ('designation' mode) designations in it only
 describe('text filter in one language (store.searchText)', () => {
-  let ts;
-  beforeAll(() => {
-    const b = new TerminologyBuilder(path.join(dir, 'text.db'), { overwrite: true, importer: 'test' });
+  // one file per selection of names (meta ix.ix_word.names): the display mode reads LOINC's, the
+  // designation mode SNOMED CT's
+  let ts, td;
+  const build = (name, names) => {
+    const b = new TerminologyBuilder(path.join(dir, name), { overwrite: true, importer: 'test' });
     b.codeSystem({ uri: 'http://example.org/text', version: '1' });
+    b.setMeta('ix.ix_word.names', names);
     const use = (code) => ({ system: 'http://loinc.org', code, display: code });
     const g = b.concept('G', { active: true, display: 'Glucose [Mass/volume] in Serum' });
     const h = b.concept('H', { active: true, display: 'Hemoglobin in Blood' });
@@ -644,18 +647,22 @@ describe('text filter in one language (store.searchText)', () => {
     b.item(h, { language: 'de-DE', use: use('RELATEDNAMES2'), text: 'Volumen; Blut', active: true });
     b.item(h, { language: 'en-US', use: use('SHORTNAME'), text: 'Hgb Bld', active: true });
     b.finish();
-    ts = openStore(path.join(dir, 'text.db'));
+    return openStore(path.join(dir, name));
+  };
+  beforeAll(() => {
+    td = build('text.db', { display: 'en', items: { excludeUses: ['RELATEDNAMES2'] } });
+    ts = build('text-desig.db', { items: { active: true, designations: true }, counts: true });
   });
-  afterAll(() => ts.close());
-  const ids = (bm) => bm.toArray().map((id) => ts.conceptRows([id]).get(id).code).sort();
+  afterAll(() => { ts.close(); td.close(); });
+  const ids = (bm, s = ts) => bm.toArray().map((id) => s.conceptRows([id]).get(id).code).sort();
 
   test('display mode: English searches displays, German the German names but not RELATEDNAMES2', () => {
-    expect(ids(ts.searchText('volumen', null, 'display', 'en'))).toEqual([]);
-    expect(ids(ts.searchText('volumen', null, 'display', 'de'))).toEqual(['G']);
-    expect(ids(ts.searchText('glucose', null, 'display', 'en'))).toEqual(['G']);
+    expect(ids(td.searchText('volumen', null, 'display', 'en'), td)).toEqual([]);
+    expect(ids(td.searchText('volumen', null, 'display', 'de'), td)).toEqual(['G']);
+    expect(ids(td.searchText('glucose', null, 'display', 'en'), td)).toEqual(['G']);
     // #398: every English name (not RELATEDNAMES2), so the short name too
-    expect(ids(ts.searchText('hgb', null, 'display', 'en'))).toEqual(['H']);
-    expect(ids(ts.searchText('blut', null, 'display', 'de'))).toEqual([]);
+    expect(ids(td.searchText('hgb', null, 'display', 'en'), td)).toEqual(['H']);
+    expect(ids(td.searchText('blut', null, 'display', 'de'), td)).toEqual([]);
   });
 
   test('designation mode: only designations in the language', () => {
