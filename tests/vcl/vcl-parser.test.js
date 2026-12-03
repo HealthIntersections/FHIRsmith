@@ -188,35 +188,28 @@ describe('VCL Parser', () => {
   });
 
   test('Conjunction with comma', () => {
+    // , is an intersection (A16): codes that are both A and B - nothing, so B is an implicit value set
     const vs = parseVCL('A,B');
 
     expect(vs.compose.include.length).toBe(1);
     const include = vs.compose.include[0];
-    expect(include.concept.length).toBe(2);
-    expect(include.concept[0].code).toBe('A');
-    expect(include.concept[1].code).toBe('B');
+    expect(include.concept).toEqual([{ code: 'A' }]);
+    expect(include.valueSet).toEqual(['http://fhir.org/VCL?v1=B']);
   });
 
   test('Disjunction with semicolon', () => {
+    // codes in the same (no) system: one include
     const vs = parseVCL('A;B');
 
-    expect(vs.compose.include.length).toBe(2);
-    expect(vs.compose.include[0].concept[0].code).toBe('A');
-    expect(vs.compose.include[1].concept[0].code).toBe('B');
+    expect(vs.compose.include.length).toBe(1);
+    expect(vs.compose.include[0].concept).toEqual([{ code: 'A' }, { code: 'B' }]);
   });
 
   test('Wildcard with system', () => {
+    // all of the system: an include with just the system (A16)
     const vs = parseVCL('(http://snomed.info/sct)*');
 
-    expect(vs.compose.include.length).toBe(1);
-    const include = vs.compose.include[0];
-    expect(include.system).toBe('http://snomed.info/sct');
-    expect(include.filter.length).toBe(1);
-
-    const filter = include.filter[0];
-    expect(filter.property).toBe('concept');
-    expect(filter.op).toBe(FilterOperator.EXISTS);
-    expect(filter.value).toBe('true');
+    expect(vs.compose.include).toEqual([{ system: 'http://snomed.info/sct' }]);
   });
 
   test('Multiple status codes', () => {
@@ -489,15 +482,13 @@ describe('VCL Parser', () => {
 
     test('VCLParserClass should handle simple expressions', () => {
       const { VCLLexer, VCLParserClass } = require('../../vcl/vcl-parser');
-      const lexer = new VCLLexer('A,B');
+      const lexer = new VCLLexer('A;B');
       const tokens = lexer.tokenize();
       const parser = new VCLParserClass(tokens);
       const vs = parser.parse();
-      
+
       expect(vs.compose.include.length).toBe(1);
-      expect(vs.compose.include[0].concept.length).toBe(2);
-      expect(vs.compose.include[0].concept[0].code).toBe('A');
-      expect(vs.compose.include[0].concept[1].code).toBe('B');
+      expect(vs.compose.include[0].concept).toEqual([{ code: 'A' }, { code: 'B' }]);
     });
   });
 });
