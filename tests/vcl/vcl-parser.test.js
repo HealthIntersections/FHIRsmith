@@ -390,6 +390,12 @@ describe('VCL Parser', () => {
       expect(() => parseVCL(null)).toThrow(VCLParseException);
     });
 
+    test('anything but a string fails (a repeated request parameter is an array)', () => {
+      expect(() => parseVCL(['A', 'B'])).toThrow('VCL expression must be a string');
+      expect(() => parseVCL({ length: 1 })).toThrow(VCLParseException);
+      expect(() => new (require('../../vcl/vcl-parser').VCLLexer)(['A'])).toThrow(VCLParseException);
+    });
+
     test('Invalid syntax should fail', () => {
       expect(() => parseVCL('((unclosed')).toThrow(VCLParseException);
       expect(() => parseVCL('A B C')).toThrow(VCLParseException); // No operators between codes

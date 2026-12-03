@@ -78,6 +78,12 @@ describe('VCL Module', () => {
     expect((await request(app).get('/VCL')).status).toBe(400);
   });
 
+  test('a repeated vcl parameter (an array) is a 400', async () => {
+    const res = await request(app).get('/VCL?vcl=A&vcl=B');
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Parameter pollution detected');
+  });
+
   test('an unknown parameter is a 400', async () => {
     expect((await request(app).get('/VCL').query({ vcl: 'A', other: 'x' })).status).toBe(400);
   });

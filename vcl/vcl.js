@@ -132,7 +132,9 @@ class VCLModule {
       const start = Date.now();
       try {
         let vcl = req.query.vcl;
-        if (!vcl) {
+        // validateQueryParams has already refused anything but one string (?vcl=a&vcl=b is an
+        // array); checked again here, where it is used
+        if (typeof vcl !== 'string' || !vcl) {
           return res.status(400).json({
             error: 'VCL expression is required as query parameter: ?vcl=<expression>'
           });

@@ -126,6 +126,9 @@ const VERSION_CHAR = /[^|();,\s]/;
 
 class VCLLexer {
   constructor(input) {
+    if (typeof input !== 'string') {
+      throw new VCLParseException('VCL expression must be a string');
+    }
     this.input = input;
     this.pos = 0;
   }
@@ -862,7 +865,11 @@ function cleanupEmptyArrays(obj) {
 // ---- the API ---------------------------------------------------------------------------------------
 
 function parseVCL(vclExpression, fhirFactory = null) {
-  if (!vclExpression || vclExpression.trim() === '') {
+  if (typeof vclExpression !== 'string') {
+    // e.g. a repeated request parameter, which arrives as an array
+    throw new VCLParseException('VCL expression must be a string');
+  }
+  if (vclExpression.trim() === '') {
     throw new VCLParseException('VCL expression cannot be empty');
   }
   const tokens = new VCLLexer(vclExpression).tokenize();
