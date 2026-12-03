@@ -171,7 +171,7 @@ class TerminologyBuilder {
    * (link.seq orders a subject's targets and the order is part of the answer), fields
    * ([{name, type, target}]: record shape), role (NULL or 'language': a record relation on items that
    * ranks displays, by meta displayContexts), filterOps (the FHIR operators a filter on it accepts),
-   * report ('named' | 'always': when $lookup reports it) }
+   * report ('named' | 'always' | 'never': when $lookup and expansions report it) }
    */
   property(spec) {
     const cs = spec.cs || 1;
@@ -186,6 +186,7 @@ class TerminologyBuilder {
     if (spec.role === 'language' && (spec.shape !== 'record' || !(spec.fields || []).some((f) => f.target))) {
       throw new Error(`property ${spec.code}: a language relation is a record with a target column (the acceptability)`);
     }
+    if (spec.report != null && !['named', 'always', 'never'].includes(spec.report)) throw new Error(`property ${spec.code}: bad report ${spec.report}`);
     if (spec.bySubject != null && spec.shape !== 'identifier') throw new Error(`property ${spec.code}: bySubject is for shape identifier`);
     if ((spec.shape === 'literal' || spec.shape === 'both') && !LITERAL_TYPES.has(spec.fhirType)) {
       throw new Error(`property ${spec.code}: bad fhirType ${spec.fhirType}`);

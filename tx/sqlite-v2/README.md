@@ -192,6 +192,7 @@ refused (the builders check the same at build).
 | `aliasExtension` | a URL, `null` | `null` | ICD-11 files: a Coding extension that restates the alias form of its code; $validate-code checks it against the code's alias (an error where the file has no `aliasProperty`, or the code is not in canonical form, has no alias, or the value is not its alias) |
 | `preferredForLanguage` | `true`, `false` | `false` | ICD-11 and NDC files `true`: a designation whose item has `preferred = 1` and no use is reported with the use `preferredForLanguage` (`http://terminology.hl7.org/CodeSystem/hl7TermMaintInfra`) in its own language; other designations keep their stored use |
 | `aliasLiterals` | an object, property code -> value | `{}` | NDC files `{"code-type": "11-digit", "synonym": "{code}"}`: a concept read through an identifier code (`resolves` 1 or 2) reports these literal values instead of its stored values of those properties; `{code}` is the concept's own code |
+| `expansionLimit` | an integer >= 0 | `0` (no limit) | the most codes of this system an expansion lists or walks (the JS provider's `expandLimitation()`; such an expansion takes expand.js's usual path, which counts them) |
 | `filters` | a list, `null` | `null` (every property with `filterable = 1`, with its `filter_ops`, and the server's built-in filters) | NDC files: the only filters the system understands, as FHIR CodeSystem.filter: `{"code", "operator": [...], "values": [...]}`; `values` (optional) lists the only values a filter accepts (each item of an `in` list). Any other filter, operator or value is FILTER_NOT_UNDERSTOOD. `code` names a catalog property, or `inactive` (FHIR's concept status: `= true` the inactive concepts, `= false` the active ones). `code` may also name a filter the file's grammar defines. A reader applies the list to every filter a request names (the JS reader in `engine/compile.js` `checkListedFilter`); it never refuses the file for having one |
 
 Release facts in `meta` that a reader also presents: `titles` (JSON object, language -> the system's
@@ -212,10 +213,14 @@ and RxNorm adapters list `$lookup` properties in the order of the providers they
 property lists, `dialects.js` / `provider.js`), which no value of the key describes.
 
 Per property: `filter_ops` (JSON list of the operators a filter on it accepts; RxNorm TTY, STY, SAB
-and the relationships: `=`, `in`) and `report` (`named`: $lookup returns it only when asked for;
-`always`: also on expansions; NULL: the server's rule; none of the three systems sets it; ICD-11 files
-set `named` on `child`, `browserUrl` and `residual`, and `always` on `classificationCode` in MMS and ICF;
-NDC files `named` on `kind`).
+and the relationships: `=`, `in`) and `report`, when `$lookup` and expansions report it: `never` (not
+by `$lookup`, asked for or not, nor on expansions, nor among the declared properties: a filter only
+where `filterable = 1`, hidden altogether where not), `named` (`$lookup` returns it only when the
+request names it; `*` does not), `always` (also on every expansion row), NULL (the default: `$lookup`
+reports it by default and when asked for). None of SNOMED CT, LOINC, RxNorm sets it; ICD-11 files set
+`named` on `child`, `browserUrl` and `residual`, and `always` on `classificationCode` in MMS and ICF;
+NDC files `named` on `kind`. A filter-only property is `never` with `filterable = 1`: one value, as
+filterability is the separate `filterable` column.
 
 ## Word index
 

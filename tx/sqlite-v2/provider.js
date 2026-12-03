@@ -115,6 +115,23 @@ class SqliteV2Provider extends BaseCSServices {
   contentMode() { return this.store.cs.content || 'complete'; }
   versionAlgorithm() { return this.f.versionAlgorithm(); }
   isCaseSensitive() { return this.store.caseSensitive; }
+  /** the most codes of this system an expansion lists or walks (behaviour.expansionLimit; 0: no limit) */
+  expandLimitation() { return this.store.behaviour.expansionLimit; }
+  /** the properties every expansion row reports (catalog report 'always') */
+  mandatoryExpansionProperties() { return [...this.store.catalog.values()].filter((d) => d.report === 'always').map((d) => d.code); }
+
+  /**
+   * Whether a lookup (or an expansion's properties) reports a catalog property (report: 'never' not
+   * at all, 'named' only when the request names it, else as the request's list says; dflt: whether
+   * an empty list reports it)
+   */
+  _reports(code, props, dflt = true) {
+    const d = this.store.catalog.get(code);
+    const report = d ? d.report : null;
+    if (report === 'never') return false;
+    if (report === 'named') return !!(props && props.some((p) => String(p).toLowerCase() === String(code).toLowerCase()));
+    return this._hasProp(props, code, dflt);
+  }
   sourcePackage() { return null; }
 
   /**
@@ -684,7 +701,7 @@ class SqliteV2Provider extends BaseCSServices {
     };
     named.sort((a, b) => (pos(a.code) - pos(b.code)) || (hierOf(a) - hierOf(b)) || ((seq.get(a.t) ?? 0) - (seq.get(b.t) ?? 0)) || byCode(a, b));
     for (const l of named) {
-      if (!this._hasProp(props, l.code, true)) continue;
+      if (!this._reports(l.code, props, true)) continue;
       const t = rows.get(l.t);
       if (l.code === 'CLASS') {
         const pr = this._addStringProperty(params, 'property', 'CLASS', t.display || t.code);
@@ -696,7 +713,7 @@ class SqliteV2Provider extends BaseCSServices {
     }
     const lits = S.literalsOf([c.id], true, st).map((r) => ({ ...r, code: (S.propsById.get(r.p) || {}).code })).filter((r) => r.code);
     for (const r of lits) {
-      if (r.code === 'STATUS' || !this._hasProp(props, r.code, true)) continue;
+      if (r.code === 'STATUS' || !this._reports(r.code, props, true)) continue;
       if (r.code === 'CLASSTYPE') {
         const map = S.valueLabels(S.props.get('CLASSTYPE')) || {};
         const pr = this._addStringProperty(params, 'property', 'CLASSTYPE', String(r.v));
@@ -742,7 +759,7 @@ class SqliteV2Provider extends BaseCSServices {
     }
     const asText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
     for (const name of ['TTY', 'STY', 'SAB']) {
-      if (!this._hasProp(props, name, true)) continue;
+      if (!this._reports(name, props, true)) continue;
       for (const v of [...(lits.get(name) || [])].sort(asText)) this._addCodeProperty(params, 'property', name, v);
     }
     if (!(props && props.length > 0)) return;
@@ -755,7 +772,7 @@ class SqliteV2Provider extends BaseCSServices {
     for (const l of links) {
       const name = S.propsById.get(l.p).code;
       const t = rows.get(l.t);
-      if (!t || seen.has(name + '|' + t.code) || !this._hasProp(props, name, false)) continue;
+      if (!t || seen.has(name + '|' + t.code) || !this._reports(name, props, false)) continue;
       seen.add(name + '|' + t.code);
       named.push({ name, code: t.code });
     }
@@ -834,12 +851,12 @@ class SqliteV2Provider extends BaseCSServices {
     for (const l of links) {
       const p = S.propsById.get(l.p);
       const t = rows.get(l.t);
-      if (!p || !t || !this._hasProp(props, p.code, true)) continue;
+      if (!p || !t || !this._reports(p.code, props, true)) continue;
       this._addCodeProperty(params, 'property', p.isHierarchy ? 'parent' : p.code, t.code, null, t.display);
     }
     for (const r of S.literalsOf([c.id], true, this._stats())) {
       const p = S.propsById.get(r.p);
-      if (p && this._hasProp(props, p.code, true)) this._addStringProperty(params, 'property', p.code, String(r.v));
+      if (p && this._reports(p.code, props, true)) this._addStringProperty(params, 'property', p.code, String(r.v));
     }
   }
 
@@ -1146,7 +1163,9 @@ class SqliteV2Provider extends BaseCSServices {
 
   // ---- processSelection (whole single-system composes) ----------------------------------------
 
-  handlesSelecting() { return true; }
+  // not for a system with an expansion limit (behaviour.expansionLimit): expand.js's usual path
+  // counts the codes against it
+  handlesSelecting() { return !(this.store.behaviour.expansionLimit > 0); }
 
   /**
    * cs-api processSelection (expand.js processCodes): the page of the whole compose, with the
@@ -1320,7 +1339,7 @@ function propertyDefinitionsFor(store, dialect) {
   const defs = [];
   const seen = new Set();
   const add = (code, uri, type) => { if (!seen.has(code)) { seen.add(code); defs.push({ code, uri: uri || std[code] || undefined, type }); } };
-  for (const p of store.props.values()) if (!p.code.includes('@')) add(p.isHierarchy ? 'parent' : p.code, p.uri, p.type);
+  for (const p of store.props.values()) if (!p.code.includes('@') && p.report !== 'never') add(p.isHierarchy ? 'parent' : p.code, p.uri, p.type);
   for (const c of ['parent', 'child', 'inactive']) add(c, null, 'code');
   return defs;
 }

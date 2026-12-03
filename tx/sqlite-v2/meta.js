@@ -95,6 +95,7 @@ const KEYS = Object.freeze({
   'behaviour.aliasExtension': json((v) => v === null || isString(v), null),
   'behaviour.preferredForLanguage': json(isBool, false),
   'behaviour.aliasLiterals': json((v) => isPlainObject(v) && Object.values(v).every(isString), {}),
+  'behaviour.expansionLimit': json(isCount, 0),
 });
 
 /** key patterns this reader knows (one entry per family): [test, spec] */

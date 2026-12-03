@@ -87,7 +87,7 @@ function readBehaviour(meta, file) {
 }
 
 const FILTER_OPS = new Set(FILTER_OPERATORS);
-const REPORT = new Set([null, 'named', 'always']);
+const REPORT = new Set([null, 'named', 'always', 'never']);
 
 /** meta behaviour.* -> settings object (every key, defaults filled); throws on an unknown key or value */
 function readBehaviour(meta, file) {
@@ -409,7 +409,7 @@ class Store {
       if (def.filterOps && !(Array.isArray(def.filterOps) && def.filterOps.every((o) => FILTER_OPS.has(o)))) {
         throw new Error(`${this.file}: property ${def.code} has filter_ops ${r.filter_ops}, not a list of FHIR filter operators`);
       }
-      if (!REPORT.has(def.report)) throw new Error(`${this.file}: property ${def.code} has report ${def.report} (named, always or NULL)`);
+      if (!REPORT.has(def.report)) throw new Error(`${this.file}: property ${def.code} has report ${def.report} (named, always, never or NULL)`);
       this.catalog.set(def.code, def);
       this.propsById.set(def.id, def);
     }

@@ -85,8 +85,9 @@ CREATE TABLE property (               -- the catalog: properties, refsets, relat
   ordered INTEGER NOT NULL DEFAULT 0,       -- link.seq orders a subject's targets, and the order is part of the answer
   filter_ops TEXT,                    -- JSON list of the FHIR filter operators a filter on it accepts (NULL: the
                                       -- server's rule for the system)
-  report TEXT,                        -- when $lookup reports it: 'named' (only when asked for by name), 'always'
-                                      -- (also listed on expansions); NULL: the server's rule
+  report TEXT,                        -- when $lookup and expansions report it: 'never' (not at all: a filter
+                                      -- only), 'named' (only when asked for by name), 'always' (also on every
+                                      -- expansion row); NULL: by default and when asked for
   fields TEXT,                        -- record shape: JSON [{name, type[, target: true]}] in source
                                       -- column order; type c component (node id, or the source's code when it is
                                       -- not a node here), n node, i int, s string, t time (YYYYMMDD int); `target`

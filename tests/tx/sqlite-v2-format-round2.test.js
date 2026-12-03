@@ -551,3 +551,76 @@ describe('P7. integrity facts written by the builder; verify.js checks a file on
     expect(run(path.join(dir, 'no-such.db')).status).toBe(2);
   });
 });
+
+describe('P8. property.report never / named / always; behaviour.expansionLimit', () => {
+  const { OperationContext } = require('../../tx/operation-context');
+  const { TestUtilities } = require('../test-utilities');
+  const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+  let op, f, p;
+  beforeAll(async () => {
+    op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
+    const file = fixture((b, c) => {
+      const kind = b.property({ code: 'kind', shape: 'literal', fhirType: 'code', report: 'never' });
+      const note = b.property({ code: 'note', shape: 'literal', fhirType: 'string', report: 'named' });
+      const cls = b.property({ code: 'class', shape: 'literal', fhirType: 'code', report: 'always' });
+      b.literal(c.A, kind, 'product');
+      b.literal(c.A, note, 'a note');
+      b.literal(c.A, cls, 'K1');
+      b.setBehaviour('expansionLimit', 2);
+    });
+    f = new SqliteV2Factory(op.i18n, file);
+    await f.load();
+    p = await f.build(op, []);
+  });
+  afterAll(() => f.store.close());
+  const lookup = async (props) => {
+    const params = [];
+    await p.extendLookup((await p.locate('A')).context, props, params);
+    return params.map((x) => x.part.find((y) => y.name === 'code').valueCode);
+  };
+
+  test('never: not in $lookup (asked for or not), not on expansions, not a declared property; still a filter', async () => {
+    expect(await lookup([])).not.toContain('kind');
+    expect(await lookup(['kind'])).not.toContain('kind');
+    expect(await lookup(['*'])).not.toContain('kind');
+    expect((p.propertyDefinitions() || []).map((d) => d.code)).not.toContain('kind');
+    expect(await p.properties((await p.locate('A')).context, ['kind'])).toEqual([]);
+    const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
+    expect(f.engine.evaluate(new Compiler({ store: f.store, dialect: {} }).filter('kind', '=', 'product')).size).toBe(1);
+  });
+
+  test('named: only when the request names it; always: by default and on every expansion', async () => {
+    expect(await lookup([])).not.toContain('note');
+    expect(await lookup(['*'])).not.toContain('note');
+    expect(await lookup(['note'])).toContain('note');
+    expect(await lookup([])).toContain('class');
+    expect(p.mandatoryExpansionProperties()).toEqual(['class']);
+  });
+
+  test('a report value the builder does not know is refused', () => {
+    const b = new TerminologyBuilder(path.join(dir, 'never3.db'), { overwrite: true, importer: 'test' });
+    b.codeSystem({ uri: 'http://example.org/x', version: '1' });
+    expect(() => b.property({ code: 'x', shape: 'literal', fhirType: 'string', report: 'sometimes' })).toThrow(/bad report sometimes/);
+  });
+
+  test('expansionLimit: the provider\'s expandLimitation; absent: 0 (no limit); malformed: refused', () => {
+    expect(p.expandLimitation()).toBe(2);
+    withStore(fixture(), (S) => expect(S.behaviour.expansionLimit).toBe(0));
+    expect(() => openStore(withMeta(fixture(), { 'behaviour.expansionLimit': '-1' }))).toThrow(/behaviour.expansionLimit = -1 is not a value/);
+    expect(() => openStore(withMeta(fixture(), { 'behaviour.expansionLimit': '1.5' }))).toThrow(/behaviour.expansionLimit = 1.5 is not a value/);
+  });
+});
+
+describe('P8b. an expansion of a system with expansionLimit takes the path that counts against it', () => {
+  test('handlesSelecting is off where the file sets a limit', async () => {
+    const { OperationContext } = require('../../tx/operation-context');
+    const { TestUtilities } = require('../test-utilities');
+    const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+    const op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
+    for (const [meta, want] of [[{}, true], [{ 'behaviour.expansionLimit': '3' }, false]]) {
+      const f = new SqliteV2Factory(op.i18n, withMeta(fixture(), meta));
+      await f.load();
+      try { expect((await f.build(op, [])).handlesSelecting()).toBe(want); } finally { f.store.close(); }
+    }
+  });
+});

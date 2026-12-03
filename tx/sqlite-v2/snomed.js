@@ -328,7 +328,7 @@ class SnomedV2Provider extends SqliteV2Provider {
     const seen = new Set();
     for (const l of links) {
       const p = S.propsById.get(l.p);
-      if (!p || !p.attribute || p.code === IS_A || !this._hasProp(props, p.code, true)) continue;
+      if (!p || !p.attribute || p.code === IS_A || !this._reports(p.code, props, true)) continue;
       const k = p.code + ':' + code(l.t);
       if (seen.has(k)) continue;
       seen.add(k);
@@ -338,7 +338,7 @@ class SnomedV2Provider extends SqliteV2Provider {
     }
     // concrete values (literal attributes), when asked for by id: typed as the attribute's range
     // in the MRCM says (int / dec), booleans and strings as stored
-    const concreteLits = lits.filter((l) => { const p = S.propsById.get(l.p); return p && p.attribute && this._hasProp(props, p.code, true); })
+    const concreteLits = lits.filter((l) => { const p = S.propsById.get(l.p); return p && p.attribute && this._reports(p.code, props, true); })
       .sort((a, b) => (S.propsById.get(a.p).code < S.propsById.get(b.p).code ? -1 : 1));
     for (const l of concreteLits) {
       const p = S.propsById.get(l.p);
