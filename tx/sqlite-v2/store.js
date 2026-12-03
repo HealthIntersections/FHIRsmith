@@ -86,13 +86,19 @@ const FILTER_OPS = new Set(['=', 'is-a', 'descendent-of', 'is-not-a', 'regex', '
 const REPORT = new Set([null, 'named', 'always']);
 
 /**
- * A file's meta, checked (meta.js readFileMeta), and its grammar one this server implements.
+ * A file's meta, checked (meta.js readFileMeta), and its grammar one this server implements
+ * ('icd11' and 'cpt' are grammars a file may state that this server does not). A file whose
+ * behaviour.filters restricts the filters the system understands is refused too: this server does not
+ * apply such a list, and would answer filters the system does not understand.
  * opts.finished false: a file still being built (the index builder reads it through a store).
  */
 function checkMeta(meta, file, opts = {}) {
   const m = readFileMeta(meta, file, opts);
   if (!IMPLEMENTED_GRAMMARS.includes(m.grammar)) {
     throw new Error(`${file}: its codes have the grammar ${m.grammar} (behaviour.grammar), which this server does not implement`);
+  }
+  if (m.filters !== null) {
+    throw new Error(`${file}: it restricts the filters the system understands (behaviour.filters), which this server does not apply`);
   }
   return m;
 }

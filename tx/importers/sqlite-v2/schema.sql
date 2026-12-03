@@ -39,7 +39,9 @@ CREATE TABLE code_system (
 -- the base format the content uses), integrity (facts checked at open), release facts with no column
 -- (languages, displayContexts, moduleDependencies, edition, titles), derived-by-importer, facts about
 -- indexes (ix.ix_word.format / stemmers / scope, ix.ix_order.walk.reached), behaviour.grammar (the
--- grammar of the codes), and provenance.* (open: informational, never read). A reader refuses a file
+-- grammar of the codes: "snomed", "icd11", "cpt" or null), behaviour.filters (null, or the only
+-- filters the system understands, as FHIR CodeSystem.filter), and provenance.* (open: informational,
+-- never read). A reader refuses a file
 -- with any other key, a malformed value of a key it reads, or a required feature it does not know.
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 

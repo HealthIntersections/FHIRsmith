@@ -131,8 +131,53 @@ describe('meta: the closed key list and requires', () => {
       .toThrow(/grammar icd11 \(behaviour.grammar\), which this server does not implement/);
     expect(() => openStore(changed(file, 'icd-old.db', (db) => { preRequires(db); db.exec(`INSERT INTO meta VALUES ('behaviour.grammar', '"icd11"')`); })))
       .toThrow(/does not implement/);
-    expect(() => openStore(changed(file, 'gram.db', (db) => db.exec(`INSERT INTO meta VALUES ('behaviour.grammar', '"cpt"')`))))
+    expect(() => openStore(changed(file, 'gram.db', (db) => db.exec(`INSERT INTO meta VALUES ('behaviour.grammar', '"loinc"')`))))
       .toThrow(/meta behaviour.grammar has a malformed value/);
+  });
+});
+
+describe('behaviour: grammar and filters', () => {
+  const MODIFIED = [{ code: 'modified', operator: ['='], values: ['true', 'false'] }, { code: 'inactive', operator: ['='] }];
+
+  test('grammar cpt: a grammar this reader does not implement: the file is written and checked, then refused to serve', () => {
+    const f = path.join(dir, 'cpt.db');
+    const b = new TerminologyBuilder(f, { overwrite: true, importer: 'test' });
+    b.codeSystem({ uri: 'http://example.org/modifiers', version: '1' });
+    b.concept('a');
+    b.setBehaviour('grammar', 'cpt');
+    b.setBehaviour('filters', MODIFIED);
+    b.finish();
+    const db = new Database(f, { readonly: true });
+    try {
+      const m = readFileMeta(db.prepare('SELECT key, value FROM meta').raw().all(), f);
+      expect([m.preRequires, m.grammar, m.filters]).toEqual([false, 'cpt', MODIFIED]);
+    } finally { db.close(); }
+    expect(() => openStore(f)).toThrow(/grammar cpt \(behaviour.grammar\), which this server does not implement/);
+  });
+
+  test('filters: accepted in a file with requires (a grammar-defined code) and in one without; this reader refuses to serve a restricted list', () => {
+    const f = changed(file, 'filters.db', (db) => db.prepare("INSERT INTO meta VALUES ('behaviour.filters', ?)").run(JSON.stringify(MODIFIED)), { refinish: true });
+    const db = new Database(f, { readonly: true });
+    try {
+      expect(readFileMeta(db.prepare('SELECT key, value FROM meta').raw().all(), f).filters).toEqual(MODIFIED);
+    } finally { db.close(); }
+    expect(() => openStore(f)).toThrow(/restricts the filters the system understands \(behaviour.filters\), which this server does not apply/);
+    const old = changed(file, 'filters-old.db', (db) => { preRequires(db); db.prepare("INSERT INTO meta VALUES ('behaviour.filters', ?)").run(JSON.stringify(MODIFIED)); });
+    expect(() => openStore(old)).toThrow(/behaviour.filters\), which this server does not apply/);
+    // null: no restriction
+    const none = changed(file, 'filters-null.db', (db) => db.exec("INSERT INTO meta VALUES ('behaviour.filters', 'null')"), { refinish: true });
+    openStore(none, { unregistered: true }).close();
+  });
+
+  test('a malformed filters value is refused, in a file with requires or without', () => {
+    const meta = (v, pre = false) => [['format', 'tx-terminology/1'], ...(pre ? [] : [['requires', '["identifier-text"]'], ['integrity', JSON.stringify({ items: 0, schema: 'a'.repeat(64), catalog: 'b'.repeat(64) })]]), ['behaviour.filters', v]];
+    for (const pre of [false, true]) {
+      for (const bad of ['[{"code": "kind", "operator": ["like"]}]', '[{"code": "kind", "operator": []}]', '[{"code": "kind", "operator": ["="], "values": "product"}]',
+        '[{"code": "kind", "operator": ["="], "other": 1}]', '{"code": "kind"}', 'modified']) {
+        expect(() => readFileMeta(meta(bad, pre), 'x')).toThrow(/meta behaviour.filters (has a malformed value|is not JSON)/);
+      }
+      expect(readFileMeta(meta('[{"code": "kind", "operator": ["=", "in"], "values": ["product"]}]', pre), 'x').filters).toEqual([{ code: 'kind', operator: ['=', 'in'], values: ['product'] }]);
+    }
   });
 });
 

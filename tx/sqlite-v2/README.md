@@ -53,7 +53,7 @@ Fact tables:
 | table | holds |
 |---|---|
 | `code_system` | the served system (`served = 1`; other rows only for sources that contribute items): uri, version, name, title, description, content, default language, `compositional` (codes may be expressions: no expansion is closed), counts, `resource` (a CodeSystem resource without concepts, where there is one). Codes are always case-sensitive: matched exactly |
-| `meta` | the closed list of keys under "Meta keys": the format, `requires`, `integrity`, release facts with no column (`languages`, `displayContexts`, `moduleDependencies`, `edition`, `titles`), `derived-by-importer`, facts about indexes (`ix.<table>.<name>`), `behaviour.grammar`, and provenance (`provenance.*`: importer, sources with sha256, timings, normal-form statistics) |
+| `meta` | the closed list of keys under "Meta keys": the format, `requires`, `integrity`, release facts with no column (`languages`, `displayContexts`, `moduleDependencies`, `edition`, `titles`), `derived-by-importer`, facts about indexes (`ix.<table>.<name>`), `behaviour.grammar`, `behaviour.filters`, and provenance (`provenance.*`: importer, sources with sha256, timings, normal-form statistics) |
 | `concept` | id, code, active, display (derived) |
 | `item` | id (> N), concept, kind (0 term, 1 definition), external id (description SCTID, RXAUI: INTEGER when a canonical decimal integer, else TEXT), language, use, text, active, preferred (the source's own flag), rank (derived display order). A definition is a designation too only when it has a use. An inactive item is still a designation of its concept: RxNorm stores an archived concept's RXNATOMARCHIVE atoms with `active = 0`, and they are that concept's designations |
 | `item_use` | the uses (SNOMED CT description types, LOINC name kinds, RxNorm TTYs) |
@@ -102,8 +102,8 @@ only (`readFileMeta` is the one place that decides it):
   index is used when `ix.ix_word.format` is `text-match/1`;
 - `identifier.value` may be INTEGER (a canonical decimal integer) or TEXT; probes bind a canonical
   decimal as INTEGER and anything else as TEXT;
-- the retired keys are accepted and ignored: `behaviour.<key>` for every key but `grammar`,
-  `linkOrder`, `searchTieBreak`, `ix.ix_key.normalForm.stats`.
+- the retired keys are accepted and ignored: `behaviour.<key>` for every key but `grammar` and
+  `filters`, `linkOrder`, `searchTieBreak`, `ix.ix_key.normalForm.stats`.
 
 A file with `requires` carries `integrity`, and `ix.ix_word.stemmers` and `ix.ix_word.scope` whenever it
 carries `ix.ix_word.format`. A retired key in such a file is an unknown key (refused).
@@ -125,7 +125,8 @@ The keys (any other key outside `provenance.` is refused):
 | `ix.ix_word.stemmers` | JSON object: language (primary subtag of every ix_word language) -> stemmer name | with `ix.ix_word.format` (files with `requires`) |
 | `ix.ix_word.scope` | `snomed`, `loinc` or `rxnorm`: which names the word index holds | with `ix.ix_word.format` (files with `requires`) |
 | `ix.ix_order.walk.reached` | decimal integer: how many concepts the walk reaches | when a walk is stored |
-| `behaviour.grammar` | JSON `"snomed"`, `"icd11"` or `null` ("Behaviour") | SNOMED CT, ICD-11 MMS and ICF |
+| `behaviour.grammar` | JSON `"snomed"`, `"icd11"`, `"cpt"` or `null` ("Behaviour") | SNOMED CT, ICD-11 MMS and ICF, CPT |
+| `behaviour.filters` | JSON `null`, or a list of `{"code", "operator": [...], "values": [...]}` ("Behaviour") | systems that understand only some filters (NDC, CPT) |
 | `provenance.*` | anything | informational: importer, builtAt, sources (with sha256), timings, `normalFormStats` (SNOMED CT normal forms) |
 
 ## Integrity facts
@@ -211,11 +212,12 @@ What every file keeps, and which of them the builder checks before it finishes a
 
 ## Behaviour
 
-Only `behaviour.grammar` remains: the grammar of the system's codes, a fact about the content.
-`"snomed"`: codes are SNOMED CT expressions and ECL applies (this server serves the file with the
-SNOMED CT provider); `"icd11"`: codes may be ICD-11 postcoordinated expressions over the
-`postcoordinationAxis` / `postcoordinationRoot` records; absent or `null`: plain codes. A reader that
-does not implement a file's grammar refuses the file: this server refuses `"icd11"`.
+Two `behaviour.*` keys remain, both facts about the content:
+
+| key | values | meaning |
+|---|---|---|
+| `grammar` | `"snomed"`, `"icd11"`, `"cpt"`, `null` | the grammar of the system's codes. `"snomed"`: codes are SNOMED CT expressions and ECL applies (this server serves the file with the SNOMED CT provider); `"icd11"`: codes may be ICD-11 postcoordinated expressions over the `postcoordinationAxis` / `postcoordinationRoot` records; `"cpt"`: codes may be written `<code>:<modifier>[:<modifier>...]`, the modifier rules being the grammar's (the reader's), not data in the file; absent or `null`: plain codes. A reader that does not implement a file's grammar refuses the file: this server refuses `"icd11"` and `"cpt"` |
+| `filters` | `null` (absent), or a list of `{"code", "operator": [...], "values": [...]}` | the only filters the system understands, as FHIR CodeSystem.filter. `operator` lists FHIR filter operators (at least one); `values` (optional) the only values a filter accepts (each item of an `in` list). `code` is a catalog property, `inactive` (concept status: `= true` the inactive concepts, `= false` the active ones), or a filter the file's grammar defines (the CPT grammar: `modified`, operator `=`, values `true` / `false`: `true` selects no stored concept and leaves the selection open, `false` selects every concept). Any other filter, operator or value is FILTER_NOT_UNDERSTOOD. A reader that serves such a file must apply the list; this server does not, and refuses a file that carries one (a file it serves, of any system, could otherwise answer filters the system does not understand) |
 
 Retired keys (they told a server how to present the system; this server keeps each rule in code, by
 system). A file without `requires` may still carry them (with the values below); they are ignored.
@@ -228,7 +230,7 @@ system). A file without `requires` may still carry them (with the values below);
 | `designationUses` | `dialects.js`: RxNorm `drop` (no designation reports its use) |
 | `distinctDesignationTexts` | `dialects.js`: RxNorm (each atom text once) |
 | `lookupSkipsMixedLinks` | `store.js`: grammar `snomed` (a `both` attribute's links are not read where no property is named) |
-| `aliasProperty`, `aliasExtension`, `preferredForLanguage`, `aliasLiterals`, `filters` | not used by this server (systems it does not serve from a file) |
+| `aliasProperty`, `aliasExtension`, `preferredForLanguage`, `aliasLiterals` | not used by this server (systems it does not serve from a file) |
 
 `linkOrder`, `searchTieBreak` and `ix.ix_key.normalForm.stats` (now `provenance.normalFormStats`) are
 retired the same way.

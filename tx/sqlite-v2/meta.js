@@ -20,7 +20,15 @@ const WRITTEN_FEATURES = Object.freeze(['identifier-text']);
 const WORD_SCOPES = Object.freeze(['snomed', 'loinc', 'rxnorm']);
 
 /** the code grammars a file may state (behaviour.grammar) */
-const GRAMMARS = Object.freeze([null, 'snomed', 'icd11']);
+const GRAMMARS = Object.freeze([null, 'snomed', 'icd11', 'cpt']);
+
+/** the FHIR filter operators (behaviour.filters) */
+const FILTER_OPERATORS = Object.freeze(['=', 'is-a', 'descendent-of', 'is-not-a', 'regex', 'in', 'not-in', 'generalizes', 'child-of', 'descendent-leaf', 'exists']);
+
+/** one entry of behaviour.filters: {code, operator: [FHIR filter operators, at least one], values?: [strings]} */
+const isFilterSpec = (f) => isPlainObject(f) && onlyKeys(f, ['code', 'operator', 'values']) && isString(f.code)
+  && isStrings(f.operator) && f.operator.length > 0 && f.operator.every((o) => FILTER_OPERATORS.includes(o))
+  && (f.values === undefined || isStrings(f.values));
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isString = (v) => typeof v === 'string';
@@ -52,16 +60,17 @@ const KEYS = Object.freeze({
   'ix.ix_word.scope': text((v) => WORD_SCOPES.includes(v)),
   'ix.ix_order.walk.reached': text((v) => DECIMAL.test(v) && Number.isSafeInteger(Number(v))),
   'behaviour.grammar': json((v) => GRAMMARS.includes(v)),
+  'behaviour.filters': json((v) => v === null || (Array.isArray(v) && v.every(isFilterSpec))),
 });
 
 /**
  * Keys a pre-requires file may carry, accepted and ignored there (a file with `requires` that has
- * one is refused, as for any unknown key): every behaviour.* key but grammar (they told a server how
+ * one is refused, as for any unknown key): every behaviour.* key but grammar and filters (they told a server how
  * to present the system; each server keeps those rules in code, tx/sqlite-v2/dialects.js),
  * linkOrder, searchTieBreak, and ix.ix_key.normalForm.stats (now provenance.normalFormStats).
  */
 function isRetiredKey(key) {
-  return (key.startsWith('behaviour.') && key !== 'behaviour.grammar')
+  return (key.startsWith('behaviour.') && key !== 'behaviour.grammar' && key !== 'behaviour.filters')
     || key === 'linkOrder' || key === 'searchTieBreak' || key === 'ix.ix_key.normalForm.stats';
 }
 
@@ -75,7 +84,7 @@ const isProvenance = (key) => key.startsWith('provenance.');
  * @param {string} file the file's name, for messages
  * @param {object} [opts] { finished: false for a file still being built (the keys its last step
  *   writes may be missing) }
- * @returns {{preRequires: boolean, requires: string[]|null, integrity: object|null, grammar: string|null,
+ * @returns {{preRequires: boolean, requires: string[]|null, integrity: object|null, grammar: string|null, filters: object[]|null,
  *   values: Map<string, *>}} values: the parsed value of every listed key present (retired keys left out)
  */
 function readFileMeta(meta, file, opts = {}) {
@@ -119,8 +128,9 @@ function readFileMeta(meta, file, opts = {}) {
     requires,
     integrity: preRequires ? null : (values.get('integrity') || null),
     grammar: values.has('behaviour.grammar') ? values.get('behaviour.grammar') : null,
+    filters: values.has('behaviour.filters') ? values.get('behaviour.filters') : null,
     values,
   };
 }
 
-module.exports = { readFileMeta, isRetiredKey, KEYS, KNOWN_FEATURES, WRITTEN_FEATURES, WORD_SCOPES, GRAMMARS, FORMAT };
+module.exports = { readFileMeta, isRetiredKey, KEYS, KNOWN_FEATURES, WRITTEN_FEATURES, WORD_SCOPES, GRAMMARS, FILTER_OPERATORS, FORMAT };
