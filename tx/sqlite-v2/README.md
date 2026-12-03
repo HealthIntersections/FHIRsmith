@@ -216,8 +216,9 @@ Per property: `filter_ops` (JSON list of the operators a filter on it accepts; R
 and the relationships: `=`, `in`) and `report`, when `$lookup` and expansions report it: `never` (not
 by `$lookup`, asked for or not, nor on expansions, nor among the declared properties: a filter only
 where `filterable = 1`, hidden altogether where not), `named` (`$lookup` returns it only when the
-request names it; `*` does not), `always` (also on every expansion row), NULL (the default: `$lookup`
-reports it by default and when asked for). None of SNOMED CT, LOINC, RxNorm sets it; ICD-11 files set
+request names it or asks for `*`, not by default), `always` (also on every expansion row), NULL (the default: `$lookup`
+reports it by default and when asked for). RxNorm files set `never` on SUPPRESS and the `@` storage codes and `named` on the relationships (a file built
+before has none there; the JS reader's RxNorm adapter then applies the rule they state); ICD-11 files set
 `named` on `child`, `browserUrl` and `residual`, and `always` on `classificationCode` in MMS and ICF;
 NDC files `named` on `kind`. A filter-only property is `never` with `filterable = 1`: one value, as
 filterability is the separate `filterable` column.
@@ -252,10 +253,12 @@ write:
 | LOINC | `{"display": "en", "items": {"excludeUses": ["RELATEDNAMES2"]}}` |
 | RxNorm | `{"items": {"conceptsWith": "SUPPRESS", "language": "en"}}` |
 
-A file without the key was written before it existed: a reader uses the selection above for the
-file's system (SNOMED CT, LOINC, RxNorm; `LEGACY_NAMES` in `text-index.js`, the one table of systems
-for this), and no names for any other. The index builder keeps the key across a rebuild, and writes
-it from that table when it rebuilds such a file.
+Compatibility rule for files built before `ix.ix_word.names` existed (and only for them; every file
+the builder writes now has the key): a reader treats a file without the key as holding the selection
+above for its system (SNOMED CT, LOINC, RxNorm: `LEGACY_NAMES` in `text-index.js`, the one table of
+systems for this), and no names for any other system. Rebuilding such a file's indexes (`node
+indexes.js <file>`) writes the key from that table, so the rebuilt file states its names and the
+table is not consulted for it again. The index builder keeps the key across later rebuilds.
 
 `ix.ix_word.stemmers`: for each language of the word index, the stemmer that made its `stem` column,
 an open string: `none` (a word is its own stem), `natural:<class>` (a stemmer class of the `natural`

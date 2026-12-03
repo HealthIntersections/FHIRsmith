@@ -122,14 +122,14 @@ class SqliteV2Provider extends BaseCSServices {
 
   /**
    * Whether a lookup (or an expansion's properties) reports a catalog property (report: 'never' not
-   * at all, 'named' only when the request names it, else as the request's list says; dflt: whether
-   * an empty list reports it)
+   * at all, 'named' only when the request names it or asks for *, not by default; else as the
+   * request's list says; dflt: whether an empty list reports it)
    */
   _reports(code, props, dflt = true) {
     const d = this.store.catalog.get(code);
     const report = d ? d.report : null;
     if (report === 'never') return false;
-    if (report === 'named') return !!(props && props.some((p) => String(p).toLowerCase() === String(code).toLowerCase()));
+    if (report === 'named') return this._hasProp(props, code, false);
     return this._hasProp(props, code, dflt);
   }
   sourcePackage() { return null; }
@@ -752,18 +752,26 @@ class SqliteV2Provider extends BaseCSServices {
   _rxnormLookup(c, props, params) {
     const S = this.store;
     const st = this._stats();
+    // which properties are reported is catalog data (property.report: SUPPRESS and the `@` storage
+    // codes 'never', the relationships 'named'); a file built before the importer wrote report has
+    // none there, and gets the same answer from the rule it stood for
+    const legacy = S.catalog.has('SUPPRESS') && S.catalog.get('SUPPRESS').report == null;
+    const hidden = (code) => (legacy ? code === 'SUPPRESS' || code.includes('@') : (S.catalog.get(code) || {}).report === 'never');
     const lits = new Map();
     for (const r of S.literalsOf([c.id], true, st)) {
       const p = S.propsById.get(r.p);
-      if (p) (lits.get(p.code) || lits.set(p.code, new Set()).get(p.code)).add(String(r.v));
+      if (p && !hidden(p.code)) (lits.get(p.code) || lits.set(p.code, new Set()).get(p.code)).add(String(r.v));
     }
     const asText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-    for (const name of ['TTY', 'STY', 'SAB']) {
+    // cs-rxnorm.js's order: TTY, STY, SAB, then any other
+    const ORDER = ['TTY', 'STY', 'SAB'];
+    const pos = (n) => { const i = ORDER.indexOf(n); return i < 0 ? ORDER.length : i; };
+    for (const name of [...lits.keys()].sort((a, b) => pos(a) - pos(b) || asText(a, b))) {
       if (!this._reports(name, props, true)) continue;
-      for (const v of [...(lits.get(name) || [])].sort(asText)) this._addCodeProperty(params, 'property', name, v);
+      for (const v of [...lits.get(name)].sort(asText)) this._addCodeProperty(params, 'property', name, v);
     }
-    if (!(props && props.length > 0)) return;
-    const links = S.linksFrom([c.id], null, true, st).filter((l) => { const p = S.propsById.get(l.p); return p && !p.code.includes('@'); });
+    if (legacy && !(props && props.length > 0)) return;
+    const links = S.linksFrom([c.id], null, true, st).filter((l) => { const p = S.propsById.get(l.p); return p && !hidden(p.code); });
     const rows = this._targetDisplays(links.map((l) => l.t));
     // cs-rxnorm.js: ORDER BY RELA, REL, RXCUI1 - a REL-only name (upper case: RB, RN, ...) has a null RELA, which sorts first
     const relOnly = (n) => /^[A-Z]+$/.test(n);
@@ -772,7 +780,7 @@ class SqliteV2Provider extends BaseCSServices {
     for (const l of links) {
       const name = S.propsById.get(l.p).code;
       const t = rows.get(l.t);
-      if (!t || seen.has(name + '|' + t.code) || !this._reports(name, props, false)) continue;
+      if (!t || seen.has(name + '|' + t.code) || !this._reports(name, props, !legacy)) continue;
       seen.add(name + '|' + t.code);
       named.push({ name, code: t.code });
     }

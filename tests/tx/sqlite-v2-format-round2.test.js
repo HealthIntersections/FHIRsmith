@@ -214,6 +214,21 @@ describe('P3. word index: the names selection as data, stemmers per language, li
     expect(names(legacy)).toEqual(names(sct));
   });
 
+  test('rebuilding the indexes of a file built before ix.ix_word.names (node indexes.js) writes the key from the legacy table', () => {
+    const { spawnSync } = require('child_process');
+    const sct = fixture((b) => b.setMeta('ix.ix_word.names', { items: { active: true, designations: true }, counts: true }), { uri: 'http://snomed.info/sct' });
+    const old = withMeta(sct, { 'ix.ix_word.names': null, 'ix.ix_word.stemmers': null });
+    const before = names(old);
+    const r = spawnSync(process.execPath, [path.join(__dirname, '../../tx/importers/sqlite-v2/indexes.js'), old], { encoding: 'utf8' });
+    expect(r.status).toBe(0);
+    const db = new Database(old, { readonly: true });
+    try {
+      expect(JSON.parse(db.prepare("SELECT value FROM meta WHERE key = 'ix.ix_word.names'").pluck().get())).toEqual(ti.LEGACY_NAMES['http://snomed.info/sct']);
+      expect(db.prepare("SELECT value FROM meta WHERE key = 'ix.ix_word.stemmers'").pluck().get()).not.toBeNull();
+    } finally { db.close(); }
+    expect(names(old)).toEqual(before);
+  });
+
   test('the index builder writes the selection, the stemmer of each language, and the counts row little-endian (2 * (N + 1) bytes)', () => {
     const f = rich({ items: { active: true, designations: true }, counts: true });
     const db = new Database(f, { readonly: true });
@@ -597,10 +612,11 @@ describe('P8. property.report never / named / always; behaviour.expansionLimit',
     expect(f.engine.evaluate(new Compiler({ store: f.store, dialect: {} }).filter('kind', '=', 'product')).size).toBe(1);
   });
 
-  test('named: only when the request names it; always: by default and on every expansion', async () => {
+  test('named: only when the request names it or asks for *, not by default; always: by default and on every expansion', async () => {
     expect(await lookup([])).not.toContain('note');
-    expect(await lookup(['*'])).not.toContain('note');
+    expect(await lookup(['*'])).toContain('note');
     expect(await lookup(['note'])).toContain('note');
+    expect(await lookup(['class'])).not.toContain('note');
     expect(await lookup([])).toContain('class');
     expect(p.mandatoryExpansionProperties()).toEqual(['class']);
   });
@@ -630,5 +646,73 @@ describe('P8b. an expansion of a system with expansionLimit takes the path that 
       await f.load();
       try { expect((await f.build(op, [])).handlesSelecting()).toBe(want); } finally { f.store.close(); }
     }
+  });
+});
+
+describe('P8. RxNorm: which properties $lookup reports is catalog data (report), with the same answers as the rule it replaces', () => {
+  const { importRxNormV2 } = require('../../tx/importers/import-rxnorm-v2.module');
+  const { OperationContext } = require('../../tx/operation-context');
+  const { TestUtilities } = require('../test-utilities');
+  const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+  const conso = (cui, aui, sab, tty, str, sup = 'N') => [cui, 'ENG', '', '', '', '', '', aui, '', '', '', sab, tty, cui, str, '', sup, ''].join('|') + '|';
+  const cuiRel = (cui1, rel, cui2, rela) => [cui1, '', 'CUI', rel, cui2, '', 'CUI', rela, '', '', 'RXNORM', '', '', '', 'N', ''].join('|') + '|';
+  let op, file, legacy;
+  beforeAll(async () => {
+    op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
+    const rrf = path.join(dir, 'rrf');
+    fs.mkdirSync(rrf, { recursive: true });
+    fs.writeFileSync(path.join(rrf, 'RXNCONSO.RRF'), [conso('100', '1001', 'RXNORM', 'SCD', 'drug a 10 MG Oral Tablet'), conso('100', '1004', 'RXNORM', 'SY', 'drug a tablet'),
+      conso('200', '2001', 'RXNORM', 'IN', 'ingredient b'), conso('300', '3001', 'RXNORM', 'SBD', 'brand c 10 MG Oral Tablet')].join('\n') + '\n');
+    fs.writeFileSync(path.join(rrf, 'RXNREL.RRF'), [cuiRel('200', 'RO', '100', 'has_ingredient'), cuiRel('100', 'RB', '300', 'tradename_of'),
+      cuiRel('300', 'RN', '100', ''), cuiRel('100', 'RO', '200', 'ingredient_of'), cuiRel('100', 'RB', '200', 'ingredient_of')].join('\n') + '\n');
+    fs.writeFileSync(path.join(rrf, 'RXNSTY.RRF'), ['100|T200|||A|', '200|T121|||A|', '300|T200|||A|'].join('\n') + '\n');
+    file = path.join(dir, 'rx.db');
+    await importRxNormV2({ source: rrf, dest: file, version: '01012026', overwrite: true, log: () => {} });
+    // the same file as built before the importer wrote report
+    legacy = path.join(dir, 'rx-legacy.db');
+    fs.copyFileSync(file, legacy);
+    const w = new Database(legacy);
+    w.exec('UPDATE property SET report = NULL');
+    w.close();
+  });
+  const lookups = async (f) => {
+    const fac = new SqliteV2Factory(op.i18n, f);
+    await fac.load();
+    try {
+      const p = await fac.build(op, []);
+      const out = {};
+      for (const code of ['100', '200', '300']) {
+        for (const props of [[], ['*'], ['TTY'], ['SUPPRESS'], ['ingredient_of'], ['RB', 'tradename_of'], ['ingredient_of@RO']]) {
+          const params = [];
+          await p.extendLookup((await p.locate(code)).context, props, params);
+          out[code + ' ' + props.join(',')] = params.map((x) => x.part.map((y) => y.valueCode || y.valueString).join('='));
+        }
+      }
+      return out;
+    } finally { fac.store.close(); }
+  };
+
+  test('the importer writes never on SUPPRESS and the @ codes, named on the relationships', () => {
+    const db = new Database(file, { readonly: true });
+    try {
+      const r = Object.fromEntries(db.prepare('SELECT code, report FROM property').raw().all());
+      expect(r.SUPPRESS).toBe('never');
+      expect(r.TTY).toBeNull();
+      expect(r.has_ingredient).toBe('named');
+      expect(r.RO).toBe('named');
+      expect(Object.entries(r).filter(([c]) => c.includes('@')).every(([, v]) => v === 'never')).toBe(true);
+      expect(Object.keys(r).some((c) => c.includes('@'))).toBe(true);
+    } finally { db.close(); }
+  });
+
+  test('$lookup answers from the catalog equal the answers of the code rule on a file without report values', async () => {
+    const a = await lookups(file);
+    expect(a).toEqual(await lookups(legacy));
+    expect(a['100 ']).toEqual(['TTY=SCD', 'TTY=SY', 'STY=T200', 'SAB=RXNORM']);
+    expect(a['200 *']).toEqual(['TTY=IN', 'STY=T121', 'SAB=RXNORM', 'ingredient_of=100']);
+    expect(a['200 ']).toEqual(['TTY=IN', 'STY=T121', 'SAB=RXNORM']);
+    expect(a['100 SUPPRESS']).toEqual([]);
+    expect(a['200 ingredient_of@RO']).toEqual([]);
+    expect(a['300 RB,tradename_of']).toEqual(['tradename_of=100']);
   });
 });

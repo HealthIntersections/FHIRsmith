@@ -73,8 +73,9 @@ async function importRxNormV2(cfg) {
 
   const lit = (code, display, extra = {}) => b.property({ code, uri: `${RXNORM}/${code}`, shape: 'literal', fhirType: 'code', display, filterOps: EQ_IN, ...extra });
   // SUPPRESS is no filter name (cs-rxnorm.js filters TTY, STY, SAB): its has-property set is the
-  // RXNCONSO concepts (the live domain), and it has no property = value sets
-  const TTY = lit('TTY', 'Term Type'), SAB = lit('SAB', 'Source'), SUPPRESS = lit('SUPPRESS', 'Suppress flag', { filterable: false, filterOps: null }),
+  // RXNCONSO concepts (the live domain), and it has no property = value sets; $lookup never reports
+  // it (report 'never': cs-rxnorm.js has no such property)
+  const TTY = lit('TTY', 'Term Type'), SAB = lit('SAB', 'Source'), SUPPRESS = lit('SUPPRESS', 'Suppress flag', { filterable: false, filterOps: null, report: 'never' }),
     STY = lit('STY', 'Semantic Type (TUI)');
   const useOf = new Map();
   const use = (tty) => { let u = useOf.get(tty); if (u === undefined) useOf.set(tty, u = b.use({ system: RXNORM, code: tty || 'unknown', display: tty || null })); return u; };
@@ -159,15 +160,18 @@ async function importRxNormV2(cfg) {
   });
 
   // RXNREL: RXCUI1|RXAUI1|STYPE1|REL|RXCUI2|RXAUI2|STYPE2|RELA|RUI|SRUI|SAB|SL|DIR|RG|SUPPRESS|CVF
-  const relProp = (rel) => b.property({ code: rel, uri: `${RXNORM}/${rel}`, shape: 'link', display: rel, wildcard: false, filterOps: EQ_IN });
-  const relaProp = (rela) => b.property({ code: rela, uri: `${RXNORM}/${rela}`, shape: 'link', display: rela, wildcard: true, filterOps: EQ_IN });
+  // $lookup reports a relationship only when the request asks for properties (report 'named', as
+  // cs-rxnorm.js: by name or *, never by default)
+  const relProp = (rel) => b.property({ code: rel, uri: `${RXNORM}/${rel}`, shape: 'link', display: rel, wildcard: false, filterOps: EQ_IN, report: 'named' });
+  const relaProp = (rela) => b.property({ code: rela, uri: `${RXNORM}/${rela}`, shape: 'link', display: rela, wildcard: true, filterOps: EQ_IN, report: 'named' });
   // a REL's rows with no RELA (atom-level SY rows): their own property `@REL`, one of the REL's
   // members, so that a REL is a union whether or not its other rows carry RELAs
   const noRelaOf = new Map();
   const noRela = (rel) => {
     let p = noRelaOf.get(rel);
     if (p === undefined) {
-      p = b.property({ code: `@${rel}`, uri: `${RXNORM}/${rel}`, shape: 'link', display: `${rel} (no RELA)`, wildcard: false, filterable: false });
+      // (storage for the REL's union: never reported under its own code)
+      p = b.property({ code: `@${rel}`, uri: `${RXNORM}/${rel}`, shape: 'link', display: `${rel} (no RELA)`, wildcard: false, filterable: false, report: 'never' });
       b.propertyMember(relProp(rel), p);
       noRelaOf.set(rel, p);
     }
@@ -244,7 +248,7 @@ async function importRxNormV2(cfg) {
       let q = qualified.get(code);
       if (q === undefined) {
         // (a member of one REL's union only: no filter names it, cs-rxnorm.js knows no such name)
-        q = b.property({ code, uri: `${RXNORM}/${rela}`, shape: 'link', display: `${rela} (REL ${rel})`, wildcard: false, filterable: false });
+        q = b.property({ code, uri: `${RXNORM}/${rela}`, shape: 'link', display: `${rela} (REL ${rel})`, wildcard: false, filterable: false, report: 'never' });
         qualified.set(code, q);
       }
       b.link(relRows[k], q, relRows[k + 1]);
