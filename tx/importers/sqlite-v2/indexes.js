@@ -19,7 +19,9 @@
 //   ix_text_item     item.text, rowid = item id
 //   ix_order         the reader's system order (tx/sqlite-v2/orders.js computeOrder: rank and ids)
 //   ix_word          the reader's word index (tx/sqlite-v2/text-index.js rules over the names
-//                    tx/sqlite-v2/text-index.js eachName lists)
+//                    tx/sqlite-v2/text-index.js eachSearchName lists), with meta ix.ix_word.format,
+//                    .scope (the dialect whose names it holds) and .stemmers (each language's
+//                    stemmer, tx/library/text-match.js stemmerName); the counts row little-endian
 //   ix_key           nothing generic (SNOMED normal forms are derived-by-importer)
 
 const Database = require('better-sqlite3');
@@ -66,6 +68,8 @@ function dropIndexes(db) {
   for (const k of db.prepare("SELECT key FROM meta WHERE key LIKE 'ix.%'").pluck().all()) {
     if (!keepKeys.some((p) => k.startsWith(p))) db.prepare('DELETE FROM meta WHERE key = ?').run(k);
   }
+  // the integrity facts no longer hold: the step that finishes the file writes them again
+  db.prepare("DELETE FROM meta WHERE key = 'integrity'").run();
 }
 
 /**
@@ -95,7 +99,7 @@ function buildIndexes(db, opts = {}) {
   const { Store } = require('../../sqlite-v2/store');
   const { orderKind, computeOrder } = require('../../sqlite-v2/orders');
   const { computeTextIndexFrom, indexed, FORMAT } = require('../../sqlite-v2/text-index');
-  const { stem } = require('../../library/text-match');
+  const { stem, stemmerName } = require('../../library/text-match');
   db.exec('BEGIN');
   const kind = orderKind(dialect);
   const derived = new Set(derivedByImporter(db).filter((d) => d.table === 'ix_order').map((d) => d.name));
@@ -103,9 +107,15 @@ function buildIndexes(db, opts = {}) {
     stats.order = time('ix_order', () => writeOrder(db, computeOrder(db, kind, n, { walk: false }), derived));
   }
   if (indexed(dialect)) {
-    const store = new Store(db.name, { db, unregistered: true });
-    stats.words = time('ix_word', () => writeWords(db, computeTextIndexFrom((fn) => store.eachSearchName(dialect, fn), dialect, n), stem));
-    db.prepare("INSERT OR REPLACE INTO main.meta VALUES ('ix.ix_word.format', ?)").run(FORMAT);
+    // a file mid-build: its integrity facts are written when it is finished
+    const store = new Store(db.name, { db, unregistered: true, unfinished: true });
+    const byLang = computeTextIndexFrom((fn) => store.eachSearchName(dialect, fn), dialect, n);
+    stats.words = time('ix_word', () => writeWords(db, byLang, stem));
+    const setMeta = db.prepare('INSERT OR REPLACE INTO main.meta VALUES (?, ?)');
+    setMeta.run('ix.ix_word.format', FORMAT);
+    // which names it holds (the dialect's), and the stemmer that made each language's stems
+    setMeta.run('ix.ix_word.scope', dialect);
+    setMeta.run('ix.ix_word.stemmers', JSON.stringify(Object.fromEntries([...byLang.keys()].sort().map((l) => [l, stemmerName(l)]))));
   }
   // the 'active' order from a walk an importer kept (derived-by-importer); importers that write
   // the walk after this call it again
@@ -290,8 +300,9 @@ function toLE(a) {
   return buf;
 }
 
-/** computeTextIndex's Map(lang -> {words, counts}) -> ix_word rows; the counts in the row with word '' */
+/** computeTextIndex's Map(lang -> {words, counts}) -> ix_word rows; the counts (little-endian) in the row with word '' */
 function writeWords(db, byLang, stem) {
+  const { countsToLE } = require('../../sqlite-v2/text-index');
   const ins = db.prepare('INSERT INTO ix_word VALUES (?, ?, ?, ?)');
   let words = 0;
   for (const [lang, x] of byLang) {
@@ -300,7 +311,7 @@ function writeWords(db, byLang, stem) {
       ins.run(lang, w, stem(w, lang), new sets.RoaringBitmap32(ids).serialize('portable'));
       words++;
     }
-    if (x.counts) ins.run(lang, '', '', Buffer.from(x.counts.buffer, x.counts.byteOffset, x.counts.byteLength));
+    if (x.counts) ins.run(lang, '', '', countsToLE(x.counts));
   }
   return words;
 }
@@ -313,7 +324,9 @@ function intPairs(stmt) {
 
 module.exports = { buildIndexes, dropIndexes, ixTables, derivedByImporter, writeOrderArray, writeActiveOrder, KIND, VK };
 
-// node indexes.js <file> [--drop-only]: rebuild (or only drop) the ix_* tables of a built file
+// node indexes.js <file> [--drop-only]: rebuild (or only drop) the ix_* tables of a built file. After
+// a rebuild a file with meta requires is finished again (contracts, meta integrity: builder.js
+// finishFile); a file without (written before requires existed) is left without integrity facts.
 if (require.main === module) {
   const [file, flag] = process.argv.slice(2);
   const db = new Database(file);
@@ -322,7 +335,9 @@ if (require.main === module) {
   const t0 = Date.now();
   if (flag === '--drop-only') { dropIndexes(db); db.exec('VACUUM'); console.log('dropped'); } else {
     const s = buildIndexes(db, { time: (name, fn) => { const t = Date.now(); const r = fn(); console.error(`${name}: ${((Date.now() - t) / 1000).toFixed(1)} s`); return r; } });
-    require('./builder').analyze(db);
+    const { analyze, finishFile } = require('./builder');
+    analyze(db);
+    if (db.prepare("SELECT 1 FROM main.meta WHERE key = 'requires'").get()) finishFile(db, file);
     console.log(JSON.stringify({ seconds: (Date.now() - t0) / 1000, ...s }));
   }
   db.close();

@@ -11,15 +11,19 @@
 //     identifier rows ix_by_subject holds);
 //   - release facts from code_system and meta (default language, compositional, display contexts,
 //     module dependencies, languages).
-// How a server presents the system (where both servers that read these files would do the same)
-// is in the file too: meta behaviour.* keys (BEHAVIOUR below; an unknown key or value is an error
-// at open) and the catalog columns filter_ops and report.
+// meta is a closed list of keys (meta.js: an unknown key, malformed value or unknown required feature
+// is an error at open); a file with `requires` is checked against its integrity facts at open
+// (integrity.js). The code grammar is a fact of the file (behaviour.grammar); how the server presents
+// the system (order, names, version algorithm) is its rule for the system (dialects.js). The catalog
+// columns filter_ops and report say which filters a property takes and when $lookup reports it.
 //
 // The stored sets (ix_set) are read in batches through loadSets, with the evaluation's working
 // set and counters; text search is text-index.js over the file's word index.
 
 const Database = require('better-sqlite3');
 const { RoaringBitmap32 } = require('roaring');
+const { readFileMeta } = require('./meta');
+const { checkIntegrity } = require('./integrity');
 
 const FORMAT = 'tx-terminology/1';
 const USER_VERSION = 1;
@@ -60,8 +64,9 @@ function holdReadLock(db) {
 }
 
 /**
- * A source id or identifier value as the file stores it: a canonical decimal integer as an INTEGER
- * (bound as BigInt: better-sqlite3 binds a JS number as REAL), anything else as text
+ * A source id (item.external_id), or an identifier value of a file that does not require
+ * identifier-text, as the file stores it: a canonical decimal integer as an INTEGER (bound as
+ * BigInt: better-sqlite3 binds a JS number as REAL), anything else as text
  */
 function idValue(v) {
   const s = String(v);
@@ -74,80 +79,22 @@ function setKey(kind, pid, value, vk = 0) {
 }
 
 
-/**
- * The behaviour settings a file may carry (meta 'behaviour.<key>', JSON values): key -> {values
- * (allowed values, or a check), default}. An importer writes those that differ from the default.
- *   grammar                  the code grammar the server applies: 'snomed' (SNOMED CT expressions
- *                            and ECL), 'icd11'; null: codes are plain codes
- *   lookupName               the name $lookup reports: the code system's 'name' or its 'title'
- *   description              the description a provider reports: 'name' or 'title'
- *   versionAlgorithm         CodeSystem.versionAlgorithm the provider reports ('natural', 'date', ...)
- *   expansionOrder           the order of an expansion: 'ids' (concept ids), 'stored' (ix_order
- *                            rank, walk for the whole system), 'stored-self-first' (as 'stored', and
- *                            an is-a / << filter lists its concept first)
- *   designationUses          'keep': a designation reports its use; 'drop': none does
- *   distinctDesignationTexts true: a concept's designations are its items' distinct texts (RxNorm:
- *                            cs-rxnorm.js lists each STR once; the file keeps every atom)
- *   lookupSkipsMixedLinks    true: the links of a property that also has literals (shape 'both')
- *                            are left out where no property is named ($lookup, main's ECL over the
- *                            store). SNOMED CT: cs-snomed.js keeps one value kind per attribute and
- *                            never reads them; a filter or ECL refinement naming the attribute does
- *   aliasProperty, aliasExtension  identifier aliases (resolves 1) echoed as a $validate-code output
- *                            parameter / checked in a Coding extension (ICD-11 files): the code or URL
- *                            that names them; read by no system this server serves from a file yet
- *   preferredForLanguage     true: a designation whose item has preferred = 1 and no use is reported
- *                            with the use preferredForLanguage in its own language (ICD-11, NDC files)
- *   aliasLiterals            property code -> value: the literal values a concept reports when read
- *                            through an identifier code (resolves 1 or 2) instead of its own values of
- *                            those properties; '{code}' is the concept's code (NDC files)
- *   filters                  null, or the only filters the system understands, as FHIR
- *                            CodeSystem.filter: [{code, operator: [...], values?: [...]}]; code is a
- *                            catalog property or 'inactive' (concept status) (NDC files)
- * The last three are read by no system this server serves from a file yet; they are checked so a file
- * means the same to every reader.
- */
-const BEHAVIOUR = {
-  grammar: { values: [null, 'snomed', 'icd11'], default: null },
-  lookupName: { values: ['name', 'title'], default: 'name' },
-  description: { values: ['name', 'title'], default: 'title' },
-  versionAlgorithm: { check: (v) => v === null || typeof v === 'string', default: null },
-  expansionOrder: { values: ['ids', 'stored', 'stored-self-first'], default: 'ids' },
-  designationUses: { values: ['keep', 'drop'], default: 'keep' },
-  distinctDesignationTexts: { values: [false, true], default: false },
-  lookupSkipsMixedLinks: { values: [false, true], default: false },
-  aliasProperty: { check: (v) => v === null || typeof v === 'string', default: null },
-  aliasExtension: { check: (v) => v === null || typeof v === 'string', default: null },
-  preferredForLanguage: { values: [false, true], default: false },
-  aliasLiterals: { check: (v) => isPlainObject(v) && Object.values(v).every((x) => typeof x === 'string'), default: {} },
-  filters: { check: (v) => v === null || (Array.isArray(v) && v.every(isFilterSpec)), default: null },
-};
-function isPlainObject(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
-const isStrings = (a) => Array.isArray(a) && a.every((x) => typeof x === 'string');
-/** one entry of behaviour.filters: {code, operator: [FHIR filter operators], values?: [strings]} */
-function isFilterSpec(f) {
-  if (!isPlainObject(f) || typeof f.code !== 'string' || !isStrings(f.operator) || !f.operator.length) return false;
-  if (!f.operator.every((o) => FILTER_OPS.has(o))) return false;
-  if (f.values !== undefined && !isStrings(f.values)) return false;
-  return Object.keys(f).every((k) => k === 'code' || k === 'operator' || k === 'values');
-}
+/** the code grammars this server implements (behaviour.grammar; meta.js lists those a file may state) */
+const IMPLEMENTED_GRAMMARS = [null, 'snomed'];
+
 const FILTER_OPS = new Set(['=', 'is-a', 'descendent-of', 'is-not-a', 'regex', 'in', 'not-in', 'generalizes', 'child-of', 'descendent-leaf', 'exists']);
 const REPORT = new Set([null, 'named', 'always']);
 
-/** meta behaviour.* -> settings object (every key, defaults filled); throws on an unknown key or value */
-function readBehaviour(meta, file) {
-  const out = {};
-  for (const [k, d] of Object.entries(BEHAVIOUR)) out[k] = d.default;
-  for (const [key, raw] of meta) {
-    if (!key.startsWith('behaviour.')) continue;
-    const k = key.substring('behaviour.'.length);
-    const d = BEHAVIOUR[k];
-    if (!d) throw new Error(`${file}: unknown behaviour setting ${key} (this server knows ${Object.keys(BEHAVIOUR).join(', ')})`);
-    let v;
-    try { v = JSON.parse(raw); } catch (e) { throw new Error(`${file}: ${key} is not JSON: ${raw}`); }
-    if (d.values ? !d.values.includes(v) : !d.check(v)) throw new Error(`${file}: ${key} = ${raw} is not a value this server knows`);
-    out[k] = v;
+/**
+ * A file's meta, checked (meta.js readFileMeta), and its grammar one this server implements.
+ * opts.finished false: a file still being built (the index builder reads it through a store).
+ */
+function checkMeta(meta, file, opts = {}) {
+  const m = readFileMeta(meta, file, opts);
+  if (!IMPLEMENTED_GRAMMARS.includes(m.grammar)) {
+    throw new Error(`${file}: its codes have the grammar ${m.grammar} (behaviour.grammar), which this server does not implement`);
   }
-  return Object.freeze(out);
+  return m;
 }
 
 const NODE_SHAPES = new Set(['link', 'union']);
@@ -183,7 +130,9 @@ class Store {
   /**
    * @param {string} file path, or ':memory:' style handle for a layer
    * @param {object} [opts] { db: an already open better-sqlite3 handle, stmts: a statement map
-   *   shared by stores of one file, unregistered }
+   *   shared by stores of one file, unregistered, unfinished: a file still being built (the index
+   *   builder's and an importer's own reads): the checks of a finished file (its integrity facts,
+   *   the keys its last step writes) are skipped }
    */
 
   constructor(file, opts = {}) {
@@ -201,7 +150,7 @@ class Store {
     this.uid = ++ownerSeq;
     try {
       checkFormat(this.db, file);
-      this._loadMeta();
+      this._loadMeta(!opts.unfinished);
     } catch (e) {
       if (!opts.db) this.db.close();
       throw e;
@@ -365,27 +314,37 @@ class Store {
 
   // ---- metadata and catalog -----------------------------------------------------------------
 
-  _loadMeta() {
+  _loadMeta(finished = true) {
     const db = this.db;
     const cs = db.prepare('SELECT * FROM main.code_system WHERE served = 1').get();
     if (!cs) throw new Error(`${this.file}: no served code_system row (not a terminology file?)`);
-    this.meta = new Map(db.prepare("SELECT key, value FROM main.meta WHERE key NOT LIKE 'provenance.%'").raw().all());
+    this.meta = new Map(db.prepare("SELECT key, value FROM main.meta WHERE substr(key, 1, 11) <> 'provenance.'").raw().all());
+    const m = checkMeta(this.meta, this.file, { finished });
+    // a file written before meta requires existed (meta.js decides what that allows)
+    this.preRequires = m.preRequires;
+    this.requires = m.requires;
+    // identifier values are all text: probes bind text (else an integer value is bound as INTEGER)
+    this.identifierText = !!(m.requires && m.requires.includes('identifier-text'));
+    if (finished && m.integrity) {
+      checkIntegrity(db, db.memory ? null : db.name, m.integrity, { n: cs.concept_count, a: cs.active_count });
+    }
     this.format = this.meta.get('format');
     this.csId = cs.cs_id;
     this.cs = { id: cs.cs_id, uri: cs.uri, version: cs.version, name: cs.name, title: cs.title, description: cs.description,
-      release_date: cs.release_date, content: cs.content, edition: this.meta.get('edition') ?? null,
-      concept_count: cs.concept_count, active_count: cs.active_count, case_sensitive: cs.case_sensitive, hierarchy_meaning: cs.hierarchy_meaning };
+      content: cs.content, edition: this.meta.get('edition') ?? null, concept_count: cs.concept_count, active_count: cs.active_count };
     this.system = cs.uri;
     this.version = cs.version;
     this.conceptCount = cs.concept_count;
     this.activeCount = cs.active_count;
     this.lo = 1;
     this.hi = cs.concept_count;
-    this.behaviour = readBehaviour(this.meta, this.file);
+    // the grammar of the system's codes: 'snomed' (SNOMED CT expressions and ECL) or null (plain codes)
+    this.grammar = m.grammar;
+    // how this server presents the system (dialects.js)
+    this.presentation = require('./dialects').dialectFor(cs.uri);
     // a compositional system's expansions are never closed (post-coordinated expressions are codes)
     this.notClosed = cs.compositional === 1;
     this.defaultLanguage = cs.default_language || null;
-    this.caseSensitive = cs.case_sensitive !== 0;
     const metaJson = (k, d) => (this.meta.has(k) ? JSON.parse(this.meta.get(k)) : d);
     const dc = metaJson('displayContexts', null);
     this.displayRefsets = dc && dc.relations ? dc.relations.map(String) : null;
@@ -414,7 +373,7 @@ class Store {
         // the value kind: node-valued (link, union) or literal; a 'both' property is read as literal
         // unless a filter value names a node (compile.js)
         kind: NODE_SHAPES.has(r.shape) ? 'concept' : r.shape === 'record' || r.shape === 'identifier' ? r.shape : 'literal',
-        subjectKind: r.subject_kind, targetKind: r.target_kind, n: r.n_rows, conceptId: r.concept_id,
+        subjectKind: r.subject_kind, conceptId: r.concept_id,
         isHierarchy: !!r.subsumption, closureFrom: r.closure_from, filterable: !!r.filterable, refinable: !!r.refinable,
         wildcard: !!r.wildcard, byTarget: !!r.by_target, bySubject: !!r.by_subject, ordered: !!r.ordered, role: r.role,
         attribute: !!r.refinable, // (the SNOMED CT adapters' "attribute": a row ECL refines by)
@@ -449,8 +408,10 @@ class Store {
     this.hierarchy = [...this.catalog.values()].find((d) => d.isHierarchy) || null;
     this.closure = this.hierarchy && this.hierarchy.closureFrom != null ? this.hierarchy.closureFrom : null;
     // link properties linksFrom reads when none is named: not a closure source (its pairs are the
-    // descendants sets), and not a 'both' one where the file says so (behaviour.lookupSkipsMixedLinks)
-    const skipBoth = this.behaviour.lookupSkipsMixedLinks;
+    // descendants sets), and in SNOMED CT (grammar 'snomed') not a 'both' attribute: cs-snomed.js keeps
+    // one value kind per attribute and never reads them ($lookup, main's ECL over the store); a filter
+    // or ECL refinement naming the attribute does
+    const skipBoth = this.grammar === 'snomed';
     this.hiddenLinks = [...this.catalog.values()].filter((d) => (skipBoth && d.shape === 'both') || closureSources.has(d.id)).map((d) => d.id);
     // the reference sets: record relations by their concept; the language ones rank displays
     this.relations = new Map();
@@ -493,6 +454,18 @@ class Store {
 
   /** the languages of the served system's items (meta, a release fact) */
   languages() { return JSON.parse(this.meta.get('languages') || '[]'); }
+
+  /**
+   * the order of an expansion: 'ids', 'stored' or 'stored-self-first' (the rule for the system,
+   * dialects.js expansionOrder)
+   */
+  get expansionOrder() { return this.presentation.expansionOrder(this); }
+
+  /** whether the file stores a system order (ix_order rank) */
+  hasStoredOrder() { return !!this.db.prepare("SELECT 1 FROM main.ix_order WHERE name = 'rank' LIMIT 1").get(); }
+
+  /** an identifier value to probe with, typed as the file stores it */
+  _idProbe(v) { return this.identifierText ? String(v) : idValue(v); }
 
   /** the built-in answer order (ix_order rank / ids / walk), read array by array */
   systemOrder(kind) { return require('./orders').storedOrder(this, kind); }
@@ -652,7 +625,7 @@ class Store {
   identifierAsCode(value, stats) {
     const q = this.stmt(`SELECT ${this._rowCols}, i.resolves FROM main.identifier i JOIN main.concept c ON c.id = i.subject_id AND c.cs_id = ${this.csId}
       WHERE i.value = ? AND i.resolves > 0 ORDER BY i.resolves, i.property_id, i.subject_id LIMIT 1`);
-    const r = q.get(idValue(value)) || null;
+    const r = q.get(this._idProbe(value)) || null;
     if (stats) count(stats, this, q, r ? 1 : 0);
     return r;
   }
@@ -755,7 +728,7 @@ class Store {
     const q = this.stmt(`SELECT id, concept_id, language, use_id, text, active, preferred, rank${opts.withExternalId ? ', CAST(external_id AS TEXT)' : ''} FROM main.item
       WHERE concept_id ${one ? '= +?' : 'IN (SELECT value FROM json_each(?))'} AND cs_id = ${this.csId} AND (kind = 0 OR use_id IS NOT NULL) ${useCond} ORDER BY id`).raw(true);
     const rows = q.all(one ? ids[0] : json(ids));
-    const distinct = this.behaviour.distinctDesignationTexts;
+    const distinct = this.presentation.distinctDesignationTexts;
     let l = null, lid = null, seen = null;
     for (const r of rows) {
       if (r[1] !== lid) {
@@ -1028,8 +1001,9 @@ class Store {
   /** the concepts of identifier rows of a property (a union: of its members) with any of the values, sorted */
   subjectsOfIdentifiers(def, values, stats) {
     const pids = def.members ? def.members.map((m) => m.id) : [def.id];
-    // values as stored: a canonical integer is an INTEGER (json_each gives it as one), text otherwise
-    const vals = values.map((v) => (idValue(v) === String(v) ? String(v) : Number(v)));
+    // values as stored: text in a file that requires identifier-text; else a canonical integer is an
+    // INTEGER (json_each gives it as one), text otherwise
+    const vals = values.map((v) => (this.identifierText || idValue(v) === String(v) ? String(v) : Number(v)));
     const q = this.stmt(`SELECT DISTINCT subject_id FROM main.identifier WHERE property_id IN (SELECT value FROM json_each(?))
       AND value IN (SELECT value FROM json_each(?)) ORDER BY 1`).pluck();
     const r = q.all(JSON.stringify(pids), JSON.stringify(vals));
@@ -1046,7 +1020,7 @@ class Store {
   codesByAlternateId(schemeId, value) {
     const d = this.schemes.get(schemeId);
     if (!d) return [];
-    return this.stmt('SELECT c.code FROM main.identifier i JOIN main.concept c ON c.id = i.subject_id WHERE i.property_id = ? AND i.value = ?').pluck().all(d.id, idValue(value));
+    return this.stmt('SELECT c.code FROM main.identifier i JOIN main.concept c ON c.id = i.subject_id WHERE i.property_id = ? AND i.value = ?').pluck().all(d.id, this._idProbe(value));
   }
 
   conceptsWithScheme(schemeId) {
@@ -1092,12 +1066,42 @@ class Store {
 
   // ---- text -------------------------------------------------------------------------------
 
-  textIndex() {
-    if (this._textIndex === undefined) {
-      const words = require('./text-index').FORMAT;
-      this._textIndex = this.meta.get('ix.ix_word.format') === words ? new (require('./text-index').WordIndex)(this) : null;
+  /**
+   * The stored word index (text-index.js WordIndex) for the names the dialect's text search reads,
+   * or null (the search builds one in memory)
+   */
+  textIndex(dialect) {
+    if (!this._textIndex) this._textIndex = new Map();
+    if (!this._textIndex.has(dialect)) {
+      const w = this.wordIndexState(dialect);
+      this._textIndex.set(dialect, w.used ? w.index : null);
     }
-    return this._textIndex;
+    return this._textIndex.get(dialect);
+  }
+
+  /**
+   * Whether the stored word index serves the dialect's text search: {used, reason, index}. It does
+   * when it is made by this server's rules (meta ix.ix_word.format text-match/1) and, in a file with
+   * requires, holds the names this server's search reads (ix.ix_word.scope) stemmed by this server's
+   * stemmer for each of its languages (ix.ix_word.stemmers); otherwise a stored stem may not equal
+   * the query's stem, and a match would be missed
+   */
+  wordIndexState(dialect) {
+    const ti = require('./text-index');
+    const format = this.meta.get('ix.ix_word.format');
+    if (format !== ti.FORMAT) return { used: false, reason: format == null ? 'no word index' : `ix.ix_word.format ${format}` };
+    const index = new ti.WordIndex(this);
+    if (this.preRequires) return { used: true, index };
+    const scope = this.meta.get('ix.ix_word.scope');
+    if (scope !== dialect) return { used: false, reason: `ix.ix_word.scope ${scope}, this server's search reads ${dialect}` };
+    const stemmers = JSON.parse(this.meta.get('ix.ix_word.stemmers'));
+    const { stemmerName } = require('../library/text-match');
+    for (const lang of new Set([...Object.keys(stemmers), ...index.langs])) {
+      if (stemmers[lang] !== stemmerName(lang)) {
+        return { used: false, reason: `language ${lang}: stemmer ${stemmers[lang] ?? '(none recorded)'}, this server's is ${stemmerName(lang)}` };
+      }
+    }
+    return { used: true, index };
   }
 
   /**
@@ -1131,4 +1135,4 @@ function openStore(file, opts = {}) {
   return new Store(file, opts);
 }
 
-module.exports = { Store, openStore, checkFormat, readBehaviour, BEHAVIOUR, FORMAT, KIND, EMPTY, VK, setKey, registry, count, holdReadLock, primaryLang };
+module.exports = { Store, openStore, checkFormat, checkMeta, IMPLEMENTED_GRAMMARS, FORMAT, KIND, EMPTY, VK, setKey, registry, count, holdReadLock, primaryLang };

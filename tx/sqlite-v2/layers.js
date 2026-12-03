@@ -117,9 +117,9 @@ function fillLayer(db, base, json) {
     // the catalog: literal properties of concepts
     const counts = new Map();
     for (const [pid] of pending) counts.set(pid, (counts.get(pid) || 0) + 1);
-    const insProp = db.prepare(`INSERT INTO property (id, cs_id, code, uri, shape, fhir_type, subject_kind, n_rows)
-      VALUES (?, 1, ?, ?, 'literal', ?, ?, ?)`);
-    for (const [pid, t] of types) insProp.run(pid, t.code, t.uri, t.type, counts.get(pid) ? 'concept' : null, counts.get(pid) || 0);
+    const insProp = db.prepare(`INSERT INTO property (id, cs_id, code, uri, shape, fhir_type, subject_kind)
+      VALUES (?, 1, ?, ?, 'literal', ?, ?)`);
+    for (const [pid, t] of types) insProp.run(pid, t.code, t.uri, t.type, counts.get(pid) ? 'concept' : null);
     // sets: all / active are the BASE ranges, so layer-side complements mean the same thing
     const insSet = db.prepare('INSERT INTO ix_set (kind, property_id, value_kind, value, card, data) VALUES (?, ?, ?, ?, ?, ?)');
     const put = (kind, pid, vk, value, bm) => { if (bm.size) insSet.run(kind, pid, vk, value, bm.size, serialize(bm)); };

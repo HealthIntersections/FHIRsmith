@@ -207,7 +207,7 @@ async function importSnomedV2FromCache(cfg) {
   const name = (editionName(edition) ? `SNOMED CT ${editionName(edition)}` : `SNOMED CT edition ${edition}`);
   const sink = new SnomedSink({
     dest: cfg.dest, overwrite: cfg.overwrite, log, importer: 'sct-v2-from-cache', edition,
-    codeSystem: { uri: SCT, version: d.versionUri, name, title: name, releaseDate: isoDate(version),
+    codeSystem: { uri: SCT, version: d.versionUri, name, title: name,
       description: `SNOMED CT edition ${edition} version ${version}, from FHIRsmith cache v${d.cacheVersion} (${path.basename(cfg.source)})`,
       // the cache's default-language slot (cacheDefaultLanguage; en-US for English)
       defaultLanguage: defByte !== 1 && LANGUAGE[defByte] ? LANGUAGE[defByte] : 'en-US' },

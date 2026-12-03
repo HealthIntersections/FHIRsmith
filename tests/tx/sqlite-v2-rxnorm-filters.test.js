@@ -215,11 +215,11 @@ describe('sqlite-v2 RxNorm filters, as main', () => {
     try {
       expect(db.prepare("SELECT count(*) FROM property WHERE code LIKE 'AUI:%'").pluck().get()).toBe(0);
       expect(db.prepare('SELECT count(*) FROM identifier').pluck().get()).toBe(0);
-      const rows = Object.fromEntries(db.prepare('SELECT code, shape, wildcard, n_rows FROM property').raw().all().map(([c, ...r]) => [c, r]));
+      const rows = Object.fromEntries(db.prepare('SELECT code, shape, wildcard, subject_kind FROM property').raw().all().map(([c, ...r]) => [c, r]));
       for (const rela of ['has_ingredient', 'has_active_ingredient', 'tradename_of']) expect(rows[rela]).toBeDefined();
       for (const rel of ['RO', 'RB', 'SY']) expect(rows[rel]).toBeDefined();
       // has_active_ingredient: only other sources' atom-level rows have it, so it selects nothing
-      expect(rows.has_active_ingredient).toEqual(['link', 1, 0]);
+      expect(rows.has_active_ingredient).toEqual(['link', 1, null]);
     } finally { db.close(); }
   });
 });

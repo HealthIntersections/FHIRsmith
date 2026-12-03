@@ -174,13 +174,7 @@ function loincCatalog(b) {
 /** the code system row of a LOINC file */
 function loincCodeSystem(b, version, description) {
   b.codeSystem({ uri: LOINC, version, name: 'LOINC', title: 'Logical Observation Identifier Names and Codes (LOINC)',
-    description, caseSensitive: true, hierarchyMeaning: 'is-a', defaultLanguage: 'en-US' });
-  // as cs-loinc.js presents it: the stored order (main's key order and walk), $lookup's name the
-  // title, the description the name, versions compared naturally
-  b.setBehaviour('expansionOrder', 'stored');
-  b.setBehaviour('lookupName', 'title');
-  b.setBehaviour('description', 'name');
-  b.setBehaviour('versionAlgorithm', 'natural');
+    description, defaultLanguage: 'en-US' });
 }
 
 /** @param {object} cfg { source, dest, version, overwrite, log, hierarchyArrays: 'auto' | 'always' | 'never' } */

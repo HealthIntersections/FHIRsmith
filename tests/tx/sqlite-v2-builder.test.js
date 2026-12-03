@@ -127,11 +127,11 @@ describe('sqlite-v2 terminology file builder', () => {
     expect(order).toEqual(['R', 'Y', 'root', 'B', 'D', 'F', 'C', 'E', 'G', 'S1', 'Z', 'H', 'Q', 'X']);
   });
 
-  test('the catalog\'s computed fields: rows, subject and target kinds, by_target for the hierarchy', () => {
-    const row = (code) => db.prepare('SELECT shape, subject_kind, target_kind, n_rows, by_target, filterable FROM property WHERE code = ?').get(code);
-    expect(row('isa')).toEqual({ shape: 'link', subject_kind: 'concept', target_kind: 'concept', n_rows: 12, by_target: 1, filterable: 1 });
-    expect(row('colour')).toEqual({ shape: 'literal', subject_kind: 'concept', target_kind: null, n_rows: 4, by_target: 0, filterable: 1 });
-    expect(row('S1')).toEqual({ shape: 'record', subject_kind: 'concept', target_kind: null, n_rows: 3, by_target: 0, filterable: 1 });
+  test('the catalog\'s computed fields: subject kind, by_target for the hierarchy', () => {
+    const row = (code) => db.prepare('SELECT shape, subject_kind, by_target, filterable FROM property WHERE code = ?').get(code);
+    expect(row('isa')).toEqual({ shape: 'link', subject_kind: 'concept', by_target: 1, filterable: 1 });
+    expect(row('colour')).toEqual({ shape: 'literal', subject_kind: 'concept', by_target: 0, filterable: 1 });
+    expect(row('S1')).toEqual({ shape: 'record', subject_kind: 'concept', by_target: 0, filterable: 1 });
   });
 
   test('descendant sets equal the closure recomputed with a recursive CTE', () => {
@@ -197,12 +197,14 @@ describe('sqlite-v2 terminology file builder', () => {
     expect(db.prepare("SELECT rowid FROM ix_text_item WHERE ix_text_item MATCH 'eff'").pluck().all()).toEqual([15]);
   });
 
-  test('meta: the format, the languages, provenance; PRAGMA user_version 1; a unique code index', () => {
+  test('meta: the format, requires, integrity, the languages, provenance; PRAGMA user_version 1; a unique code index', () => {
     const m = Object.fromEntries(db.prepare('SELECT key, value FROM meta').raw().all());
     expect(m.format).toBe(FORMAT);
     expect(FORMAT).toBe('tx-terminology/1');
     expect(JSON.parse(m.languages)).toEqual(['en']);
     expect(m['provenance.importer']).toBe('test');
+    expect(JSON.parse(m.requires)).toEqual(['identifier-text']);
+    expect(Object.keys(JSON.parse(m.integrity))).toEqual(['items', 'schema', 'catalog']);
     expect(db.pragma('user_version', { simple: true })).toBe(1);
     expect(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'concept_code'").pluck().get()).toMatch(/^CREATE UNIQUE INDEX/);
   });
@@ -352,44 +354,16 @@ describe('sqlite-v2 identifiers accepted as codes; definitions; the format check
     expect(() => openStore(older)).toThrow(/format tx-terminology\/0\.3; this server reads tx-terminology\/1: re-import/);
   });
 
-  test('behaviour settings: defaults, the ones a file sets, and an unknown key or value refused at open', () => {
+  test('behaviour: the grammar only; a builder refuses any other behaviour key (meta check)', () => {
     const S = openStore(file, { unregistered: true });
     try {
-      expect(S.behaviour).toMatchObject({ grammar: null, expansionOrder: 'ids', lookupName: 'name', distinctDesignationTexts: false });
+      expect(S.grammar).toBeNull();
+      expect(S.expansionOrder).toBe('ids'); // a generic system without a stored order
     } finally { S.close(); }
-    const bad = (key, value, msg) => {
-      const f = path.join(dir, 'behaviour.db');
-      fs.copyFileSync(file, f);
-      const w = new Database(f);
-      w.prepare('INSERT INTO meta VALUES (?, ?)').run(key, value);
-      w.close();
-      expect(() => openStore(f)).toThrow(msg);
-    };
-    bad('behaviour.colour', '"red"', /unknown behaviour setting behaviour.colour/);
-    bad('behaviour.designationUses', '"sometimes"', /behaviour.designationUses = "sometimes" is not a value this server knows/);
-    bad('behaviour.grammar', 'snomed', /is not JSON/);
-    bad('behaviour.preferredForLanguage', '"yes"', /behaviour.preferredForLanguage = "yes" is not a value/);
-    bad('behaviour.aliasLiterals', '{"code-type": 11}', /behaviour.aliasLiterals = .* is not a value/);
-    bad('behaviour.filters', '[{"code": "kind", "operator": ["like"]}]', /behaviour.filters = .* is not a value/);
-    bad('behaviour.filters', '[{"code": "kind", "operator": ["="], "values": "product"}]', /behaviour.filters = .* is not a value/);
-    const good = path.join(dir, 'behaviour-ok.db');
-    fs.copyFileSync(file, good);
-    const w = new Database(good);
-    w.prepare('INSERT INTO meta VALUES (?, ?)').run('behaviour.preferredForLanguage', 'true');
-    w.prepare('INSERT INTO meta VALUES (?, ?)').run('behaviour.aliasLiterals', '{"code-type": "11-digit", "synonym": "{code}"}');
-    w.prepare('INSERT INTO meta VALUES (?, ?)').run('behaviour.filters',
-      '[{"code": "inactive", "operator": ["="], "values": ["true", "false"]}, {"code": "category", "operator": ["=", "in"]}]');
-    w.close();
-    const G = openStore(good, { unregistered: true });
-    try {
-      expect(G.behaviour.preferredForLanguage).toBe(true);
-      expect(G.behaviour.aliasLiterals).toEqual({ 'code-type': '11-digit', synonym: '{code}' });
-      expect(G.behaviour.filters.map((f) => f.code)).toEqual(['inactive', 'category']);
-    } finally { G.close(); }
     const b = new TerminologyBuilder(path.join(dir, 'never.db'), { overwrite: true, importer: 'test' });
     b.codeSystem({ uri: 'http://example.org/x', version: '1' });
     b.concept('a');
-    b.setBehaviour('lookupName', 'nickname');
-    expect(() => b.finish()).toThrow(/behaviour.lookupName = "nickname" is not a value/);
+    b.setBehaviour('lookupName', 'title');
+    expect(() => b.finish()).toThrow(/unknown meta key behaviour.lookupName \(a retired key/);
   });
 });

@@ -15,7 +15,8 @@ async function loadSqliteV2Factory(i18n, file, opts = {}) {
   let grammar;
   try {
     checkFormat(db, file);
-    grammar = JSON.parse(db.prepare("SELECT value FROM main.meta WHERE key = 'behaviour.grammar'").pluck().get() || 'null');
+    // the store checks the value at load (meta.js); here only 'snomed' picks the factory
+    grammar = db.prepare("SELECT value FROM main.meta WHERE key = 'behaviour.grammar'").pluck().get() === '"snomed"' ? 'snomed' : null;
   } finally {
     db.close();
   }

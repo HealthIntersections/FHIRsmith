@@ -26,7 +26,7 @@ async function importSnomedV2(cfg) {
   const displayRefsets = [];
   const sink = new SnomedSink({
     dest: cfg.dest, overwrite: cfg.overwrite, log, importer: 'sct-v2', edition: cfg.edition,
-    codeSystem: { uri: SCT, version: versionUri, name, title: name, releaseDate: isoDate(cfg.version),
+    codeSystem: { uri: SCT, version: versionUri, name, title: name,
       description: `SNOMED CT RF2 Snapshot, module ${cfg.edition}, version ${cfg.version}`, defaultLanguage: 'en-US' },
     displayRefsets, preferredRefset: US_ENGLISH, normalForms: cfg.normalForms,
   });

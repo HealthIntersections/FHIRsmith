@@ -113,7 +113,7 @@ class SqliteV2Provider extends BaseCSServices {
   isNotClosed() { return !!this.store.notClosed; }
   contentMode() { return this.store.cs.content || 'complete'; }
   versionAlgorithm() { return this.f.versionAlgorithm(); }
-  isCaseSensitive() { return this.store.caseSensitive; }
+  isCaseSensitive() { return true; } // codes are matched exactly (binary)
   sourcePackage() { return null; }
 
   /**
@@ -481,8 +481,8 @@ class SqliteV2Provider extends BaseCSServices {
       }
     } else if (this.dialect.name === 'rxnorm') {
       // upstream: the display is the first non-SY atom; every other atom is a designation (with no
-      // use where the file says so: behaviour.designationUses)
-      const use = (d) => (this.store.behaviour.designationUses === 'drop' || !d.use ? null : { system: d.use.system, code: d.use.code, display: d.use.display });
+      // use where the system's rule says so: dialects.js designationUses)
+      const use = (d) => (this.dialect.designationUses === 'drop' || !d.use ? null : { system: d.use.system, code: d.use.code, display: d.use.display });
       displays.addDesignation(true, 'active', 'en-US', null, c.row.display || '');
       let skipped = false;
       for (const d of c.desigs) {
@@ -1348,8 +1348,8 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
   async load() {
     this.store = openStore(this.file, this.opts);
     this.dialect = dialectFor(this.store.system);
-    // behaviour.expansionOrder: concept ids, or the stored order (ix_order)
-    const kind = this.store.behaviour.expansionOrder;
+    // the system's expansion order (dialects.js): concept ids, or the stored order (ix_order)
+    const kind = this.store.expansionOrder;
     const order = kind !== 'ids' ? this._systemOrder(kind) : null;
     this.engine = new Engine(this.store, order ? { ...this.opts, order } : this.opts);
     // SNOMED CT text search ranks ties by the built-in concept order (text-index.js)
@@ -1375,10 +1375,10 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
   version() { return this.store.version; }
   defaultVersion() { return this.store.version; }
   name() { return this.store.cs.name || this.store.system; }
-  // behaviour.description / lookupName: the code system's name or its title (LOINC: description
-  // 'LOINC', $lookup name the title, as cs-loinc.js)
-  description() { return this.store.behaviour.description === 'name' ? this.name() : (this.store.cs.title || this.name()); }
-  lookupName() { return this.store.behaviour.lookupName === 'title' ? (this.store.cs.title || this.name()) : this.name(); }
+  // the system's description / lookup name (dialects.js): the code system's name or its title
+  // (LOINC: description 'LOINC', $lookup name the title, as cs-loinc.js)
+  description() { return this.dialect.description === 'name' ? this.name() : (this.store.cs.title || this.name()); }
+  lookupName() { return this.dialect.lookupName === 'title' ? (this.store.cs.title || this.name()) : this.name(); }
   defLang() { return 'en'; }
   /**
    * RxNorm: the concepts in RXNCONSO, as cs-rxnorm.js counts them (its totalCodeCount), not those
@@ -1392,7 +1392,7 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
     }
     return this._liveCount;
   }
-  versionAlgorithm() { return this.store.behaviour.versionAlgorithm; }
+  versionAlgorithm() { return this.dialect.versionAlgorithm; }
   /**
    * The factory id, as main's provider for the same system forms it (read.js and search.js serve
    * it as CodeSystem/x-<id>; tx.fhir.org uses the same ids): LOINC 'loinc' + version

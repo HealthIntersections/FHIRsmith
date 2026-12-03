@@ -14,7 +14,7 @@
 //                 subject = RXCUI2, target = RXCUI1 (a row with no RELA: under `@REL`, a member of the REL).
 //   catalog       TTY, SAB, SUPPRESS, STY literal properties; one link property per RELA
 //                 (wildcard = 1) and per REL (wildcard = 0) that RXNREL names, from any source and
-//                 at any level - those without concept-level RXNORM rows have n_rows = 0 (a name a
+//                 at any level - those without concept-level RXNORM rows have no rows (a name a
 //                 filter may use that selects nothing). A REL is the union (property_member) of the
 //                 RELAs its rows carry. A RELA whose rows carry more than one REL is also
 //                 stored under `RELA@REL` properties (wildcard = 0), one per REL, which are the
@@ -57,15 +57,8 @@ async function importRxNormV2(cfg) {
   for (const n of ['RXNCONSO.RRF', 'RXNREL.RRF', 'RXNSTY.RRF', 'RXNATOMARCHIVE.RRF']) if (fs.existsSync(f(n))) b.addSource(f(n));
   const v = cfg.version;
   b.codeSystem({ uri: RXNORM, version: v, name: 'RxNorm', title: 'RxNorm',
-    releaseDate: /^\d{8}$/.test(v) ? `${v.slice(4)}-${v.slice(0, 2)}-${v.slice(2, 4)}` : null,
     description: 'RxNorm normalized drug nomenclature (U.S. National Library of Medicine)',
-    caseSensitive: true, defaultLanguage: 'en-US' });
-  // as cs-rxnorm.js presents it: by RXCUI as text (the stored order), each atom text once, no
-  // designation uses, versions by date
-  b.setBehaviour('expansionOrder', 'stored');
-  b.setBehaviour('distinctDesignationTexts', true);
-  b.setBehaviour('designationUses', 'drop');
-  b.setBehaviour('versionAlgorithm', 'date');
+    defaultLanguage: 'en-US' });
   // cs-rxnorm.js takes = and in only, on TTY, STY, SAB and the relationships
   const EQ_IN = ['=', 'in'];
 

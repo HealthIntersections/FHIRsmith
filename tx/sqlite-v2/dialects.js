@@ -357,6 +357,33 @@ const snomed = {
 
 const generic = { name: 'generic' };
 
+// ---- how each system is presented -------------------------------------------------------------
+// Each dialect's presentation rules, as the built-in provider of the system presents it (files
+// written before meta `requires` also stated them as behaviour.* keys, which a reader now ignores):
+//   expansionOrder(store)    the order of an expansion: 'ids' (concept ids), 'stored' (ix_order rank;
+//                            walk for the whole system), 'stored-self-first' (as 'stored', and an
+//                            is-a / << filter lists its concept first)
+//   description, lookupName  the code system's 'name' or 'title' (a provider's description, the name
+//                            $lookup reports)
+//   versionAlgorithm         CodeSystem.versionAlgorithm ('natural', 'date', or null)
+//   designationUses          'keep': a designation reports its use; 'drop': none does
+//   distinctDesignationTexts true: a concept's designations are its items' distinct texts
+// SNOMED CT's description, lookup name and version algorithm are the SNOMED CT provider's
+// (snomed.js); whether a 'both' attribute's links are read where no property is named follows the
+// grammar (store.js).
+const PRESENTATION = {
+  snomed: { expansionOrder: () => 'stored-self-first', description: 'title', lookupName: 'name', versionAlgorithm: null, designationUses: 'keep', distinctDesignationTexts: false },
+  // cs-loinc.js: the stored order (main's key order and walk), $lookup's name the title, the
+  // description the name, versions compared naturally
+  loinc: { expansionOrder: () => 'stored', description: 'name', lookupName: 'title', versionAlgorithm: 'natural', designationUses: 'keep', distinctDesignationTexts: false },
+  // cs-rxnorm.js: by RXCUI as text (the stored order), each atom text once, no designation uses,
+  // versions by date
+  rxnorm: { expansionOrder: () => 'stored', description: 'title', lookupName: 'name', versionAlgorithm: 'date', designationUses: 'drop', distinctDesignationTexts: true },
+  // any other system: the stored order where the file has one (ix_order rank), else concept ids
+  generic: { expansionOrder: (store) => (store.hasStoredOrder() ? 'stored' : 'ids'), description: 'title', lookupName: 'name', versionAlgorithm: null, designationUses: 'keep', distinctDesignationTexts: false },
+};
+for (const d of [snomed, loinc, rxnorm, generic]) Object.assign(d, PRESENTATION[d.name]);
+
 function dialectFor(system) {
   if (system === LOINC) return loinc;
   if (system === RXNORM) return rxnorm;

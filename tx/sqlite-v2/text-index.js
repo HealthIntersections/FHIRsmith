@@ -36,8 +36,11 @@
 // name by name (TextQuery.nameMatches), as every word has to be in one name.
 //
 // The index builder writes it (tx/importers/sqlite-v2/indexes.js), with meta 'ix.ix_word.format'
-// naming the rules it was made by (FORMAT); a file without one made by these rules has it built in
-// memory on the first search, as the built-in providers do.
+// naming the rules it was made by (FORMAT), 'ix.ix_word.scope' the names it holds (the dialect whose
+// names eachSearchName lists) and 'ix.ix_word.stemmers' the stemmer of each language
+// (text-match.js stemmerName). The counts row is little-endian. A file without an index made by
+// these rules, for the names and with the stemmers this server's search uses (store.js
+// wordIndexState), has it built in memory on the first search, as the built-in providers do.
 
 const { RoaringBitmap32 } = require('roaring');
 const { TextQuery, words: textWords, stem: stemOf, languageOf } = require('../library/text-match');
@@ -157,6 +160,20 @@ function computeTextIndexFrom(each, dialect, n) {
 
 // ---- reading the index ------------------------------------------------------------------------
 
+/** the per-concept counts row (unsigned 16-bit, little-endian on every host) as a Uint16Array */
+function countsFromLE(b) {
+  const c = new Uint16Array(b.length >>> 1);
+  for (let i = 0; i < c.length; i++) c[i] = b.readUInt16LE(i * 2);
+  return c;
+}
+
+/** a Uint16Array of counts as the counts row stores it: little-endian */
+function countsToLE(c) {
+  const b = Buffer.alloc(c.length * 2);
+  for (let i = 0; i < c.length; i++) b.writeUInt16LE(c[i], i * 2);
+  return b;
+}
+
 /** the word index the index builder stored (ix_word) */
 class WordIndex {
   constructor(store) {
@@ -169,7 +186,7 @@ class WordIndex {
     let c = this._counts.get(lang);
     if (!c) {
       const b = this.store.stmt("SELECT ids FROM main.ix_word WHERE lang = ? AND word = ''").pluck().get(lang);
-      c = b ? new Uint16Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)) : new Uint16Array(0);
+      c = b ? countsFromLE(b) : new Uint16Array(0);
       this._counts.set(lang, c);
     }
     return c;
@@ -253,7 +270,7 @@ class MemoryTextIndex {
 
 /** the file's index: stored in the file, else built in memory now */
 function textIndexOf(store, dialect) {
-  const stored = store.textIndex();
+  const stored = store.textIndex(dialect);
   if (stored) return stored;
   // built in memory, for the names of the dialect asked for (a file serves one)
   const built = store._textIndexBuilt || (store._textIndexBuilt = new Map());
@@ -475,7 +492,7 @@ function* rankSct(store, kept, ordinal, counts, q, lang, several, stats) {
  */
 function sctTextLanguages(store) {
   if (!store._textLangs) {
-    const idx = store.textIndex();
+    const idx = store.textIndex('snomed');
     const stored = idx ? idx.languages() : null;
     if (stored) store._textLangs = new Set(stored);
     else {
@@ -665,7 +682,7 @@ const genericTextSearch = (...a) => runSync(genericTextSearchG(...a));
 
 module.exports = {
   FORMAT, WordIndex, blockConcepts, indexed, eachSearchName, searchNamesOf, rxSearchable,
-  computeTextIndexFrom, textIndexOf, primaryLanguage,
+  computeTextIndexFrom, textIndexOf, primaryLanguage, countsFromLE, countsToLE,
   sctTextSearch, sctTextLanguages, loincTextSearch, rxTextSearch, genericTextSearch, rateConcepts,
   sctTextSearchG, loincTextSearchG, rxTextSearchG, genericTextSearchG
 };

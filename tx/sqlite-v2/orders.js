@@ -101,7 +101,7 @@ function orderOf(store, kind, meta, readBytes) {
   let rank = null, ids = null, walk;
   const order = {
     kind,
-    // behaviour.expansionOrder 'stored-self-first': an is-a / << filter lists its concept first
+    // expansion order 'stored-self-first' (dialects.js): an is-a / << filter lists its concept first
     selfFirst: kind === 'stored-self-first',
     hasWalk: meta.has('walk'),
     stored: true,

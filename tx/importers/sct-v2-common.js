@@ -32,12 +32,13 @@
 //                    refset, one identifier row per scheme
 //   code_system      compositional = 1 (post-coordinated expressions are codes too, so an
 //                    expansion is never closed)
-//   behaviour        grammar 'snomed', expansionOrder 'stored-self-first', lookupSkipsMixedLinks
+//   behaviour        grammar 'snomed' (the codes are SNOMED CT expressions)
 //   meta             edition, displayContexts ({relations: the display refsets, ordered, preferred:
 //                    the acceptability that ranks, use: synonym}), moduleDependencies,
 //                    derived-by-importer: normal forms (ix_key 'normalForm') and the walk (ix_order
-//                    'walk', reached in meta 'ix.ix_order.walk.reached'), written after the build;
-//                    then the file is vacuumed.
+//                    'walk', reached in meta 'ix.ix_order.walk.reached'), written after the build
+//                    (normal-form statistics in provenance.normalFormStats); then the file is
+//                    finished and vacuumed.
 
 const path = require('path');
 const Database = require('better-sqlite3');
@@ -171,13 +172,10 @@ class SnomedSink {
     this.cfg = cfg;
     this.log = cfg.log || (() => {});
     const b = this.b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log: this.log, importer: cfg.importer });
-    b.codeSystem({ caseSensitive: true, hierarchyMeaning: 'is-a', compositional: true, ...cfg.codeSystem });
+    b.codeSystem({ compositional: true, ...cfg.codeSystem });
     b.setMeta('edition', cfg.edition);
-    // how cs-snomed.js presents it: SNOMED CT expressions and ECL; results by concept id, an is-a
-    // filter's concept first; $lookup reads no link of a concrete-value attribute
+    // the codes are SNOMED CT expressions (and ECL applies)
     b.setBehaviour('grammar', 'snomed');
-    b.setBehaviour('expansionOrder', 'stored-self-first');
-    b.setBehaviour('lookupSkipsMixedLinks', true);
     b.setMeta('derived-by-importer', DERIVED);
     this.stats = { languageRows: 0, languageRowsSkipped: 0, descriptions: 0, relationships: 0, relationshipsSkipped: 0,
       concreteTypeLinks: 0, concreteValues: 0, identifiers: 0, refsetRows: 0, refsetRowsOnDescriptions: 0,
@@ -446,12 +444,12 @@ function derivedIndexes(file, log = () => {}, normalForms = true) {
       t = Date.now();
       const { Store } = require('../sqlite-v2/store');
       const { buildNormalForms } = require('../sqlite-v2/sct-native');
-      const store = new Store(file, { db, unregistered: true });
+      const store = new Store(file, { db, unregistered: true, unfinished: true });
       db.prepare("DELETE FROM main.ix_key WHERE name = 'normalForm'").run();
       const ins = db.prepare("INSERT OR REPLACE INTO main.ix_key VALUES ('normalForm', ?, ?)");
       const r = buildNormalForms(store, db, log, { write: (id, nf) => ins.run(nf, id) });
       out.normalForms = { ...r, seconds: (Date.now() - t) / 1000 };
-      db.prepare("INSERT OR REPLACE INTO main.meta VALUES ('ix.ix_key.normalForm.stats', ?)").run(JSON.stringify(out.normalForms));
+      db.prepare("INSERT OR REPLACE INTO main.meta VALUES ('provenance.normalFormStats', ?)").run(JSON.stringify(out.normalForms));
       log(`normal forms: ${r.written.toLocaleString()} stored (${r.failed} could not be built), ${out.normalForms.seconds.toFixed(1)} s`);
     }
     analyze(db, 'main.ix_key'); analyze(db, 'main.ix_order');

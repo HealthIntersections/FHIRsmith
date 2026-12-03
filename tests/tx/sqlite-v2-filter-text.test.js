@@ -100,8 +100,10 @@ beforeAll(async () => {
   await importSnomedV2FromCache({ source: cache, dest: path.join(dir, 'sct.db'), overwrite: true, log: () => {} });
   fs.copyFileSync(path.join(dir, 'sct.db'), path.join(dir, 'sct-bare.db'));
   const bare = new Database(path.join(dir, 'sct-bare.db'));
-  // without its word index (ix_word, and the rules it was made by, meta ix.ix_word.format)
-  bare.exec("DELETE FROM ix_word; DELETE FROM meta WHERE key = 'ix.ix_word.format'");
+  // without its word index (ix_word, and its facts, meta ix.ix_word.*); finished again, as a tool
+  // that rewrites a finished file does (its integrity facts)
+  bare.exec("DELETE FROM ix_word; DELETE FROM meta WHERE key LIKE 'ix.ix\\_word.%' ESCAPE '\\'");
+  require('../../tx/importers/sqlite-v2/builder').finishFile(bare, path.join(dir, 'sct-bare.db'));
   bare.close();
   stored = await loadSqliteV2Factory(op.i18n, path.join(dir, 'sct.db'));
   memory = await loadSqliteV2Factory(op.i18n, path.join(dir, 'sct-bare.db'));

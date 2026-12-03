@@ -186,7 +186,7 @@ describe('the system order (ix_order, tx/sqlite-v2/orders.js)', () => {
   test('read lazily: no array until used', () => {
     const s1 = openStore(path.join(dir, 'rf2.db'), { unregistered: true });
     try {
-      const stored = storedOrder(s1, s1.behaviour.expansionOrder);
+      const stored = storedOrder(s1, s1.expansionOrder);
       expect(stored.loadedBytes()).toBe(0);
       expect([stored.selfFirst, stored.hasWalk]).toEqual([true, true]);
       const n = stored.rank.length;

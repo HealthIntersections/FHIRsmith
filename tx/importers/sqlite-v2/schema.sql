@@ -12,25 +12,35 @@
 --
 -- Statistics: a file carries sqlite_stat1 and no sqlite_stat4 (the builder runs ANALYZE, then drops
 -- sqlite_stat4). With stat4 SQLite re-plans a `col = ?` statement on every bind. Readers never ANALYZE.
+--
+-- Contracts every file keeps (tx/sqlite-v2/README.md "Contracts"; the builder checks those it can
+-- before it finishes a file): concept ids are exactly 1..N (N = concept_count), 1..A active
+-- (A = active_count), A+1..N inactive; item ids exactly N+1..N+M; at most one property with
+-- subsumption = 1 and at most one ordered = 1 link property; codes unique per system and matched
+-- exactly (binary); identifier.value TEXT; ix_set key conventions, kind 4 sets without their anchor,
+-- bitmaps of concept ids only; ix_in / ix_by_subject exactly the rows of the by_target / by_subject
+-- properties; ix_order arrays little-endian u32 in full 1,024-entry blocks but the last; the secondary
+-- indexes below exist. A finished file states integrity facts in meta `integrity` (README.md), which
+-- a reader checks at open.
 
 -- @facts
 CREATE TABLE code_system (
   cs_id INTEGER PRIMARY KEY, uri TEXT NOT NULL, version TEXT NOT NULL,
-  name TEXT, title TEXT, description TEXT, release_date TEXT,
-  content TEXT NOT NULL, case_sensitive INTEGER, hierarchy_meaning TEXT, default_language TEXT,
+  name TEXT, title TEXT, description TEXT,
+  content TEXT NOT NULL,              -- codes are always case-sensitive: matched exactly
+  default_language TEXT,
   compositional INTEGER,              -- FHIR CodeSystem.compositional: codes may be expressions, so no
                                       -- expansion of the system is closed (SNOMED CT)
   served INTEGER NOT NULL,            -- 1 for the file's system; 0 for sources that only contribute items
   concept_count INTEGER NOT NULL, active_count INTEGER NOT NULL,
   resource TEXT                       -- FHIR CodeSystem JSON without concepts, when there is one
 );
--- release facts with no column (displayContexts, moduleDependencies, languages, edition, titles), the format
--- and provenance, facts about indexes (ix.*), and behaviour settings: behaviour.<key> = a JSON value,
--- how the system is presented (grammar, lookupName, description, versionAlgorithm, expansionOrder,
--- designationUses, distinctDesignationTexts, lookupSkipsMixedLinks, aliasProperty, aliasExtension,
--- preferredForLanguage, aliasLiterals, filters;
--- values and defaults in tx/sqlite-v2/README.md). A reader refuses a file with a key or value it
--- does not know.
+-- A closed list of keys (tx/sqlite-v2/README.md "Meta keys"): format, requires (the features beyond
+-- the base format the content uses), integrity (facts checked at open), release facts with no column
+-- (languages, displayContexts, moduleDependencies, edition, titles), derived-by-importer, facts about
+-- indexes (ix.ix_word.format / stemmers / scope, ix.ix_order.walk.reached), behaviour.grammar (the
+-- grammar of the codes), and provenance.* (open: informational, never read). A reader refuses a file
+-- with any other key, a malformed value of a key it reads, or a required feature it does not know.
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 
 CREATE TABLE concept (
@@ -60,9 +70,8 @@ CREATE TABLE property (               -- the catalog: properties, refsets, relat
                                       -- ('union': only property_member rows, computed at build)
   role TEXT,                          -- NULL or 'language': a record relation on items that ranks displays
   fhir_type TEXT,                     -- literal type
-  subject_kind TEXT,                  -- 'concept' | 'item' | 'both'   (computed at build; NULL when n_rows = 0)
-  target_kind TEXT,                   -- 'concept' | 'item' | 'both'   (computed; link / record target)
-  n_rows INTEGER NOT NULL,            -- computed; 0 is legal (a name that exists but selects nothing)
+  subject_kind TEXT,                  -- 'concept' | 'item' | 'both'   (computed at build; NULL when it has no rows,
+                                      -- which is legal: a name that exists but selects nothing)
   subsumption INTEGER NOT NULL DEFAULT 0,   -- child -> parent edge of the hierarchy
   closure_from INTEGER,               -- property whose explicit pairs are the closure (LOINC, OMOP); NULL = derive
   filterable INTEGER NOT NULL DEFAULT 1,    -- a FHIR filter may name it
@@ -72,7 +81,9 @@ CREATE TABLE property (               -- the catalog: properties, refsets, relat
   by_target INTEGER NOT NULL DEFAULT 0,     -- its links are read by target (ix_in); set per property by the importer
   by_subject INTEGER NOT NULL DEFAULT 0,    -- shape 'identifier': its rows are read by subject (ix_by_subject); the
                                             -- builder's default for an identifier row is 1, an importer sets 0 for
-                                            -- rows only ever read by value (RxNorm atom relationships AUI:*)
+                                            -- rows only ever read by value (RxNorm atom relationships AUI:*). The
+                                            -- index builder reads it at every rebuild: it says which rows
+                                            -- ix_by_subject holds
   ordered INTEGER NOT NULL DEFAULT 0,       -- link.seq orders a subject's targets, and the order is part of the answer
   filter_ops TEXT,                    -- JSON list of the FHIR filter operators a filter on it accepts (NULL: the
                                       -- server's rule for the system)
@@ -103,7 +114,8 @@ CREATE TABLE literal (
 
 CREATE TABLE identifier (
   property_id INTEGER NOT NULL,
-  value NOT NULL,                     -- INTEGER when a canonical decimal integer, else TEXT; read as text
+  value NOT NULL,                     -- TEXT (meta requires identifier-text; a file without requires may hold
+                                      -- INTEGER for a canonical decimal integer)
   subject_id INTEGER NOT NULL,
   resolves INTEGER NOT NULL DEFAULT 0,      -- 0 not a code; 1 an alias: accepted as a code and answered with
                                             -- the subject's own code (ICD-11 short codes); 2 a code in its own
@@ -184,10 +196,11 @@ CREATE TABLE ix_by_subject (subject_id INTEGER NOT NULL, property_id INTEGER NOT
 CREATE TABLE ix_order (name TEXT, block INTEGER, data BLOB, PRIMARY KEY (name, block)) WITHOUT ROWID;
 CREATE TABLE ix_key   (name TEXT, key TEXT, id INTEGER, PRIMARY KEY (name, key, id)) WITHOUT ROWID;
 CREATE INDEX ix_key_id ON ix_key(name, id);   -- the key of a node (SNOMED: a concept's normal form)
--- word index (tx/sqlite-v2/text-index.js rules; format in meta 'ix.ix_word.format'): per language
+-- word index (tx/sqlite-v2/text-index.js rules; format in meta 'ix.ix_word.format', the names it
+-- holds in 'ix.ix_word.scope', each language's stemmer in 'ix.ix_word.stemmers'): per language
 -- (primary subtag) every word with its stem and the concepts that have it (Roaring); the row with
--- word '' and stem '' holds the per-concept distinct-word counts (Uint16 by concept id), where the
--- rules keep them.
+-- word '' and stem '' holds the per-concept distinct-word counts (unsigned 16-bit little-endian by
+-- concept id 0..N: 2 * (N + 1) bytes), where the scope keeps them (snomed).
 CREATE TABLE ix_word  (lang TEXT NOT NULL, word TEXT NOT NULL, stem TEXT NOT NULL, ids BLOB NOT NULL,
                        PRIMARY KEY (lang, word)) WITHOUT ROWID;
 CREATE INDEX ix_word_stem ON ix_word(lang, stem);
