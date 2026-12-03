@@ -16,17 +16,27 @@ function extract(opts = {}, ...rest) {
     const { sync, ...others } = opts; // eslint-disable-line no-unused-vars
     return tar.extractSync(others, ...rest);
   }
-  if (opts.file || opts.input) {
+  if (opts.file || opts.f || opts.input) {
     return tar.extract(opts, ...rest);
   }
   const archive = new PassThrough();
+  archive.on('error', () => {}); // reported through the returned stream, below
   const done = tar.extract({ ...opts, input: Readable.toWeb(archive) });
-  done.catch(() => {}); // reported through final(), below
-  return new Writable({
-    write: (chunk, encoding, callback) => (archive.write(chunk, encoding) ? callback() : archive.once('drain', callback)),
+  const stream = new Writable({
+    write: (chunk, encoding, callback) => {
+      if (archive.destroyed || archive.write(chunk, encoding)) {
+        callback();
+      } else {
+        archive.once('drain', callback);
+      }
+    },
     final: (callback) => { archive.end(); done.then(() => callback(), callback); },
     destroy: (error, callback) => { archive.destroy(error); callback(error); }
   });
+  // extraction can fail before the archive has all been written (not an archive, a bad entry):
+  // tar stops reading then, so the writer must be told, or it waits on a drain that never comes
+  done.catch((error) => stream.destroy(error));
+  return stream;
 }
 
 module.exports = { ...tar, extract, x: extract };
