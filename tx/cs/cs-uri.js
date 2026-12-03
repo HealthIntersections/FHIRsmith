@@ -102,22 +102,10 @@ class UriServices extends CodeSystemProvider {
   }
 
   async properties(code) {
-    
-    const ctxt = await this.#ensureContext(code);
-    // Collect properties from all supplements
-    let allProperties = [];
-
-    if (this.supplements) {
-      for (const supplement of this.supplements) {
-        const concept = supplement.getConceptByCode(ctxt);  // ← Uses CodeSystem API
-        if (concept && concept.property) {
-          // Add all properties from this concept
-          allProperties = allProperties.concat(concept.property);
-        }
-      }
-    }
-
-    return allProperties;
+    await this.#ensureContext(code);
+    // a URI has no properties of its own (the supplements' are added by $expand and $lookup:
+    // library/supplement-properties.js)
+    return [];
   }
 
   async sameConcept(a, b) {

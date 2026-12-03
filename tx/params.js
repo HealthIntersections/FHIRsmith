@@ -545,10 +545,11 @@ class TxParameters {
   }
 
   // The code system version the request's version rules ask for - force-system-version,
-  // else system-version, else check-system-version - or null when they name none
+  // else system-version - or null when they name none. check-system-version doesn't choose
+  // a version: it only checks the one that was chosen
   requestedSystemVersion(systemURI) {
     const rules = this.rulesForSystem(systemURI).filter(t => !t.vs);
-    for (const mode of ['override', 'default', 'check']) {
+    for (const mode of ['override', 'default']) {
       const rule = rules.find(t => t.mode === mode);
       if (rule) {
         return rule.version;

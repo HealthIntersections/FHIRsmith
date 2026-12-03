@@ -293,6 +293,9 @@ describe('Subsumes Worker', () => {
 
       expect(response.status).toBe(404);
       expect(response.body.resourceType).toBe('OperationOutcome');
+      // a valid IssueType (it was 'not found'), and the tx-issue-type that goes with it (A7)
+      expect(response.body.issue[0].code).toBe('not-found');
+      expect(response.body.issue[0].details.coding).toEqual([{ system: 'http://hl7.org/fhir/tools/CodeSystem/tx-issue-type', code: 'not-found' }]);
     });
 
     test('should return 400 when codes are missing for instance subsumes', async () => {

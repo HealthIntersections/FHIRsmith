@@ -35,7 +35,7 @@ describe('unknown modifier extensions in a value set', () => {
     txModule = new TXModule();
     await txModule.initialize({
       librarySource: path.join(__dirname, 'fixtures', 'test-library-snomed.yaml'),
-      endpoints: [{ path: '/tx/r4', fhirVersion: '4.0', context: null }]
+      endpoints: [{ path: '/tx/r4', fhirVersion: '4.0', context: null }, { path: '/tx/r5', fhirVersion: '5.0', context: null }]
     }, app);
   }, 60000);
 
@@ -64,4 +64,55 @@ describe('unknown modifier extensions in a value set', () => {
       });
     }
   }
+
+  // A5: $translate didn't check its map at all. Everything in a map is about translating, so a
+  // modifier anywhere in it means the map can't be used
+  const cm = (where) => {
+    const map = { resourceType: 'ConceptMap', url: 'http://example.org/fhir/ConceptMap/k10', version: '1', status: 'active',
+      group: [{ source: CS.url, target: 'http://example.org/tgt', element: [{ code: 'code1', target: [{ code: 'B1', equivalence: 'equivalent' }] }] }] };
+    if (where === 'ConceptMap') {
+      map.modifierExtension = MOD;
+    } else if (where === 'target') {
+      map.group[0].element[0].target[0].modifierExtension = MOD;
+    }
+    return map;
+  };
+  for (const [where, path] of [['ConceptMap', 'ConceptMap'], ['target', 'ConceptMap.group[0].element[0].target[0]']]) {
+    for (const reverse of [false, true]) {
+      test(`on a concept map's ${where}: $translate${reverse ? ' (reverse)' : ''} is refused with a 422 at ${path}`, async () => {
+        const map = cm(where);
+        const parameter = [{ name: 'url', valueUri: map.url }, { name: 'tx-resource', resource: map }];
+        if (reverse) {
+          parameter.push({ name: 'system', valueUri: 'http://example.org/tgt' }, { name: 'code', valueCode: 'B1' }, { name: 'reverse', valueBoolean: true });
+        } else {
+          parameter.push({ name: 'system', valueUri: CS.url }, { name: 'code', valueCode: 'code1' });
+        }
+        const res = await request(app).post('/tx/r4/ConceptMap/$translate').set('Accept', 'application/json').set('Content-Type', 'application/json')
+          .send({ resourceType: 'Parameters', parameter });
+        expect(res.status).toBe(422);
+        const issue = res.body.issue[0];
+        expect(issue.code).toBe('business-rule');
+        expect(issue.expression).toEqual([path]);
+        expect(issue.details.text).toContain('http://example.org/fhir/StructureDefinition/unknown-modifier');
+        expect(issue.extension[0].valueString).toBe('CONCEPTMAP_MODIFIER_EXTENSION_UNKNOWN');
+      });
+    }
+  }
+
+  // ...except the one the tx module understands: the Java convertors' R4 equivalence, on an R5 map
+  // converted from R4, which $translate reports as the equivalence
+  test('the Java convertors\' equivalence modifier is understood, and reported', async () => {
+    const map = cm('none');
+    const target = map.group[0].element[0].target[0];
+    delete target.modifierExtension;
+    delete target.equivalence;
+    target.relationship = 'equivalent';
+    target.modifierExtension = [{ url: 'http://hl7.org/fhir/1.0/StructureDefinition/extension-ConceptMap.element.target.equivalence', valueCode: 'equal' }];
+    const res = await request(app).post('/tx/r5/ConceptMap/$translate').set('Accept', 'application/json').set('Content-Type', 'application/json')
+      .send({ resourceType: 'Parameters', parameter: [{ name: 'url', valueUri: map.url }, { name: 'tx-resource', resource: map },
+        { name: 'system', valueUri: CS.url }, { name: 'sourceCode', valueCode: 'code1' }] });
+    expect(res.status).toBe(200);
+    const match = res.body.parameter.find(p => p.name === 'match');
+    expect(match.part.find(p => p.name === 'concept').valueCoding.code).toBe('B1');
+  });
 });

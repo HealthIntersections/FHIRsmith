@@ -86,6 +86,7 @@ const {BundleXML} = require("./xml/bundle-xml");
 const ConceptUsageTracker = require("./usage-tracker");
 const ProblemFinder = require("./problems");
 const { buildOperationOutcome, outcomeFromError } = require('./library/operation-outcome');
+const { Extensions } = require('./library/extensions');
 const txOpenApi = require('./openapi');
 const { SyndicationStore } = require('./syndication/syndication-store');
 const syndicationFeed = require('./syndication/syndication-feed');
@@ -1036,6 +1037,13 @@ class TXModule {
           }
         } catch (e) {
           return next(e);
+        }
+        // a parameter with a modifier extension the server doesn't understand: every operation
+        // refuses it (the resources in the parameters are checked where they're used)
+        try {
+          Extensions.checkNoParameterModifiers(req.body);
+        } catch (e) {
+          return res.status(e.statusCode || 400).json(outcomeFromError(e));
         }
         next();
       };

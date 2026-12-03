@@ -1,5 +1,6 @@
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const {Extensions} = require("../library/extensions");
+const { elementsToExtensions, canonicalMetadataSpecs } = require("./xv-shared");
 
 /**
  * Converts input TerminologyCapabilities to R5 format (modifies input object for performance)
@@ -134,21 +135,13 @@ function terminologyCapabilitiesFromR5(r5Obj, targetVersion) {
  * @private
  */
 function terminologyCapabilitiesR5ToR4(r5Obj) {
-
-  if (r5Obj.versionAlgorithmString) {
-    delete r5Obj.versionAlgorithmString;
-  }
-  if (r5Obj.versionAlgorithmCoding) {
-    delete r5Obj.versionAlgorithmCoding;
-  }
+  // R5 elements R4 doesn't have go into their cross-version extensions
+  elementsToExtensions(r5Obj, [
+    ['identifier', 'http://hl7.org/fhir/5.0/StructureDefinition/extension-TerminologyCapabilities.identifier', 'Identifier'],
+    ...canonicalMetadataSpecs('TerminologyCapabilities')
+  ]);
   for (const cs of r5Obj.codeSystem || []) {
-    if (cs.content) {
-      if (!cs.extension) {
-        cs.extension = [];
-      }
-      cs.extension.push({"url" : "http://hl7.org/fhir/5.0/StructureDefinition/extension-TerminologyCapabilities.codeSystem.content", valueCode : cs.content});
-      delete cs.content;
-    }
+    elementsToExtensions(cs, [['content', 'http://hl7.org/fhir/5.0/StructureDefinition/extension-TerminologyCapabilities.codeSystem.content', 'Code']]);
   }
 
   return r5Obj;

@@ -158,6 +158,7 @@ class RxNormServices extends BaseCSServices {
     this.rels = sharedData.rels;
     this.reltypes = sharedData.reltypes;
     this.totalCodeCount = sharedData.totalCodeCount;
+    this._sharedData = sharedData; // (countAllCodes keeps its count there)
     this.textIndex = !!sharedData.textIndex;
     this.located = sharedData.located || null;
   }
@@ -185,6 +186,25 @@ class RxNormServices extends BaseCSServices {
 
   async totalCount() {
     return this.totalCodeCount;
+  }
+
+  /**
+   * count=0 of all of RxNorm: the concepts iterator(null) walks (archived ones aren't among them),
+   * but the obsolete ones - those whose display atom is suppressed (SUPPRESS = O, as #isObsolete
+   * picks it). One query, counted once and kept with the shared data
+   */
+  async countAllCodes(excludeInactive) {
+    if (!excludeInactive) {
+      return this.totalCodeCount;
+    }
+    if (this._sharedData.activeCodeCount == null) {
+      const cf = this.getCodeField();
+      const row = await this.#dbGet(
+        `SELECT COUNT(*) AS n FROM (SELECT SUPPRESS, MIN(${DISPLAY_RANK_SQL}) AS rnk FROM rxnconso ` +
+        `WHERE SAB = ? AND TTY <> 'SY' GROUP BY ${cf}) WHERE SUPPRESS IS NOT 'O'`, [this.getSAB()]);
+      this._sharedData.activeCodeCount = row ? row.n : 0;
+    }
+    return this._sharedData.activeCodeCount;
   }
 
   getSAB() {

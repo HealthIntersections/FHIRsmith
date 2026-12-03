@@ -265,6 +265,24 @@ describe('OMOP Provider', () => {
       }
     });
 
+    test('the valid dates are dateTimes: a $lookup or expansion property value can\'t be a date (A6)', async () => {
+      let found = 0;
+      for (const conceptId of testData.sampleConcepts) {
+        const paramSet = [];
+        await provider.extendLookup(conceptId, ['valid-start-date', 'valid-end-date'], paramSet);
+        for (const p of paramSet.filter(p => p.name === 'property')) {
+          const code = p.part.find(part => part.name === 'code').valueCode;
+          if (code === 'valid-start-date' || code === 'valid-end-date') {
+            const value = p.part.find(part => part.name === 'value');
+            expect(value.valueDate).toBeUndefined();
+            expect(value.valueDateTime).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+            found++;
+          }
+        }
+      }
+      expect(found).toBeGreaterThan(0);
+    });
+
     test('should include relationships when available', async () => {
       if (testData.sampleConcepts.length > 0) {
         const conceptId = testData.sampleConcepts[0];

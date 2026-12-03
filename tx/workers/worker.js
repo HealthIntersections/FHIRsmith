@@ -1,4 +1,5 @@
 const { TerminologyError} = require('../library/errors');
+const { parseVCL, vclFromImplicitUrl, VCL_URI } = require('../../vcl/vcl-parser');
 const { CodeSystem } = require('../library/codesystem');
 const ValueSet = require('../library/valueset');
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
@@ -487,6 +488,12 @@ class TerminologyWorker {
       return null;
     }
 
+    // an implicit VCL value set (http://fhir.org/VCL?v1={expression}): the value set the expression is.
+    // Before the url|version split: the expression is percent-encoded, but a client may not have
+    if (url.startsWith(VCL_URI) && !this.findInAdditionalResources(url, version, 'ValueSet', false)) {
+      return this.implicitVclValueSet(url);
+    }
+
     // Parse URL|version format
     let effectiveUrl = url;
     let effectiveVersion = version;
@@ -517,6 +524,25 @@ class TerminologyWorker {
     }
 
     return null;
+  }
+
+  /**
+   * The value set an implicit VCL value set URL is: its compose, from the expression (A16)
+   * @param {string} url - http://fhir.org/VCL?v1={percent-encoded expression}
+   */
+  implicitVclValueSet(url) {
+    let vs;
+    try {
+      vs = parseVCL(vclFromImplicitUrl(url));
+    } catch (e) {
+      const langs = this.params && this.params.httpLanguages ? this.params.httpLanguages : this.opContext.langs;
+      throw new Issue('error', 'invalid', null, 'VALUESET_VCL_INVALID',
+        this.i18n.translate('VALUESET_VCL_INVALID', langs, [url, e.message]), 'vs-invalid', 400);
+    }
+    vs.url = url;
+    vs.status = 'active';
+    vs.name = 'VCL';
+    return this.wrapRawResource(vs);
   }
 
   /**
@@ -1196,17 +1222,18 @@ class TerminologyWorker {
         }
       }
     }
-    for (let t of list) {
-      if (t.mode === 'check') {
-        if (!result) {
+    // check-system-version never influences which version of the code system is used: the
+    // version is chosen as if it weren't there, and then checkVersion fails the operation if
+    // the chosen version doesn't match (community decision, Dec 2026: Zulip, Terminology Service
+    // Test Cases, 'check-system-version semantics'). check-valueset-version still names the
+    // value set version when nothing else does - nothing checks a value set version afterwards
+    if (!result) {
+      for (let t of list) {
+        if (t.mode === 'check' && t.vs) {
           result = t.version;
           this.foundParameters.push(t.asParam());
+          break;
         }
-        // if we decide to allow check to guide the selection.
-        // waiting for discussion
-        //else if (TFHIRVersions.isSubset(result, t.version)) {
-        //  result = t.version;
-        //}
       }
     }
     return result;
@@ -1216,7 +1243,7 @@ class TerminologyWorker {
     if (params) {
       let list = params.rulesForSystem(url);
       for (let t of list) {
-        if (t.mode === 'check') {
+        if (t.mode === 'check' && !t.vs) {
           if (!VersionUtilities.versionMatchesByAlgorithm(t.version, version, versionAlgorithm)) {
             let issue = new Issue("error", "exception", null, 'VALUESET_VERSION_CHECK', this.i18n.translate('VALUESET_VERSION_CHECK', params.FHTTPLanguages, [url, version, t.version]), 'version-error', 400);
             if (op) {

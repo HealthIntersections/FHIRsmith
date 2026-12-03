@@ -255,6 +255,26 @@ describe('NDC import from a history of snapshots', () => {
       provider.close();
     });
 
+    test('countAllCodes counts the products and packages, and without the inactive ones the active ones (A9)', async () => {
+      // NDC has no iterator over all its codes, so the counts are checked against the database
+      const count = (sql) => new Promise((resolve, reject) => {
+        const db = new sqlite3.Database(dbPath, sqlite3.OPEN_READONLY);
+        db.get(sql, (err, row) => {
+          db.close();
+          if (err) {
+            reject(err);
+          } else {
+            resolve(row.n);
+          }
+        });
+      });
+      const all = await count('SELECT (SELECT COUNT(*) FROM NDCPackages) + (SELECT COUNT(*) FROM NDCProducts) AS n');
+      const active = await count('SELECT (SELECT COUNT(*) FROM NDCPackages WHERE Active = 1) + (SELECT COUNT(*) FROM NDCProducts WHERE Active = 1) AS n');
+      expect(all).toBeGreaterThan(active); // the test data has inactive codes
+      expect(await provider.countAllCodes(false)).toBe(all);
+      expect(await provider.countAllCodes(true)).toBe(active);
+    });
+
     // the codes an include with these filters has, in order: the first filter's, checked against the rest
     const select = async (...filters) => {
       const prep = await provider.getPrepContext(true);

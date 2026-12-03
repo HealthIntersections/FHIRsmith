@@ -90,7 +90,8 @@ function checkTest(engine, t) {
 }
 
 // where library/fhir/fhirpath/parser.js is stricter than Java's (as fhirpath-parser.test.js)
-const PARSER_STRICTER = new Set(['text.div.htmlChecks()', '@T14:34:28Z.is(Time)', '@T14:34:28+10:00.is(Time)']);
+// (.div: div is an operator in the grammar, so a member called div needs backticks; Java's parser allows it)
+const PARSER_STRICTER = new Set(['text.div.htmlChecks()', '@T14:34:28Z.is(Time)', '@T14:34:28+10:00.is(Time)', 'Bundle.entry.resource.where(id=\'p-inline\').text.div.htmlChecks()', 'Bundle.entry.resource.where(id=\'p-nested-p\').text.div.htmlChecks()', 'Bundle.entry.resource.where(id=\'p-table\').text.div.htmlChecks()']);
 
 describe('the fhir-test-cases FHIRPath suite (r5/fhirpath/tests-fhir-r5.xml)', () => {
   const suite = readSuite();

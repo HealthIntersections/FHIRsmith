@@ -92,4 +92,84 @@ function convertOnce(array, key, convert) {
   return result;
 }
 
-module.exports = { mapShared, designationFromR5, designationsFromR5, convertOnce, CS_ADDITIONAL_USE_EXT, VS_ADDITIONAL_USE_EXT };
+/**
+ * Elements that R4 doesn't have, moved into the cross-version extensions the Java convertors
+ * use for them, so what goes out as R4 is R4. Each value (each item, for a repeating element)
+ * becomes an extension; its id and extensions (the _name of a primitive) go with it.
+ * @param {Object} out - a copy of the object being converted (changed: the elements are removed
+ *   and the extensions added)
+ * @param {Array<Array<string>>} specs - [element name, extension url, value type (e.g. 'String')]
+ * @returns {Object} out
+ */
+function elementsToExtensions(out, specs) {
+  const exts = [];
+  for (const [name, url, type] of specs) {
+    const v = out[name];
+    const prim = out['_' + name];
+    if (v === undefined && prim === undefined) {
+      continue;
+    }
+    const values = Array.isArray(v) ? v : (Array.isArray(prim) ? prim.map(() => null) : [v]);
+    values.forEach((value, i) => {
+      const ext = { url };
+      if (value !== null && value !== undefined) {
+        ext['value' + type] = value;
+      }
+      const p = Array.isArray(prim) ? prim[i] : prim;
+      if (p) {
+        ext['_value' + type] = p;
+      }
+      exts.push(ext);
+    });
+    delete out[name];
+    delete out['_' + name];
+  }
+  if (exts.length > 0) {
+    out.extension = [...(out.extension || []), ...exts];
+  }
+  return out;
+}
+
+/**
+ * Renames an element (and its _name), for elements R5 renamed: e.g. sourceScopeUri to sourceUri
+ * @param {Object} out - a copy (changed)
+ */
+function renameElement(out, from, to) {
+  if (out[from] !== undefined) {
+    out[to] = out[from];
+    delete out[from];
+  }
+  if (out['_' + from] !== undefined) {
+    out['_' + to] = out['_' + from];
+    delete out['_' + from];
+  }
+}
+
+const VERSION_ALGORITHM_EXT = 'http://hl7.org/fhir/5.0/StructureDefinition/extension-CanonicalResource.versionAlgorithm';
+
+/**
+ * The canonical resource metadata R5 added (versionAlgorithm, copyrightLabel, the review and
+ * approval dates, topic, the contributors, relatedArtifact), for elementsToExtensions: R4
+ * CodeSystem, ValueSet, ConceptMap, NamingSystem and TerminologyCapabilities have none of them
+ * @param {string} type - the resource type, for the extension urls
+ */
+function canonicalMetadataSpecs(type) {
+  const v5 = name => `http://hl7.org/fhir/5.0/StructureDefinition/extension-${type}.${name}`;
+  return [
+    ['versionAlgorithmString', VERSION_ALGORITHM_EXT, 'String'],
+    ['versionAlgorithmCoding', VERSION_ALGORITHM_EXT, 'Coding'],
+    ['copyrightLabel', v5('copyrightLabel'), 'String'],
+    ['approvalDate', 'http://hl7.org/fhir/StructureDefinition/resource-approvalDate', 'Date'],
+    ['lastReviewDate', 'http://hl7.org/fhir/StructureDefinition/resource-lastReviewDate', 'Date'],
+    ['effectivePeriod', 'http://hl7.org/fhir/StructureDefinition/resource-effectivePeriod', 'Period'],
+    ['topic', v5('topic'), 'CodeableConcept'],
+    ['author', v5('author'), 'ContactDetail'],
+    ['editor', v5('editor'), 'ContactDetail'],
+    ['reviewer', v5('reviewer'), 'ContactDetail'],
+    ['endorser', v5('endorser'), 'ContactDetail'],
+    ['relatedArtifact', v5('relatedArtifact'), 'RelatedArtifact']
+  ];
+}
+
+module.exports = { mapShared, designationFromR5, designationsFromR5, convertOnce, elementsToExtensions, renameElement,
+  canonicalMetadataSpecs, CS_ADDITIONAL_USE_EXT, VS_ADDITIONAL_USE_EXT };

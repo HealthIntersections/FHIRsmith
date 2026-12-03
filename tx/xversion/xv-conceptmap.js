@@ -1,10 +1,45 @@
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
-const { mapShared, convertOnce } = require("./xv-shared");
+const { mapShared, convertOnce, elementsToExtensions, renameElement, canonicalMetadataSpecs } = require("./xv-shared");
 
 // R4/R3 have no ConceptMap.group.unmapped.valueSet or .relationship. The Java version
 // convertors carry them across as these cross-version extensions, so read them back.
 const EXT_UNMAPPED_VALUESET = 'http://hl7.org/fhir/5.0/StructureDefinition/extension-ConceptMap.group.unmapped.valueSet';
 const EXT_UNMAPPED_RELATIONSHIP = 'http://hl7.org/fhir/5.0/StructureDefinition/extension-ConceptMap.group.unmapped.relationship';
+const EXT_UNMAPPED_COMMENT = 'http://hl7.org/fhir/6.0/StructureDefinition/extension-ConceptMap.group.unmapped.comment';
+
+// R4's way of saying "no map" is a target with no code and equivalence 'unmatched'; it becomes
+// element.noMap (see conceptMapToR5). The target's comment becomes element.comment (R6, which
+// $translate reads), and its products and dependsOn - which R5 has no place for on a noMap -
+// travel on the element as these extensions (the Java convertors' urls), and are put back for R4
+const EXT_R4_TARGET_PRODUCT = 'http://hl7.org/fhir/4.0/StructureDefinition/extension-ConceptMap.group.element.target.product';
+const EXT_R4_TARGET_DEPENDSON = 'http://hl7.org/fhir/4.0/StructureDefinition/extension-ConceptMap.group.element.target.dependsOn';
+
+// R5 (and R6) elements R4 doesn't have, as the Java convertors carry them
+const V5 = 'http://hl7.org/fhir/5.0/StructureDefinition/extension-ConceptMap.';
+const EXT_ELEMENT_COMMENT = 'http://hl7.org/fhir/6.0/StructureDefinition/extension-ConceptMap.group.element.comment';
+
+/** An R4 dependsOn or product as the complex extension that carries it @private */
+function r4OtherElementToExtension(url, d) {
+  const ext = { url, extension: [] };
+  for (const [name, type] of [['property', 'Uri'], ['system', 'Canonical'], ['value', 'String'], ['display', 'String']]) {
+    if (d[name] !== undefined) {
+      ext.extension.push({ url: name, ['value' + type]: d[name] });
+    }
+  }
+  return ext;
+}
+
+/** The inverse of r4OtherElementToExtension @private */
+function r4OtherElementFromExtension(ext) {
+  const d = {};
+  for (const e of ext.extension || []) {
+    const v = e.valueUri ?? e.valueCanonical ?? e.valueString;
+    if (['property', 'system', 'value', 'display'].includes(e.url) && v !== undefined) {
+      d[e.url] = v;
+    }
+  }
+  return d;
+}
 
 /**
  * R4 spells group.unmapped differently: the target map is 'url' rather than 'otherMap',
@@ -18,8 +53,7 @@ function unmappedToR5(unmapped) {
     unmapped.mode = 'use-source-code';
   }
   if (unmapped.url !== undefined && unmapped.otherMap === undefined) {
-    unmapped.otherMap = unmapped.url;
-    delete unmapped.url;
+    renameElement(unmapped, 'url', 'otherMap');
   }
   for (const ext of unmapped.extension || []) {
     if (ext.url === EXT_UNMAPPED_VALUESET && unmapped.valueSet === undefined) {
@@ -40,7 +74,8 @@ function unmappedToR5(unmapped) {
 /** The inverse of unmappedToR5. */
 function unmappedFromR5(unmapped) {
   if (!unmapped || !(unmapped.mode === 'use-source-code' || unmapped.otherMap !== undefined ||
-      unmapped.valueSet !== undefined || unmapped.relationship !== undefined)) {
+      unmapped.valueSet !== undefined || unmapped.relationship !== undefined || unmapped.comment !== undefined ||
+      unmapped._otherMap !== undefined || unmapped._valueSet !== undefined || unmapped._relationship !== undefined || unmapped._comment !== undefined)) {
     return unmapped;
   }
   // a copy: the stored map is not changed (copy on write, see conceptMapFromR5)
@@ -48,21 +83,10 @@ function unmappedFromR5(unmapped) {
   if (copy.mode === 'use-source-code') {
     copy.mode = 'provided';
   }
-  if (copy.otherMap !== undefined) {
-    copy.url = copy.otherMap;
-    delete copy.otherMap;
-  }
-  if (copy.valueSet !== undefined || copy.relationship !== undefined) {
-    copy.extension = [...(copy.extension || [])];
-  }
-  if (copy.valueSet !== undefined) {
-    copy.extension.push({url: EXT_UNMAPPED_VALUESET, valueCanonical: copy.valueSet});
-    delete copy.valueSet;
-  }
-  if (copy.relationship !== undefined) {
-    copy.extension.push({url: EXT_UNMAPPED_RELATIONSHIP, valueCode: copy.relationship});
-    delete copy.relationship;
-  }
+  renameElement(copy, 'otherMap', 'url');
+  // valueSet and relationship are R5, comment R6
+  elementsToExtensions(copy, [['valueSet', EXT_UNMAPPED_VALUESET, 'Canonical'], ['relationship', EXT_UNMAPPED_RELATIONSHIP, 'Code'],
+    ['comment', EXT_UNMAPPED_COMMENT, 'String']]);
   return copy;
 }
 
@@ -129,6 +153,13 @@ function conceptMapToR5(jsonObj, sourceVersion) {
                 if (comment && !element.comment) {
                   element.comment = comment.comment;
                 }
+                // R5 has no place for these on a noMap: they travel as extensions (A3: they were lost)
+                const carried = noMapTargets.flatMap(t => [
+                  ...(t.dependsOn || []).map(d => r4OtherElementToExtension(EXT_R4_TARGET_DEPENDSON, d)),
+                  ...(t.product || []).map(d => r4OtherElementToExtension(EXT_R4_TARGET_PRODUCT, d))]);
+                if (carried.length > 0) {
+                  element.extension = [...(element.extension || []), ...carried];
+                }
                 element.target = element.target.filter(t => !(t.equivalence === 'unmatched' && !t.code));
                 if (element.target.length === 0) {
                   delete element.target;
@@ -174,19 +205,27 @@ function conceptMapFromR5(r5Obj, targetVersion) {
 
   const out = { ...r5Obj };
   // Remove R5-specific elements
-  delete out.versionAlgorithmString;
-  delete out.versionAlgorithmCoding;
   delete out.property;
   delete out.additionalAttribute;
+  // the rest of the R5 metadata R4 doesn't have go into their cross-version extensions
+  elementsToExtensions(out, canonicalMetadataSpecs('ConceptMap'));
 
-  // Convert identifier array back to single object
+  // R4 has one identifier: the others go into the cross-version extension
   if (Array.isArray(r5Obj.identifier)) {
-    if (r5Obj.identifier.length > 0) {
-      out.identifier = r5Obj.identifier[0]; // Take first identifier
-    } else {
+    if (r5Obj.identifier.length === 0) {
       delete out.identifier;
+    } else {
+      out.identifier = r5Obj.identifier[0];
+      if (r5Obj.identifier.length > 1) {
+        out.extension = [...(out.extension || []), ...r5Obj.identifier.slice(1).map(id => ({ url: V5 + 'identifier', valueIdentifier: id }))];
+      }
     }
   }
+  // R5 renamed source[x] and target[x] to sourceScope[x] and targetScope[x]
+  renameElement(out, 'sourceScopeUri', 'sourceUri');
+  renameElement(out, 'sourceScopeCanonical', 'sourceCanonical');
+  renameElement(out, 'targetScopeUri', 'targetUri');
+  renameElement(out, 'targetScopeCanonical', 'targetCanonical');
 
   // Convert sourceScope/targetScope back to source/target + version
   if (r5Obj.sourceScope) {
@@ -208,15 +247,17 @@ function conceptMapFromR5(r5Obj, targetVersion) {
 
   // Convert relationship back to equivalence in group.element.target
   if (Array.isArray(r5Obj.group)) {
-    out.group = convertOnce(r5Obj.group, 'cm-r4', groups => mapShared(groups, groupFromR5));
+    // an R5 dependsOn/product names its attribute by code: R4's property is the attribute's uri
+    const attributes = new Map((r5Obj.additionalAttribute || []).filter(a => a.code && a.uri).map(a => [a.code, a.uri]));
+    out.group = convertOnce(r5Obj.group, 'cm-r4', groups => mapShared(groups, g => groupFromR5(g, attributes)));
   }
   return out;
 }
 
 /** A group (the same object if nothing in it changes) @private */
-function groupFromR5(group) {
+function groupFromR5(group, attributes) {
   const unmapped = unmappedFromR5(group.unmapped);
-  const element = Array.isArray(group.element) ? mapShared(group.element, elementFromR5) : group.element;
+  const element = Array.isArray(group.element) ? mapShared(group.element, e => elementFromR5(e, attributes)) : group.element;
   if (unmapped === group.unmapped && element === group.element) {
     return group;
   }
@@ -231,31 +272,64 @@ function groupFromR5(group) {
 }
 
 /** An element (the same object if none of its targets changes) @private */
-function elementFromR5(element) {
+function elementFromR5(element, attributes) {
   if (element.noMap === true) {
     // The inverse of conceptMapToR5: R3/R4 have no element.noMap or element.comment, and say
     // "no map" with a target-less target whose equivalence is 'unmatched'.
     const copy = { ...element };
     delete copy.noMap;
+    delete copy._noMap;
     delete copy.comment;
+    delete copy._comment;
     const unmatched = { equivalence: 'unmatched' };
     if (element.comment !== undefined) {
       unmatched.comment = element.comment;
     }
-    const target = Array.isArray(element.target) ? mapShared(element.target, targetFromR5) : [];
+    // the R4 target's dependsOn and products, carried on the element
+    if (Array.isArray(element.extension)) {
+      const dependsOn = element.extension.filter(e => e.url === EXT_R4_TARGET_DEPENDSON).map(r4OtherElementFromExtension);
+      const product = element.extension.filter(e => e.url === EXT_R4_TARGET_PRODUCT).map(r4OtherElementFromExtension);
+      if (dependsOn.length > 0) {
+        unmatched.dependsOn = dependsOn;
+      }
+      if (product.length > 0) {
+        unmatched.product = product;
+      }
+      const rest = element.extension.filter(e => e.url !== EXT_R4_TARGET_DEPENDSON && e.url !== EXT_R4_TARGET_PRODUCT);
+      if (rest.length > 0) {
+        copy.extension = rest;
+      } else {
+        delete copy.extension;
+      }
+    }
+    elementsToExtensions(copy, [['valueSet', V5 + 'group.element.valueSet', 'Canonical']]);
+    const target = Array.isArray(element.target) ? mapShared(element.target, t => targetFromR5(t, attributes)) : [];
     copy.target = [...target, unmatched];
     return copy;
   }
-  if (!Array.isArray(element.target)) {
+  const target = Array.isArray(element.target) ? mapShared(element.target, t => targetFromR5(t, attributes)) : element.target;
+  // R5's element.valueSet and R6's element.comment have no R4 element; noMap false says nothing
+  const r5Only = element.valueSet !== undefined || element._valueSet !== undefined || element.comment !== undefined ||
+    element._comment !== undefined || element.noMap !== undefined || element._noMap !== undefined;
+  if (target === element.target && !r5Only) {
     return element;
   }
-  const target = mapShared(element.target, targetFromR5);
-  return target === element.target ? element : { ...element, target };
+  const copy = { ...element };
+  if (target !== element.target) {
+    copy.target = target;
+  }
+  delete copy.noMap;
+  delete copy._noMap;
+  elementsToExtensions(copy, [['valueSet', V5 + 'group.element.valueSet', 'Canonical'], ['comment', EXT_ELEMENT_COMMENT, 'String']]);
+  return copy;
 }
 
 /** A target: relationship becomes equivalence (the same object if it has no relationship) @private */
-function targetFromR5(target) {
-  if (target.relationship === undefined) {
+function targetFromR5(target, attributes) {
+  const dependsOn = Array.isArray(target.dependsOn) ? mapShared(target.dependsOn, d => otherElementFromR5(d, 'dependsOn', attributes)) : target.dependsOn;
+  const product = Array.isArray(target.product) ? mapShared(target.product, d => otherElementFromR5(d, 'product', attributes)) : target.product;
+  if (target.relationship === undefined && target._relationship === undefined && dependsOn === target.dependsOn &&
+      product === target.product && target.valueSet === undefined && target._valueSet === undefined && target.property === undefined) {
     return target;
   }
   const copy = { ...target };
@@ -265,7 +339,67 @@ function targetFromR5(target) {
   }
   // Remove R5-only relationship field
   delete copy.relationship;
+  delete copy._relationship;
+  if (dependsOn !== target.dependsOn) {
+    copy.dependsOn = dependsOn;
+  }
+  if (product !== target.product) {
+    copy.product = product;
+  }
+  elementsToExtensions(copy, [['valueSet', V5 + 'group.element.target.valueSet', 'Canonical']]);
+  if (Array.isArray(target.property)) {
+    copy.extension = [...(copy.extension || []), ...target.property.map(p => {
+      const ext = { url: V5 + 'group.element.target.property', extension: [{ url: 'code', valueCode: p.code }] };
+      const vn = Object.keys(p).find(k => k.startsWith('value'));
+      if (vn) {
+        ext.extension.push({ url: 'value', [vn]: p[vn] });
+      }
+      return ext;
+    })];
+    delete copy.property;
+  }
   return copy;
+}
+
+/**
+ * An R5 dependsOn or product (attribute, value[x], valueSet) as R4 has it (property, system,
+ * value, display); the same object if it's already R4's (the internal form keeps R4's)
+ * @param {Object} d
+ * @param {string} kind - dependsOn or product
+ * @param {Map<string, string>} attributes - additionalAttribute code -> uri
+ * @private
+ */
+function otherElementFromR5(d, kind, attributes) {
+  const r5 = Object.keys(d).some(k => k === 'attribute' || k === '_attribute' || k === 'valueSet' || k === '_valueSet' ||
+    (k.replace(/^_/, '').startsWith('value') && k.replace(/^_/, '') !== 'value'));
+  if (!r5) {
+    return d;
+  }
+  const out = { ...d };
+  if (out.attribute !== undefined) {
+    out.property = attributes.get(out.attribute) || out.attribute;
+    delete out.attribute;
+  }
+  renameElement(out, '_attribute', '_property');
+  if (out.valueCoding) {
+    if (out.valueCoding.system !== undefined) {
+      out.system = out.valueCoding.system;
+    }
+    if (out.valueCoding.code !== undefined) {
+      out.value = out.valueCoding.code;
+    }
+    if (out.valueCoding.display !== undefined) {
+      out.display = out.valueCoding.display;
+    }
+    delete out.valueCoding;
+    delete out._valueCoding;
+  }
+  renameElement(out, 'valueCode', 'value');
+  renameElement(out, 'valueString', 'value');
+  // any other value type, and valueSet, R4 can't say: the cross-version extensions
+  const others = Object.keys(out).filter(k => /^value[A-Z]/.test(k) && k !== 'valueSet').map(k => [k, V5 + `group.element.target.${kind}.value`, k.slice(5)]);
+  elementsToExtensions(out, [...others, ['valueSet', V5 + `group.element.target.${kind}.valueSet`, 'Canonical']]);
+  return out;
 }
 
 /**

@@ -306,3 +306,50 @@ describe('xversion — ValueSet compose.property', () => {
     expect(convertResourceToR5(r4, '4.0').compose).toEqual({ include: [{ system: 'http://x' }] });
   });
 });
+
+describe('xversion — ValueSet expansion from R4 (a stored expansion a client sends)', () => {
+  const X = 'http://hl7.org/fhir/5.0/StructureDefinition/extension-ValueSet.';
+  // as the Java convertors (and valueSetFromR5) write it
+  const r4 = () => ({ resourceType: 'ValueSet', status: 'active', expansion: {
+    timestamp: '2026-12-01T00:00:00Z',
+    extension: [
+      { url: 'http://other/ext', valueString: 'keep-me' },
+      { url: X + 'expansion.property', extension: [
+        { url: 'code', valueCode: 'inactive' }, { url: 'uri', valueUri: 'http://hl7.org/fhir/concept-properties#inactive' }] },
+      { url: X + 'expansion.property', extension: [{ url: 'code', valueCode: 'local' }] },
+      { url: X + 'expansion.next', valueUri: 'http://x/next' }
+    ],
+    contains: [{ system: 'http://x', code: 'a',
+      extension: [{ url: X + 'expansion.contains.property', extension: [{ url: 'code', valueCode: 'inactive' }, { url: 'value', valueBoolean: true }] }],
+      designation: [{ value: 'A', extension: [{ url: X + 'compose.include.concept.designation.additionalUse', valueCoding: { system: 'http://snomed.info/sct', code: '900000000000013009' } }] }],
+      contains: [{ system: 'http://x', code: 'a1',
+        extension: [{ url: X + 'expansion.contains.property', extension: [{ url: 'code', valueCode: 'local' }, { url: 'value', valueCoding: { system: 'http://y', code: 'z' } }] }] }]
+    }]
+  } });
+
+  test('R4 -> R5 lifts expansion.property, next, contains.property and additionalUse out of the extensions', () => {
+    const out = convertResourceToR5(r4(), '4.0');
+    expect(out.expansion.property).toEqual([
+      { code: 'inactive', uri: 'http://hl7.org/fhir/concept-properties#inactive' }, { code: 'local' }]);
+    expect(out.expansion.next).toBe('http://x/next');
+    expect(out.expansion.extension).toEqual([{ url: 'http://other/ext', valueString: 'keep-me' }]);
+    const a = out.expansion.contains[0];
+    expect(a.property).toEqual([{ code: 'inactive', valueBoolean: true }]);
+    expect(a.extension).toBeUndefined();
+    expect(a.designation[0]).toEqual({ value: 'A', additionalUse: [{ system: 'http://snomed.info/sct', code: '900000000000013009' }] });
+    expect(a.contains[0].property).toEqual([{ code: 'local', valueCoding: { system: 'http://y', code: 'z' } }]);
+  });
+
+  test('round trip R5 -> R4 -> R5', () => {
+    const r5 = convertResourceToR5(r4(), '4.0');
+    const back = convertResourceToR5(JSON.parse(JSON.stringify(convertResourceFromR5(r5, '4.0'))), '4.0');
+    expect(back.expansion.property).toEqual(r5.expansion.property);
+    expect(back.expansion.contains[0].property).toEqual(r5.expansion.contains[0].property);
+    expect(back.expansion.contains[0].contains[0].property).toEqual(r5.expansion.contains[0].contains[0].property);
+    expect(back.expansion.next).toBe('http://x/next');
+  });
+
+  test('an R3 expansion too', () => {
+    expect(convertResourceToR5(r4(), '3.0').expansion.property.map(p => p.code)).toEqual(['inactive', 'local']);
+  });
+});

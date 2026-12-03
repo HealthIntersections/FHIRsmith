@@ -1047,7 +1047,9 @@ class Library {
         const json = await contentLoader.loadFile(resource, contentLoader.fhirVersion());
         // narrative is shown as-is in a page, so it must not carry script (see narrative-check.js)
         assertNoActiveContent(json);
-        cs = new CodeSystem(json);
+        // R3 code systems are converted (codesystem-subsumes becomes a child property); the others
+        // are read as they are
+        cs = new CodeSystem(json, VersionUtilities.isR3Ver(contentLoader.fhirVersion()) ? contentLoader.fhirVersion() : undefined);
       } catch (e) {
         // one unacceptable resource (e.g. contained resources the server doesn't support)
         // must not stop the rest of the package loading
@@ -1402,7 +1404,9 @@ class Library {
         const json = await contentLoader.loadFile(entry, contentLoader.fhirVersion());
         // narrative is shown as-is in a page, so it must not carry script (see narrative-check.js)
         assertNoActiveContent(json);
-        cs = new CodeSystem(json);
+        // R3 code systems are converted (codesystem-subsumes becomes a child property); the others
+        // are read as they are
+        cs = new CodeSystem(json, VersionUtilities.isR3Ver(contentLoader.fhirVersion()) ? contentLoader.fhirVersion() : undefined);
       } catch (e) {
         // one unacceptable resource must not stop the rest of the package loading
         this.log.warn(`Package ${contentLoader.pid()}: skipping CodeSystem ${entry.id || entry.filename || ''}: ${e.message}`);

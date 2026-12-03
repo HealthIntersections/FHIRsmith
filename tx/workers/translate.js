@@ -13,6 +13,10 @@ const { Parameters } = require('../library/parameters');
 const { Issue, OperationOutcome, buildOperationOutcome, outcomeFromError } = require('../library/operation-outcome');
 const {ConceptMap} = require("../library/conceptmap");
 const {Extensions} = require("../library/extensions");
+const { equivalenceOf, EXT_OLD_CONCEPTMAP_EQUIVALENCE } = require("../library/conceptmap");
+
+// the modifier extensions $translate understands, and the one element each is understood on
+const CONCEPTMAP_KNOWN_MODIFIERS = [['ConceptMap.group.element.target', EXT_OLD_CONCEPTMAP_EQUIVALENCE]];
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const {debugLog} = require("../operation-context");
 const {ValueSetChecker, ValidationCheckMode} = require("./validate");
@@ -31,6 +35,43 @@ const EXT_ELEMENT_COMMENT = 'http://hl7.org/fhir/6.0/StructureDefinition/extensi
 
 function elementComment(em) {
   return em.comment || Extensions.readString(em, EXT_ELEMENT_COMMENT);
+}
+
+/**
+ * A target's product as a $translate match.product, in R5's form: attribute (a uri) and value[x]
+ * (for R4, xv-parameters.js makes it element and concept). The stored map may have R5's form
+ * (attribute - a code, defined in additionalAttribute - and value[x]) or R4's (property, system,
+ * value, display): the internal form keeps R4's (tx/xversion). As the Java convertors do, an R4
+ * value with a system is a Coding, and without one a string.
+ * @param {Object} prod - ConceptMap.group.element.target.product
+ * @param {Object} cm - the ConceptMap (its additionalAttribute say what the attribute codes are)
+ * @returns {Object} the product parameter
+ */
+function productParameter(prod, cm) {
+  const parts = [];
+  let attribute = prod.property;
+  if (prod.attribute !== undefined) {
+    const def = (cm.jsonObj.additionalAttribute || []).find(a => a.code === prod.attribute);
+    attribute = (def && def.uri) || prod.attribute;
+  }
+  if (attribute) {
+    parts.push({ name: 'attribute', valueUri: attribute });
+  }
+  const valueName = Object.keys(prod).find(k => /^value[A-Z]/.test(k) && k !== 'valueSet');
+  if (valueName) {
+    parts.push({ name: 'value', [valueName]: prod[valueName] });
+  } else if (prod.value !== undefined) {
+    if (prod.system) {
+      const coding = { system: prod.system, code: prod.value };
+      if (prod.display) {
+        coding.display = prod.display;
+      }
+      parts.push({ name: 'value', valueCoding: coding });
+    } else {
+      parts.push({ name: 'value', valueString: prod.value });
+    }
+  }
+  return { name: 'product', part: parts };
 }
 
 // marks a match whose target came from the code system itself (translateUsingCodeSystem), so
@@ -450,6 +491,8 @@ class TranslateWorker extends TerminologyWorker {
   }
 
   async translateUsingGroupsForwards(cm, coding, targetScope, targetSystem, params, output, origin, visited) {
+    // everything in a map is about translating: one it doesn't understand can't be used (A5)
+    Extensions.checkNoModifiersAnywhere(cm, 'CONCEPTMAP_MODIFIER_EXTENSION_UNKNOWN', 'concept map', cm.vurl, CONCEPTMAP_KNOWN_MODIFIERS);
     let result = false;
     // originMap names where the chain of maps started, not the map that happened to
     // supply the answer; any other map consulted along the way is a used-conceptmap.
@@ -516,8 +559,9 @@ class TranslateWorker extends TerminologyWorker {
         }
         for (const map of em.target || []) {
           let ok = false;
-          if (map.equivalence) { // R4 mode
-            ok = ['null', 'relatedto', 'equivalent', 'equal', 'wider', 'subsumes', 'narrower', 'specializes', 'inexact', 'unmatched', 'disjoint'].includes(map.equivalence);
+          const equivalence = equivalenceOf(map);
+          if (equivalence) { // R4 mode
+            ok = ['null', 'relatedto', 'equivalent', 'equal', 'wider', 'subsumes', 'narrower', 'specializes', 'inexact', 'unmatched', 'disjoint'].includes(equivalence);
           } else {
             ok = ['null', 'related-to', 'equivalent',  'source-is-narrower-than-target', 'source-is-broader-than-target', 'not-related-to'].includes(map.relationship);
           }
@@ -544,10 +588,10 @@ class TranslateWorker extends TerminologyWorker {
                   valueCode: map.relationship
                 });
                 // equivalence vs relationship will be sorted out in the version transform for parameters
-                if (map.equivalence) {
+                if (equivalence) {
                   matchParts.push({
                     name: 'equivalence',
-                    valueCode: map.equivalence
+                    valueCode: equivalence
                   });
                 }
                 // ConceptMap.group.element.comment is about the source concept,
@@ -566,22 +610,7 @@ class TranslateWorker extends TerminologyWorker {
                   });
                 }
                 for (const prod of map.product || []) {
-                  const productParts = [];
-                  productParts.push({
-                    name: 'element',
-                    valueString: prod.property
-                  });
-                  productParts.push({
-                    name: 'concept',
-                    valueCoding: {
-                      system: prod.system,
-                      code: prod.value
-                    }
-                  });
-                  matchParts.push({
-                    name: 'product',
-                    part: productParts
-                  });
+                  matchParts.push(productParameter(prod, cm));
                 }
                 matchParts.push({
                   name: 'originMap',
@@ -606,6 +635,7 @@ class TranslateWorker extends TerminologyWorker {
   }
 
   async translateUsingGroupsReverse(cm, coding, targetScope, targetSystem, params, output) {
+    Extensions.checkNoModifiersAnywhere(cm, 'CONCEPTMAP_MODIFIER_EXTENSION_UNKNOWN', 'concept map', cm.vurl, CONCEPTMAP_KNOWN_MODIFIERS);
     let result = false;
     const matches = cm.listTranslationsReverse(coding, targetScope, targetSystem);
     // ConceptMap.group.element.target.valueSet: in reverse, the code is a target if it's in the
@@ -624,8 +654,9 @@ class TranslateWorker extends TerminologyWorker {
         const em = match.match;
         const map = match.target;
         let ok = false;
-        if (map.equivalence) { // R4 mode
-          ok = ['null', 'relatedto', 'equivalent', 'equal', 'wider', 'subsumes', 'narrower', 'specializes', 'inexact', 'unmatched', 'disjoint'].includes(map.equivalence);
+        const equivalence = equivalenceOf(map);
+        if (equivalence) { // R4 mode
+          ok = ['null', 'relatedto', 'equivalent', 'equal', 'wider', 'subsumes', 'narrower', 'specializes', 'inexact', 'unmatched', 'disjoint'].includes(equivalence);
         } else {
           ok = ['null', 'related-to', 'equivalent',  'source-is-narrower-than-target', 'source-is-broader-than-target', 'not-related-to'].includes(map.relationship);
         }
@@ -661,10 +692,10 @@ class TranslateWorker extends TerminologyWorker {
                 valueCode: map.relationship
               });
               // equivalence vs relationship will be sorted out in the version transform for parameters
-              if (map.equivalence) {
+              if (equivalence) {
                 matchParts.push({
                   name: 'equivalence',
-                  valueCode: map.equivalence
+                  valueCode: equivalence
                 });
               }
               // as above: element.comment describes the source concept, and
@@ -683,22 +714,7 @@ class TranslateWorker extends TerminologyWorker {
                 });
               }
               for (const prod of map.product || []) {
-                const productParts = [];
-                productParts.push({
-                  name: 'element',
-                  valueString: prod.property
-                });
-                productParts.push({
-                  name: 'concept',
-                  valueCoding: {
-                    system: prod.system,
-                    code: prod.value
-                  }
-                });
-                matchParts.push({
-                  name: 'product',
-                  part: productParts
-                });
+                matchParts.push(productParameter(prod, cm));
               }
               matchParts.push({
                 name: 'originMap',

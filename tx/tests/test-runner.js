@@ -32,7 +32,7 @@ let startupErrorReported = false;
 let sessions = {};
 
 function txTestModeSet() {
-   return new Set(['tx.fhir.org', 'omop', 'general', 'snomed', 'mimetypes', 'icd-11', 'icf', 'closure', 'loinc']);
+   return new Set(['tx.fhir.org', 'omop', 'general', 'snomed', 'mimetypes', 'icd-11', 'icf', 'closure', 'loinc', 'expansion-only']);
 }
 
 // If the server or the validator can't be started (a package server that doesn't answer, say), the

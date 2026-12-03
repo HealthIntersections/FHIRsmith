@@ -8,9 +8,11 @@
 // POST /ValueSet/$expand (body is Parameters with valueSet parameter)
 //
 
+const { supplementProperties } = require('../library/supplement-properties');
 const { TerminologyWorker } = require('./worker');
 const {TxParameters} = require("../params");
 const {Designations, SearchFilterText} = require("../library/designations");
+const { storedExpansionIssue } = require("../library/stored-expansion");
 const {Extensions} = require("../library/extensions");
 const {getValuePrimitive, getValueName, validateParameter} = require("../../library/utils/utilities");
 const {div} = require("../../library/html/html");
@@ -727,6 +729,11 @@ class ValueSetExpander {
    * @param {Issue|Issue[]} issue the issue (or issues, reported in one OperationOutcome)
    */
   addExpansionIssue(vs, exp, issue) {
+    this.#addExpansionIssueJson(vs, exp, (Array.isArray(issue) ? issue : [issue]).map(i => i.asIssue()));
+  }
+
+  /** addExpansionIssue, with the OperationOutcome's issues as they are in JSON */
+  #addExpansionIssueJson(vs, exp, issues) {
     if (!vs.contained) {
       vs.contained = [];
     }
@@ -735,11 +742,66 @@ class ValueSetExpander {
       n++;
     }
     const id = 'oo' + n;
-    vs.contained.push({ resourceType: 'OperationOutcome', id, issue: (Array.isArray(issue) ? issue : [issue]).map(i => i.asIssue()) });
+    vs.contained.push({ resourceType: 'OperationOutcome', id, issue: issues });
     if (!exp.extension) {
       exp.extension = [];
     }
     exp.extension.push({ url: 'http://hl7.org/fhir/StructureDefinition/expansion-issue', valueReference: { reference: '#' + id } });
+  }
+
+  /**
+   * The issues an imported value set's expansion reported (each expansion-issue refers to a contained
+   * OperationOutcome), kept to be reported by this expansion too: a problem in an import is a problem
+   * in the expansion that uses it, whether the import adds codes or only says which (A11). An import
+   * that imports others has already taken theirs
+   */
+  #collectImportedIssues(result) {
+    const exp = result.expansion;
+    for (const ext of (exp && exp.extension) || []) {
+      if (ext.url !== 'http://hl7.org/fhir/StructureDefinition/expansion-issue' || !ext.valueReference || !ext.valueReference.reference) {
+        continue;
+      }
+      const id = ext.valueReference.reference.replace(/^#/, '');
+      const oo = (result.contained || []).find(r => r.resourceType === 'OperationOutcome' && r.id === id);
+      if (oo && oo.issue && oo.issue.length > 0) {
+        if (!this.importedIssues) {
+          this.importedIssues = [];
+        }
+        this.importedIssues.push(oo.issue);
+      }
+    }
+  }
+
+  /**
+   * The imported value sets' issues (see #collectImportedIssues), after this expansion's own: each
+   * reported once - an import used twice, or two imports with the same problem, or one this
+   * expansion has found itself (e.g. a request supplement's), is not reported again
+   */
+  #addImportedIssues(vs, exp) {
+    if (!this.importedIssues) {
+      return;
+    }
+    const seen = new Set();
+    for (const r of vs.contained || []) {
+      if (r.resourceType === 'OperationOutcome') {
+        for (const i of r.issue || []) {
+          seen.add(JSON.stringify(i));
+        }
+      }
+    }
+    for (const group of this.importedIssues) {
+      const fresh = group.filter(i => {
+        const key = JSON.stringify(i);
+        if (seen.has(key)) {
+          return false;
+        }
+        seen.add(key);
+        return true;
+      });
+      if (fresh.length > 0) {
+        this.#addExpansionIssueJson(vs, exp, fresh);
+      }
+    }
   }
 
   /**
@@ -830,8 +892,18 @@ class ValueSetExpander {
    * other include, no exclude), and no code in the selection is left out (inactive ones, or over
    * the code system's cap on how many codes it contributes)
    */
+  /**
+   * Whether a code passes the request's activeOnly and excludeNotForUI: it isn't inactive (with
+   * activeOnly), and isn't abstract (with excludeNotForUI) - however it came to be in the value
+   * set: the whole code system, a filter, or listed (A9: excludeNotForUI was only applied to a
+   * walk of the whole code system)
+   */
+  async #passesStatus(cs, context) {
+    return (!this.params.activeOnly || !await cs.isInactive(context)) && (!this.params.excludeNotForUI || !await cs.isAbstract(context));
+  }
+
   #sizeIsTotal(compose, cs, excludeInactive) {
-    return !excludeInactive && !this.params.activeOnly && !this.hasExclusions
+    return !excludeInactive && !this.params.activeOnly && !this.params.excludeNotForUI && !this.hasExclusions
       && (compose.include || []).length === 1 && (compose.exclude || []).length === 0
       && !(cs.expandLimitation() > 0);
   }
@@ -930,6 +1002,7 @@ class ValueSetExpander {
     if (Extensions.has(result.expansion, 'http://hl7.org/fhir/params/questionnaire-extensions#closed')) {
       notClosed.value = true;
     }
+    this.#collectImportedIssues(result);
     return result;
   }
 
@@ -1330,12 +1403,20 @@ class ValueSetExpander {
               notClosed.value = true;
             }
 
-            if (this.count === 0 && filters.length === 0 && valueSets.length === 0 && !this.hasExclusions) {
+            let counted = null;
+            if (this.count === 0 && filters.length === 0 && valueSets.length === 0 && !this.hasExclusions
+                && (compose.include || []).length === 1 && !this.params.excludeNotForUI) {
               // count=0 (count only) with a single whole-code-system include and no
               // additional filters: report the code count directly rather than
               // enumerating - which for a poly-hierarchy (e.g. SNOMED) is both
-              // expensive and pointless when no codes are being materialised.
-              this.addToTotal(await cs.countAllCodes(excludeInactive));
+              // expensive and pointless when no codes are being materialised. Only when it is
+              // the value set's only include (another could include the same codes again), and
+              // nothing but inactive codes is left out (activeOnly: the provider counts those) (A9)
+              // (null: the provider can't count without the inactive codes, so walk them)
+              counted = await cs.countAllCodes(excludeInactive || this.params.activeOnly);
+            }
+            if (counted != null) {
+              this.addToTotal(counted);
             } else {
               const iter = await cs.iterator(null);
               if (valueSets.length === 0 && this.count !== 0 && this.limitCount > 0 && (iter && iter.total > this.limitCount) && this.offset < 0) {
@@ -1369,7 +1450,8 @@ class ValueSetExpander {
                 // a code system that caps how many of its codes an expansion may list (e.g. CPT): the
                 // cap limits which codes can be on a page, not how many the value set has, so the
                 // total is all of them, as for count=0 (and the walk stopped at the cap)
-                this.addToTotal(await cs.countAllCodes(excludeInactive));
+                const all = await cs.countAllCodes(excludeInactive);
+                this.addToTotal(all != null ? all : tcount);
               } else {
                 this.addToTotal(tcount);
               }
@@ -1383,17 +1465,23 @@ class ValueSetExpander {
             const ctxt = await cs.searchFilter(prep, filter, true);
             this.#reportSearchSupplements(prep);
             let set = await cs.executeFilters(prep);
-            if (this.count === 0 && valueSets.length === 0) {
+            if (this.count === 0 && valueSets.length === 0 && (compose.include || []).length === 1 && !this.hasExclusions
+                && !excludeInactive && !this.params.activeOnly && !this.params.excludeNotForUI) {
               // count=0 (count only): report the filtered size directly without
-              // materialising the codes.
+              // materialising the codes - when that size is the answer: the only include, and
+              // nothing left out of it (A9)
               this.addToTotal(await cs.filterSize(ctxt, set[0]));
             } else {
-            this.noTotal();
+            if (this.count > 0) {
+              // a page of the matches: the rest aren't read, so there's no total. Unpaged, or count=0
+              // (which asks for the total), the matches that pass are all counted below (A9)
+              this.noTotal();
+            }
             this.worker.opContext.log('iterate filters');
             while (await cs.filterMore(ctxt, set[0])) {
               await this.worker.checkAndYield('processCodes#4');
               const c = await cs.filterConcept(ctxt, set[0]);
-              if (await this.passesFilters(cs, c, prep, set, 1)) {
+              if (await this.#passesStatus(cs, c) && await this.passesFilters(cs, c, prep, set, 1)) {
                 const walked = await this.#beforePage(cs, await cs.system(), await cs.version(), await cs.code(c), await cs.isInactive(c), excludeInactive, valueSets);
                 if (walked !== null) {
                   // (no total on this path: once the page is full there's nothing to count)
@@ -1483,7 +1571,7 @@ class ValueSetExpander {
               this.#unknownListedCode(cs, cc.code);
               continue;
             }
-            if ((!this.params.activeOnly || !await cs.isInactive(cctxt.context)) && await this.passesFilters(cs, cctxt.context, prep, filters, 0)) {
+            if (await this.#passesStatus(cs, cctxt.context) && await this.passesFilters(cs, cctxt.context, prep, filters, 0)) {
               let added;
               const ecode = await cs.expansionCode(cctxt.context, cc.code);
               const walked = await this.#beforePage(cs, cs.system(), cs.version(), ecode, await cs.isInactive(cctxt.context), excludeInactive, valueSets);
@@ -1638,7 +1726,7 @@ class ValueSetExpander {
             while (!countOnly && await cs.filterMore(prep, fset[0])) {
               await this.worker.checkAndYield('processCodes#5');
               const c = await cs.filterConcept(prep, fset[0]);
-              const ok = (!this.params.activeOnly || !await cs.isInactive(c)) && (await this.passesFilters(cs, c, prep, fset, 1))
+              const ok = await this.#passesStatus(cs, c) && (await this.passesFilters(cs, c, prep, fset, 1))
                 && (await this.#passesSupplementFilters(cs, c, suppFilters));
               if (ok) {
                 await addFound(c);
@@ -1648,7 +1736,7 @@ class ValueSetExpander {
             // only filters on supplement properties: the codes are those the supplements list
             for (const c of await this.#supplementFilterConcepts(cs, suppFilters, path)) {
               await this.worker.checkAndYield('processCodes#5');
-              if ((!this.params.activeOnly || !await cs.isInactive(c)) && (filter.isNull || filter.passesCode(await cs.code(c)) || await this.#displayPasses(filter, cs, c))) {
+              if (await this.#passesStatus(cs, c) && (filter.isNull || filter.passesCode(await cs.code(c)) || await this.#displayPasses(filter, cs, c))) {
                 await addFound(c);
               }
             }
@@ -2109,6 +2197,89 @@ class ValueSetExpander {
   }
 
   /**
+   * The codes of a stored expansion, as handleCompose adds a compose's: the request's filter,
+   * activeOnly and excludeNotForUI applied (a code that doesn't pass is left out, and what's
+   * under it moves up to its parent); the rest - count, offset, excludeNested, the total - as for
+   * any expansion. The parameters it was made with are carried over (what this request sets is
+   * this request's), and so are its extensions and property declarations
+   * (storedExpansionIssue has already said it can answer the request)
+   * @param {ValueSet} source
+   * @param {Object} stored - its expansion
+   * @param {SearchFilterText} filter
+   * @param {Object} exp - the expansion being made
+   * @param {{value: boolean}} notClosed
+   */
+  async handleStored(source, stored, filter, exp, notClosed) {
+    const own = new Set(['count', 'offset', 'filter', ...(exp.parameter || []).map(p => p.name)]);
+    for (const p of stored.parameter || []) {
+      const vn = getValueName(p);
+      if (vn && !own.has(p.name)) {
+        this.addParam(exp, p.name, vn, getValuePrimitive(p));
+      }
+    }
+    for (const ext of stored.extension || []) {
+      if (ext.url === 'http://hl7.org/fhir/StructureDefinition/valueset-unclosed') {
+        notClosed.value = true;
+      } else {
+        exp.extension = [...(exp.extension || []), ext];
+      }
+    }
+    if (Array.isArray(stored.property) && stored.property.length > 0) {
+      exp.property = structuredClone(stored.property);
+    }
+    // the supplements it was made with are used: a required one is (storedExpansionIssue checked
+    // it was), though no code system is read here
+    const madeWith = (stored.parameter || []).filter(p => p.name === 'used-supplement').map(p => String(getValuePrimitive(p)));
+    for (const s of this.requiredSupplements) {
+      if (madeWith.some(u => u === s || u.split('|')[0] === s.split('|')[0])) {
+        this.usedSupplements.add(s);
+      }
+    }
+    const passes = (c) => {
+      if (this.params.activeOnly && c.inactive) {
+        return false;
+      }
+      if (this.params.excludeNotForUI && c.abstract) {
+        return false;
+      }
+      if (filter && !filter.isNull) {
+        const names = [c.display, ...(c.designation || []).map(d => d.value)].filter(v => typeof v === 'string' && v);
+        return (c.code && filter.passesCode(c.code)) || names.some(v => filter.passes(v));
+      }
+      return true;
+    };
+    const walk = async (list, parent) => {
+      for (const c of list || []) {
+        await this.worker.checkAndYield('handleStored');
+        let under = parent;
+        if (c.code && passes(c)) {
+          const key = this.keyC(c);
+          if (!this.map.has(key)) {
+            this.#checkLimit(source.vurl);
+            const n = structuredClone({ ...c, contains: undefined });
+            delete n.contains;
+            this.fullList.push(n);
+            this.map.set(key, n);
+            if (parent != null && !this.noDetails) {
+              if (!parent.contains) {
+                parent.contains = [];
+              }
+              parent.contains.push(n);
+            } else {
+              this.rootList.push(n);
+            }
+            under = n;
+          } else {
+            this.canBeHierarchy = false;
+          }
+        }
+        await walk(c.contains, under);
+      }
+    };
+    await walk(stored.contains, null);
+  }
+
+  /**
    * How a value set is named in a message: by the url (|version) given, else as the value set this
    * expander is expanding - its url|version, else its id - else null, for one with neither (a value
    * set passed inline in the request)
@@ -2173,7 +2344,8 @@ class ValueSetExpander {
 
   async expand(source, filter, noCacheThisOne) {
     Extensions.checkNoImplicitRules(source,'ValueSetExpander.Expand', 'ValueSet', source.vurl);
-    Extensions.checkNoModifiers(source,'ValueSetExpander.Expand', 'ValueSet', source.vurl);
+    // the whole value set: there's nowhere in it a modifier extension doesn't matter
+    Extensions.checkNoModifiersAnywhere(source, 'VALUESET_MODIFIER_EXTENSION_UNKNOWN', 'value set', source.vurl);
     // circular reference detection: this value set is in the chain being processed until
     // its expansion is done
     this.worker.seeValueSet(source, this.params);
@@ -2212,14 +2384,24 @@ class ValueSetExpander {
       this.requiredSupplements.add(getValuePrimitive(ext));
     }
 
+    // A stored expansion is used when the compose can't be (see useStoredExpansion) - as an
+    // expansion made with the parameters it records: the request's count, offset, filter,
+    // activeOnly, excludeNotForUI and excludeNested are applied to it, and the rest must match
+    // (stored-expansion.js). If they don't, there's no answer: the request is refused
+    let stored = null;
     if (result.expansion) {
       if (await this.useStoredExpansion(source.jsonObj)) {
-        return result; // just return the expansion
+        const issue = storedExpansionIssue(source.jsonObj, this.vsLabel(source.vurl) || 'in the request', this.params, 'expand', this.worker.i18n,
+          filter && !filter.isNull ? filter.filter : null);
+        if (issue) {
+          throw issue;
+        }
+        stored = source.jsonObj.expansion;
       }
-      // otherwise it's expanded from the compose, as if it had no expansion
+      // either way, the expansion is made again: from the stored one, or from the compose
       result.expansion = undefined;
     }
-    if (!source.jsonObj.compose) {
+    if (!source.jsonObj.compose && !stored) {
       throw new Issue('error', 'invalid', null, 'VALUESET_NO_COMPOSE',
         this.worker.i18n.translate('VALUESET_NO_COMPOSE', this.params.httpLanguages, [source.contextKey || source.vurlOrMsg]), 'vs-invalid', 422);
     }
@@ -2309,9 +2491,12 @@ class ValueSetExpander {
 
     let notClosed = { value :  false};
 
-    let vsInfo = this.scanValueSet(source.jsonObj.compose);
+    let vsInfo = stored ? { isSimple: false, hasExcludes: false, csset: new Set(), csDoExcludes: false, csDoOffset: false }
+      : this.scanValueSet(source.jsonObj.compose);
     try {
-      if (source.jsonObj.compose && Extensions.checkNoModifiers(source.jsonObj.compose, 'ValueSetExpander.Expand', 'ValueSet.compose', source.vurl)
+      if (stored) {
+        await this.handleStored(source, stored, filter, exp, notClosed);
+      } else if (source.jsonObj.compose && Extensions.checkNoModifiers(source.jsonObj.compose, 'ValueSetExpander.Expand', 'ValueSet.compose', source.vurl)
           && this.worker.checkNoLockedDate(source.url, source.jsonObj.compose)) {
         await this.handleCompose(source, filter, exp, notClosed, vsInfo);
       }
@@ -2361,6 +2546,7 @@ class ValueSetExpander {
       this.addExpansionIssue(result, exp, new Issue('warning', 'business-rule', null, 'VALUESET_EXPANSION_CODESYSTEM_LIMITED',
         this.worker.i18n.translate('VALUESET_EXPANSION_CODESYSTEM_LIMITED', this.params.httpLanguages, [this.capCut.system, this.capCut.limit]), 'business-rule'));
     }
+    this.#addImportedIssues(result, exp);
 
     this.worker.opContext.log('finish up');
 
@@ -2882,7 +3068,8 @@ class ValueSetExpander {
         continue;
       }
       const inactive = await cs.isInactive(cctxt.context);
-      if ((this.params.activeOnly && inactive) || !(await this.passesFilters(cs, cctxt.context, prep, filters, 0))) {
+      if ((this.params.activeOnly && inactive) || (this.params.excludeNotForUI && await cs.isAbstract(cctxt.context))
+          || !(await this.passesFilters(cs, cctxt.context, prep, filters, 0))) {
         continue;
       }
       const code = await cs.expansionCode(cctxt.context, cc.code);
@@ -2934,7 +3121,16 @@ class ValueSetExpander {
         names.push(pn);
       }
     }
-    return await cs.properties(context, names);
+    const props = await cs.properties(context, names);
+    // and the properties the supplements in use give the code, whatever the provider (A12): which
+    // of these are reported is decided as for the provider's (#addDetails)
+    if (cs.supplements && cs.supplements.length > 0) {
+      const extra = supplementProperties(cs.supplements, await cs.code(context));
+      if (extra.length > 0) {
+        return [...(props || []), ...extra];
+      }
+    }
+    return props;
   }
 
   getPropUrl(cs, pn, cp) {

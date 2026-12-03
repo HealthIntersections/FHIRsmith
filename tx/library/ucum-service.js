@@ -14,6 +14,14 @@ const {
 } = require('./ucum-parsers.js');
 
 // UCUM Service - main service class for UCUM operations
+/**
+ * In arithmetic (canonical forms, conversion, multiplication...), no unit is unity: "" is "1", as
+ * in UcumEssenceService.java. validate() doesn't accept it - it is not a valid unit
+ */
+function unity(unit) {
+  return unit === '' ? '1' : unit;
+}
+
 class UcumService {
   constructor() {
     this.model = null;
@@ -52,6 +60,7 @@ class UcumService {
    * @throws {UcumException}
    */
   getCanonicalUnits(unit) {
+    unit = unity(unit);
     if (!unit || !unit.trim()) {
       throw new UcumException("getCanonicalUnits: unit must not be null or empty");
     }
@@ -65,7 +74,7 @@ class UcumService {
       const convertedTerm = new Converter(this.model, this.handlers, true).convert(term);
       return new ExpressionComposer().compose(convertedTerm, false);
     } catch (e) {
-      e.message = `Error processing ${unit}: ${e.message}`;
+      e.message = `Error processing ${unit.length > 100 ? unit.substring(0, 100) + '... (' + unit.length + ' chars)' : unit}: ${e.message}`;
       throw e;
     }
   }
@@ -78,7 +87,7 @@ class UcumService {
    * @throws {UcumException}
    */
   isComparable(units1, units2) {
-    if (!units1 || !units2) {
+    if (units1 == null || units2 == null) {
       return false;
     }
 
@@ -87,9 +96,7 @@ class UcumService {
       const u2 = this.getCanonicalUnits(units2);
       return u1 === u2;
     } catch (e) {
-      console.error('Error message:', e.message);
-      console.error('Stack trace:', e.stack);
-      return false;
+      return false; // a unit that isn't valid is comparable to nothing (no noise for bad input)
     }
   }
 
@@ -101,7 +108,7 @@ class UcumService {
    * @throws {UcumException}
    */
   multiply(o1, o2) {
-    const res = new Pair(o1.getValue().multiply(o2.getValue()), o1.getCode() +"."+o2.getCode());
+    const res = new Pair(o1.getValue().multiply(o2.getValue()), unity(o1.getCode()) +"."+unity(o2.getCode()));
     return this.getCanonicalForm(res);
   }
   /**
@@ -112,8 +119,8 @@ class UcumService {
    * @throws {UcumException}
    */
   divideBy(dividend, divisor) {
-    const dividendCode = dividend.getCode();
-    const divisorCode = divisor.getCode();
+    const dividendCode = unity(dividend.getCode());
+    const divisorCode = unity(divisor.getCode());
 
     const resultValue = dividend.getValue().divide(divisor.getValue());
     const resultCode = (dividendCode.includes("/") || dividendCode.includes("*") ?
@@ -136,7 +143,7 @@ class UcumService {
       throw new UcumException("getCanonicalForm: value must not be null");
     }
 
-    const code = pair.getCode();
+    const code = unity(pair.getCode());
     if (!code || !code.trim()) {
       throw new UcumException("getCanonicalForm: value.code must not be null or empty");
     }
@@ -268,6 +275,8 @@ class UcumService {
     if (!value) {
       throw new UcumException("convert: value must not be null");
     }
+    sourceUnit = unity(sourceUnit);
+    destUnit = unity(destUnit);
     if (!sourceUnit || !sourceUnit.trim()) {
       throw new UcumException("convert: sourceUnit must not be null or empty");
     }

@@ -529,7 +529,9 @@ class IETFLanguageCodeProvider extends CodeSystemProvider {
         script: this.languageDefinitions.scripts, region: this.languageDefinitions.regions }[prop];
       const canonical = [...known.keys()].find(k => k.toLowerCase() === value.toLowerCase());
       if (!canonical) {
-        throw new Error(`'${value}' is not a valid ${prop} subtag, so it cannot be filtered on`);
+        throw new Issue('error', 'invalid', null, 'VALUESET_BAD_FILTER_VALUE_VALID_CODE',
+          this.opContext.i18n.translate('VALUESET_BAD_FILTER_VALUE_VALID_CODE', this.opContext.langs,
+            [prop, value, this.system(), `not a registered ${prop} subtag`]), 'vs-invalid', 422);
       }
       filterContext.filters.push(new IETFLanguageEqualityFilter(prop, canonical));
       return;
@@ -541,7 +543,8 @@ class IETFLanguageCodeProvider extends CodeSystemProvider {
     }
 
     if (value !== 'true' && value !== 'false') {
-      throw new Error(`Invalid exists value: ${value}, must be 'true' or 'false'`);
+      throw new Issue('error', 'invalid', null, 'VALUESET_BAD_FILTER_VALUE_BOOLEAN',
+        this.opContext.i18n.translate('VALUESET_BAD_FILTER_VALUE_BOOLEAN', this.opContext.langs, [prop, value]), 'vs-invalid', 422);
     }
 
     const componentIndex = CODES_LanguageComponent.indexOf(prop);

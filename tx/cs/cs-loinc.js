@@ -236,6 +236,7 @@ class LoincServices extends BaseCSServices {
     // Shared data from factory
     this.langs = sharedData.langs;
     this.codes = sharedData.codes;
+    this._sharedData = sharedData; // (countAllCodes keeps its count there)
     this.codeList = sharedData.codeList;
     // whether TextIndex is the stemmed one (loinc-text-index.js): how a text filter is searched
     this.currentTextIndex = !!sharedData.currentTextIndex;
@@ -283,6 +284,30 @@ class LoincServices extends BaseCSServices {
 
   async totalCount() {
     return this.codes.size;
+  }
+
+  /**
+   * count=0 of all of LOINC: the codes isInactive doesn't call inactive, counted once and kept
+   * with the shared data (the codes are all in memory)
+   */
+  async countAllCodes(excludeInactive) {
+    if (!excludeInactive) {
+      return this.codes.size;
+    }
+    if (this._sharedData.activeCount == null) {
+      let n = 0;
+      for (const context of this.codes.values()) {
+        if (!LoincServices.#statusIsInactive(context.status)) {
+          n++;
+        }
+      }
+      this._sharedData.activeCount = n;
+    }
+    return this._sharedData.activeCount;
+  }
+
+  static #statusIsInactive(status) {
+    return status == 'DISCOURAGED';
   }
 
   hasParents() {
@@ -371,7 +396,7 @@ class LoincServices extends BaseCSServices {
 
   async isInactive(context) {
     await this.#ensureContext(context);
-    return context.status == 'DISCOURAGED'; // Handle via status if needed
+    return LoincServices.#statusIsInactive(context.status);
   }
 
   async getStatus(context) {

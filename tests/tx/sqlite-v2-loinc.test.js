@@ -514,6 +514,27 @@ describe('LOINC v2 dialect against main\'s provider (same fixture)', () => {
     expect(await p2.processSelection(null, inc('6298-4,NOPE-3'), [], false, -1, -1)).toBeNull();
   });
 
+  test('a supplement\'s property: $expand and $lookup report it, with its uri, as main does (A12)', async () => {
+    const supp = { resourceType: 'CodeSystem', url: 'http://example.org/cs/loinc-supp', version: '1.0', status: 'active', content: 'supplement', supplements: L,
+      property: [{ code: 'localNote', uri: 'http://example.org/prop/localNote', type: 'string' }],
+      concept: [{ code: '10332-5', property: [{ code: 'localNote', valueString: 'note from supplement' }] }] };
+    const common = [{ name: 'useSupplement', valueCanonical: supp.url }, { name: 'tx-resource', resource: supp }, { name: 'property', valueCode: 'localNote' }];
+    const r = await both(async () => {
+      const e = await request(app).post('/tx/r5/ValueSet/$expand').send({ resourceType: 'Parameters', parameter: [
+        { name: 'valueSet', resource: vs([{ system: L, concept: [{ code: '10332-5' }] }]) }, ...common] });
+      const l = await request(app).post('/tx/r5/CodeSystem/$lookup').send({ resourceType: 'Parameters', parameter: [
+        { name: 'system', valueUri: L }, { name: 'code', valueCode: '10332-5' }, ...common] });
+      return { declared: e.body.expansion.property, listed: e.body.expansion.contains[0].property,
+        lookup: l.body.parameter.filter((p) => p.name === 'property' && p.part[0].valueCode === 'localNote').map((p) => p.part) };
+    });
+    expect(r.v2).toEqual({
+      declared: [{ code: 'localNote', uri: 'http://example.org/prop/localNote' }],
+      listed: [{ code: 'localNote', valueString: 'note from supplement' }],
+      lookup: [[{ name: 'code', valueCode: 'localNote' }, { name: 'value', valueString: 'note from supplement' }]]
+    });
+    expect(r.classic).toEqual(r.v2);
+  });
+
   test('$expand whole system: the same codes as main; activeOnly drops the DISCOURAGED terms', async () => {
     const all = await both(() => expand({ valueSet: vs([{ system: L }]), count: 1000 }));
     expect(all.v2.total).toBe(484);
@@ -524,9 +545,9 @@ describe('LOINC v2 dialect against main\'s provider (same fixture)', () => {
     expect(sorted(codes(act.v2))).toEqual(sorted(codes(act.classic)));
     expect(act.v2.total).toBe(482);
     expect(codes(act.v2)).not.toContain('22760-3');
-    // count=0: the total only, the code system's size as main reports it (activeOnly does not change it)
+    // count=0: the total only, the size of the expansion it stands for - without the DISCOURAGED terms (A9)
     const n = await both(() => expand({ valueSet: vs([{ system: L }]), count: 0, activeOnly: true }));
-    expect([n.v2.total, n.v2.contains]).toEqual([484, undefined]);
+    expect([n.v2.total, n.v2.contains]).toEqual([482, undefined]);
     expect(n.v2.total).toBe(n.classic.total);
   });
 

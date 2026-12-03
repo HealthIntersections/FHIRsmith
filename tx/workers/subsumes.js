@@ -164,7 +164,7 @@ class SubsumesWorker extends TerminologyWorker {
     const codeSystem = await this.provider.getCodeSystemById(this.opContext, id);
 
     if (!codeSystem) {
-      throw new Issue('error', 'not found', null, null, `CodeSystem/${id} not found`, null, 404);
+      throw new Issue('error', 'not-found', null, null, `CodeSystem/${id} not found`, null, 404);
     }
 
     // See handleTypeLevelSubsumes: parse first, so a GET reaches the cache-id handling too

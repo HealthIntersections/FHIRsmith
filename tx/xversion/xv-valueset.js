@@ -1,7 +1,7 @@
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const {getValueName, getValuePrimitive} = require("../../library/utils/utilities");
 const {Extensions} = require("../library/extensions");
-const { mapShared, designationsFromR5, convertOnce, VS_ADDITIONAL_USE_EXT } = require("./xv-shared");
+const { mapShared, designationsFromR5, convertOnce, elementsToExtensions, canonicalMetadataSpecs, VS_ADDITIONAL_USE_EXT } = require("./xv-shared");
 
 // ValueSet.compose.property is R5 and up - it is how a client says which properties it wants
 // back in an expansion. R4 and R3 have nowhere to put it, so it travels as a cross-version
@@ -28,6 +28,7 @@ function valueSetToR5(jsonObj, sourceVersion) {
     valueSetIncludeToR5(inc);
   }
   composePropertyToR5(jsonObj.compose);
+  expansionToR5(jsonObj.expansion);
   if (VersionUtilities.isR4Ver(sourceVersion)) {
     return jsonObj; // No conversion needed
   }
@@ -63,6 +64,85 @@ function composePropertyToR5(compose) {
   }
 }
 
+const EXP_PROPERTY_EXT = 'http://hl7.org/fhir/5.0/StructureDefinition/extension-ValueSet.expansion.property';
+const EXP_CONTAINS_PROPERTY_EXT = 'http://hl7.org/fhir/5.0/StructureDefinition/extension-ValueSet.expansion.contains.property';
+const EXP_NEXT_EXT = 'http://hl7.org/fhir/5.0/StructureDefinition/extension-ValueSet.expansion.next';
+
+/**
+ * Calls fn with each extension on obj with the url, and takes them off obj. Changes obj.
+ * @private
+ */
+function takeExtensions(obj, url, fn) {
+  if (!obj || !Array.isArray(obj.extension) || !obj.extension.some(ext => ext.url === url)) {
+    return;
+  }
+  for (const ext of obj.extension) {
+    if (ext.url === url) {
+      fn(ext);
+    }
+  }
+  obj.extension = obj.extension.filter(ext => ext.url !== url);
+  if (obj.extension.length === 0) {
+    delete obj.extension;
+  }
+}
+
+/** the value of the sub-extension of ext with the url, or undefined @private */
+function subExtension(ext, url) {
+  return Array.isArray(ext.extension) ? ext.extension.find(e => e.url === url) : undefined;
+}
+
+/**
+ * ValueSet.expansion from R4 or R3 (a stored expansion a client sends): the R5 elements back out of
+ * the cross-version extensions valueSetFromR5 (and the Java convertors) put them in - expansion.next,
+ * expansion.property, contains.property and designation.additionalUse. Without this, a stored
+ * expansion sent as R4 doesn't declare the properties it carries (and so can't be reused for a
+ * request that asks for them). Changes the expansion.
+ * @private
+ */
+function expansionToR5(expansion) {
+  if (!expansion) {
+    return;
+  }
+  takeExtensions(expansion, EXP_NEXT_EXT, ext => {
+    if (ext.valueUri !== undefined) {
+      expansion.next = ext.valueUri;
+    }
+  });
+  takeExtensions(expansion, EXP_PROPERTY_EXT, ext => {
+    const code = getValuePrimitive(subExtension(ext, 'code'));
+    if (code) {
+      const prop = { code };
+      const uri = getValuePrimitive(subExtension(ext, 'uri'));
+      if (uri) {
+        prop.uri = uri;
+      }
+      (expansion.property = expansion.property || []).push(prop);
+    }
+  });
+  const walk = (contains) => {
+    for (const item of contains || []) {
+      takeExtensions(item, EXP_CONTAINS_PROPERTY_EXT, ext => {
+        const code = getValuePrimitive(subExtension(ext, 'code'));
+        const value = subExtension(ext, 'value');
+        const vn = value ? getValueName(value) : null;
+        if (code && vn) {
+          (item.property = item.property || []).push({ code, [vn]: value[vn] });
+        }
+      });
+      for (const d of item.designation || []) {
+        takeExtensions(d, VS_ADDITIONAL_USE_EXT, ext => {
+          if (ext.valueCoding) {
+            (d.additionalUse = d.additionalUse || []).push(ext.valueCoding);
+          }
+        });
+      }
+      walk(item.contains);
+    }
+  };
+  walk(expansion.contains);
+}
+
 function valueSetIncludeToR5(inc) {
   for (const filter of inc.filter || []) {
     if (filter._op) {
@@ -95,12 +175,8 @@ function valueSetFromR5(r5Obj, targetVersion) {
   }
 
   const out = { ...r5Obj };
-  if (out.versionAlgorithmString) {
-    delete out.versionAlgorithmString;
-  }
-  if (out.versionAlgorithmCoding) {
-    delete out.versionAlgorithmCoding;
-  }
+  // R5 elements R4 doesn't have go into their cross-version extensions
+  elementsToExtensions(out, canonicalMetadataSpecs('ValueSet'));
   if (out.compose) {
     out.compose = composeFromR5(out.compose, r3);
   }
@@ -119,9 +195,8 @@ function valueSetFromR5(r5Obj, targetVersion) {
 function composeFromR5(compose, r3) {
   const out = { ...compose };
   // ValueSet.compose.property has no home in R4, so it goes into the extension
-  if (Array.isArray(compose.property) && compose.property.length > 0) {
-    out.extension = [...(compose.extension || []), ...compose.property.map(prop => ({ url: COMPOSE_PROPERTY_EXT, valueString: prop }))];
-    delete out.property;
+  if ((Array.isArray(compose.property) && compose.property.length > 0) || compose._property !== undefined) {
+    elementsToExtensions(out, [['property', COMPOSE_PROPERTY_EXT, 'String']]);
   }
   if (compose.include) {
     out.include = compose.include.map(inc => includeFromR5(inc, r3));
@@ -141,10 +216,12 @@ function includeFromR5(inc, r3) {
       return designation === c.designation ? c : { ...c, designation };
     })
     : inc.concept;
-  if (filter === inc.filter && concept === inc.concept) {
+  if (filter === inc.filter && concept === inc.concept && inc.copyright === undefined && inc._copyright === undefined) {
     return inc;
   }
   const out = { ...inc };
+  // include.copyright is R5 (the Java convertors use the include url for an exclude too)
+  elementsToExtensions(out, [['copyright', 'http://hl7.org/fhir/5.0/StructureDefinition/extension-ValueSet.compose.include.copyright', 'String']]);
   if (filter !== inc.filter) {
     out.filter = filter;
   }
@@ -183,10 +260,13 @@ function filterOpExtension(op) {
  */
 function expansionFromR5(expansion, r3) {
   const out = { ...expansion };
+  // expansion.next (paging) is R5
+  elementsToExtensions(out, [['next', 'http://hl7.org/fhir/5.0/StructureDefinition/extension-ValueSet.expansion.next', 'Uri']]);
   if (expansion.property && expansion.property.length > 0) {
     // uri is 0..1: a property without one (a provider that doesn't declare its properties)
     // must not produce an empty uri extension, which is not valid
-    out.extension = [...(expansion.extension || []), ...expansion.property.map(prop => {
+    // (out.extension, not expansion.extension: it may already have the expansion.next extension)
+    out.extension = [...(out.extension || []), ...expansion.property.map(prop => {
       const ext = [{ url: "code", valueCode: prop.code }];
       if (prop.uri) {
         ext.push({ url: "uri", valueUri: prop.uri });

@@ -6,6 +6,7 @@ const {conceptMapFromR5, conceptMapToR5} = require("./xv-conceptmap");
 const {parametersFromR5, parametersToR5} = require("./xv-parameters");
 const {operationOutcomeFromR5, operationOutcomeToR5} = require("./xv-operationoutcome");
 const {bundleFromR5, bundleToR5} = require("./xv-bundle");
+const {namingSystemFromR5, namingSystemToR5} = require("./xv-namingsystem");
 
 
 function convertResourceToR5(data, sourceVersion) {
@@ -18,6 +19,7 @@ function convertResourceToR5(data, sourceVersion) {
     case "TerminologyCapabilities": return terminologyCapabilitiesToR5(data, sourceVersion);
     case "ValueSet": return valueSetToR5(data, sourceVersion);
     case "ConceptMap": return conceptMapToR5(data, sourceVersion);
+    case "NamingSystem": return namingSystemToR5(data, sourceVersion);
     case "Parameters": return parametersToR5(data, sourceVersion);
     case "OperationOutcome": return operationOutcomeToR5(data, sourceVersion);
     case "Bundle": return bundleToR5(data, sourceVersion);
@@ -35,6 +37,7 @@ function convertResourceFromR5(data, targetVersion) {
     case "TerminologyCapabilities": return terminologyCapabilitiesFromR5(data, targetVersion);
     case "ValueSet": return valueSetFromR5(data, targetVersion);
     case "ConceptMap": return conceptMapFromR5(data, targetVersion);
+    case "NamingSystem": return namingSystemFromR5(data, targetVersion);
     case "Parameters": return parametersFromR5(data, targetVersion);
     case "OperationOutcome": return operationOutcomeFromR5(data, targetVersion);
     case "Bundle": return bundleFromR5(data, targetVersion);

@@ -356,6 +356,16 @@ describe('MimeTypeServices', () => {
         .rejects.toMatchObject({ cause: 'not-supported', message: 'The filter "base is-a text" is not understood or supported', msgId: 'FILTER_NOT_UNDERSTOOD', statusCode: 422 });
     });
 
+    test('a bad filter value is the client\'s error: 422 invalid, not a server error', async () => {
+      for (const value of ['', 'text/plain; charset=utf-8', 'text/*', 'a/b/c']) {
+        await expect(provider.filter(await provider.getPrepContext(false), false, 'base', '=', value))
+          .rejects.toMatchObject({ cause: 'invalid', msgId: 'VALUESET_BAD_FILTER_VALUE_VALID_CODE', statusCode: 422 });
+      }
+      await expect(provider.filter(await provider.getPrepContext(false), false, 'registered', '=', 'maybe'))
+        .rejects.toMatchObject({ cause: 'invalid', msgId: 'VALUESET_BAD_FILTER_VALUE_BOOLEAN', statusCode: 422,
+          message: 'The value for a filter based on property \'registered\' must be either \'true\' or \'false\', not \'maybe\'' });
+    });
+
     test('should handle null operation context', () => {
       expect(() => provider._ensureOpContext(null)).toThrow();
     });

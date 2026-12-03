@@ -536,6 +536,25 @@ describe('LOINC Provider', () => {
     });
   });
 
+  describe('Counting all the codes (count=0)', () => {
+    test('countAllCodes counts what the whole walk visits, and without the inactive codes what it doesn\'t call inactive (A9)', async () => {
+      const iter = await provider.iterator(null);
+      let all = 0;
+      let active = 0;
+      let c = await provider.nextContext(iter);
+      while (c) {
+        all++;
+        if (!await provider.isInactive(c)) {
+          active++;
+        }
+        c = await provider.nextContext(iter);
+      }
+      expect(all).toBeGreaterThan(active); // the test data has inactive codes
+      expect(await provider.countAllCodes(false)).toBe(all);
+      expect(await provider.countAllCodes(true)).toBe(active);
+    });
+  });
+
   describe('Code Lookup', () => {
     test('should locate known LOINC codes', async () => {
       const testCodes = expectedResults.basic.knownCodes;
