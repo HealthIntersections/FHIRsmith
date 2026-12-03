@@ -10,6 +10,11 @@ RUN apk add --no-cache python3 make g++
 COPY package*.json ./
 RUN npm ci --omit=dev
 
+# sqlite3, node-gyp and @mapbox/node-pre-gyp (the last two for roaring) still depend on tar 7,
+# which has no patched release. They only use it while installing, so those copies are left out
+# of the runtime image. The check fails the build if any tar older than 8 is left in node_modules.
+RUN rm -rf node_modules/sqlite3/node_modules/tar     node_modules/node-gyp/node_modules/tar     node_modules/@mapbox/node-pre-gyp/node_modules/tar   && node -e "const fs=require('fs'),path=require('path');const old=[];(function walk(d){for(const e of fs.readdirSync(d,{withFileTypes:true})){if(!e.isDirectory())continue;const p=path.join(d,e.name);if(e.name==='tar'&&path.basename(d)==='node_modules'){const v=require(path.resolve(p,'package.json')).version;if(Number(v.split('.')[0])<8)old.push(p+'@'+v);}walk(p);}})('node_modules');if(old.length){console.error('tar older than 8 in the image: '+old.join(', '));process.exit(1);}"
+
 # Stage 2: Runtime image (no build tools)
 FROM node:24-alpine
 

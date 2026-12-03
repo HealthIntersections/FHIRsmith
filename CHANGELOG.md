@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Docker image: the tar 7 copies that sqlite3, node-gyp and @mapbox/node-pre-gyp depend on are removed after `npm ci`, as they are only used while installing, and the build fails if any tar older than 8 is left in `node_modules`. The tar 7 advisories published on 2026-12-02 (CVE-2026-140240, CVE-2026-140244 and others) are added to `audit-allowlist.json` until those packages move to tar 8; installs from npm or a clone still get tar 7 under them
 - Packages are read with tar 8 (was 7, which has 16 high advisories, most of them ways for an archive's links to get out of the folder it is extracted into): the package manager (the tx module's packages) and the packages crawler, which read packages from elsewhere. A package is unzipped against the unpacked size limit as before, and a second layer of compression inside one is now refused
 
 ### Added
