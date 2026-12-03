@@ -44,9 +44,9 @@ function keyed(db) {
   view('item', 'SELECT concept_id, kind, CAST(external_id AS TEXT), language, use_id, text, active, preferred, rank FROM item',
     ([c, ...r]) => [conceptCode.get(c), r[0], r[1], r[2], uses.get(r[3]) ?? null, ...r.slice(4)]);
   view('item_use', 'SELECT system, code, display FROM item_use', (r) => r);
-  view('property', `SELECT code, uri, display, concept_id, shape, role, fhir_type, subject_kind, target_kind, n_rows, subsumption,
+  view('property', `SELECT code, uri, display, concept_id, shape, role, fhir_type, subject_kind, subsumption,
     closure_from, filterable, refinable, wildcard, inverse_of, by_target, by_subject, ordered, fields FROM property`,
-  (r) => { r[3] = key(r[3]); r[11] = r[11] == null ? null : pcode.get(r[11]); r[15] = r[15] == null ? null : pcode.get(r[15]); return r; });
+  (r) => { r[3] = key(r[3]); r[9] = r[9] == null ? null : pcode.get(r[9]); r[13] = r[13] == null ? null : pcode.get(r[13]); return r; });
   view('property_member', 'SELECT parent_id, child_id FROM property_member', ([a, b]) => [pcode.get(a), pcode.get(b)]);
   view('link', 'SELECT subject_id, property_id, group_id, target_id, active FROM link', ([s, p, g, t, a]) => [key(s), pcode.get(p), g, key(t), a]);
   view('literal', 'SELECT subject_id, property_id, group_id, CAST(value AS TEXT), active FROM literal', ([s, p, g, v, a]) => [key(s), pcode.get(p), g, v, a]);

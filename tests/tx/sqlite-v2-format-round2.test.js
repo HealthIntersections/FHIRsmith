@@ -427,3 +427,69 @@ describe('P5. grammar: an open string, implemented by name; behaviour.filters ap
     });
   });
 });
+
+describe('P6. contracts checked by the builder; the CodeSystem columns kept; cheap id checks at open', () => {
+  const { checkContracts } = require('../../tx/importers/sqlite-v2/builder');
+  let base;
+  beforeAll(() => { base = fixture((b, c) => b.setMeta('ix.ix_word.names', { items: {}, counts: true })); });
+  /** a writable copy changed by sql, its contracts checked */
+  const broken = (sql, ...args) => {
+    const f = path.join(dir, `c${++seq}.db`);
+    fs.copyFileSync(base, f);
+    const w = new Database(f);
+    if (typeof sql === 'function') sql(w); else w.prepare(sql).run(...args);
+    return () => { try { checkContracts(w); } finally { w.close(); } };
+  };
+
+  test('a finished file keeps every contract', () => {
+    const db = new Database(base, { readonly: true });
+    try { expect(checkContracts(db)).toBe(true); } finally { db.close(); }
+  });
+
+  test('each contract a builder checks', () => {
+    expect(broken('UPDATE concept SET id = 99 WHERE id = (SELECT max(id) FROM concept)')).toThrow(/contract: concept ids are not exactly 1\.\.5/);
+    expect(broken('UPDATE concept SET active = 0 WHERE id = 1')).toThrow(/contract: the active concepts are not exactly 1\.\.4/);
+    expect(broken('UPDATE item SET id = id + 100 WHERE id = (SELECT max(id) FROM item)')).toThrow(/contract: item ids are not exactly/);
+    expect(broken('UPDATE property SET subsumption = 1')).toThrow(/contract: more than one property with subsumption = 1/);
+    expect(broken("UPDATE ix_set SET value_kind = 2 WHERE kind = 1")).toThrow(/ix_set rows break the key conventions/);
+    expect(broken('DELETE FROM ix_in WHERE subject_id = (SELECT max(subject_id) FROM ix_in)')).toThrow(/contract: ix_in does not hold exactly/);
+    expect(broken("UPDATE ix_word SET ids = x'0000' WHERE word = '' AND lang = 'en'")).toThrow(/contract: ix_word counts row of en is 2 bytes, not 12/);
+    expect(broken("DELETE FROM meta WHERE key = 'ix.ix_word.stemmers'")).toThrow(/contract: ix_word language .* has no entry in meta ix.ix_word.stemmers/);
+    expect(broken("INSERT OR REPLACE INTO meta VALUES ('behaviour.expansionOrder', '\"stored\"')")).toThrow(/contract: behaviour.expansionOrder "stored" without ix_order rank and ids/);
+    expect(broken('DROP INDEX item_concept')).toThrow(/contract: the index item_concept is missing/);
+    expect(broken('ANALYZE')).toThrow(/contract: sqlite_stat4 is present/);
+  });
+
+  test('the builder refuses to finish a file that breaks one (a kind 4 set holding its own anchor)', () => {
+    const descendants = broken((w) => {
+      const { RoaringBitmap32 } = require('roaring');
+      const [value] = w.prepare('SELECT value FROM ix_set WHERE kind = 4 LIMIT 1').raw().get();
+      const bm = new RoaringBitmap32([value]);
+      w.prepare('UPDATE ix_set SET data = ?, card = 1 WHERE kind = 4 AND value = ?').run(Buffer.from(bm.serialize('portable')), value);
+    });
+    expect(descendants).toThrow(/include the concept itself/);
+  });
+
+  test('code_system keeps case_sensitive, hierarchy_meaning, release_date; isCaseSensitive reads case_sensitive; n_rows and target_kind are gone', async () => {
+    const db = new Database(base, { readonly: true });
+    try {
+      const cols = db.prepare('PRAGMA table_info(code_system)').all().map((c) => c.name);
+      expect(cols).toEqual(expect.arrayContaining(['case_sensitive', 'hierarchy_meaning', 'release_date']));
+      const pcols = db.prepare('PRAGMA table_info(property)').all().map((c) => c.name);
+      expect(pcols).not.toContain('n_rows');
+      expect(pcols).not.toContain('target_kind');
+    } finally { db.close(); }
+    const insensitive = fixture((b) => { b.systems[0].caseSensitive = false; });
+    withStore(insensitive, (S) => expect(S.caseSensitive).toBe(false));
+    withStore(base, (S) => expect(S.caseSensitive).toBe(true));
+  });
+
+  test('a reader refuses a file whose concept or item ids are out of range', () => {
+    const f = path.join(dir, `ids${++seq}.db`);
+    fs.copyFileSync(base, f);
+    const w = new Database(f);
+    w.prepare('UPDATE code_system SET concept_count = concept_count + 1 WHERE served = 1').run();
+    w.close();
+    expect(() => openStore(f)).toThrow(/concept ids are not 1\.\.6 \(concept_count\)/);
+  });
+});

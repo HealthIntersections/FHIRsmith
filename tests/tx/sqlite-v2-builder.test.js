@@ -127,11 +127,11 @@ describe('sqlite-v2 terminology file builder', () => {
     expect(order).toEqual(['R', 'Y', 'root', 'B', 'D', 'F', 'C', 'E', 'G', 'S1', 'Z', 'H', 'Q', 'X']);
   });
 
-  test('the catalog\'s computed fields: rows, subject and target kinds, by_target for the hierarchy', () => {
-    const row = (code) => db.prepare('SELECT shape, subject_kind, target_kind, n_rows, by_target, filterable FROM property WHERE code = ?').get(code);
-    expect(row('isa')).toEqual({ shape: 'link', subject_kind: 'concept', target_kind: 'concept', n_rows: 12, by_target: 1, filterable: 1 });
-    expect(row('colour')).toEqual({ shape: 'literal', subject_kind: 'concept', target_kind: null, n_rows: 4, by_target: 0, filterable: 1 });
-    expect(row('S1')).toEqual({ shape: 'record', subject_kind: 'concept', target_kind: null, n_rows: 3, by_target: 0, filterable: 1 });
+  test('the catalog\'s computed fields: subject kind, by_target for the hierarchy', () => {
+    const row = (code) => db.prepare('SELECT shape, subject_kind, by_target, filterable FROM property WHERE code = ?').get(code);
+    expect(row('isa')).toEqual({ shape: 'link', subject_kind: 'concept', by_target: 1, filterable: 1 });
+    expect(row('colour')).toEqual({ shape: 'literal', subject_kind: 'concept', by_target: 0, filterable: 1 });
+    expect(row('S1')).toEqual({ shape: 'record', subject_kind: 'concept', by_target: 0, filterable: 1 });
   });
 
   test('descendant sets equal the closure recomputed with a recursive CTE', () => {

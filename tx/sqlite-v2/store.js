@@ -157,7 +157,7 @@ class Store {
     this.uid = ++ownerSeq;
     try {
       checkFormat(this.db, file);
-      this._loadMeta();
+      this._loadMeta(!opts.db);
     } catch (e) {
       if (!opts.db) this.db.close();
       throw e;
@@ -321,7 +321,7 @@ class Store {
 
   // ---- metadata and catalog -----------------------------------------------------------------
 
-  _loadMeta() {
+  _loadMeta(checkIds = true) {
     const db = this.db;
     const cs = db.prepare('SELECT * FROM main.code_system WHERE served = 1').get();
     if (!cs) throw new Error(`${this.file}: no served code_system row (not a terminology file?)`);
@@ -337,6 +337,11 @@ class Store {
     this.activeCount = cs.active_count;
     this.lo = 1;
     this.hi = cs.concept_count;
+    // the id ranges every read relies on (an id <= concept_count is a concept, above it an item):
+    // concept ids 1..N and item ids above N; three probes of the rowid b-trees (min and max apart:
+    // SQLite reads one end of the b-tree for a lone min() or max())
+    // (not for a store over a connection a caller holds: a supplement layer, a file mid-build)
+    if (checkIds) this._checkIdRanges(cs.concept_count);
     const m = readMeta(this.meta, this.file);
     this.requires = m.requires;
     // identifier values are all text (identifier-text): probes bind text, lists through json_each
@@ -375,6 +380,14 @@ class Store {
     this.hasLinkOrder = !!(this.hierarchy && this.hierarchy.byTarget);
   }
 
+  _checkIdRanges(n) {
+    const one = (sql) => this.db.prepare(sql).pluck().get();
+    const lo = one('SELECT min(id) FROM main.concept'), hi = one('SELECT max(id) FROM main.concept');
+    if (n > 0 ? (lo !== 1 || hi !== n) : lo != null) throw new Error(`${this.file}: concept ids are not 1..${n} (concept_count): min ${lo}, max ${hi}; the file is damaged`);
+    const ilo = one('SELECT min(id) FROM main.item');
+    if (ilo != null && ilo <= n) throw new Error(`${this.file}: item id ${ilo} is not above every concept id (1..${n}); the file is damaged`);
+  }
+
   _loadCatalog() {
     const rows = this.db.prepare('SELECT * FROM main.property WHERE cs_id = ? ORDER BY id').all(this.csId);
     this.catalog = new Map();   // code -> def (every catalog row)
@@ -385,7 +398,7 @@ class Store {
         // the value kind: node-valued (link, union) or literal; a 'both' property is read as literal
         // unless a filter value names a node (compile.js)
         kind: NODE_SHAPES.has(r.shape) ? 'concept' : r.shape === 'record' || r.shape === 'identifier' ? r.shape : 'literal',
-        subjectKind: r.subject_kind, targetKind: r.target_kind, n: r.n_rows, conceptId: r.concept_id,
+        subjectKind: r.subject_kind, conceptId: r.concept_id,
         isHierarchy: !!r.subsumption, closureFrom: r.closure_from, filterable: !!r.filterable, refinable: !!r.refinable,
         wildcard: !!r.wildcard, byTarget: !!r.by_target, bySubject: !!r.by_subject, ordered: !!r.ordered, role: r.role,
         attribute: !!r.refinable, // (the SNOMED CT adapters' "attribute": a row ECL refines by)

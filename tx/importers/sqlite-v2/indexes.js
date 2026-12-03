@@ -333,7 +333,8 @@ function intPairs(stmt) {
 
 module.exports = { buildIndexes, dropIndexes, ixTables, derivedByImporter, writeOrderArray, writeActiveOrder, KIND, VK };
 
-// node indexes.js <file> [--drop-only]: rebuild (or only drop) the ix_* tables of a built file
+// node indexes.js <file> [--drop-only]: rebuild (or only drop) the ix_* tables of a built file, then
+// finish it as the builder does (builder.js finishFile)
 if (require.main === module) {
   const [file, flag] = process.argv.slice(2);
   const db = new Database(file);
@@ -342,7 +343,10 @@ if (require.main === module) {
   const t0 = Date.now();
   if (flag === '--drop-only') { dropIndexes(db); db.exec('VACUUM'); console.log('dropped'); } else {
     const s = buildIndexes(db, { time: (name, fn) => { const t = Date.now(); const r = fn(); console.error(`${name}: ${((Date.now() - t) / 1000).toFixed(1)} s`); return r; } });
-    require('./builder').analyze(db);
+    const { analyze, finishFile } = require('./builder');
+    analyze(db);
+    // the contracts and the meta keys, as the builder checks a file it finishes
+    finishFile(db, file);
     console.log(JSON.stringify({ seconds: (Date.now() - t0) / 1000, ...s }));
   }
   db.close();

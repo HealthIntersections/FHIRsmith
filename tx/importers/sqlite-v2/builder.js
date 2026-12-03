@@ -10,9 +10,9 @@
 //      links, siblings by sort key) -> ids 1..N, then items N+1.. in (concept, arrival) order;
 //   2. rewrites every staged fact to final ids, in key order, into the destination;
 //      item.rank (derived) from the role 'language' relations and meta displayContexts;
-//   3. fills the catalog's computed fields (subject_kind, target_kind, n_rows; shape 'union' for a
-//      link row with members and no rows of its own) from the rows, by_target (hierarchy or
-//      refinable) and by_subject (every identifier row) unless the importer set them;
+//   3. fills the catalog's computed fields (subject_kind; shape 'union' for a link row with members
+//      and no rows of its own) from the rows, by_target (hierarchy or refinable) and by_subject
+//      (every identifier row) unless the importer set them;
 //   4. builds the ix_* tables (indexes.js, which reads fact tables only);
 //   5. writes meta (format, provenance), ANALYZE (sqlite_stat1 only: analyze()), finishes the file
 //      (finishFile: checks every meta key against the list this builder knows) and VACUUMs (unless
@@ -476,12 +476,12 @@ class TerminologyBuilder {
     const nodeId = (h) => (h == null ? null : h >= 0 ? idOf[h] : db.prepare('SELECT new FROM st.s_node WHERE old = ?').pluck().get(h));
     const computed = this._time('catalog computed fields', () => catalogStats(db, n));
     const insProp = db.prepare(`INSERT INTO property (id, cs_id, code, uri, display, concept_id, shape, role, fhir_type, subject_kind,
-      target_kind, n_rows, subsumption, closure_from, filterable, refinable, wildcard, inverse_of, by_target, by_subject, ordered, filter_ops, report, fields)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+      subsumption, closure_from, filterable, refinable, wildcard, inverse_of, by_target, by_subject, ordered, filter_ops, report, fields)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
     const parents = new Set(this.members.map(([a]) => a));
     for (const p of this.properties) {
       // subject_kind NULL for a catalog row with no rows
-      const c = computed.get(p.id) || { subjectKind: null, targetKind: null, n: 0 };
+      const c = computed.get(p.id) || { subjectKind: null, n: 0 };
       // shape 'union': a link row whose only rows are its members'
       let shape = p.shape;
       if (parents.has(p.id)) {
@@ -492,7 +492,6 @@ class TerminologyBuilder {
       const byTarget = p.byTarget != null ? p.byTarget
         : ((shape === 'link' || shape === 'both') && (p.subsumption || p.refinable) ? 1 : 0);
       insProp.run(p.id, p.cs, p.code, p.uri, p.display, nodeId(p.concept), shape, p.role, p.fhirType, c.subjectKind,
-        (shape === 'link' || shape === 'both' || shape === 'record') ? c.targetKind : null, c.n,
         p.subsumption, p.closureFrom, p.filterable, p.refinable, p.wildcard, p.inverseOf, byTarget, p.bySubject, p.ordered, p.filterOps, p.report, p.fields);
     }
     const insMember = db.prepare('INSERT OR IGNORE INTO property_member VALUES (?, ?)');
@@ -544,25 +543,24 @@ class TerminologyBuilder {
   }
 }
 
-/** per property: n_rows, subject_kind, target_kind from the fact rows (ids <= n are concepts) */
+/**
+ * per property: its number of rows (n: a union has none of its own) and subject_kind, from the fact
+ * rows (ids <= n are concepts)
+ */
 function catalogStats(db, n) {
   const out = new Map();
   const kind = (lo, hi) => (lo == null ? null : hi <= n ? 'concept' : lo > n ? 'item' : 'both');
-  const merge = (pid, rows, sLo, sHi, tLo, tHi) => {
-    const c = out.get(pid) || { n: 0, s: [], t: [] };
+  const merge = (pid, rows, sLo, sHi) => {
+    const c = out.get(pid) || { n: 0, s: [] };
     c.n += rows; c.s.push(sLo, sHi);
-    if (tLo != null) c.t.push(tLo, tHi);
     out.set(pid, c);
   };
-  for (const r of db.prepare('SELECT property_id p, count(*) c, min(subject_id) a, max(subject_id) b, min(target_id) x, max(target_id) y FROM link GROUP BY 1').all()) merge(r.p, r.c, r.a, r.b, r.x, r.y);
+  for (const r of db.prepare('SELECT property_id p, count(*) c, min(subject_id) a, max(subject_id) b FROM link GROUP BY 1').all()) merge(r.p, r.c, r.a, r.b);
   for (const r of db.prepare('SELECT property_id p, count(*) c, min(subject_id) a, max(subject_id) b FROM literal GROUP BY 1').all()) merge(r.p, r.c, r.a, r.b);
   for (const r of db.prepare('SELECT property_id p, count(*) c, min(subject_id) a, max(subject_id) b FROM identifier GROUP BY 1').all()) merge(r.p, r.c, r.a, r.b);
-  for (const r of db.prepare('SELECT relation_id p, count(*) c, min(subject_id) a, max(subject_id) b, min(target_id) x, max(target_id) y FROM record GROUP BY 1').all()) merge(r.p, r.c, r.a, r.b, r.x, r.y);
+  for (const r of db.prepare('SELECT relation_id p, count(*) c, min(subject_id) a, max(subject_id) b FROM record GROUP BY 1').all()) merge(r.p, r.c, r.a, r.b);
   const res = new Map();
-  for (const [pid, c] of out) {
-    res.set(pid, { n: c.n, subjectKind: kind(Math.min(...c.s), Math.max(...c.s)),
-      targetKind: c.t.length ? kind(Math.min(...c.t), Math.max(...c.t)) : null });
-  }
+  for (const [pid, c] of out) res.set(pid, { n: c.n, subjectKind: kind(Math.min(...c.s), Math.max(...c.s)) });
   return res;
 }
 
@@ -616,13 +614,104 @@ function vacuumFile(file) {
 }
 
 /**
- * The step that finishes a file, after every other table, meta row and ANALYZE: every meta key is
- * one this builder knows, with a value a reader accepts (tx/sqlite-v2/meta.js; a typo in a key is
+ * The step that finishes a file, after every other table, meta row and ANALYZE: the contracts of the
+ * format hold (checkContracts), and every meta key is one this builder knows, with a value a reader accepts (tx/sqlite-v2/meta.js; a typo in a key is
  * caught here, not by the readers, which ignore a key they do not know). Run again whenever a tool
  * rewrites a finished file.
  */
 function finishFile(db, file = db.name) {
+  db.exec('DROP TABLE IF EXISTS sqlite_stat4');
+  checkContracts(db);
   readMeta(db.prepare('SELECT key, value FROM main.meta').raw().all(), file, { writer: true });
 }
 
-module.exports = { TerminologyBuilder, FORMAT, USER_VERSION, schemaSections, vacuumFile, finishFile, analyze, externalIdValue };
+/** the secondary indexes of schema.sql (fact indexes and ix), by name -> unique */
+function schemaIndexes() {
+  const out = new Map();
+  for (const m of fs.readFileSync(SCHEMA_PATH, 'utf8').matchAll(/^CREATE (UNIQUE )?INDEX (\w+)/gm)) out.set(m[2], !!m[1]);
+  return out;
+}
+
+/**
+ * The contracts of the format (tx/sqlite-v2/README.md "Contracts") that a builder checks before it
+ * finishes a file; throws `contract: ...` on the first one broken. Reads every identifier row, every
+ * kind 4 set and the ix_order block lengths: build time only.
+ */
+function checkContracts(db) {
+  const one = (sql, ...a) => db.prepare(sql).pluck().get(...a);
+  const fail = (m) => { throw new Error(`contract: ${m}`); };
+  const cs = db.prepare('SELECT concept_count n, active_count a FROM main.code_system WHERE served = 1').get();
+  if (!cs) fail('no served code_system row');
+  const { n, a } = cs;
+  // concepts 1..N, 1..A active
+  const [clo, chi, cn] = db.prepare('SELECT min(id), max(id), count(*) FROM main.concept').raw().get();
+  if (cn !== n || (n > 0 && (clo !== 1 || chi !== n))) fail(`concept ids are not exactly 1..${n} (min ${clo}, max ${chi}, ${cn} rows)`);
+  if (one(`SELECT count(*) FROM main.concept WHERE active <> (id <= ${a})`)) fail(`the active concepts are not exactly 1..${a}`);
+  // items N+1..N+M
+  const [ilo, ihi, m] = db.prepare('SELECT min(id), max(id), count(*) FROM main.item').raw().get();
+  if (m > 0 && (ilo !== n + 1 || ihi !== n + m)) fail(`item ids are not exactly ${n + 1}..${n + m} (min ${ilo}, max ${ihi})`);
+  // the catalog
+  if (one('SELECT count(*) FROM main.property WHERE subsumption = 1') > 1) fail('more than one property with subsumption = 1');
+  if (one("SELECT count(*) FROM main.property WHERE ordered = 1 AND shape = 'link'") > 1) fail('more than one ordered link property');
+  // ix_set keys
+  const badKeys = one(`SELECT count(*) FROM main.ix_set WHERE (kind IN (1, 2, 3) AND (property_id <> 0 OR value <> 0 OR value_kind <> 0))
+    OR (kind IN (6, 7) AND (value <> 0 OR value_kind <> 0)) OR (kind = 4 AND value_kind <> 1)`);
+  if (badKeys) fail(`${badKeys} ix_set rows break the key conventions of their kind`);
+  // bitmaps: concept ids only; a kind 4 set without its anchor; all and active sets of N and A
+  const { RoaringBitmap32 } = require('roaring');
+  const card = (kind) => one('SELECT card FROM main.ix_set WHERE kind = ? AND property_id = 0 AND value = 0 AND value_kind = 0', kind) ?? 0;
+  if (card(1) !== n) fail(`the all set (ix_set kind 1) has ${card(1)} members, concept_count ${n}`);
+  if (card(2) !== a) fail(`the active set (ix_set kind 2) has ${card(2)} members, active_count ${a}`);
+  for (const [kind, value, c, data] of db.prepare('SELECT kind, value, card, data FROM main.ix_set WHERE kind IN (1, 2, 4)').raw().iterate()) {
+    const bm = RoaringBitmap32.deserialize(data, 'portable');
+    if (bm.size !== c) fail(`ix_set kind ${kind} value ${value}: card ${c}, ${bm.size} members`);
+    if (bm.size && (bm.minimum() < 1 || bm.maximum() > n)) fail(`ix_set kind ${kind} value ${value} holds an id outside 1..${n}`);
+    if (kind === 4 && bm.has(value)) fail(`the descendants of concept ${value} (ix_set kind 4) include the concept itself`);
+  }
+  // ix_in and ix_by_subject: exactly the rows of the by_target / by_subject properties
+  const inRows = one('SELECT count(*) FROM main.link WHERE property_id IN (SELECT id FROM main.property WHERE by_target = 1)');
+  if (one('SELECT count(*) FROM main.ix_in') !== inRows) fail(`ix_in does not hold exactly the ${inRows} links of the by_target properties`);
+  const bySubject = one('SELECT count(*) FROM main.identifier WHERE property_id IN (SELECT id FROM main.property WHERE by_subject = 1)');
+  if (one('SELECT count(*) FROM main.ix_by_subject') !== bySubject) fail(`ix_by_subject does not hold exactly the ${bySubject} identifier rows of the by_subject properties`);
+  // ix_order arrays: full 1,024-entry blocks 0..k but the last; rank / ids N+1 entries, walk / active at most N
+  const arrays = new Map();
+  for (const [name, block, len] of db.prepare('SELECT name, block, length(data) FROM main.ix_order ORDER BY name, block').raw().iterate()) {
+    const x = arrays.get(name) || { blocks: 0, entries: 0, short: false };
+    if (block !== x.blocks || x.short || len % 4 !== 0 || len === 0 || len > 4096) fail(`ix_order ${name}: block ${block} (${len} bytes) is out of place`);
+    x.blocks++; x.entries += len / 4; x.short = len < 4096;
+    arrays.set(name, x);
+  }
+  for (const name of ['rank', 'ids']) {
+    if (arrays.has(name) && arrays.get(name).entries !== n + 1) fail(`ix_order ${name} has ${arrays.get(name).entries} entries, not ${n + 1}`);
+  }
+  for (const name of ['walk', 'active']) {
+    if (arrays.has(name) && arrays.get(name).entries > n) fail(`ix_order ${name} has ${arrays.get(name).entries} entries, more than ${n}`);
+  }
+  const reached = one("SELECT value FROM main.meta WHERE key = 'ix.ix_order.walk.reached'");
+  if (reached != null && !(arrays.has('walk') && Number(reached) <= arrays.get('walk').entries)) fail(`ix.ix_order.walk.reached ${reached} is more than the walk's length`);
+  // ix_word: the counts rows; a stemmer for every language
+  for (const [lang, len] of db.prepare("SELECT lang, length(ids) FROM main.ix_word WHERE word = ''").raw().iterate()) {
+    if (len !== 2 * (n + 1)) fail(`ix_word counts row of ${lang} is ${len} bytes, not ${2 * (n + 1)}`);
+  }
+  const langs = db.prepare('SELECT DISTINCT lang FROM main.ix_word').pluck().all();
+  if (langs.length) {
+    const st = one("SELECT value FROM main.meta WHERE key = 'ix.ix_word.stemmers'");
+    const stemmers = st ? JSON.parse(st) : {};
+    for (const l of langs) if (!stemmers[l]) fail(`ix_word language ${l} has no entry in meta ix.ix_word.stemmers`);
+  }
+  // a stored expansion order (behaviour.expansionOrder 'stored' / 'stored-self-first') has its arrays
+  const eo = one("SELECT value FROM main.meta WHERE key = 'behaviour.expansionOrder'");
+  if (eo != null && JSON.parse(eo) !== 'ids' && !(arrays.has('rank') && arrays.has('ids'))) fail(`behaviour.expansionOrder ${eo} without ix_order rank and ids`);
+  // the secondary indexes of the schema; sqlite_stat1 and no sqlite_stat4
+  for (const [name, unique] of schemaIndexes()) {
+    const sql = one("SELECT sql FROM main.sqlite_master WHERE type = 'index' AND name = ?", name);
+    if (sql == null) fail(`the index ${name} is missing`);
+    if (unique && !/^CREATE UNIQUE INDEX/.test(sql)) fail(`the index ${name} is not unique`);
+  }
+  if (one("SELECT count(*) FROM main.sqlite_master WHERE name = 'sqlite_stat1'") !== 1) fail('no sqlite_stat1');
+  if (one("SELECT count(*) FROM main.sqlite_master WHERE name = 'sqlite_stat4'")) fail('sqlite_stat4 is present');
+  return true;
+}
+
+
+module.exports = { TerminologyBuilder, FORMAT, USER_VERSION, schemaSections, vacuumFile, finishFile, checkContracts, analyze, externalIdValue };

@@ -14,7 +14,7 @@
 //                 subject = RXCUI2, target = RXCUI1 (a row with no RELA: under `@REL`, a member of the REL).
 //   catalog       TTY, SAB, SUPPRESS, STY literal properties; one link property per RELA
 //                 (wildcard = 1) and per REL (wildcard = 0) that RXNREL names, from any source and
-//                 at any level - those without concept-level RXNORM rows have n_rows = 0 (a name a
+//                 at any level - those without concept-level RXNORM rows have no rows (a name a
 //                 filter may use that selects nothing). A REL is the union (property_member) of the
 //                 RELAs its rows carry. A RELA whose rows carry more than one REL is also
 //                 stored under `RELA@REL` properties (wildcard = 0), one per REL, which are the

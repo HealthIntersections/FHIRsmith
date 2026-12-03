@@ -12,6 +12,14 @@
 --
 -- Statistics: a file carries sqlite_stat1 and no sqlite_stat4 (the builder runs ANALYZE, then drops
 -- sqlite_stat4). With stat4 SQLite re-plans a `col = ?` statement on every bind. Readers never ANALYZE.
+--
+-- Contracts (tx/sqlite-v2/README.md "Contracts"; the builder checks them before it finishes a file):
+-- concept ids exactly 1..N (N = concept_count), 1..A active (A = active_count); item ids exactly
+-- N+1..N+M; at most one subsumption = 1 property and one ordered = 1 link property; codes unique per
+-- system and matched exactly; ix_set key conventions, kind 4 sets without their anchor; ix_in /
+-- ix_by_subject exactly the rows of the by_target / by_subject properties; ix_order arrays
+-- little-endian u32 in full 1,024-entry blocks but the last; ix_word counts rows 2 * (N + 1) bytes;
+-- the secondary indexes below exist.
 
 -- @facts
 CREATE TABLE code_system (
@@ -62,9 +70,8 @@ CREATE TABLE property (               -- the catalog: properties, refsets, relat
                                       -- ('union': only property_member rows, computed at build)
   role TEXT,                          -- NULL or 'language': a record relation on items that ranks displays
   fhir_type TEXT,                     -- literal type
-  subject_kind TEXT,                  -- 'concept' | 'item' | 'both'   (computed at build; NULL when n_rows = 0)
-  target_kind TEXT,                   -- 'concept' | 'item' | 'both'   (computed; link / record target)
-  n_rows INTEGER NOT NULL,            -- computed; 0 is legal (a name that exists but selects nothing)
+  subject_kind TEXT,                  -- 'concept' | 'item' | 'both'   (computed at build; NULL when it has no rows,
+                                      -- which is legal: a name that exists but selects nothing)
   subsumption INTEGER NOT NULL DEFAULT 0,   -- child -> parent edge of the hierarchy
   closure_from INTEGER,               -- property whose explicit pairs are the closure (LOINC, OMOP); NULL = derive
   filterable INTEGER NOT NULL DEFAULT 1,    -- a FHIR filter may name it

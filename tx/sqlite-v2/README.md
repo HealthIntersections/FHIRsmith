@@ -78,6 +78,38 @@ Index tables (rebuildable):
 | `ix_word` | the text-filter word index per language over the names `ix.ix_word.names` selects: word, stem, concept bitmap; the row with word `''` and stem `''` holds per-concept word counts (below) |
 | `ix_text_display`, `ix_text_item` | FTS5 trigram indexes over displays and item texts (regex prefilter) |
 
+## Contracts
+
+What every file keeps, and every reader may rely on. The builder checks those marked before it
+finishes a file (`builder.js` `checkContracts`, run by `finishFile`; `node indexes.js <file>` runs it
+after a rebuild); `verify.js` checks them on request.
+
+| contract | checked by the builder |
+|---|---|
+| concept ids are exactly 1..N (N = `concept_count`); concepts 1..A active (A = `active_count`), A+1..N inactive | yes |
+| item ids are exactly N+1..N+M, one id space with the concepts | yes |
+| at most one property with `subsumption = 1` (the hierarchy), at most one `ordered = 1` link property (the list property) | yes |
+| codes are unique per system and matched exactly (binary): the unique index `concept_code` | yes |
+| `identifier.value` is text | by the schema (`TEXT`; `identifier-text`) |
+| `ix_set` keys: kinds 1, 2, 3 have property 0, value 0, value kind 0; kinds 6 and 7 value 0, value kind 0; kind 4 value kind 1 | yes |
+| a kind 4 set (the descendants of the concept `value`) does not hold `value`; the all and active sets have N and A members; sets hold concept ids only | yes (kinds 1, 2, 4 decoded) |
+| `ix_in` holds exactly the links of the `by_target = 1` properties; `ix_by_subject` exactly the identifier rows of the `by_subject = 1` properties | yes (row counts) |
+| `ix_order` arrays: little-endian u32 in 1,024-entry blocks 0..k, all full but the last; `rank` and `ids` N+1 entries, `walk` and `active` at most N; `ix.ix_order.walk.reached` at most the walk's length | yes |
+| `behaviour.expansionOrder` other than `ids`: `ix_order` has `rank` and `ids` | yes |
+| the `ix_word` counts rows are `2 * (N + 1)` bytes; every `ix_word` language has an `ix.ix_word.stemmers` entry | yes |
+| the secondary indexes of `schema.sql` exist; `sqlite_stat1` exists and `sqlite_stat4` does not | yes |
+| meta follows "Meta" (every key one the builder knows, every value well-formed) | yes |
+| record `fields` is a JSON array in the order of the relation's non-target fields | stated (a check would parse every record row) |
+
+The JS reader checks the id ranges it relies on at open (an id up to N is a concept, above N an
+item): `min(concept.id) = 1`, `max(concept.id) = N`, `min(item.id) > N`, three probes of the rowid
+b-trees. It checks nothing else of the list at open.
+
+Columns: `code_system.case_sensitive`, `hierarchy_meaning` and `release_date` are the FHIR
+CodeSystem facts (the JS provider's `isCaseSensitive()` reads `case_sensitive`; NULL: true).
+`property.n_rows` and `property.target_kind` are gone: derived, and read by no reader (a file built
+before still has them; readers ignore them).
+
 ## Meta
 
 `meta` is key -> text. One rule for every key:
