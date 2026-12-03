@@ -217,8 +217,8 @@ describe('4. RxNorm atom-level relationships (importer option atomRelationships)
     const db = rxAtoms.store.db;
     const rows = db.prepare(`SELECT p.code, i.value, c.code FROM identifier i JOIN property p ON p.id = i.property_id JOIN concept c ON c.id = i.subject_id
       ORDER BY 1, 2, 3`).raw().all();
-    // 2002 -> 5001 (concept 500, no RxNorm atom) is left out; values are stored as integers
-    expect(rows).toEqual([['AUI:RO:has_active_ingredient', 2002, '300'], ['AUI:RO:has_ingredient', 2002, '100'], ['AUI:SY:', 1001, '100'], ['AUI:SY:', 3001, '300']]);
+    // 2002 -> 5001 (concept 500, no RxNorm atom) is left out; values are stored as text (identifier-text)
+    expect(rows).toEqual([['AUI:RO:has_active_ingredient', '2002', '300'], ['AUI:RO:has_ingredient', '2002', '100'], ['AUI:SY:', '1001', '100'], ['AUI:SY:', '3001', '300']]);
     const members = db.prepare(`SELECT u.code, group_concat(m.code, ',' ORDER BY m.code) FROM property_member x JOIN property u ON u.id = x.parent_id JOIN property m ON m.id = x.child_id
       WHERE u.code LIKE 'AUI:%' GROUP BY u.code ORDER BY u.code`).raw().all();
     expect(members).toEqual([['AUI:RO', 'AUI:RO:has_active_ingredient,AUI:RO:has_ingredient'], ['AUI:SY', 'AUI:SY:'],

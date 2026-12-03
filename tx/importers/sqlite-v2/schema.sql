@@ -105,7 +105,9 @@ CREATE TABLE literal (
 
 CREATE TABLE identifier (
   property_id INTEGER NOT NULL,
-  value NOT NULL,                     -- INTEGER when a canonical decimal integer, else TEXT; read as text
+  value TEXT NOT NULL,                -- text (TEXT affinity: SQLite stores whatever is bound as text). A file
+                                      -- written before this column was declared TEXT, and that does not
+                                      -- require identifier-text, may hold INTEGER for a canonical decimal integer
   subject_id INTEGER NOT NULL,
   resolves INTEGER NOT NULL DEFAULT 0,      -- 0 not a code; 1 an alias: accepted as a code and answered with
                                             -- the subject's own code (ICD-11 short codes); 2 a code in its own
@@ -177,7 +179,7 @@ CREATE TABLE ix_in    (target_id INTEGER NOT NULL, property_id INTEGER NOT NULL,
                        PRIMARY KEY (target_id, property_id, active, group_id, seq, subject_id)) WITHOUT ROWID;
 -- identifier rows by subject, for the catalog rows with by_subject = 1 only (SNOMED CT alternate
 -- identifiers, aliases); the value-keyed primary key of identifier serves every other read.
-CREATE TABLE ix_by_subject (subject_id INTEGER NOT NULL, property_id INTEGER NOT NULL, value NOT NULL,
+CREATE TABLE ix_by_subject (subject_id INTEGER NOT NULL, property_id INTEGER NOT NULL, value TEXT NOT NULL,
                        PRIMARY KEY (subject_id, property_id, value)) WITHOUT ROWID;
 -- per-id arrays (little-endian Uint32), 1,024 entries per block. Standard names: rank (concept id -> place
 -- in the system order), ids (place -> concept id), walk (the whole system in the built-in walk order),

@@ -110,3 +110,44 @@ describe('P1. meta: requires, known keys checked, unknown keys ignored', () => {
   });
 });
 
+
+describe('P2. identifier values are TEXT (requires identifier-text)', () => {
+  let file;
+  beforeAll(() => {
+    file = fixture((b, c) => {
+      const ndc = b.property({ code: 'alias', shape: 'identifier' });
+      b.identifier(ndc, '00123', c.A, { resolves: 2 });
+      b.identifier(ndc, '123', c.B, { resolves: 2 });
+      b.identifier(ndc, 456, c.C); // a number: stored as text too
+    });
+  });
+
+  test('the builder writes requires identifier-text; every stored value is text', () => {
+    const db = new Database(file, { readonly: true });
+    try {
+      expect(JSON.parse(db.prepare("SELECT value FROM meta WHERE key = 'requires'").pluck().get())).toEqual(['identifier-text']);
+      expect(db.prepare('SELECT DISTINCT typeof(value) FROM identifier').pluck().all()).toEqual(['text']);
+      expect(db.prepare('SELECT value FROM identifier ORDER BY value').pluck().all()).toEqual(['00123', '123', '456']);
+    } finally { db.close(); }
+  });
+
+  test('probes with integer-looking values match, one by one and as a list through json_each', () => {
+    withStore(file, (S) => {
+      expect(S.identifierText).toBe(true);
+      expect(S.identifierAsCode('123').code).toBe('B');
+      expect(S.identifierAsCode('00123').code).toBe('A');
+      const def = S.catalog.get('alias');
+      expect(S.subjectsOfIdentifiers(def, ['123', '456', '00123'])).toEqual([S.idOf('A'), S.idOf('B'), S.idOf('C')].sort((a, b) => a - b));
+      expect(S.subjectsOfIdentifiers(def, [456])).toEqual([S.idOf('C')]);
+    });
+  });
+
+  test('without identifier-text a reader keeps the older typing (and an integer through json_each misses a text value)', () => {
+    const old = withMeta(file, { requires: null });
+    withStore(old, (S) => {
+      expect(S.identifierText).toBe(false);
+      expect(S.subjectsOfIdentifiers(S.catalog.get('alias'), ['456'])).toEqual([]);
+      expect(S.subjectsOfIdentifiers(S.catalog.get('alias'), ['00123'])).toEqual([S.idOf('A')]);
+    });
+  });
+});

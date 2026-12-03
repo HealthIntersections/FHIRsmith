@@ -59,7 +59,7 @@ Fact tables:
 | `property`, `property_member` | the catalog; a union property's members |
 | `link` | subject, property, role group, target, active, seq (source order) |
 | `literal` | subject, property, role group, value, active |
-| `identifier` | property (the scheme), value (INTEGER when a canonical decimal integer, else TEXT; compared as text), subject, `resolves`: 0 not a code; 1 an alias, accepted as a code and answered with the subject's own code (ICD-11 short codes); 2 a code in its own right, answered as written (NDC 11-digit forms). A concept code always wins over an identifier with the same value. A probe for codes that are identifiers says `resolves > 0` as well as `value = ?`: only then does SQLite use the partial index `identifier_code` (the readers' probes do); without it the probe scans every identifier row. The catalog's `by_subject` says which properties' rows are also read by subject (`ix_by_subject`) |
+| `identifier` | property (the scheme), value (declared `TEXT`: every value is stored as text, whatever a writer binds; see `identifier-text`), subject, `resolves`: 0 not a code; 1 an alias, accepted as a code and answered with the subject's own code (ICD-11 short codes); 2 a code in its own right, answered as written (NDC 11-digit forms). A concept code always wins over an identifier with the same value. A probe for codes that are identifiers says `resolves > 0` as well as `value = ?`: only then does SQLite use the partial index `identifier_code` (the readers' probes do); without it the probe scans every identifier row. The catalog's `by_subject` says which properties' rows are also read by subject (`ix_by_subject`) |
 | `record` | relation, subject, seq (order within the relation), target (the field the schema marks `target`, when it is a node), active, fields (JSON array of the other fields in schema order; in a field typed `c` or `n` a JSON number is a node id of this file and a JSON string a code that is not in it) |
 | `value_label` | displays of literal values (LOINC CLASSTYPE 1 = Laboratory class) |
 | `mapping` | maps to other systems (LOINC part and answer maps, IEEE device codes); `relationship` holds FHIR R4 ConceptMap equivalence codes (`equivalent`, `wider`, `narrower`, `relatedto`, ...), as main's providers report them |
@@ -86,6 +86,10 @@ Index tables (rebuildable):
   uses that a reader must understand. A reader refuses a file that requires a feature it does not
   know, and says which. A writer that adds something every reader must understand names a feature
   here; nothing else makes an older reader refuse a file.
+
+  | feature | meaning |
+  |---|---|
+  | `identifier-text` | every `identifier.value` (and `ix_by_subject.value`) is text: the column is declared `TEXT`. A reader binds identifier probe values as text, lists passed through `json_each` included (an integer there does not match a text value). In a file without it, a canonical decimal integer may be stored as INTEGER and a reader probes with an INTEGER for such a value. Every file the builder writes requires it. |
 - A reader ignores a key it does not know. A key it knows with a malformed value is refused, with
   the key and the value in the message, in every file.
 - Each key has one meaning and a default (absent means the default). A reader obeys the file's

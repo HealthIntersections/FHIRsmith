@@ -62,8 +62,9 @@ function holdReadLock(db) {
 }
 
 /**
- * A source id or identifier value as the file stores it: a canonical decimal integer as an INTEGER
- * (bound as BigInt: better-sqlite3 binds a JS number as REAL), anything else as text
+ * A source id (item.external_id), or an identifier value of a file that does not require
+ * identifier-text, as the file stores it: a canonical decimal integer as an INTEGER (bound as
+ * BigInt: better-sqlite3 binds a JS number as REAL), anything else as text
  */
 function idValue(v) {
   const s = String(v);
@@ -338,6 +339,9 @@ class Store {
     this.hi = cs.concept_count;
     const m = readMeta(this.meta, this.file);
     this.requires = m.requires;
+    // identifier values are all text (identifier-text): probes bind text, lists through json_each
+    // included (an integer there would not match a text value); else the older typing
+    this.identifierText = m.requires.includes('identifier-text');
     this.behaviour = m.behaviour;
     // a compositional system's expansions are never closed (post-coordinated expressions are codes)
     this.notClosed = cs.compositional === 1;
@@ -450,6 +454,9 @@ class Store {
 
   /** the languages of the served system's items (meta, a release fact) */
   languages() { return JSON.parse(this.meta.get('languages') || '[]'); }
+
+  /** an identifier value to probe with, typed as the file stores it */
+  _idProbe(v) { return this.identifierText ? String(v) : idValue(v); }
 
   /** the built-in answer order (ix_order rank / ids / walk), read array by array */
   systemOrder(kind) { return require('./orders').storedOrder(this, kind); }
@@ -609,7 +616,7 @@ class Store {
   identifierAsCode(value, stats) {
     const q = this.stmt(`SELECT ${this._rowCols}, i.resolves FROM main.identifier i JOIN main.concept c ON c.id = i.subject_id AND c.cs_id = ${this.csId}
       WHERE i.value = ? AND i.resolves > 0 ORDER BY i.resolves, i.property_id, i.subject_id LIMIT 1`);
-    const r = q.get(idValue(value)) || null;
+    const r = q.get(this._idProbe(value)) || null;
     if (stats) count(stats, this, q, r ? 1 : 0);
     return r;
   }
@@ -985,8 +992,9 @@ class Store {
   /** the concepts of identifier rows of a property (a union: of its members) with any of the values, sorted */
   subjectsOfIdentifiers(def, values, stats) {
     const pids = def.members ? def.members.map((m) => m.id) : [def.id];
-    // values as stored: a canonical integer is an INTEGER (json_each gives it as one), text otherwise
-    const vals = values.map((v) => (idValue(v) === String(v) ? String(v) : Number(v)));
+    // values as stored: text (identifier-text); else a canonical integer is an INTEGER (json_each
+    // gives it as one), text otherwise
+    const vals = values.map((v) => (this.identifierText || idValue(v) === String(v) ? String(v) : Number(v)));
     const q = this.stmt(`SELECT DISTINCT subject_id FROM main.identifier WHERE property_id IN (SELECT value FROM json_each(?))
       AND value IN (SELECT value FROM json_each(?)) ORDER BY 1`).pluck();
     const r = q.all(JSON.stringify(pids), JSON.stringify(vals));
@@ -1003,7 +1011,7 @@ class Store {
   codesByAlternateId(schemeId, value) {
     const d = this.schemes.get(schemeId);
     if (!d) return [];
-    return this.stmt('SELECT c.code FROM main.identifier i JOIN main.concept c ON c.id = i.subject_id WHERE i.property_id = ? AND i.value = ?').pluck().all(d.id, idValue(value));
+    return this.stmt('SELECT c.code FROM main.identifier i JOIN main.concept c ON c.id = i.subject_id WHERE i.property_id = ? AND i.value = ?').pluck().all(d.id, this._idProbe(value));
   }
 
   conceptsWithScheme(schemeId) {

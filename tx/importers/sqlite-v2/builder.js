@@ -27,7 +27,7 @@ const crypto = require('crypto');
 const Database = require('better-sqlite3');
 const { numberConcepts } = require('../sqlite-v2/numbering');
 const { buildIndexes } = require('./indexes');
-const { readMeta } = require('../../sqlite-v2/meta');
+const { readMeta, WRITTEN_FEATURES } = require('../../sqlite-v2/meta');
 
 const SCHEMA_PATH = path.join(__dirname, 'schema.sql');
 const FORMAT = 'tx-terminology/1';
@@ -504,6 +504,8 @@ class TerminologyBuilder {
 
     // meta: format and provenance (release facts were set by the importer), checked here as this
     // builder knows them (finishFile checks the whole table again)
+    // requires: identifier-text (identifier.value is declared TEXT: every value is stored as text)
+    this.meta.set('requires', JSON.stringify(WRITTEN_FEATURES));
     readMeta(this.meta, this.dest, { writer: true });
     const insMeta = db.prepare('INSERT OR REPLACE INTO meta VALUES (?, ?)');
     for (const [k, v] of [...this.meta].sort()) insMeta.run(k, v);
