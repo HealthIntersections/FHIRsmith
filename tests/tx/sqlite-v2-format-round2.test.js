@@ -100,6 +100,14 @@ describe('P1. meta: requires, known keys checked, unknown keys ignored', () => {
     expect(() => b2.finish()).toThrow(/meta behaviour.expansionOrdre is not a key this builder knows/);
   });
 
+  test('readBehaviour (exported): every behaviour key with its default, the file\'s values, a malformed one refused', () => {
+    const { readBehaviour } = require('../../tx/sqlite-v2/store');
+    const b = readBehaviour([['behaviour.expansionOrder', '"stored"'], ['behaviour.unknown', 'x']], 'f');
+    expect(b).toMatchObject({ expansionOrder: 'stored', lookupName: 'name', grammar: null, expansionLimit: 0 });
+    expect(b.unknown).toBeUndefined();
+    expect(() => readBehaviour([['behaviour.lookupName', '"nick"']], 'f')).toThrow(/behaviour.lookupName = "nick" is not a value/);
+  });
+
   test('provenance.* is free-form', () => {
     const b = new TerminologyBuilder(path.join(dir, 'prov.db'), { overwrite: true, importer: 'test' });
     b.codeSystem({ uri: 'http://example.org/x', version: '1' });
@@ -431,7 +439,7 @@ describe('P5. grammar: an open string, implemented by name; behaviour.filters ap
 describe('P6. contracts checked by the builder; the CodeSystem columns kept; cheap id checks at open', () => {
   const { checkContracts } = require('../../tx/importers/sqlite-v2/builder');
   let base;
-  beforeAll(() => { base = fixture((b, c) => b.setMeta('ix.ix_word.names', { items: {}, counts: true })); });
+  beforeAll(() => { base = fixture((b) => b.setMeta('ix.ix_word.names', { items: {}, counts: true })); });
   /** a writable copy changed by sql, its contracts checked */
   const broken = (sql, ...args) => {
     const f = path.join(dir, `c${++seq}.db`);

@@ -89,23 +89,6 @@ function readBehaviour(meta, file) {
 const FILTER_OPS = new Set(FILTER_OPERATORS);
 const REPORT = new Set([null, 'named', 'always', 'never']);
 
-/** meta behaviour.* -> settings object (every key, defaults filled); throws on an unknown key or value */
-function readBehaviour(meta, file) {
-  const out = {};
-  for (const [k, d] of Object.entries(BEHAVIOUR)) out[k] = d.default;
-  for (const [key, raw] of meta) {
-    if (!key.startsWith('behaviour.')) continue;
-    const k = key.substring('behaviour.'.length);
-    const d = BEHAVIOUR[k];
-    if (!d) throw new Error(`${file}: unknown behaviour setting ${key} (this server knows ${Object.keys(BEHAVIOUR).join(', ')})`);
-    let v;
-    try { v = JSON.parse(raw); } catch (e) { throw new Error(`${file}: ${key} is not JSON: ${raw}`); }
-    if (d.values ? !d.values.includes(v) : !d.check(v)) throw new Error(`${file}: ${key} = ${raw} is not a value this server knows`);
-    out[k] = v;
-  }
-  return Object.freeze(out);
-}
-
 const NODE_SHAPES = new Set(['link', 'union']);
 const FILTER_SHAPES = new Set(['link', 'literal', 'both', 'union']);
 const VK = { none: 0, node: 1, literal: 2 };
