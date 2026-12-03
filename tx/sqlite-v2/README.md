@@ -3,7 +3,8 @@
 The `sqlite-v2` providers (`tx/sqlite-v2/`) serve SNOMED CT, LOINC and RxNorm from one SQLite file per
 code system version. The importers in `tx/importers/` write those files; the format is
 `tx/importers/sqlite-v2/schema.sql`. A file says what it is in `meta` `format` = `tx-terminology/1`
-and `PRAGMA user_version = 1`.
+and `PRAGMA user_version = 1`. The file states facts about terminology content; how a server presents
+a system is that server's rule for the system (`dialects.js`), not something the file says.
 
 ## The model
 
@@ -41,9 +42,9 @@ A file holds one code system version as **nodes**, a **catalog** and **statement
   concept_id = ?` 12.1 -> 8.0 us, an `ix_set` point read 16.1 -> 7.5 us without stat4); the benchmark
   requests of the four editions give the same answers at the same speed with stat1 alone. Readers
   never run `ANALYZE` or `PRAGMA optimize`.
-- **Behaviour settings.** Where every server reading the file would present the system the same
-  way, the file says how (`meta` `behaviour.*`, `property.filter_ops`, `property.report`, below).
-  Facts about one server stay in that server.
+- **Meta.** A closed list of keys (below): a reader refuses a file with a key it does not know, a
+  malformed value, or a required feature (`requires`) it does not know. A finished file states
+  integrity facts that a reader checks at open.
 
 ## Tables
 
@@ -51,20 +52,20 @@ Fact tables:
 
 | table | holds |
 |---|---|
-| `code_system` | the served system (`served = 1`; other rows only for sources that contribute items): uri, version, name, title, description, release date, content, case sensitivity, hierarchy meaning, default language, `compositional` (codes may be expressions: no expansion is closed), counts, `resource` (a CodeSystem resource without concepts, where there is one) |
-| `meta` | release facts with no column (`displayContexts`, `moduleDependencies`, `languages`, `edition`, `titles`), the format, provenance (`provenance.*`: importer, sources with sha256, timings), facts about indexes (`ix.<table>.<name>`), behaviour settings (`behaviour.*`) |
+| `code_system` | the served system (`served = 1`; other rows only for sources that contribute items): uri, version, name, title, description, content, default language, `compositional` (codes may be expressions: no expansion is closed), counts, `resource` (a CodeSystem resource without concepts, where there is one). Codes are always case-sensitive: matched exactly |
+| `meta` | the closed list of keys under "Meta keys": the format, `requires`, `integrity`, release facts with no column (`languages`, `displayContexts`, `moduleDependencies`, `edition`, `titles`), `derived-by-importer`, facts about indexes (`ix.<table>.<name>`), `behaviour.grammar`, and provenance (`provenance.*`: importer, sources with sha256, timings, normal-form statistics) |
 | `concept` | id, code, active, display (derived) |
 | `item` | id (> N), concept, kind (0 term, 1 definition), external id (description SCTID, RXAUI: INTEGER when a canonical decimal integer, else TEXT), language, use, text, active, preferred (the source's own flag), rank (derived display order). A definition is a designation too only when it has a use. An inactive item is still a designation of its concept: RxNorm stores an archived concept's RXNATOMARCHIVE atoms with `active = 0`, and they are that concept's designations |
 | `item_use` | the uses (SNOMED CT description types, LOINC name kinds, RxNorm TTYs) |
 | `property`, `property_member` | the catalog; a union property's members |
 | `link` | subject, property, role group, target, active, seq (source order) |
 | `literal` | subject, property, role group, value, active |
-| `identifier` | property (the scheme), value (INTEGER when a canonical decimal integer, else TEXT; compared as text), subject, `resolves`: 0 not a code; 1 an alias, accepted as a code and answered with the subject's own code (ICD-11 short codes); 2 a code in its own right, answered as written (NDC 11-digit forms). A concept code always wins over an identifier with the same value. A probe for codes that are identifiers says `resolves > 0` as well as `value = ?`: only then does SQLite use the partial index `identifier_code` (the readers' probes do); without it the probe scans every identifier row. The catalog's `by_subject` says which properties' rows are also read by subject (`ix_by_subject`) |
+| `identifier` | property (the scheme), value (TEXT: feature `identifier-text`; a file without `requires` may hold INTEGER for a canonical decimal integer), subject, `resolves`: 0 not a code; 1 an alias, accepted as a code and answered with the subject's own code (ICD-11 short codes); 2 a code in its own right, answered as written (NDC 11-digit forms). A concept code always wins over an identifier with the same value. A probe for codes that are identifiers says `resolves > 0` as well as `value = ?`: only then does SQLite use the partial index `identifier_code` (the readers' probes do); without it the probe scans every identifier row. The catalog's `by_subject` says which properties' rows are also read by subject (`ix_by_subject`) |
 | `record` | relation, subject, seq (order within the relation), target (the field the schema marks `target`, when it is a node), active, fields (JSON array of the other fields in schema order; in a field typed `c` or `n` a JSON number is a node id of this file and a JSON string a code that is not in it) |
 | `value_label` | displays of literal values (LOINC CLASSTYPE 1 = Laboratory class) |
 | `mapping` | maps to other systems (LOINC part and answer maps, IEEE device codes); `relationship` holds FHIR R4 ConceptMap equivalence codes (`equivalent`, `wider`, `narrower`, `relatedto`, ...), as main's providers report them |
 | `resource` | resources the release defines that cannot be derived from its facts (none of the three systems has one; value sets that follow from stored records are not stored) |
-| `node_extra` | FHIR extensions of a node, for round trip (none of the three systems has one) |
+| `node_extra` | FHIR extensions of a node, for round trip (none of the three systems has one; package-store files write and read it) |
 
 Index tables (rebuildable):
 
@@ -73,41 +74,178 @@ Index tables (rebuildable):
 | `ix_set` | Roaring bitmaps of concept ids by (kind, property, value, value kind): 1 all, 2 active, 3 leaf, 4 descendants of a concept, 5 property = value (only for properties a filter can name: `filterable = 1`, or a member of a filterable union), 6 has property (every property; for an inverse row, the targets of what it reverses), 7 record members (rows about items count for their concept) |
 | `ix_in` | links by target, for the properties with `by_target = 1` (SNOMED CT children in release order, ECL reverse attributes) |
 | `ix_by_subject` | identifier rows by subject (subject, property, value), for the properties with `by_subject = 1`: SNOMED CT alternate identifiers, aliases. The builder sets `by_subject = 1` on every identifier property unless the importer says otherwise; RxNorm's atom relationships (`AUI:*`, read only by value) are `by_subject = 0`. Every other identifier read goes by the primary key (property, value, subject) or `identifier_code` |
-| `ix_order` | per-concept arrays in 1,024-entry blocks: `rank`, `ids` (the system order), `walk` (the whole system in the built-in walk order; `ix.ix_order.walk.reached` in meta), `active` (walk restricted to active concepts, stored only where they are not a prefix of walk: LOINC), `hier_start` / `hier` (LOINC parent and child entries in main's order, where the parent links' seq does not give it) |
+| `ix_order` | per-concept arrays (little-endian u32) in 1,024-entry blocks 0..k, all full but the last: `rank`, `ids` (the system order, N+1 entries each), `walk` (the whole system in the built-in walk order; `ix.ix_order.walk.reached` in meta), `active` (walk restricted to active concepts, stored only where they are not a prefix of walk: LOINC), `hier_start` / `hier` (LOINC parent and child entries in main's order, where the parent links' seq does not give it) |
 | `ix_key` | text keys of nodes (SNOMED CT normal forms) |
-| `ix_word` | the text-filter word index per language: word, stem, concept bitmap; the row with word `''` and stem `''` holds per-concept word counts (Uint16 by concept id) |
+| `ix_word` | the text-filter word index per language: word, stem, concept bitmap; the row with word `''` and stem `''` holds per-concept word counts (unsigned 16-bit little-endian by concept id 0..N). Facts in meta `ix.ix_word.*` ("Word index facts") |
 | `ix_text_display`, `ix_text_item` | FTS5 trigram indexes over displays and item texts (regex prefilter) |
 
-## Behaviour settings
+## Meta keys
 
-`meta` keys `behaviour.<key>`, JSON values. A key that is absent has its default. A reader refuses a
-file with a key or value it does not know (the importers check the same at build).
+**The rule.** `meta` is a closed vocabulary. A reader knows every key listed below and refuses a file
+that has any other key, with a message naming the key. The one open namespace is `provenance.`:
+those keys are informational, never read, and any of them may appear. A reader checks the value of
+every listed key and refuses a malformed value (it does not treat it as absent). The builder runs the
+same check (`meta.js` `readFileMeta`) on what it writes.
 
-| key | values | default | written by |
-|---|---|---|---|
-| `grammar` | `"snomed"`, `"icd11"`, `null` | `null` (plain codes) | SNOMED CT: `"snomed"` (expressions, ECL; the SNOMED CT provider). ICD-11 MMS and ICF files: `"icd11"` (postcoordinated expressions, bound over the `postcoordinationAxis` and `postcoordinationRoot` records) |
-| `expansionOrder` | `"ids"`, `"stored"`, `"stored-self-first"` | `"ids"` | SNOMED CT `"stored-self-first"`; LOINC, RxNorm `"stored"`; NDC files `"stored"` (every selection, filtered or not, in `ix_order` `rank`) |
-| `lookupName` | `"name"`, `"title"` | `"name"` | LOINC `"title"` |
-| `description` | `"name"`, `"title"` | `"title"` | LOINC `"name"` |
-| `versionAlgorithm` | a string, `null` | `null` | LOINC `"natural"`, RxNorm `"date"` |
-| `designationUses` | `"keep"`, `"drop"` | `"keep"` | RxNorm `"drop"` |
-| `distinctDesignationTexts` | `true`, `false` | `false` | RxNorm `true` (each atom text once, as cs-rxnorm.js) |
-| `lookupSkipsMixedLinks` | `true`, `false` | `false` | SNOMED CT `true`: a `both` attribute's links are not read where no property is named (main keeps one value kind per attribute) |
-| `aliasProperty` | a property code, `null` | `null` | ICD-11 MMS and ICF files `"classificationCode"`: $validate-code of a code written in its canonical form also returns its alias (an identifier with `resolves = 1`) as an output parameter of this name |
-| `aliasExtension` | a URL, `null` | `null` | ICD-11 files: a Coding extension that restates the alias form of its code; $validate-code checks it against the code's alias (an error where the file has no `aliasProperty`, or the code is not in canonical form, has no alias, or the value is not its alias) |
-| `preferredForLanguage` | `true`, `false` | `false` | ICD-11 and NDC files `true`: a designation whose item has `preferred = 1` and no use is reported with the use `preferredForLanguage` (`http://terminology.hl7.org/CodeSystem/hl7TermMaintInfra`) in its own language; other designations keep their stored use |
-| `aliasLiterals` | an object, property code -> value | `{}` | NDC files `{"code-type": "11-digit", "synonym": "{code}"}`: a concept read through an identifier code (`resolves` 1 or 2) reports these literal values instead of its stored values of those properties; `{code}` is the concept's own code |
-| `filters` | a list, `null` | `null` (every property with `filterable = 1`, with its `filter_ops`, and the server's built-in filters) | NDC files: the only filters the system understands, as FHIR CodeSystem.filter: `{"code", "operator": [...], "values": [...]}`; `values` (optional) lists the only values a filter accepts (each item of an `in` list). Any other filter, operator or value is FILTER_NOT_UNDERSTOOD. `code` names a catalog property, or `inactive` (FHIR's concept status: `= true` the inactive concepts, `= false` the active ones) |
+**`requires`** (JSON list of distinct strings): the features beyond the base format that the file's
+content uses. A reader refuses a file whose `requires` names a feature it does not know, with a message
+naming it. The known features:
 
-Release facts in `meta` that a reader also presents: `titles` (JSON object, language -> the system's
-title in that language; ICD-11 files). With `lookupName` = `"title"`, $lookup reports the title in the
-first requested language that has one (by primary subtag), else `code_system.title`.
+| feature | meaning | written by |
+|---|---|---|
+| `identifier-text` | every `identifier.value` is TEXT; a reader probes identifiers with text values | every writer, every file (also a file with no identifier rows) |
+
+**Files without `requires`** were written before it existed. A reader accepts them, and for such a file
+only (`readFileMeta` is the one place that decides it):
+
+- `integrity`, `ix.ix_word.stemmers` and `ix.ix_word.scope` are absent and not checked; the stored word
+  index is used when `ix.ix_word.format` is `text-match/1`;
+- `identifier.value` may be INTEGER (a canonical decimal integer) or TEXT; probes bind a canonical
+  decimal as INTEGER and anything else as TEXT;
+- the retired keys are accepted and ignored: `behaviour.<key>` for every key but `grammar`,
+  `linkOrder`, `searchTieBreak`, `ix.ix_key.normalForm.stats`.
+
+A file with `requires` carries `integrity`, and `ix.ix_word.stemmers` and `ix.ix_word.scope` whenever it
+carries `ix.ix_word.format`. A retired key in such a file is an unknown key (refused).
+
+The keys (any other key outside `provenance.` is refused):
+
+| key | value | present |
+|---|---|---|
+| `format` | `tx-terminology/1` (checked first) | always |
+| `requires` | JSON list of feature names | every file written from now on |
+| `integrity` | JSON object ("Integrity facts") | with `requires` |
+| `languages` | JSON list of language tags: the served system's item languages, in order of first appearance | always written |
+| `displayContexts` | JSON `{"relations": [codes], "preferred": code, "use": {"system", "code"}}` | SNOMED CT |
+| `moduleDependencies` | JSON `[[module, dependency, sourceEffectiveTime, targetEffectiveTime]]`, strings | SNOMED CT |
+| `edition` | text: the SNOMED CT edition module | SNOMED CT |
+| `titles` | JSON object, language -> the system's title in that language | ICD-11 |
+| `derived-by-importer` | JSON `[{"table", "name"}]` | when an importer wrote ix rows (kept at an index rebuild) |
+| `ix.ix_word.format` | `text-match/1` (another value: the stored word index is not used) | with ix_word rows |
+| `ix.ix_word.stemmers` | JSON object: language (primary subtag of every ix_word language) -> stemmer name | with `ix.ix_word.format` (files with `requires`) |
+| `ix.ix_word.scope` | `snomed`, `loinc` or `rxnorm`: which names the word index holds | with `ix.ix_word.format` (files with `requires`) |
+| `ix.ix_order.walk.reached` | decimal integer: how many concepts the walk reaches | when a walk is stored |
+| `behaviour.grammar` | JSON `"snomed"`, `"icd11"` or `null` ("Behaviour") | SNOMED CT, ICD-11 MMS and ICF |
+| `provenance.*` | anything | informational: importer, builtAt, sources (with sha256), timings, `normalFormStats` (SNOMED CT normal forms) |
+
+## Integrity facts
+
+`meta` `integrity` = JSON `{"items": M, "schema": "<sha256 hex>", "catalog": "<sha256 hex>"}`, written by
+the step that finishes a file (the builder's `finishFile`: at the end of `finish()`, or in `vacuumFile()`
+after an importer's derived-by-importer rows; `indexes.js <file>` after a rebuild), after every other
+table, meta row and ANALYZE. A tool that rewrites a finished file writes it again (`finishFile`).
+
+- `items`: the number of `item` rows. Item ids are exactly N+1 .. N+M (N = `concept_count`).
+- `schema`: SHA-256 (lower-case hex) of the UTF-8 text made from
+  `SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name`: each row as
+  `type TAB name TAB tbl_name TAB sql` (NULL sql as the empty string), rows joined by LF, no trailing LF.
+- `catalog`: SHA-256 (lower-case hex) of the UTF-8 text made from these tables in this order:
+  `code_system` (ORDER BY cs_id), `meta` (ORDER BY key; leaving out keys that start with `provenance.`
+  and the key `integrity`), `property` (ORDER BY id), `property_member` (ORDER BY parent_id, child_id),
+  `item_use` (ORDER BY use_id), `value_label` (ORDER BY property_id, value). Each row is the table name,
+  TAB, then every column of the table in `PRAGMA table_info` order as SQLite's `quote(column)`, joined
+  by `,` (in SQL: `SELECT quote("c1")||','||quote("c2")... FROM t ORDER BY ...`); all rows of all tables
+  joined by LF, no trailing LF.
+
+A reader checks a file with `requires` at open (`integrity.js`); each failure refuses the file with a
+message naming the check. No check reads more than the catalog tables and a few index pages.
+
+| check | catches |
+|---|---|
+| 1. the file length equals `page_count * page_size` | truncation, appended bytes |
+| 2. `schema` equals the recomputed digest | a changed table, column or index |
+| 3. `catalog` equals the recomputed digest | a hand-edited catalog, meta or code_system |
+| 4. `min(concept.id) = 1`, `max(concept.id) = N`; concept A (= `active_count`) is active when A > 0, concept A+1 inactive when A < N | concept rows that do not match the counts |
+| 5. `min(item.id) = N+1`, `max(item.id) = N+M` (no rows when M = 0) | item rows that do not match `items` |
+| 6. `ix_set` kind 1 (property 0, value 0, value kind 0) has `card = N`, kind 2 `card = A` | indexes rebuilt from other facts |
+
+## Word index facts
+
+- `ix.ix_word.scope` names which names the word index holds (a reader's text search for the system
+  reads the same names, `text-index.js` `eachSearchName`):
+  - `snomed`: the active items of the served system that are designations (kind 0, or a use), each in
+    its language's primary subtag (NULL language: the code system's default language); with the
+    per-concept counts row;
+  - `loinc`: every concept display (as `en`) and every item of the served system whose use is not
+    RELATEDNAMES2 and whose text is not empty, each in its primary subtag (NULL: the default language);
+  - `rxnorm`: every item of the concepts that have a SUPPRESS literal, as `en`.
+- `ix.ix_word.stemmers`: for every language of the word index, the stemmer that made its `stem`
+  column. Names: `none` (stem = word); `natural:<Class>` for a stemmer class of the `natural` package
+  (this server's: `natural:PorterStemmer` for en, `natural:PorterStemmerDe`, `...Es`, `...Fa`, `...Fr`,
+  `natural:StemmerId`, `...It`, `...No` (nb, nn, no), `...Nl`, `...Pt`, `...Ru`, `...Sv`, `...Uk`;
+  `tx/library/text-match.js` `stemmerName`); another writer may record `snowball:<algorithm>` for a
+  Snowball algorithm (`snowball:german`, `spanish`, ...).
+- A reader uses the stored word index only when `ix.ix_word.format` is `text-match/1` and, in a file
+  with `requires`, `ix.ix_word.scope` is the scope its text search reads for the system and every
+  entry of `ix.ix_word.stemmers` (and every language of the index) names the reader's own stemmer for
+  that language: otherwise a stored stem may not equal the query's stem, and a match would be
+  missed. Otherwise it builds the index in memory on the first search (`store.js` `wordIndexState`).
+- The counts row (word `''`, stem `''`): per concept id 0..N an unsigned 16-bit count,
+  little-endian, so `length(ids) = 2 * (N + 1)`. Written and read little-endian on every host (files
+  without `requires` were written in host order on little-endian hosts: the same bytes).
+
+## Contracts
+
+What every file keeps, and which of them the builder checks before it finishes a file
+(`builder.js` `checkContracts`, after the derived-by-importer rows; a broken one throws `contract: ...`):
+
+| contract | checked by the builder |
+|---|---|
+| concept ids are exactly 1..N, N = `concept_count`; concepts 1..A active, A+1..N inactive | yes |
+| item ids are exactly N+1..N+M, in one id space with concepts | yes |
+| at most one property with `subsumption = 1` (the hierarchy) | yes |
+| at most one `ordered = 1` link property (the list property) | yes |
+| codes are unique per system and matched exactly (binary, case-sensitive) | yes (the unique index `concept_code`) |
+| `identifier.value` is TEXT | yes |
+| `ix_set` kinds 1, 2, 3 have property_id 0, value 0, value_kind 0; kinds 6 and 7 value 0, value_kind 0; kind 4 value_kind 1 | yes |
+| a kind 4 set (the descendants of the concept `value`) does not contain `value` | yes (every kind 4 set decoded) |
+| `ix_set` bitmaps hold concept ids only (1..N) | yes (kinds 1, 2 and 4 decoded; kinds 1 and 2 have N and A members) |
+| `ix_in` holds exactly the links of the `by_target = 1` properties; `ix_by_subject` exactly the identifier rows of the `by_subject = 1` properties | yes (row counts) |
+| `ix_order` arrays: little-endian u32, blocks 0..k of 1,024 entries, all full but the last; `rank` and `ids` have N+1 entries; `walk` and `active` at most N; `ix.ix_order.walk.reached` at most the walk's length | yes |
+| the `ix_word` counts row is 2*(N+1) bytes; every `ix_word` language has an `ix.ix_word.stemmers` entry | yes |
+| a record's `fields` is a JSON array in the order of the relation's non-target fields (positional) | stated (not checked: it needs a JSON parse of every record row) |
+| a record with no `target_id` whose relation has a target field holds the target value as the last element of `fields` | stated (not checked, as above) |
+| ancestors are numbered before descendants | not a contract (no reader relies on it; the builder numbers them so for compact sets) |
+| the secondary indexes of the schema exist; `sqlite_stat1` exists, `sqlite_stat4` does not | yes |
+| meta follows "Meta keys" (keys, values, `requires`) | yes (the builder runs the reader's meta check) |
+
+## Behaviour
+
+Only `behaviour.grammar` remains: the grammar of the system's codes, a fact about the content.
+`"snomed"`: codes are SNOMED CT expressions and ECL applies (this server serves the file with the
+SNOMED CT provider); `"icd11"`: codes may be ICD-11 postcoordinated expressions over the
+`postcoordinationAxis` / `postcoordinationRoot` records; absent or `null`: plain codes. A reader that
+does not implement a file's grammar refuses the file: this server refuses `"icd11"`.
+
+Retired keys (they told a server how to present the system; this server keeps each rule in code, by
+system). A file without `requires` may still carry them (with the values below); they are ignored.
+
+| retired key | where the rule is now |
+|---|---|
+| `expansionOrder` | `dialects.js` `expansionOrder`: SNOMED CT `stored-self-first`; LOINC and RxNorm `stored`; any other system `stored` when the file has an `ix_order` `rank` (the content fact), else `ids` |
+| `lookupName`, `description` | `dialects.js`: LOINC lookup name the title, description the name; RxNorm and others lookup name the name, description the title; SNOMED CT: the SNOMED CT provider (`snomed.js`) |
+| `versionAlgorithm` | `dialects.js`: LOINC `natural`, RxNorm `date`, others none; SNOMED CT `url` (`snomed.js`) |
+| `designationUses` | `dialects.js`: RxNorm `drop` (no designation reports its use) |
+| `distinctDesignationTexts` | `dialects.js`: RxNorm (each atom text once) |
+| `lookupSkipsMixedLinks` | `store.js`: grammar `snomed` (a `both` attribute's links are not read where no property is named) |
+| `aliasProperty`, `aliasExtension`, `preferredForLanguage`, `aliasLiterals`, `filters` | not used by this server (systems it does not serve from a file) |
+
+`linkOrder`, `searchTieBreak` and `ix.ix_key.normalForm.stats` (now `provenance.normalFormStats`) are
+retired the same way.
 
 Per property: `filter_ops` (JSON list of the operators a filter on it accepts; RxNorm TTY, STY, SAB
 and the relationships: `=`, `in`) and `report` (`named`: $lookup returns it only when asked for;
 `always`: also on expansions; NULL: the server's rule; none of the three systems sets it; ICD-11 files
 set `named` on `child`, `browserUrl` and `residual`, and `always` on `classificationCode` in MMS and ICF;
 NDC files `named` on `kind`).
+
+## Removed columns
+
+`property.n_rows`, `property.target_kind`, `code_system.release_date`, `code_system.hierarchy_meaning`
+and `code_system.case_sensitive` are not in the schema any more (no reader used them; codes are always
+case-sensitive: matched exactly). Files that have them still open: readers read columns by name.
+Kept: `property.by_subject` (it says which identifier rows `ix_by_subject` holds; the index builder
+reads it at every rebuild) and the table `node_extra` (as it is).
 
 ## How each terminology maps
 
@@ -174,7 +312,8 @@ reads it from the cache) and `-y, --yes` to replace an existing destination; see
 
 `snomed-v2-from-cache` and `loinc-v2-classic` reverse-load the files main's providers use, for
 releases that are not at hand. Every importer stages into `<dest>.stage` beside the destination,
-then numbers the concepts, writes the fact tables in key order, builds the indexes, and VACUUMs.
+then numbers the concepts, writes the fact tables in key order, builds the indexes, finishes the
+file (checks the contracts, writes `integrity`) and VACUUMs.
 `tx/importers/sqlite-v2/diff.js A.db B.db` compares two files by codes (the reverse loaders are
 checked against release builds with it); `verify-indexes.js <copy>` drops and rebuilds every index
 table and compares.
