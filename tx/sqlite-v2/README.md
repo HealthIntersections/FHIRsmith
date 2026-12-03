@@ -78,10 +78,43 @@ Index tables (rebuildable):
 | `ix_word` | the text-filter word index per language: word, stem, concept bitmap; the row with word `''` and stem `''` holds per-concept word counts (Uint16 by concept id) |
 | `ix_text_display`, `ix_text_item` | FTS5 trigram indexes over displays and item texts (regex prefilter) |
 
+## Meta
+
+`meta` is key -> text. One rule for every key:
+
+- `requires` (JSON list of distinct strings; absent: `[]`) names the features the file's content
+  uses that a reader must understand. A reader refuses a file that requires a feature it does not
+  know, and says which. A writer that adds something every reader must understand names a feature
+  here; nothing else makes an older reader refuse a file.
+- A reader ignores a key it does not know. A key it knows with a malformed value is refused, with
+  the key and the value in the message, in every file.
+- Each key has one meaning and a default (absent means the default). A reader obeys the file's
+  value; it has no rule of its own for a system that overrides the file or fills in for an absent key.
+  An importer writes the values its system needs.
+- A builder checks every key it writes against its own list and refuses to finish a file with a key
+  it does not know (a typo is caught where it is made). `provenance.*` is free-form and never read.
+
+| key | value | default | meaning |
+|---|---|---|---|
+| `format` | `tx-terminology/1` | (required) | the format |
+| `requires` | JSON list of feature names | `[]` | above |
+| `languages` | JSON list of language tags | `[]` | the languages of the served system's items, in order of first appearance |
+| `displayContexts` | JSON `{relations, preferred, use}` | none | the language relations that rank displays (SNOMED CT) |
+| `moduleDependencies` | JSON list of `[module, target module, effective time, target effective time]` | `[]` | SNOMED CT module dependencies |
+| `edition` | text | none | the SNOMED CT edition (module id) |
+| `titles` | JSON object, language -> title | `{}` | the system's title per language (ICD-11) |
+| `derived-by-importer` | JSON list of `{table, name}` | `[]` | index rows the importer writes (below) |
+| `ix.ix_word.format` | text | none | the word index's rules (`text-match/1`); absent: no word index |
+| `ix.ix_order.<name>.reached` | decimal integer | none | how many concepts a stored walk reaches |
+| `behaviour.*` | JSON | per key | below |
+
+Informational keys a builder writes that no reader reads: `ix.ix_key.normalForm.stats` (SNOMED CT
+normal forms written, failed, seconds).
+
 ## Behaviour settings
 
-`meta` keys `behaviour.<key>`, JSON values. A key that is absent has its default. A reader refuses a
-file with a key or value it does not know (the importers check the same at build).
+`meta` keys `behaviour.<key>`, JSON values. A key that is absent has its default; a malformed value is
+refused (the builders check the same at build).
 
 | key | values | default | written by |
 |---|---|---|---|

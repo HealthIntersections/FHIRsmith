@@ -352,7 +352,7 @@ describe('sqlite-v2 identifiers accepted as codes; definitions; the format check
     expect(() => openStore(older)).toThrow(/format tx-terminology\/0\.3; this server reads tx-terminology\/1: re-import/);
   });
 
-  test('behaviour settings: defaults, the ones a file sets, and an unknown key or value refused at open', () => {
+  test('behaviour settings: defaults, the ones a file sets, a malformed value refused at open, an unknown key ignored', () => {
     const S = openStore(file, { unregistered: true });
     try {
       expect(S.behaviour).toMatchObject({ grammar: null, expansionOrder: 'ids', lookupName: 'name', distinctDesignationTexts: false });
@@ -365,7 +365,6 @@ describe('sqlite-v2 identifiers accepted as codes; definitions; the format check
       w.close();
       expect(() => openStore(f)).toThrow(msg);
     };
-    bad('behaviour.colour', '"red"', /unknown behaviour setting behaviour.colour/);
     bad('behaviour.designationUses', '"sometimes"', /behaviour.designationUses = "sometimes" is not a value this server knows/);
     bad('behaviour.grammar', 'snomed', /is not JSON/);
     bad('behaviour.preferredForLanguage', '"yes"', /behaviour.preferredForLanguage = "yes" is not a value/);
@@ -375,6 +374,7 @@ describe('sqlite-v2 identifiers accepted as codes; definitions; the format check
     const good = path.join(dir, 'behaviour-ok.db');
     fs.copyFileSync(file, good);
     const w = new Database(good);
+    w.prepare('INSERT INTO meta VALUES (?, ?)').run('behaviour.colour', '"red"');
     w.prepare('INSERT INTO meta VALUES (?, ?)').run('behaviour.preferredForLanguage', 'true');
     w.prepare('INSERT INTO meta VALUES (?, ?)').run('behaviour.aliasLiterals', '{"code-type": "11-digit", "synonym": "{code}"}');
     w.prepare('INSERT INTO meta VALUES (?, ?)').run('behaviour.filters',
@@ -383,6 +383,7 @@ describe('sqlite-v2 identifiers accepted as codes; definitions; the format check
     const G = openStore(good, { unregistered: true });
     try {
       expect(G.behaviour.preferredForLanguage).toBe(true);
+      expect(G.behaviour.colour).toBeUndefined();
       expect(G.behaviour.aliasLiterals).toEqual({ 'code-type': '11-digit', synonym: '{code}' });
       expect(G.behaviour.filters.map((f) => f.code)).toEqual(['inactive', 'category']);
     } finally { G.close(); }

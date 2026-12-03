@@ -29,8 +29,10 @@ CREATE TABLE code_system (
 -- how the system is presented (grammar, lookupName, description, versionAlgorithm, expansionOrder,
 -- designationUses, distinctDesignationTexts, lookupSkipsMixedLinks, aliasProperty, aliasExtension,
 -- preferredForLanguage, aliasLiterals, filters;
--- values and defaults in tx/sqlite-v2/README.md). A reader refuses a file with a key or value it
--- does not know.
+-- values and defaults in tx/sqlite-v2/README.md "Meta"). `requires` (JSON list) names the features the
+-- content uses that a reader must understand: a reader refuses a file that requires one it does not
+-- know. A reader ignores a key it does not know and refuses a malformed value of one it knows; a
+-- builder refuses to finish a file with a key it does not know. provenance.* is free-form.
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 
 CREATE TABLE concept (

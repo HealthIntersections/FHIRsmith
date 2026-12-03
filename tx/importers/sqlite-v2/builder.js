@@ -14,8 +14,10 @@
 //      link row with members and no rows of its own) from the rows, by_target (hierarchy or
 //      refinable) and by_subject (every identifier row) unless the importer set them;
 //   4. builds the ix_* tables (indexes.js, which reads fact tables only);
-//   5. writes meta (format, provenance), ANALYZE (sqlite_stat1 only: analyze()) and VACUUM (unless
-//      the importer still writes derived-by-importer rows: then it calls vacuumFile() after them).
+//   5. writes meta (format, provenance), ANALYZE (sqlite_stat1 only: analyze()), finishes the file
+//      (finishFile: checks every meta key against the list this builder knows) and VACUUMs (unless
+//      the importer still writes derived-by-importer rows: then it calls vacuumFile() after them,
+//      which finishes the file).
 //
 // Handles: a concept is its 0-based arrival index (>= 0); an item is -(its staging row id) (< 0).
 
@@ -25,6 +27,7 @@ const crypto = require('crypto');
 const Database = require('better-sqlite3');
 const { numberConcepts } = require('../sqlite-v2/numbering');
 const { buildIndexes } = require('./indexes');
+const { readMeta } = require('../../sqlite-v2/meta');
 
 const SCHEMA_PATH = path.join(__dirname, 'schema.sql');
 const FORMAT = 'tx-terminology/1';
@@ -140,7 +143,7 @@ class TerminologyBuilder {
     return this.systems.length;
   }
 
-  /** a behaviour setting (meta behaviour.<key>, a JSON value; tx/sqlite-v2/store.js BEHAVIOUR) */
+  /** a behaviour setting (meta behaviour.<key>, a JSON value; tx/sqlite-v2/meta.js KEYS) */
   setBehaviour(key, value) {
     this.meta.set(`behaviour.${key}`, JSON.stringify(value));
   }
@@ -499,9 +502,9 @@ class TerminologyBuilder {
     this._time('fact indexes', () => db.exec(ddl.factIndexes));
     this._time('checks', () => checkFacts(db, n, activeCount));
 
-    // meta: format and provenance (release facts were set by the importer); behaviour settings
-    // as a reader checks them
-    require('../../sqlite-v2/store').readBehaviour(this.meta, this.dest);
+    // meta: format and provenance (release facts were set by the importer), checked here as this
+    // builder knows them (finishFile checks the whole table again)
+    readMeta(this.meta, this.dest, { writer: true });
     const insMeta = db.prepare('INSERT OR REPLACE INTO meta VALUES (?, ?)');
     for (const [k, v] of [...this.meta].sort()) insMeta.run(k, v);
     insMeta.run('format', FORMAT);
@@ -521,7 +524,10 @@ class TerminologyBuilder {
     this.timings.total = (Date.now() - this.t0) / 1000;
     insMeta.run('provenance.timings', JSON.stringify(this.timings));
     db.pragma('journal_mode = DELETE');
-    if (opts.vacuum !== false) this._time('vacuum', () => { db.exec('VACUUM'); });
+    if (opts.vacuum !== false) {
+      this._time('finish', () => finishFile(db, this.dest));
+      this._time('vacuum', () => { db.exec('VACUUM'); });
+    }
 
     const tables = {};
     for (const t of ['concept', 'item', 'property', 'link', 'literal', 'identifier', 'record', 'mapping', 'ix_set', 'ix_in', 'ix_order', 'ix_word']) {
@@ -594,10 +600,27 @@ function analyze(db, what = null) {
   db.exec('DROP TABLE IF EXISTS sqlite_stat4');
 }
 
-/** VACUUM a built file (after the importer's derived-by-importer rows), without sqlite_stat4 */
+/**
+ * Finish a built file (after the importer's derived-by-importer rows) and VACUUM it, without
+ * sqlite_stat4
+ */
 function vacuumFile(file) {
   const db = new Database(file);
-  try { db.exec('DROP TABLE IF EXISTS sqlite_stat4'); db.exec('VACUUM'); } finally { db.close(); }
+  try {
+    db.exec('DROP TABLE IF EXISTS sqlite_stat4');
+    finishFile(db, file);
+    db.exec('VACUUM');
+  } finally { db.close(); }
 }
 
-module.exports = { TerminologyBuilder, FORMAT, USER_VERSION, schemaSections, vacuumFile, analyze, externalIdValue };
+/**
+ * The step that finishes a file, after every other table, meta row and ANALYZE: every meta key is
+ * one this builder knows, with a value a reader accepts (tx/sqlite-v2/meta.js; a typo in a key is
+ * caught here, not by the readers, which ignore a key they do not know). Run again whenever a tool
+ * rewrites a finished file.
+ */
+function finishFile(db, file = db.name) {
+  readMeta(db.prepare('SELECT key, value FROM main.meta').raw().all(), file, { writer: true });
+}
+
+module.exports = { TerminologyBuilder, FORMAT, USER_VERSION, schemaSections, vacuumFile, finishFile, analyze, externalIdValue };

@@ -11,15 +11,17 @@
 //     identifier rows ix_by_subject holds);
 //   - release facts from code_system and meta (default language, compositional, display contexts,
 //     module dependencies, languages).
-// How a server presents the system (where both servers that read these files would do the same)
-// is in the file too: meta behaviour.* keys (BEHAVIOUR below; an unknown key or value is an error
-// at open) and the catalog columns filter_ops and report.
+// How a server presents the system (where every server that reads these files would do the same)
+// is in the file too: meta behaviour.* keys (meta.js; each has one meaning and a default, and a
+// malformed value is an error at open; an unknown meta key is ignored) and the catalog columns
+// filter_ops and report.
 //
 // The stored sets (ix_set) are read in batches through loadSets, with the evaluation's working
 // set and counters; text search is text-index.js over the file's word index.
 
 const Database = require('better-sqlite3');
 const { RoaringBitmap32 } = require('roaring');
+const { readMeta, FILTER_OPERATORS } = require('./meta');
 
 const FORMAT = 'tx-terminology/1';
 const USER_VERSION = 1;
@@ -75,62 +77,15 @@ function setKey(kind, pid, value, vk = 0) {
 
 
 /**
- * The behaviour settings a file may carry (meta 'behaviour.<key>', JSON values): key -> {values
- * (allowed values, or a check), default}. An importer writes those that differ from the default.
- *   grammar                  the code grammar the server applies: 'snomed' (SNOMED CT expressions
- *                            and ECL), 'icd11'; null: codes are plain codes
- *   lookupName               the name $lookup reports: the code system's 'name' or its 'title'
- *   description              the description a provider reports: 'name' or 'title'
- *   versionAlgorithm         CodeSystem.versionAlgorithm the provider reports ('natural', 'date', ...)
- *   expansionOrder           the order of an expansion: 'ids' (concept ids), 'stored' (ix_order
- *                            rank, walk for the whole system), 'stored-self-first' (as 'stored', and
- *                            an is-a / << filter lists its concept first)
- *   designationUses          'keep': a designation reports its use; 'drop': none does
- *   distinctDesignationTexts true: a concept's designations are its items' distinct texts (RxNorm:
- *                            cs-rxnorm.js lists each STR once; the file keeps every atom)
- *   lookupSkipsMixedLinks    true: the links of a property that also has literals (shape 'both')
- *                            are left out where no property is named ($lookup, main's ECL over the
- *                            store). SNOMED CT: cs-snomed.js keeps one value kind per attribute and
- *                            never reads them; a filter or ECL refinement naming the attribute does
- *   aliasProperty, aliasExtension  identifier aliases (resolves 1) echoed as a $validate-code output
- *                            parameter / checked in a Coding extension (ICD-11 files): the code or URL
- *                            that names them; read by no system this server serves from a file yet
- *   preferredForLanguage     true: a designation whose item has preferred = 1 and no use is reported
- *                            with the use preferredForLanguage in its own language (ICD-11, NDC files)
- *   aliasLiterals            property code -> value: the literal values a concept reports when read
- *                            through an identifier code (resolves 1 or 2) instead of its own values of
- *                            those properties; '{code}' is the concept's code (NDC files)
- *   filters                  null, or the only filters the system understands, as FHIR
- *                            CodeSystem.filter: [{code, operator: [...], values?: [...]}]; code is a
- *                            catalog property or 'inactive' (concept status) (NDC files)
- * The last three are read by no system this server serves from a file yet; they are checked so a file
- * means the same to every reader.
+ * A file's meta checked (meta.js readMeta: a malformed value of a known key, or a required feature
+ * this server does not know, is an error; an unknown key is ignored), and its behaviour settings
+ * (meta 'behaviour.<key>', every key with its default filled in; README.md "Behaviour settings")
  */
-const BEHAVIOUR = {
-  grammar: { values: [null, 'snomed', 'icd11'], default: null },
-  lookupName: { values: ['name', 'title'], default: 'name' },
-  description: { values: ['name', 'title'], default: 'title' },
-  versionAlgorithm: { check: (v) => v === null || typeof v === 'string', default: null },
-  expansionOrder: { values: ['ids', 'stored', 'stored-self-first'], default: 'ids' },
-  designationUses: { values: ['keep', 'drop'], default: 'keep' },
-  distinctDesignationTexts: { values: [false, true], default: false },
-  lookupSkipsMixedLinks: { values: [false, true], default: false },
-  aliasProperty: { check: (v) => v === null || typeof v === 'string', default: null },
-  aliasExtension: { check: (v) => v === null || typeof v === 'string', default: null },
-  preferredForLanguage: { values: [false, true], default: false },
-  aliasLiterals: { check: (v) => isPlainObject(v) && Object.values(v).every((x) => typeof x === 'string'), default: {} },
-  filters: { check: (v) => v === null || (Array.isArray(v) && v.every(isFilterSpec)), default: null },
-};
-function isPlainObject(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
-const isStrings = (a) => Array.isArray(a) && a.every((x) => typeof x === 'string');
-/** one entry of behaviour.filters: {code, operator: [FHIR filter operators], values?: [strings]} */
-function isFilterSpec(f) {
-  if (!isPlainObject(f) || typeof f.code !== 'string' || !isStrings(f.operator) || !f.operator.length) return false;
-  if (!f.operator.every((o) => FILTER_OPS.has(o))) return false;
-  if (f.values !== undefined && !isStrings(f.values)) return false;
-  return Object.keys(f).every((k) => k === 'code' || k === 'operator' || k === 'values');
+function readBehaviour(meta, file) {
+  return readMeta(meta, file).behaviour;
 }
-const FILTER_OPS = new Set(['=', 'is-a', 'descendent-of', 'is-not-a', 'regex', 'in', 'not-in', 'generalizes', 'child-of', 'descendent-leaf', 'exists']);
+
+const FILTER_OPS = new Set(FILTER_OPERATORS);
 const REPORT = new Set([null, 'named', 'always']);
 
 /** meta behaviour.* -> settings object (every key, defaults filled); throws on an unknown key or value */
@@ -381,7 +336,9 @@ class Store {
     this.activeCount = cs.active_count;
     this.lo = 1;
     this.hi = cs.concept_count;
-    this.behaviour = readBehaviour(this.meta, this.file);
+    const m = readMeta(this.meta, this.file);
+    this.requires = m.requires;
+    this.behaviour = m.behaviour;
     // a compositional system's expansions are never closed (post-coordinated expressions are codes)
     this.notClosed = cs.compositional === 1;
     this.defaultLanguage = cs.default_language || null;
@@ -1131,4 +1088,4 @@ function openStore(file, opts = {}) {
   return new Store(file, opts);
 }
 
-module.exports = { Store, openStore, checkFormat, readBehaviour, BEHAVIOUR, FORMAT, KIND, EMPTY, VK, setKey, registry, count, holdReadLock, primaryLang };
+module.exports = { Store, openStore, checkFormat, readBehaviour, FORMAT, KIND, EMPTY, VK, setKey, registry, count, holdReadLock, primaryLang };
