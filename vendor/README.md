@@ -35,5 +35,35 @@ package-lock.json (the Install check workflow fails if the `.tgz` and the direct
 by itself (it looks for the file under the package the override is for); they were written to
 a new lock file and copied in.
 
-Remove all of this - the directory, the `.tgz`, the three `overrides`, and the `COPY` in the
-Dockerfile - once `sqlite3`, `node-gyp` and `@mapbox/node-pre-gyp` depend on tar 8.
+### When and how to remove it
+
+Each of the three overrides can go as soon as its package depends on tar 8 or later. To see what
+the latest releases ask for:
+
+    npm view sqlite3 dependencies.tar
+    npm view node-gyp dependencies.tar
+    npm view @mapbox/node-pre-gyp dependencies.tar
+
+An override can also go when its package is no longer installed at all (`npm ls node-gyp
+@mapbox/node-pre-gyp sqlite3`): `@mapbox/node-pre-gyp` is there only for `roaring`, and
+`node-gyp` only for `roaring` and `sqlite3`.
+
+For a package that has moved to tar 8:
+
+1. Update to that release (for `node-gyp` and `@mapbox/node-pre-gyp` that means a release of
+   `roaring` or `sqlite3` that depends on it, or `npm update`).
+2. Delete its entry from `overrides` in package.json and run `npm install`.
+3. `npm ls tar` should show no tar older than 8 and, for that package, a `tar` from the registry
+   rather than `tar-stream-shim`. The Install check workflow checks the same on Linux, macOS and
+   Windows, and that sqlite3 still builds from source.
+
+When the last of the three overrides is gone, delete `vendor/tar-stream-shim/`, the `.tgz`, this
+section, the `COPY vendor/...` line in the Dockerfile, `vendor/` in `.npmignore`, the "Check the
+packed shim" step in `.github/workflows/install-check.yml`, and the `tar` entry in
+`audit-allowlist-published.json` (the audit says when it matches nothing any more). That entry
+has an expiry date so that this gets looked at again even if nobody is watching the three
+packages.
+
+Until then nothing needs doing when tar itself has a new 8.x release: the shim depends on
+`tar ^8`, and passes everything but the two calls straight through. A tar 9 would need the two
+calls checked again.
