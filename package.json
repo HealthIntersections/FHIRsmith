@@ -137,5 +137,10 @@
   "bugs": {
     "url": "https://github.com/HealthIntersections/fhirsmith/issues"
   },
-  "homepage": "https://github.com/HealthIntersections/fhirsmith#readme"
+  "homepage": "https://github.com/HealthIntersections/fhirsmith#readme",
+  "allowScripts": {
+    "roaring": true,
+    "sqlite3": true,
+    "better-sqlite3": true
+  }
 }
