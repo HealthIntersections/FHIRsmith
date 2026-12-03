@@ -305,7 +305,14 @@ describe('real expressions', () => {
   test('the test suite\'s expressions parse, except the ones that are meant not to', () => {
     // fhirpath.js's grammar is stricter than Java's parser about these: div is a keyword
     // (text.`div` is right), and times have no time zone
-    const STRICTER = new Set(['text.div.htmlChecks()', '@T14:34:28Z.is(Time)', '@T14:34:28+10:00.is(Time)']);
+    const STRICTER = new Set([
+      'text.div.htmlChecks()',
+      '@T14:34:28Z.is(Time)',
+      '@T14:34:28+10:00.is(Time)',
+      "Bundle.entry.resource.where(id='p-inline').text.div.htmlChecks()",
+      "Bundle.entry.resource.where(id='p-nested-p').text.div.htmlChecks()",
+      "Bundle.entry.resource.where(id='p-table').text.div.htmlChecks()"
+    ]);
     const failed = [];
     for (const { text, invalid } of fromSuite) {
       let n = null;
