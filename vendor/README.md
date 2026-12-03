@@ -21,13 +21,17 @@ calls they make:
 `tar-stream-shim` is tar 8 with those two calls as they were. package.json `overrides` installs
 it as `tar` under the three packages, so the only tar installed is tar 8.
 
+This holds for a clone and for the Docker image. npm doesn't apply a package's `overrides` when
+the package is itself installed (`npm install fhirsmith`), so an install from the registry still
+gets tar 7 under the three; `vendor/` is not in the published package.
+
 The override names the packed file, `tar-stream-shim-1.0.0.tgz`, not the directory: npm links a
 directory named in an override from the wrong place. After changing `tar-stream-shim/`:
 
     cd vendor/tar-stream-shim && npm pack --pack-destination ..
 
 and update the three `node_modules/*/node_modules/tar` entries' `integrity` in
-package-lock.json. npm (11 and 12) fails to add these entries to an existing package-lock.json
+package-lock.json (the Install check workflow fails if the `.tgz` and the directory differ). npm (11 and 12) fails to add these entries to an existing package-lock.json
 by itself (it looks for the file under the package the override is for); they were written to
 a new lock file and copied in.
 

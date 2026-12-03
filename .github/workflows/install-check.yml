@@ -40,6 +40,12 @@ jobs:
           node-version: '24'
           cache: 'npm'
 
+      - name: Check the packed shim is the one in vendor/tar-stream-shim
+        run: |
+          mkdir "$RUNNER_TEMP/shim"
+          tar -xzf vendor/tar-stream-shim-1.0.0.tgz -C "$RUNNER_TEMP/shim"
+          diff -r --strip-trailing-cr vendor/tar-stream-shim "$RUNNER_TEMP/shim/package"
+
       - name: Install dependencies
         run: npm ci
 
@@ -79,6 +85,8 @@ jobs:
             });
           '
 
+      # node-gyp is found at node_modules/node-gyp (npm puts it there for sqlite3 and roaring); if a
+      # dependency change moves it, this step fails at once, and the path needs changing.
       # The build unpacks the SQLite source with tar (node_modules/sqlite3/deps/extract.js) and
       # then deletes its VERSION file, which on macOS and Windows hides the C++ <version> header
       - name: Build sqlite3 from source
