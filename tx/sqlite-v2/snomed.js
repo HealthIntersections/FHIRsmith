@@ -667,6 +667,8 @@ function fmtDate(v) {
 const LOADED = new Set();
 
 class SnomedV2Factory extends SqliteV2Factory {
+  static grammar = 'snomed';
+
   edition() { return this.store.cs.edition; }
 
   name() {

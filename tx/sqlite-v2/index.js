@@ -9,6 +9,23 @@ const { SqliteV2Factory } = require('./provider');
 const { SnomedV2Factory } = require('./snomed');
 const { checkFormat } = require('./store');
 
+/**
+ * The code grammars this server implements, by name (meta behaviour.grammar): the factory that
+ * serves a file whose codes have it. A file without a grammar has plain codes (SqliteV2Factory); a
+ * grammar not here refuses the file.
+ */
+const GRAMMARS = Object.freeze({
+  // SNOMED CT expressions and ECL (snomed.js)
+  snomed: SnomedV2Factory,
+});
+
+/** the factory class for a grammar; throws for a grammar this server does not implement */
+function factoryForGrammar(grammar, file) {
+  if (grammar == null) return SqliteV2Factory;
+  if (Object.prototype.hasOwnProperty.call(GRAMMARS, grammar)) return GRAMMARS[grammar];
+  throw new Error(`${file}: its codes are in the grammar ${grammar} (behaviour.grammar), which this server does not implement`);
+}
+
 /** a factory for the file, chosen by the grammar it says its codes have */
 async function loadSqliteV2Factory(i18n, file, opts = {}) {
   const db = new Database(file, { readonly: true, fileMustExist: true });
@@ -19,10 +36,10 @@ async function loadSqliteV2Factory(i18n, file, opts = {}) {
   } finally {
     db.close();
   }
-  // behaviour.grammar 'snomed': SNOMED CT expressions and ECL (snomed.js)
-  const factory = grammar === 'snomed' ? new SnomedV2Factory(i18n, file, opts) : new SqliteV2Factory(i18n, file, opts);
+  const Factory = factoryForGrammar(grammar, file);
+  const factory = new Factory(i18n, file, opts);
   await factory.load();
   return factory;
 }
 
-module.exports = { loadSqliteV2Factory };
+module.exports = { loadSqliteV2Factory, factoryForGrammar, GRAMMARS };

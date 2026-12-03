@@ -1371,6 +1371,9 @@ function mapRelationship(equivalence, fromLoinc) {
 // ---- factory -------------------------------------------------------------------------------
 
 class SqliteV2Factory extends CodeSystemFactoryProvider {
+  /** the code grammar this factory implements (meta behaviour.grammar; null: plain codes) */
+  static grammar = null;
+
   constructor(i18n, file, opts = {}) {
     super(i18n);
     this.file = file;
@@ -1379,6 +1382,12 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
 
   async load() {
     this.store = openStore(this.file, this.opts);
+    // a file whose codes have a grammar this factory does not implement (index.js GRAMMARS)
+    if (this.store.behaviour.grammar !== this.constructor.grammar) {
+      const g = this.store.behaviour.grammar;
+      this.store.close();
+      throw new Error(`${this.file}: ${g == null ? 'its codes are plain codes, not' : `its codes are in the grammar ${g}, not`} ${this.constructor.grammar == null ? 'plain codes' : 'the grammar ' + this.constructor.grammar} (behaviour.grammar), which this provider serves`);
+    }
     this.dialect = dialectFor(this.store.system);
     // behaviour.expansionOrder: concept ids, or the stored order (ix_order)
     const kind = this.store.behaviour.expansionOrder;

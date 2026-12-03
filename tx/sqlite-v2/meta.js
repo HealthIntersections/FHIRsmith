@@ -77,7 +77,8 @@ const KEYS = Object.freeze({
   linkOrder: text((v) => ['property', 'seq', 'property-seq', 'target-int'].includes(v), 'property'),
   searchTieBreak: text((v) => v === 'rank', null),
   // behaviour settings
-  'behaviour.grammar': json((v) => [null, 'snomed', 'icd11'].includes(v), null),
+  // an open string: a reader refuses a grammar it does not implement (index.js)
+  'behaviour.grammar': json((v) => v === null || (isString(v) && v !== ''), null),
   'behaviour.filters': json((v) => v === null || (Array.isArray(v) && v.every(isFilterSpec)), null),
   'behaviour.expansionOrder': json((v) => ['ids', 'stored', 'stored-self-first'].includes(v), 'ids'),
   'behaviour.lookupName': json((v) => v === 'name' || v === 'title', 'name'),

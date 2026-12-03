@@ -377,3 +377,53 @@ describe('P4. behaviour and order keys: the file\'s value obeyed, absent = the d
     withStore(withMeta(base, { 'behaviour.aliasLiterals': '{}', 'behaviour.aliasProperty': 'null' }), (S) => expect(S.behaviour.aliasLiterals).toEqual({}));
   });
 });
+
+describe('P5. grammar: an open string, implemented by name; behaviour.filters applied', () => {
+  const { loadSqliteV2Factory, factoryForGrammar } = require('../../tx/sqlite-v2/index');
+  const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+  const { SnomedV2Factory } = require('../../tx/sqlite-v2/snomed');
+  const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
+  const { Engine } = require('../../tx/sqlite-v2/engine/engine');
+  let base, i18n;
+  beforeAll(async () => {
+    base = fixture();
+    const { OperationContext } = require('../../tx/operation-context');
+    const { TestUtilities } = require('../test-utilities');
+    i18n = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions())).i18n;
+  });
+
+  test('the registry: plain codes and snomed served; any other grammar refused, whatever the system', async () => {
+    expect(factoryForGrammar(null, 'f')).toBe(SqliteV2Factory);
+    expect(factoryForGrammar('snomed', 'f')).toBe(SnomedV2Factory);
+    for (const g of ['icd11', 'some-grammar']) {
+      const f = withMeta(base, { 'behaviour.grammar': JSON.stringify(g) });
+      withStore(f, (S) => expect(S.behaviour.grammar).toBe(g));
+      await expect(loadSqliteV2Factory(i18n, f)).rejects.toThrow(new RegExp(`its codes are in the grammar ${g} \\(behaviour.grammar\\), which this server does not implement`));
+      // nor does the plain-code provider serve it when loaded directly
+      await expect(new SqliteV2Factory(i18n, f).load()).rejects.toThrow(/its codes are in the grammar/);
+    }
+    expect(() => openStore(withMeta(base, { 'behaviour.grammar': '""' }))).toThrow(/behaviour.grammar = "" is not a value/);
+  });
+
+  test('a filter, operator or value not in behaviour.filters is FILTER_NOT_UNDERSTOOD; a listed one is answered; the file is served', () => {
+    const f = withMeta(base, { 'behaviour.filters': JSON.stringify([{ code: 'colour', operator: ['=', 'in'], values: ['red', 'blue'] }, { code: 'inactive', operator: ['='] }]) });
+    withStore(f, (S) => {
+      const c = new Compiler({ store: S, dialect: {} });
+      const e = new Engine(S);
+      const codes = (node) => e.evaluate(node).toArray().map((id) => S.conceptRows([id]).get(id).code).sort();
+      expect(codes(c.filter('colour', '=', 'red'))).toEqual(['A']);
+      expect(codes(c.filter('colour', 'in', 'red,blue'))).toEqual(['A', 'B']);
+      expect(codes(c.filter('inactive', '=', 'true'))).toEqual(['X']);
+      for (const [p, o, v] of [['colour', 'regex', 'r.*'], ['colour', '=', 'green'], ['colour', 'in', 'red,green'], ['parent', '=', 'A'], ['concept', 'is-a', 'A']]) {
+        let err = null;
+        try { c.filter(p, o, v); } catch (x) { err = x; }
+        expect(err && err.notUnderstood).toEqual([p, o, v]);
+      }
+    });
+    // without the list: every filter the catalog allows
+    withStore(base, (S) => {
+      const c = new Compiler({ store: S, dialect: {} });
+      expect(new Engine(S).evaluate(c.filter('concept', 'is-a', 'A')).size).toBe(2);
+    });
+  });
+});

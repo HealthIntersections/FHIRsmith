@@ -156,12 +156,44 @@ class Compiler {
 
   // ---- filters -------------------------------------------------------------------------------
 
+  /**
+   * A filter as a request names it. Where the file lists the only filters the system understands
+   * (meta behaviour.filters), a filter, operator or value not in the list is FILTER_NOT_UNDERSTOOD;
+   * the list is checked once, for the filter as requested (not the filters a rule rewrites it into)
+   */
   filter(prop, op, value) {
+    if (this._inFilter) return this._filter(prop, op, value);
+    this._inFilter = true;
+    try {
+      this.checkListedFilter(prop, op, value);
+      return this._filter(prop, op, value);
+    } finally {
+      this._inFilter = false;
+    }
+  }
+
+  /** meta behaviour.filters: [{code, operator: [...], values?: [...]}] or null (every filter the catalog allows) */
+  checkListedFilter(prop, op, value) {
+    const listed = this.store.behaviour.filters;
+    if (!listed) return;
+    const f = listed.find((x) => x.code === prop);
+    const values = op === 'in' || op === 'not-in' ? splitList(value) : [String(value)];
+    if (!f || !f.operator.includes(op) || (f.values && !values.every((v) => f.values.includes(v)))) {
+      throw new FilterError(`The filter "${prop} ${op} ${value}" is not understood or supported`, { notUnderstood: [prop, op, value] });
+    }
+  }
+
+  _filter(prop, op, value) {
     if (this.dialect.filter) {
       const n = this.dialect.filter(this, prop, op, value);
       if (n) return n;
     }
     if (prop === 'display' && !this.store.filterProp('display')) return this.displayFilter(op, value);
+    // FHIR's concept status, where the file lists it as a filter (behaviour.filters code 'inactive')
+    if (prop === 'inactive' && !this.store.filterProp('inactive') && op === '=' && (this.store.behaviour.filters || []).some((x) => x.code === 'inactive')) {
+      if (value !== 'true' && value !== 'false') throw new FilterError(`Invalid filter value: ${value}`);
+      return value === 'true' ? { t: 'inactive' } : { t: 'active' };
+    }
     if (prop === 'designation' && !this.store.filterProp('designation')) {
       // R5 CodeSystem 4.8.15 generic filters: designation = / regex; the display counts as one
       if (op === '=') return { t: 'desigMatch', eq: String(value), label: `designation = "${value}"` };
