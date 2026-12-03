@@ -40,14 +40,22 @@ jobs:
           node-version: '24'
           cache: 'npm'
 
-      - name: Check the packed shim is the one in vendor/tar-stream-shim
-        run: |
-          mkdir "$RUNNER_TEMP/shim"
-          tar -xzf vendor/tar-stream-shim-1.0.0.tgz -C "$RUNNER_TEMP/shim"
-          diff -r --strip-trailing-cr vendor/tar-stream-shim "$RUNNER_TEMP/shim/package"
-
       - name: Install dependencies
         run: npm ci
+
+      - name: Check the packed shim is the one in vendor/tar-stream-shim
+        run: |
+          node -e '
+            const fs = require("fs"), path = require("path"), tar = require("tar");
+            const out = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, "shim-"));
+            tar.extractSync({ file: "vendor/tar-stream-shim-1.0.0.tgz", cwd: out });
+            const read = (dir) => Object.fromEntries(fs.readdirSync(dir).sort().map((name) =>
+              [name, fs.readFileSync(path.join(dir, name), "utf8").replace(/\r\n/g, "\n")]));
+            const source = read("vendor/tar-stream-shim"), packed = read(path.join(out, "package"));
+            const differ = [...new Set([...Object.keys(source), ...Object.keys(packed)])].filter((name) => source[name] !== packed[name]);
+            if (differ.length > 0) { console.error("differ: " + differ.join(", ") + " - pack it again (vendor/README.md)"); process.exit(1); }
+            console.log("the same: " + Object.keys(source).join(", "));
+          '
 
       - name: Check no tar older than 8 is installed
         run: |
