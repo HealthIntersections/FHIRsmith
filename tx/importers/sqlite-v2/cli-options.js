@@ -40,17 +40,32 @@ function addCommonOptions(cmd, version) {
  * @returns {function(Object): Promise<void>}
  */
 function importAction(module, fn) {
-  return async (o) => {
+  return async (o, cmd) => {
     try {
       await fn(o);
     } catch (error) {
       module.logError(`${module.getName()} import failed: ${error.message}`);
-      if (o.verbose) {
+      if (verboseOf(o, cmd)) {
         console.error(error.stack);
       }
       process.exitCode = 1;
     }
   };
+}
+
+/**
+ * Whether --verbose was given. tx-import has a --verbose of its own, and commander gives a flag
+ * to the program wherever it appears on the command line, so the import command's own options
+ * never have it: it's in the options with the globals
+ * @param {Object} o - the import command's parsed options
+ * @param {Object} [cmd] - the import command (commander passes it after the options)
+ * @returns {boolean}
+ */
+function verboseOf(o, cmd) {
+  if (o && o.verbose) {
+    return true;
+  }
+  return !!(cmd && typeof cmd.optsWithGlobals === 'function' && cmd.optsWithGlobals().verbose);
 }
 
 /**

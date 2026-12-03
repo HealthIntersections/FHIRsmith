@@ -146,6 +146,48 @@ class RestModule {
     return this.endpoints.map(ep => ep.path);
   }
 
+  /**
+   * The module's paragraph in the daily report (library/server/daily-report.js): for each
+   * endpoint, its reads, searches, writes and transactions over the period (and batches,
+   * and anything else, when there were any)
+   */
+  dailyReport({ since, now }) {
+    if (!this.stats) {
+      return null;
+    }
+    const counts = this.stats.countsSince(since, now);
+    // the configured endpoints first, in order, then any counted that aren't configured now
+    const paths = this.endpoints.map(ep => ep.path);
+    for (const p of Object.keys(counts.endpoints || {})) {
+      if (!paths.includes(p)) {
+        paths.push(p);
+      }
+    }
+    if (!paths.length) {
+      return null;
+    }
+    const n = (count, word, plural) => `${count.toLocaleString('en-US')} ${count === 1 ? word : (plural || word + 's')}`;
+    const lines = paths.map(p => {
+      const ops = (counts.endpoints && counts.endpoints[p]) || {};
+      const k = { reads: 0, searches: 0, writes: 0, transactions: 0, batches: 0, other: 0 };
+      for (const [op, c] of Object.entries(ops)) {
+        k[categoryOf(op)] += c;
+      }
+      let line = `- ${p || '(no endpoint)'}: ${n(k.reads, 'read')}, ${n(k.searches, 'search', 'searches')}, ${n(k.writes, 'write')}, ${n(k.transactions, 'transaction')}`;
+      const more = [];
+      if (k.batches) {
+        more.push(n(k.batches, 'batch', 'batches'));
+      }
+      if (k.other) {
+        more.push(n(k.other, 'other request'));
+      }
+      return more.length ? `${line} (and ${more.join(', ')})` : line;
+    });
+    const total = counts.total || 0;
+    const head = total === 0 ? 'No requests were served.' : `${n(total, 'request')} ${total === 1 ? 'was' : 'were'} served.`;
+    return `${head}\n\n${lines.join('\n')}`;
+  }
+
   getStatus() {
     return { enabled: true, endpoints: this.endpoints.map(ep => ({ path: ep.path, fhirVersion: ep.settings && ep.settings.fhirVersion, database: ep.cfg.database.type })) };
   }
@@ -160,6 +202,20 @@ class RestModule {
     }
     this.endpoints = [];
   }
+}
+
+// what each counted interaction is, for the daily report: other is history, operations,
+// capabilities, and requests that weren't a FHIR interaction
+const CATEGORIES = {
+  read: 'reads', vread: 'reads',
+  'search-type': 'searches', 'search-system': 'searches',
+  create: 'writes', update: 'writes', patch: 'writes', delete: 'writes',
+  'conditional-update': 'writes', 'conditional-delete': 'writes', 'conditional-patch': 'writes',
+  transaction: 'transactions', batch: 'batches'
+};
+
+function categoryOf(interaction) {
+  return CATEGORIES[interaction] || 'other';
 }
 
 module.exports = RestModule;

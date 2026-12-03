@@ -1,6 +1,6 @@
 const fs = require('fs').promises;
 const crypto = require('crypto');
-const sqlite3 = require('sqlite3').verbose();
+const sqlite3 = require('sqlite3');
 const { VersionUtilities } = require('../../library/fhir/version-utilities');
 const ValueSet = require("../library/valueset");
 const { guarded } = require('../library/sqlite-utilities');

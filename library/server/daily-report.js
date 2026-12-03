@@ -39,6 +39,7 @@ const MODULE_TITLES = {
   tx: 'Terminology server',
   registry: 'Terminology server registry',
   packages: 'Packages',
+  rest: 'FHIR REST',
   xig: 'XIG',
   shl: 'SMART Health Links',
   ips: 'IPS',

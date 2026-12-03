@@ -17,6 +17,7 @@ const PublisherModule = require('../../publisher/publisher');
 const TestingModule = require('../../testing/testing');
 const { TestReportStore: TestingStore } = require('../../testing/store');
 const IpsModule = require('../../ips/ips');
+const RestModule = require('../../rest/rest');
 const { IpsStore } = require('../../ips/store');
 
 const HOUR = 60 * 60 * 1000;
@@ -116,6 +117,25 @@ describe('module paragraphs', () => {
     tx.stats = statsWith({});
     expect(tx.dailyReport({ since: SINCE, now: NOW })).toBe('No requests were served.');
 
+  });
+
+  test('rest: reads, searches, writes and transactions for each endpoint', () => {
+    const module = Object.create(RestModule.prototype);
+    module.endpoints = [{ path: '/fhir/r4' }, { path: '/fhir/r5' }];
+    const r4 = { read: 1000, vread: 200, 'search-type': 40, 'search-system': 2, create: 3, update: 4, 'conditional-update': 1,
+      patch: 1, delete: 1, transaction: 2, batch: 1, 'history-instance': 5, operation: 3 };
+    const old = { read: 1 };  // an endpoint no longer configured
+    const total = [r4, old].reduce((t, o) => t + Object.values(o).reduce((a, b) => a + b, 0), 0);
+    module.stats = { countsSince: () => ({ total, operations: {}, endpoints: { '/fhir/r4': r4, '/fhir/old': old }, persisted: true }) };
+    expect(module.dailyReport({ since: SINCE, now: NOW })).toBe('1,264 requests were served.\n\n' +
+      '- /fhir/r4: 1,200 reads, 42 searches, 10 writes, 2 transactions (and 1 batch, 8 other requests)\n' +
+      '- /fhir/r5: 0 reads, 0 searches, 0 writes, 0 transactions\n' +
+      '- /fhir/old: 1 read, 0 searches, 0 writes, 0 transactions');
+
+    module.stats = statsWith({});
+    expect(module.dailyReport({ since: SINCE, now: NOW })).toBe('No requests were served.\n\n' +
+      '- /fhir/r4: 0 reads, 0 searches, 0 writes, 0 transactions\n' +
+      '- /fhir/r5: 0 reads, 0 searches, 0 writes, 0 transactions');
   });
 
   test('registry: client requests, servers registered, and those that never answered', () => {

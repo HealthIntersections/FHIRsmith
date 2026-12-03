@@ -772,7 +772,13 @@ class Endpoint {
       }
     } finally {
       if (this.options.stats) {
-        this.options.stats.countRequest(interaction, Date.now() - start);
+        // under the endpoint, for the daily report (rest.js); a bundle as what it is
+        let name = interaction;
+        if (name === 'bundle') {
+          const type = freq && freq.body && freq.body.type;
+          name = type === 'transaction' || type === 'batch' ? type : 'bundle';
+        }
+        this.options.stats.countRequest(name, Date.now() - start, this.path);
       }
     }
   }

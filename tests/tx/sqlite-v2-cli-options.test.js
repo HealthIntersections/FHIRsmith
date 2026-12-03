@@ -93,6 +93,24 @@ describe('sqlite-v2 importer options', () => {
     }
   });
 
+  test('--verbose shows the stack wherever it is on the command line (tx-import has a --verbose of its own)', async () => {
+    const module = { getName: () => 'loinc-v2', logError: () => {} };
+    const exitCode = process.exitCode;
+    const stack = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const args of [['loinc-v2', 'import', '-d', 'x.db', '--verbose'], ['--verbose', 'loinc-v2', 'import', '-d', 'x.db']]) {
+        stack.mockClear();
+        const program = new Command().exitOverride().option('--verbose', 'enable verbose logging');
+        addCommonOptions(program.command('loinc-v2').command('import').option('-d, --dest <file>'))
+          .action(importAction(module, async () => { throw new Error('required LOINC file missing'); }));
+        await program.parseAsync(args, { from: 'user' });
+        expect(stack).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      process.exitCode = exitCode;
+    }
+  });
+
   test('the help shows -v, --version and -y, --yes, not the earlier names', () => {
     const program = new Command();
     const cmd = addCommonOptions(program.command('import'), VERSION);
