@@ -1063,3 +1063,34 @@ describe('R3-5a. behaviour.lookupOrder', () => {
     expect(() => openStore(withMeta(fixture(), { 'behaviour.lookupOrder': '{"ranks": {}}' }))).toThrow(/lookupOrder = .* is not a value/);
   });
 });
+
+describe('R3-5b. behaviour.implicitMaps', () => {
+  const { OperationContext } = require('../../tx/operation-context');
+  const { TestUtilities } = require('../test-utilities');
+  const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+  test('maps {base}{key} over the mapping rows: found, offered for a code that has a row, listed by $lookup under the key; used refused', async () => {
+    const op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
+    const file = fixture((b, c) => {
+      b.mapping(c.A, { system: 'http://example.org/other', code: 'O-1', display: 'other one', relationship: 'equivalent' });
+      b.setBehaviour('implicitMaps', { base: 'http://example.org/cm/', maps: [['http://example.org/other', 'other']] });
+    });
+    const f = new SqliteV2Factory(op.i18n, file);
+    await f.load();
+    try {
+      const cm = await f.findImplicitConceptMap('http://example.org/cm/other');
+      expect(cm.jsonObj.url).toBe('http://example.org/cm/other');
+      expect(await f.findImplicitConceptMap('http://example.org/cm/none')).toBeNull();
+      const found = [];
+      await f.findImplicitConceptMaps(found, 'http://example.org/cs', '1', 'http://example.org/other', 'A');
+      expect(found.map((m) => m.jsonObj.url)).toEqual(['http://example.org/cm/other']);
+      const none = [];
+      await f.findImplicitConceptMaps(none, 'http://example.org/cs', '1', 'http://example.org/other', 'B');
+      expect(none).toEqual([]);
+      const p = await f.build(op, []);
+      const params = [];
+      await p.extendLookup((await p.locate('A')).context, [], params);
+      expect(params.filter((x) => x.part[0].valueCode === 'other').map((x) => x.part[1].valueCoding.code)).toEqual(['O-1']);
+    } finally { f.store.close(); }
+    expect(() => openStore(withMeta(fixture(), { 'behaviour.implicitMaps': '{"base": "u/", "maps": [], "used": "to-"}' }))).toThrow(/implicitMaps.used is set/);
+  });
+});

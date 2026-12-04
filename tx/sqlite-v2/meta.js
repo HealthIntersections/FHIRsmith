@@ -102,6 +102,10 @@ const KEYS = Object.freeze({
   'behaviour.lookupOrder': json((v) => v === null || (isPlainObject(v) && onlyKeys(v, ['ranks', 'concept', 'other', 'byCode'])
     && isPlainObject(v.ranks) && Object.values(v.ranks).every(Number.isSafeInteger) && Number.isSafeInteger(v.other)
     && (v.concept === undefined || Number.isSafeInteger(v.concept)) && (v.byCode === undefined || isBool(v.byCode))), null),
+  // implicit ConceptMaps over mapping rows: {base, maps: [[target system, key]], used?}
+  'behaviour.implicitMaps': json((v) => v === null || (isPlainObject(v) && onlyKeys(v, ['base', 'maps', 'used']) && isString(v.base) && v.base !== ''
+    && Array.isArray(v.maps) && v.maps.every((m) => Array.isArray(m) && m.length === 2 && isString(m[0]) && isString(m[1]) && m[1] !== '')
+    && (v.used === undefined || (isString(v.used) && v.used !== ''))), null),
   'behaviour.expansionLimit': json(isCount, 0),
   // the text search algorithm (text-index.js TEXT_SEARCHES); an open name, null: the generic one
   'behaviour.textSearch': json((v) => v === null || (isString(v) && v !== ''), null),

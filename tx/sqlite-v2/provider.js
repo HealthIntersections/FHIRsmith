@@ -771,9 +771,16 @@ class SqliteV2Provider extends BaseCSServices {
     for (const r of lits) if (r.role === 'status' && this._reports(r.code, props, true)) this._addStringProperty(params, 'property', r.code, String(r.v));
     this._needDesigs(c);
     this._reportedUseProperty(c, props, params);
-    const maps = S.externalMaps(c.id);
-    for (const m of maps) {
-      const key = loincMapKey(m.system);
+    this._mapProperties(c, props, params);
+  }
+
+  /** a concept's mappings of the file's implicit maps (behaviour.implicitMaps), as properties named by each map's key */
+  _mapProperties(c, props, params) {
+    const maps = implicitMaps(this.store);
+    if (!maps.length) return;
+    for (const m of this.store.externalMaps(c.id)) {
+      const im = maps.find((x) => x.system === m.system);
+      const key = im ? im.key : null;
       if (!key || !this._hasProp(props, key, true)) continue;
       // main's key order: system, version, code, display
       const coding = { system: m.system };
@@ -909,6 +916,7 @@ class SqliteV2Provider extends BaseCSServices {
       if (p && this._reportsDef(p, props, true)) this._addReported(params, p, r.v);
     }
     this._reportedUseProperty(c, props, params);
+    this._mapProperties(c, props, params);
     this._designationCodes(c, props, params);
   }
 
@@ -1457,24 +1465,15 @@ function sortLoinc(desigs) {
   });
 }
 
-// LOINC's mappings to other systems: $lookup properties named <key>, and the implicit
-// ConceptMaps http://loinc.org/cm/<key> (as cs-loinc.js)
-const LOINC_MAPS = [
-  { system: 'http://loinc.org', key: 'loinc' },
-  { system: 'http://pubchem.ncbi.nlm.nih.gov', key: 'ncbi' },
-  { system: 'http://snomed.info/sct', key: 'sct' },
-  { system: 'http://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets', key: 'hcpcs' },
-  { system: 'http://www.genenames.org', key: 'gene-names' },
-  { system: 'http://www.nlm.nih.gov/research/umls/rxnorm', key: 'rxnorm' },
-  { system: 'https://www.ebi.ac.uk/chebi', key: 'chebi' },
-  { system: 'https://www.ncbi.nlm.nih.gov/clinvar', key: 'ncbi-clinvar' },
-  { system: 'https://www.ncbi.nlm.nih.gov/gene', key: 'ncbi-gene' },
-  { system: 'https://www.ncbi.nlm.nih.gov/taxonomy', key: 'ncbi-taxo' },
-  { system: 'urn:iso:std:iso:11073:10101', key: 'mdc' },
-  { system: 'urn:oid:2.16.840.1.113883.6.238', key: 'race' }
-];
-const LOINC_MAP_BASE = 'http://loinc.org/cm/';
-function loincMapKey(system) { const m = LOINC_MAPS.find((x) => x.system === system); return m ? m.key : null; }
+/**
+ * The file's implicit ConceptMaps (behaviour.implicitMaps): [{system, key, url}], each map
+ * `{base}{key}` translating to the target system; $lookup lists a concept's mappings to it as a
+ * property named key
+ */
+function implicitMaps(store) {
+  const im = store.behaviour.implicitMaps;
+  return im ? im.maps.map(([system, key]) => ({ system, key, url: im.base + key })) : [];
+}
 
 /** R4 equivalence from the LOINC side -> R5 relationship from the translated code's side */
 function mapRelationship(equivalence, fromLoinc) {
@@ -1638,33 +1637,36 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
     return null;
   }
 
-  // LOINC's implicit concept maps (http://loinc.org/cm/<key>)
+  // the file's implicit concept maps (behaviour.implicitMaps: {base}{key}, over its mapping rows)
   async findImplicitConceptMaps(conceptMaps, source, sourceVersion, dest, code = null) {
-    if (this.store.system !== LOINC || !dest) return;
+    const maps = implicitMaps(this.store);
+    if (!maps.length || !dest) return;
+    const me = this.system();
     const destSystem = dest.split('|')[0];
-    const other = source === LOINC ? destSystem : destSystem === LOINC ? source : null;
-    const lm = LOINC_MAPS.find((m) => m.system === other);
-    if (!lm || conceptMaps.some((m) => m.url === LOINC_MAP_BASE + lm.key)) return;
+    const other = source === me ? destSystem : destSystem === me ? source : null;
+    const lm = maps.find((m) => m.system === other);
+    if (!lm || conceptMaps.some((m) => m.url === lm.url)) return;
     if (code) {
       const id = this.store.idOf(code);
       if (!this.store.hasMap(id, lm.system, code)) return;
     }
-    conceptMaps.push(this._loincMap(lm));
+    conceptMaps.push(this._implicitMap(lm));
   }
 
   async findImplicitConceptMap(url, version) {
-    if (this.store.system !== LOINC || !url || !url.startsWith(LOINC_MAP_BASE)) return null;
+    if (!url) return null;
     if (version && version !== this.version()) return null;
-    const lm = LOINC_MAPS.find((m) => LOINC_MAP_BASE + m.key === url);
-    return lm ? this._loincMap(lm) : null;
+    const lm = implicitMaps(this.store).find((m) => m.url === url);
+    return lm ? this._implicitMap(lm) : null;
   }
 
-  _loincMap(lm) {
+  _implicitMap(lm) {
     const { ConceptMap } = require('../library/conceptmap');
-    const groups = [{ source: LOINC, target: lm.system }];
-    if (lm.system !== LOINC) groups.push({ source: lm.system, target: LOINC });
-    return new ConceptMap({ resourceType: 'ConceptMap', internalSource: this, loincMap: lm, url: LOINC_MAP_BASE + lm.key,
-      name: `LOINC ${lm.key} Concept Map`, description: `The mappings between LOINC ${this.version()} and ${lm.system}, as published by LOINC`,
+    const me = this.system();
+    const groups = [{ source: me, target: lm.system }];
+    if (lm.system !== me) groups.push({ source: lm.system, target: me });
+    return new ConceptMap({ resourceType: 'ConceptMap', internalSource: this, loincMap: lm, url: lm.url,
+      name: `${this.name()} ${lm.key} Concept Map`, description: `The mappings between ${this.name()} ${this.version()} and ${lm.system}, as published by ${this.name()}`,
       status: 'active', group: groups });
   }
 

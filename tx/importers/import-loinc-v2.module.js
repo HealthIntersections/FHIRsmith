@@ -205,6 +205,8 @@ function loincCodeSystem(b, version, description) {
   b.setMeta('searchTieBreak', 'display');
   // $lookup's property order (cs-loinc.js extendLookup): the axes, the other links, parent and child,
   // the other properties, STATUS, RELATEDNAMES2, then the mappings (each map's key, last)
+  // the implicit concept maps http://loinc.org/cm/<key> over the mapping rows
+  b.setBehaviour('implicitMaps', { base: 'http://loinc.org/cm/', maps: LOINC_MAPS });
   b.setBehaviour('lookupOrder', { ranks: { CLASS: 0, COMPONENT: 1, PROPERTY: 2, TIME_ASPCT: 3, SYSTEM: 4, SCALE_TYP: 5, METHOD_TYP: 6, AnswerList: 8,
     parent: 9, child: 9, STATUS: 11, RELATEDNAMES2: 12, ...Object.fromEntries(LOINC_MAPS.map(([, key]) => [key, 13])) }, concept: 8, other: 10 });
   // text search reads the display (English) and every name but RELATEDNAMES2

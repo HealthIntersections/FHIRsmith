@@ -340,6 +340,10 @@ class Store {
     // identifier-aliased codes (behaviour.aliases): this server does not implement them, and would
     // answer such a file's codes wrongly
     if (m.behaviour.aliases !== null) throw new Error(`${this.file}: behaviour.aliases is set (identifier-aliased codes), which this server does not implement`);
+    // behaviour.implicitMaps.used (maps reported as used whether or not they translate): not implemented here
+    if (m.behaviour.implicitMaps && m.behaviour.implicitMaps.used !== undefined) {
+      throw new Error(`${this.file}: behaviour.implicitMaps.used is set, which this server does not implement`);
+    }
     // behaviour.lookupCopyright: the notice $lookup lists (code_system.resource.copyright)
     this.copyright = null;
     if (m.behaviour.lookupCopyright) {
