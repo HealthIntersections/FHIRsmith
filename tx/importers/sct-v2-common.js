@@ -230,6 +230,9 @@ class SnomedSink {
     // numbers (the order of the stored rank, cs-snomed.js's concept order)
     b.setBehaviour('textSearch', 'snomed');
     b.setMeta('searchTieBreak', 'code-length');
+    // the description types by role (item_use.role)
+    b.setUseRole(FSN, 'fsn');
+    b.setUseRole(SYNONYM, 'synonym');
     b.setBehaviour('lookupOrder', { ranks: { effectiveTime: 0, parent: 1, child: 2, moduleId: 3, sufficientlyDefined: 4, semanticTag: 5 }, other: 6 });
     // semanticTag: stored, one value per concept that has one (semanticTags below)
     const tagProp = b.property({ code: 'semanticTag', shape: 'literal', fhirType: 'string', filterable: false, refinable: false, wildcard: false, report: 'named' });

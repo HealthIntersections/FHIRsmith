@@ -1026,7 +1026,7 @@ describe('R3-3. item_use.reported_as: an item use reported as a property', () =>
     const w2 = new Database(old);
     w2.exec('ALTER TABLE item_use DROP COLUMN reported_as');
     w2.close();
-    expect(() => openStore(old)).toThrow(/built before the item_use column reported_as existed/);
+    expect(() => openStore(old)).toThrow(/built before the item_use columns reported_as existed/);
   });
 });
 
@@ -1135,5 +1135,33 @@ describe('catalog id and name from code_system.resource', () => {
       expect(n.id()).toBeNull();
       expect(n.name()).toBe('Example');
     } finally { a.store.close(); n.store.close(); }
+  });
+});
+
+describe('R3-10. item_use.role', () => {
+  test('a use with role name is a display use; an unknown role or a file without the column is refused', async () => {
+    const { OperationContext } = require('../../tx/operation-context');
+    const { TestUtilities } = require('../test-utilities');
+    const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+    const op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
+    const file = fixture((b) => b.setUseRole('syn', 'name'));
+    const f = new SqliteV2Factory(op.i18n, file);
+    await f.load();
+    try {
+      const p = await f.build(op, []);
+      expect(p.isDisplay({ use: { system: 'http://example.org/use', code: 'syn' } })).toBe(true);
+      expect(p.isDisplay({ use: { system: 'http://example.org/use', code: 'other' } })).toBe(false);
+      expect(p.isDisplay({})).toBe(false);
+    } finally { f.store.close(); }
+    const bad = withMeta(file, {});
+    const w = new Database(bad);
+    w.exec("UPDATE item_use SET role = 'preferred'");
+    w.close();
+    expect(() => openStore(bad)).toThrow(/has role preferred/);
+    const old = withMeta(file, {});
+    const w2 = new Database(old);
+    w2.exec('ALTER TABLE item_use DROP COLUMN role');
+    w2.close();
+    expect(() => openStore(old)).toThrow(/built before the item_use columns role existed/);
   });
 });

@@ -367,12 +367,16 @@ class Store {
       throw new Error(`${this.file}: behaviour.lookupDesignationCode ${ldc} is not a literal property of the catalog`);
     }
     this.uses = new Map();
-    if (!db.prepare('PRAGMA main.table_info(item_use)').all().some((c) => c.name === 'reported_as')) {
-      throw new Error(`${this.file} was built before the item_use column reported_as existed: rebuild it with the importers, or upgrade it`);
+    const useCols = new Set(db.prepare('PRAGMA main.table_info(item_use)').all().map((c) => c.name));
+    const missingUse = ['reported_as', 'role'].filter((c) => !useCols.has(c));
+    if (missingUse.length) throw new Error(`${this.file} was built before the item_use columns ${missingUse.join(', ')} existed: rebuild it with the importers, or upgrade it`);
+    for (const u of db.prepare('SELECT use_id, system, code, display, reported_as, role FROM main.item_use').all()) {
+      if (u.role != null && !['fsn', 'synonym', 'name'].includes(u.role)) throw new Error(`${this.file}: item use ${u.code} has role ${u.role} (fsn, synonym, name or NULL)`);
+      this.uses.set(u.use_id, { system: u.system, code: u.code, display: u.display, ...(u.reported_as != null ? { reportedAs: u.reported_as } : {}), ...(u.role != null ? { role: u.role } : {}) });
     }
-    for (const u of db.prepare('SELECT use_id, system, code, display, reported_as FROM main.item_use').all()) {
-      this.uses.set(u.use_id, { system: u.system, code: u.code, display: u.display, ...(u.reported_as != null ? { reportedAs: u.reported_as } : {}) });
-    }
+    // item_use.role by the use's coding (a designation reports its use as a coding)
+    this.useRoles = new Map();
+    for (const u of this.uses.values()) if (u.role) this.useRoles.set(`${u.system || ''}|${u.code}`, u.role);
     // the item use whose items are reported as a property, not as designations (item_use.reported_as)
     const reported = [...this.uses].filter(([, u]) => u.reportedAs);
     if (reported.length > 1) throw new Error(`${this.file}: more than one item use with reported_as`);
@@ -510,6 +514,11 @@ class Store {
     const code = this.behaviour.domain;
     if (code == null) return null;
     return this.getSet(KIND.hasProp, this.catalog.get(code).id, 0, stats);
+  }
+
+  /** the role (item_use.role) of a designation's use coding, or null */
+  useRoleOf(use) {
+    return use ? this.useRoles.get(`${use.system || ''}|${use.code}`) || null : null;
   }
 
   /** the languages of the served system's items (meta, a release fact) */

@@ -103,7 +103,9 @@ class SnomedV2Provider extends SqliteV2Provider {
   }
 
   isDisplay(d) {
-    return !!(d && d.use && d.use.system === SCT && (d.use.code === SYNONYM || d.use.code === FSN));
+    // the FSN and synonym description types (item_use.role)
+    const role = d ? this.store.useRoleOf(d.use) : null;
+    return role === 'synonym' || role === 'fsn';
   }
 
   /**

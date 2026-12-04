@@ -200,6 +200,8 @@ function loincCodeSystem(b, version, description) {
   b.setMeta('linkOrder', 'seq');
   // RELATEDNAMES2 items are a $lookup property, not designations
   b.reportUseAs('RELATEDNAMES2', 'RELATEDNAMES2');
+  // the uses whose text is accepted as a display
+  for (const code of ['LONG_COMMON_NAME', 'SHORTNAME', 'LinguisticVariantDisplayName']) b.setUseRole(code, 'name');
   // text search: each concept's best name or code; ties by display, then the stored order
   b.setBehaviour('textSearch', 'loinc');
   b.setMeta('searchTieBreak', 'display');

@@ -511,9 +511,9 @@ class SqliteV2Provider extends BaseCSServices {
 
   async parent() { return null; }
 
+  /** a designation whose use's text is accepted as a display (item_use.role 'name') */
   isDisplay(d) {
-    if (this.dialect.name === 'loinc') return !!(d.use && ['SHORTNAME', 'LONG_COMMON_NAME', 'LinguisticVariantDisplayName'].includes(d.use.code));
-    return false;
+    return this.store.useRoleOf(d.use) === 'name';
   }
 
   async designations(context, displays, significantOnly) {
