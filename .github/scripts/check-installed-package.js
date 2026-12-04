@@ -119,10 +119,10 @@ for (const file of files) {
 }
 console.log(`${scanned} files scanned, ${checked} requires checked`);
 
-// 2. the native modules load. roaring is an optionalDependency, but the tx module can't run without it
+// 2. the core modules (roaring-js + native addons) load cleanly
 const pkgRequire = createRequire(manifestPath);
 const native = [
-  ['roaring', (m) => new m.RoaringBitmap32([1, 2, 3]).size],
+  ['roaring-js', (m) => new m.RoaringBitmap32([1, 2, 3]).size],
   ['better-sqlite3', (m) => m(':memory:').prepare('select sqlite_version() v').get().v],
   ['sqlite3', (m) => { new m.Database(':memory:').close(); return 'opened'; }],
   ['bcrypt', (m) => (m.hashSync('x', 4) ? 'hashed' : '')]

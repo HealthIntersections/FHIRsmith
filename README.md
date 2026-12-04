@@ -94,7 +94,7 @@ During development with a cloned repository, the data directory defaults to `[ro
 is provided by the host — see Deployment below.
 
 ### Prerequisites
-- Node.js 24 (not 26 yet: roaring, which the sqlite-v2 terminology providers need, has no build for it)
+- Node.js 24 or later
 - NPM or Yarn
 - Java 17+ (for FHIR validator, also for the test cases)
 
@@ -175,7 +175,7 @@ use the `FHIRSMITH_DATA_DIR` environment variable to locate the data directory.
 
 ```bash
 # Install globally, allowing the native modules' install scripts (see below)
-npm install -g --allow-scripts=bcrypt,better-sqlite3,koffi,roaring,sqlite3 fhirsmith
+npm install -g --allow-scripts=bcrypt,better-sqlite3,koffi,sqlite3 fhirsmith
 
 # Create a data directory
 mkdir -p /var/lib/fhirsmith
@@ -199,17 +199,17 @@ instead of `fhirsmith`.
 
 #### Why `--allow-scripts`
 
-Three of FHIRsmith's dependencies (sqlite3, better-sqlite3 and roaring) get their native binary
+Two of FHIRsmith's dependencies (sqlite3 and better-sqlite3) get their native binary
 from an install script. npm 12 doesn't run the install scripts of dependencies unless they are
 allowed, and for a global install it only takes that from the command line or your npm config.
 A plain `npm install -g fhirsmith` with npm 12 finishes without an error (npm lists the blocked
 scripts in a warning), and the server then stops at startup with "Could not locate the bindings
-file" or "Cannot find module './build/Release/roaring.node'". npm 11 runs the scripts either way.
+file". npm 11 runs the scripts either way.
 
 Instead of the option, the scripts can be allowed once for all global installs by this user:
 
 ```bash
-npm config set allow-scripts=bcrypt,better-sqlite3,koffi,roaring,sqlite3 --location=user
+npm config set allow-scripts=bcrypt,better-sqlite3,koffi,sqlite3 --location=user
 ```
 
 To repair an install made without it, install again with the option.

@@ -83,8 +83,8 @@ jobs:
       - name: Load the native modules
         run: |
           node -e '
-            const { RoaringBitmap32 } = require("roaring");
-            console.log("roaring", new RoaringBitmap32([1, 2, 3]).size);
+            const { RoaringBitmap32 } = require("roaring-js");
+            console.log("roaring-js", new RoaringBitmap32([1, 2, 3]).size);
             console.log("better-sqlite3", require("better-sqlite3")(":memory:").prepare("select sqlite_version() v").get().v);
             require("bcrypt").hashSync("x", 4);
             new (require("sqlite3").Database)(":memory:").get("select sqlite_version() v", (error, row) => {
@@ -93,7 +93,7 @@ jobs:
             });
           '
 
-      # node-gyp is found at node_modules/node-gyp (npm puts it there for sqlite3 and roaring); if a
+      # node-gyp is found at node_modules/node-gyp (npm puts it there for sqlite3); if a
       # dependency change moves it, this step fails at once, and the path needs changing.
       # The build unpacks the SQLite source with tar (node_modules/sqlite3/deps/extract.js) and
       # then deletes its VERSION file, which on macOS and Windows hides the C++ <version> header
