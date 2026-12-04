@@ -5,6 +5,8 @@ const { ConceptMap } = require('../library/conceptmap');
 const { guarded } = require('../library/sqlite-utilities');
 // Key of the row written once the cache has been fully populated (see isComplete)
 const CACHE_COMPLETE_KEY = 'cache-complete';
+// Key of the row that holds the version of what the cache holds (see package-cache-version.js)
+const CACHE_VERSION_KEY = 'cache-version';
 
 // Columns that can be returned directly without parsing JSON
 const INDEXED_COLUMNS = ['id', 'url', 'version', 'date', 'description', 'name', 'publisher', 'status', 'title'];
@@ -141,18 +143,21 @@ class ConceptMapDatabase {
    * True if this cache was fully populated: markComplete() was reached. A cache
    * whose population was cut short (the process killed part way through) has no
    * marker - nor does one built before the marker existed, or a file too damaged
-   * to read - so it reports false.
+   * to read - so it reports false. With a version, the cache must also have been written with
+   * that version (markComplete)
+   * @param {string} [version] - the version the cache must have (package-cache-version.js)
    * @returns {Promise<boolean>}
    */
-  async isComplete() {
+  async isComplete(version = null) {
     return new Promise((resolve, reject) => {
       const db = new sqlite3.Database(this.dbPath, sqlite3.OPEN_READONLY, guarded(reject, (err) => {
         if (err) {
           resolve(false);
           return;
         }
-        db.get('SELECT value FROM cache_status WHERE key = ?', [CACHE_COMPLETE_KEY], guarded(reject, (err, row) => {
-          db.close(() => resolve(!err && row != null));
+        db.all('SELECT key, value FROM cache_status WHERE key IN (?, ?)', [CACHE_COMPLETE_KEY, CACHE_VERSION_KEY], guarded(reject, (err, rows) => {
+          const get = (k) => ((rows || []).find(r => r.key === k) || {}).value;
+          db.close(() => resolve(!err && get(CACHE_COMPLETE_KEY) != null && (version == null || get(CACHE_VERSION_KEY) === version)));
         }));
       }));
     });
@@ -161,9 +166,10 @@ class ConceptMapDatabase {
   /**
    * Record that this cache has been fully populated. Called once, after the last
    * concept map has been written
+   * @param {string} [version] - the version of what it holds (package-cache-version.js)
    * @returns {Promise<void>}
    */
-  async markComplete() {
+  async markComplete(version = null) {
     return new Promise((resolve, reject) => {
       const db = new sqlite3.Database(this.dbPath, guarded(reject, (err) => {
         if (err) {
@@ -172,6 +178,10 @@ class ConceptMapDatabase {
         }
         db.serialize(() => {
           db.run('CREATE TABLE IF NOT EXISTS cache_status (key TEXT PRIMARY KEY, value TEXT)');
+          if (version != null) {
+            db.run(`INSERT INTO cache_status (key, value) VALUES (?, ?)
+                    ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [CACHE_VERSION_KEY, String(version)]);
+          }
           db.run(`INSERT INTO cache_status (key, value) VALUES (?, ?)
                     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
             [CACHE_COMPLETE_KEY, new Date().toISOString()], guarded(reject, (err) => {
