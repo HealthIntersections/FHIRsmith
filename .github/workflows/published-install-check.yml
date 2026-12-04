@@ -60,11 +60,15 @@ jobs:
           echo "packed $tgz"
 
       # a global install, into its own prefix so it needs no sudo: the same layout as
-      # /usr/lib/node_modules/fhirsmith. The dependencies come from the registry, as for npm install -g fhirsmith
+      # /usr/lib/node_modules/fhirsmith. The dependencies come from the registry, as for npm install -g fhirsmith.
+      # --allow-scripts is the install command in the README: npm 12 doesn't run the install scripts of
+      # dependencies unless they are allowed, and for a global install only the command line or the user's
+      # npm config can allow them (the allowScripts in our package.json isn't read). Without it sqlite3,
+      # better-sqlite3 and roaring are left without their binary. Keep the list the same as in the README
       - name: Install the package globally
         run: |
           prefix="$RUNNER_TEMP/global"
-          npm install -g --prefix "$prefix" "$TGZ"
+          npm install -g --prefix "$prefix" --allow-scripts=bcrypt,better-sqlite3,koffi,roaring,sqlite3 "$TGZ"
           echo "PKG_DIR=$(npm root -g --prefix "$prefix")/fhirsmith" >> "$GITHUB_ENV"
 
       - name: Check the installed package
