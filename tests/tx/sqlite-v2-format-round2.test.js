@@ -1028,3 +1028,38 @@ describe('R3-3. item_use.reported_as: an item use reported as a property', () =>
     expect(() => openStore(old)).toThrow(/built before the item_use column reported_as existed/);
   });
 });
+
+describe('R3-5a. behaviour.lookupOrder', () => {
+  const { OperationContext } = require('../../tx/operation-context');
+  const { TestUtilities } = require('../test-utilities');
+  const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+  const names = async (meta) => {
+    const op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
+    const file = withMeta(fixture((b, c) => {
+      const site = b.property({ code: 'site', shape: 'link' });
+      const size = b.property({ code: 'size', shape: 'literal', fhirType: 'string' });
+      b.link(c.A, site, c.C);
+      b.link(c.A, site, c.B);
+      b.literal(c.A, size, 'big');
+    }), meta);
+    const f = new SqliteV2Factory(op.i18n, file);
+    await f.load();
+    try {
+      const p = await f.build(op, []);
+      const params = [];
+      await p.extendLookup((await p.locate('A')).context, [], params);
+      return params.map((x) => x.part[0].valueCode + '=' + (x.part[1].valueCode || x.part[1].valueString));
+    } finally { f.store.close(); }
+  };
+  test('ranks by name, concept-valued, other; ties as listed or byCode; absent: as listed', async () => {
+    const plain = await names({});
+    expect(plain).toEqual(['parent=root', 'site=B', 'site=C', 'colour=red', 'size=big']);
+    expect(await names({ 'behaviour.lookupOrder': JSON.stringify({ ranks: { size: 0, colour: 1 }, other: 2 }) }))
+      .toEqual(['size=big', 'colour=red', 'parent=root', 'site=B', 'site=C']);
+    expect(await names({ 'behaviour.lookupOrder': JSON.stringify({ ranks: { parent: 3 }, concept: 0, other: 1 }) }))
+      .toEqual(['site=B', 'site=C', 'colour=red', 'size=big', 'parent=root']);
+    expect(await names({ 'behaviour.lookupOrder': JSON.stringify({ ranks: {}, other: 0, byCode: true }) }))
+      .toEqual(['colour=red', 'parent=root', 'site=B', 'site=C', 'size=big']);
+    expect(() => openStore(withMeta(fixture(), { 'behaviour.lookupOrder': '{"ranks": {}}' }))).toThrow(/lookupOrder = .* is not a value/);
+  });
+});

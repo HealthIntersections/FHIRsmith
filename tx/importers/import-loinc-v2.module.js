@@ -172,6 +172,15 @@ function loincCatalog(b) {
   return { link, parent, partProp, lit, answer, answersFor, ancestor };
 }
 
+/** LOINC's implicit concept maps (cs-loinc.js): [target system, key]; http://loinc.org/cm/<key> */
+const LOINC_MAPS = [
+  ['http://loinc.org', 'loinc'], ['http://pubchem.ncbi.nlm.nih.gov', 'ncbi'], ['http://snomed.info/sct', 'sct'],
+  ['http://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets', 'hcpcs'], ['http://www.genenames.org', 'gene-names'],
+  ['http://www.nlm.nih.gov/research/umls/rxnorm', 'rxnorm'], ['https://www.ebi.ac.uk/chebi', 'chebi'],
+  ['https://www.ncbi.nlm.nih.gov/clinvar', 'ncbi-clinvar'], ['https://www.ncbi.nlm.nih.gov/gene', 'ncbi-gene'],
+  ['https://www.ncbi.nlm.nih.gov/taxonomy', 'ncbi-taxo'], ['urn:iso:std:iso:11073:10101', 'mdc'], ['urn:oid:2.16.840.1.113883.6.238', 'race'],
+];
+
 /** the catalog id of a LOINC version, as cs-loinc.js forms it */
 const loincCatalogId = (version) => `loinc${version}`;
 
@@ -194,6 +203,10 @@ function loincCodeSystem(b, version, description) {
   // text search: each concept's best name or code; ties by display, then the stored order
   b.setBehaviour('textSearch', 'loinc');
   b.setMeta('searchTieBreak', 'display');
+  // $lookup's property order (cs-loinc.js extendLookup): the axes, the other links, parent and child,
+  // the other properties, STATUS, RELATEDNAMES2, then the mappings (each map's key, last)
+  b.setBehaviour('lookupOrder', { ranks: { CLASS: 0, COMPONENT: 1, PROPERTY: 2, TIME_ASPCT: 3, SYSTEM: 4, SCALE_TYP: 5, METHOD_TYP: 6, AnswerList: 8,
+    parent: 9, child: 9, STATUS: 11, RELATEDNAMES2: 12, ...Object.fromEntries(LOINC_MAPS.map(([, key]) => [key, 13])) }, concept: 8, other: 10 });
   // text search reads the display (English) and every name but RELATEDNAMES2
   b.setMeta('ix.ix_word.names', { display: 'en', items: { designations: true, excludeUses: ['RELATEDNAMES2'] } });
 }

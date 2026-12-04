@@ -76,6 +76,7 @@ async function importRxNormV2(cfg) {
   // text search: the best atom name or code among the concepts with a non-SY atom; ties by code (text)
   b.setBehaviour('textSearch', 'rxnorm');
   b.setMeta('searchTieBreak', 'code');
+  b.setBehaviour('lookupOrder', { ranks: { TTY: 0, STY: 1, SAB: 2 }, other: 3, byCode: true });
   // text search reads the atoms of the concepts in RXNCONSO (those with a SUPPRESS literal), as English
   b.setMeta('ix.ix_word.names', { items: { designations: true, conceptsWith: 'SUPPRESS', language: 'en' } });
   // cs-rxnorm.js takes = and in only, on TTY, STY, SAB and the relationships

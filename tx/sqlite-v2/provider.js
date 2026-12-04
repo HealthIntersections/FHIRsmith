@@ -688,8 +688,10 @@ class SqliteV2Provider extends BaseCSServices {
   // ---- $lookup --------------------------------------------------------------------------------
 
   async extendLookup(context, props, params) {
-    if (!this._trace) return this._extendLookup(context, props, params);
-    return this._trace.spanAsync('lookup properties', 'rows', this.system(), () => this._extendLookup(context, props, params));
+    const from = params.length;
+    if (!this._trace) await this._extendLookup(context, props, params);
+    else await this._trace.spanAsync('lookup properties', 'rows', this.system(), () => this._extendLookup(context, props, params));
+    sortLookupProperties(params, from, this.store.behaviour.lookupOrder);
   }
 
   async _extendLookup(context, props, params) {
@@ -1381,6 +1383,32 @@ class SqliteV2Provider extends BaseCSServices {
 
 /** the property definitions a file reports (data built at load) */
 const NO_PROPERTY_DEFINITIONS = new Set(['snomed', 'loinc', 'rxnorm']);
+
+/**
+ * The property parameters $lookup added (params from `from` on) in the order behaviour.lookupOrder
+ * gives (README.md "Behaviour settings"): by rank, ranks[name], else `concept` for a code-valued
+ * property where given, else `other`; ties in the order listed, or with byCode by name, then value
+ * code. Other parameters (designations) keep their places. Absent: no reordering.
+ */
+function sortLookupProperties(params, from, order) {
+  if (!order) return;
+  const slots = [];
+  for (let i = from; i < params.length; i++) if (params[i].name === 'property') slots.push(i);
+  if (slots.length < 2) return;
+  const part = (p, n) => (p.part || []).find((x) => x.name === n) || {};
+  const nameOf = (p) => String(part(p, 'code').valueCode ?? '');
+  const valueOf = (p) => { const v = part(p, 'value'); const k = Object.keys(v).find((x) => x.startsWith('value')); return k ? String(typeof v[k] === 'object' ? JSON.stringify(v[k]) : v[k]) : ''; };
+  const rank = (p) => {
+    const n = nameOf(p);
+    if (Object.prototype.hasOwnProperty.call(order.ranks || {}, n)) return order.ranks[n];
+    if (order.concept != null && part(p, 'value').valueCode !== undefined) return order.concept;
+    return order.other;
+  };
+  const txt = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const items = slots.map((i, k) => ({ p: params[i], k, r: rank(params[i]) }));
+  items.sort((a, b) => (a.r - b.r) || (order.byCode ? txt(nameOf(a.p), nameOf(b.p)) || txt(valueOf(a.p), valueOf(b.p)) : 0) || a.k - b.k);
+  slots.forEach((i, k) => { params[i] = items[k].p; });
+}
 
 /**
  * A concept's links in the order meta linkOrder names (README.md "Order"): 'property' (by property,

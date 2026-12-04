@@ -98,6 +98,10 @@ const KEYS = Object.freeze({
     && (v.literals === undefined || (isPlainObject(v.literals) && Object.values(v.literals).every(isString)))), null),
   // the property whose rows mark the concepts answers select (others are in the file, never selected)
   'behaviour.domain': json((v) => v === null || (isString(v) && v !== ''), null),
+  // the order of $lookup's properties: {ranks: {name: int}, concept?: int, other: int, byCode?: bool}
+  'behaviour.lookupOrder': json((v) => v === null || (isPlainObject(v) && onlyKeys(v, ['ranks', 'concept', 'other', 'byCode'])
+    && isPlainObject(v.ranks) && Object.values(v.ranks).every(Number.isSafeInteger) && Number.isSafeInteger(v.other)
+    && (v.concept === undefined || Number.isSafeInteger(v.concept)) && (v.byCode === undefined || isBool(v.byCode))), null),
   'behaviour.expansionLimit': json(isCount, 0),
   // the text search algorithm (text-index.js TEXT_SEARCHES); an open name, null: the generic one
   'behaviour.textSearch': json((v) => v === null || (isString(v) && v !== ''), null),
