@@ -195,6 +195,13 @@ describe('P3. word index: the names selection as data, stemmers per language, li
     expect(ex).toContain('apple tree');
   });
 
+  test('items.includeUses: only the items with a listed use (null: no use), combined with the other fields', () => {
+    expect(names(rich({ items: { includeUses: ['RELATED', null] } })).map((r) => r[2]).sort()).toEqual(['a definition without use', 'related wording']);
+    expect(names(rich({ items: { includeUses: ['RELATED', null], designations: true } })).map((r) => r[2])).toEqual(['related wording']);
+    expect(names(rich({ items: { includeUses: ['not-a-use'] } }))).toEqual([]);
+    expect(() => openStore(withMeta(rich({ items: {} }), { 'ix.ix_word.names': '{"items": {"includeUses": "syn"}}' }))).toThrow(/is not a value/);
+  });
+
   test('items.conceptsWith: only the items of concepts with a row of that property; items.language: every item under it', () => {
     expect(names(rich({ items: { conceptsWith: 'FLAG', language: 'en' } }))).toEqual([['B', 'en', 'banana tree'], ['B', 'en', 'banana tree']]);
     expect(names(rich({ items: { conceptsWith: 'NO-SUCH-PROPERTY' } }))).toEqual([]);

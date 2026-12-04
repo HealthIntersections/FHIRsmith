@@ -45,10 +45,11 @@ const isFilterSpec = (f) => isPlainObject(f) && onlyKeys(f, ['code', 'operator',
 const isNames = (v) => isPlainObject(v) && onlyKeys(v, ['display', 'items', 'counts'])
   && (v.display === undefined || (isString(v.display) && v.display !== ''))
   && (v.counts === undefined || isBool(v.counts))
-  && (v.items === undefined || (isPlainObject(v.items) && onlyKeys(v.items, ['active', 'designations', 'excludeUses', 'conceptsWith', 'language'])
+  && (v.items === undefined || (isPlainObject(v.items) && onlyKeys(v.items, ['active', 'designations', 'excludeUses', 'includeUses', 'conceptsWith', 'language'])
     && (v.items.active === undefined || isBool(v.items.active))
     && (v.items.designations === undefined || isBool(v.items.designations))
     && (v.items.excludeUses === undefined || isStrings(v.items.excludeUses))
+    && (v.items.includeUses === undefined || (Array.isArray(v.items.includeUses) && v.items.includeUses.every((u) => u === null || (isString(u) && u !== ''))))
     && (v.items.conceptsWith === undefined || (isString(v.items.conceptsWith) && v.items.conceptsWith !== ''))
     && (v.items.language === undefined || (isString(v.items.language) && v.items.language !== ''))));
 

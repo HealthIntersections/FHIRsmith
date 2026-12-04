@@ -132,6 +132,15 @@ function selectionPlan(store, names) {
     const excluded = [];
     for (const code of it.excludeUses || []) for (const [id, u] of store.uses) if (u.code === code) excluded.push(id);
     if (excluded.length) where.push(`(use_id IS NULL OR use_id NOT IN (${excluded.map(Number).join(',')}))`);
+    if (it.includeUses) {
+      // only the items with one of these uses (null: an item without a use)
+      const included = [];
+      for (const code of it.includeUses) if (code != null) for (const [id, u] of store.uses) if (u.code === code) included.push(id);
+      const any = [];
+      if (included.length) any.push(`use_id IN (${included.map(Number).join(',')})`);
+      if (it.includeUses.includes(null)) any.push('use_id IS NULL');
+      where.push(any.length ? `(${any.join(' OR ')})` : '0');
+    }
     plan.items = { where: where.join(' AND '), lang: it.language ? primaryLanguage(it.language, 'en') : null };
     if (it.conceptsWith) plan.concepts = conceptsWithProperty(store, it.conceptsWith);
   }

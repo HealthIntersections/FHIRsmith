@@ -193,7 +193,7 @@ function loincCodeSystem(b, version, description) {
   b.setBehaviour('textSearch', 'loinc');
   b.setMeta('searchTieBreak', 'display');
   // text search reads the display (English) and every name but RELATEDNAMES2
-  b.setMeta('ix.ix_word.names', { display: 'en', items: { excludeUses: ['RELATEDNAMES2'] } });
+  b.setMeta('ix.ix_word.names', { display: 'en', items: { designations: true, excludeUses: ['RELATEDNAMES2'] } });
 }
 
 /** @param {object} cfg { source, dest, version, overwrite, log, hierarchyArrays: 'auto' | 'always' | 'never' } */

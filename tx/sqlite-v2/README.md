@@ -269,6 +269,8 @@ reads (the stored index or, where a reader does without it, its own built from t
   (`item.cs_id` = the served `cs_id`), filtered by `active` (bool, default false: only `active = 1`),
   `designations` (bool, default false: only designations, `kind = 0 OR use_id IS NOT NULL`),
   `excludeUses` (list of `item_use.code`, default `[]`: not the items with one of these uses),
+  `includeUses` (list of `item_use.code` and/or `null`, optional: only the items with one of these
+  uses, `null` meaning an item without a use; absent: every use; combines with the others),
   `conceptsWith` (a property code, optional: only the items of concepts with a row of that property,
   active or not, in the table its catalog shape says; a code not in the catalog selects nothing) and
   `language` (a tag, optional: every item under it; absent: the item's own language, NULL ->
@@ -281,8 +283,10 @@ write:
 | system | `ix.ix_word.names` |
 |---|---|
 | SNOMED CT | `{"items": {"active": true, "designations": true}, "counts": true}` |
-| LOINC | `{"display": "en", "items": {"excludeUses": ["RELATEDNAMES2"]}}` |
-| RxNorm | `{"items": {"conceptsWith": "SUPPRESS", "language": "en"}}` |
+| LOINC | `{"display": "en", "items": {"designations": true, "excludeUses": ["RELATEDNAMES2"]}}` |
+| RxNorm | `{"items": {"designations": true, "conceptsWith": "SUPPRESS", "language": "en"}}` |
+| ICD-11 | `{"items": {"designations": true, "includeUses": [null, "indexTerm", "inclusion", "fullySpecifiedName"]}}` |
+| NDC, OMOP, UNII, CPT | `{"items": {"designations": true}}` |
 
 A file without the key has no names to search (text search matches codes only), whatever its
 system: no reader holds a table of systems for it. The index builder keeps the key across a
