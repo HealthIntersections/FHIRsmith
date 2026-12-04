@@ -284,7 +284,7 @@ class LayerSet {
       const def = l.store.props.get(prop);
       if (!def) continue;
       const { Compiler } = require('./engine/compile');
-      const node = new Compiler({ store: l.store, dialect: {} }, { stats: compiler.stats }).propertyFilter(def, op, value);
+      const node = new Compiler({ store: l.store, grammar: {} }, { stats: compiler.stats }).propertyFilter(def, op, value);
       return { t: 'layer', layer: l, node, label: `supplement ${l.info.url} ${prop} ${op} ${value}` };
     }
     return null;

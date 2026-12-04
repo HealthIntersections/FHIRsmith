@@ -76,7 +76,7 @@ function* spanG(trace, label, kind, system, g) {
   }
 }
 
-const FREE = new Set(['all', 'active', 'inactive', 'leaf', 'empty', 'ids', 'set']);
+const FREE = new Set(['listed', 'all', 'active', 'inactive', 'leaf', 'empty', 'ids', 'set']);
 
 class Unsupported extends Error {
   constructor(reason, detail) {
@@ -199,6 +199,8 @@ class Evaluator {
       case 'all': return S.all(st, this.local);
       case 'active': return S.active(st, this.local);
       case 'inactive': return RoaringBitmap32.andNot(S.all(st, this.local), S.active(st, this.local));
+      // the listed concepts (README.md "Concept status": not unlisted)
+      case 'listed': return S.listed(st) || S.all(st, this.local);
       case 'leaf': return S.leaf(st, this.local);
       case 'ids': return new RoaringBitmap32(node.ids);
       case 'set': return S.getSet(node.kind, node.pid, node.value, st, this.local, node.vk || 0);
@@ -273,7 +275,7 @@ class Evaluator {
       case 'desigMatch': return yield* this._desigMatch(node, null);
       case 'desigRegex': return yield* this._desigRegex(node, null);
       case 'text': return yield* this._textScan(node, null);
-      case 'search': return (yield* S.searchTextG(node.text, st, node.mode, node.lang || null, node.defLang)) || new RoaringBitmap32();
+      case 'search': return (yield* S.searchTextG(node.text, st, node.lang || null)) || new RoaringBitmap32();
       case 'group': return yield* this.filterG(node, yield* this.matG({ t: 'and', items: node.attrs.map(attrNode) }));
       case 'attrCard': {
         const has = yield* this.matG(node.base); // at least one occurrence

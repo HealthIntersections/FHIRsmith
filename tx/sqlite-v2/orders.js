@@ -16,11 +16,6 @@ const os = require('os');
 
 const LITTLE = os.endianness() === 'LE';
 
-/** the order kind of a code system (by its dialect name), or null for a system without one */
-function orderKind(dialectName) {
-  return dialectName === 'loinc' || dialectName === 'snomed' || dialectName === 'rxnorm' ? dialectName : null;
-}
-
 /** text order of codes (SQLite BINARY for BMP text) */
 function byText(a, b) { return a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0; }
 
@@ -85,7 +80,7 @@ function fromBlob(b) {
  * The lazy order object over stored arrays: meta name -> [name, length, reached], read(name) ->
  * the array's bytes (whatever the file format keeps them in)
  */
-function orderOf(store, kind, meta, readBytes) {
+function orderOf(store, meta, readBytes) {
   for (const k of ['rank', 'ids']) {
     if (!meta.has(k) || meta.get(k)[1] !== store.conceptCount + 1) throw new Error(`${store.file}: ix_order ${k} does not match concept_count`);
   }
@@ -100,9 +95,8 @@ function orderOf(store, kind, meta, readBytes) {
   };
   let rank = null, ids = null, walk;
   const order = {
-    kind,
-    // behaviour.expansionOrder 'stored-self-first': an is-a / << filter lists its concept first
-    selfFirst: kind === 'stored-self-first',
+    // compatibility.isAListsFocusFirst (set by the factory): an is-a / << filter lists its concept first
+    selfFirst: false,
     hasWalk: meta.has('walk'),
     stored: true,
     readMs: 0,
@@ -118,12 +112,19 @@ function orderOf(store, kind, meta, readBytes) {
 const readArray = (store, name) => Buffer.concat(store.stmt('SELECT data FROM main.ix_order WHERE name = ? ORDER BY block').pluck().all(name));
 
 /** the stored rank / ids / walk arrays, read on first use */
-function storedOrder(store, kind) {
+function storedOrder(store) {
   // each array's length from its block count and its last block (no other block's data is read at open)
   const meta = new Map(store.db.prepare(`SELECT g.name, g.last * 1024 + (SELECT length(l.data) / 4 FROM main.ix_order l WHERE l.name = g.name AND l.block = g.last),
     (SELECT CAST(value AS INTEGER) FROM main.meta WHERE key = 'ix.ix_order.' || g.name || '.reached')
     FROM (SELECT name, max(block) AS last FROM main.ix_order GROUP BY name) g`).raw().all().map((r) => [r[0], r]));
-  return orderOf(store, kind, meta, (name) => readArray(store, name));
+  return orderOf(store, meta, (name) => readArray(store, name));
+}
+
+/** meta order.expansion ["code"]: rank and ids by code as binary text, computed at load */
+function codeOrder(store) {
+  const rows = store.db.prepare('SELECT id, code FROM main.concept WHERE cs_id = ?').raw().all(store.csId);
+  const { rank, ids } = rankBy(store.conceptCount, rows, byText);
+  return { selfFirst: false, hasWalk: false, stored: false, readMs: 0, rank, ids, walk: null, loadedBytes() { return rank.byteLength + ids.byteLength; } };
 }
 
 /**
@@ -231,5 +232,5 @@ function hierarchyArrays(n, xs, others, isChild) {
   return { start, entries };
 }
 
-module.exports = { orderKind, rankBy, byText, byNumber, walkFrom, fromBlob, orderOf, storedOrder, hierarchyOrder, computeOrder, snomedWalk,
+module.exports = { codeOrder, rankBy, byText, byNumber, walkFrom, fromBlob, orderOf, storedOrder, hierarchyOrder, computeOrder, snomedWalk,
   HIER_CHILD, hierarchyArrays };

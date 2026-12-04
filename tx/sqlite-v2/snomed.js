@@ -1,10 +1,14 @@
 'use strict';
-// SNOMED CT on sqlite-v2: editions and versions, display and designation rules, $lookup
-// properties, ECL error reporting, implicit value sets (?fhir_vs...) and the implicit concept
-// maps of the historical association reference sets (?fhir_cm=...). Semantics follow
-// tx/cs/cs-snomed.js; membership comes from the engine like every other system.
+// The grammar `snomed` (meta grammar; README.md "grammar"): SNOMED CT expressions and ECL, the
+// filters that read the grammar (constraint, expressions) and its value checks, editions and their
+// versions, the display ranking from displayContexts (language reference sets and dialects), the
+// MRCM typing of concrete values, and the implicit value sets of `?fhir_vs` and the implicit maps an
+// edition's content defines (edition translations, alternate identifiers). Everything else (the
+// properties $lookup lists, filters, status, orders, the association maps of meta implicitMaps) is
+// the generic reader's, from the file. Semantics follow tx/cs/cs-snomed.js.
 
 const { SqliteV2Provider, SqliteV2Factory } = require('./provider');
+const { FilterError, Unsupported } = require('./engine/compile');
 const { KIND } = require('./store');
 const { Issue } = require('../library/operation-outcome');
 const { ECLLexer, ECLParser } = require('../sct/ecl');
@@ -16,20 +20,13 @@ const SCT = 'http://snomed.info/sct';
 const FSN = '900000000000003001';
 const SYNONYM = '900000000000013009';
 const PREFERRED = '900000000000548007';
-const IS_A = '116680003';
-const ASSOCIATIONS = {
-  '900000000000523009': ['POSSIBLY EQUIVALENT TO', 'inexact'],
-  '900000000000526001': ['REPLACED BY', 'equivalent'],
-  '900000000000527005': ['SAME AS', 'equal'],
-  '900000000000530003': ['ALTERNATIVE', 'inexact']
-};
 /**
  * An identifier scheme whose values are codes of another system (catalog value_system): {system,
  * property (its reported name)}, or null
  */
 function schemeOf(store, code) {
   const d = store.catalog.get(String(code));
-  return d && d.shape === 'identifier' && d.valueSystem ? { system: d.valueSystem, property: d.reportedAs || d.code } : null;
+  return d && d.shape === 'identifier' && d.valueSystem ? { system: d.valueSystem, property: d.name } : null;
 }
 // whether props names this property explicitly (property=* does not count)
 const askedFor = (props, name) => !!props && props.some((p) => p && String(p).toLowerCase() === name.toLowerCase());
@@ -72,10 +69,6 @@ class SnomedV2Provider extends SqliteV2Provider {
   hasParents() { return true; }
   hasMultiHierarchy() { return true; }
 
-  versionIsMoreDetailed(check, actual) {
-    return !!actual && !!check && actual.startsWith(check);
-  }
-
   hasAnyDisplays(languages) {
     const langs = this._ensureLanguages(languages);
     if (this._hasAnySupplementDisplays(langs)) return true;
@@ -107,12 +100,6 @@ class SnomedV2Provider extends SqliteV2Provider {
     const r = await super._locate(code, prefetched);
     if (r.context) r.context.code = r.context.row ? r.context.row.code : r.context.code;
     return r;
-  }
-
-  isDisplay(d) {
-    // the FSN and synonym description types (item_use.role)
-    const role = d ? this.store.useRoleOf(d.use) : null;
-    return role === 'synonym' || role === 'fsn';
   }
 
   /**
@@ -249,106 +236,21 @@ class SnomedV2Provider extends SqliteV2Provider {
     return !!langs && (langs.languages || []).some((l) => l.code && l.code !== '*' && l.code !== d.split('-')[0]);
   }
 
-  async getStatus(context) {
-    const c = await this._ensure(context);
-    return c.row.active ? 'active' : 'inactive';
-  }
-
-  async isDeprecated() { return false; }
-
+  /** the generic properties, then the normal forms where asked for by name */
   async _extendLookup(context, props, params, noNormalForm = false) {
     const c = await this._ensure(context);
     if (!c) return;
-    const S = this.store;
-    const st = this._stats();
-    const links = S.linksFrom([c.id], null, true, st);
-    // in release order where the file has it (cs-snomed.js: parents and relationships in
-    // relationship-file order); otherwise as read
-    const seqs = S.linkSeqFrom(c.id);
-    if (seqs) {
-      const at = (l) => seqs.get(l.p + ':' + (l.g || 0) + ':' + l.t) ?? Infinity;
-      links.sort((a, b) => at(a) - at(b));
-    }
-    const lits = S.literalsOf([c.id], true, st);
-    const hid = S.hierarchy.id;
-    const children = S.getSet(KIND.prop, hid, c.id, st).toArray();
-    const childOrder = S.linkSourcesInOrder(hid, c.id);
-    const want = new Set([...links.map((l) => l.t), ...children]);
-    const attrCodes = [...new Set(links.map((l) => S.propsById.get(l.p)).filter((p) => p && p.attribute).map((p) => p.code))];
-    const attrIds = S.resolveCodes(attrCodes, st);
-    for (const id of attrIds.values()) want.add(id);
-    want.delete(undefined);
-    want.delete(null);
-    const rows = S.conceptRows([...want], st);
-    const disp = (id) => (rows.get(id) ? rows.get(id).display : null);
-    const code = (id) => (rows.get(id) ? rows.get(id).code : null);
-    if (this._hasProp(props, 'effectiveTime', true)) {
-      const et = lits.find((r) => S.propsById.get(r.p).code === 'effectiveTime');
-      if (et) this._addDateTimeProperty(params, 'property', 'effectiveTime', fmtDate(String(et.v)));
-    }
-    // the hierarchy under its reported name (property.reported_as)
-    if (this._reportsDef(S.hierarchy, props, true)) {
-      for (const l of links) if (l.p === hid) this._addReported(params, S.hierarchy, code(l.t), disp(l.t));
-    }
-    if (this._hasProp(props, 'child', true)) {
-      const byCode = (a, b) => (code(a).length - code(b).length) || (code(a) < code(b) ? -1 : code(a) > code(b) ? 1 : 0);
-      // release order (cs-snomed.js getConceptChildren: inbound is-a rows by row), else by code
-      let ordered = [...children].sort(byCode);
-      if (childOrder) {
-        const kids = new Set(children);
-        const inOrder = [...new Set(childOrder.filter((id) => kids.has(id)))];
-        const placed = new Set(inOrder);
-        ordered = [...inOrder, ...ordered.filter((id) => !placed.has(id))];
-      }
-      for (const id of ordered) this._addCodeProperty(params, 'property', 'child', code(id), null, disp(id));
-    }
-    // the concept's other links (module, definition status), in catalog order, each under its
-    // reported name, asked for by it or an also_asked_as name, a boolean where the catalog gives
-    // true_value, by default unless report says otherwise (catalog data, README "Per property")
-    for (const d of S.catalog.values()) {
-      if ((d.shape !== 'link' && d.shape !== 'both') || d.attribute || d.isHierarchy || d.inverseOfId != null || !this._reportsDef(d, props, true)) continue;
-      const l = links.find((x) => x.p === d.id);
-      if (l) this._addReported(params, d, code(l.t), disp(l.t));
-    }
-    // the concept's other literals (not attributes; not effectiveTime, above): semanticTag (stored by
-    // the importer, report named), each under its reported name
-    for (const d of S.catalog.values()) {
-      if (d.shape !== 'literal' || d.attribute || d.code === 'effectiveTime' || d.role || !this._reportsDef(d, props, true)) continue;
-      for (const l of lits) if (l.p === d.id) this._addReported(params, d, l.v);
-    }
-    const seen = new Set();
-    for (const l of links) {
-      const p = S.propsById.get(l.p);
-      if (!p || !p.attribute || p.code === IS_A || !this._reports(p.code, props, true)) continue;
-      const k = p.code + ':' + code(l.t);
-      if (seen.has(k)) continue;
-      seen.add(k);
-      const pr = this._addCodeProperty(params, 'property', p.code, code(l.t), null, disp(l.t));
-      const tid = attrIds.get(p.code);
-      pr.part.push({ name: 'code-display', valueString: rows.get(tid) ? rows.get(tid).display : p.display || p.code });
-    }
-    // concrete values (literal attributes), when asked for by id: typed as the attribute's range
-    // in the MRCM says (int / dec), booleans and strings as stored
-    const concreteLits = lits.filter((l) => { const p = S.propsById.get(l.p); return p && p.attribute && this._reports(p.code, props, true); })
-      .sort((a, b) => (S.propsById.get(a.p).code < S.propsById.get(b.p).code ? -1 : 1));
-    for (const l of concreteLits) {
-      const p = S.propsById.get(l.p);
-      const aid = S.idOf(p.code);
-      const adisp = aid != null && S.conceptRows([aid], st).get(aid) ? S.conceptRows([aid], st).get(aid).display : p.display || p.code;
-      let value;
-      if (p.type === 'boolean') value = { valueBoolean: l.v === 1 || l.v === 'true' || l.v === '1' };
-      else if (p.type === 'string') value = { valueString: String(l.v) };
-      else value = this._concreteIsInteger(p.code) ? { valueInteger: Math.round(Number(l.v)) } : { valueDecimal: Number(l.v) };
-      params.push({ name: 'property', part: [{ name: 'code', valueCode: p.code }, { name: 'value', ...value }, { name: 'code-display', valueString: adisp }] });
-    }
-    const ids = S.alternateIdsOf(c.id);
-    for (const r of ids) {
-      const scheme = schemeOf(this.store, r.scheme);
-      if (scheme && this._hasProp(props, scheme.property, true)) {
-        params.push({ name: 'property', part: [{ name: 'code', valueCode: scheme.property }, { name: 'value', valueCoding: { system: scheme.system, code: r.identifier } }] });
-      }
-    }
+    await super._extendLookup(c, props, params);
     if (!noNormalForm) this._addNormalForms(c.id, null, props, params);
+  }
+
+  /**
+   * A concrete value of an attribute: an integer where the attribute's MRCM range (reference set
+   * 723562003) is int(...), else as its fhir_type
+   */
+  _literalValue(d, value) {
+    if (d.attribute && d.type === 'decimal' && this._concreteIsInteger(d.code)) return { valueInteger: Math.round(Number(value)) };
+    return super._literalValue(d, value);
   }
 
   /**
@@ -367,6 +269,14 @@ class SnomedV2Provider extends SqliteV2Provider {
 
   /** whether a concrete attribute's MRCM range (refset 723562003) is an integer: int(...) */
   _concreteIsInteger(attrCode) {
+    if (!this._intRanges) this._intRanges = new Map();
+    if (this._intRanges.has(attrCode)) return this._intRanges.get(attrCode);
+    const r = this._mrcmIsInteger(attrCode);
+    this._intRanges.set(attrCode, r);
+    return r;
+  }
+
+  _mrcmIsInteger(attrCode) {
     const S = this.store;
     const rs = S.idOf('723562003');
     const a = S.idOf(attrCode);
@@ -636,29 +546,59 @@ class SnomedV2Provider extends SqliteV2Provider {
   async getTranslations(map, coding, target, reverse) {
     if (map && map.jsonObj.identifierMap) return this._nativeByIdentifier(map, coding, target);
     if (map && map.jsonObj.editionTranslation) return reverse ? [] : this._nativeToEdition(map, coding);
-    if (!map || reverse) return [];
-    if (target && target !== SCT) return [];
-    const refset = this.store.idOf(map.id);
-    const src = this.store.idOf(this.normaliseCode(coding.code));
-    if (refset == null || src == null) return [];
-    const out = [];
-    for (const fields of this.store.refsetRows(refset, src)) {
-      if (!fields.length) continue;
-      const tgt = String(fields[0]);
-      out.push({ map: map.vurl, code: tgt, system: SCT, version: this.version(), display: await this.display(tgt), relationship: map.jsonObj.relationship });
-    }
-    return out;
+    return super.getTranslations(map, coding, target, reverse);
   }
-}
-
-function fmtDate(v) {
-  return /^\d{8}$/.test(v) ? v.substring(0, 4) + '-' + v.substring(4, 6) + '-' + v.substring(6, 8) : v;
 }
 
 const LOADED = new Set();
 
+/** a SNOMED CT concept id as a filter value: 6-18 digits */
+function sctId(v) {
+  return /^\s*\d{6,18}\s*$/.test(String(v));
+}
+
+/**
+ * The grammar's filter rules (README.md "grammar"), used by the compiler (engine/compile.js
+ * term.grammar): the filters that read `grammar` (constraint: ECL; expressions), the value check
+ * (a concept or attribute value is 6-18 digits: Invalid concept ID otherwise), an unknown concept
+ * on a concept row is an error, and ECL the engine does not evaluate is handed to main's ECL
+ */
+const SNOMED_RULES = Object.freeze({
+  checkValues(c, row, op, vals) {
+    if (op === 'in' || op === 'not-in' || op === 'regex' || op === 'exists') return;
+    const nodeValued = row.reads.some((x) => x === 'concept' || x === '{1}' || (c.store.catalog.get(x) || {}).kind === 'concept');
+    if (!nodeValued) return;
+    for (const v of vals) if (!sctId(v)) throw new FilterError(`Invalid concept ID: ${v}`);
+  },
+  unknownConcept(c, op, value) {
+    throw new FilterError(`The SNOMED CT Concept ${value} is not known`, { unknownConcept: value });
+  },
+  filter(c, prop, op, value) {
+    if (prop === 'constraint' && op === '=') return c.ecl(value);
+    // expressions = true: expressions are allowed as well (an expansion still lists only concepts; an
+    // expression's membership is decided natively over this file, see _nativeMember)
+    if (prop === 'expressions' && op === '=') return value === 'true' ? { t: 'all', expressionsTrue: true } : { t: 'all', expressionsFalse: true };
+    return null;
+  },
+  /** ECL the engine refuses: evaluated by main's ECL (cs-snomed.js) over this file, as ids */
+  eclFallback(c, text) {
+    const M = require('./sct-main-ecl');
+    const kept = M.mainEclResult(c.store, text);
+    if (kept === undefined) throw new M.NeedsMainEcl(c.store, text);
+    if (kept.err) {
+      const err = kept.err;
+      const msg = err && err.message ? err.message : String(err);
+      if ((err && err.eclInvalid) || /is not known/.test(msg)) throw new FilterError(msg, { eclUnknown: true });
+      throw new Unsupported('ecl-feature', msg);
+    }
+    return { t: 'ids', ids: kept.bm.toArray(), label: 'ECL (main) ' + text.slice(0, 60) };
+  },
+});
+
 class SnomedV2Factory extends SqliteV2Factory {
   static grammar = 'snomed';
+  static grammarRules = SNOMED_RULES;
+  static implicitValueSetGrammars = ['fhir_vs'];
 
   edition() { return this.store.cs.edition; }
 
@@ -744,9 +684,9 @@ class SnomedV2Factory extends SqliteV2Factory {
     return null;
   }
 
-  async buildKnownValueSet(url, version) {
-    // the snomed URL grammar for implicit value sets (behaviour.implicitValueSets)
-    if (this.store.behaviour.implicitValueSets !== 'snomed') return null;
+  /** the grammar's implicit value sets: meta implicitValueSets {"grammar": "fhir_vs"} */
+  async grammarValueSet(name, url, version) {
+    if (name !== 'fhir_vs') return null;
     if (!url.startsWith('http://snomed.info/')) return null;
     if (version != null && !this.version().startsWith(version)) return null;
     const form = this.implicitValueSetForm(url);
@@ -910,16 +850,7 @@ class SnomedV2Factory extends SqliteV2Factory {
       }
       return this._identifierMap(id);
     }
-    if (!url || !url.startsWith(SCT + '?fhir_cm=')) return null;
-    const id = url.substring(url.indexOf('=') + 1);
-    const a = ASSOCIATIONS[id];
-    if (!a) return null;
-    return new ConceptMap({
-      resourceType: 'ConceptMap', internalSource: this, relationship: a[1], id, url: `${SCT}?fhir_cm=${id}`, version: this.version(),
-      name: `SNOMED CT ${a[0]} Concept Map`, description: `The concept map implicitly defined by the ${a[0]} Association Reference Set`,
-      copyright: 'This value set includes content from SNOMED CT, which is copyright © 2002+ International Health Terminology Standards Development Organisation (SNOMED International), and distributed by agreement between SNOMED International and HL7',
-      status: 'active', sourceUri: `${SCT}?fhir_vs`, targetUri: `${SCT}?fhir_vs`, group: [{ source: SCT, target: SCT }]
-    });
+    return super.findImplicitConceptMap(url, version);
   }
 
   webSource() { return this.version(); }

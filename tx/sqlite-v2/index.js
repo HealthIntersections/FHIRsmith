@@ -8,9 +8,10 @@ const Database = require('better-sqlite3');
 const { SqliteV2Factory } = require('./provider');
 const { SnomedV2Factory } = require('./snomed');
 const { checkFormat } = require('./store');
+const { readMeta } = require('./meta');
 
 /**
- * The code grammars this server implements, by name (meta behaviour.grammar): the factory that
+ * The code grammars this server implements, by name (meta grammar): the factory that
  * serves a file whose codes have it. A file without a grammar has plain codes (SqliteV2Factory); a
  * grammar not here refuses the file.
  */
@@ -23,7 +24,7 @@ const GRAMMARS = Object.freeze({
 function factoryForGrammar(grammar, file) {
   if (grammar == null) return SqliteV2Factory;
   if (Object.prototype.hasOwnProperty.call(GRAMMARS, grammar)) return GRAMMARS[grammar];
-  throw new Error(`${file}: its codes are in the grammar ${grammar} (behaviour.grammar), which this server does not implement`);
+  throw new Error(`${file}: its codes are in the grammar ${grammar} (meta grammar), which this server does not implement`);
 }
 
 /** a factory for the file, chosen by the grammar it says its codes have */
@@ -32,7 +33,9 @@ async function loadSqliteV2Factory(i18n, file, opts = {}) {
   let grammar;
   try {
     checkFormat(db, file);
-    grammar = JSON.parse(db.prepare("SELECT value FROM main.meta WHERE key = 'behaviour.grammar'").pluck().get() || 'null');
+    // the revision first (a file written before fhir-reading names its grammar elsewhere)
+    readMeta(db.prepare("SELECT key, value FROM main.meta WHERE key NOT LIKE 'provenance.%'").raw().all(), file);
+    grammar = JSON.parse(db.prepare("SELECT value FROM main.meta WHERE key = 'grammar'").pluck().get() || 'null');
   } finally {
     db.close();
   }

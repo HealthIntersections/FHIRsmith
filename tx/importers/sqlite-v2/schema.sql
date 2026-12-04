@@ -33,14 +33,13 @@ CREATE TABLE code_system (
   resource TEXT                       -- FHIR CodeSystem JSON without concepts, when there is one
 );
 -- release facts with no column (displayContexts, moduleDependencies, languages, edition, titles), the format
--- and provenance, facts about indexes (ix.*), and behaviour settings: behaviour.<key> = a JSON value,
--- how the system is presented (grammar, filters, expansionOrder, lookupName, versionAlgorithm,
--- designationUses, distinctDesignationTexts, preferredForLanguage, aliases, expansionLimit, textSearch,
--- lookupCopyright, lookupDesignationCode;
--- values and defaults in tx/sqlite-v2/README.md "Meta"). `requires` (JSON list) names the features the
--- content uses that a reader must understand: a reader refuses a file that requires one it does not
--- know. A reader ignores a key it does not know and refuses a malformed value of one it knows; a
--- builder refuses to finish a file with a key it does not know. provenance.* is free-form.
+-- and provenance, facts about indexes (ix.*), and the FHIR reading (conceptStatus, expansionLimits, order,
+-- search, version, implicitValueSets, implicitMaps, grammar, compatibility: JSON values; meanings and
+-- defaults in tx/sqlite-v2/README.md "Meta keys"). `requires` (JSON list) names the features the content
+-- uses that a reader must understand: ["identifier-text", "fhir-reading"]; a reader refuses a file that
+-- requires one it does not know, or lacks fhir-reading. A reader ignores a key it does not know and
+-- refuses a malformed value of one it knows; a builder refuses to finish a file with a key it does not
+-- know. provenance.* is free-form.
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 
 CREATE TABLE concept (
@@ -62,24 +61,29 @@ CREATE TABLE item (
   rank INTEGER                        -- derived: display order within the concept under meta.displayContexts
 );
 CREATE TABLE item_use (use_id INTEGER PRIMARY KEY, system TEXT, code TEXT NOT NULL, display TEXT,
-  reported_as TEXT,                   -- the items of this use are reported as values of a property of this
-                                      -- name ($lookup), not as designations; NULL: designations (at most one per file)
-  role TEXT);                         -- NULL; 'fsn', 'synonym' (SNOMED CT description types); 'name': a use whose
-                                      -- text is accepted as a display (LOINC)
+  role TEXT,                          -- NULL; 'fsn', 'synonym' (SNOMED CT description types); 'display': the texts
+                                      -- of this use are accepted as a display
+  as_property TEXT,                   -- code of a property row of shape 'item-use': the items of this use are that
+                                      -- property's values, not designations; NULL: designations
+  language_display_rank INTEGER);     -- order among the uses that give the display in a requested language; NULL: none
 
-CREATE TABLE property (               -- the catalog: properties, refsets, relations
-  id INTEGER PRIMARY KEY, cs_id INTEGER NOT NULL, code TEXT NOT NULL, uri TEXT, display TEXT,
+CREATE TABLE property (               -- the catalog: one row per source property, relation, scheme; plus FHIR-reading rows
+  id INTEGER PRIMARY KEY, cs_id INTEGER NOT NULL,
+  code TEXT NOT NULL,                 -- the source's name
+  fhir_code TEXT,                     -- the name it is reported under and asked for by; NULL: code
+  also_asked_as TEXT,                 -- JSON list of further names a $lookup / expansion request may use; NULL: []
+  uri TEXT, display TEXT,             -- as CodeSystem.property.uri / description
   concept_id INTEGER,                 -- the concept that defines it, when it is one (SNOMED attribute, refset)
   shape TEXT NOT NULL,                -- 'link' | 'literal' | 'both' | 'identifier' | 'record' | 'union'
                                       -- ('union': only property_member rows, computed at build)
+                                      -- | 'item-use' | 'mapping' | 'reading' (no rows of their own: README.md)
   role TEXT,                          -- NULL; 'language': a record relation on items that ranks displays;
-                                      -- 'status': the literal that holds the concept's status (at most one)
-  fhir_type TEXT,                     -- literal type
+                                      -- 'status': the literal that holds the concept's status text (at most one)
+  fhir_type TEXT,                     -- CodeSystem.property.type of its values
   subject_kind TEXT,                  -- 'concept' | 'item' | 'both'   (computed at build; NULL when it has no rows,
                                       -- which is legal: a name that exists but selects nothing)
   subsumption INTEGER NOT NULL DEFAULT 0,   -- child -> parent edge of the hierarchy
   closure_from INTEGER,               -- property whose explicit pairs are the closure (LOINC, OMOP); NULL = derive
-  filterable INTEGER NOT NULL DEFAULT 1,    -- a FHIR filter may name it
   refinable INTEGER NOT NULL DEFAULT 0,     -- an ECL attribute refinement may name it
   wildcard INTEGER NOT NULL DEFAULT 0,      -- included in `* : * = x`
   inverse_of INTEGER,                 -- a virtual property: the reverse of another (which may be a union)
@@ -87,33 +91,41 @@ CREATE TABLE property (               -- the catalog: properties, refsets, relat
   by_subject INTEGER NOT NULL DEFAULT 0,    -- shape 'identifier': its rows are read by subject (ix_by_subject); the
                                             -- builder's default for an identifier row is 1, an importer sets 0 for
                                             -- rows only ever read by value (RxNorm atom relationships AUI:*)
-  named_links INTEGER NOT NULL DEFAULT 0,   -- 1: its links are read only where the property is named (a $lookup
-                                            -- asking for it, a filter, an ECL refinement); left out elsewhere
   ordered INTEGER NOT NULL DEFAULT 0,       -- link.seq orders a subject's targets, and the order is part of the answer
-  filter_ops TEXT,                    -- JSON list of the FHIR filter operators a filter on it accepts (NULL: the
-                                      -- server's rule for the system)
-  report TEXT,                        -- when $lookup and expansions report it: 'never' (not at all: a filter
-                                      -- only), 'named' (only when asked for by name), 'always' (also on every
-                                      -- expansion row); NULL: by default and when asked for
-  reported_as TEXT,                   -- the name the property is reported under ($lookup, expansion rows) and
-                                      -- asked for by; NULL: its code
-  also_asked_as TEXT,                 -- JSON list of further names a request may ask for it by (still reported
-                                      -- under reported_as or code); NULL: none
+  lookup TEXT NOT NULL DEFAULT 'default',   -- $lookup: 'default' (listed unless properties are named), 'named' (only
+                                            -- when asked for by name or *), 'never'
+  expansion TEXT NOT NULL DEFAULT 'asked',  -- expansion rows: 'asked' (when asked for), 'always' (every row), 'never'
+  lookup_rank INTEGER,                -- place among the properties $lookup lists; NULL: after every ranked row
+  expansion_rank INTEGER,             -- place in an expansion that asks for '*'; NULL: after the ranked rows
   true_value TEXT,                    -- reported as a boolean: true when its value (a link's target code, a
                                       -- literal's value) equals this; NULL: reported with its own value
-  selects_members INTEGER,            -- = / in on it select the members of the lists it links to (in: the union of =)
-  name_any_case INTEGER,              -- a filter may name it in any case
-  value_any_case INTEGER,             -- filter values match its stored values in any case
-  default_value TEXT,                 -- the value of a concept with no row of it (a filter = on it selects those too)
-  match_display INTEGER,              -- a link filter value may be the target's display (case-folded)
-  value_system TEXT,                  -- an identifier property's values are codes of this system
   presentation TEXT,                  -- JSON {value?: code|string|display|coding, parts?: [description|code-display|partCode]}
+  value_system TEXT,                  -- an identifier property's values are codes of this system
+  internal INTEGER NOT NULL DEFAULT 0,      -- 1: storage only; never reported, filtered or declared
+  alias_parameter TEXT,               -- identifier rows only: the output parameter that restates the alias form
+  alias_extension TEXT,               -- identifier rows only: the Coding extension that restates the alias form
+  alias_literals TEXT,                -- identifier rows only: JSON {fhir_code: template} reported through an alias
   fields TEXT,                        -- record shape: JSON [{name, type[, target: true]}] in source
                                       -- column order; type c component (node id, or the source's code when it is
                                       -- not a node here), n node, i int, s string, t time (YYYYMMDD int); `target`
                                       -- marks the column held in record.target_id (the others are record.fields,
                                       -- in order)
   UNIQUE (cs_id, code)
+);
+CREATE TABLE filter (                 -- CodeSystem.filter, complete: a filter that is no row is not understood
+  id INTEGER PRIMARY KEY,             -- order in which CodeSystem.filter lists them
+  code TEXT,                          -- the filter's name (exactly one of code / code_pattern)
+  code_pattern TEXT,                  -- a regular expression (full match) a name may match instead
+  code_any_case INTEGER NOT NULL DEFAULT 0,   -- 1: the name may be written in any case
+  description TEXT,                   -- CodeSystem.filter.description
+  operators TEXT NOT NULL,            -- JSON list of FHIR filter operators
+  reads TEXT NOT NULL,                -- JSON string or list of strings: what the filter reads
+  allowed_values TEXT,                -- JSON list of the only values accepted, or the string "codes"; NULL: any
+  value_prefix TEXT,                  -- every value must start with this; it is removed before matching
+  value_case TEXT NOT NULL DEFAULT 'any',     -- 'any' | 'exact': how a value matches a stored literal value
+  value_as_display INTEGER NOT NULL DEFAULT 0,-- 1: a value may also be a link target's display or a literal's value label
+  where_literal TEXT,                 -- JSON {property code: value} that must also hold
+  then_link TEXT                      -- a link property code: the result is the targets of these links from what was read
 );
 CREATE TABLE property_member (parent_id INTEGER NOT NULL, child_id INTEGER NOT NULL,
   PRIMARY KEY (parent_id, child_id)) WITHOUT ROWID;   -- a property that is the union of others
@@ -185,6 +197,7 @@ CREATE INDEX item_definition ON item(concept_id) WHERE kind = 1 AND preferred = 
 -- SQLite to use this partial index; without it the probe scans every identifier row
 CREATE INDEX identifier_code ON identifier(value) WHERE resolves > 0;
 CREATE INDEX resource_url ON resource(type, url, version);
+CREATE INDEX filter_code ON filter(code);
 
 -- @ix
 -- Rows that need terminology logic to build are written by the importer and listed in
@@ -195,8 +208,10 @@ CREATE INDEX resource_url ON resource(type, url, version);
 -- 4 descendants (value = the anchor concept), 5 property = value, 6 has property (for an inverse_of row: the
 -- targets of the property it reverses), 7 record members
 -- (property_id = the relation). value_kind: 0 none, 1 node (value = node id), 2 literal. Kind 5 sets exist
--- only for properties a filter can name: filterable = 1, and the members of a filterable union; any
--- other property is answered from link / literal.
+-- only for: the properties a filter row reads by code (members of a union it reads included; a `{1}` row:
+-- every link, literal, both, union or identifier row whose code its capture group matches), the literals a
+-- where_literal names, the refinable properties and the properties conceptStatus names; any other
+-- property is answered from link / literal.
 CREATE TABLE ix_set   (kind INTEGER, property_id INTEGER, value_kind INTEGER, value, card INTEGER, data BLOB,
                        PRIMARY KEY (kind, property_id, value, value_kind)) WITHOUT ROWID;
 -- links by target, for the catalog rows with by_target = 1 only.

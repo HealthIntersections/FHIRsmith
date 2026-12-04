@@ -20,6 +20,7 @@ const CATALOG = Object.freeze([
   ['property', 'id'],
   ['property_member', 'parent_id, child_id'],
   ['item_use', 'use_id'],
+  ['filter', 'id'],
   ['value_label', 'property_id, value'],
 ]);
 

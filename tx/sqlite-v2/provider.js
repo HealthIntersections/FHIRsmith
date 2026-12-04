@@ -1,7 +1,7 @@
 'use strict';
 const { TxParameters } = require('../params');
-// Generic CodeSystemProvider over one sqlite-v2 file (LOINC, RxNorm, and the base of SNOMED CT;
-// see snomed.js for the SNOMED layer).
+// Generic CodeSystemProvider over one sqlite-v2 file: every answer from the file's FHIR reading
+// (tx/sqlite-v2/README.md); snomed.js adds the SNOMED CT grammar (expressions, ECL, editions).
 //
 // Membership questions (filters, validate-code, subsumes) are answered by the engine over the
 // stored bitmaps; SQL is used for facts only (rows of a page, designations, properties). Rows are
@@ -17,19 +17,19 @@ const { BaseCSServices } = require('../cs/cs-base');
 const { Language } = require('../../library/i18n/languages');
 const { openStore, KIND } = require('./store');
 const { Engine } = require('./engine/engine');
-const { Compiler, FilterError } = require('./engine/compile');
-const { dialectFor, LOINC } = require('./dialects');
+const { Compiler, FilterError, pidsOf } = require('./engine/compile');
+const { cmpCodeNumber } = require('./text-index');
 const { DesignationUse } = require('../library/designations');
 const { VersionUtilities } = require('../../library/fhir/version-utilities');
 const { SupplementLayers } = require('./layers');
-const { HIER_CHILD } = require('./orders');
 const { RoaringBitmap32 } = require('roaring');
-const { sctTextSearchG, sctTextLanguages, rxTextSearchG, loincTextSearchG, genericTextSearchG, rxSearchable, textSearchMode } = require('./text-index');
+const { searchG, textLanguages, searchCandidates } = require('./text-index');
 const { runAsync: runPausing } = require('./engine/evaluate');
 const { SupplementTextIndex } = require('../library/supplement-text-index');
 const { languageByte, languageCode, languageBytesFor } = require('../sct/languages');
 
 const CHUNK = 500; // rows fetched per statement while iterating a filter set
+const primary = (l) => String(l || '').toLowerCase().split('-')[0];
 const PAGE_ROWS = 2000; // a processSelection page's rows read per statement, with a pause between
 
 /** a concept handle: id (concept_id), code; row/designations filled lazily or by a page batch */
@@ -40,7 +40,7 @@ class V2Concept {
     this.row = row;
     this.desigs = null;
     this.peers = null; // the chunk whose designations are read together (_loadChunk)
-    this.status = undefined; // LOINC STATUS, when read with the row (undefined = not read)
+    this.status = undefined; // the status literal (role status), when read with the row (undefined = not read)
   }
 }
 
@@ -82,8 +82,8 @@ class SqliteV2Provider extends BaseCSServices {
     this.f = factory;
     this.store = factory.store;
     this.engine = factory.engine;
-    this.dialect = factory.dialect;
-    this.searchMode = factory.searchMode;
+    // the file grammar's filter rules (snomed.js), or none
+    this.grammarRules = factory.grammarRules || {};
     this.concepts = new Map(); // id -> V2Concept handle, for this request (the provider is per request)
     this.byCode = new Map(); // normalised code -> V2Concept (or null: not in this file) located by this request
     this.layers = factory.layers.forSupplements(supplements || []);
@@ -102,13 +102,12 @@ class SqliteV2Provider extends BaseCSServices {
   defLang() { return this.f.defLang(); }
   totalCount() { return this.f.totalCount(); }
   /**
-   * expand.js asks this for count=0 of a whole code system: the codes iteratorAll walks (for RxNorm,
-   * the live ones - not the archived), but the inactive ones when excludeInactive, as main's
-   * providers count them (A9)
+   * expand.js asks this for count=0 of a whole code system: the listed codes (not the unlisted
+   * ones: README.md "Concept status"), the inactive ones left out when excludeInactive
    */
   async countAllCodes(excludeInactive) {
     if (!excludeInactive) return this.totalCount();
-    const walked = this.store.domain(this._stats()) || this.store.all();
+    const walked = this.store.listed(this._stats()) || this.store.all();
     return walked.andCardinality(this.store.active());
   }
   hasParents() { return !!this.store.hierarchy; }
@@ -116,73 +115,108 @@ class SqliteV2Provider extends BaseCSServices {
   contentMode() { return this.store.cs.content || 'complete'; }
   versionAlgorithm() { return this.f.versionAlgorithm(); }
   /**
-   * Whether a requested version (criteria) matches the file's: by the file's versionAlgorithm
-   * (FHIRsmith versionMatchesByAlgorithm); a file that states none matches exactly (no guess from
-   * the version string)
+   * Whether a requested version (criteria) matches the file's (meta version.match): exact, or with
+   * prefix any non-empty start of it
    */
   versionMatches(criteria, version = this.version()) {
-    const algorithm = this.versionAlgorithm();
-    if (algorithm == null) return criteria === version;
-    return VersionUtilities.versionMatchesByAlgorithm(criteria, version, algorithm);
+    if (criteria === version) return true;
+    return this.store.versionRule.match === 'prefix' && !!criteria && String(version).startsWith(criteria);
+  }
+  /**
+   * A requested version is less detailed than the file's only where meta version.partial says so:
+   * the file's version starts with it followed by the separator
+   */
+  versionIsMoreDetailed(check, actual) {
+    const sep = this.store.versionRule.partial;
+    return !!sep && !!check && !!actual && !String(check).includes(sep) && String(actual).startsWith(check + sep);
   }
   isCaseSensitive() { return this.store.caseSensitive; }
-  /** the most codes of this system an expansion lists or walks (behaviour.expansionLimit; 0: no limit) */
-  expandLimitation() { return this.store.behaviour.expansionLimit; }
-  /** the properties every expansion row reports (catalog report 'always') */
-  mandatoryExpansionProperties() { return [...this.store.catalog.values()].filter((d) => d.report === 'always').map((d) => d.code); }
+  /** the most codes of this system an expansion lists or walks (meta expansionLimits.maxCodes; 0: no limit) */
+  expandLimitation() { return this.store.expansionLimits.maxCodes || 0; }
+  /** the properties every expansion row reports (property.expansion 'always'), by their reported names */
+  mandatoryExpansionProperties() { return [...this.store.catalog.values()].filter((d) => d.expansion === 'always').map((d) => d.name); }
 
   /**
-   * Whether a lookup (or an expansion's properties) reports a catalog property (report: 'never' not
-   * at all, 'named' only when the request names it or asks for *, not by default; else as the
-   * request's list says; dflt: whether an empty list reports it)
+   * Whether a request's property list reports a catalog row (README.md "Which rows are reported"):
+   * never an internal, record or language row; $lookup: with no list the rows with lookup default,
+   * else the rows named (fhir_code, code or an also_asked_as name, ASCII case-insensitive), and
+   * with * every row with lookup default or named; expansions (forExpansion): the rows named or *
+   * with expansion asked or always, and every always row
    */
-  _reports(code, props, dflt = true) {
-    const d = this.store.catalog.get(code);
-    return d ? this._reportsDef(d, props, dflt) : this._hasProp(props, code, dflt);
+  _reportsDef(d, props, forExpansion = false) {
+    if (d.internal || d.shape === 'record' || d.role === 'language') return false;
+    if (forExpansion) {
+      if (d.expansion === 'never') return false;
+      if (d.expansion === 'always') return true;
+      if (!props || !props.length) return false;
+      return props.some((p) => p === '*' || this._names(d).includes(String(p).toLowerCase()));
+    }
+    if (d.lookup === 'never') return false;
+    if (!props || props.length === 0) return d.lookup === 'default';
+    return props.some((p) => p === '*' || this._names(d).includes(String(p).toLowerCase()));
   }
 
-  /** the name a catalog property is reported under (property.reported_as, else its code) */
-  _reportedName(d) { return d.reportedAs || d.code; }
-
-  /**
-   * Whether a request's property list reports a catalog property: by its report value, asked for
-   * by its reported name or a name in also_asked_as, or by *
-   */
-  _reportsDef(d, props, dflt = true) {
-    if (d.report === 'never') return false;
-    const byDefault = d.report === 'named' ? false : dflt;
-    if (!props || props.length === 0) return byDefault;
-    const names = [this._reportedName(d), ...d.alsoAskedAs].map((n) => n.toLowerCase());
-    return props.some((p) => p === '*' || names.includes(String(p).toLowerCase()));
+  /** the names a row is asked for by, lower case */
+  _names(d) {
+    if (!d._names) d._names = [...new Set([d.name, ...d.alsoAskedAs].map((n) => n.toLowerCase()))];
+    return d._names;
   }
 
   /**
    * a property's value as reported: a boolean where the catalog says (true_value), else the value in
-   * the form and with the parts property.presentation names (none: a code with its description, or
-   * a string)
+   * the form and with the parts property.presentation names; without one, a link's target code and a
+   * literal's value in the form its fhir_type gives (_literalValue)
    */
   _addReported(params, d, value, display) {
     const pr = d.presentation;
-    if (pr && d.trueValue == null) {
-      const form = pr.value || ((d.kind === 'concept' || d.shape === 'link' || d.shape === 'both') ? 'code' : 'string');
-      const v = form === 'display' ? { valueString: display || String(value) } : form === 'string' ? { valueString: String(value) }
-        : form === 'coding' ? { valueCoding: { system: this.system(), code: String(value), ...(display ? { display } : {}) } } : { valueCode: String(value) };
-      const parts = [{ name: 'code', valueCode: this._reportedName(d) }, { name: 'value', ...v }];
-      for (const p of pr.parts || []) {
-        if (p === 'description' && display) parts.push({ name: 'description', valueString: display });
-        else if (p === 'code-display') parts.push({ name: 'code-display', valueString: d.display || d.code });
-        else if (p === 'partCode') parts.push({ name: 'partCode', valueCode: String(value) });
-      }
-      params.push({ name: 'property', part: parts });
+    if (d.trueValue != null) {
+      params.push({ name: 'property', part: [{ name: 'code', valueCode: d.name }, { name: 'value', valueBoolean: String(value) === d.trueValue }] });
       return;
     }
-    if (d.trueValue != null) {
-      params.push({ name: 'property', part: [{ name: 'code', valueCode: this._reportedName(d) }, { name: 'value', valueBoolean: String(value) === d.trueValue }] });
-    } else if (d.kind === 'concept' || d.shape === 'link' || d.shape === 'both') {
-      this._addCodeProperty(params, 'property', this._reportedName(d), value, null, display);
-    } else {
-      this._addStringProperty(params, 'property', this._reportedName(d), String(value));
+    const node = d.kind === 'concept' || d.shape === 'link' || d.shape === 'both';
+    const form = pr && pr.value ? pr.value : null;
+    const v = form === 'display' ? { valueString: display || String(value) } : form === 'string' ? { valueString: String(value) }
+      : form === 'coding' ? { valueCoding: { system: this.system(), code: String(value), ...(display ? { display } : {}) } }
+        : form === 'code' || node ? { valueCode: String(value) } : this._literalValue(d, value);
+    const parts = [{ name: 'code', valueCode: d.name }, { name: 'value', ...v }];
+    for (const p of (pr && pr.parts) || []) {
+      if (p === 'description' && display) parts.push({ name: 'description', valueString: display });
+      else if (p === 'code-display') parts.push({ name: 'code-display', valueString: this._propertyDisplay(d) });
+      else if (p === 'partCode') parts.push({ name: 'partCode', valueCode: String(value) });
     }
+    params.push({ name: 'property', part: parts });
+  }
+
+  /**
+   * A literal value in the form of its property's fhir_type: code, string, integer, decimal,
+   * boolean, dateTime (an 8-digit date written YYYY-MM-DD)
+   */
+  _literalValue(d, value) {
+    switch (d.type) {
+      case 'code': return { valueCode: String(value) };
+      case 'integer': return { valueInteger: Math.round(Number(value)) };
+      case 'decimal': return { valueDecimal: Number(value) };
+      case 'boolean': return { valueBoolean: value === 1 || value === true || value === '1' || value === 'true' };
+      case 'dateTime': {
+        const t = String(value);
+        return { valueDateTime: /^\d{8}$/.test(t) ? t.substring(0, 4) + '-' + t.substring(4, 6) + '-' + t.substring(6, 8) : t };
+      }
+      default: return { valueString: String(value) };
+    }
+  }
+
+  /**
+   * What a property is called (the code-display part): property.display, else the display of the
+   * concept of the file whose code is the property's code (a SNOMED CT attribute), else its code
+   */
+  _propertyDisplay(d) {
+    if (d.display) return d.display;
+    if (d._conceptDisplay === undefined) {
+      const id = d.conceptId != null ? d.conceptId : this.store.idOf(d.code);
+      const row = id != null ? this.store.conceptRows([id]).get(id) : null;
+      d._conceptDisplay = row && row.display ? row.display : null;
+    }
+    return d._conceptDisplay || d.code;
   }
   sourcePackage() { return null; }
 
@@ -275,13 +309,21 @@ class SqliteV2Provider extends BaseCSServices {
         for (const c of concepts) if (c.status === undefined && c.row) c.status = vals.has(c.id) ? vals.get(c.id) : null;
       }
     }
+    if (!withDesignations) {
+      // the language of each display (the display designation's), for a page read without its designations
+      const nl = concepts.filter((c) => c.displayLang === undefined && c.row && !c.desigs).map((c) => c.id);
+      if (nl.length) {
+        const langs = this.store.displayItemLanguages(nl, st);
+        for (const c of concepts) if (c.displayLang === undefined && c.row && !c.desigs) c.displayLang = langs.get(c.id) ?? null;
+      }
+    }
     if (withDesignations) {
       const nd = concepts.filter((c) => !c.desigs).map((c) => c.id);
       if (nd.length) {
-        // the items of a use reported as a property (item_use.reported_as) are not designations: not read here
-        const skip = this._relatedUse();
-        const d = this.store.designationRows(nd, st, skip != null ? { skipUse: skip } : {});
-        for (const c of concepts) if (!c.desigs) { c.desigs = d.get(c.id) || []; if (skip != null) c.desigsNoRelated = true; }
+        // the items of a use whose items are a property's values (item_use.as_property) are not designations
+        const skip = this.store.propertyUseIds;
+        const d = this.store.designationRows(nd, st, skip.length ? { skipUses: skip } : {});
+        for (const c of concepts) if (!c.desigs) c.desigs = d.get(c.id) || [];
       }
     }
   }
@@ -323,23 +365,6 @@ class SqliteV2Provider extends BaseCSServices {
     return () => oc.checkAndYield('sqlite-v2');
   }
 
-  /** the use_id of the item use reported as a property (item_use.reported_as), which designation reads leave out, or null */
-  _relatedUse() {
-    return this.store.reportedUse ? this.store.reportedUse.id : null;
-  }
-
-  /**
-   * The active items of the use reported as a property (item_use.reported_as), as values of that
-   * property (with their language), when the request lists it (by default, by name or *)
-   */
-  _reportedUseProperty(c, props, params) {
-    const r = this.store.reportedUse;
-    if (!r || !this._hasProp(props, r.name, true)) return;
-    this._needDesigs(c);
-    const rows = c.desigsNoRelated ? (this.store.designationRows([c.id], this._stats(), { onlyUse: r.id }).get(c.id) || []) : c.desigs;
-    for (const d of rows) if (d.active && d.use && d.use.reportedAs) this._addStringProperty(params, 'property', r.name, d.term, d.language);
-  }
-
   async _ensure(context) {
     if (context == null) return null;
     if (context instanceof V2Concept) {
@@ -379,13 +404,28 @@ class SqliteV2Provider extends BaseCSServices {
         this.byCode.set(n, c);
       }
     }
-    // behaviour.locateMessage: the reason for a code the system does not have
-    if (!c) return { context: null, message: this.store.behaviour.locateMessage ? this.store.behaviour.locateMessage.split('{code}').join(String(code)) : undefined };
+    // compatibility.unknownCodeMessage: the reason for a code the system does not have
+    if (!c) return { context: null, message: this._message(this.store.compat.unknownCodeMessage, code) };
     if (!c.row) this._loadRows([c], false);
     return { context: c, message: null };
   }
 
   normaliseCode(code) { return String(code); }
+
+  /**
+   * expansionLimits.wholeSystem refuse (README.md "expansionLimits"): 500, exception, the text of
+   * compatibility.wholeSystemRefusalMessage ({system} filled in) or the plain one
+   */
+  _wholeSystemRefusal() {
+    const msg = (this.store.compat.wholeSystemRefusalMessage || 'The code system {system} cannot be expanded as a whole').split('{system}').join(this.system());
+    return new Issue('error', 'exception', null, null, msg, 'invalid-data', 500);
+  }
+
+  /** the text of a compatibility message with {code} filled in, or undefined */
+  _message(template, code) {
+    return template ? template.split('{code}').join(String(code)) : undefined;
+  }
+
 
   /**
    * A code that is no concept code but an identifier the file accepts as a code (identifier
@@ -413,7 +453,7 @@ class SqliteV2Provider extends BaseCSServices {
     const got = handle.concepts && handle.concepts.get(id);
     const c = this._concept(id, got ? got.row : null);
     if (got && got !== c) {
-      if (!c.desigs && got.desigs) { c.desigs = got.desigs; c.desigsNoRelated = got.desigsNoRelated; }
+      if (!c.desigs && got.desigs) c.desigs = got.desigs;
       if (!c.desigs && got.displayOnly) c.displayOnly = true;
       if (c.status === undefined) c.status = got.status;
     }
@@ -472,60 +512,80 @@ class SqliteV2Provider extends BaseCSServices {
     if (!c) return null;
     const s = this._displayFromSupplements(c.code);
     if (s) return s;
+    // the display in a requested language (README.md "Display in a requested language"): where a use
+    // of the file has language_display_rank and a requested language is not the stored display's
+    const uses = this.store.languageDisplayUses;
     const displayLangs = this.displayLanguages();
-    if (this.dialect.name === 'loinc' && displayLangs && !displayLangs.isEnglishOrNothing()) {
+    const langs = ((displayLangs && displayLangs.languages) || []).filter((l) => l && l.code !== '*');
+    if (uses.length && langs.length) {
       this._needDesigs(c);
-      const types = ['LONG_COMMON_NAME', 'SHORTNAME', 'DisplayName'];
-      const cands = [{ language: 'en-US', term: c.row.display }]
-        .concat(c.desigs.filter((d) => d.use && types.includes(d.use.code)).sort((a, b) => types.indexOf(a.use.code) - types.indexOf(b.use.code)));
-      const langs = displayLangs.languages || [];
-      for (const exact of [true, false]) {
-        for (const l of langs) for (const d of cands) if (l.matches(d.language, exact)) return d.term;
+      const own = primary(this._displayLanguageOf(c));
+      if (langs.some((l) => primary(l.language || l.code) !== own)) {
+        const rank = new Map(uses.map((u, i) => [u.id, i]));
+        const cands = [{ language: this._displayLanguageOf(c), term: c.row.display }]
+          .concat(this._ordered(c.desigs).filter((d) => d.use && rank.has(d.use.id)).sort((a, b) => rank.get(a.use.id) - rank.get(b.use.id)));
+        for (const exact of [true, false]) {
+          for (const l of langs) for (const d of cands) if (d.language && l.matches(d.language, exact)) return d.term;
+        }
       }
     }
     return (c.row && c.row.display) || '';
   }
 
   async definition(context) {
-    // behaviour.lookupDefinition: whether text definitions are reported
-    if (!this.store.behaviour.lookupDefinition) return null;
+    // compatibility.lookupOmitsTextDefinitions: no definition
+    if (this.store.compat.lookupOmitsTextDefinitions) return null;
     const c = await this._ensure(context);
     return c && c.row ? c.row.definition || null : null;
   }
 
-  async isAbstract() { return false; }
+  /** notSelectable (README.md "Concept status"): the concept's `abstract` */
+  async isAbstract(context) {
+    const set = this.store.statusSet('notSelectable', this._stats());
+    if (!set) return false;
+    const c = await this._ensure(context);
+    return !!c && set.has(c.id);
+  }
 
   async isInactive(context) {
     const c = await this._ensure(context);
     return c ? !c.row.active : false;
   }
 
-  /** deprecated: its status (the role 'status' literal) is one behaviour.deprecatedStatus lists */
+  /** deprecated (README.md "Concept status"): the reading, of an active concept */
   async isDeprecated(context) {
-    const list = this.store.behaviour.deprecatedStatus;
-    if (!list.length || !this.store.statusProp) return false;
-    const s = await this.getStatus(context);
-    return s != null && list.includes(s);
+    const set = this.store.statusSet('deprecated', this._stats());
+    if (!set) return false;
+    const c = await this._ensure(context);
+    return !!c && set.has(c.id);
   }
 
+  /**
+   * The status text (README.md "Concept status"): the concept's status literal (role status) when it
+   * has one and it is not `active`; else `inactive` for an inactive concept; else none
+   */
   async getStatus(context) {
     const c = await this._ensure(context);
     if (!c) return null;
-    // the concept's status literal, where the catalog has one (role 'status')
     const p = this.store.statusProp;
     if (p) {
-      if (c.status !== undefined) return c.status;
-      const v = this.store.literalValues([c.id], p.id, this._stats()).get(c.id);
-      return v === undefined ? null : v;
+      let v = c.status;
+      if (v === undefined) {
+        v = this.store.literalValues([c.id], p.id, this._stats()).get(c.id);
+        c.status = v === undefined ? null : v;
+        v = c.status;
+      }
+      if (v != null && String(v).toLowerCase() !== 'active') return String(v);
     }
-    return c.row.active ? 'active' : 'inactive';
+    return c.row.active ? null : 'inactive';
   }
 
   async parent() { return null; }
 
-  /** a designation whose use's text is accepted as a display (item_use.role 'name') */
+  /** a designation whose text is accepted as a display: its use's role (item_use.role display, fsn or synonym) */
   isDisplay(d) {
-    return this.store.useRoleOf(d.use) === 'name';
+    const role = this.store.useRoleOf(d && d.use);
+    return role === 'display' || role === 'fsn' || role === 'synonym';
   }
 
   async designations(context, displays, significantOnly) {
@@ -535,6 +595,16 @@ class SqliteV2Provider extends BaseCSServices {
     return this._trace.spanAsync('designations', 'rows', this.system(), () => this._designations(context, displays, significantOnly));
   }
 
+  /** items in the designation order: item rank (NULL last), then item id */
+  _ordered(desigs) {
+    return [...desigs].sort((x, y) => ((x.rank ?? Infinity) - (y.rank ?? Infinity)) || (x.id - y.id));
+  }
+
+  /**
+   * The designation list (README.md "Designations"): the items in rank, then id order, each with its
+   * use (compatibility.designationUse) or preferredForLanguage for a preferred item, inactive ones
+   * marked; the display designation first (compatibility.displayDesignation once / always)
+   */
   async _designations(context, displays) {
     const c = await this._ensure(context);
     if (!c) return;
@@ -544,52 +614,57 @@ class SqliteV2Provider extends BaseCSServices {
       return;
     }
     this._needDesigs(c);
-    // the file's facts (README.md "Behaviour settings"): whether the display is listed as the first
-    // designation (displayDesignation), how inactive items are listed (inactiveDesignations), whether
-    // a designation with no use equal to the display is the display (plainDesignationIsDisplay);
-    // designations in item rank, then item order
-    const b = this.store.behaviour;
+    const mode = this.store.compat.displayDesignation;
     const display = (c.row.display || '').trim();
-    if (b.displayDesignation !== 'none') displays.addDesignation(true, 'active', this._displayLanguage(), null, display);
-    let skipped = b.displayDesignation !== 'first';
-    const rows = [...c.desigs].sort((x, y) => ((x.rank ?? Infinity) - (y.rank ?? Infinity)) || (x.id - y.id));
-    for (const d of rows) {
-      if (d.use && d.use.reportedAs) continue;
-      if (!d.active && b.inactiveDesignations === 'omit') continue;
+    const seen = new Set();
+    if (mode !== 'none') {
+      displays.addDesignation(true, 'active', this._displayLanguageOf(c), null, display);
+      seen.add(display);
+    }
+    for (const d of this._ordered(c.desigs)) {
       const term = d.term.trim();
-      if (!skipped && term === display) { skipped = true; continue; }
-      if (b.plainDesignationIsDisplay && !d.use && term === display) continue;
-      const status = d.active || b.inactiveDesignations === 'plain' ? 'active' : 'inactive';
-      displays.addDesignation(false, status, d.language, this._useOf(d), term);
+      if (mode === 'once') {
+        if (seen.has(term)) continue;
+        seen.add(term);
+      }
+      displays.addDesignation(false, d.active ? 'active' : 'inactive', d.language, this._useOf(d), term);
     }
     this._listSupplementDesignations(c.code, displays);
   }
 
   /**
-   * A designation's use as it is reported (map: the stored use -> the reported one): none where
-   * the file says so (behaviour.designationUses 'drop'); for a preferred item with no use,
-   * preferredForLanguage where the file says so (behaviour.preferredForLanguage)
+   * A designation's use as it is reported (map: the stored use -> the reported one): the item's use
+   * (compatibility.designationUse source); for a preferred item without one (or whose use is not
+   * reported), preferredForLanguage; else none
    */
   _useOf(d, map = (u) => ({ system: u.system, code: u.code, display: u.display })) {
-    const b = this.store.behaviour;
-    if (b.designationUses === 'drop') return null;
-    if (d.use) return map(d.use);
-    return b.preferredForLanguage && d.preferred ? { ...DesignationUse.DISPLAY } : null;
+    if (d.use && this.store.compat.designationUse === 'source') return map(d.use);
+    return d.preferred ? { ...DesignationUse.DISPLAY } : null;
   }
 
-  /** the language of the stored display (behaviour.displayLanguage, else code_system.default_language, else en) */
-  _displayLanguage() {
-    return this.store.behaviour.displayLanguage || this.store.defaultLanguage || this.defLang();
+  /**
+   * The language of the display designation (README.md "The display designation"): the language of
+   * the first item (designation order) whose text is the display and that has a language, else
+   * code_system.default_language, else en
+   */
+  _displayLanguageOf(c) {
+    const display = c.row ? c.row.display : null;
+    if (c.desigs && display != null) {
+      for (const d of this._ordered(c.desigs)) if (d.language && d.term === display) return d.language;
+    } else if (display != null) {
+      // a page read for its displays only: the item that gives the display's language (read with the page's rows)
+      if (c.displayLang === undefined) c.displayLang = this.store.displayItemLanguages([c.id], this._stats()).get(c.id) ?? null;
+      if (c.displayLang) return c.displayLang;
+    }
+    return this.store.defaultLanguage || this.defLang();
   }
 
   /** the display as the one designation, plus supplement designations */
   _displayOnly(c, displays) {
     const d = ((c.row && c.row.display) || '').trim();
-    if (d) displays.addDesignation(true, 'active', this._displayLanguage(), null, d);
+    if (d) displays.addDesignation(true, 'active', this._displayLanguageOf(c), null, d);
     this._listSupplementDesignations(c.code, displays);
   }
-
-
 
   // ---- iteration --------------------------------------------------------------------------
 
@@ -608,21 +683,30 @@ class SqliteV2Provider extends BaseCSServices {
     return { ids, pos: 0, total: context == null ? this.totalCount() : ids.length };
   }
 
+  /**
+   * The usual path's whole-system walk (expand.js includeCodeAndDescendants from each root): a
+   * hierarchy given as explicit closure pairs (LOINC) has no tree to walk, so every concept; a file
+   * without a hierarchy, its listed concepts in the expansion order; otherwise the concepts without
+   * a parent, the active ones with compatibility.wholeSystemIncludeActiveOnly
+   */
   _roots() {
-    if (this.dialect.name === 'loinc') return this.store.all().toArray();
-    // a system with a domain (behaviour.domain): its concepts, in the stored order (cs-rxnorm.js
-    // iterator(null): ORDER BY RXCUI)
-    const dom = this.store.domain(this._stats());
-    if (dom) return this.engine._order ? this.engine._ordered(dom) : dom.toArray();
-    // concepts without an active parent: the active ones where the file says so (behaviour.wholeActiveOnly)
-    const hid = this.store.hierarchy ? this.store.hierarchy.id : -1;
-    const hasParent = this.store.getSet(KIND.hasProp, hid, 0);
-    const base = this.store.behaviour.wholeActiveOnly ? this.store.active() : this.store.all();
-    return RoaringBitmap32.andNot(base, hasParent).toArray();
+    const S = this.store;
+    if (S.expansionLimits.wholeSystem === 'refuse') throw this._wholeSystemRefusal();
+    if (S.hierarchy && S.closure != null) return S.all().toArray();
+    if (!S.hierarchy) {
+      const b = S.listed(this._stats()) || S.all();
+      return this.engine._order ? this.engine._ordered(b) : b.toArray();
+    }
+    const hasParent = S.getSet(KIND.hasProp, S.hierarchy.id, 0);
+    const base = S.compat.wholeSystemIncludeActiveOnly ? S.active() : S.all();
+    let roots = RoaringBitmap32.andNot(base, hasParent);
+    const listed = S.listed(this._stats());
+    if (listed) roots = RoaringBitmap32.and(roots, listed);
+    return roots.toArray();
   }
 
   async iteratorAll() {
-    const ids = (this.store.domain(this._stats()) || this.store.all()).toArray();
+    const ids = (this.store.listed(this._stats()) || this.store.all()).toArray();
     return { ids, pos: 0, total: ids.length };
   }
 
@@ -703,182 +787,229 @@ class SqliteV2Provider extends BaseCSServices {
   // ---- $lookup --------------------------------------------------------------------------------
 
   async extendLookup(context, props, params) {
-    const from = params.length;
     if (!this._trace) await this._extendLookup(context, props, params);
     else await this._trace.spanAsync('lookup properties', 'rows', this.system(), () => this._extendLookup(context, props, params));
-    sortLookupProperties(params, from, this.store.behaviour.lookupOrder);
   }
 
+  /**
+   * $lookup's properties (README.md "Properties"): the upstream-copy steps of compatibility first
+   * (the copyright, typed designations), then every reported value in the one order of the
+   * comparator (_propertyValues)
+   */
   async _extendLookup(context, props, params) {
     const c = await this._ensure(context);
     if (!c) return;
-    if (this.dialect.name === 'loinc') this._loincLookup(c, props, params);
-    else if (this.dialect.name === 'rxnorm') this._rxnormLookup(c, props, params);
-    else this._genericLookup(c, props, params);
-    // behaviour.lookupCopyright: the code system's copyright notice as a property
+    // compatibility.lookupListsCopyright: the code system's copyright notice as a property
     if (this.store.copyright != null) this._addStringProperty(params, 'property', 'copyright', this.store.copyright);
-  }
-
-  _targetDisplays(ids) {
-    return this.store.conceptRows(ids, this._stats());
-  }
-
-  _loincLookup(c, props, params) {
-    // order as main emits it since #385 (cs-loinc.js extendLookup's fixed groups): relationships
-    // (CLASS, the axes, the rest), the other properties, STATUS, RELATEDNAMES2, then the mappings
-    const S = this.store;
-    const st = this._stats();
-    const AXES = ['CLASS', 'COMPONENT', 'PROPERTY', 'TIME_ASPCT', 'SYSTEM', 'SCALE_TYP', 'METHOD_TYP'];
-    // (an answer list's answers-for links come after its answers: upstream's rows are in import order,
-    // AnswerList.csv before LoincAnswerListLink.csv)
-    const pos = (code) => { const i = AXES.indexOf(code); return i >= 0 ? i : code === 'parent' || code === 'child' ? 100 : code === 'answers-for' ? 60 : 50; };
-    const links = S.linksFrom([c.id], null, true, st);
-    // the catalog's inverse names (child, AnswerList): the concepts whose reversed property points here
-    for (const inv of S.inverses()) {
-      for (const p of inv.reverses) {
-        for (const id of S.getSet(KIND.prop, p.id, c.id, st).toArray()) links.push({ t: id, name: inv.code });
-      }
-    }
-    const rows = this._targetDisplays(links.map((l) => l.t));
-    const named = links.map((l) => ({ ...l, code: l.name || (S.propsById.get(l.p) || {}).code })).filter((l) => l.code && rows.get(l.t));
-    const seq = new Map((S.sequenceOf(c.id) || []).map((id, i) => [id, i]));
-    // answers-for: LoincAnswerListLink.csv's order, by term code as text
-    // the other relationships (document and radiology axes, ...): the part links file's order, by part code as text
-    const textOrder = (a, b) => (rows.get(a.t).code < rows.get(b.t).code ? -1 : rows.get(a.t).code > rows.get(b.t).code ? 1 : 0);
-    const byCode = (a, b) => ((a.code === 'answers-for' && b.code === 'answers-for') || (pos(a.code) === 50 && pos(b.code) === 50 && !seq.has(a.t) && !seq.has(b.t)) ? textOrder(a, b) : 0);
-    // parent and child: the built-in importer's Relationships rows' order (hierarchy-file order, a
-    // part's second parent among its children), when the file has it (orders.js)
-    const hier = S.hierarchyOrderOf(c.id);
-    let hierRank = null;
-    if (hier && hier.length) {
-      hierRank = new Map();
-      for (let i = 0; i < hier.length; i++) hierRank.set(hier[i], i);
-    }
-    const hierOf = (l) => {
-      if (!hierRank || pos(l.code) !== 100) return 0;
-      const r = hierRank.get(((l.code === 'child' ? HIER_CHILD : 0) | l.t) >>> 0);
-      return r === undefined ? hier.length : r;
-    };
-    named.sort((a, b) => (pos(a.code) - pos(b.code)) || (hierOf(a) - hierOf(b)) || ((seq.get(a.t) ?? 0) - (seq.get(b.t) ?? 0)) || byCode(a, b));
-    for (const l of named) {
-      if (!this._reports(l.code, props, true)) continue;
-      const t = rows.get(l.t);
-      if (l.code === 'CLASS') {
-        const pr = this._addStringProperty(params, 'property', 'CLASS', t.display || t.code);
-        pr.part.push({ name: 'partCode', valueCode: t.code });
-      } else {
-        // the target's display as the description, as main gives it (cs-loinc.js: Codes.Description)
-        this._addCodeProperty(params, 'property', l.code, t.code, null, t.display || null);
-      }
-    }
-    const lits = S.literalsOf([c.id], true, st).map((r) => ({ ...r, code: (S.propsById.get(r.p) || {}).code, role: (S.propsById.get(r.p) || {}).role })).filter((r) => r.code);
-    for (const r of lits) {
-      if (r.role === 'status' || !this._reports(r.code, props, true)) continue;
-      if (r.code === 'CLASSTYPE') {
-        const map = S.valueLabels(S.props.get('CLASSTYPE')) || {};
-        const pr = this._addStringProperty(params, 'property', 'CLASSTYPE', String(r.v));
-        if (map[r.v]) pr.part.push({ name: 'description', valueString: map[r.v] });
-      } else {
-        this._addStringProperty(params, 'property', r.code, String(r.v));
-      }
-    }
-    // the status literal (role 'status') after the other properties
-    for (const r of lits) if (r.role === 'status' && this._reports(r.code, props, true)) this._addStringProperty(params, 'property', r.code, String(r.v));
-    this._needDesigs(c);
-    this._reportedUseProperty(c, props, params);
-    this._mapProperties(c, props, params);
-  }
-
-  /** a concept's mappings of the file's implicit maps (behaviour.implicitMaps), as properties named by each map's key */
-  _mapProperties(c, props, params) {
-    const maps = implicitMaps(this.store);
-    if (!maps.length) return;
-    for (const m of this.store.externalMaps(c.id)) {
-      const im = maps.find((x) => x.system === m.system);
-      const key = im ? im.key : null;
-      if (!key || !this._hasProp(props, key, true)) continue;
-      // main's key order: system, version, code, display
-      const coding = { system: m.system };
-      if (m.version) coding.version = m.version;
-      coding.code = m.code;
-      if (m.display) coding.display = m.display;
-      params.push({ name: 'property', part: [{ name: 'code', valueCode: key }, { name: 'value', valueCoding: coding },
-        { name: 'subproperty', part: [{ name: 'code', valueCode: 'equivalence' }, { name: 'value', valueCode: m.equivalence }] }] });
-    }
+    // compatibility.typedDesignationsInLookup: each item with a use again, as a designation with its use's code
+    if (this.store.compat.typedDesignationsInLookup) this._typedDesignations(c, props, params);
+    for (const v of this._propertyValues(c, props, false)) v.emit(params);
+    this._appendNotSelectable(c, props, params);
   }
 
   /**
-   * RxNorm properties as cs-rxnorm.js gives them: TTY, STY and SAB (by default), each sorted by
-   * value; then, only when properties are named (property=* or by name, never by default), the
-   * RxNorm relationships by RELA (REL where there is none), then the related RXCUI as text,
-   * each name and RXCUI once, with no description. SUPPRESS is not reported (the built-in
-   * provider has no such property).
+   * notSelectable where the file reads it (conceptStatus) without a reading-shape row to place it:
+   * after the properties, when the concept is notSelectable or * or notSelectable is asked for
    */
-  _rxnormLookup(c, props, params) {
+  _appendNotSelectable(c, props, params) {
     const S = this.store;
-    const st = this._stats();
-    // which properties are reported is catalog data (property.report: SUPPRESS and the `@` storage
-    // codes 'never', the relationships 'named')
-    const hidden = (code) => (S.catalog.get(code) || {}).report === 'never';
-    const lits = new Map();
-    for (const r of S.literalsOf([c.id], true, st)) {
-      const p = S.propsById.get(r.p);
-      if (p && !hidden(p.code)) (lits.get(p.code) || lits.set(p.code, new Set()).get(p.code)).add(String(r.v));
-    }
-    const asText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-    // cs-rxnorm.js's order: TTY, STY, SAB, then any other
-    const ORDER = ['TTY', 'STY', 'SAB'];
-    const pos = (n) => { const i = ORDER.indexOf(n); return i < 0 ? ORDER.length : i; };
-    for (const name of [...lits.keys()].sort((a, b) => pos(a) - pos(b) || asText(a, b))) {
-      if (!this._reports(name, props, true)) continue;
-      for (const v of [...lits.get(name)].sort(asText)) this._addCodeProperty(params, 'property', name, v);
-    }
-    const links = S.linksFrom([c.id], null, true, st).filter((l) => { const p = S.propsById.get(l.p); return p && !hidden(p.code); });
-    const rows = this._targetDisplays(links.map((l) => l.t));
-    // cs-rxnorm.js: ORDER BY RELA, REL, RXCUI1 - a REL-only name (upper case: RB, RN, ...) has a null RELA, which sorts first
-    const relOnly = (n) => /^[A-Z]+$/.test(n);
-    const named = [];
-    const seen = new Set();
-    for (const l of links) {
-      const name = S.propsById.get(l.p).code;
-      const t = rows.get(l.t);
-      if (!t || seen.has(name + '|' + t.code) || !this._reports(name, props, true)) continue;
-      seen.add(name + '|' + t.code);
-      named.push({ name, code: t.code });
-    }
-    named.sort((a, b) => (relOnly(b.name) - relOnly(a.name)) || asText(relOnly(a.name) ? '' : a.name, relOnly(b.name) ? '' : b.name)
-      || asText(a.name, b.name) || asText(a.code, b.code));
-    for (const n of named) this._addCodeProperty(params, 'property', n.name, n.code);
+    const set = S.statusSet('notSelectable', this._stats());
+    if (!set || [...S.catalog.values()].some((d) => d.shape === 'reading' && d.code === 'notSelectable')) return;
+    const asked = (props || []).some((p) => p === '*' || String(p).toLowerCase() === 'notselectable');
+    if (set.has(c.id) || asked) params.push({ name: 'property', part: [{ name: 'code', valueCode: 'notSelectable' }, { name: 'value', valueBoolean: set.has(c.id) }] });
   }
 
   /**
-   * The properties this system reports ({code, uri, type}), for expansion.property: the file's
-   * property definitions plus the ones the lookup builds (parent, child, ...). FHIR's standard
-   * concept-property URIs where they exist.
-   *
-   * None for SNOMED CT, LOINC and RxNorm, as main (cs-snomed.js, cs-loinc.js and cs-rxnorm.js
-   * declare none), so expansion.property carries their codes without a uri. The HL7 tester sorts
-   * expansion.property by uri (absent first), then code, so a uri here would put the definitions
-   * in a different order from the expected responses, which have none.
+   * Every value a $lookup (or an expansion row: forExpansion) reports for a concept, in the order
+   * of README.md "$lookup order": property.lookup_rank (compatibility.lookupRankWhenConceptHas may
+   * change it), then links before literals before the rest, then meta order.links / order.literals
+   * (identifiers by name then value, mappings by system then code, item-use values by item rank
+   * then id), then the reported name and the value as binary text.
+   * @returns {Array<{d, rank, kind, key: Array, name, text, emit: function(params)}>}
+   */
+  _propertyValues(c, props, forExpansion) {
+    const S = this.store;
+    const st = this._stats();
+    const rows = [...S.catalog.values()].filter((d) => this._reportsDef(d, props, forExpansion));
+    if (!rows.length) return [];
+    const out = [];
+    const rankOf = this._ranks(c, rows);
+    const add = (d, kind, key, text, emit) => out.push({ d, rank: rankOf(d), kind, key, name: d.name, text: String(text), emit });
+    // links (link, both, union rows) and inverse links, with their targets' rows
+    const linkRows = rows.filter((d) => ['link', 'both', 'union'].includes(d.shape) && !d.reverses);
+    const byPid = new Map();
+    for (const d of linkRows) for (const pid of pidsOf(d)) { if (!byPid.has(pid)) byPid.set(pid, []); byPid.get(pid).push(d); }
+    const links = byPid.size ? S.linksFrom([c.id], new Set(byPid.keys()), true, st).map((l) => ({ ...l, other: l.t })) : [];
+    const inverseRows = rows.filter((d) => d.reverses);
+    const inverse = [];
+    for (const d of inverseRows) for (const l of S.linksToOf(c.id, d.reverses.map((r) => r.id), st)) inverse.push({ d, l: { ...l, other: l.s } });
+    const targets = S.conceptRows([...new Set([...links.map((l) => l.other), ...inverse.map((x) => x.l.other)])], st);
+    const seen = new Set();
+    const addLink = (d, l) => {
+      const t = targets.get(l.other);
+      if (!t) return;
+      // a property lists a target once
+      const k = d.id + '|' + t.code;
+      if (seen.has(k)) return;
+      seen.add(k);
+      add(d, 0, this._linkKey(d, l, t.code), t.code, (params) => this._addReported(params, d, t.code, t.display));
+    };
+    for (const l of links) for (const d of byPid.get(l.p) || []) addLink(d, l);
+    for (const { d, l } of inverse) addLink(d, l);
+    // literals (literal and both rows)
+    const litRows = new Map(rows.filter((d) => d.shape === 'literal' || d.shape === 'both').map((d) => [d.id, d]));
+    if (litRows.size) {
+      for (const r of S.literalsOf([c.id], true, st)) {
+        const d = litRows.get(r.p);
+        if (!d) continue;
+        const labels = S.valueLabels(d);
+        const label = labels ? labels[r.v] : undefined;
+        add(d, 1, this._literalKey(d, r), r.v, (params) => this._addReported(params, d, r.v, label));
+      }
+    }
+    // identifiers of the concept (identifier rows)
+    const idRows = rows.filter((d) => d.shape === 'identifier');
+    if (idRows.length) {
+      for (const r of S.identifiersOf(c.id, idRows)) {
+        const d = S.propsById.get(r.p);
+        add(d, 2, [d.name, r.v], r.v, (params) => params.push({ name: 'property', part: [{ name: 'code', valueCode: d.name },
+          { name: 'value', ...(d.valueSystem ? { valueCoding: { system: d.valueSystem, code: r.v } } : { valueCode: r.v }) }] }));
+      }
+    }
+    // mappings (mapping rows: README.md "The three shapes without rows of their own")
+    const mapRows = rows.filter((d) => d.shape === 'mapping');
+    if (mapRows.length) {
+      for (const m of S.mappingsOf(c.id, mapRows.map((d) => d.id))) {
+        const d = S.propsById.get(m.property_id);
+        const coding = { system: m.system };
+        if (m.version) coding.version = m.version;
+        coding.code = m.code;
+        if (m.display) coding.display = m.display;
+        add(d, 2, [m.system, m.code], m.code, (params) => params.push({ name: 'property', part: [{ name: 'code', valueCode: d.name }, { name: 'value', valueCoding: coding },
+          { name: 'subproperty', part: [{ name: 'code', valueCode: 'equivalence' }, { name: 'value', valueCode: m.equivalence }] }] }));
+      }
+    }
+    // item-use values: the active items of the use that names the row
+    for (const d of rows.filter((x) => x.shape === 'item-use')) {
+      const items = S.designationRows([c.id], st, { onlyUse: d.use.id }).get(c.id) || [];
+      for (const it of items) {
+        if (!it.active) continue;
+        add(d, 2, [it.rank ?? Infinity, it.id], it.term, (params) => this._addStringProperty(params, 'property', d.name, it.term, it.language));
+      }
+    }
+    // readings (README.md "Concept status"): true when the concept has the meaning, no value otherwise
+    for (const d of rows.filter((x) => x.shape === 'reading')) {
+      const has = d.code === 'inactive' ? !c.row.active : !!(S.statusSet(d.code, st) || { has: () => false }).has(c.id);
+      if (has) add(d, 2, [], 'true', (params) => params.push({ name: 'property', part: [{ name: 'code', valueCode: d.name }, { name: 'value', valueBoolean: true }] }));
+    }
+    const cmpKey = (a, b) => {
+      for (let i = 0; i < Math.max(a.length, b.length); i++) {
+        const x = a[i], y = b[i];
+        if (x === y) continue;
+        if (typeof x === 'number' && typeof y === 'number') return x - y;
+        if (x === undefined) return -1;
+        if (y === undefined) return 1;
+        const r = typeof x === 'object' ? x.cmp(y) : cmpText(String(x), String(y));
+        if (r) return r;
+      }
+      return 0;
+    };
+    out.sort((a, b) => (a.rank - b.rank) || (a.kind - b.kind) || cmpKey(a.key, b.key) || cmpText(a.name, b.name) || cmpText(a.text, b.text));
+    return out;
+  }
+
+  /** property row -> its lookup rank for this concept (unranked rows after every ranked one) */
+  _ranks(c, rows) {
+    const over = new Map();
+    for (const e of this.store.compat.lookupRankWhenConceptHas) {
+      const when = this.store.catalog.get(e.when);
+      if (when && this.store.literalsOf([c.id], true).some((r) => r.p === when.id)) over.set(e.property, e.rank);
+    }
+    void rows;
+    return (d) => (over.has(d.code) ? over.get(d.code) : d.lookupRank != null ? d.lookupRank : Infinity);
+  }
+
+  /** a link's sort key by meta order.links, ending with property id, group, target code, target id */
+  _linkKey(d, l, code) {
+    const key = [];
+    for (const w of this.store.orderWords('links')) {
+      switch (w) {
+        case 'property-id': key.push(d.id); break;
+        case 'property': key.push(d.name); break;
+        case 'group': key.push(l.g || 0); break;
+        case 'stored': key.push(l.q ?? 0); break;
+        case 'code': key.push(code); break;
+        case 'code-number': key.push({ v: code, cmp(o) { return cmpCodeNumber(this.v, o.v); } }); break;
+        default: break;
+      }
+    }
+    key.push(d.id, l.g || 0, code, l.other);
+    return key;
+  }
+
+  /** a literal's sort key by meta order.literals, ending with property id, group, value */
+  _literalKey(d, r) {
+    const val = typeof r.v === 'number' ? r.v : String(r.v);
+    const key = [];
+    for (const w of this.store.orderWords('literals')) {
+      switch (w) {
+        case 'property-id': key.push(d.id); break;
+        case 'property': key.push(d.name); break;
+        case 'group': key.push(r.g || 0); break;
+        case 'value': key.push(val); break;
+        default: break;
+      }
+    }
+    key.push(d.id, r.g || 0, val);
+    return key;
+  }
+
+  /**
+   * compatibility.typedDesignationsInLookup: when $lookup lists designations, each item that has a
+   * use once more as a designation with parts code (the use's code), value, language (else en), in
+   * item id order
+   */
+  _typedDesignations(c, props, params) {
+    if (!this._hasProp(props, 'designation', true)) return;
+    const items = this.store.designationRows([c.id], this._stats()).get(c.id) || [];
+    for (const d of items) {
+      if (!d.use) continue;
+      params.push({ name: 'designation', part: [{ name: 'code', valueCode: d.use.code }, { name: 'value', valueString: d.term },
+        { name: 'language', valueCode: d.language || 'en' }] });
+    }
+  }
+
+  /**
+   * The properties this system reports ({code, uri, type}), for expansion.property: each row that
+   * has a uri and can be reported (none where compatibility.expansionDeclaresProperties is false)
    */
   propertyDefinitions() { return this.f.propDefs; }
 
   /**
-   * Properties of a concept for an expansion (ValueSet contains.property): the same values
-   * $lookup reports, read only when the request asks for properties: expand.js passes the names
-   * (none = nothing is read).
+   * Properties of a concept for an expansion (ValueSet contains.property): the values $lookup
+   * reports, for the rows the request names (in its order) or * (expansion_rank first), and every
+   * row with expansion 'always'; read only when the request asks for properties (expand.js passes
+   * the names; none = nothing is read).
    */
   async properties(context, names) {
-    // the names expand.js asks for (#335: the requested ones and the mandatory ones; none means
-    // none), else those processSelection noted
     const wanted = names !== undefined
       ? ((names || []).filter((p) => p !== 'definition').length ? names.filter((p) => p !== 'definition') : null)
       : this._propertiesWanted;
-    if (!wanted) return [];
+    const always = [...this.store.catalog.values()].some((d) => d.expansion === 'always');
+    if (!wanted && !always) return [];
     const c = await this._ensure(context);
     if (!c) return [];
+    let vals = this._propertyValues(c, wanted || [], true);
+    const star = (wanted || []).includes('*');
+    const pos = (v) => {
+      if (star) return v.d.expansionRank != null ? v.d.expansionRank : Infinity;
+      const names = this._names(v.d);
+      const i = (wanted || []).findIndex((n) => names.includes(String(n).toLowerCase()));
+      return i < 0 ? Infinity : i;
+    };
+    vals = vals.map((v, i) => ({ v, i, p: pos(v) })).sort((a, b) => (a.p - b.p) || (a.i - b.i)).map((x) => x.v);
     const params = [];
-    await this._extendLookup(c, wanted, params);
+    for (const v of vals) v.emit(params);
     const out = [];
     for (const p of params) {
       const code = p.part.find((x) => x.name === 'code');
@@ -890,11 +1021,27 @@ class SqliteV2Provider extends BaseCSServices {
     return out;
   }
 
-  async getTranslations(map, coding, target) {
+  /**
+   * $translate over an implicit map: a map of meta implicitMaps.maps (the mapping rows of its
+   * system, both ways), or an association (implicitMaps.associations: the active record rows of the
+   * relation, subject -> target, forward only)
+   */
+  async getTranslations(map, coding, target, reverse) {
+    const S = this.store;
+    const targetSystem = target ? target.split('|')[0] : null;
+    const assoc = map && map.jsonObj && map.jsonObj.association;
+    if (assoc) {
+      if (reverse || (targetSystem && targetSystem !== this.system())) return [];
+      const rel = S.relations.get(S.idOf(assoc.relation));
+      const src = S.idOf(this.normaliseCode(coding.code));
+      if (!rel || src == null) return [];
+      const ids = S.recordTargets(rel.id, src);
+      const rows = S.conceptRows(ids);
+      return ids.filter((id) => rows.get(id)).map((id) => ({ map: map.vurl, code: rows.get(id).code, system: this.system(), version: this.version(),
+        display: rows.get(id).display, relationship: assoc.relationship }));
+    }
     const lm = map && map.jsonObj && map.jsonObj.loincMap;
     if (!lm) return [];
-    const targetSystem = target ? target.split('|')[0] : null;
-    const S = this.store;
     const out = [];
     if (coding.system === this.system() && (!targetSystem || targetSystem === lm.system)) {
       const id = S.idOf(coding.code);
@@ -911,49 +1058,6 @@ class SqliteV2Provider extends BaseCSServices {
       }
     }
     return out;
-  }
-
-  _genericLookup(c, props, params) {
-    const S = this.store;
-    const links = S.linksFrom([c.id], null, true, this._stats());
-    const rows = this._targetDisplays(links.map((l) => l.t));
-    sortLinks(links, S.linkOrder, (id) => (rows.get(id) || {}).code);
-    for (const l of links) {
-      const p = S.propsById.get(l.p);
-      const t = rows.get(l.t);
-      if (!p || !t || !this._reportsDef(p, props, true)) continue;
-      // (a hierarchy without a reported name is reported as FHIR's parent)
-      if (p.isHierarchy && !p.reportedAs) this._addCodeProperty(params, 'property', 'parent', t.code, null, t.display);
-      else this._addReported(params, p, t.code, t.display);
-    }
-    for (const r of S.literalsOf([c.id], true, this._stats())) {
-      const p = S.propsById.get(r.p);
-      if (p && this._reportsDef(p, props, true)) this._addReported(params, p, r.v);
-    }
-    this._reportedUseProperty(c, props, params);
-    this._mapProperties(c, props, params);
-    this._designationCodes(c, props, params);
-  }
-
-  /**
-   * behaviour.lookupDesignationCode (a property of items): $lookup lists each designation that has
-   * a literal of that property again, as a designation whose code is the literal's value (with its
-   * text and language), when the request lists designations (by default, or 'designation' named)
-   */
-  _designationCodes(c, props, params) {
-    const S = this.store;
-    const code = S.behaviour.lookupDesignationCode;
-    const p = code != null ? S.catalog.get(code) : null;
-    if (!p || !this._hasProp(props, 'designation', true)) return;
-    const st = this._stats();
-    const items = S.designationRows([c.id], st).get(c.id) || [];
-    const value = new Map();
-    for (const r of S.literalsOf(items.map((d) => d.id), true, st)) if (r.p === p.id && !value.has(r.c)) value.set(r.c, String(r.v));
-    for (const d of items) {
-      if (!value.has(d.id)) continue;
-      params.push({ name: 'designation', part: [{ name: 'code', valueCode: value.get(d.id) }, { name: 'value', valueString: d.term },
-        { name: 'language', valueCode: d.language || this.defLang() }] });
-    }
   }
 
   // ---- filters --------------------------------------------------------------------------------
@@ -976,46 +1080,48 @@ class SqliteV2Provider extends BaseCSServices {
   _compiler(stats) {
     const provider = this;
     let lang;
-    // lang: the language of a display regex (dialects.js), chosen when one asks for it, so that
-    // another filter or ECL does not list the file's languages (sctTextLanguages)
-    const term = { store: this.store, dialect: this.dialect, layers: this.layers,
+    // lang: the language of a filter that reads designations (README.md "What a row reads": the
+    // text-search language), chosen when one asks for it, so that another filter or ECL does not
+    // list the file's languages
+    const term = { store: this.store, grammar: this.grammarRules, layers: this.layers,
       get lang() { return lang === undefined ? (lang = provider._regexLanguage()) : lang; } };
     return new Compiler(term, { stats: stats || this._stats() });
   }
 
-  /**
-   * The one language a SNOMED CT display regex searches: the first language the request names
-   * (displayLanguage, else Accept-Language: getPrepContext, processSelection) that the file has
-   * descriptions in; else the file's default language.
-   */
+  /** the language a filter that reads designations searches: the text-search language (_searchLanguage) */
   _regexLanguage() {
-    const primary = (c) => String(c || '').toLowerCase().split('-')[0];
-    if (this.searchMode === 'designation') {
-      const requested = (this._requestedLangs && this._requestedLangs.languages) || [];
-      return this._sctFilterLanguage(requested.map((l) => l && l.language));
-    }
-    const named = (this._requestLangs && this._requestLangs.languages) || (this.opContext.langs && this.opContext.langs.languages) || [];
-    const have = new Set((this.f.languages() || []).map(primary));
-    for (const l of named) {
-      const p = primary(l && (l.code || l.language));
-      if (p && p !== '*' && have.has(p)) return p;
-    }
-    return primary(this.store.defaultLanguage) || 'en';
+    return this._searchLanguage(null).language.toLowerCase().split('-')[0];
   }
 
   /**
-   * The one language a SNOMED CT text or display regex filter searches, as cs-snomed.js
-   * #filterLanguage chooses it: the first language named (each as tx/sct/languages.js
-   * languageBytesFor has it: Norwegian under either "no" or "nb"/"nn") that the edition has active
-   * descriptions in; else the edition's default language (code_system default_language, which the
-   * importers set as main's importer and server read the cache's default-language slot), if it
-   * has active descriptions in it, or has none at all; else the edition's language with the lowest
-   * language byte.
+   * The language a text filter searches (README.md "Text search language"): with
+   * search.supplementsChooseLanguage (the default), CodeSystemProvider.searchLanguage over what the
+   * request asked for (the file's and the supplements' languages); without, the first language the
+   * filter context names that the file has names in (_fileSearchLanguage)
+   * @returns {Language}
+   */
+  _searchLanguage(prep) {
+    const sp = this.store.search || {};
+    if (sp.supplementsChooseLanguage === false) {
+      const languages = prep ? prep.languages : this._requestedLangs;
+      const named = ((languages && languages.languages) || []).filter((l) => l && l.language);
+      const code = this._fileSearchLanguage(named.map((l) => l.language));
+      // the request's own Language when it is the one chosen (its region and the rest kept)
+      return named.find((l) => l.language.toLowerCase() === code) || new Language(code);
+    }
+    return this.searchLanguage((prep && prep.languages) || this._requestLangs || this.opContext.langs || null);
+  }
+
+  /**
+   * The first language named (each as tx/sct/languages.js languageBytesFor has it: Norwegian under
+   * either "no" or "nb"/"nn") that the file has names in; else the file's default language
+   * (code_system default_language), if it has names in it, or has none at all; else the file's
+   * language with the lowest language byte.
    * @param {string[]} named language codes or tags, in the request's order
    * @returns {string} a primary language subtag
    */
-  _sctFilterLanguage(named) {
-    const present = sctTextLanguages(this.store);
+  _fileSearchLanguage(named) {
+    const present = textLanguages(this.store);
     for (const l of named || []) {
       for (const b of languageBytesFor(l)) {
         const code = languageCode(b);
@@ -1048,13 +1154,12 @@ class SqliteV2Provider extends BaseCSServices {
 
   /**
    * cs-api getPrepContext(iterate, languages) (#331): languages is what the request asked for
-   * (displayLanguage, else Accept-Language). Kept for the request's later filters too: a SNOMED
-   * CT display regex searches one of them (_regexLanguage).
+   * (displayLanguage, else Accept-Language). Kept for the request's later filters too: a filter
+   * that reads designations searches one of them (_regexLanguage).
    */
   async getPrepContext(iterate, languages = null) {
     if (languages) this._requestLangs = languages;
-    // what the request named, or null: a SNOMED CT filter's language (cs-snomed.js reads the filter
-    // context's languages only)
+    // what the request named, or null (the filter context's languages: _searchLanguage)
     this._requestedLangs = languages || null;
     return new V2Prep(iterate, languages);
   }
@@ -1072,11 +1177,11 @@ class SqliteV2Provider extends BaseCSServices {
     return null;
   }
 
-  /** errors as the upstream provider reports them; dialects may wrap them (SNOMED ECL) */
+  /** errors as the upstream provider reports them; a grammar may wrap them (SNOMED ECL) */
   filterError(e) {
     if (e.unsupported) return new Error(`The filter is not supported: ${e.message}`);
     if (e.notUnderstood) {
-      // a filter the code system has no rule for: a 4xx, as main's providers since #383
+      // a filter no filter row understands: a 4xx, as main's providers since #383
       return new Issue('error', 'not-supported', null, 'FILTER_NOT_UNDERSTOOD',
         this.opContext.i18n.translate('FILTER_NOT_UNDERSTOOD', this.opContext.langs, e.notUnderstood), 'vs-invalid', 422);
     }
@@ -1084,40 +1189,35 @@ class SqliteV2Provider extends BaseCSServices {
   }
 
   /**
-   * A text filter searches one language, as main does since #335 (CodeSystemProvider.searchLanguage):
-   * the first language the request names (displayLanguage, else Accept-Language) that the file or
-   * a supplement in use has text in, else the file's own language. The file's names in that
-   * language take part (Store.searchText, text-index.js), and, as each built-in provider adds
-   * them, the codes a supplement in use gives a matching name in that language that the file's
-   * own search does not find (_supplementSearchCodes; SNOMED CT: active ones; RxNorm: none). A
+   * A text filter (README.md "Text search"): refused, TEXT_SEARCH_NOT_SUPPORTED, for a file without
+   * meta search; otherwise one language (_searchLanguage), the file's names in it (Store.searchText,
+   * text-index.js), and the codes a supplement in use gives a matching name in that language that
+   * the file's own search does not find (_supplementSearchCodes), among the search's candidates. A
    * supplement that adds codes is noted on the filter context (prep.usedSupplements), for
    * used-supplement.
    */
-  async searchFilter(prep, filter) {
+  async searchFilter(prep, filter, sort) {
+    if (!this.store.search) return super.searchFilter(prep, filter, sort);
     const text = typeof filter === 'string' ? filter : (filter && filter.filter) || '';
-    const node = { t: 'search', text, mode: this.searchMode };
-    const requested = (prep && prep.languages) || this._requestLangs || this.opContext.langs || null;
-    // SNOMED CT: the filter context's languages only, as cs-snomed.js (none: the edition's default)
-    const searchLang = this.searchMode === 'designation' ? this._sctSearchLanguage(prep ? prep.languages : this._requestedLangs) : this.searchLanguage(requested);
+    const node = { t: 'search', text };
+    const searchLang = this._searchLanguage(prep);
     node.lang = (searchLang.language || this.defLang() || 'en').toLowerCase();
-    node.defLang = this.defLang();
     let n = node;
-    if (this.searchMode !== 'rxnorm' && this.supplements && this.supplements.length && filter && typeof filter.passes === 'function') {
+    if (this.supplements && this.supplements.length && filter && typeof filter.passes === 'function') {
       const sources = new Map();
       const codes = await this._supplementSearchCodes(filter, searchLang, sources);
-      const base = codes.size ? ((await this._pausing(this.store.searchTextG(text, this._stats(), node.mode, node.lang, node.defLang))) || new RoaringBitmap32()) : null;
+      const base = codes.size ? ((await this._pausing(this.store.searchTextG(text, this._stats(), node.lang))) || new RoaringBitmap32()) : null;
       const ids = [];
-      const active = this.searchMode === 'designation' ? this.store.active(this._stats()) : null;
+      const cands = searchCandidates(this.store, this._stats());
       const idsOf = this.store.resolveCodes([...codes].map((c) => this.normaliseCode(c)), this._stats());
       for (const code of codes) {
         const id = idsOf.get(this.normaliseCode(code));
-        if (id == null || base.has(id) || (active && !active.has(id)) || ids.includes(id)) continue;
+        if (id == null || base.has(id) || (cands && !cands.has(id)) || ids.includes(id)) continue;
         ids.push(id);
         CodeSystemProvider.noteSupplementUsed(prep, sources.get(code));
       }
       if (ids.length) {
-        // codes only a supplement's text matches: after the file's matches, in the supplement's
-        // order (SNOMED CT, LOINC), or rated 10 among them (other code systems: cs-cs.js)
+        // codes only a supplement's text matches: after the file's matches, in the supplement's order
         prep.searchExtras = ids;
         n = { t: 'or', items: [{ t: 'ids', ids: base.toArray() }, { t: 'ids', ids }] };
       }
@@ -1126,17 +1226,6 @@ class SqliteV2Provider extends BaseCSServices {
     prep.searchText = text;
     prep.searchLang = node.lang;
     return null;
-  }
-
-  /**
-   * The language a SNOMED CT text filter searches, as cs-snomed.js chooses it (#filterLanguage):
-   * _sctFilterLanguage, for the languages the request names.
-   */
-  _sctSearchLanguage(languages) {
-    const named = ((languages && languages.languages) || []).filter((l) => l && l.language);
-    const code = this._sctFilterLanguage(named.map((l) => l.language));
-    // the request's own Language when it is the one chosen (its region and the rest kept)
-    return named.find((l) => l.language.toLowerCase() === code) || new Language(code);
   }
 
   /** a text-index.js search step, pausing at its pause points (the request's checkAndYield) */
@@ -1148,25 +1237,11 @@ class SqliteV2Provider extends BaseCSServices {
     return Promise.resolve(r.value);
   }
 
-  /** the order the built-in provider lists text-search results in (text-index.js) */
+  /** the order of text-search results (text-index.js search), then a supplement's codes */
   async _searchOrder(bm, text, extras = null, lang = null) {
-    const keep = (ids) => { const out = []; for (const id of ids) if (bm.has(id)) out.push(id); return out; };
-    const mode = this.searchMode;
-    if (mode === 'rxnorm') return keep((await this._pausing(rxTextSearchG(this.store, text, rxSearchable(this.store, this._stats()), this._stats()))).ids);
-    if (mode !== 'designation' && mode !== 'display') {
-      // cs-cs.js: a supplement's codes are rated 10, among the others
-      const extra = extras && extras.length ? new Set(this.store.conceptRows(extras, this._stats()).values().map((r) => r.code)) : null;
-      return keep((await this._pausing(genericTextSearchG(this.store, text, lang || 'en', this.defLang(), this._stats(), extra))).ids);
-    }
-    const ordinal = this.store.ordinal || ((id) => id);
-    const found = (await this._pausing(mode === 'designation'
-      ? sctTextSearchG(this.store, text, lang || 'en', ordinal, this._stats())
-      : loincTextSearchG(this.store, text, lang || 'en', ordinal, this._stats()))).ids;
-    const out = keep(found);
-    if (extras && extras.length) {
-      // the supplements' codes, after the file's own matches (cs-snomed.js, cs-loinc.js)
-      for (const id of extras) if (bm.has(id)) out.push(id);
-    }
+    const out = [];
+    for (const id of (await this._pausing(searchG(this.store, text, lang || 'en', this._stats()))).ids) if (bm.has(id)) out.push(id);
+    if (extras && extras.length) for (const id of extras) if (bm.has(id)) out.push(id);
     return out;
   }
 
@@ -1177,8 +1252,8 @@ class SqliteV2Provider extends BaseCSServices {
 
   async _executeFilters(prep) {
     if (!prep.nodes.length) return [];
-    // within the code system's domain, as processSelection's includes are (compile.js domain:
-    // RxNorm never selects a concept found only in RXNATOMARCHIVE)
+    // within the listed concepts, as processSelection's includes are (compile.js domain: an
+    // unlisted concept is never selected by a filter)
     const node = this._compiler().domain(prep.nodes.length === 1 ? prep.nodes[0] : { t: 'and', items: prep.nodes });
     if (prep.forIterate) {
       if (prep.searchText != null) {
@@ -1240,13 +1315,12 @@ class SqliteV2Provider extends BaseCSServices {
 
   async _filterLocate(prep, set, code) {
     const r = await this.locate(code);
-    const fill = (t) => t.split('{code}').join(code);
-    const b = this.store.behaviour;
-    // behaviour.filterLocateMessage: the reason for a code a value-set filter check cannot locate
-    if (!r.context) return b.filterLocateMessage ? fill(b.filterLocateMessage) : r.message;
+    const compat = this.store.compat;
+    // compatibility.filterUnknownCodeMessage: the reason for a code a value-set filter check cannot locate
+    if (!r.context) return compat.filterUnknownCodeMessage ? this._message(compat.filterUnknownCodeMessage, code) : r.message;
     if (this._member(set, r.context.id)) return r.context;
-    // behaviour.filterCheckMessage: the reason for a found code the clause does not select
-    return b.filterCheckMessage ? fill(b.filterCheckMessage) : null;
+    // compatibility.filterRejectMessage: the reason for a located code the clause does not select
+    return compat.filterRejectMessage ? this._message(compat.filterRejectMessage, code) : null;
   }
 
   async filterCheck(prep, set, concept) {
@@ -1264,9 +1338,9 @@ class SqliteV2Provider extends BaseCSServices {
 
   // ---- processSelection (whole single-system composes) ----------------------------------------
 
-  // not for a system with an expansion limit (behaviour.expansionLimit): expand.js's usual path
+  // not for a system with an expansion limit (expansionLimits.maxCodes): expand.js's usual path
   // counts the codes against it
-  handlesSelecting() { return !(this.store.behaviour.expansionLimit > 0); }
+  handlesSelecting() { return !(this.expandLimitation() > 0); }
 
   /**
    * cs-api processSelection (expand.js processCodes): the page of the whole compose, with the
@@ -1318,6 +1392,12 @@ class SqliteV2Provider extends BaseCSServices {
     } catch (e) {
       if (trace) trace.span('fallback: ' + e.message, 'set', this.system(), () => null);
       if (e.unsupported) return null;
+      // expansionLimits.wholeSystem refuse: the whole system is not listed (count=0 of the one
+      // include is counted: the usual path asks countAllCodes)
+      if (e.wholeSystemRefused) {
+        if (count === 0 && includes.length === 1 && !excludes.length) return null;
+        throw this._wholeSystemRefusal();
+      }
       if (e.filterError) return null; // expand.js reports it through filter()
       throw e;
     }
@@ -1359,7 +1439,7 @@ class SqliteV2Provider extends BaseCSServices {
     // active ones when the compose or activeOnly leaves the inactive ones out (A9). Not with
     // excludeNotForUI, which expand.js doesn't count this way either (no provider counts abstract codes)
     // (RxNorm: its whole system is the RXNCONSO concepts, a set, not the walk)
-    const whole = result.wholeSystem || (this.store.behaviour.domain != null && includes.length === 1 && !excludes.length
+    const whole = result.wholeSystem || (this.store.readingValues('unlisted').length > 0 && includes.length === 1 && !excludes.length
       && ['filter', 'concept', 'valueSet'].every((k) => !(includes[0][k] || []).length));
     const total = count === 0 && whole && !(params && params.excludeNotForUI)
       ? await this.countAllCodes(excludeInactive || !!(params && params.activeOnly)) : result.total;
@@ -1410,90 +1490,65 @@ class SqliteV2Provider extends BaseCSServices {
 }
 
 
-/**
- * The property parameters $lookup added (params from `from` on) in the order behaviour.lookupOrder
- * gives (README.md "Behaviour settings"): by rank, ranks[name], else `concept` for a code-valued
- * property where given, else `other`; ties in the order listed, or with byCode by name, then value
- * code. Other parameters (designations) keep their places. Absent: no reordering.
- */
-function sortLookupProperties(params, from, order) {
-  if (!order) return;
-  const slots = [];
-  for (let i = from; i < params.length; i++) if (params[i].name === 'property') slots.push(i);
-  if (slots.length < 2) return;
-  const part = (p, n) => (p.part || []).find((x) => x.name === n) || {};
-  const nameOf = (p) => String(part(p, 'code').valueCode ?? '');
-  const valueOf = (p) => { const v = part(p, 'value'); const k = Object.keys(v).find((x) => x.startsWith('value')); return k ? String(typeof v[k] === 'object' ? JSON.stringify(v[k]) : v[k]) : ''; };
-  const rank = (p) => {
-    const n = nameOf(p);
-    if (Object.prototype.hasOwnProperty.call(order.ranks || {}, n)) return order.ranks[n];
-    if (order.concept != null && part(p, 'value').valueCode !== undefined) return order.concept;
-    return order.other;
-  };
-  const txt = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-  const items = slots.map((i, k) => ({ p: params[i], k, r: rank(params[i]) }));
-  items.sort((a, b) => (a.r - b.r) || (order.byCode ? txt(nameOf(a.p), nameOf(b.p)) || txt(valueOf(a.p), valueOf(b.p)) : 0) || a.k - b.k);
-  slots.forEach((i, k) => { params[i] = items[k].p; });
+/** binary text order (SQLite BINARY for BMP text; code points beyond) */
+function cmpText(x, y) {
+  if (x === y) return 0;
+  if (!/[\uD800-\uDFFF]/.test(x) && !/[\uD800-\uDFFF]/.test(y)) return x < y ? -1 : 1;
+  return Buffer.compare(Buffer.from(x, 'utf8'), Buffer.from(y, 'utf8'));
 }
 
 /**
- * A concept's links in the order meta linkOrder names (README.md "Order"): 'property' (by property,
- * group, target code), 'seq' (link.seq, then property, group, target code), 'property-seq' (by
- * property, link.seq, target code), 'target-int' (target code as a number, link.seq, property,
- * target code). A link with no seq counts as 0; codes compare as binary text.
+ * The property definitions a file declares in expansions (data built at load): each reportable row
+ * with a uri; none where compatibility.expansionDeclaresProperties is false
  */
-function sortLinks(links, kind, codeOf) {
-  const txt = (a, b) => { const x = String(codeOf(a.t) ?? ''), y = String(codeOf(b.t) ?? ''); return x < y ? -1 : x > y ? 1 : 0; };
-  const seq = (a, b) => (a.q ?? 0) - (b.q ?? 0);
-  const prop = (a, b) => a.p - b.p || a.g - b.g;
-  const int = (a, b) => { const x = Number.parseInt(codeOf(a.t), 10), y = Number.parseInt(codeOf(b.t), 10); return (Number.isNaN(x) ? 0 : x) - (Number.isNaN(y) ? 0 : y); };
-  const cmp = {
-    property: (a, b) => prop(a, b) || txt(a, b),
-    seq: (a, b) => seq(a, b) || prop(a, b) || txt(a, b),
-    'property-seq': (a, b) => a.p - b.p || seq(a, b) || txt(a, b),
-    'target-int': (a, b) => int(a, b) || seq(a, b) || a.p - b.p || txt(a, b),
-  }[kind];
-  return links.sort(cmp);
-}
-
-/** the property definitions a file reports (data built at load; none where behaviour.declaresProperties is false) */
 function propertyDefinitionsFor(store) {
-  if (!store.behaviour.declaresProperties) return null;
-  const std = { parent: 'http://hl7.org/fhir/concept-properties#parent', child: 'http://hl7.org/fhir/concept-properties#child',
-    inactive: 'http://hl7.org/fhir/concept-properties#inactive', status: 'http://hl7.org/fhir/concept-properties#status' };
+  if (!store.compat.expansionDeclaresProperties) return null;
   const defs = [];
   const seen = new Set();
-  const add = (code, uri, type) => { if (!seen.has(code)) { seen.add(code); defs.push({ code, uri: uri || std[code] || undefined, type }); } };
-  for (const p of store.props.values()) if (!p.code.includes('@') && p.report !== 'never') add(p.isHierarchy ? 'parent' : p.code, p.uri, p.type);
-  for (const c of ['parent', 'child', 'inactive']) add(c, null, 'code');
+  for (const d of store.catalog.values()) {
+    if (d.internal || d.shape === 'record' || d.role === 'language' || !d.uri || seen.has(d.name)) continue;
+    if (d.lookup === 'never' && d.expansion === 'never') continue;
+    seen.add(d.name);
+    defs.push({ code: d.name, uri: d.uri, type: d.shape === 'link' || d.shape === 'union' ? 'code' : d.type });
+  }
   return defs;
 }
 
-
 /**
- * The file's implicit ConceptMaps (behaviour.implicitMaps): [{system, key, url}], each map
- * `{base}{key}` translating to the target system; $lookup lists a concept's mappings to it as a
- * property named key
+ * The file's implicit ConceptMaps over mapping rows (meta implicitMaps base and maps): [{system,
+ * key, url}], each map `{base}{key}` translating to the target system
  */
 function implicitMaps(store) {
-  const im = store.behaviour.implicitMaps;
-  return im ? im.maps.map(([system, key]) => ({ system, key, url: im.base + key })) : [];
+  const im = store.implicitMapsSpec;
+  return im.maps ? im.maps.map(([system, key]) => ({ system, key, url: im.base + key })) : [];
 }
 
-/** R4 equivalence from the LOINC side -> R5 relationship from the translated code's side */
-function mapRelationship(equivalence, fromLoinc) {
+/** R4 equivalence from the file's side -> R5 relationship from the translated code's side */
+function mapRelationship(equivalence, fromFile) {
   switch (equivalence) {
     case 'equivalent': case 'equal': return 'equivalent';
-    case 'narrower': return fromLoinc ? 'source-is-broader-than-target' : 'source-is-narrower-than-target';
-    case 'wider': return fromLoinc ? 'source-is-narrower-than-target' : 'source-is-broader-than-target';
+    case 'narrower': return fromFile ? 'source-is-broader-than-target' : 'source-is-narrower-than-target';
+    case 'wider': return fromFile ? 'source-is-narrower-than-target' : 'source-is-broader-than-target';
     default: return 'related-to';
   }
 }
 
+/** substitute {v} (and the other names) in every string of a JSON value */
+function substitute(x, vars) {
+  if (typeof x === 'string') return x.replace(/\{(v|display|version)\}/g, (m, k) => (vars[k] != null ? vars[k] : m));
+  if (Array.isArray(x)) return x.map((y) => substitute(y, vars));
+  if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, substitute(y, vars)]));
+  return x;
+}
+
 // ---- factory -------------------------------------------------------------------------------
 
+/**
+ * The grammars this reader implements (meta grammar): name -> the factory class that serves files
+ * with it (index.js registers snomed.js). A file without a grammar has plain codes.
+ */
 class SqliteV2Factory extends CodeSystemFactoryProvider {
-  /** the code grammar this factory implements (meta behaviour.grammar; null: plain codes) */
+  /** the code grammar this factory implements (meta grammar; null: plain codes) */
   static grammar = null;
 
   constructor(i18n, file, opts = {}) {
@@ -1505,41 +1560,42 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
   async load() {
     this.store = openStore(this.file, this.opts);
     // a file whose codes have a grammar this factory does not implement (index.js GRAMMARS)
-    if (this.store.behaviour.grammar !== this.constructor.grammar) {
-      const g = this.store.behaviour.grammar;
+    if (this.store.grammar !== this.constructor.grammar) {
+      const g = this.store.grammar;
       this.store.close();
-      throw new Error(`${this.file}: ${g == null ? 'its codes are plain codes, not' : `its codes are in the grammar ${g}, not`} ${this.constructor.grammar == null ? 'plain codes' : 'the grammar ' + this.constructor.grammar} (behaviour.grammar), which this provider serves`);
+      throw new Error(`${this.file}: ${g == null ? 'its codes are plain codes, not' : `its codes are in the grammar ${g}, not`} ${this.constructor.grammar == null ? 'plain codes' : 'the grammar ' + this.constructor.grammar} (meta grammar), which this provider serves`);
     }
-    this.dialect = dialectFor(this.store.system);
-    // the text search the file names (behaviour.textSearch; text-index.js TEXT_SEARCHES), or the
-    // generic one (null)
-    this.searchMode = textSearchMode(this.store.behaviour.textSearch, this.file);
-    // the implicit value sets' URL grammar (behaviour.implicitValueSets): loinc here, snomed in the
-    // SNOMED CT provider; another name refuses the file
-    const ivs = this.store.behaviour.implicitValueSets;
-    if (ivs != null && !(ivs === 'loinc' || (ivs === 'snomed' && this.constructor.grammar === 'snomed'))) {
+    // the grammar's filter rules (snomed.js), or none
+    this.grammarRules = this.constructor.grammarRules || {};
+    // implicit value set templates: the grammar form only where the grammar answers it
+    for (const t of this.store.implicitValueSets) {
+      if (t.grammar !== undefined && !(this.constructor.implicitValueSetGrammars || []).includes(t.grammar)) {
+        this.store.close();
+        throw new Error(`${this.file}: meta implicitValueSets names the grammar form ${t.grammar}, which this server does not implement`);
+      }
+    }
+    // meta order.expansion: concept ids, the stored order (ix_order), or the code
+    const words = this.store.orderWords('expansion');
+    if (words.length !== 1) {
       this.store.close();
-      throw new Error(`${this.file}: its implicit value sets are ${ivs} (behaviour.implicitValueSets), which this server does not implement`);
+      throw new Error(`${this.file}: meta order.expansion ${JSON.stringify(words)}: this server orders expansions by one word`);
     }
-    // behaviour.expansionOrder: concept ids, or the stored order (ix_order)
-    const kind = this.store.behaviour.expansionOrder;
-    const order = kind !== 'ids' ? this._systemOrder(kind) : null;
+    const order = words[0] === 'stored' ? this._systemOrder()
+      : words[0] === 'code' ? require('./orders').codeOrder(this.store) : null;
+    if (order) order.selfFirst = !!this.store.compat.isAListsFocusFirst;
     this.engine = new Engine(this.store, order ? { ...this.opts, order } : this.opts);
-    // SNOMED CT text search ranks ties by the built-in concept order (text-index.js)
-    if (order) this.store.ordinal = (id) => order.rank[id];
+    // text-search ties by the stored order read the same arrays
+    if (order && words[0] === 'stored') this.store.ordinal = (id) => order.rank[id];
     this.layers = new SupplementLayers(this.store);
     this.propDefs = propertyDefinitionsFor(this.store);
     // data, not cache: read once when the file loads
     this._langs = this.store.languages();
   }
 
-  /**
-   * The built-in answer order of LOINC, SNOMED CT and RxNorm (orders.js): arrays stored in the
-   * file (ix_order), read lazily, array by array.
-   */
-  _systemOrder(kind) {
+  /** the stored answer order (orders.js): arrays stored in the file (ix_order), read lazily, array by array */
+  _systemOrder() {
     const t0 = Date.now();
-    const order = this.store.systemOrder(kind);
+    const order = this.store.systemOrder();
     this.orderBuildMs = Date.now() - t0;
     return order;
   }
@@ -1558,13 +1614,12 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
     }
     return this._res;
   }
-  // behaviour.lookupName: code_system.name or code_system.title (a title of the
-  // requested language from meta titles first; no title: the name; no name: the system)
+  // compatibility.lookupNameIsTitle: code_system.name or the title (a title of the requested
+  // language from meta titles first; no title: the name; no name: the system)
   _csName() { return this.store.cs.name || this.store.system; }
   _csTitle(langs = null) {
     const titles = this.store.meta.has('titles') ? JSON.parse(this.store.meta.get('titles')) : null;
     if (titles && langs) {
-      const primary = (l) => String(l || '').toLowerCase().split('-')[0];
       for (const l of (langs.languages || [])) {
         const want = primary(l && (l.code || l.language));
         const k = Object.keys(titles).find((t) => primary(t) === want);
@@ -1575,25 +1630,17 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
   }
   // (CodeSystemProvider.description: no answer reads it) code_system.description, else the title
   description() { return this.store.cs.description || this._csTitle(); }
-  lookupName(langs = null) { return this.store.behaviour.lookupName === 'title' ? this._csTitle(langs) : this._csName(); }
+  lookupName(langs = null) { return this.store.compat.lookupNameIsTitle ? this._csTitle(langs) : this._csName(); }
   defLang() { return 'en'; }
-  /**
-   * RxNorm: the concepts in RXNCONSO, as cs-rxnorm.js counts them (its totalCodeCount), not those
-   * found only in RXNATOMARCHIVE, which the file also holds (archived) but no answer selects
-   */
+  /** the listed concepts (README.md "Concept status": not the unlisted ones) */
   totalCount() {
-    const dom = this.store.domain();
-    return dom ? dom.size : this.store.conceptCount;
+    const l = this.store.listed();
+    return l ? l.size : this.store.conceptCount;
   }
-  /**
-   * behaviour.versionAlgorithm, else what the stored CodeSystem resource declares
-   * (versionAlgorithmString / versionAlgorithmCoding), else null (versions match exactly)
-   */
+  /** what the stored CodeSystem resource declares (versionAlgorithmString / versionAlgorithmCoding), else null */
   versionAlgorithm() {
-    if (this.store.behaviour.versionAlgorithm != null) return this.store.behaviour.versionAlgorithm;
     if (this._resourceAlgorithm === undefined) {
-      let r = null;
-      try { r = this.store.cs.resource ? JSON.parse(this.store.cs.resource) : null; } catch (e) { r = null; }
+      const r = this._resource();
       this._resourceAlgorithm = r ? VersionUtilities.versionAlgorithmOf(r) : null;
     }
     return this._resourceAlgorithm;
@@ -1609,19 +1656,20 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
   }
   /**
    * The partial version a request may name for this file (library.js registers the factory under
-   * it too): with versionAlgorithm url, the version before '/version/' (an edition URI without its
-   * date); any other algorithm: none (exact versions only)
+   * it too): with meta version.partial, the version before the separator
    */
   getPartialVersion() {
     const v = this.version();
-    return this.versionAlgorithm() === 'url' && v.includes('/version/') ? v.substring(0, v.indexOf('/version/')) : null;
+    const sep = this.store.versionRule.partial;
+    return sep && v.includes(sep) ? v.substring(0, v.indexOf(sep)) : null;
   }
 
   describeVersion(v) {
-    // behaviour.versionFormat MMDDYYYY: versions are dates written MMDDYYYY
-    if (this.store.behaviour.versionFormat === 'MMDDYYYY') {
+    // meta version.describe release-date: this file's version is described by its release date (DD-Mon YYYY)
+    const rd = this.store.cs.release_date;
+    if (this.store.versionRule.describe === 'release-date' && v === this.version() && /^\d{4}-\d{2}-\d{2}/.test(rd || '')) {
       const { formatDateMMDDYYYY } = require('../../library/utils/utilities');
-      return formatDateMMDDYYYY(v);
+      return formatDateMMDDYYYY(rd.substring(5, 7) + rd.substring(8, 10) + rd.substring(0, 4));
     }
     return super.describeVersion(v);
   }
@@ -1634,42 +1682,68 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
     return new SqliteV2Provider(opContext, supplements, this);
   }
 
-  /** the file's implicit value sets, by the URL grammar it names (behaviour.implicitValueSets) */
+  /**
+   * The file's implicit value sets (meta implicitValueSets, README.md "implicitValueSets"): the first
+   * template whose url (with {v}) and v match the URL; a grammar template is the grammar's
+   */
   async buildKnownValueSet(url, version) {
-    if (version && version !== this.version()) return null;
-    if (this.store.behaviour.implicitValueSets === 'loinc') return this._loincKnownValueSet(url);
-    return null;
-  }
-
-  _loincKnownValueSet(url) {
-    if (url === 'http://loinc.org/vs') {
-      // (the members in cs-loinc.js's order, so the JSON matches)
-      return { resourceType: 'ValueSet', url, version: this.version(), status: 'active',
-        name: 'LOINC Value Set - all LOINC codes', description: 'All LOINC codes', date: new Date().toISOString(), experimental: false,
-        compose: { include: [{ system: LOINC }] } };
-    }
-    const m = /^http:\/\/loinc\.org\/vs\/(.+)$/.exec(url);
-    if (!m) return null;
-    const code = m[1];
-    const id = this.store.idOf(code);
-    if (id == null) return null;
-    const row = this.store.conceptRows([id]).get(id);
-    const base = { resourceType: 'ValueSet', url, version: this.version(), status: 'active' };
-    const dated = () => ({ date: new Date().toISOString(), experimental: false });
-    if (code.startsWith('LP')) {
-      return { ...base, name: 'LOINCValueSetFor' + code.replace(/-/g, '_'), description: `LOINC value set for code ${code}: ${row.display}`,
-        ...dated(), compose: { include: [{ system: LOINC, filter: [{ property: 'ancestor', op: '=', value: code }] }] } };
-    }
-    if (code.startsWith('LL')) {
-      const members = this.store.sequenceOf(id) || this.store.getSet(KIND.refset, 0, id).toArray();
-      const rows = this.store.conceptRows(members);
-      return { ...base, name: 'LOINCAnswerList' + code.replace(/-/g, '_'), description: `LOINC Answer list for code ${code}: ${row.display}`,
-        ...dated(), compose: { include: [{ system: LOINC, concept: members.map((i) => ({ code: rows.get(i).code })) }] } };
+    for (const t of this.store.implicitValueSets) {
+      if (t.grammar !== undefined) {
+        const vs = await this.grammarValueSet(t.grammar, url, version);
+        if (vs) return vs;
+        continue;
+      }
+      if (version && version !== this.version()) continue;
+      const vs = this._templateValueSet(t, url);
+      if (vs !== undefined) return vs;
     }
     return null;
   }
 
-  // the file's implicit concept maps (behaviour.implicitMaps: {base}{key}, over its mapping rows)
+  /** a grammar's implicit value sets (snomed.js); none here */
+  async grammarValueSet() { return null; }
+
+  /** the value set a template makes of url; undefined: the template does not match */
+  _templateValueSet(t, url) {
+    const i = t.url.indexOf('{v}');
+    let v = '';
+    if (i < 0) {
+      if (url !== t.url) return undefined;
+    } else {
+      const head = t.url.substring(0, i), tail = t.url.substring(i + 3);
+      if (!(url.startsWith(head) && url.endsWith(tail) && url.length >= head.length + tail.length)) return undefined;
+      v = url.substring(head.length, url.length - tail.length);
+    }
+    if (t.v !== undefined && !new RegExp(t.v).test(v)) return undefined;
+    let row = null;
+    if (t.mustBeCode || t.enumerate || /\{display\}/.test(JSON.stringify(t))) {
+      const id = this.store.idOf(v);
+      if (id == null) {
+        if (t.mustBeCode) return undefined;
+      } else row = this.store.conceptRows([id]).get(id);
+    }
+    const vars = { v, display: row ? row.display : null, version: this.version() };
+    const vs = { resourceType: 'ValueSet', url, version: this.version(), status: 'active' };
+    for (const k of ['name', 'title', 'description']) if (t[k] !== undefined) vs[k] = substitute(t[k], vars);
+    vs.date = new Date().toISOString();
+    vs.experimental = false;
+    let include;
+    if (t.enumerate) {
+      // the concepts one filter selects, in the filter's order, listed
+      const f = substitute(t.enumerate, vars);
+      const c = new Compiler({ store: this.store, grammar: this.grammarRules });
+      const node = c.filter(f.property, f.op, f.value);
+      const ids = this.engine.ordered(node);
+      const rows = this.store.conceptRows(ids);
+      include = { system: this.system(), version: this.version(), concept: ids.map((id) => ({ code: rows.get(id).code })) };
+    } else {
+      include = { system: this.system(), version: this.version(), ...substitute(t.include, vars) };
+    }
+    vs.compose = { include: [include] };
+    return vs;
+  }
+
+  // the file's implicit concept maps over mapping rows (meta implicitMaps: {base}{key})
   async findImplicitConceptMaps(conceptMaps, source, sourceVersion, dest, code = null) {
     const maps = implicitMaps(this.store);
     if (!maps.length || !dest) return;
@@ -1685,11 +1759,18 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
     conceptMaps.push(this._implicitMap(lm));
   }
 
+  /** an implicit map by URL: one of implicitMaps.maps, or an association (`<system>?fhir_cm=<relation>`) */
   async findImplicitConceptMap(url, version) {
     if (!url) return null;
     if (version && version !== this.version()) return null;
     const lm = implicitMaps(this.store).find((m) => m.url === url);
-    return lm ? this._implicitMap(lm) : null;
+    if (lm) return this._implicitMap(lm);
+    const prefix = this.system() + '?fhir_cm=';
+    if (url.startsWith(prefix)) {
+      const a = (this.store.implicitMapsSpec.associations || []).find((x) => x.relation === url.substring(prefix.length));
+      if (a) return this._associationMap(a);
+    }
+    return null;
   }
 
   _implicitMap(lm) {
@@ -1700,6 +1781,21 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
     return new ConceptMap({ resourceType: 'ConceptMap', internalSource: this, loincMap: lm, url: lm.url,
       name: `${this.name()} ${lm.key} Concept Map`, description: `The mappings between ${this.name()} ${this.version()} and ${lm.system}, as published by ${this.name()}`,
       status: 'active', group: groups });
+  }
+
+  /** the map of an association relation (implicitMaps.associations), named by the relation's concept */
+  _associationMap(a) {
+    const { ConceptMap } = require('../library/conceptmap');
+    const id = this.store.idOf(a.relation);
+    const row = id != null ? this.store.conceptRows([id]).get(id) : null;
+    const what = row && row.display ? row.display : a.relation;
+    const r = this._resource();
+    return new ConceptMap({
+      resourceType: 'ConceptMap', internalSource: this, association: a, id: a.relation, url: `${this.system()}?fhir_cm=${a.relation}`, version: this.version(),
+      name: `${this.name()} ${what} Concept Map`, description: `The concept map implicitly defined by ${what}`,
+      ...(r && r.copyright ? { copyright: r.copyright } : {}),
+      status: 'active', group: [{ source: this.system(), target: this.system() }]
+    });
   }
 
   async close() { this.store.close(); }
