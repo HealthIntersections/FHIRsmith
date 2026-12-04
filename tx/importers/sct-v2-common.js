@@ -234,13 +234,12 @@ class SnomedSink {
     b.setMeta('searchTieBreak', 'code-length');
     // display regex over the FSNs and synonyms; generalizes leaves out the concept; whole-system
     // selections active only; no text definition reported (as cs-snomed.js); inactive descriptions
-    // listed with their status; the unknown-code message names the edition; the display en-US
+    // listed with their status; the display en-US
     b.setBehaviour('displayRegex', 'designations');
     b.setBehaviour('generalizesExcludesSelf', true);
     b.setBehaviour('wholeActiveOnly', true);
     b.setBehaviour('lookupDefinition', false);
     b.setBehaviour('inactiveDesignations', 'status');
-    b.setBehaviour('unknownCodeVersion', true);
     b.setBehaviour('displayLanguage', 'en-US');
     // the display is not listed again as a designation (the SNOMED CT provider lists its descriptions)
     b.setBehaviour('displayDesignation', 'none');

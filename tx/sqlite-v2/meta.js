@@ -116,7 +116,6 @@ const KEYS = Object.freeze({
   'behaviour.keepDuplicateDesignations': json(isBool, false),
   'behaviour.plainDesignationIsDisplay': json(isBool, false),
   'behaviour.wholeSystem': json((v) => ['list', 'empty', 'refuse'].includes(v), 'list'),
-  'behaviour.unknownCodeVersion': json(isBool, false),
   'behaviour.locateMessage': json((v) => v === null || (isString(v) && v.includes('{code}')), null),
   'behaviour.filterLocateMessage': json((v) => v === null || (isString(v) && v.includes('{code}')), null),
   'behaviour.filterCheckMessage': json((v) => v === null || (isString(v) && v.includes('{code}')), null),

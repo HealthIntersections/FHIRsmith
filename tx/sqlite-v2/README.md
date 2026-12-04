@@ -208,7 +208,6 @@ refused (the builders check the same at build).
 | `keepDuplicateDesignations` | boolean | `false` | expansion rows keep a designation that repeats another. The JS reader does not implement it (the server's expansion code deduplicates) and refuses `true` |
 | `plainDesignationIsDisplay` | boolean | `false` | a designation with no use whose text equals the display is the display (not listed again) |
 | `wholeSystem` | `"list"`, `"empty"`, `"refuse"` | `"list"` | what an include of the whole system does |
-| `unknownCodeVersion` | boolean | `false` | the unknown-code message names the version and edition (meta `edition`). SNOMED CT `true`. The JS server chooses that message in its shared worker code by the system URI, for every provider; the JS reader validates the key but cannot set the message |
 | `locateMessage` | a string with `{code}`, `null` | `null` | the reason for a code the system does not have (`locate`). UNII |
 | `filterLocateMessage` | a string with `{code}`, `null` | `null` | the reason for a code a value-set filter check cannot locate. LOINC `"Not a valid code: {code}"`, OMOP |
 | `filterCheckMessage` | a string with `{code}`, `null` | `null` | the reason for a found code a filter clause does not select. OMOP |
