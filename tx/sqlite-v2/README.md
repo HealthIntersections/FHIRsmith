@@ -144,7 +144,7 @@ rows that exist only to report something (shapes `item-use`, `mapping`, `reading
 | `lookup_rank` | integer >= 0 | after every ranked row | its place among the properties `$lookup` lists |
 | `expansion_rank` | integer >= 0 | after the ranked rows | its place in an expansion that asks for `*` |
 | `true_value` | text | none | reported as a boolean: true when the value (a link's target code, a literal's value) equals this (SNOMED CT `definitionStatusId` -> `sufficientlyDefined` true for `900000000000073002`) |
-| `presentation` | JSON `{value?: code, string, display, coding; parts?: [description, code-display, partCode]}` | none | the value's form and extra parts: `description` the target's display (or a literal's `value_label`), `code-display` what the property is called (`display`, else the display of the concept whose code is the property's code, else the code), `partCode` the target's code |
+| `presentation` | JSON `{value?: code, string, display, coding; parts?: [description, code-display, partCode, equivalence, version]}` | none | the value's form and extra parts: `description` the target's display (or a literal's `value_label`), `code-display` what the property is called (`display`, else the display of the concept whose code is the property's code, else the code), `partCode` the target's code; on a `mapping` row only: `equivalence` (each value carries the subproperty `equivalence`, the row's `mapping.relationship`), `version` (the Coding carries `mapping.version` when the row has one) |
 | `value_system` | a system URI | none | an identifier scheme's values are codes of this system (reported as a Coding) |
 | `internal` | 0, 1 | 0 | 1: storage only (RxNorm `has_precise_ingredient@RN`); never reported, filtered or declared |
 | `alias_parameter`, `alias_extension`, `alias_literals` | text / JSON | none | identifier rows only: how a code read through an alias identifier is reported (ICD-11, NDC). The JS reader does not implement them and refuses a file that sets one |
@@ -155,9 +155,11 @@ The three shapes without rows of their own:
 - `item-use`: the values are the texts of the active items whose use has `item_use.as_property` =
   this row's `code`, each with its language, in item rank then id order. Example: LOINC
   `RELATEDNAMES2`, so `$lookup` of `2160-0` lists `{"code": "RELATEDNAMES2", "value": "Creat; ...", "language": "en-US"}` and no such designation.
-- `mapping`: the values are the `mapping` rows whose `property_id` is this row, each a Coding with an
-  `equivalence` subproperty, ordered by system then code. Example: LOINC `sct` (12 such rows, one per
-  implicit map key).
+- `mapping`: the values are the `mapping` rows whose `property_id` is this row, each a Coding
+  (`system`, `code`, `display`), ordered by system then code; with the `presentation` part `version`
+  the Coding carries the row's `version` when it has one, with the part `equivalence` each value
+  carries the subproperty `equivalence`. Example: LOINC `sct` (12 such rows, one per implicit map key,
+  each with both parts).
 - `reading`: a FHIR status property computed from `conceptStatus` (`code` `inactive`, `deprecated`
   or `notSelectable`, `fhir_type` `boolean`): `true` when the concept has that meaning, no value
   otherwise (ICD-11 `notSelectable`).
@@ -184,7 +186,7 @@ The three shapes without rows of their own:
 | `code_pattern` | regular expression | | a name matching it in full; group 1 is the capture `{1}` (SNOMED CT `^([0-9]{6,18})$`: an attribute named by its id) |
 | `code_any_case` | 0, 1 | 0 | the name may be written in any case (RxNorm `tty`) |
 | `description` | text | | `CodeSystem.filter.description` |
-| `operators` | JSON list of FHIR filter operators | required | the operators this row takes; two rows with one `code` have disjoint operators (LOINC `answers-for`) |
+| `operators` | JSON list of FHIR filter operators, and `of` | required | the operators this row takes; two rows with one `code` have disjoint operators (LOINC `answers-for`). `of` is no filter operator: it offers VCL `of` and set-valued `in` on the row (below); a filter with the operator `of` is never understood by it |
 | `reads` | JSON string or list | required | what the filter selects by (below); a list is the union |
 | `allowed_values` | JSON list, or `"codes"` | any value | the only values accepted; `"codes"`: every value must be a code of the file |
 | `value_prefix` | text | none | every value starts with this, removed before matching (RxNorm `CUI:`) |
@@ -217,6 +219,19 @@ minus the `in` selection; every selection is cut to the listed concepts, see "Co
 An unknown concept x on a `concept` row selects nothing (the server's expansion notes it), unless the
 grammar makes it an error.
 
+`then_link` order: a row whose `reads` names a property (LOINC `answers-for`) lists the concepts it
+read in `order.expansion` order, each one's links by `link.seq`, a target reached twice once, at its
+first place; a row that reads `concept` alone (LOINC `LIST`) lists its selection in the order of any
+other selection (LOINC: the stored rank, as cs-loinc.js's `LIST =`); the `enumerate` of an implicit
+value set lists the list's targets in `link.seq` order.
+
+VCL `of` and set-valued `in` are offered for a row whose `operators` contain `in` or `of` and whose
+`reads` is one property code (link, union, literal, both), `{1}` or `concept`; nothing else. A row whose
+only operator is `of` names no filter and is not listed in a generated `CodeSystem.filter`, which lists
+one `filter` per row with `code`, its operators without `of`. (The JS server hands VCL `of` to the code
+system as the filter `=` with the R6 operator extension, which it does not read: VCL `of` is not
+implemented by this server.)
+
 Example, LOINC (`answers-for` as two rows):
 
 ```
@@ -229,7 +244,8 @@ LIST         ["="]              "concept"                  allowed_values "codes
 
 `answers-for = LL6136-7` reads the list itself and the lists that answer it, then their `Answer`
 links: the list's answers in their sequence. `STATUS = Active` (not one of the allowed values) is not
-understood.
+understood, and neither is `refset = LL6136-7` (no row has that name; upstream's LOINC provider has no
+such filter, so a list's answers are asked for with `LIST` or `answers-for`).
 
 ## Meta keys
 
@@ -287,9 +303,12 @@ those `compatibility.statusReadingsIgnored` lists.
   against the code system, and by a compose include that lists it by code. It is never in an
   include of the whole system in `$expand`, a filtered include, a count of the system's concepts, a
   hierarchy walk, or a text search.
-- **Status text** (the `status` parameter of `$validate-code`, an expansion row's `status`): the
-  value of the concept's `role = 'status'` literal when it has one and that value is not `active`
-  (ignoring case); else `inactive` for an inactive concept; else none.
+- **Status text**: the value of the concept's `role = 'status'` literal as stored when it has one
+  (LOINC `ACTIVE` included); else `inactive` for an inactive concept; else none. Where an operation
+  reports it is the operation's rule, not the file's: an expansion row's `status` is the status text
+  unless it is `active` (ignoring case), and `deprecated` when none is reported and the concept is
+  deprecated; `$validate-code` reports it as `status` for an inactive concept unless it is
+  `inactive`, and the `INACTIVE_CONCEPT_FOUND` text names it.
 
 Examples:
 
@@ -323,10 +342,10 @@ the default), else `preferredForLanguage`
 none.
 
 **The display designation**: `concept.display`, use none in the list (`preferredForLanguage` where a
-designation needs one), language: that of the first item (list order) whose text is the display and
-that has a language, else `code_system.default_language`. LOINC and RxNorm items are `en-US`, so their
-display designation is `en-US`; UNII's file has no item equal to the display and default language
-`en`.
+designation needs one), language `code_system.default_language`, else `en`. No item is consulted: an
+item equal to the display may be in another language (LOINC 2.83 part LP7786-9 "CHEM" has a `cs-CZ`
+PartName equal to its display; upstream answers `en-US`). On the built files: `en-US` for LOINC,
+RxNorm and SNOMED CT (which lists no display designation), `en` for UNII, CPT, NDC, OMOP and ICD-11.
 
 `compatibility.displayDesignation` places it:
 
@@ -488,7 +507,7 @@ memory; the other languages keep the stored index.
 
 | member | values | default | meaning |
 |---|---|---|---|
-| `match` | `exact`, `prefix` | `exact` | a requested version matches the file's when equal, or (`prefix`) when the file's starts with it (`2.8` matches `2.81`) |
+| `match` | `exact`, `prefix` | `exact` | a requested version matches the file's when equal, or (`prefix`) when the file's starts with it (`2.8` matches `2.81`); no other rule (a file without `version` matches exactly, whatever `versionAlgorithm` its stored CodeSystem resource declares) |
 | `partial` | a separator | none | a request whose version does not contain the separator names this file when the file's version starts with it followed by the separator (SNOMED CT: `http://snomed.info/sct/731000124108` names `.../version/20250901`); such a version is "less detailed" |
 | `describe` | `release-date` | none | the version is described to people by `code_system.release_date` as `DD-Mon YYYY` (RxNorm `03022026` -> `02-Mar 2026`) |
 
@@ -497,10 +516,12 @@ memory; the other languages keep the stored index.
 A list of templates, tried in order; the first whose `url` and `v` match answers.
 
 ```json
-[{"url": "http://loinc.org/vs", "include": {}},
+[{"url": "http://loinc.org/vs", "include": {}, "name": "LOINC Value Set - all LOINC codes", "description": "All LOINC codes"},
  {"url": "http://loinc.org/vs/{v}", "v": "^LP", "mustBeCode": true,
-  "include": {"filter": [{"property": "ancestor", "op": "=", "value": "{v}"}]}},
- {"url": "http://loinc.org/vs/{v}", "v": "^LL", "mustBeCode": true, "enumerate": {"property": "LIST", "op": "=", "value": "{v}"}}]
+  "include": {"filter": [{"property": "ancestor", "op": "=", "value": "{v}"}]},
+  "name": "LOINCValueSetFor{v_}", "description": "LOINC value set for code {v}: {display}"},
+ {"url": "http://loinc.org/vs/{v}", "v": "^LL", "mustBeCode": true, "enumerate": {"property": "LIST", "op": "=", "value": "{v}"},
+  "name": "LOINCAnswerList{v_}", "description": "LOINC Answer list for code {v}: {display}"}]
 ```
 
 | member | meaning |
@@ -509,8 +530,8 @@ A list of templates, tried in order; the first whose `url` and `v` match answers
 | `v` | a regular expression `{v}` must match (search) |
 | `mustBeCode` | `{v}` must be a code of the file, else the URL names no value set |
 | `include` | the compose include (system and version the file's), `{v}` substituted in every string |
-| `enumerate` | instead of `include`: one filter whose concepts, in the filter's order, are listed as `include.concept` |
-| `name`, `title`, `description` | the resource's texts, with `{v}`, `{display}` (the display of concept `{v}`), `{version}` |
+| `enumerate` | instead of `include`: one filter whose concepts, in the filter's order (a `then_link` row: the list's `link.seq` order), are listed as `include.concept` |
+| `name`, `title`, `description` | the resource's texts: the reader substitutes `{v}`, `{v_}` (`{v}` with each `-` written `_`, as cs-loinc.js), `{display}` (the display of concept `{v}`) and `{version}` (the file's version); no other `{...}` placeholder is allowed; absent: the reader's own text |
 | `grammar` | alone: the grammar answers the URLs of its form (SNOMED CT `{"grammar": "fhir_vs"}`: `?fhir_vs`, `?fhir_vs=isa/<id>`, `refset/<id>`, `ecl/<ecl>`, on the system, an edition or a version URI) |
 
 So `http://loinc.org/vs/LL6136-7` is the list's answers, enumerated in sequence; `http://loinc.org/vs/LP14355-9` everything with an `ancestor` link to the part.
@@ -519,12 +540,15 @@ So `http://loinc.org/vs/LL6136-7` is the list's answers, enumerated in sequence;
 
 ```json
 {"base": "http://loinc.org/cm/", "maps": [["http://snomed.info/sct", "sct"], ...]}
+{"base": "https://fhir-terminology.ohdsi.org/ConceptMap/", "maps": [...], "used": "to-", "forwardOnly": true}
 {"associations": [{"relation": "900000000000526001", "equivalence": "equivalent", "relationship": "equivalent"}]}
 ```
 
 - `base` and `maps`: the map `{base}{key}` (`http://loinc.org/cm/sct`) translates over the `mapping`
-  rows of that system, both ways. How a mapping row is reported by `$lookup` is decided by its
-  `property_id` only.
+  rows of that system, whatever their `property_id`, both ways. How a mapping row is reported by
+  `$lookup` is decided by its `property_id` only.
+- `forwardOnly` (bool, default false): the maps translate this system's concepts into the other
+  systems only; a `$translate` of a code of another system into this one finds nothing (OMOP).
 - `used`: a member the JS reader does not implement (a file with it is refused).
 - `associations` (SNOMED CT): each entry is the map `<system>?fhir_cm=<relation>` over the active
   `record` rows of that relation (subject -> target, in seq order), forward only, with R4
@@ -567,10 +591,12 @@ refuses a file with a member it does not implement, and refuses an unknown membe
 | `lookupNameIsTitle` | bool | false | LOINC, ICD-11, OMOP | `$lookup` `name` is the title (meta `titles` in the requested language, else `code_system.title`) |
 | `expansionDeclaresProperties` | bool | true | SNOMED CT, LOINC, RxNorm false | no `expansion.property` declarations |
 | `expansionKeepsRepeatedDesignations` | bool | false | ICD-11 | an expansion row keeps a designation that repeats another exactly (the JS reader does not implement it: its expansion code removes repeats) |
+| `expansionNeverNests` | bool | false | SNOMED CT, LOINC | an expansion never nests a row under its parent, whatever `excludeNested` says (the rows are listed flat, as for a system without a hierarchy); the JS provider then says it has no parents (`hasParents()`), which the expansion code reads |
 | `unknownCodeMessage` | text with `{code}` | none | UNII `UNII Code '{code}' not found` | the reason for a code the system does not have |
 | `filterUnknownCodeMessage` | text with `{code}` | none | LOINC `Not a valid code: {code}`; OMOP | the reason for a code a value-set filter check cannot locate |
 | `filterRejectMessage` | text with `{code}` | none | OMOP | the reason for a located code a filter does not select |
 | `missingValueFiltersAs` | `{property: value}` | `{}` | LOINC `{"STATUS": "NotStated"}` | a filter `= value` on that property also selects the concepts with no row of it |
+| `translationDisplayIsSourceDisplay` | bool | false | OMOP | a translation by `implicitMaps` gives each target Coding the display of the concept translated, not the target's own |
 | `lookupRankWhenConceptHas` | list of `{property, rank, when}` | `[]` | NDC | for a concept with a value of `when`, the row `property` takes `rank` |
 
 ## Per-system content
@@ -583,12 +609,13 @@ What each importer writes (the reader knows none of it):
 | `order` | expansion stored; ties code-number; links stored, property-id, group, code; literals property, value | expansion stored; ties display, stored; links stored, property-id, group, code | expansion stored; ties code; links property, code | default |
 | `search` | yes (above) | yes | yes | none |
 | `version` | prefix, partial `/version/` | prefix | prefix, describe release-date | prefix |
-| `implicitValueSets` | `{"grammar": "fhir_vs"}` | `/vs`, `/vs/LP...`, `/vs/LL...` | none | none |
+| `implicitValueSets` | `{"grammar": "fhir_vs"}` | `/vs`, `/vs/LP...`, `/vs/LL...`, with upstream's names and descriptions | none | none |
 | `implicitMaps` | the association relations the file has | the twelve map keys | none | none |
 | `grammar` | `snomed` | none | none | none |
-| `compatibility` | generalizesLeavesOutFocus, wholeSystemIncludeActiveOnly, isAListsFocusFirst, lookupOmitsTextDefinitions, expansionDeclaresProperties false | statusReadingsIgnored, displayDesignation always, lookupNameIsTitle, expansionDeclaresProperties false, filterUnknownCodeMessage, missingValueFiltersAs | displayDesignation once, designationUse none, expansionDeclaresProperties false | displayDesignation once, wholeSystemIncludeEmpty, unknownCodeMessage |
-| `filter` rows | 11 (concept, code, inactive, display, moduleId, definitionStatusId, effectiveTime, constraint, expressions, attribute pattern, `mapped:` pattern) | 61 | 61 (TTY, STY, SAB any case; relationships with `CUI:`; concept, code) | none |
+| `compatibility` | generalizesLeavesOutFocus, wholeSystemIncludeActiveOnly, isAListsFocusFirst, lookupOmitsTextDefinitions, expansionDeclaresProperties false, expansionNeverNests | statusReadingsIgnored, displayDesignation always, lookupNameIsTitle, expansionDeclaresProperties false, expansionNeverNests, filterUnknownCodeMessage, missingValueFiltersAs | displayDesignation once, designationUse none, expansionDeclaresProperties false | displayDesignation once, wholeSystemIncludeEmpty, unknownCodeMessage |
+| `filter` rows | 13 (concept, code, inactive, display, moduleId `=` `of`, definitionStatusId, effectiveTime, constraint, expressions, attribute pattern `=` `of`, `mapped:` pattern, parent `of`, child `of`) | 61 | 61 (TTY, STY, SAB any case; relationships with `CUI:`; concept, code) | none |
 | `item_use` | synonym, fsn roles | display roles, `language_display_rank`, `RELATEDNAMES2` as property | the term types | none |
+| `presentation` | `116680003`, `child`, `moduleId`: description; other SCTID links: description, code-display; concrete values: code-display | the twelve map rows: equivalence, version | | |
 
 The other systems of this format (ICD-11, CPT, NDC, OMOP) are written by other importers; their
 content is in the same keys.
@@ -605,23 +632,20 @@ generic provider serves any plain-code file (UNII). It refuses, naming the key:
 | ICD-11 Foundation | `compatibility.expansionKeepsRepeatedDesignations`; alias columns (`alias_extension`) |
 | CPT | `grammar` `cpt` |
 | NDC | `alias_literals` on `code11` (11-digit codes as codes in their own right) |
-| OMOP | `implicitMaps.used` |
+| OMOP | `implicitMaps.used` (it implements `implicitMaps.forwardOnly` and `compatibility.translationDisplayIsSourceDisplay`, which OMOP's file also sets) |
 
-## Where the JS reader keeps the previous answers (open points of the revision)
+## Not settled in the revision
 
-Until the revision settles these, the JS reader answers as before at these places (each marked in the
-code with the section it waits on):
+The revision leaves these open; the JS reader's answer at each:
 
 | point | this reader |
 |---|---|
-| the display designation's language ("Designations and display") | `code_system.default_language` (else `en`), not the language of an item with the display's text (which gives a LOINC part the language of a translation that happens to equal its display) |
-| status text ("Concept status") | the status literal unless its value is `active` as written (LOINC `ACTIVE` is reported, RxNorm `active` is not) |
-| `then_link` order | a row that reads only `concept` (LOINC `LIST`) lists in the stored order, as upstream does; other rows (and `enumerate`) in the list's order |
-| `code-display` of an inverse row (SNOMED CT `child`) | not reported, as upstream does |
-| version matching of a file without meta `version` | by the `versionAlgorithm` its stored CodeSystem resource declares (semver), else exactly |
-| implicit value set names | as the templates state (the LOINC templates state none) |
-| RxNorm `AUI:` filter values | no filter rows exist for them: not understood |
-| `ix_set` kind 5 sets | also for the hierarchy property and for `search.candidates.hasLiteral` (child-of, the hierarchy walk and the search candidates read them) |
+| RxNorm `AUI:` filter values (files built with `--atom-relationships`) | no filter rows are designed for them: not understood (no installed file has them) |
+| a SNOMED CT filter value that is not 6-18 digits | `Invalid concept ID: <value>` (the `snomed` grammar's value check, as upstream's filter throws); the other implementation keeps an empty selection until upstream's answer is checked |
+| a supplement's designation as an expansion row's display (`displayDesignation` `none`) | as for any code system: the row may take the supplement's designation in the requested language as the display and leave it out of its designations (not checked on ICD-11, NDC, OMOP or CPT) |
+| the LOINC supplement-designation dedupe | none here: every supplement designation is listed, a supplement display that some designation already has dropped (cs-api.js `_listSupplementDesignations`); no file fact keys it |
+| a value set's `include.concept.display` in `$validate-code` | upstream's rule for every system: the code system's designations, then the include's display; the reported display is the preferred one (the native display). No file fact separates systems; upstream's answer for systems other than SNOMED CT and LOINC was not checked by a run |
+| `ix_set` kind 5 sets | written for the properties the filter rows read, the `where_literal` literals, the `refinable` properties, the `conceptStatus` properties, the property of `search.candidates.hasLiteral`, and the hierarchy property where a `concept` row offers `child-of` (the JS index builder writes the hierarchy's sets whether or not such a row exists) |
 
 ## Contracts
 
