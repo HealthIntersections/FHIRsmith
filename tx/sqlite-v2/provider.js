@@ -654,9 +654,11 @@ class SqliteV2Provider extends BaseCSServices {
   async _extendLookup(context, props, params) {
     const c = await this._ensure(context);
     if (!c) return;
-    if (this.dialect.name === 'loinc') return this._loincLookup(c, props, params);
-    if (this.dialect.name === 'rxnorm') return this._rxnormLookup(c, props, params);
-    return this._genericLookup(c, props, params);
+    if (this.dialect.name === 'loinc') this._loincLookup(c, props, params);
+    else if (this.dialect.name === 'rxnorm') this._rxnormLookup(c, props, params);
+    else this._genericLookup(c, props, params);
+    // behaviour.lookupCopyright: the code system's copyright notice as a property
+    if (this.store.copyright != null) this._addStringProperty(params, 'property', 'copyright', this.store.copyright);
   }
 
   _targetDisplays(ids) {

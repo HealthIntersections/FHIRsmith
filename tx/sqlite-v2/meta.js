@@ -95,6 +95,7 @@ const KEYS = Object.freeze({
   'behaviour.preferredForLanguage': json(isBool, false),
   'behaviour.aliasLiterals': json((v) => isPlainObject(v) && Object.values(v).every(isString), {}),
   'behaviour.expansionLimit': json(isCount, 0),
+  'behaviour.lookupCopyright': json(isBool, false),
   'behaviour.lookupDesignationCode': json((v) => v === null || (isString(v) && v !== ''), null),
 });
 
@@ -105,10 +106,9 @@ const KEY_PATTERNS = Object.freeze([
 ]);
 
 /** keys a builder of this repository writes that no reader reads (informational) */
-const WRITER_KEYS = Object.freeze({
-  // SNOMED CT normal forms written by the importer (sct-v2-common.js)
-  'ix.ix_key.normalForm.stats': json(isPlainObject, null),
-});
+const WRITER_KEYS = Object.freeze({});
+/** key patterns of the same kind: statistics of an ix_key index an importer writes (SNOMED CT normal forms) */
+const WRITER_PATTERNS = Object.freeze([[(k) => /^ix\.ix_key\.[^.]+\.stats$/.test(k), json(isPlainObject, null)]]);
 
 const isProvenance = (key) => key.startsWith('provenance.');
 
@@ -134,7 +134,7 @@ function readMeta(meta, file, opts = {}) {
   const ignored = [];
   for (const [key, raw] of meta) {
     if (isProvenance(key)) continue;
-    const spec = specOf(key) || (opts.writer ? WRITER_KEYS[key] : null);
+    const spec = specOf(key) || (opts.writer ? (WRITER_KEYS[key] || (WRITER_PATTERNS.find(([t]) => t(key)) || [])[1]) : null);
     if (!spec) {
       if (opts.writer) throw new Error(`${name}: meta ${key} is not a key this builder knows (a typo?)`);
       ignored.push(key);

@@ -347,8 +347,9 @@ if (require.main === module) {
     const s = buildIndexes(db, { time: (name, fn) => { const t = Date.now(); const r = fn(); console.error(`${name}: ${((Date.now() - t) / 1000).toFixed(1)} s`); return r; } });
     const { analyze, finishFile } = require('./builder');
     analyze(db);
-    // the contracts and the meta keys, as the builder checks a file it finishes
-    finishFile(db, file);
+    // the contracts and the meta keys, as the builder checks a file it finishes (a file built before
+    // meta requires existed keeps its identifier typing and has no requires: olderFile)
+    finishFile(db, file, { olderFile: !db.prepare("SELECT 1 FROM main.meta WHERE key = 'requires'").get() });
     console.log(JSON.stringify({ seconds: (Date.now() - t0) / 1000, ...s }));
   }
   db.close();

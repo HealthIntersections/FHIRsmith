@@ -340,6 +340,14 @@ class Store {
     for (const k of ['aliasProperty', 'aliasExtension']) {
       if (m.behaviour[k] !== null) throw new Error(`${this.file}: behaviour.${k} is set (identifier-aliased codes), which this server does not implement`);
     }
+    // behaviour.lookupCopyright: the notice $lookup lists (code_system.resource.copyright)
+    this.copyright = null;
+    if (m.behaviour.lookupCopyright) {
+      let r = null;
+      try { r = cs.resource ? JSON.parse(cs.resource) : null; } catch (e) { r = null; }
+      if (!r || typeof r.copyright !== 'string' || !r.copyright) throw new Error(`${this.file}: behaviour.lookupCopyright without code_system.resource.copyright`);
+      this.copyright = r.copyright;
+    }
     if (Object.keys(m.behaviour.aliasLiterals).length) throw new Error(`${this.file}: behaviour.aliasLiterals is set (identifier-aliased codes), which this server does not implement`);
     // a compositional system's expansions are never closed (post-coordinated expressions are codes)
     this.notClosed = cs.compositional === 1;

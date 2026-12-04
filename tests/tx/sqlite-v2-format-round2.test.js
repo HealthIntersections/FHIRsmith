@@ -485,6 +485,8 @@ describe('P6. contracts checked by the builder; the CodeSystem columns kept; che
     expect(broken("DELETE FROM meta WHERE key = 'ix.ix_word.stemmers'")).toThrow(/contract: ix_word language .* has no entry in meta ix.ix_word.stemmers/);
     expect(broken("INSERT OR REPLACE INTO meta VALUES ('behaviour.expansionOrder', '\"stored\"')")).toThrow(/contract: behaviour.expansionOrder "stored" without ix_order rank and ids/);
     expect(broken('DROP INDEX item_concept')).toThrow(/contract: the index item_concept is missing/);
+    expect(broken("DELETE FROM meta WHERE key = 'requires'")).toThrow(/contract: meta requires is missing/);
+    expect(broken("DELETE FROM meta WHERE key = 'ix.ix_word.names'")).toThrow(/contract: the word index has no meta ix.ix_word.names/);
     expect(broken('ANALYZE')).toThrow(/contract: sqlite_stat4 is present/);
   });
 
@@ -756,5 +758,26 @@ describe('behaviour.lookupDesignationCode: each designation again, coded by an i
   test('absent (default null): none', async () => {
     expect(await lookup(build(false), [])).toEqual([]);
     expect(() => openStore(withMeta(build(false), { 'behaviour.lookupDesignationCode': '3' }))).toThrow(/lookupDesignationCode = 3 is not a value/);
+  });
+});
+
+describe('behaviour.lookupCopyright', () => {
+  const { OperationContext } = require('../../tx/operation-context');
+  const { TestUtilities } = require('../test-utilities');
+  const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+  test('$lookup lists the resource\'s copyright as a property; set without one, the file is refused; absent, none', async () => {
+    const op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
+    const withCopyright = fixture((b) => { b.systems[0].resource = { resourceType: 'CodeSystem', copyright: 'A synthetic notice' }; b.setBehaviour('lookupCopyright', true); });
+    const f = new SqliteV2Factory(op.i18n, withCopyright);
+    await f.load();
+    try {
+      const p = await f.build(op, []);
+      const params = [];
+      await p.extendLookup((await p.locate('A')).context, [], params);
+      const cr = params.filter((x) => x.part[0].valueCode === 'copyright').map((x) => x.part[1].valueString);
+      expect(cr).toEqual(['A synthetic notice']);
+    } finally { f.store.close(); }
+    expect(() => openStore(withMeta(fixture(), { 'behaviour.lookupCopyright': 'true' }))).toThrow(/lookupCopyright without code_system.resource.copyright/);
+    withStore(fixture(), (S) => expect(S.copyright).toBeNull());
   });
 });
