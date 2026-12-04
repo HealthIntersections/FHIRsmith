@@ -441,13 +441,10 @@ describe('Expand Worker', () => {
         .post('/tx/r5/ValueSet/$expand')
         .set('Accept', 'application/json')
         .set('Content-Type', 'application/json')
+        .set('X-Cache-Id', cacheId)
         .send({
           resourceType: 'Parameters',
           parameter: [
-            {
-              name: 'cache-id',
-              valueString: cacheId
-            },
             {
               name: 'tx-resource',
               resource: testCodeSystem
@@ -468,13 +465,10 @@ describe('Expand Worker', () => {
         .post('/tx/r5/ValueSet/$expand')
         .set('Accept', 'application/json')
         .set('Content-Type', 'application/json')
+        .set('X-Cache-Id', cacheId)
         .send({
           resourceType: 'Parameters',
           parameter: [
-            {
-              name: 'cache-id',
-              valueString: cacheId
-            },
             {
               name: 'valueSet',
               resource: secondValueSet
@@ -500,18 +494,15 @@ describe('Expand Worker', () => {
       const cacheId = await startCache(app);
 
       // First request: primary ValueSet sent inline as `valueSet`, plus the
-      // CodeSystem it needs as tx-resource, both under the cache-id.
-      // NB: cache-id is sent as `valueId` here, exactly as fhir-core sends it
-      // (IdType). getParameterValue must understand valueId or the cache-id is
-      // read as null and the whole protocol silently no-ops.
+      // CodeSystem it needs as tx-resource, both under the cache-id (in the X-Cache-Id header).
       const response1 = await request(app)
         .post('/tx/r5/ValueSet/$expand')
         .set('Accept', 'application/json')
         .set('Content-Type', 'application/json')
+        .set('X-Cache-Id', cacheId)
         .send({
           resourceType: 'Parameters',
           parameter: [
-            { name: 'cache-id', valueId: cacheId },
             { name: 'tx-resource', resource: testCodeSystem },
             { name: 'valueSet', resource: testValueSet }
           ]
@@ -527,10 +518,10 @@ describe('Expand Worker', () => {
         .post('/tx/r5/ValueSet/$expand')
         .set('Accept', 'application/json')
         .set('Content-Type', 'application/json')
+        .set('X-Cache-Id', cacheId)
         .send({
           resourceType: 'Parameters',
           parameter: [
-            { name: 'cache-id', valueId: cacheId },
             { name: 'url', valueString: testValueSet.url }
           ]
         });

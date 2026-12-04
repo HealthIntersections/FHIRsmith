@@ -2,7 +2,7 @@
 // Licensed under BSD-3: https://opensource.org/license/bsd-3-clause
 //
 // Makes tests/data/fhirpath-check-java.json: what the Java FHIRPathEngine's check() / checkOnTypes()
-// says of each test in the fhir-test-cases FHIRPath suite, as FHIRPathTests runs them, so that
+// says of each test (the types, or the error; the type warnings are in fhir-test-cases) in the fhir-test-cases FHIRPath suite, as FHIRPathTests runs them, so that
 // tests/library/fhir/fhirpath-check.test.js can hold the JS port to it.
 //
 //   javac -proc:none -cp {cp} FPCheck.java
@@ -73,9 +73,8 @@ public class FPCheck {
           else if (!ctxt.isEmpty()) td = fp.check(res, rt, rt, ctxt, node);
           else if (res == null) td = fp.check(null, null, null, node);
           else td = fp.check(res, rt, rt, rt, node);
-          StringBuilder ws = new StringBuilder();
-          for (FHIRPathEngine.IssueMessage m : w) { if (ws.length() > 0) ws.append(","); ws.append(esc(m.getId() + ": " + m.getMessage())); }
-          result = "{\"name\":" + esc(name) + ",\"ok\":true,\"types\":" + esc(td.toString()) + ",\"warnings\":[" + ws + "]}";
+          // (the type warnings aren't in the fixture: they're in fhir-test-cases, tests-fhir-r5-warnings.xml)
+          result = "{\"name\":" + esc(name) + ",\"ok\":true,\"types\":" + esc(td.toString()) + "}";
         } catch (org.hl7.fhir.r5.fhirpath.FHIRLexer.FHIRLexerException e) {
           result = "{\"name\":" + esc(name) + ",\"parse\":" + esc(e.getMessage()) + "}";
         } catch (Throwable e) {

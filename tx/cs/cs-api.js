@@ -485,6 +485,12 @@ class CodeSystemProvider {
   hasParents() { return false; }
 
   /**
+   * @returns {string|null} what the code system's hierarchy means (CodeSystem.hierarchyMeaning: is-a,
+   *   part-of, grouped-by, classified-with), if it says; null means is-a
+   */
+  hierarchyMeaning() { return null; }
+
+  /**
    * @returns {string} true if the code system nominates an enumeration to use in place of iterating (UCUM)
    */
   specialEnumeration() { return null; }

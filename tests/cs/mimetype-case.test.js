@@ -68,7 +68,7 @@ describe('media type case folding', () => {
       ['a boundary value, which is case sensitive',
         'multipart/form-data; BOUNDARY=AbC123', 'multipart/form-data; boundary=AbC123'],
       ['a profile value, which may be a case-sensitive URI',
-        'application/fhir+json; Profile=http://Example.org/X', 'application/fhir+json; profile=http://Example.org/X'],
+        'application/fhir+json; Profile="http://Example.org/X"', 'application/fhir+json; profile="http://Example.org/X"'],
       ['a version value, since no general definition says it folds',
         'Text/Plain; Version=1.0A', 'text/plain; version=1.0A'],
       ['an unknown parameter value', 'TEXT/Plain; Foo=BaR', 'text/plain; foo=BaR']
@@ -100,18 +100,18 @@ describe('media type case folding', () => {
 
     test.each([
       ['no space after the semicolon', 'text/plain;charset=UTF-8', 'text/plain; charset=utf-8'],
-      ['too much space', 'text/plain;   charset=UTF-8  ', 'text/plain; charset=utf-8'],
-      ['space around the type', '  text/plain  ', 'text/plain'],
+      ['too much space', 'text/plain  ;   charset=UTF-8', 'text/plain; charset=utf-8'],
       ['a trailing semicolon', 'text/plain;', 'text/plain']
     ])('spacing is canonicalised: %s', (_label, submitted, expected) => {
       expect(new MimeTypeConcept(submitted).normalized).toBe(expected);
     });
 
-    test('a segment that is not name=value is carried through untouched', () => {
-      // the parser ignores it, but the canonical form must not claim the code said less than
-      // it did. Its case is left alone: only parameter NAMES fold, and there is nothing here
-      // to say this is one
-      expect(new MimeTypeConcept('TEXT/PLAIN; Broken').normalized).toBe('text/plain; Broken');
+    test('what isn\'t a media type by the RFC grammar isn\'t valid, and isn\'t normalised', () => {
+      // a segment that is not name=value, whitespace around the type, an unquoted URI
+      for (const code of ['TEXT/PLAIN; Broken', '  text/plain  ', 'text/plain; profile=http://example.org/X']) {
+        expect(new MimeTypeConcept(code).isValid()).toBe(false);
+        expect(new MimeTypeConcept(code).normalized).toBe(code);
+      }
     });
 
     test('reordering is a normal-form difference, not a case difference', () => {
@@ -148,7 +148,7 @@ describe('media type case folding', () => {
       ['a delsp value', 'text/plain; delsp=YES', 'text/plain; delsp=yes'],
       ['everything at once', 'TEXT/PLAIN; CharSet=UTF-8; Format=Flowed', 'text/plain; charset=utf-8; format=flowed'],
       ['the name of a parameter the server does not understand',
-        'application/fhir+json; PROFILE=http://example.org/X', 'application/fhir+json; profile=http://example.org/X']
+        'application/fhir+json; PROFILE="http://example.org/X"', 'application/fhir+json; profile="http://example.org/X"']
     ])('a difference of case in %s is not a difference', async (_label, a, b) => {
       expect(await outcome(a, b)).toBe('equivalent');
     });

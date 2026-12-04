@@ -151,6 +151,35 @@ describe('sqlite-v2 SNOMED CT post-coordination (native) and ECL fallback', () =
     expect(nf).toBeGreaterThan(100);
   });
 
+  test('the normal form of a single concept written as an expression (triage B8): the id, and <<< if given', async () => {
+    const p = await factory.build(op, []);
+    for (const [code, normal] of [['64572001', '64572001'], ['64572001|Disease|', '64572001'], ['64572001 |Disease|', '64572001'],
+      ['===64572001', '64572001'], ['=== 64572001 |Disease|', '64572001'], ['<<<64572001', '<<<64572001'], ['<<< 64572001 |Disease|', '<<<64572001'],
+      ['128241005|Inflammatory disease of liver|:{363698007=181268008}', '128241005:{363698007=181268008}'],
+      ['<<<128241005:{363698007=181268008}', '<<<128241005:{363698007=181268008}'],
+      ['===128241005:{363698007=181268008}', '128241005:{363698007=181268008}']]) {
+      const r = await p.locate(code);
+      expect([code, r.message || null]).toEqual([code, null]);
+      expect([code, await p.code(r.context)]).toEqual([code, normal]);
+    }
+  });
+
+  test('an expression\'s refinement attributes are properties only when asked for, or nothing is (triage B9)', async () => {
+    const p = await factory.build(op, []);
+    const r = await p.locate('128241005:{363698007=181268008}');
+    const props = async (asked) => {
+      const params = [];
+      await p.extendLookup(r.context, asked, params);
+      // code=value: the focus concept's own finding site is one, the refinement's (181268008) another
+      return params.filter(x => x.name === 'property').map(x => x.part.find(y => y.name === 'code').valueCode + '=' +
+        ((x.part.find(y => y.name === 'value') || {}).valueCode || ''));
+    };
+    expect((await props(['normalForm'])).filter(p => p.startsWith('363698007'))).toEqual([]);
+    expect(await props(['363698007'])).toContain('363698007=181268008');
+    expect(await props([])).toContain('363698007=181268008');
+    expect(await props(['*'])).toContain('363698007=181268008');
+  });
+
   test('ancestorsOf agrees with subsumesTest for plain concept ids; expressions and other spellings get null', async () => {
     const p = await factory.build(op, []);
     const all = factory.store.db.prepare('SELECT code FROM concept ORDER BY id').pluck().all();

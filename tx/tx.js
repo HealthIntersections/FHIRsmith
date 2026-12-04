@@ -79,6 +79,7 @@ const {valueSetFromR5} = require("./xversion/xv-valueset");
 const {terminologyCapabilitiesFromR5} = require("./xversion/xv-terminologyCapabilities");
 const {capabilityStatementFromR5} = require("./xversion/xv-capabiliityStatement");
 const {bundleFromR5} = require("./xversion/xv-bundle");
+const { parameterTypeIssue } = require('./library/parameter-types');
 const {convertResourceToR5} = require("./xversion/xv-resource");
 const ClosureWorker = require("./workers/closure");
 const { ClosureStore } = require("./closure/closure-store");
@@ -836,8 +837,8 @@ class TXModule {
       // Normalise the cache-id from the X-Cache-Id header onto the operation
       // context once, here, so every worker honours a front-loaded cache no
       // matter how it later assembles its Parameters (some use buildParameters,
-      // others read req.body / query directly). An explicit cache-id parameter
-      // on the request still wins (see setupAdditionalResources).
+      // others read req.body / query directly). The cache-id parameter is
+      // withdrawn: a request with one is refused (parameter-types.js).
       opContext.cacheId = req.get('X-Cache-Id') || null;
       // named in the message if the operation runs out of time
       opContext.operationName = OperationContext.operationNameFor(req.path);
@@ -1025,6 +1026,26 @@ class TXModule {
     // CORS layer and produces duplicate, conflicting headers that browsers
     // reject.
 
+    // The query's values (all strings) against the kinds of the parameters the operations know
+    // (parameter-types.js): count=two is a 400 here, for every operation
+    router.use((req, res, next) => {
+      if (req.query && Object.keys(req.query).length > 0) {
+        const parameter = [];
+        for (const [name, value] of Object.entries(req.query)) {
+          for (const v of (Array.isArray(value) ? value : [value])) {
+            if (typeof v === 'string') {
+              parameter.push({ name, valueString: v });
+            }
+          }
+        }
+        const issue = parameterTypeIssue({ resourceType: 'Parameters', parameter }, this.i18n, this.requestLanguages(req));
+        if (issue) {
+          return res.status(400).json(outcomeFromError(issue));
+        }
+      }
+      next();
+    });
+
     // JSON body parsing - accept both application/json and application/fhir+json
     // Handle body that may already be read as a Buffer by app-level middleware
     router.use((req, res, next) => {
@@ -1044,6 +1065,14 @@ class TXModule {
           Extensions.checkNoParameterModifiers(req.body);
         } catch (e) {
           return res.status(e.statusCode || 400).json(outcomeFromError(e));
+        }
+        // the parameters' values are what they say they are, and what the parameter needs
+        // (parameter-types.js): not a crash later, or an answer that echoes invalid content
+        if (req.body && req.body.resourceType === 'Parameters') {
+          const issue = parameterTypeIssue(req.body, this.i18n, this.requestLanguages(req));
+          if (issue) {
+            return res.status(400).json(outcomeFromError(issue));
+          }
         }
         next();
       };
@@ -2145,6 +2174,17 @@ class TXModule {
       cleared,
       memory: { rss: mem.rss, heapUsed: mem.heapUsed, heapTotal: mem.heapTotal, external: mem.external, before }
     };
+  }
+
+  /**
+   * The languages a request asks for its messages in (Accept-Language), or the default
+   */
+  requestLanguages(req) {
+    try {
+      return this.languages.parse(req.headers ? req.headers['accept-language'] : null);
+    } catch (e) {
+      return this.languages.parse(null);
+    }
   }
 
   async shutdown() {

@@ -533,6 +533,22 @@ class Provider {
     return result;
   }
 
+  /**
+   * The versions of a code system the library has as a resource that can't be used for codes:
+   * its content is example or not-present (see listCodeSystemVersions)
+   * @param {string} url
+   * @returns {Map<string, string>} version -> content
+   */
+  unusableCodeSystemVersions(url) {
+    const result = new Map();
+    for (const cs of this.codeSystems.values()) {
+      if (cs.url == url && cs.version && ['example', 'not-present'].includes(cs.content)) {
+        result.set(cs.version, cs.content);
+      }
+    }
+    return result;
+  }
+
   async listCodeSystemVersions(url) {
     let result = new Set();
     for (let cs of this.codeSystems.values()) {

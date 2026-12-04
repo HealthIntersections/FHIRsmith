@@ -7,7 +7,7 @@ const {
 } = require('../sct/structures');
 const {
   SnomedExpressionServices, SnomedExpression, SnomedConcept,
-  SnomedExpressionParser, NO_REFERENCE, SnomedServicesRenderOption
+  SnomedExpressionParser, NO_REFERENCE, SnomedServicesRenderOption, SnomedExpressionStatus
 } = require('../sct/expressions');
 const {DesignationUse} = require("../library/designations");
 const {BaseCSServices} = require("./cs-base");
@@ -2392,8 +2392,8 @@ class SnomedServices {
     const baseSet = this._eclResolveSet(await this._evalECLNode(node.base, opContext), opContext);
     // Only gather what this refinement can look at: the inbound relationships (for R
     // attributes) and the concrete values are costly to collect for every concept
-    const needs = this._refinementNeeds(node.refinement);
     await this._eclPrepareRefinement(node.refinement, opContext);
+    const needs = this._refinementNeeds(node.refinement);
     // The concepts that can possibly match, found from the attribute values' inbound
     // relationships - when that is a smaller job than testing every concept in the base
     const candidates = await this._refinementCandidates(node.refinement, baseSet.length, opContext);
@@ -2412,23 +2412,31 @@ class SnomedServices {
 
   /**
    * What the relationship records for a refinement must include: inbound relationships
-   * when some attribute is reversed (R), concrete values when some comparison is concrete
-   * (numeric / string / boolean).
+   * when some attribute is reversed (R) - the inbound is-a relationships (a concept's children)
+   * only when the reversed attribute can be is-a, as there are many of them - and concrete values
+   * when some comparison is concrete (numeric / string / boolean). After _eclPrepareRefinement,
+   * which works out the attribute types
    * @param {object} refinement
-   * @returns {{inbound: boolean, concrete: boolean}}
+   * @returns {{inbound: boolean, inboundIsA: boolean, concrete: boolean}}
    */
   _refinementNeeds = function (refinement) {
-    const needs = { inbound: false, concrete: false, lean: true };
+    const needs = { inbound: false, inboundIsA: false, concrete: false, lean: true };
     const walk = (n) => {
       if (!n) return;
       if (n.type === ECLNodeType.ATTRIBUTE) {
-        if (n.reverse) needs.inbound = true;
+        if (n.reverse) {
+          needs.inbound = true;
+          // R 116680003 |Is a| = X: is-a is an attribute (a 246061005 |Attribute|), in either direction
+          const t = n._eclResolved && n._eclResolved.types;
+          if (!t || t.any || t.types.has(this.isAIndex)) needs.inboundIsA = true;
+        }
         if (n.comparison && n.comparison.type !== ECLNodeType.EXPRESSION_COMPARISON) needs.concrete = true;
       } else if (Array.isArray(n.attributes)) {
         n.attributes.forEach(walk);
       } else {
         // a refinement shape this doesn't know: collect everything
         needs.inbound = true;
+        needs.inboundIsA = true;
         needs.concrete = true;
       }
     };
@@ -2821,7 +2829,8 @@ class SnomedServices {
     if (inbounds) {
       for (const relIdx of this.refs.getReferences(inbounds) || []) {
         const rel = lean ? this.relationships.getRelationshipCore(relIdx) : this.relationships.getRelationship(relIdx);
-        if (rel.active && rel.relType !== this.isAIndex) {
+        // the inbound is-a relationships only when asked for (_refinementNeeds)
+        if (rel.active && (rel.relType !== this.isAIndex || (needs && needs.inboundIsA))) {
           out.push({ ...rel, inbound: true });
         }
       }
@@ -3324,6 +3333,11 @@ class SnomedProvider extends BaseCSServices {
 
     if (ctxt.isComplex()) {
       return this.sct.expressionServices.renderExpression(ctxt.expression, SnomedServicesRenderOption.Minimal);
+    } else if (ctxt.source && ctxt.expression && ctxt.getReference() !== NO_REFERENCE) {
+      // a single concept written as an expression (with its term, or a definition status): the
+      // normal form is the concept id, and <<< if it was given (triage B8)
+      const id = this.sct.getConceptId(ctxt.getReference());
+      return (ctxt.expression.status === SnomedExpressionStatus.SubsumedBy ? '<<<' : '') + id;
     } else {
       return ctxt.getCode() || this.sct.getConceptId(ctxt.getReference());
     }
@@ -3843,13 +3857,18 @@ class SnomedProvider extends BaseCSServices {
       // the normal forms: only when asked for by name (not by default, not by property=*)
       this.#addNormalFormProperties(ctxt, props, params);
       if (ctxt instanceof SnomedExpressionContext) {
-        // ignore concepts for now, but list refinements and refinement groups
+        // ignore concepts for now, but list refinements and refinement groups: the attributes
+        // asked for, as for a concept's (all of them when no property is asked for; triage B9)
         for (const refinement of ctxt.expression.refinements) {
-          await this._addRefinementProperty(params, refinement);
+          if (this._hasProp(props, refinement.name.code, true)) {
+            await this._addRefinementProperty(params, refinement);
+          }
         }
         for (const refinementGroup of ctxt.expression.refinementGroups) {
           for (const refinement of refinementGroup.refinements) {
-            await this._addRefinementProperty(params, refinement);
+            if (this._hasProp(props, refinement.name.code, true)) {
+              await this._addRefinementProperty(params, refinement);
+            }
           }
         }
       }
@@ -4701,7 +4720,9 @@ class SnomedProvider extends BaseCSServices {
       return null;
     }
     const id = this.sct.getConceptId(ref);
-    if ((await this.code(ctxt)) !== id) {
+    // only the concept id as it is: not another spelling of it (a term, ===), which code() now
+    // normalises to the id (triage B8)
+    if ((ctxt.source || id) !== id) {
       return null;
     }
     const seen = new Set();

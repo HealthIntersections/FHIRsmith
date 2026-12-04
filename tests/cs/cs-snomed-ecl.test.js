@@ -376,6 +376,20 @@ describe('ECL Validator Test Suite', () => {
       expect(await count('<< 105590001 : R 363698007 = *')).toBe(0);
     });
 
+    test('R 116680003 |Is a| is the parents (triage B6): is-a is an attribute in either direction', async () => {
+      for (const x of ['126081001', '763158003', '105590001']) {
+        const parents = await codes('>! ' + x);
+        expect(parents.length).toBeGreaterThan(0);
+        expect(await codes('* : R 116680003 = ' + x)).toEqual(parents);
+        expect(await codes('* : 116680003 = ' + x)).toEqual(await codes('<! ' + x));
+      }
+      // and with other values, and a wildcard attribute
+      expect(await codes('* : R 116680003 = (126081001 OR 763158003)')).toEqual(await codes('>! 126081001 OR >! 763158003'));
+      expect(await codes('* : R * = 126081001')).toEqual(expect.arrayContaining(await codes('>! 126081001')));
+      // a reversed attribute other than is-a still leaves the parents out
+      expect(await codes('* : R 127489000 = 776168003')).toEqual(['126081001']);
+    });
+
     test('a comma is a conjunction at the expression level', async () => {
       expect(await codes('138875005 , 138875005')).toEqual(['138875005']);
       expect(await count('138875005 , 10200004')).toBe(0);
@@ -708,8 +722,9 @@ describe('ECL Validator Test Suite', () => {
     });
 
     test('should handle numeric literals correctly', async () => {
-      const lexer = new ECLLexer('123 -456 78.9 -12.34');
-      const tokens = lexer.tokenize();
+      // a number with a decimal point is only lexed as one after # (a dotted attribute is A.B)
+      const lexer = new ECLLexer('123 -456 #78.9 -12.34');
+      const tokens = lexer.tokenize().filter(t => t.type !== ECLTokenType.HASH);
 
       // With Option 1: all positive digit sequences are treated as SCTIDs
       expect(tokens[0]).toMatchObject({
@@ -721,7 +736,7 @@ describe('ECL Validator Test Suite', () => {
         type: ECLTokenType.INTEGER,
         value: '-456'
       });
-      // Decimal sequences parsed as SCTID (will be validated semantically)
+      // Decimal sequences after #
       expect(tokens[2]).toMatchObject({
         type: ECLTokenType.DECIMAL,
         value: '78.9'
