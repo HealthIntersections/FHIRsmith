@@ -1,6 +1,6 @@
 const express = require('express');
 const request = require('supertest');
-const sqlite3 = require('sqlite3');
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const jose = require('jose');
 const crypto = require('crypto');
 const SHLModule = require('../../shl/shl');
@@ -9,10 +9,8 @@ const { setupAuth, makeUser, tokenFor, auth } = require('../helpers/auth');
 describe('SHL Module', () => {
   let app, mod, key, jwe;
 
-  const run = (sql, params = []) => new Promise((resolve, reject) =>
-    mod.db.run(sql, params, (err) => err ? reject(err) : resolve()));
-  const all = (sql, params = []) => new Promise((resolve, reject) =>
-    mod.db.all(sql, params, (err, rows) => err ? reject(err) : resolve(rows)));
+  const run = async (sql, params = []) => { mod.db.run(sql, params); };
+  const all = async (sql, params = []) => mod.db.all(sql, params);
   const addShl = async (uuid, vhl, fileCount) => {
     await run('INSERT INTO SHL (uuid, vhl, expires_at, password) VALUES (?, ?, ?, ?)',
       [uuid, vhl, new Date(Date.now() + 86400000 * 2).toISOString(), 'pw']);
@@ -28,7 +26,7 @@ describe('SHL Module', () => {
       .setProtectedHeader({ alg: 'dir', enc: 'A256GCM', cty: 'application/fhir+json' })
       .encrypt(new Uint8Array(key));
     mod = new SHLModule({ countRequest: () => {} });
-    mod.db = new sqlite3.Database(':memory:');
+    mod.db = new SqliteDatabase(':memory:');
     await mod.createTables();
     await addShl('one', false, 1);
     await addShl('two', false, 2);
@@ -214,6 +212,72 @@ describe('SHL Module', () => {
       // past the guard: there is no validator running here
       expect((await load(loader)).status).toBe(503);
       expect((await load(admin)).status).toBe(503);
+    });
+  });
+
+  describe('file endpoint', () => {
+    test('logs one view, of the link the file belongs to', async () => {
+      const fileId = crypto.randomUUID();
+      await run('INSERT INTO SHLFiles (id, shl_uuid, cnt, type) VALUES (?, ?, ?, ?)',
+        [fileId, 'one', Buffer.from(jwe, 'utf8').toString('base64'), 'application/fhir+json']);
+      const [{ last }] = await all('SELECT COALESCE(MAX(id), 0) AS last FROM SHLViews');
+      const r = await request(app).get('/shl/file/' + fileId);
+      expect(r.status).toBe(200);
+      const after = await all('SELECT shl_uuid FROM SHLViews WHERE id > ?', [last]);
+      expect(after.map(v => v.shl_uuid)).toEqual(['one']);
+      await run('DELETE FROM SHLFiles WHERE id = ?', [fileId]);
+    });
+  });
+
+  describe('expiry', () => {
+    test('a link that expired earlier today is not served, nor are its files', async () => {
+      const fileId = crypto.randomUUID();
+      await run('INSERT INTO SHL (uuid, vhl, expires_at, password) VALUES (?, ?, ?, ?)',
+        ['just-expired', false, new Date(Date.now() - 60000).toISOString(), 'pw']);
+      await run('INSERT INTO SHLFiles (id, shl_uuid, cnt, type) VALUES (?, ?, ?, ?)',
+        [fileId, 'just-expired', Buffer.from(jwe, 'utf8').toString('base64'), 'application/fhir+json']);
+      expect((await request(app).get('/shl/access/just-expired?recipient=x')).status).toBe(404);
+      expect((await request(app).post('/shl/access/just-expired').send({ recipient: 'x' })).status).toBe(404);
+      expect((await request(app).get('/shl/file/' + fileId)).status).toBe(404);
+      // and it is cleaned up, though its date is today
+      mod.cleanupExpiredEntries();
+      expect(await all("SELECT uuid FROM SHL WHERE uuid = 'just-expired'")).toEqual([]);
+      expect(await all('SELECT id FROM SHLFiles WHERE id = ?', [fileId])).toEqual([]);
+    });
+
+    test('a link that expires later today still is', async () => {
+      const fileId = crypto.randomUUID();
+      await run('INSERT INTO SHL (uuid, vhl, expires_at, password) VALUES (?, ?, ?, ?)',
+        ['soon', false, new Date(Date.now() + 60000).toISOString(), 'pw']);
+      await run('INSERT INTO SHLFiles (id, shl_uuid, cnt, type) VALUES (?, ?, ?, ?)',
+        [fileId, 'soon', Buffer.from(jwe, 'utf8').toString('base64'), 'application/fhir+json']);
+      expect((await request(app).get('/shl/access/soon?recipient=x')).status).toBe(200);
+      expect((await request(app).get('/shl/file/' + fileId)).status).toBe(200);
+      mod.cleanupExpiredEntries();
+      expect((await all("SELECT uuid FROM SHL WHERE uuid = 'soon'")).length).toBe(1);
+    });
+  });
+
+  describe('cleanup', () => {
+    test('an expired link goes with its files and views, and rows whose link is already gone go too', async () => {
+      await run('INSERT INTO SHL (uuid, vhl, expires_at, password) VALUES (?, ?, ?, ?)', ['expired', false, '2000-01-01T00:00:00.000Z', 'pw']);
+      await run('INSERT INTO SHLFiles (id, shl_uuid, cnt, type) VALUES (?, ?, ?, ?)', ['expired-f0', 'expired', 'x', 'x']);
+      await run('INSERT INTO SHLViews (shl_uuid, recipient) VALUES (?, ?)', ['expired', 'r']);
+      // left behind by an earlier cleanup, and a view logged against a file id
+      await run('INSERT INTO SHLFiles (id, shl_uuid, cnt, type) VALUES (?, ?, ?, ?)', ['orphan-f0', 'long-gone', 'x', 'x']);
+      await run('INSERT INTO SHLViews (shl_uuid, recipient) VALUES (?, ?)', ['one-f0', null]);
+      const liveFiles = (await all("SELECT id FROM SHLFiles WHERE shl_uuid IN ('one', 'two')")).length;
+      const liveViews = (await all("SELECT id FROM SHLViews WHERE shl_uuid IN ('one', 'two')")).length;
+
+      mod.cleanupExpiredEntries();
+
+      expect(await all("SELECT uuid FROM SHL WHERE uuid = 'expired'")).toEqual([]);
+      expect(await all("SELECT id FROM SHLFiles WHERE shl_uuid IN ('expired', 'long-gone')")).toEqual([]);
+      expect(await all("SELECT id FROM SHLViews WHERE shl_uuid IN ('expired', 'one-f0')")).toEqual([]);
+      // the live links keep theirs
+      expect((await all("SELECT id FROM SHLFiles WHERE shl_uuid IN ('one', 'two')")).length).toBe(liveFiles);
+      expect((await all("SELECT id FROM SHLViews WHERE shl_uuid IN ('one', 'two')")).length).toBe(liveViews);
+      expect((await request(app).get('/shl/access/one?recipient=x')).status).toBe(200);
     });
   });
 });

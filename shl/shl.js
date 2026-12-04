@@ -5,7 +5,7 @@
 //
 
 const express = require('express');
-const sqlite3 = require('sqlite3');
+const { SqliteDatabase } = require('../library/sql/node-sqlite');
 const path = require('path');
 const crypto = require('crypto');
 const cron = require('node-cron');
@@ -16,7 +16,6 @@ const fs = require('fs');
 const folders = require('../library/server/folder-setup');
 const auth = require('../library/security/auth');
 const rateLimit = require('express-rate-limit');
-const { guarded, failRequest } = require('../library/sql/sqlite-utilities');
 
 const Logger = require('../library/server/logger');
 const shlLog = Logger.getInstance().child({ module: 'shl' });
@@ -278,107 +277,65 @@ class SHLModule {
   }
 
   async initializeDatabase() {
-    return new Promise((resolve, reject) => {
+    const dbPath = folders.filePath('shl', this.config.database);  // <-- CHANGE
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
-      const dbPath = folders.filePath('shl', this.config.database);  // <-- CHANGE
-      fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+    try {
+      this.db = new SqliteDatabase(dbPath);
+    } catch (err) {
+      shlLog.error('Error opening SHL SQLite database at "'+dbPath+'":', err.message);
+      throw err;
+    }
+    shlLog.info('Connected to SHL SQLite database at "'+dbPath+'"');
 
-      this.db = new sqlite3.Database(dbPath, (err) => {
-        if (err) {
-          shlLog.error('Error opening SHL SQLite database at "'+dbPath+'":', err.message);
-          reject(err);
-        } else {
-          shlLog.info('Connected to SHL SQLite database at "'+dbPath+'"');
-
-          // Check if tables already exist before creating them
-          this.db.get("SELECT name FROM sqlite_master WHERE type='table' AND name='SHL'", guarded(reject, (err, row) => {
-            if (err) {
-              reject(err);
-            } else if (row) {
-              // Tables already exist, no need to create them
-              resolve();
-            } else {
-              // Tables don't exist, create them
-              this.createTables().then(resolve).catch(reject);
-            }
-          }));
-        }
-      });
-    });
+    // Check if tables already exist before creating them
+    if (!this.db.get("SELECT name FROM sqlite_master WHERE type='table' AND name='SHL'")) {
+      await this.createTables();
+    }
   }
 
   async createTables() {
-    return new Promise((resolve, reject) => {
-      const createSHLTable = `
-          CREATE TABLE IF NOT EXISTS SHL (
-                                             uuid TEXT PRIMARY KEY,
-                                             vhl BOOLEAN NOT NULL,
-                                             expires_at DATETIME NOT NULL,
-                                             password TEXT NOT NULL,
-                                             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-          )
-      `;
+    const createSHLTable = `
+        CREATE TABLE IF NOT EXISTS SHL (
+                                           uuid TEXT PRIMARY KEY,
+                                           vhl BOOLEAN NOT NULL,
+                                           expires_at DATETIME NOT NULL,
+                                           password TEXT NOT NULL,
+                                           created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    `;
 
-      const createSHLFilesTable = `
-          CREATE TABLE IF NOT EXISTS SHLFiles (
-                                                  id TEXT PRIMARY KEY,
-                                                  shl_uuid TEXT NOT NULL,
-                                                  cnt TEXT NOT NULL,
-                                                  type TEXT NOT NULL,
-                                                  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                                                  FOREIGN KEY (shl_uuid) REFERENCES SHL (uuid) ON DELETE CASCADE
-              )
-      `;
+    const createSHLFilesTable = `
+        CREATE TABLE IF NOT EXISTS SHLFiles (
+                                                id TEXT PRIMARY KEY,
+                                                shl_uuid TEXT NOT NULL,
+                                                cnt TEXT NOT NULL,
+                                                type TEXT NOT NULL,
+                                                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                                                FOREIGN KEY (shl_uuid) REFERENCES SHL (uuid) ON DELETE CASCADE
+            )
+    `;
 
-      const createSHLViewsTable = `
-          CREATE TABLE IF NOT EXISTS SHLViews (
-                                                  id INTEGER PRIMARY KEY AUTOINCREMENT,
-                                                  shl_uuid TEXT NOT NULL,
-                                                  recipient TEXT,
-                                                  ip_address TEXT,
-                                                  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                                                  FOREIGN KEY (shl_uuid) REFERENCES SHL (uuid) ON DELETE CASCADE
-              )
-      `;
+    const createSHLViewsTable = `
+        CREATE TABLE IF NOT EXISTS SHLViews (
+                                                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                                shl_uuid TEXT NOT NULL,
+                                                recipient TEXT,
+                                                ip_address TEXT,
+                                                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                                                FOREIGN KEY (shl_uuid) REFERENCES SHL (uuid) ON DELETE CASCADE
+            )
+    `;
 
-      let tablesCreated = 0;
-      const totalTables = 3;
-
-      const checkComplete = () => {
-        tablesCreated++;
-        if (tablesCreated === totalTables) {
-          shlLog.info('SHL database initialized');
-          resolve();
-        }
-      };
-
-      this.db.run(createSHLTable, guarded(reject, (err) => {
-        if (err) {
-          shlLog.error('Error creating SHL table:', err.message);
-          reject(err);
-        } else {
-          checkComplete();
-        }
-      }));
-
-      this.db.run(createSHLFilesTable, guarded(reject, (err) => {
-        if (err) {
-          shlLog.error('Error creating SHLFiles table:', err.message);
-          reject(err);
-        } else {
-          checkComplete();
-        }
-      }));
-
-      this.db.run(createSHLViewsTable, guarded(reject, (err) => {
-        if (err) {
-          shlLog.error('Error creating SHLViews table:', err.message);
-          reject(err);
-        } else {
-          checkComplete();
-        }
-      }));
-    });
+    for (const [name, sql] of [['SHL', createSHLTable], ['SHLFiles', createSHLFilesTable], ['SHLViews', createSHLViewsTable]]) {
+      try {
+        this.db.exec(sql);
+      } catch (err) {
+        shlLog.error('Error creating ' + name + ' table:', err.message);
+        throw err;
+      }
+    }
+    shlLog.info('SHL database initialized');
   }
 
   async initializeFhirValidator() {
@@ -440,16 +397,28 @@ class SHLModule {
     }
   }
 
+  // The files and views of an expired link go with it. The schema says ON DELETE CASCADE, but
+  // foreign keys aren't enforced (they never were), so they are deleted here, along with any
+  // left behind by earlier cleanups that didn't (rows whose link is gone)
   cleanupExpiredEntries() {
-    const deleteSql = 'DELETE FROM SHL WHERE expires_at < datetime("now")';
-
-    this.db.run(deleteSql, guarded(null, function(err) {
-      if (err) {
-        shlLog.error('SHL cleanup error:', err.message);
-      } else if (this.changes > 0) {
-        shlLog.info(`Cleaned up ${this.changes} expired SHL entries`);
+    try {
+      this.db.exec('BEGIN');
+      try {
+        // expires_at is an ISO string (2026-12-04T01:00:00.000Z): datetime() it to compare with datetime('now')
+        const { changes } = this.db.run("DELETE FROM SHL WHERE datetime(expires_at) < datetime('now')");
+        const files = this.db.run('DELETE FROM SHLFiles WHERE shl_uuid NOT IN (SELECT uuid FROM SHL)').changes;
+        const views = this.db.run('DELETE FROM SHLViews WHERE shl_uuid NOT IN (SELECT uuid FROM SHL)').changes;
+        this.db.exec('COMMIT');
+        if (changes > 0 || files > 0 || views > 0) {
+          shlLog.info(`Cleaned up ${changes} expired SHL entries (${files} files, ${views} views)`);
+        }
+      } catch (err) {
+        this.db.exec('ROLLBACK');
+        throw err;
       }
-    }));
+    } catch (err) {
+      shlLog.error('SHL cleanup error:', err.message);
+    }
   }
 
   generateUUID() {
@@ -700,7 +669,7 @@ class SHLModule {
     });
 
     // SHL create endpoint (creator, above). A "password" in the body, as clients sent before, is ignored
-    this.router.post('/create', creator, this.validateJsonBody(['vhl', 'days'], ['password']), (req, res, next) => {
+    this.router.post('/create', creator, this.validateJsonBody(['vhl', 'days'], ['password']), (req, res) => {
       const start = Date.now();
       try {
         const {vhl, days} = req.body;
@@ -736,27 +705,27 @@ class SHLModule {
 
         const insertSql = 'INSERT INTO SHL (uuid, vhl, expires_at, password) VALUES (?, ?, ?, ?)';
 
-        this.db.run(insertSql, [uuid, vhl, expiryDateString, newPassword], guarded(next, function (err) {
-          if (err) {
-            return res.status(500).json({error: 'Failed to create SHL entry: ' + err.message});
-          }
+        try {
+          this.db.run(insertSql, [uuid, vhl, expiryDateString, newPassword]);
+        } catch (err) {
+          return res.status(500).json({error: 'Failed to create SHL entry: ' + err.message});
+        }
 
-          const host = req.get('host') || 'localhost:3000';
-          shlLog.info(`SHL ${uuid} made by ${req.user.via === 'internal' ? 'this server' : `'${req.user.login}'`} (${vhl ? 'VHL' : 'SHL'}, ${daysNumber} days)`);
+        const host = req.get('host') || 'localhost:3000';
+        shlLog.info(`SHL ${uuid} made by ${req.user.via === 'internal' ? 'this server' : `'${req.user.login}'`} (${vhl ? 'VHL' : 'SHL'}, ${daysNumber} days)`);
 
-          res.status(201).json({
-            uuid: uuid,
-            pword: newPassword,
-            link: `https://${host}/shl/access/${uuid}`
-          });
-        }));
+        res.status(201).json({
+          uuid: uuid,
+          pword: newPassword,
+          link: `https://${host}/shl/access/${uuid}`
+        });
       } finally {
         this.stats.countRequest('create', Date.now() - start);
       }
     });
 
     // SHL upload endpoint
-    this.router.post('/upload', creator, this.validateJsonBody(['uuid', 'pword', 'files']), (req, res, next) => {
+    this.router.post('/upload', creator, this.validateJsonBody(['uuid', 'pword', 'files']), (req, res) => {
       const start = Date.now();
       try {
         const {uuid, pword, files} = req.body;
@@ -777,51 +746,39 @@ class SHLModule {
 
         const checkSHLSql = 'SELECT vhl, password FROM SHL WHERE uuid = ?';
 
-        this.db.get(checkSHLSql, [uuid], guarded(next, (err, row) => {
-          if (err) {
-            return res.status(500).json({error: 'Database error'});
+        let row;
+        try {
+          row = this.db.get(checkSHLSql, [uuid]);
+        } catch (err) {
+          return res.status(500).json({error: 'Database error'});
+        }
+
+        if (!row) {
+          return res.status(404).json({error: 'SHL entry not found'});
+        }
+
+        if (row.password !== pword) {
+          return res.status(401).json({error: 'Unauthorized'});
+        }
+
+        const deleteExistingFilesSql = 'DELETE FROM SHLFiles WHERE shl_uuid = ?';
+
+        try {
+          this.db.run(deleteExistingFilesSql, [uuid]);
+        } catch (err) {
+          return res.status(500).json({error: 'Failed to clear existing files'});
+        }
+
+        try {
+          const insertFileSql = 'INSERT INTO SHLFiles (id, shl_uuid, cnt, type) VALUES (?, ?, ?, ?)';
+          for (const f of files) {
+            this.db.run(insertFileSql, [this.generateUUID(), uuid, f.cnt, f.type]);
           }
-
-          if (!row) {
-            return res.status(404).json({error: 'SHL entry not found'});
-          }
-
-          if (row.password !== pword) {
-            return res.status(401).json({error: 'Unauthorized'});
-          }
-
-          const deleteExistingFilesSql = 'DELETE FROM SHLFiles WHERE shl_uuid = ?';
-
-          this.db.run(deleteExistingFilesSql, [uuid], guarded(next, (err) => {
-            if (err) {
-              return res.status(500).json({error: 'Failed to clear existing files'});
-            }
-
-            const insertPromises = files.map((f) => {
-              return new Promise((resolve, reject) => {
-                const fileId = this.generateUUID();
-                const insertFileSql = 'INSERT INTO SHLFiles (id, shl_uuid, cnt, type) VALUES (?, ?, ?, ?)';
-
-                this.db.run(insertFileSql, [fileId, uuid, f.cnt, f.type], guarded(reject, function (err) {
-                  if (err) {
-                    reject(err);
-                  } else {
-                    resolve();
-                  }
-                }));
-              });
-            });
-
-            Promise.all(insertPromises)
-              .then(() => {
-                res.json({msg: 'ok'});
-              })
-              .catch((error) => {
-                shlLog.error('File upload error:', error);
-                res.status(500).json({error: 'Failed to upload files'});
-              });
-          }));
-        }));
+          res.json({msg: 'ok'});
+        } catch (error) {
+          shlLog.error('File upload error:', error);
+          res.status(500).json({error: 'Failed to upload files'});
+        }
       } finally {
         this.stats.countRequest('upload', Date.now() - start);
       }
@@ -862,77 +819,80 @@ class SHLModule {
           (req.connection.socket ? req.connection.socket.remoteAddress : null) ||
           req.headers['x-forwarded-for'] || 'unknown';
 
-        const checkSHLSql = 'SELECT uuid, vhl FROM SHL WHERE uuid = ? AND expires_at > datetime("now")';
+        // expires_at is an ISO string: compared as text with datetime('now'), the 'T' kept a link alive to the end of its last day
+        const checkSHLSql = "SELECT uuid, vhl FROM SHL WHERE uuid = ? AND datetime(expires_at) > datetime('now')";
 
-        this.db.get(checkSHLSql, [uuid], guarded(failRequest(res), (err, shlRow) => {
-          if (err) {
-            return res.status(500).json({error: 'Database error'});
+        let shlRow;
+        try {
+          shlRow = this.db.get(checkSHLSql, [uuid]);
+        } catch (err) {
+          return res.status(500).json({error: 'Database error'});
+        }
+
+        if (!shlRow) {
+          return res.status(404).json({error: 'SHL entry not found or expired'});
+        }
+
+        const logAccessSql = 'INSERT INTO SHLViews (shl_uuid, recipient, ip_address) VALUES (?, ?, ?)';
+
+        try {
+          this.db.run(logAccessSql, [uuid, recipient, clientIP]);
+        } catch (logErr) {
+          shlLog.error('Failed to log SHL access:', logErr.message);
+        }
+
+        const getFilesSql = 'SELECT id, cnt, type FROM SHLFiles WHERE shl_uuid = ?';
+
+        let fileRows;
+        try {
+          fileRows = this.db.all(getFilesSql, [uuid]);
+        } catch (err) {
+          return res.status(500).json({error: 'Failed to retrieve files'});
+        }
+
+        // U flag: return the one file directly
+        if (isGet && !shlRow.vhl && fileRows.length === 1) {
+          try {
+            res.set('Content-Type', 'application/jose');
+            return res.send(Buffer.from(fileRows[0].cnt, 'base64'));
+          } catch (decodeErr) {
+            return res.status(500).json({error: 'Failed to decode file content'});
+          }
+        }
+
+        // SHL links are always https; the server always sits behind an https proxy
+        const host = req.get('host') || 'localhost:3000';
+        const maxLength = embeddedLengthMax ? parseInt(embeddedLengthMax) : undefined;
+
+        const files = fileRows.map(file => {
+          const fileResponse = {
+            contentType: file.type,
+            location: `https://${host}/shl/file/${file.id}`
+          };
+
+          // cnt is stored base64-encoded; embedded must be the JWE compact serialization itself
+          const jwe = Buffer.from(file.cnt, 'base64').toString('utf8');
+          if (maxLength === undefined || jwe.length <= maxLength) {
+            fileResponse.embedded = jwe;
           }
 
-          if (!shlRow) {
-            return res.status(404).json({error: 'SHL entry not found or expired'});
+          return fileResponse;
+        });
+
+        // finalized: content is fixed for the life of the link (expired links 404 above)
+        const standardResponse = {status: 'finalized', files};
+
+        if (shlRow.vhl && vhlProcessor) {
+          try {
+            const vhlResponse = vhlProcessor.processVHL(host, uuid, standardResponse);
+            res.json(vhlResponse);
+          } catch (vhlErr) {
+            shlLog.error('VHL processing error:', vhlErr.message);
+            res.json(standardResponse);
           }
-
-          const logAccessSql = 'INSERT INTO SHLViews (shl_uuid, recipient, ip_address) VALUES (?, ?, ?)';
-
-          this.db.run(logAccessSql, [uuid, recipient, clientIP], guarded(failRequest(res), (logErr) => {
-            if (logErr) {
-              shlLog.error('Failed to log SHL access:', logErr.message);
-            }
-
-            const getFilesSql = 'SELECT id, cnt, type FROM SHLFiles WHERE shl_uuid = ?';
-
-            this.db.all(getFilesSql, [uuid], guarded(failRequest(res), (err, fileRows) => {
-              if (err) {
-                return res.status(500).json({error: 'Failed to retrieve files'});
-              }
-
-              // U flag: return the one file directly
-              if (isGet && !shlRow.vhl && fileRows.length === 1) {
-                try {
-                  res.set('Content-Type', 'application/jose');
-                  return res.send(Buffer.from(fileRows[0].cnt, 'base64'));
-                } catch (decodeErr) {
-                  return res.status(500).json({error: 'Failed to decode file content'});
-                }
-              }
-
-              // SHL links are always https; the server always sits behind an https proxy
-              const host = req.get('host') || 'localhost:3000';
-              const maxLength = embeddedLengthMax ? parseInt(embeddedLengthMax) : undefined;
-
-              const files = fileRows.map(file => {
-                const fileResponse = {
-                  contentType: file.type,
-                  location: `https://${host}/shl/file/${file.id}`
-                };
-
-                // cnt is stored base64-encoded; embedded must be the JWE compact serialization itself
-                const jwe = Buffer.from(file.cnt, 'base64').toString('utf8');
-                if (maxLength === undefined || jwe.length <= maxLength) {
-                  fileResponse.embedded = jwe;
-                }
-
-                return fileResponse;
-              });
-
-              // finalized: content is fixed for the life of the link (expired links 404 above)
-              const standardResponse = {status: 'finalized', files};
-
-              if (shlRow.vhl && vhlProcessor) {
-                try {
-                  const vhlResponse = vhlProcessor.processVHL(host, uuid, standardResponse);
-                  res.json(vhlResponse);
-                } catch (vhlErr) {
-                  shlLog.error('VHL processing error:', vhlErr.message);
-                  res.json(standardResponse);
-                }
-              } else {
-                res.json(standardResponse);
-              }
-            }));
-          }));
-        }));
+        } else {
+          res.json(standardResponse);
+        }
       } finally {
         this.stats.countRequest('access', Date.now() - start);
       }
@@ -943,7 +903,7 @@ class SHLModule {
     this.router.post('/access/:uuid', this.validateJsonBody(['recipient'], ['embeddedLengthMax']), handleSHLAccess);
 
     // SHL file endpoint - serves individual files
-    this.router.get('/file/:fileId', (req, res, next) => {
+    this.router.get('/file/:fileId', (req, res) => {
       const start = Date.now();
       try {
         const {fileId} = req.params;
@@ -957,40 +917,36 @@ class SHLModule {
           (req.connection.socket ? req.connection.socket.remoteAddress : null) ||
           req.headers['x-forwarded-for'] || 'unknown';
 
-        const getFileSql = 'SELECT id, shl_uuid, cnt, type FROM SHLFiles WHERE id = ?';
+        // only while its link is live: an expired link's files are not served (cleanup deletes them later)
+        const getFileSql = "SELECT f.id, f.shl_uuid, f.cnt, f.type FROM SHLFiles f JOIN SHL s ON s.uuid = f.shl_uuid WHERE f.id = ? AND datetime(s.expires_at) > datetime('now')";
 
-        this.db.get(getFileSql, [fileId], guarded(next, (err, fileRow) => {
-          if (err) {
-            return res.status(500).json({error: 'Database error'});
-          }
+        let fileRow;
+        try {
+          fileRow = this.db.get(getFileSql, [fileId]);
+        } catch (err) {
+          return res.status(500).json({error: 'Database error'});
+        }
 
-          if (!fileRow) {
-            return res.status(404).json({error: 'File not found'});
-          }
+        if (!fileRow) {
+          return res.status(404).json({error: 'File not found'});
+        }
 
-          const logMasterAccessSql = 'INSERT INTO SHLViews (shl_uuid, recipient, ip_address) VALUES (?, ?, ?)';
-          const logFileAccessSql = 'INSERT INTO SHLViews (shl_uuid, recipient, ip_address) VALUES (?, ?, ?)';
+        // one view, of the link the file belongs to
+        const logAccessSql = 'INSERT INTO SHLViews (shl_uuid, recipient, ip_address) VALUES (?, ?, ?)';
 
-          this.db.run(logMasterAccessSql, [fileRow.shl_uuid, null, clientIP], guarded(next, function (logErr) {
-            if (logErr) {
-              shlLog.error('Failed to log master SHL file access:', logErr.message);
-            }
-          }));
+        try {
+          this.db.run(logAccessSql, [fileRow.shl_uuid, null, clientIP]);
+        } catch (logErr) {
+          shlLog.error('Failed to log SHL file access:', logErr.message);
+        }
 
-          this.db.run(logFileAccessSql, [fileRow.id, null, clientIP], guarded(next, function (logErr) {
-            if (logErr) {
-              shlLog.error('Failed to log file-specific access:', logErr.message);
-            }
-          }));
-
-          try {
-            const fileBuffer = Buffer.from(fileRow.cnt, 'base64');
-            res.set('Content-Type', 'application/jose');
-            res.send(fileBuffer);
-          } catch (decodeErr) {
-            res.status(500).json({error: 'Failed to decode file content'});
-          }
-        }));
+        try {
+          const fileBuffer = Buffer.from(fileRow.cnt, 'base64');
+          res.set('Content-Type', 'application/jose');
+          res.send(fileBuffer);
+        } catch (decodeErr) {
+          res.status(500).json({error: 'Failed to decode file content'});
+        }
       } finally {
         this.stats.countRequest('file', Date.now() - start);
       }
@@ -1117,8 +1073,7 @@ class SHLModule {
     if (!this.db) {
       return 'The database is not open.';
     }
-    const get = (sql, params) => new Promise((resolve, reject) =>
-      this.db.get(sql, params, guarded(reject, (err, row) => err ? reject(err) : resolve(row))));
+    const get = (sql, params) => this.db.get(sql, params);
     // created_at is CURRENT_TIMESTAMP: UTC, 'YYYY-MM-DD HH:MM:SS'
     const utc = ms => new Date(ms).toISOString().replace('T', ' ').substring(0, 19);
     try {
@@ -1156,16 +1111,12 @@ class SHLModule {
     }
 
     if (this.db) {
-      return new Promise((resolve, reject) => {
-        this.db.close(guarded(reject, (err) => {
-          if (err) {
-            shlLog.error('Error closing SHL database:', err.message);
-          } else {
-            shlLog.info('SHL database connection closed');
-          }
-          resolve();
-        }));
-      });
+      try {
+        this.db.close();
+        shlLog.info('SHL database connection closed');
+      } catch (err) {
+        shlLog.error('Error closing SHL database:', err.message);
+      }
     }
   }
 

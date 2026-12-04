@@ -107,21 +107,15 @@ describe('GET /xig (the list)', () => {
   // remembers what it was asked
   let queries;
   let delay;
-  const answer = (sql, params, callback) => {
-    if (typeof params === 'function') {
-      callback = params;
-    }
-    queries.push(sql);
-    setTimeout(() => callback(null, /COUNT\(/.test(sql) ? { total: 500, count: 500 } : undefined), delay);
-  };
+  const later = (value) => new Promise(resolve => setTimeout(() => resolve(value), delay));
   const db = {
-    get: answer,
-    all: (sql, params, callback) => {
-      if (typeof params === 'function') {
-        callback = params;
-      }
+    get: (sql) => {
       queries.push(sql);
-      setTimeout(() => callback(null, []), delay);
+      return later(/COUNT\(/.test(sql) ? { total: 500, count: 500 } : undefined);
+    },
+    all: (sql) => {
+      queries.push(sql);
+      return later([]);
     }
   };
   const counts = () => queries.filter(q => /COUNT\(\*\)/.test(q) && !/LIMIT/.test(q)).length;
@@ -191,8 +185,8 @@ describe('GET /xig with auth.loginForExpensive: a filtered list past its first p
   let app;
   let token;
   const db = {
-    get: (sql, params, callback) => (typeof params === 'function' ? params : callback)(null, { total: 500, count: 500 }),
-    all: (sql, params, callback) => (typeof params === 'function' ? params : callback)(null, [])
+    get: async () => ({ total: 500, count: 500 }),
+    all: async () => []
   };
 
   beforeAll(async () => {
