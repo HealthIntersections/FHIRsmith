@@ -42,8 +42,8 @@ describe('routine client errors are not logged', () => {
   test('an unknown cache-id', async () => {
     const { res, logged } = await send('POST', '/tx/r5/ValueSet/$validate-code', P([
       { name: 'url', valueUri: 'http://hl7.org/fhir/ValueSet/administrative-gender' },
-      { name: 'code', valueCode: 'male' }, { name: 'system', valueUri: 'http://hl7.org/fhir/administrative-gender' },
-      { name: 'cache-id', valueId: '813c6d23-0c4a-47db-bfb2-9ba8ac1346ef' }]));
+      { name: 'code', valueCode: 'male' }, { name: 'system', valueUri: 'http://hl7.org/fhir/administrative-gender' }]),
+      { 'X-Cache-Id': '813c6d23-0c4a-47db-bfb2-9ba8ac1346ef' });
     expect(res.status).toBe(404);
     expect(problems(logged)).toEqual([]);
   });

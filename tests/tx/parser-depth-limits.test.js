@@ -143,7 +143,8 @@ describe('ECL parser limits', () => {
   });
 
   test('a compound chain up to the term limit parses', () => {
-    for (const op of ['OR', 'AND', 'MINUS']) {
+    // (MINUS doesn't chain without brackets: an exclusion has one expression on each side)
+    for (const op of ['OR', 'AND']) {
       expect(() => parse(chain(MAX_ECL_TERMS, op))).not.toThrow();
     }
   });
