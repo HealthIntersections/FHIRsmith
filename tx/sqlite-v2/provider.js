@@ -766,10 +766,8 @@ class SqliteV2Provider extends BaseCSServices {
     const S = this.store;
     const st = this._stats();
     // which properties are reported is catalog data (property.report: SUPPRESS and the `@` storage
-    // codes 'never', the relationships 'named'); a file built before the importer wrote report has
-    // none there, and gets the same answer from the rule it stood for
-    const legacy = S.catalog.has('SUPPRESS') && S.catalog.get('SUPPRESS').report == null;
-    const hidden = (code) => (legacy ? code === 'SUPPRESS' || code.includes('@') : (S.catalog.get(code) || {}).report === 'never');
+    // codes 'never', the relationships 'named')
+    const hidden = (code) => (S.catalog.get(code) || {}).report === 'never';
     const lits = new Map();
     for (const r of S.literalsOf([c.id], true, st)) {
       const p = S.propsById.get(r.p);
@@ -783,7 +781,6 @@ class SqliteV2Provider extends BaseCSServices {
       if (!this._reports(name, props, true)) continue;
       for (const v of [...lits.get(name)].sort(asText)) this._addCodeProperty(params, 'property', name, v);
     }
-    if (legacy && !(props && props.length > 0)) return;
     const links = S.linksFrom([c.id], null, true, st).filter((l) => { const p = S.propsById.get(l.p); return p && !hidden(p.code); });
     const rows = this._targetDisplays(links.map((l) => l.t));
     // cs-rxnorm.js: ORDER BY RELA, REL, RXCUI1 - a REL-only name (upper case: RB, RN, ...) has a null RELA, which sorts first
@@ -793,7 +790,7 @@ class SqliteV2Provider extends BaseCSServices {
     for (const l of links) {
       const name = S.propsById.get(l.p).code;
       const t = rows.get(l.t);
-      if (!t || seen.has(name + '|' + t.code) || !this._reports(name, props, !legacy)) continue;
+      if (!t || seen.has(name + '|' + t.code) || !this._reports(name, props, true)) continue;
       seen.add(name + '|' + t.code);
       named.push({ name, code: t.code });
     }

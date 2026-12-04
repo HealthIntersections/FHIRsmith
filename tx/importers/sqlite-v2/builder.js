@@ -622,9 +622,9 @@ function vacuumFile(file) {
  * caught here, not by the readers, which ignore a key they do not know). Run again whenever a tool
  * rewrites a finished file.
  */
-function finishFile(db, file = db.name, opts = {}) {
+function finishFile(db, file = db.name) {
   db.exec('DROP TABLE IF EXISTS sqlite_stat4');
-  checkContracts(db, opts);
+  checkContracts(db);
   // the integrity facts (optional in the format; verify.js checks them on request), written last
   db.prepare("INSERT OR REPLACE INTO main.meta VALUES ('integrity', ?)").run(integrityValue(computeIntegrity(db)));
   readMeta(db.prepare('SELECT key, value FROM main.meta').raw().all(), file, { writer: true });
@@ -642,7 +642,7 @@ function schemaIndexes() {
  * finishes a file; throws `contract: ...` on the first one broken. Reads every identifier row, every
  * kind 4 set and the ix_order block lengths: build time only.
  */
-function checkContracts(db, opts = {}) {
+function checkContracts(db) {
   const one = (sql, ...a) => db.prepare(sql).pluck().get(...a);
   const fail = (m) => { throw new Error(`contract: ${m}`); };
   const cs = db.prepare('SELECT concept_count n, active_count a FROM main.code_system WHERE served = 1').get();
@@ -708,7 +708,7 @@ function checkContracts(db, opts = {}) {
   const eo = one("SELECT value FROM main.meta WHERE key = 'behaviour.expansionOrder'");
   if (eo != null && JSON.parse(eo) !== 'ids' && !(arrays.has('rank') && arrays.has('ids'))) fail(`behaviour.expansionOrder ${eo} without ix_order rank and ids`);
   // meta requires is stated; a word index states its names
-  if (!opts.olderFile && one("SELECT count(*) FROM main.meta WHERE key = 'requires'") !== 1) fail('meta requires is missing');
+  if (one("SELECT count(*) FROM main.meta WHERE key = 'requires'") !== 1) fail('meta requires is missing');
   if (langs.length && one("SELECT count(*) FROM main.meta WHERE key = 'ix.ix_word.names'") !== 1) fail('the word index has no meta ix.ix_word.names');
   // the secondary indexes of the schema; sqlite_stat1 and no sqlite_stat4
   for (const [name, unique] of schemaIndexes()) {

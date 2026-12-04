@@ -65,27 +65,13 @@ function primaryLanguage(code, defLang) {
 // ---- the names ------------------------------------------------------------------------------
 
 /**
- * The selection a file's word index holds, and so the names its text search reads, for a file whose
- * meta has no ix.ix_word.names (every file written before the key): the selection the format had for
- * that file's system. The one table of systems for this; a file that states its names never reads it.
- *   SNOMED CT  active designations of the served system, in their own language, with the counts row
- *   LOINC      the displays (as en) and every item of the served system but RELATEDNAMES2
- *   RxNorm     the items of the concepts with a SUPPRESS literal (the concepts in RXNCONSO), as en
- */
-const LEGACY_NAMES = Object.freeze({
-  'http://snomed.info/sct': Object.freeze({ items: { active: true, designations: true }, counts: true }),
-  'http://loinc.org': Object.freeze({ display: 'en', items: { excludeUses: ['RELATEDNAMES2'] } }),
-  'http://www.nlm.nih.gov/research/umls/rxnorm': Object.freeze({ items: { conceptsWith: 'SUPPRESS', language: 'en' } }),
-});
-
-/**
- * The names a file's text search reads (meta ix.ix_word.names, README.md "Word index"), or null for
- * none: the file's own statement, else LEGACY_NAMES for its system
+ * The names a file's text search reads (meta ix.ix_word.names, README.md "Word index"), or null: a
+ * file that states none has no names to search (codes are still matched)
  */
 function searchNamesSelection(store) {
   if (store._names === undefined) {
     const own = store.meta.get('ix.ix_word.names');
-    store._names = own != null ? JSON.parse(own) : (LEGACY_NAMES[store.system] || null);
+    store._names = own != null ? JSON.parse(own) : null;
   }
   return store._names;
 }
@@ -318,12 +304,11 @@ class MemoryTextIndex {
 /**
  * The languages of a stored word index whose stems this server reproduces: meta ix.ix_word.stemmers
  * names, for each language, the stemmer that made its stem column; a language whose stemmer is not
- * this server's (text-match.js stemmerName) is searched without the stored index. A file without
- * the key was written by this builder before it existed, with this server's stemmers.
+ * this server's (text-match.js stemmerName), or not named, is searched without the stored index
  */
 function usableLanguages(store, stored) {
   const raw = store.meta.get('ix.ix_word.stemmers');
-  if (raw == null) return new Set(stored.langs);
+  if (raw == null || store.meta.get('ix.ix_word.names') == null) return new Set();
   const named = JSON.parse(raw);
   return new Set([...stored.langs].filter((l) => named[l] === stemmerName(l)));
 }
@@ -776,7 +761,7 @@ const rxTextSearch = (...a) => runSync(rxTextSearchG(...a));
 const genericTextSearch = (...a) => runSync(genericTextSearchG(...a));
 
 module.exports = {
-  FORMAT, WordIndex, blockConcepts, eachSearchName, searchNamesOf, searchNamesSelection, LEGACY_NAMES, rxSearchable,
+  FORMAT, WordIndex, SplitTextIndex, blockConcepts, eachSearchName, searchNamesOf, searchNamesSelection, rxSearchable,
   computeTextIndexFrom, textIndexOf, primaryLanguage, countsFromLE, countsToLE, usableLanguages,
   sctTextSearch, sctTextLanguages, loincTextSearch, rxTextSearch, genericTextSearch, rateConcepts,
   sctTextSearchG, loincTextSearchG, rxTextSearchG, genericTextSearchG

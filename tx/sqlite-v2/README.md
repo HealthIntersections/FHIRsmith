@@ -98,7 +98,7 @@ after a rebuild); `verify.js` checks them on request.
 | `behaviour.expansionOrder` other than `ids`: `ix_order` has `rank` and `ids` | yes |
 | the `ix_word` counts rows are `2 * (N + 1)` bytes; every `ix_word` language has an `ix.ix_word.stemmers` entry | yes |
 | the secondary indexes of `schema.sql` exist; `sqlite_stat1` exists and `sqlite_stat4` does not | yes |
-| meta follows "Meta" (every key one the builder knows, every value well-formed); `requires` is stated; a word index has its `ix.ix_word.names` | yes (`node indexes.js` on a file built before `requires` existed skips the `requires` check) |
+| meta follows "Meta" (every key one the builder knows, every value well-formed); `requires` is stated; a word index has its `ix.ix_word.names` | yes |
 | record `fields` is a JSON array in the order of the relation's non-target fields | stated (a check would parse every record row) |
 
 The JS reader checks the id ranges it relies on at open (an id up to N is a concept, above N an
@@ -133,6 +133,13 @@ meta values, the contracts above (id ranges included), and, where the file state
 integrity facts (file length = `page_count * page_size`, both digests, the item count). It prints
 each check and exits 1 when one fails, the file cannot be read included (non-zero for every failure). Readers do not check digests.
 
+## Files built before a key existed
+
+Readers carry no path for a file built before a key existed: such a file is read by the rules above
+(an absent key has its default) or refused where that would give wrong answers (no
+`identifier-text`). Rebuild it with the importers, or upgrade it (the other implementation's
+`tx-import upgrade` writes a file with every key this format now has).
+
 ## Meta
 
 `meta` is key -> text. One rule for every key:
@@ -144,7 +151,7 @@ each check and exits 1 when one fails, the file cannot be read included (non-zer
 
   | feature | meaning |
   |---|---|
-  | `identifier-text` | every `identifier.value` (and `ix_by_subject.value`) is text: the column is declared `TEXT`. A reader binds identifier probe values as text, lists passed through `json_each` included (an integer there does not match a text value). In a file without it, a canonical decimal integer may be stored as INTEGER and a reader probes with an INTEGER for such a value. Every file the builder writes requires it. |
+  | `identifier-text` | every `identifier.value` (and `ix_by_subject.value`) is text: the column is declared `TEXT`. A reader binds identifier probe values as text, lists passed through `json_each` included (an integer there does not match a text value). Every file the builder writes requires it; the JS reader refuses a file that does not (one built before the column was declared `TEXT`, which may hold INTEGER values a text probe misses: rebuild or upgrade it). The name stays in `requires` so that a reader that does not know it, and would bind integers, refuses such a file. |
 - A reader ignores a key it does not know. A key it knows with a malformed value is refused, with
   the key and the value in the message, in every file.
 - Each key has one meaning and a default (absent means the default). A reader obeys the file's
@@ -159,7 +166,7 @@ each check and exits 1 when one fails, the file cannot be read included (non-zer
 | `requires` | JSON list of feature names | `[]` | above |
 | `integrity` | JSON `{items, schema, catalog}` | none | facts a tool checks on request (below); readers do not |
 | `languages` | JSON list of language tags | `[]` | the languages of the served system's items, in order of first appearance |
-| `displayContexts` | JSON `{relations, preferred, use}` | none | the language relations that rank displays (SNOMED CT) |
+| `displayContexts` | JSON `{relations, preferred, use}` | none (no display reference sets) | the language relations that rank displays (SNOMED CT; the importer always writes it) |
 | `moduleDependencies` | JSON list of `[module, target module, effective time, target effective time]` | `[]` | SNOMED CT module dependencies |
 | `edition` | text | none | the SNOMED CT edition (module id) |
 | `titles` | JSON object, language -> title | `{}` | the system's title per language (ICD-11) |
@@ -218,8 +225,7 @@ and the relationships: `=`, `in`) and `report`, when `$lookup` and expansions re
 by `$lookup`, asked for or not, nor on expansions, nor among the declared properties: a filter only
 where `filterable = 1`, hidden altogether where not), `named` (`$lookup` returns it only when the
 request names it or asks for `*`, not by default), `always` (also on every expansion row), NULL (the default: `$lookup`
-reports it by default and when asked for). RxNorm files set `never` on SUPPRESS and the `@` storage codes and `named` on the relationships (a file built
-before has none there; the JS reader's RxNorm adapter then applies the rule they state); ICD-11 files set
+reports it by default and when asked for). RxNorm files set `never` on SUPPRESS and the `@` storage codes and `named` on the relationships ; ICD-11 files set
 `named` on `child` and `browserUrl`, `never` on `residual` (a filter only), and `always` on
 `classificationCode` in MMS and ICF; NDC files `never` on `kind` (a filter only). A filter-only property is `never` with `filterable = 1`: one value, as
 filterability is the separate `filterable` column.
@@ -254,12 +260,9 @@ write:
 | LOINC | `{"display": "en", "items": {"excludeUses": ["RELATEDNAMES2"]}}` |
 | RxNorm | `{"items": {"conceptsWith": "SUPPRESS", "language": "en"}}` |
 
-Compatibility rule for files built before `ix.ix_word.names` existed (and only for them; every file
-the builder writes now has the key): a reader treats a file without the key as holding the selection
-above for its system (SNOMED CT, LOINC, RxNorm: `LEGACY_NAMES` in `text-index.js`, the one table of
-systems for this), and no names for any other system. Rebuilding such a file's indexes (`node
-indexes.js <file>`) writes the key from that table, so the rebuilt file states its names and the
-table is not consulted for it again. The index builder keeps the key across later rebuilds.
+A file without the key has no names to search (text search matches codes only), whatever its
+system: no reader holds a table of systems for it. The index builder keeps the key across a
+rebuild, and builds no word index for a file without it.
 
 `ix.ix_word.stemmers`: for each language of the word index, the stemmer that made its `stem` column,
 an open string: `none` (a word is its own stem), `natural:<class>` (a stemmer class of the `natural`
@@ -268,7 +271,7 @@ package: `natural:PorterStemmer` for en, `natural:PorterStemmerDe`, `...Es`, `..
 `snowball:<algorithm>` (a Snowball algorithm: `snowball:german`, ...). A reader that cannot
 reproduce a language's stemmer searches that language without the stored index (the JS reader
 builds the names of that language in memory on the first search); other languages keep using it. A
-file without the key was written with the stemmers of `tx/library/text-match.js`.
+file without the key (or without `ix.ix_word.names`) is searched without its stored index.
 
 The counts row: for each concept id 0..N an unsigned 16-bit count, little-endian, `2 * (N + 1)`
 bytes, written and read little-endian on every host.

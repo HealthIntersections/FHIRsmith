@@ -22,8 +22,7 @@
 //                    ix.ix_word.names selects (the importer states it; it is kept across a
 //                    rebuild), with meta ix.ix_word.format and ix.ix_word.stemmers (each language's
 //                    stemmer, tx/library/text-match.js stemmerName); the counts row little-endian.
-//                    A file without ix.ix_word.names gets no word index, unless it had one before
-//                    the key existed: then the selection of tx/sqlite-v2/text-index.js LEGACY_NAMES
+//                    A file without ix.ix_word.names gets no word index
 //   ix_key           nothing generic (SNOMED normal forms are derived-by-importer)
 
 const Database = require('better-sqlite3');
@@ -82,14 +81,8 @@ function dropIndexes(db) {
  */
 function buildIndexes(db, opts = {}) {
   const time = opts.time || ((name, fn) => fn());
-  // the names the word index holds: the importer's statement, else (a file built before the key
-  // existed that has a word index) the selection the format had for its system
-  const metaOf = (k) => db.prepare('SELECT value FROM main.meta WHERE key = ?').pluck().get(k);
-  let names = metaOf('ix.ix_word.names');
-  if (names == null && metaOf('ix.ix_word.format') != null) {
-    const legacy = require('../../sqlite-v2/text-index').LEGACY_NAMES[db.prepare('SELECT uri FROM main.code_system WHERE served = 1').pluck().get()];
-    if (legacy) names = JSON.stringify(legacy);
-  }
+  // the names the word index holds: the importer's statement (none: no word index)
+  const names = db.prepare("SELECT value FROM main.meta WHERE key = 'ix.ix_word.names'").pluck().get();
   dropIndexes(db);
   db.exec(ixDdl());
   const cs = db.prepare('SELECT cs_id, uri, concept_count AS n, active_count AS a, default_language FROM main.code_system WHERE served = 1').get();
@@ -347,9 +340,8 @@ if (require.main === module) {
     const s = buildIndexes(db, { time: (name, fn) => { const t = Date.now(); const r = fn(); console.error(`${name}: ${((Date.now() - t) / 1000).toFixed(1)} s`); return r; } });
     const { analyze, finishFile } = require('./builder');
     analyze(db);
-    // the contracts and the meta keys, as the builder checks a file it finishes (a file built before
-    // meta requires existed keeps its identifier typing and has no requires: olderFile)
-    finishFile(db, file, { olderFile: !db.prepare("SELECT 1 FROM main.meta WHERE key = 'requires'").get() });
+    // the contracts and the meta keys, as the builder checks a file it finishes
+    finishFile(db, file);
     console.log(JSON.stringify({ seconds: (Date.now() - t0) / 1000, ...s }));
   }
   db.close();

@@ -62,8 +62,7 @@ function holdReadLock(db) {
 }
 
 /**
- * A source id (item.external_id), or an identifier value of a file that does not require
- * identifier-text, as the file stores it: a canonical decimal integer as an INTEGER (bound as
+ * A source id (item.external_id) as the file stores it: a canonical decimal integer as an INTEGER (bound as
  * BigInt: better-sqlite3 binds a JS number as REAL), anything else as text
  */
 function idValue(v) {
@@ -327,9 +326,12 @@ class Store {
     if (checkIds) this._checkIdRanges(cs.concept_count);
     const m = readMeta(this.meta, this.file);
     this.requires = m.requires;
-    // identifier values are all text (identifier-text): probes bind text, lists through json_each
-    // included (an integer there would not match a text value); else the older typing
-    this.identifierText = m.requires.includes('identifier-text');
+    // identifier values are text (identifier-text): probes bind text, lists through json_each
+    // included. A file that does not say so was built before identifier.value was declared TEXT
+    // (it may hold INTEGER values a text probe misses): refused, to be rebuilt or upgraded
+    if (!m.requires.includes('identifier-text')) {
+      throw new Error(`${this.file} was built before identifier values were text (meta requires has no identifier-text): rebuild it with the importers, or upgrade it`);
+    }
     this.behaviour = m.behaviour;
     // the order of a concept's links where no rule of the system's adapter lists them ($lookup), and
     // how text-search hits of equal score are ordered (null: each search's own order)
@@ -489,8 +491,8 @@ class Store {
     return this._rankOrdinal;
   }
 
-  /** an identifier value to probe with, typed as the file stores it */
-  _idProbe(v) { return this.identifierText ? String(v) : idValue(v); }
+  /** an identifier value to probe with: text (identifier-text) */
+  _idProbe(v) { return String(v); }
 
   /** the built-in answer order (ix_order rank / ids / walk), read array by array */
   systemOrder(kind) { return require('./orders').storedOrder(this, kind); }
@@ -1026,9 +1028,8 @@ class Store {
   /** the concepts of identifier rows of a property (a union: of its members) with any of the values, sorted */
   subjectsOfIdentifiers(def, values, stats) {
     const pids = def.members ? def.members.map((m) => m.id) : [def.id];
-    // values as stored: text (identifier-text); else a canonical integer is an INTEGER (json_each
-    // gives it as one), text otherwise
-    const vals = values.map((v) => (this.identifierText || idValue(v) === String(v) ? String(v) : Number(v)));
+    // values as stored: text (identifier-text)
+    const vals = values.map((v) => String(v));
     const q = this.stmt(`SELECT DISTINCT subject_id FROM main.identifier WHERE property_id IN (SELECT value FROM json_each(?))
       AND value IN (SELECT value FROM json_each(?)) ORDER BY 1`).pluck();
     const r = q.all(JSON.stringify(pids), JSON.stringify(vals));

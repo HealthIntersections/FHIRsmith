@@ -737,7 +737,7 @@ class SnomedV2Factory extends SqliteV2Factory {
     LOADED.add(this); // the SNOMED files this server loaded (load-time data, for edition-only URLs)
     // data read at load (no caches): the acceptability and display refset ids
     this._preferredId = this.store.idOf(PREFERRED);
-    this._displayRefsets = [].concat(this.store.displayRefsets || ['900000000000509007'])
+    this._displayRefsets = [].concat(this.store.displayRefsets || [])
       .map((c) => this.store.idOf(String(c))).filter((x) => x != null);
     this._dialectRefsets = LANGUAGE_REFSET_DIALECTS
       .map((d) => ({ id: this.store.idOf(String(d.refset)), lang: d.lang, tag: d.tag })).filter((d) => d.id != null);

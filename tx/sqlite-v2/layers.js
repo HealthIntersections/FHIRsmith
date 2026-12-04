@@ -145,6 +145,7 @@ function fillLayer(db, base, json) {
     db.prepare(`INSERT INTO code_system (cs_id, uri, version, name, content, served, concept_count, active_count) VALUES (1, ?, ?, ?, 'supplement', 1, ?, ?)`)
       .run(json.url || 'urn:supplement', json.version || '', json.name || null, base.conceptCount, base.activeCount);
     db.prepare("INSERT INTO meta (key, value) VALUES ('format', ?)").run(FORMAT);
+    db.prepare("INSERT INTO meta (key, value) VALUES ('requires', ?)").run(JSON.stringify(require('./meta').WRITTEN_FEATURES));
   });
   tx();
   db.pragma('user_version = 1');

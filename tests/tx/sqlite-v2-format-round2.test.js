@@ -141,7 +141,6 @@ describe('P2. identifier values are TEXT (requires identifier-text)', () => {
 
   test('probes with integer-looking values match, one by one and as a list through json_each', () => {
     withStore(file, (S) => {
-      expect(S.identifierText).toBe(true);
       expect(S.identifierAsCode('123').code).toBe('B');
       expect(S.identifierAsCode('00123').code).toBe('A');
       const def = S.catalog.get('alias');
@@ -150,13 +149,9 @@ describe('P2. identifier values are TEXT (requires identifier-text)', () => {
     });
   });
 
-  test('without identifier-text a reader keeps the older typing (and an integer through json_each misses a text value)', () => {
-    const old = withMeta(file, { requires: null });
-    withStore(old, (S) => {
-      expect(S.identifierText).toBe(false);
-      expect(S.subjectsOfIdentifiers(S.catalog.get('alias'), ['456'])).toEqual([]);
-      expect(S.subjectsOfIdentifiers(S.catalog.get('alias'), ['00123'])).toEqual([S.idOf('A')]);
-    });
+  test('a file that does not require identifier-text (built before identifier values were text) is refused', () => {
+    expect(() => openStore(withMeta(file, { requires: null }))).toThrow(/built before identifier values were text .* rebuild it with the importers, or upgrade it/);
+    expect(() => openStore(withMeta(file, { requires: '[]' }))).toThrow(/built before identifier values were text/);
   });
 });
 
@@ -206,27 +201,28 @@ describe('P3. word index: the names selection as data, stemmers per language, li
     expect(new Set(names(rich({ items: { language: 'fr' } })).map((r) => r[1]))).toEqual(new Set(['fr']));
   });
 
-  test('a file without ix.ix_word.names: none for a system the format had no selection for; the legacy one for SNOMED CT, LOINC, RxNorm', () => {
+  test('a file without ix.ix_word.names has no names to search, whatever its system (no table of systems)', () => {
     expect(names(withMeta(rich({ items: {} }), { 'ix.ix_word.names': null }))).toEqual([]);
-    expect(ti.LEGACY_NAMES['http://loinc.org']).toEqual({ display: 'en', items: { excludeUses: ['RELATEDNAMES2'] } });
     const sct = fixture((b) => b.setMeta('ix.ix_word.names', { items: { active: true, designations: true }, counts: true }), { uri: 'http://snomed.info/sct' });
-    const legacy = withMeta(sct, { 'ix.ix_word.names': null });
-    expect(names(legacy)).toEqual(names(sct));
+    expect(names(sct).length).toBeGreaterThan(0);
+    const without = withMeta(sct, { 'ix.ix_word.names': null });
+    expect(names(without)).toEqual([]);
+    withStore(without, (S) => {
+      expect(ti.textIndexOf(S)).not.toBeInstanceOf(ti.WordIndex);
+      expect(S.searchText('apple', null, 'designation', 'en').size).toBe(0);
+    });
   });
 
-  test('rebuilding the indexes of a file built before ix.ix_word.names (node indexes.js) writes the key from the legacy table', () => {
+  test('rebuilding the indexes of a file without ix.ix_word.names (node indexes.js) writes no word index', () => {
     const { spawnSync } = require('child_process');
-    const sct = fixture((b) => b.setMeta('ix.ix_word.names', { items: { active: true, designations: true }, counts: true }), { uri: 'http://snomed.info/sct' });
-    const old = withMeta(sct, { 'ix.ix_word.names': null, 'ix.ix_word.stemmers': null });
-    const before = names(old);
-    const r = spawnSync(process.execPath, [path.join(__dirname, '../../tx/importers/sqlite-v2/indexes.js'), old], { encoding: 'utf8' });
+    const f = withMeta(rich({ items: {} }), { 'ix.ix_word.names': null });
+    const r = spawnSync(process.execPath, [path.join(__dirname, '../../tx/importers/sqlite-v2/indexes.js'), f], { encoding: 'utf8' });
     expect(r.status).toBe(0);
-    const db = new Database(old, { readonly: true });
+    const db = new Database(f, { readonly: true });
     try {
-      expect(JSON.parse(db.prepare("SELECT value FROM meta WHERE key = 'ix.ix_word.names'").pluck().get())).toEqual(ti.LEGACY_NAMES['http://snomed.info/sct']);
-      expect(db.prepare("SELECT value FROM meta WHERE key = 'ix.ix_word.stemmers'").pluck().get()).not.toBeNull();
+      expect(db.prepare('SELECT count(*) FROM ix_word').pluck().get()).toBe(0);
+      expect(db.prepare("SELECT count(*) FROM meta WHERE key LIKE 'ix.ix_word.%'").pluck().get()).toBe(0);
     } finally { db.close(); }
-    expect(names(old)).toEqual(before);
   });
 
   test('the index builder writes the selection, the stemmer of each language, and the counts row little-endian (2 * (N + 1) bytes)', () => {
@@ -273,8 +269,11 @@ describe('P3. word index: the names selection as data, stemmers per language, li
     });
     // the file's own stemmers: the stored index for every language
     withStore(f, (S) => expect(ti.textIndexOf(S)).toBeInstanceOf(ti.WordIndex));
-    // no ix.ix_word.stemmers (a file built before the key): this reader's own stemmers, the stored index used
-    withStore(withMeta(f, { 'ix.ix_word.stemmers': null }), (S) => expect(ti.textIndexOf(S)).toBeInstanceOf(ti.WordIndex));
+    // no ix.ix_word.stemmers: the stored index is not used (every language from the names, in memory)
+    withStore(withMeta(f, { 'ix.ix_word.stemmers': null }), (S) => {
+      expect(ti.textIndexOf(S)).toBeInstanceOf(ti.SplitTextIndex);
+      expect(ti.textIndexOf(S).memLangs).toEqual(new Set(['de', 'en']));
+    });
   });
 
   test('a malformed selection is refused', () => {
@@ -666,7 +665,7 @@ describe('P8. RxNorm: which properties $lookup reports is catalog data (report),
   const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
   const conso = (cui, aui, sab, tty, str, sup = 'N') => [cui, 'ENG', '', '', '', '', '', aui, '', '', '', sab, tty, cui, str, '', sup, ''].join('|') + '|';
   const cuiRel = (cui1, rel, cui2, rela) => [cui1, '', 'CUI', rel, cui2, '', 'CUI', rela, '', '', 'RXNORM', '', '', '', 'N', ''].join('|') + '|';
-  let op, file, legacy;
+  let op, file;
   beforeAll(async () => {
     op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
     const rrf = path.join(dir, 'rrf');
@@ -678,12 +677,6 @@ describe('P8. RxNorm: which properties $lookup reports is catalog data (report),
     fs.writeFileSync(path.join(rrf, 'RXNSTY.RRF'), ['100|T200|||A|', '200|T121|||A|', '300|T200|||A|'].join('\n') + '\n');
     file = path.join(dir, 'rx.db');
     await importRxNormV2({ source: rrf, dest: file, version: '01012026', overwrite: true, log: () => {} });
-    // the same file as built before the importer wrote report
-    legacy = path.join(dir, 'rx-legacy.db');
-    fs.copyFileSync(file, legacy);
-    const w = new Database(legacy);
-    w.exec('UPDATE property SET report = NULL');
-    w.close();
   });
   const lookups = async (f) => {
     const fac = new SqliteV2Factory(op.i18n, f);
@@ -715,9 +708,8 @@ describe('P8. RxNorm: which properties $lookup reports is catalog data (report),
     } finally { db.close(); }
   });
 
-  test('$lookup answers from the catalog equal the answers of the code rule on a file without report values', async () => {
+  test('$lookup answers from the catalog: TTY, STY, SAB by default; relationships by name or *; SUPPRESS and @ codes never', async () => {
     const a = await lookups(file);
-    expect(a).toEqual(await lookups(legacy));
     expect(a['100 ']).toEqual(['TTY=SCD', 'TTY=SY', 'STY=T200', 'SAB=RXNORM']);
     expect(a['200 *']).toEqual(['TTY=IN', 'STY=T121', 'SAB=RXNORM', 'ingredient_of=100']);
     expect(a['200 ']).toEqual(['TTY=IN', 'STY=T121', 'SAB=RXNORM']);
