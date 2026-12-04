@@ -21,6 +21,7 @@ const { Engine } = require('./engine/engine');
 const { Compiler, FilterError } = require('./engine/compile');
 const { dialectFor, LOINC, RXNORM } = require('./dialects');
 const { DesignationUse } = require('../library/designations');
+const { VersionUtilities } = require('../../library/fhir/version-utilities');
 const { SupplementLayers } = require('./layers');
 const { HIER_CHILD } = require('./orders');
 const { RoaringBitmap32 } = require('roaring');
@@ -114,6 +115,16 @@ class SqliteV2Provider extends BaseCSServices {
   isNotClosed() { return !!this.store.notClosed; }
   contentMode() { return this.store.cs.content || 'complete'; }
   versionAlgorithm() { return this.f.versionAlgorithm(); }
+  /**
+   * Whether a requested version (criteria) matches the file's: by the file's versionAlgorithm
+   * (FHIRsmith versionMatchesByAlgorithm); a file that states none matches exactly (no guess from
+   * the version string)
+   */
+  versionMatches(criteria, version = this.version()) {
+    const algorithm = this.versionAlgorithm();
+    if (algorithm == null) return criteria === version;
+    return VersionUtilities.versionMatchesByAlgorithm(criteria, version, algorithm);
+  }
   isCaseSensitive() { return this.store.caseSensitive; }
   /** the most codes of this system an expansion lists or walks (behaviour.expansionLimit; 0: no limit) */
   expandLimitation() { return this.store.behaviour.expansionLimit; }
@@ -1498,7 +1509,19 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
     }
     return this._liveCount;
   }
-  versionAlgorithm() { return this.store.behaviour.versionAlgorithm; }
+  /**
+   * behaviour.versionAlgorithm, else what the stored CodeSystem resource declares
+   * (versionAlgorithmString / versionAlgorithmCoding), else null (versions match exactly)
+   */
+  versionAlgorithm() {
+    if (this.store.behaviour.versionAlgorithm != null) return this.store.behaviour.versionAlgorithm;
+    if (this._resourceAlgorithm === undefined) {
+      let r = null;
+      try { r = this.store.cs.resource ? JSON.parse(this.store.cs.resource) : null; } catch (e) { r = null; }
+      this._resourceAlgorithm = r ? VersionUtilities.versionAlgorithmOf(r) : null;
+    }
+    return this._resourceAlgorithm;
+  }
   /**
    * The factory id, as main's provider for the same system forms it (read.js and search.js serve
    * it as CodeSystem/x-<id>; tx.fhir.org uses the same ids): LOINC 'loinc' + version

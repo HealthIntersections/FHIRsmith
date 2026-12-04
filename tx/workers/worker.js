@@ -223,7 +223,8 @@ class TerminologyWorker {
       }
     }
     if (provider && checkVer) {
-      this.checkVersion(url, provider.version(), params, provider.versionAlgorithm(), op);
+      this.checkVersion(url, provider.version(), params, provider.versionAlgorithm(), op,
+        typeof provider.versionMatches === 'function' ? (criteria, v) => provider.versionMatches(criteria, v) : null);
     }
 
     return provider;
@@ -1239,12 +1240,16 @@ class TerminologyWorker {
     return result;
   }
 
-  checkVersion(url, version, params, versionAlgorithm, op) {
+  /**
+   * @param {Function} [matches] (criteria, version) -> whether a requested version matches: the
+   *   provider's own rule where it has one (versionMatches), else versionMatchesByAlgorithm
+   */
+  checkVersion(url, version, params, versionAlgorithm, op, matches = null) {
     if (params) {
       let list = params.rulesForSystem(url);
       for (let t of list) {
         if (t.mode === 'check' && !t.vs) {
-          if (!VersionUtilities.versionMatchesByAlgorithm(t.version, version, versionAlgorithm)) {
+          if (!(matches ? matches(t.version, version) : VersionUtilities.versionMatchesByAlgorithm(t.version, version, versionAlgorithm))) {
             let issue = new Issue("error", "exception", null, 'VALUESET_VERSION_CHECK', this.i18n.translate('VALUESET_VERSION_CHECK', params.FHTTPLanguages, [url, version, t.version]), 'version-error', 400);
             if (op) {
               op.addIssue(issue);

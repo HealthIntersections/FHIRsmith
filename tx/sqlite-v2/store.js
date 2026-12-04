@@ -311,7 +311,7 @@ class Store {
     this.meta = new Map(db.prepare("SELECT key, value FROM main.meta WHERE key NOT LIKE 'provenance.%'").raw().all());
     this.format = this.meta.get('format');
     this.csId = cs.cs_id;
-    this.cs = { id: cs.cs_id, uri: cs.uri, version: cs.version, name: cs.name, title: cs.title, description: cs.description,
+    this.cs = { id: cs.cs_id, uri: cs.uri, version: cs.version, name: cs.name, title: cs.title, description: cs.description, resource: cs.resource ?? null,
       release_date: cs.release_date, content: cs.content, edition: this.meta.get('edition') ?? null,
       concept_count: cs.concept_count, active_count: cs.active_count, case_sensitive: cs.case_sensitive, hierarchy_meaning: cs.hierarchy_meaning };
     this.system = cs.uri;
