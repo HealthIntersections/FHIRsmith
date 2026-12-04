@@ -174,8 +174,8 @@ use the `FHIRSMITH_DATA_DIR` environment variable to locate the data directory.
 ### npm Global Install
 
 ```bash
-# Install globally
-npm install -g fhirsmith
+# Install globally, allowing the native modules' install scripts (see below)
+npm install -g --allow-scripts=bcrypt,better-sqlite3,koffi,roaring,sqlite3 fhirsmith
 
 # Create a data directory
 mkdir -p /var/lib/fhirsmith
@@ -196,6 +196,23 @@ FHIRSMITH_DATA_DIR=/var/lib/fhirsmith fhirsmith
 
 For cluster mode (a master and tx-workers - see [cluster.md](cluster.md)), run `fhirsmith-cluster`
 instead of `fhirsmith`.
+
+#### Why `--allow-scripts`
+
+Three of FHIRsmith's dependencies (sqlite3, better-sqlite3 and roaring) get their native binary
+from an install script. npm 12 doesn't run the install scripts of dependencies unless they are
+allowed, and for a global install it only takes that from the command line or your npm config.
+A plain `npm install -g fhirsmith` with npm 12 finishes without an error (npm lists the blocked
+scripts in a warning), and the server then stops at startup with "Could not locate the bindings
+file" or "Cannot find module './build/Release/roaring.node'". npm 11 runs the scripts either way.
+
+Instead of the option, the scripts can be allowed once for all global installs by this user:
+
+```bash
+npm config set allow-scripts=bcrypt,better-sqlite3,koffi,roaring,sqlite3 --location=user
+```
+
+To repair an install made without it, install again with the option.
 
 ### Changing the Node.js version
 
