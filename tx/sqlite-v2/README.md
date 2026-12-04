@@ -88,7 +88,7 @@ after a rebuild); `verify.js` checks them on request.
 |---|---|
 | concept ids are exactly 1..N (N = `concept_count`); concepts 1..A active (A = `active_count`), A+1..N inactive | yes |
 | item ids are exactly N+1..N+M, one id space with the concepts | yes |
-| at most one property with `subsumption = 1` (the hierarchy), at most one `ordered = 1` link property (the list property) | yes |
+| at most one property with `subsumption = 1` (the hierarchy), at most one `ordered = 1` link property (the list property), at most one with `role = 'status'` | yes |
 | codes are unique per system and matched exactly (binary): the unique index `concept_code` | yes |
 | `identifier.value` is text | by the schema (`TEXT`; `identifier-text`) |
 | `ix_set` keys: kinds 1, 2, 3 have property 0, value 0, value kind 0; kinds 6 and 7 value 0, value kind 0; kind 4 value kind 1 | yes |
@@ -229,6 +229,24 @@ reports it by default and when asked for). RxNorm files set `never` on SUPPRESS 
 `named` on `child` and `browserUrl`, `never` on `residual` (a filter only), and `always` on
 `classificationCode` in MMS and ICF; NDC files `never` on `kind` (a filter only). A filter-only property is `never` with `filterable = 1`: one value, as
 filterability is the separate `filterable` column.
+
+How a property is reported and asked for (three nullable columns; NULL: absent):
+
+| column | meaning | default |
+|---|---|---|
+| `reported_as` | the name it is reported under (`$lookup`, expansion rows) and asked for by | its `code` |
+| `also_asked_as` | JSON list of further names a request may ask for it by; it is still listed under `reported_as` (or `code`) | `[]` |
+| `true_value` | reported as a boolean: `true` when its value (a link's target code, a literal's value) equals this, else `false` | its own value |
+
+A request asks for a property by its reported name or a name in `also_asked_as`, or by `*`; `report`
+applies under the reported name. SNOMED CT files: `116680003` reported as `parent`; `moduleId` also
+asked for as `module`; `definitionStatusId` reported as `sufficientlyDefined`, true for
+`900000000000073002`, `report` `named`. No other system sets them. Readers keep no table of names
+by system.
+
+`property.role = 'status'`: the literal that holds the concept's status (at most one per system):
+every row reads it (the provider's `getStatus()`), and `$lookup` lists it by default under its name.
+LOINC files: `STATUS`.
 
 ## Word index
 

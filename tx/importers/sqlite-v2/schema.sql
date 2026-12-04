@@ -68,7 +68,8 @@ CREATE TABLE property (               -- the catalog: properties, refsets, relat
   concept_id INTEGER,                 -- the concept that defines it, when it is one (SNOMED attribute, refset)
   shape TEXT NOT NULL,                -- 'link' | 'literal' | 'both' | 'identifier' | 'record' | 'union'
                                       -- ('union': only property_member rows, computed at build)
-  role TEXT,                          -- NULL or 'language': a record relation on items that ranks displays
+  role TEXT,                          -- NULL; 'language': a record relation on items that ranks displays;
+                                      -- 'status': the literal that holds the concept's status (at most one)
   fhir_type TEXT,                     -- literal type
   subject_kind TEXT,                  -- 'concept' | 'item' | 'both'   (computed at build; NULL when it has no rows,
                                       -- which is legal: a name that exists but selects nothing)
@@ -88,6 +89,12 @@ CREATE TABLE property (               -- the catalog: properties, refsets, relat
   report TEXT,                        -- when $lookup and expansions report it: 'never' (not at all: a filter
                                       -- only), 'named' (only when asked for by name), 'always' (also on every
                                       -- expansion row); NULL: by default and when asked for
+  reported_as TEXT,                   -- the name the property is reported under ($lookup, expansion rows) and
+                                      -- asked for by; NULL: its code
+  also_asked_as TEXT,                 -- JSON list of further names a request may ask for it by (still reported
+                                      -- under reported_as or code); NULL: none
+  true_value TEXT,                    -- reported as a boolean: true when its value (a link's target code, a
+                                      -- literal's value) equals this; NULL: reported with its own value
   fields TEXT,                        -- record shape: JSON [{name, type[, target: true]}] in source
                                       -- column order; type c component (node id, or the source's code when it is
                                       -- not a node here), n node, i int, s string, t time (YYYYMMDD int); `target`

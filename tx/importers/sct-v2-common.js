@@ -190,9 +190,12 @@ class SnomedSink {
     // the catalog rows every SNOMED file has (is-a may be named in a refinement; `* = x` is over
     // the attributes, not the hierarchy). moduleId, definitionStatusId and effectiveTime are named
     // as ECL's concept filters ({{ C moduleId = ... }}) and the FHIR filter moduleId name them
-    this.isA = b.property({ code: IS_A, uri: `${SCT}/${IS_A}`, shape: 'link', subsumption: true, refinable: true, wildcard: false });
-    this.module = b.property({ code: 'moduleId', shape: 'link', display: 'Module', refinable: false, wildcard: false });
-    this.defStatus = b.property({ code: 'definitionStatusId', shape: 'link', display: 'Definition status', refinable: false, wildcard: false });
+    // how $lookup reports them (SNOMED CT on FHIR): is-a as parent; moduleId also asked for as module;
+    // the definition status as the boolean sufficientlyDefined (true for fully defined), only when asked for
+    this.isA = b.property({ code: IS_A, uri: `${SCT}/${IS_A}`, shape: 'link', subsumption: true, refinable: true, wildcard: false, reportedAs: 'parent' });
+    this.module = b.property({ code: 'moduleId', shape: 'link', display: 'Module', refinable: false, wildcard: false, alsoAskedAs: ['module'] });
+    this.defStatus = b.property({ code: 'definitionStatusId', shape: 'link', display: 'Definition status', refinable: false, wildcard: false,
+      reportedAs: 'sufficientlyDefined', trueValue: '900000000000073002', report: 'named' });
     this.effTime = b.property({ code: 'effectiveTime', shape: 'literal', fhirType: 'dateTime', display: 'Effective time', refinable: false, wildcard: false });
     this.displayRefsets = cfg.displayRefsets;
     // language members, held until the descriptions: [key, refset handle, acceptability handle]

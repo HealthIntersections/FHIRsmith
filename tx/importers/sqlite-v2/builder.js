@@ -37,7 +37,7 @@ const FORMAT = 'tx-terminology/1';
 const USER_VERSION = 1;
 const COMMIT_EVERY = 100000;
 const SHAPES = new Set(['link', 'literal', 'both', 'identifier', 'record', 'union']);
-const ROLES = new Set(['language']);
+const ROLES = new Set(['language', 'status']);
 /**
  * a source id that is a canonical decimal integer is stored as INTEGER. Bound as a BigInt:
  * better-sqlite3 binds every JS number as REAL, which an untyped column keeps (and CAST AS TEXT
@@ -171,7 +171,9 @@ class TerminologyBuilder {
    * (link.seq orders a subject's targets and the order is part of the answer), fields
    * ([{name, type, target}]: record shape), role (NULL or 'language': a record relation on items that
    * ranks displays, by meta displayContexts), filterOps (the FHIR operators a filter on it accepts),
-   * report ('named' | 'always' | 'never': when $lookup and expansions report it) }
+   * report ('named' | 'always' | 'never': when $lookup and expansions report it), reportedAs (the
+   * name it is reported and asked for under), alsoAskedAs ([names] a request may also ask by),
+   * trueValue (reported as a boolean: true when its value is this) }
    */
   property(spec) {
     const cs = spec.cs || 1;
@@ -187,6 +189,10 @@ class TerminologyBuilder {
       throw new Error(`property ${spec.code}: a language relation is a record with a target column (the acceptability)`);
     }
     if (spec.report != null && !['named', 'always', 'never'].includes(spec.report)) throw new Error(`property ${spec.code}: bad report ${spec.report}`);
+    if (spec.role === 'status' && spec.shape !== 'literal') throw new Error(`property ${spec.code}: the status role is for a literal property`);
+    if (spec.alsoAskedAs != null && !(Array.isArray(spec.alsoAskedAs) && spec.alsoAskedAs.every((x) => typeof x === 'string' && x))) {
+      throw new Error(`property ${spec.code}: alsoAskedAs is a list of names`);
+    }
     if (spec.bySubject != null && spec.shape !== 'identifier') throw new Error(`property ${spec.code}: bySubject is for shape identifier`);
     if ((spec.shape === 'literal' || spec.shape === 'both') && !LITERAL_TYPES.has(spec.fhirType)) {
       throw new Error(`property ${spec.code}: bad fhirType ${spec.fhirType}`);
@@ -201,6 +207,8 @@ class TerminologyBuilder {
       ordered: spec.ordered ? 1 : 0,
       filterOps: spec.filterOps ? JSON.stringify(spec.filterOps) : null, report: spec.report ?? null,
       fields: spec.fields ? JSON.stringify(spec.fields) : null,
+      reportedAs: spec.reportedAs ?? null, alsoAskedAs: spec.alsoAskedAs && spec.alsoAskedAs.length ? JSON.stringify(spec.alsoAskedAs) : null,
+      trueValue: spec.trueValue == null ? null : String(spec.trueValue),
       // record shape: positions in record.fields (the non-target columns) that hold node handles
       nodeCols: spec.fields ? spec.fields.filter((f) => !f.target).map((f, i) => ((f.type === 'c' || f.type === 'n') ? i : -1)).filter((i) => i >= 0) : [],
     };
@@ -478,8 +486,9 @@ class TerminologyBuilder {
     const nodeId = (h) => (h == null ? null : h >= 0 ? idOf[h] : db.prepare('SELECT new FROM st.s_node WHERE old = ?').pluck().get(h));
     const computed = this._time('catalog computed fields', () => catalogStats(db, n));
     const insProp = db.prepare(`INSERT INTO property (id, cs_id, code, uri, display, concept_id, shape, role, fhir_type, subject_kind,
-      subsumption, closure_from, filterable, refinable, wildcard, inverse_of, by_target, by_subject, ordered, filter_ops, report, fields)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+      subsumption, closure_from, filterable, refinable, wildcard, inverse_of, by_target, by_subject, ordered, filter_ops, report, reported_as,
+      also_asked_as, true_value, fields)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
     const parents = new Set(this.members.map(([a]) => a));
     for (const p of this.properties) {
       // subject_kind NULL for a catalog row with no rows
@@ -494,7 +503,8 @@ class TerminologyBuilder {
       const byTarget = p.byTarget != null ? p.byTarget
         : ((shape === 'link' || shape === 'both') && (p.subsumption || p.refinable) ? 1 : 0);
       insProp.run(p.id, p.cs, p.code, p.uri, p.display, nodeId(p.concept), shape, p.role, p.fhirType, c.subjectKind,
-        p.subsumption, p.closureFrom, p.filterable, p.refinable, p.wildcard, p.inverseOf, byTarget, p.bySubject, p.ordered, p.filterOps, p.report, p.fields);
+        p.subsumption, p.closureFrom, p.filterable, p.refinable, p.wildcard, p.inverseOf, byTarget, p.bySubject, p.ordered, p.filterOps, p.report, p.reportedAs,
+        p.alsoAskedAs, p.trueValue, p.fields);
     }
     const insMember = db.prepare('INSERT OR IGNORE INTO property_member VALUES (?, ?)');
     for (const [a, b] of this.members) insMember.run(a, b);
@@ -707,6 +717,7 @@ function checkContracts(db) {
   // a stored expansion order (behaviour.expansionOrder 'stored' / 'stored-self-first') has its arrays
   const eo = one("SELECT value FROM main.meta WHERE key = 'behaviour.expansionOrder'");
   if (eo != null && JSON.parse(eo) !== 'ids' && !(arrays.has('rank') && arrays.has('ids'))) fail(`behaviour.expansionOrder ${eo} without ix_order rank and ids`);
+  if (one("SELECT count(*) FROM main.property WHERE role = 'status'") > 1) fail('more than one property with role status');
   // meta requires is stated; a word index states its names
   if (one("SELECT count(*) FROM main.meta WHERE key = 'requires'") !== 1) fail('meta requires is missing');
   if (langs.length && one("SELECT count(*) FROM main.meta WHERE key = 'ix.ix_word.names'") !== 1) fail('the word index has no meta ix.ix_word.names');

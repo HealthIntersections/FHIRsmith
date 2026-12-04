@@ -403,9 +403,15 @@ class Store {
         fields: r.fields ? JSON.parse(r.fields) : null, inverseOfId: r.inverse_of, members: null, reverses: null,
         // the operators a filter on it accepts (null: the dialect's), and when $lookup reports it
         filterOps: r.filter_ops ? JSON.parse(r.filter_ops) : null, report: r.report ?? null,
+        // the name it is reported and asked for under, further names it is asked for by, and the
+        // value it is true for where it is reported as a boolean (absent columns: none)
+        reportedAs: r.reported_as ?? null, alsoAskedAs: r.also_asked_as ? JSON.parse(r.also_asked_as) : [], trueValue: r.true_value ?? null,
       };
       if (def.filterOps && !(Array.isArray(def.filterOps) && def.filterOps.every((o) => FILTER_OPS.has(o)))) {
         throw new Error(`${this.file}: property ${def.code} has filter_ops ${r.filter_ops}, not a list of FHIR filter operators`);
+      }
+      if (!(Array.isArray(def.alsoAskedAs) && def.alsoAskedAs.every((x) => typeof x === 'string' && x))) {
+        throw new Error(`${this.file}: property ${def.code} has also_asked_as ${r.also_asked_as}, not a list of names`);
       }
       if (!REPORT.has(def.report)) throw new Error(`${this.file}: property ${def.code} has report ${def.report} (named, always, never or NULL)`);
       this.catalog.set(def.code, def);
@@ -448,6 +454,10 @@ class Store {
     for (const d of this.catalog.values()) if (d.shape === 'identifier' && d.conceptId != null) this.schemes.set(d.conceptId, d);
     // RxNorm atom-level relationships (an optional build): identifier rows under AUI:<REL or RELA>
     this.hasAtomRelationships = [...this.catalog.values()].some((d) => d.shape === 'identifier' && d.code.startsWith('AUI:'));
+    // the literal that holds the concept's status (role 'status')
+    const status = [...this.catalog.values()].filter((d) => d.role === 'status');
+    if (status.length > 1) throw new Error(`${this.file}: more than one property with role status`);
+    this.statusProp = status[0] || null;
     // an ordered list property (LOINC Answer): a list's members are its targets in seq order
     this.listProp = [...this.catalog.values()].find((d) => d.ordered && d.shape === 'link') || null;
   }

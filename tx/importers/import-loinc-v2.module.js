@@ -157,7 +157,8 @@ function loincCatalog(b) {
   const link = (code, extra = {}) => b.property({ code, uri: `${PROP}/${code}`, shape: 'link', display: code, ...extra });
   const parent = link('parent', { subsumption: true });
   const partProp = Object.fromEntries([...new Set(Object.values(PART_LINK)), 'CLASS'].map((c) => [c, link(c)]));
-  const lit = Object.fromEntries(LITERALS.map(([c]) => [c, b.property({ code: c, uri: `${PROP}/${c}`, shape: 'literal', fhirType: 'string', display: c })]));
+  // STATUS is the concept's status (role 'status')
+  const lit = Object.fromEntries(LITERALS.map(([c]) => [c, b.property({ code: c, uri: `${PROP}/${c}`, shape: 'literal', fhirType: 'string', display: c, ...(c === 'STATUS' ? { role: 'status' } : {}) })]));
   const answer = link('Answer', { ordered: true });
   const answersFor = link('answers-for');
   b.property({ code: 'child', uri: `${PROP}/child`, shape: 'link', display: 'child', inverseOf: parent });

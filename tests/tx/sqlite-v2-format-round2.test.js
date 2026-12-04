@@ -778,3 +778,72 @@ describe('behaviour.lookupCopyright', () => {
     withStore(fixture(), (S) => expect(S.copyright).toBeNull());
   });
 });
+
+describe('P9a/P9b. reported names, extra asked-for names, boolean values; the status literal', () => {
+  const { OperationContext } = require('../../tx/operation-context');
+  const { TestUtilities } = require('../test-utilities');
+  const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+  const { checkContracts } = require('../../tx/importers/sqlite-v2/builder');
+  let op, file, f, p;
+  beforeAll(async () => {
+    op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
+    file = fixture((b, c) => {
+      const mod = b.property({ code: 'mod', shape: 'link', alsoAskedAs: ['module'] });
+      const def = b.property({ code: 'defStatus', shape: 'link', reportedAs: 'fullyDefined', trueValue: 'B', report: 'named' });
+      const st = b.property({ code: 'state', shape: 'literal', fhirType: 'string', role: 'status' });
+      b.link(c.A, mod, c.root);
+      b.link(c.A, def, c.B);
+      b.link(c.C, def, c.X);
+      b.literal(c.A, st, 'TRIAL');
+    });
+    f = new SqliteV2Factory(op.i18n, file);
+    await f.load();
+    p = await f.build(op, []);
+  });
+  afterAll(() => f.store.close());
+  const lookup = async (code, props) => {
+    const params = [];
+    await p.extendLookup((await p.locate(code)).context, props, params);
+    return params.map((x) => x.part[0].valueCode + '=' + JSON.stringify(x.part[1].valueCode ?? x.part[1].valueString ?? x.part[1].valueBoolean));
+  };
+
+  test('reported_as: reported and asked for under that name; true_value: a boolean; named: by name or *, not by default', async () => {
+    expect(await lookup('A', [])).not.toContain('fullyDefined=true');
+    expect(await lookup('A', ['fullyDefined'])).toEqual(['fullyDefined=true']);
+    expect(await lookup('C', ['fullyDefined'])).toEqual(['fullyDefined=false']);
+    expect(await lookup('A', ['*'])).toContain('fullyDefined=true');
+    expect(await lookup('A', ['defStatus'])).toEqual([]);
+  });
+
+  test('also_asked_as: asked for by the extra name, still reported under its own', async () => {
+    expect(await lookup('A', ['module'])).toEqual(['mod="root"']);
+    expect(await lookup('A', ['mod'])).toEqual(['mod="root"']);
+    expect(await lookup('A', [])).toContain('mod="root"');
+  });
+
+  test('role status: getStatus reads the literal, $lookup lists it by default under its name', async () => {
+    expect(await p.getStatus((await p.locate('A')).context)).toBe('TRIAL');
+    expect(await p.getStatus((await p.locate('B')).context)).toBeNull();
+    expect(await lookup('A', [])).toContain('state="TRIAL"');
+    expect(f.store.statusProp.code).toBe('state');
+  });
+
+  test('at most one status property (builder contract, reader check); a malformed also_asked_as is refused', () => {
+    const two = path.join(dir, 'two-status.db');
+    fs.copyFileSync(file, two);
+    const w = new Database(two);
+    w.exec("UPDATE property SET role = 'status' WHERE code = 'colour'");
+    expect(() => checkContracts(w)).toThrow(/more than one property with role status/);
+    w.close();
+    expect(() => openStore(two)).toThrow(/more than one property with role status/);
+    const bad = path.join(dir, 'bad-asked.db');
+    fs.copyFileSync(file, bad);
+    const w2 = new Database(bad);
+    w2.exec("UPDATE property SET also_asked_as = '\"module\"' WHERE code = 'mod'");
+    w2.close();
+    expect(() => openStore(bad)).toThrow(/also_asked_as "module", not a list of names/);
+    const b = new TerminologyBuilder(path.join(dir, 'never4.db'), { overwrite: true, importer: 'test' });
+    b.codeSystem({ uri: 'http://example.org/x', version: '1' });
+    expect(() => b.property({ code: 's', shape: 'link', role: 'status' })).toThrow(/status role is for a literal/);
+  });
+});

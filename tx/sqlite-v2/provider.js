@@ -138,10 +138,33 @@ class SqliteV2Provider extends BaseCSServices {
    */
   _reports(code, props, dflt = true) {
     const d = this.store.catalog.get(code);
-    const report = d ? d.report : null;
-    if (report === 'never') return false;
-    if (report === 'named') return this._hasProp(props, code, false);
-    return this._hasProp(props, code, dflt);
+    return d ? this._reportsDef(d, props, dflt) : this._hasProp(props, code, dflt);
+  }
+
+  /** the name a catalog property is reported under (property.reported_as, else its code) */
+  _reportedName(d) { return d.reportedAs || d.code; }
+
+  /**
+   * Whether a request's property list reports a catalog property: by its report value, asked for
+   * by its reported name or a name in also_asked_as, or by *
+   */
+  _reportsDef(d, props, dflt = true) {
+    if (d.report === 'never') return false;
+    const byDefault = d.report === 'named' ? false : dflt;
+    if (!props || props.length === 0) return byDefault;
+    const names = [this._reportedName(d), ...d.alsoAskedAs].map((n) => n.toLowerCase());
+    return props.some((p) => p === '*' || names.includes(String(p).toLowerCase()));
+  }
+
+  /** a property's value as reported: a boolean where the catalog says (true_value), else the value */
+  _addReported(params, d, value, display) {
+    if (d.trueValue != null) {
+      params.push({ name: 'property', part: [{ name: 'code', valueCode: this._reportedName(d) }, { name: 'value', valueBoolean: String(value) === d.trueValue }] });
+    } else if (d.kind === 'concept' || d.shape === 'link' || d.shape === 'both') {
+      this._addCodeProperty(params, 'property', this._reportedName(d), value, null, display);
+    } else {
+      this._addStringProperty(params, 'property', this._reportedName(d), String(value));
+    }
   }
   sourcePackage() { return null; }
 
@@ -226,8 +249,8 @@ class SqliteV2Provider extends BaseCSServices {
       const rows = this.store.conceptRows(need, st);
       for (const c of concepts) if (!c.row) { c.row = rows.get(c.id); c.code = c.row ? c.row.code : c.code; }
     }
-    // LOINC STATUS with the rows: getStatus() is asked for every code of an expansion
-    const sp = this.dialect.name === 'loinc' ? this.store.props.get('STATUS') : null;
+    // the status literal (catalog role 'status') with the rows: getStatus() is asked for every code of an expansion
+    const sp = this.store.statusProp;
     if (sp) {
       const ns = concepts.filter((c) => c.status === undefined && c.row).map((c) => c.id);
       if (ns.length) {
@@ -468,10 +491,10 @@ class SqliteV2Provider extends BaseCSServices {
   async getStatus(context) {
     const c = await this._ensure(context);
     if (!c) return null;
-    if (this.dialect.name === 'loinc') {
+    // the concept's status literal, where the catalog has one (role 'status')
+    const p = this.store.statusProp;
+    if (p) {
       if (c.status !== undefined) return c.status;
-      const p = this.store.props.get('STATUS');
-      if (!p) return null;
       const v = this.store.literalValues([c.id], p.id, this._stats()).get(c.id);
       return v === undefined ? null : v;
     }
@@ -724,9 +747,9 @@ class SqliteV2Provider extends BaseCSServices {
         this._addCodeProperty(params, 'property', l.code, t.code, null, t.display || null);
       }
     }
-    const lits = S.literalsOf([c.id], true, st).map((r) => ({ ...r, code: (S.propsById.get(r.p) || {}).code })).filter((r) => r.code);
+    const lits = S.literalsOf([c.id], true, st).map((r) => ({ ...r, code: (S.propsById.get(r.p) || {}).code, role: (S.propsById.get(r.p) || {}).role })).filter((r) => r.code);
     for (const r of lits) {
-      if (r.code === 'STATUS' || !this._reports(r.code, props, true)) continue;
+      if (r.role === 'status' || !this._reports(r.code, props, true)) continue;
       if (r.code === 'CLASSTYPE') {
         const map = S.valueLabels(S.props.get('CLASSTYPE')) || {};
         const pr = this._addStringProperty(params, 'property', 'CLASSTYPE', String(r.v));
@@ -735,7 +758,8 @@ class SqliteV2Provider extends BaseCSServices {
         this._addStringProperty(params, 'property', r.code, String(r.v));
       }
     }
-    for (const r of lits) if (r.code === 'STATUS' && this._hasProp(props, 'STATUS', true)) this._addStringProperty(params, 'property', 'STATUS', String(r.v));
+    // the status literal (role 'status') after the other properties
+    for (const r of lits) if (r.role === 'status' && this._reports(r.code, props, true)) this._addStringProperty(params, 'property', r.code, String(r.v));
     this._needDesigs(c);
     if (this._hasProp(props, 'RELATEDNAMES2', true)) {
       const rel = c.desigsNoRelated ? (S.designationRows([c.id], st, { onlyUse: this._relatedUse() }).get(c.id) || []) : c.desigs;
@@ -869,12 +893,14 @@ class SqliteV2Provider extends BaseCSServices {
     for (const l of links) {
       const p = S.propsById.get(l.p);
       const t = rows.get(l.t);
-      if (!p || !t || !this._reports(p.code, props, true)) continue;
-      this._addCodeProperty(params, 'property', p.isHierarchy ? 'parent' : p.code, t.code, null, t.display);
+      if (!p || !t || !this._reportsDef(p, props, true)) continue;
+      // (a hierarchy without a reported name is reported as FHIR's parent)
+      if (p.isHierarchy && !p.reportedAs) this._addCodeProperty(params, 'property', 'parent', t.code, null, t.display);
+      else this._addReported(params, p, t.code, t.display);
     }
     for (const r of S.literalsOf([c.id], true, this._stats())) {
       const p = S.propsById.get(r.p);
-      if (p && this._reports(p.code, props, true)) this._addStringProperty(params, 'property', p.code, String(r.v));
+      if (p && this._reportsDef(p, props, true)) this._addReported(params, p, r.v);
     }
     this._designationCodes(c, props, params);
   }

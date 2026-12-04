@@ -283,8 +283,9 @@ class SnomedV2Provider extends SqliteV2Provider {
       const et = lits.find((r) => S.propsById.get(r.p).code === 'effectiveTime');
       if (et) this._addDateTimeProperty(params, 'property', 'effectiveTime', fmtDate(String(et.v)));
     }
-    if (this._hasProp(props, 'parent', true)) {
-      for (const l of links) if (l.p === hid) this._addCodeProperty(params, 'property', 'parent', code(l.t), null, disp(l.t));
+    // the hierarchy under its reported name (property.reported_as)
+    if (this._reportsDef(S.hierarchy, props, true)) {
+      for (const l of links) if (l.p === hid) this._addReported(params, S.hierarchy, code(l.t), disp(l.t));
     }
     if (this._hasProp(props, 'child', true)) {
       const byCode = (a, b) => (code(a).length - code(b).length) || (code(a) < code(b) ? -1 : code(a) > code(b) ? 1 : 0);
@@ -298,20 +299,13 @@ class SnomedV2Provider extends SqliteV2Provider {
       }
       for (const id of ordered) this._addCodeProperty(params, 'property', 'child', code(id), null, disp(id));
     }
-    // moduleId, as the SNOMED CT on FHIR page names it ("module" asked for by name is still
-    // understood, and answered as moduleId), as main (#331)
-    if (this._hasProp(props, 'moduleId', true) || askedFor(props, 'module')) {
-      const m = links.find((l) => S.propsById.get(l.p).code === 'moduleId');
-      if (m) this._addCodeProperty(params, 'property', 'moduleId', code(m.t), null, disp(m.t));
-    }
-    // returned for property=* or by name, not by default
-    if (this._hasProp(props, 'sufficientlyDefined', false)) {
-      // SNOMED CT on FHIR: true when the concept is fully defined (definitionStatus 900000000000073002)
-      const ds = links.find((l) => S.propsById.get(l.p).code === 'definitionStatusId');
-      if (ds) {
-        const dsCode = S.conceptRows([ds.t], st).get(ds.t);
-        params.push({ name: 'property', part: [{ name: 'code', valueCode: 'sufficientlyDefined' }, { name: 'value', valueBoolean: !!dsCode && dsCode.code === '900000000000073002' }] });
-      }
+    // the concept's other links (module, definition status), in catalog order, each under its
+    // reported name, asked for by it or an also_asked_as name, a boolean where the catalog gives
+    // true_value, by default unless report says otherwise (catalog data, README "Per property")
+    for (const d of S.catalog.values()) {
+      if ((d.shape !== 'link' && d.shape !== 'both') || d.attribute || d.isHierarchy || d.inverseOfId != null || !this._reportsDef(d, props, true)) continue;
+      const l = links.find((x) => x.p === d.id);
+      if (l) this._addReported(params, d, code(l.t), disp(l.t));
     }
     if (this._hasProp(props, 'semanticTag', false)) {
       // the bracketed suffix of the concept's active fully specified name
