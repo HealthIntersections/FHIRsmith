@@ -73,6 +73,12 @@ async function importRxNormV2(cfg) {
   b.setBehaviour('versionAlgorithm', 'date');
   // answers select the concepts in RXNCONSO (a SUPPRESS literal), never the RXNATOMARCHIVE-only ones
   b.setBehaviour('domain', 'SUPPRESS');
+  // designations: the display first, the atom equal to it not repeated; archived atoms listed like
+  // active ones; versions are dates MMDDYYYY; the display's language en-US
+  b.setBehaviour('displayDesignation', 'first');
+  b.setBehaviour('inactiveDesignations', 'plain');
+  b.setBehaviour('versionFormat', 'MMDDYYYY');
+  b.setBehaviour('displayLanguage', 'en-US');
   // text search: the best atom name or code among the concepts with a non-SY atom; ties by code (text)
   b.setBehaviour('textSearch', 'rxnorm');
   b.setMeta('searchTieBreak', 'code');

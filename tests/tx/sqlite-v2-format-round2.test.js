@@ -1165,3 +1165,87 @@ describe('R3-10. item_use.role', () => {
     expect(() => openStore(old)).toThrow(/built before the item_use columns role existed/);
   });
 });
+
+describe('R3-8. answer facts as behaviour keys', () => {
+  const { OperationContext } = require('../../tx/operation-context');
+  const { TestUtilities } = require('../test-utilities');
+  const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+  const { Designations } = require('../../tx/library/designations');
+  const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
+  let op;
+  beforeAll(async () => { op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions())); });
+  const base = (extra) => fixture((b, c) => {
+    b.item(c.A, { language: 'en', text: 'display A' }); // no use, equal to the display
+    b.item(c.A, { kind: 1, text: 'a text definition', preferred: true });
+    b.setUseRole('syn', 'synonym');
+    if (extra) extra(b, c);
+  });
+  const withF = async (file, fn) => {
+    const f = new SqliteV2Factory(op.i18n, file);
+    await f.load();
+    try { return await fn(f, await f.build(op, [])); } finally { f.store.close(); }
+  };
+  const desigs = async (p, code) => {
+    const ds = new Designations(op.i18n.languageDefinitions);
+    await p.designations((await p.locate(code)).context, ds);
+    return ds.designations.map((d) => d.value);
+  };
+  const codes = (f, node) => f.engine.evaluate(node).toArray().map((id) => f.store.conceptRows([id]).get(id).code).sort();
+
+  test('defaults: no display designation, inactive items left out, generalizes keeps the concept, definitions reported, whole system listed', async () => {
+    const file = base((b, c) => b.item(c.B, { language: 'en', use: { system: 'u', code: 'syn' }, text: 'old banana', active: false }));
+    await withF(file, async (f, p) => {
+      expect(await desigs(p, 'A')).toEqual(['apple tree', 'Apfelbaum', 'display A']);
+      expect(await desigs(p, 'B')).not.toContain('old banana');
+      expect(await p.definition((await p.locate('A')).context)).toBe('a text definition');
+      const c = new Compiler({ store: f.store, dialect: {} });
+      expect(codes(f, c.filter('concept', 'generalizes', 'A'))).toEqual(['A', 'root']);
+      expect(codes(f, c.include({ system: f.store.system }).parts[0].node)).toEqual(['A', 'B', 'C', 'X', 'root']);
+      expect(codes(f, c.filter('display', 'regex', 'display .*'))).toEqual(['A', 'B', 'C', 'X', 'root']);
+    });
+  });
+
+  test('displayDesignation, inactiveDesignations, plainDesignationIsDisplay', async () => {
+    const extra = (b, c) => b.item(c.B, { language: 'en', use: { system: 'u', code: 'syn' }, text: 'old banana', active: false });
+    await withF(withMeta(base(extra), { 'behaviour.displayDesignation': '"distinct"', 'behaviour.inactiveDesignations': '"status"' }), async (f, p) => {
+      expect(await desigs(p, 'A')).toEqual(['display A', 'apple tree', 'Apfelbaum', 'display A']);
+      expect(await desigs(p, 'B')).toContain('old banana');
+    });
+    await withF(withMeta(base(extra), { 'behaviour.displayDesignation': '"first"', 'behaviour.inactiveDesignations': '"plain"' }), async (f, p) => {
+      expect(await desigs(p, 'A')).toEqual(['display A', 'apple tree', 'Apfelbaum']);
+    });
+    await withF(withMeta(base(), { 'behaviour.plainDesignationIsDisplay': 'true' }), async (f, p) => {
+      expect(await desigs(p, 'A')).toEqual(['apple tree', 'Apfelbaum']);
+    });
+  });
+
+  test('generalizesExcludesSelf, wholeActiveOnly, wholeSystem, lookupDefinition, displayRegex', async () => {
+    await withF(withMeta(base(), { 'behaviour.generalizesExcludesSelf': 'true', 'behaviour.wholeActiveOnly': 'true', 'behaviour.lookupDefinition': 'false',
+      'behaviour.displayRegex': '"designations"' }), async (f, p) => {
+      const c = new Compiler({ store: f.store, dialect: {}, lang: 'en' });
+      expect(codes(f, c.filter('concept', 'generalizes', 'A'))).toEqual(['root']);
+      expect(codes(f, c.include({ system: f.store.system }).parts[0].node)).toEqual(['A', 'B', 'C', 'root']);
+      expect(await p.definition((await p.locate('A')).context)).toBeNull();
+      // display regex over the designations of synonym / fsn uses, not the display
+      expect(codes(f, c.filter('display', 'regex', 'apple.*'))).toEqual(['A']);
+      expect(codes(f, c.filter('display', 'regex', 'display A'))).toEqual([]);
+    });
+    await withF(withMeta(base(), { 'behaviour.wholeSystem': '"empty"' }), async (f) => {
+      expect(codes(f, new Compiler({ store: f.store, dialect: {} }).include({ system: f.store.system }).parts[0].node)).toEqual([]);
+    });
+    await withF(withMeta(base(), { 'behaviour.wholeSystem': '"refuse"' }), async (f) => {
+      expect(() => new Compiler({ store: f.store, dialect: {} }).include({ system: f.store.system })).toThrow(/cannot be expanded as a whole/);
+    });
+  });
+
+  test('locateMessage, versionFormat; keepDuplicateDesignations refused; malformed values refused', async () => {
+    await withF(withMeta(base(), { 'behaviour.locateMessage': '"No code {code} here"', 'behaviour.versionFormat': '"MMDDYYYY"' }), async (f, p) => {
+      expect(await p._filterLocate(null, null, 'ZZ')).toBe('No code ZZ here');
+      expect(f.describeVersion('03022026')).toBe(require('../../library/utils/utilities').formatDateMMDDYYYY('03022026'));
+    });
+    expect(() => openStore(withMeta(base(), { 'behaviour.keepDuplicateDesignations': 'true' }))).toThrow(/keepDuplicateDesignations is set/);
+    for (const [k, v] of [['locateMessage', '"no placeholder"'], ['versionFormat', '"YYYY"'], ['wholeSystem', '"some"'], ['displayDesignation', '"all"']]) {
+      expect(() => openStore(withMeta(base(), { ['behaviour.' + k]: v }))).toThrow(/is not a value/);
+    }
+  });
+});

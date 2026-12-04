@@ -230,6 +230,16 @@ class SnomedSink {
     // numbers (the order of the stored rank, cs-snomed.js's concept order)
     b.setBehaviour('textSearch', 'snomed');
     b.setMeta('searchTieBreak', 'code-length');
+    // display regex over the FSNs and synonyms; generalizes leaves out the concept; whole-system
+    // selections active only; no text definition reported (as cs-snomed.js); inactive descriptions
+    // listed with their status; the unknown-code message names the edition; the display en-US
+    b.setBehaviour('displayRegex', 'designations');
+    b.setBehaviour('generalizesExcludesSelf', true);
+    b.setBehaviour('wholeActiveOnly', true);
+    b.setBehaviour('lookupDefinition', false);
+    b.setBehaviour('inactiveDesignations', 'status');
+    b.setBehaviour('unknownCodeVersion', true);
+    b.setBehaviour('displayLanguage', 'en-US');
     // the description types by role (item_use.role)
     b.setUseRole(FSN, 'fsn');
     b.setUseRole(SYNONYM, 'synonym');

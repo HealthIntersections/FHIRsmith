@@ -106,6 +106,20 @@ const KEYS = Object.freeze({
   'behaviour.implicitMaps': json((v) => v === null || (isPlainObject(v) && onlyKeys(v, ['base', 'maps', 'used']) && isString(v.base) && v.base !== ''
     && Array.isArray(v.maps) && v.maps.every((m) => Array.isArray(m) && m.length === 2 && isString(m[0]) && isString(m[1]) && m[1] !== '')
     && (v.used === undefined || (isString(v.used) && v.used !== ''))), null),
+  // plain answer facts (README.md "Behaviour settings")
+  'behaviour.displayRegex': json((v) => v === 'display' || v === 'designations', 'display'),
+  'behaviour.generalizesExcludesSelf': json(isBool, false),
+  'behaviour.wholeActiveOnly': json(isBool, false),
+  'behaviour.lookupDefinition': json(isBool, true),
+  'behaviour.keepDuplicateDesignations': json(isBool, false),
+  'behaviour.plainDesignationIsDisplay': json(isBool, false),
+  'behaviour.wholeSystem': json((v) => ['list', 'empty', 'refuse'].includes(v), 'list'),
+  'behaviour.unknownCodeVersion': json(isBool, false),
+  'behaviour.locateMessage': json((v) => v === null || (isString(v) && v.includes('{code}')), null),
+  'behaviour.versionFormat': json((v) => v === null || v === 'MMDDYYYY', null),
+  'behaviour.inactiveDesignations': json((v) => ['omit', 'status', 'plain'].includes(v), 'omit'),
+  'behaviour.displayDesignation': json((v) => ['none', 'first', 'distinct'].includes(v), 'none'),
+  'behaviour.displayLanguage': json((v) => v === null || (isString(v) && v !== ''), null),
   'behaviour.expansionLimit': json(isCount, 0),
   // the text search algorithm (text-index.js TEXT_SEARCHES); an open name, null: the generic one
   'behaviour.textSearch': json((v) => v === null || (isString(v) && v !== ''), null),

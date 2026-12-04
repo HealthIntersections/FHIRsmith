@@ -242,12 +242,6 @@ class SnomedV2Provider extends SqliteV2Provider {
     return !!langs && (langs.languages || []).some((l) => l.code && l.code !== '*' && l.code !== d.split('-')[0]);
   }
 
-  /** the concept's text definition (900000000000550004), as the release states it */
-  async definition(context) {
-    const c = await this._ensure(context);
-    return c && c.row ? c.row.definition || null : null;
-  }
-
   async getStatus(context) {
     const c = await this._ensure(context);
     return c.row.active ? 'active' : 'inactive';

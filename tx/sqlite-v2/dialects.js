@@ -4,11 +4,8 @@
 
 const { FilterError, Unsupported, splitList } = require('./engine/compile');
 const { KIND } = require('./store');
-const { requiredLiterals } = require('./engine/regex-literals');
 const regexUtilities = require('../../library/utils/regex-utilities');
 
-const FSN_ID = '900000000000003001';
-const SYNONYM_ID = '900000000000013009';
 
 /**
  * A filter the code system has no rule for: reported as main's providers report it since #383,
@@ -231,7 +228,6 @@ function sctId(v) {
 
 const snomed = {
   name: 'snomed',
-  generalizesExcludesSelf: true, // as cs-snomed.js filterGeneralizes(id, false)
   strictIn: true, // concept in X,Y: an unknown concept is an error (cs-snomed.js filterIn)
   notSupported(prop, op, value) {
     return notUnderstood(prop, op, value);
@@ -319,15 +315,8 @@ const snomed = {
       const has = { t: 'ids', ids, label: `${prop} exists` };
       return value === 'true' ? has : { t: 'minus', a: { t: 'all' }, b: has };
     }
-    if (prop === 'display' && op === 'regex') {
-      // tx-ecosystem requirements (display regex): any active FSN or synonym in the one language the
-      // request chooses (c.term.lang) matches the whole term, case-sensitively
-      const lits = S.hasFts ? requiredLiterals(value) : [];
-      const lang = c.term.lang || 'en';
-      return { t: 'desigRegex', re: String(value), lang, uses: [FSN_ID, SYNONYM_ID], ...(lits.length ? { lits } : {}), label: `display (${lang}) ~ /${value}/` };
-    }
-    // display: regex only, as cs-snomed.js
-    if (prop === 'display') throw notUnderstood(prop, op, value);
+    // display: regex only (behaviour.displayRegex: compile.js), as cs-snomed.js
+    if (prop === 'display' && op !== 'regex') throw notUnderstood(prop, op, value);
     if (sctId(prop)) {
       if (op !== '=') throw notUnderstood(prop, op, value);
       const p = S.filterProp(String(prop).trim());

@@ -339,6 +339,9 @@ class Store {
     this.searchTieBreak = m.searchTieBreak;
     // identifier-aliased codes (behaviour.aliases): this server does not implement them, and would
     // answer such a file's codes wrongly
+    // behaviour.keepDuplicateDesignations: expansion rows' designations are deduplicated by the
+    // server's expansion code, which this reader does not control
+    if (m.behaviour.keepDuplicateDesignations) throw new Error(`${this.file}: behaviour.keepDuplicateDesignations is set, which this server does not implement`);
     if (m.behaviour.aliases !== null) throw new Error(`${this.file}: behaviour.aliases is set (identifier-aliased codes), which this server does not implement`);
     // behaviour.implicitMaps.used (maps reported as used whether or not they translate): not implemented here
     if (m.behaviour.implicitMaps && m.behaviour.implicitMaps.used !== undefined) {

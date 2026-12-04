@@ -35,7 +35,7 @@ const { addCommonOptions, resolveCommonOptions, importAction } = require('./sqli
 const Database = require('better-sqlite3');
 const { BaseTerminologyModule } = require('./tx-import-base');
 const { TerminologyBuilder, vacuumFile } = require('./sqlite-v2/builder');
-const { loincCatalog, loincCodeSystem, loincWalk, writeOrders, hierarchyCheck, KIND, LOINC } = require('./import-loinc-v2.module');
+const { loincCatalog, loincCodeSystem, loincWalk, writeOrders, hierarchyCheck, KIND, LOINC, loincItemRank } = require('./import-loinc-v2.module');
 
 // classic stores CLASSTYPE as its description; the terminology file the code (with a value_label)
 const CLASSTYPE_CODE = { 'Laboratory class': '1', 'Clinical class': '2', 'Claims attachment': '3', 'Surveys': '4' };
@@ -194,7 +194,7 @@ async function importLoincV2FromClassic(cfg) {
         const language = langCode.get(r.l) || null;
         const use = descName.get(r.t);
         b.item(i, { language, use: use ? { system: LOINC, code: use, display: use } : null, text: term, active: true,
-          preferred: use === 'LONG_COMMON_NAME' && language === 'en-US' });
+          preferred: use === 'LONG_COMMON_NAME' && language === 'en-US', rank: loincItemRank(use, language) });
         n++;
       }
       return n;

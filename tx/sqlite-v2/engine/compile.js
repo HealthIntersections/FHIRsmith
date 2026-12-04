@@ -116,7 +116,14 @@ class Compiler {
     const parts = [];
     if (!(inc.concept && inc.concept.length) && !(inc.filter && inc.filter.length)) {
       // (whole: the include names the whole code system, which the built-in provider walks)
-      parts.push({ node: this.domain({ t: 'all', whole: true }), order: null });
+      // behaviour.wholeSystem: list it, list nothing, or refuse; wholeActiveOnly: its active concepts
+      const whole = this.store.behaviour.wholeSystem;
+      if (whole === 'refuse') throw new FilterError(`The code system ${this.store.system} cannot be expanded as a whole`);
+      if (whole === 'empty') parts.push({ node: { t: 'empty' }, order: null });
+      else {
+        const all = this.domain({ t: 'all', whole: true });
+        parts.push({ node: this.store.behaviour.wholeActiveOnly ? { t: 'and', items: [all, { t: 'active' }], whole: true } : all, order: null });
+      }
       return { parts };
     }
     if (inc.concept && inc.concept.length) {
@@ -189,6 +196,14 @@ class Compiler {
       const n = this.dialect.filter(this, prop, op, value);
       if (n) return n;
     }
+    if (prop === 'display' && op === 'regex' && this.store.behaviour.displayRegex === 'designations' && !this.store.filterProp('display')) {
+      // behaviour.displayRegex 'designations': any active designation of a display use (item_use.role
+      // fsn or synonym) in the one language the request chooses (term.lang) matches the whole term
+      const lits = this.store.hasFts ? requiredLiterals(value) : [];
+      const lang = (this.term && this.term.lang) || 'en';
+      const uses = [...this.store.uses.values()].filter((u) => u.role === 'fsn' || u.role === 'synonym').map((u) => u.code);
+      return { t: 'desigRegex', re: String(value), lang, uses, ...(lits.length ? { lits } : {}), label: `display (${lang}) ~ /${value}/` };
+    }
     if (prop === 'display' && !this.store.filterProp('display')) return this.displayFilter(op, value);
     // FHIR's concept status, where the file lists it as a filter (behaviour.filters code 'inactive')
     if (prop === 'inactive' && !this.store.filterProp('inactive') && op === '=' && (this.store.behaviour.filters || []).some((x) => x.code === 'inactive')) {
@@ -259,7 +274,7 @@ class Compiler {
       case 'is-a': return { t: 'self', id, of: desc };
       case 'descendent-of': return desc;
       case 'is-not-a': return { t: 'minus', a: { t: 'all' }, b: { t: 'self', id, of: desc } };
-      case 'generalizes': return { t: 'anc', id, self: !this.dialect.generalizesExcludesSelf };
+      case 'generalizes': return { t: 'anc', id, self: !this.store.behaviour.generalizesExcludesSelf };
       case 'child-of': return S.hierarchy ? { t: 'set', kind: KIND.prop, pid: S.hierarchy.id, value: id } : { t: 'empty' };
       case 'descendent-leaf': return { t: 'and', items: [desc, { t: 'leaf' }] };
       default: throw this.notSupported(prop, op, value);

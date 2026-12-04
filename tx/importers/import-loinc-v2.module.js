@@ -172,6 +172,17 @@ function loincCatalog(b) {
   return { link, parent, partProp, lit, answer, answersFor, ancestor };
 }
 
+/**
+ * A designation's item.rank: its place in cs-loinc.js's designation order (by use, then en-US
+ * first; ties in item order). A part's PartName rows (the linguistic variants' part files) come
+ * after its DisplayName (Part.csv), as main's Descriptions rows do (import order)
+ */
+const LOINC_DESIGNATION_ORDER = ['LONG_COMMON_NAME', 'SHORTNAME', 'ConsumerName', 'RELATEDNAMES2', 'DisplayName', 'LinguisticVariantDisplayName', 'PartName'];
+function loincItemRank(useCode, language) {
+  const i = useCode ? LOINC_DESIGNATION_ORDER.indexOf(useCode) : -1;
+  return (i < 0 ? 99 : i) * 2 + (language === 'en-US' ? 0 : 1);
+}
+
 /** LOINC's implicit concept maps (cs-loinc.js): [target system, key]; http://loinc.org/cm/<key> */
 const LOINC_MAPS = [
   ['http://loinc.org', 'loinc'], ['http://pubchem.ncbi.nlm.nih.gov', 'ncbi'], ['http://snomed.info/sct', 'sct'],
@@ -208,6 +219,11 @@ function loincCodeSystem(b, version, description) {
   // $lookup's property order (cs-loinc.js extendLookup): the axes, the other links, parent and child,
   // the other properties, STATUS, RELATEDNAMES2, then the mappings (each map's key, last)
   // the implicit concept maps http://loinc.org/cm/<key> over the mapping rows
+  // designations: the display first, then every designation (equal texts too), in item rank; the
+  // display's language en-US; a code it cannot locate: cs-loinc.js's message
+  b.setBehaviour('displayDesignation', 'distinct');
+  b.setBehaviour('displayLanguage', 'en-US');
+  b.setBehaviour('locateMessage', 'Not a valid code: {code}');
   b.setBehaviour('implicitMaps', { base: 'http://loinc.org/cm/', maps: LOINC_MAPS });
   b.setBehaviour('lookupOrder', { ranks: { CLASS: 0, COMPONENT: 1, PROPERTY: 2, TIME_ASPCT: 3, SYSTEM: 4, SCALE_TYP: 5, METHOD_TYP: 6, AnswerList: 8,
     parent: 9, child: 9, STATUS: 11, RELATEDNAMES2: 12, ...Object.fromEntries(LOINC_MAPS.map(([, key]) => [key, 13])) }, concept: 8, other: 10 });
@@ -229,7 +245,7 @@ async function importLoincV2(cfg) {
   const use = (code) => ({ system: LOINC, code, display: code });
   // Designations stay active when the term is DISCOURAGED (as tx.fhir.org reports them).
   const desig = (i, language, code, term, preferred = false) =>
-    term && b.item(i, { language, use: use(code), text: term.trim(), active: true, preferred });
+    term && b.item(i, { language, use: use(code), text: term.trim(), active: true, preferred, rank: loincItemRank(code, language) });
   const stats = { classLinksMissing: 0, partLinksSkipped: 0, hierarchyNodes: 0, ancestorPairs: 0 };
 
   // upstream's code key order and walk, by concept handle
@@ -566,4 +582,4 @@ class LoincV2Module extends BaseTerminologyModule {
 }
 
 module.exports = { LoincV2Module, importLoincV2, loincCatalog, loincCodeSystem, loincWalk, writeOrders, hierarchyCheck, files, status,
-  KIND, LOINC, ORDER_TYPE, ORDER_STAGE, ORDER, LITERALS, PART_LINK, loincCatalogId };
+  KIND, LOINC, ORDER_TYPE, ORDER_STAGE, ORDER, LITERALS, PART_LINK, loincCatalogId, loincItemRank };

@@ -29,6 +29,9 @@ let rx;
 function buildFixture(dest) {
   const b = new TerminologyBuilder(dest, { overwrite: true, importer: 'test' });
   b.codeSystem({ uri: 'http://example.org/cs', version: '1' });
+  // (the display listed as the first designation, inactive items with their status)
+  b.setBehaviour('displayDesignation', 'distinct');
+  b.setBehaviour('inactiveDesignations', 'status');
   const isa = b.property({ code: 'parent', shape: 'link', subsumption: true });
   const colour = b.property({ code: 'colour', shape: 'literal', fhirType: 'string' });
   // attributes: ECL refinements name them

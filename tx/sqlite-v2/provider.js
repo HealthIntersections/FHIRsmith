@@ -14,12 +14,11 @@ const { TxParameters } = require('../params');
 const { Issue } = require('../library/operation-outcome');
 const { CodeSystemFactoryProvider, CodeSystemProvider } = require('../cs/cs-api');
 const { BaseCSServices } = require('../cs/cs-base');
-const { CodeSystem } = require('../library/codesystem');
 const { Language } = require('../../library/i18n/languages');
 const { openStore, KIND } = require('./store');
 const { Engine } = require('./engine/engine');
 const { Compiler, FilterError } = require('./engine/compile');
-const { dialectFor, LOINC, RXNORM } = require('./dialects');
+const { dialectFor, LOINC } = require('./dialects');
 const { DesignationUse } = require('../library/designations');
 const { VersionUtilities } = require('../../library/fhir/version-utilities');
 const { SupplementLayers } = require('./layers');
@@ -470,6 +469,8 @@ class SqliteV2Provider extends BaseCSServices {
   }
 
   async definition(context) {
+    // behaviour.lookupDefinition: whether text definitions are reported
+    if (!this.store.behaviour.lookupDefinition) return null;
     const c = await this._ensure(context);
     return c && c.row ? c.row.definition || null : null;
   }
@@ -532,25 +533,23 @@ class SqliteV2Provider extends BaseCSServices {
       return;
     }
     this._needDesigs(c);
-    if (this.dialect.name === 'loinc') {
-      displays.addDesignation(true, 'active', 'en-US', CodeSystem.makeUseForDisplay(), (c.row.display || '').trim());
-      for (const d of sortLoinc(c.desigs)) {
-        if (d.use && d.use.reportedAs) continue;
-        displays.addDesignation(false, 'active', d.language, this._useOf(d), d.term.trim());
-      }
-    } else if (this.dialect.name === 'rxnorm') {
-      // upstream: the display is the first non-SY atom; every other atom is a designation
-      displays.addDesignation(true, 'active', 'en-US', null, c.row.display || '');
-      let skipped = false;
-      for (const d of c.desigs) {
-        if (!skipped && d.term === c.row.display && !(d.use && d.use.code === 'SY')) { skipped = true; continue; }
-        displays.addDesignation(false, 'active', 'en-US', this._useOf(d), d.term);
-      }
-    } else {
-      if (c.row.display) displays.addDesignation(true, 'active', this.defLang(), null, c.row.display);
-      for (const d of c.desigs) {
-        displays.addDesignation(false, d.active ? 'active' : 'inactive', d.language, this._useOf(d), d.term);
-      }
+    // the file's facts (README.md "Behaviour settings"): whether the display is listed as the first
+    // designation (displayDesignation), how inactive items are listed (inactiveDesignations), whether
+    // a designation with no use equal to the display is the display (plainDesignationIsDisplay);
+    // designations in item rank, then item order
+    const b = this.store.behaviour;
+    const display = (c.row.display || '').trim();
+    if (b.displayDesignation !== 'none') displays.addDesignation(true, 'active', this._displayLanguage(), null, display);
+    let skipped = b.displayDesignation !== 'first';
+    const rows = [...c.desigs].sort((x, y) => ((x.rank ?? Infinity) - (y.rank ?? Infinity)) || (x.id - y.id));
+    for (const d of rows) {
+      if (d.use && d.use.reportedAs) continue;
+      if (!d.active && b.inactiveDesignations === 'omit') continue;
+      const term = d.term.trim();
+      if (!skipped && term === display) { skipped = true; continue; }
+      if (b.plainDesignationIsDisplay && !d.use && term === display) continue;
+      const status = d.active || b.inactiveDesignations === 'plain' ? 'active' : 'inactive';
+      displays.addDesignation(false, status, d.language, this._useOf(d), term);
     }
     this._listSupplementDesignations(c.code, displays);
   }
@@ -567,12 +566,15 @@ class SqliteV2Provider extends BaseCSServices {
     return b.preferredForLanguage && d.preferred ? { ...DesignationUse.DISPLAY } : null;
   }
 
-  /** the display as the one designation, as each dialect adds it, plus supplement designations */
+  /** the language of the stored display (behaviour.displayLanguage, else code_system.default_language, else en) */
+  _displayLanguage() {
+    return this.store.behaviour.displayLanguage || this.store.defaultLanguage || this.defLang();
+  }
+
+  /** the display as the one designation, plus supplement designations */
   _displayOnly(c, displays) {
-    const d = (c.row && c.row.display) || '';
-    if (this.dialect.name === 'loinc') displays.addDesignation(true, 'active', 'en-US', CodeSystem.makeUseForDisplay(), d.trim());
-    else if (this.dialect.name === 'rxnorm' || this.dialect.name === 'snomed') displays.addDesignation(true, 'active', 'en-US', null, d);
-    else if (d) displays.addDesignation(true, 'active', this.defLang(), null, d);
+    const d = ((c.row && c.row.display) || '').trim();
+    if (d) displays.addDesignation(true, 'active', this._displayLanguage(), null, d);
     this._listSupplementDesignations(c.code, displays);
   }
 
@@ -601,10 +603,11 @@ class SqliteV2Provider extends BaseCSServices {
     // iterator(null): ORDER BY RXCUI)
     const dom = this.store.domain(this._stats());
     if (dom) return this.engine._order ? this.engine._ordered(dom) : dom.toArray();
-    // concepts without an active parent
+    // concepts without an active parent: the active ones where the file says so (behaviour.wholeActiveOnly)
     const hid = this.store.hierarchy ? this.store.hierarchy.id : -1;
     const hasParent = this.store.getSet(KIND.hasProp, hid, 0);
-    return RoaringBitmap32.andNot(this.store.active(), hasParent).toArray();
+    const base = this.store.behaviour.wholeActiveOnly ? this.store.active() : this.store.all();
+    return RoaringBitmap32.andNot(base, hasParent).toArray();
   }
 
   async iteratorAll() {
@@ -1225,7 +1228,8 @@ class SqliteV2Provider extends BaseCSServices {
 
   async _filterLocate(prep, set, code) {
     const r = await this.locate(code);
-    if (!r.context) return this.dialect.name === 'loinc' ? `Not a valid code: ${code}` : r.message;
+    // behaviour.locateMessage: the provider's reason for a code it cannot locate
+    if (!r.context) return this.store.behaviour.locateMessage ? this.store.behaviour.locateMessage.split('{code}').join(code) : r.message;
     return this._member(set, r.context.id) ? r.context : null;
   }
 
@@ -1451,19 +1455,6 @@ function propertyDefinitionsFor(store, dialect) {
   return defs;
 }
 
-function sortLoinc(desigs) {
-  // a part's PartName rows (the linguistic variants' part files) come after its DisplayName (Part.csv), as main's
-  // Descriptions rows do (its query has no ORDER BY; rows in import order)
-  const order = ['LONG_COMMON_NAME', 'SHORTNAME', 'ConsumerName', 'RELATEDNAMES2', 'DisplayName', 'LinguisticVariantDisplayName', 'PartName'];
-  return [...desigs].sort((a, b) => {
-    const ua = a.use ? order.indexOf(a.use.code) : 99;
-    const ub = b.use ? order.indexOf(b.use.code) : 99;
-    if (ua !== ub) return ua - ub;
-    if (a.language === 'en-US' && b.language !== 'en-US') return -1;
-    if (b.language === 'en-US' && a.language !== 'en-US') return 1;
-    return a.id - b.id;
-  });
-}
 
 /**
  * The file's implicit ConceptMaps (behaviour.implicitMaps): [{system, key, url}], each map
@@ -1606,7 +1597,8 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
   }
 
   describeVersion(v) {
-    if (this.store.system === RXNORM) {
+    // behaviour.versionFormat MMDDYYYY: versions are dates written MMDDYYYY
+    if (this.store.behaviour.versionFormat === 'MMDDYYYY') {
       const { formatDateMMDDYYYY } = require('../../library/utils/utilities');
       return formatDateMMDDYYYY(v);
     }
