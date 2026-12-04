@@ -302,15 +302,13 @@ describe('$cache-control routing (scaffolding)', () => {
     expect(cacheId).toBeDefined();
 
     // The front-loaded ValueSet should now resolve by url under that cache-id.
-    // (validate still reads cache-id from the parameter in this step; the header
-    // read path is a later change.)
     const validated = await request(app)
       .post('/tx/r5/ValueSet/$validate-code')
       .set('Content-Type', 'application/json')
+      .set('X-Cache-Id', cacheId)
       .send({
         resourceType: 'Parameters',
         parameter: [
-          { name: 'cache-id', valueId: cacheId },
           { name: 'url', valueString: colorsVS.url },
           { name: 'coding', valueCoding: { system: colorsCS.url, code: 'red' } }
         ]

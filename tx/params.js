@@ -568,12 +568,19 @@ class TxParameters {
     return result;
   }
 
+  /**
+   * A version rule: the url of a code system (or value set), '|', and the version. Anything else
+   * (no '|', or nothing either side of it) is a 400 that says which parameter, and why
+   */
   seeVersionRule(url, vs, mode) {
-    let sl = url ? url.split('|') : [];
-    if (sl.length === 2) {
-      this.versionRules.push(new VersionRule(sl[0], sl[1], vs, mode));
+    const i = typeof url === 'string' ? url.indexOf('|') : -1;
+    if (i > 0 && i < url.length - 1) {
+      this.versionRules.push(new VersionRule(url.substring(0, i), url.substring(i + 1), vs, mode));
     } else {
-      throw new Error('Unable to understand ' + mode + ' system version "' + url + '"');
+      const name = new VersionRule('', '', vs, mode).asParam().split('=')[0];
+      throw new Issue('error', 'invalid', null, 'TX_PARAM_VERSION_RULE_INVALID',
+        this.i18n.translate('TX_PARAM_VERSION_RULE_INVALID', this.HTTPLanguages, [name, url, vs ? 'value set' : 'code system']),
+        'invalid-data', 400).handleAsOO(400);
     }
   }
 

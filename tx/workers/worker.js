@@ -1,3 +1,4 @@
+const { isStringParameter } = require('../library/parameter-types');
 const { TerminologyError} = require('../library/errors');
 const { parseVCL, vclFromImplicitUrl, VCL_URI } = require('../../vcl/vcl-parser');
 const { CodeSystem } = require('../library/codesystem');
@@ -267,6 +268,9 @@ class TerminologyWorker {
    */
   async listVersions(url) {
     const versions = new Set();
+    // the ones that are known but can't be used for codes (content example or not-present): still
+    // listed, and presentVersionList says so (triage B12)
+    const unusable = this.provider.unusableCodeSystemVersions ? this.provider.unusableCodeSystemVersions(url) : new Map();
 
     // Check additional resources (a supplement can have the url of the code system it supplements,
     // but its version is not a version of that code system)
@@ -275,6 +279,11 @@ class TerminologyWorker {
         this.deadCheck('listVersions-additional');
         if (resource.resourceType === 'CodeSystem' && resource.content !== 'supplement' && resource.url === url && resource.version) {
           versions.add(resource.version);
+          if (['example', 'not-present'].includes(resource.content)) {
+            unusable.set(resource.version, resource.content);
+          } else {
+            unusable.delete(resource.version);
+          }
         }
       }
     }
@@ -286,7 +295,10 @@ class TerminologyWorker {
       versions.add(version);
     }
 
-    return Array.from(versions).sort();
+    const result = Array.from(versions).sort();
+    // not enumerable: the list is still a list of versions to compare with
+    Object.defineProperty(result, 'unusable', { value: unusable, enumerable: false });
+    return result;
   }
 
   async listDisplaysFromCodeSystem(displays, cs, c) {
@@ -690,9 +702,9 @@ class TerminologyWorker {
             // Assume it's a complex type like Coding or CodeableConcept
             params.parameter.push(this.buildComplexParameter(name, value));
           }
-        } else if (value == 'true') {
+        } else if (value == 'true' && !isStringParameter(name)) {
           params.parameter.push({name, valueBoolean: true});
-        } else if (value == 'false') {
+        } else if (value == 'false' && !isStringParameter(name)) {
           params.parameter.push({name, valueBoolean: false});
         } else {
           params.parameter.push({name, valueString: String(value)});
@@ -707,10 +719,9 @@ class TerminologyWorker {
 
   /**
    * Normalise the cache-id from the `${CACHE_ID_HEADER}` header into a `cache-id`
-   * parameter, so all downstream code can read the cache-id the same way whether
-   * the client sent it as a header (the going-forward mechanism) or, for now, still
-   * as a parameter. If a cache-id parameter is already present it is left as-is, so
-   * an explicit parameter wins and there's no surprising override.
+   * parameter, so all downstream code can read the cache-id the same way. A client
+   * can't send the cache-id parameter itself: it's withdrawn, and the request is
+   * refused before it gets here (parameter-types.js)
    * @param {express.Request} req
    * @param {Object} params - Parameters resource (mutated in place)
    */
@@ -819,9 +830,10 @@ class TerminologyWorker {
     // primary resource is included.
     const { txResources, primaryResources } = await this.collectSuppliedResources(params);
 
-    // Check for cache-id. An explicit cache-id *parameter* wins; otherwise fall
-    // back to the cache-id the middleware lifted off the X-Cache-Id header onto
-    // the operation context. This fallback is what makes the header work on the
+    // Check for cache-id: the parameter applyCacheIdHeader made from the X-Cache-Id
+    // header, or the cache-id the middleware lifted off the header onto the operation
+    // context (a client's own cache-id parameter is refused before this). The context
+    // is what makes the header work on the
     // op paths that don't route their Parameters through buildParameters
     // (expand, related, batch-validate) or that hand setupAdditionalResources a
     // raw req.body (lookup) - previously those silently ignored a front-loaded
@@ -1367,8 +1379,11 @@ class TerminologyWorker {
   }
 
   presentVersionList(items) {
-    // a code system with no version is listed as one (null): say so, rather than 'null'
-    const list = items.map(v => (v === null || v === undefined || v === '') ? '(no version)' : v);
+    // a code system with no version is listed as one (null): say so, rather than 'null'; and a
+    // version that is known but can't be used (listVersions) says why
+    const unusable = items.unusable || new Map();
+    const list = items.map(v => (v === null || v === undefined || v === '') ? '(no version)'
+      : unusable.has(v) ? this.i18n.translate('CODESYSTEM_VERSION_NOT_USABLE', this.opContext ? this.opContext.langs : null, [v, unusable.get(v)]) : v);
     if (list.length === 0) return '';
     if (list.length === 1) return list[0];
     if (list.length === 2) return `${list[0]} or ${list[1]}`;

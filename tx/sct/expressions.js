@@ -2529,6 +2529,13 @@ class SnomedExpressionServices {
    */
   renderExpression(source, option = SnomedServicesRenderOption.AsIs) {
     const parts = [];
+    // the definition status, which is part of what the expression means: <<< (subtype of) is
+    // always kept; === (equivalent to) is the default, so only as it was given (AsIs)
+    if (source.status === SnomedExpressionStatus.SubsumedBy) {
+      parts.push('<<<');
+    } else if (source.status === SnomedExpressionStatus.Equivalent && option === SnomedServicesRenderOption.AsIs) {
+      parts.push('===');
+    }
     this.renderExpressionParts(parts, source, option);
     return parts.join('');
   }

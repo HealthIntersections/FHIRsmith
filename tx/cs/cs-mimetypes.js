@@ -135,6 +135,12 @@ const IANA_MEDIA_TYPES_URL = 'https://www.iana.org/assignments/media-types/media
 const IANA_MEDIA_TYPES_FILE = 'media-types.xml';
 const IANA_DOWNLOAD_TIMEOUT = 15000;
 
+// RFC 9110 section 5.6.2: tchar (a token is 1*tchar), and section 5.6.4: qdtext and the second
+// character of a quoted-pair (obs-text, %x80-FF, included)
+const TCHAR = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]$/;
+const QDTEXT = /^[\t !\x23-\x5B\x5D-\x7E\x80-\xFF]$/;
+const QPAIR = /^[\t \x21-\x7E\x80-\xFF]$/;
+
 class MimeTypeConcept {
   constructor(code) {
     this.code = code;
@@ -171,71 +177,116 @@ class MimeTypeConcept {
     if (!this.mimeType.isValid) {
       return code;
     }
-    const segments = code.split(';');
-    const params = [];
-    for (const segment of segments.slice(1)) {
-      const trimmed = segment.trim();
-      if (trimmed === '') {
-        continue;
-      }
-      const eq = trimmed.indexOf('=');
-      if (eq === -1) {
-        // not a name=value pair. The parser ignores it, but dropping it here would make the
-        // canonical form say something the submitted code did not, so it is carried through -
-        // untouched, since only parameter NAMES fold and nothing says this is one
-        params.push({ name: trimmed.toLowerCase(), text: trimmed });
-        continue;
-      }
-      const name = trimmed.slice(0, eq).trim().toLowerCase();
-      const value = trimmed.slice(eq + 1).trim();
-      params.push({
-        name: name,
-        text: name + '=' + (CASE_INSENSITIVE_VALUES.has(name) ? value.toLowerCase() : value)
-      });
-    }
+    const params = this.mimeType.raw.map(p => ({
+      name: p.name,
+      text: p.name + '=' + (CASE_INSENSITIVE_VALUES.has(p.name) ? p.text.toLowerCase() : p.text)
+    }));
     // by name, then by the whole parameter, so a repeated name is still ordered predictably
     params.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : (a.text < b.text ? -1 : a.text > b.text ? 1 : 0)));
-    return [segments[0].trim().toLowerCase(), ...params.map(p => p.text)].join('; ');
+    return [this.mimeType.type + '/' + this.mimeType.subtype, ...params.map(p => p.text)].join('; ');
   }
 
+  /**
+   * Parse a media type by the grammar of RFC 9110 section 8.3.1 (which is RFC 2045 section 5.1's,
+   * written for HTTP):
+   *
+   *     media-type = type "/" subtype parameters
+   *     type, subtype = token
+   *     parameters = *( OWS ";" OWS [ parameter ] )
+   *     parameter = parameter-name "=" parameter-value
+   *     parameter-name = token
+   *     parameter-value = ( token / quoted-string )
+   *
+   * Anything else is not a media type: no whitespace around the '/' or the '=', a parameter has a
+   * name and a value, a quoted string is closed (a ';' inside one is part of the value), and no
+   * leading or trailing whitespace. Type, subtype and parameter names are case-insensitive;
+   * parameter values are case-sensitive unless the parameter says otherwise (CASE_INSENSITIVE_VALUES)
+   * @param {string} code
+   * @returns {{type: string, subtype: string, params: Map<string, string>, raw: Object[], isValid: boolean, source: string, errorAt?: number}}
+   */
   #parseMimeType(code) {
-    // type/subtype with optional parameters. Type, subtype and parameter names are all
-    // case-insensitive (RFC 9110); parameter values are case-sensitive unless the parameter
-    // says otherwise, and charset is the one in common use that says otherwise (RFC 2046)
-    const trimmed = code.trim();
-    const segments = trimmed.split(';');
-    const typeParts = segments[0].trim().split('/');
-
-    if (typeParts.length !== 2 || !typeParts[0].trim() || !typeParts[1].trim()) {
-      return { type: '', subtype: '', params: new Map(), isValid: false, source: trimmed };
+    let i = 0;
+    // where it went wrong: i, 1-based, so the start of the code is character 1
+    const fail = () => ({ type: '', subtype: '', params: new Map(), raw: [], isValid: false, source: code, errorAt: Math.min(i, code.length - 1) + 1 });
+    const token = () => {
+      const st = i;
+      while (i < code.length && TCHAR.test(code[i])) {
+        i++;
+      }
+      return code.substring(st, i);
+    };
+    const ows = () => {
+      while (i < code.length && (code[i] === ' ' || code[i] === '\t')) {
+        i++;
+      }
+    };
+    const type = token();
+    if (!type || code[i] !== '/') {
+      return fail();
     }
-
+    i++;
+    const subtype = token();
+    if (!subtype) {
+      return fail();
+    }
     const params = new Map();
-    for (const segment of segments.slice(1)) {
-      const eq = segment.indexOf('=');
-      if (eq === -1) {
+    const raw = [];
+    while (i < code.length) {
+      ows();
+      if (code[i] !== ';') {
+        return fail();
+      }
+      i++;
+      ows();
+      if (i === code.length || code[i] === ';') {
+        // an empty parameter: allowed (RFC 9110 '[ parameter ]'), but not trailing whitespace
+        if (i === code.length && /\s$/.test(code)) {
+          return fail();
+        }
         continue;
       }
-      const name = segment.slice(0, eq).trim().toLowerCase();
-      let value = segment.slice(eq + 1).trim();
-      if (value.length > 1 && value.startsWith('"') && value.endsWith('"')) {
-        value = value.slice(1, -1);
+      const name = token().toLowerCase();
+      if (!name || code[i] !== '=') {
+        return fail();
+      }
+      i++;
+      let value;
+      let text;
+      if (code[i] === '"') {
+        const st = i;
+        i++;
+        value = '';
+        while (i < code.length && code[i] !== '"') {
+          if (code[i] === '\\') {
+            i++;
+            if (i === code.length || !QPAIR.test(code[i])) {
+              return fail();
+            }
+          } else if (!QDTEXT.test(code[i])) {
+            return fail();
+          }
+          value = value + code[i];
+          i++;
+        }
+        if (i === code.length) {
+          return fail(); // not closed
+        }
+        i++;
+        text = code.substring(st, i);
+      } else {
+        value = token();
+        if (!value) {
+          return fail();
+        }
+        text = value;
       }
       if (CASE_INSENSITIVE_VALUES.has(name)) {
         value = value.toLowerCase();
       }
-      if (name) {
-        params.set(name, value);
-      }
+      params.set(name, value);
+      raw.push({ name, text });
     }
-
-    return {
-      type: typeParts[0].trim().toLowerCase(),
-      subtype: typeParts[1].trim().toLowerCase(),
-      params: params,
-      isValid: true,
-      source: trimmed
-    };
+    return { type: type.toLowerCase(), subtype: subtype.toLowerCase(), params, raw, isValid: true, source: code };
   }
 
   isValid() {
@@ -432,7 +483,10 @@ class MimeTypeServices extends CodeSystemProvider {
       return { context: concept, message: null };
     }
 
-    return { context: null, message: undefined};
+    // why it isn't one, as well as that the code isn't known
+    const at = concept.mimeType.errorAt;
+    return { context: null, message: at && this.opContext && this.opContext.i18n
+      ? this.opContext.i18n.translate('MIMETYPE_INVALID', this.opContext.langs, [code, at]) : undefined };
   }
 
   /**
