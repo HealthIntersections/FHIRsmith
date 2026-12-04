@@ -110,7 +110,11 @@ class SqliteV2Provider extends BaseCSServices {
     const walked = this.store.listed(this._stats()) || this.store.all();
     return walked.andCardinality(this.store.active());
   }
-  hasParents() { return !!this.store.hierarchy; }
+  /**
+   * whether an expansion may nest a row under its parent: the file has a hierarchy and does not say
+   * compatibility.expansionNeverNests (README.md "compatibility"); expand.js then lists the rows flat
+   */
+  hasParents() { return !!this.store.hierarchy && !this.store.compat.expansionNeverNests; }
   isNotClosed() { return !!this.store.notClosed; }
   contentMode() { return this.store.cs.content || 'complete'; }
   versionAlgorithm() { return this.f.versionAlgorithm(); }
@@ -876,12 +880,14 @@ class SqliteV2Provider extends BaseCSServices {
     if (mapRows.length) {
       for (const m of S.mappingsOf(c.id, mapRows.map((d) => d.id))) {
         const d = S.propsById.get(m.property_id);
+        // presentation parts: version (the Coding carries the row's version), equivalence (the subproperty)
+        const parts = (d.presentation && d.presentation.parts) || [];
         const coding = { system: m.system };
-        if (m.version) coding.version = m.version;
+        if (m.version && parts.includes('version')) coding.version = m.version;
         coding.code = m.code;
         if (m.display) coding.display = m.display;
-        add(d, 3, [m.system, m.code], m.code, (params) => params.push({ name: 'property', part: [{ name: 'code', valueCode: d.name }, { name: 'value', valueCoding: coding },
-          { name: 'subproperty', part: [{ name: 'code', valueCode: 'equivalence' }, { name: 'value', valueCode: m.equivalence }] }] }));
+        const sub = parts.includes('equivalence') ? [{ name: 'subproperty', part: [{ name: 'code', valueCode: 'equivalence' }, { name: 'value', valueCode: m.equivalence }] }] : [];
+        add(d, 3, [m.system, m.code], m.code, (params) => params.push({ name: 'property', part: [{ name: 'code', valueCode: d.name }, { name: 'value', valueCoding: coding }, ...sub] }));
       }
     }
     // item-use values: the active items of the use that names the row
@@ -1018,8 +1024,10 @@ class SqliteV2Provider extends BaseCSServices {
 
   /**
    * $translate over an implicit map: a map of meta implicitMaps.maps (the mapping rows of its
-   * system, both ways), or an association (implicitMaps.associations: the active record rows of the
-   * relation, subject -> target, forward only)
+   * system, both ways, or from this system only with implicitMaps.forwardOnly; each target with the
+   * display of the concept translated with compatibility.translationDisplayIsSourceDisplay), or an
+   * association (implicitMaps.associations: the active record rows of the relation, subject ->
+   * target, forward only)
    */
   async getTranslations(map, coding, target, reverse) {
     const S = this.store;
@@ -1041,15 +1049,18 @@ class SqliteV2Provider extends BaseCSServices {
     if (coding.system === this.system() && (!targetSystem || targetSystem === lm.system)) {
       const id = S.idOf(coding.code);
       if (id == null) return [];
+      const sourceDisplay = S.compat.translationDisplayIsSourceDisplay ? ((S.conceptRows([id]).get(id) || {}).display || null) : null;
       for (const r of S.externalMaps(id, lm.system)) {
         const t = { map: map.vurl, system: lm.system, code: r.code, relationship: mapRelationship(r.equivalence, true) };
         if (r.version) t.version = r.version;
-        if (r.display) t.display = r.display;
+        const display = S.compat.translationDisplayIsSourceDisplay ? sourceDisplay : r.display;
+        if (display) t.display = display;
         out.push(t);
       }
-    } else if (coding.system === lm.system && (!targetSystem || targetSystem === this.system())) {
+    } else if (!S.implicitMapsSpec.forwardOnly && coding.system === lm.system && (!targetSystem || targetSystem === this.system())) {
       for (const r of S.mapsTo(lm.system, coding.code)) {
-        out.push({ map: map.vurl, system: this.system(), version: this.version(), code: r.code, display: r.display, relationship: mapRelationship(r.equivalence, false) });
+        const display = S.compat.translationDisplayIsSourceDisplay ? r.source_display : r.display;
+        out.push({ map: map.vurl, system: this.system(), version: this.version(), code: r.code, display, relationship: mapRelationship(r.equivalence, false) });
       }
     }
     return out;
@@ -1528,9 +1539,9 @@ function mapRelationship(equivalence, fromFile) {
   }
 }
 
-/** substitute {v} (and the other names) in every string of a JSON value */
+/** substitute {v}, {v_} ({v} with each - written _), {display}, {version} in every string of a JSON value */
 function substitute(x, vars) {
-  if (typeof x === 'string') return x.replace(/\{(v|display|version)\}/g, (m, k) => (vars[k] != null ? vars[k] : m));
+  if (typeof x === 'string') return x.replace(/\{(v_|v|display|version)\}/g, (m, k) => (vars[k] != null ? vars[k] : m));
   if (Array.isArray(x)) return x.map((y) => substitute(y, vars));
   if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, substitute(y, vars)]));
   return x;
@@ -1717,7 +1728,7 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
         if (t.mustBeCode) return undefined;
       } else row = this.store.conceptRows([id]).get(id);
     }
-    const vars = { v, display: row ? row.display : null, version: this.version() };
+    const vars = { v, v_: v.replace(/-/g, '_'), display: row ? row.display : null, version: this.version() };
     const vs = { resourceType: 'ValueSet', url, version: this.version(), status: 'active' };
     for (const k of ['name', 'title', 'description']) if (t[k] !== undefined) vs[k] = substitute(t[k], vars);
     vs.date = new Date().toISOString();
@@ -1744,7 +1755,8 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
     if (!maps.length || !dest) return;
     const me = this.system();
     const destSystem = dest.split('|')[0];
-    const other = source === me ? destSystem : destSystem === me ? source : null;
+    // (implicitMaps.forwardOnly: only maps from this system)
+    const other = source === me ? destSystem : destSystem === me && !this.store.implicitMapsSpec.forwardOnly ? source : null;
     const lm = maps.find((m) => m.system === other);
     if (!lm || conceptMaps.some((m) => m.url === lm.url)) return;
     if (code) {
@@ -1772,7 +1784,7 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
     const { ConceptMap } = require('../library/conceptmap');
     const me = this.system();
     const groups = [{ source: me, target: lm.system }];
-    if (lm.system !== me) groups.push({ source: lm.system, target: me });
+    if (lm.system !== me && !this.store.implicitMapsSpec.forwardOnly) groups.push({ source: lm.system, target: me });
     return new ConceptMap({ resourceType: 'ConceptMap', internalSource: this, loincMap: lm, url: lm.url,
       name: `${this.name()} ${lm.key} Concept Map`, description: `The mappings between ${this.name()} ${this.version()} and ${lm.system}, as published by ${this.name()}`,
       status: 'active', group: groups });

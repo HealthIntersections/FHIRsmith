@@ -24,7 +24,7 @@
 
 const Database = require('better-sqlite3');
 const { RoaringBitmap32 } = require('roaring');
-const { readMeta, orderOf, FILTER_OPERATORS } = require('./meta');
+const { readMeta, orderOf, FILTER_ROW_OPERATORS } = require('./meta');
 
 const FORMAT = 'tx-terminology/1';
 const USER_VERSION = 1;
@@ -79,7 +79,7 @@ function setKey(kind, pid, value, vk = 0) {
 }
 
 
-const FILTER_OPS = new Set(FILTER_OPERATORS);
+const FILTER_OPS = new Set(FILTER_ROW_OPERATORS);
 const SHAPES = new Set(['link', 'literal', 'both', 'identifier', 'record', 'union', 'item-use', 'mapping', 'reading']);
 const LOOKUP = new Set(['default', 'named', 'never']);
 const EXPANSION = new Set(['asked', 'always', 'never']);
@@ -90,11 +90,15 @@ const REMOVED_COLUMNS = ['filterable', 'filter_ops', 'report', 'reported_as', 'n
 // what a filter row may read besides a property code (README.md "filter")
 const FILTER_READS = new Set(['concept', 'inactive', 'display', 'designations', 'grammar', '{1}']);
 
-/** property.presentation: {value?: code|string|display|coding, parts?: [description|code-display|partCode]} */
-function isPresentation(v) {
+/**
+ * property.presentation: {value?: code|string|display|coding, parts?: [description|code-display|partCode|equivalence|version]};
+ * equivalence and version only on a mapping row
+ */
+function isPresentation(v, shape) {
+  const parts = ['description', 'code-display', 'partCode'].concat(shape === 'mapping' ? ['equivalence', 'version'] : []);
   return v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).every((k) => k === 'value' || k === 'parts')
     && (v.value === undefined || ['code', 'string', 'display', 'coding'].includes(v.value))
-    && (v.parts === undefined || (Array.isArray(v.parts) && v.parts.every((x) => ['description', 'code-display', 'partCode'].includes(x))));
+    && (v.parts === undefined || (Array.isArray(v.parts) && v.parts.every((x) => parts.includes(x))));
 }
 
 const NODE_SHAPES = new Set(['link', 'union']);
@@ -480,6 +484,8 @@ class Store {
    * capture of a code_pattern row: {row, capture}, or null
    */
   filterRow(name, op) {
+    // `of` offers VCL `of` and set-valued `in` on a row; a filter with the operator `of` is no row's
+    if (op === 'of') return null;
     const n = String(name);
     for (const f of this.filters) {
       if (!f.operators.includes(op)) continue;
@@ -616,7 +622,7 @@ class Store {
       if (def.internal && (def.lookup !== 'never' || def.expansion !== 'never')) throw bad(r, 'internal, and reported');
       if (def.shape === 'reading' && !(READINGS.has(def.code) && def.type === 'boolean')) throw bad(r, 'a reading row is inactive, deprecated or notSelectable, of type boolean');
       if (!(Array.isArray(def.alsoAskedAs) && def.alsoAskedAs.every((x) => typeof x === 'string' && x))) throw bad(r, `also_asked_as ${r.also_asked_as}, not a list of names`);
-      if (def.presentation !== null && !isPresentation(def.presentation)) throw bad(r, `presentation ${r.presentation}`);
+      if (def.presentation !== null && !isPresentation(def.presentation, def.shape)) throw bad(r, `presentation ${r.presentation}`);
       this.catalog.set(def.code, def);
       this.propsById.set(def.id, def);
     }
@@ -1362,7 +1368,7 @@ class Store {
   }
 
   mapsTo(system, code) {
-    return this.stmt('SELECT c.code, c.display, m.relationship AS equivalence FROM main.mapping m JOIN main.concept c ON c.id = m.concept_id WHERE m.system = ? AND m.code = ? ORDER BY c.code').all(system, code);
+    return this.stmt('SELECT c.code, c.display, m.display AS source_display, m.relationship AS equivalence FROM main.mapping m JOIN main.concept c ON c.id = m.concept_id WHERE m.system = ? AND m.code = ? ORDER BY c.code').all(system, code);
   }
 
   hasMap(id, system, code) {

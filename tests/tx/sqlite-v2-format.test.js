@@ -160,6 +160,20 @@ describe('identification and the meta rule', () => {
     expect(() => openStore(withMeta(base, { 'ix.ix_order.walk.reached': '-1' }))).toThrow(/meta ix.ix_order.walk.reached = -1 is not a value/);
   });
 
+  test('the members and keys of the final revision are known: expansionNeverNests, translationDisplayIsSourceDisplay, implicitMaps.forwardOnly', () => {
+    const f = withMeta(base, { compatibility: '{"expansionNeverNests": true, "translationDisplayIsSourceDisplay": true}',
+      implicitMaps: '{"base": "http://x/", "maps": [], "forwardOnly": true}' });
+    withStore(f, (S) => {
+      expect(S.compat.expansionNeverNests).toBe(true);
+      expect(S.compat.translationDisplayIsSourceDisplay).toBe(true);
+      expect(S.implicitMapsSpec.forwardOnly).toBe(true);
+    });
+    withStore(base, (S) => expect([S.compat.expansionNeverNests, S.compat.translationDisplayIsSourceDisplay, !!S.implicitMapsSpec.forwardOnly]).toEqual([false, false, false]));
+    expect(() => openStore(withMeta(base, { compatibility: '{"expansionNeverNests": "yes"}' }))).toThrow(/meta compatibility = .* is not a value/);
+    expect(() => openStore(withMeta(base, { implicitMaps: '{"base": "http://x/", "maps": [], "forwardOnly": 1}' }))).toThrow(/meta implicitMaps = .* is not a value/);
+    expect(() => openStore(withMeta(base, { implicitValueSets: '[{"url": "http://x/vs", "include": {}, "name": "All {code}"}]' }))).toThrow(/meta implicitValueSets = .* is not a value/);
+  });
+
   test('an unknown compatibility member is refused; one this reader does not implement too', () => {
     expect(() => openStore(withMeta(base, { compatibility: '{"keepEverything": true}' }))).toThrow(/meta compatibility = .* is not a value/);
     expect(() => openStore(withMeta(base, { compatibility: '{"expansionKeepsRepeatedDesignations": true}' }))).toThrow(/expansionKeepsRepeatedDesignations is set .* which this server does not implement/);
@@ -481,6 +495,21 @@ describe('how properties are reported (property columns, order)', () => {
     expect((await designations(p, 'A')).map((d) => d[0])).not.toContain('related one');
   });
 
+  test('presentation of a mapping row: version and equivalence only where its parts say; neither part on another shape', async () => {
+    const v = withSql(file, "UPDATE mapping SET version = '2024'");
+    const value = async (f) => {
+      const { p } = await provider(f);
+      const params = [];
+      await p.extendLookup((await p.locate('A')).context, ['m'], params);
+      return params[0].part.slice(1);
+    };
+    expect(await value(v)).toEqual([{ name: 'value', valueCoding: { system: 'http://m.org', code: 'M1' } }]);
+    expect(await value(withSql(v, `UPDATE property SET presentation = '{"parts":["equivalence","version"]}' WHERE code = 'm'`))).toEqual([
+      { name: 'value', valueCoding: { system: 'http://m.org', version: '2024', code: 'M1' } },
+      { name: 'subproperty', part: [{ name: 'code', valueCode: 'equivalence' }, { name: 'value', valueCode: 'equivalent' }] }]);
+    expect(() => openStore(withSql(file, `UPDATE property SET presentation = '{"parts":["version"]}' WHERE code = 'site'`))).toThrow(/property site: presentation/);
+  });
+
   test('expansion rows: named in request order; * by expansion_rank then the $lookup order; always on every row', async () => {
     const f = withSql(file, "UPDATE property SET expansion_rank = 0 WHERE code = 'colour'; UPDATE property SET expansion = 'always' WHERE code = 'parent'");
     const { p } = await provider(f);
@@ -585,6 +614,17 @@ describe('filter rows', () => {
     });
   });
 
+  test('operator of: taken in a row\'s operators, never a filter; a row with only of names no filter', () => {
+    const f = withSql(file, `UPDATE filter SET operators = '["=","in","of"]' WHERE code = 'standard';
+      INSERT INTO filter (id, code, operators, reads, value_case) VALUES (99, 'up', '["of"]', '"parent"', 'any')`);
+    withStore(f, (S) => {
+      expect(select(S, 'standard', '=', 'S')).toEqual(['A', 'B']);
+      expect(() => select(S, 'standard', 'of', 'S')).toThrow('not understood');
+      expect(() => select(S, 'up', '=', 'root')).toThrow('The filter "up = root" is not understood or supported');
+      expect(() => select(S, 'up', 'of', 'root')).toThrow('not understood');
+    });
+  });
+
   test('a malformed row is refused at open', () => {
     expect(() => openStore(withSql(file, "UPDATE filter SET reads = '\"nothing\"' WHERE code = 'standard'"))).toThrow(/reads nothing, which is no property of the catalog/);
     expect(() => openStore(withSql(file, "UPDATE filter SET operators = '[\"sideways\"]' WHERE code = 'standard'"))).toThrow(/operators/);
@@ -645,19 +685,21 @@ describe('versions, implicit value sets and maps, expansion limits, lookup name'
       const list = b.property({ code: 'member', shape: 'link', ordered: true });
       b.link(c.root, list, c.B, { seq: 1 });
       b.link(c.root, list, c.A, { seq: 2 });
+      b.concept('A-1', { display: 'display A-1' });
     }, { reading: {
       meta: { implicitValueSets: [
         { url: 'http://example.org/vs', name: 'All', include: {} },
         { url: 'http://example.org/vs/{v}', v: '^r', mustBeCode: true, enumerate: { property: 'list', op: '=', value: '{v}' } },
-        { url: 'http://example.org/vs/{v}', mustBeCode: true, description: 'below {display}', include: { filter: [{ property: 'concept', op: 'is-a', value: '{v}' }] } },
+        { url: 'http://example.org/vs/{v}', mustBeCode: true, name: 'Below{v_}', description: 'below {display}', include: { filter: [{ property: 'concept', op: 'is-a', value: '{v}' }] } },
       ] },
       filters: [{ code: 'concept', operators: ALL_OPS, reads: 'concept' }, { code: 'list', operators: ['='], reads: 'concept', thenLink: 'member' }],
     } });
     const { f: fac } = await provider(f);
     expect(await fac.buildKnownValueSet('http://example.org/vs')).toMatchObject({ name: 'All', compose: { include: [{ system: 'http://example.org/cs', version: '1' }] } });
     expect((await fac.buildKnownValueSet('http://example.org/vs/root')).compose.include[0].concept).toEqual([{ code: 'B' }, { code: 'A' }]);
-    expect(await fac.buildKnownValueSet('http://example.org/vs/A')).toMatchObject({ description: 'below display A',
+    expect(await fac.buildKnownValueSet('http://example.org/vs/A')).toMatchObject({ name: 'BelowA', description: 'below display A',
       compose: { include: [{ filter: [{ property: 'concept', op: 'is-a', value: 'A' }] }] } });
+    expect(await fac.buildKnownValueSet('http://example.org/vs/A-1')).toMatchObject({ name: 'BelowA_1', description: 'below display A-1' });
     expect(await fac.buildKnownValueSet('http://example.org/vs/nope')).toBeNull();
   });
 
@@ -671,6 +713,19 @@ describe('versions, implicit value sets and maps, expansion limits, lookup name'
     expect(await p.getTranslations(cm, { system: 'http://example.org/cs', code: 'A' })).toEqual([{ map: cm.vurl, system: 'http://m.org', code: 'M1', display: 'em one', relationship: 'equivalent' }]);
     expect((await p.getTranslations(cm, { system: 'http://m.org', code: 'M1' })).map((t) => t.code)).toEqual(['A']);
     expect(await fac.findImplicitConceptMap('http://example.org/cm/x')).toBeNull();
+    // forwardOnly: from this system only; translationDisplayIsSourceDisplay: the translated concept's display
+    const g = withMeta(f, { implicitMaps: '{"base": "http://example.org/cm/", "maps": [["http://m.org", "m"]], "forwardOnly": true}',
+      compatibility: '{"translationDisplayIsSourceDisplay": true}' });
+    const { f: gac, p: q } = await provider(g);
+    const gm = await gac.findImplicitConceptMap('http://example.org/cm/m');
+    expect(gm.jsonObj.group.map((x) => [x.source, x.target])).toEqual([['http://example.org/cs', 'http://m.org']]);
+    expect(await q.getTranslations(gm, { system: 'http://example.org/cs', code: 'A' })).toEqual([{ map: gm.vurl, system: 'http://m.org', code: 'M1', display: 'display A', relationship: 'equivalent' }]);
+    expect(await q.getTranslations(gm, { system: 'http://m.org', code: 'M1' })).toEqual([]);
+    const maps = [];
+    await gac.findImplicitConceptMaps(maps, 'http://m.org', null, 'http://example.org/cs');
+    expect(maps).toEqual([]);
+    await gac.findImplicitConceptMaps(maps, 'http://example.org/cs', null, 'http://m.org');
+    expect(maps.map((m) => m.url)).toEqual(['http://example.org/cm/m']);
   });
 
   test('expansionLimits: maxCodes is the expandLimitation (the usual path counts it); wholeSystem refuse: 500 with the compatibility text', async () => {

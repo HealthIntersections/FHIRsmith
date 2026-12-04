@@ -27,8 +27,14 @@ const WRITTEN_FEATURES = Object.freeze(['identifier-text', 'fhir-reading']);
 /** the marker of this revision */
 const REVISION = 'fhir-reading';
 
-/** the FHIR filter operators (filter.operators) */
+/** the FHIR filter operators (a filter row's operators; an implicit value set template's op) */
 const FILTER_OPERATORS = Object.freeze(['=', 'is-a', 'descendent-of', 'is-not-a', 'regex', 'in', 'not-in', 'generalizes', 'child-of', 'descendent-leaf', 'exists']);
+
+/**
+ * the words of filter.operators: the FHIR filter operators and `of`, which is no filter operator: it
+ * offers VCL `of` and set-valued `in` on the row (README.md "filter")
+ */
+const FILTER_ROW_OPERATORS = Object.freeze([...FILTER_OPERATORS, 'of']);
 
 /** the meanings conceptStatus may give a value (README.md "conceptStatus") */
 const STATUS_MEANINGS = Object.freeze(['inactive', 'deprecated', 'notSelectable', 'unlisted']);
@@ -93,20 +99,22 @@ const isVersion = (v) => isPlainObject(v) && onlyKeys(v, ['match', 'partial', 'd
 /** implicitValueSets: a list of templates, each {url, v?, mustBeCode?, include | enumerate, name?, title?, description?} or {grammar} */
 const isFilterSpec = (f) => isPlainObject(f) && onlyKeys(f, ['property', 'op', 'value']) && isText(f.property) && FILTER_OPERATORS.includes(f.op) && isString(f.value);
 const isValidRegex = (s) => { try { new RegExp(s); return true; } catch (e) { return false; } };
+/** a template text: a string whose placeholders are {v}, {v_}, {display}, {version} only */
+const isTemplateText = (s) => isString(s) && (s.match(/\{[^}]*\}/g) || []).every((x) => ['{v}', '{v_}', '{display}', '{version}'].includes(x));
 const isTemplate = (t) => isPlainObject(t) && (Object.keys(t).length === 1 && isText(t.grammar)
   || (onlyKeys(t, ['url', 'v', 'mustBeCode', 'include', 'enumerate', 'name', 'title', 'description']) && isText(t.url)
     && opt(t.v, (x) => isString(x) && isValidRegex(x)) && opt(t.mustBeCode, isBool)
     && ((t.include !== undefined) !== (t.enumerate !== undefined))
     && opt(t.include, isPlainObject) && opt(t.enumerate, isFilterSpec)
-    && opt(t.name, isString) && opt(t.title, isString) && opt(t.description, isString)));
+    && opt(t.name, isTemplateText) && opt(t.title, isTemplateText) && opt(t.description, isTemplateText)));
 const isImplicitValueSets = (v) => Array.isArray(v) && v.every(isTemplate);
 
-/** implicitMaps: {base?, maps?, used?, associations?} */
-const isImplicitMaps = (v) => isPlainObject(v) && onlyKeys(v, ['base', 'maps', 'used', 'associations'])
+/** implicitMaps: {base?, maps?, used?, forwardOnly?, associations?} */
+const isImplicitMaps = (v) => isPlainObject(v) && onlyKeys(v, ['base', 'maps', 'used', 'forwardOnly', 'associations'])
   && ((v.base === undefined) === (v.maps === undefined))
   && opt(v.base, isText)
   && opt(v.maps, (m) => Array.isArray(m) && m.every((x) => Array.isArray(x) && x.length === 2 && isText(x[0]) && isText(x[1])))
-  && opt(v.used, isText)
+  && opt(v.used, isText) && opt(v.forwardOnly, isBool)
   && opt(v.associations, (a) => Array.isArray(a) && a.every((x) => isPlainObject(x) && onlyKeys(x, ['relation', 'equivalence', 'relationship'])
     && isText(x.relation) && isText(x.equivalence) && isText(x.relationship)));
 
@@ -126,10 +134,12 @@ const COMPATIBILITY = Object.freeze({
   lookupNameIsTitle: isBool,
   expansionDeclaresProperties: isBool,
   expansionKeepsRepeatedDesignations: isBool,
+  expansionNeverNests: isBool,
   unknownCodeMessage: (x) => isString(x) && x.includes('{code}'),
   filterUnknownCodeMessage: (x) => isString(x) && x.includes('{code}'),
   filterRejectMessage: (x) => isString(x) && x.includes('{code}'),
   missingValueFiltersAs: (x) => isPlainObject(x) && Object.values(x).every(isString),
+  translationDisplayIsSourceDisplay: isBool,
   lookupRankWhenConceptHas: (x) => Array.isArray(x) && x.every((e) => isPlainObject(e) && onlyKeys(e, ['property', 'rank', 'when'])
     && isText(e.property) && isCount(e.rank) && isText(e.when)),
 });
@@ -137,8 +147,9 @@ const COMPATIBILITY_DEFAULTS = Object.freeze({
   statusReadingsIgnored: [], generalizesLeavesOutFocus: false, wholeSystemIncludeActiveOnly: false, isAListsFocusFirst: false,
   wholeSystemIncludeEmpty: false, wholeSystemRefusalMessage: null, lookupOmitsTextDefinitions: false, displayDesignation: 'none',
   designationUse: 'source', typedDesignationsInLookup: false, lookupListsCopyright: false, lookupNameIsTitle: false,
-  expansionDeclaresProperties: true, expansionKeepsRepeatedDesignations: false, unknownCodeMessage: null,
-  filterUnknownCodeMessage: null, filterRejectMessage: null, missingValueFiltersAs: {}, lookupRankWhenConceptHas: [],
+  expansionDeclaresProperties: true, expansionKeepsRepeatedDesignations: false, expansionNeverNests: false, unknownCodeMessage: null,
+  filterUnknownCodeMessage: null, filterRejectMessage: null, missingValueFiltersAs: {}, translationDisplayIsSourceDisplay: false,
+  lookupRankWhenConceptHas: [],
 });
 const isCompatibility = (v) => isPlainObject(v) && Object.entries(v).every(([k, x]) => Object.prototype.hasOwnProperty.call(COMPATIBILITY, k) && COMPATIBILITY[k](x));
 
@@ -261,6 +272,6 @@ function orderOf(order, member) {
 }
 
 module.exports = {
-  readMeta, orderOf, KEYS, WRITER_KEYS, KNOWN_FEATURES, WRITTEN_FEATURES, FILTER_OPERATORS, STATUS_MEANINGS, ORDER_WORDS,
+  readMeta, orderOf, KEYS, WRITER_KEYS, KNOWN_FEATURES, WRITTEN_FEATURES, FILTER_OPERATORS, FILTER_ROW_OPERATORS, STATUS_MEANINGS, ORDER_WORDS,
   COMPATIBILITY, COMPATIBILITY_DEFAULTS, REMOVED_KEYS, FORMAT, REVISION,
 };

@@ -66,7 +66,6 @@ class NativeExprContext {
 class SnomedV2Provider extends SqliteV2Provider {
   name() { return `SNOMED CT ${editionName(this.f.edition()) || 'Unknown Edition'}`; }
   isNotClosed() { return true; }
-  hasParents() { return true; }
   hasMultiHierarchy() { return true; }
 
   hasAnyDisplays(languages) {

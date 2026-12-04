@@ -2058,6 +2058,10 @@ class ValueSetExpander {
     const iter = await cs.iterator(context);
     if (iter) {
       let c = await cs.nextContext(iter);
+      if (c && !cs.hasParents()) {
+        // a code system without parents for an expansion (as the filter path above): the rows are flat
+        this.canBeHierarchy = false;
+      }
       while (c) {
         await this.worker.checkAndYield('processCodeAndDescendants#3');
         result += await this.includeCodeAndDescendants(cs, c, expansion, imports, n, excludeInactive, srcUrl, visited);
