@@ -342,7 +342,7 @@ write:
 | LOINC | `{"display": "en", "items": {"designations": true, "excludeUses": ["RELATEDNAMES2"]}}` |
 | RxNorm | `{"items": {"designations": true, "conceptsWith": "SUPPRESS", "language": "en"}}` |
 | ICD-11 | `{"items": {"designations": true, "includeUses": [null, "indexTerm", "inclusion", "fullySpecifiedName"]}}` |
-| NDC, OMOP, UNII, CPT | `{"items": {"designations": true}}` |
+| other systems (NDC, OMOP, UNII, ...) | `{"items": {"designations": true}}` |
 
 A file without the key has no names to search (text search matches codes only), whatever its
 system: no reader holds a table of systems for it. The index builder keeps the key across a
