@@ -179,7 +179,6 @@ function loincCodeSystem(b, version, description) {
   // title, the description the name, versions compared naturally
   b.setBehaviour('expansionOrder', 'stored');
   b.setBehaviour('lookupName', 'title');
-  b.setBehaviour('description', 'name');
   b.setBehaviour('versionAlgorithm', 'natural');
   // text search reads the display (English) and every name but RELATEDNAMES2
   b.setMeta('ix.ix_word.names', { display: 'en', items: { excludeUses: ['RELATEDNAMES2'] } });

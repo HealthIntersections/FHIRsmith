@@ -1443,7 +1443,7 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
   version() { return this.store.version; }
   defaultVersion() { return this.store.version; }
   name() { return this.store.cs.name || this.store.system; }
-  // behaviour.description / lookupName: code_system.name or code_system.title (a title of the
+  // behaviour.lookupName: code_system.name or code_system.title (a title of the
   // requested language from meta titles first; no title: the name; no name: the system)
   _csName() { return this.store.cs.name || this.store.system; }
   _csTitle(langs = null) {
@@ -1458,7 +1458,8 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
     }
     return this.store.cs.title || this._csName();
   }
-  description() { return this.store.behaviour.description === 'name' ? this._csName() : this._csTitle(); }
+  // (CodeSystemProvider.description: no answer reads it) code_system.description, else the title
+  description() { return this.store.cs.description || this._csTitle(); }
   lookupName(langs = null) { return this.store.behaviour.lookupName === 'title' ? this._csTitle(langs) : this._csName(); }
   defLang() { return 'en'; }
   /**

@@ -321,9 +321,8 @@ describe('P4. behaviour and order keys: the file\'s value obeyed, absent = the d
     return params.map((x) => x.part.find((y) => y.name === 'code').valueCode + '=' + (x.part.find((y) => y.name === 'value').valueCode || x.part.find((y) => y.name === 'value').valueString));
   };
 
-  test('defaults: description the title, lookupName the name, versionAlgorithm none, every use kept, every text', async () => {
+  test('defaults: lookupName the name, versionAlgorithm none, every use kept, every text', async () => {
     const { f, p } = await provider(base);
-    expect(f.description()).toBe('The Example System');
     expect(p.lookupName()).toBe('Example');
     expect(p.versionAlgorithm()).toBeNull();
     expect(await designations(p, 'B')).toEqual([['banana tree', 'syn'], ['banana tree', 'syn']]);
@@ -331,9 +330,15 @@ describe('P4. behaviour and order keys: the file\'s value obeyed, absent = the d
     expect(f.engine._order).toBeFalsy();
   });
 
-  test('lookupName, description, versionAlgorithm', async () => {
-    const { f, p } = await provider(withMeta(base, { 'behaviour.lookupName': '"title"', 'behaviour.description': '"name"', 'behaviour.versionAlgorithm': '"semver"' }));
-    expect(f.description()).toBe('Example');
+  test('behaviour.description is not a key (no answer reads it): a file carrying it is served, the key ignored', () => {
+    const f = withMeta(base, { 'behaviour.description': '"name"' });
+    withStore(f, (S) => expect(S.behaviour.description).toBeUndefined());
+    const db = new Database(f, { readonly: true });
+    try { expect(readMeta(db.prepare('SELECT key, value FROM meta').raw().all(), f).ignored).toEqual(['behaviour.description']); } finally { db.close(); }
+  });
+
+  test('lookupName, versionAlgorithm', async () => {
+    const { p } = await provider(withMeta(base, { 'behaviour.lookupName': '"title"', 'behaviour.versionAlgorithm': '"semver"' }));
     expect(p.lookupName()).toBe('The Example System');
     expect(p.versionAlgorithm()).toBe('semver');
     // with meta titles: the title of the first requested language that has one

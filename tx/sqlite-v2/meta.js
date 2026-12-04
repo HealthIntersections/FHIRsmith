@@ -86,7 +86,6 @@ const KEYS = Object.freeze({
   'behaviour.filters': json((v) => v === null || (Array.isArray(v) && v.every(isFilterSpec)), null),
   'behaviour.expansionOrder': json((v) => ['ids', 'stored', 'stored-self-first'].includes(v), 'ids'),
   'behaviour.lookupName': json((v) => v === 'name' || v === 'title', 'name'),
-  'behaviour.description': json((v) => v === 'name' || v === 'title', 'title'),
   'behaviour.versionAlgorithm': json((v) => v === null || isString(v), null),
   'behaviour.designationUses': json((v) => v === 'keep' || v === 'drop', 'keep'),
   'behaviour.distinctDesignationTexts': json(isBool, false),
