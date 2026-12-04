@@ -200,6 +200,15 @@ describe('sqlite-v2 RxNorm filters, as main', () => {
     expect(await r(['has_active_ingredient', '=', 'CUI:200'])).toEqual([]);
   });
 
+  test('a code\'s link (a page\'s list of codes): RxNav, as main gave; none for a code RxNorm hasn\'t', async () => {
+    const { OperationContext } = require('../../tx/operation-context');
+    use(v2);
+    const [found, missing] = await tx.endpoints[0].provider.resolveCodes(new OperationContext('en', tx.i18n), RX, null, ['100', '999999']);
+    expect(found.link).toBe('https://mor.nlm.nih.gov/RxNav/search?searchBy=RXCUI&searchTerm=100');
+    expect(found.description).toBe('drug a 10 MG Oral Tablet');
+    expect(missing).toBeNull();
+  });
+
   test('the default file holds no atom-level rows; the REL and RELA names of every source are catalog rows', () => {
     const Database = require('better-sqlite3');
     const db = new Database(path.join(dir, 'rx.db'), { readonly: true });

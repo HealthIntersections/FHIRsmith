@@ -1415,6 +1415,25 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
   /** designation languages: data read at load */
   languages() { return this._langs; }
 
+  /**
+   * The link a page gives a code, as main's providers gave it (org.hl7.fhir.core's LoincLinker and
+   * DataRenderer.getLinkForCode): LOINC codes, parts, answers and groups to their page at
+   * loinc.org; RxNorm concepts to RxNav. Other systems have none. SNOMED CT is SnomedV2Factory's.
+   */
+  codeLink(context) {
+    if (!context || !context.code) {
+      return undefined;
+    }
+    const code = encodeURIComponent(context.code);
+    if (this.store.system === LOINC) {
+      return `https://loinc.org/${code}/`;
+    }
+    if (this.store.system === RXNORM) {
+      return `https://mor.nlm.nih.gov/RxNav/search?searchBy=RXCUI&searchTerm=${code}`;
+    }
+    return undefined;
+  }
+
   async build(opContext, supplements) {
     this.recordUse();
     return new SqliteV2Provider(opContext, supplements, this);
