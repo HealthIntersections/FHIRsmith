@@ -307,17 +307,11 @@ class SnomedV2Provider extends SqliteV2Provider {
       const l = links.find((x) => x.p === d.id);
       if (l) this._addReported(params, d, code(l.t), disp(l.t));
     }
-    if (this._hasProp(props, 'semanticTag', false)) {
-      // the bracketed suffix of the concept's active fully specified name
-      this._needDesigs(c);
-      for (const d of c.desigs || []) {
-        if (!d.active || !d.use || d.use.code !== FSN) continue;
-        const m = /\(([^()]+)\)\s*$/.exec(d.term || '');
-        if (m) {
-          params.push({ name: 'property', part: [{ name: 'code', valueCode: 'semanticTag' }, { name: 'value', valueString: m[1] }] });
-          break;
-        }
-      }
+    // the concept's other literals (not attributes; not effectiveTime, above): semanticTag (stored by
+    // the importer, report named), each under its reported name
+    for (const d of S.catalog.values()) {
+      if (d.shape !== 'literal' || d.attribute || d.code === 'effectiveTime' || d.role || !this._reportsDef(d, props, true)) continue;
+      for (const l of lits) if (l.p === d.id) this._addReported(params, d, l.v);
     }
     const seen = new Set();
     for (const l of links) {

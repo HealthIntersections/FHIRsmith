@@ -256,6 +256,14 @@ class TerminologyBuilder {
     (this.reportedUses || (this.reportedUses = new Map())).set(code, name);
   }
 
+  /**
+   * fn(db, n): writes fact rows an importer derives from the final rows (final ids, item.rank), after
+   * the facts are rewritten and before the catalog and the indexes are computed from them
+   */
+  deriveFacts(fn) {
+    (this.derivers || (this.derivers = [])).push(fn);
+  }
+
   /** an item_use coding; returns its use_id */
   use({ system = null, code, display = null }) {
     const k = `${system || ''}|${code}`;
@@ -493,6 +501,8 @@ class TerminologyBuilder {
 
     // catalog, with its computed fields from the rows just written
     const nodeId = (h) => (h == null ? null : h >= 0 ? idOf[h] : db.prepare('SELECT new FROM st.s_node WHERE old = ?').pluck().get(h));
+    // facts an importer derives from the final rows (deriveFacts), before the catalog counts them
+    for (const fn of this.derivers || []) this._time('derived facts', () => fn(db, n));
     const computed = this._time('catalog computed fields', () => catalogStats(db, n));
     const insProp = db.prepare(`INSERT INTO property (id, cs_id, code, uri, display, concept_id, shape, role, fhir_type, subject_kind,
       subsumption, closure_from, filterable, refinable, wildcard, inverse_of, by_target, by_subject, ordered, named_links, filter_ops, report, reported_as,

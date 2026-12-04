@@ -250,6 +250,12 @@ asked for as `module`; `definitionStatusId` reported as `sufficientlyDefined`, t
 `900000000000073002`, `report` `named`. No other system sets them. Readers keep no table of names
 by system.
 
+SNOMED CT files store each concept's semantic tag as a literal `semanticTag` (string, `filterable =
+0`, `report = 'named'`, one value per concept that has one): among the concept's active items with
+the FSN use, any language, in order of `rank` (unranked last) then item id, the first whose text ends
+with `)` and contains `(`: the text between the last `(` and that final `)`. Readers report it like
+any property and derive nothing.
+
 `property.role = 'status'`: the literal that holds the concept's status (at most one per system):
 every row reads it (the provider's `getStatus()`), and `$lookup` lists it by default under its name.
 LOINC files: `STATUS`.

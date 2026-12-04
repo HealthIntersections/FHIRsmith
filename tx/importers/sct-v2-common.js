@@ -161,6 +161,30 @@ function concrete(raw) {
 
 const DERIVED = [{ table: 'ix_key', name: 'normalForm' }, { table: 'ix_order', name: 'walk' }];
 
+/**
+ * The semantic tag of each concept as a literal (property semanticTag, group 0, active): among the
+ * concept's active items with the FSN use, any language, in order of rank (unranked last) then item
+ * id, the first whose text ends with ')' and contains '(': the text between the last '(' and that
+ * final ')'
+ */
+function semanticTags(db, propertyId) {
+  const fsn = db.prepare('SELECT use_id FROM item_use WHERE code = ?').pluck().get(FSN);
+  if (fsn == null) return 0;
+  const ins = db.prepare('INSERT INTO literal VALUES (?, ?, 0, ?, 1)');
+  const tags = [];
+  let last = null;
+  for (const [concept, text] of db.prepare(`SELECT concept_id, text FROM item WHERE use_id = ? AND active = 1
+    ORDER BY concept_id, rank IS NULL, rank, id`).raw().iterate(fsn)) {
+    if (concept === last || !text.endsWith(')')) continue;
+    const open = text.lastIndexOf('(');
+    if (open < 0) continue;
+    tags.push([concept, text.substring(open + 1, text.length - 1)]);
+    last = concept;
+  }
+  for (const [concept, tag] of tags) ins.run(concept, propertyId, tag);
+  return tags.length;
+}
+
 /** the catalog id of a SNOMED CT version URI, as cs-snomed.js forms it, or null without a dated version */
 function sctCatalogId(version) {
   let prefix = '';
@@ -198,6 +222,9 @@ class SnomedSink {
     // numbers (the order of the stored rank, cs-snomed.js's concept order)
     b.setBehaviour('textSearch', 'snomed');
     b.setMeta('searchTieBreak', 'code-length');
+    // semanticTag: stored, one value per concept that has one (semanticTags below)
+    const tagProp = b.property({ code: 'semanticTag', shape: 'literal', fhirType: 'string', filterable: false, refinable: false, wildcard: false, report: 'named' });
+    b.deriveFacts((db) => semanticTags(db, tagProp));
     // text search reads the active descriptions (and text definitions) in their own language, and
     // ranks one-word filters by each concept's distinct-word count
     b.setMeta('ix.ix_word.names', { items: { active: true, designations: true }, counts: true });
