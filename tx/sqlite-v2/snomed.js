@@ -23,7 +23,14 @@ const ASSOCIATIONS = {
   '900000000000527005': ['SAME AS', 'equal'],
   '900000000000530003': ['ALTERNATIVE', 'inexact']
 };
-const IDENTIFIER_SCHEMES = { '30051010000102': { system: 'http://loinc.org', property: 'loinc' } };
+/**
+ * An identifier scheme whose values are codes of another system (catalog value_system): {system,
+ * property (its reported name)}, or null
+ */
+function schemeOf(store, code) {
+  const d = store.catalog.get(String(code));
+  return d && d.shape === 'identifier' && d.valueSystem ? { system: d.valueSystem, property: d.reportedAs || d.code } : null;
+}
 // whether props names this property explicitly (property=* does not count)
 const askedFor = (props, name) => !!props && props.some((p) => p && String(p).toLowerCase() === name.toLowerCase());
 // cs-snomed.js stringToIdOrZero: a code is a concept id when BigInt() reads it as a number other
@@ -336,7 +343,7 @@ class SnomedV2Provider extends SqliteV2Provider {
     }
     const ids = S.alternateIdsOf(c.id);
     for (const r of ids) {
-      const scheme = IDENTIFIER_SCHEMES[r.scheme];
+      const scheme = schemeOf(this.store, r.scheme);
       if (scheme && this._hasProp(props, scheme.property, true)) {
         params.push({ name: 'property', part: [{ name: 'code', valueCode: scheme.property }, { name: 'value', valueCoding: { system: scheme.system, code: r.identifier } }] });
       }
@@ -469,14 +476,14 @@ class SnomedV2Provider extends SqliteV2Provider {
       const id = S.idOf(this.normaliseCode(coding.code));
       if (id == null) return [];
       for (const r of S.alternateIdsOf(id)) {
-        const scheme = IDENTIFIER_SCHEMES[r.scheme];
+        const scheme = schemeOf(this.store, r.scheme);
         if (scheme && schemes.includes(r.scheme) && (!targetSystem || targetSystem === scheme.system)) {
           out.push({ map: map.vurl, system: scheme.system, code: r.identifier, relationship: 'equivalent' });
         }
       }
     } else if (!targetSystem || targetSystem === SCT) {
       for (const schemeId of schemes) {
-        const scheme = IDENTIFIER_SCHEMES[schemeId];
+        const scheme = schemeOf(this.store, schemeId);
         if (!scheme || scheme.system !== coding.system) continue;
         const sid = S.idOf(schemeId);
         if (sid == null) continue;
@@ -853,9 +860,9 @@ class SnomedV2Factory extends SqliteV2Factory {
   }
 
   _identifierMap(moduleId, mods) {
-    const schemes = [...((mods || this._identifierModules()).get(moduleId) || [])].filter((x) => IDENTIFIER_SCHEMES[x]);
+    const schemes = [...((mods || this._identifierModules()).get(moduleId) || [])].filter((x) => schemeOf(this.store, x));
     if (!schemes.length) return null;
-    const systems = schemes.map((x) => IDENTIFIER_SCHEMES[x].system);
+    const systems = schemes.map((x) => schemeOf(this.store, x).system);
     const mid = this.store.idOf(moduleId);
     const moduleName = mid != null ? (this.store.conceptRows([mid]).get(mid).display || moduleId) : moduleId;
     return new ConceptMap({
@@ -877,7 +884,7 @@ class SnomedV2Factory extends SqliteV2Factory {
     if (ident && this.store.hasAlternateIds()) {
       const mods = this._identifierModules();
       for (const [moduleId, schemes] of mods) {
-        if ([...schemes].some((x) => IDENTIFIER_SCHEMES[x] && IDENTIFIER_SCHEMES[x].system === ident)) {
+        if ([...schemes].some((x) => schemeOf(this.store, x) && schemeOf(this.store, x).system === ident)) {
           const cm = this._identifierMap(moduleId, mods);
           if (cm && !conceptMaps.some((m) => m.url === cm.url)) conceptMaps.push(cm);
         }

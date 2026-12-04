@@ -280,6 +280,26 @@ regular expression `/\(([^()]+)\)\s*$/` on 3 concepts per edition (nested bracke
 editions (nested brackets and trailing spaces), as counted by the other implementation; for those
 concepts `$lookup`'s `semanticTag` changes (to the stored value).
 
+Filter and presentation facts (nullable columns; NULL or 0: absent):
+
+| column | meaning | written by |
+|---|---|---|
+| `selects_members` | `=` / `in` on it select the members of the lists it links to (`in`: the union of `=`) | LOINC `answers-for` |
+| `name_any_case` | a filter may name the property in any case | RxNorm `TTY`, `SAB`, `STY` |
+| `value_any_case` | filter values match its stored values in any case | LOINC, RxNorm, SNOMED CT literals |
+| `default_value` | the value of a concept with no row of it (a filter `=` on it selects those too) | LOINC `STATUS` `NotStated` |
+| `match_display` | a link filter value may be the target's display (case-folded) | LOINC links |
+| `value_system` | an identifier property's values are codes of this system | SNOMED CT scheme 30051010000102 `http://loinc.org` (reported as `loinc`) |
+| `presentation` | JSON `{"value"?: "code"\|"string"\|"display"\|"coding", "parts"?: ["description"\|"code-display"\|"partCode"]}`: how a value is reported | SNOMED CT links `{"parts": ["description", "code-display"]}` (is-a `["description"]`), concrete literals `{"parts": ["code-display"]}`; LOINC `CLASS` `{"value": "display", "parts": ["partCode"]}`, literals `{"value": "string"}`, `CLASSTYPE` `{"value": "string", "parts": ["description"]}`, relationships `{"parts": ["description"]}` |
+
+A filter names a property by its code, by its code in any case (`name_any_case`), or by a name in
+`also_asked_as` (LOINC `Answer` as `answer-list`). LOINC files have a catalog row for every
+relationship type cs-loinc.js knows (a type without rows selects nothing) and a literal `copyright`
+(`LOINC` or `3rdParty`, `report = 'never'`). The JS reader applies `presentation` in the generic
+`$lookup`; its SNOMED CT and LOINC `$lookup` adapters still form those values in code. It matches
+literal values without case for every property (`value_any_case` is written but changes nothing in
+the JS reader), and its LOINC filter grammar still selects answer-list members (`selects_members`).
+
 `property.role = 'status'`: the literal that holds the concept's status (at most one per system):
 every row reads it (the provider's `getStatus()`), and `$lookup` lists it by default under its name.
 LOINC files: `STATUS`.

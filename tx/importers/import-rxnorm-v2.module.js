@@ -90,7 +90,9 @@ async function importRxNormV2(cfg) {
   // cs-rxnorm.js takes = and in only, on TTY, STY, SAB and the relationships
   const EQ_IN = ['=', 'in'];
 
-  const lit = (code, display, extra = {}) => b.property({ code, uri: `${RXNORM}/${code}`, shape: 'literal', fhirType: 'code', display, filterOps: EQ_IN, ...extra });
+  // (named in any case and matched in any case, as cs-rxnorm.js)
+  const lit = (code, display, extra = {}) => b.property({ code, uri: `${RXNORM}/${code}`, shape: 'literal', fhirType: 'code', display, filterOps: EQ_IN,
+    nameAnyCase: true, valueAnyCase: true, ...extra });
   // SUPPRESS is no filter name (cs-rxnorm.js filters TTY, STY, SAB): its has-property set is the
   // RXNCONSO concepts (the live domain), and it has no property = value sets; $lookup never reports
   // it (report 'never': cs-rxnorm.js has no such property)

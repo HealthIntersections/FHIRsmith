@@ -49,6 +49,8 @@ const { firstLine, walk } = require('./sqlite-v2/text');
 const SCT = 'http://snomed.info/sct';
 const IS_A = '116680003';
 const FSN = '900000000000003001';
+/** identifier schemes whose values are codes of another system: scheme -> {system, name it is reported as} */
+const SCHEME_SYSTEMS = { '30051010000102': { system: 'http://loinc.org', name: 'loinc' } };
 const SYNONYM = '900000000000013009';
 const DEFINITION = '900000000000550004';
 const PREFERRED = '900000000000548007';
@@ -261,7 +263,8 @@ class SnomedSink {
     // as ECL's concept filters ({{ C moduleId = ... }}) and the FHIR filter moduleId name them
     // how $lookup reports them (SNOMED CT on FHIR): is-a as parent; moduleId also asked for as module;
     // the definition status as the boolean sufficientlyDefined (true for fully defined), only when asked for
-    this.isA = b.property({ code: IS_A, uri: `${SCT}/${IS_A}`, shape: 'link', subsumption: true, refinable: true, wildcard: false, reportedAs: 'parent' });
+    this.isA = b.property({ code: IS_A, uri: `${SCT}/${IS_A}`, shape: 'link', subsumption: true, refinable: true, wildcard: false, reportedAs: 'parent',
+      presentation: { parts: ['description'] } });
     this.module = b.property({ code: 'moduleId', shape: 'link', display: 'Module', refinable: false, wildcard: false, alsoAskedAs: ['module'] });
     this.defStatus = b.property({ code: 'definitionStatusId', shape: 'link', display: 'Definition status', refinable: false, wildcard: false,
       reportedAs: 'sufficientlyDefined', trueValue: '900000000000073002', report: 'named' });
@@ -343,7 +346,7 @@ class SnomedSink {
   setConcreteTypes(map) { this.concreteTypes = map; }
 
   _attr(type) {
-    return this.b.property({ code: type, uri: `${SCT}/${type}`, shape: 'link', refinable: true, wildcard: true });
+    return this.b.property({ code: type, uri: `${SCT}/${type}`, shape: 'link', refinable: true, wildcard: true, presentation: { parts: ['description', 'code-display'] } });
   }
 
   /** a relationship row (inferred); s, t: concept handles */
@@ -362,7 +365,8 @@ class SnomedSink {
     const both = this.deferredTypes.has(type);
     // an attribute with relationship rows and concrete values: its links are read only where it is
     // named (cs-snomed.js keeps one value kind per attribute: $lookup reads its concrete values)
-    return this.b.property({ code: type, uri: `${SCT}/${type}`, shape: both ? 'both' : 'literal', fhirType, refinable: true, wildcard: true, namedLinks: both });
+    return this.b.property({ code: type, uri: `${SCT}/${type}`, shape: both ? 'both' : 'literal', fhirType, refinable: true, wildcard: true, namedLinks: both,
+      valueAnyCase: true, presentation: { parts: ['code-display'] } });
   }
 
   /** an active inferred concrete value row; s: concept handle; raw: the RF2 value (#n, "s", true) */
@@ -412,7 +416,10 @@ class SnomedSink {
     if (scheme === undefined || c === undefined) return;
     let p = this.schemes.get(schemeCode);
     if (p === undefined) {
-      p = this.b.property({ code: schemeCode, uri: `${SCT}/${schemeCode}`, shape: 'identifier', concept: scheme, refinable: false, wildcard: false });
+      // the LOINC scheme's values are LOINC codes, reported as the property loinc
+      const valueOf = SCHEME_SYSTEMS[schemeCode];
+      p = this.b.property({ code: schemeCode, uri: `${SCT}/${schemeCode}`, shape: 'identifier', concept: scheme, refinable: false, wildcard: false,
+        ...(valueOf ? { valueSystem: valueOf.system, reportedAs: valueOf.name } : {}) });
       this.schemes.set(schemeCode, p);
     }
     this.b.identifier(p, value, c);

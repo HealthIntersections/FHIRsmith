@@ -208,6 +208,9 @@ class TerminologyBuilder {
       ordered: spec.ordered ? 1 : 0, namedLinks: spec.namedLinks ? 1 : 0,
       filterOps: spec.filterOps ? JSON.stringify(spec.filterOps) : null, report: spec.report ?? null,
       fields: spec.fields ? JSON.stringify(spec.fields) : null,
+      selectsMembers: spec.selectsMembers ? 1 : null, nameAnyCase: spec.nameAnyCase ? 1 : null, valueAnyCase: spec.valueAnyCase ? 1 : null,
+      defaultValue: spec.defaultValue ?? null, matchDisplay: spec.matchDisplay ? 1 : null, valueSystem: spec.valueSystem ?? null,
+      presentation: spec.presentation ? JSON.stringify(spec.presentation) : null,
       reportedAs: spec.reportedAs ?? null, alsoAskedAs: spec.alsoAskedAs && spec.alsoAskedAs.length ? JSON.stringify(spec.alsoAskedAs) : null,
       trueValue: spec.trueValue == null ? null : String(spec.trueValue),
       // record shape: positions in record.fields (the non-target columns) that hold node handles
@@ -514,8 +517,8 @@ class TerminologyBuilder {
     const computed = this._time('catalog computed fields', () => catalogStats(db, n));
     const insProp = db.prepare(`INSERT INTO property (id, cs_id, code, uri, display, concept_id, shape, role, fhir_type, subject_kind,
       subsumption, closure_from, filterable, refinable, wildcard, inverse_of, by_target, by_subject, ordered, named_links, filter_ops, report, reported_as,
-      also_asked_as, true_value, fields)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+      also_asked_as, true_value, selects_members, name_any_case, value_any_case, default_value, match_display, value_system, presentation, fields)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
     const parents = new Set(this.members.map(([a]) => a));
     for (const p of this.properties) {
       // subject_kind NULL for a catalog row with no rows
@@ -531,7 +534,7 @@ class TerminologyBuilder {
         : ((shape === 'link' || shape === 'both') && (p.subsumption || p.refinable) ? 1 : 0);
       insProp.run(p.id, p.cs, p.code, p.uri, p.display, nodeId(p.concept), shape, p.role, p.fhirType, c.subjectKind,
         p.subsumption, p.closureFrom, p.filterable, p.refinable, p.wildcard, p.inverseOf, byTarget, p.bySubject, p.ordered, p.namedLinks, p.filterOps, p.report, p.reportedAs,
-        p.alsoAskedAs, p.trueValue, p.fields);
+        p.alsoAskedAs, p.trueValue, p.selectsMembers, p.nameAnyCase, p.valueAnyCase, p.defaultValue, p.matchDisplay, p.valueSystem, p.presentation, p.fields);
     }
     const insMember = db.prepare('INSERT OR IGNORE INTO property_member VALUES (?, ?)');
     for (const [a, b] of this.members) insMember.run(a, b);

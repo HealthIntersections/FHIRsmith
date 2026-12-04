@@ -156,8 +156,26 @@ class SqliteV2Provider extends BaseCSServices {
     return props.some((p) => p === '*' || names.includes(String(p).toLowerCase()));
   }
 
-  /** a property's value as reported: a boolean where the catalog says (true_value), else the value */
+  /**
+   * a property's value as reported: a boolean where the catalog says (true_value), else the value in
+   * the form and with the parts property.presentation names (none: a code with its description, or
+   * a string)
+   */
   _addReported(params, d, value, display) {
+    const pr = d.presentation;
+    if (pr && d.trueValue == null) {
+      const form = pr.value || ((d.kind === 'concept' || d.shape === 'link' || d.shape === 'both') ? 'code' : 'string');
+      const v = form === 'display' ? { valueString: display || String(value) } : form === 'string' ? { valueString: String(value) }
+        : form === 'coding' ? { valueCoding: { system: this.system(), code: String(value), ...(display ? { display } : {}) } } : { valueCode: String(value) };
+      const parts = [{ name: 'code', valueCode: this._reportedName(d) }, { name: 'value', ...v }];
+      for (const p of pr.parts || []) {
+        if (p === 'description' && display) parts.push({ name: 'description', valueString: display });
+        else if (p === 'code-display') parts.push({ name: 'code-display', valueString: d.display || d.code });
+        else if (p === 'partCode') parts.push({ name: 'partCode', valueCode: String(value) });
+      }
+      params.push({ name: 'property', part: parts });
+      return;
+    }
     if (d.trueValue != null) {
       params.push({ name: 'property', part: [{ name: 'code', valueCode: this._reportedName(d) }, { name: 'value', valueBoolean: String(value) === d.trueValue }] });
     } else if (d.kind === 'concept' || d.shape === 'link' || d.shape === 'both') {

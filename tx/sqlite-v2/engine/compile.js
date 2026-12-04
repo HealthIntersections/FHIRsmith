@@ -60,11 +60,11 @@ class Compiler {
     return this.ids([c]).get(c);
   }
 
-  /** concept ids for a filter value: the code, or a dialect-specific alternative (LOINC part names) */
-  valueIds(v) {
+  /** concept ids for a filter value: the code, or the targets with that display where the property says so (match_display) */
+  valueIds(v, p = null) {
     const id = this.id(v);
     if (id != null) return [id];
-    return this.dialect.valuesByName ? this.dialect.valuesByName(this, v) : [];
+    return p && p.matchDisplay ? this.store.displayIdsNoCase(v) : [];
   }
 
   // ---- compose -------------------------------------------------------------------------------
@@ -219,8 +219,9 @@ class Compiler {
     if (prop === 'concept' || prop === 'code' || (this.store.hierarchy && prop === this.store.hierarchy.code && op !== '=' && op !== 'in' && op !== 'exists')) {
       return this.conceptFilter(op, value, prop);
     }
-    // the property's catalog entry is its access path (store filterProp)
-    const p = this.store.filterProp(prop);
+    // the property's catalog entry is its access path (store filterProp), by its name in any case
+    // or another name it is asked for by, where the catalog says so
+    const p = this.store.filterProp(this.store.resolveFilterName(prop));
     if (!p) {
       const n = this.term.layers ? this.term.layers.filterNode(this, prop, op, value) : null;
       if (n) return n;
@@ -301,7 +302,7 @@ class Compiler {
         const vals = op === '=' ? [String(value)] : splitList(value);
         let node;
         if (p.kind === 'concept') {
-          node = this.nodeSets(pids, uniqSorted(vals.flatMap((v) => this.valueIds(v))));
+          node = this.nodeSets(pids, uniqSorted(vals.flatMap((v) => this.valueIds(v, p))));
         } else if (p.shape === 'both') {
           node = this.bothValues(p, vals);
         } else if (op === '=' && ['integer', 'decimal', 'dateTime'].includes(p.type) && /^(eq|ne|gt|lt|ge|le|sa|eb|ap)./.test(String(value))) {
@@ -309,6 +310,10 @@ class Compiler {
           node = litSets(p.id, this.store.propValues(p.id, this.stats).filter((r) => searchPrefixMatch(p.type, String(value), r.value)).map((r) => r.value));
         } else {
           node = litSets(p.id, this.literalKeys(p, vals));
+          // property.default_value: a concept with no row of the property has that value
+          if (p.defaultValue != null && vals.includes(p.defaultValue)) {
+            node = { t: 'or', items: [{ t: 'minus', a: { t: 'all' }, b: { t: 'set', kind: KIND.hasProp, pid: p.id, value: 0 } }, node] };
+          }
         }
         return op === 'not-in' ? { t: 'minus', a: { t: 'all' }, b: node } : node;
       }
@@ -378,7 +383,7 @@ class Compiler {
       case 'in':
       case 'not-in': {
         const vals = op === '=' ? [String(value)] : splitList(value);
-        const node = of({ t: 'ids', ids: uniqSorted(vals.flatMap((v) => this.valueIds(v))) });
+        const node = of({ t: 'ids', ids: uniqSorted(vals.flatMap((v) => this.valueIds(v, p))) });
         return op === 'not-in' ? { t: 'minus', a: { t: 'all' }, b: node } : node;
       }
       case 'exists': {

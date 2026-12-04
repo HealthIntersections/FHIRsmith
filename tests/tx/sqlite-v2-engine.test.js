@@ -387,7 +387,7 @@ describe('sqlite-v2 SNOMED concept in / code in', () => {
 describe('sqlite-v2 LOINC CLASSTYPE by code or name', () => {
   test('a name maps to its code through the value labels (case-insensitive)', () => {
     const { Compiler: C } = require('../../tx/sqlite-v2/engine/compile');
-    const fake = { store: { ...store, valueLabels: (p) => (p.code === 'colour' ? { red: 'Clinical class' } : null), filterProp: (code) => store.props.get(code), propValues: store.propValues.bind(store), props: store.props, resolveCodes: store.resolveCodes.bind(store), idOf: store.idOf.bind(store), hierarchy: store.hierarchy, system: store.system }, dialect: {} };
+    const fake = { store: { ...store, valueLabels: (p) => (p.code === 'colour' ? { red: 'Clinical class' } : null), filterProp: (code) => store.props.get(code), resolveFilterName: (n) => n, propValues: store.propValues.bind(store), props: store.props, resolveCodes: store.resolveCodes.bind(store), idOf: store.idOf.bind(store), hierarchy: store.hierarchy, system: store.system }, dialect: {} };
     const c = new C(fake);
     const n = c.filter('colour', '=', 'clinical CLASS');
     expect(new Engine(store).evaluate(n).size).toBe(2); // 'red' (F) and 'Red' (G): literal values match without case, as upstream

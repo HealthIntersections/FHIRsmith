@@ -32,8 +32,6 @@ const LOINC_RELATIONSHIPS = new Set(['N/A', 'adjustment', 'challenge', 'CLASS', 
   'rad-view-aggregation', 'rad-view-view-type', 'SCALE_TYP', 'analyte-suffix', 'super-system', 'SYSTEM', 'TIME_ASPCT', 'time-modifier',
   'rad-anatomic-location-laterality', 'rad-anatomic-location-laterality-presence', 'rad-anatomic-location-region-imaged',
   'AnswerList', 'Answer', 'answers-for', 'parent', 'child']);
-const LOINC_UNUSED_RELATIONSHIPS = new Set(['N/A', 'adjustment', 'challenge', 'count', 'analyte-divisor', 'analyte-gene', 'analyte-suffix',
-  'super-system', 'time-modifier']);
 const LOINC_PROPERTIES = new Set(['CLASSTYPE', 'ORDER_OBS', 'EXAMPLE_UNITS', 'EXAMPLE_UCUM_UNITS', 'PanelType', 'AskAtOrderEntry',
   'UNITSREQUIRED', 'Copyright', 'ValidHL7AttachmentRequest']);
 const LOINC_STATUS = new Set(['NotStated', 'ACTIVE', 'DEPRECATED', 'TRIAL', 'DISCOURAGED', 'EXAMPLE', 'PREFERRED', 'Primary',
@@ -60,10 +58,6 @@ const loinc = {
   notSupported(prop, op, value) {
     return notUnderstood(prop, op, value);
   },
-  /** a relationship filter value may be the target's code or its name (Codes.Description, no case): every match */
-  valuesByName(c, v) {
-    return c.store.displayIdsNoCase(v);
-  },
   filter(c, prop, op, value) {
     const S = c.store;
     if (!loincKnows(c, prop, op, value)) throw loinc.notSupported(prop, op, value);
@@ -75,15 +69,8 @@ const loinc = {
       if (!items.length) return { t: 'empty' };
       return items.length === 1 ? items[0] : { t: 'or', items };
     }
-    if (LOINC_UNUSED_RELATIONSHIPS.has(prop) && !S.props.has(prop)) {
-      return op === 'exists' && value === 'false' ? { t: 'minus', a: { t: 'all' }, b: { t: 'empty' } } : { t: 'empty' };
-    }
-    if (prop === 'STATUS' && value === 'NotStated' && S.props.has(prop)) {
-      // upstream's status key 0: the codes the release gives no status (answer lists, answers,
-      // hierarchy-only parts, parts without one), and any it calls NotStated
-      const p = S.props.get(prop);
-      return { t: 'or', items: [{ t: 'minus', a: { t: 'all' }, b: { t: 'set', kind: KIND.hasProp, pid: p.id, value: 0 } }, c.propertyFilter(p, '=', value)] };
-    }
+    // (relationship types without rows, STATUS NotStated, copyright and answer-list: catalog facts,
+    // compile.js: property rows without rows, default_value, a stored literal, also_asked_as)
     if (prop === 'parent' && op === 'regex' && S.hierarchy) {
       // the codes whose parent's name matches (a relationship regex, as for the other links)
       return { t: 'propIn', pids: [S.hierarchy.id], values: { t: 'text', field: 'display', re: value } };
@@ -127,20 +114,6 @@ const loinc = {
       // a term's answers: its lists in order, each in its sequence (as upstream lists them)
       return { t: 'refsetOf', of: { t: 'set', kind: KIND.prop, pid: p.id, value: id }, order: 'lists' };
     }
-    if (prop === 'answer-list' && op === '=') {
-      // the answer lists (LL) an answer (LA) is in: the sources of Answer = value, by code only
-      // (cs-loinc.js, #371, UP-645). Any other code, an answer list included, is in none
-      const id = c.id(value);
-      const p = S.props.get('Answer');
-      return id == null || !p ? { t: 'empty' } : { t: 'set', kind: KIND.prop, pid: p.id, value: id };
-    }
-    if (prop === 'copyright' && op === '=') {
-      const p = S.props.get('Copyright');
-      const has = { t: 'set', kind: KIND.hasProp, pid: p ? p.id : -1, value: 0 };
-      if (value === 'LOINC') return { t: 'minus', a: { t: 'all' }, b: has };
-      if (value === '3rdParty') return has;
-      throw loinc.notSupported(prop, op, value);
-    }
     // CLASSTYPE = takes the code (1-4) or its name ("Laboratory class", ...), as upstream does;
     // the generic literal rule maps names through the value labels. Upstream stores the name, and
     // maps a code to it for = only: in and regex match the names
@@ -182,23 +155,23 @@ const rxnorm = {
    */
   filter(c, prop, op, value) {
     const S = c.store;
-    const up = String(prop).toUpperCase();
+    // the catalog name the filter means (name_any_case: TTY, STY, SAB in any case)
+    const name = S.resolveFilterName(prop);
     const refuse = () => {
       const n = c.term && c.term.layers && !S.props.has(prop) ? c.term.layers.filterNode(c, prop, op, value) : null;
       if (n) return n;
       throw rxnorm.notSupported(prop, op, value);
     };
-    // the operators the catalog row takes (filter_ops; TTY, STY, SAB by any case); concept / code
-    // and the rest: = and in
-    const row = S.catalog.get(up === 'TTY' || up === 'STY' || up === 'SAB' ? up : prop);
+    // the operators the catalog row takes (filter_ops); concept / code and the rest: = and in
+    const row = S.catalog.get(name);
     if (!((row && row.filterOps) || ['=', 'in']).includes(op)) return refuse();
     // cs-rxnorm.js #filterValues
     const vals = op === 'in' ? splitList(value) : (value != null && String(value).trim() ? [String(value).trim()] : []);
     if (!vals.length) return refuse();
-    if (up === 'TTY' || up === 'STY' || up === 'SAB') {
-      // property names are case-insensitive upstream; the generic rule matches the literal
+    if (row && row.shape === 'literal' && row.filterable) {
+      // a literal (TTY, STY, SAB): the generic rule matches it
       const v = op === '=' ? vals[0] : value;
-      if (prop !== up || !S.props.has(up) || v !== value) return c.filter(up, op, v);
+      if (prop !== name || v !== value) return c.filter(name, op, v);
       return null;
     }
     if (prop === 'concept' || prop === 'code') return null; // the generic rule: the codes listed

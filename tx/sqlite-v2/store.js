@@ -88,6 +88,13 @@ function readBehaviour(meta, file) {
 const FILTER_OPS = new Set(FILTER_OPERATORS);
 const REPORT = new Set([null, 'named', 'always', 'never']);
 
+/** property.presentation: {value?: code|string|display|coding, parts?: [description|code-display|partCode]} */
+function isPresentation(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).every((k) => k === 'value' || k === 'parts')
+    && (v.value === undefined || ['code', 'string', 'display', 'coding'].includes(v.value))
+    && (v.parts === undefined || (Array.isArray(v.parts) && v.parts.every((x) => ['description', 'code-display', 'partCode'].includes(x))));
+}
+
 const NODE_SHAPES = new Set(['link', 'union']);
 const FILTER_SHAPES = new Set(['link', 'literal', 'both', 'union']);
 const VK = { none: 0, node: 1, literal: 2 };
@@ -407,7 +414,8 @@ class Store {
     // the catalog columns readers rely on (a file built before them is refused: no reader keeps a rule
     // for a property that does not say how it is reported)
     const cols = new Set(this.db.prepare('PRAGMA main.table_info(property)').all().map((c) => c.name));
-    const missing = ['reported_as', 'also_asked_as', 'true_value', 'named_links'].filter((c) => !cols.has(c));
+    const missing = ['reported_as', 'also_asked_as', 'true_value', 'named_links', 'selects_members', 'name_any_case', 'value_any_case',
+      'default_value', 'match_display', 'value_system', 'presentation'].filter((c) => !cols.has(c));
     if (missing.length) throw new Error(`${this.file} was built before the catalog columns ${missing.join(', ')} existed: rebuild it with the importers, or upgrade it`);
     const rows = this.db.prepare('SELECT * FROM main.property WHERE cs_id = ? ORDER BY id').all(this.csId);
     this.catalog = new Map();   // code -> def (every catalog row)
@@ -429,6 +437,9 @@ class Store {
         // the name it is reported and asked for under, further names it is asked for by, and the
         // value it is true for where it is reported as a boolean (absent columns: none)
         reportedAs: r.reported_as ?? null, alsoAskedAs: r.also_asked_as ? JSON.parse(r.also_asked_as) : [], trueValue: r.true_value ?? null,
+        // filter facts (README.md "Per property")
+        selectsMembers: !!r.selects_members, nameAnyCase: !!r.name_any_case, valueAnyCase: !!r.value_any_case, defaultValue: r.default_value ?? null,
+        matchDisplay: !!r.match_display, valueSystem: r.value_system ?? null, presentation: r.presentation ? JSON.parse(r.presentation) : null,
       };
       if (def.filterOps && !(Array.isArray(def.filterOps) && def.filterOps.every((o) => FILTER_OPS.has(o)))) {
         throw new Error(`${this.file}: property ${def.code} has filter_ops ${r.filter_ops}, not a list of FHIR filter operators`);
@@ -436,6 +447,7 @@ class Store {
       if (!(Array.isArray(def.alsoAskedAs) && def.alsoAskedAs.every((x) => typeof x === 'string' && x))) {
         throw new Error(`${this.file}: property ${def.code} has also_asked_as ${r.also_asked_as}, not a list of names`);
       }
+      if (def.presentation !== null && !isPresentation(def.presentation)) throw new Error(`${this.file}: property ${def.code} has presentation ${r.presentation}`);
       if (!REPORT.has(def.report)) throw new Error(`${this.file}: property ${def.code} has report ${def.report} (named, always, never or NULL)`);
       this.catalog.set(def.code, def);
       this.propsById.set(def.id, def);
@@ -490,6 +502,19 @@ class Store {
 
   /** the inverse rows: [{code, reverses (the stored properties reversed)}] */
   inverses() { return [...this.catalog.values()].filter((d) => d.reverses); }
+
+  /**
+   * The catalog code a filter's property name means: the code itself, else a property that may be
+   * named in any case (name_any_case), else one asked for by that name (also_asked_as)
+   */
+  resolveFilterName(name) {
+    const n = String(name);
+    if (this.catalog.has(n)) return n;
+    const low = n.toLowerCase();
+    for (const d of this.catalog.values()) if (d.nameAnyCase && d.code.toLowerCase() === low) return d.code;
+    for (const d of this.catalog.values()) if (d.alsoAskedAs.includes(n)) return d.code;
+    return n;
+  }
 
   /** the catalog row a FHIR filter may name (filterable, statement-valued), or undefined */
   filterProp(code) {

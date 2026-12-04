@@ -101,6 +101,13 @@ CREATE TABLE property (               -- the catalog: properties, refsets, relat
                                       -- under reported_as or code); NULL: none
   true_value TEXT,                    -- reported as a boolean: true when its value (a link's target code, a
                                       -- literal's value) equals this; NULL: reported with its own value
+  selects_members INTEGER,            -- = / in on it select the members of the lists it links to (in: the union of =)
+  name_any_case INTEGER,              -- a filter may name it in any case
+  value_any_case INTEGER,             -- filter values match its stored values in any case
+  default_value TEXT,                 -- the value of a concept with no row of it (a filter = on it selects those too)
+  match_display INTEGER,              -- a link filter value may be the target's display (case-folded)
+  value_system TEXT,                  -- an identifier property's values are codes of this system
+  presentation TEXT,                  -- JSON {value?: code|string|display|coding, parts?: [description|code-display|partCode]}
   fields TEXT,                        -- record shape: JSON [{name, type[, target: true]}] in source
                                       -- column order; type c component (node id, or the source's code when it is
                                       -- not a node here), n node, i int, s string, t time (YYYYMMDD int); `target`

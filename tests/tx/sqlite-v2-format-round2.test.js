@@ -1289,3 +1289,54 @@ describe('R3-9. deprecatedStatus, declaresProperties, implicitValueSets; the sys
     expect(() => b.finish()).toThrow(/contract: behaviour.expansionOrder "stored" without ix_order rank and ids/);
   });
 });
+
+describe('R3-10. property filter and presentation facts', () => {
+  const { OperationContext } = require('../../tx/operation-context');
+  const { TestUtilities } = require('../test-utilities');
+  const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+  const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
+  let op;
+  beforeAll(async () => { op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions())); });
+  const file = () => fixture((b, c) => {
+    const tty = b.property({ code: 'TTY', shape: 'literal', fhirType: 'code', nameAnyCase: true });
+    const st = b.property({ code: 'state', shape: 'literal', fhirType: 'string', defaultValue: 'none' });
+    const site = b.property({ code: 'site', shape: 'link', matchDisplay: true, alsoAskedAs: ['place'], presentation: { value: 'display', parts: ['partCode'] } });
+    const kind = b.property({ code: 'kind', shape: 'literal', fhirType: 'string', presentation: { value: 'string', parts: ['code-display'] }, display: 'Kind' });
+    b.literal(c.A, tty, 'SCD');
+    b.literal(c.B, st, 'done');
+    b.link(c.A, site, c.C);
+    b.literal(c.A, kind, 'k1');
+  });
+  test('name_any_case and also_asked_as name a property; default_value; match_display', async () => {
+    const f = new SqliteV2Factory(op.i18n, file());
+    await f.load();
+    try {
+      const c = new Compiler({ store: f.store, dialect: {} });
+      const codes = (n) => f.engine.evaluate(n).toArray().map((id) => f.store.conceptRows([id]).get(id).code).sort();
+      expect(codes(c.filter('tty', '=', 'SCD'))).toEqual(['A']);
+      expect(codes(c.filter('place', '=', 'C'))).toEqual(['A']);
+      expect(codes(c.filter('site', '=', 'display C'))).toEqual(['A']);
+      expect(codes(c.filter('state', '=', 'none'))).toEqual(['A', 'C', 'X', 'root']);
+      expect(codes(c.filter('state', '=', 'done'))).toEqual(['B']);
+      const p = await f.build(op, []);
+      const params = [];
+      await p.extendLookup((await p.locate('A')).context, ['site', 'kind'], params);
+      expect(params.map((x) => x.part)).toEqual([
+        [{ name: 'code', valueCode: 'site' }, { name: 'value', valueString: 'display C' }, { name: 'partCode', valueCode: 'C' }],
+        [{ name: 'code', valueCode: 'kind' }, { name: 'value', valueString: 'k1' }, { name: 'code-display', valueString: 'Kind' }]]);
+    } finally { f.store.close(); }
+  });
+  test('a malformed presentation, or a catalog without the columns, is refused', () => {
+    const f = file();
+    const bad = withMeta(f, {});
+    const w = new Database(bad);
+    w.exec(`UPDATE property SET presentation = '{"value": "upper"}' WHERE code = 'kind'`);
+    w.close();
+    expect(() => openStore(bad)).toThrow(/property kind has presentation/);
+    const old = withMeta(f, {});
+    const w2 = new Database(old);
+    w2.exec('ALTER TABLE property DROP COLUMN presentation');
+    w2.close();
+    expect(() => openStore(old)).toThrow(/built before the catalog columns presentation existed/);
+  });
+});

@@ -154,18 +154,33 @@ const CLASSTYPE = { 1: 'Laboratory class', 2: 'Clinical class', 3: 'Claims attac
  * hierarchy's descendants come from (closure_from); the CLASSTYPE value labels.
  */
 function loincCatalog(b) {
-  const link = (code, extra = {}) => b.property({ code, uri: `${PROP}/${code}`, shape: 'link', display: code, ...extra });
+  // every link: a filter value may be the target's code or its display (cs-loinc.js matches
+  // relationships by Codes.Description), reported with the target's display as its description
+  const link = (code, extra = {}) => b.property({ code, uri: `${PROP}/${code}`, shape: 'link', display: code, matchDisplay: true,
+    presentation: code === 'CLASS' ? { value: 'display', parts: ['partCode'] } : { parts: ['description'] }, ...extra });
   const parent = link('parent', { subsumption: true });
   const partProp = Object.fromEntries([...new Set(Object.values(PART_LINK)), 'CLASS'].map((c) => [c, link(c)]));
   // STATUS is the concept's status (role 'status')
-  const lit = Object.fromEntries(LITERALS.map(([c]) => [c, b.property({ code: c, uri: `${PROP}/${c}`, shape: 'literal', fhirType: 'string', display: c, ...(c === 'STATUS' ? { role: 'status' } : {}) })]));
-  const answer = link('Answer', { ordered: true });
-  const answersFor = link('answers-for');
-  b.property({ code: 'child', uri: `${PROP}/child`, shape: 'link', display: 'child', inverseOf: parent });
+  // the literals: values in any case; STATUS NotStated where a concept has none
+  const lit = Object.fromEntries(LITERALS.map(([c]) => [c, b.property({ code: c, uri: `${PROP}/${c}`, shape: 'literal', fhirType: 'string', display: c,
+    valueAnyCase: true, presentation: c === 'CLASSTYPE' ? { value: 'string', parts: ['description'] } : { value: 'string' },
+    ...(c === 'STATUS' ? { role: 'status', defaultValue: 'NotStated' } : {}) })]));
+  // Answer is also asked for as answer-list; answers-for selects the members of the lists
+  const answer = link('Answer', { ordered: true, alsoAskedAs: ['answer-list'] });
+  const answersFor = link('answers-for', { selectsMembers: true });
+  // the relationship types cs-loinc.js knows that the release has no rows of: they select nothing
+  for (const code of LOINC_UNUSED_RELATIONSHIPS) link(code);
+  // copyright: LOINC's own, or 3rdParty for a code with an external copyright notice
+  const copyright = b.property({ code: 'copyright', uri: `${PROP}/copyright`, shape: 'literal', fhirType: 'code', display: 'copyright',
+    filterOps: ['='], report: 'never' });
+  b.deriveFacts((db) => db.prepare(`INSERT INTO literal SELECT c.id, ?, 0,
+    CASE WHEN EXISTS (SELECT 1 FROM literal l WHERE l.subject_id = c.id AND l.property_id = ?) THEN '3rdParty' ELSE 'LOINC' END, 1
+    FROM concept c`).run(copyright, lit.Copyright).changes);
+  b.property({ code: 'child', uri: `${PROP}/child`, shape: 'link', display: 'child', inverseOf: parent, matchDisplay: true, presentation: { parts: ['description'] } });
   const listLinks = b.property({ code: 'Answer|answers-for', shape: 'union', display: 'Answer and answers-for', filterable: false });
   b.propertyMember(listLinks, answer);
   b.propertyMember(listLinks, answersFor);
-  b.property({ code: 'AnswerList', uri: `${PROP}/AnswerList`, shape: 'link', display: 'AnswerList', inverseOf: listLinks });
+  b.property({ code: 'AnswerList', uri: `${PROP}/AnswerList`, shape: 'link', display: 'AnswerList', inverseOf: listLinks, matchDisplay: true, presentation: { parts: ['description'] } });
   const ancestor = b.property({ code: 'ancestor', uri: `${PROP}/ancestor`, shape: 'link', display: 'ancestor (PATH_TO_ROOT)' });
   b.setClosureFrom(parent, ancestor);
   for (const [v, d] of Object.entries(CLASSTYPE)) b.valueLabel(lit.CLASSTYPE, String(v), d);
@@ -182,6 +197,10 @@ function loincItemRank(useCode, language) {
   const i = useCode ? LOINC_DESIGNATION_ORDER.indexOf(useCode) : -1;
   return (i < 0 ? 99 : i) * 2 + (language === 'en-US' ? 0 : 1);
 }
+
+/** relationship types cs-loinc.js knows that the release has no rows of (catalog rows that select nothing) */
+const LOINC_UNUSED_RELATIONSHIPS = ['N/A', 'adjustment', 'challenge', 'count', 'analyte-divisor', 'analyte-gene', 'analyte-suffix',
+  'super-system', 'time-modifier'];
 
 /** LOINC's implicit concept maps (cs-loinc.js): [target system, key]; http://loinc.org/cm/<key> */
 const LOINC_MAPS = [
