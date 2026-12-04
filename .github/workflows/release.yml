@@ -160,6 +160,8 @@ jobs:
   # native modules load (published-install-check.yml)
   published-install:
     name: Published install check
+    permissions:
+      contents: read
     uses: ./.github/workflows/published-install-check.yml
 
   npm-publish:

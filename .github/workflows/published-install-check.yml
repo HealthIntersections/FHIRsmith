@@ -21,6 +21,10 @@ on:
   workflow_dispatch:
   workflow_call:
 
+# it only reads the repository
+permissions:
+  contents: read
+
 jobs:
   published-install:
     name: Published install (npm ${{ matrix.npm }})
