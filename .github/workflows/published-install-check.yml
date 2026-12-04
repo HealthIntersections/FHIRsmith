@@ -68,7 +68,7 @@ jobs:
       - name: Install the package globally
         run: |
           prefix="$RUNNER_TEMP/global"
-          npm install -g --prefix "$prefix" --allow-scripts=bcrypt,better-sqlite3,koffi "$TGZ"
+          npm install -g --prefix "$prefix" --allow-scripts=better-sqlite3 "$TGZ"
           echo "PKG_DIR=$(npm root -g --prefix "$prefix")/fhirsmith" >> "$GITHUB_ENV"
 
       - name: Check the installed package

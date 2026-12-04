@@ -129,7 +129,6 @@
   },
   "homepage": "https://github.com/HealthIntersections/fhirsmith#readme",
   "allowScripts": {
-    "better-sqlite3": true,
-    "bcrypt": true
+    "better-sqlite3": true
   }
 }

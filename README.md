@@ -174,8 +174,8 @@ use the `FHIRSMITH_DATA_DIR` environment variable to locate the data directory.
 ### npm Global Install
 
 ```bash
-# Install globally, allowing the native modules' install scripts (see below)
-npm install -g --allow-scripts=bcrypt,better-sqlite3,koffi fhirsmith
+# Install globally, allowing better-sqlite3's install script (see below)
+npm install -g --allow-scripts=better-sqlite3 fhirsmith
 
 # Create a data directory
 mkdir -p /var/lib/fhirsmith
@@ -199,12 +199,12 @@ instead of `fhirsmith`.
 
 #### Why `--allow-scripts`
 
-`better-sqlite3` gets its native binary from an install script (and `bcrypt` / `koffi` may run one on platforms without a prebuilt binary). npm 12 doesn't run the install scripts of dependencies unless they are allowed, and for a global install it only takes that from the command line or your npm config. A plain `npm install -g fhirsmith` with npm 12 finishes without an error (npm lists the blocked scripts in a warning), and the server then stops at startup with "Could not locate the bindings file". npm 11 runs the scripts either way.
+`better-sqlite3` is the only dependency that gets its native binary from an install script (`bcrypt` and optional `koffi` ship prebuilt binaries for Linux glibc/musl, macOS, and Windows without running install scripts). npm 12 doesn't run the install scripts of dependencies unless they are allowed, and for a global install it only takes that from the command line or your npm config. A plain `npm install -g fhirsmith` with npm 12 finishes without an error (npm lists the blocked scripts in a warning), and the server then stops at startup with "Could not locate the bindings file". npm 11 runs the scripts either way.
 
-Instead of the option, the scripts can be allowed once for all global installs by this user:
+Instead of the option, the script can be allowed once for all global installs by this user:
 
 ```bash
-npm config set allow-scripts=bcrypt,better-sqlite3,koffi --location=user
+npm config set allow-scripts=better-sqlite3 --location=user
 ```
 
 To repair an install made without it, install again with the option.
