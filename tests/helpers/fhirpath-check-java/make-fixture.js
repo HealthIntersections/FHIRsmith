@@ -26,11 +26,8 @@ if (process.argv[2] === '--input-types') {
   cases.forEach((t, i) => {
     const j = java[i];
     if (j.parse === undefined) {
-      const e = j.ok ? { types: j.types } : { error: j.error };
-      if (j.warnings && j.warnings.length) {
-        e.warnings = j.warnings;
-      }
-      results[caseKey(t)] = e;
+      // (the type warnings aren't here: they're in fhir-test-cases, tests-fhir-r5-warnings.xml)
+      results[caseKey(t)] = j.ok ? { types: j.types } : { error: j.error };
     }
   });
   const entries = Object.entries(results);
