@@ -1,0 +1,67 @@
+name: Published install check
+
+# Installs FHIRsmith the way a server does - npm install -g of the published package - and checks the
+# installed copy (.github/scripts/check-installed-package.js): every file the code requires is in the
+# package, and the native modules load. A clone (npm ci, the other checks) can't see either problem:
+# .npmignore decides what is in the package, and npm applies neither the package's overrides nor
+# (it appears) its allowScripts when the package is itself installed.
+#
+# Runs with the npm that comes with Node 24 and with the latest npm, as which install scripts npm runs
+# depends on its version. The release calls it before publishing
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - docs/**
+  pull_request:
+    paths-ignore:
+      - '**.md'
+      - docs/**
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  published-install:
+    name: Published install (npm ${{ matrix.npm }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        npm: [bundled, latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Use the latest npm
+        if: matrix.npm == 'latest'
+        run: npm install -g npm@latest
+
+      - name: Versions
+        run: |
+          node --version
+          npm --version
+
+      # the tarball npm publish would upload
+      - name: Pack
+        run: |
+          tgz=$(npm pack --pack-destination "$RUNNER_TEMP" --silent | tail -n 1)
+          echo "TGZ=$RUNNER_TEMP/$tgz" >> "$GITHUB_ENV"
+          echo "packed $tgz"
+
+      # a global install, into its own prefix so it needs no sudo: the same layout as
+      # /usr/lib/node_modules/fhirsmith. The dependencies come from the registry, as for npm install -g fhirsmith
+      - name: Install the package globally
+        run: |
+          prefix="$RUNNER_TEMP/global"
+          npm install -g --prefix "$prefix" "$TGZ"
+          echo "PKG_DIR=$(npm root -g --prefix "$prefix")/fhirsmith" >> "$GITHUB_ENV"
+
+      - name: Check the installed package
+        run: node .github/scripts/check-installed-package.js "$PKG_DIR"
