@@ -189,6 +189,8 @@ function loincCodeSystem(b, version, description) {
   // a concept's links in source order (link.seq), as cs-loinc.js reads its Relationships (meta
   // linkOrder: this reader's LOINC $lookup lists them in its own fixed groups)
   b.setMeta('linkOrder', 'seq');
+  // RELATEDNAMES2 items are a $lookup property, not designations
+  b.reportUseAs('RELATEDNAMES2', 'RELATEDNAMES2');
   // text search: each concept's best name or code; ties by display, then the stored order
   b.setBehaviour('textSearch', 'loinc');
   b.setMeta('searchTieBreak', 'display');

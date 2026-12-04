@@ -363,7 +363,16 @@ class Store {
       throw new Error(`${this.file}: behaviour.lookupDesignationCode ${ldc} is not a literal property of the catalog`);
     }
     this.uses = new Map();
-    for (const u of db.prepare('SELECT use_id, system, code, display FROM main.item_use').all()) this.uses.set(u.use_id, { system: u.system, code: u.code, display: u.display });
+    if (!db.prepare('PRAGMA main.table_info(item_use)').all().some((c) => c.name === 'reported_as')) {
+      throw new Error(`${this.file} was built before the item_use column reported_as existed: rebuild it with the importers, or upgrade it`);
+    }
+    for (const u of db.prepare('SELECT use_id, system, code, display, reported_as FROM main.item_use').all()) {
+      this.uses.set(u.use_id, { system: u.system, code: u.code, display: u.display, ...(u.reported_as != null ? { reportedAs: u.reported_as } : {}) });
+    }
+    // the item use whose items are reported as a property, not as designations (item_use.reported_as)
+    const reported = [...this.uses].filter(([, u]) => u.reportedAs);
+    if (reported.length > 1) throw new Error(`${this.file}: more than one item use with reported_as`);
+    this.reportedUse = reported.length ? { id: reported[0][0], name: reported[0][1].reportedAs } : null;
     this.hasFts = true;
     this.hasAcceptability = this.langRelations.size > 0;
     this.hasRank = true;

@@ -55,7 +55,7 @@ Fact tables:
 | `meta` | release facts with no column (`displayContexts`, `moduleDependencies`, `languages`, `edition`, `titles`), the format, provenance (`provenance.*`: importer, sources with sha256, timings), facts about indexes (`ix.<table>.<name>`), behaviour settings (`behaviour.*`) |
 | `concept` | id, code, active, display (derived) |
 | `item` | id (> N), concept, kind (0 term, 1 definition), external id (description SCTID, RXAUI: INTEGER when a canonical decimal integer, else TEXT), language, use, text, active, preferred (the source's own flag), rank (derived display order). A definition is a designation too only when it has a use. An inactive item is still a designation of its concept: RxNorm stores an archived concept's RXNATOMARCHIVE atoms with `active = 0`, and they are that concept's designations |
-| `item_use` | the uses (SNOMED CT description types, LOINC name kinds, RxNorm TTYs) |
+| `item_use` | the uses (SNOMED CT description types, LOINC name kinds, RxNorm TTYs); `reported_as` (NULL default; at most one per file): the active items of this use are reported as values of a property of this name (`$lookup`: the item's text, with its language), not as designations; listed by default, by name or `*` (LOINC `RELATEDNAMES2`) |
 | `property`, `property_member` | the catalog; a union property's members |
 | `link` | subject, property, role group, target, active, seq (source order) |
 | `literal` | subject, property, role group, value, active |

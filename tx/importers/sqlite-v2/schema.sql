@@ -61,7 +61,9 @@ CREATE TABLE item (
   preferred INTEGER NOT NULL DEFAULT 0,   -- the source's own preferred flag for its language, if it has one
   rank INTEGER                        -- derived: display order within the concept under meta.displayContexts
 );
-CREATE TABLE item_use (use_id INTEGER PRIMARY KEY, system TEXT, code TEXT NOT NULL, display TEXT);
+CREATE TABLE item_use (use_id INTEGER PRIMARY KEY, system TEXT, code TEXT NOT NULL, display TEXT,
+  reported_as TEXT);                  -- the items of this use are reported as values of a property of this
+                                      -- name ($lookup), not as designations; NULL: designations (at most one per file)
 
 CREATE TABLE property (               -- the catalog: properties, refsets, relations
   id INTEGER PRIMARY KEY, cs_id INTEGER NOT NULL, code TEXT NOT NULL, uri TEXT, display TEXT,

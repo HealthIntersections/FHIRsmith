@@ -262,7 +262,7 @@ class SqliteV2Provider extends BaseCSServices {
     if (withDesignations) {
       const nd = concepts.filter((c) => !c.desigs).map((c) => c.id);
       if (nd.length) {
-        // LOINC: RELATEDNAMES2 is never a designation or a display (only a $lookup property): not read here
+        // the items of a use reported as a property (item_use.reported_as) are not designations: not read here
         const skip = this._relatedUse();
         const d = this.store.designationRows(nd, st, skip != null ? { skipUse: skip } : {});
         for (const c of concepts) if (!c.desigs) { c.desigs = d.get(c.id) || []; if (skip != null) c.desigsNoRelated = true; }
@@ -307,14 +307,21 @@ class SqliteV2Provider extends BaseCSServices {
     return () => oc.checkAndYield('sqlite-v2');
   }
 
-  /** LOINC's RELATEDNAMES2 use_id when designation reads leave it out (else null) */
+  /** the use_id of the item use reported as a property (item_use.reported_as), which designation reads leave out, or null */
   _relatedUse() {
-    if (this.dialect.name !== 'loinc') return null;
-    if (this.f._relatedUseId === undefined) {
-      this.f._relatedUseId = null;
-      for (const [id, u] of this.store.uses) if (u.code === 'RELATEDNAMES2') this.f._relatedUseId = id;
-    }
-    return this.f._relatedUseId;
+    return this.store.reportedUse ? this.store.reportedUse.id : null;
+  }
+
+  /**
+   * The active items of the use reported as a property (item_use.reported_as), as values of that
+   * property (with their language), when the request lists it (by default, by name or *)
+   */
+  _reportedUseProperty(c, props, params) {
+    const r = this.store.reportedUse;
+    if (!r || !this._hasProp(props, r.name, true)) return;
+    this._needDesigs(c);
+    const rows = c.desigsNoRelated ? (this.store.designationRows([c.id], this._stats(), { onlyUse: r.id }).get(c.id) || []) : c.desigs;
+    for (const d of rows) if (d.active && d.use && d.use.reportedAs) this._addStringProperty(params, 'property', r.name, d.term, d.language);
   }
 
   async _ensure(context) {
@@ -528,7 +535,7 @@ class SqliteV2Provider extends BaseCSServices {
     if (this.dialect.name === 'loinc') {
       displays.addDesignation(true, 'active', 'en-US', CodeSystem.makeUseForDisplay(), (c.row.display || '').trim());
       for (const d of sortLoinc(c.desigs)) {
-        if (d.use && d.use.code === 'RELATEDNAMES2') continue;
+        if (d.use && d.use.reportedAs) continue;
         displays.addDesignation(false, 'active', d.language, this._useOf(d), d.term.trim());
       }
     } else if (this.dialect.name === 'rxnorm') {
@@ -761,10 +768,7 @@ class SqliteV2Provider extends BaseCSServices {
     // the status literal (role 'status') after the other properties
     for (const r of lits) if (r.role === 'status' && this._reports(r.code, props, true)) this._addStringProperty(params, 'property', r.code, String(r.v));
     this._needDesigs(c);
-    if (this._hasProp(props, 'RELATEDNAMES2', true)) {
-      const rel = c.desigsNoRelated ? (S.designationRows([c.id], st, { onlyUse: this._relatedUse() }).get(c.id) || []) : c.desigs;
-      for (const d of rel) if (d.use && d.use.code === 'RELATEDNAMES2') this._addStringProperty(params, 'property', 'RELATEDNAMES2', d.term, d.language);
-    }
+    this._reportedUseProperty(c, props, params);
     const maps = S.externalMaps(c.id);
     for (const m of maps) {
       const key = loincMapKey(m.system);
@@ -902,6 +906,7 @@ class SqliteV2Provider extends BaseCSServices {
       const p = S.propsById.get(r.p);
       if (p && this._reportsDef(p, props, true)) this._addReported(params, p, r.v);
     }
+    this._reportedUseProperty(c, props, params);
     this._designationCodes(c, props, params);
   }
 

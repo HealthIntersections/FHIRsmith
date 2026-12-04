@@ -248,6 +248,14 @@ class TerminologyBuilder {
   setDisplay(i, display) { this.display[i] = display; }
   setSortKey(i, key) { this.sortKey[i] = key; }
 
+  /**
+   * The items of the uses with this code are reported as values of a property of this name, not as
+   * designations (item_use.reported_as)
+   */
+  reportUseAs(code, name) {
+    (this.reportedUses || (this.reportedUses = new Map())).set(code, name);
+  }
+
   /** an item_use coding; returns its use_id */
   use({ system = null, code, display = null }) {
     const k = `${system || ''}|${code}`;
@@ -459,8 +467,8 @@ class TerminologyBuilder {
       cs.description ?? null, cs.releaseDate ?? null, cs.content, flag(cs.caseSensitive),
       cs.hierarchyMeaning ?? null, cs.defaultLanguage ?? null, flag(cs.compositional), cs.served, cs.served ? n : 0, cs.served ? activeCount : 0,
       cs.resource == null ? null : (typeof cs.resource === 'string' ? cs.resource : JSON.stringify(cs.resource))));
-    const insUse = db.prepare('INSERT INTO item_use VALUES (?,?,?,?)');
-    for (const u of this.uses.values()) insUse.run(u.id, u.system, u.code, u.display);
+    const insUse = db.prepare('INSERT INTO item_use VALUES (?,?,?,?,?)');
+    for (const u of this.uses.values()) insUse.run(u.id, u.system, u.code, u.display, (this.reportedUses && this.reportedUses.get(u.code)) ?? null);
 
     const insConcept = db.prepare('INSERT INTO concept VALUES (?,?,?,?,?)');
     this._time('rewrite concept', () => {
@@ -718,6 +726,7 @@ function checkContracts(db) {
   // a stored expansion order (behaviour.expansionOrder 'stored' / 'stored-self-first') has its arrays
   const eo = one("SELECT value FROM main.meta WHERE key = 'behaviour.expansionOrder'");
   if (eo != null && JSON.parse(eo) !== 'ids' && !(arrays.has('rank') && arrays.has('ids'))) fail(`behaviour.expansionOrder ${eo} without ix_order rank and ids`);
+  if (one('SELECT count(*) FROM main.item_use WHERE reported_as IS NOT NULL') > 1) fail('more than one item use with reported_as');
   if (one("SELECT count(*) FROM main.property WHERE role = 'status'") > 1) fail('more than one property with role status');
   // meta requires is stated; a word index states its names
   if (one("SELECT count(*) FROM main.meta WHERE key = 'requires'") !== 1) fail('meta requires is missing');

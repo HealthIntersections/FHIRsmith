@@ -985,3 +985,46 @@ describe('behaviour.domain: the concepts answers select', () => {
     withStore(fixture(), (S) => expect(S.domain()).toBeNull());
   });
 });
+
+describe('R3-3. item_use.reported_as: an item use reported as a property', () => {
+  const { OperationContext } = require('../../tx/operation-context');
+  const { TestUtilities } = require('../test-utilities');
+  const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+  const { Designations } = require('../../tx/library/designations');
+  test('its active items are a $lookup property (by default, by name, *), not designations; at most one; the column is required', async () => {
+    const op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
+    const file = fixture((b, c) => {
+      b.item(c.A, { language: 'en', use: { system: 'u', code: 'REL' }, text: 'fruit; orchard' });
+      b.item(c.A, { language: 'en', use: { system: 'u', code: 'REL' }, text: 'withdrawn words', active: false });
+      b.reportUseAs('REL', 'relatedNames');
+    });
+    const f = new SqliteV2Factory(op.i18n, file);
+    await f.load();
+    try {
+      const p = await f.build(op, []);
+      const ctx = (await p.locate('A')).context;
+      const ds = new Designations(op.i18n.languageDefinitions);
+      await p.designations(ctx, ds);
+      expect(ds.designations.map((d) => d.value)).not.toContain('fruit; orchard');
+      const lookup = async (props) => {
+        const params = [];
+        await p.extendLookup((await p.locate('A')).context, props, params);
+        return params.filter((x) => x.part[0].valueCode === 'relatedNames').map((x) => x.part[1].valueString);
+      };
+      expect(await lookup([])).toEqual(['fruit; orchard']);
+      expect(await lookup(['relatedNames'])).toEqual(['fruit; orchard']);
+      expect(await lookup(['*'])).toEqual(['fruit; orchard']);
+      expect(await lookup(['colour'])).toEqual([]);
+    } finally { f.store.close(); }
+    const two = withMeta(file, {});
+    const w = new Database(two);
+    w.exec("UPDATE item_use SET reported_as = 'x' WHERE reported_as IS NULL");
+    w.close();
+    expect(() => openStore(two)).toThrow(/more than one item use with reported_as/);
+    const old = withMeta(file, {});
+    const w2 = new Database(old);
+    w2.exec('ALTER TABLE item_use DROP COLUMN reported_as');
+    w2.close();
+    expect(() => openStore(old)).toThrow(/built before the item_use column reported_as existed/);
+  });
+});
