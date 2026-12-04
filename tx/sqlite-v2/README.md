@@ -117,7 +117,7 @@ Index tables (rebuildable):
 
 | table | holds |
 |---|---|
-| `ix_set` | Roaring bitmaps of concept ids by (kind, property, value, value kind): 1 all, 2 active, 3 leaf, 4 descendants of a concept, 5 property = value, 6 has property (for an inverse row: the targets of what it reverses), 7 record members. Kind 5 sets exist for: the properties a `filter` row reads by code (the members of a union it reads too; a `{1}` row: every link, literal, both, union or identifier row whose code its capture group matches), the literals a `where_literal` names, the `refinable` properties, and the properties `conceptStatus` names. A closure source (LOINC `ancestor`) has none: its pairs are the kind 4 sets |
+| `ix_set` | Roaring bitmaps of concept ids by (kind, property, value, value kind): 1 all, 2 active, 3 leaf, 4 descendants of a concept, 5 property = value, 6 has property (for an inverse row: the targets of what it reverses), 7 record members. Kind 5 sets exist for: the properties a `filter` row reads by code (the members of a union it reads too; a `{1}` row: every link, literal, both, union or identifier row whose code its capture group matches), the literals a `where_literal` names, the `refinable` properties, the hierarchy property (`subsumption = 1`: its sets are each concept's children, for `child-of` and the hierarchy walk), and the properties `conceptStatus` names. A closure source (LOINC `ancestor`) has none: its pairs are the kind 4 sets |
 | `ix_in` | links by target, for the properties with `by_target = 1` (`seq`: `link.seq`, or 0) |
 | `ix_by_subject` | identifier rows by subject, for the properties with `by_subject = 1` |
 | `ix_order` | per-concept arrays in 1,024-entry blocks (little-endian u32): `rank`, `ids` (the stored order), `walk` (the whole system in the stored walk order; `ix.ix_order.walk.reached` in meta), `active`, `hier_start` / `hier` (LOINC parent and child entries) |
@@ -195,7 +195,7 @@ The three shapes without rows of their own:
 
 Values: `in` / `not-in` take a comma-separated list (items trimmed, empty ones dropped; at least one
 must remain); every other operator one non-empty value; `exists` takes `true` or `false`. A value
-outside `allowed_values`, or without the `value_prefix`, is not understood.
+outside `allowed_values`, or (operators other than `exists`) without the `value_prefix`, is not understood.
 
 What a row reads, for one value x (`in`: the union over the values; `not-in`: the listed concepts
 minus the `in` selection; every selection is cut to the listed concepts, see "Concept status"):
@@ -369,8 +369,7 @@ A row is reported under its `fhir_code` (else `code`); a property lists one targ
 **`$lookup` order**: every reported value gets one key, compared in order:
 
 1. the row's `lookup_rank` (unranked after every ranked row);
-2. links (inverse links too) before literals before the rest (identifiers, mappings, item-use
-   values, readings);
+2. links (inverse links too), then literals, identifiers, mappings, item-use values, readings;
 3. links by meta `order.links`, literals by `order.literals`, identifiers by name then value,
    mappings by system then code, item-use values by item rank then id;
 4. the reported name, then the value, as binary text.
@@ -608,6 +607,22 @@ generic provider serves any plain-code file (UNII). It refuses, naming the key:
 | NDC | `alias_literals` on `code11` (11-digit codes as codes in their own right) |
 | OMOP | `implicitMaps.used` |
 
+## Where the JS reader keeps the previous answers (open points of the revision)
+
+Until the revision settles these, the JS reader answers as before at these places (each marked in the
+code with the section it waits on):
+
+| point | this reader |
+|---|---|
+| the display designation's language ("Designations and display") | `code_system.default_language` (else `en`), not the language of an item with the display's text (which gives a LOINC part the language of a translation that happens to equal its display) |
+| status text ("Concept status") | the status literal unless its value is `active` as written (LOINC `ACTIVE` is reported, RxNorm `active` is not) |
+| `then_link` order | a row that reads only `concept` (LOINC `LIST`) lists in the stored order, as upstream does; other rows (and `enumerate`) in the list's order |
+| `code-display` of an inverse row (SNOMED CT `child`) | not reported, as upstream does |
+| version matching of a file without meta `version` | by the `versionAlgorithm` its stored CodeSystem resource declares (semver), else exactly |
+| implicit value set names | as the templates state (the LOINC templates state none) |
+| RxNorm `AUI:` filter values | no filter rows exist for them: not understood |
+| `ix_set` kind 5 sets | also for the hierarchy property and for `search.candidates.hasLiteral` (child-of, the hierarchy walk and the search candidates read them) |
+
 ## Contracts
 
 What every file keeps, and every reader may rely on. The builder checks those marked before it
@@ -697,4 +712,3 @@ the fhir-reading revision, is refused at start-up with a message to re-import it
 | SNOMED CT `concept in A,B` | in list order | by concept id |
 | SNOMED CT `concept generalizes X` | in its ancestor walk's order | by concept id |
 | SNOMED CT `expressions = true/false` as the only filter | no codes | every concept |
-| LOINC `LIST = LL...` in `$expand` | answers in the order they first appear in the release's answer-list file | the list's sequence (`then_link` order) |

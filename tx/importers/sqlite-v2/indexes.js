@@ -149,6 +149,14 @@ function setPropertyIds(db) {
     if (f.where_literal != null) for (const k of Object.keys(JSON.parse(f.where_literal))) if (byCode.has(k)) out.add(byCode.get(k));
   }
   for (const p of props) if (p.refinable) out.add(p.id);
+  // the hierarchy property: its sets are each concept's children (child-of, the hierarchy walk);
+  // (the spec's list, section 10, names it only where a filter row reads it by code)
+  for (const id of db.prepare('SELECT id FROM main.property WHERE subsumption = 1').pluck().all()) out.add(id);
+  // the literal text search's candidates are cut by (search.candidates.hasLiteral; not in the spec's
+  // list, section 10)
+  const search = db.prepare("SELECT value FROM main.meta WHERE key = 'search'").pluck().get();
+  const has = search ? ((JSON.parse(search).candidates || {}).hasLiteral || null) : null;
+  if (has && byCode.has(has.property)) out.add(byCode.get(has.property));
   const cs = db.prepare("SELECT value FROM main.meta WHERE key = 'conceptStatus'").pluck().get();
   for (const e of cs ? JSON.parse(cs) : []) if (byCode.has(e.property)) out.add(byCode.get(e.property));
   // the members of a union a filter reads (a REL's RELAs)

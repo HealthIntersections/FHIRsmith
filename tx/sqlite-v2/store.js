@@ -690,21 +690,6 @@ class Store {
     return this._listed;
   }
 
-  /**
-   * concept id -> the language of its first item (designation order: rank, then id) whose text is the
-   * concept's display and that has a language (README.md "The display designation")
-   */
-  displayItemLanguages(ids, stats) {
-    const out = new Map();
-    if (!ids.length) return out;
-    const q = this.stmt(`SELECT c.id, (SELECT i.language FROM main.item i WHERE i.concept_id = c.id AND i.cs_id = ${this.csId} AND i.text = c.display
-      AND i.language IS NOT NULL AND (i.kind = 0 OR i.use_id IS NOT NULL)${this.propertyUseIds.length ? ` AND (i.use_id IS NULL OR i.use_id NOT IN (${this.propertyUseIds.join(',')}))` : ''} ORDER BY i.rank IS NULL, i.rank, i.id LIMIT 1) FROM main.concept c WHERE c.id IN (SELECT value FROM json_each(?))`).raw();
-    const rows = q.all(json(ids));
-    for (const [id, l] of rows) if (l != null) out.set(id, l);
-    if (stats) count(stats, this, q, rows.length);
-    return out;
-  }
-
   /** the role (item_use.role) of a designation's use coding, or null */
   useRoleOf(use) {
     return use ? this.useRoles.get(`${use.system || ''}|${use.code}`) || null : null;

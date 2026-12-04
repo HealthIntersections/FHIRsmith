@@ -564,6 +564,14 @@ function sctId(v) {
  * on a concept row is an error, and ECL the engine does not evaluate is handed to main's ECL
  */
 const SNOMED_RULES = Object.freeze({
+  /**
+   * the name a not-understood filter is reported under: a name whose filter rows read only the
+   * concept is reported as `concept` (cs-snomed.js #filterProperty: code is concept)
+   */
+  filterName(c, name) {
+    const rows = c.store.filters.filter((f) => f.code === name);
+    return rows.length && rows.every((f) => f.reads.length === 1 && f.reads[0] === 'concept') ? 'concept' : name;
+  },
   checkValues(c, row, op, vals) {
     if (op === 'in' || op === 'not-in' || op === 'regex' || op === 'exists') return;
     const nodeValued = row.reads.some((x) => x === 'concept' || x === '{1}' || (c.store.catalog.get(x) || {}).kind === 'concept');

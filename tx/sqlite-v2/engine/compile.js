@@ -51,6 +51,8 @@ class Compiler {
     this.store = term.store;
     this.grammar = term.grammar || {};
     this.stats = opts.stats || null;
+    // then_link rows over an ordered list property in the list's order (implicitValueSets enumerate)
+    this.listOrder = !!opts.listOrder;
     this.codeMap = new Map(); // codes resolved while compiling this request (one statement for all)
   }
 
@@ -188,7 +190,8 @@ class Compiler {
     if (!hit) {
       const n = this.term.layers ? this.term.layers.filterNode(this, prop, op, value) : null;
       if (n) return n;
-      throw notUnderstood(prop, op, value);
+      // (a grammar may name the filter otherwise in the message: SNOMED CT reports code as concept)
+      throw notUnderstood(this.grammar.filterName ? this.grammar.filterName(this, prop) : prop, op, value);
     }
     return this.rowFilter(hit.row, hit.capture, prop, op, value);
   }
@@ -196,7 +199,7 @@ class Compiler {
   /** the selection of one filter row (README.md "What a row reads") */
   rowFilter(row, capture, prop, op, value) {
     const S = this.store;
-    const nu = () => notUnderstood(prop, op, value);
+    const nu = () => notUnderstood(this.grammar.filterName ? this.grammar.filterName(this, prop) : prop, op, value);
     // the values (README.md "filter": values)
     let vals;
     if (op === 'in' || op === 'not-in') {
@@ -212,7 +215,8 @@ class Compiler {
       const m = this.ids(vals);
       if (!vals.every((v) => m.get(v.trim()) != null)) throw nu();
     }
-    if (row.prefix != null) {
+    // (exists takes true or false: the prefix is for the values of the other operators)
+    if (row.prefix != null && op !== 'exists') {
       if (!vals.every((v) => v.startsWith(row.prefix))) throw nu();
       vals = vals.map((v) => v.substring(row.prefix.length));
     }
@@ -241,7 +245,12 @@ class Compiler {
     // list, in the order of the lists, each in its link.seq order)
     if (row.then) {
       const of = node;
-      node = { t: 'propOf', pids: pidsOf(row.then), sources: of, ...(row.then.ordered ? { order: 'lists', of } : {}) };
+      // (Waits on spec 5.5.3 / 7.2: a row that reads only `concept` (LOINC LIST = LL...) is listed
+      // in the stored order, as the previous answers and cs-loinc.js (ORDER BY TargetKey: the stored
+      // rank) list it; the list order applies to the other then_link rows (answers-for))
+      // (an implicit value set's `enumerate` lists the filter's own order: this.listOrder)
+      const listOrder = row.then.ordered && (this.listOrder || !(row.reads.length === 1 && row.reads[0] === 'concept'));
+      node = { t: 'propOf', pids: pidsOf(row.then), sources: of, ...(listOrder ? { order: 'lists', of } : {}) };
     }
     return node;
   }

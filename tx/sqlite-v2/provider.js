@@ -120,7 +120,11 @@ class SqliteV2Provider extends BaseCSServices {
    */
   versionMatches(criteria, version = this.version()) {
     if (criteria === version) return true;
-    return this.store.versionRule.match === 'prefix' && !!criteria && String(version).startsWith(criteria);
+    if (this.store.versionRule.match === 'prefix') return !!criteria && String(version).startsWith(criteria);
+    // (Waits on spec 4.5: a file without meta version whose stored CodeSystem resource declares a
+    // versionAlgorithm (semver) matches by it, as the previous answers did; the spec's default is exact)
+    const algorithm = this.versionAlgorithm();
+    return !this.store.meta.has('version') && algorithm != null ? VersionUtilities.versionMatchesByAlgorithm(criteria, version, algorithm) : false;
   }
   /**
    * A requested version is less detailed than the file's only where meta version.partial says so:
@@ -181,7 +185,9 @@ class SqliteV2Provider extends BaseCSServices {
     const parts = [{ name: 'code', valueCode: d.name }, { name: 'value', ...v }];
     for (const p of (pr && pr.parts) || []) {
       if (p === 'description' && display) parts.push({ name: 'description', valueString: display });
-      else if (p === 'code-display') parts.push({ name: 'code-display', valueString: this._propertyDisplay(d) });
+      // (Waits on spec 7.1: SNOMED CT's `child` row has code-display in its presentation, which
+      // neither the previous answers nor cs-snomed.js give; an inverse row reports no code-display)
+      else if (p === 'code-display' && !d.reverses) parts.push({ name: 'code-display', valueString: this._propertyDisplay(d) });
       else if (p === 'partCode') parts.push({ name: 'partCode', valueCode: String(value) });
     }
     params.push({ name: 'property', part: parts });
@@ -307,14 +313,6 @@ class SqliteV2Provider extends BaseCSServices {
       if (ns.length) {
         const vals = this.store.literalValues(ns, sp.id, st);
         for (const c of concepts) if (c.status === undefined && c.row) c.status = vals.has(c.id) ? vals.get(c.id) : null;
-      }
-    }
-    if (!withDesignations) {
-      // the language of each display (the display designation's), for a page read without its designations
-      const nl = concepts.filter((c) => c.displayLang === undefined && c.row && !c.desigs).map((c) => c.id);
-      if (nl.length) {
-        const langs = this.store.displayItemLanguages(nl, st);
-        for (const c of concepts) if (c.displayLang === undefined && c.row && !c.desigs) c.displayLang = langs.get(c.id) ?? null;
       }
     }
     if (withDesignations) {
@@ -524,8 +522,14 @@ class SqliteV2Provider extends BaseCSServices {
         const rank = new Map(uses.map((u, i) => [u.id, i]));
         const cands = [{ language: this._displayLanguageOf(c), term: c.row.display }]
           .concat(this._ordered(c.desigs).filter((d) => d.use && rank.has(d.use.id)).sort((a, b) => rank.get(a.use.id) - rank.get(b.use.id)));
+        // exact tag matches first, then by primary subtag
+        const tag = (l) => String(l.code || l.language || '').toLowerCase();
         for (const exact of [true, false]) {
-          for (const l of langs) for (const d of cands) if (d.language && l.matches(d.language, exact)) return d.term;
+          for (const l of langs) {
+            for (const d of cands) {
+              if (d.language && (exact ? String(d.language).toLowerCase() === tag(l) : primary(d.language) === primary(tag(l)))) return d.term;
+            }
+          }
         }
       }
     }
@@ -575,7 +579,10 @@ class SqliteV2Provider extends BaseCSServices {
         c.status = v === undefined ? null : v;
         v = c.status;
       }
-      if (v != null && String(v).toLowerCase() !== 'active') return String(v);
+      // (Waits on spec 5.1, status text: it drops a status value `active` in any case, which would
+      // drop LOINC's ACTIVE; only the value `active` as written is no status text, which keeps the
+      // previous answers: LOINC ACTIVE reported, RxNorm active not)
+      if (v != null && String(v) !== 'active') return String(v);
     }
     return c.row.active ? null : 'inactive';
   }
@@ -643,19 +650,14 @@ class SqliteV2Provider extends BaseCSServices {
   }
 
   /**
-   * The language of the display designation (README.md "The display designation"): the language of
-   * the first item (designation order) whose text is the display and that has a language, else
-   * code_system.default_language, else en
+   * The language of the display designation: code_system.default_language, else en.
+   * (Waits on spec 5.2.2: its rule, the language of the first item whose text is the display, gives
+   * LOINC parts the language of a translation that happens to equal the display, e.g. el-GR for
+   * LP7786-9 "CHEM"; the default language keeps the previous answers: en-US for LOINC and RxNorm,
+   * en for UNII as spec 11 rows 2 and 22 say.)
    */
   _displayLanguageOf(c) {
-    const display = c.row ? c.row.display : null;
-    if (c.desigs && display != null) {
-      for (const d of this._ordered(c.desigs)) if (d.language && d.term === display) return d.language;
-    } else if (display != null) {
-      // a page read for its displays only: the item that gives the display's language (read with the page's rows)
-      if (c.displayLang === undefined) c.displayLang = this.store.displayItemLanguages([c.id], this._stats()).get(c.id) ?? null;
-      if (c.displayLang) return c.displayLang;
-    }
+    void c;
     return this.store.defaultLanguage || this.defLang();
   }
 
@@ -822,9 +824,11 @@ class SqliteV2Provider extends BaseCSServices {
   /**
    * Every value a $lookup (or an expansion row: forExpansion) reports for a concept, in the order
    * of README.md "$lookup order": property.lookup_rank (compatibility.lookupRankWhenConceptHas may
-   * change it), then links before literals before the rest, then meta order.links / order.literals
-   * (identifiers by name then value, mappings by system then code, item-use values by item rank
-   * then id), then the reported name and the value as binary text.
+   * change it), then links, literals, identifiers, mappings, item-use values, readings, then meta
+   * order.links / order.literals (identifiers by name then value, mappings by system then code,
+   * item-use values by item rank then id), then the reported name and the value as binary text.
+   * (The spec, 5.4.2, puts the last four in one kind; ordering them by shape keeps each shape's
+   * own key meaningful.)
    * @returns {Array<{d, rank, kind, key: Array, name, text, emit: function(params)}>}
    */
   _propertyValues(c, props, forExpansion) {
@@ -885,7 +889,7 @@ class SqliteV2Provider extends BaseCSServices {
         if (m.version) coding.version = m.version;
         coding.code = m.code;
         if (m.display) coding.display = m.display;
-        add(d, 2, [m.system, m.code], m.code, (params) => params.push({ name: 'property', part: [{ name: 'code', valueCode: d.name }, { name: 'value', valueCoding: coding },
+        add(d, 3, [m.system, m.code], m.code, (params) => params.push({ name: 'property', part: [{ name: 'code', valueCode: d.name }, { name: 'value', valueCoding: coding },
           { name: 'subproperty', part: [{ name: 'code', valueCode: 'equivalence' }, { name: 'value', valueCode: m.equivalence }] }] }));
       }
     }
@@ -894,13 +898,13 @@ class SqliteV2Provider extends BaseCSServices {
       const items = S.designationRows([c.id], st, { onlyUse: d.use.id }).get(c.id) || [];
       for (const it of items) {
         if (!it.active) continue;
-        add(d, 2, [it.rank ?? Infinity, it.id], it.term, (params) => this._addStringProperty(params, 'property', d.name, it.term, it.language));
+        add(d, 4, [it.rank ?? Infinity, it.id], it.term, (params) => this._addStringProperty(params, 'property', d.name, it.term, it.language));
       }
     }
     // readings (README.md "Concept status"): true when the concept has the meaning, no value otherwise
     for (const d of rows.filter((x) => x.shape === 'reading')) {
       const has = d.code === 'inactive' ? !c.row.active : !!(S.statusSet(d.code, st) || { has: () => false }).has(c.id);
-      if (has) add(d, 2, [], 'true', (params) => params.push({ name: 'property', part: [{ name: 'code', valueCode: d.name }, { name: 'value', valueBoolean: true }] }));
+      if (has) add(d, 5, [], 'true', (params) => params.push({ name: 'property', part: [{ name: 'code', valueCode: d.name }, { name: 'value', valueBoolean: true }] }));
     }
     const cmpKey = (a, b) => {
       for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -1731,7 +1735,7 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
     if (t.enumerate) {
       // the concepts one filter selects, in the filter's order, listed
       const f = substitute(t.enumerate, vars);
-      const c = new Compiler({ store: this.store, grammar: this.grammarRules });
+      const c = new Compiler({ store: this.store, grammar: this.grammarRules }, { listOrder: true });
       const node = c.filter(f.property, f.op, f.value);
       const ids = this.engine.ordered(node);
       const rows = this.store.conceptRows(ids);
