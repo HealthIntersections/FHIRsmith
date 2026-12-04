@@ -576,4 +576,40 @@ describe('triage tier B', () => {
       expect(JSON.stringify(r.body)).toMatch(/2026-01 \(known, but its content is example, so it can't be used\)/);
     });
   });
+
+  // B1, continued: a Coding or CodeableConcept whose elements aren't what FHIR JSON says they are
+  // (a code that is a number) is a 400 too - it was accepted and echoed back
+  describe('B1 types inside a Coding or CodeableConcept', () => {
+    const G = 'http://hl7.org/fhir/administrative-gender';
+    test.each([
+      ['a Coding code that is a number', 'CodeSystem/$validate-code', [{ name: 'url', valueUri: G }, { name: 'coding', valueCoding: { system: G, code: 42 } }],
+        'Parameters.parameter[1].valueCoding.code', /'coding' has the value 42 as a Coding.code, which isn't valid: a Coding.code is a JSON string/],
+      ['a CodeableConcept coding\'s code and display', 'ValueSet/$validate-code', [{ name: 'url', valueUri: 'http://hl7.org/fhir/ValueSet/administrative-gender' },
+        { name: 'codeableConcept', valueCodeableConcept: { coding: [{ system: G, code: 42, display: 7 }] } }],
+        'Parameters.parameter[1].valueCodeableConcept.coding[0].code', /CodeableConcept.coding.code/],
+      ['a CodeableConcept text', 'ValueSet/$validate-code', [{ name: 'url', valueUri: 'http://hl7.org/fhir/ValueSet/administrative-gender' },
+        { name: 'codeableConcept', valueCodeableConcept: { text: 3, coding: [{ system: G, code: 'male' }] } }],
+        'Parameters.parameter[1].valueCodeableConcept.text', /CodeableConcept.text/],
+      ['coding that isn\'t an array', 'ValueSet/$validate-code', [{ name: 'url', valueUri: 'http://hl7.org/fhir/ValueSet/administrative-gender' },
+        { name: 'codeableConcept', valueCodeableConcept: { coding: { system: G, code: 'male' } } }],
+        'Parameters.parameter[1].valueCodeableConcept.coding', /a CodeableConcept.coding is a JSON array/],
+      ['userSelected that isn\'t a boolean', 'CodeSystem/$validate-code', [{ name: 'coding', valueCoding: { system: G, code: 'male', userSelected: 'yes' } }],
+        'Parameters.parameter[0].valueCoding.userSelected', /JSON boolean/],
+      ['a batch entry\'s Coding', 'ValueSet/$batch-validate-code', [{ name: 'url', valueUri: 'http://hl7.org/fhir/ValueSet/administrative-gender' },
+        { name: 'validation', resource: { resourceType: 'Parameters', parameter: [{ name: 'coding', valueCoding: { system: G, code: 42 } }] } }],
+        'Parameters.parameter[1].resource.parameter[0].valueCoding.code', /Coding.code/]
+    ])('%s: 400, not echoed', async (_label, op, params, expression, text) => {
+      const res = await post(op, params);
+      expect(res.status).toBe(400);
+      expect(msgId(res)).toBe('TX_PARAM_INVALID_VALUE');
+      expect(res.body.issue[0].expression).toEqual([expression]);
+      expect(res.body.issue[0].details.text).toMatch(text);
+    });
+
+    test('a valid Coding is fine', async () => {
+      const res = await post('CodeSystem/$validate-code', [{ name: 'coding', valueCoding: { system: G, code: 'male', display: 'Male', userSelected: true } }]);
+      expect(res.status).toBe(200);
+      expect(param(res, 'result').valueBoolean).toBe(true);
+    });
+  });
 });
