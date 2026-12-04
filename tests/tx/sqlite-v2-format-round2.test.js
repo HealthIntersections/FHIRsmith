@@ -1340,3 +1340,46 @@ describe('R3-10. property filter and presentation facts', () => {
     expect(() => openStore(old)).toThrow(/built before the catalog columns presentation existed/);
   });
 });
+
+describe('R3-11. listed filters over a stored property; concept in a relation; no hierarchy', () => {
+  const { OperationContext } = require('../../tx/operation-context');
+  const { TestUtilities } = require('../test-utilities');
+  const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+  const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
+  test('behaviour.filters property and where; concept in X: the members of the relation X defines', () => {
+    const file = fixture((b, c) => {
+      const std = b.property({ code: 'standard', shape: 'literal', fhirType: 'code' });
+      b.literal(c.A, std, 'S');
+      b.literal(c.B, std, 'S');
+      const set = b.property({ code: 'C', shape: 'record', concept: c.C, fields: [] });
+      b.record(set, c.A, { fields: [] });
+      b.record(set, c.X, { fields: [] });
+      b.setBehaviour('filters', [{ code: 'tint', operator: ['=', 'in'], property: 'colour', where: { standard: 'S' } }, { code: 'concept', operator: ['in'] }]);
+    });
+    withStore(file, (S) => {
+      const c = new Compiler({ store: S, dialect: {} });
+      const { Engine } = require('../../tx/sqlite-v2/engine/engine');
+      const codes = (n) => new Engine(S).evaluate(n).toArray().map((id) => S.conceptRows([id]).get(id).code).sort();
+      expect(codes(c.filter('tint', '=', 'red'))).toEqual(['A']);
+      expect(codes(c.filter('tint', 'in', 'red,blue'))).toEqual(['A', 'B']);
+      expect(codes(c.filter('concept', 'in', 'C,B'))).toEqual(['A', 'B', 'X']);
+    });
+  });
+  test('a file with no hierarchy property: not-subsumed, even for the same code; no ancestors', async () => {
+    const op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
+    const dest = path.join(dir, 'flat.db');
+    const b = new TerminologyBuilder(dest, { overwrite: true, importer: 'test' });
+    b.codeSystem({ uri: 'http://example.org/flat', version: '1' });
+    b.concept('a');
+    b.concept('b');
+    b.finish();
+    const f = new SqliteV2Factory(op.i18n, dest);
+    await f.load();
+    try {
+      const p = await f.build(op, []);
+      expect(await p.subsumesTest('a', 'a')).toBe('not-subsumed');
+      expect(await p.subsumesTest('a', 'b')).toBe('not-subsumed');
+      expect([...(await p.ancestorsOf('a'))]).toEqual([]);
+    } finally { f.store.close(); }
+  });
+});

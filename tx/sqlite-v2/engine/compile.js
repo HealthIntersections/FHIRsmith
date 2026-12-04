@@ -180,7 +180,23 @@ class Compiler {
     }
   }
 
-  /** meta behaviour.filters: [{code, operator: [...], values?: [...]}] or null (every filter the catalog allows) */
+  /**
+   * A listed filter over a stored literal property: = (or in) selects the concepts whose value of
+   * `property` is the filter value, and every `where` property: value also holds
+   */
+  listedFilter(f, op, value) {
+    const lit = (code, v) => {
+      const p = this.store.catalog.get(code);
+      if (!p) throw new FilterError(`The filter "${f.code}" reads the property ${code}, which the catalog does not have`);
+      return this.propertyFilter(p, '=', v);
+    };
+    const vals = op === 'in' ? splitList(value) : [String(value)];
+    const sel = vals.length === 1 ? lit(f.property, vals[0]) : { t: 'or', items: vals.map((v) => lit(f.property, v)) };
+    const where = Object.entries(f.where || {}).map(([k, v]) => lit(k, v));
+    return where.length ? { t: 'and', items: [sel, ...where] } : sel;
+  }
+
+  /** meta behaviour.filters: [{code, operator: [...], values?: [...], property?, where?}] or null (every filter the catalog allows) */
   checkListedFilter(prop, op, value) {
     const listed = this.store.behaviour.filters;
     if (!listed) return;
@@ -192,6 +208,9 @@ class Compiler {
   }
 
   _filter(prop, op, value) {
+    // a listed filter that reads a stored literal property (behaviour.filters property / where)
+    const listed = this.store.behaviour.filters ? this.store.behaviour.filters.find((x) => x.code === prop && x.property) : null;
+    if (listed) return this.listedFilter(listed, op, value);
     if (this.dialect.filter) {
       const n = this.dialect.filter(this, prop, op, value);
       if (n) return n;
@@ -250,6 +269,24 @@ class Compiler {
     return new FilterError(`The filter "${prop} ${op} ${value}" is not supported for ${this.store.system}`);
   }
 
+  /**
+   * concept in X,Y,...: a concept that defines a record relation with members (catalog relations: a
+   * reference set) contributes its members, any other concept itself
+   */
+  conceptIn(ids) {
+    const S = this.store;
+    const rel = ids.filter((id) => S.relations && S.relations.has(id));
+    const sets = rel.length ? S.loadSets(KIND.refset, 0, rel, this.stats) : new Map();
+    const items = [];
+    const plain = [];
+    for (const id of ids) {
+      if (sets.get(id) && sets.get(id).size) items.push({ t: 'set', kind: KIND.refset, pid: 0, value: id });
+      else plain.push(id);
+    }
+    if (plain.length) items.push({ t: 'ids', ids: plain });
+    return items.length === 1 ? items[0] : items.length ? { t: 'or', items } : { t: 'ids', ids: [] };
+  }
+
   conceptFilter(op, value, prop = 'concept') {
     const S = this.store;
     if (op === 'in' || op === 'not-in') {
@@ -259,7 +296,7 @@ class Compiler {
       // SNOMED: a concept (or refset) the edition does not have is an error, as upstream reports it
       if (unknown.length && this.dialect.strictIn && this.dialect.unknownConcept) this.dialect.unknownConcept(this, op, unknown[0]);
       const ids = uniqSorted(vals.map((v) => m.get(v)).filter((x) => x != null));
-      const n = this.dialect.conceptIn ? this.dialect.conceptIn(this, ids) : { t: 'ids', ids };
+      const n = this.conceptIn(ids);
       return op === 'in' ? n : { t: 'minus', a: { t: 'all' }, b: n };
     }
     if (op === 'regex') return { t: 'text', field: 'code', re: value };

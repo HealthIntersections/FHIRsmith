@@ -33,9 +33,11 @@ const isCount = (v) => Number.isSafeInteger(v) && v >= 0;
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
 
 /** one entry of behaviour.filters: {code, operator: [FHIR filter operators, at least one], values?: [strings]} */
-const isFilterSpec = (f) => isPlainObject(f) && onlyKeys(f, ['code', 'operator', 'values']) && isString(f.code)
+const isFilterSpec = (f) => isPlainObject(f) && onlyKeys(f, ['code', 'operator', 'values', 'property', 'where']) && isString(f.code)
   && isStrings(f.operator) && f.operator.length > 0 && f.operator.every((o) => FILTER_OPERATORS.includes(o))
-  && (f.values === undefined || isStrings(f.values));
+  && (f.values === undefined || isStrings(f.values))
+  && (f.property === undefined || (isString(f.property) && f.property !== ''))
+  && (f.where === undefined || (isPlainObject(f.where) && Object.values(f.where).every(isString)));
 
 /**
  * ix.ix_word.names: which names the word index holds, and so which names text search reads

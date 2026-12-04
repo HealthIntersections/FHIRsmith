@@ -645,7 +645,8 @@ class SqliteV2Provider extends BaseCSServices {
   async _subsumesTest(codeA, codeB) {
     const a = await this._ensure(codeA);
     const b = await this._ensure(codeB);
-    if (this.dialect.name === 'rxnorm') return 'not-subsumed';
+    // a file with no hierarchy property: nothing subsumes anything
+    if (!this.store.hierarchy) return 'not-subsumed';
     if (a.id === b.id) return 'equivalent';
     const st = this._stats();
     if (this.store.getSet(KIND.descendants, 0, a.id, st).has(b.id)) return 'subsumes';
@@ -676,7 +677,7 @@ class SqliteV2Provider extends BaseCSServices {
   async ancestorsOf(code) {
     const c = typeof code === 'string' ? (await this.locate(code)).context : code;
     if (!(c instanceof V2Concept) || (typeof code === 'string' && c.code !== code)) return null;
-    if (this.dialect.name === 'rxnorm') return new Set();
+    if (!this.store.hierarchy) return new Set();
     const S = this.store;
     if (!S.hierarchy) return new Set();
     if ([...S.props.values()].filter((p) => p.isHierarchy).length > 1) return null;

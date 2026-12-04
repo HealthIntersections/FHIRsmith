@@ -227,22 +227,6 @@ const snomed = {
   unknownConcept(c, op, value) {
     throw new FilterError(`The SNOMED CT Concept ${value} is not known`, { unknownConcept: value });
   },
-  /**
-   * concept in X,Y,…: a refset contributes its active members, any other concept itself (owner and
-   * THO, 2026-11-02; tx-ecosystem sct/*-concept-in). An unknown concept is an error (strictIn).
-   */
-  conceptIn(c, ids) {
-    const S = c.store;
-    const sets = S.loadSets(KIND.refset, 0, ids, c.stats);
-    const items = [];
-    const plain = [];
-    for (const id of ids) {
-      if (sets.get(id) && sets.get(id).size) items.push({ t: 'set', kind: KIND.refset, pid: 0, value: id });
-      else plain.push(id);
-    }
-    if (plain.length) items.push({ t: 'ids', ids: plain });
-    return items.length === 1 ? items[0] : { t: 'or', items };
-  },
   filter(c, prop, op, value) {
     const S = c.store;
     // code is the same filter property as concept (cs-snomed.js #filterProperty; tx-ecosystem
