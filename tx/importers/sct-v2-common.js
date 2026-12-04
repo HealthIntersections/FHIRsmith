@@ -242,6 +242,8 @@ class SnomedSink {
     b.setBehaviour('inactiveDesignations', 'status');
     b.setBehaviour('unknownCodeVersion', true);
     b.setBehaviour('displayLanguage', 'en-US');
+    // the display is not listed again as a designation (the SNOMED CT provider lists its descriptions)
+    b.setBehaviour('displayDesignation', 'none');
     b.setBehaviour('declaresProperties', false);
     b.setBehaviour('implicitValueSets', 'snomed');
     // the description types by role (item_use.role)

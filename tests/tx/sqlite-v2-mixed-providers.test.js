@@ -33,8 +33,7 @@ const VALIDATE = '/tx/r5/ValueSet/$validate-code';
 function buildV2(dest) {
   const b = new TerminologyBuilder(dest, { overwrite: true, importer: 'test' });
   b.codeSystem({ uri: V2, version: '1' });
-  // (the display listed as the first designation, inactive items with their status)
-  b.setBehaviour('displayDesignation', 'distinct');
+  // (inactive items listed with their status)
   b.setBehaviour('inactiveDesignations', 'status');
   const isa = b.property({ code: 'parent', shape: 'link', subsumption: true });
   const c = {};

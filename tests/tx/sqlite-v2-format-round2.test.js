@@ -1192,10 +1192,10 @@ describe('R3-8. answer facts as behaviour keys', () => {
   };
   const codes = (f, node) => f.engine.evaluate(node).toArray().map((id) => f.store.conceptRows([id]).get(id).code).sort();
 
-  test('defaults: no display designation, inactive items left out, generalizes keeps the concept, definitions reported, whole system listed', async () => {
+  test('defaults: the display first (an item equal to it not repeated), inactive items left out, generalizes keeps the concept, definitions reported, whole system listed', async () => {
     const file = base((b, c) => b.item(c.B, { language: 'en', use: { system: 'u', code: 'syn' }, text: 'old banana', active: false }));
     await withF(file, async (f, p) => {
-      expect(await desigs(p, 'A')).toEqual(['apple tree', 'Apfelbaum', 'display A']);
+      expect(await desigs(p, 'A')).toEqual(['display A', 'apple tree', 'Apfelbaum']);
       expect(await desigs(p, 'B')).not.toContain('old banana');
       expect(await p.definition((await p.locate('A')).context)).toBe('a text definition');
       const c = new Compiler({ store: f.store, dialect: {} });
@@ -1214,8 +1214,11 @@ describe('R3-8. answer facts as behaviour keys', () => {
     await withF(withMeta(base(extra), { 'behaviour.displayDesignation': '"first"', 'behaviour.inactiveDesignations': '"plain"' }), async (f, p) => {
       expect(await desigs(p, 'A')).toEqual(['display A', 'apple tree', 'Apfelbaum']);
     });
-    await withF(withMeta(base(), { 'behaviour.plainDesignationIsDisplay': 'true' }), async (f, p) => {
+    await withF(withMeta(base(), { 'behaviour.plainDesignationIsDisplay': 'true', 'behaviour.displayDesignation': '"none"' }), async (f, p) => {
       expect(await desigs(p, 'A')).toEqual(['apple tree', 'Apfelbaum']);
+    });
+    await withF(withMeta(base(), { 'behaviour.displayDesignation': '"none"' }), async (f, p) => {
+      expect(await desigs(p, 'A')).toEqual(['apple tree', 'Apfelbaum', 'display A']);
     });
   });
 

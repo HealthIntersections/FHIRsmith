@@ -120,7 +120,7 @@ const KEYS = Object.freeze({
   'behaviour.locateMessage': json((v) => v === null || (isString(v) && v.includes('{code}')), null),
   'behaviour.versionFormat': json((v) => v === null || v === 'MMDDYYYY', null),
   'behaviour.inactiveDesignations': json((v) => ['omit', 'status', 'plain'].includes(v), 'omit'),
-  'behaviour.displayDesignation': json((v) => ['none', 'first', 'distinct'].includes(v), 'none'),
+  'behaviour.displayDesignation': json((v) => ['none', 'first', 'distinct'].includes(v), 'first'),
   'behaviour.deprecatedStatus': json(isStrings, []),
   'behaviour.declaresProperties': json(isBool, true),
   'behaviour.implicitValueSets': json((v) => v === null || (isString(v) && v !== ''), null),
