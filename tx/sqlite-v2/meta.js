@@ -79,7 +79,7 @@ const KEYS = Object.freeze({
   'ix.ix_word.names': json(isNames, null),
   // order (README.md "Order"): plain text values
   linkOrder: text((v) => ['property', 'seq', 'property-seq', 'target-int'].includes(v), 'property'),
-  searchTieBreak: text((v) => ['rank', 'display', 'code'].includes(v), null),
+  searchTieBreak: text((v) => ['rank', 'display', 'code', 'code-length'].includes(v), null),
   // behaviour settings
   // an open string: a reader refuses a grammar it does not implement (index.js)
   'behaviour.grammar': json((v) => v === null || (isString(v) && v !== ''), null),

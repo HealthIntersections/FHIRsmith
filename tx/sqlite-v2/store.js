@@ -384,6 +384,11 @@ class Store {
   }
 
   _loadCatalog() {
+    // the catalog columns readers rely on (a file built before them is refused: no reader keeps a rule
+    // for a property that does not say how it is reported)
+    const cols = new Set(this.db.prepare('PRAGMA main.table_info(property)').all().map((c) => c.name));
+    const missing = ['reported_as', 'also_asked_as', 'true_value', 'named_links'].filter((c) => !cols.has(c));
+    if (missing.length) throw new Error(`${this.file} was built before the catalog columns ${missing.join(', ')} existed: rebuild it with the importers, or upgrade it`);
     const rows = this.db.prepare('SELECT * FROM main.property WHERE cs_id = ? ORDER BY id').all(this.csId);
     this.catalog = new Map();   // code -> def (every catalog row)
     this.propsById = new Map(); // id -> def

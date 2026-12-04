@@ -179,9 +179,10 @@ class SnomedSink {
     b.setBehaviour('expansionOrder', 'stored-self-first');
     // versions are URIs (http://snomed.info/sct/<edition>/version/<date>)
     b.setBehaviour('versionAlgorithm', 'url');
-    // text search: the shortlist by distinct-word count over designations; ties in the stored order
+    // text search: the shortlist by distinct-word count over designations; ties in code order as
+    // numbers (the order of the stored rank, cs-snomed.js's concept order)
     b.setBehaviour('textSearch', 'snomed');
-    b.setMeta('searchTieBreak', 'rank');
+    b.setMeta('searchTieBreak', 'code-length');
     // text search reads the active descriptions (and text definitions) in their own language, and
     // ranks one-word filters by each concept's distinct-word count
     b.setMeta('ix.ix_word.names', { items: { active: true, designations: true }, counts: true });

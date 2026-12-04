@@ -878,6 +878,8 @@ describe('P9e. the text search and its tie order are file data', () => {
     expect(ti.textSearchMode('loinc', 'f')).toBe('display');
     expect(ti.textSearchMode('snomed', 'f')).toBe('designation');
     expect(ti.textSearchMode('rxnorm', 'f')).toBe('rxnorm');
+    // icd11 is a search another reader implements; this one does not
+    await expect(new SqliteV2Factory(i18n, withMeta(fixture(), { 'behaviour.textSearch': '"icd11"' })).load()).rejects.toThrow(/its text search is icd11 .* does not implement/);
     const f = withMeta(fixture(), { 'behaviour.textSearch': '"bm25"' });
     await expect(new SqliteV2Factory(i18n, f).load()).rejects.toThrow(/its text search is bm25 \(behaviour.textSearch\), which this server does not implement/);
     const g = new SqliteV2Factory(i18n, withMeta(fixture(), { 'behaviour.textSearch': '"loinc"' }));
@@ -891,6 +893,19 @@ describe('P9e. the text search and its tie order are file data', () => {
     expect(order({})).toEqual(byId);
     expect(order({ searchTieBreak: 'code' })).toEqual(['a', 'm', 'z']);
     expect(order({ searchTieBreak: 'display' })).toEqual(['z', 'a', 'm']);
+    // code-length: numeric order for numeric codes (binary text would put 100 before 9)
+    const numeric = (meta) => {
+      const dest = path.join(dir, `n${++seq}.db`);
+      const b = new TerminologyBuilder(dest, { overwrite: true, importer: 'test' });
+      b.codeSystem({ uri: 'http://example.org/numeric', version: '1' });
+      b.setMeta('ix.ix_word.names', { display: 'en' });
+      for (const [k, v] of Object.entries(meta)) b.setMeta(k, v);
+      for (const [c, d] of [['100', 'tree x'], ['9', 'tree y'], ['20', 'tree z']]) b.concept(c, { display: d });
+      b.finish();
+      return withStore(dest, (S) => Array.from(ti.genericTextSearch(S, 'tree', 'en', 'en').ids).map((id) => S.conceptRows([id]).get(id).code));
+    };
+    expect(numeric({ searchTieBreak: 'code-length' })).toEqual(['9', '20', '100']);
+    expect(numeric({ searchTieBreak: 'code' })).toEqual(['100', '20', '9']);
     expect(() => openStore(withMeta(ties(), { searchTieBreak: 'random' }))).toThrow(/meta searchTieBreak = random is not a value/);
   });
 });
@@ -923,5 +938,15 @@ describe('property.named_links: links read only where the property is named', ()
       expect(f.store.linksFrom([f.store.idOf('A')]).some((l) => l.p === f.store.catalog.get('size').id)).toBe(false);
       expect(f.store.linksFrom([f.store.idOf('A')], new Set([f.store.catalog.get('size').id])).length).toBe(1);
     } finally { f.store.close(); }
+  });
+});
+
+describe('a catalog without the reporting columns is refused', () => {
+  test('a property table lacking reported_as / also_asked_as / true_value / named_links: upgrade it', () => {
+    const f = withMeta(fixture(), {});
+    const w = new Database(f);
+    w.exec('ALTER TABLE property DROP COLUMN true_value; ALTER TABLE property DROP COLUMN named_links');
+    w.close();
+    expect(() => openStore(f)).toThrow(/built before the catalog columns true_value, named_links existed: rebuild it with the importers, or upgrade it/);
   });
 });

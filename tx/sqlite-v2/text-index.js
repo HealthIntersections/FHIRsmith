@@ -78,16 +78,19 @@ const TEXT_SEARCHES = Object.freeze({
 /**
  * The order of text-search hits of equal score (meta searchTieBreak; README.md "Order"), as an
  * ordinal over the hits: 'rank' the stored rank; 'display' the display (String.localeCompare), then
- * the stored rank; 'code' the code as binary text; absent: concept id
+ * the stored rank; 'code' the code as binary text; 'code-length' the code's length, then the code as
+ * binary text (numeric order for numeric codes); absent: concept id
  */
 function tieOrdinal(store, ids, stats) {
   const kind = store.searchTieBreak;
   if (kind === 'rank') return store.rankOrdinal();
-  if (kind !== 'display' && kind !== 'code') return (id) => id;
+  if (kind !== 'display' && kind !== 'code' && kind !== 'code-length') return (id) => id;
   const rows = store.conceptRows(Array.from(ids), stats);
   const rank = store.rankOrdinal();
-  const key = (id) => String((rows.get(id) || {})[kind] ?? '');
-  const cmp = kind === 'display' ? (a, b) => key(a).localeCompare(key(b)) || rank(a) - rank(b) : (a, b) => cmpBinary(key(a), key(b)) || a - b;
+  const key = (id) => String((rows.get(id) || {})[kind === 'display' ? 'display' : 'code'] ?? '');
+  const cmp = kind === 'display' ? (a, b) => key(a).localeCompare(key(b)) || rank(a) - rank(b)
+    : kind === 'code-length' ? (a, b) => (key(a).length - key(b).length) || cmpBinary(key(a), key(b)) || a - b
+      : (a, b) => cmpBinary(key(a), key(b)) || a - b;
   const pos = new Map([...ids].sort(cmp).map((id, i) => [id, i]));
   return (id) => pos.get(id) ?? Infinity;
 }
