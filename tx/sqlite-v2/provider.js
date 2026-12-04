@@ -120,11 +120,7 @@ class SqliteV2Provider extends BaseCSServices {
    */
   versionMatches(criteria, version = this.version()) {
     if (criteria === version) return true;
-    if (this.store.versionRule.match === 'prefix') return !!criteria && String(version).startsWith(criteria);
-    // (Waits on spec 4.5: a file without meta version whose stored CodeSystem resource declares a
-    // versionAlgorithm (semver) matches by it, as the previous answers did; the spec's default is exact)
-    const algorithm = this.versionAlgorithm();
-    return !this.store.meta.has('version') && algorithm != null ? VersionUtilities.versionMatchesByAlgorithm(criteria, version, algorithm) : false;
+    return this.store.versionRule.match === 'prefix' && !!criteria && String(version).startsWith(criteria);
   }
   /**
    * A requested version is less detailed than the file's only where meta version.partial says so:
@@ -185,9 +181,7 @@ class SqliteV2Provider extends BaseCSServices {
     const parts = [{ name: 'code', valueCode: d.name }, { name: 'value', ...v }];
     for (const p of (pr && pr.parts) || []) {
       if (p === 'description' && display) parts.push({ name: 'description', valueString: display });
-      // (Waits on spec 7.1: SNOMED CT's `child` row has code-display in its presentation, which
-      // neither the previous answers nor cs-snomed.js give; an inverse row reports no code-display)
-      else if (p === 'code-display' && !d.reverses) parts.push({ name: 'code-display', valueString: this._propertyDisplay(d) });
+      else if (p === 'code-display') parts.push({ name: 'code-display', valueString: this._propertyDisplay(d) });
       else if (p === 'partCode') parts.push({ name: 'partCode', valueCode: String(value) });
     }
     params.push({ name: 'property', part: parts });
@@ -565,8 +559,10 @@ class SqliteV2Provider extends BaseCSServices {
   }
 
   /**
-   * The status text (README.md "Concept status"): the concept's status literal (role status) when it
-   * has one and it is not `active`; else `inactive` for an inactive concept; else none
+   * The status text (README.md "Concept status"): the concept's status literal (role status) as
+   * stored when it has one; else `inactive` for an inactive concept; else none. Where an operation
+   * reports it is the operation's rule (expand.js leaves out `active` in any case; validate.js reports
+   * it for an inactive concept unless it is `inactive`)
    */
   async getStatus(context) {
     const c = await this._ensure(context);
@@ -579,10 +575,7 @@ class SqliteV2Provider extends BaseCSServices {
         c.status = v === undefined ? null : v;
         v = c.status;
       }
-      // (Waits on spec 5.1, status text: it drops a status value `active` in any case, which would
-      // drop LOINC's ACTIVE; only the value `active` as written is no status text, which keeps the
-      // previous answers: LOINC ACTIVE reported, RxNorm active not)
-      if (v != null && String(v) !== 'active') return String(v);
+      if (v != null) return String(v);
     }
     return c.row.active ? null : 'inactive';
   }
@@ -650,11 +643,9 @@ class SqliteV2Provider extends BaseCSServices {
   }
 
   /**
-   * The language of the display designation: code_system.default_language, else en.
-   * (Waits on spec 5.2.2: its rule, the language of the first item whose text is the display, gives
-   * LOINC parts the language of a translation that happens to equal the display, e.g. el-GR for
-   * LP7786-9 "CHEM"; the default language keeps the previous answers: en-US for LOINC and RxNorm,
-   * en for UNII as spec 11 rows 2 and 22 say.)
+   * The language of the display designation (README.md "The display designation"):
+   * code_system.default_language, else en. No item is consulted (an item with the display's text may
+   * be a translation: LOINC LP7786-9 "CHEM")
    */
   _displayLanguageOf(c) {
     void c;

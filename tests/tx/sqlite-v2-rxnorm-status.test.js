@@ -93,9 +93,11 @@ describe('sqlite-v2 RxNorm obsolete and archived concepts', () => {
         const ctx = (await p.locate(code)).context;
         return [await p.isInactive(ctx), await p.getStatus(ctx), await p.isDeprecated(ctx)];
       };
-      expect(await facts('100')).toEqual([false, null, false]);
+      // (the status text is the stored status value, `active` included: README.md "Concept status";
+      // expand.js and validate.js leave it out of their answers for an active concept)
+      expect(await facts('100')).toEqual([false, 'active', false]);
       expect(await facts('200')).toEqual([true, 'obsolete', false]);
-      expect(await facts('300')).toEqual([false, null, false]);
+      expect(await facts('300')).toEqual([false, 'active', false]);
       // (archived means deprecated too, but a concept is deprecated only while active: README.md
       // "Concept status"; the inactive status text is what is reported)
       expect(await facts('400')).toEqual([true, 'archived', false]);

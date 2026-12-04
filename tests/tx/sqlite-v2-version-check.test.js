@@ -1,8 +1,8 @@
 'use strict';
 
 // Version matching through a real request (check-system-version on $expand): meta version.match
-// (exact by default, or prefix); a file without meta version matches by the versionAlgorithm its
-// stored CodeSystem resource declares, else exactly (no guess from the version string).
+// (exact by default, or prefix); a file without meta version matches exactly, whatever versionAlgorithm
+// its stored CodeSystem resource declares (no other rule; no guess from the version string).
 
 const fs = require('fs');
 const os = require('os');
@@ -61,10 +61,10 @@ test('no versionAlgorithm in the file or its resource: only the exact version ma
   expect(await status(u, '1.2.x')).toBe(400);
 });
 
-test('versionAlgorithm semver from the stored resource: wildcards match', async () => {
+test('versionAlgorithm semver in the stored resource, no meta version: only the exact version matches', async () => {
   const u = 'http://example.org/v-resource';
   expect(await status(u, '1.2.3')).toBe(200);
-  expect(await status(u, '1.2.x')).toBe(200);
+  expect(await status(u, '1.2.x')).toBe(400);
   expect(await status(u, '1.3.x')).toBe(400);
 });
 
@@ -75,6 +75,4 @@ test('meta version.match prefix: a start of the version matches', async () => {
   expect(await status(u, '1.3')).toBe(400);
 });
 
-// a file that states semver itself (the earlier behaviour.versionAlgorithm): meta version has no such
-// value yet (waits on the spec, section 4.5)
-test.todo('a file that states semver version matching in meta version');
+// (a file cannot state semver matching: meta version.match is exact or prefix, README.md "Versions")

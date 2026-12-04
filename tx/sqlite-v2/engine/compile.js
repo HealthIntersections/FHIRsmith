@@ -245,10 +245,10 @@ class Compiler {
     // list, in the order of the lists, each in its link.seq order)
     if (row.then) {
       const of = node;
-      // (Waits on spec 5.5.3 / 7.2: a row that reads only `concept` (LOINC LIST = LL...) is listed
-      // in the stored order, as the previous answers and cs-loinc.js (ORDER BY TargetKey: the stored
-      // rank) list it; the list order applies to the other then_link rows (answers-for))
-      // (an implicit value set's `enumerate` lists the filter's own order: this.listOrder)
+      // (README.md "What a row reads", then_link: a row that reads only `concept` (LOINC LIST = LL...)
+      // lists its selection in the order of any other selection, as cs-loinc.js (ORDER BY TargetKey:
+      // the stored rank); the other then_link rows (answers-for) in the order of the lists; an
+      // implicit value set's `enumerate` in the list's order: this.listOrder)
       const listOrder = row.then.ordered && (this.listOrder || !(row.reads.length === 1 && row.reads[0] === 'concept'));
       node = { t: 'propOf', pids: pidsOf(row.then), sources: of, ...(listOrder ? { order: 'lists', of } : {}) };
     }
