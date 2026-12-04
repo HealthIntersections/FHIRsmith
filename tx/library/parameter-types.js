@@ -75,6 +75,47 @@ function jsonProblem(type, value) {
   return null; // a complex type: its own content isn't looked at here
 }
 
+// the primitive elements of the complex types the operations read, by the JSON type they are
+const COMPLEX = {
+  Coding: { system: 'string', version: 'string', code: 'string', display: 'string', userSelected: 'boolean' },
+  CodeableConcept: { text: 'string' }
+};
+
+/**
+ * What isn't valid JSON in a Coding or CodeableConcept value (a code that is a number, say):
+ * { at: the element ('Coding.code'), path (from the value), value, wanted }, or null. These are
+ * returned in answers (echoed, or as the code found), so they are checked like primitive values
+ * (triage B1)
+ * @param {string} type - Coding or CodeableConcept
+ * @param {*} value
+ * @returns {Object|null}
+ */
+function complexProblem(type, value) {
+  if (!COMPLEX[type]) {
+    return null;
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { at: type, path: '', value, wanted: 'object' };
+  }
+  for (const [name, json] of Object.entries(COMPLEX[type])) {
+    if (value[name] !== undefined && typeof value[name] !== json) {
+      return { at: type + '.' + name, path: '.' + name, value: value[name], wanted: json };
+    }
+  }
+  if (type === 'CodeableConcept' && value.coding !== undefined) {
+    if (!Array.isArray(value.coding)) {
+      return { at: 'CodeableConcept.coding', path: '.coding', value: value.coding, wanted: 'array' };
+    }
+    for (let i = 0; i < value.coding.length; i++) {
+      const problem = complexProblem('Coding', value.coding[i]);
+      if (problem) {
+        return { ...problem, at: 'CodeableConcept.' + problem.at.replace(/^Coding/, 'coding'), path: `.coding[${i}]` + problem.path };
+      }
+    }
+  }
+  return null;
+}
+
 /** whether a value of this type is a value of this kind */
 function kindAccepts(kind, type, value) {
   switch (kind) {
@@ -110,7 +151,8 @@ function display(value) {
  * @returns {Issue|null}
  */
 function parameterTypeIssue(params, i18n, langs) {
-  const check = (list, path) => {
+  // top: the list is an operation's parameters (not parts), so the known names are checked
+  const check = (list, path, top) => {
     let i = 0;
     for (const p of Array.isArray(list) ? list : []) {
       const here = `${path}[${i}]`;
@@ -130,8 +172,13 @@ function parameterTypeIssue(params, i18n, langs) {
           const msg = i18n.translate('TX_PARAM_INVALID_VALUE', langs, [p.name, display(value), 'value' + type, wanted]);
           return new Issue('error', 'invalid', here, 'TX_PARAM_INVALID_VALUE', msg, 'invalid-data', 400).handleAsOO(400);
         }
+        const problem = complexProblem(type, value);
+        if (problem) {
+          const msg = i18n.translate('TX_PARAM_INVALID_VALUE', langs, [p.name, display(problem.value), problem.at, problem.wanted]);
+          return new Issue('error', 'invalid', here + '.value' + type + problem.path, 'TX_PARAM_INVALID_VALUE', msg, 'invalid-data', 400).handleAsOO(400);
+        }
       }
-      const kind = path === 'Parameters.parameter' ? KIND_OF.get(p.name) : null;
+      const kind = top ? KIND_OF.get(p.name) : null;
       if (kind) {
         const ok = v ? kindAccepts(kind, v[0], v[1]) : false;
         if (!ok && (v || p.resource || p.part)) {
@@ -141,15 +188,17 @@ function parameterTypeIssue(params, i18n, langs) {
         }
       }
       if (p.part) {
-        const issue = check(p.part, here + '.part');
+        const issue = check(p.part, here + '.part', false);
         if (issue) {
           return issue;
         }
       }
-      // a Parameters inside a parameter (e.g. $batch-validate-code's validation): only for the
-      // cache-id, as its parameters' types are the inner operation's business
+      // a Parameters inside a parameter: a $batch-validate-code validation entry is a
+      // $validate-code's parameters, checked as the top level's are; another (a profile, say)
+      // only for the cache-id, as its parameters' types are its own business
       if (p.resource && p.resource.resourceType === 'Parameters') {
-        const inner = cacheIdIn(p.resource.parameter, here + '.resource.parameter', i18n, langs);
+        const inner = p.name === 'validation' ? check(p.resource.parameter, here + '.resource.parameter', true)
+          : cacheIdIn(p.resource.parameter, here + '.resource.parameter', i18n, langs);
         if (inner) {
           return inner;
         }
@@ -157,7 +206,7 @@ function parameterTypeIssue(params, i18n, langs) {
     }
     return null;
   };
-  return params ? check(params.parameter, 'Parameters.parameter') : null;
+  return params ? check(params.parameter, 'Parameters.parameter', true) : null;
 }
 
 /** the 400 for a cache-id parameter at the path */

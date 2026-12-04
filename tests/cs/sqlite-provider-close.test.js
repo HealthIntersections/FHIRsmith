@@ -2,7 +2,7 @@
  * Closing a sqlite-backed provider while a query is in flight
  *
  * A request's providers are closed when the client disconnects, which can be
- * while one of them is half way through a lookup. UNII's locate() (like RxNorm's)
+ * while one of them is half way through a lookup. UNII's locate()
  * runs a second query from the first one's callback. close() used to set the
  * connection to null, so that callback threw - outside any promise - and the
  * uncaught exception took the process down. Now the queries already under way
@@ -15,7 +15,6 @@ const path = require('path');
 const sqlite3 = require('sqlite3');
 const { UniiServices } = require('../../tx/cs/cs-unii');
 const { LoincServices } = require('../../tx/cs/cs-loinc');
-const { RxNormServices } = require('../../tx/cs/cs-rxnorm');
 const { NdcServices } = require('../../tx/cs/cs-ndc');
 const { CPTServices } = require('../../tx/cs/cs-cpt');
 const { OMOPServices } = require('../../tx/cs/cs-omop');
@@ -75,7 +74,7 @@ describe('sqlite provider close() with a query in flight', () => {
   });
 });
 
-describe.each(Object.entries({ LoincServices, RxNormServices, UniiServices, NdcServices, CPTServices, OMOPServices, ICD11Services }))(
+describe.each(Object.entries({ LoincServices, UniiServices, NdcServices, CPTServices, OMOPServices, ICD11Services }))(
   '%s close()', (name, Services) => {
     test('closes the connection once, and keeps the handle', () => {
       const db = { close: jest.fn() };

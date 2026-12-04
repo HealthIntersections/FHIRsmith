@@ -468,5 +468,28 @@ describe('PackageValueSetProvider', () => {
       expect(await again.database.isComplete()).toBe(true);
       await again.close?.();
     });
+
+    // a server upgraded in place: a cache made by the old code (another version of what it
+    // holds, or none - one from before there were versions) is rebuilt, not served
+    const { PACKAGE_CACHE_VERSION } = require('../../tx/library/package-cache-version');
+    test.each([
+      ['an earlier version', `UPDATE vsac_settings SET value = '0' WHERE key = 'cache-version'`],
+      ['no version', `DELETE FROM vsac_settings WHERE key = 'cache-version'`]
+    ])('a complete cache with %s is rebuilt', async (_label, sql) => {
+      const fullSize = provider.getMapSize();
+      const dbPath = provider.dbPath;
+      await provider.close?.();
+      // what the old code made: here, half of it
+      await exec(dbPath, `DELETE FROM valuesets WHERE rowid % 2 = 0; ${sql};`);
+      const probe = new PackageValueSetProvider(new PackageContentLoader(path.join(packageCacheDir, packagePath)));
+      expect(await probe.database.isComplete()).toBe(true);
+      expect(await probe.database.isComplete(PACKAGE_CACHE_VERSION)).toBe(false);
+
+      const again = new PackageValueSetProvider(new PackageContentLoader(path.join(packageCacheDir, packagePath)));
+      await again.initialize();
+      expect(again.getMapSize()).toBe(fullSize);
+      expect(await again.database.isComplete(PACKAGE_CACHE_VERSION)).toBe(true);
+      await again.close?.();
+    });
   });
 });

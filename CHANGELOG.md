@@ -21,12 +21,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- tx: codes from a sqlite-v2 file (`snomed-v2`, `loinc-v2`, `rxnorm-v2`) link where the other providers' do - SNOMED CT to snomed.info (in the edition, where snomed.info knows it), LOINC to loinc.org, RxNorm to RxNav - not to `$lookup` on the server. The SNOMED CT links are made in one place for both engines (`tx/sct/editions.js` `snomedCodeLink`)
 - The 1.1.0 npm package didn't include `ips/vendor/` (the IPS export libraries the server loads at startup): `.npmignore` had an unanchored `vendor/`
 - `npm install -g fhirsmith` with npm 12 leaves sqlite3, better-sqlite3 and roaring without their native binary (any FHIRsmith version; roaring is a dependency since 1.1.0): npm 12 doesn't run the install scripts of dependencies unless they are allowed, and for a global install it doesn't read the `allowScripts` in our package.json. The install command in the README is now `npm install -g --allow-scripts=bcrypt,better-sqlite3,koffi,roaring,sqlite3 fhirsmith`, and the published install check installs that way
+- tx: a package's concept map and value set caches (`.conceptmaps-2.db`, `.valuesets-2.db`) record the version of what they hold (`tx/library/package-cache-version.js`), and one made by an earlier version is rebuilt: a server upgraded in place went on serving what the old code had converted (the R4 -> R5 ConceptMap conversion fix in 1.1.0: 86 of 93 `product` entries, not 93). The existing caches have no version, so they are all rebuilt once
+- tx: a Coding or CodeableConcept whose elements aren't what FHIR JSON says they are (a `code` that is a number, a `coding` that isn't an array) is a 400 (`TX_PARAM_INVALID_VALUE`), as for a top-level value - it was accepted and echoed back. In `$batch-validate-code` validation entries too
+- tx: `$closure` works out the displays of the concepts added as `$lookup` does: the preferred designation in the languages asked for (`displayLanguage`, else Accept-Language), from the code system and the supplements the table was set up with (`useSupplement`); the supplements weren't used
+- The daily npm audit read what is installed without letting anything else run: a global install (npm.fhir.org) has no lock file, so it read every package.json under node_modules, which held the server for 2.4s. It now reads them asynchronously, and only once, as what is installed doesn't change while the server runs
 
 ### Removed
 
--
+- tx: the `rxnorm` library source type, its provider (`tx/cs/cs-rxnorm.js`, which also held an NCI Metathesaurus provider that nothing loaded) and its importer (`tx-import rxnorm`): RxNorm is served from a sqlite-v2 file - import the release with `tx-import rxnorm-v2`, and load it with `rxnorm-v2:<file>`. A library that still has an `rxnorm:` source fails at startup with a message saying so, and the configuration check (`--check`) reports it. The sqlite-v2 RxNorm tests that compared it with the old provider now compare it with the old provider's answers, recorded before it was removed (`tests/data/rxnorm-v1-answers.json`)
 
 ### Tx Conformance Statement
 

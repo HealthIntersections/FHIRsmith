@@ -9,6 +9,8 @@ const txLog = () => require('../../library/server/logger').getInstance().child({
 
 // Settings key written once a package cache has been fully populated (see isComplete)
 const CACHE_COMPLETE_KEY = 'cache-complete';
+// Settings key that holds the version of what a package cache holds (see package-cache-version.js)
+const CACHE_VERSION_KEY = 'cache-version';
 // A counter in vsac_settings that the VSAC sync bumps when it has written (cluster.md):
 // a process that loaded the value set list at generation n is up to date while it says n
 const GENERATION_KEY = 'generation';
@@ -684,12 +686,15 @@ class ValueSetDatabase {
   /**
    * True if this cache was fully populated: markComplete() was reached. A cache
    * whose population was cut short (the process killed part way through) has no
-   * marker - and so does a file too damaged to open or read - so it reports false.
+   * marker - and so does a file too damaged to open or read - so it reports false. With a
+   * version, the cache must also have been written with that version (markComplete)
+   * @param {string} [version] - the version the cache must have (package-cache-version.js)
    * @returns {Promise<boolean>}
    */
-  async isComplete() {
+  async isComplete(version = null) {
     try {
-      return (await this.getSetting(CACHE_COMPLETE_KEY)) != null;
+      return (await this.getSetting(CACHE_COMPLETE_KEY)) != null
+        && (version == null || (await this.getSetting(CACHE_VERSION_KEY)) === version);
     } catch (e) {
       return false;
     }
@@ -698,9 +703,13 @@ class ValueSetDatabase {
   /**
    * Record that this cache has been fully populated. Called once, after the last
    * value set has been written
+   * @param {string} [version] - the version of what it holds (package-cache-version.js)
    * @returns {Promise<void>}
    */
-  async markComplete() {
+  async markComplete(version = null) {
+    if (version != null) {
+      await this.setSetting(CACHE_VERSION_KEY, String(version));
+    }
     await this.setSetting(CACHE_COMPLETE_KEY, new Date().toISOString());
   }
 

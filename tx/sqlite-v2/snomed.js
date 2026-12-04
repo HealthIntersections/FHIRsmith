@@ -9,7 +9,7 @@ const { KIND } = require('./store');
 const { Issue } = require('../library/operation-outcome');
 const { ECLLexer, ECLParser } = require('../sct/ecl');
 const { ConceptMap } = require('../library/conceptmap');
-const { editionName, editionCode } = require('../sct/editions');
+const { editionName, editionCode, snomedCodeLink } = require('../sct/editions');
 const { formatDateMMDDYYYY } = require('../../library/utils/utilities');
 
 const SCT = 'http://snomed.info/sct';
@@ -691,6 +691,21 @@ class SnomedV2Factory extends SqliteV2Factory {
   }
 
   /**
+   * The links cs-snomed.js gives (editions.js snomedCodeLink): a concept to snomed.info, in its
+   * edition when snomed.info knows it; an expression that is more than one concept to the
+   * browser's home page. A context is a concept (V2Concept) or an expression (NativeExprContext).
+   */
+  codeLink(context) {
+    if (!context) {
+      return undefined;
+    }
+    if (context.expression) {
+      return snomedCodeLink(context.isComplex() ? null : context.expression.concepts[0].code, this.version());
+    }
+    return context.code ? snomedCodeLink(String(context.code), this.version()) : undefined;
+  }
+
+  /**
    * As cs-snomed.js id(), byte for byte: 'SCT-<edition>-<date>', or null without a dated version.
    * Main's test-edition branch (snomed.info/xsct) prefixes 'x' to the match array, which makes it
    * a string, so its [1] and [2] are the characters 'h' and 't': every xsct edition has the id
@@ -983,4 +998,4 @@ for (const m of ['code', 'display', 'definition', 'isAbstract', 'isInactive', 'i
   };
 }
 
-module.exports = { SnomedV2Provider, SnomedV2Factory };
+module.exports = { SnomedV2Provider, SnomedV2Factory, NativeExprContext };

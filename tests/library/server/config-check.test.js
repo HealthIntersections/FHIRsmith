@@ -211,6 +211,11 @@ describe('config-check', () => {
     expect(report.errors.length).toBe(5);
   });
 
+  test('the library: a retired source type says what to use instead', () => {
+    const report = check(txConfig({ librarySource: library('base:\n  url: https://example.org\nsources:\n  - rxnorm:rxnorm-11022026.db\n  - rxnorm-v2:rxnorm-11022026-v2.db\n') }));
+    expect(report.errors.map(e => e.message)).toEqual([expect.stringContaining('\'rxnorm\' is no longer a source type: RxNorm is served from a sqlite-v2 file')]);
+  });
+
   test('the library: no base url, and YAML that doesn\'t parse', () => {
     expect(check(txConfig({ librarySource: library('sources:\n  - internal:lang\n') })).errors[0].message).toContain('no base: url:');
     expect(check(txConfig({ librarySource: library('base: [\n') })).errors[0].message).toContain('can\'t be read');

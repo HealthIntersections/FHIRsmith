@@ -336,7 +336,7 @@ from the IG). One store serves all the endpoints.
 |--------|-------|------|----------|
 | `npm:` / `url:` packages, and each endpoint's core package | the package | `https://npm.fhir.org/web/{id}-{version}.tgz` (a `url:` source: its url) | `FHIR_Package` |
 | `file:` / `folder:` | each resource that has a version | a copy in the store | `FHIR_CodeSystem` / `FHIR_ValueSet` / `FHIR_ConceptMap` |
-| `snomed`, `loinc`, `rxnorm`, `ndc`, `unii`, `omop`, `icd11`, `cpt` (fragment only) | the file | `base.url` + file name | `SNOMED_CACHE`, `LOINC_DB` ... in `http://healthintersections.com.au/syndication/fhirsmith/1.0.0` |
+| `snomed`, `loinc`, `ndc`, `unii`, `omop`, `icd11`, `cpt` (fragment only), and the sqlite-v2 files (`snomed-v2`, `loinc-v2`, `rxnorm-v2`) | the file | `base.url` + file name | `SNOMED_CACHE`, `LOINC_DB` ... (`TX_TERMINOLOGY_DB` for a sqlite-v2 file) in `http://healthintersections.com.au/syndication/fhirsmith/1.0.0` |
 
 Not syndicated: `internal:` sources (including VSAC), OCL, `#current`/build packages, resources
 without a version, the full CPT database, and binaries that are not published at `base.url`
@@ -573,16 +573,6 @@ before, for the whole filter text in the display, and the server says so once at
 up to date, while no server has it open, with `tx-import loinc upgrade-text-index -d <file>` (no new
 import needed).
 
-#### `rxnorm` - RxNorm
-
-Loads RxNorm drug terminology from a SQLite database file.
-
-```yaml
-- rxnorm:rxnorm_02032025-a.db
-```
-
-The file is built by importing RxNorm (see [documentation](importers/readme.md))
-
 #### `ndc` - NDC (National Drug Code)
 
 Loads NDC codes from a SQLite database file.
@@ -635,11 +625,12 @@ tx module's `snomed` block), not here - see [Loading SNOMED CT](#loading-snomed-
 
 #### `snomed-v2`, `loinc-v2`, `rxnorm-v2` - SNOMED CT, LOINC and RxNorm from sqlite-v2 files
 
-Serve one release of SNOMED CT, LOINC or RxNorm from a sqlite-v2 terminology file instead of the
-`snomed`, `loinc` or `rxnorm` file of the same release; each line is chosen on its own, and `!`
-works as on the other types. The format, the importers that build the files (from the release, or
-from the `.cache` / `.db` a server already has) and the known differences from the built-in
-providers are in [sqlite-v2/README.md](sqlite-v2/README.md).
+Serve one release of SNOMED CT or LOINC from a sqlite-v2 terminology file instead of the `snomed`
+or `loinc` file of the same release; each line is chosen on its own, and `!` works as on the other
+types. RxNorm is only served this way: there is no `rxnorm` type any more (its provider and
+importer were removed once `rxnorm-v2` was live). The format, the importers that build the files
+(from the release, or from the `.cache` / `.db` a server already has) and the known differences
+from the built-in providers are in [sqlite-v2/README.md](sqlite-v2/README.md).
 
 ```yaml
 - loinc-v2!:loinc-2.83.db
@@ -804,7 +795,7 @@ sources:
   
   # Clinical terminologies
   - loinc:loinc-2.81-b.db
-  - rxnorm:rxnorm_02032025-a.db
+  - rxnorm-v2:rxnorm-03022026.db
   - snomed!:sct_intl_20250201.cache
   - snomed:sct_us_20250901.cache
   
@@ -912,10 +903,11 @@ LOINC, RxNorm, ICD-11, code systems from packages, and the supplements in use
   code system or a supplement in use has text in, else the code system's own, compared at the primary
   language subtag.
 
-The code systems held in a database (LOINC, RxNorm, ICD-11) answer from a text index in it that holds
+The code systems held in a database (LOINC, ICD-11) answer from a text index in it that holds
 each name's words and stems, made by FHIRsmith, so SQLite only looks them up; the importers build it,
 and each has a way to build it in an existing database without importing again (see
-[the importers](importers/readme.md)).
+[the importers](importers/readme.md)). A sqlite-v2 file (RxNorm, and SNOMED CT or LOINC served that
+way) has its word index built by its importer.
 
 The code systems and supplements defined as resources that the server loads as it starts (from
 packages and folders) answer from the **text index store**, a SQLite database of the same kind in

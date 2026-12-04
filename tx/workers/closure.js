@@ -55,6 +55,7 @@ const { Issue, OperationOutcome, buildOperationOutcome, outcomeFromError } = req
 const { debugLog } = require('../operation-context');
 const { NARROWER, EQUIVALENT } = require('../closure/closure-store');
 const { VersionUtilities } = require('../../library/fhir/version-utilities');
+const { Designations } = require('../library/designations');
 
 // parameters that configure a table, and so are only accepted when it is initialised
 const CONFIG_PARAMS = ['tx-resource', 'useSupplement', 'system-version', 'check-system-version', 'force-system-version'];
@@ -167,9 +168,14 @@ class ClosureWorker extends TerminologyWorker {
     let reset = false;
     let dispose = false;
     const ignored = [];
+    // the languages the displays of the concepts added are in: this request's, as for $lookup
+    this.languageParams = [];
     for (const p of list) {
       if (p.name === 'concept') {
         concepts.push(p);
+      } else if (p.name === 'displayLanguage' || p.name.startsWith('__')) {
+        // displayLanguage, and the language headers (buildParameters: __Accept-Language)
+        this.languageParams.push(p);
       } else if (CONFIG_PARAMS.includes(p.name)) {
         config.push(p);
       } else if (p.name === 'version') {
@@ -421,7 +427,8 @@ class ClosureWorker extends TerminologyWorker {
     const stored = { resourceType: 'Parameters', parameter: this.store.getParams(table.id) };
     await this.setupAdditionalResources(stored);
     const txp = new TxParameters(this.opContext.i18n.languageDefinitions, this.opContext.i18n);
-    txp.readParams(stored);
+    // and this request's languages, for the displays
+    txp.readParams({ resourceType: 'Parameters', parameter: [...stored.parameter, ...(this.languageParams || [])] });
 
     const existing = this.store.getConcepts(table.id);
     const known = new Set();
@@ -439,7 +446,11 @@ class ClosureWorker extends TerminologyWorker {
       }
       let cs = providers.get(coding.system);
       if (!cs) {
-        cs = await this.findCodeSystem(coding.system, coding.version || '', txp, ['complete'], null, false, true);
+        // with the supplements the table was set up with (useSupplement), as $lookup has them
+        cs = await this.findCodeSystem(coding.system, coding.version || '', txp, ['complete'], null, false, true, false, txp.supplements);
+        if (cs && cs.useDisplayLanguages) {
+          cs.useDisplayLanguages(txp.workingLanguages());
+        }
         this.seeSourceProvider(cs, coding.system);
         providers.set(coding.system, cs);
       }
@@ -464,7 +475,12 @@ class ClosureWorker extends TerminologyWorker {
       }
       known.add(key);
       if (found.display === undefined) {
-        found.display = await cs.display(found.context);
+        // as $lookup's display: the preferred designation in the languages asked for (the
+        // supplements' designations too), else the code system's display
+        const designations = new Designations(this.languages);
+        await cs.designations(found.context, designations);
+        const pd = designations.preferredDesignation(txp.workingLanguages());
+        found.display = (pd && pd.value) || await cs.display(found.context);
       }
       // ref: how the store refers to it until it has an id (see ClosureStore.recordAdd)
       fresh.push({ key, ref: key, system: coding.system, code, display: found.display, cs });

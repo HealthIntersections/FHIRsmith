@@ -22,7 +22,7 @@ const {Issue} = require("../library/operation-outcome");
 const ECL_YIELD_EVERY = 256;
 let eclTicks = 0;
 const {debugLog} = require("../operation-context");
-const {editionName, editionCode, SNOMED_LINKABLE_EDITIONS} = require("../sct/editions");
+const {editionName, editionCode, snomedCodeLink} = require("../sct/editions");
 const {SnomedTextIndex, SnomedTextIndexes, rankMatches} = require("../sct/text-index");
 const { TextQuery } = require("../library/text-match");
 const {Language} = require("../../library/i18n/languages");
@@ -5050,21 +5050,14 @@ class SnomedServicesFactory extends CodeSystemFactoryProvider {
   /**
    * A concept links to snomed.info, which redirects to a browser: in its edition when that is
    * one snomed.info knows, otherwise without an edition. An expression links to the browser's
-   * home page. The same links as SnomedUtilities.getSctLink in org.hl7.fhir.core.
+   * home page. The same links as SnomedUtilities.getSctLink in org.hl7.fhir.core (editions.js
+   * snomedCodeLink, which the sqlite-v2 provider uses too).
    */
   codeLink(context) {
     if (!context || !context.expression) {
       return undefined;
     }
-    const code = context.isSimple() ? (context.source || context.expression.concepts[0].code) : null;
-    if (!code || !/^\d+$/.test(code)) {
-      return 'https://browser.ihtsdotools.org/';
-    }
-    const m = /^http:\/\/snomed\.info\/sct\/(\d+)/.exec(this.version() || '');
-    if (m && SNOMED_LINKABLE_EDITIONS.has(m[1])) {
-      return `http://snomed.info/sct/${m[1]}/id/${code}`;
-    }
-    return `http://snomed.info/id/${code}`;
+    return snomedCodeLink(context.isSimple() ? (context.source || context.expression.concepts[0].code) : null, this.version());
   }
 
   getPartialVersion() {

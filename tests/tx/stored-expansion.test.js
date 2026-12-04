@@ -168,6 +168,12 @@ describe('stored expansions', () => {
       refused(await expand(vs(), [{ name: 'check-system-version', valueCanonical: CS + '|2.0.0' }]), 'VALUESET_STORED_EXPANSION_VERSION');
     });
 
+    test('code system versions for a code system it has nothing from', async () => {
+      for (const name of ['system-version', 'force-system-version', 'check-system-version']) {
+        expect((await expand(vs(), [{ name, valueCanonical: 'http://snomed.info/sct|http://snomed.info/sct/32506021000036107' }])).status).toBe(200);
+      }
+    });
+
     test('a supplement it was not made with', async () => {
       refused(await expand(vs(), [{ name: 'useSupplement', valueCanonical: 'http://example.org/fhir/CodeSystem/stored-supplement' }]),
         'VALUESET_STORED_EXPANSION_MISSING');

@@ -10,7 +10,8 @@
 //   3. a reference set with members that are descriptions: ^ R and `concept in R` project them to
 //      their concepts; member filters apply to the description rows
 //   4. RxNorm atom-level relationships (importer option atomRelationships): REL / RELA = AUI:x,
-//      as main's cs-rxnorm.js answers them from the same RRF; refused (422) without them
+//      as main's cs-rxnorm.js answered them from the same RRF (recorded before it was removed:
+//      tests/data/rxnorm-v1-answers.json); refused (422) without them
 
 const fs = require('fs');
 const os = require('os');
@@ -19,8 +20,7 @@ const request = require('supertest');
 const { getTestApp, getTxModule, shutdownTestApp } = require('./setup');
 const { importSnomedV2 } = require('../../tx/importers/import-sct-v2.module');
 const { importRxNormV2 } = require('../../tx/importers/import-rxnorm-v2.module');
-const { RxNormImporter } = require('../../tx/importers/import-rxnorm.module');
-const { RxNormServicesFactory } = require('../../tx/cs/cs-rxnorm');
+const { rxnormV1 } = require('../helpers/rxnorm-v1-answers');
 const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
 
 const SCT = 'http://snomed.info/sct';
@@ -30,7 +30,7 @@ const COUNT_OF_BASE = '1142139005'; // concrete #1 on 776168003, 329238006, 7794
 const SOURCE = '329238006', TARGET = '776168003';
 const DESCRIPTION = '3761854015'; // 329238006 |Halibut liver oil 4000 unit oral capsule|
 const REFSET = '723264001'; // a simple refset of the fixture (concept members)
-let app, tx, dir, sct, rx, rxAtoms, classic;
+let app, tx, dir, sct, rx, rxAtoms;
 
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
 function mergeSnapshot(src, dst) {
@@ -114,12 +114,6 @@ beforeAll(async () => {
   await importRxNormV2({ source: rrf, dest: path.join(dir, 'rx-atoms.db'), version: '01012026', overwrite: true, atomRelationships: true, log: () => {} });
   rx = await loadSqliteV2Factory(tx.i18n, path.join(dir, 'rx.db'));
   rxAtoms = await loadSqliteV2Factory(tx.i18n, path.join(dir, 'rx-atoms.db'));
-  const quiet = jest.spyOn(console, 'log').mockImplementation(() => {});
-  try {
-    await new RxNormImporter(rrf, path.join(dir, 'rxnorm_01012026.db'), '01012026', { verbose: false, createStems: true }).import();
-  } finally { quiet.mockRestore(); }
-  classic = new RxNormServicesFactory(tx.i18n, path.join(dir, 'rxnorm_01012026.db'));
-  await classic.load();
   use(SCT, sct);
 }, 240000);
 
@@ -206,9 +200,10 @@ describe('4. RxNorm atom-level relationships (importer option atomRelationships)
     [['SY', '=', 'AUI:3001']], [['SY', '=', 'AUI:1001']], [['has_active_ingredient', '=', 'AUI:2002']], [['has_ingredient', '=', 'AUI:9999']],
   ];
   const run = async (f, filters) => { use(RX, f); try { return await expand(RX, filters); } finally { use(SCT, sct); } };
+  const main = (filters) => rxnormV1('format-cases', JSON.stringify(filters)); // cs-rxnorm.js's answer, recorded
 
   test.each(AUI)('every source\'s atom rows: as main (cs-rxnorm.js) %j', async (...filters) => {
-    const want = await run(classic, filters);
+    const want = main(filters);
     expect(want.status).toBe(200);
     expect(await run(rxAtoms, filters)).toEqual(want);
   });
@@ -230,7 +225,7 @@ describe('4. RxNorm atom-level relationships (importer option atomRelationships)
     expect(rx.store.hasAtomRelationships).toBe(false);
     const r = await run(rx, AUI[0]);
     expect(r.status).toBe(422);
-    expect(await run(rx, [['has_ingredient', '=', 'CUI:200']])).toEqual(await run(classic, [['has_ingredient', '=', 'CUI:200']]));
-    expect(await run(rxAtoms, [['has_ingredient', '=', 'CUI:200']])).toEqual(await run(classic, [['has_ingredient', '=', 'CUI:200']]));
+    expect(await run(rx, [['has_ingredient', '=', 'CUI:200']])).toEqual(main([['has_ingredient', '=', 'CUI:200']]));
+    expect(await run(rxAtoms, [['has_ingredient', '=', 'CUI:200']])).toEqual(main([['has_ingredient', '=', 'CUI:200']]));
   });
 });

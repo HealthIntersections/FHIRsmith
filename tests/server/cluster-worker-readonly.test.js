@@ -1,7 +1,7 @@
 /**
- * A tx-worker (server.js --role=tx-worker) starts and answers against VSAC, LOINC and RxNorm
+ * A tx-worker (server.js --role=tx-worker) starts and answers against VSAC and LOINC
  * databases it can only read. The master starts first on the same data directory and sets
- * them up (VSAC schema, LOINC and RxNorm indexes), and stops; the databases are then made a
+ * them up (VSAC schema, LOINC indexes), and stops; the databases are then made a
  * read-only copy: rollback-journal mode, the files and their folder read-only (no journal or
  * WAL can be made). The rest of the data directory (the package caches) stays as it was.
  */
@@ -71,7 +71,7 @@ describe('a tx-worker on read-only databases', () => {
     }
   });
 
-  test('starts, and serves VSAC, LOINC and RxNorm', async () => {
+  test('starts, and serves VSAC and LOINC', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-ro-'));
     const cache = path.join(dir, 'terminology-cache');
     const vsacDir = path.join(cache, 'vsac');
@@ -85,7 +85,7 @@ describe('a tx-worker on read-only databases', () => {
     }
 
     // a VSAC database with one value set (what an earlier sync left), LOINC without the
-    // indexes its load makes, RxNorm with none
+    // indexes its load makes
     const vsac = path.join(vsacDir, 'vsac-valuesets.db');
     const vs = { resourceType: 'ValueSet', id: 'worker-readonly', url: VS_URL, version: '1', status: 'active', title: 'Read-only',
       compose: { include: [{ system: 'http://loinc.org', concept: [{ code: '1-8' }] }] } };
@@ -96,20 +96,9 @@ describe('a tx-worker on read-only databases', () => {
     const loinc = await loincTestingDbCopy(ro);
     await exec(loinc, 'PRAGMA journal_mode = DELETE; DROP INDEX IF EXISTS idx_properties_codekey;');
     const loincCode = (await all(loinc, "SELECT Code FROM Codes WHERE Code LIKE '%-%' ORDER BY CodeKey LIMIT 1"))[0].Code;
-    const rxnorm = path.join(ro, 'rxnorm.db');
-    await exec(rxnorm, `
-      CREATE TABLE RXNCONSO (RXCUI TEXT, RXAUI TEXT, SAB TEXT, TTY TEXT, CODE TEXT, STR TEXT, SUPPRESS TEXT);
-      CREATE TABLE RXNREL (RXCUI1 TEXT, RXAUI1 TEXT, REL TEXT, RXCUI2 TEXT, RXAUI2 TEXT, RELA TEXT, SAB TEXT);
-      CREATE TABLE RXNSTY (RXCUI TEXT, TUI TEXT);
-      CREATE TABLE RXNSTEMS (stem TEXT, CUI TEXT);
-      CREATE TABLE RXNVer (version TEXT);
-      CREATE TABLE RXNATOMARCHIVE (RXAUI TEXT PRIMARY KEY, STR TEXT, RXCUI TEXT, SAB TEXT, TTY TEXT);
-      INSERT INTO RXNVer VALUES ('TEST');
-      INSERT INTO RXNCONSO VALUES ('1', 'A1', 'RXNORM', 'IN', '1', 'one', 'N');
-    `);
 
     fs.writeFileSync(path.join(dir, 'library.yml'), 'base:\n  url: https://storage.googleapis.com/tx-fhir-org\n\nsources:\n' +
-      '  - internal:vsac=vsac\n  - loinc:ro/loinc.db\n  - rxnorm:ro/rxnorm.db\n');
+      '  - internal:vsac=vsac\n  - loinc:ro/loinc.db\n');
     fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
       hostName: 'worker-readonly-test',
       logging: { console: false },
@@ -129,12 +118,11 @@ describe('a tx-worker on read-only databases', () => {
     await stop();
     const names = async (file) => (await all(file, "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%'")).map(r => r.name);
     expect(await names(loinc)).toContain('idx_properties_codekey');
-    expect((await names(rxnorm)).length).toBeGreaterThan(0);
     expect((await all(vsac, 'PRAGMA table_info(vsac_events)')).length).toBeGreaterThan(0);
 
     // a read-only copy (of every VSAC database: an engine may keep its own beside the classic one)
     const vsacFiles = fs.readdirSync(vsacDir).filter(n => n.endsWith('.db')).map(n => path.join(vsacDir, n));
-    for (const file of [...vsacFiles, loinc, rxnorm]) {
+    for (const file of [...vsacFiles, loinc]) {
       await exec(file, 'PRAGMA journal_mode = DELETE');
       fs.chmodSync(file, 0o444);
     }
@@ -148,9 +136,6 @@ describe('a tx-worker on read-only databases', () => {
     const l = await lookup('http://loinc.org', loincCode);
     expect(l.status).toBe(200);
     expect(param(l.json, 'display')).toBeDefined();
-    const r = await lookup('http://www.nlm.nih.gov/research/umls/rxnorm', '1');
-    expect(r.status).toBe(200);
-    expect(param(r.json, 'display').valueString).toBe('one');
     const v = await request(PORT, 'GET', `/r4/ValueSet?url=${encodeURIComponent(VS_URL)}`);
     expect(v.status).toBe(200);
     expect((v.json.entry || []).map(e => e.resource.title)).toEqual(['Read-only']);

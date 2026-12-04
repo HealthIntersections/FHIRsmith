@@ -4,7 +4,9 @@
 // provider gives it (read.js and search.js serve it as CodeSystem/x-<id>, as tx.fhir.org does:
 // x-loinc2.82, x-RxNorm-03022026, x-SCT-900000000000207008-20260701). First over the test fixtures,
 // both engines loaded from the same release; then main's id() and the engine's over a table of
-// versions, each called on a factory that has only its version (and edition) set.
+// versions, each called on a factory that has only its version (and edition) set. Main's RxNorm
+// provider (tx/cs/cs-rxnorm.js) is gone: its answers were recorded before it was removed
+// (tests/data/rxnorm-v1-answers.json).
 
 const fs = require('fs');
 const os = require('os');
@@ -13,11 +15,10 @@ const { OperationContext } = require('../../tx/operation-context');
 const { TestUtilities } = require('../test-utilities');
 const { LoincDataMigrator } = require('../../tx/importers/import-loinc.module');
 const { importLoincV2 } = require('../../tx/importers/import-loinc-v2.module');
-const { RxNormImporter } = require('../../tx/importers/import-rxnorm.module');
 const { importRxNormV2 } = require('../../tx/importers/import-rxnorm-v2.module');
 const { importSnomedV2FromCache } = require('../../tx/importers/import-sct-v2-cache.module');
 const { LoincServicesFactory } = require('../../tx/cs/cs-loinc');
-const { RxNormServicesFactory } = require('../../tx/cs/cs-rxnorm');
+const { rxnormV1 } = require('../helpers/rxnorm-v1-answers');
 const { SnomedServicesFactory } = require('../../tx/cs/cs-snomed');
 const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
 const { importSnomedTestCache } = require('./sqlite-v2-sct-test-cache');
@@ -36,7 +37,7 @@ const loaded = {}; // system -> { main, v2 }
 
 // The id needs only the version, so RxNorm comes from the first rows of each fixture file: the
 // whole fixture (43 MB) took 12 of this setup's 15 s alone, and over jest's hook limit when the
-// tx suites run in parallel. Both importers read the same trimmed copy.
+// tx suites run in parallel. The importer reads a trimmed copy (main's answers were recorded on the same one).
 const RXNORM_ROWS = 2000;
 function trimmedRxNorm(dest) {
   fs.mkdirSync(dest);
@@ -57,7 +58,6 @@ beforeAll(async () => {
   const quiet = jest.spyOn(console, 'log').mockImplementation(() => {});
   try {
     await new LoincDataMigrator().migrate(path.join(DATA, 'loinc'), path.join(dir, 'loinc-classic.db'), LOINC_VERSION, { verbose: false, mainOnly: false });
-    await new RxNormImporter(rxnorm, path.join(dir, 'rxnorm_' + RXNORM_VERSION + '.db'), RXNORM_VERSION, { verbose: false, createStems: true }).import();
   } finally { quiet.mockRestore(); }
   await importLoincV2({ source: path.join(DATA, 'loinc'), dest: path.join(dir, 'loinc.db'), version: LOINC_VERSION, overwrite: true, log: () => {} });
   await importRxNormV2({ source: rxnorm, dest: path.join(dir, 'rxnorm.db'), version: RXNORM_VERSION, overwrite: true, log: () => {} });
@@ -67,7 +67,8 @@ beforeAll(async () => {
 
   const load = async (f) => { await f.load(); return f; };
   loaded[LOINC] = { main: await load(new LoincServicesFactory(op.i18n, path.join(dir, 'loinc-classic.db'))), v2: await load(new SqliteV2Factory(op.i18n, path.join(dir, 'loinc.db'))) };
-  loaded[RXNORM] = { main: await load(new RxNormServicesFactory(op.i18n, path.join(dir, 'rxnorm_' + RXNORM_VERSION + '.db'))), v2: await load(new SqliteV2Factory(op.i18n, path.join(dir, 'rxnorm.db'))) };
+  const rx = rxnormV1('cs-ids', 'fixture'); // main's, recorded
+  loaded[RXNORM] = { main: { system: () => rx.system, version: () => rx.version, id: () => rx.id }, v2: await load(new SqliteV2Factory(op.i18n, path.join(dir, 'rxnorm.db'))) };
   loaded[SCT] = { main: await load(new SnomedServicesFactory(op.i18n, sctCache)), v2: await load(new SnomedV2Factory(op.i18n, path.join(dir, 'sct.db'))) };
 }, 180000);
 
@@ -95,7 +96,7 @@ describe('over the test fixtures, the same release on both engines', () => {
 describe('main\'s id() and the engine\'s, over a table of versions', () => {
   // a factory of each class with only what id() reads: the version, and for RxNorm the name
   const mainLoinc = (v) => Object.assign(Object.create(LoincServicesFactory.prototype), { _sharedData: { _version: v } });
-  const mainRxNorm = (v) => Object.assign(Object.create(RxNormServicesFactory.prototype), { isNCI: false, _sharedData: { version: v } });
+  const mainRxNorm = (v) => ({ id: () => rxnormV1('cs-ids', 'id ' + v) }); // main's, recorded
   const mainSct = (v, edition) => Object.assign(Object.create(SnomedServicesFactory.prototype), { _sharedData: { versionUri: v, edition } });
   const v2 = (cls, system, version, cs = {}) => Object.assign(Object.create(cls.prototype), { store: { system, version, cs } });
 
