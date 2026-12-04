@@ -11,8 +11,8 @@
 // the safe behaviour. `npm run dev` (node --watch) runs in development mode
 process.env.NODE_ENV ??= process.execArgv.includes('--watch') ? 'development' : 'production';
 
-// libuv's thread pool, which runs the sqlite3 queries (LOINC, RxNorm, ICD-11, VSAC, the packages
-// and XIG databases), file reads and async gzip, is 4 threads unless told otherwise: a few slow
+// libuv's thread pool, which runs the sqlite3 queries (LOINC, ICD-11, VSAC, the packages
+// database), file reads and async gzip, is 4 threads unless told otherwise: a few slow
 // queries take them all and everything else waits (npm.fhir.org, 2026-11). 16 unless the
 // environment says. libuv reads this when it first uses the pool, so it is set before anything does
 process.env.UV_THREADPOOL_SIZE ??= '16';

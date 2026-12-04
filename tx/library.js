@@ -18,7 +18,6 @@ const {readFileSync} = require("fs");
 const https = require('https');
 const http = require('http');
 const {LoincServicesFactory} = require("./cs/cs-loinc");
-const {RxNormServicesFactory} = require("./cs/cs-rxnorm");
 const {NdcServicesFactory} = require("./cs/cs-ndc");
 const {UniiServicesFactory} = require("./cs/cs-unii");
 const {SnomedServicesFactory} = require("./cs/cs-snomed");
@@ -184,9 +183,9 @@ class Library {
   mimeTypesReadOnly = false;
 
   /**
-   * {boolean} a tx-worker (cluster.md): the LOINC, RxNorm, NDC, UNII, CPT and OMOP databases
-   * are the master's, which sets them up (LOINC's journal mode, the LOINC and RxNorm indexes)
-   * before the workers start. This process opens them read-only
+   * {boolean} a tx-worker (cluster.md): the LOINC, NDC, UNII, CPT and OMOP databases are the
+   * master's, which sets them up (LOINC's journal mode and indexes) before the workers start.
+   * This process opens them read-only
    */
   terminologyDatabasesReadOnly = false;
 
@@ -484,9 +483,6 @@ class Library {
         await this.loadLoinc(details, isDefault, mode);
         break;
 
-      case 'rxnorm':
-        await this.loadRxnorm(details, isDefault, mode);
-        break;
 
       case 'ndc':
         await this.loadNdc(details, isDefault, mode);
@@ -545,6 +541,9 @@ class Library {
       case 'file':
         await this.loadFile(details, isDefault, mode);
         break;
+
+      case 'rxnorm':
+        throw new Error(`The library source '${type}:${details}' is no longer used: RxNorm is served from a sqlite-v2 file - import the release with tx-import rxnorm-v2, and load it with rxnorm-v2:<file> (tx/importers/readme.md)`);
 
       case 'rest':
         throw new Error(`The library source '${type}:${details}' is no longer used: a rest endpoint's terminology is published by the tx endpoint ` +
@@ -838,17 +837,6 @@ class Library {
     await loinc.load();
     this.registerProvider(loincFN, loinc, isDefault);
     this.#syndicateBinary('loinc', loincFN, loinc);
-  }
-
-  async loadRxnorm(details, isDefault, mode) {
-    const rxNormFN = await this.getOrDownloadFile(details);
-    if (mode === "fetch" || mode === "npm") {
-      return;
-    }
-    const rxn = new RxNormServicesFactory(this.i18n, rxNormFN, { readOnly: this.terminologyDatabasesReadOnly });
-    await rxn.load();
-    this.registerProvider(rxNormFN, rxn, isDefault);
-    this.#syndicateBinary('rxnorm', rxNormFN, rxn);
   }
 
   async loadNdc(details, isDefault, mode) {

@@ -5,6 +5,13 @@ code system version. The importers in `tx/importers/` write those files; the for
 `tx/importers/sqlite-v2/schema.sql`. A file says what it is in `meta` `format` = `tx-terminology/1`
 and `PRAGMA user_version = 1`.
 
+RxNorm is served only this way. Its earlier provider (`tx/cs/cs-rxnorm.js`) and importer
+(`tx/importers/import-rxnorm.module.js`, with `rxnorm-text-index.js`) were removed once
+`rxnorm-v2` was live (Dec 2026). The comments here that say "as cs-rxnorm.js" describe the
+behaviour that was carried over from it (git history has the file). The tests that compared the
+two now compare sqlite-v2 with that provider's answers, recorded before it was removed
+(`tests/data/rxnorm-v1-answers.json`).
+
 ## The model
 
 A file holds one code system version as **nodes**, a **catalog** and **statements**.
@@ -91,7 +98,7 @@ file with a key or value it does not know (the importers check the same at build
 | `description` | `"name"`, `"title"` | `"title"` | LOINC `"name"` |
 | `versionAlgorithm` | a string, `null` | `null` | LOINC `"natural"`, RxNorm `"date"` |
 | `designationUses` | `"keep"`, `"drop"` | `"keep"` | RxNorm `"drop"` |
-| `distinctDesignationTexts` | `true`, `false` | `false` | RxNorm `true` (each atom text once, as cs-rxnorm.js) |
+| `distinctDesignationTexts` | `true`, `false` | `false` | RxNorm `true` (each atom text once, as cs-rxnorm.js did) |
 | `lookupSkipsMixedLinks` | `true`, `false` | `false` | SNOMED CT `true`: a `both` attribute's links are not read where no property is named (main keeps one value kind per attribute) |
 | `aliasProperty` | a property code, `null` | `null` | ICD-11 MMS and ICF files `"classificationCode"`: $validate-code of a code written in its canonical form also returns its alias (an identifier with `resolves = 1`) as an output parameter of this name |
 | `aliasExtension` | a URL, `null` | `null` | ICD-11 files: a Coding extension that restates the alias form of its code; $validate-code checks it against the code's alias (an error where the file has no `aliasProperty`, or the code is not in canonical form, has no alias, or the value is not its alias) |
