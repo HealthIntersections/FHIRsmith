@@ -581,7 +581,7 @@ describe('P7. integrity facts written by the builder; verify.js checks a file on
     expect(r.status).toBe(1);
     const meta = copy((p) => { const w = new Database(p); w.exec("UPDATE meta SET value = '\"sideways\"' WHERE key = 'behaviour.expansionOrder'; INSERT OR REPLACE INTO meta VALUES ('behaviour.expansionOrder', '\"sideways\"')"); w.close(); });
     expect(run(meta).stdout).toMatch(/^FAIL meta: .*behaviour.expansionOrder = "sideways"/m);
-    expect(run(path.join(dir, 'no-such.db')).status).toBe(2);
+    expect(run(path.join(dir, 'no-such.db')).status).toBe(1);
   });
 });
 

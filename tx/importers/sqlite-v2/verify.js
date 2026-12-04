@@ -3,7 +3,7 @@
 // node verify.js <file>: check a terminology file on request, read-only (tx/sqlite-v2/README.md
 // "Contracts" and "Integrity facts"): the format, the meta values a reader checks, the id ranges and
 // every contract the builder checks, and the integrity facts in meta `integrity` where the file
-// states them. Prints each check; exits 1 when one fails, 2 when the file cannot be read.
+// states them. Prints each check; exits 1 when one fails, the file cannot be read included.
 // Readers make none of these checks but the cheap id ranges (tx/sqlite-v2/store.js).
 
 const fs = require('fs');
@@ -58,14 +58,14 @@ if (require.main === module) {
   const file = process.argv[2];
   if (!file) {
     console.error('usage: node verify.js <file>');
-    process.exit(2);
+    process.exit(1);
   }
   let results;
   try {
     results = verifyFile(file);
   } catch (e) {
     console.error(e.message);
-    process.exit(2);
+    process.exit(1);
   }
   for (const r of results) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.check}${r.detail ? ': ' + r.detail : ''}`);
   process.exit(results.every((r) => r.ok) ? 0 : 1);

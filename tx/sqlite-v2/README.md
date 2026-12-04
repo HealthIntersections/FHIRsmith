@@ -131,7 +131,7 @@ it again (the index builder removes it when it drops the indexes).
 `node tx/importers/sqlite-v2/verify.js <file>` checks a file on request, read-only: the format, the
 meta values, the contracts above (id ranges included), and, where the file states them, the
 integrity facts (file length = `page_count * page_size`, both digests, the item count). It prints
-each check and exits 1 when one fails (2 when the file cannot be read). Readers do not check digests.
+each check and exits 1 when one fails, the file cannot be read included (non-zero for every failure). Readers do not check digests.
 
 ## Meta
 
@@ -196,6 +196,12 @@ refused (the builders check the same at build).
 | `lookupDesignationCode` | a property code, `null` | `null` | `$lookup` lists each designation that has a literal of this property (a property of items) again, as a `designation` parameter with parts `code` (the literal's value), `value` (the item's text) and `language` (the item's language, else `en`), when designations are listed (by default, or `designation` asked for). A code that is not a literal property of the catalog refuses the file |
 | `filters` | a list, `null` | `null` (every property with `filterable = 1`, with its `filter_ops`, and the server's built-in filters) | NDC files: the only filters the system understands, as FHIR CodeSystem.filter: `{"code", "operator": [...], "values": [...]}`; `values` (optional) lists the only values a filter accepts (each item of an `in` list). Any other filter, operator or value is FILTER_NOT_UNDERSTOOD. `code` names a catalog property, or `inactive` (FHIR's concept status: `= true` the inactive concepts, `= false` the active ones). `code` may also name a filter the file's grammar defines. A reader applies the list to every filter a request names (the JS reader in `engine/compile.js` `checkListedFilter`); it never refuses the file for having one |
 
+Known difference between readers: for a file without `versionAlgorithm` (every SNOMED CT file
+built before the importer wrote `"url"`), the JS reader guesses the algorithm from the version
+string, while the other reader keeps an earlier rule (a SNOMED CT edition-URI match, semver
+otherwise). For a SNOMED CT version URI both match by prefix; files that state the key mean the same
+to both.
+
 Release facts in `meta` that a reader also presents: `titles` (JSON object, language -> the system's
 title in that language; ICD-11 files). With `lookupName` = `"title"`, $lookup reports the title in the
 first requested language that has one (by primary subtag), else `code_system.title`.
@@ -220,8 +226,8 @@ where `filterable = 1`, hidden altogether where not), `named` (`$lookup` returns
 request names it or asks for `*`, not by default), `always` (also on every expansion row), NULL (the default: `$lookup`
 reports it by default and when asked for). RxNorm files set `never` on SUPPRESS and the `@` storage codes and `named` on the relationships (a file built
 before has none there; the JS reader's RxNorm adapter then applies the rule they state); ICD-11 files set
-`named` on `child`, `browserUrl` and `residual`, and `always` on `classificationCode` in MMS and ICF;
-NDC files `named` on `kind`. A filter-only property is `never` with `filterable = 1`: one value, as
+`named` on `child` and `browserUrl`, `never` on `residual` (a filter only), and `always` on
+`classificationCode` in MMS and ICF; NDC files `never` on `kind` (a filter only). A filter-only property is `never` with `filterable = 1`: one value, as
 filterability is the separate `filterable` column.
 
 ## Word index
