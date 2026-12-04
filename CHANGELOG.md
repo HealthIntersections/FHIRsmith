@@ -21,7 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- 
+- The 1.1.0 npm package didn't include `ips/vendor/` (the IPS export libraries the server loads at startup): `.npmignore` had an unanchored `vendor/`
+- `npm install -g fhirsmith` with npm 12 leaves sqlite3, better-sqlite3 and roaring without their native binary (any FHIRsmith version; roaring is a dependency since 1.1.0): npm 12 doesn't run the install scripts of dependencies unless they are allowed, and for a global install it doesn't read the `allowScripts` in our package.json. The install command in the README is now `npm install -g --allow-scripts=bcrypt,better-sqlite3,koffi,roaring,sqlite3 fhirsmith`, and the published install check installs that way
 
 ### Removed
 
