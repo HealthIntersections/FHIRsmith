@@ -3,7 +3,9 @@
 // The terminology file builder (tx/importers/sqlite-v2/builder.js) and index builder (indexes.js)
 // on a small fixture: numbering invariants, items above concepts, the catalog's computed fields,
 // stored sets equal to membership recomputed from the facts, the derived display rank, identifiers
-// accepted as codes, and the format checks a reader makes before it reads a table.
+// accepted as codes, the FHIR reading an importer declares (reading columns, item_use, filter rows,
+// meta keys, concept.active from conceptStatus, the word index from search) and the format checks a
+// reader makes before it reads a table.
 
 const fs = require('fs');
 const os = require('os');
@@ -31,11 +33,13 @@ afterAll(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 function buildFixture(dest, { explicitPairs = null } = {}) {
   const b = new TerminologyBuilder(dest, { overwrite: true, importer: 'test' });
   b.codeSystem({ uri: 'http://example.org/cs', version: '1' });
+  // filters on colour, size and site (note: none, so no property = value sets)
+  b.reading({ filters: [{ each: { codes: ['colour', 'size', 'site'] }, operators: ['=', 'in'] }] });
   const isa = b.property({ code: 'isa', shape: 'link', subsumption: true });
   const colour = b.property({ code: 'colour', shape: 'literal', fhirType: 'string' });
   const size = b.property({ code: 'size', shape: 'literal', fhirType: 'integer' });
   const site = b.property({ code: 'site', shape: 'link' });
-  const note = b.property({ code: 'note', shape: 'literal', fhirType: 'string', filterable: false });
+  const note = b.property({ code: 'note', shape: 'literal', fhirType: 'string' });
   const inactive = new Set(['H', 'X', 'Q']);
   const c = {};
   for (const code of ['X', 'G', 'F', 'Z', 'E', 'D', 'C', 'B', 'root', 'Y', 'H', 'Q', 'R', 'S1']) {
@@ -62,7 +66,7 @@ function buildFixture(dest, { explicitPairs = null } = {}) {
   b.record(s1, c.G, { fields: ['T1'] });
   b.item(c.F, { language: 'en', use: { system: 'u', code: 'syn' }, text: 'eff', preferred: true });
   if (explicitPairs) {
-    const anc = b.property({ code: 'ancestor', shape: 'link', filterable: false });
+    const anc = b.property({ code: 'ancestor', shape: 'link' });
     b.setClosureFrom(isa, anc);
     for (const [d, a] of explicitPairs) b.link(c[d], anc, c[a]);
   }
@@ -127,11 +131,19 @@ describe('sqlite-v2 terminology file builder', () => {
     expect(order).toEqual(['R', 'Y', 'root', 'B', 'D', 'F', 'C', 'E', 'G', 'S1', 'Z', 'H', 'Q', 'X']);
   });
 
-  test('the catalog\'s computed fields: subject kind, by_target for the hierarchy', () => {
-    const row = (code) => db.prepare('SELECT shape, subject_kind, by_target, filterable FROM property WHERE code = ?').get(code);
-    expect(row('isa')).toEqual({ shape: 'link', subject_kind: 'concept', by_target: 1, filterable: 1 });
-    expect(row('colour')).toEqual({ shape: 'literal', subject_kind: 'concept', by_target: 0, filterable: 1 });
-    expect(row('S1')).toEqual({ shape: 'record', subject_kind: 'concept', by_target: 0, filterable: 1 });
+  test('the catalog\'s computed fields: subject kind, by_target for the hierarchy; the reading columns\' defaults', () => {
+    const row = (code) => db.prepare('SELECT shape, subject_kind, by_target, lookup, expansion, internal FROM property WHERE code = ?').get(code);
+    const dflt = { lookup: 'default', expansion: 'asked', internal: 0 };
+    expect(row('isa')).toEqual({ shape: 'link', subject_kind: 'concept', by_target: 1, ...dflt });
+    expect(row('colour')).toEqual({ shape: 'literal', subject_kind: 'concept', by_target: 0, ...dflt });
+    expect(row('S1')).toEqual({ shape: 'record', subject_kind: 'concept', by_target: 0, ...dflt });
+    // the filter rows of the reading: one per property the generator names, in property id order
+    expect(db.prepare('SELECT id, code, operators, reads, value_case FROM filter ORDER BY id').raw().all()).toEqual([
+      [1, 'colour', '["=","in"]', '"colour"', 'any'], [2, 'size', '["=","in"]', '"size"', 'any'], [3, 'site', '["=","in"]', '"site"', 'any']]);
+    // no removed column; requires the revision
+    const cols = db.prepare('PRAGMA table_info(property)').all().map((c) => c.name);
+    for (const c of ['filterable', 'filter_ops', 'report', 'reported_as', 'named_links', 'default_value']) expect(cols).not.toContain(c);
+    expect(db.prepare("SELECT value FROM meta WHERE key = 'requires'").pluck().get()).toBe('["identifier-text","fhir-reading"]');
   });
 
   test('descendant sets equal the closure recomputed with a recursive CTE', () => {
@@ -159,7 +171,7 @@ describe('sqlite-v2 terminology file builder', () => {
     expect(S.get(`${SET_KIND.leaf}|0|number|0`)).toEqual(ids(db, ['F', 'G', 'R', 'S1', 'Y', 'Z']));
   });
 
-  test('prop sets (filterable properties only) and has-property sets equal the active fact rows', () => {
+  test('prop sets (the properties a filter row reads only) and has-property sets equal the active fact rows', () => {
     const site = pid(db, 'site'), colour = pid(db, 'colour'), size = pid(db, 'size'), note = pid(db, 'note');
     const [y] = ids(db, ['Y']);
     expect(S.get(`${SET_KIND.prop}|${site}|number|${y}`)).toEqual(ids(db, ['F', 'G']));
@@ -352,46 +364,216 @@ describe('sqlite-v2 identifiers accepted as codes; definitions; the format check
     expect(() => openStore(older)).toThrow(/format tx-terminology\/0\.3; this server reads tx-terminology\/1: re-import/);
   });
 
-  test('behaviour settings: defaults, the ones a file sets, a malformed value refused at open, an unknown key ignored', () => {
+  test('meta keys: defaults, the ones a file sets, a malformed value or a key of an earlier revision refused at open, an unknown key ignored', () => {
     const S = openStore(file, { unregistered: true });
     try {
-      expect(S.behaviour).toMatchObject({ grammar: null, expansionOrder: 'ids', lookupName: 'name', distinctDesignationTexts: false });
+      expect(S.conceptStatus).toEqual([]);
+      expect(S.order).toEqual({});
+      expect(S.versionRule).toEqual({ match: 'exact' });
+      expect(S.search).toBeNull();
+      expect(S.grammar).toBeNull();
     } finally { S.close(); }
-    const bad = (key, value, msg) => {
-      const f = path.join(dir, 'behaviour.db');
+    const withMeta = (name, rows) => {
+      const f = path.join(dir, name);
       fs.copyFileSync(file, f);
       const w = new Database(f);
-      w.prepare('INSERT INTO meta VALUES (?, ?)').run(key, value);
+      for (const [k, v] of rows) w.prepare('INSERT OR REPLACE INTO meta VALUES (?, ?)').run(k, v);
       w.close();
-      expect(() => openStore(f)).toThrow(msg);
+      return f;
     };
-    bad('behaviour.designationUses', '"sometimes"', /behaviour.designationUses = "sometimes" is not a value this server knows/);
-    bad('behaviour.grammar', 'snomed', /is not JSON/);
-    bad('behaviour.preferredForLanguage', '"yes"', /behaviour.preferredForLanguage = "yes" is not a value/);
-    bad('behaviour.aliases', '{"literals": {"code-type": 11}}', /behaviour.aliases = .* is not a value/);
-    bad('behaviour.filters', '[{"code": "kind", "operator": ["like"]}]', /behaviour.filters = .* is not a value/);
-    bad('behaviour.filters', '[{"code": "kind", "operator": ["="], "values": "product"}]', /behaviour.filters = .* is not a value/);
-    // identifier-aliased codes: this reader does not implement them, and refuses a file that sets them
-    bad('behaviour.aliases', '{"literals": {"code-type": "11-digit", "synonym": "{code}"}}', /behaviour.aliases is set .* which this server does not implement/);
-    const good = path.join(dir, 'behaviour-ok.db');
-    fs.copyFileSync(file, good);
-    const w = new Database(good);
-    w.prepare('INSERT INTO meta VALUES (?, ?)').run('behaviour.colour', '"red"');
-    w.prepare('INSERT INTO meta VALUES (?, ?)').run('behaviour.preferredForLanguage', 'true');
-    w.prepare('INSERT INTO meta VALUES (?, ?)').run('behaviour.filters',
-      '[{"code": "inactive", "operator": ["="], "values": ["true", "false"]}, {"code": "category", "operator": ["=", "in"]}]');
-    w.close();
-    const G = openStore(good, { unregistered: true });
+    const bad = (key, value, msg) => expect(() => openStore(withMeta('bad-meta.db', [[key, value]]))).toThrow(msg);
+    bad('order', '{"expansion": ["sideways"]}', /meta order = .* is not a value this server knows/);
+    bad('version', '{"match": "fuzzy"}', /meta version = .* is not a value/);
+    bad('grammar', 'snomed', /is not JSON/);
+    bad('compatibility', '{"colour": true}', /meta compatibility = .* is not a value/);
+    bad('behaviour.grammar', '"snomed"', /behaviour.grammar is a key of an earlier revision/);
+    bad('ix.ix_word.names', '{}', /ix.ix_word.names is a key of an earlier revision/);
+    bad('requires', '["identifier-text"]', /written before the fhir-reading revision/);
+    const G = openStore(withMeta('meta-ok.db', [['colour', '"red"'], ['version', '{"match": "prefix"}']]), { unregistered: true });
     try {
-      expect(G.behaviour.preferredForLanguage).toBe(true);
-      expect(G.behaviour.colour).toBeUndefined();
-      expect(G.behaviour.aliases).toBeNull();
-      expect(G.behaviour.filters.map((f) => f.code)).toEqual(['inactive', 'category']);
+      expect(G.versionRule).toEqual({ match: 'prefix' });
+      expect(G.meta.get('colour')).toBe('"red"');
     } finally { G.close(); }
-    const b = new TerminologyBuilder(path.join(dir, 'never.db'), { overwrite: true, importer: 'test' });
+    // the builder refuses a key it does not know and a malformed value of one it knows
+    const never = (fn, msg) => {
+      const b = new TerminologyBuilder(path.join(dir, 'never.db'), { overwrite: true, importer: 'test' });
+      b.codeSystem({ uri: 'http://example.org/x', version: '1' });
+      b.concept('a');
+      fn(b);
+      expect(() => b.finish()).toThrow(msg);
+    };
+    never((b) => b.reading({ meta: { version: { match: 'nickname' } } }), /meta version = .* is not a value/);
+    never((b) => b.reading({ meta: { colour: 'red' } }), /meta colour is not a key this builder knows/);
+  });
+});
+
+describe('sqlite-v2 the FHIR reading an importer declares', () => {
+  // A: status retired (inactive), B: status old (inactive and deprecated; the inactive reading
+  // ignored by compatibility), C: status hidden (unlisted), D: no status, stated inactive by the
+  // importer, E: stated inactive, status active
+  let file, db;
+  const reading = {
+    meta: {
+      conceptStatus: [{ property: 'status', values: { retired: ['inactive'], old: ['inactive', 'deprecated'], hidden: ['unlisted'] } }],
+      order: { expansion: ['id'], searchTies: ['code'] },
+      search: { names: { items: { designations: true } }, shortlist: 10 },
+      version: { match: 'prefix' },
+      implicitMaps: { base: 'http://example.org/cm/', maps: [['http://example.org/m', 'm']] },
+      compatibility: { statusReadingsIgnored: [{ property: 'status', values: { old: ['inactive'] } }], displayDesignation: 'once' },
+    },
+    rows: [
+      { codeContains: '@', internal: true },
+      { code: 'parent', fhirCode: 'broader', lookupRank: 1 },
+      { valueSystem: 'http://example.org/other', fhirCode: 'other' },
+      { code: 'status', lookup: 'never', expansion: 'never' },
+      { shape: 'link', lookup: 'named', alsoAskedAs: ['linked'] },
+      { shape: 'mapping', lookupRank: 9 },
+    ],
+    newProperties: [
+      { code: 'RELATED', shape: 'item-use', fhirType: 'string' },
+      { code: 'UNUSED', shape: 'item-use', fhirType: 'string' },
+      { code: 'm', shape: 'mapping', fhirType: 'Coding' },
+    ],
+    uses: [
+      { code: 'syn', role: 'display', languageDisplayRank: 1 },
+      { code: 'rel', asProperty: 'RELATED' },
+      { code: 'absent', asProperty: 'UNUSED' },
+    ],
+    mappingsByImplicitMaps: true,
+    filters: [
+      { each: { shapes: ['link', 'union'] }, operators: ['=', 'in'], valuePrefix: 'X:', linksAsDisplay: true },
+      { code: 'kind', operators: ['='], reads: 'kind', valueCase: 'exact', whereLiteral: { status: 'active' } },
+      { codePattern: '^p:(.+)$', operators: ['exists'], reads: '{1}' },
+      { code: 'concept', operators: ['is-a', '='], reads: 'concept' },
+    ],
+  };
+  beforeAll(() => {
+    file = path.join(dir, 'reading.db');
+    const b = new TerminologyBuilder(file, { overwrite: true, importer: 'test' });
+    b.codeSystem({ uri: 'http://example.org/reading', version: '1' });
+    b.reading(reading);
+    const parent = b.property({ code: 'parent', shape: 'link', subsumption: true, uri: 'http://example.org/parent' });
+    const status = b.property({ code: 'status', shape: 'literal', fhirType: 'code', role: 'status' });
+    const kind = b.property({ code: 'kind', shape: 'literal', fhirType: 'code' });
+    const rel = b.property({ code: 'rel', shape: 'link' });
+    const relAt = b.property({ code: 'rel@x', shape: 'link', uri: 'http://example.org/rel' });
+    const grp = b.property({ code: 'grp', shape: 'link' });
+    b.propertyMember(grp, relAt);
+    const alt = b.property({ code: 'alt', shape: 'identifier', valueSystem: 'http://example.org/other' });
+    const c = {};
+    for (const [code, active] of [['A', true], ['B', true], ['C', true], ['D', false], ['E', false], ['R', true]]) c[code] = b.concept(code, { active, display: `display ${code}` });
+    for (const code of ['A', 'B', 'C', 'D', 'E']) b.link(c[code], parent, c.R);
+    b.literal(c.A, status, 'retired');
+    b.literal(c.B, status, 'old');
+    b.literal(c.C, status, 'hidden');
+    b.literal(c.E, status, 'active');
+    b.literal(c.R, status, 'active');
+    b.literal(c.A, kind, 'k1');
+    b.link(c.A, rel, c.R);
+    b.link(c.B, relAt, c.R);
+    b.identifier(alt, 'Z1', c.A);
+    b.item(c.A, { language: 'en', use: { system: 's', code: 'syn' }, text: 'alpha name' });
+    b.item(c.C, { language: 'en', use: { system: 's', code: 'syn' }, text: 'hidden name' });
+    b.item(c.A, { language: 'en', use: { system: 's', code: 'rel' }, text: 'related words' });
+    b.mapping(c.A, { system: 'http://example.org/m', code: 'M1', relationship: 'equivalent' });
+    b.mapping(c.A, { system: 'http://example.org/unmapped', code: 'U1', relationship: 'equivalent' });
+    b.finish();
+    db = new Database(file, { readonly: true });
+  });
+  afterAll(() => db.close());
+
+  test('concept.active from conceptStatus: inactive exactly where a reading is inactive (less the ignored readings), active first', () => {
+    const rows = Object.fromEntries(db.prepare('SELECT code, active FROM concept').raw().all());
+    expect(rows).toEqual({ A: 0, B: 1, C: 1, D: 1, E: 1, R: 1 });
+    expect(db.prepare('SELECT active_count FROM code_system').pluck().get()).toBe(5);
+    expect(db.prepare("SELECT id FROM concept WHERE code = 'A'").pluck().get()).toBe(6);
+  });
+
+  test('the reading columns: the first rule that selects a row; internal rows never reported and without a uri', () => {
+    const cols = 'code, shape, fhir_code, also_asked_as, lookup, expansion, lookup_rank, internal, uri, subject_kind';
+    const row = (code) => db.prepare(`SELECT ${cols} FROM property WHERE code = ?`).get(code);
+    expect(row('parent')).toMatchObject({ fhir_code: 'broader', lookup: 'default', lookup_rank: 1, also_asked_as: null });
+    expect(row('rel')).toMatchObject({ shape: 'link', lookup: 'named', also_asked_as: '["linked"]' });
+    expect(row('rel@x')).toMatchObject({ internal: 1, lookup: 'never', expansion: 'never', uri: null });
+    expect(row('grp')).toMatchObject({ shape: 'union', lookup: 'default' });
+    expect(row('alt')).toMatchObject({ fhir_code: 'other' });
+    expect(row('status')).toMatchObject({ lookup: 'never', expansion: 'never' });
+    // the rows the reading adds, after the importer's; an item-use row only where a use names it
+    expect(db.prepare('SELECT code, shape, fhir_type, lookup_rank, subject_kind FROM property WHERE id > 7 ORDER BY id').raw().all())
+      .toEqual([['RELATED', 'item-use', 'string', null, 'concept'], ['m', 'mapping', 'Coding', 9, 'concept']]);
+  });
+
+  test('item_use, mapping.property_id by the implicit maps', () => {
+    expect(db.prepare('SELECT code, role, as_property, language_display_rank FROM item_use ORDER BY use_id').raw().all())
+      .toEqual([['syn', 'display', null, 1], ['rel', null, 'RELATED', null]]);
+    const m = db.prepare("SELECT id FROM property WHERE code = 'm'").pluck().get();
+    expect(db.prepare('SELECT code, property_id FROM mapping ORDER BY code').raw().all()).toEqual([['M1', m], ['U1', null]]);
+  });
+
+  test('the filter rows, in order: the generator (not internal rows), then the explicit ones', () => {
+    expect(db.prepare('SELECT code, code_pattern, operators, reads, value_prefix, value_case, value_as_display, where_literal FROM filter ORDER BY id').raw().all()).toEqual([
+      ['parent', null, '["=","in"]', '"parent"', 'X:', 'any', 1, null],
+      ['rel', null, '["=","in"]', '"rel"', 'X:', 'any', 1, null],
+      ['grp', null, '["=","in"]', '"grp"', 'X:', 'any', 0, null],
+      ['kind', null, '["="]', '"kind"', null, 'exact', 0, '{"status":"active"}'],
+      [null, '^p:(.+)$', '["exists"]', '"{1}"', null, 'any', 0, null],
+      ['concept', null, '["is-a","="]', '"concept"', null, 'any', 0, null]]);
+  });
+
+  test('ix_set kind 5 sets: the properties a filter row reads (union members, {1} captures), where_literal, conceptStatus', () => {
+    const { setPropertyIds } = require('../../tx/importers/sqlite-v2/indexes');
+    const code = (id) => db.prepare('SELECT code FROM property WHERE id = ?').pluck().get(id);
+    expect([...setPropertyIds(db)].map(code).sort()).toEqual(['alt', 'grp', 'kind', 'parent', 'rel', 'rel@x', 'status']);
+    const withSets = db.prepare('SELECT DISTINCT p.code FROM ix_set x JOIN property p ON p.id = x.property_id WHERE x.kind = 5 ORDER BY 1').pluck().all();
+    // (parent: the hierarchy; alt: an identifier, never a property = value set)
+    expect(withSets).toEqual(['kind', 'parent', 'rel', 'rel@x', 'status']);
+  });
+
+  test('the word index from search.names, without the unlisted concepts; the counts row with search.shortlist', () => {
+    const words = db.prepare("SELECT word FROM ix_word WHERE word <> '' ORDER BY 1").pluck().all();
+    expect(words).toContain('alpha');
+    expect(words).not.toContain('hidden');
+    expect(words).toContain('related'); // (excludeUses not stated: every designation and item)
+    expect(db.prepare("SELECT length(ids) FROM ix_word WHERE word = ''").pluck().get()).toBe(2 * 7);
+    expect(db.prepare("SELECT count(*) FROM meta WHERE key LIKE 'ix.ix_word.%'").pluck().get()).toBe(2);
+  });
+
+  test('the reader opens it; verify finds every contract kept', () => {
+    const S = openStore(file, { unregistered: true });
+    try {
+      expect(S.filters.map((f) => f.code ?? String(f.pattern))).toHaveLength(6);
+      expect(S.catalog.get('RELATED').use.code).toBe('rel');
+    } finally { S.close(); }
+    const { verifyFile } = require('../../tx/importers/sqlite-v2/verify');
+    expect(verifyFile(file).filter((r) => !r.ok)).toEqual([]);
+  });
+
+  test('without search: no word index and no ix.ix_word keys; without a reading: no filter rows', () => {
+    const f = path.join(dir, 'nosearch.db');
+    const b = new TerminologyBuilder(f, { overwrite: true, importer: 'test' });
     b.codeSystem({ uri: 'http://example.org/x', version: '1' });
-    b.concept('a');
-    b.setBehaviour('lookupName', 'nickname');
-    expect(() => b.finish()).toThrow(/behaviour.lookupName = "nickname" is not a value/);
+    const a = b.concept('a', { display: 'some words' });
+    b.item(a, { language: 'en', text: 'more words' });
+    b.finish();
+    const d = new Database(f, { readonly: true });
+    try {
+      expect(d.prepare('SELECT count(*) FROM ix_word').pluck().get()).toBe(0);
+      expect(d.prepare("SELECT count(*) FROM meta WHERE key LIKE 'ix.ix_word.%'").pluck().get()).toBe(0);
+      expect(d.prepare('SELECT count(*) FROM filter').pluck().get()).toBe(0);
+    } finally { d.close(); }
+  });
+
+  test('refused: a property spec of an earlier revision, an unknown reading member, a filter that reads an internal row', () => {
+    const b = new TerminologyBuilder(path.join(dir, 'never2.db'), { overwrite: true, importer: 'test' });
+    b.codeSystem({ uri: 'http://example.org/x', version: '1' });
+    expect(() => b.property({ code: 'p', shape: 'literal', fhirType: 'string', filterable: false })).toThrow(/filterable belong to an earlier revision/);
+    expect(() => b.property({ code: 'q', shape: 'link', report: 'never' })).toThrow(/report belong to an earlier revision/);
+    expect(() => b.reading({ behaviour: {} })).toThrow(/unknown member behaviour/);
+    const c = new TerminologyBuilder(path.join(dir, 'never3.db'), { overwrite: true, importer: 'test' });
+    c.codeSystem({ uri: 'http://example.org/x', version: '1' });
+    c.reading({ rows: [{ code: 'secret', internal: true }], filters: [{ code: 'secret', operators: ['='], reads: 'secret' }] });
+    c.property({ code: 'secret', shape: 'literal', fhirType: 'string' });
+    c.concept('a');
+    expect(() => c.finish()).toThrow(/reads the internal property secret/);
   });
 });

@@ -2,8 +2,10 @@
 
 // sqlite-v2 RxNorm concept status, as cs-rxnorm.js: a concept whose display atom is
 // SUPPRESS = O is inactive with status 'obsolete' (still selected by filters and whole-system
-// includes, not deprecated); one found only in RXNATOMARCHIVE is inactive, 'archived' and
-// deprecated, and never selected.
+// includes, not deprecated); one found only in RXNATOMARCHIVE is inactive, 'archived' (its
+// deprecated reading has no effect on an inactive concept), and never selected. The importer
+// writes the status literal on every concept (active, obsolete, archived); meta conceptStatus
+// gives the meanings, and concept.active follows it.
 
 const fs = require('fs');
 const os = require('os');
@@ -12,7 +14,7 @@ const { importRxNormV2 } = require('../../tx/importers/import-rxnorm-v2.module')
 const { openStore } = require('../../tx/sqlite-v2/store');
 const { Engine } = require('../../tx/sqlite-v2/engine/engine');
 const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
-const { dialectFor } = require('../../tx/sqlite-v2/dialects');
+const Database = require('better-sqlite3');
 
 const RX = 'http://www.nlm.nih.gov/research/umls/rxnorm';
 let dir, db;
@@ -44,11 +46,27 @@ beforeAll(async () => {
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('sqlite-v2 RxNorm obsolete and archived concepts', () => {
+  test('the file: a status literal on every concept, concept.active from conceptStatus, archive atoms stored active', () => {
+    const d = new Database(db, { readonly: true });
+    try {
+      expect(d.prepare(`SELECT c.code, c.active, l.value FROM concept c JOIN literal l ON l.subject_id = c.id
+        JOIN property p ON p.id = l.property_id WHERE p.code = 'status' ORDER BY c.code`).raw().all())
+        .toEqual([['100', 1, 'active'], ['200', 0, 'obsolete'], ['300', 1, 'active'], ['400', 0, 'archived']]);
+      expect(JSON.parse(d.prepare("SELECT value FROM meta WHERE key = 'conceptStatus'").pluck().get()))
+        .toEqual([{ property: 'status', values: { obsolete: ['inactive'], archived: ['inactive', 'deprecated', 'unlisted'] } }]);
+      expect(d.prepare("SELECT text, active FROM item WHERE concept_id = (SELECT id FROM concept WHERE code = '400')").raw().all()).toEqual([['archived drug', 1]]);
+      expect(d.prepare("SELECT role, lookup, expansion FROM property WHERE code = 'status'").raw().get()).toEqual(['status', 'never', 'never']);
+      // the word index leaves out the unlisted (archived) concepts
+      expect(d.prepare("SELECT count(*) FROM ix_word WHERE word = 'archived'").pluck().get()).toBe(0);
+      expect(d.prepare("SELECT count(*) FROM ix_word WHERE word = 'obsolete'").pluck().get()).toBe(1);
+    } finally { d.close(); }
+  });
+
   test('selection: filters and the whole system take obsolete concepts, never archived ones', () => {
     const S = openStore(db);
     try {
       const run = (includes, activeOnly = false) => {
-        const c = new Compiler({ store: S, dialect: dialectFor(S.system) });
+        const c = new Compiler({ store: S });
         const r = new Engine(S).run(c.selection(includes, [], activeOnly), { offset: 0, count: -1 });
         const rows = S.conceptRows(r.page(0, -1));
         return [...rows.values()].map((x) => x.code).sort();
@@ -78,7 +96,9 @@ describe('sqlite-v2 RxNorm obsolete and archived concepts', () => {
       expect(await facts('100')).toEqual([false, null, false]);
       expect(await facts('200')).toEqual([true, 'obsolete', false]);
       expect(await facts('300')).toEqual([false, null, false]);
-      expect(await facts('400')).toEqual([true, 'archived', true]);
+      // (archived means deprecated too, but a concept is deprecated only while active: README.md
+      // "Concept status"; the inactive status text is what is reported)
+      expect(await facts('400')).toEqual([true, 'archived', false]);
       const all = await p.iteratorAll();
       expect(all.total).toBe(3);
     } finally {

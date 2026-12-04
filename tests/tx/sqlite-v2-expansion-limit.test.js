@@ -1,6 +1,6 @@
 'use strict';
 
-// behaviour.expansionLimit through the real $expand: a file that caps how many of its codes an
+// meta expansionLimits.maxCodes through the real $expand: a file that caps how many of its codes an
 // expansion lists is expanded as expand.js expands any provider whose expandLimitation() is set
 // (#overSystemCap / #noteCapCut, as tests/tx/expand-deep-paging.test.js checks for another
 // provider): the codes up to the cap, the total all of them, and the expansion-issue
@@ -25,7 +25,7 @@ beforeAll(async () => {
   const b = new TerminologyBuilder(file, { overwrite: true, importer: 'test' });
   b.codeSystem({ uri: URI, version: '1', name: 'Capped' });
   for (const c of CODES) b.concept(c, { display: `display ${c}` });
-  b.setBehaviour('expansionLimit', CAP);
+  b.reading({ meta: { expansionLimits: { maxCodes: CAP } } });
   b.finish();
   app = await getTestApp();
   tx = getTxModule();

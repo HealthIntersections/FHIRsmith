@@ -4,12 +4,16 @@
 // display rules follow cs-rxnorm.js; where each fact goes:
 //   concepts      every RXCUI with an SAB=RXNORM atom in RXNCONSO, inactive when its display atom is
 //                 SUPPRESS = O; RXCUIs only in RXNATOMARCHIVE (SAB=RXNORM) inactive, no SUPPRESS.
+//                 (concept.active is derived from the status literal: meta conceptStatus)
 //                 concept.display (derived): the first non-SY atom by PSN, ET, TMSY rank, else the code.
 //   items         every SAB=RXNORM atom of RXNCONSO (all of them, duplicates of a text included):
 //                 external_id = RXAUI, use = its TTY (item_use system = RxNorm), en-US, active.
-//                 Archived concepts: their RXNATOMARCHIVE atoms, active = 0.
+//                 Archived concepts: their RXNATOMARCHIVE atoms, also active (an atom's own
+//                 status is not reported; the concept's is).
 //   literals      on the concept, as served: TTY (each TTY of its RXNORM atoms), SAB (each source
-//                 with an atom for it), SUPPRESS (each flag of its RXNORM atoms), STY (RXNSTY TUI).
+//                 with an atom for it), SUPPRESS (each flag of its RXNORM atoms), STY (RXNSTY TUI),
+//                 status (every concept: active, obsolete = inactive in RXNCONSO, archived = only in
+//                 RXNATOMARCHIVE).
 //   links         RXNREL SAB=RXNORM rows between concepts: one link under the RELA property,
 //                 subject = RXCUI2, target = RXCUI1 (a row with no RELA: under `@REL`, a member of the REL).
 //   catalog       TTY, SAB, SUPPRESS, STY literal properties; one link property per RELA
@@ -24,8 +28,9 @@
 //                 filter: one identifier statement value RXAUI1 -> the concept owning RXAUI2 (its
 //                 RXCUI in RXNCONSO, any source; rows whose concept is not served are left out),
 //                 under one catalog row per (REL, RELA) pair `AUI:<REL>:<RELA>` (shape identifier,
-//                 filterable 0); `AUI:<REL>` and `AUI:<RELA>` are unions of the pairs. No item is
-//                 needed for another source's atom: the value is the RXAUI.
+//                 internal); `AUI:<REL>` and `AUI:<RELA>` are unions of the pairs (internal: no
+//                 filter row reads them in this revision). No item is needed for another source's
+//                 atom: the value is the RXAUI.
 //   not imported  other sources' atoms, RXNSAT, archive atoms of live concepts (as the built-in
 //                 provider).
 //   order         concepts by (primary TTY rank, ingredient group): the numbering's sort key.
@@ -49,6 +54,45 @@ async function* rrf(file) {
   for await (const l of lines(file)) if (l) yield l.split('|');
 }
 
+/** cs-rxnorm.js takes = and in only, on TTY, STY, SAB and the relationships */
+const EQ_IN = ['=', 'in'];
+
+/**
+ * RxNorm's FHIR reading (tx/sqlite-v2/README.md; as cs-rxnorm.js presents RxNorm): status obsolete
+ * inactive, archived inactive, deprecated and unlisted (answers never select an RXNATOMARCHIVE-only
+ * concept); by RXCUI as text (the stored order); text search over the atoms of the concepts with a
+ * non-SY atom, ties by code; versions MMDDYYYY described by the release date; each atom text once,
+ * no designation uses; $lookup TTY, STY, SAB, the relationships only when asked for; filters on
+ * TTY, STY, SAB (named in any case) and the relationships (values CUI:<rxcui>).
+ */
+const RXNORM_READING = {
+  meta: {
+    conceptStatus: [{ property: 'status', values: { obsolete: ['inactive'], archived: ['inactive', 'deprecated', 'unlisted'] } }],
+    order: { expansion: ['stored'], searchTies: ['code'], links: ['property', 'code'] },
+    search: { names: { items: { designations: true, language: 'en' } }, candidates: { hasLiteral: { property: 'TTY', except: ['SY'] } } },
+    version: { match: 'prefix', describe: 'release-date' },
+    compatibility: { displayDesignation: 'once', designationUse: 'none', expansionDeclaresProperties: false },
+  },
+  rows: [
+    // the qualified (`@`) storage rows: union members only
+    { codeContains: '@', internal: true },
+    // the atom-level rows (--atom-relationships): storage only in this revision (no filter reads them)
+    { codeContains: 'AUI:', internal: true },
+    { code: 'TTY', lookupRank: 0 }, { code: 'STY', lookupRank: 1 }, { code: 'SAB', lookupRank: 2 },
+    { shape: 'union', lookup: 'never', expansion: 'never' },
+    { code: 'SUPPRESS', lookup: 'never', expansion: 'never' },
+    { code: 'status', lookup: 'never', expansion: 'never' },
+    // the relationships: only when asked for by name or *
+    { shape: 'link', lookup: 'named' },
+  ],
+  filters: [
+    { each: { codes: ['TTY', 'STY', 'SAB'] }, operators: EQ_IN, codeAnyCase: true },
+    { each: { shapes: ['link', 'union'] }, operators: EQ_IN, valuePrefix: 'CUI:' },
+    { code: 'concept', operators: EQ_IN, reads: 'concept' },
+    { code: 'code', operators: EQ_IN, reads: 'concept' },
+  ],
+};
+
 /** @param {object} cfg { source (rrf dir), dest, version (MMDDYYYY), overwrite, log, atomRelationships } */
 /** the catalog id of an RxNorm version, as cs-rxnorm.js forms it */
 const rxnormCatalogId = (version) => `RxNorm-${version}`;
@@ -66,46 +110,11 @@ async function importRxNormV2(cfg) {
     caseSensitive: true, defaultLanguage: 'en-US',
     // the catalog id, as cs-rxnorm.js forms it (CodeSystem/x-RxNorm-<version>)
     resource: { resourceType: 'CodeSystem', id: 'x-' + rxnormCatalogId(v) } });
-  // as cs-rxnorm.js presents it: by RXCUI as text (the stored order), each atom text once, no
-  // designation uses, versions by date
-  b.setBehaviour('expansionOrder', 'stored');
-  b.setBehaviour('distinctDesignationTexts', true);
-  b.setBehaviour('designationUses', 'drop');
-  b.setBehaviour('versionAlgorithm', 'date');
-  // answers select the concepts in RXNCONSO (a SUPPRESS literal), never the RXNATOMARCHIVE-only ones
-  b.setBehaviour('domain', 'SUPPRESS');
-  // designations: the display first, the atom equal to it not repeated; archived atoms listed like
-  // active ones; versions are dates MMDDYYYY; the display's language en-US
-  b.setBehaviour('displayDesignation', 'first');
-  b.setBehaviour('inactiveDesignations', 'plain');
-  b.setBehaviour('versionFormat', 'MMDDYYYY');
-  b.setBehaviour('displayLanguage', 'en-US');
-  b.setBehaviour('declaresProperties', false);
-  // text search: the best atom name or code among the concepts with a non-SY atom; ties by code (text)
-  b.setBehaviour('textSearch', 'rxnorm');
-  b.setMeta('searchTieBreak', 'code');
-  b.setBehaviour('lookupOrder', { ranks: { TTY: 0, STY: 1, SAB: 2 }, other: 3, byCode: true });
-  // text search reads the atoms of the concepts in RXNCONSO (those with a SUPPRESS literal), as English
-  b.setMeta('ix.ix_word.names', { items: { designations: true, conceptsWith: 'SUPPRESS', language: 'en' } });
-  // cs-rxnorm.js takes = and in only, on TTY, STY, SAB and the relationships
-  const EQ_IN = ['=', 'in'];
+  b.reading(RXNORM_READING);
 
-  // (named in any case and matched in any case, as cs-rxnorm.js)
-  const lit = (code, display, extra = {}) => b.property({ code, uri: `${RXNORM}/${code}`, shape: 'literal', fhirType: 'code', display, filterOps: EQ_IN,
-    nameAnyCase: true, valueAnyCase: true, ...extra });
-  // SUPPRESS is no filter name (cs-rxnorm.js filters TTY, STY, SAB): its has-property set is the
-  // RXNCONSO concepts (the live domain), and it has no property = value sets; $lookup never reports
-  // it (report 'never': cs-rxnorm.js has no such property)
-  const TTY = lit('TTY', 'Term Type'), SAB = lit('SAB', 'Source'), SUPPRESS = lit('SUPPRESS', 'Suppress flag', { filterable: false, filterOps: null, report: 'never' }),
-    STY = lit('STY', 'Semantic Type (TUI)');
-  // the status of an inactive concept (role 'status', never reported): obsolete (still in RXNCONSO,
-  // a SUPPRESS literal) or archived (RXNATOMARCHIVE only); archived ones are deprecated
-  const STATUS = b.property({ code: 'status', uri: `${RXNORM}/status`, shape: 'literal', fhirType: 'code', display: 'Status',
-    role: 'status', report: 'never', filterable: false });
-  b.setBehaviour('deprecatedStatus', ['archived']);
-  b.deriveFacts((db) => db.prepare(`INSERT INTO literal SELECT c.id, ?, 0,
-    CASE WHEN EXISTS (SELECT 1 FROM literal l WHERE l.subject_id = c.id AND l.property_id = ?) THEN 'obsolete' ELSE 'archived' END, 1
-    FROM concept c WHERE c.active = 0`).run(STATUS, SUPPRESS).changes);
+  const lit = (code, display) => b.property({ code, uri: `${RXNORM}/${code}`, shape: 'literal', fhirType: 'code', display });
+  // SUPPRESS: source material, never reported and no filter (cs-rxnorm.js filters TTY, STY, SAB)
+  const TTY = lit('TTY', 'Term Type'), SAB = lit('SAB', 'Source'), SUPPRESS = lit('SUPPRESS', 'Suppress flag'), STY = lit('STY', 'Semantic Type (TUI)');
   const useOf = new Map();
   const use = (tty) => { let u = useOf.get(tty); if (u === undefined) useOf.set(tty, u = b.use({ system: RXNORM, code: tty || 'unknown', display: tty || null })); return u; };
   const rank = new Map();
@@ -154,9 +163,10 @@ async function importRxNormV2(cfg) {
 
   // RXNATOMARCHIVE: RXAUI|AUI|STR|ARCHIVE_TIMESTAMP|CREATED_TIMESTAMP|UPDATED_TIMESTAMP|CODE|IS_BRAND|LAT|
   //                 LAST_RELEASED|SAUI|VSAB|RXCUI|SAB|TTY|MERGED_TO_RXCUI
+  // (the concepts after the first `live` are the archived ones)
+  const live = b.codes.length;
   if (fs.existsSync(f('RXNATOMARCHIVE.RRF'))) {
     await b.stage('parse RXNATOMARCHIVE', async () => {
-      const live = b.codes.length;
       const archShown = new Map();
       let n = 0;
       for await (const c of rrf(f('RXNATOMARCHIVE.RRF'))) {
@@ -169,7 +179,8 @@ async function importRxNormV2(cfg) {
           const dr = DISPLAY_RANK[tty] || 0, cur = archShown.get(i);
           if (cur === undefined || dr < cur) { archShown.set(i, dr); b.setDisplay(i, str); }
         }
-        b.item(i, { externalId: c[0], language: 'en-US', use: use(tty), text: str, active: false });
+        // (stored active: the concept is archived, its atoms are listed like any other)
+        b.item(i, { externalId: c[0], language: 'en-US', use: use(tty), text: str, active: true });
         n++;
       }
       for (let i = live; i < b.codes.length; i++) if (b.display[i] === null) b.setDisplay(i, b.codes[i]);
@@ -189,10 +200,8 @@ async function importRxNormV2(cfg) {
   });
 
   // RXNREL: RXCUI1|RXAUI1|STYPE1|REL|RXCUI2|RXAUI2|STYPE2|RELA|RUI|SRUI|SAB|SL|DIR|RG|SUPPRESS|CVF
-  // $lookup reports a relationship only when the request asks for properties (report 'named', as
-  // cs-rxnorm.js: by name or *, never by default)
-  const relProp = (rel) => b.property({ code: rel, uri: `${RXNORM}/${rel}`, shape: 'link', display: rel, wildcard: false, filterOps: EQ_IN, report: 'named' });
-  const relaProp = (rela) => b.property({ code: rela, uri: `${RXNORM}/${rela}`, shape: 'link', display: rela, wildcard: true, filterOps: EQ_IN, report: 'named' });
+  const relProp = (rel) => b.property({ code: rel, uri: `${RXNORM}/${rel}`, shape: 'link', display: rel, wildcard: false });
+  const relaProp = (rela) => b.property({ code: rela, uri: `${RXNORM}/${rela}`, shape: 'link', display: rela, wildcard: true });
   // a REL's rows with no RELA (atom-level SY rows): their own property `@REL`, one of the REL's
   // members, so that a REL is a union whether or not its other rows carry RELAs
   const noRelaOf = new Map();
@@ -200,7 +209,7 @@ async function importRxNormV2(cfg) {
     let p = noRelaOf.get(rel);
     if (p === undefined) {
       // (storage for the REL's union: never reported under its own code)
-      p = b.property({ code: `@${rel}`, uri: `${RXNORM}/${rel}`, shape: 'link', display: `${rel} (no RELA)`, wildcard: false, filterable: false, report: 'never' });
+      p = b.property({ code: `@${rel}`, uri: `${RXNORM}/${rel}`, shape: 'link', display: `${rel} (no RELA)`, wildcard: false });
       b.propertyMember(relProp(rel), p);
       noRelaOf.set(rel, p);
     }
@@ -212,7 +221,7 @@ async function importRxNormV2(cfg) {
   const atomUnionOf = (name) => {
     let u = atomUnion.get(name);
     if (u === undefined) {
-      u = b.property({ code: `AUI:${name}`, uri: `${RXNORM}/${name}`, shape: 'union', display: `${name}, atom-level rows`, filterable: false });
+      u = b.property({ code: `AUI:${name}`, uri: `${RXNORM}/${name}`, shape: 'union', display: `${name}, atom-level rows` });
       atomUnion.set(name, u);
     }
     return u;
@@ -224,7 +233,7 @@ async function importRxNormV2(cfg) {
     if (p === undefined) {
       // read by value only (a filter's RXAUI): no by-subject index
       p = b.property({ code, uri: `${RXNORM}/${rela || rel}`, shape: 'identifier', bySubject: false,
-        display: `${rel} ${rela}, atom-level rows (RXAUI1 -> the concept of RXAUI2)`, filterable: false });
+        display: `${rel} ${rela}, atom-level rows (RXAUI1 -> the concept of RXAUI2)` });
       if (rel) b.propertyMember(atomUnionOf(rel), p);
       if (rela) b.propertyMember(atomUnionOf(rela), p);
       atomPair.set(code, p);
@@ -277,7 +286,7 @@ async function importRxNormV2(cfg) {
       let q = qualified.get(code);
       if (q === undefined) {
         // (a member of one REL's union only: no filter names it, cs-rxnorm.js knows no such name)
-        q = b.property({ code, uri: `${RXNORM}/${rela}`, shape: 'link', display: `${rela} (REL ${rel})`, wildcard: false, filterable: false, report: 'never' });
+        q = b.property({ code, uri: `${RXNORM}/${rela}`, shape: 'link', display: `${rela} (REL ${rel})`, wildcard: false });
         qualified.set(code, q);
       }
       b.link(relRows[k], q, relRows[k + 1]);
@@ -293,6 +302,11 @@ async function importRxNormV2(cfg) {
     for (const rel of names.rel) relProp(rel);
     return n;
   });
+
+  // the status of every concept (role 'status', never reported; meta conceptStatus reads it):
+  // active, obsolete (inactive, still in RXNCONSO) or archived (RXNATOMARCHIVE only)
+  const STATUS = b.property({ code: 'status', uri: `${RXNORM}/status`, shape: 'literal', fhirType: 'code', display: 'Status', role: 'status' });
+  for (let i = 0; i < b.codes.length; i++) b.literal(i, STATUS, i >= live ? 'archived' : b.active[i] ? 'active' : 'obsolete');
 
   await b.stage('ordering keys', async () => {
     const n = b.codes.length;
@@ -346,7 +360,7 @@ class RxNormV2Module extends BaseTerminologyModule {
       .description('Import an unzipped RxNorm full release (rrf folder) into a terminology file')
       .requiredOption('-s, --source <dir>', 'the rrf/ folder of the release')
       .requiredOption('-d, --dest <file>', 'destination .db')
-      .option('--atom-relationships', 'also store RXNREL\'s atom-level rows, for REL / RELA = AUI:<rxaui> filters (otherwise refused)'), version)
+      .option('--atom-relationships', 'also store RXNREL\'s atom-level rows (storage only: no filter reads them in this format revision)'), version)
       .action(importAction(this, async (o) => {
         const c = await resolveCommonOptions(o, version);
         const s = await importRxNormV2({ source: o.source, dest: o.dest, version: c.version,

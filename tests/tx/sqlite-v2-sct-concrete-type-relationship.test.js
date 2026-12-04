@@ -4,8 +4,8 @@
 // target (the UK Edition has two: retired pre-concrete-domain drug rows of 149501000000101 typed
 // 1142139005 and 1142140007). Both importers keep the row, as a link of that attribute, whose
 // catalog row then has shape 'both' (links and literals). Main's provider never reads inactive
-// relationships, nor links of a concrete attribute: the reader leaves them out where no property
-// is named (READER_RULES unnamedLinksSkipBoth), so $lookup is main's.
+// relationships: the reader reads active links only, so $lookup is main's (the format has no
+// column that hides a 'both' property's links: an inactive row is the only such link).
 
 const fs = require('fs');
 const os = require('os');
@@ -56,8 +56,9 @@ function rows(db, code) {
   const S = openStore(db, { unregistered: true });
   try {
     const unnamed = S.linksFrom([S.idOf(SOURCE)], null, false).filter((l) => l.p === p.id).length;
+    const unnamedActive = S.linksFrom([S.idOf(SOURCE)], null, true).filter((l) => l.p === p.id).length;
     const named = S.linksFrom([S.idOf(SOURCE)], new Set([p.id]), false).length;
-    return { shape: p.shape, links, literals, unnamed, named };
+    return { shape: p.shape, links, literals, unnamed, unnamedActive, named };
   } finally { S.close(); }
 }
 
@@ -72,12 +73,12 @@ beforeAll(async () => {
 
 afterAll(() => { if (dir) fs.rmSync(dir, { recursive: true, force: true }); });
 
-test('RF2: the inactive row is a link of the attribute (shape both), not read by an unnamed lookup', async () => {
+test('RF2: the inactive row is a link of the attribute (shape both), not read by a lookup (active links only)', async () => {
   const db = path.join(dir, 'rf2.db');
   const summary = await importSnomedV2({ source: snap, dest: db, edition: '31000003106', version: '20250909', overwrite: true,
     normalForms: false, log: () => {} });
   expect(summary.importer.concreteTypeLinks).toBe(1);
-  expect(rows(db, COUNT_OF_BASE)).toEqual({ shape: 'both', links: 1, literals: 4, unnamed: 0, named: 1 });
+  expect(rows(db, COUNT_OF_BASE)).toEqual({ shape: 'both', links: 1, literals: 4, unnamed: 1, unnamedActive: 0, named: 1 });
 }, 120000);
 
 test('cache: the same row from main\'s cache, the same way', async () => {
@@ -90,5 +91,5 @@ test('cache: the same row from main\'s cache, the same way', async () => {
   const db = path.join(dir, 'rev.db');
   const summary = await importSnomedV2FromCache({ source: cache, dest: db, overwrite: true, normalForms: false, log: () => {} });
   expect(summary.importer.concreteTypeLinks).toBe(1);
-  expect(rows(db, COUNT_OF_BASE)).toEqual({ shape: 'both', links: 1, literals: 4, unnamed: 0, named: 1 });
+  expect(rows(db, COUNT_OF_BASE)).toEqual({ shape: 'both', links: 1, literals: 4, unnamed: 1, unnamedActive: 0, named: 1 });
 }, 120000);

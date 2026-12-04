@@ -27,12 +27,12 @@
 //                    column is the target). Active rows only.
 //   identifier       alternate identifiers (scheme = an identifier catalog row)
 //   catalog          is-a (subsumption), attributes (refinable, wildcard), moduleId /
-//                    definitionStatusId / effectiveTime (filterable, not refinable: named as ECL's
-//                    concept filters name them), `child` (inverse_of is-a), one record row per
-//                    refset, one identifier row per scheme
+//                    definitionStatusId / effectiveTime (not refinable: named as ECL's concept
+//                    filters name them), `child` (inverse_of is-a), one record row per refset, one
+//                    identifier row per scheme, semanticTag
 //   code_system      compositional = 1 (post-coordinated expressions are codes too, so an
 //                    expansion is never closed)
-//   behaviour        grammar 'snomed', expansionOrder 'stored-self-first'
+//   reading          SNOMED_READING: grammar 'snomed', the stored order, the filter rows, ...
 //   meta             edition, displayContexts ({relations: the display refsets, ordered, preferred:
 //                    the acceptability that ranks, use: synonym}), moduleDependencies,
 //                    derived-by-importer: normal forms (ix_key 'normalForm') and the walk (ix_order
@@ -49,8 +49,8 @@ const { firstLine, walk } = require('./sqlite-v2/text');
 const SCT = 'http://snomed.info/sct';
 const IS_A = '116680003';
 const FSN = '900000000000003001';
-/** identifier schemes whose values are codes of another system: scheme -> {system, name it is reported as} */
-const SCHEME_SYSTEMS = { '30051010000102': { system: 'http://loinc.org', name: 'loinc' } };
+/** identifier schemes whose values are codes of another system: scheme -> the system */
+const SCHEME_SYSTEMS = { '30051010000102': 'http://loinc.org' };
 const SYNONYM = '900000000000013009';
 const DEFINITION = '900000000000550004';
 const PREFERRED = '900000000000548007';
@@ -70,6 +70,66 @@ const DISPLAY_REFSETS = {
   '20621000087109': ['19491000087109', US_ENGLISH, GB_ENGLISH], // Canadian (English)
   '21000210109': ['271000210107', GB_ENGLISH, US_ENGLISH], // New Zealand
   '11000220105': ['21000220103', GB_ENGLISH, US_ENGLISH] // Irish
+};
+/** the eight operators cs-snomed.js takes on a concept filter */
+const CONCEPT_OPS = ['=', 'is-a', 'descendent-of', 'child-of', 'generalizes', 'in', 'is-not-a', 'descendent-leaf'];
+const LITERAL_OPS = ['=', 'in', 'not-in', 'exists', 'regex'];
+
+/**
+ * SNOMED CT's FHIR reading (tx/sqlite-v2/README.md; as cs-snomed.js presents it): the snomed
+ * grammar (expressions, ECL, ?fhir_vs URLs); the stored order, an is-a selection's focus first;
+ * text search over the active designations with the shortlist, code hits first, ties as numbers;
+ * versions by edition URI with partial versions; generalizes without the focus; whole-system
+ * selections active only; no text definition in $lookup; $lookup ranks effectiveTime, parent,
+ * child, moduleId, sufficientlyDefined, semanticTag; the association reference sets as implicit
+ * concept maps; the filters cs-snomed.js understands (an attribute by its SCTID: the patterns).
+ */
+const SNOMED_READING = {
+  meta: {
+    order: { expansion: ['stored'], searchTies: ['code-number'], links: ['stored', 'property-id', 'group', 'code'], literals: ['property', 'value'] },
+    search: { names: { items: { active: true, designations: true } }, candidates: { active: true }, codeMatch: 'number-prefix', codeHits: 'first',
+      nameScore: 'as-written', shortlist: 200, supplementsChooseLanguage: false },
+    version: { match: 'prefix', partial: '/version/' },
+    implicitValueSets: [{ grammar: 'fhir_vs' }],
+    grammar: 'snomed',
+    compatibility: { generalizesLeavesOutFocus: true, wholeSystemIncludeActiveOnly: true, isAListsFocusFirst: true,
+      lookupOmitsTextDefinitions: true, expansionDeclaresProperties: false },
+  },
+  // (an entry for each association reference set the file has rows of)
+  associations: [
+    { relation: '900000000000523009', equivalence: 'inexact', relationship: 'related-to' },
+    { relation: '900000000000526001', equivalence: 'equivalent', relationship: 'equivalent' },
+    { relation: '900000000000527005', equivalence: 'equal', relationship: 'equivalent' },
+    { relation: '900000000000530003', equivalence: 'inexact', relationship: 'related-to' },
+  ],
+  rows: [
+    { code: 'effectiveTime', lookupRank: 0 },
+    { code: IS_A, fhirCode: 'parent', lookupRank: 1 },
+    { code: 'child', lookupRank: 2 },
+    { code: 'moduleId', alsoAskedAs: ['module'], lookupRank: 3 },
+    // the definition status as the boolean sufficientlyDefined (true for fully defined), only when asked for
+    { code: 'definitionStatusId', fhirCode: 'sufficientlyDefined', trueValue: '900000000000073002', lookup: 'named', lookupRank: 4 },
+    { code: 'semanticTag', lookup: 'named', lookupRank: 5 },
+    { valueSystem: 'http://loinc.org', fhirCode: 'loinc' },
+  ],
+  uses: [
+    { code: SYNONYM, role: 'synonym' },
+    { code: FSN, role: 'fsn' },
+    { code: DEFINITION },
+  ],
+  filters: [
+    { code: 'concept', operators: CONCEPT_OPS, reads: 'concept' },
+    { code: 'code', operators: CONCEPT_OPS, reads: 'concept' },
+    { code: 'inactive', operators: ['='], reads: 'inactive', allowedValues: ['true', 'false'] },
+    { code: 'display', operators: ['regex'], reads: 'designations' },
+    { code: 'moduleId', operators: ['='], reads: 'moduleId' },
+    { code: 'definitionStatusId', operators: LITERAL_OPS, reads: 'definitionStatusId' },
+    { code: 'effectiveTime', operators: LITERAL_OPS, reads: 'effectiveTime' },
+    { code: 'constraint', operators: ['='], reads: 'grammar' },
+    { code: 'expressions', operators: ['='], reads: 'grammar' },
+    { codePattern: '^([0-9]{6,18})$', operators: ['='], reads: '{1}' },
+    { codePattern: '^mapped:([0-9]{6,18})$', operators: ['exists'], reads: '{1}' },
+  ],
 };
 const displayRefsetsFor = (edition) => DISPLAY_REFSETS[edition] || [US_ENGLISH, GB_ENGLISH];
 
@@ -222,39 +282,7 @@ class SnomedSink {
     b.codeSystem({ caseSensitive: true, hierarchyMeaning: 'is-a', compositional: true,
       resource: { resourceType: 'CodeSystem', ...(catalogId ? { id: 'x-' + catalogId } : {}), name: sctCatalogName(version, cfg.edition) }, ...cfg.codeSystem });
     b.setMeta('edition', cfg.edition);
-    // how cs-snomed.js presents it: SNOMED CT expressions and ECL; results by concept id, an is-a
-    // filter's concept first; $lookup reads no link of a concrete-value attribute
-    b.setBehaviour('grammar', 'snomed');
-    b.setBehaviour('expansionOrder', 'stored-self-first');
-    // versions are URIs (http://snomed.info/sct/<edition>/version/<date>)
-    b.setBehaviour('versionAlgorithm', 'url');
-    // text search: the shortlist by distinct-word count over designations; ties in code order as
-    // numbers (the order of the stored rank, cs-snomed.js's concept order)
-    b.setBehaviour('textSearch', 'snomed');
-    b.setMeta('searchTieBreak', 'code-length');
-    // display regex over the FSNs and synonyms; generalizes leaves out the concept; whole-system
-    // selections active only; no text definition reported (as cs-snomed.js); inactive descriptions
-    // listed with their status; the display en-US
-    b.setBehaviour('displayRegex', 'designations');
-    b.setBehaviour('generalizesExcludesSelf', true);
-    b.setBehaviour('wholeActiveOnly', true);
-    b.setBehaviour('lookupDefinition', false);
-    b.setBehaviour('inactiveDesignations', 'status');
-    b.setBehaviour('displayLanguage', 'en-US');
-    // the display is not listed again as a designation (the SNOMED CT provider lists its descriptions)
-    b.setBehaviour('displayDesignation', 'none');
-    b.setBehaviour('declaresProperties', false);
-    b.setBehaviour('implicitValueSets', 'snomed');
-    // the description types by role (item_use.role)
-    b.setUseRole(FSN, 'fsn');
-    b.setUseRole(SYNONYM, 'synonym');
-    b.setBehaviour('lookupOrder', { ranks: { effectiveTime: 0, parent: 1, child: 2, moduleId: 3, sufficientlyDefined: 4, semanticTag: 5 }, other: 6 });
-    // semanticTag: stored, one value per concept that has one (semanticTags below)
-    const tagProp = b.property({ code: 'semanticTag', shape: 'literal', fhirType: 'string', filterable: false, refinable: false, wildcard: false, report: 'named' });
-    b.deriveFacts((db) => semanticTags(db, tagProp));
-    // text search reads the active descriptions (and text definitions) in their own language, and
-    // ranks one-word filters by each concept's distinct-word count
-    b.setMeta('ix.ix_word.names', { items: { active: true, designations: true }, counts: true });
+    b.reading(SNOMED_READING);
     b.setMeta('derived-by-importer', DERIVED);
     this.stats = { languageRows: 0, languageRowsSkipped: 0, descriptions: 0, relationships: 0, relationshipsSkipped: 0,
       concreteTypeLinks: 0, concreteValues: 0, identifiers: 0, refsetRows: 0, refsetRowsOnDescriptions: 0,
@@ -262,13 +290,11 @@ class SnomedSink {
     // the catalog rows every SNOMED file has (is-a may be named in a refinement; `* = x` is over
     // the attributes, not the hierarchy). moduleId, definitionStatusId and effectiveTime are named
     // as ECL's concept filters ({{ C moduleId = ... }}) and the FHIR filter moduleId name them
-    // how $lookup reports them (SNOMED CT on FHIR): is-a as parent; moduleId also asked for as module;
-    // the definition status as the boolean sufficientlyDefined (true for fully defined), only when asked for
-    this.isA = b.property({ code: IS_A, uri: `${SCT}/${IS_A}`, shape: 'link', subsumption: true, refinable: true, wildcard: false, reportedAs: 'parent',
+    // (how $lookup reports them: SNOMED_READING)
+    this.isA = b.property({ code: IS_A, uri: `${SCT}/${IS_A}`, shape: 'link', subsumption: true, refinable: true, wildcard: false,
       presentation: { parts: ['description'] } });
-    this.module = b.property({ code: 'moduleId', shape: 'link', display: 'Module', refinable: false, wildcard: false, alsoAskedAs: ['module'] });
-    this.defStatus = b.property({ code: 'definitionStatusId', shape: 'link', display: 'Definition status', refinable: false, wildcard: false,
-      reportedAs: 'sufficientlyDefined', trueValue: '900000000000073002', report: 'named' });
+    this.module = b.property({ code: 'moduleId', shape: 'link', display: 'Module', refinable: false, wildcard: false });
+    this.defStatus = b.property({ code: 'definitionStatusId', shape: 'link', display: 'Definition status', refinable: false, wildcard: false });
     this.effTime = b.property({ code: 'effectiveTime', shape: 'literal', fhirType: 'dateTime', display: 'Effective time', refinable: false, wildcard: false });
     this.displayRefsets = cfg.displayRefsets;
     // language members, held until the descriptions: [key, refset handle, acceptability handle]
@@ -364,10 +390,9 @@ class SnomedSink {
     if (known !== undefined) return known;
     if (!this.deferredTypes) this.deferredTypes = new Set(this.deferred.map((r) => r[2]));
     const both = this.deferredTypes.has(type);
-    // an attribute with relationship rows and concrete values: its links are read only where it is
-    // named (cs-snomed.js keeps one value kind per attribute: $lookup reads its concrete values)
-    return this.b.property({ code: type, uri: `${SCT}/${type}`, shape: both ? 'both' : 'literal', fhirType, refinable: true, wildcard: true, namedLinks: both,
-      valueAnyCase: true, presentation: { parts: ['code-display'] } });
+    // an attribute with relationship rows and concrete values: shape both
+    return this.b.property({ code: type, uri: `${SCT}/${type}`, shape: both ? 'both' : 'literal', fhirType, refinable: true, wildcard: true,
+      presentation: { parts: ['code-display'] } });
   }
 
   /** an active inferred concrete value row; s: concept handle; raw: the RF2 value (#n, "s", true) */
@@ -387,8 +412,8 @@ class SnomedSink {
     }
     this.deferred.length = 0;
     // the inverse catalog row: child, the reverse of is-a
-    // (not a filter name: cs-snomed.js takes no `child` filter; $lookup reports children itself)
-    this.b.property({ code: 'child', shape: 'link', display: 'Child', inverseOf: this.isA, filterable: false, refinable: false, wildcard: false });
+    // (not a filter name: cs-snomed.js takes no `child` filter)
+    this.b.property({ code: 'child', shape: 'link', display: 'Child', inverseOf: this.isA, refinable: false, wildcard: false });
     // language refset rows, now that the descriptions are items
     const L = this.lang;
     for (let k = 0; k < L.key.length; k++) {
@@ -417,10 +442,10 @@ class SnomedSink {
     if (scheme === undefined || c === undefined) return;
     let p = this.schemes.get(schemeCode);
     if (p === undefined) {
-      // the LOINC scheme's values are LOINC codes, reported as the property loinc
+      // the LOINC scheme's values are LOINC codes (reported as the property loinc: SNOMED_READING)
       const valueOf = SCHEME_SYSTEMS[schemeCode];
       p = this.b.property({ code: schemeCode, uri: `${SCT}/${schemeCode}`, shape: 'identifier', concept: scheme, refinable: false, wildcard: false,
-        ...(valueOf ? { valueSystem: valueOf.system, reportedAs: valueOf.name } : {}) });
+        ...(valueOf ? { valueSystem: valueOf } : {}) });
       this.schemes.set(schemeCode, p);
     }
     this.b.identifier(p, value, c);
@@ -493,6 +518,9 @@ class SnomedSink {
     // the display refsets in order, the acceptability that ranks, the item use ranked (synonyms)
     b.setMeta('displayContexts', { relations: this.displayRefsets, preferred: PREFERRED, use: { system: SCT, code: SYNONYM } });
     if (this.moduleDependencies.length) b.setMeta('moduleDependencies', this.moduleDependencies);
+    // semanticTag (the last catalog row): stored, one value per concept that has one (semanticTags below)
+    const tagProp = b.property({ code: 'semanticTag', shape: 'literal', fhirType: 'string', refinable: false, wildcard: false });
+    b.deriveFacts((db) => semanticTags(db, tagProp));
     const summary = b.finish({ ...extra, ...this.stats }, { vacuum: false });
     const t0 = Date.now();
     const derived = derivedIndexes(this.cfg.dest, this.log, this.cfg.normalForms !== false);

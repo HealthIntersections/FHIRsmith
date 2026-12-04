@@ -20,8 +20,10 @@
 //   value_label  CLASSTYPE 1-4 names
 //   mapping      PartRelatedCodeMapping, the IEEE device code table, answers' external codes
 //   catalog      loincCatalog: the link and literal properties, then `child` (inverse_of parent),
-//                `Answer|answers-for` (a union, filterable 0), `AnswerList` (inverse_of that union) and
-//                `ancestor` (the closure source, filterable through the hierarchy's sets only)
+//                `Answer|answers-for` (a union, internal), `AnswerList` (inverse_of that union),
+//                `ancestor` (the closure source), the relationship types without rows, `copyright`;
+//                the FHIR reading (LOINC_READING) adds RELATEDNAMES2 (item-use) and one mapping row
+//                per implicit map key, and states the filter rows and meta keys
 //   ix_order     derived-by-importer: rank / ids (upstream's code key order: Part.csv's parts,
 //                Loinc.csv's terms, AnswerList.csv's lists and answers as they first appear, then
 //                hierarchy-only codes) and walk (the whole system in upstream's walk of that order).
@@ -150,39 +152,38 @@ const CLASSTYPE = { 1: 'Laboratory class', 2: 'Clinical class', 3: 'Claims attac
  * The LOINC catalog (shared with the classic-db importer): the hierarchy, the part axes and CLASS,
  * the Loinc.csv literals, Answer (ordered: link.seq is the answer's place in its list) and
  * answers-for; the inverse rows cs-loinc.js names (`child` of parent; `AnswerList` of the union of
- * Answer and answers-for, which no filter names); `ancestor`, the PATH_TO_ROOT pairs the
- * hierarchy's descendants come from (closure_from); the CLASSTYPE value labels.
+ * Answer and answers-for, which no filter reads); `ancestor`, the PATH_TO_ROOT pairs the
+ * hierarchy's descendants come from (closure_from); the relationship types without rows; the
+ * `copyright` literal; the CLASSTYPE value labels; and the FHIR reading (LOINC_READING).
  */
 function loincCatalog(b) {
-  // every link: a filter value may be the target's code or its display (cs-loinc.js matches
-  // relationships by Codes.Description), reported with the target's display as its description
-  const link = (code, extra = {}) => b.property({ code, uri: `${PROP}/${code}`, shape: 'link', display: code, matchDisplay: true,
+  // every link: reported with the target's display as its description
+  const link = (code, extra = {}) => b.property({ code, uri: `${PROP}/${code}`, shape: 'link', display: code,
     presentation: code === 'CLASS' ? { value: 'display', parts: ['partCode'] } : { parts: ['description'] }, ...extra });
   const parent = link('parent', { subsumption: true });
   const partProp = Object.fromEntries([...new Set(Object.values(PART_LINK)), 'CLASS'].map((c) => [c, link(c)]));
   // STATUS is the concept's status (role 'status')
-  // the literals: values in any case; STATUS NotStated where a concept has none
   const lit = Object.fromEntries(LITERALS.map(([c]) => [c, b.property({ code: c, uri: `${PROP}/${c}`, shape: 'literal', fhirType: 'string', display: c,
-    valueAnyCase: true, presentation: c === 'CLASSTYPE' ? { value: 'string', parts: ['description'] } : { value: 'string' },
-    ...(c === 'STATUS' ? { role: 'status', defaultValue: 'NotStated' } : {}) })]));
-  // Answer is also asked for as answer-list; answers-for selects the members of the lists
+    presentation: c === 'CLASSTYPE' ? { value: 'string', parts: ['description'] } : { value: 'string' },
+    ...(c === 'STATUS' ? { role: 'status' } : {}) })]));
+  // Answer is also asked for as answer-list
   const answer = link('Answer', { ordered: true, alsoAskedAs: ['answer-list'] });
-  const answersFor = link('answers-for', { selectsMembers: true });
+  const answersFor = link('answers-for');
+  b.property({ code: 'child', uri: `${PROP}/child`, shape: 'link', display: 'child', inverseOf: parent, presentation: { parts: ['description'] } });
+  const listLinks = b.property({ code: 'Answer|answers-for', shape: 'union', display: 'Answer and answers-for' });
+  b.propertyMember(listLinks, answer);
+  b.propertyMember(listLinks, answersFor);
+  b.property({ code: 'AnswerList', uri: `${PROP}/AnswerList`, shape: 'link', display: 'AnswerList', inverseOf: listLinks, presentation: { parts: ['description'] } });
+  const ancestor = b.property({ code: 'ancestor', uri: `${PROP}/ancestor`, shape: 'link', display: 'ancestor (PATH_TO_ROOT)' });
+  b.setClosureFrom(parent, ancestor);
   // the relationship types cs-loinc.js knows that the release has no rows of: they select nothing
   for (const code of LOINC_UNUSED_RELATIONSHIPS) link(code);
   // copyright: LOINC's own, or 3rdParty for a code with an external copyright notice
-  const copyright = b.property({ code: 'copyright', uri: `${PROP}/copyright`, shape: 'literal', fhirType: 'code', display: 'copyright',
-    filterOps: ['='], report: 'never' });
+  const copyright = b.property({ code: 'copyright', uri: `${PROP}/copyright`, shape: 'literal', fhirType: 'code', display: 'copyright' });
   b.deriveFacts((db) => db.prepare(`INSERT INTO literal SELECT c.id, ?, 0,
     CASE WHEN EXISTS (SELECT 1 FROM literal l WHERE l.subject_id = c.id AND l.property_id = ?) THEN '3rdParty' ELSE 'LOINC' END, 1
     FROM concept c`).run(copyright, lit.Copyright).changes);
-  b.property({ code: 'child', uri: `${PROP}/child`, shape: 'link', display: 'child', inverseOf: parent, matchDisplay: true, presentation: { parts: ['description'] } });
-  const listLinks = b.property({ code: 'Answer|answers-for', shape: 'union', display: 'Answer and answers-for', filterable: false });
-  b.propertyMember(listLinks, answer);
-  b.propertyMember(listLinks, answersFor);
-  b.property({ code: 'AnswerList', uri: `${PROP}/AnswerList`, shape: 'link', display: 'AnswerList', inverseOf: listLinks, matchDisplay: true, presentation: { parts: ['description'] } });
-  const ancestor = b.property({ code: 'ancestor', uri: `${PROP}/ancestor`, shape: 'link', display: 'ancestor (PATH_TO_ROOT)' });
-  b.setClosureFrom(parent, ancestor);
+  b.reading(LOINC_READING);
   for (const [v, d] of Object.entries(CLASSTYPE)) b.valueLabel(lit.CLASSTYPE, String(v), d);
   return { link, parent, partProp, lit, answer, answersFor, ancestor };
 }
@@ -211,6 +212,88 @@ const LOINC_MAPS = [
   ['https://www.ncbi.nlm.nih.gov/taxonomy', 'ncbi-taxo'], ['urn:iso:std:iso:11073:10101', 'mdc'], ['urn:oid:2.16.840.1.113883.6.238', 'race'],
 ];
 
+/** the Loinc.csv literals other than STATUS ($lookup lists them after the links) */
+const LOINC_REPORTED_LITERALS = LITERALS.map(([c]) => c).filter((c) => c !== 'STATUS');
+const LOINC_STATUS_VALUES = ['NotStated', 'ACTIVE', 'DEPRECATED', 'TRIAL', 'DISCOURAGED', 'EXAMPLE', 'PREFERRED', 'Primary', 'DocumentOntology',
+  'Radiology', 'NORMATIVE'];
+const LOINC_FILTER_OPS = ['=', 'in', 'regex', 'exists'];
+
+/**
+ * LOINC's FHIR reading (tx/sqlite-v2/README.md; as cs-loinc.js presents LOINC): STATUS
+ * DISCOURAGED inactive, DEPRECATED deprecated; the stored order (the upstream importer's key
+ * order and walk); $lookup's properties by rank (the axes, the other links, answers-for, parent
+ * and child, the literals, STATUS, RELATEDNAMES2, the mappings); RELATEDNAMES2 items reported as a
+ * property, not designations; the display in another language from the display uses; one filter
+ * per link and literal (a link's value may be its target's display), plus LOINC's own.
+ */
+const LOINC_READING = {
+  meta: {
+    conceptStatus: [{ property: 'STATUS', values: { DISCOURAGED: ['inactive'], DEPRECATED: ['inactive', 'deprecated'] } }],
+    order: { expansion: ['stored'], searchTies: ['display', 'stored'], links: ['stored', 'property-id', 'group', 'code'] },
+    // text search reads the display (English) and every name but RELATEDNAMES2
+    search: { names: { display: 'en', items: { designations: true, excludeUses: ['RELATEDNAMES2'] } } },
+    version: { match: 'prefix' },
+    implicitValueSets: [
+      { url: 'http://loinc.org/vs', include: {} },
+      { url: 'http://loinc.org/vs/{v}', v: '^LP', mustBeCode: true, include: { filter: [{ property: 'ancestor', op: '=', value: '{v}' }] } },
+      { url: 'http://loinc.org/vs/{v}', v: '^LL', mustBeCode: true, enumerate: { property: 'LIST', op: '=', value: '{v}' } },
+    ],
+    implicitMaps: { base: 'http://loinc.org/cm/', maps: LOINC_MAPS },
+    // cs-loinc.js: a DEPRECATED code is not inactive (only DISCOURAGED is); the display listed first
+    // and then every designation; $lookup's name the title; no expansion.property declarations; its
+    // message for a code a filter check cannot locate; STATUS = NotStated also selects codes with none
+    compatibility: {
+      statusReadingsIgnored: [{ property: 'STATUS', values: { DEPRECATED: ['inactive'] } }],
+      displayDesignation: 'always', lookupNameIsTitle: true, expansionDeclaresProperties: false,
+      filterUnknownCodeMessage: 'Not a valid code: {code}', missingValueFiltersAs: { STATUS: 'NotStated' },
+    },
+  },
+  rows: [
+    { code: 'CLASS', lookupRank: 0 }, { code: 'COMPONENT', lookupRank: 10 }, { code: 'PROPERTY', lookupRank: 20 },
+    { code: 'TIME_ASPCT', lookupRank: 30 }, { code: 'SYSTEM', lookupRank: 40 }, { code: 'SCALE_TYP', lookupRank: 50 },
+    { code: 'METHOD_TYP', lookupRank: 60 },
+    { code: 'answers-for', lookupRank: 85 },
+    { codes: ['parent', 'child'], lookupRank: 90 },
+    { code: 'ancestor', lookup: 'never', expansion: 'never' },
+    { code: 'copyright', lookup: 'never', expansion: 'never' },
+    { code: 'Answer|answers-for', internal: true },
+    { code: 'STATUS', lookupRank: 110 },
+    { codes: LOINC_REPORTED_LITERALS, lookupRank: 100 },
+    { code: 'RELATEDNAMES2', lookupRank: 120 },
+    { shape: 'mapping', lookupRank: 130 },
+    // every other link row (Answer, AnswerList, document-*, rad-*, the types without rows)
+    { shape: 'link', lookupRank: 80 },
+  ],
+  newProperties: [
+    { code: 'RELATEDNAMES2', shape: 'item-use', fhirType: 'string' },
+    ...LOINC_MAPS.map(([, key]) => ({ code: key, shape: 'mapping', fhirType: 'Coding' })),
+  ],
+  uses: [
+    { code: 'LONG_COMMON_NAME', role: 'display', languageDisplayRank: 1 },
+    { code: 'SHORTNAME', role: 'display', languageDisplayRank: 2 },
+    { code: 'DisplayName', languageDisplayRank: 3 },
+    { code: 'LinguisticVariantDisplayName', role: 'display' },
+    { code: 'RELATEDNAMES2', asProperty: 'RELATEDNAMES2' },
+  ],
+  mappingsByImplicitMaps: true,
+  filters: [
+    // every link and literal (a link's value may be its target's code or display, cs-loinc.js
+    // matching relationships by Codes.Description; CLASSTYPE's value its label)
+    { each: { shapes: ['link', 'literal'] }, except: ['STATUS', 'copyright', 'ancestor', 'answers-for'], operators: LOINC_FILTER_OPS,
+      linksAsDisplay: true, labelsAsDisplay: true },
+    // answers-for = / in: the terms of the list, and those of the lists the value is an answer of
+    { code: 'answers-for', operators: ['=', 'in'], reads: ['concept', 'answers-for'], thenLink: 'Answer' },
+    { code: 'answers-for', operators: ['regex', 'exists'], reads: 'answers-for', valueAsDisplay: true },
+    { code: 'STATUS', operators: ['='], reads: 'STATUS', allowedValues: LOINC_STATUS_VALUES },
+    { code: 'copyright', operators: ['='], reads: 'copyright', allowedValues: ['LOINC', '3rdParty'] },
+    { code: 'ancestor', operators: ['=', 'in'], reads: 'ancestor' },
+    { code: 'concept', operators: ['is-a', 'descendent-of', '=', 'in'], reads: 'concept' },
+    { code: 'code', operators: ['is-a', 'descendent-of', '='], reads: 'concept' },
+    { code: 'LIST', operators: ['='], reads: 'concept', thenLink: 'Answer', allowedValues: 'codes' },
+    { code: 'answer-list', operators: ['='], reads: 'Answer', valueAsDisplay: true },
+  ],
+};
+
 /** the catalog id of a LOINC version, as cs-loinc.js forms it */
 const loincCatalogId = (version) => `loinc${version}`;
 
@@ -220,36 +303,6 @@ function loincCodeSystem(b, version, description) {
     description, caseSensitive: true, hierarchyMeaning: 'is-a', defaultLanguage: 'en-US',
     // the catalog id, as cs-loinc.js forms it (CodeSystem/x-loinc<version>)
     resource: { resourceType: 'CodeSystem', id: 'x-' + loincCatalogId(version) } });
-  // as cs-loinc.js presents it: the stored order (main's key order and walk), $lookup's name the
-  // title, the description the name, versions compared naturally
-  b.setBehaviour('expansionOrder', 'stored');
-  b.setBehaviour('lookupName', 'title');
-  b.setBehaviour('versionAlgorithm', 'natural');
-  // a concept's links in source order (link.seq), as cs-loinc.js reads its Relationships (meta
-  // linkOrder: this reader's LOINC $lookup lists them in its own fixed groups)
-  b.setMeta('linkOrder', 'seq');
-  // RELATEDNAMES2 items are a $lookup property, not designations
-  b.reportUseAs('RELATEDNAMES2', 'RELATEDNAMES2');
-  // the uses whose text is accepted as a display
-  for (const code of ['LONG_COMMON_NAME', 'SHORTNAME', 'LinguisticVariantDisplayName']) b.setUseRole(code, 'name');
-  // text search: each concept's best name or code; ties by display, then the stored order
-  b.setBehaviour('textSearch', 'loinc');
-  b.setMeta('searchTieBreak', 'display');
-  // $lookup's property order (cs-loinc.js extendLookup): the axes, the other links, parent and child,
-  // the other properties, STATUS, RELATEDNAMES2, then the mappings (each map's key, last)
-  // the implicit concept maps http://loinc.org/cm/<key> over the mapping rows
-  // designations: the display first, then every designation (equal texts too), in item rank; the
-  // display's language en-US; a code it cannot locate: cs-loinc.js's message
-  b.setBehaviour('displayDesignation', 'distinct');
-  b.setBehaviour('displayLanguage', 'en-US');
-  b.setBehaviour('filterLocateMessage', 'Not a valid code: {code}');
-  b.setBehaviour('declaresProperties', false);
-  b.setBehaviour('implicitValueSets', 'loinc');
-  b.setBehaviour('implicitMaps', { base: 'http://loinc.org/cm/', maps: LOINC_MAPS });
-  b.setBehaviour('lookupOrder', { ranks: { CLASS: 0, COMPONENT: 1, PROPERTY: 2, TIME_ASPCT: 3, SYSTEM: 4, SCALE_TYP: 5, METHOD_TYP: 6, AnswerList: 8,
-    parent: 9, child: 9, STATUS: 11, RELATEDNAMES2: 12, ...Object.fromEntries(LOINC_MAPS.map(([, key]) => [key, 13])) }, concept: 8, other: 10 });
-  // text search reads the display (English) and every name but RELATEDNAMES2
-  b.setMeta('ix.ix_word.names', { display: 'en', items: { designations: true, excludeUses: ['RELATEDNAMES2'] } });
 }
 
 /** @param {object} cfg { source, dest, version, overwrite, log, hierarchyArrays: 'auto' | 'always' | 'never' } */

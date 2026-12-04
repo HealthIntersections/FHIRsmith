@@ -8,8 +8,8 @@
 //
 //   ix_set           all, active, leaf, descendants (closure of the active subsumption links between
 //                    concepts, or the explicit pairs of the catalog's closure_from property),
-//                    property = value (for the properties a filter can name: filterable, or a member of
-//                    a filterable union) and has-property (every property), from the active link /
+//                    property = value (for the properties a filter row, a refinement or conceptStatus
+//                    reads: setPropertyIds) and has-property (every property), from the active link /
 //                    literal rows about concepts (not for a closure_from source: its sets are the
 //                    descendants),
 //                    record members (active rows about concepts)
@@ -19,10 +19,10 @@
 //   ix_text_item     item.text, rowid = item id
 //   ix_order         nothing computed here: the system order (rank, ids, walk) is written by the importer (derived-by-importer), kept across a rebuild
 //   ix_word          the word index (tx/sqlite-v2/text-index.js rules) over the names meta
-//                    ix.ix_word.names selects (the importer states it; it is kept across a
-//                    rebuild), with meta ix.ix_word.format and ix.ix_word.stemmers (each language's
-//                    stemmer, tx/library/text-match.js stemmerName); the counts row little-endian.
-//                    A file without ix.ix_word.names gets no word index
+//                    search.names selects (of the listed concepts: not unlisted), with meta ix.ix_word.format and ix.ix_word.stemmers (each
+//                    language's stemmer, tx/library/text-match.js stemmerName); the counts row
+//                    (little-endian) exactly when search.shortlist is set. A file without meta
+//                    search gets no word index
 //   ix_key           nothing generic (SNOMED normal forms are derived-by-importer)
 
 const Database = require('better-sqlite3');
@@ -66,8 +66,6 @@ function dropIndexes(db) {
   }
   const keepKeys = derived.map((d) => `ix.${d.table}.${d.name}.`);
   for (const k of db.prepare("SELECT key FROM meta WHERE key LIKE 'ix.%'").pluck().all()) {
-    // ix.ix_word.names is the importer's statement of what the word index holds: kept
-    if (k === 'ix.ix_word.names') continue;
     if (!keepKeys.some((p) => k.startsWith(p))) db.prepare('DELETE FROM meta WHERE key = ?').run(k);
   }
   // the integrity facts no longer hold: the step that finishes the file writes them again
@@ -80,8 +78,9 @@ function dropIndexes(db) {
  */
 function buildIndexes(db, opts = {}) {
   const time = opts.time || ((name, fn) => fn());
-  // the names the word index holds: the importer's statement (none: no word index)
-  const names = db.prepare("SELECT value FROM main.meta WHERE key = 'ix.ix_word.names'").pluck().get();
+  // the word index reads meta search (none: no word index)
+  const searchRaw = db.prepare("SELECT value FROM main.meta WHERE key = 'search'").pluck().get();
+  const search = searchRaw == null ? null : JSON.parse(searchRaw);
   dropIndexes(db);
   db.exec(ixDdl());
   const cs = db.prepare('SELECT cs_id, uri, concept_count AS n, active_count AS a, default_language FROM main.code_system WHERE served = 1').get();
@@ -105,11 +104,13 @@ function buildIndexes(db, opts = {}) {
   db.exec('BEGIN');
   // ix_order: only the rows an importer wrote (derived-by-importer, kept above): the order rule is
   // the importer's, never computed here by system
-  if (names != null) {
+  if (search != null) {
     const setMeta = db.prepare('INSERT OR REPLACE INTO main.meta VALUES (?, ?)');
-    setMeta.run('ix.ix_word.names', names);
     const store = new Store(db.name, { db, unregistered: true });
-    const byLang = computeTextIndexFrom((fn) => eachSearchName(store, fn), !!JSON.parse(names).counts, n);
+    // the names of the listed concepts (an unlisted concept is never a text-search candidate)
+    const unlisted = new Set(db.prepare(conceptsMeaningSql(db, 'unlisted')).pluck().all());
+    const each = unlisted.size ? (fn) => eachSearchName(store, (id, lang, term) => { if (!unlisted.has(id)) fn(id, lang, term); }) : (fn) => eachSearchName(store, fn);
+    const byLang = computeTextIndexFrom(each, search.shortlist != null, n);
     stats.words = time('ix_word', () => writeWords(db, byLang, stem));
     setMeta.run('ix.ix_word.format', FORMAT);
     // the stemmer that made each language's stems
@@ -120,6 +121,62 @@ function buildIndexes(db, opts = {}) {
   stats.activeOrder = writeActiveOrder(db);
   db.exec('COMMIT');
   return stats;
+}
+
+/**
+ * The properties with ix_set kind 5 sets (README.md "Contracts"): those a filter row reads by code
+ * (a `{1}` row: every link, literal, both, union or identifier row whose code its pattern's first
+ * group matches in full), the literals a where_literal names, the refinable properties and the
+ * properties meta conceptStatus names; with the members of every union among them. A Set of ids.
+ */
+function setPropertyIds(db) {
+  const { firstGroup } = require('./builder');
+  const props = db.prepare('SELECT id, code, shape, refinable FROM main.property WHERE cs_id = (SELECT cs_id FROM main.code_system WHERE served = 1)').all();
+  const byCode = new Map(props.map((p) => [p.code, p.id]));
+  const out = new Set();
+  const hasFilter = db.prepare("SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = 'filter'").get();
+  for (const f of hasFilter ? db.prepare('SELECT code_pattern, reads, where_literal FROM main.filter').all() : []) {
+    let reads = JSON.parse(f.reads);
+    if (typeof reads === 'string') reads = [reads];
+    for (const r of reads) {
+      if (r === '{1}') {
+        const g = f.code_pattern != null ? firstGroup(f.code_pattern) : null;
+        if (g == null) throw new Error(`filter ${f.code_pattern}: reads {1} without a capture group`);
+        const re = new RegExp(`^(?:${g})$`);
+        for (const p of props) if (['link', 'literal', 'both', 'union', 'identifier'].includes(p.shape) && re.test(p.code)) out.add(p.id);
+      } else if (byCode.has(r)) out.add(byCode.get(r));
+    }
+    if (f.where_literal != null) for (const k of Object.keys(JSON.parse(f.where_literal))) if (byCode.has(k)) out.add(byCode.get(k));
+  }
+  for (const p of props) if (p.refinable) out.add(p.id);
+  const cs = db.prepare("SELECT value FROM main.meta WHERE key = 'conceptStatus'").pluck().get();
+  for (const e of cs ? JSON.parse(cs) : []) if (byCode.has(e.property)) out.add(byCode.get(e.property));
+  // the members of a union a filter reads (a REL's RELAs)
+  const memberRows = db.prepare('SELECT parent_id, child_id FROM main.property_member').raw().all();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [a, c] of memberRows) if (out.has(a) && !out.has(c)) { out.add(c); grew = true; }
+  }
+  return out;
+}
+
+/**
+ * SQL selecting the ids of the concepts whose readings (README.md "Concept status": meta
+ * conceptStatus over the literal rows, less compatibility.statusReadingsIgnored) contain the
+ * meaning; 'SELECT NULL WHERE 0' when no value has it
+ */
+function conceptsMeaningSql(db, meaning) {
+  const metaJson = (k, d) => { const v = db.prepare('SELECT value FROM main.meta WHERE key = ?').pluck().get(k); return v == null ? d : JSON.parse(v); };
+  const ignored = new Map(((metaJson('compatibility', {}) || {}).statusReadingsIgnored || []).map((e) => [e.property, e.values || {}]));
+  const parts = [];
+  for (const e of metaJson('conceptStatus', [])) {
+    const ign = ignored.get(e.property) || {};
+    const values = Object.entries(e.values).filter(([v, ms]) => ms.includes(meaning) && !(ign[v] || []).includes(meaning)).map(([v]) => v);
+    const pid = db.prepare('SELECT id FROM main.property WHERE code = ? AND cs_id = (SELECT cs_id FROM main.code_system WHERE served = 1)').pluck().get(e.property);
+    if (!values.length || pid == null) continue;
+    parts.push(`SELECT subject_id FROM main.literal WHERE property_id = ${Number(pid)} AND CAST(value AS TEXT) IN (${values.map((v) => `'${v.replace(/'/g, "''")}'`).join(',')})`);
+  }
+  return parts.length ? parts.join(' UNION ') : 'SELECT NULL WHERE 0';
 }
 
 function buildSets(db, n, activeCount) {
@@ -173,14 +230,9 @@ function buildSets(db, n, activeCount) {
   const closureSources = from.length ? `AND property_id NOT IN (${from.join(',')})` : '';
   const has = new Map();
   const hasOf = (p) => { let b = has.get(p); if (!b) has.set(p, b = new sets.RoaringBitmap32()); return b; };
-  // kind 5 sets only for what a filter can name: filterable rows, and the members of a filterable
-  // union (a REL's RELAs); has-property sets for every property
-  const named = new Set(db.prepare('SELECT id FROM main.property WHERE filterable = 1').pluck().all());
-  const memberRows = db.prepare('SELECT parent_id, child_id FROM main.property_member').raw().all();
-  for (let grew = true; grew;) {
-    grew = false;
-    for (const [a, c] of memberRows) if (named.has(a) && !named.has(c)) { named.add(c); grew = true; }
-  }
+  // kind 5 sets only for what a filter row, a refinement or conceptStatus reads (setPropertyIds);
+  // has-property sets for every property
+  const named = setPropertyIds(db);
   const passes = [];
   for (const [table, val, vk] of [['link', 'target_id', VK.node], ['literal', 'value', VK.literal]]) {
     passes.push([vk, `SELECT property_id, ${val}, subject_id FROM main.${table} WHERE active = 1 AND subject_id <= ${n}
@@ -309,7 +361,7 @@ function intPairs(stmt) {
   return [Int32Array.from(a), Int32Array.from(b)];
 }
 
-module.exports = { buildIndexes, dropIndexes, ixTables, derivedByImporter, writeOrderArray, writeActiveOrder, KIND, VK };
+module.exports = { buildIndexes, dropIndexes, ixTables, derivedByImporter, writeOrderArray, writeActiveOrder, setPropertyIds, conceptsMeaningSql, KIND, VK };
 
 // node indexes.js <file> [--drop-only]: rebuild (or only drop) the ix_* tables of a built file, then
 // finish it as the builder does (builder.js finishFile)

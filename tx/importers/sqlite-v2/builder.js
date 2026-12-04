@@ -5,14 +5,20 @@
 // An importer names concepts by code and gets back a handle; items (terms, definitions, atoms)
 // hang off a concept and also get a handle. Statements (link, literal, identifier, record) take
 // node handles, so any of them can be about a concept or an item. Facts are staged with
-// provisional handles in a scratch SQLite file; finish():
+// provisional handles in a scratch SQLite file. The FHIR reading of the system (tx/sqlite-v2/README.md:
+// the reading columns of the catalog, item_use roles, the filter rows, meta conceptStatus, order,
+// search, version, ...) is data the importer declares with reading(); the builder writes it. finish():
+//   0. writes the reading's meta keys, adds its new catalog rows (item-use, mapping), and derives
+//      concept.active from meta conceptStatus when some value there means inactive (README.md
+//      "Concept status": active = 0 exactly for the concepts whose readings contain inactive);
 //   1. numbers concepts (sqlite-v2/numbering.js: active first, depth-first over the subsumption
 //      links, siblings by sort key) -> ids 1..N, then items N+1.. in (concept, arrival) order;
 //   2. rewrites every staged fact to final ids, in key order, into the destination;
 //      item.rank (derived) from the role 'language' relations and meta displayContexts;
 //   3. fills the catalog's computed fields (subject_kind; shape 'union' for a link row with members
 //      and no rows of its own) from the rows, by_target (hierarchy or refinable) and by_subject
-//      (every identifier row) unless the importer set them;
+//      (every identifier row) unless the importer set them; the reading's rules for the catalog's
+//      reading columns, its item_use rows and its filter rows;
 //   4. builds the ix_* tables (indexes.js, which reads fact tables only);
 //   5. writes meta (format, provenance), ANALYZE (sqlite_stat1 only: analyze()), finishes the file
 //      (finishFile: checks every meta key against the list this builder knows) and VACUUMs (unless
@@ -27,7 +33,7 @@ const crypto = require('crypto');
 const Database = require('better-sqlite3');
 const { numberConcepts } = require('../sqlite-v2/numbering');
 const { buildIndexes } = require('./indexes');
-const { readMeta, WRITTEN_FEATURES } = require('../../sqlite-v2/meta');
+const { readMeta, WRITTEN_FEATURES, FILTER_OPERATORS } = require('../../sqlite-v2/meta');
 const { computeIntegrity, integrityValue } = require('../../sqlite-v2/integrity');
 
 const SCHEMA_PATH = path.join(__dirname, 'schema.sql');
@@ -36,8 +42,28 @@ const FORMAT = 'tx-terminology/1';
 // tell an old file before reading any table
 const USER_VERSION = 1;
 const COMMIT_EVERY = 100000;
-const SHAPES = new Set(['link', 'literal', 'both', 'identifier', 'record', 'union']);
+const SHAPES = new Set(['link', 'literal', 'both', 'identifier', 'record', 'union', 'item-use', 'mapping', 'reading']);
+/** the shapes without rows of their own (README.md "property"): rows a reading adds */
+const READING_SHAPES = new Set(['item-use', 'mapping', 'reading']);
 const ROLES = new Set(['language', 'status']);
+const USE_ROLES = new Set(['fsn', 'synonym', 'display']);
+const LOOKUP = new Set(['default', 'named', 'never']);
+const EXPANSION = new Set(['asked', 'always', 'never']);
+const READING_CODES = new Set(['inactive', 'deprecated', 'notSelectable']);
+/** property spec keys of an earlier revision: refused, so an importer that still states one is caught */
+const REMOVED_SPEC = ['filterable', 'filterOps', 'report', 'reportedAs', 'namedLinks', 'nameAnyCase', 'valueAnyCase',
+  'defaultValue', 'matchDisplay', 'selectsMembers'];
+/** the reading columns a property spec (or a rule of reading().rows) may set: spec key -> column */
+const READING_COLUMNS = {
+  fhirCode: 'fhir_code', alsoAskedAs: 'also_asked_as', lookup: 'lookup', expansion: 'expansion', lookupRank: 'lookup_rank',
+  expansionRank: 'expansion_rank', trueValue: 'true_value', internal: 'internal', aliasParameter: 'alias_parameter',
+  aliasExtension: 'alias_extension', aliasLiterals: 'alias_literals',
+};
+/** property columns of an earlier revision: a file of this revision has none of them */
+const REMOVED_COLUMNS = ['filterable', 'filter_ops', 'report', 'reported_as', 'named_links', 'name_any_case', 'value_any_case',
+  'default_value', 'match_display', 'selects_members', 'n_rows', 'target_kind'];
+/** what a filter row may read besides a property code (README.md "filter") */
+const FILTER_READS = new Set(['concept', 'inactive', 'display', 'designations', 'grammar', '{1}']);
 /**
  * a source id that is a canonical decimal integer is stored as INTEGER. Bound as a BigInt:
  * better-sqlite3 binds every JS number as REAL, which an untyped column keeps (and CAST AS TEXT
@@ -144,9 +170,41 @@ class TerminologyBuilder {
     return this.systems.length;
   }
 
-  /** a behaviour setting (meta behaviour.<key>, a JSON value; tx/sqlite-v2/meta.js KEYS) */
-  setBehaviour(key, value) {
-    this.meta.set(`behaviour.${key}`, JSON.stringify(value));
+  /**
+   * The system's FHIR reading (tx/sqlite-v2/README.md), as data; one call, before finish().
+   * {
+   *   meta: {key: JSON value}: conceptStatus, expansionLimits, order, search, version,
+   *     implicitValueSets, implicitMaps, grammar, compatibility;
+   *   associations: [{relation, equivalence, relationship}]: implicitMaps.associations entries, kept
+   *     for the relations the file has (a record relation of that code with rows);
+   *   rows: [rule]: the reading columns of the catalog rows a rule selects ({code} | {codes} | {shape}
+   *     | {shapes} | {codeContains} | {valueSystem}, then any of fhirCode, alsoAskedAs, lookup,
+   *     expansion, lookupRank, expansionRank, trueValue, internal, aliasParameter, aliasExtension,
+   *     aliasLiterals); the first rule that selects a row applies, over what property() gave it;
+   *   newProperties: [{code, shape: 'item-use' | 'mapping' | 'reading', fhirType}]: catalog rows after
+   *     the importer's (an item-use row only where a use of the file names it in uses);
+   *   uses: [{code, role, asProperty, languageDisplayRank}]: item_use columns of the uses of that code;
+   *   filters: [row | {each: selector, except, operators, codeAnyCase, valuePrefix, linksAsDisplay,
+   *     labelsAsDisplay}]: the filter rows in order; a row is {code | codePattern, operators, reads,
+   *     codeAnyCase, description, allowedValues, valuePrefix, valueCase, valueAsDisplay, whereLiteral,
+   *     thenLink}; `each` makes one row per catalog row the selector names (property id order; not
+   *     internal, not record), named by and reading that row;
+   *   mappingsByImplicitMaps: true: a mapping row without a property gets the mapping-shape row named
+   *     by the key of the implicitMaps.maps entry of its system
+   * }
+   */
+  reading(r) {
+    if (this._reading) throw new Error('reading() is called once');
+    const known = ['meta', 'associations', 'rows', 'newProperties', 'uses', 'filters', 'mappingsByImplicitMaps'];
+    for (const k of Object.keys(r)) if (!known.includes(k)) throw new Error(`reading: unknown member ${k}`);
+    for (const rule of r.rows || []) checkReadingColumns(rule, `reading rule ${JSON.stringify(selectorOf(rule))}`);
+    for (const p of r.newProperties || []) {
+      if (!READING_SHAPES.has(p.shape)) throw new Error(`reading: new property ${p.code}: shape ${p.shape} (item-use, mapping or reading)`);
+    }
+    for (const u of r.uses || []) {
+      if (u.role != null && !USE_ROLES.has(u.role)) throw new Error(`reading: item use ${u.code}: bad role ${u.role}`);
+    }
+    this._reading = r;
   }
 
   /** a release fact without a column (displayContexts, moduleDependencies, ...): JSON for objects */
@@ -165,16 +223,15 @@ class TerminologyBuilder {
   /**
    * A catalog row; returns its id (an existing (cs, code) returns the existing id, which must have
    * the same shape). { code, cs = 1, uri, display, shape, fhirType, concept (handle), subsumption,
-   * closureFrom, filterable = true, refinable, wildcard, inverseOf (may name a union row), byTarget
-   * (default: subsumption or refinable; being named by inverseOf does not imply it), bySubject
-   * (shape identifier: its rows are read by subject, ix_by_subject; default true), ordered
-   * (link.seq orders a subject's targets and the order is part of the answer), fields
-   * ([{name, type, target}]: record shape), role (NULL or 'language': a record relation on items that
-   * ranks displays, by meta displayContexts), filterOps (the FHIR operators a filter on it accepts),
-   * report ('named' | 'always' | 'never': when $lookup and expansions report it), reportedAs (the
-   * name it is reported and asked for under), alsoAskedAs ([names] a request may also ask by),
-   * trueValue (reported as a boolean: true when its value is this), namedLinks (its links are read
-   * only where the property is named) }
+   * closureFrom, refinable, wildcard, inverseOf (may name a union row), byTarget (default:
+   * subsumption or refinable; being named by inverseOf does not imply it), bySubject (shape
+   * identifier: its rows are read by subject, ix_by_subject; default true), ordered (link.seq orders
+   * a subject's targets and the order is part of the answer), fields ([{name, type, target}]: record
+   * shape), role (NULL, 'language': a record relation on items that ranks displays, by meta
+   * displayContexts; 'status': the literal that holds the concept's status text), presentation,
+   * valueSystem; the reading columns (README.md "property"): fhirCode, alsoAskedAs, lookup,
+   * expansion, lookupRank, expansionRank, trueValue, internal, aliasParameter, aliasExtension,
+   * aliasLiterals (a rule of reading().rows that selects the row applies over these) }
    */
   property(spec) {
     const cs = spec.cs || 1;
@@ -184,35 +241,34 @@ class TerminologyBuilder {
       if (known.shape !== spec.shape) throw new Error(`property ${spec.code}: shape ${known.shape}, not ${spec.shape}`);
       return known.id;
     }
+    const old = REMOVED_SPEC.filter((k) => spec[k] !== undefined);
+    if (old.length) throw new Error(`property ${spec.code}: ${old.join(', ')} belong to an earlier revision (the filter rows and reading columns of reading() replace them)`);
     if (!SHAPES.has(spec.shape)) throw new Error(`property ${spec.code}: bad shape ${spec.shape}`);
     if (spec.role != null && !ROLES.has(spec.role)) throw new Error(`property ${spec.code}: bad role ${spec.role}`);
     if (spec.role === 'language' && (spec.shape !== 'record' || !(spec.fields || []).some((f) => f.target))) {
       throw new Error(`property ${spec.code}: a language relation is a record with a target column (the acceptability)`);
     }
-    if (spec.report != null && !['named', 'always', 'never'].includes(spec.report)) throw new Error(`property ${spec.code}: bad report ${spec.report}`);
     if (spec.role === 'status' && spec.shape !== 'literal') throw new Error(`property ${spec.code}: the status role is for a literal property`);
-    if (spec.alsoAskedAs != null && !(Array.isArray(spec.alsoAskedAs) && spec.alsoAskedAs.every((x) => typeof x === 'string' && x))) {
-      throw new Error(`property ${spec.code}: alsoAskedAs is a list of names`);
-    }
     if (spec.bySubject != null && spec.shape !== 'identifier') throw new Error(`property ${spec.code}: bySubject is for shape identifier`);
     if ((spec.shape === 'literal' || spec.shape === 'both') && !LITERAL_TYPES.has(spec.fhirType)) {
       throw new Error(`property ${spec.code}: bad fhirType ${spec.fhirType}`);
+    }
+    checkReadingColumns(spec, `property ${spec.code}`);
+    if (spec.shape !== 'identifier' && ['aliasParameter', 'aliasExtension', 'aliasLiterals'].some((k) => spec[k] != null)) {
+      throw new Error(`property ${spec.code}: alias columns are for identifier rows`);
     }
     const def = {
       id: this.properties.length + 1, cs, code: spec.code, uri: spec.uri ?? null, display: spec.display ?? null,
       concept: spec.concept ?? null, shape: spec.shape, role: spec.role ?? null, fhirType: spec.fhirType ?? null,
       subsumption: spec.subsumption ? 1 : 0, closureFrom: spec.closureFrom ?? null,
-      filterable: spec.filterable === false ? 0 : 1, refinable: spec.refinable ? 1 : 0, wildcard: spec.wildcard ? 1 : 0,
+      refinable: spec.refinable ? 1 : 0, wildcard: spec.wildcard ? 1 : 0,
       inverseOf: spec.inverseOf ?? null, byTarget: spec.byTarget == null ? null : (spec.byTarget ? 1 : 0),
       bySubject: spec.shape === 'identifier' && spec.bySubject !== false ? 1 : 0,
-      ordered: spec.ordered ? 1 : 0, namedLinks: spec.namedLinks ? 1 : 0,
-      filterOps: spec.filterOps ? JSON.stringify(spec.filterOps) : null, report: spec.report ?? null,
+      ordered: spec.ordered ? 1 : 0,
       fields: spec.fields ? JSON.stringify(spec.fields) : null,
-      selectsMembers: spec.selectsMembers ? 1 : null, nameAnyCase: spec.nameAnyCase ? 1 : null, valueAnyCase: spec.valueAnyCase ? 1 : null,
-      defaultValue: spec.defaultValue ?? null, matchDisplay: spec.matchDisplay ? 1 : null, valueSystem: spec.valueSystem ?? null,
+      valueSystem: spec.valueSystem ?? null,
       presentation: spec.presentation ? JSON.stringify(spec.presentation) : null,
-      reportedAs: spec.reportedAs ?? null, alsoAskedAs: spec.alsoAskedAs && spec.alsoAskedAs.length ? JSON.stringify(spec.alsoAskedAs) : null,
-      trueValue: spec.trueValue == null ? null : String(spec.trueValue),
+      reading: readingColumns(spec),
       // record shape: positions in record.fields (the non-target columns) that hold node handles
       nodeCols: spec.fields ? spec.fields.filter((f) => !f.target).map((f, i) => ((f.type === 'c' || f.type === 'n') ? i : -1)).filter((i) => i >= 0) : [],
     };
@@ -252,25 +308,11 @@ class TerminologyBuilder {
   setSortKey(i, key) { this.sortKey[i] = key; }
 
   /**
-   * The items of the uses with this code are reported as values of a property of this name, not as
-   * designations (item_use.reported_as)
-   */
-  reportUseAs(code, name) {
-    (this.reportedUses || (this.reportedUses = new Map())).set(code, name);
-  }
-
-  /**
    * fn(db, n): writes fact rows an importer derives from the final rows (final ids, item.rank), after
    * the facts are rewritten and before the catalog and the indexes are computed from them
    */
   deriveFacts(fn) {
     (this.derivers || (this.derivers = [])).push(fn);
-  }
-
-  /** the uses with this code have this role (item_use.role: fsn, synonym or name) */
-  setUseRole(code, role) {
-    if (!['fsn', 'synonym', 'name'].includes(role)) throw new Error(`item use ${code}: bad role ${role}`);
-    (this.useRoles || (this.useRoles = new Map())).set(code, role);
   }
 
   /** an item_use coding; returns its use_id */
@@ -434,6 +476,39 @@ class TerminologyBuilder {
   }
 
   /**
+   * concept.active from meta conceptStatus (README.md "Concept status"), when some value there
+   * means inactive: 0 exactly for the concepts whose status literals (active or not) have a value
+   * that means inactive, after compatibility.statusReadingsIgnored. Returns {inactive, changed}
+   * (changed: concepts whose importer flag differed), or null: concept.active is the importer's.
+   */
+  _deriveActive() {
+    const cs = this.meta.has('conceptStatus') ? JSON.parse(this.meta.get('conceptStatus')) : [];
+    if (!cs.some((e) => Object.values(e.values || {}).some((m) => m.includes('inactive')))) return null;
+    const compat = this.meta.has('compatibility') ? JSON.parse(this.meta.get('compatibility')) : {};
+    const ignored = new Map((compat.statusReadingsIgnored || []).map((e) => [e.property, e.values || {}]));
+    const n = this.codes.length;
+    const inactive = new Uint8Array(n);
+    const q = this.st.prepare(`SELECT DISTINCT subject FROM s_literal WHERE prop = ? AND subject >= 0
+      AND CAST(value AS TEXT) IN (SELECT value FROM json_each(?))`).pluck();
+    for (const e of cs) {
+      const ign = ignored.get(e.property) || {};
+      const values = Object.entries(e.values).filter(([v, ms]) => ms.includes('inactive') && !(ign[v] || []).includes('inactive')).map(([v]) => v);
+      if (!values.length) continue;
+      const d = this.propertyByKey.get(`1|${e.property}`);
+      if (!d || d.shape !== 'literal') throw new Error(`meta conceptStatus names ${e.property}, which is no literal property`);
+      for (const sub of q.iterate(d.id, JSON.stringify(values))) inactive[sub] = 1;
+    }
+    let count = 0, changed = 0;
+    for (let i = 0; i < n; i++) {
+      const a = inactive[i] ? 0 : 1;
+      if (!a) count++;
+      if (this.active[i] !== a) { changed++; this.active[i] = a; }
+    }
+    if (changed) this.log(`  concept status: ${changed.toLocaleString()} concepts take the active flag conceptStatus gives them`);
+    return { inactive: count, changed };
+  }
+
+  /**
    * @param {object} [extra] importer stats, kept in meta 'provenance.importer'
    * @param {object} [opts] { vacuum: false when the importer writes derived-by-importer rows after
    *   this (it then calls vacuumFile) }
@@ -444,6 +519,20 @@ class TerminologyBuilder {
     this.timings.parse = { s: (Date.now() - this.t0) / 1000, peakRssMiB: Math.round(process.resourceUsage().maxRSS / 1024) };
     const n = this.codes.length;
     this.log(`Final stage: ${n.toLocaleString()} concepts`);
+    const reading = this._reading || {};
+
+    // 0. the reading: its meta keys, its new catalog rows, concept.active from conceptStatus
+    for (const [k, v] of Object.entries(reading.meta || {})) this.meta.set(k, JSON.stringify(v));
+    const useCodes = new Set([...this.uses.values()].map((u) => u.code));
+    for (const np of reading.newProperties || []) {
+      // an item-use row only where a use of the file is reported as it
+      if (np.shape === 'item-use' && !(reading.uses || []).some((u) => u.asProperty === np.code && useCodes.has(u.code))) continue;
+      if (this.propertyByKey.has(`1|${np.code}`)) throw new Error(`reading: new property ${np.code} is already in the catalog`);
+      const id = this.property({ code: np.code, shape: np.shape, fhirType: np.fhirType ?? null, uri: np.uri, display: np.display });
+      this.properties[id - 1].added = true;
+    }
+    const status = this._time('concept status', () => this._deriveActive());
+    if (status) this.counts.statusDerived = status;
 
     // 1. numbering: concepts over the active subsumption links between concepts
     const hier = this.properties.filter((p) => p.subsumption).map((p) => p.id);
@@ -484,9 +573,12 @@ class TerminologyBuilder {
       cs.description ?? null, cs.releaseDate ?? null, cs.content, flag(cs.caseSensitive),
       cs.hierarchyMeaning ?? null, cs.defaultLanguage ?? null, flag(cs.compositional), cs.served, cs.served ? n : 0, cs.served ? activeCount : 0,
       cs.resource == null ? null : (typeof cs.resource === 'string' ? cs.resource : JSON.stringify(cs.resource))));
-    const insUse = db.prepare('INSERT INTO item_use VALUES (?,?,?,?,?,?)');
+    // item_use, with the reading's columns for the uses of each code
+    const insUse = db.prepare('INSERT INTO item_use (use_id, system, code, display, role, as_property, language_display_rank) VALUES (?,?,?,?,?,?,?)');
+    const useReading = new Map((reading.uses || []).map((u) => [u.code, u]));
     for (const u of this.uses.values()) {
-      insUse.run(u.id, u.system, u.code, u.display, (this.reportedUses && this.reportedUses.get(u.code)) ?? null, (this.useRoles && this.useRoles.get(u.code)) ?? null);
+      const r = useReading.get(u.code) || {};
+      insUse.run(u.id, u.system, u.code, u.display, r.role ?? null, r.asProperty ?? null, r.languageDisplayRank ?? null);
     }
 
     const insConcept = db.prepare('INSERT INTO concept VALUES (?,?,?,?,?)');
@@ -507,7 +599,20 @@ class TerminologyBuilder {
       JOIN st.s_node m ON m.old = i.subject ORDER BY 1, 2, 3`);
     this._time('rewrite record', () => this._rewriteRecords(db));
     run('value_label', `INSERT OR IGNORE INTO value_label SELECT prop, value, display FROM st.s_value_label ORDER BY 1, 2`);
-    run('mapping', `INSERT OR IGNORE INTO mapping SELECT m.new, x.prop, x.system, x.version, x.code, x.display, x.relationship
+    // a mapping row without a property: the mapping-shape row of its system's implicit map, where
+    // the reading says so
+    db.exec('CREATE TABLE st.s_map_system (system TEXT PRIMARY KEY, prop INTEGER NOT NULL)');
+    if (reading.mappingsByImplicitMaps) {
+      const maps = ((reading.meta || {}).implicitMaps || {}).maps || [];
+      const insMap = db.prepare('INSERT OR IGNORE INTO st.s_map_system VALUES (?, ?)');
+      for (const [system, key] of maps) {
+        const d = this.propertyByKey.get(`1|${key}`);
+        if (!d || d.shape !== 'mapping') throw new Error(`reading: implicitMaps key ${key} has no mapping-shape property`);
+        insMap.run(system, d.id);
+      }
+    }
+    run('mapping', `INSERT OR IGNORE INTO mapping SELECT m.new, coalesce(x.prop, (SELECT ms.prop FROM st.s_map_system ms WHERE ms.system = x.system)),
+      x.system, x.version, x.code, x.display, x.relationship
       FROM st.s_mapping x JOIN st.s_node m ON m.old = x.concept ORDER BY 1, 3, 5`);
 
     // catalog, with its computed fields from the rows just written
@@ -515,14 +620,16 @@ class TerminologyBuilder {
     // facts an importer derives from the final rows (deriveFacts), before the catalog counts them
     for (const fn of this.derivers || []) this._time('derived facts', () => fn(db, n));
     const computed = this._time('catalog computed fields', () => catalogStats(db, n));
-    const insProp = db.prepare(`INSERT INTO property (id, cs_id, code, uri, display, concept_id, shape, role, fhir_type, subject_kind,
-      subsumption, closure_from, filterable, refinable, wildcard, inverse_of, by_target, by_subject, ordered, named_links, filter_ops, report, reported_as,
-      also_asked_as, true_value, selects_members, name_any_case, value_any_case, default_value, match_display, value_system, presentation, fields)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    const insProp = db.prepare(`INSERT INTO property (id, cs_id, code, fhir_code, also_asked_as, uri, display, concept_id, shape, role, fhir_type,
+      subject_kind, subsumption, closure_from, refinable, wildcard, inverse_of, by_target, by_subject, ordered, lookup, expansion, lookup_rank,
+      expansion_rank, true_value, presentation, value_system, internal, alias_parameter, alias_extension, alias_literals, fields)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
     const parents = new Set(this.members.map(([a]) => a));
+    const written = [];
     for (const p of this.properties) {
-      // subject_kind NULL for a catalog row with no rows
-      const c = computed.get(p.id) || { subjectKind: null, n: 0 };
+      // subject_kind NULL for a catalog row with no rows; 'concept' for a row the reading adds (its
+      // values are about concepts: items, mapping rows, the status reading)
+      const c = computed.get(p.id) || { subjectKind: p.added ? 'concept' : null, n: 0 };
       // shape 'union': a link row whose only rows are its members'
       let shape = p.shape;
       if (parents.has(p.id)) {
@@ -532,9 +639,30 @@ class TerminologyBuilder {
       } else if (shape === 'union') throw new Error(`property ${p.code}: shape union without members`);
       const byTarget = p.byTarget != null ? p.byTarget
         : ((shape === 'link' || shape === 'both') && (p.subsumption || p.refinable) ? 1 : 0);
-      insProp.run(p.id, p.cs, p.code, p.uri, p.display, nodeId(p.concept), shape, p.role, p.fhirType, c.subjectKind,
-        p.subsumption, p.closureFrom, p.filterable, p.refinable, p.wildcard, p.inverseOf, byTarget, p.bySubject, p.ordered, p.namedLinks, p.filterOps, p.report, p.reportedAs,
-        p.alsoAskedAs, p.trueValue, p.selectsMembers, p.nameAnyCase, p.valueAnyCase, p.defaultValue, p.matchDisplay, p.valueSystem, p.presentation, p.fields);
+      // the reading columns: the property's own, then the first rule of the reading that selects it
+      const rule = (reading.rows || []).find((r) => selects(r, { code: p.code, shape, valueSystem: p.valueSystem }));
+      const rc = { lookup: 'default', expansion: 'asked', internal: 0, ...p.reading, ...(rule ? readingColumns(rule) : {}) };
+      // an internal row is storage only: never reported or declared
+      let uri = p.uri;
+      if (rc.internal) { rc.lookup = 'never'; rc.expansion = 'never'; uri = null; }
+      insProp.run(p.id, p.cs, p.code, rc.fhir_code ?? null, rc.also_asked_as ?? null, uri, p.display, nodeId(p.concept), shape, p.role, p.fhirType,
+        c.subjectKind, p.subsumption, p.closureFrom, p.refinable, p.wildcard, p.inverseOf, byTarget, p.bySubject, p.ordered, rc.lookup, rc.expansion,
+        rc.lookup_rank ?? null, rc.expansion_rank ?? null, rc.true_value ?? null, p.presentation, p.valueSystem, rc.internal ? 1 : 0,
+        rc.alias_parameter ?? null, rc.alias_extension ?? null, rc.alias_literals ?? null, p.fields);
+      written.push({ id: p.id, code: p.code, shape, valueSystem: p.valueSystem, internal: !!rc.internal });
+    }
+    // the filter rows (README.md "filter"), in the reading's order
+    this._time('filter rows', () => writeFilters(db, reading.filters || [], written));
+    // implicitMaps.associations: the entries for the relations the file has rows of
+    if (reading.associations && reading.associations.length) {
+      const present = reading.associations.filter((a) => {
+        const d = this.propertyByKey.get(`1|${a.relation}`);
+        return d && d.shape === 'record' && !!db.prepare('SELECT 1 FROM main.record WHERE relation_id = ? LIMIT 1').get(d.id);
+      });
+      if (present.length) {
+        const im = this.meta.has('implicitMaps') ? JSON.parse(this.meta.get('implicitMaps')) : {};
+        this.meta.set('implicitMaps', JSON.stringify({ ...im, associations: present }));
+      }
     }
     const insMember = db.prepare('INSERT OR IGNORE INTO property_member VALUES (?, ?)');
     for (const [a, b] of this.members) insMember.run(a, b);
@@ -583,6 +711,108 @@ class TerminologyBuilder {
     this.log(`Done: ${this.dest} (${(summary.fileBytes / 1048576).toFixed(1)} MiB, ${this.timings.total.toFixed(0)} s)`);
     return summary;
   }
+}
+
+/** the selector of a reading rule: one of code, codes, shape, shapes, codeContains, valueSystem */
+const SELECTORS = ['code', 'codes', 'shape', 'shapes', 'codeContains', 'valueSystem'];
+function selectorOf(rule) {
+  const keys = SELECTORS.filter((k) => rule[k] !== undefined);
+  if (keys.length !== 1) throw new Error(`reading rule ${JSON.stringify(rule)}: exactly one selector (${SELECTORS.join(', ')})`);
+  return { [keys[0]]: rule[keys[0]] };
+}
+
+/** whether a rule's selector names a catalog row {code, shape, valueSystem} */
+function selects(rule, p) {
+  if (rule.code !== undefined) return p.code === rule.code;
+  if (rule.codes !== undefined) return rule.codes.includes(p.code);
+  if (rule.shape !== undefined) return p.shape === rule.shape;
+  if (rule.shapes !== undefined) return rule.shapes.includes(p.shape);
+  if (rule.codeContains !== undefined) return p.code.includes(rule.codeContains);
+  if (rule.valueSystem !== undefined) return p.valueSystem === rule.valueSystem;
+  return false;
+}
+
+/** checks the reading columns of a property spec or a reading rule (README.md "property") */
+function checkReadingColumns(x, what) {
+  if (x.lookup !== undefined && !LOOKUP.has(x.lookup)) throw new Error(`${what}: lookup ${x.lookup} (default, named or never)`);
+  if (x.expansion !== undefined && !EXPANSION.has(x.expansion)) throw new Error(`${what}: expansion ${x.expansion} (asked, always or never)`);
+  for (const k of ['lookupRank', 'expansionRank']) {
+    if (x[k] !== undefined && x[k] !== null && !(Number.isSafeInteger(x[k]) && x[k] >= 0)) throw new Error(`${what}: ${k} ${x[k]}`);
+  }
+  if (x.alsoAskedAs !== undefined && x.alsoAskedAs !== null
+    && !(Array.isArray(x.alsoAskedAs) && x.alsoAskedAs.every((v) => typeof v === 'string' && v) && new Set(x.alsoAskedAs).size === x.alsoAskedAs.length)) {
+    throw new Error(`${what}: alsoAskedAs is a list of distinct names`);
+  }
+  if (x.fhirCode !== undefined && x.fhirCode !== null && !(typeof x.fhirCode === 'string' && x.fhirCode)) throw new Error(`${what}: fhirCode ${x.fhirCode}`);
+  if (x.aliasLiterals !== undefined && x.aliasLiterals !== null && !(typeof x.aliasLiterals === 'object' && !Array.isArray(x.aliasLiterals))) {
+    throw new Error(`${what}: aliasLiterals is an object {fhir code: template}`);
+  }
+}
+
+/** the reading columns a spec or rule states, as column -> value (absent: not stated) */
+function readingColumns(x) {
+  const out = {};
+  for (const [k, col] of Object.entries(READING_COLUMNS)) {
+    if (x[k] === undefined) continue;
+    const v = x[k];
+    if (v === null) out[col] = null;
+    else if (k === 'alsoAskedAs') out[col] = v.length ? JSON.stringify(v) : null;
+    else if (k === 'aliasLiterals') out[col] = JSON.stringify(v);
+    else if (k === 'internal') out[col] = v ? 1 : 0;
+    else if (k === 'trueValue') out[col] = String(v);
+    else out[col] = v;
+  }
+  return out;
+}
+
+/** the text of the first capturing group of a regular expression, or null */
+function firstGroup(pattern) {
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (ch === '\\') { i++; continue; }
+    if (ch === '(' && pattern[i + 1] !== '?') {
+      let depth = 0;
+      for (let j = i; j < pattern.length; j++) {
+        if (pattern[j] === '\\') { j++; continue; }
+        if (pattern[j] === '(') depth++;
+        else if (pattern[j] === ')' && --depth === 0) return pattern.slice(i + 1, j);
+      }
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * The filter table from the reading's filter list: explicit rows, and `each` generators (one row
+ * per catalog row the selector names, property id order; not internal, not record). props: the
+ * written catalog rows [{id, code, shape, valueSystem, internal}]
+ */
+function writeFilters(db, filters, props) {
+  const labelled = new Set(db.prepare('SELECT DISTINCT property_id FROM main.value_label').pluck().all());
+  const rows = [];
+  for (const f of filters) {
+    if (f.each === undefined) { rows.push(f); continue; }
+    const sel = f.each;
+    selectorOf(sel);
+    for (const p of props) {
+      if (!selects(sel, p) || (f.except || []).includes(p.code) || p.internal || p.shape === 'record') continue;
+      rows.push({ code: p.code, operators: f.operators, reads: p.code, codeAnyCase: f.codeAnyCase, valuePrefix: f.valuePrefix,
+        valueAsDisplay: p.shape === 'link' ? !!f.linksAsDisplay : (p.shape === 'literal' || p.shape === 'both') ? !!f.labelsAsDisplay && labelled.has(p.id) : false });
+    }
+  }
+  const ins = db.prepare(`INSERT INTO main.filter (id, code, code_pattern, code_any_case, description, operators, reads, allowed_values,
+    value_prefix, value_case, value_as_display, where_literal, then_link) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  const known = ['code', 'codePattern', 'codeAnyCase', 'description', 'operators', 'reads', 'allowedValues', 'valuePrefix', 'valueCase',
+    'valueAsDisplay', 'whereLiteral', 'thenLink'];
+  rows.forEach((r, k) => {
+    for (const key of Object.keys(r)) if (!known.includes(key)) throw new Error(`filter ${r.code ?? r.codePattern}: unknown member ${key}`);
+    if (!Array.isArray(r.operators) || !r.operators.length) throw new Error(`filter ${r.code ?? r.codePattern}: operators is a non-empty list`);
+    ins.run(k + 1, r.code ?? null, r.codePattern ?? null, r.codeAnyCase ? 1 : 0, r.description ?? null, JSON.stringify(r.operators),
+      JSON.stringify(r.reads), r.allowedValues == null ? null : JSON.stringify(r.allowedValues), r.valuePrefix ?? null, r.valueCase ?? 'any',
+      r.valueAsDisplay ? 1 : 0, r.whereLiteral == null ? null : JSON.stringify(r.whereLiteral), r.thenLink ?? null);
+  });
+  return rows.length;
 }
 
 /**
@@ -744,14 +974,126 @@ function checkContracts(db) {
     const stemmers = st ? JSON.parse(st) : {};
     for (const l of langs) if (!stemmers[l]) fail(`ix_word language ${l} has no entry in meta ix.ix_word.stemmers`);
   }
-  // a stored expansion order (behaviour.expansionOrder 'stored' / 'stored-self-first') has its arrays
-  const eo = one("SELECT value FROM main.meta WHERE key = 'behaviour.expansionOrder'");
-  if (eo != null && JSON.parse(eo) !== 'ids' && !(arrays.has('rank') && arrays.has('ids'))) fail(`behaviour.expansionOrder ${eo} without ix_order rank and ids`);
-  if (one('SELECT count(*) FROM main.item_use WHERE reported_as IS NOT NULL') > 1) fail('more than one item use with reported_as');
-  if (one("SELECT count(*) FROM main.property WHERE role = 'status'") > 1) fail('more than one property with role status');
-  // meta requires is stated; a word index states its names
-  if (one("SELECT count(*) FROM main.meta WHERE key = 'requires'") !== 1) fail('meta requires is missing');
-  if (langs.length && one("SELECT count(*) FROM main.meta WHERE key = 'ix.ix_word.names'") !== 1) fail('the word index has no meta ix.ix_word.names');
+  // the reading (README.md "Contracts")
+  const metaOf = (k) => { const v = one('SELECT value FROM main.meta WHERE key = ?', k); return v == null ? undefined : JSON.parse(v); };
+  if (one("SELECT value FROM main.meta WHERE key = 'requires'") !== JSON.stringify(['identifier-text', 'fhir-reading'])) {
+    fail('meta requires is not ["identifier-text","fhir-reading"]');
+  }
+  const oldKeys = db.prepare(`SELECT key FROM main.meta WHERE key LIKE 'behaviour.%' OR key IN ('linkOrder', 'searchTieBreak', 'propertyUris', 'ix.ix_word.names')`).pluck().all();
+  if (oldKeys.length) fail(`meta keys of an earlier revision: ${oldKeys.join(', ')}`);
+  const propCols = new Set(db.prepare('PRAGMA main.table_info(property)').all().map((c) => c.name));
+  const oldCols = REMOVED_COLUMNS.filter((c) => propCols.has(c));
+  if (oldCols.length) fail(`property has the columns of an earlier revision: ${oldCols.join(', ')}`);
+  // an order member that is the stored order for concepts has its arrays
+  const order = metaOf('order') || {};
+  if ((['expansion', 'searchTies'].some((m) => (order[m] || []).includes('stored'))) && !(arrays.has('rank') && arrays.has('ids'))) {
+    fail(`meta order ${JSON.stringify(order)} uses the stored order without ix_order rank and ids`);
+  }
+  // the word index exactly with search; its counts row exactly with search.shortlist
+  const search = metaOf('search');
+  if (!search && langs.length) fail('ix_word rows in a file without meta search');
+  const countsRows = one("SELECT count(*) FROM main.ix_word WHERE word = ''");
+  if (search && search.shortlist == null && countsRows) fail('an ix_word counts row without search.shortlist');
+  if (search && search.shortlist != null && langs.length && countsRows !== langs.length) fail('search.shortlist without an ix_word counts row for every language');
+  if (!search && one("SELECT count(*) FROM main.meta WHERE key LIKE 'ix.ix_word.%'")) fail('meta ix.ix_word.* in a file without search');
+  // the catalog (README.md "property")
+  const props = db.prepare('SELECT * FROM main.property WHERE cs_id = (SELECT cs_id FROM main.code_system WHERE served = 1) ORDER BY id').all();
+  const byCode = new Map(props.map((p) => [p.code, p]));
+  const names = new Map();
+  for (const p of props) {
+    if (!SHAPES.has(p.shape)) fail(`property ${p.code}: shape ${p.shape}`);
+    if (!LOOKUP.has(p.lookup) || !EXPANSION.has(p.expansion)) fail(`property ${p.code}: lookup ${p.lookup}, expansion ${p.expansion}`);
+    if (p.role != null && !ROLES.has(p.role)) fail(`property ${p.code}: role ${p.role}`);
+    if (p.internal && (p.lookup !== 'never' || p.expansion !== 'never' || p.uri != null)) fail(`property ${p.code}: internal, and reported or with a uri`);
+    if ((p.alias_parameter != null || p.alias_extension != null || p.alias_literals != null) && p.shape !== 'identifier') fail(`property ${p.code}: alias columns on a ${p.shape} row`);
+    if (p.shape === 'reading') {
+      if (!READING_CODES.has(p.code) || p.fhir_type !== 'boolean') fail(`property ${p.code}: a reading row is inactive, deprecated or notSelectable, of type boolean`);
+    }
+    if (READING_SHAPES.has(p.shape)) {
+      for (const t of ['link', 'literal', 'identifier']) if (one(`SELECT 1 FROM main.${t} WHERE property_id = ? LIMIT 1`, p.id)) fail(`property ${p.code}: shape ${p.shape} with ${t} rows`);
+    }
+    if (!p.internal && p.shape !== 'record') {
+      const name = p.fhir_code ?? p.code;
+      if (names.has(name)) fail(`properties ${names.get(name)} and ${p.code} are both reported as ${name}`);
+      names.set(name, p.code);
+    }
+  }
+  for (const p of props) {
+    for (const x of p.also_asked_as ? JSON.parse(p.also_asked_as) : []) {
+      if (names.has(x) && names.get(x) !== p.code) fail(`property ${p.code}: also asked as ${x}, the name of ${names.get(x)}`);
+    }
+  }
+  if (props.filter((p) => p.alias_parameter != null || p.alias_extension != null || p.alias_literals != null).length > 1) fail('more than one property with alias columns');
+  const status = props.filter((p) => p.role === 'status');
+  if (status.length > 1) fail('more than one property with role status');
+  if (status.length && status[0].shape !== 'literal') fail(`the status property ${status[0].code} is not a literal`);
+  // item_use (README.md "item_use")
+  const asProperty = new Set();
+  for (const u of db.prepare('SELECT code, role, as_property, language_display_rank FROM main.item_use').all()) {
+    if (u.role != null && !USE_ROLES.has(u.role)) fail(`item use ${u.code}: role ${u.role}`);
+    if (u.as_property != null) {
+      const d = byCode.get(u.as_property);
+      if (!d || d.shape !== 'item-use') fail(`item use ${u.code}: as_property ${u.as_property} is no item-use property`);
+      if (asProperty.has(u.as_property)) fail(`two item uses name as_property ${u.as_property}`);
+      asProperty.add(u.as_property);
+    }
+  }
+  for (const p of props) if (p.shape === 'item-use' && !asProperty.has(p.code)) fail(`property ${p.code}: shape item-use, and no item use names it`);
+  const badMap = one("SELECT count(*) FROM main.mapping m LEFT JOIN main.property p ON p.id = m.property_id WHERE m.property_id IS NOT NULL AND (p.id IS NULL OR p.shape <> 'mapping')");
+  if (badMap) fail(`${badMap} mapping rows name a property that is no mapping-shape row`);
+  // the filter rows (README.md "filter")
+  const grammar = metaOf('grammar');
+  const filters = db.prepare('SELECT * FROM main.filter ORDER BY id').all();
+  for (const f of filters) {
+    const what = `filter ${f.id} (${f.code ?? f.code_pattern})`;
+    if ((f.code == null) === (f.code_pattern == null)) fail(`${what}: exactly one of code and code_pattern`);
+    if (f.code_pattern != null) { try { new RegExp(f.code_pattern); } catch (e) { fail(`${what}: code_pattern is not a regular expression`); } }
+    const ops = JSON.parse(f.operators);
+    if (!(Array.isArray(ops) && ops.length && new Set(ops).size === ops.length && ops.every((o) => FILTER_OPERATORS.includes(o)))) fail(`${what}: operators ${f.operators}`);
+    let reads = JSON.parse(f.reads);
+    if (typeof reads === 'string') reads = [reads];
+    if (!(Array.isArray(reads) && reads.length)) fail(`${what}: reads ${f.reads}`);
+    for (const x of reads) {
+      if (FILTER_READS.has(x)) {
+        if (x === 'grammar' && grammar == null) fail(`${what}: reads grammar without meta grammar`);
+        if (x === '{1}' && !(f.code_pattern != null && firstGroup(f.code_pattern) != null)) fail(`${what}: reads {1} without a capture group`);
+        continue;
+      }
+      const d = byCode.get(x);
+      if (!d) fail(`${what}: reads ${x}, which is no property`);
+      if (d.internal) fail(`${what}: reads the internal property ${x}`);
+    }
+    if (!['any', 'exact'].includes(f.value_case)) fail(`${what}: value_case ${f.value_case}`);
+    if (f.then_link != null && !['link', 'both', 'union'].includes((byCode.get(f.then_link) || {}).shape)) fail(`${what}: then_link ${f.then_link} is no link property`);
+    if (f.where_literal != null) {
+      for (const k of Object.keys(JSON.parse(f.where_literal))) if ((byCode.get(k) || {}).shape !== 'literal') fail(`${what}: where_literal names ${k}, no literal property`);
+    }
+    for (const g of filters) {
+      if (g.id < f.id && g.code != null && g.code === f.code && JSON.parse(g.operators).some((o) => ops.includes(o))) fail(`${what}: shares an operator with filter ${g.id}`);
+    }
+  }
+  // conceptStatus names literal rows; concept.active agrees with it when it gives inactive
+  const conceptStatus = metaOf('conceptStatus') || [];
+  for (const e of conceptStatus) if ((byCode.get(e.property) || {}).shape !== 'literal') fail(`meta conceptStatus names ${e.property}, which is no literal property`);
+  const { conceptsMeaningSql } = require('./indexes');
+  const inactiveSql = conceptStatus.some((e) => Object.values(e.values || {}).some((m) => m.includes('inactive'))) ? conceptsMeaningSql(db, 'inactive') : null;
+  if (inactiveSql != null) {
+    const k = one(`SELECT count(*) FROM main.concept WHERE active <> (id NOT IN (${inactiveSql}))`);
+    if (k) fail(`concept.active disagrees with meta conceptStatus on ${k} concepts`);
+  }
+  // kind 5 sets only for the properties a filter, a refinement or conceptStatus reads
+  const { setPropertyIds } = require('./indexes');
+  const allowed = setPropertyIds(db);
+  const extra = db.prepare('SELECT DISTINCT property_id FROM main.ix_set WHERE kind = 5').pluck().all().filter((p) => !allowed.has(p));
+  if (extra.length) fail(`ix_set kind 5 sets of properties no filter, refinement or conceptStatus reads: ${extra.join(', ')}`);
+  // a grammar template needs a grammar
+  if ((metaOf('implicitValueSets') || []).some((t) => t.grammar !== undefined) && grammar == null) fail('a grammar template in implicitValueSets without meta grammar');
+  if (((metaOf('compatibility') || {}).lookupListsCopyright)) {
+    const r = one('SELECT resource FROM main.code_system WHERE served = 1');
+    let c = null;
+    try { c = r ? JSON.parse(r).copyright : null; } catch (e) { c = null; }
+    if (!c) fail('compatibility.lookupListsCopyright without code_system.resource.copyright');
+  }
   // the secondary indexes of the schema; sqlite_stat1 and no sqlite_stat4
   for (const [name, unique] of schemaIndexes()) {
     const sql = one("SELECT sql FROM main.sqlite_master WHERE type = 'index' AND name = ?", name);
@@ -764,4 +1106,4 @@ function checkContracts(db) {
 }
 
 
-module.exports = { TerminologyBuilder, FORMAT, USER_VERSION, schemaSections, vacuumFile, finishFile, checkContracts, analyze, externalIdValue };
+module.exports = { TerminologyBuilder, FORMAT, USER_VERSION, schemaSections, vacuumFile, finishFile, checkContracts, analyze, externalIdValue, firstGroup };
