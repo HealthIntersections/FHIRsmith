@@ -675,23 +675,6 @@ class SnomedV2Factory extends SqliteV2Factory {
     return v.includes('/version') ? v.substring(0, v.indexOf('/version')) : null;
   }
 
-  /**
-   * As cs-snomed.js id(), byte for byte: 'SCT-<edition>-<date>', or null without a dated version.
-   * Main's test-edition branch (snomed.info/xsct) prefixes 'x' to the match array, which makes it
-   * a string, so its [1] and [2] are the characters 'h' and 't': every xsct edition has the id
-   * 'SCT-h-t'. Kept so CodeSystem/x-<id> reads and search ids are the same on both engines.
-   */
-  /** as cs-snomed.js SnomedServicesFactory.id(): SCT-<edition>-<date>, or xSCT-<edition>-<date> for an xsct edition */
-  id() {
-    let prefix = '';
-    let match = this.version().match(/^http:\/\/snomed\.info\/sct\/(\d+)(?:\/version\/(\d{8}))?$/);
-    if (!match) {
-      match = this.version().match(/^http:\/\/snomed\.info\/xsct\/(\d+)(?:\/version\/(\d{8}))?$/);
-      if (match) prefix = 'x';
-    }
-    return match && match[1] && match[2] ? prefix + 'SCT-' + match[1] + '-' + match[2] : null;
-  }
-
   describeVersion(version) {
     const m = String(version).match(/^http:\/\/snomed\.info\/sct\/(\d+)(?:\/version\/(\d{8}))?$/);
     if (!m) return version;

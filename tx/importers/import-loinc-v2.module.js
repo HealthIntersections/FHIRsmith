@@ -172,10 +172,15 @@ function loincCatalog(b) {
   return { link, parent, partProp, lit, answer, answersFor, ancestor };
 }
 
+/** the catalog id of a LOINC version, as cs-loinc.js forms it */
+const loincCatalogId = (version) => `loinc${version}`;
+
 /** the code system row of a LOINC file */
 function loincCodeSystem(b, version, description) {
   b.codeSystem({ uri: LOINC, version, name: 'LOINC', title: 'Logical Observation Identifier Names and Codes (LOINC)',
-    description, caseSensitive: true, hierarchyMeaning: 'is-a', defaultLanguage: 'en-US' });
+    description, caseSensitive: true, hierarchyMeaning: 'is-a', defaultLanguage: 'en-US',
+    // the catalog id, as cs-loinc.js forms it (CodeSystem/x-loinc<version>)
+    resource: { resourceType: 'CodeSystem', id: loincCatalogId(version) } });
   // as cs-loinc.js presents it: the stored order (main's key order and walk), $lookup's name the
   // title, the description the name, versions compared naturally
   b.setBehaviour('expansionOrder', 'stored');
@@ -542,4 +547,4 @@ class LoincV2Module extends BaseTerminologyModule {
 }
 
 module.exports = { LoincV2Module, importLoincV2, loincCatalog, loincCodeSystem, loincWalk, writeOrders, hierarchyCheck, files, status,
-  KIND, LOINC, ORDER_TYPE, ORDER_STAGE, ORDER, LITERALS, PART_LINK };
+  KIND, LOINC, ORDER_TYPE, ORDER_STAGE, ORDER, LITERALS, PART_LINK, loincCatalogId };

@@ -97,17 +97,22 @@ describe('main\'s id() and the engine\'s, over a table of versions', () => {
   const mainLoinc = (v) => Object.assign(Object.create(LoincServicesFactory.prototype), { _sharedData: { _version: v } });
   const mainRxNorm = (v) => Object.assign(Object.create(RxNormServicesFactory.prototype), { isNCI: false, _sharedData: { version: v } });
   const mainSct = (v, edition) => Object.assign(Object.create(SnomedServicesFactory.prototype), { _sharedData: { versionUri: v, edition } });
+  // the engine's id is the stored CodeSystem resource's id, which the importers form (their
+  // catalog-id functions, compared here with main's over the table), and the factory reads
+  const { loincCatalogId } = require('../../tx/importers/import-loinc-v2.module');
+  const { rxnormCatalogId } = require('../../tx/importers/import-rxnorm-v2.module');
+  const { sctCatalogId } = require('../../tx/importers/sct-v2-common');
+  const resource = (id) => JSON.stringify({ resourceType: 'CodeSystem', ...(id ? { id } : {}) });
   const v2 = (cls, system, version, cs = {}) => Object.assign(Object.create(cls.prototype), { store: { system, version, cs } });
 
   test.each(['2.77', '2.78', '2.81', '2.82', '2.83', '2.80-test'])('LOINC %s', (v) => {
-    expect(v2(SqliteV2Factory, LOINC, v).id()).toBe(mainLoinc(v).id());
-    expect(v2(SqliteV2Factory, LOINC, v).id()).toBe('loinc' + v);
+    expect(loincCatalogId(v)).toBe(mainLoinc(v).id());
+    expect(v2(SqliteV2Factory, LOINC, v, { resource: resource(loincCatalogId(v)) }).id()).toBe('loinc' + v);
   });
 
   test.each(['03022026', '11042024', '01012026'])('RxNorm %s', (v) => {
-    // the file's code system name (the RxNorm importer writes RxNorm)
-    expect(v2(SqliteV2Factory, RXNORM, v, { name: 'RxNorm' }).id()).toBe(mainRxNorm(v).id());
-    expect(v2(SqliteV2Factory, RXNORM, v, { name: 'RxNorm' }).id()).toBe('RxNorm-' + v);
+    expect(rxnormCatalogId(v)).toBe(mainRxNorm(v).id());
+    expect(v2(SqliteV2Factory, RXNORM, v, { name: 'RxNorm', resource: resource(rxnormCatalogId(v)) }).id()).toBe('RxNorm-' + v);
   });
 
   test.each([
@@ -121,15 +126,17 @@ describe('main\'s id() and the engine\'s, over a table of versions', () => {
     ['900000000000207008', 'http://snomed.info/xsct/900000000000207008/version/20250814'],
     ['31000003106', 'http://snomed.info/xsct/31000003106'] // undated test edition: no id, as for sct
   ])('SNOMED CT %s %s', (edition, v) => {
-    const engine = v2(SnomedV2Factory, SCT, v, { edition });
+    expect(sctCatalogId(v)).toBe(mainSct(v, edition).id());
+    const engine = v2(SnomedV2Factory, SCT, v, { edition, resource: resource(sctCatalogId(v)) });
     expect(engine.id()).toBe(mainSct(v, edition).id());
     // the placeholder's name too (search and read show it): 'SCT Unknown Edition' for an unlisted edition
     expect(engine.name()).toBe(mainSct(v, edition).name());
   });
 
   test('two dated test editions have different ids', () => {
-    const a = v2(SnomedV2Factory, SCT, 'http://snomed.info/xsct/31000003106/version/20250909', { edition: '31000003106' });
-    const b = v2(SnomedV2Factory, SCT, 'http://snomed.info/xsct/31000003106/version/20240909', { edition: '31000003106' });
+    const at = (v) => v2(SnomedV2Factory, SCT, v, { edition: '31000003106', resource: resource(sctCatalogId(v)) });
+    const a = at('http://snomed.info/xsct/31000003106/version/20250909');
+    const b = at('http://snomed.info/xsct/31000003106/version/20240909');
     expect(a.id()).toBe('xSCT-31000003106-20250909');
     expect(a.id()).not.toBe(b.id());
   });

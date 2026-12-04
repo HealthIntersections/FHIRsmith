@@ -1545,14 +1545,14 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
     return this._resourceAlgorithm;
   }
   /**
-   * The factory id, as main's provider for the same system forms it (read.js and search.js serve
-   * it as CodeSystem/x-<id>; tx.fhir.org uses the same ids): LOINC 'loinc' + version
-   * (cs-loinc.js: x-loinc2.82), RxNorm name + '-' + version (cs-rxnorm.js: x-RxNorm-03022026).
-   * SNOMED CT is SnomedV2Factory.id(). Other systems have no classic provider to follow.
+   * The factory id (read.js and search.js serve it as CodeSystem/x-<id>): the stored CodeSystem
+   * resource's id (the importers write the id main's provider for the system forms; a resource
+   * without one: none), else, with no resource, the name and version
    */
   id() {
-    if (this.store.system === LOINC) return 'loinc' + this.version();
-    if (this.store.system === RXNORM) return this.name() + '-' + this.version();
+    let r = null;
+    try { r = this.store.cs.resource ? JSON.parse(this.store.cs.resource) : null; } catch (e) { r = null; }
+    if (r) return typeof r.id === 'string' && r.id ? r.id : null;
     return (this.name().replace(/\W/g, '') + '-' + this.version()).toLowerCase();
   }
   describeVersion(v) {

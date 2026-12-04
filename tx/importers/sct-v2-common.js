@@ -161,6 +161,17 @@ function concrete(raw) {
 
 const DERIVED = [{ table: 'ix_key', name: 'normalForm' }, { table: 'ix_order', name: 'walk' }];
 
+/** the catalog id of a SNOMED CT version URI, as cs-snomed.js forms it, or null without a dated version */
+function sctCatalogId(version) {
+  let prefix = '';
+  let match = String(version || '').match(/^http:\/\/snomed\.info\/sct\/(\d+)(?:\/version\/(\d{8}))?$/);
+  if (!match) {
+    match = String(version || '').match(/^http:\/\/snomed\.info\/xsct\/(\d+)(?:\/version\/(\d{8}))?$/);
+    if (match) prefix = 'x';
+  }
+  return match && match[1] && match[2] ? prefix + 'SCT-' + match[1] + '-' + match[2] : null;
+}
+
 class SnomedSink {
   /**
    * @param {object} cfg { dest, overwrite, log, importer, codeSystem: {uri, version, name, title,
@@ -171,7 +182,11 @@ class SnomedSink {
     this.cfg = cfg;
     this.log = cfg.log || (() => {});
     const b = this.b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log: this.log, importer: cfg.importer });
-    b.codeSystem({ caseSensitive: true, hierarchyMeaning: 'is-a', compositional: true, ...cfg.codeSystem });
+    // the catalog id (code_system.resource id): as cs-snomed.js forms it, SCT-<edition>-<date>
+    // (xSCT- for an xsct edition); none for an undated version
+    const catalogId = sctCatalogId(cfg.codeSystem && cfg.codeSystem.version);
+    b.codeSystem({ caseSensitive: true, hierarchyMeaning: 'is-a', compositional: true,
+      resource: { resourceType: 'CodeSystem', ...(catalogId ? { id: catalogId } : {}) }, ...cfg.codeSystem });
     b.setMeta('edition', cfg.edition);
     // how cs-snomed.js presents it: SNOMED CT expressions and ECL; results by concept id, an is-a
     // filter's concept first; $lookup reads no link of a concrete-value attribute
@@ -476,4 +491,4 @@ function derivedIndexes(file, log = () => {}, normalForms = true) {
 }
 
 module.exports = { SnomedSink, derivedIndexes, discover, isoDate, idLess, concrete, displayRefsetsFor, checkDisplayRefsets, rf2DefaultLanguage,
-  DISPLAY_REFSETS, EDITION_NAMES, EDITION_LANGUAGES, MODULE_DEPENDENCY, SCT, IS_A, PREFERRED, US_ENGLISH, INFERRED };
+  DISPLAY_REFSETS, EDITION_NAMES, EDITION_LANGUAGES, MODULE_DEPENDENCY, SCT, IS_A, PREFERRED, US_ENGLISH, INFERRED, sctCatalogId };

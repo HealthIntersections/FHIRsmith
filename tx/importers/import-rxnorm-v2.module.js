@@ -49,6 +49,9 @@ async function* rrf(file) {
 }
 
 /** @param {object} cfg { source (rrf dir), dest, version (MMDDYYYY), overwrite, log, atomRelationships } */
+/** the catalog id of an RxNorm version, as cs-rxnorm.js forms it */
+const rxnormCatalogId = (version) => `RxNorm-${version}`;
+
 async function importRxNormV2(cfg) {
   const log = cfg.log || console.log;
   const f = (n) => path.join(cfg.source, n);
@@ -59,7 +62,9 @@ async function importRxNormV2(cfg) {
   b.codeSystem({ uri: RXNORM, version: v, name: 'RxNorm', title: 'RxNorm',
     releaseDate: /^\d{8}$/.test(v) ? `${v.slice(4)}-${v.slice(0, 2)}-${v.slice(2, 4)}` : null,
     description: 'RxNorm normalized drug nomenclature (U.S. National Library of Medicine)',
-    caseSensitive: true, defaultLanguage: 'en-US' });
+    caseSensitive: true, defaultLanguage: 'en-US',
+    // the catalog id, as cs-rxnorm.js forms it (CodeSystem/x-RxNorm-<version>)
+    resource: { resourceType: 'CodeSystem', id: rxnormCatalogId(v) } });
   // as cs-rxnorm.js presents it: by RXCUI as text (the stored order), each atom text once, no
   // designation uses, versions by date
   b.setBehaviour('expansionOrder', 'stored');
@@ -316,4 +321,4 @@ class RxNormV2Module extends BaseTerminologyModule {
   }
 }
 
-module.exports = { RxNormV2Module, importRxNormV2 };
+module.exports = { RxNormV2Module, importRxNormV2, rxnormCatalogId };
