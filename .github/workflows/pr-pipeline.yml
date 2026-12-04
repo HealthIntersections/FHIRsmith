@@ -70,14 +70,15 @@ jobs:
         # npm ignores package.json "overrides" when FHIRsmith is installed (npm install -g fhirsmith)
         # rather than cloned, and the published package has no lock file. So the repo's own audit can
         # be clean while installed servers get vulnerable transitive versions. This installs the
-        # package the way users do, into an empty folder, and audits what that actually gets
+        # package the way users do, into an empty folder, and audits what that actually gets.
+        # It has its own allowlist: what only an override can fix is accepted there, with the reason
         run: |
           npm pack --pack-destination "$RUNNER_TEMP"
           mkdir "$RUNNER_TEMP/fresh-install"
           cd "$RUNNER_TEMP/fresh-install"
           npm init -y > /dev/null
           npm install --ignore-scripts --no-audit --no-fund "$RUNNER_TEMP"/fhirsmith-*.tgz
-          node "$GITHUB_WORKSPACE/utilities/audit-check.js" --omit=dev --audit-level=moderate
+          node "$GITHUB_WORKSPACE/utilities/audit-check.js" --omit=dev --audit-level=moderate --allowlist="$GITHUB_WORKSPACE/audit-allowlist-published.json"
 
   dependency-check:
     name: Dependency Analysis

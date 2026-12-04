@@ -63,6 +63,7 @@ docs/
 
 # Release and development scripts, and test reports
 release.sh
+vendor/
 changelog-template.md
 tsconfig.eslint.json
 test-scripts/

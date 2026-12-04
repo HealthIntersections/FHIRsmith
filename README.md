@@ -94,7 +94,7 @@ During development with a cloned repository, the data directory defaults to `[ro
 is provided by the host — see Deployment below.
 
 ### Prerequisites
-- Node.js 24+
+- Node.js 24 (not 26 yet: roaring, which the sqlite-v2 terminology providers need, has no build for it)
 - NPM or Yarn
 - Java 17+ (for FHIR validator, also for the test cases)
 

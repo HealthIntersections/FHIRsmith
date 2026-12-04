@@ -8,6 +8,8 @@ RUN apk add --no-cache python3 make g++
 
 # Install app dependencies
 COPY package*.json ./
+# package.json "overrides" installs this in place of tar 7 (vendor/README.md)
+COPY vendor/tar-stream-shim-1.0.0.tgz ./vendor/
 RUN npm ci --omit=dev
 
 # Stage 2: Runtime image (no build tools)

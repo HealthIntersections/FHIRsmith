@@ -44,4 +44,15 @@ describe('audit-check', () => {
     const allow = { advisories: [{ id: 'GHSA-aaaa-bbbb-cccc' }] };
     expect(check(advisories(report), allow, 'high', '2026-11-18').unused).toHaveLength(1);
   });
+
+  test('a package entry accepts every advisory against that package, and no other', () => {
+    const allow = { advisories: [{ package: 'glob', until: '2099-01-01' }, { package: 'tar', until: '2099-01-01' }] };
+    const r = check(advisories(report), allow, 'moderate', '2026-11-18');
+    expect(r.accepted.map(a => a.id)).toEqual(['GHSA-3g3m-2fjr-6pw4']);
+    expect(r.failures.map(a => a.id)).toEqual(['GHSA-fc5q-39xc-vjpf']);
+    expect(r.unused.map(e => e.package)).toEqual(['tar']);
+    const late = check(advisories(report), allow, 'moderate', '2099-01-02');
+    expect(late.accepted).toEqual([]);
+    expect(late.expired.length).toBe(2);
+  });
 });
