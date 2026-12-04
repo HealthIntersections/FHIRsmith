@@ -234,9 +234,12 @@ const LOINC_READING = {
     search: { names: { display: 'en', items: { designations: true, excludeUses: ['RELATEDNAMES2'] } } },
     version: { match: 'prefix' },
     implicitValueSets: [
-      { url: 'http://loinc.org/vs', include: {} },
-      { url: 'http://loinc.org/vs/{v}', v: '^LP', mustBeCode: true, include: { filter: [{ property: 'ancestor', op: '=', value: '{v}' }] } },
-      { url: 'http://loinc.org/vs/{v}', v: '^LL', mustBeCode: true, enumerate: { property: 'LIST', op: '=', value: '{v}' } },
+      // (the texts as cs-loinc.js gives them)
+      { url: 'http://loinc.org/vs', include: {}, name: 'LOINC Value Set - all LOINC codes', description: 'All LOINC codes' },
+      { url: 'http://loinc.org/vs/{v}', v: '^LP', mustBeCode: true, include: { filter: [{ property: 'ancestor', op: '=', value: '{v}' }] },
+        name: 'LOINCValueSetFor{v_}', description: 'LOINC value set for code {v}: {display}' },
+      { url: 'http://loinc.org/vs/{v}', v: '^LL', mustBeCode: true, enumerate: { property: 'LIST', op: '=', value: '{v}' },
+        name: 'LOINCAnswerList{v_}', description: 'LOINC Answer list for code {v}: {display}' },
     ],
     implicitMaps: { base: 'http://loinc.org/cm/', maps: LOINC_MAPS },
     // cs-loinc.js: a DEPRECATED code is not inactive (only DISCOURAGED is); the display listed first
@@ -244,7 +247,7 @@ const LOINC_READING = {
     // message for a code a filter check cannot locate; STATUS = NotStated also selects codes with none
     compatibility: {
       statusReadingsIgnored: [{ property: 'STATUS', values: { DEPRECATED: ['inactive'] } }],
-      displayDesignation: 'always', lookupNameIsTitle: true, expansionDeclaresProperties: false,
+      displayDesignation: 'always', lookupNameIsTitle: true, expansionDeclaresProperties: false, expansionNeverNests: true,
       filterUnknownCodeMessage: 'Not a valid code: {code}', missingValueFiltersAs: { STATUS: 'NotStated' },
     },
   },
@@ -266,7 +269,8 @@ const LOINC_READING = {
   ],
   newProperties: [
     { code: 'RELATEDNAMES2', shape: 'item-use', fhirType: 'string' },
-    ...LOINC_MAPS.map(([, key]) => ({ code: key, shape: 'mapping', fhirType: 'Coding' })),
+    // each map value with its version and equivalence (cs-loinc.js)
+    ...LOINC_MAPS.map(([, key]) => ({ code: key, shape: 'mapping', fhirType: 'Coding', presentation: { parts: ['equivalence', 'version'] } })),
   ],
   uses: [
     { code: 'LONG_COMMON_NAME', role: 'display', languageDisplayRank: 1 },

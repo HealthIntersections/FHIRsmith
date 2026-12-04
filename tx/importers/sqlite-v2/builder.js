@@ -33,7 +33,7 @@ const crypto = require('crypto');
 const Database = require('better-sqlite3');
 const { numberConcepts } = require('../sqlite-v2/numbering');
 const { buildIndexes } = require('./indexes');
-const { readMeta, WRITTEN_FEATURES, FILTER_OPERATORS } = require('../../sqlite-v2/meta');
+const { readMeta, WRITTEN_FEATURES, FILTER_ROW_OPERATORS } = require('../../sqlite-v2/meta');
 const { computeIntegrity, integrityValue } = require('../../sqlite-v2/integrity');
 
 const SCHEMA_PATH = path.join(__dirname, 'schema.sql');
@@ -181,7 +181,7 @@ class TerminologyBuilder {
    *     | {shapes} | {codeContains} | {valueSystem}, then any of fhirCode, alsoAskedAs, lookup,
    *     expansion, lookupRank, expansionRank, trueValue, internal, aliasParameter, aliasExtension,
    *     aliasLiterals); the first rule that selects a row applies, over what property() gave it;
-   *   newProperties: [{code, shape: 'item-use' | 'mapping' | 'reading', fhirType}]: catalog rows after
+   *   newProperties: [{code, shape: 'item-use' | 'mapping' | 'reading', fhirType, presentation}]: catalog rows after
    *     the importer's (an item-use row only where a use of the file names it in uses);
    *   uses: [{code, role, asProperty, languageDisplayRank}]: item_use columns of the uses of that code;
    *   filters: [row | {each: selector, except, operators, codeAnyCase, valuePrefix, linksAsDisplay,
@@ -528,7 +528,7 @@ class TerminologyBuilder {
       // an item-use row only where a use of the file is reported as it
       if (np.shape === 'item-use' && !(reading.uses || []).some((u) => u.asProperty === np.code && useCodes.has(u.code))) continue;
       if (this.propertyByKey.has(`1|${np.code}`)) throw new Error(`reading: new property ${np.code} is already in the catalog`);
-      const id = this.property({ code: np.code, shape: np.shape, fhirType: np.fhirType ?? null, uri: np.uri, display: np.display });
+      const id = this.property({ code: np.code, shape: np.shape, fhirType: np.fhirType ?? null, uri: np.uri, display: np.display, presentation: np.presentation });
       this.properties[id - 1].added = true;
     }
     const status = this._time('concept status', () => this._deriveActive());
@@ -1049,7 +1049,7 @@ function checkContracts(db) {
     if ((f.code == null) === (f.code_pattern == null)) fail(`${what}: exactly one of code and code_pattern`);
     if (f.code_pattern != null) { try { new RegExp(f.code_pattern); } catch (e) { fail(`${what}: code_pattern is not a regular expression`); } }
     const ops = JSON.parse(f.operators);
-    if (!(Array.isArray(ops) && ops.length && new Set(ops).size === ops.length && ops.every((o) => FILTER_OPERATORS.includes(o)))) fail(`${what}: operators ${f.operators}`);
+    if (!(Array.isArray(ops) && ops.length && new Set(ops).size === ops.length && ops.every((o) => FILTER_ROW_OPERATORS.includes(o)))) fail(`${what}: operators ${f.operators}`);
     let reads = JSON.parse(f.reads);
     if (typeof reads === 'string') reads = [reads];
     if (!(Array.isArray(reads) && reads.length)) fail(`${what}: reads ${f.reads}`);

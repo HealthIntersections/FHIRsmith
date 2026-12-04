@@ -93,7 +93,7 @@ const SNOMED_READING = {
     implicitValueSets: [{ grammar: 'fhir_vs' }],
     grammar: 'snomed',
     compatibility: { generalizesLeavesOutFocus: true, wholeSystemIncludeActiveOnly: true, isAListsFocusFirst: true,
-      lookupOmitsTextDefinitions: true, expansionDeclaresProperties: false },
+      lookupOmitsTextDefinitions: true, expansionDeclaresProperties: false, expansionNeverNests: true },
   },
   // (an entry for each association reference set the file has rows of)
   associations: [
@@ -122,13 +122,16 @@ const SNOMED_READING = {
     { code: 'code', operators: CONCEPT_OPS, reads: 'concept' },
     { code: 'inactive', operators: ['='], reads: 'inactive', allowedValues: ['true', 'false'] },
     { code: 'display', operators: ['regex'], reads: 'designations' },
-    { code: 'moduleId', operators: ['='], reads: 'moduleId' },
+    { code: 'moduleId', operators: ['=', 'of'], reads: 'moduleId' },
     { code: 'definitionStatusId', operators: LITERAL_OPS, reads: 'definitionStatusId' },
     { code: 'effectiveTime', operators: LITERAL_OPS, reads: 'effectiveTime' },
     { code: 'constraint', operators: ['='], reads: 'grammar' },
     { code: 'expressions', operators: ['='], reads: 'grammar' },
-    { codePattern: '^([0-9]{6,18})$', operators: ['='], reads: '{1}' },
+    { codePattern: '^([0-9]{6,18})$', operators: ['=', 'of'], reads: '{1}' },
     { codePattern: '^mapped:([0-9]{6,18})$', operators: ['exists'], reads: '{1}' },
+    // VCL `of` and set-valued `in` over parent and child; no filter of these names (cs-snomed.js)
+    { code: 'parent', operators: ['of'], reads: IS_A },
+    { code: 'child', operators: ['of'], reads: 'child' },
   ],
 };
 const displayRefsetsFor = (edition) => DISPLAY_REFSETS[edition] || [US_ENGLISH, GB_ENGLISH];
@@ -293,8 +296,10 @@ class SnomedSink {
     // (how $lookup reports them: SNOMED_READING)
     this.isA = b.property({ code: IS_A, uri: `${SCT}/${IS_A}`, shape: 'link', subsumption: true, refinable: true, wildcard: false,
       presentation: { parts: ['description'] } });
-    this.module = b.property({ code: 'moduleId', shape: 'link', display: 'Module', refinable: false, wildcard: false });
-    this.defStatus = b.property({ code: 'definitionStatusId', shape: 'link', display: 'Definition status', refinable: false, wildcard: false });
+    this.module = b.property({ code: 'moduleId', shape: 'link', display: 'Module', refinable: false, wildcard: false,
+      presentation: { parts: ['description'] } });
+    this.defStatus = b.property({ code: 'definitionStatusId', shape: 'link', display: 'Definition status', refinable: false, wildcard: false,
+      presentation: { parts: ['description', 'code-display'] } });
     this.effTime = b.property({ code: 'effectiveTime', shape: 'literal', fhirType: 'dateTime', display: 'Effective time', refinable: false, wildcard: false });
     this.displayRefsets = cfg.displayRefsets;
     // language members, held until the descriptions: [key, refset handle, acceptability handle]
@@ -412,8 +417,9 @@ class SnomedSink {
     }
     this.deferred.length = 0;
     // the inverse catalog row: child, the reverse of is-a
-    // (not a filter name: cs-snomed.js takes no `child` filter)
-    this.b.property({ code: 'child', shape: 'link', display: 'Child', inverseOf: this.isA, refinable: false, wildcard: false });
+    // (no filter of this name, cs-snomed.js takes none: its filter row offers VCL `of` only)
+    this.b.property({ code: 'child', shape: 'link', display: 'Child', inverseOf: this.isA, refinable: false, wildcard: false,
+      presentation: { parts: ['description'] } });
     // language refset rows, now that the descriptions are items
     const L = this.lang;
     for (let k = 0; k < L.key.length; k++) {
