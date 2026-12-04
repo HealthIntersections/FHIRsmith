@@ -622,8 +622,9 @@ function sctTextLanguages(store) {
 function rxSearchable(store, stats) {
   if (!store._rxSearchable) {
     const { KIND } = require('./store');
-    const sup = store.props.get('SUPPRESS'), tty = store.props.get('TTY');
-    const bm = sup ? store.getSet(KIND.hasProp, sup.id, 0, stats).clone() : store.active(stats).clone();
+    // the system's domain (behaviour.domain: RxNorm's RXNCONSO concepts), else the active concepts
+    const tty = store.props.get('TTY');
+    const bm = (store.domain(stats) || store.active(stats)).clone();
     if (tty) {
       const types = new RoaringBitmap32();
       for (const r of store.propValues(tty.id, stats)) if (r.value !== 'SY') types.orInPlace(store.getSet(KIND.prop, tty.id, r.value, stats));

@@ -95,6 +95,8 @@ const KEYS = Object.freeze({
     && (v.parameter === undefined || (isString(v.parameter) && v.parameter !== ''))
     && (v.extension === undefined || (isString(v.extension) && v.extension !== ''))
     && (v.literals === undefined || (isPlainObject(v.literals) && Object.values(v.literals).every(isString)))), null),
+  // the property whose rows mark the concepts answers select (others are in the file, never selected)
+  'behaviour.domain': json((v) => v === null || (isString(v) && v !== ''), null),
   'behaviour.expansionLimit': json(isCount, 0),
   // the text search algorithm (text-index.js TEXT_SEARCHES); an open name, null: the generic one
   'behaviour.textSearch': json((v) => v === null || (isString(v) && v !== ''), null),

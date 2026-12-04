@@ -109,7 +109,7 @@ class SqliteV2Provider extends BaseCSServices {
    */
   async countAllCodes(excludeInactive) {
     if (!excludeInactive) return this.totalCount();
-    const walked = this.dialect.name === 'rxnorm' ? this._rxLive() : this.store.all();
+    const walked = this.store.domain(this._stats()) || this.store.all();
     return walked.andCardinality(this.store.active());
   }
   hasParents() { return !!this.store.hierarchy || this.dialect.name === 'rxnorm'; }
@@ -482,8 +482,7 @@ class SqliteV2Provider extends BaseCSServices {
 
   /** RxNorm: the concepts in RXNCONSO (active or obsolete), not the archived ones */
   _rxLive() {
-    const p = this.store.props.get('SUPPRESS');
-    return p ? this.store.getSet(KIND.hasProp, p.id, 0, this._stats()) : this.store.active();
+    return this.store.domain(this._stats()) || this.store.all();
   }
 
   /** RxNorm: inactive because archived (RXNATOMARCHIVE only), not obsolete (SUPPRESS = O) */
@@ -590,11 +589,11 @@ class SqliteV2Provider extends BaseCSServices {
   }
 
   _roots() {
-    if (this.dialect.name === 'loinc' || this.dialect.name === 'rxnorm') {
-      if (this.dialect.name === 'loinc') return this.store.all().toArray();
-      // cs-rxnorm.js iterator(null): ORDER BY RXCUI
-      return this.engine._order ? this.engine._ordered(this._rxLive()) : this._rxLive().toArray();
-    }
+    if (this.dialect.name === 'loinc') return this.store.all().toArray();
+    // a system with a domain (behaviour.domain): its concepts, in the stored order (cs-rxnorm.js
+    // iterator(null): ORDER BY RXCUI)
+    const dom = this.store.domain(this._stats());
+    if (dom) return this.engine._order ? this.engine._ordered(dom) : dom.toArray();
     // concepts without an active parent
     const hid = this.store.hierarchy ? this.store.hierarchy.id : -1;
     const hasParent = this.store.getSet(KIND.hasProp, hid, 0);
@@ -602,7 +601,7 @@ class SqliteV2Provider extends BaseCSServices {
   }
 
   async iteratorAll() {
-    const ids = (this.dialect.name === 'rxnorm' ? this._rxLive() : this.store.all()).toArray();
+    const ids = (this.store.domain(this._stats()) || this.store.all()).toArray();
     return { ids, pos: 0, total: ids.length };
   }
 
@@ -1325,7 +1324,7 @@ class SqliteV2Provider extends BaseCSServices {
     // active ones when the compose or activeOnly leaves the inactive ones out (A9). Not with
     // excludeNotForUI, which expand.js doesn't count this way either (no provider counts abstract codes)
     // (RxNorm: its whole system is the RXNCONSO concepts, a set, not the walk)
-    const whole = result.wholeSystem || (this.dialect.name === 'rxnorm' && includes.length === 1 && !excludes.length
+    const whole = result.wholeSystem || (this.store.behaviour.domain != null && includes.length === 1 && !excludes.length
       && ['filter', 'concept', 'valueSet'].every((k) => !(includes[0][k] || []).length));
     const total = count === 0 && whole && !(params && params.excludeNotForUI)
       ? await this.countAllCodes(excludeInactive || !!(params && params.activeOnly)) : result.total;
@@ -1529,12 +1528,8 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
    * found only in RXNATOMARCHIVE, which the file also holds (archived) but no answer selects
    */
   totalCount() {
-    if (this.dialect.name !== 'rxnorm') return this.store.conceptCount;
-    if (this._liveCount == null) {
-      const p = this.store.props.get('SUPPRESS');
-      this._liveCount = p ? this.store.getSet(KIND.hasProp, p.id, 0).size : this.store.active().size;
-    }
-    return this._liveCount;
+    const dom = this.store.domain();
+    return dom ? dom.size : this.store.conceptCount;
   }
   /**
    * behaviour.versionAlgorithm, else what the stored CodeSystem resource declares

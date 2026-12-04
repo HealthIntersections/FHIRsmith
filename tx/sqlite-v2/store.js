@@ -485,6 +485,17 @@ class Store {
     return this._labels.get(p.id) || null;
   }
 
+  /**
+   * The concepts answers select (behaviour.domain: those with a row of that property; the file's
+   * other concepts are never selected, e.g. RxNorm's RXNATOMARCHIVE-only ones), or null: every concept
+   */
+  domain(stats) {
+    const code = this.behaviour.domain;
+    if (code == null) return null;
+    const d = this.catalog.get(code);
+    return d ? this.getSet(KIND.hasProp, d.id, 0, stats) : EMPTY;
+  }
+
   /** the languages of the served system's items (meta, a release fact) */
   languages() { return JSON.parse(this.meta.get('languages') || '[]'); }
 

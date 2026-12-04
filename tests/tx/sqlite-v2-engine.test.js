@@ -62,6 +62,10 @@ function buildRx(dest) {
   b.literal(c['2'], tty, 'SCD');
   b.literal(c['3'], tty, 'SCD');
   b.literal(c['5'], tty, 'SCD');
+  // the concepts answers select (behaviour.domain): 1-4; 5 is archived (in the file, never selected)
+  const sup = b.property({ code: 'SUPPRESS', shape: 'literal', fhirType: 'code', filterable: false });
+  for (const code of ['1', '2', '3', '4']) b.literal(c[code], sup, 'N');
+  b.setBehaviour('domain', 'SUPPRESS');
   b.link(c['2'], hpi, c['1']);
   b.link(c['2'], hpiRN, c['1']);
   b.link(c['3'], hpi, c['1']); // the RO row: not RN

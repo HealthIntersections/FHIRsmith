@@ -66,6 +66,8 @@ async function importRxNormV2(cfg) {
   b.setBehaviour('distinctDesignationTexts', true);
   b.setBehaviour('designationUses', 'drop');
   b.setBehaviour('versionAlgorithm', 'date');
+  // answers select the concepts in RXNCONSO (a SUPPRESS literal), never the RXNATOMARCHIVE-only ones
+  b.setBehaviour('domain', 'SUPPRESS');
   // text search: the best atom name or code among the concepts with a non-SY atom; ties by code (text)
   b.setBehaviour('textSearch', 'rxnorm');
   b.setMeta('searchTieBreak', 'code');

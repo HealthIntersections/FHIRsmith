@@ -950,3 +950,31 @@ describe('a catalog without the reporting columns is refused', () => {
     expect(() => openStore(f)).toThrow(/built before the catalog columns true_value, named_links existed: rebuild it with the importers, or upgrade it/);
   });
 });
+
+describe('behaviour.domain: the concepts answers select', () => {
+  const { OperationContext } = require('../../tx/operation-context');
+  const { TestUtilities } = require('../test-utilities');
+  const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+  const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
+  test('a filter, the whole system and the count select only the concepts with the property', async () => {
+    const op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
+    const file = fixture((b, c) => {
+      const live = b.property({ code: 'live', shape: 'literal', fhirType: 'code', filterable: false });
+      for (const k of ['root', 'A', 'X']) b.literal(c[k], live, 'Y');
+      b.setBehaviour('domain', 'live');
+    });
+    const f = new SqliteV2Factory(op.i18n, file);
+    await f.load();
+    try {
+      const S = f.store;
+      const codes = (bm) => bm.toArray().map((id) => S.conceptRows([id]).get(id).code).sort();
+      expect(codes(S.domain())).toEqual(['A', 'X', 'root']);
+      const p = await f.build(op, []);
+      expect(p.totalCount()).toBe(3);
+      expect((await p.iteratorAll()).ids.length).toBe(3);
+      const c = new Compiler({ store: S, dialect: {} });
+      expect(codes(f.engine.evaluate(c.domain(c.filter('concept', 'is-a', 'root'))))).toEqual(['A', 'root']);
+    } finally { f.store.close(); }
+    withStore(fixture(), (S) => expect(S.domain()).toBeNull());
+  });
+});
