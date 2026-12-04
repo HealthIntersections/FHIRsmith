@@ -721,3 +721,40 @@ describe('P8. RxNorm: which properties $lookup reports is catalog data (report),
     expect(a['300 RB,tradename_of']).toEqual(['tradename_of=100']);
   });
 });
+
+describe('behaviour.lookupDesignationCode: each designation again, coded by an item literal', () => {
+  const { OperationContext } = require('../../tx/operation-context');
+  const { TestUtilities } = require('../test-utilities');
+  const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+  let op;
+  beforeAll(async () => { op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions())); });
+  const build = (set) => fixture((b, c) => {
+    const kind = b.property({ code: 'kind', shape: 'literal', fhirType: 'code', filterable: false, report: 'never' });
+    b.literal(b.item(c.C, { language: 'en', use: { system: 'u', code: 'short' }, text: 'cherry' }), kind, 'short');
+    b.literal(b.item(c.C, { language: 'en', use: { system: 'u', code: 'long' }, text: 'a cherry tree' }), kind, 'long');
+    b.item(c.C, { language: 'en', use: { system: 'u', code: 'syn' }, text: 'no kind' });
+    if (set) b.setBehaviour('lookupDesignationCode', 'kind');
+  });
+  const lookup = async (file, props) => {
+    const f = new SqliteV2Factory(op.i18n, file);
+    await f.load();
+    try {
+      const p = await f.build(op, []);
+      const params = [];
+      await p.extendLookup((await p.locate('C')).context, props, params);
+      return params.filter((x) => x.name === 'designation').map((x) => x.part.map((y) => y.valueCode || y.valueString).join('|'));
+    } finally { f.store.close(); }
+  };
+
+  test('set: the designations with the literal, coded by its value, by default and when designation is asked for', async () => {
+    const f = build(true);
+    expect(await lookup(f, [])).toEqual(['short|cherry|en', 'long|a cherry tree|en']);
+    expect(await lookup(f, ['designation'])).toEqual(['short|cherry|en', 'long|a cherry tree|en']);
+    expect(await lookup(f, ['parent'])).toEqual([]);
+  });
+
+  test('absent (default null): none', async () => {
+    expect(await lookup(build(false), [])).toEqual([]);
+    expect(() => openStore(withMeta(build(false), { 'behaviour.lookupDesignationCode': '3' }))).toThrow(/lookupDesignationCode = 3 is not a value/);
+  });
+});

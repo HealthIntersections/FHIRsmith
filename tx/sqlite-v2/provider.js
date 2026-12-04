@@ -866,6 +866,28 @@ class SqliteV2Provider extends BaseCSServices {
       const p = S.propsById.get(r.p);
       if (p && this._reports(p.code, props, true)) this._addStringProperty(params, 'property', p.code, String(r.v));
     }
+    this._designationCodes(c, props, params);
+  }
+
+  /**
+   * behaviour.lookupDesignationCode (a property of items): $lookup lists each designation that has
+   * a literal of that property again, as a designation whose code is the literal's value (with its
+   * text and language), when the request lists designations (by default, or 'designation' named)
+   */
+  _designationCodes(c, props, params) {
+    const S = this.store;
+    const code = S.behaviour.lookupDesignationCode;
+    const p = code != null ? S.catalog.get(code) : null;
+    if (!p || !this._hasProp(props, 'designation', true)) return;
+    const st = this._stats();
+    const items = S.designationRows([c.id], st).get(c.id) || [];
+    const value = new Map();
+    for (const r of S.literalsOf(items.map((d) => d.id), true, st)) if (r.p === p.id && !value.has(r.c)) value.set(r.c, String(r.v));
+    for (const d of items) {
+      if (!value.has(d.id)) continue;
+      params.push({ name: 'designation', part: [{ name: 'code', valueCode: value.get(d.id) }, { name: 'value', valueString: d.term },
+        { name: 'language', valueCode: d.language || this.defLang() }] });
+    }
   }
 
   // ---- filters --------------------------------------------------------------------------------
