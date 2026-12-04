@@ -761,6 +761,8 @@ describe('behaviour.lookupDesignationCode: each designation again, coded by an i
   test('absent (default null): none', async () => {
     expect(await lookup(build(false), [])).toEqual([]);
     expect(() => openStore(withMeta(build(false), { 'behaviour.lookupDesignationCode': '3' }))).toThrow(/lookupDesignationCode = 3 is not a value/);
+    expect(() => openStore(withMeta(build(false), { 'behaviour.lookupDesignationCode': '"parent"' }))).toThrow(/lookupDesignationCode parent is not a literal property/);
+    expect(() => openStore(withMeta(build(false), { 'behaviour.lookupDesignationCode': '"nothing"' }))).toThrow(/is not a literal property/);
   });
 });
 

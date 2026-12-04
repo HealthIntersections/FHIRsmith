@@ -358,6 +358,11 @@ class Store {
     this.displayRefsets = dc && dc.relations ? dc.relations.map(String) : null;
     this.moduleDependencies = metaJson('moduleDependencies', []);
     this._loadCatalog();
+    // behaviour.lookupDesignationCode names a literal property of the catalog
+    const ldc = this.behaviour.lookupDesignationCode;
+    if (ldc != null && !(this.catalog.has(ldc) && ['literal', 'both'].includes(this.catalog.get(ldc).shape))) {
+      throw new Error(`${this.file}: behaviour.lookupDesignationCode ${ldc} is not a literal property of the catalog`);
+    }
     this.uses = new Map();
     for (const u of db.prepare('SELECT use_id, system, code, display FROM main.item_use').all()) this.uses.set(u.use_id, { system: u.system, code: u.code, display: u.display });
     this.hasFts = true;
