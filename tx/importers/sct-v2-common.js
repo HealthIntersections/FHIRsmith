@@ -32,7 +32,7 @@
 //                    refset, one identifier row per scheme
 //   code_system      compositional = 1 (post-coordinated expressions are codes too, so an
 //                    expansion is never closed)
-//   behaviour        grammar 'snomed', expansionOrder 'stored-self-first', lookupSkipsMixedLinks
+//   behaviour        grammar 'snomed', expansionOrder 'stored-self-first'
 //   meta             edition, displayContexts ({relations: the display refsets, ordered, preferred:
 //                    the acceptability that ranks, use: synonym}), moduleDependencies,
 //                    derived-by-importer: normal forms (ix_key 'normalForm') and the walk (ix_order
@@ -177,7 +177,6 @@ class SnomedSink {
     // filter's concept first; $lookup reads no link of a concrete-value attribute
     b.setBehaviour('grammar', 'snomed');
     b.setBehaviour('expansionOrder', 'stored-self-first');
-    b.setBehaviour('lookupSkipsMixedLinks', true);
     // versions are URIs (http://snomed.info/sct/<edition>/version/<date>)
     b.setBehaviour('versionAlgorithm', 'url');
     // text search: the shortlist by distinct-word count over designations; ties in the stored order
@@ -294,7 +293,9 @@ class SnomedSink {
     if (known !== undefined) return known;
     if (!this.deferredTypes) this.deferredTypes = new Set(this.deferred.map((r) => r[2]));
     const both = this.deferredTypes.has(type);
-    return this.b.property({ code: type, uri: `${SCT}/${type}`, shape: both ? 'both' : 'literal', fhirType, refinable: true, wildcard: true });
+    // an attribute with relationship rows and concrete values: its links are read only where it is
+    // named (cs-snomed.js keeps one value kind per attribute: $lookup reads its concrete values)
+    return this.b.property({ code: type, uri: `${SCT}/${type}`, shape: both ? 'both' : 'literal', fhirType, refinable: true, wildcard: true, namedLinks: both });
   }
 
   /** an active inferred concrete value row; s: concept handle; raw: the RF2 value (#n, "s", true) */

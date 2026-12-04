@@ -89,7 +89,6 @@ const KEYS = Object.freeze({
   'behaviour.versionAlgorithm': json((v) => v === null || isString(v), null),
   'behaviour.designationUses': json((v) => v === 'keep' || v === 'drop', 'keep'),
   'behaviour.distinctDesignationTexts': json(isBool, false),
-  'behaviour.lookupSkipsMixedLinks': json(isBool, false),
   'behaviour.preferredForLanguage': json(isBool, false),
   // identifier-aliased codes: {parameter?, extension?, literals?} (README.md "Behaviour settings")
   'behaviour.aliases': json((v) => v === null || (isPlainObject(v) && onlyKeys(v, ['parameter', 'extension', 'literals'])

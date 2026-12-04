@@ -83,6 +83,8 @@ CREATE TABLE property (               -- the catalog: properties, refsets, relat
   by_subject INTEGER NOT NULL DEFAULT 0,    -- shape 'identifier': its rows are read by subject (ix_by_subject); the
                                             -- builder's default for an identifier row is 1, an importer sets 0 for
                                             -- rows only ever read by value (RxNorm atom relationships AUI:*)
+  named_links INTEGER NOT NULL DEFAULT 0,   -- 1: its links are read only where the property is named (a $lookup
+                                            -- asking for it, a filter, an ECL refinement); left out elsewhere
   ordered INTEGER NOT NULL DEFAULT 0,       -- link.seq orders a subject's targets, and the order is part of the answer
   filter_ops TEXT,                    -- JSON list of the FHIR filter operators a filter on it accepts (NULL: the
                                       -- server's rule for the system)

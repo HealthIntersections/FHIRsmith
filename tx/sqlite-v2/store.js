@@ -396,6 +396,7 @@ class Store {
         subjectKind: r.subject_kind, conceptId: r.concept_id,
         isHierarchy: !!r.subsumption, closureFrom: r.closure_from, filterable: !!r.filterable, refinable: !!r.refinable,
         wildcard: !!r.wildcard, byTarget: !!r.by_target, bySubject: !!r.by_subject, ordered: !!r.ordered, role: r.role,
+        namedLinks: !!r.named_links,
         attribute: !!r.refinable, // (the SNOMED CT adapters' "attribute": a row ECL refines by)
         fields: r.fields ? JSON.parse(r.fields) : null, inverseOfId: r.inverse_of, members: null, reverses: null,
         // the operators a filter on it accepts (null: the dialect's), and when $lookup reports it
@@ -434,9 +435,8 @@ class Store {
     this.hierarchy = [...this.catalog.values()].find((d) => d.isHierarchy) || null;
     this.closure = this.hierarchy && this.hierarchy.closureFrom != null ? this.hierarchy.closureFrom : null;
     // link properties linksFrom reads when none is named: not a closure source (its pairs are the
-    // descendants sets), and not a 'both' one where the file says so (behaviour.lookupSkipsMixedLinks)
-    const skipBoth = this.behaviour.lookupSkipsMixedLinks;
-    this.hiddenLinks = [...this.catalog.values()].filter((d) => (skipBoth && d.shape === 'both') || closureSources.has(d.id)).map((d) => d.id);
+    // descendants sets), and not one whose links are read only where it is named (property.named_links)
+    this.hiddenLinks = [...this.catalog.values()].filter((d) => d.namedLinks || closureSources.has(d.id)).map((d) => d.id);
     // the reference sets: record relations by their concept; the language ones rank displays
     this.relations = new Map();
     this.langRelations = new Map(); // relation id -> refset concept id

@@ -894,3 +894,34 @@ describe('P9e. the text search and its tie order are file data', () => {
     expect(() => openStore(withMeta(ties(), { searchTieBreak: 'random' }))).toThrow(/meta searchTieBreak = random is not a value/);
   });
 });
+
+describe('property.named_links: links read only where the property is named', () => {
+  const { OperationContext } = require('../../tx/operation-context');
+  const { TestUtilities } = require('../test-utilities');
+  const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+  test('$lookup leaves the links out unless the property is asked for; its literals as usual; the old file key is unknown', async () => {
+    const op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
+    // (the old file key is unknown to the builder too, so it is added to the built file)
+    const file = withMeta(fixture((b, c) => {
+      const size = b.property({ code: 'size', shape: 'both', fhirType: 'string', namedLinks: true });
+      b.link(c.A, size, c.B);
+      b.literal(c.A, size, 'large');
+    }), { 'behaviour.lookupSkipsMixedLinks': 'true' });
+    const db = new Database(file, { readonly: true });
+    try { expect(db.prepare("SELECT named_links FROM property WHERE code = 'size'").pluck().get()).toBe(1); } finally { db.close(); }
+    const f = new SqliteV2Factory(op.i18n, file);
+    await f.load();
+    try {
+      expect(f.store.behaviour.lookupSkipsMixedLinks).toBeUndefined();
+      const p = await f.build(op, []);
+      const lookup = async (props) => {
+        const params = [];
+        await p.extendLookup((await p.locate('A')).context, props, params);
+        return params.map((x) => x.part[0].valueCode + '=' + (x.part[1].valueCode || x.part[1].valueString)).filter((x) => x.startsWith('size'));
+      };
+      expect(await lookup([])).toEqual(['size=large']);
+      expect(f.store.linksFrom([f.store.idOf('A')]).some((l) => l.p === f.store.catalog.get('size').id)).toBe(false);
+      expect(f.store.linksFrom([f.store.idOf('A')], new Set([f.store.catalog.get('size').id])).length).toBe(1);
+    } finally { f.store.close(); }
+  });
+});
