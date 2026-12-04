@@ -847,3 +847,46 @@ describe('P9a/P9b. reported names, extra asked-for names, boolean values; the st
     expect(() => b.property({ code: 's', shape: 'link', role: 'status' })).toThrow(/status role is for a literal/);
   });
 });
+
+describe('P9e. the text search and its tie order are file data', () => {
+  const { OperationContext } = require('../../tx/operation-context');
+  const { TestUtilities } = require('../test-utilities');
+  const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+  const ti = require('../../tx/sqlite-v2/text-index');
+  let i18n;
+  beforeAll(async () => { i18n = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions())).i18n; });
+  // three concepts whose displays tie for "tree": codes, displays and ids in different orders
+  const ties = (meta = {}) => {
+    const dest = path.join(dir, `t${++seq}.db`);
+    const b = new TerminologyBuilder(dest, { overwrite: true, importer: 'test' });
+    b.codeSystem({ uri: 'http://example.org/ties', version: '1' });
+    b.setMeta('ix.ix_word.names', { display: 'en' });
+    for (const [k, v] of Object.entries(meta)) b.setMeta(k, v);
+    b.concept('m', { display: 'tree z' });
+    b.concept('a', { display: 'tree y' });
+    b.concept('z', { display: 'tree x' });
+    b.finish();
+    return dest;
+  };
+
+  test('behaviour.textSearch names the search (registry by name); a name this server does not implement refuses the file', async () => {
+    expect(ti.textSearchMode(null, 'f')).toBeNull();
+    expect(ti.textSearchMode('loinc', 'f')).toBe('display');
+    expect(ti.textSearchMode('snomed', 'f')).toBe('designation');
+    expect(ti.textSearchMode('rxnorm', 'f')).toBe('rxnorm');
+    const f = withMeta(fixture(), { 'behaviour.textSearch': '"bm25"' });
+    await expect(new SqliteV2Factory(i18n, f).load()).rejects.toThrow(/its text search is bm25 \(behaviour.textSearch\), which this server does not implement/);
+    const g = new SqliteV2Factory(i18n, withMeta(fixture(), { 'behaviour.textSearch': '"loinc"' }));
+    await g.load();
+    try { expect(g.searchMode).toBe('display'); } finally { g.store.close(); }
+  });
+
+  test('searchTieBreak: code, display; absent: concept id', () => {
+    const order = (meta) => withStore(ties(meta), (S) => Array.from(ti.genericTextSearch(S, 'tree', 'en', 'en').ids).map((id) => S.conceptRows([id]).get(id).code));
+    const byId = withStore(ties(), (S) => ['m', 'a', 'z'].sort((x, y) => S.idOf(x) - S.idOf(y)));
+    expect(order({})).toEqual(byId);
+    expect(order({ searchTieBreak: 'code' })).toEqual(['a', 'm', 'z']);
+    expect(order({ searchTieBreak: 'display' })).toEqual(['z', 'a', 'm']);
+    expect(() => openStore(withMeta(ties(), { searchTieBreak: 'random' }))).toThrow(/meta searchTieBreak = random is not a value/);
+  });
+});

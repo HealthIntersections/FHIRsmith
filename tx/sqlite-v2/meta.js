@@ -79,7 +79,7 @@ const KEYS = Object.freeze({
   'ix.ix_word.names': json(isNames, null),
   // order (README.md "Order"): plain text values
   linkOrder: text((v) => ['property', 'seq', 'property-seq', 'target-int'].includes(v), 'property'),
-  searchTieBreak: text((v) => v === 'rank', null),
+  searchTieBreak: text((v) => ['rank', 'display', 'code'].includes(v), null),
   // behaviour settings
   // an open string: a reader refuses a grammar it does not implement (index.js)
   'behaviour.grammar': json((v) => v === null || (isString(v) && v !== ''), null),
@@ -95,6 +95,8 @@ const KEYS = Object.freeze({
   'behaviour.preferredForLanguage': json(isBool, false),
   'behaviour.aliasLiterals': json((v) => isPlainObject(v) && Object.values(v).every(isString), {}),
   'behaviour.expansionLimit': json(isCount, 0),
+  // the text search algorithm (text-index.js TEXT_SEARCHES); an open name, null: the generic one
+  'behaviour.textSearch': json((v) => v === null || (isString(v) && v !== ''), null),
   'behaviour.lookupCopyright': json(isBool, false),
   'behaviour.lookupDesignationCode': json((v) => v === null || (isString(v) && v !== ''), null),
 });

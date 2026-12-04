@@ -25,7 +25,7 @@ const { VersionUtilities } = require('../../library/fhir/version-utilities');
 const { SupplementLayers } = require('./layers');
 const { HIER_CHILD } = require('./orders');
 const { RoaringBitmap32 } = require('roaring');
-const { sctTextSearchG, sctTextLanguages, rxTextSearchG, loincTextSearchG, genericTextSearchG, rxSearchable } = require('./text-index');
+const { sctTextSearchG, sctTextLanguages, rxTextSearchG, loincTextSearchG, genericTextSearchG, rxSearchable, textSearchMode } = require('./text-index');
 const { runAsync: runPausing } = require('./engine/evaluate');
 const { SupplementTextIndex } = require('../library/supplement-text-index');
 const { languageByte, languageCode, languageBytesFor } = require('../sct/languages');
@@ -84,6 +84,7 @@ class SqliteV2Provider extends BaseCSServices {
     this.store = factory.store;
     this.engine = factory.engine;
     this.dialect = factory.dialect;
+    this.searchMode = factory.searchMode;
     this.concepts = new Map(); // id -> V2Concept handle, for this request (the provider is per request)
     this.byCode = new Map(); // normalised code -> V2Concept (or null: not in this file) located by this request
     this.layers = factory.layers.forSupplements(supplements || []);
@@ -960,7 +961,7 @@ class SqliteV2Provider extends BaseCSServices {
    */
   _regexLanguage() {
     const primary = (c) => String(c || '').toLowerCase().split('-')[0];
-    if (this.dialect.searchMode === 'designation') {
+    if (this.searchMode === 'designation') {
       const requested = (this._requestedLangs && this._requestedLangs.languages) || [];
       return this._sctFilterLanguage(requested.map((l) => l && l.language));
     }
@@ -1065,19 +1066,19 @@ class SqliteV2Provider extends BaseCSServices {
    */
   async searchFilter(prep, filter) {
     const text = typeof filter === 'string' ? filter : (filter && filter.filter) || '';
-    const node = { t: 'search', text, mode: this.dialect.searchMode };
+    const node = { t: 'search', text, mode: this.searchMode };
     const requested = (prep && prep.languages) || this._requestLangs || this.opContext.langs || null;
     // SNOMED CT: the filter context's languages only, as cs-snomed.js (none: the edition's default)
-    const searchLang = this.dialect.searchMode === 'designation' ? this._sctSearchLanguage(prep ? prep.languages : this._requestedLangs) : this.searchLanguage(requested);
+    const searchLang = this.searchMode === 'designation' ? this._sctSearchLanguage(prep ? prep.languages : this._requestedLangs) : this.searchLanguage(requested);
     node.lang = (searchLang.language || this.defLang() || 'en').toLowerCase();
     node.defLang = this.defLang();
     let n = node;
-    if (this.dialect.searchMode !== 'rxnorm' && this.supplements && this.supplements.length && filter && typeof filter.passes === 'function') {
+    if (this.searchMode !== 'rxnorm' && this.supplements && this.supplements.length && filter && typeof filter.passes === 'function') {
       const sources = new Map();
       const codes = await this._supplementSearchCodes(filter, searchLang, sources);
       const base = codes.size ? ((await this._pausing(this.store.searchTextG(text, this._stats(), node.mode, node.lang, node.defLang))) || new RoaringBitmap32()) : null;
       const ids = [];
-      const active = this.dialect.searchMode === 'designation' ? this.store.active(this._stats()) : null;
+      const active = this.searchMode === 'designation' ? this.store.active(this._stats()) : null;
       const idsOf = this.store.resolveCodes([...codes].map((c) => this.normaliseCode(c)), this._stats());
       for (const code of codes) {
         const id = idsOf.get(this.normaliseCode(code));
@@ -1121,7 +1122,7 @@ class SqliteV2Provider extends BaseCSServices {
   /** the order the built-in provider lists text-search results in (text-index.js) */
   async _searchOrder(bm, text, extras = null, lang = null) {
     const keep = (ids) => { const out = []; for (const id of ids) if (bm.has(id)) out.push(id); return out; };
-    const mode = this.dialect.searchMode;
+    const mode = this.searchMode;
     if (mode === 'rxnorm') return keep((await this._pausing(rxTextSearchG(this.store, text, rxSearchable(this.store, this._stats()), this._stats()))).ids);
     if (mode !== 'designation' && mode !== 'display') {
       // cs-cs.js: a supplement's codes are rated 10, among the others
@@ -1474,6 +1475,9 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
       throw new Error(`${this.file}: ${g == null ? 'its codes are plain codes, not' : `its codes are in the grammar ${g}, not`} ${this.constructor.grammar == null ? 'plain codes' : 'the grammar ' + this.constructor.grammar} (behaviour.grammar), which this provider serves`);
     }
     this.dialect = dialectFor(this.store.system);
+    // the text search the file names (behaviour.textSearch; text-index.js TEXT_SEARCHES), or the
+    // generic one (null)
+    this.searchMode = textSearchMode(this.store.behaviour.textSearch, this.file);
     // behaviour.expansionOrder: concept ids, or the stored order (ix_order)
     const kind = this.store.behaviour.expansionOrder;
     const order = kind !== 'ids' ? this._systemOrder(kind) : null;

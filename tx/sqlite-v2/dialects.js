@@ -67,7 +67,6 @@ const loinc = {
   valuesByName(c, v) {
     return c.store.displayIdsNoCase(v);
   },
-  searchMode: 'display',
   filter(c, prop, op, value) {
     const S = c.store;
     if (!loincKnows(c, prop, op, value)) throw loinc.notSupported(prop, op, value);
@@ -173,7 +172,6 @@ const loinc = {
 const rxnorm = {
   name: 'rxnorm',
   // text filter: cs-rxnorm.js's stem search (text-index.js rxTextSearch)
-  searchMode: 'rxnorm',
   // every upstream query is over RXNCONSO: archived concepts (RXNATOMARCHIVE only) are never
   // selected; obsolete ones (inactive, but in RXNCONSO) are. RXNCONSO concepts are the ones with
   // a SUPPRESS literal; a file without SUPPRESS has no obsolete concepts, so its active set.
@@ -242,7 +240,6 @@ function sctId(v) {
 
 const snomed = {
   name: 'snomed',
-  searchMode: 'designation',
   generalizesExcludesSelf: true, // as cs-snomed.js filterGeneralizes(id, false)
   strictIn: true, // concept in X,Y: an unknown concept is an error (cs-snomed.js filterIn)
   notSupported(prop, op, value) {
