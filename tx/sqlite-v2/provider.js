@@ -1587,6 +1587,16 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
     if (r) return typeof r.id === 'string' && r.id ? r.id : null;
     return (this.name().replace(/\W/g, '') + '-' + this.version()).toLowerCase();
   }
+  /**
+   * The partial version a request may name for this file (library.js registers the factory under
+   * it too): with versionAlgorithm url, the version before '/version/' (an edition URI without its
+   * date); any other algorithm: none (exact versions only)
+   */
+  getPartialVersion() {
+    const v = this.version();
+    return this.versionAlgorithm() === 'url' && v.includes('/version/') ? v.substring(0, v.indexOf('/version/')) : null;
+  }
+
   describeVersion(v) {
     if (this.store.system === RXNORM) {
       const { formatDateMMDDYYYY } = require('../../library/utils/utilities');

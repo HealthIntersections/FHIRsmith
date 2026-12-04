@@ -664,11 +664,6 @@ class SnomedV2Factory extends SqliteV2Factory {
   }
   nameBase() { return 'SCT'; }
 
-  getPartialVersion() {
-    const v = this.version();
-    return v.includes('/version') ? v.substring(0, v.indexOf('/version')) : null;
-  }
-
   describeVersion(version) {
     const m = String(version).match(/^http:\/\/snomed\.info\/sct\/(\d+)(?:\/version\/(\d{8}))?$/);
     if (!m) return version;

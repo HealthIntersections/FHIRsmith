@@ -1094,3 +1094,27 @@ describe('R3-5b. behaviour.implicitMaps', () => {
     expect(() => openStore(withMeta(fixture(), { 'behaviour.implicitMaps': '{"base": "u/", "maps": [], "used": "to-"}' }))).toThrow(/implicitMaps.used is set/);
   });
 });
+
+describe('R3-5c. partial versions by versionAlgorithm', () => {
+  test('url: the edition URI before /version/; any other algorithm: none', async () => {
+    const { OperationContext } = require('../../tx/operation-context');
+    const { TestUtilities } = require('../test-utilities');
+    const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+    const op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
+    const partial = async (version, algorithm) => {
+      const dest = path.join(dir, `pv${++seq}.db`);
+      const b = new TerminologyBuilder(dest, { overwrite: true, importer: 'test' });
+      b.codeSystem({ uri: 'http://example.org/pv', version });
+      b.concept('a');
+      if (algorithm) b.setBehaviour('versionAlgorithm', algorithm);
+      b.finish();
+      const f = new SqliteV2Factory(op.i18n, dest);
+      await f.load();
+      try { return f.getPartialVersion(); } finally { f.store.close(); }
+    };
+    expect(await partial('http://example.org/pv/1/version/20260101', 'url')).toBe('http://example.org/pv/1');
+    expect(await partial('http://example.org/pv/1', 'url')).toBeNull();
+    expect(await partial('http://example.org/pv/1/version/20260101', null)).toBeNull();
+    expect(await partial('1.2.3', 'semver')).toBeNull();
+  });
+});
