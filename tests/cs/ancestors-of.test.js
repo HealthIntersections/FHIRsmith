@@ -17,7 +17,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const sqlite3 = require('sqlite3');
+const sqlite3 = require('../../library/sql/sqlite3');
 const { OperationContext } = require('../../tx/operation-context');
 const { TestUtilities } = require('../test-utilities');
 const { LoincServicesFactory } = require('../../tx/cs/cs-loinc');

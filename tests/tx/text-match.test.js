@@ -215,7 +215,7 @@ describe('the database form', () => {
   // the same names match in SQLite as in memory (needs the native sqlite3)
   let sqlite3 = null;
   try {
-    sqlite3 = require('sqlite3');
+    sqlite3 = require('../../library/sql/sqlite3');
     new sqlite3.Database(':memory:').close();
   } catch (e) {
     sqlite3 = null;

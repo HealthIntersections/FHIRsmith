@@ -28,7 +28,7 @@
 // get(sql, [params], callback) and all(sql, [params], callback) are as sqlite3.Database's, and
 // close(callback) closes every connection, so a pool goes where a Database that is only read went.
 
-const sqlite3 = require('sqlite3');
+const sqlite3 = require('./sqlite3');
 
 const DEFAULT_SIZE = 4;
 

@@ -1,6 +1,4 @@
 {
-  "comment": "Advisories the CI audit of a fresh install of the published package accepts, on top of nothing else (utilities/audit-check.js --allowlist). npm ignores package.json overrides for an installed package, so what FHIRsmith's overrides fix for a clone or the Docker image is still there for npm install fhirsmith.",
-  "advisories": [{ "package": "tar", "until": "2027-03-01",
-    "reason": "tar <8: sqlite3 6.0.1 and node-gyp 12 depend on tar 7 and have no release on tar 8. A clone or the Docker image gets tar 8 under them through package.json overrides (vendor/README.md); npm doesn't apply overrides to an installed package, so npm install fhirsmith still gets their tar 7. They use it only while installing, on archives from fixed sources. FHIRsmith's own tar is 8. Remove once they move to tar 8"
-  }]
+  "comment": "Advisories the CI audit of a fresh install of the published package accepts (utilities/audit-check.js --allowlist). Currently empty: with roaring replaced by roaring-js and sqlite3 replaced by library/sql/sqlite3.js (node:sqlite), no tar <8 or node-gyp/node-pre-gyp dependencies remain.",
+  "advisories": []
 }

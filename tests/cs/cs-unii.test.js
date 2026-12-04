@@ -1,6 +1,6 @@
 const path = require('path');
 const fs = require('fs');
-const sqlite3 = require('sqlite3').verbose();
+const sqlite3 = require('../../library/sql/sqlite3').verbose();
 const { Languages } = require('../../library/i18n/languages');
 const { UniiServicesFactory, UniiConcept } = require('../../tx/cs/cs-unii');
 const { UniiDataMigrator } = require('../../tx/importers/import-unii.module');

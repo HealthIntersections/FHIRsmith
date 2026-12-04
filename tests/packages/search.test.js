@@ -3,7 +3,7 @@
 
 const express = require('express');
 const request = require('supertest');
-const sqlite3 = require('sqlite3');
+const sqlite3 = require('../../library/sql/sqlite3');
 const PackagesModule = require('../../packages/packages');
 
 // [id, version, kind, fhirVersion, canonical, description, dependencies, pubDate, current]

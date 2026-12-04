@@ -13,7 +13,7 @@
  * implemented.
  */
 
-const sqlite3 = require('sqlite3').verbose();
+const sqlite3 = require('../../library/sql/sqlite3').verbose();
 const { CodeSystem } = require('../library/codesystem');
 const { CodeSystemFactoryProvider, FilterExecutionContext } = require('./cs-api');
 const { BaseCSServices } = require('./cs-base');

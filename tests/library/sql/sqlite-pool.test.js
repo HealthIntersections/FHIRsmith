@@ -4,7 +4,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const sqlite3 = require('sqlite3');
+const sqlite3 = require('../../../library/sql/sqlite3');
 const { SqlitePool, DEFAULT_SIZE } = require('../../../library/sql/sqlite-pool');
 
 // a query that keeps a connection busy for a while (a few hundred ms)

@@ -443,7 +443,7 @@ describe('PackageValueSetProvider', () => {
   describe('incomplete cache', () => {
     // a cache whose population was cut short (process killed part way through) has no
     // complete marker, and must be rebuilt rather than trusted with what it holds
-    const sqlite3 = require('sqlite3');
+    const sqlite3 = require('../../library/sql/sqlite3');
     const exec = (dbPath, sql) => new Promise((resolve, reject) => {
       const db = new sqlite3.Database(dbPath, (err) => {
         if (err) { reject(err); return; }

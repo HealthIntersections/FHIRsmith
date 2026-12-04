@@ -7,7 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const sqlite3 = require('sqlite3');
+const sqlite3 = require('../../library/sql/sqlite3');
 const { ValueSetDatabase } = require('../../tx/vs/vs-database');
 const { waitForCache } = require('../../tx/library/wait-for-cache');
 

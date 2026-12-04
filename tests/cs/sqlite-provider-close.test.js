@@ -12,7 +12,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const sqlite3 = require('sqlite3');
+const sqlite3 = require('../../library/sql/sqlite3');
 const { UniiServices } = require('../../tx/cs/cs-unii');
 const { LoincServices } = require('../../tx/cs/cs-loinc');
 const { NdcServices } = require('../../tx/cs/cs-ndc');

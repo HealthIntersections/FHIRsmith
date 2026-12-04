@@ -12,7 +12,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const sqlite3 = require('sqlite3');
+const sqlite3 = require('../library/sql/sqlite3');
 
 const LOINC_TESTING_DB = path.resolve(__dirname, '../data/loinc-testing.db');
 const SOURCE = path.resolve(__dirname, '../tx/data/loinc');

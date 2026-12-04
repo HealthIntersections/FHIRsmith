@@ -5,7 +5,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const sqlite3 = require('sqlite3');
+const sqlite3 = require('../../library/sql/sqlite3');
 const { LoincDataMigrator } = require('../../tx/importers/import-loinc.module');
 const { LoincServicesFactory } = require('../../tx/cs/cs-loinc');
 const Logger = require('../../library/server/logger');

@@ -4,7 +4,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const sqlite3 = require('sqlite3');
+const sqlite3 = require('../../library/sql/sqlite3');
 const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 
 const ServerStats = require('../../stats');

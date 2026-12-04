@@ -127,7 +127,7 @@ class TestUtils {
   static createTestDatabase() {
     // Use dynamic import to avoid loading sqlite3 at module level
     try {
-      const sqlite3 = require('sqlite3');
+      const sqlite3 = require('../../library/sql/sqlite3');
       return new sqlite3.Database(':memory:');
     } catch (error) {
       // If sqlite3 fails to load, return a simple mock

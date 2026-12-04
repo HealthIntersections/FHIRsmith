@@ -66,7 +66,6 @@
     "qrcode-generator": "^2.0.4",
     "re2js": "^2.8.0",
     "roaring-js": "^0.1.1",
-    "sqlite3": "^6.0.1",
     "tar": "^8.1.2",
     "turndown": "^7.2.5",
     "winston": "^3.19.0",
@@ -114,12 +113,6 @@
   "overrides": {
     "@istanbuljs/load-nyc-config": {
       "js-yaml": "^4.1.0"
-    },
-    "sqlite3": {
-      "tar": "file:./vendor/tar-stream-shim-1.0.0.tgz"
-    },
-    "node-gyp": {
-      "tar": "file:./vendor/tar-stream-shim-1.0.0.tgz"
     }
   },
   "bin": {
@@ -136,7 +129,6 @@
   },
   "homepage": "https://github.com/HealthIntersections/fhirsmith#readme",
   "allowScripts": {
-    "sqlite3": true,
     "better-sqlite3": true,
     "bcrypt": true
   }

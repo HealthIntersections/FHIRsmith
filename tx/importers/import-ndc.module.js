@@ -1,6 +1,6 @@
 const { BaseTerminologyModule } = require('./tx-import-base');
 const fs = require('fs');
-const sqlite3 = require('sqlite3').verbose();
+const sqlite3 = require('../../library/sql/sqlite3').verbose();
 const path = require('path');
 const readline = require('readline');
 const zlib = require('zlib');
@@ -696,7 +696,7 @@ class NdcModule extends BaseTerminologyModule {
   }
 
   async getDatabaseStats(dbPath) {
-    const sqlite3 = require('sqlite3').verbose();
+    const sqlite3 = require('../../library/sql/sqlite3').verbose();
     const db = new sqlite3.Database(dbPath);
 
     return new Promise((resolve, reject) => {
@@ -739,7 +739,7 @@ class NdcModule extends BaseTerminologyModule {
   }
 
   async createIndexes(dbPath) {
-    const sqlite3 = require('sqlite3').verbose();
+    const sqlite3 = require('../../library/sql/sqlite3').verbose();
     const db = new sqlite3.Database(dbPath);
 
     const indexes = [

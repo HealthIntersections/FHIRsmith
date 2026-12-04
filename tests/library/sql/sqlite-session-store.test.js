@@ -1,6 +1,6 @@
 // The express-session store that replaced connect-sqlite3 (library/sql/sqlite-session-store.js)
 
-const sqlite3 = require('sqlite3');
+const sqlite3 = require('../../../library/sql/sqlite3');
 const { SqliteSessionStore } = require('../../../library/sql/sqlite-session-store');
 
 const HOUR = 60 * 60 * 1000;

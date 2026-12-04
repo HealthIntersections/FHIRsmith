@@ -21,7 +21,7 @@ const repo = path.resolve(__dirname, '../..');
 function runChild(body) {
   const script = `
     const repo = ${JSON.stringify(repo)};
-    const sqlite3 = require(repo + '/node_modules/sqlite3');
+    const sqlite3 = require(repo + '/library/sql/sqlite3');
     const { OperationContext } = require(repo + '/tx/operation-context');
     const { Languages } = require(repo + '/library/i18n/languages');
     process.on('uncaughtException', (e) => { console.log('uncaught: ' + e.message); });

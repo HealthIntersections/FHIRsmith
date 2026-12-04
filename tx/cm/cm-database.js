@@ -1,5 +1,5 @@
 const fs = require('fs').promises;
-const sqlite3 = require('sqlite3').verbose();
+const sqlite3 = require('../../library/sql/sqlite3').verbose();
 const { VersionUtilities } = require('../../library/fhir/version-utilities');
 const { ConceptMap } = require('../library/conceptmap');
 const { guarded } = require('../library/sqlite-utilities');

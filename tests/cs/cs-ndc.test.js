@@ -1,4 +1,4 @@
-const sqlite3 = require('sqlite3').verbose();
+const sqlite3 = require('../../library/sql/sqlite3').verbose();
 const fs = require('fs');
 const path = require('path');
 const { NdcDataMigrator } = require('../../tx/importers/import-ndc.module');

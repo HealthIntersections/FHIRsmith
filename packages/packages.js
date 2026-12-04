@@ -5,7 +5,7 @@
 //
 
 const express = require('express');
-const sqlite3 = require('sqlite3').verbose();
+const sqlite3 = require('../library/sql/sqlite3').verbose();
 const { SqlitePool } = require('../library/sql/sqlite-pool');
 const cron = require('node-cron');
 const path = require('path');
