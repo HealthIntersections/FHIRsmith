@@ -101,8 +101,8 @@ describe('main\'s id() and the engine\'s, over a table of versions', () => {
   // catalog-id functions, compared here with main's over the table), and the factory reads
   const { loincCatalogId } = require('../../tx/importers/import-loinc-v2.module');
   const { rxnormCatalogId } = require('../../tx/importers/import-rxnorm-v2.module');
-  const { sctCatalogId } = require('../../tx/importers/sct-v2-common');
-  const resource = (id) => JSON.stringify({ resourceType: 'CodeSystem', ...(id ? { id } : {}) });
+  const { sctCatalogId, sctCatalogName } = require('../../tx/importers/sct-v2-common');
+  const resource = (id, name) => JSON.stringify({ resourceType: 'CodeSystem', ...(id ? { id: 'x-' + id } : {}), ...(name ? { name } : {}) });
   const v2 = (cls, system, version, cs = {}) => Object.assign(Object.create(cls.prototype), { store: { system, version, cs } });
 
   test.each(['2.77', '2.78', '2.81', '2.82', '2.83', '2.80-test'])('LOINC %s', (v) => {
@@ -127,7 +127,7 @@ describe('main\'s id() and the engine\'s, over a table of versions', () => {
     ['31000003106', 'http://snomed.info/xsct/31000003106'] // undated test edition: no id, as for sct
   ])('SNOMED CT %s %s', (edition, v) => {
     expect(sctCatalogId(v)).toBe(mainSct(v, edition).id());
-    const engine = v2(SnomedV2Factory, SCT, v, { edition, resource: resource(sctCatalogId(v)) });
+    const engine = v2(SnomedV2Factory, SCT, v, { edition, resource: resource(sctCatalogId(v), sctCatalogName(v, edition)) });
     expect(engine.id()).toBe(mainSct(v, edition).id());
     // the placeholder's name too (search and read show it): 'SCT Unknown Edition' for an unlisted edition
     expect(engine.name()).toBe(mainSct(v, edition).name());

@@ -9,7 +9,7 @@ const { KIND } = require('./store');
 const { Issue } = require('../library/operation-outcome');
 const { ECLLexer, ECLParser } = require('../sct/ecl');
 const { ConceptMap } = require('../library/conceptmap');
-const { editionName, editionCode } = require('../sct/editions');
+const { editionName } = require('../sct/editions');
 const { formatDateMMDDYYYY } = require('../../library/utils/utilities');
 
 const SCT = 'http://snomed.info/sct';
@@ -659,9 +659,6 @@ class SnomedV2Factory extends SqliteV2Factory {
 
   edition() { return this.store.cs.edition; }
 
-  name() {
-    return this.version().includes('xsct') ? 'SNOMED CT Test Set' : `SCT ${editionCode(this.edition()) || 'Unknown Edition'}`;
-  }
   nameBase() { return 'SCT'; }
 
   describeVersion(version) {

@@ -64,7 +64,7 @@ async function importRxNormV2(cfg) {
     description: 'RxNorm normalized drug nomenclature (U.S. National Library of Medicine)',
     caseSensitive: true, defaultLanguage: 'en-US',
     // the catalog id, as cs-rxnorm.js forms it (CodeSystem/x-RxNorm-<version>)
-    resource: { resourceType: 'CodeSystem', id: rxnormCatalogId(v) } });
+    resource: { resourceType: 'CodeSystem', id: 'x-' + rxnormCatalogId(v) } });
   // as cs-rxnorm.js presents it: by RXCUI as text (the stored order), each atom text once, no
   // designation uses, versions by date
   b.setBehaviour('expansionOrder', 'stored');

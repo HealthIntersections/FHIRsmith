@@ -1535,7 +1535,17 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
   system() { return this.store.system; }
   version() { return this.store.version; }
   defaultVersion() { return this.store.version; }
-  name() { return this.store.cs.name || this.store.system; }
+  /** the catalog name: the stored CodeSystem resource's name, else code_system.name, else the system */
+  name() {
+    const r = this._resource();
+    return (r && typeof r.name === 'string' && r.name) || this.store.cs.name || this.store.system;
+  }
+  _resource() {
+    if (this._res === undefined) {
+      try { this._res = this.store.cs.resource ? JSON.parse(this.store.cs.resource) : null; } catch (e) { this._res = null; }
+    }
+    return this._res;
+  }
   // behaviour.lookupName: code_system.name or code_system.title (a title of the
   // requested language from meta titles first; no title: the name; no name: the system)
   _csName() { return this.store.cs.name || this.store.system; }
@@ -1577,15 +1587,13 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
     return this._resourceAlgorithm;
   }
   /**
-   * The factory id (read.js and search.js serve it as CodeSystem/x-<id>): the stored CodeSystem
-   * resource's id (the importers write the id main's provider for the system forms; a resource
-   * without one: none), else, with no resource, the name and version
+   * The factory id: read.js and search.js serve the system as CodeSystem/x-<id>, so that the
+   * CodeSystem id is the stored resource's id as it is (`x-loinc2.82`); none without one
    */
   id() {
-    let r = null;
-    try { r = this.store.cs.resource ? JSON.parse(this.store.cs.resource) : null; } catch (e) { r = null; }
-    if (r) return typeof r.id === 'string' && r.id ? r.id : null;
-    return (this.name().replace(/\W/g, '') + '-' + this.version()).toLowerCase();
+    const r = this._resource();
+    const id = r && typeof r.id === 'string' ? r.id : null;
+    return id && id.startsWith('x-') ? id.substring(2) : id;
   }
   /**
    * The partial version a request may name for this file (library.js registers the factory under

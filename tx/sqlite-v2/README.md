@@ -51,7 +51,7 @@ Fact tables:
 
 | table | holds |
 |---|---|
-| `code_system` | the served system (`served = 1`; other rows only for sources that contribute items): uri, version, name, title, description, release date, content, case sensitivity, hierarchy meaning, default language, `compositional` (codes may be expressions: no expansion is closed), counts, `resource` (a CodeSystem resource without concepts, where there is one). The catalog id a server serves the system under (`CodeSystem/x-<id>`) is `resource.id`; the importers write the id main's provider for the system forms (SNOMED CT `SCT-<edition>-<date>`, LOINC `loinc<version>`, RxNorm `RxNorm-<version>`); a resource without an id: none; no resource: name and version |
+| `code_system` | the served system (`served = 1`; other rows only for sources that contribute items): uri, version, name, title, description, release date, content, case sensitivity, hierarchy meaning, default language, `compositional` (codes may be expressions: no expansion is closed), counts, `resource` (a CodeSystem resource without concepts, where there is one). The CodeSystem id a server serves the system under is `resource.id` as it is (`x-` included), and its catalog name `resource.name` (else `name`); the importers write what main's provider for the system forms: SNOMED CT `x-SCT-<edition>-<date>` (`x-xSCT-...` for an xsct edition; no id for an undated version) named `SCT <edition code>` (`SNOMED CT Test Set` for xsct), LOINC `x-loinc<version>`, RxNorm `x-RxNorm-<version>`; a file without a resource id has no catalog id |
 | `meta` | release facts with no column (`displayContexts`, `moduleDependencies`, `languages`, `edition`, `titles`), the format, provenance (`provenance.*`: importer, sources with sha256, timings), facts about indexes (`ix.<table>.<name>`), behaviour settings (`behaviour.*`) |
 | `concept` | id, code, active, display (derived) |
 | `item` | id (> N), concept, kind (0 term, 1 definition), external id (description SCTID, RXAUI: INTEGER when a canonical decimal integer, else TEXT), language, use, text, active, preferred (the source's own flag), rank (derived display order). A definition is a designation too only when it has a use. An inactive item is still a designation of its concept: RxNorm stores an archived concept's RXNATOMARCHIVE atoms with `active = 0`, and they are that concept's designations |
@@ -256,7 +256,10 @@ SNOMED CT files store each concept's semantic tag as a literal `semanticTag` (st
 0`, `report = 'named'`, one value per concept that has one): among the concept's active items with
 the FSN use, any language, in order of `rank` (unranked last) then item id, the first whose text ends
 with `)` and contains `(`: the text between the last `(` and that final `)`. Readers report it like
-any property and derive nothing.
+any property and derive nothing. Answer change: on installed SNOMED CT files this rule differs from the earlier JS provider's
+regular expression `/\(([^()]+)\)\s*$/` on 3 concepts per edition (nested brackets) and 94 in the UK
+editions (nested brackets and trailing spaces), as counted by the other implementation; for those
+concepts `$lookup`'s `semanticTag` changes (to the stored value).
 
 `property.role = 'status'`: the literal that holds the concept's status (at most one per system):
 every row reads it (the provider's `getStatus()`), and `$lookup` lists it by default under its name.

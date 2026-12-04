@@ -189,7 +189,7 @@ function loincCodeSystem(b, version, description) {
   b.codeSystem({ uri: LOINC, version, name: 'LOINC', title: 'Logical Observation Identifier Names and Codes (LOINC)',
     description, caseSensitive: true, hierarchyMeaning: 'is-a', defaultLanguage: 'en-US',
     // the catalog id, as cs-loinc.js forms it (CodeSystem/x-loinc<version>)
-    resource: { resourceType: 'CodeSystem', id: loincCatalogId(version) } });
+    resource: { resourceType: 'CodeSystem', id: 'x-' + loincCatalogId(version) } });
   // as cs-loinc.js presents it: the stored order (main's key order and walk), $lookup's name the
   // title, the description the name, versions compared naturally
   b.setBehaviour('expansionOrder', 'stored');

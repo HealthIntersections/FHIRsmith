@@ -1118,3 +1118,21 @@ describe('R3-5c. partial versions by versionAlgorithm', () => {
     expect(await partial('1.2.3', 'semver')).toBeNull();
   });
 });
+
+describe('catalog id and name from code_system.resource', () => {
+  test('the stored id as it is is the CodeSystem id (x-...); its name the catalog name; none without an id', async () => {
+    const { OperationContext } = require('../../tx/operation-context');
+    const { TestUtilities } = require('../test-utilities');
+    const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+    const op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
+    const load = async (file) => { const f = new SqliteV2Factory(op.i18n, file); await f.load(); return f; };
+    const a = await load(fixture((b) => { b.systems[0].resource = { resourceType: 'CodeSystem', id: 'x-example-1', name: 'EX 1' }; }));
+    const n = await load(fixture());
+    try {
+      expect('x-' + a.id()).toBe('x-example-1');
+      expect(a.name()).toBe('EX 1');
+      expect(n.id()).toBeNull();
+      expect(n.name()).toBe('Example');
+    } finally { a.store.close(); n.store.close(); }
+  });
+});

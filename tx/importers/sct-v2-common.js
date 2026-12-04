@@ -185,6 +185,12 @@ function semanticTags(db, propertyId) {
   return tags.length;
 }
 
+/** the catalog name of a SNOMED CT edition, as cs-snomed.js forms it */
+function sctCatalogName(version, edition) {
+  const { editionCode } = require('../sct/editions');
+  return String(version || '').includes('xsct') ? 'SNOMED CT Test Set' : `SCT ${editionCode(edition) || 'Unknown Edition'}`;
+}
+
 /** the catalog id of a SNOMED CT version URI, as cs-snomed.js forms it, or null without a dated version */
 function sctCatalogId(version) {
   let prefix = '';
@@ -206,11 +212,13 @@ class SnomedSink {
     this.cfg = cfg;
     this.log = cfg.log || (() => {});
     const b = this.b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log: this.log, importer: cfg.importer });
-    // the catalog id (code_system.resource id): as cs-snomed.js forms it, SCT-<edition>-<date>
-    // (xSCT- for an xsct edition); none for an undated version
-    const catalogId = sctCatalogId(cfg.codeSystem && cfg.codeSystem.version);
+    // the catalog id and name (code_system.resource id and name), as cs-snomed.js forms them: CodeSystem
+    // x-SCT-<edition>-<date> (x-xSCT- for an xsct edition; none for an undated version), named
+    // SCT <edition code> (SNOMED CT Test Set for an xsct edition)
+    const version = cfg.codeSystem && cfg.codeSystem.version;
+    const catalogId = sctCatalogId(version);
     b.codeSystem({ caseSensitive: true, hierarchyMeaning: 'is-a', compositional: true,
-      resource: { resourceType: 'CodeSystem', ...(catalogId ? { id: catalogId } : {}) }, ...cfg.codeSystem });
+      resource: { resourceType: 'CodeSystem', ...(catalogId ? { id: 'x-' + catalogId } : {}), name: sctCatalogName(version, cfg.edition) }, ...cfg.codeSystem });
     b.setMeta('edition', cfg.edition);
     // how cs-snomed.js presents it: SNOMED CT expressions and ECL; results by concept id, an is-a
     // filter's concept first; $lookup reads no link of a concrete-value attribute
@@ -519,4 +527,4 @@ function derivedIndexes(file, log = () => {}, normalForms = true) {
 }
 
 module.exports = { SnomedSink, derivedIndexes, discover, isoDate, idLess, concrete, displayRefsetsFor, checkDisplayRefsets, rf2DefaultLanguage,
-  DISPLAY_REFSETS, EDITION_NAMES, EDITION_LANGUAGES, MODULE_DEPENDENCY, SCT, IS_A, PREFERRED, US_ENGLISH, INFERRED, sctCatalogId };
+  DISPLAY_REFSETS, EDITION_NAMES, EDITION_LANGUAGES, MODULE_DEPENDENCY, SCT, IS_A, PREFERRED, US_ENGLISH, INFERRED, sctCatalogId, sctCatalogName };
