@@ -21,7 +21,7 @@ const { SnomedServices } = require('../cs/cs-snomed');
 const { SnomedExpressionServices } = require('../sct/expressions');
 const { SnomedTextIndexes } = require('../sct/text-index');
 const { KIND } = require('./store');
-const { RoaringBitmap32 } = require('roaring');
+const { RoaringBitmap32 } = require('roaring-js');
 // a description's language, as main's language byte (the one table, shared with main's importer)
 const { languageByte } = require('../sct/languages');
 

@@ -19,7 +19,7 @@
 // set and counters; text search is text-index.js over the file's word index.
 
 const Database = require('better-sqlite3');
-const { RoaringBitmap32 } = require('roaring');
+const { RoaringBitmap32 } = require('roaring-js');
 
 const FORMAT = 'tx-terminology/1';
 const USER_VERSION = 1;

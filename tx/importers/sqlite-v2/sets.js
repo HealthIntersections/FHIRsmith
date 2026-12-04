@@ -8,7 +8,7 @@
 // importer module, and one without the engine's dependency installed should not warn about it
 let roaring = null;
 function R() {
-  return roaring || (roaring = require('roaring').RoaringBitmap32);
+  return roaring || (roaring = require('roaring-js').RoaringBitmap32);
 }
 
 const SET_KIND = Object.freeze({

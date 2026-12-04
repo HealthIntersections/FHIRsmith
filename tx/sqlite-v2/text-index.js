@@ -39,7 +39,7 @@
 // naming the rules it was made by (FORMAT); a file without one made by these rules has it built in
 // memory on the first search, as the built-in providers do.
 
-const { RoaringBitmap32 } = require('roaring');
+const { RoaringBitmap32 } = require('roaring-js');
 const { TextQuery, words: textWords, stem: stemOf, languageOf } = require('../library/text-match');
 
 const FORMAT = 'text-match/1';
