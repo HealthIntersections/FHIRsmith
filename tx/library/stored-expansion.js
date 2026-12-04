@@ -87,6 +87,20 @@ function versionsUsed(expansion, stored, system) {
   return [...versions];
 }
 
+/** Whether the stored expansion has codes from the code system, or records using it */
+function usesSystem(expansion, stored, system) {
+  for (const name of ['used-codesystem', 'version']) {
+    for (const v of stored.get(name) || []) {
+      const i = v.indexOf('|');
+      if ((i < 0 ? v : v.substring(0, i)) === system) {
+        return true;
+      }
+    }
+  }
+  const walk = list => (list || []).some(c => c.system === system || walk(c.contains));
+  return walk(expansion.contains);
+}
+
 function versionMatches(wanted, used) {
   if (wanted === used) {
     return true;
@@ -140,6 +154,11 @@ function storedExpansionProblem(vs, params, purpose, filterText = null) {
   // the code system versions it was made from
   for (const rule of params.versionRules || []) {
     if (rule.vs || !rule.system || !rule.version) {
+      continue;
+    }
+    if (!usesSystem(expansion, stored, rule.system)) {
+      // a rule about a code system the stored expansion has nothing from (the context's system-version for
+      // SNOMED CT, on a value set of LOINC codes): it doesn't apply
       continue;
     }
     const used = versionsUsed(expansion, stored, rule.system);
