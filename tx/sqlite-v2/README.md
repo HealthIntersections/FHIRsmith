@@ -209,7 +209,9 @@ refused (the builders check the same at build).
 | `plainDesignationIsDisplay` | boolean | `false` | a designation with no use whose text equals the display is the display (not listed again) |
 | `wholeSystem` | `"list"`, `"empty"`, `"refuse"` | `"list"` | what an include of the whole system does |
 | `unknownCodeVersion` | boolean | `false` | the unknown-code message names the version and edition (meta `edition`). SNOMED CT `true`. The JS server chooses that message in its shared worker code by the system URI, for every provider; the JS reader validates the key but cannot set the message |
-| `locateMessage` | a string with `{code}`, `null` | `null` | the provider's reason for a code it cannot locate. LOINC `"Not a valid code: {code}"` |
+| `locateMessage` | a string with `{code}`, `null` | `null` | the reason for a code the system does not have (`locate`). UNII |
+| `filterLocateMessage` | a string with `{code}`, `null` | `null` | the reason for a code a value-set filter check cannot locate. LOINC `"Not a valid code: {code}"`, OMOP |
+| `filterCheckMessage` | a string with `{code}`, `null` | `null` | the reason for a found code a filter clause does not select. OMOP |
 | `versionFormat` | `"MMDDYYYY"`, `null` | `null` | versions are dates written MMDDYYYY (described as such; the JS reader's `describeVersion`). RxNorm `"MMDDYYYY"` |
 | `inactiveDesignations` | `"omit"`, `"status"`, `"plain"` | `"omit"` | inactive items as designations: left out; listed with status inactive; listed like active ones. SNOMED CT `"status"`, RxNorm `"plain"` |
 | `displayDesignation` | `"none"`, `"first"`, `"distinct"` | `"first"` | the display listed as the first designation: `first` (the default) also drops the first designation whose text equals it; `distinct` keeps every designation (equal texts too); `none` lists no display designation. SNOMED CT `"none"`, LOINC `"distinct"`, RxNorm `"first"` |

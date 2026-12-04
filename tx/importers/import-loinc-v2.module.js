@@ -242,7 +242,7 @@ function loincCodeSystem(b, version, description) {
   // display's language en-US; a code it cannot locate: cs-loinc.js's message
   b.setBehaviour('displayDesignation', 'distinct');
   b.setBehaviour('displayLanguage', 'en-US');
-  b.setBehaviour('locateMessage', 'Not a valid code: {code}');
+  b.setBehaviour('filterLocateMessage', 'Not a valid code: {code}');
   b.setBehaviour('deprecatedStatus', ['DEPRECATED']);
   b.setBehaviour('declaresProperties', false);
   b.setBehaviour('implicitValueSets', 'loinc');

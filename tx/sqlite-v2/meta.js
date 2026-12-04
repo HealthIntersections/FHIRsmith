@@ -118,6 +118,8 @@ const KEYS = Object.freeze({
   'behaviour.wholeSystem': json((v) => ['list', 'empty', 'refuse'].includes(v), 'list'),
   'behaviour.unknownCodeVersion': json(isBool, false),
   'behaviour.locateMessage': json((v) => v === null || (isString(v) && v.includes('{code}')), null),
+  'behaviour.filterLocateMessage': json((v) => v === null || (isString(v) && v.includes('{code}')), null),
+  'behaviour.filterCheckMessage': json((v) => v === null || (isString(v) && v.includes('{code}')), null),
   'behaviour.versionFormat': json((v) => v === null || v === 'MMDDYYYY', null),
   'behaviour.inactiveDesignations': json((v) => ['omit', 'status', 'plain'].includes(v), 'omit'),
   'behaviour.displayDesignation': json((v) => ['none', 'first', 'distinct'].includes(v), 'first'),

@@ -379,7 +379,8 @@ class SqliteV2Provider extends BaseCSServices {
         this.byCode.set(n, c);
       }
     }
-    if (!c) return { context: null, message: undefined };
+    // behaviour.locateMessage: the reason for a code the system does not have
+    if (!c) return { context: null, message: this.store.behaviour.locateMessage ? this.store.behaviour.locateMessage.split('{code}').join(String(code)) : undefined };
     if (!c.row) this._loadRows([c], false);
     return { context: c, message: null };
   }
@@ -1239,9 +1240,13 @@ class SqliteV2Provider extends BaseCSServices {
 
   async _filterLocate(prep, set, code) {
     const r = await this.locate(code);
-    // behaviour.locateMessage: the provider's reason for a code it cannot locate
-    if (!r.context) return this.store.behaviour.locateMessage ? this.store.behaviour.locateMessage.split('{code}').join(code) : r.message;
-    return this._member(set, r.context.id) ? r.context : null;
+    const fill = (t) => t.split('{code}').join(code);
+    const b = this.store.behaviour;
+    // behaviour.filterLocateMessage: the reason for a code a value-set filter check cannot locate
+    if (!r.context) return b.filterLocateMessage ? fill(b.filterLocateMessage) : r.message;
+    if (this._member(set, r.context.id)) return r.context;
+    // behaviour.filterCheckMessage: the reason for a found code the clause does not select
+    return b.filterCheckMessage ? fill(b.filterCheckMessage) : null;
   }
 
   async filterCheck(prep, set, concept) {

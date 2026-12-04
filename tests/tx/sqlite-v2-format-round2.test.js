@@ -1242,8 +1242,11 @@ describe('R3-8. answer facts as behaviour keys', () => {
   });
 
   test('locateMessage, versionFormat; keepDuplicateDesignations refused; malformed values refused', async () => {
-    await withF(withMeta(base(), { 'behaviour.locateMessage': '"No code {code} here"', 'behaviour.versionFormat': '"MMDDYYYY"' }), async (f, p) => {
+    await withF(withMeta(base(), { 'behaviour.locateMessage': '"No code {code}"', 'behaviour.filterLocateMessage': '"No code {code} here"',
+      'behaviour.filterCheckMessage': '"{code} is not selected"', 'behaviour.versionFormat': '"MMDDYYYY"' }), async (f, p) => {
+      expect((await p.locate('ZZ')).message).toBe('No code ZZ');
       expect(await p._filterLocate(null, null, 'ZZ')).toBe('No code ZZ here');
+      expect(await p._filterLocate(null, { ids: [] }, 'A')).toBe('A is not selected');
       expect(f.describeVersion('03022026')).toBe(require('../../library/utils/utilities').formatDateMMDDYYYY('03022026'));
     });
     expect(() => openStore(withMeta(base(), { 'behaviour.keepDuplicateDesignations': 'true' }))).toThrow(/keepDuplicateDesignations is set/);
