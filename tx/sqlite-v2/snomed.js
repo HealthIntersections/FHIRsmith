@@ -738,6 +738,8 @@ class SnomedV2Factory extends SqliteV2Factory {
   }
 
   async buildKnownValueSet(url, version) {
+    // the snomed URL grammar for implicit value sets (behaviour.implicitValueSets)
+    if (this.store.behaviour.implicitValueSets !== 'snomed') return null;
     if (!url.startsWith('http://snomed.info/')) return null;
     if (version != null && !this.version().startsWith(version)) return null;
     const form = this.implicitValueSetForm(url);

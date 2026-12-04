@@ -119,6 +119,9 @@ const KEYS = Object.freeze({
   'behaviour.versionFormat': json((v) => v === null || v === 'MMDDYYYY', null),
   'behaviour.inactiveDesignations': json((v) => ['omit', 'status', 'plain'].includes(v), 'omit'),
   'behaviour.displayDesignation': json((v) => ['none', 'first', 'distinct'].includes(v), 'none'),
+  'behaviour.deprecatedStatus': json(isStrings, []),
+  'behaviour.declaresProperties': json(isBool, true),
+  'behaviour.implicitValueSets': json((v) => v === null || (isString(v) && v !== ''), null),
   'behaviour.displayLanguage': json((v) => v === null || (isString(v) && v !== ''), null),
   'behaviour.expansionLimit': json(isCount, 0),
   // the text search algorithm (text-index.js TEXT_SEARCHES); an open name, null: the generic one

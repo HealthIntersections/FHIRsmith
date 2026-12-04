@@ -1249,3 +1249,43 @@ describe('R3-8. answer facts as behaviour keys', () => {
     }
   });
 });
+
+describe('R3-9. deprecatedStatus, declaresProperties, implicitValueSets; the system order written by the importer', () => {
+  const { OperationContext } = require('../../tx/operation-context');
+  const { TestUtilities } = require('../test-utilities');
+  const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+  let op;
+  beforeAll(async () => { op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions())); });
+  const load = async (file) => { const f = new SqliteV2Factory(op.i18n, file); await f.load(); return f; };
+  test('deprecated: a status listed in deprecatedStatus; declaresProperties false: no property definitions', async () => {
+    const file = fixture((b, c) => {
+      const st = b.property({ code: 'status', shape: 'literal', fhirType: 'code', role: 'status', report: 'never', filterable: false });
+      b.literal(c.X, st, 'retired');
+      b.literal(c.A, st, 'trial');
+      b.setBehaviour('deprecatedStatus', ['retired']);
+      b.setBehaviour('declaresProperties', false);
+    });
+    const f = await load(file);
+    try {
+      const p = await f.build(op, []);
+      expect(await p.isDeprecated((await p.locate('X')).context)).toBe(true);
+      expect(await p.isDeprecated((await p.locate('A')).context)).toBe(false);
+      expect(p.propertyDefinitions()).toBeNull();
+    } finally { f.store.close(); }
+    const g = await load(fixture());
+    try { expect((await g.build(op, [])).propertyDefinitions().length).toBeGreaterThan(0); } finally { g.store.close(); }
+  });
+  test('implicitValueSets: a URL grammar this reader does not implement refuses the file', async () => {
+    await expect(load(withMeta(fixture(), { 'behaviour.implicitValueSets': '"omop"' }))).rejects.toThrow(/implicit value sets are omop .* does not implement/);
+    await expect(load(withMeta(fixture(), { 'behaviour.implicitValueSets': '"snomed"' }))).rejects.toThrow(/implicit value sets are snomed/);
+    const f = await load(withMeta(fixture(), { 'behaviour.implicitValueSets': '"loinc"' }));
+    f.store.close();
+  });
+  test('the index builder computes no order: a file stating a stored expansion order without one breaks a contract', () => {
+    const b = new TerminologyBuilder(path.join(dir, 'noorder.db'), { overwrite: true, importer: 'test' });
+    b.codeSystem({ uri: 'http://www.nlm.nih.gov/research/umls/rxnorm', version: '1' });
+    b.concept('1');
+    b.setBehaviour('expansionOrder', 'stored');
+    expect(() => b.finish()).toThrow(/contract: behaviour.expansionOrder "stored" without ix_order rank and ids/);
+  });
+});

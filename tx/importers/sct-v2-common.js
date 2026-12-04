@@ -159,7 +159,7 @@ function concrete(raw) {
 }
 
 
-const DERIVED = [{ table: 'ix_key', name: 'normalForm' }, { table: 'ix_order', name: 'walk' }];
+const DERIVED = [{ table: 'ix_key', name: 'normalForm' }, { table: 'ix_order', name: 'rank' }, { table: 'ix_order', name: 'ids' }, { table: 'ix_order', name: 'walk' }];
 
 /**
  * The semantic tag of each concept as a literal (property semanticTag, group 0, active): among the
@@ -240,6 +240,8 @@ class SnomedSink {
     b.setBehaviour('inactiveDesignations', 'status');
     b.setBehaviour('unknownCodeVersion', true);
     b.setBehaviour('displayLanguage', 'en-US');
+    b.setBehaviour('declaresProperties', false);
+    b.setBehaviour('implicitValueSets', 'snomed');
     // the description types by role (item_use.role)
     b.setUseRole(FSN, 'fsn');
     b.setUseRole(SYNONYM, 'synonym');
@@ -512,9 +514,13 @@ function derivedIndexes(file, log = () => {}, normalForms = true) {
     const { computeOrder } = require('../sqlite-v2/orders');
     const n = db.prepare('SELECT concept_count FROM main.code_system WHERE served = 1').pluck().get();
     let t = Date.now();
-    const walk = computeOrder(db, 'snomed', n).walk;
+    // the system order: by concept id as a number (cs-snomed.js), and the walk
+    const order = computeOrder(db, 'snomed', n);
+    const walk = order.walk;
     db.exec('BEGIN');
-    db.prepare("DELETE FROM main.ix_order WHERE name = 'walk'").run();
+    db.prepare("DELETE FROM main.ix_order WHERE name IN ('rank', 'ids', 'walk')").run();
+    writeOrderArray(db, 'rank', order.rank);
+    writeOrderArray(db, 'ids', order.ids);
     out.walk = { rows: writeOrderArray(db, 'walk', walk), reached: walk.reached, seconds: (Date.now() - t) / 1000 };
     out.activeOrderRows = writeActiveOrder(db);
     db.exec('COMMIT');

@@ -17,7 +17,7 @@
 //   ix_by_subject    identifier rows by subject, for the catalog rows with by_subject = 1
 //   ix_text_display  concept.display, rowid = concept id
 //   ix_text_item     item.text, rowid = item id
-//   ix_order         the reader's system order (tx/sqlite-v2/orders.js computeOrder: rank and ids)
+//   ix_order         nothing computed here: the system order (rank, ids, walk) is written by the importer (derived-by-importer), kept across a rebuild
 //   ix_word          the word index (tx/sqlite-v2/text-index.js rules) over the names meta
 //                    ix.ix_word.names selects (the importer states it; it is kept across a
 //                    rebuild), with meta ix.ix_word.format and ix.ix_word.stemmers (each language's
@@ -28,7 +28,6 @@
 const Database = require('better-sqlite3');
 const { serialize, rangeSet, descendantsFromEdges, descendantsFromPairs } = require('../sqlite-v2/sets');
 const sets = require('../sqlite-v2/sets');
-const dialectOf = (uri) => require('../../sqlite-v2/dialects').dialectFor(uri).name;
 
 const KIND = { all: 1, active: 2, leaf: 3, descendants: 4, prop: 5, hasProp: 6, record: 7 };
 const VK = { none: 0, node: 1, literal: 2 };
@@ -100,17 +99,12 @@ function buildIndexes(db, opts = {}) {
   db.exec('COMMIT');
 
   // the reader's orders and word index, from the fact tables (tx/sqlite-v2/orders.js, text-index.js)
-  const dialect = dialectOf(cs.uri);
   const { Store } = require('../../sqlite-v2/store');
-  const { orderKind, computeOrder } = require('../../sqlite-v2/orders');
   const { computeTextIndexFrom, eachSearchName, FORMAT } = require('../../sqlite-v2/text-index');
   const { stem, stemmerName } = require('../../library/text-match');
   db.exec('BEGIN');
-  const kind = orderKind(dialect);
-  const derived = new Set(derivedByImporter(db).filter((d) => d.table === 'ix_order').map((d) => d.name));
-  if (kind && !['rank', 'ids'].every((x) => derived.has(x))) {
-    stats.order = time('ix_order', () => writeOrder(db, computeOrder(db, kind, n, { walk: false }), derived));
-  }
+  // ix_order: only the rows an importer wrote (derived-by-importer, kept above): the order rule is
+  // the importer's, never computed here by system
   if (names != null) {
     const setMeta = db.prepare('INSERT OR REPLACE INTO main.meta VALUES (?, ?)');
     setMeta.run('ix.ix_word.names', names);
@@ -256,17 +250,6 @@ function buildSets(db, n, activeCount) {
  * as the importer wrote them). An array's `reached` (the SNOMED walk: how many concepts the walk
  * reaches) goes to meta 'ix.ix_order.<name>.reached'.
  */
-function writeOrder(db, order, skip = new Set()) {
-  const ins = db.prepare('INSERT INTO ix_order VALUES (?, ?, ?)');
-  let rows = 0;
-  for (const name of ['rank', 'ids', 'walk']) {
-    const a = order[name];
-    if (!a || skip.has(name)) continue;
-    rows += writeOrderArray(db, name, a, ins);
-  }
-  return rows;
-}
-
 function writeOrderArray(db, name, a, ins = db.prepare('INSERT INTO ix_order VALUES (?, ?, ?)')) {
   let rows = 0;
   for (let b = 0; b * ORDER_BLOCK < a.length; b++) {

@@ -224,6 +224,9 @@ function loincCodeSystem(b, version, description) {
   b.setBehaviour('displayDesignation', 'distinct');
   b.setBehaviour('displayLanguage', 'en-US');
   b.setBehaviour('locateMessage', 'Not a valid code: {code}');
+  b.setBehaviour('deprecatedStatus', ['DEPRECATED']);
+  b.setBehaviour('declaresProperties', false);
+  b.setBehaviour('implicitValueSets', 'loinc');
   b.setBehaviour('implicitMaps', { base: 'http://loinc.org/cm/', maps: LOINC_MAPS });
   b.setBehaviour('lookupOrder', { ranks: { CLASS: 0, COMPONENT: 1, PROPERTY: 2, TIME_ASPCT: 3, SYSTEM: 4, SCALE_TYP: 5, METHOD_TYP: 6, AnswerList: 8,
     parent: 9, child: 9, STATUS: 11, RELATEDNAMES2: 12, ...Object.fromEntries(LOINC_MAPS.map(([, key]) => [key, 13])) }, concept: 8, other: 10 });

@@ -111,7 +111,7 @@ class SqliteV2Provider extends BaseCSServices {
     const walked = this.store.domain(this._stats()) || this.store.all();
     return walked.andCardinality(this.store.active());
   }
-  hasParents() { return !!this.store.hierarchy || this.dialect.name === 'rxnorm'; }
+  hasParents() { return !!this.store.hierarchy; }
   isNotClosed() { return !!this.store.notClosed; }
   contentMode() { return this.store.cs.content || 'complete'; }
   versionAlgorithm() { return this.f.versionAlgorithm(); }
@@ -195,7 +195,7 @@ class SqliteV2Provider extends BaseCSServices {
   /** _rootDisplay of many codes: Map code -> display (those with one) */
   _rootDisplays(codes) {
     const out = new Map();
-    if (!codes.length || (this.dialect.name !== 'snomed' && this.dialect.name !== 'loinc')) return out;
+    if (!codes.length) return out;
     const norm = codes.map((c) => this.normaliseCode(c));
     const ids = this.store.resolveCodes(norm, this._stats());
     const rows = this.store.conceptRows([...new Set(ids.values())], this._stats());
@@ -207,9 +207,8 @@ class SqliteV2Provider extends BaseCSServices {
     return out;
   }
 
-  /** the code's own display in the file (cs-api _rootDisplay): SNOMED CT's preferred term, LOINC's display */
+  /** the code's own display in the file (cs-api _rootDisplay: concept.display) */
   async _rootDisplay(code) {
-    if (this.dialect.name !== 'snomed' && this.dialect.name !== 'loinc') return null;
     const id = this.store.idOf(this.normaliseCode(code), this._stats());
     if (id == null) return null;
     const row = this.store.conceptRows([id], this._stats()).get(id);
@@ -482,19 +481,13 @@ class SqliteV2Provider extends BaseCSServices {
     return c ? !c.row.active : false;
   }
 
+  /** deprecated: its status (the role 'status' literal) is one behaviour.deprecatedStatus lists */
   async isDeprecated(context) {
-    const c = await this._ensure(context);
-    if (this.dialect.name === 'rxnorm') return this._rxArchived(c);
-    return false;
+    const list = this.store.behaviour.deprecatedStatus;
+    if (!list.length || !this.store.statusProp) return false;
+    const s = await this.getStatus(context);
+    return s != null && list.includes(s);
   }
-
-  /** RxNorm: the concepts in RXNCONSO (active or obsolete), not the archived ones */
-  _rxLive() {
-    return this.store.domain(this._stats()) || this.store.all();
-  }
-
-  /** RxNorm: inactive because archived (RXNATOMARCHIVE only), not obsolete (SUPPRESS = O) */
-  _rxArchived(c) { return !c.row.active && !this._rxLive().has(c.id); }
 
   async getStatus(context) {
     const c = await this._ensure(context);
@@ -506,7 +499,6 @@ class SqliteV2Provider extends BaseCSServices {
       const v = this.store.literalValues([c.id], p.id, this._stats()).get(c.id);
       return v === undefined ? null : v;
     }
-    if (this.dialect.name === 'rxnorm') return c.row.active ? null : (this._rxArchived(c) ? 'archived' : 'obsolete');
     return c.row.active ? 'active' : 'inactive';
   }
 
@@ -1393,8 +1385,6 @@ class SqliteV2Provider extends BaseCSServices {
 
 }
 
-/** the property definitions a file reports (data built at load) */
-const NO_PROPERTY_DEFINITIONS = new Set(['snomed', 'loinc', 'rxnorm']);
 
 /**
  * The property parameters $lookup added (params from `from` on) in the order behaviour.lookupOrder
@@ -1442,9 +1432,9 @@ function sortLinks(links, kind, codeOf) {
   return links.sort(cmp);
 }
 
-function propertyDefinitionsFor(store, dialect) {
-  // main's SNOMED CT, LOINC and RxNorm providers declare none (see propertyDefinitions)
-  if (NO_PROPERTY_DEFINITIONS.has(dialect.name)) return null;
+/** the property definitions a file reports (data built at load; none where behaviour.declaresProperties is false) */
+function propertyDefinitionsFor(store) {
+  if (!store.behaviour.declaresProperties) return null;
   const std = { parent: 'http://hl7.org/fhir/concept-properties#parent', child: 'http://hl7.org/fhir/concept-properties#child',
     inactive: 'http://hl7.org/fhir/concept-properties#inactive', status: 'http://hl7.org/fhir/concept-properties#status' };
   const defs = [];
@@ -1500,6 +1490,13 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
     // the text search the file names (behaviour.textSearch; text-index.js TEXT_SEARCHES), or the
     // generic one (null)
     this.searchMode = textSearchMode(this.store.behaviour.textSearch, this.file);
+    // the implicit value sets' URL grammar (behaviour.implicitValueSets): loinc here, snomed in the
+    // SNOMED CT provider; another name refuses the file
+    const ivs = this.store.behaviour.implicitValueSets;
+    if (ivs != null && !(ivs === 'loinc' || (ivs === 'snomed' && this.constructor.grammar === 'snomed'))) {
+      this.store.close();
+      throw new Error(`${this.file}: its implicit value sets are ${ivs} (behaviour.implicitValueSets), which this server does not implement`);
+    }
     // behaviour.expansionOrder: concept ids, or the stored order (ix_order)
     const kind = this.store.behaviour.expansionOrder;
     const order = kind !== 'ids' ? this._systemOrder(kind) : null;
@@ -1507,7 +1504,7 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
     // SNOMED CT text search ranks ties by the built-in concept order (text-index.js)
     if (order) this.store.ordinal = (id) => order.rank[id];
     this.layers = new SupplementLayers(this.store);
-    this.propDefs = propertyDefinitionsFor(this.store, this.dialect);
+    this.propDefs = propertyDefinitionsFor(this.store);
     // data, not cache: read once when the file loads
     this._langs = this.store.languages();
   }
@@ -1613,9 +1610,10 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
     return new SqliteV2Provider(opContext, supplements, this);
   }
 
+  /** the file's implicit value sets, by the URL grammar it names (behaviour.implicitValueSets) */
   async buildKnownValueSet(url, version) {
     if (version && version !== this.version()) return null;
-    if (this.store.system === LOINC) return this._loincKnownValueSet(url);
+    if (this.store.behaviour.implicitValueSets === 'loinc') return this._loincKnownValueSet(url);
     return null;
   }
 

@@ -34,7 +34,8 @@ const fs = require('fs');
 const { addCommonOptions, resolveCommonOptions, importAction } = require('./sqlite-v2/cli-options');
 const path = require('path');
 const { BaseTerminologyModule } = require('./tx-import-base');
-const { TerminologyBuilder } = require('./sqlite-v2/builder');
+const Database = require('better-sqlite3');
+const { TerminologyBuilder, vacuumFile, analyze } = require('./sqlite-v2/builder');
 const { lines } = require('./sqlite-v2/text');
 
 const RXNORM = 'http://www.nlm.nih.gov/research/umls/rxnorm';
@@ -79,6 +80,7 @@ async function importRxNormV2(cfg) {
   b.setBehaviour('inactiveDesignations', 'plain');
   b.setBehaviour('versionFormat', 'MMDDYYYY');
   b.setBehaviour('displayLanguage', 'en-US');
+  b.setBehaviour('declaresProperties', false);
   // text search: the best atom name or code among the concepts with a non-SY atom; ties by code (text)
   b.setBehaviour('textSearch', 'rxnorm');
   b.setMeta('searchTieBreak', 'code');
@@ -94,6 +96,14 @@ async function importRxNormV2(cfg) {
   // it (report 'never': cs-rxnorm.js has no such property)
   const TTY = lit('TTY', 'Term Type'), SAB = lit('SAB', 'Source'), SUPPRESS = lit('SUPPRESS', 'Suppress flag', { filterable: false, filterOps: null, report: 'never' }),
     STY = lit('STY', 'Semantic Type (TUI)');
+  // the status of an inactive concept (role 'status', never reported): obsolete (still in RXNCONSO,
+  // a SUPPRESS literal) or archived (RXNATOMARCHIVE only); archived ones are deprecated
+  const STATUS = b.property({ code: 'status', uri: `${RXNORM}/status`, shape: 'literal', fhirType: 'code', display: 'Status',
+    role: 'status', report: 'never', filterable: false });
+  b.setBehaviour('deprecatedStatus', ['archived']);
+  b.deriveFacts((db) => db.prepare(`INSERT INTO literal SELECT c.id, ?, 0,
+    CASE WHEN EXISTS (SELECT 1 FROM literal l WHERE l.subject_id = c.id AND l.property_id = ?) THEN 'obsolete' ELSE 'archived' END, 1
+    FROM concept c WHERE c.active = 0`).run(STATUS, SUPPRESS).changes);
   const useOf = new Map();
   const use = (tty) => { let u = useOf.get(tty); if (u === undefined) useOf.set(tty, u = b.use({ system: RXNORM, code: tty || 'unknown', display: tty || null })); return u; };
   const rank = new Map();
@@ -304,7 +314,23 @@ async function importRxNormV2(cfg) {
     return n;
   });
 
-  return b.finish(stats);
+  // the system order (ix_order rank and ids): by RXCUI as text (cs-rxnorm.js), written here
+  b.setMeta('derived-by-importer', [{ table: 'ix_order', name: 'rank' }, { table: 'ix_order', name: 'ids' }]);
+  const summary = b.finish(stats, { vacuum: false });
+  const db = new Database(cfg.dest);
+  try {
+    const { computeOrder } = require('../sqlite-v2/orders');
+    const { writeOrderArray } = require('./sqlite-v2/indexes');
+    const n = db.prepare('SELECT concept_count FROM main.code_system WHERE served = 1').pluck().get();
+    const order = computeOrder(db, 'rxnorm', n);
+    db.exec('BEGIN');
+    writeOrderArray(db, 'rank', order.rank);
+    writeOrderArray(db, 'ids', order.ids);
+    db.exec('COMMIT');
+    analyze(db, 'main.ix_order');
+  } finally { db.close(); }
+  vacuumFile(cfg.dest);
+  return summary;
 }
 
 class RxNormV2Module extends BaseTerminologyModule {
