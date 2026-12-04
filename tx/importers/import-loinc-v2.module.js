@@ -243,7 +243,6 @@ function loincCodeSystem(b, version, description) {
   b.setBehaviour('displayDesignation', 'distinct');
   b.setBehaviour('displayLanguage', 'en-US');
   b.setBehaviour('filterLocateMessage', 'Not a valid code: {code}');
-  b.setBehaviour('deprecatedStatus', ['DEPRECATED']);
   b.setBehaviour('declaresProperties', false);
   b.setBehaviour('implicitValueSets', 'loinc');
   b.setBehaviour('implicitMaps', { base: 'http://loinc.org/cm/', maps: LOINC_MAPS });
