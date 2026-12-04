@@ -75,6 +75,8 @@ const KEYS = Object.freeze({
   moduleDependencies: json((v) => Array.isArray(v) && v.every((r) => Array.isArray(r) && r.length === 4), []),
   edition: text((v) => v !== '', null),
   titles: json((v) => isPlainObject(v) && Object.values(v).every(isString), {}),
+  // the only properties an expansion of all properties lists, in order, with their URIs (ICD-11 files)
+  propertyUris: json((v) => Array.isArray(v) && v.every((x) => Array.isArray(x) && x.length === 2 && isString(x[0]) && x[0] !== '' && isString(x[1]) && x[1] !== ''), null),
   'derived-by-importer': json((v) => Array.isArray(v) && v.every((d) => isPlainObject(d) && isString(d.table) && isString(d.name)), []),
   // facts about indexes
   'ix.ix_word.format': text((v) => v !== '', null),

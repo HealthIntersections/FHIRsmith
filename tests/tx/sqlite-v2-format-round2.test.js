@@ -85,6 +85,8 @@ describe('P1. meta: requires, known keys checked, unknown keys ignored', () => {
     expect(() => openStore(withMeta(base, { 'behaviour.distinctDesignationTexts': 'yes' }))).toThrow(/meta behaviour.distinctDesignationTexts = yes is not JSON/);
     expect(() => openStore(withMeta(base, { languages: '"en"' }))).toThrow(/meta languages = "en" is not a value/);
     expect(() => openStore(withMeta(base, { 'ix.ix_order.walk.reached': '-1' }))).toThrow(/meta ix.ix_order.walk.reached = -1 is not a value/);
+    expect(() => openStore(withMeta(base, { propertyUris: '[["code"]]' }))).toThrow(/meta propertyUris = .* is not a value/);
+    withStore(withMeta(base, { propertyUris: '[["code", "http://example.org/p#code"]]' }), (S) => expect(S.conceptCount).toBe(5));
   });
 
   test('the builder refuses to finish a file with a key it does not know', () => {

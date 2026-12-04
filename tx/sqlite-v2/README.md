@@ -171,6 +171,7 @@ Readers carry no path for a file built before a key existed: such a file is read
 | `moduleDependencies` | JSON list of `[module, target module, effective time, target effective time]` | `[]` | SNOMED CT module dependencies |
 | `edition` | text | none | the SNOMED CT edition (module id) |
 | `titles` | JSON object, language -> title | `{}` | the system's title per language (ICD-11) |
+| `propertyUris` | JSON list of `[name, uri]` | none | the only properties an expansion of all properties lists, in that order, with their URIs (ICD-11: code, classKind, classificationCode, notSelectable). The JS reader serves no ICD-11 file and checks the value only |
 | `derived-by-importer` | JSON list of `{table, name}` | `[]` | index rows the importer writes (below) |
 | `ix.ix_word.format` | text | none | the word index's rules (`text-match/1`); absent: no word index |
 | `ix.ix_word.names` | JSON object | below | which names the word index holds, and so which names text search reads |
