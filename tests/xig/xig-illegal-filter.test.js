@@ -67,9 +67,9 @@ describe('the list with a filter value the XIG doesn\'t have', () => {
 
   beforeEach(() => {
     queries = [];
-    const record = (rows) => (sql, params, callback) => {
+    const record = (rows) => async (sql) => {
       queries.push(sql);
-      (typeof params === 'function' ? params : callback)(null, rows(sql));
+      return rows(sql);
     };
     xig.setDatabaseForTests({
       get: record(sql => (/COUNT\(/.test(sql) ? { total: 0, count: 0 } : undefined)),

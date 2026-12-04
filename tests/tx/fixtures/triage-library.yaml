@@ -1,0 +1,9 @@
+# Test library for the triage tests (tests/tx/triage-b.test.js): R5 core, loaded automatically,
+# and the internal code systems the tests use
+
+base:
+  url: https://storage.googleapis.com/tx-fhir-org
+
+sources:
+  - internal:mimetypes
+  - ucum:tx/data/ucum-essence.xml

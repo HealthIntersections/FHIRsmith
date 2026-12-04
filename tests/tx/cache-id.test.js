@@ -5,10 +5,11 @@
  * `cache-id`, then refer to it by url on later requests with the same cache-id.
  * This is in routine use by every fhir-core consumer, so it must be exercised hard.
  *
- * Background on the two bugs these tests guard:
- *   1. fhir-core sends cache-id as an IdType -> {"name":"cache-id","valueId":"..."}.
- *      If the server can't read valueId, cacheId is null and the whole protocol
- *      silently no-ops, so every by-reference call fails "could not be found".
+ * The cache-id travels in the X-Cache-Id header; the old cache-id parameter is refused.
+ *
+ * Background on the bugs these tests guard:
+ *   1. If the server loses the cache-id, the whole protocol silently no-ops, so
+ *      every by-reference call fails "could not be found".
  *   2. The server must cache the primary `valueSet` parameter (not only
  *      `tx-resource`), or the by-reference follow-up can't resolve the main VS.
  *
@@ -43,19 +44,22 @@ const colorsVS = {
   compose: { include: [{ system: colorsCS.url }] }
 };
 
-// Send cache-id either as valueId (fhir-core's real format) or valueString.
-function cacheIdParam(value, as) {
-  return as === 'valueString'
-    ? { name: 'cache-id', valueString: value }
-    : { name: 'cache-id', valueId: value };
+// The cache-id a request uses. post() sends it in the X-Cache-Id header: the cache-id
+// parameter is withdrawn, and refused (see 'the cache-id parameter is refused' below)
+function cacheIdParam(value) {
+  return { name: 'cache-id', valueId: value };
 }
 
 function post(app, url, parameter) {
-  return request(app)
+  const cid = parameter.find(p => p.name === 'cache-id');
+  const req = request(app)
     .post(url)
     .set('Accept', 'application/json')
-    .set('Content-Type', 'application/json')
-    .send({ resourceType: 'Parameters', parameter });
+    .set('Content-Type', 'application/json');
+  if (cid) {
+    req.set('x-cache-id', cid.valueId);
+  }
+  return req.send({ resourceType: 'Parameters', parameter: parameter.filter(p => p.name !== 'cache-id') });
 }
 
 // Create a real cache via $cache-control and return its server-issued id. Caches
@@ -96,17 +100,14 @@ describe('cache-id protocol (integration)', () => {
     await shutdownTestApp();
   });
 
-  // The headline regression: cache-id as valueId, register inline then validate by url.
-  describe.each([
-    ['valueId (fhir-core wire format)', 'valueId'],
-    ['valueString', 'valueString'],
-  ])('$validate-code round trip with cache-id as %s', (_label, as) => {
+  // The headline regression: register inline then validate by url
+  describe('$validate-code round trip with a cache-id', () => {
     test('register CS+VS under cache-id, then validate a valid code by url', async () => {
       const cid = await startCache(app);
 
       // 1st call: send CS (tx-resource) and the primary VS (inline) under cache-id.
       const r1 = await post(app, VALIDATE, [
-        cacheIdParam(cid, as),
+        cacheIdParam(cid),
         { name: 'tx-resource', resource: colorsCS },
         { name: 'valueSet', resource: colorsVS },
         { name: 'coding', valueCoding: { system: colorsCS.url, code: 'red' } }
@@ -116,7 +117,7 @@ describe('cache-id protocol (integration)', () => {
 
       // 2nd call: refer to the VS by url only, same cache-id, nothing re-sent.
       const r2 = await post(app, VALIDATE, [
-        cacheIdParam(cid, as),
+        cacheIdParam(cid),
         { name: 'url', valueString: colorsVS.url },
         { name: 'coding', valueCoding: { system: colorsCS.url, code: 'red' } }
       ]);
@@ -127,14 +128,14 @@ describe('cache-id protocol (integration)', () => {
     test('by-reference validation of an invalid code returns result=false (really validating)', async () => {
       const cid = await startCache(app);
       await post(app, VALIDATE, [
-        cacheIdParam(cid, as),
+        cacheIdParam(cid),
         { name: 'tx-resource', resource: colorsCS },
         { name: 'valueSet', resource: colorsVS },
         { name: 'coding', valueCoding: { system: colorsCS.url, code: 'red' } }
       ]);
 
       const r2 = await post(app, VALIDATE, [
-        cacheIdParam(cid, as),
+        cacheIdParam(cid),
         { name: 'url', valueString: colorsVS.url },
         { name: 'coding', valueCoding: { system: colorsCS.url, code: 'magenta' } }
       ]);
@@ -148,7 +149,7 @@ describe('cache-id protocol (integration)', () => {
       const cid = await startCache(app);
       // Register under the started cache.
       const reg = await post(app, VALIDATE, [
-        cacheIdParam(cid, 'valueId'),
+        cacheIdParam(cid),
         { name: 'tx-resource', resource: colorsCS },
         { name: 'valueSet', resource: colorsVS },
         { name: 'coding', valueCoding: { system: colorsCS.url, code: 'green' } }
@@ -157,7 +158,7 @@ describe('cache-id protocol (integration)', () => {
 
       // Same cache-id, by url -> resolves from cache.
       const same = await post(app, VALIDATE, [
-        cacheIdParam(cid, 'valueId'),
+        cacheIdParam(cid),
         { name: 'url', valueString: colorsVS.url },
         { name: 'coding', valueCoding: { system: colorsCS.url, code: 'green' } }
       ]);
@@ -202,9 +203,8 @@ describe('cache-id protocol (integration)', () => {
 
     test('CodeSystem/$validate-code with an unknown cache-id is answered (it used to never respond)', async () => {
       const res = await request(app).post('/tx/r5/CodeSystem/$validate-code').timeout(10000)
-        .set('Content-Type', 'application/json')
+        .set('Content-Type', 'application/json').set('x-cache-id', 'never-issued-this-cache')
         .send({ resourceType: 'Parameters', parameter: [
-          { name: 'cache-id', valueId: 'never-issued-this-cache' },
           { name: 'coding', valueCoding: { system: 'http://hl7.org/fhir/administrative-gender', code: 'male' } }
         ] });
       expect(res.status).toBe(404);
@@ -215,7 +215,7 @@ describe('cache-id protocol (integration)', () => {
     // goes over a limit of 4 only together with what the cache already holds
     const shadesCS = { ...colorsCS, id: 'shades', url: 'http://example.org/fhir/CodeSystem/shades' };
     const seedCache = (cid) => post(app, VALIDATE, [
-      cacheIdParam(cid, 'valueId'),
+      cacheIdParam(cid),
       { name: 'tx-resource', resource: shadesCS },
       { name: 'valueSet', resource: colorsVS },
       { name: 'coding', valueCoding: { system: colorsCS.url, code: 'red' } }
@@ -228,7 +228,7 @@ describe('cache-id protocol (integration)', () => {
         const cid = await startCache(app);
         cache.setLimits(2, Infinity); // colorsCS has 3 concepts: no cache can take it
         const r = await post(app, VALIDATE, [
-          cacheIdParam(cid, 'valueId'),
+          cacheIdParam(cid),
           { name: 'tx-resource', resource: colorsCS },
           { name: 'valueSet', resource: colorsVS },
           { name: 'coding', valueCoding: { system: colorsCS.url, code: 'red' } }
@@ -251,7 +251,7 @@ describe('cache-id protocol (integration)', () => {
         cache.setLimits(4, Infinity); // colorsCS has 3 concepts: one fits, two don't
         await seedCache(cid); // the cache holds 3 concepts, so colorsCS fits on its own, but not with them
         const over = await post(app, VALIDATE, [
-          cacheIdParam(cid, 'valueId'),
+          cacheIdParam(cid),
           { name: 'tx-resource', resource: colorsCS },
           { name: 'valueSet', resource: colorsVS },
           { name: 'coding', valueCoding: { system: colorsCS.url, code: 'red' } }
@@ -271,7 +271,7 @@ describe('cache-id protocol (integration)', () => {
           'This operation has not been performed. Start a new cache, and send the request again');
 
         const after = await post(app, VALIDATE, [
-          cacheIdParam(cid, 'valueId'),
+          cacheIdParam(cid),
           { name: 'url', valueString: colorsVS.url },
           { name: 'coding', valueCoding: { system: colorsCS.url, code: 'red' } }
         ]);
@@ -324,7 +324,7 @@ describe('cache-id protocol (integration)', () => {
         }
       };
       const send = (cid, cs) => post(app, VALIDATE, [
-        cacheIdParam(cid, 'valueId'),
+        cacheIdParam(cid),
         { name: 'tx-resource', resource: cs },
         { name: 'valueSet', resource: colorsVS },
         { name: 'coding', valueCoding: { system: colorsCS.url, code: 'red' } }
@@ -346,7 +346,7 @@ describe('cache-id protocol (integration)', () => {
         // the cache still works, by reference
         expect(cache.has(cid)).toBe(true);
         const byUrl = await post(app, VALIDATE, [
-          cacheIdParam(cid, 'valueId'),
+          cacheIdParam(cid),
           { name: 'url', valueString: colorsVS.url },
           { name: 'coding', valueCoding: { system: colorsCS.url, code: 'red' } }
         ]);
@@ -368,7 +368,7 @@ describe('cache-id protocol (integration)', () => {
         const out = [];
         for (let i = 0; i < 2; i++) {
           out.push(await post(app, VALIDATE, [
-            cacheIdParam(cid, 'valueId'),
+            cacheIdParam(cid),
             { name: 'valueSet', resource: { ...colorsVS, compose: { include: [{ system: colorsCS.url, concept: [{ code: 'red' }] }] } } },
             { name: 'tx-resource', resource: i === 0 ? colorsCS : { ...colorsCS, url: colorsCS.url + '-other', version: '2' } },
             { name: 'coding', valueCoding: { system: colorsCS.url, code: 'red' } }
@@ -459,7 +459,7 @@ describe('cache-id protocol (integration)', () => {
 
       // 1st call registers the CS (and a first VS) under the cache-id.
       const r1 = await post(app, VALIDATE, [
-        cacheIdParam(cid, 'valueId'),
+        cacheIdParam(cid),
         { name: 'tx-resource', resource: colorsCS },
         { name: 'valueSet', resource: colorsVS },
         { name: 'coding', valueCoding: { system: colorsCS.url, code: 'blue' } }
@@ -475,7 +475,7 @@ describe('cache-id protocol (integration)', () => {
         compose: { include: [{ system: colorsCS.url, concept: [{ code: 'blue' }] }] }
       };
       const r2 = await post(app, VALIDATE, [
-        cacheIdParam(cid, 'valueId'),
+        cacheIdParam(cid),
         { name: 'valueSet', resource: secondVS },
         { name: 'coding', valueCoding: { system: colorsCS.url, code: 'blue' } }
       ]);
@@ -489,7 +489,7 @@ describe('cache-id protocol (integration)', () => {
       const cid = await startCache(app);
 
       const r1 = await post(app, EXPAND, [
-        cacheIdParam(cid, 'valueId'),
+        cacheIdParam(cid),
         { name: 'tx-resource', resource: colorsCS },
         { name: 'valueSet', resource: colorsVS }
       ]);
@@ -497,7 +497,7 @@ describe('cache-id protocol (integration)', () => {
       expect(r1.body.resourceType).toBe('ValueSet');
 
       const r2 = await post(app, EXPAND, [
-        cacheIdParam(cid, 'valueId'),
+        cacheIdParam(cid),
         { name: 'url', valueString: colorsVS.url }
       ]);
       expect(r2.status).toBe(200);

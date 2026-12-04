@@ -1778,6 +1778,189 @@ describe('language2', () => {
 
 });
 
+describe('no-display', () => {
+  // Validating the display of a code that has no display, only other designations (synonyms): a display that is none of them is reported as such - there is no known display, and what the code does have - on every path (code, Coding, CodeableConcept; CodeSystem and ValueSet $validate-code; a code that is not in the value set)
+
+  it("no-display-cs-code" + 'R5', async () => {
+    await runTest({"suite":"no-display","test":"no-display-cs-code"}, "5.0");
+  });
+
+  it("no-display-cs-code" + 'R4', async () => {
+    await runTest({"suite":"no-display","test":"no-display-cs-code"}, "4.0");
+  });
+
+  it("no-display-cs-coding" + 'R5', async () => {
+    await runTest({"suite":"no-display","test":"no-display-cs-coding"}, "5.0");
+  });
+
+  it("no-display-cs-coding" + 'R4', async () => {
+    await runTest({"suite":"no-display","test":"no-display-cs-coding"}, "4.0");
+  });
+
+  it("no-display-cs-codeableconcept" + 'R5', async () => {
+    await runTest({"suite":"no-display","test":"no-display-cs-codeableconcept"}, "5.0");
+  });
+
+  it("no-display-cs-codeableconcept" + 'R4', async () => {
+    await runTest({"suite":"no-display","test":"no-display-cs-codeableconcept"}, "4.0");
+  });
+
+  it("no-display-cs-synonym" + 'R5', async () => {
+    await runTest({"suite":"no-display","test":"no-display-cs-synonym"}, "5.0");
+  });
+
+  it("no-display-cs-synonym" + 'R4', async () => {
+    await runTest({"suite":"no-display","test":"no-display-cs-synonym"}, "4.0");
+  });
+
+  it("no-display-vs-code" + 'R5', async () => {
+    await runTest({"suite":"no-display","test":"no-display-vs-code"}, "5.0");
+  });
+
+  it("no-display-vs-code" + 'R4', async () => {
+    await runTest({"suite":"no-display","test":"no-display-vs-code"}, "4.0");
+  });
+
+  it("no-display-vs-coding-two" + 'R5', async () => {
+    await runTest({"suite":"no-display","test":"no-display-vs-coding-two"}, "5.0");
+  });
+
+  it("no-display-vs-coding-two" + 'R4', async () => {
+    await runTest({"suite":"no-display","test":"no-display-vs-coding-two"}, "4.0");
+  });
+
+  it("no-display-vs-codeableconcept" + 'R5', async () => {
+    await runTest({"suite":"no-display","test":"no-display-vs-codeableconcept"}, "5.0");
+  });
+
+  it("no-display-vs-codeableconcept" + 'R4', async () => {
+    await runTest({"suite":"no-display","test":"no-display-vs-codeableconcept"}, "4.0");
+  });
+
+  it("no-display-vs-not-in" + 'R5', async () => {
+    await runTest({"suite":"no-display","test":"no-display-vs-not-in"}, "5.0");
+  });
+
+  it("no-display-vs-not-in" + 'R4', async () => {
+    await runTest({"suite":"no-display","test":"no-display-vs-not-in"}, "4.0");
+  });
+
+});
+
+describe('designation-display', () => {
+  // Displays in designations: a designation whose use is designation-usage#display is a display as much as the code's own display is, so it is a valid display, and a display that is not valid is told about it among the valid displays
+
+  it("designation-display-cs-wrong" + 'R5', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-cs-wrong"}, "5.0");
+  });
+
+  it("designation-display-cs-wrong" + 'R4', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-cs-wrong"}, "4.0");
+  });
+
+  it("designation-display-cs-alt" + 'R5', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-cs-alt"}, "5.0");
+  });
+
+  it("designation-display-cs-alt" + 'R4', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-cs-alt"}, "4.0");
+  });
+
+  it("designation-display-vs-wrong" + 'R5', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-vs-wrong"}, "5.0");
+  });
+
+  it("designation-display-vs-wrong" + 'R4', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-vs-wrong"}, "4.0");
+  });
+
+  it("designation-display-vs-alt" + 'R5', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-vs-alt"}, "5.0");
+  });
+
+  it("designation-display-vs-alt" + 'R4', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-vs-alt"}, "4.0");
+  });
+
+  it("designation-display-vs-cc-wrong" + 'R5', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-vs-cc-wrong"}, "5.0");
+  });
+
+  it("designation-display-vs-cc-wrong" + 'R4', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-vs-cc-wrong"}, "4.0");
+  });
+
+  it("designation-display-lang-wrong" + 'R5', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-lang-wrong"}, "5.0");
+  });
+
+  it("designation-display-lang-wrong" + 'R4', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-lang-wrong"}, "4.0");
+  });
+
+  it("designation-display-lang-de" + 'R5', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-lang-de"}, "5.0");
+  });
+
+  it("designation-display-lang-de" + 'R4', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-lang-de"}, "4.0");
+  });
+
+  it("designation-display-only-wrong" + 'R5', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-only-wrong"}, "5.0");
+  });
+
+  it("designation-display-only-wrong" + 'R4', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-only-wrong"}, "4.0");
+  });
+
+});
+
+describe('hierarchy-meaning', () => {
+  // CodeSystem.hierarchyMeaning and $subsumes: only an is-a hierarchy (or one whose meaning isn't stated) describes subsumption; for a code system whose hierarchy means something else, subsumption can't be tested
+
+  it("hierarchy-meaning-none-subsumes" + 'R5', async () => {
+    await runTest({"suite":"hierarchy-meaning","test":"hierarchy-meaning-none-subsumes"}, "5.0");
+  });
+
+  it("hierarchy-meaning-none-subsumes" + 'R4', async () => {
+    await runTest({"suite":"hierarchy-meaning","test":"hierarchy-meaning-none-subsumes"}, "4.0");
+  });
+
+  it("hierarchy-meaning-is-a-subsumes" + 'R5', async () => {
+    await runTest({"suite":"hierarchy-meaning","test":"hierarchy-meaning-is-a-subsumes"}, "5.0");
+  });
+
+  it("hierarchy-meaning-is-a-subsumes" + 'R4', async () => {
+    await runTest({"suite":"hierarchy-meaning","test":"hierarchy-meaning-is-a-subsumes"}, "4.0");
+  });
+
+  it("hierarchy-meaning-part-of-subsumes" + 'R5', async () => {
+    await runTest({"suite":"hierarchy-meaning","test":"hierarchy-meaning-part-of-subsumes"}, "5.0");
+  });
+
+  it("hierarchy-meaning-part-of-subsumes" + 'R4', async () => {
+    await runTest({"suite":"hierarchy-meaning","test":"hierarchy-meaning-part-of-subsumes"}, "4.0");
+  });
+
+  it("hierarchy-meaning-grouped-by-subsumes" + 'R5', async () => {
+    await runTest({"suite":"hierarchy-meaning","test":"hierarchy-meaning-grouped-by-subsumes"}, "5.0");
+  });
+
+  it("hierarchy-meaning-grouped-by-subsumes" + 'R4', async () => {
+    await runTest({"suite":"hierarchy-meaning","test":"hierarchy-meaning-grouped-by-subsumes"}, "4.0");
+  });
+
+  it("hierarchy-meaning-classified-with-subsumes" + 'R5', async () => {
+    await runTest({"suite":"hierarchy-meaning","test":"hierarchy-meaning-classified-with-subsumes"}, "5.0");
+  });
+
+  it("hierarchy-meaning-classified-with-subsumes" + 'R4', async () => {
+    await runTest({"suite":"hierarchy-meaning","test":"hierarchy-meaning-classified-with-subsumes"}, "4.0");
+  });
+
+});
+
 describe('global-lang-pack', () => {
   // Global language packs: a language pack (codesystem-supplement-type = lang-pack) marked with codesystem-supplement-global = true is used for the code system it supplements whether or not it is referenced; any other supplement is only used when it is referenced
 
@@ -13215,6 +13398,54 @@ describe('mimetypes', () => {
     await runTest({"suite":"mimetypes","test":"mimetype-subsumes-invalid-code"}, "4.0");
   });
 
+  it("mimetype-cs-validate-empty-param-name" + 'R5', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-cs-validate-empty-param-name"}, "5.0");
+  });
+
+  it("mimetype-cs-validate-empty-param-name" + 'R4', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-cs-validate-empty-param-name"}, "4.0");
+  });
+
+  it("mimetype-cs-validate-param-no-value" + 'R5', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-cs-validate-param-no-value"}, "5.0");
+  });
+
+  it("mimetype-cs-validate-param-no-value" + 'R4', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-cs-validate-param-no-value"}, "4.0");
+  });
+
+  it("mimetype-cs-validate-unclosed-quote" + 'R5', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-cs-validate-unclosed-quote"}, "5.0");
+  });
+
+  it("mimetype-cs-validate-unclosed-quote" + 'R4', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-cs-validate-unclosed-quote"}, "4.0");
+  });
+
+  it("mimetype-cs-validate-unquoted-uri" + 'R5', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-cs-validate-unquoted-uri"}, "5.0");
+  });
+
+  it("mimetype-cs-validate-unquoted-uri" + 'R4', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-cs-validate-unquoted-uri"}, "4.0");
+  });
+
+  it("mimetype-cs-validate-space-in-type" + 'R5', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-cs-validate-space-in-type"}, "5.0");
+  });
+
+  it("mimetype-cs-validate-space-in-type" + 'R4', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-cs-validate-space-in-type"}, "4.0");
+  });
+
+  it("mimetype-cs-validate-quoted-semicolon" + 'R5', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-cs-validate-quoted-semicolon"}, "5.0");
+  });
+
+  it("mimetype-cs-validate-quoted-semicolon" + 'R4', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-cs-validate-quoted-semicolon"}, "4.0");
+  });
+
   it("mimetype-filter-base-type-in" + 'R5', async () => {
     await runTest({"suite":"mimetypes","test":"mimetype-filter-base-type-in"}, "5.0");
   });
@@ -18327,6 +18558,105 @@ describe('language2', () => {
 
   it("validation-wrong-none-none" + 'R5-cached', async () => {
     await runTest({"suite":"language2","test":"validation-wrong-none-none"}, "5.0");
+  });
+
+});
+
+describe('no-display', () => {
+  // Validating the display of a code that has no display, only other designations (synonyms): a display that is none of them is reported as such - there is no known display, and what the code does have - on every path (code, Coding, CodeableConcept; CodeSystem and ValueSet $validate-code; a code that is not in the value set)
+
+  it("no-display-cs-code" + 'R5-cached', async () => {
+    await runTest({"suite":"no-display","test":"no-display-cs-code"}, "5.0");
+  });
+
+  it("no-display-cs-coding" + 'R5-cached', async () => {
+    await runTest({"suite":"no-display","test":"no-display-cs-coding"}, "5.0");
+  });
+
+  it("no-display-cs-codeableconcept" + 'R5-cached', async () => {
+    await runTest({"suite":"no-display","test":"no-display-cs-codeableconcept"}, "5.0");
+  });
+
+  it("no-display-cs-synonym" + 'R5-cached', async () => {
+    await runTest({"suite":"no-display","test":"no-display-cs-synonym"}, "5.0");
+  });
+
+  it("no-display-vs-code" + 'R5-cached', async () => {
+    await runTest({"suite":"no-display","test":"no-display-vs-code"}, "5.0");
+  });
+
+  it("no-display-vs-coding-two" + 'R5-cached', async () => {
+    await runTest({"suite":"no-display","test":"no-display-vs-coding-two"}, "5.0");
+  });
+
+  it("no-display-vs-codeableconcept" + 'R5-cached', async () => {
+    await runTest({"suite":"no-display","test":"no-display-vs-codeableconcept"}, "5.0");
+  });
+
+  it("no-display-vs-not-in" + 'R5-cached', async () => {
+    await runTest({"suite":"no-display","test":"no-display-vs-not-in"}, "5.0");
+  });
+
+});
+
+describe('designation-display', () => {
+  // Displays in designations: a designation whose use is designation-usage#display is a display as much as the code's own display is, so it is a valid display, and a display that is not valid is told about it among the valid displays
+
+  it("designation-display-cs-wrong" + 'R5-cached', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-cs-wrong"}, "5.0");
+  });
+
+  it("designation-display-cs-alt" + 'R5-cached', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-cs-alt"}, "5.0");
+  });
+
+  it("designation-display-vs-wrong" + 'R5-cached', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-vs-wrong"}, "5.0");
+  });
+
+  it("designation-display-vs-alt" + 'R5-cached', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-vs-alt"}, "5.0");
+  });
+
+  it("designation-display-vs-cc-wrong" + 'R5-cached', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-vs-cc-wrong"}, "5.0");
+  });
+
+  it("designation-display-lang-wrong" + 'R5-cached', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-lang-wrong"}, "5.0");
+  });
+
+  it("designation-display-lang-de" + 'R5-cached', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-lang-de"}, "5.0");
+  });
+
+  it("designation-display-only-wrong" + 'R5-cached', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-only-wrong"}, "5.0");
+  });
+
+});
+
+describe('hierarchy-meaning', () => {
+  // CodeSystem.hierarchyMeaning and $subsumes: only an is-a hierarchy (or one whose meaning isn't stated) describes subsumption; for a code system whose hierarchy means something else, subsumption can't be tested
+
+  it("hierarchy-meaning-none-subsumes" + 'R5-cached', async () => {
+    await runTest({"suite":"hierarchy-meaning","test":"hierarchy-meaning-none-subsumes"}, "5.0");
+  });
+
+  it("hierarchy-meaning-is-a-subsumes" + 'R5-cached', async () => {
+    await runTest({"suite":"hierarchy-meaning","test":"hierarchy-meaning-is-a-subsumes"}, "5.0");
+  });
+
+  it("hierarchy-meaning-part-of-subsumes" + 'R5-cached', async () => {
+    await runTest({"suite":"hierarchy-meaning","test":"hierarchy-meaning-part-of-subsumes"}, "5.0");
+  });
+
+  it("hierarchy-meaning-grouped-by-subsumes" + 'R5-cached', async () => {
+    await runTest({"suite":"hierarchy-meaning","test":"hierarchy-meaning-grouped-by-subsumes"}, "5.0");
+  });
+
+  it("hierarchy-meaning-classified-with-subsumes" + 'R5-cached', async () => {
+    await runTest({"suite":"hierarchy-meaning","test":"hierarchy-meaning-classified-with-subsumes"}, "5.0");
   });
 
 });
@@ -24194,6 +24524,30 @@ describe('mimetypes', () => {
 
   it("mimetype-subsumes-invalid-code" + 'R5-cached', async () => {
     await runTest({"suite":"mimetypes","test":"mimetype-subsumes-invalid-code"}, "5.0");
+  });
+
+  it("mimetype-cs-validate-empty-param-name" + 'R5-cached', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-cs-validate-empty-param-name"}, "5.0");
+  });
+
+  it("mimetype-cs-validate-param-no-value" + 'R5-cached', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-cs-validate-param-no-value"}, "5.0");
+  });
+
+  it("mimetype-cs-validate-unclosed-quote" + 'R5-cached', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-cs-validate-unclosed-quote"}, "5.0");
+  });
+
+  it("mimetype-cs-validate-unquoted-uri" + 'R5-cached', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-cs-validate-unquoted-uri"}, "5.0");
+  });
+
+  it("mimetype-cs-validate-space-in-type" + 'R5-cached', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-cs-validate-space-in-type"}, "5.0");
+  });
+
+  it("mimetype-cs-validate-quoted-semicolon" + 'R5-cached', async () => {
+    await runTest({"suite":"mimetypes","test":"mimetype-cs-validate-quoted-semicolon"}, "5.0");
   });
 
   it("mimetype-filter-base-type-in" + 'R5-cached', async () => {

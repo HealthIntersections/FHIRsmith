@@ -14,17 +14,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- tx: the `generalizes` filter on a code system resource (the code and its ancestors)
 - tx: `vsacCfg.enabled: false` - a server whose library names VSAC (`internal:vsac`) doesn't load it, and needs no API key: a library such as tx.fhir.org.yml can be used by a server without a VSAC account. Before, the server wouldn't start
 
 ### Changed
 
 - npm versions that only run the install scripts a project approves (npm 12, and recent npm 11) left sqlite3, better-sqlite3 and roaring without their native binary after `npm install`, with no error. package.json `allowScripts` now approves those three, and bcrypt (which comes with binaries for the usual platforms, and builds from source elsewhere)
 - package.json `engines` asks for Node 24, not 24 or later: on Node 26 roaring 2.7.0 has no prebuilt binary and does not compile, and as an optional dependency it is left out without an error, so the sqlite-v2 providers cannot load
+- tx: the `cache-id` parameter is refused, wherever it is (a parameter, a part, a `$batch-validate-code` validation entry, the query): a 400 (`TX_PARAM_CACHE_ID_WITHDRAWN`) that says to start a cache with `$cache-control` and send its id in the `X-Cache-Id` header. The tx-ecosystem IG withdrew it (servers SHOULD NOT accept it); `$batch-validate-code` ignored it, so a bad cache-id went unnoticed. Clients from before June 2026 that send it already got 404 cache-id-unknown, as the server issues the ids
+- tx: a media type (`urn:ietf:bcp:13`) is valid only if it follows the grammar of RFC 9110 section 8.3.1 / RFC 2045: a parameter with no name or no value, an unclosed quoted string, a value that isn't a token or a quoted string (an unquoted URI, say), and whitespace around the `/` or `=` or at the ends are invalid, and the issue says where (`MIMETYPE_INVALID`). A `;` in a quoted value is part of the value (it split the parameter, and broke the normal form)
+- tx: `$subsumes` on a code system whose `hierarchyMeaning` is not is-a (part-of, grouped-by, classified-with) is refused (422, `SUBSUMPTION_CS_HIERARCHY_MEANING`), as core's: its hierarchy doesn't describe subsumption. `$closure` finds no subsumption in it
+- tx: a display for a code with no display, only other designations (a synonym), that is none of them: the message says there is no known display, and names the designations (`NO_KNOWN_DISPLAY`), on every path. It was a warning with a garbled message ("one of 0 choices: ")
+- tx: SNOMED CT ECL: an exclusion has one expression on each side, so `A MINUS B MINUS C` needs brackets (it was accepted); `<<125605004.363698007` (a dotted attribute with no spaces) is accepted - a number with a decimal point is only read as one after `#`
 - tx: `check-system-version` never influences which version of a code system is used (community decision on Zulip, Terminology Service Test Cases, check-system-version semantics): the version is chosen as if it weren't there - from the coding, the value set, `system-version`/`force-system-version`, or the default - and the operation fails (`VALUESET_VERSION_CHECK`) if that version doesn't match. Before, when nothing else named a version, the check's version was used. This includes the edition of an implicit SNOMED CT value set, and `$closure` tables. It is no longer echoed in expansion parameters. `check-valueset-version` is unchanged
 - tx-import: the sqlite-v2 importers (`loinc-v2`, `loinc-v2-classic`, `snomed-v2`, `snomed-v2-from-cache`, `rxnorm-v2`) take the classic importers' options: `-v, --version` for the release's version (`snomed-v2`'s was `--snomed-version`) and `-y, --yes` to replace an existing destination; without `-y` an existing destination is asked about. The earlier names (`--loinc-version`, `--rxnorm-version`, `--snomed-version`, `--overwrite`) still work. Documented in tx/importers/readme.md
 
 ### Fixed
 
+- tx: a parameter whose value isn't what its value[x] says (`valueInteger: "x"`), or a known parameter with a value of the wrong kind (a `url` as a valueInteger), is a 400 (`TX_PARAM_INVALID_VALUE`, `TX_PARAM_WRONG_TYPE`), in the body or the query; it crashed, or echoed the invalid content back
+- tx: a `system-version` (etc.) rule that isn't url|version is a 400 that says so (`TX_PARAM_VERSION_RULE_INVALID`)
+- tx: `$expand` gave valueset-unclosed (0..1) and its reason once for each include that made the expansion unclosed (two includes of a fragment, say); now once, with the reasons together
+- tx: SNOMED CT ECL `R 116680003 |Is a| = X` (reversed is-a: X's parents) matched nothing; is-a is an attribute in either direction. In sqlite-v2 files, a wildcard attribute (`* : * = X`) and `<< 246061005` include is-a, as in cs-snomed.js
+- tx: SNOMED CT: a single concept written as an expression (`64572001 |Disease|`, `===64572001`) had no normal form (no `normalized-code`); it is the concept id. `<<<` (a subtype of) is kept in the normal form, of a simple expression and of a refined one (it was dropped)
+- tx: SNOMED CT `$lookup` of a post-coordinated expression gave the refinement's attributes as properties when other properties were asked for; now only when they are asked for, or no property is
+- tx: a designation whose use is `designation-usage#display` is a display: it is among the valid displays a wrong display is told about
+- tx: a code that isn't in a fragment code system with no version said version 'null' (`UNKNOWN_CODE_IN_FRAGMENT_NO_VERSION`)
+- tx: UCUM's unit `1`: a wrong display listed '1' (en) twice
+- tx: a code system version that is known but can't be used for codes (content example or not-present) was listed among the valid versions when it was the one asked for; it is still listed, and says so (`CODESYSTEM_VERSION_NOT_USABLE`)
+- tx: `$expand` with more than one version of a code system: the codes of an imported value set had no version, the others did
 - tx: converting a ValueSet or CodeSystem to R3 treated the `generalizes` filter operator as one R3 doesn't have (a CodeSystem's was dropped, a ValueSet filter's put in the filter.op extension); STU3's filter-operator has it, as R4's does
 - tx: ValueSet and ConceptMap `getFHIRVersion()` and `getInfo().fhirVersion` gave the resource's own version, not the FHIR version it was read as; ConceptMap `getInfo()` failed outright; ValueSet `getCode()`/`hasCode()` without a version didn't find a code whose expansion entry has one
 - tests: the ValueSet, ConceptMap and NamingSystem library tests (tests/library/*.tests.js, 104 tests) were never run, as jest runs only *.test.js; renamed, and a test now fails when a file of tests is one jest won't run

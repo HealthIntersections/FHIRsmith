@@ -101,6 +101,23 @@ describe('SNOMED CT ECL description filters and compound ECL, as cs-snomed.js', 
   });
 });
 
+describe('SNOMED CT ECL reversed is-a (triage B6), as cs-snomed.js', () => {
+  test('R 116680003 |Is a| = X is X\'s parents; 116680003 = X its children', async () => {
+    for (const x of ['126081001', '763158003', '105590001']) {
+      const parents = await same('* : R 116680003 = ' + x);
+      expect(new Set(parents)).toEqual(new Set(await ecl(main, '>! ' + x)));
+      expect(parents.length).toBeGreaterThan(0);
+      await same('* : 116680003 = ' + x);
+    }
+    // a wildcard attribute, and an attribute set, include is-a, both ways
+    await same('* : R * = 126081001');
+    await same('* : * = 105590001');
+    await same('* : R << 246061005 = 126081001');
+    await same('* : << 246061005 = 105590001');
+    await same('* : R 127489000 = 776168003');
+  });
+});
+
 describe('SNOMED CT ECL the engine hands to main\'s ECL (sct-main-ecl.js)', () => {
   test('evaluated by main\'s (async) ECL first, then compiled: the same codes as cs-snomed.js', async () => {
     const texts = ['< 404684003 : { [1..1] 363698007 = << 123037004 }', '< 404684003 : { [0..1] 363698007 = * }'];

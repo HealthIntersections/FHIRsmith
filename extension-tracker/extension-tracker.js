@@ -1,8 +1,6 @@
 const express = require('express');
 const path = require('path');
-const Database = require('better-sqlite3');
-const sqlite3 = require('sqlite3');
-const { SqlitePool } = require('../library/sql/sqlite-pool');
+const { SqliteDatabase, SqliteWorkerPool } = require('../library/sql/node-sqlite');
 const htmlServer = require('../library/html/html-server');
 const escape = require('escape-html');
 const packageJson = require('../package.json');
@@ -161,23 +159,24 @@ class ExtensionTrackerModule {
   }
 
   /**
-   * Submissions are written through one better-sqlite3 connection (a transaction, and quick).
-   * The pages read through a pool of sqlite3 connections (library/sql/sqlite-pool.js), so their
-   * queries - the unfiltered ones read whole tables - run off the event loop: better-sqlite3 is
-   * synchronous, and a page held the whole server while its query ran. Read-write connections
-   * that only read, so they see what the writer commits (WAL).
+   * Submissions are written through one connection on this thread (library/sql/node-sqlite.js
+   * SqliteDatabase: a transaction, and quick). The pages read through a pool of worker threads
+   * (SqliteWorkerPool), so their queries - the unfiltered ones read whole tables - run off the
+   * event loop: node:sqlite is synchronous, and a page's query on this thread would hold the
+   * whole server while it ran. Read-write connections that only read, so they see what the
+   * writer commits (WAL).
    */
   async initialize(config, app) {
     this.config = config;
     const dbPath = config.database || path.join(config.folder || '.', 'extension-tracker.db');
-    this.db = new Database(dbPath);
-    this.db.pragma('journal_mode = WAL');
-    this.db.pragma('foreign_keys = ON');
+    // foreign keys on: deleting a package cascades to its extensions, profiles and usages
+    this.db = new SqliteDatabase(dbPath, { enableForeignKeyConstraints: true });
+    this.db.exec('PRAGMA journal_mode = WAL');
     this.createSchema();
     this.prepareStatements();
-    this.readDb = await SqlitePool.open(dbPath, {
+    this.readDb = await SqliteWorkerPool.open(dbPath, {
       size: Number.isInteger(config.connections) && config.connections > 0 ? config.connections : 2,
-      mode: sqlite3.OPEN_READWRITE
+      readOnly: false
     });
 
     this.urlBase = config.url || '/ext-tracker';
@@ -266,24 +265,24 @@ class ExtensionTrackerModule {
 
   prepareStatements() {
     this.stmts = {
-      deletePackage: this.db.prepare('DELETE FROM packages WHERE package = ?'),
-      countSubmission: this.db.prepare(
+      deletePackage: this.db.statement('DELETE FROM packages WHERE package = ?'),
+      countSubmission: this.db.statement(
         'INSERT INTO submissions (package, n, since, last_at) VALUES (?, 1, ?, ?) ' +
         'ON CONFLICT (package) DO UPDATE SET n = n + 1, last_at = excluded.last_at'
       ),
-      insertPackage: this.db.prepare(
+      insertPackage: this.db.statement(
         'INSERT INTO packages (package, version, fhir_version, jurisdiction, submitted_at) VALUES (?, ?, ?, ?, ?)'
       ),
-      insertExtension: this.db.prepare(
+      insertExtension: this.db.statement(
         'INSERT INTO extensions (package_id, url, title) VALUES (?, ?, ?)'
       ),
-      insertExtensionType: this.db.prepare(
+      insertExtensionType: this.db.statement(
         'INSERT INTO extension_types (extension_id, type) VALUES (?, ?)'
       ),
-      insertProfile: this.db.prepare(
+      insertProfile: this.db.statement(
         'INSERT INTO profiles (package_id, resource_type, url, title) VALUES (?, ?, ?, ?)'
       ),
-      insertUsage: this.db.prepare(
+      insertUsage: this.db.statement(
         'INSERT INTO usages (package_id, extension_url, location) VALUES (?, ?, ?)'
       )
     };
@@ -392,15 +391,11 @@ class ExtensionTrackerModule {
   // ---- Reading (the pages) ----
 
   all(sql, params = []) {
-    return new Promise((resolve, reject) => {
-      this.readDb.all(sql, params, (err, rows) => err ? reject(err) : resolve(rows));
-    });
+    return this.readDb.all(sql, params);
   }
 
   get(sql, params = []) {
-    return new Promise((resolve, reject) => {
-      this.readDb.get(sql, params, (err, row) => err ? reject(err) : resolve(row));
-    });
+    return this.readDb.get(sql, params);
   }
 
   // ---- Template rendering ----
@@ -459,24 +454,24 @@ class ExtensionTrackerModule {
   }
 
   ingestData(data) {
-    const ingest = this.db.transaction(() => {
+    this.db.transaction(() => {
       // delete any existing entry for this package (cascade cleans children)
-      this.stmts.deletePackage.run(data.package);
+      this.stmts.deletePackage.run([data.package]);
 
       // insert package
       const now = new Date().toISOString();
-      const result = this.stmts.insertPackage.run(
+      const result = this.stmts.insertPackage.run([
         data.package, data.version, data.fhirVersion,
         data.jurisdiction || null, now
-      );
-      this.stmts.countSubmission.run(data.package, now, now);
-      const packageId = result.lastInsertRowid;
+      ]);
+      this.stmts.countSubmission.run([data.package, now, now]);
+      const packageId = result.lastID;
 
       // insert extensions
       if (Array.isArray(data.extensions)) {
         for (const ext of data.extensions) {
-          const extResult = this.stmts.insertExtension.run(packageId, ext.url, ext.title || null);
-          const extId = extResult.lastInsertRowid;
+          const extResult = this.stmts.insertExtension.run([packageId, ext.url, ext.title || null]);
+          const extId = extResult.lastID;
 
           // deduplicate types
           if (Array.isArray(ext.types)) {
@@ -484,7 +479,7 @@ class ExtensionTrackerModule {
             for (const type of ext.types) {
               if (!seen.has(type)) {
                 seen.add(type);
-                this.stmts.insertExtensionType.run(extId, type);
+                this.stmts.insertExtensionType.run([extId, type]);
               }
             }
           }
@@ -496,7 +491,7 @@ class ExtensionTrackerModule {
         for (const [resourceType, profileList] of Object.entries(data.profiles)) {
           if (Array.isArray(profileList)) {
             for (const profile of profileList) {
-              this.stmts.insertProfile.run(packageId, resourceType, profile.url, profile.title || null);
+              this.stmts.insertProfile.run([packageId, resourceType, profile.url, profile.title || null]);
             }
           }
         }
@@ -507,14 +502,13 @@ class ExtensionTrackerModule {
         for (const [extUrl, locations] of Object.entries(data.usage)) {
           if (Array.isArray(locations)) {
             for (const location of locations) {
-              this.stmts.insertUsage.run(packageId, extUrl, location);
+              this.stmts.insertUsage.run([packageId, extUrl, location]);
             }
           }
         }
       }
     });
 
-    ingest();
     this.usageCache = null; // the aggregated usage page (handleUsage) is out of date now
     this.generation++;
   }
@@ -708,10 +702,10 @@ class ExtensionTrackerModule {
 
   /**
    * Usages, aggregated across packages: of one extension (?url=, as the package pages link
-   * to), or of all of them. The query is synchronous (better-sqlite3), and all of them is the
-   * whole table: 2 s and 800 KB on tx.fhir.org, which a spider following the package pages'
-   * links asked for 500 times a day, as the url was ignored. All of them is kept until the next
-   * submission (usageCache).
+   * to), or of all of them. All of them is the whole table: 2 s and 800 KB on tx.fhir.org (when
+   * the query still ran on the main thread, holding the server), which a spider following the
+   * package pages' links asked for 500 times a day, as the url was ignored. All of them is kept
+   * until the next submission (usageCache).
    */
   async handleUsage(req, res) {
     const startTime = Date.now();
@@ -908,10 +902,11 @@ class ExtensionTrackerModule {
 
   // ---- Module lifecycle ----
 
-  shutdown() {
+  async shutdown() {
     if (this.readDb) {
-      this.readDb.close();
+      const readDb = this.readDb;
       this.readDb = null;
+      await readDb.close();
     }
     if (this.db) {
       this.db.close();
@@ -925,7 +920,7 @@ class ExtensionTrackerModule {
       return { status: 'closed' };
     }
     // synchronous (the server's status asks for it so), but the packages table is small
-    const count = this.db.prepare('SELECT COUNT(*) as count FROM packages').get().count;
+    const count = this.db.get('SELECT COUNT(*) as count FROM packages').count;
     this.stats.countRequest('search', Date.now() - startTime);
     return { status: 'running', packages: count };
   }

@@ -7,8 +7,9 @@
 // library/fhir/fhirpath/fhirpath-engine.js: the FHIRPath type checking, against the fhir-test-cases
 // FHIRPath suite as the Java FHIRPathTests runs it (each test is checked, on its contextType, its
 // context, or its input's type, unless it says skipStaticCheck: a test marked invalid="semantic"
-// must fail the check, and every other test must pass it), with the same types, errors and
-// warnings as the Java engine (tests/data/fhirpath-check-java.json); and the parts on their own.
+// must fail the check, and every other test must pass it), with the same types and errors as the
+// Java engine (tests/data/fhirpath-check-java.json), and the type warnings the suite says it should
+// produce (fhir-test-cases r5/fhirpath/tests-fhir-r5-warnings.xml); and the parts on their own.
 
 const fs = require('fs');
 const path = require('path');
@@ -20,7 +21,7 @@ const { FHIRPathEngine, PathEngineException, FHIRPathConstantEvaluationMode } = 
 const { BaseHostServices, TERMINOLOGY_FUNCTIONS } = require('../../../library/fhir/fhirpath/base-host-services');
 const { TypeDetails, ProfiledType, javaHashSetOrder, FP_String, FP_Integer, FP_Boolean } = require('../../../library/fhir/fhirpath/type-details');
 const { CollectionStatus } = require('../../../library/fhir/fhirpath/expression-node');
-const { readSuite, checkedCases, caseKey, inputType } = require('../../helpers/fhirpath-check-java/suite');
+const { readSuite, checkedCases, caseKey, inputType, readTypeWarnings } = require('../../helpers/fhirpath-check-java/suite');
 
 const SD = 'http://hl7.org/fhir/StructureDefinition/';
 
@@ -37,6 +38,10 @@ async function loadContext() {
   const name = await new PackageManager(['https://packages2.fhir.org/packages', 'https://packages.fhir.org'], cache).fetch('hl7.fhir.r5.core', '5.0.0');
   const c = new StructureDefinitionContext();
   c.seeAll(readStructureDefinitions(path.isAbsolute(name) ? name : path.join(cache, name)), { id: 'hl7.fhir.r5.core', version: '5.0.0' });
+  // as Java's FHIRPathTests (TestingUtilities.getSharedWorkerContext): the extensions pack too, so
+  // the extensions the tests use are known
+  const ext = await new PackageManager(['https://packages2.fhir.org/packages', 'https://packages.fhir.org'], cache).fetch('hl7.fhir.uv.extensions', '5.2.0');
+  c.seeAll(readStructureDefinitions(path.isAbsolute(ext) ? ext : path.join(cache, ext)), { id: 'hl7.fhir.uv.extensions', version: '5.2.0' });
   return c;
 }
 
@@ -72,10 +77,9 @@ function checkTest(engine, t) {
   try {
     const rt = t.inputfile ? inputType(t.inputfile) : null;
     const res = t.inputfile ? { resourceType: rt } : null;
-    const warnings = [];
     let types;
     if (t.contextType) {
-      types = engine.checkOnTypes(res, rt, rt, t.contextType.split('|'), node, warnings);
+      types = engine.checkOnTypes(res, rt, rt, t.contextType.split('|'), node, []);
     } else if (t.context) {
       types = engine.check(res, rt, rt, t.context, node);
     } else if (res == null) {
@@ -83,7 +87,8 @@ function checkTest(engine, t) {
     } else {
       types = engine.check(res, rt, rt, rt, node);
     }
-    return { types, warnings };
+    // the warnings from any form of the check (the engine is new for each test)
+    return { types, warnings: engine.getTypeWarnings() };
   } catch (e) {
     return { check: e, warnings: [] };
   }
@@ -96,12 +101,15 @@ const PARSER_STRICTER = new Set(['text.div.htmlChecks()', '@T14:34:28Z.is(Time)'
 describe('the fhir-test-cases FHIRPath suite (r5/fhirpath/tests-fhir-r5.xml)', () => {
   const suite = readSuite();
   const cases = checkedCases(suite);
+  const typeWarnings = readTypeWarnings();
 
   test('the suite is there', () => {
     expect(suite.length).toBeGreaterThan(1000);
     expect(suite.filter(t => t.invalid === 'semantic').length).toBeGreaterThan(20);
     // most have the Java engine's answer to compare with
     expect(cases.filter(t => JAVA.results[caseKey(t)]).length).toBeGreaterThan(cases.length * 0.9);
+    // and the warnings the tests should produce
+    expect(typeWarnings.size).toBeGreaterThan(20);
   });
 
   test.each(cases.map(t => [t.name, t]))('%s', (name, t) => {
@@ -120,13 +128,14 @@ describe('the fhir-test-cases FHIRPath suite (r5/fhirpath/tests-fhir-r5.xml)', (
     } else if (r.check) {
       throw new Error(`Unexpected exception checking '${t.expression}': ${r.check.message}`);
     }
-    // and what the Java engine said, exactly: the types, or the error, and the warnings
+    // the type warnings the suite says it should produce (tests-fhir-r5-warnings.xml)
+    if (!r.check) {
+      expect(r.warnings.map(w => w.message)).toEqual(typeWarnings.get(t.testName) || []);
+    }
+    // and what the Java engine said, exactly: the types, or the error
     const java = JAVA.results[caseKey(t)];
     if (java) {
       const js = r.check ? { error: (r.check instanceof PathEngineException ? 'PathEngineException' : r.check.constructor.name) + ': ' + r.check.message } : { types: r.types.toString() };
-      if (r.warnings.length) {
-        js.warnings = r.warnings.map(w => w.id + ': ' + w.message);
-      }
       expect(js).toEqual(java);
     }
   });

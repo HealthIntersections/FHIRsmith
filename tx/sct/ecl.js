@@ -415,8 +415,9 @@ class ECLLexer {
           pos++;
         }
 
-        // Check if immediately followed by .digit (decimal number)
-        if (pos < this.input.length &&
+        // Check if immediately followed by .digit (decimal number), after a # (see tokenize):
+        // <<125605004.363698007 is a dotted attribute
+        if (this.afterHash && pos < this.input.length &&
             this.input[pos] === '.' &&
             pos + 1 < this.input.length &&
             /\d/.test(this.input[pos + 1])) {
@@ -473,6 +474,9 @@ class ECLLexer {
     do {
       token = this.getNextToken();
       tokens.push(token);
+      // a number with a decimal point is only a number after # (decimalValue = ["-"] 1*digit "." 1*digit,
+      // always in "#" numericValue): elsewhere a "." after an SCTID is the dot of a dotted attribute
+      this.afterHash = token.type === ECLTokenType.HASH;
     } while (token.type !== ECLTokenType.EOF);
 
     return tokens;
@@ -578,6 +582,13 @@ class ECLParser {
           'Ambiguous ECL expression: conjunction, disjunction and exclusion ' +
           'operators cannot be mixed without parentheses (ECL 6.4). ' +
           'Use round brackets to disambiguate.');
+      }
+      // exclusionExpressionConstraint = subExpressionConstraint ws exclusion ws subExpressionConstraint:
+      // one MINUS - unlike AND and OR, A MINUS B MINUS C needs brackets
+      if (compoundOp === ECLTokenType.MINUS) {
+        throw new Error(
+          'Ambiguous ECL expression: an exclusion (MINUS) has one expression on each side (ECL 6.4); ' +
+          'use round brackets for more, e.g. (A MINUS B) MINUS C');
       }
       compoundOp = operator.type;
       this.advance();

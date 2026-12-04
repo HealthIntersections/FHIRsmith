@@ -1,7 +1,7 @@
 // XIG lists are at most PAGE_SIZE rows, paged by offset; resources too big to show inline are
 // only offered as JSON; every request is logged with its time and size.
 
-const sqlite3 = require('sqlite3');
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const zlib = require('zlib');
 const express = require('express');
 const request = require('supertest');
@@ -56,7 +56,7 @@ describe('XIG paging helpers', () => {
 
 describe('XIG resource page', () => {
   let db;
-  const run = (sql, p = []) => new Promise((res, rej) => db.run(sql, p, e => e ? rej(e) : res()));
+  const run = async (sql, p = []) => { db.run(sql, p); };
   const small = { resourceType: 'ValueSet', id: 'small', text: { div: '<div>small <a href="x.html">x</a></div>' } };
   const big = { resourceType: 'ValueSet', id: 'big', compose: { include: [{ concept: [] }] } };
   for (let i = 0; big.compose.include[0].concept.length * 40 < MAX_INLINE_RESOURCE * 1.2; i++) {
@@ -64,7 +64,7 @@ describe('XIG resource page', () => {
   }
 
   beforeAll(async () => {
-    db = new sqlite3.Database(':memory:');
+    db = new SqliteDatabase(':memory:');
     await run('CREATE TABLE Resources (ResourceKey INTEGER, ResourceType TEXT, Id TEXT, Url TEXT, Web TEXT, Name TEXT, Title TEXT, PackageKey INTEGER)');
     await run('CREATE TABLE Packages (PackageKey INTEGER, PID TEXT)');
     await run('CREATE TABLE DependencyList (TargetKey INTEGER, SourceKey INTEGER, PRIMARY KEY (TargetKey, SourceKey))');
@@ -83,7 +83,7 @@ describe('XIG resource page', () => {
 
   afterAll(async () => {
     xig.setDatabaseForTests(null);
-    await new Promise(r => db.close(r));
+    db.close();
   });
 
   test('a long dependency list is shown a page at a time', async () => {

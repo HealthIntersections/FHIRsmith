@@ -1,7 +1,7 @@
 // The XIG resource list filters: every value from the request goes in as a parameter, never into
 // the SQL itself, and the text and package searches match what was typed, literally.
 
-const sqlite3 = require('sqlite3');
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const { buildResourceFilter, buildSecureResourceQuery, buildSecureResourceCountQuery } = require('../../xig/xig');
 
 describe('XIG resource filter', () => {
@@ -46,9 +46,9 @@ describe('XIG resource filter', () => {
   });
 
   test('text and package searches run in SQLite, and match literally', async () => {
-    const db = new sqlite3.Database(':memory:');
-    const run = (sql, p = []) => new Promise((res, rej) => db.run(sql, p, e => e ? rej(e) : res()));
-    const all = (sql, p = []) => new Promise((res, rej) => db.all(sql, p, (e, rows) => e ? rej(e) : res(rows)));
+    const db = new SqliteDatabase(':memory:');
+    const run = async (sql, p = []) => { db.run(sql, p); };
+    const all = async (sql, p = []) => db.all(sql, p);
     try {
       await run('CREATE TABLE Resources (ResourceKey INTEGER, ResourceType TEXT, Type TEXT, Description TEXT, PackageKey INTEGER, Realm TEXT, Authority TEXT)');
       await run('CREATE TABLE Packages (PackageKey INTEGER, Id TEXT, Version TEXT)');
@@ -71,7 +71,7 @@ describe('XIG resource filter', () => {
       // a quote in a value is just a character
       expect(await keys({ realm: "uv' OR '1'='1" })).toEqual([]);
     } finally {
-      await new Promise(r => db.close(r));
+      db.close();
     }
   });
 });
