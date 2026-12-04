@@ -273,6 +273,8 @@ describe('P3. word index: the names selection as data, stemmers per language, li
     });
     // the file's own stemmers: the stored index for every language
     withStore(f, (S) => expect(ti.textIndexOf(S)).toBeInstanceOf(ti.WordIndex));
+    // no ix.ix_word.stemmers (a file built before the key): this reader's own stemmers, the stored index used
+    withStore(withMeta(f, { 'ix.ix_word.stemmers': null }), (S) => expect(ti.textIndexOf(S)).toBeInstanceOf(ti.WordIndex));
   });
 
   test('a malformed selection is refused', () => {
@@ -379,6 +381,7 @@ describe('P4. behaviour and order keys: the file\'s value obeyed, absent = the d
     expect(await order('property-seq')).toEqual(['site=C', 'site=root', 'site=B', 'area=B']);
     expect(await order('target-int')).toEqual(['site=C', 'area=B', 'site=root', 'site=B']);
     expect(() => openStore(withMeta(base, { linkOrder: 'random' }))).toThrow(/meta linkOrder = random is not a value/);
+    expect(() => openStore(withMeta(base, { searchTieBreak: 'id' }))).toThrow(/meta searchTieBreak = id is not a value/);
   });
 
   test('searchTieBreak rank: hits of equal score in the stored rank order', async () => {
