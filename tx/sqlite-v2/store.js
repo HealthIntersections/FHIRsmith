@@ -455,6 +455,10 @@ class Store {
     // link properties linksFrom reads when none is named: not a closure source (its pairs are the
     // descendants sets), and not one whose links are read only where it is named (property.named_links)
     this.hiddenLinks = [...this.catalog.values()].filter((d) => d.namedLinks || closureSources.has(d.id)).map((d) => d.id);
+    // behaviour.domain names a catalog property
+    if (this.behaviour.domain != null && !this.catalog.has(this.behaviour.domain)) {
+      throw new Error(`${this.file}: behaviour.domain ${this.behaviour.domain} is not a property of the catalog`);
+    }
     // the reference sets: record relations by their concept; the language ones rank displays
     this.relations = new Map();
     this.langRelations = new Map(); // relation id -> refset concept id
@@ -505,8 +509,7 @@ class Store {
   domain(stats) {
     const code = this.behaviour.domain;
     if (code == null) return null;
-    const d = this.catalog.get(code);
-    return d ? this.getSet(KIND.hasProp, d.id, 0, stats) : EMPTY;
+    return this.getSet(KIND.hasProp, this.catalog.get(code).id, 0, stats);
   }
 
   /** the languages of the served system's items (meta, a release fact) */

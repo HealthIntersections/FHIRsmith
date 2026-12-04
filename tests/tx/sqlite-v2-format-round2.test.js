@@ -983,6 +983,7 @@ describe('behaviour.domain: the concepts answers select', () => {
       expect(codes(f.engine.evaluate(c.domain(c.filter('concept', 'is-a', 'root'))))).toEqual(['A', 'root']);
     } finally { f.store.close(); }
     withStore(fixture(), (S) => expect(S.domain()).toBeNull());
+    expect(() => openStore(withMeta(fixture(), { 'behaviour.domain': '"nothing"' }))).toThrow(/behaviour.domain nothing is not a property of the catalog/);
   });
 });
 

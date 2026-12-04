@@ -139,8 +139,7 @@ class Compiler {
   domain(node) {
     const code = this.store.behaviour.domain;
     if (code == null) return node;
-    const d = this.store.catalog.get(code);
-    const live = d ? { t: 'set', kind: KIND.hasProp, pid: d.id, value: 0 } : { t: 'empty' };
+    const live = { t: 'set', kind: KIND.hasProp, pid: this.store.catalog.get(code).id, value: 0 };
     return node.t === 'all' ? live : { t: 'and', items: [node, live] };
   }
 
