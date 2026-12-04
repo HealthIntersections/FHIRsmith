@@ -337,11 +337,9 @@ class Store {
     // how text-search hits of equal score are ordered (null: each search's own order)
     this.linkOrder = m.linkOrder;
     this.searchTieBreak = m.searchTieBreak;
-    // identifier-aliased codes (behaviour.aliasProperty, aliasExtension, aliasLiterals): this server
-    // does not implement them, and would answer such a file's codes wrongly
-    for (const k of ['aliasProperty', 'aliasExtension']) {
-      if (m.behaviour[k] !== null) throw new Error(`${this.file}: behaviour.${k} is set (identifier-aliased codes), which this server does not implement`);
-    }
+    // identifier-aliased codes (behaviour.aliases): this server does not implement them, and would
+    // answer such a file's codes wrongly
+    if (m.behaviour.aliases !== null) throw new Error(`${this.file}: behaviour.aliases is set (identifier-aliased codes), which this server does not implement`);
     // behaviour.lookupCopyright: the notice $lookup lists (code_system.resource.copyright)
     this.copyright = null;
     if (m.behaviour.lookupCopyright) {
@@ -350,7 +348,6 @@ class Store {
       if (!r || typeof r.copyright !== 'string' || !r.copyright) throw new Error(`${this.file}: behaviour.lookupCopyright without code_system.resource.copyright`);
       this.copyright = r.copyright;
     }
-    if (Object.keys(m.behaviour.aliasLiterals).length) throw new Error(`${this.file}: behaviour.aliasLiterals is set (identifier-aliased codes), which this server does not implement`);
     // a compositional system's expansions are never closed (post-coordinated expressions are codes)
     this.notClosed = cs.compositional === 1;
     this.defaultLanguage = cs.default_language || null;

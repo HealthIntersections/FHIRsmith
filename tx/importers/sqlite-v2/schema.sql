@@ -34,9 +34,9 @@ CREATE TABLE code_system (
 );
 -- release facts with no column (displayContexts, moduleDependencies, languages, edition, titles), the format
 -- and provenance, facts about indexes (ix.*), and behaviour settings: behaviour.<key> = a JSON value,
--- how the system is presented (grammar, lookupName, description, versionAlgorithm, expansionOrder,
--- designationUses, distinctDesignationTexts, lookupSkipsMixedLinks, aliasProperty, aliasExtension,
--- preferredForLanguage, aliasLiterals, filters;
+-- how the system is presented (grammar, filters, expansionOrder, lookupName, versionAlgorithm,
+-- designationUses, distinctDesignationTexts, preferredForLanguage, aliases, expansionLimit, textSearch,
+-- lookupCopyright, lookupDesignationCode;
 -- values and defaults in tx/sqlite-v2/README.md "Meta"). `requires` (JSON list) names the features the
 -- content uses that a reader must understand: a reader refuses a file that requires one it does not
 -- know. A reader ignores a key it does not know and refuses a malformed value of one it knows; a

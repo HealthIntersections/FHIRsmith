@@ -90,10 +90,12 @@ const KEYS = Object.freeze({
   'behaviour.designationUses': json((v) => v === 'keep' || v === 'drop', 'keep'),
   'behaviour.distinctDesignationTexts': json(isBool, false),
   'behaviour.lookupSkipsMixedLinks': json(isBool, false),
-  'behaviour.aliasProperty': json((v) => v === null || isString(v), null),
-  'behaviour.aliasExtension': json((v) => v === null || isString(v), null),
   'behaviour.preferredForLanguage': json(isBool, false),
-  'behaviour.aliasLiterals': json((v) => isPlainObject(v) && Object.values(v).every(isString), {}),
+  // identifier-aliased codes: {parameter?, extension?, literals?} (README.md "Behaviour settings")
+  'behaviour.aliases': json((v) => v === null || (isPlainObject(v) && onlyKeys(v, ['parameter', 'extension', 'literals'])
+    && (v.parameter === undefined || (isString(v.parameter) && v.parameter !== ''))
+    && (v.extension === undefined || (isString(v.extension) && v.extension !== ''))
+    && (v.literals === undefined || (isPlainObject(v.literals) && Object.values(v.literals).every(isString)))), null),
   'behaviour.expansionLimit': json(isCount, 0),
   // the text search algorithm (text-index.js TEXT_SEARCHES); an open name, null: the generic one
   'behaviour.textSearch': json((v) => v === null || (isString(v) && v !== ''), null),

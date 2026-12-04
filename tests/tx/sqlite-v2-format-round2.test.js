@@ -401,10 +401,14 @@ describe('P4. behaviour and order keys: the file\'s value obeyed, absent = the d
     withStore(f, (S) => expect(codes(S, gen(S, 'tree', 'en', 'en').ids)).toEqual(['B', 'A']));
   });
 
-  test('aliasProperty, aliasExtension, aliasLiterals: this reader does not implement them and refuses a file that sets one', () => {
-    expect(() => openStore(withMeta(base, { 'behaviour.aliasExtension': '"http://example.org/ext"' }))).toThrow(/behaviour.aliasExtension is set .* does not implement/);
-    expect(() => openStore(withMeta(base, { 'behaviour.aliasLiterals': '{"kind": "{code}"}' }))).toThrow(/behaviour.aliasLiterals is set/);
-    withStore(withMeta(base, { 'behaviour.aliasLiterals': '{}', 'behaviour.aliasProperty': 'null' }), (S) => expect(S.behaviour.aliasLiterals).toEqual({}));
+  test('behaviour.aliases (identifier-aliased codes): this reader does not implement them and refuses a file that sets it; the three old keys are unknown', () => {
+    expect(() => openStore(withMeta(base, { 'behaviour.aliases': '{"extension": "http://example.org/ext"}' }))).toThrow(/behaviour.aliases is set .* does not implement/);
+    expect(() => openStore(withMeta(base, { 'behaviour.aliases': '{"literals": {"kind": "{code}"}}' }))).toThrow(/behaviour.aliases is set/);
+    expect(() => openStore(withMeta(base, { 'behaviour.aliases': '{"param": "x"}' }))).toThrow(/behaviour.aliases = .* is not a value/);
+    withStore(withMeta(base, { 'behaviour.aliases': 'null', 'behaviour.aliasLiterals': '{"kind": "{code}"}', 'behaviour.aliasProperty': '"x"' }), (S) => {
+      expect(S.behaviour.aliases).toBeNull();
+      expect(S.behaviour.aliasLiterals).toBeUndefined();
+    });
   });
 });
 

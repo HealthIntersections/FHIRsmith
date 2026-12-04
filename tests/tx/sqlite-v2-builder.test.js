@@ -368,12 +368,11 @@ describe('sqlite-v2 identifiers accepted as codes; definitions; the format check
     bad('behaviour.designationUses', '"sometimes"', /behaviour.designationUses = "sometimes" is not a value this server knows/);
     bad('behaviour.grammar', 'snomed', /is not JSON/);
     bad('behaviour.preferredForLanguage', '"yes"', /behaviour.preferredForLanguage = "yes" is not a value/);
-    bad('behaviour.aliasLiterals', '{"code-type": 11}', /behaviour.aliasLiterals = .* is not a value/);
+    bad('behaviour.aliases', '{"literals": {"code-type": 11}}', /behaviour.aliases = .* is not a value/);
     bad('behaviour.filters', '[{"code": "kind", "operator": ["like"]}]', /behaviour.filters = .* is not a value/);
     bad('behaviour.filters', '[{"code": "kind", "operator": ["="], "values": "product"}]', /behaviour.filters = .* is not a value/);
     // identifier-aliased codes: this reader does not implement them, and refuses a file that sets them
-    bad('behaviour.aliasLiterals', '{"code-type": "11-digit", "synonym": "{code}"}', /behaviour.aliasLiterals is set .* which this server does not implement/);
-    bad('behaviour.aliasProperty', '"classificationCode"', /behaviour.aliasProperty is set/);
+    bad('behaviour.aliases', '{"literals": {"code-type": "11-digit", "synonym": "{code}"}}', /behaviour.aliases is set .* which this server does not implement/);
     const good = path.join(dir, 'behaviour-ok.db');
     fs.copyFileSync(file, good);
     const w = new Database(good);
@@ -386,7 +385,7 @@ describe('sqlite-v2 identifiers accepted as codes; definitions; the format check
     try {
       expect(G.behaviour.preferredForLanguage).toBe(true);
       expect(G.behaviour.colour).toBeUndefined();
-      expect(G.behaviour.aliasLiterals).toEqual({});
+      expect(G.behaviour.aliases).toBeNull();
       expect(G.behaviour.filters.map((f) => f.code)).toEqual(['inactive', 'category']);
     } finally { G.close(); }
     const b = new TerminologyBuilder(path.join(dir, 'never.db'), { overwrite: true, importer: 'test' });
