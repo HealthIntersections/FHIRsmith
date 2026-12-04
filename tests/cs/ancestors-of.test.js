@@ -11,7 +11,7 @@
  *
  * LOINC and SNOMED CT run on the test data in the repository. Larger real releases are used as
  * well when given: FHIRSMITH_TEST_LOINC_DB (a Loinc_2.xx.db), FHIRSMITH_TEST_SNOMED_CACHE (a
- * SNOMED .cache), FHIRSMITH_TEST_ICD11_DB (an icd11 .db) and FHIRSMITH_TEST_RXNORM_DB.
+ * SNOMED .cache) and FHIRSMITH_TEST_ICD11_DB (an icd11 .db).
  */
 
 const fs = require('fs');
@@ -28,7 +28,6 @@ const { ICD11ServicesFactory } = require('../../tx/cs/cs-icd11');
 const { CPTServicesFactory } = require('../../tx/cs/cs-cpt');
 const { OMOPServicesFactory } = require('../../tx/cs/cs-omop');
 const { loincTestingDbCopy } = require('../loinc-testing-db');
-const { RxNormServicesFactory } = require('../../tx/cs/cs-rxnorm');
 
 /** a seeded random number generator (mulberry32) */
 function rng(seed) {
@@ -319,9 +318,7 @@ const flat = [
   ['CPT', () => new CPTServicesFactory(opContext.i18n, path.resolve(__dirname, '../../tx/data/cpt-fragment.db')),
     path.resolve(__dirname, '../../tx/data/cpt-fragment.db'), 'SELECT code FROM Concepts LIMIT 20'],
   ['OMOP', () => new OMOPServicesFactory(opContext.i18n, path.resolve(__dirname, '../../tx/data/omop-fragment.db')),
-    path.resolve(__dirname, '../../tx/data/omop-fragment.db'), 'SELECT concept_id AS code FROM Concepts LIMIT 20'],
-  ['RxNorm', () => new RxNormServicesFactory(opContext.i18n, process.env.FHIRSMITH_TEST_RXNORM_DB),
-    process.env.FHIRSMITH_TEST_RXNORM_DB, `SELECT DISTINCT RXCUI AS code FROM rxnconso WHERE SAB = 'RXNORM' LIMIT 20`]
+    path.resolve(__dirname, '../../tx/data/omop-fragment.db'), 'SELECT concept_id AS code FROM Concepts LIMIT 20']
 ].filter(([, , file]) => file && fs.existsSync(file));
 
 describe.each(flat)('%s ancestorsOf', (label, makeFactory, file, sql) => {

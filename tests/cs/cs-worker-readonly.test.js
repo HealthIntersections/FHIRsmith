@@ -1,5 +1,5 @@
 /**
- * In a tx-worker (cluster.md) the LOINC and RxNorm databases are the master's: the worker
+ * In a tx-worker (cluster.md) the LOINC database is the master's: the worker
  * opens them read-only ({readOnly: true}, set from the role by tx.js and the library) and
  * leaves the journal mode and the indexes to the master. Without the option (the master, or
  * no role) loading sets them up as before. The NDC, UNII, CPT and OMOP databases need no
@@ -11,8 +11,6 @@ const os = require('os');
 const path = require('path');
 const sqlite3 = require('sqlite3');
 const { LoincServicesFactory } = require('../../tx/cs/cs-loinc');
-const { RxNormServicesFactory } = require('../../tx/cs/cs-rxnorm');
-const { RxNormModule } = require('../../tx/importers/import-rxnorm.module');
 const { NdcServicesFactory } = require('../../tx/cs/cs-ndc');
 const { NdcDataMigrator } = require('../../tx/importers/import-ndc.module');
 const { UniiServicesFactory } = require('../../tx/cs/cs-unii');
@@ -55,26 +53,7 @@ async function loincCopy(dir, withIndexes) {
   return dbPath;
 }
 
-/** A small RxNorm database (the tables load() reads), with or without the load indexes. */
-async function rxnormDb(dir, withIndexes) {
-  const dbPath = path.join(dir, 'rxnorm.db');
-  await exec(dbPath, `
-    CREATE TABLE RXNCONSO (RXCUI TEXT, RXAUI TEXT, SAB TEXT, TTY TEXT, CODE TEXT, STR TEXT, SUPPRESS TEXT);
-    CREATE TABLE RXNREL (RXCUI1 TEXT, RXAUI1 TEXT, REL TEXT, RXCUI2 TEXT, RXAUI2 TEXT, RELA TEXT, SAB TEXT);
-    CREATE TABLE RXNSTY (RXCUI TEXT, TUI TEXT);
-    CREATE TABLE RXNSTEMS (stem TEXT, CUI TEXT);
-    CREATE TABLE RXNVer (version TEXT);
-    CREATE TABLE RXNATOMARCHIVE (RXAUI TEXT PRIMARY KEY, STR TEXT, RXCUI TEXT, SAB TEXT, TTY TEXT);
-    INSERT INTO RXNVer VALUES ('TEST');
-    INSERT INTO RXNCONSO VALUES ('1', 'A1', 'RXNORM', 'IN', '1', 'one', 'N');
-  `);
-  if (withIndexes) {
-    await new RxNormModule().createIndexes(dbPath);
-  }
-  return dbPath;
-}
-
-describe('LOINC and RxNorm databases in a tx-worker', () => {
+describe('the LOINC database in a tx-worker', () => {
   let dir;
   let opContext;
 
@@ -110,24 +89,6 @@ describe('LOINC and RxNorm databases in a tx-worker', () => {
     expect(await journalMode(dbPath)).toBe('wal');
   });
 
-  test('RxNorm: the worker writes nothing and its connection rejects writes; the master makes the indexes', async () => {
-    const dbPath = await rxnormDb(dir, false);
-    const before = sha(dbPath);
-    const worker = new RxNormServicesFactory(opContext.i18n, dbPath, { readOnly: true });
-    await worker.load();
-    const provider = await worker.build(opContext, []);
-    try {
-      expect(await tryWrite(provider.db)).toBe('SQLITE_READONLY');
-    } finally {
-      provider.close();
-    }
-    expect(sha(dbPath)).toBe(before);
-    expect(await indexes(dbPath)).toEqual([]);
-
-    await new RxNormServicesFactory(opContext.i18n, dbPath).load();
-    expect((await indexes(dbPath)).length).toBeGreaterThan(0);
-  });
-
   test('a worker loads a read-only LOINC copy without the indexes (the master hasn\'t made them)', async () => {
     const dbPath = await loincCopy(dir, false);
     fs.chmodSync(dbPath, 0o444);
@@ -137,9 +98,8 @@ describe('LOINC and RxNorm databases in a tx-worker', () => {
     expect(loinc.version()).toBeTruthy();
   });
 
-  test('a worker loads read-only copies (file and folder) that the master has set up', async () => {
+  test('a worker loads a read-only copy (file and folder) that the master has set up', async () => {
     const loincPath = await loincCopy(dir, true);
-    const rxPath = await rxnormDb(dir, true);
     const code = (await all(loincPath, 'SELECT Code FROM Codes ORDER BY CodeKey LIMIT 1'))[0].Code;
     for (const f of fs.readdirSync(dir)) {
       fs.chmodSync(path.join(dir, f), 0o444);
@@ -153,15 +113,6 @@ describe('LOINC and RxNorm databases in a tx-worker', () => {
       expect((await lp.locate(code)).context).toBeTruthy();
     } finally {
       lp.close();
-    }
-
-    const rx = new RxNormServicesFactory(opContext.i18n, rxPath, { readOnly: true });
-    await rx.load();
-    const rp = await rx.build(opContext, []);
-    try {
-      expect((await rp.locate('1')).context).toBeTruthy();
-    } finally {
-      rp.close();
     }
   });
 });

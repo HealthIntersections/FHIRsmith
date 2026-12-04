@@ -379,5 +379,28 @@ describe('PackageConceptMapProvider', () => {
       expect(await again.database.isComplete()).toBe(true);
       await again.close?.();
     });
+
+    // a server upgraded in place: a cache made by the old code (another version of what it
+    // holds, or none - one from before there were versions) is rebuilt, not served
+    const { PACKAGE_CACHE_VERSION } = require('../../tx/library/package-cache-version');
+    test.each([
+      ['an earlier version', `UPDATE cache_status SET value = '0' WHERE key = 'cache-version'`],
+      ['no version', `DELETE FROM cache_status WHERE key = 'cache-version'`]
+    ])('a complete cache with %s is rebuilt', async (_label, sql) => {
+      const fullSize = provider.getMapSize();
+      const dbPath = provider.dbPath;
+      await provider.close?.();
+      // what the old code made: here, half of it
+      await exec(dbPath, `DELETE FROM conceptmaps WHERE rowid % 2 = 0; ${sql};`);
+      const probe = new PackageConceptMapProvider(new PackageContentLoader(path.join(packageCacheDir, packagePath)));
+      expect(await probe.database.isComplete()).toBe(true);
+      expect(await probe.database.isComplete(PACKAGE_CACHE_VERSION)).toBe(false);
+
+      const again = new PackageConceptMapProvider(new PackageContentLoader(path.join(packageCacheDir, packagePath)));
+      await again.initialize();
+      expect(again.getMapSize()).toBe(fullSize);
+      expect(await again.database.isComplete(PACKAGE_CACHE_VERSION)).toBe(true);
+      await again.close?.();
+    });
   });
 });

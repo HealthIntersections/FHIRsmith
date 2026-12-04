@@ -45,9 +45,9 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('collectPackages', () => {
-  test('production packages from the installed lock file, plus fhirsmith itself', () => {
+  test('production packages from the installed lock file, plus fhirsmith itself', async () => {
     const audit = new NpmAudit({}, null, appDir(LOCK));
-    expect(audit.collectPackages()).toEqual({
+    expect(await audit.collectPackages()).toEqual({
       axios: ['1.15.2'],
       tar: ['6.2.0', '7.5.1'],
       '@scope/pkg': ['2.0.0'],
@@ -55,12 +55,12 @@ describe('collectPackages', () => {
     });
   });
 
-  test('falls back to package-lock.json', () => {
+  test('falls back to package-lock.json', async () => {
     const audit = new NpmAudit({}, null, appDir(LOCK, false));
-    expect(Object.keys(audit.collectPackages())).toContain('axios');
+    expect(Object.keys(await audit.collectPackages())).toContain('axios');
   });
 
-  test('with no lock file, reads what is installed in node_modules (a global install)', () => {
+  test('with no lock file, reads what is installed in node_modules (a global install), once', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'npm-audit-'));
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'fhirsmith', version: '0.15.0' }));
     const install = (rel, name, version) => {
@@ -74,18 +74,23 @@ describe('collectPackages', () => {
     install('node_modules/@scope/pkg', '@scope/pkg', '2.0.0');
     fs.mkdirSync(path.join(dir, 'node_modules', '.bin'));
     fs.mkdirSync(path.join(dir, 'node_modules', 'not-a-package'));
-    expect(new NpmAudit({}, null, dir).collectPackages()).toEqual({
+    const audit = new NpmAudit({}, null, dir);
+    const expected = {
       axios: ['1.15.2'],
       tar: ['6.2.0', '7.5.1'],
       foo: ['1.0.0'],
       '@scope/pkg': ['2.0.0'],
       fhirsmith: ['0.15.0']
-    });
+    };
+    expect(await audit.collectPackages()).toEqual(expected);
+    // read once: what is installed doesn't change while the server runs
+    install('node_modules/later', 'later', '1.0.0');
+    expect(await audit.collectPackages()).toEqual(expected);
   });
 
-  test('no lock file and no node_modules is an error', () => {
+  test('no lock file and no node_modules is an error', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'npm-audit-'));
-    expect(() => new NpmAudit({}, null, dir).collectPackages()).toThrow('No package-lock.json or node_modules');
+    await expect(new NpmAudit({}, null, dir).collectPackages()).rejects.toThrow('No package-lock.json or node_modules');
   });
 });
 

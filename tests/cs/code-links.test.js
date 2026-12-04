@@ -8,7 +8,6 @@ const { CodeSystemFactoryProvider } = require('../../tx/cs/cs-api');
 const { SnomedServicesFactory, SnomedExpressionContext } = require('../../tx/cs/cs-snomed');
 const { SnomedExpressionParser } = require('../../tx/sct/expressions');
 const { LoincServicesFactory, LoincProviderContext } = require('../../tx/cs/cs-loinc');
-const { RxNormServicesFactory, NCIServicesFactory, RxNormConcept } = require('../../tx/cs/cs-rxnorm');
 const { ICD11ServicesFactory, ICD11Concept } = require('../../tx/cs/cs-icd11');
 
 // codeLink needs nothing a factory gets from loading, so these are built without a database
@@ -62,16 +61,6 @@ describe('codeLink', () => {
     expect(f.codeLink(new LoincProviderContext(2, 0, 'LP14355-9', 'Glucose', 'ACTIVE'))).toBe('https://loinc.org/LP14355-9/');
     expect(f.codeLink(new LoincProviderContext(3, 0, 'LA6576-8', 'Positive', 'ACTIVE'))).toBe('https://loinc.org/LA6576-8/');
     expect(f.codeLink(null)).toBeUndefined();
-  });
-
-  test('RxNorm links to RxNav, the NCI Thesaurus to EVS Explore', () => {
-    const rx = factory(RxNormServicesFactory, { isNCI: false });
-    expect(rx.codeLink(new RxNormConcept('161', 'acetaminophen')))
-      .toBe('https://mor.nlm.nih.gov/RxNav/search?searchBy=RXCUI&searchTerm=161');
-    const nci = factory(NCIServicesFactory, { isNCI: true });
-    expect(nci.codeLink(new RxNormConcept('C3262', 'Neoplasm')))
-      .toBe('https://evsexplore.semantics.cancer.gov/evsexplore/concept/ncit/C3262');
-    expect(rx.codeLink(null)).toBeUndefined();
   });
 
   describe('ICD-11', () => {
