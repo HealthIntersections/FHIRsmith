@@ -29,7 +29,8 @@ function build(file, uri, compatibility) {
   b.link(c.B, isa, c.root);
   b.link(c.C, isa, c.A);
   // (expansionLimits: the provider leaves the compose to expand.js's usual path, which walks the
-  // hierarchy; the provider's own selection lists its rows flat whatever the file says)
+  // hierarchy; the provider's own selection lists a whole-system include flat: only an include of one
+  // filter is nested there, by each row's first parent)
   b.reading({ meta: { expansionLimits: { maxCodes: 100 }, ...(compatibility ? { compatibility } : {}) } });
   b.finish();
 }

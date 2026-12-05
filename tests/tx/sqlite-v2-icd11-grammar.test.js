@@ -167,7 +167,8 @@ test('$lookup of an expression: code, classificationCode, stem, the valued axes;
 test('filters select concepts only: an expression is in no filtered include; a filter value may be a short code', async () => {
   const res = await post('ValueSet/$expand', [{ name: 'valueSet', resource: vs({ filter: [{ property: 'concept', op: 'is-a', value: 'XS' }] }) }]);
   expect(res.status).toBe(200);
-  expect(res.body.expansion.contains.map((x) => x.code)).toEqual(['500', '501', '502']);
+  // (the rows nested under their parent, as an expansion of one filter that fits its page is)
+  expect(res.body.expansion.contains.map((x) => [x.code, (x.contains || []).map((y) => y.code)])).toEqual([['500', ['501', '502']]]);
   expect((await validate({ code: '501' }, { filter: [{ property: 'concept', op: 'is-a', value: '500' }] })).result).toBe(true);
   expect((await validate({ code: '100&501&601' }, { filter: [{ property: 'concept', op: 'is-a', value: '100' }] })).result).toBe(false);
   // an include that lists an expression and a short code: the codes as the system answers them

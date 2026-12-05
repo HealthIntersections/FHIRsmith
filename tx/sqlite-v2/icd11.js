@@ -235,10 +235,20 @@ class Icd11V2Provider extends SqliteV2Provider {
 
   // ---- filters: no filter selects an expression, and the selections are closed ---------------
 
+  /**
+   * the grammar's reason for a located code that a filter does not select (cs-icd11.js filterCheck):
+   * `'<code>' is not in the value set`, the code as the classification writes it (its alias of the
+   * scheme with alias_parameter), else the concept's code; for an include of one filter (with more,
+   * the general reason)
+   */
   async _filterLocate(prep, set, code) {
     const r = await this.locate(code);
     if (r.context instanceof ICD11Expression) return `'${r.context.canonicalCode}' is not in the value set`;
-    return super._filterLocate(prep, set, code);
+    const found = await super._filterLocate(prep, set, code);
+    if (found != null || !(r.context instanceof V2Concept) || (set.specs || []).length !== 1) return found;
+    const scheme = this.store.aliasParameterScheme;
+    const written = (scheme && this.store.aliasValuesOf(scheme, r.context.id)[0]) || r.context.code;
+    return `'${written}' is not in the value set`;
   }
 
   async filterCheck(prep, set, concept) {
@@ -362,6 +372,63 @@ class Icd11V2Factory extends SqliteV2Factory {
   async build(opContext, supplements) {
     this.recordUse();
     return new Icd11V2Provider(opContext, supplements, this);
+  }
+
+  /**
+   * The file's implicit value sets, then the grammar's: the value set a postcoordinationAxis row
+   * names in its field valueSet (a postcoordination scale), as upstream's cs-icd11.js
+   * buildKnownValueSet makes it: one include per root of the axis (postcoordinationRoot rows whose
+   * axisSeq is the axis's seq, in seq order), each `concept is-a <root>`; named after the system's
+   * last path segment, the stem's code and the axis code, titled with the stem's classification code
+   * (its alias of the scheme with alias_parameter), else its code
+   */
+  async buildKnownValueSet(url, version) {
+    const vs = await super.buildKnownValueSet(url, version);
+    if (vs || !url || (version && version !== this.version())) return vs;
+    const S = this.store;
+    const g = this.icd11;
+    const stemCode = url.startsWith(`${S.system}/`) && url.includes('/postcoordinationScale/')
+      ? url.substring(S.system.length + 1, url.indexOf('/postcoordinationScale/')) : null;
+    const stemId = stemCode != null ? S.idOf(stemCode) : null;
+    let axis = null;
+    if (stemId != null) {
+      const r = S.recordRowsOf(g.axes.id, stemId).find((x) => x.fields[g.axesPos.valueSet] === url);
+      if (r) axis = { subject: stemId, seq: r.seq, fields: r.fields };
+    } else if (stemCode == null) {
+      // a URL of another form: the first row (by subject, then seq) that names it
+      const r = S.stmt(`SELECT subject_id, seq, fields FROM main.record WHERE relation_id = ? AND active = 1
+        AND json_extract(fields, '$[${g.axesPos.valueSet}]') = ? ORDER BY subject_id, seq LIMIT 1`).get(g.axes.id, url);
+      if (r) axis = { subject: r.subject_id, seq: r.seq, fields: JSON.parse(r.fields) };
+    }
+    if (!axis) return null;
+    const stem = S.conceptRows([axis.subject]).get(axis.subject);
+    if (!stem) return null;
+    const axisName = axis.fields[g.axesPos.axisCode];
+    const roots = S.recordRowsOf(g.roots.id, axis.subject).filter((r) => r.target != null && Number(r.fields[g.rootsPos.axisSeq]) === axis.seq);
+    const rootCodes = S.conceptRows(roots.map((r) => r.target));
+    const scheme = S.aliasParameterScheme;
+    const label = (scheme && S.aliasValuesOf(scheme, axis.subject)[0]) || stem.code;
+    const slug = `${S.system.split('/').pop()}-${stem.code}-${axisName}`.replace(/\//g, '-');
+    return {
+      resourceType: 'ValueSet',
+      id: `icd11-${slug}`.slice(0, 64),
+      url,
+      version: this.version(),
+      name: `ICD11_${slug.replace(/[^A-Za-z0-9_]/g, '_')}`,
+      title: `${axisName} for ${label}`,
+      status: 'active',
+      experimental: false,
+      date: this.version(),
+      publisher: 'World Health Organization',
+      description: `The values WHO permits on the ${axisName} postcoordination axis of ${label}.`,
+      compose: {
+        include: roots.filter((r) => rootCodes.has(r.target)).map((r) => ({
+          system: S.system,
+          version: this.version(),
+          filter: [{ property: 'concept', op: 'is-a', value: rootCodes.get(r.target).code }],
+        })),
+      },
+    };
   }
 }
 

@@ -734,12 +734,12 @@ describe('versions, implicit value sets and maps, expansion limits, lookup name'
     expect(maps.map((m) => m.url)).toEqual(['http://example.org/cm/m']);
   });
 
-  test('expansionLimits: maxCodes is the expandLimitation (the usual path counts it); wholeSystem refuse: 500 with the compatibility text', async () => {
+  test('expansionLimits: maxCodes is the expandLimitation (the usual path counts it); wholeSystem refuse: 500 with the compatibility text, repeated as diagnostics', async () => {
     const limited = (await provider(fixture(null, { reading: { meta: { expansionLimits: { maxCodes: 2 } } } }))).p;
     expect(limited.expandLimitation()).toBe(2);
     expect(limited.handlesSelecting()).toBe(false);
     const refusing = (await provider(fixture(null, { reading: { meta: { expansionLimits: { wholeSystem: 'refuse' }, compatibility: { wholeSystemRefusalMessage: 'not {system} as a whole' } } } }))).p;
-    await expect(refusing.processSelection({}, [{ system: 'http://example.org/cs' }], [], false, 0, 10)).rejects.toMatchObject({ statusCode: 500, message: 'not http://example.org/cs as a whole' });
+    await expect(refusing.processSelection({}, [{ system: 'http://example.org/cs' }], [], false, 0, 10)).rejects.toMatchObject({ statusCode: 500, message: 'not http://example.org/cs as a whole', diagnostics: 'not http://example.org/cs as a whole' });
     expect(await refusing.processSelection({}, [{ system: 'http://example.org/cs' }], [], false, 0, 0)).toBeNull();
   });
 

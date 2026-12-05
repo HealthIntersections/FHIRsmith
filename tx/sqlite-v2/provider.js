@@ -30,7 +30,29 @@ const { languageByte, languageCode, languageBytesFor } = require('../sct/languag
 
 const CHUNK = 500; // rows fetched per statement while iterating a filter set
 const primary = (l) => String(l || '').toLowerCase().split('-')[0];
-const PAGE_ROWS = 2000; // a processSelection page's rows read per statement, with a pause between
+/** a stored use (item_use) as a Coding: system and display only when the file has them */
+const useCoding = (u) => {
+  const c = {};
+  if (u.system != null) c.system = u.system;
+  c.code = u.code;
+  if (u.display != null) c.display = u.display;
+  return c;
+};
+const PAGE_ROWS = 2000;
+
+/** two sort keys (_linkKey, _literalKey) compared element by element */
+const cmpKeys = (a, b) => {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const x = a[i], y = b[i];
+    if (x === y) continue;
+    if (typeof x === 'number' && typeof y === 'number') return x - y;
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const r = typeof x === 'object' ? x.cmp(y) : cmpText(String(x), String(y));
+    if (r) return r;
+  }
+  return 0;
+}; // a processSelection page's rows read per statement, with a pause between
 
 /** a concept handle: id (concept_id), code; row/designations filled lazily or by a page batch */
 class V2Concept {
@@ -416,11 +438,12 @@ class SqliteV2Provider extends BaseCSServices {
 
   /**
    * expansionLimits.wholeSystem refuse (README.md "expansionLimits"): 500, exception, the text of
-   * compatibility.wholeSystemRefusalMessage ({system} filled in) or the plain one
+   * compatibility.wholeSystemRefusalMessage ({system} filled in) or the plain one, repeated as the
+   * issue's diagnostics (as the server reports a provider's thrown error)
    */
   _wholeSystemRefusal() {
     const msg = (this.store.compat.wholeSystemRefusalMessage || 'The code system {system} cannot be expanded as a whole').split('{system}').join(this.system());
-    return new Issue('error', 'exception', null, null, msg, 'invalid-data', 500);
+    return new Issue('error', 'exception', null, null, msg, 'invalid-data', 500).withDiagnostics(msg);
   }
 
   /** the text of a compatibility message with {code} filled in, or undefined */
@@ -658,7 +681,28 @@ class SqliteV2Provider extends BaseCSServices {
     return c.row.active ? null : 'inactive';
   }
 
-  async parent() { return null; }
+  /**
+   * The concept's first parent (an expansion nests its row under it): the first target of its active
+   * hierarchy links in the order of order.links; null without a hierarchy or for what is not a
+   * concept of the file
+   */
+  async parent(context) {
+    const S = this.store;
+    if (!S.hierarchy) return null;
+    const c = await this._ensure(context);
+    if (!(c instanceof V2Concept) || c.id == null) return null;
+    const links = S.linksFrom([c.id], new Set([S.hierarchy.id]), true, this._stats());
+    if (!links.length) return null;
+    const targets = S.conceptRows([...new Set(links.map((l) => l.t))], this._stats());
+    let best = null;
+    for (const l of links) {
+      const t = targets.get(l.t);
+      if (!t) continue;
+      const key = this._linkKey(S.hierarchy, { ...l, other: l.t }, t.code);
+      if (!best || cmpKeys(key, best.key) < 0) best = { key, code: t.code };
+    }
+    return best ? best.code : null;
+  }
 
   /** a designation whose text is accepted as a display: its use's role (item_use.role display, fsn or synonym) */
   isDisplay(d) {
@@ -715,7 +759,7 @@ class SqliteV2Provider extends BaseCSServices {
    * (compatibility.designationUse source); for a preferred item without one (or whose use is not
    * reported), preferredForLanguage; else none
    */
-  _useOf(d, map = (u) => ({ system: u.system, code: u.code, display: u.display })) {
+  _useOf(d, map = useCoding) {
     if (d.use && this.store.compat.designationUse === 'source') return map(d.use);
     return d.preferred ? { ...DesignationUse.DISPLAY } : null;
   }
@@ -987,19 +1031,7 @@ class SqliteV2Provider extends BaseCSServices {
       const has = d.code === 'inactive' ? !c.row.active : !!(S.statusSet(d.code, st) || { has: () => false }).has(c.id);
       if (has) add(d, 5, [], 'true', (params) => params.push({ name: 'property', part: [{ name: 'code', valueCode: d.name }, { name: 'value', valueBoolean: true }] }));
     }
-    const cmpKey = (a, b) => {
-      for (let i = 0; i < Math.max(a.length, b.length); i++) {
-        const x = a[i], y = b[i];
-        if (x === y) continue;
-        if (typeof x === 'number' && typeof y === 'number') return x - y;
-        if (x === undefined) return -1;
-        if (y === undefined) return 1;
-        const r = typeof x === 'object' ? x.cmp(y) : cmpText(String(x), String(y));
-        if (r) return r;
-      }
-      return 0;
-    };
-    out.sort((a, b) => (a.rank - b.rank) || (a.kind - b.kind) || cmpKey(a.key, b.key) || cmpText(a.name, b.name) || cmpText(a.text, b.text));
+    out.sort((a, b) => (a.rank - b.rank) || (a.kind - b.kind) || cmpKeys(a.key, b.key) || cmpText(a.name, b.name) || cmpText(a.text, b.text));
     return out;
   }
 
@@ -1014,7 +1046,10 @@ class SqliteV2Provider extends BaseCSServices {
     return (d) => (over.has(d.code) ? over.get(d.code) : d.lookupRank != null ? d.lookupRank : Infinity);
   }
 
-  /** a link's sort key by meta order.links, ending with property id, group, target code, target id */
+  /**
+   * a link's sort key by meta order.links, ending with property id, group, target code, target id
+   * (for an inverse link the other end, l.other, is the subject of the link it reverses)
+   */
   _linkKey(d, l, code) {
     const key = [];
     for (const w of this.store.orderWords('links')) {
@@ -1022,7 +1057,9 @@ class SqliteV2Provider extends BaseCSServices {
         case 'property-id': key.push(d.id); break;
         case 'property': key.push(d.name); break;
         case 'group': key.push(l.g || 0); break;
-        case 'stored': key.push(l.q ?? 0); break;
+        // an inverse link takes the seq of the link it reverses; inverse links of one seq keep the
+        // stored order of the links by target (ix_in: seq, then subject), as they are read
+        case 'stored': key.push(l.q ?? 0); if (d.reverses) key.push(l.other); break;
         case 'code': key.push(code); break;
         case 'code-number': key.push({ v: code, cmp(o) { return cmpCodeNumber(this.v, o.v); } }); break;
         default: break;
