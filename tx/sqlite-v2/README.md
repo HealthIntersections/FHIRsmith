@@ -160,7 +160,7 @@ rows that exist only to report something (shapes `item-use`, `mapping`, `reading
 | `true_value` | text | none | reported as a boolean: true when the value (a link's target code, a literal's value) equals this (SNOMED CT `definitionStatusId` -> `sufficientlyDefined` true for `900000000000073002`) |
 | `presentation` | JSON `{value?: code, string, display, coding; parts?: [description, code-display, partCode, equivalence, version]}` | none | the value's form and extra parts: `description` the target's display (or a literal's `value_label`), `code-display` what the property is called (`display`, else the display of the concept whose code is the property's code, else the code), `partCode` the target's code; on a `mapping` row only: `equivalence` (each value carries the subproperty `equivalence`, the row's `mapping.relationship`), `version` (the Coding carries `mapping.version` when the row has one) |
 | `value_system` | a system URI | none | an identifier scheme's values are codes of this system (reported as a Coding) |
-| `internal` | 0, 1 | 0 | 1: storage only (RxNorm `has_precise_ingredient@RN`); never reported, filtered or declared |
+| `internal` | 0, 1 | 0 | 1: storage only (RxNorm `has_precise_ingredient@RN`, `AUI:has_ingredient`); never reported or declared, and never a filter's name (a filter row may read it) |
 | `alias_parameter`, `alias_extension`, `alias_literals` | text / JSON | none | identifier rows only: how a code read through an alias identifier is reported (ICD-11, NDC); see "Alternate codes" |
 | structural columns | `concept_id`, `subject_kind`, `subsumption`, `closure_from`, `refinable`, `wildcard`, `inverse_of`, `by_target`, `by_subject`, `ordered`, `fields` | | the hierarchy (`subsumption = 1`, at most one row), explicit ancestor pairs (`closure_from`), ECL attributes (`refinable`, `wildcard`), virtual inverse rows (`inverse_of`), an ordered list property (`ordered = 1`, at most one link row), record field schemas |
 
@@ -200,10 +200,10 @@ The three shapes without rows of their own:
 | `code_pattern` | regular expression | | a name matching it in full; group 1 is the capture `{1}` (SNOMED CT `^([0-9]{6,18})$`: an attribute named by its id) |
 | `code_any_case` | 0, 1 | 0 | the name may be written in any case (RxNorm `tty`) |
 | `description` | text | | `CodeSystem.filter.description` |
-| `operators` | JSON list of FHIR filter operators, and `of` | required | the operators this row takes; two rows with one `code` have disjoint operators (LOINC `answers-for`). `of` is no filter operator: it offers VCL `of` and set-valued `in` on the row (below); a filter with the operator `of` is never understood by it |
+| `operators` | JSON list of FHIR filter operators, and `of` | required | the operators this row takes; two rows with one `code` have disjoint operators (LOINC `answers-for`), or share operators other than `exists` and have value prefixes no value has both of (neither starts with the other; RxNorm `CUI:` and `AUI:`). `of` is no filter operator: it offers VCL `of` and set-valued `in` on the row (below); a filter with the operator `of` is never understood by it |
 | `reads` | JSON string or list | required | what the filter selects by (below); a list is the union |
 | `allowed_values` | JSON list, or `"codes"` | any value | the only values accepted; `"codes"`: every value must be a code of the file |
-| `value_prefix` | text | none | every value starts with this, removed before matching (RxNorm `CUI:`) |
+| `value_prefix` | text | none | every value starts with this, removed before matching (RxNorm `CUI:`). Rows of one name that share an operator: each value is read by the row whose prefix it has (RxNorm `has_ingredient = AUI:828` by the `AUI:` row) |
 | `value_case` | `any`, `exact` | `any` | a value matches a stored literal ignoring case, or exactly |
 | `value_as_display` | 0, 1 | 0 | a value may also be a link target's display, or a literal's value label (ignoring case) |
 | `where_literal` | JSON `{literal property: value}` | none | the selection is also cut to concepts with each value (exact) |
@@ -211,7 +211,9 @@ The three shapes without rows of their own:
 
 Values: `in` / `not-in` take a comma-separated list (items trimmed, empty ones dropped; at least one
 must remain); every other operator one non-empty value; `exists` takes `true` or `false`. A value
-outside `allowed_values`, or (operators other than `exists`) without the `value_prefix`, is not understood.
+outside `allowed_values`, or (operators other than `exists`) without the `value_prefix`, is not understood;
+where several rows take the name and operator, a value with none of their prefixes is not understood,
+and `in` (`not-in`) is the union of (the listed concepts minus) each row's selection of its values.
 
 What a row reads, for one value x (`in`: the union over the values; `not-in`: the listed concepts
 minus the `in` selection; every selection is cut to the listed concepts, see "Concept status"):
@@ -222,7 +224,7 @@ minus the `in` selection; every selection is cut to the listed concepts, see "Co
 | a closure source (`closure_from` of the hierarchy) | the strict descendants of x (its pairs are the descendants sets) | | | |
 | a literal property | concepts whose value is x (by `value_case`; labels with `value_as_display`; FHIR search prefixes `ge5` on integer, decimal, dateTime) | with / without a value | the stored values, or their labels where the property has `value_label` rows | |
 | a `both` property | a code of the file: as a link; else as a literal | | | |
-| an identifier property | | with / without an identifier of the scheme | | |
+| an identifier property, or a union of identifier properties | the subjects of its identifiers whose value is x (a union: of each member's) | with / without an identifier of the scheme (not a union) | | |
 | `concept` | the concept x (`in`: a concept that defines a record relation contributes its members, none when it has no active ones; one whose relation has role `language`, whose members are items, is refused, 400 `invalid`, as ECL `^` is for it) | | the code | `is-a`, `descendent-of`, `is-not-a`, `descendent-leaf`, `child-of`, `generalizes` by the hierarchy |
 | `inactive` | `true`: inactive concepts; `false`: active ones | | | |
 | `display` | `concept.display` is x | | `concept.display` | |
@@ -676,9 +678,19 @@ What each importer writes (the reader knows none of it):
 | `grammar` | `snomed` | none | none | none |
 | `codeLink` | none (the grammar's) | `https://loinc.org/{code}/` | RxNav | none |
 | `compatibility` | generalizesLeavesOutFocus, wholeSystemIncludeActiveOnly, isAListsFocusFirst, lookupOmitsTextDefinitions, expansionDeclaresProperties false, expansionNeverNests | statusReadingsIgnored, displayDesignation always, lookupNameIsTitle, expansionDeclaresProperties false, expansionNeverNests, filterUnknownCodeMessage, missingValueFiltersAs | displayDesignation once, designationUse none, expansionDeclaresProperties false | displayDesignation once, wholeSystemIncludeEmpty, unknownCodeMessage |
-| `filter` rows | 13 (concept, code, inactive, display, moduleId `=` `of`, definitionStatusId, effectiveTime, constraint, expressions, attribute pattern `=` `of`, `mapped:` pattern, parent `of`, child `of`) | 61 | 61 (TTY, STY, SAB any case; relationships with `CUI:`; concept, code) | none |
+| `filter` rows | 13 (concept, code, inactive, display, moduleId `=` `of`, definitionStatusId, effectiveTime, constraint, expressions, attribute pattern `=` `of`, `mapped:` pattern, parent `of`, child `of`) | 61 | 61 (TTY, STY, SAB any case; relationships with `CUI:`; concept, code); built with `--atom-relationships`, each relationship also with `AUI:`, reading `AUI:<name>` (below) | none |
 | `item_use` | synonym, fsn roles | display roles, `language_display_rank`, `RELATEDNAMES2` as property | the term types | none |
 | `presentation` | `116680003`, `child`, `moduleId`: description; other SCTID links: description, code-display; concrete values: code-display | the twelve map rows: equivalence, version | | |
+
+RxNorm atom-level relationships (`rxnorm-v2 import --atom-relationships`): RXNREL's rows between
+atoms (STYPE `AUI`, any source) are identifier statements, value RXAUI1, subject the concept that
+owns RXAUI2 (in RXNCONSO, any source), under one internal identifier row per (REL, RELA) pair
+`AUI:<REL>:<RELA>`; `AUI:<REL>` and `AUI:<RELA>` are internal unions of the pairs, and a REL or RELA
+with no atom-level rows has `AUI:<name>` as an identifier row with no statements. Each relationship
+filter has a second row, value prefix `AUI:`, that reads `AUI:<name>`, so `has_ingredient = AUI:828`
+selects the concepts owning an atom RXAUI2 of a `has_ingredient` row whose RXAUI1 is 828 (as the
+concept-level rows: the subject is the second concept), and `in` may mix `CUI:`
+and `AUI:` values. A file built without the option has no `AUI:` rows: such values are not understood.
 
 The other systems of this format (ICD-11, CPT, NDC, OMOP) are written by other importers; their
 content is in the same keys.
@@ -707,7 +719,6 @@ The revision leaves these open; the JS reader's answer at each:
 
 | point | this reader |
 |---|---|
-| RxNorm `AUI:` filter values (files built with `--atom-relationships`) | no filter rows are designed for them: not understood (no installed file has them) |
 | a SNOMED CT filter value that is not 6-18 digits | `Invalid concept ID: <value>` (the `snomed` grammar's value check, as upstream's filter throws); the other implementation keeps an empty selection until upstream's answer is checked |
 | a supplement's designation as an expansion row's display (`displayDesignation` `none`) | as for any code system: the row may take the supplement's designation in the requested language as the display and leave it out of its designations (not checked on ICD-11, NDC, OMOP or CPT) |
 | the LOINC supplement-designation dedupe | none here: every supplement designation is listed, a supplement display that some designation already has dropped (cs-api.js `_listSupplementDesignations`); no file fact keys it |
@@ -728,9 +739,9 @@ them on request.
 | codes are unique per system and matched exactly (the unique index `concept_code`) | yes |
 | `requires` = `["identifier-text", "fhir-reading"]`; no `behaviour.*`, `linkOrder`, `searchTieBreak`, `propertyUris`, `ix.ix_word.names` key; none of the removed columns; every meta key one the builder knows, every value well-formed | yes |
 | `concept.active` agrees with "Concept status" when `conceptStatus` gives any value the meaning `inactive` | yes |
-| `property`: `fhir_code` (else `code`) unique among reportable rows; `lookup`, `expansion`, `shape`, `role` in their lists; an `internal` row has `lookup` and `expansion` `never` and no `uri`; `alias_*` only on identifier rows; a `reading` row is `inactive`, `deprecated` or `notSelectable`, boolean, with no fact rows | yes |
+| `property`: `fhir_code` (else `code`) unique among reportable rows; a union's members (through nested unions) all identifier rows or none; `lookup`, `expansion`, `shape`, `role` in their lists; an `internal` row has `lookup` and `expansion` `never` and no `uri`; `alias_*` only on identifier rows; a `reading` row is `inactive`, `deprecated` or `notSelectable`, boolean, with no fact rows | yes |
 | `item_use`: `role` in its list; `as_property` names an `item-use` row, at most one use per row; every `item-use` row is named by one use | yes |
-| `filter`: exactly one of `code`, `code_pattern`; `operators` a non-empty list of FHIR operators; rows of one code with disjoint operators; `reads` names catalog properties (none internal) or `concept`, `inactive`, `display`, `designations`, `grammar` (needs meta `grammar`), `{1}` (a pattern with a group); `then_link` a link property; `where_literal` literal properties | yes |
+| `filter`: exactly one of `code`, `code_pattern`; `operators` a non-empty list of FHIR operators; rows of one code with disjoint operators, or told apart by value prefixes (above); no row named by an `internal` property's code; `reads` names catalog properties or `concept`, `inactive`, `display`, `designations`, `grammar` (needs meta `grammar`), `{1}` (a pattern with a group); `then_link` a link property; `where_literal` literal properties | yes |
 | `conceptStatus` names literal rows; `compatibility` members known and well-formed; `lookupListsCopyright` needs `code_system.resource.copyright`; every non-NULL `mapping.property_id` names a `mapping` row; an `implicitValueSets` grammar template needs meta `grammar` | yes |
 | `ix_set` keys: kinds 1, 2, 3 property 0, value 0, value kind 0; kinds 6, 7 value 0, value kind 0; kind 4 value kind 1, without its anchor; kind 5 sets only for the properties of `ix_set` above | yes |
 | `ix_in` holds exactly the links of the `by_target = 1` properties; `ix_by_subject` exactly the identifier rows of the `by_subject = 1` properties | yes |
@@ -805,7 +816,6 @@ rows are on the test edition (31000003106, 20250909).
 | SNOMED CT `$expand` of the whole system with `filter=0` and `count=0` | total 20,184 | total 2,227 |
 | SNOMED CT `$expand`, `concept in 1000901000003102,1000891000003103` | the first set's members, then the second's: 262797004, 262798009, 16763008, 262796008 | by concept id: 16763008, 262796008, 262797004, 262798009 |
 | SNOMED CT `$expand`, `expressions = true` (or `= false`) as the only filter | no codes, total 0 | every concept, total 2,286 |
-| RxNorm `$expand`, `has_ingredient = AUI:828` (or `RO = AUI:828`), on a file built with `--atom-relationships` | two codes, 105050 and 105446 | 422 FILTER_NOT_UNDERSTOOD. On a file built without the option both answer 422 |
 | NDC `$expand`, `category = IND` and `code-type = 11-digit` in one include, `count=10` | no codes, total 0 | 70304000101 and 70304000201, total 2 |
 | NDC `$expand` of the whole system, `count=5` | no codes, total 0 (`count=0`: total 1,049,697) | five codes in stored order, no total (`count=0`: total 1,049,697) |
 | UNII `$expand` of the whole system, `count=0` | no total | total 0. Without `count`, or with `count=10`, both answer total 0 and no codes |

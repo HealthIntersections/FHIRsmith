@@ -651,6 +651,70 @@ describe('filter rows', () => {
   });
 });
 
+describe('filter rows told apart by value_prefix; identifier rows read by value', () => {
+  let file;
+  beforeAll(() => {
+    file = fixture((b, c) => {
+      const rel = b.property({ code: 'rel', shape: 'link' });
+      b.link(c.A, rel, c.C);
+      b.link(c.B, rel, c.root);
+      // two identifier schemes (internal: storage only) and their union; one scheme with no rows
+      const x1 = b.property({ code: 'X:rel:1', shape: 'identifier', bySubject: false });
+      const x2 = b.property({ code: 'X:rel:2', shape: 'identifier', bySubject: false });
+      const u = b.property({ code: 'X:rel', shape: 'union' });
+      b.propertyMember(u, x1);
+      b.propertyMember(u, x2);
+      b.property({ code: 'X:other', shape: 'identifier', bySubject: false });
+      b.identifier(x1, '77', c.B);
+      b.identifier(x2, '77', c.C);
+      b.identifier(x2, '78', c.A);
+      b.property({ code: 'other', shape: 'link' });
+    }, { reading: {
+      rows: [{ codeContains: 'X:', internal: true }],
+      filters: [
+        { code: 'concept', operators: ALL_OPS, reads: 'concept' },
+        { each: { codes: ['rel', 'other'] }, operators: ['=', 'in', 'not-in'], valuePrefix: 'C:' },
+        { each: { codes: ['rel', 'other'] }, operators: ['=', 'in', 'not-in'], valuePrefix: 'X:', reads: 'X:{code}' },
+      ],
+    } });
+  });
+
+  test('each value is read by the row whose prefix it has; in is the union, not-in its complement', () => {
+    withStore(file, (S) => {
+      expect(S.filterRows('rel', '=').map((h) => [h.row.prefix, h.row.reads])).toEqual([['C:', ['rel']], ['X:', ['X:rel']]]);
+      expect(select(S, 'rel', '=', 'C:C')).toEqual(['A']);
+      expect(select(S, 'rel', '=', 'X:77')).toEqual(['B', 'C']);
+      expect(select(S, 'rel', '=', 'X:78')).toEqual(['A']);
+      expect(select(S, 'rel', '=', 'X:79')).toEqual([]);
+      expect(select(S, 'rel', 'in', 'C:root,X:78')).toEqual(['A', 'B']);
+      expect(select(S, 'rel', 'not-in', 'C:root,X:78')).toEqual(['C', 'X', 'root']);
+      expect(select(S, 'other', '=', 'X:77')).toEqual([]);
+      for (const [op, v] of [['=', '77'], ['in', 'X:77,77'], ['in', 'Y:1'], ['=', '']]) expect(() => select(S, 'rel', op, v)).toThrow('not understood');
+      // the internal rows are no filter's name
+      expect(() => select(S, 'X:rel', '=', 'X:77')).toThrow('not understood');
+    });
+  });
+
+  test('rows of one name sharing an operator need prefixes no value has both of; a union of identifier and other rows is refused', () => {
+    const add = (prefix, ops = '["="]') => withSql(file, `INSERT INTO filter (id, code, operators, reads, value_prefix) VALUES (99, 'rel', '${ops}', '"rel"', ${prefix == null ? 'NULL' : `'${prefix}'`})`);
+    expect(() => withStore(add('Z:'), () => null)).not.toThrow();
+    expect(() => openStore(add(null))).toThrow(/values could be read by both/);
+    expect(() => openStore(add('X:7'))).toThrow(/values could be read by both/);
+    expect(() => openStore(add('Z:', '["exists"]'))).not.toThrow();
+    expect(() => openStore(withSql(file, "INSERT INTO filter (id, code, operators, reads) VALUES (99, 'X:rel', '[\"=\"]', '\"X:rel\"')"))).toThrow(/named by the internal property X:rel/);
+    const mixed = withSql(file, "INSERT INTO property_member SELECT u.id, l.id FROM property u, property l WHERE u.code = 'X:rel' AND l.code = 'rel'");
+    expect(() => openStore(mixed)).toThrow(/a union of identifier and other rows/);
+    // the builder refuses to finish such files
+    expect(() => fixture((b) => {
+      const u = b.property({ code: 'u', shape: 'union' });
+      b.propertyMember(u, b.property({ code: 'i', shape: 'identifier', bySubject: false }));
+      b.propertyMember(u, b.property({ code: 'l', shape: 'link' }));
+    })).toThrow(/a union of identifier and other rows/);
+    expect(() => fixture(null, { reading: { filters: [{ code: 'colour', operators: ['='], reads: 'colour', valuePrefix: 'A' },
+      { code: 'colour', operators: ['='], reads: 'colour', valuePrefix: 'AB' }] } })).toThrow(/values could be read by both/);
+  });
+});
+
 describe('designations (compatibility.displayDesignation, designationUse)', () => {
   const build = (compat) => fixture((b, c) => {
     b.item(c.C, { language: 'en', text: 'cherry preferred', preferred: true });

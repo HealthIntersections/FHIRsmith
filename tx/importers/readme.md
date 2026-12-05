@@ -529,9 +529,9 @@ Importer-specific options:
   `auto`, which fixes caches built east of UTC); `--force` imports a cache with known defects.
   `tx-import snomed-v2-from-cache inspect <file.cache ...>` checks caches for those defects
   without importing
-- `rxnorm-v2`: `--atom-relationships` also stores RXNREL's atom-level rows (storage only: the
-  fhir-reading revision has no filter row for `REL` / `RELA` = `AUI:<rxaui>`, so those filters are
-  refused either way)
+- `rxnorm-v2`: `--atom-relationships` also stores RXNREL's atom-level rows, for `REL` / `RELA` =
+  `AUI:<rxaui>` filters (a file built without it refuses them; see the format's "Per-system
+  content")
 
 Each importer keeps its working tables in `<dest>.stage` beside the destination (so the disk needs
 room for both). An existing destination is deleted when the import starts, so an import that

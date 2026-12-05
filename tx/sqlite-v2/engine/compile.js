@@ -194,14 +194,31 @@ class Compiler {
    * FILTER_NOT_UNDERSTOOD.
    */
   filter(prop, op, value) {
-    const hit = this.store.filterRow(prop, op);
-    if (!hit) {
+    const hits = this.store.filterRows(prop, op);
+    const nu = () => notUnderstood(this.grammar.filterName ? this.grammar.filterName(this, prop) : prop, op, value);
+    if (!hits.length) {
       const n = this.term.layers ? this.term.layers.filterNode(this, prop, op, value) : null;
       if (n) return n;
       // (a grammar may name the filter otherwise in the message: SNOMED CT reports code as concept)
-      throw notUnderstood(this.grammar.filterName ? this.grammar.filterName(this, prop) : prop, op, value);
+      throw nu();
     }
-    return this.rowFilter(hit.row, hit.capture, prop, op, value);
+    if (hits.length === 1) return this.rowFilter(hits[0].row, hits[0].capture, prop, op, value);
+    // rows told apart by value_prefix (RxNorm CUI: and AUI:): each value is read by the row whose
+    // prefix it has; `in` is the union over the values, `not-in` its complement
+    const listOp = op === 'in' || op === 'not-in';
+    const vals = listOp ? splitList(value) : value == null || String(value) === '' ? [] : [String(value)];
+    if (!vals.length) throw nu();
+    const groups = new Map();
+    for (const v of vals) {
+      const h = hits.find((x) => v.startsWith(x.row.prefix));
+      if (!h) throw nu();
+      if (!groups.has(h)) groups.set(h, []);
+      groups.get(h).push(v);
+    }
+    if (!listOp) return this.rowFilter(hits.find((h) => groups.has(h)).row, null, prop, op, vals[0]);
+    const items = [...groups].map(([h, vs]) => this.rowFilter(h.row, h.capture, prop, 'in', vs.join(',')));
+    const node = items.length === 1 ? items[0] : { t: 'or', items };
+    return op === 'not-in' ? { t: 'minus', a: { t: 'all' }, b: node } : node;
   }
 
   /** the selection of one filter row (README.md "What a row reads") */
@@ -312,8 +329,13 @@ class Compiler {
   propertyRead(row, d, op, v, prop) {
     const S = this.store;
     const nu = () => notUnderstood(prop, op, v);
-    if (d.shape === 'identifier') {
-      if (op !== 'exists') throw nu();
+    if (d.kind === 'identifier') {
+      // = / in: the subjects of the identifiers with the value (of every member, for a union)
+      if (op === '=' || op === 'in') {
+        const vals = op === 'in' ? splitList(v) : [String(v)];
+        return { t: 'ids', ids: S.subjectsOfIdentifiers(d, vals), label: `${d.code} ${op} ${vals.join(',')}` };
+      }
+      if (op !== 'exists' || d.shape !== 'identifier') throw nu();
       const has = { t: 'ids', ids: S.subjectsOfScheme(d), label: `${d.code} exists` };
       return v === 'true' ? has : { t: 'minus', a: { t: 'all' }, b: has };
     }

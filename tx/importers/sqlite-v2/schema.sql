@@ -101,7 +101,7 @@ CREATE TABLE property (               -- the catalog: one row per source propert
                                       -- literal's value) equals this; NULL: reported with its own value
   presentation TEXT,                  -- JSON {value?: code|string|display|coding, parts?: [description|code-display|partCode]}
   value_system TEXT,                  -- an identifier property's values are codes of this system
-  internal INTEGER NOT NULL DEFAULT 0,      -- 1: storage only; never reported, filtered or declared
+  internal INTEGER NOT NULL DEFAULT 0,      -- 1: storage only; never reported, declared or a filter's name (a filter may read it)
   alias_parameter TEXT,               -- identifier rows only: the output parameter that restates the alias form
   alias_extension TEXT,               -- identifier rows only: the Coding extension that restates the alias form
   alias_literals TEXT,                -- identifier rows only: JSON {fhir_code: template} reported through an alias
@@ -121,7 +121,8 @@ CREATE TABLE filter (                 -- CodeSystem.filter, complete: a filter t
   operators TEXT NOT NULL,            -- JSON list of FHIR filter operators
   reads TEXT NOT NULL,                -- JSON string or list of strings: what the filter reads
   allowed_values TEXT,                -- JSON list of the only values accepted, or the string "codes"; NULL: any
-  value_prefix TEXT,                  -- every value must start with this; it is removed before matching
+  value_prefix TEXT,                  -- every value must start with this; it is removed before matching. Rows of one
+                                      -- code sharing an operator: each value is read by the row with its prefix
   value_case TEXT NOT NULL DEFAULT 'any',     -- 'any' | 'exact': how a value matches a stored literal value
   value_as_display INTEGER NOT NULL DEFAULT 0,-- 1: a value may also be a link target's display or a literal's value label
   where_literal TEXT,                 -- JSON {property code: value} that must also hold

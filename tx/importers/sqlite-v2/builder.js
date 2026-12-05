@@ -184,11 +184,12 @@ class TerminologyBuilder {
    *   newProperties: [{code, shape: 'item-use' | 'mapping' | 'reading', fhirType, presentation}]: catalog rows after
    *     the importer's (an item-use row only where a use of the file names it in uses);
    *   uses: [{code, role, asProperty, languageDisplayRank}]: item_use columns of the uses of that code;
-   *   filters: [row | {each: selector, except, operators, codeAnyCase, valuePrefix, linksAsDisplay,
+   *   filters: [row | {each: selector, except, operators, reads, codeAnyCase, valuePrefix, linksAsDisplay,
    *     labelsAsDisplay}]: the filter rows in order; a row is {code | codePattern, operators, reads,
    *     codeAnyCase, description, allowedValues, valuePrefix, valueCase, valueAsDisplay, whereLiteral,
    *     thenLink}; `each` makes one row per catalog row the selector names (property id order; not
-   *     internal, not record), named by and reading that row;
+   *     internal, not record), named by that row and reading it, or (reads: a template with {code},
+   *     the row's code) the catalog row the template names (RxNorm `AUI:{code}`);
    *   mappingsByImplicitMaps: true: a mapping row without a property gets the mapping-shape row named
    *     by the key of the implicitMaps.maps entry of its system
    * }
@@ -799,7 +800,10 @@ function writeFilters(db, filters, props) {
     selectorOf(sel);
     for (const p of props) {
       if (!selects(sel, p) || (f.except || []).includes(p.code) || p.internal || p.shape === 'record') continue;
-      rows.push({ code: p.code, operators: f.operators, reads: p.code, codeAnyCase: f.codeAnyCase, valuePrefix: f.valuePrefix,
+      // reads: the row itself, or a template naming another row by this one's code ({code})
+      const reads = f.reads === undefined ? p.code : f.reads.split('{code}').join(p.code);
+      if (!props.some((q) => q.code === reads)) throw new Error(`filter ${p.code}: reads ${reads}, which is no property`);
+      rows.push({ code: p.code, operators: f.operators, reads, codeAnyCase: f.codeAnyCase, valuePrefix: f.valuePrefix,
         valueAsDisplay: p.shape === 'link' ? !!f.linksAsDisplay : (p.shape === 'literal' || p.shape === 'both') ? !!f.labelsAsDisplay && labelled.has(p.id) : false });
     }
   }
@@ -1029,6 +1033,19 @@ function checkContracts(db) {
       if (names.has(x) && names.get(x) !== p.code) fail(`property ${p.code}: also asked as ${x}, the name of ${names.get(x)}`);
     }
   }
+  // a union's rows are all identifier rows (read by value) or none
+  const byId = new Map(props.map((p) => [p.id, p]));
+  const membersOf = new Map();
+  for (const [a, c] of db.prepare('SELECT parent_id, child_id FROM main.property_member').raw().all()) {
+    if (!membersOf.has(a)) membersOf.set(a, []);
+    membersOf.get(a).push(c);
+  }
+  const storedOf = (id) => (membersOf.has(id) ? membersOf.get(id).flatMap(storedOf) : [id]);
+  for (const p of props) {
+    if (p.shape !== 'union' || !membersOf.has(p.id)) continue;
+    const ident = storedOf(p.id).map((id) => (byId.get(id) || {}).shape === 'identifier');
+    if (ident.some((x) => x) && !ident.every((x) => x)) fail(`property ${p.code}: a union of identifier and other rows`);
+  }
   if (props.filter((p) => p.alias_parameter != null || p.alias_extension != null || p.alias_literals != null).length > 1) fail('more than one property with alias columns');
   const status = props.filter((p) => p.role === 'status');
   if (status.length > 1) fail('more than one property with role status');
@@ -1053,6 +1070,8 @@ function checkContracts(db) {
   for (const f of filters) {
     const what = `filter ${f.id} (${f.code ?? f.code_pattern})`;
     if ((f.code == null) === (f.code_pattern == null)) fail(`${what}: exactly one of code and code_pattern`);
+    // an internal row may be read, never named: no filter has its code
+    if (f.code != null && (byCode.get(f.code) || {}).internal) fail(`${what}: named by the internal property ${f.code}`);
     if (f.code_pattern != null) { try { new RegExp(f.code_pattern); } catch (e) { fail(`${what}: code_pattern is not a regular expression`); } }
     const ops = JSON.parse(f.operators);
     if (!(Array.isArray(ops) && ops.length && new Set(ops).size === ops.length && ops.every((o) => FILTER_ROW_OPERATORS.includes(o)))) fail(`${what}: operators ${f.operators}`);
@@ -1065,17 +1084,20 @@ function checkContracts(db) {
         if (x === '{1}' && !(f.code_pattern != null && firstGroup(f.code_pattern) != null)) fail(`${what}: reads {1} without a capture group`);
         continue;
       }
-      const d = byCode.get(x);
-      if (!d) fail(`${what}: reads ${x}, which is no property`);
-      if (d.internal) fail(`${what}: reads the internal property ${x}`);
+      if (!byCode.get(x)) fail(`${what}: reads ${x}, which is no property`);
     }
     if (!['any', 'exact'].includes(f.value_case)) fail(`${what}: value_case ${f.value_case}`);
     if (f.then_link != null && !['link', 'both', 'union'].includes((byCode.get(f.then_link) || {}).shape)) fail(`${what}: then_link ${f.then_link} is no link property`);
     if (f.where_literal != null) {
       for (const k of Object.keys(JSON.parse(f.where_literal))) if ((byCode.get(k) || {}).shape !== 'literal') fail(`${what}: where_literal names ${k}, no literal property`);
     }
+    // rows of one code share an operator only when value prefixes tell them apart (not exists)
     for (const g of filters) {
-      if (g.id < f.id && g.code != null && g.code === f.code && JSON.parse(g.operators).some((o) => ops.includes(o))) fail(`${what}: shares an operator with filter ${g.id}`);
+      if (!(g.id < f.id && g.code != null && g.code === f.code)) continue;
+      const shared = JSON.parse(g.operators).filter((o) => ops.includes(o));
+      if (!shared.length) continue;
+      const a = g.value_prefix, b = f.value_prefix;
+      if (!(a != null && b != null && !a.startsWith(b) && !b.startsWith(a) && !shared.includes('exists'))) fail(`${what}: shares an operator with filter ${g.id}, and values could be read by both`);
     }
   }
   // conceptStatus names literal rows; concept.active agrees with it when it gives inactive

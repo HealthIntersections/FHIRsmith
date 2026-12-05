@@ -28,8 +28,10 @@
 //                 filter: one identifier statement value RXAUI1 -> the concept owning RXAUI2 (its
 //                 RXCUI in RXNCONSO, any source; rows whose concept is not served are left out),
 //                 under one catalog row per (REL, RELA) pair `AUI:<REL>:<RELA>` (shape identifier,
-//                 internal); `AUI:<REL>` and `AUI:<RELA>` are unions of the pairs (internal: no
-//                 filter row reads them in this revision). No item is needed for another source's
+//                 internal); `AUI:<REL>` and `AUI:<RELA>` are unions of the pairs; a REL or RELA
+//                 RXNREL names with no atom-level rows has `AUI:<name>` as an identifier row with
+//                 no statements. Each relationship filter gets a second row, value prefix `AUI:`,
+//                 that reads its `AUI:<name>` by value. No item is needed for another source's
 //                 atom: the value is the RXAUI.
 //   not imported  other sources' atoms, RXNSAT, archive atoms of live concepts (as the built-in
 //                 provider).
@@ -58,14 +60,16 @@ async function* rrf(file) {
 const EQ_IN = ['=', 'in'];
 
 /**
- * RxNorm's FHIR reading (tx/sqlite-v2/README.md; as cs-rxnorm.js presents RxNorm): status obsolete
+ * RxNorm's FHIR reading (tx/sqlite-v2/README.md; as cs-rxnorm.js presents RxNorm), for a build with
+ * or without the atom-level relationships: status obsolete
  * inactive, archived inactive, deprecated and unlisted (answers never select an RXNATOMARCHIVE-only
  * concept); by RXCUI as text (the stored order); text search over the atoms of the concepts with a
  * non-SY atom, ties by code; versions MMDDYYYY described by the release date; each atom text once,
  * no designation uses; $lookup TTY, STY, SAB, the relationships only when asked for; filters on
- * TTY, STY, SAB (named in any case) and the relationships (values CUI:<rxcui>).
+ * TTY, STY, SAB (named in any case) and the relationships (values CUI:<rxcui>; with the atom-level
+ * relationships also AUI:<rxaui>, a second row of the same name told apart by its value prefix).
  */
-const RXNORM_READING = {
+const rxnormReading = (atomRelationships) => ({
   meta: {
     conceptStatus: [{ property: 'status', values: { obsolete: ['inactive'], archived: ['inactive', 'deprecated', 'unlisted'] } }],
     order: { expansion: ['stored'], searchTies: ['code'], links: ['property', 'code'] },
@@ -78,7 +82,7 @@ const RXNORM_READING = {
   rows: [
     // the qualified (`@`) storage rows: union members only
     { codeContains: '@', internal: true },
-    // the atom-level rows (--atom-relationships): storage only in this revision (no filter reads them)
+    // the atom-level rows (--atom-relationships): never reported; the AUI: filter rows read them
     { codeContains: 'AUI:', internal: true },
     { code: 'TTY', lookupRank: 0 }, { code: 'STY', lookupRank: 1 }, { code: 'SAB', lookupRank: 2 },
     { shape: 'union', lookup: 'never', expansion: 'never' },
@@ -90,10 +94,14 @@ const RXNORM_READING = {
   filters: [
     { each: { codes: ['TTY', 'STY', 'SAB'] }, operators: EQ_IN, codeAnyCase: true },
     { each: { shapes: ['link', 'union'] }, operators: EQ_IN, valuePrefix: 'CUI:' },
+    // REL / RELA = AUI:<rxaui>: the concepts owning the atoms RXAUI2 of the name's atom-level rows
+    // whose RXAUI1 is the value
+    ...(atomRelationships ? [{ each: { shapes: ['link', 'union'] }, operators: EQ_IN, valuePrefix: 'AUI:', reads: 'AUI:{code}' }] : []),
     { code: 'concept', operators: EQ_IN, reads: 'concept' },
     { code: 'code', operators: EQ_IN, reads: 'concept' },
   ],
-};
+});
+const RXNORM_READING = rxnormReading(false);
 
 /** @param {object} cfg { source (rrf dir), dest, version (MMDDYYYY), overwrite, log, atomRelationships } */
 /** the catalog id of an RxNorm version, as cs-rxnorm.js forms it */
@@ -112,7 +120,7 @@ async function importRxNormV2(cfg) {
     caseSensitive: true, defaultLanguage: 'en-US',
     // the catalog id, as cs-rxnorm.js forms it (CodeSystem/x-RxNorm-<version>)
     resource: { resourceType: 'CodeSystem', id: 'x-' + rxnormCatalogId(v) } });
-  b.reading(RXNORM_READING);
+  b.reading(rxnormReading(!!cfg.atomRelationships));
 
   const lit = (code, display) => b.property({ code, uri: `${RXNORM}/${code}`, shape: 'literal', fhirType: 'code', display });
   // SUPPRESS: source material, never reported and no filter (cs-rxnorm.js filters TTY, STY, SAB)
@@ -302,6 +310,13 @@ async function importRxNormV2(cfg) {
     // the names RXNREL has without concept-level RXNORM rows: catalog rows with no rows
     for (const rela of names.rela) relaProp(rela);
     for (const rel of names.rel) relProp(rel);
+    // with the atom-level rows, an AUI: value on any relationship is understood (cs-rxnorm.js): a
+    // name with no atom-level rows has an AUI:<name> scheme with no statements (selects nothing)
+    if (atomCui) {
+      for (const name of [...names.rel, ...names.rela]) {
+        if (!atomUnion.has(name)) b.property({ code: `AUI:${name}`, uri: `${RXNORM}/${name}`, shape: 'identifier', bySubject: false, display: `${name}, atom-level rows (none)` });
+      }
+    }
     return n;
   });
 
@@ -362,7 +377,7 @@ class RxNormV2Module extends BaseTerminologyModule {
       .description('Import an unzipped RxNorm full release (rrf folder) into a terminology file')
       .requiredOption('-s, --source <dir>', 'the rrf/ folder of the release')
       .requiredOption('-d, --dest <file>', 'destination .db')
-      .option('--atom-relationships', 'also store RXNREL\'s atom-level rows (storage only: no filter reads them in this format revision)'), version)
+      .option('--atom-relationships', 'also store RXNREL\'s atom-level rows, for REL / RELA = AUI:<rxaui> filters (otherwise refused)'), version)
       .action(importAction(this, async (o) => {
         const c = await resolveCommonOptions(o, version);
         const s = await importRxNormV2({ source: o.source, dest: o.dest, version: c.version,
@@ -372,4 +387,4 @@ class RxNormV2Module extends BaseTerminologyModule {
   }
 }
 
-module.exports = { RxNormV2Module, importRxNormV2, rxnormCatalogId, RXNORM_READING };
+module.exports = { RxNormV2Module, importRxNormV2, rxnormCatalogId, RXNORM_READING, rxnormReading };

@@ -563,7 +563,7 @@ describe('sqlite-v2 the FHIR reading an importer declares', () => {
     } finally { d.close(); }
   });
 
-  test('refused: a property spec of an earlier revision, an unknown reading member, a filter that reads an internal row', () => {
+  test('refused: a property spec of an earlier revision, an unknown reading member, a filter named by an internal row', () => {
     const b = new TerminologyBuilder(path.join(dir, 'never2.db'), { overwrite: true, importer: 'test' });
     b.codeSystem({ uri: 'http://example.org/x', version: '1' });
     expect(() => b.property({ code: 'p', shape: 'literal', fhirType: 'string', filterable: false })).toThrow(/filterable belong to an earlier revision/);
@@ -574,6 +574,13 @@ describe('sqlite-v2 the FHIR reading an importer declares', () => {
     c.reading({ rows: [{ code: 'secret', internal: true }], filters: [{ code: 'secret', operators: ['='], reads: 'secret' }] });
     c.property({ code: 'secret', shape: 'literal', fhirType: 'string' });
     c.concept('a');
-    expect(() => c.finish()).toThrow(/reads the internal property secret/);
+    expect(() => c.finish()).toThrow(/named by the internal property secret/);
+    // a filter of another name may read it
+    const d = new TerminologyBuilder(path.join(dir, 'never4.db'), { overwrite: true, importer: 'test' });
+    d.codeSystem({ uri: 'http://example.org/x', version: '1' });
+    d.reading({ rows: [{ code: 'secret', internal: true }], filters: [{ code: 'open', operators: ['='], reads: 'secret' }] });
+    d.property({ code: 'secret', shape: 'literal', fhirType: 'string' });
+    d.concept('a');
+    expect(() => d.finish()).not.toThrow();
   });
 });

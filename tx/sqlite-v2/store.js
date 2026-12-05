@@ -444,10 +444,10 @@ class Store {
           if (x === '{1}' && !(pattern && /\((?!\?)/.test(r.code_pattern))) throw bad(r, 'reads {1} without a capture group');
           continue;
         }
-        const d = this.catalog.get(x);
-        if (!d) throw bad(r, `reads ${x}, which is no property of the catalog`);
-        if (d.internal) throw bad(r, `reads ${x}, an internal property`);
+        // (an internal row may be read: it is never a filter's name, reported or declared)
+        if (!this.catalog.get(x)) throw bad(r, `reads ${x}, which is no property of the catalog`);
       }
+      if (r.code != null && (this.catalog.get(r.code) || {}).internal) throw bad(r, `named by the internal property ${r.code}`);
       const allowed = r.allowed_values == null ? null : parse(r, 'allowed_values');
       if (!(allowed === null || allowed === 'codes' || (Array.isArray(allowed) && allowed.every((x) => typeof x === 'string')))) throw bad(r, `allowed_values ${r.allowed_values}`);
       if (!['any', 'exact'].includes(r.value_case)) throw bad(r, `value_case ${r.value_case}`);
@@ -467,33 +467,40 @@ class Store {
       this.filters.push({ id: r.id, code: r.code, pattern, anyCase: !!r.code_any_case, description: r.description ?? null, operators: ops, reads,
         allowed, prefix: r.value_prefix ?? null, exactCase: r.value_case === 'exact', asDisplay: !!r.value_as_display, where, then });
     }
-    // two rows of one name have disjoint operators
+    // two rows of one name have disjoint operators, or value prefixes that no value has both of
+    // (then not exists, which takes no prefix): a value is read by one row
     for (let i = 0; i < this.filters.length; i++) {
       for (let j = i + 1; j < this.filters.length; j++) {
         const a = this.filters[i], b = this.filters[j];
-        if (a.code != null && a.code === b.code && a.operators.some((o) => b.operators.includes(o))) throw bad(b, `shares an operator with filter ${a.id} of the same code`);
+        if (a.code == null || a.code !== b.code) continue;
+        const shared = a.operators.filter((o) => b.operators.includes(o));
+        if (!shared.length) continue;
+        const apart = a.prefix != null && b.prefix != null && !a.prefix.startsWith(b.prefix) && !b.prefix.startsWith(a.prefix) && !shared.includes('exists');
+        if (!apart) throw bad(b, `shares an operator with filter ${a.id} of the same code, and values could be read by both`);
       }
     }
   }
 
   /**
-   * The filter row that understands a filter's name and operator (README.md "filter"), with the
-   * capture of a code_pattern row: {row, capture}, or null
+   * The filter rows that understand a filter's name and operator (README.md "filter"), each with the
+   * capture of a code_pattern row: [{row, capture}], empty when none does. Several rows only when they
+   * are told apart by value_prefix: each value is read by the row whose prefix it has
    */
-  filterRow(name, op) {
+  filterRows(name, op) {
     // `of` offers VCL `of` and set-valued `in` on a row; a filter with the operator `of` is no row's
-    if (op === 'of') return null;
+    if (op === 'of') return [];
     const n = String(name);
+    const named = (f) => f.code === n || (f.anyCase && f.code.toLowerCase() === n.toLowerCase());
     for (const f of this.filters) {
       if (!f.operators.includes(op)) continue;
       if (f.code != null) {
-        if (f.code === n || (f.anyCase && f.code.toLowerCase() === n.toLowerCase())) return { row: f, capture: null };
+        if (named(f)) return this.filters.filter((g) => g.code === f.code && g.operators.includes(op)).map((g) => ({ row: g, capture: null }));
       } else {
         const m = f.pattern.exec(n);
-        if (m) return { row: f, capture: m[1] ?? null };
+        if (m) return [{ row: f, capture: m[1] ?? null }];
       }
     }
-    return null;
+    return [];
   }
 
   /**
@@ -677,6 +684,13 @@ class Store {
     const stored = (d) => (d.members ? d.members.flatMap(stored) : [d]);
     for (const d of this.catalog.values()) {
       if (d.inverseOfId != null) d.reverses = stored(this.propsById.get(d.inverseOfId));
+      // a union of identifier rows is read as they are, by value (RxNorm AUI:<name>); a union
+      // with no members has no statements
+      if (d.shape === 'union') {
+        const all = d.members ? stored(d) : [];
+        if (all.length && all.every((m) => m.shape === 'identifier')) d.kind = 'identifier';
+        else if (all.some((m) => m.shape === 'identifier')) throw new Error(`${this.file}: property ${d.code}: a union of identifier and other rows`);
+      }
     }
     const closureSources = new Set([...this.catalog.values()].map((d) => d.closureFrom).filter((x) => x != null));
     // the statement-valued properties by code (ECL attributes and supplement-layer filters read
@@ -684,7 +698,7 @@ class Store {
     // pairs are the descendants sets)
     this.props = new Map();
     for (const d of this.catalog.values()) {
-      if (!FILTER_SHAPES.has(d.shape) || d.reverses || closureSources.has(d.id)) continue;
+      if (!FILTER_SHAPES.has(d.shape) || d.kind === 'identifier' || d.reverses || closureSources.has(d.id)) continue;
       this.props.set(d.code, d);
     }
     this.hierarchy = [...this.catalog.values()].find((d) => d.isHierarchy) || null;

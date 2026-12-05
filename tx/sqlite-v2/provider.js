@@ -1323,19 +1323,19 @@ class SqliteV2Provider extends BaseCSServices {
 
   /**
    * The alias schemes whose alias_literals name a property a filter reads: [{scheme, template, row}]
-   * (the filter row that understands prop and op)
+   * (a filter row that understands prop and op)
    */
   _aliasReads(prop, op) {
     const S = this.store;
     if (!S.aliasSchemes.length) return [];
-    const hit = S.filterRow(prop, op);
-    if (!hit) return [];
     const out = [];
-    for (const x of hit.row.reads) {
-      const d = S.catalog.get(x === '{1}' ? hit.capture : x);
-      if (!d) continue;
-      for (const s of S.aliasSchemes) {
-        if (s.aliasLiterals && Object.prototype.hasOwnProperty.call(s.aliasLiterals, d.name)) out.push({ scheme: s, template: s.aliasLiterals[d.name], row: hit.row });
+    for (const hit of S.filterRows(prop, op)) {
+      for (const x of hit.row.reads) {
+        const d = S.catalog.get(x === '{1}' ? hit.capture : x);
+        if (!d) continue;
+        for (const s of S.aliasSchemes) {
+          if (s.aliasLiterals && Object.prototype.hasOwnProperty.call(s.aliasLiterals, d.name)) out.push({ scheme: s, template: s.aliasLiterals[d.name], row: hit.row });
+        }
       }
     }
     return out;
