@@ -443,7 +443,7 @@ written. The identifier's scheme (its `property` row) carries how such a code is
 | member | values | default | meaning |
 |---|---|---|---|
 | `maxCodes` | integer >= 1 | none | an expansion lists or walks at most this many codes of the system; the rest are dropped with the warning `VALUESET_EXPANSION_CODESYSTEM_LIMITED` (CPT 1000) |
-| `wholeSystem` | `list`, `refuse` | `list` | `refuse`: an `$expand` with an include of the whole system is refused (500, `exception`), with the text of `compatibility.wholeSystemRefusalMessage` or `The code system {system} cannot be expanded as a whole`; `count=0` of one include and no exclude is still counted (OMOP) |
+| `wholeSystem` | `list`, `refuse` | `list` | `refuse`: an `$expand` with an include of the whole system is refused (500, `exception`), with the text of `compatibility.wholeSystemRefusalMessage` or `The code system {system} cannot be expanded as a whole`, also as the issue's `diagnostics`; `count=0` of one include and no exclude is still counted (OMOP) |
 
 ## Order
 
@@ -463,7 +463,7 @@ Each member is a list of words compared left to right; a final tie makes the ord
 | word | concepts | links | literals |
 |---|---|---|---|
 | `id` | concept id | | |
-| `stored` | `ix_order` `rank` (the file must have `rank` and `ids`) | `link.seq` (NULL as 0) | |
+| `stored` | `ix_order` `rank` (the file must have `rank` and `ids`) | `link.seq` (NULL as 0); an inverse link takes the seq of the link it reverses, and inverse links of one seq keep the order of the links by target (`ix_in`: then the subject's id) | |
 | `code` | code as binary text | target code as binary text | |
 | `code-number` | code as an unsigned integer: shorter digit strings (without leading zeros) first, then binary text | the same on the target code | |
 | `display` | `concept.display` in the Unicode root collation | | |
@@ -471,6 +471,11 @@ Each member is a list of words compared left to right; a final tie makes the ord
 | `property` | | the reported name as binary text | the same |
 | `group` | | role group | role group |
 | `value` | | | numbers numerically, text as binary text |
+
+An expansion nests a row under its parent where expand.js would (the system has a hierarchy and not
+`expansionNeverNests`, no `excludeNested`, no offset, every row on the page; the JS reader's own
+selection: each include and exclude with one filter): the parent is the concept's first hierarchy link
+by `order.links` (ICD-11 `is-a` lists a block with its codes inside it).
 
 Expansions: with `["stored"]`, an include of the whole system walks the stored `walk` (up to
 `reached`) where the file has one; every other selection is listed in `rank` order. `["id"]`:
@@ -597,7 +602,7 @@ does not implement. There is no fallback by system URI.
 | name | used by | defines | JS reader |
 |---|---|---|---|
 | `snomed` | SNOMED CT | expressions and ECL; filters `constraint =` (ECL), `expressions =`; a `concept` or attribute value that is not 6-18 digits is `Invalid concept ID` (422); an unknown concept on a `concept` row is `The SNOMED CT Concept {x} is not known`; the display ranking from `displayContexts`; the MRCM typing of concrete values; `?fhir_vs` | implemented (`snomed.js`) |
-| `icd11` | ICD-11 MMS, ICF | postcoordinated expressions over the record relations `postcoordinationAxis` (fields `axis`, `axisCode`, `required`, `allowMultiple`, `valueSet`; `seq` the axis) and `postcoordinationRoot` (target the root of an axis's values, field `axisSeq`); an expression's display, `$lookup` (`stem`, `postcoordination`) and validation issues; a plain code's axes in `$lookup` with `post-coordination-metadata`; no filter selects an expression | implemented (`icd11.js`, with upstream's parser `tx/cs/icd11-expressions.js`) |
+| `icd11` | ICD-11 MMS, ICF | postcoordinated expressions over the record relations `postcoordinationAxis` (fields `axis`, `axisCode`, `required`, `allowMultiple`, `valueSet`; `seq` the axis) and `postcoordinationRoot` (target the root of an axis's values, field `axisSeq`); an expression's display, `$lookup` (`stem`, `postcoordination`) and validation issues; a plain code's axes in `$lookup` with `post-coordination-metadata`; no filter selects an expression; the value set an axis row names in `valueSet` (a postcoordination scale: an include `concept is-a <root>` per root of the axis, upstream's names and texts); a located code an include of one filter does not select: `'<code>' is not in the value set`, the code in its `alias_parameter` form | implemented (`icd11.js`, with upstream's parser `tx/cs/icd11-expressions.js`) |
 | `cpt` | CPT | codes with modifiers (`<code>:<modifier>...`, valid by upstream's rules: `tx/cs/cs-cpt.js`, run over the parts' literals and items); `modified =` (`true`: no concept, an open selection; `false`: every concept); an expression is a member only of filters that are all `modified = true` | implemented (`cpt.js`) |
 
 ## Compatibility
@@ -774,6 +779,11 @@ the fhir-reading revision, is refused at start-up with a message to re-import it
 | SNOMED CT `concept generalizes X` | in its ancestor walk's order | by concept id |
 | SNOMED CT `expressions = true/false` as the only filter | no codes | every concept |
 | NDC `code-type = 11-digit` | packages in import order (NDCKey) | the 11-digit forms in their concepts' stored order, then value (not compared on the same data) |
+| NDC a property with several values (`upc`) in `$lookup` | in the release's row order | by value (`order.literals` default): the NDC file stores every literal with group 0, so it has no row order to give |
+| NDC `category = X` and `code-type = 11-digit` in one include | no codes, total 0: expand.js walks the first filter, whose packages are written in their 10-digit form, and cs-ndc.js's `code-type` check reads the written code (`check`, cs-ndc.js:541; the walk writes `row.Code`, :619) | the 11-digit forms of the category's packages ("Alternate codes") |
+| NDC an include of the whole system with `count` > 0 | no codes, total 0: cs-ndc.js has no iterator (`iterator` of cs-api.js returns null), so expand.js walks nothing; `count=0` is counted (`countAllCodes`) | the codes in stored order, no total; `count=0` the same count |
+| OMOP a `domain` filter (and the implicit domain value sets) | in the concept table's row order | by concept id (`order.expansion` default): the OMOP file has no `order.expansion` `stored` and no `ix_order` `rank`, so it has no row order to give |
+| ICD-11 text search (`filter=`) | on a database without the `designation_text` index (the classic file compared): the concepts with a name containing the whole text (`LIKE`), in classification order (cs-icd11.js:1023-1035) | the `text-match/1` word rules, by score (`cholera`: the same 22 concepts in another order; `essential hypertension`: also 1210166201, whose index term `essential hypertensive cardiovascular disease` has both words by stem) |
 | CPT `$validate-code` of an expression against a `modified = true` include | not in the value set (validate.js asks `filterLocate`, which never finds an expression) | in it ("Grammar": cs-cpt.js `filterCheck`) |
 | CPT modifier `95` | valid on a base code with the property `telemedicine` = `true` | never valid: the CPT 2023 file has no `telemedicine` property, so upstream's rule finds none |
 | CPT a code with two values of one property (`kind`) | in the release's row order | by value (`order.literals` default) |
