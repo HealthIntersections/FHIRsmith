@@ -129,10 +129,24 @@ class SqliteDatabase {
    */
   constructor(path, options = {}) {
     this.db = openConnection(path, options);
+    this._statements = new Map();
+  }
+
+  _prepared(sql) {
+    let statement = this._statements.get(sql);
+    if (!statement) {
+      if (this._statements.size >= STATEMENT_CACHE_SIZE) {
+        this._statements.clear();
+      }
+      statement = this.db.prepare(sql);
+      this._statements.set(sql, statement);
+    }
+    return statement;
   }
 
   /** Statements with no parameters and no result (CREATE TABLE ..., PRAGMA ...); several may be given at once */
   exec(sql) {
+    this._statements.clear();
     this.db.exec(sql);
   }
 
@@ -140,17 +154,17 @@ class SqliteDatabase {
    * @returns {{lastID: number, changes: number}} what sqlite3 gave a run() callback as this.lastID / this.changes
    */
   run(sql, params) {
-    return runResult(this.db.prepare(sql).run(...bindAll(params)));
+    return runResult(this._prepared(sql).run(...bindAll(params)));
   }
 
   /** @returns {Object|undefined} the first row, or undefined if there is none */
   get(sql, params) {
-    return plain(this.db.prepare(sql).get(...bindAll(params)));
+    return plain(this._prepared(sql).get(...bindAll(params)));
   }
 
   /** @returns {Object[]} */
   all(sql, params) {
-    return this.db.prepare(sql).all(...bindAll(params)).map(plain);
+    return this._prepared(sql).all(...bindAll(params)).map(plain);
   }
 
   /**
@@ -185,6 +199,7 @@ class SqliteDatabase {
   }
 
   close() {
+    this._statements.clear();
     this.db.close();
   }
 }
@@ -263,9 +278,9 @@ class SqliteWorkerPool {
     return this.slots.length;
   }
 
-  /** How many queries are in hand: running, and waiting for a worker */
+  /** How many queries are in hand: running, waiting for a worker, or holding one in a transaction */
   get pending() {
-    return this.queue.length + this.slots.filter(slot => slot.job).length;
+    return this.queue.length + this.slots.filter(slot => slot.job || slot.reserved).length;
   }
 
   /** @returns {Promise<Object|undefined>} the first row, or undefined if there is none */
@@ -349,14 +364,20 @@ class SqliteWorkerPool {
       return;
     }
     this.closed = true;
+    const keep = [];
     for (const job of this.queue.splice(0)) {
-      job.reject(new Error('The database was closed before the query ran'));
+      if (job.slot && job.slot.reserved) {
+        keep.push(job);
+      } else {
+        job.reject(new Error('The database was closed before the query ran'));
+      }
     }
+    this.queue.push(...keep);
     await Promise.all(this.slots.map(slot => this._stop(slot)));
   }
 
   _query(method, sql, params, slot = null) {
-    if (this.closed) {
+    if (this.closed && !slot) {
       return Promise.reject(new Error('The database is closed'));
     }
     if (slot && slot.reserved && slot.reserved.lost) {
@@ -382,6 +403,11 @@ class SqliteWorkerPool {
   _release(slot, hold) {
     if (slot.reserved === hold) {
       slot.reserved = null;
+      if (slot.onReleased) {
+        const wake = slot.onReleased;
+        slot.onReleased = null;
+        wake();
+      }
     }
     this._dispatch();
   }
@@ -521,12 +547,19 @@ class SqliteWorkerPool {
   }
 
   async _stop(slot) {
-    if (slot.job) {
-      await new Promise(resolve => {
-        slot.onIdle = resolve;
-      });
+    while (slot.job || slot.reserved) {
+      if (slot.job) {
+        await new Promise(resolve => {
+          slot.onIdle = resolve;
+        });
+        slot.onIdle = null;
+      } else if (slot.reserved) {
+        await new Promise(resolve => {
+          slot.onReleased = resolve;
+        });
+        slot.onReleased = null;
+      }
     }
-    slot.onIdle = null;
     const worker = slot.worker;
     if (!worker) {
       return;
@@ -595,8 +628,32 @@ function runWorker({ path, options, pragmas }) {
       } else {
         result = runResult(statement.run(...params));
       }
-      // rows without a prototype arrive as ordinary objects (structured clone)
-      parentPort.postMessage({ id, result });
+      // rows without a prototype arrive as ordinary objects (structured clone);
+      // transfer standalone BLOB ArrayBuffers zero-copy when present
+      const transfer = [];
+      if ((method === 'get' || method === 'all') && result) {
+        const seen = new Set();
+        const collect = (row) => {
+          if (!row || typeof row !== 'object') return;
+          for (const key of Object.keys(row)) {
+            const v = row[key];
+            if (v instanceof Uint8Array && v.byteOffset === 0 && v.byteLength === v.buffer.byteLength && !seen.has(v.buffer)) {
+              seen.add(v.buffer);
+              transfer.push(v.buffer);
+            }
+          }
+        };
+        if (Array.isArray(result)) {
+          for (let i = 0; i < result.length; i++) collect(result[i]);
+        } else {
+          collect(result);
+        }
+      }
+      if (transfer.length > 0) {
+        parentPort.postMessage({ id, result }, transfer);
+      } else {
+        parentPort.postMessage({ id, result });
+      }
     } catch (err) {
       parentPort.postMessage({ id, error: errorInfo(err) });
     }

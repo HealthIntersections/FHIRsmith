@@ -58,33 +58,18 @@ describe('OMOP Provider', () => {
   }
 
   async function getSampleConcepts() {
-    return new Promise((resolve, reject) => {
-      const sql = 'SELECT concept_id FROM Concepts LIMIT 10';
-      provider.db.all(sql, (err, rows) => {
-        if (err) reject(err);
-        else resolve(rows.map(row => row.concept_id.toString()));
-      });
-    });
+    const rows = await provider.db.all('SELECT concept_id FROM Concepts LIMIT 10');
+    return rows.map(row => row.concept_id.toString());
   }
 
   async function getSampleDomains() {
-    return new Promise((resolve, reject) => {
-      const sql = 'SELECT DISTINCT domain_id FROM Domains LIMIT 5';
-      provider.db.all(sql, (err, rows) => {
-        if (err) reject(err);
-        else resolve(rows.map(row => row.domain_id));
-      });
-    });
+    const rows = await provider.db.all('SELECT DISTINCT domain_id FROM Domains LIMIT 5');
+    return rows.map(row => row.domain_id);
   }
 
   async function getSampleVocabularies() {
-    return new Promise((resolve, reject) => {
-      const sql = 'SELECT DISTINCT vocabulary_id FROM Vocabularies LIMIT 5';
-      provider.db.all(sql, (err, rows) => {
-        if (err) reject(err);
-        else resolve(rows.map(row => row.vocabulary_id));
-      });
-    });
+    const rows = await provider.db.all('SELECT DISTINCT vocabulary_id FROM Vocabularies LIMIT 5');
+    return rows.map(row => row.vocabulary_id);
   }
 
   describe('Factory and Basic Setup', () => {

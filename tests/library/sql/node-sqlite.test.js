@@ -343,6 +343,27 @@ describe('SqliteWorkerPool', () => {
       await pool.transaction(async (t) => t.run('INSERT INTO t (a) VALUES (?)', ['after']));
       expect((await pool.all('SELECT a FROM t')).map(r => r.a)).toEqual(['after']);
     });
+
+    test('close lets an in-flight transaction finish and commit across awaits', async () => {
+      pool = await SqliteWorkerPool.open(txFile, { size: 1, readOnly: false });
+      const tx = pool.transaction(async (t) => {
+        await t.run('INSERT INTO t (a) VALUES (?)', ['before-close']);
+        await sleep(60);
+        await t.run('INSERT INTO t (a) VALUES (?)', ['after-close']);
+      });
+      await sleep(20);
+      expect(pool.pending).toBeGreaterThan(0);
+      const closing = pool.close();
+      await tx;
+      await closing;
+      pool = null;
+      const check = new SqliteDatabase(txFile, { readOnly: true });
+      try {
+        expect(check.all('SELECT a FROM t ORDER BY id').map(r => r.a)).toEqual(['before-close', 'after-close']);
+      } finally {
+        check.close();
+      }
+    });
   });
 
   test('a database that cannot be opened fails open()', async () => {

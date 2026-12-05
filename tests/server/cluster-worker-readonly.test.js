@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const sqlite3 = require('sqlite3');
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const { spawn } = require('child_process');
 const { request, param } = require('../utils/cluster-harness');
 const { ValueSetDatabase } = require('../../tx/vs/vs-database');
@@ -18,14 +18,22 @@ const { loincTestingDbCopy } = require('../loinc-testing-db');
 const ROOT = path.join(__dirname, '..', '..');
 const PORT = 20180;
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-const exec = (dbPath, sql) => new Promise((resolve, reject) => {
-  const db = new sqlite3.Database(dbPath);
-  db.exec(sql, err => db.close(() => err ? reject(err) : resolve()));
-});
-const all = (dbPath, sql) => new Promise((resolve, reject) => {
-  const db = new sqlite3.Database(dbPath, sqlite3.OPEN_READONLY);
-  db.all(sql, [], (err, rows) => db.close(() => err ? reject(err) : resolve(rows)));
-});
+const exec = (dbPath, sql) => {
+  const db = new SqliteDatabase(dbPath);
+  try {
+    db.exec(sql);
+  } finally {
+    db.close();
+  }
+};
+const all = (dbPath, sql) => {
+  const db = new SqliteDatabase(dbPath, { readOnly: true });
+  try {
+    return db.all(sql, []);
+  } finally {
+    db.close();
+  }
+};
 const VS_URL = 'http://cts.nlm.nih.gov/fhir/ValueSet/worker-readonly';
 
 describe('a tx-worker on read-only databases', () => {
@@ -141,6 +149,6 @@ describe('a tx-worker on read-only databases', () => {
     expect((v.json.entry || []).map(e => e.resource.title)).toEqual(['Read-only']);
 
     const log = fs.readFileSync(worker.log, 'utf8') + fs.readFileSync(path.join(dir, 'logs', 'server.log'), 'utf8');
-    expect(log).not.toMatch(/SQLITE_(READONLY|CANTOPEN)|not migrated yet|is read-only; lookups/);
+    expect(log).not.toMatch(/SQLITE_(READONLY|CANTOPEN)|readonly database|unable to open|not migrated yet|is read-only; lookups/i);
   }, 300000);
 });

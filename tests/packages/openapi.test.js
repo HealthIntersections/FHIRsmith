@@ -2,9 +2,6 @@
 // documented or explicitly excluded, the documented parameter rules are the ones the server
 // enforces, and the spec is served.
 
-// None of these tests touch the package database.
-jest.mock('sqlite3', () => ({ verbose: () => ({}) }));
-
 const express = require('express');
 const request = require('supertest');
 const PackagesModule = require('../../packages/packages');

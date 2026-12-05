@@ -130,7 +130,7 @@ describe('VSAC value sets, master and worker', () => {
     await a.call('init');
     const b = await spawn('follower');
     await b.call('init');
-    expect(await b.call('write')).toBe('SQLITE_READONLY');
+    expect(await b.call('write')).toMatchObject({ errcode: 8, message: expect.stringMatching(/readonly/i) });
     expect(await a.call('write')).toBeNull();
   });
 

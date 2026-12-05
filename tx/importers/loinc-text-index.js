@@ -41,21 +41,18 @@ function isCurrentTextIndex(sql) {
  * (Re)build TextIndex from Codes and Descriptions. The connection should not be in a
  * transaction (this makes its own)
  *
- * @param {Object} db - a sqlite3 Database
+ * @param {import('../../library/sql/node-sqlite').SqliteDatabase} db
  * @param {function(string)} [log]
  * @returns {Promise<number>} the rows indexed
  */
 async function buildTextIndex(db, log = () => {}) {
-  const run = (sql, params = []) => new Promise((resolve, reject) => db.run(sql, params, (err) => err ? reject(err) : resolve()));
-  const get = (sql, params = []) => new Promise((resolve, reject) => db.get(sql, params, (err, row) => err ? reject(err) : resolve(row)));
-  const all = (sql, params = []) => new Promise((resolve, reject) => db.all(sql, params, (err, rows) => err ? reject(err) : resolve(rows)));
-  const languages = new Map((await all('SELECT LanguageKey, Code FROM Languages')).map(r => [r.LanguageKey, r.Code]));
-  const english = await get("SELECT LanguageKey FROM Languages WHERE lower(Code) = 'en' OR lower(Code) LIKE 'en-%' ORDER BY LanguageKey LIMIT 1");
+  const languages = new Map(db.all('SELECT LanguageKey, Code FROM Languages').map(r => [r.LanguageKey, r.Code]));
+  const english = db.get("SELECT LanguageKey FROM Languages WHERE lower(Code) = 'en' OR lower(Code) LIKE 'en-%' ORDER BY LanguageKey LIMIT 1");
   if (!english) {
     throw new Error('the database has no English language (Languages)');
   }
   let count = 0;
-  const insertAll = async (rows) => {
+  const insertAll = (rows) => {
     const values = [];
     for (const r of rows) {
       const c = indexColumns(r.text, languages.get(r.lang) || 'en');
@@ -63,40 +60,37 @@ async function buildTextIndex(db, log = () => {}) {
         values.push([r.codekey, r.type, r.lang, c.words, c.stems]);
       }
     }
-    await insertRows(db, 'TextIndex', ['codekey', 'type', 'lang', 'words', 'stems'], values);
+    insertRows(db, 'TextIndex', ['codekey', 'type', 'lang', 'words', 'stems'], values);
     count += values.length;
   };
-  await run('BEGIN');
-  try {
-    await run('DROP TABLE IF EXISTS TextIndex');
-    await run(CREATE_TEXT_INDEX);
+  db.transaction(() => {
+    db.exec('DROP TABLE IF EXISTS TextIndex');
+    db.exec(CREATE_TEXT_INDEX);
     log('Indexing the displays');
+    const displayPage = db.statement(`SELECT CodeKey AS codekey, ${DISPLAY_TYPE} AS type, ? AS lang, Description AS text FROM Codes
+                                      WHERE CodeKey > ? AND Description IS NOT NULL AND Description != '' ORDER BY CodeKey LIMIT ${PAGE}`);
     for (let last = -1; ;) {
-      const rows = await all(`SELECT CodeKey AS codekey, ${DISPLAY_TYPE} AS type, ? AS lang, Description AS text FROM Codes
-                              WHERE CodeKey > ? AND Description IS NOT NULL AND Description != '' ORDER BY CodeKey LIMIT ${PAGE}`, [english.LanguageKey, last]);
+      const rows = displayPage.all([english.LanguageKey, last]);
       if (rows.length === 0) {
         break;
       }
-      await insertAll(rows);
+      insertAll(rows);
       last = rows[rows.length - 1].codekey;
     }
     log('Indexing the descriptions');
+    const descPage = db.statement(`SELECT DescriptionKey AS k, CodeKey AS codekey, DescriptionTypeKey AS type, LanguageKey AS lang, Value AS text FROM Descriptions
+                                   WHERE DescriptionKey > ? AND DescriptionTypeKey != ${RELATED_NAMES_TYPE} AND Value IS NOT NULL AND Value != ''
+                                   ORDER BY DescriptionKey LIMIT ${PAGE}`);
     for (let last = -1; ;) {
-      const rows = await all(`SELECT DescriptionKey AS k, CodeKey AS codekey, DescriptionTypeKey AS type, LanguageKey AS lang, Value AS text FROM Descriptions
-                              WHERE DescriptionKey > ? AND DescriptionTypeKey != ${RELATED_NAMES_TYPE} AND Value IS NOT NULL AND Value != ''
-                              ORDER BY DescriptionKey LIMIT ${PAGE}`, [last]);
+      const rows = descPage.all([last]);
       if (rows.length === 0) {
         break;
       }
-      await insertAll(rows);
+      insertAll(rows);
       last = rows[rows.length - 1].k;
     }
-    await run("INSERT INTO TextIndex (TextIndex) VALUES ('optimize')");
-    await run('COMMIT');
-  } catch (e) {
-    await run('ROLLBACK').catch(() => {});
-    throw e;
-  }
+    db.exec("INSERT INTO TextIndex (TextIndex) VALUES ('optimize')");
+  });
   return count;
 }
 

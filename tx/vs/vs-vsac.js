@@ -1429,39 +1429,36 @@ class VSACValueSetProvider extends AbstractValueSetProvider {
 
     const db = await this.database._getReadConnection();
 
-    const rows = await new Promise((resolve, reject) => {
-      db.all(
-          `SELECT 'event' AS kind,
-                  url,
-                  version,
-             timestamp AS ts,
-             event_type,
-             NULL AS status,
-             NULL AS error_message,
-             NULL AS finished_at,
-             NULL AS total_fetched,
-             NULL AS total_new,
-             NULL AS total_updated
-           FROM vsac_events
-           UNION ALL
-          SELECT 'run' AS kind,
-                 NULL,
-                 NULL,
-                 started_at AS ts,
-                 NULL AS event_type,
-                 status,
-                 error_message,
-                 finished_at,
-                 total_fetched,
-                 total_new,
-                 total_updated
-          FROM vsac_runs
-          ORDER BY ts DESC
-            LIMIT 200`,
-          [],
-          (err, rows) => err ? reject(err) : resolve(rows)
-      );
-    });
+    const rows = await db.all(
+      `SELECT 'event' AS kind,
+              url,
+              version,
+         timestamp AS ts,
+         event_type,
+         NULL AS status,
+         NULL AS error_message,
+         NULL AS finished_at,
+         NULL AS total_fetched,
+         NULL AS total_new,
+         NULL AS total_updated
+       FROM vsac_events
+       UNION ALL
+      SELECT 'run' AS kind,
+             NULL,
+             NULL,
+             started_at AS ts,
+             NULL AS event_type,
+             status,
+             error_message,
+             finished_at,
+             total_fetched,
+             total_new,
+             total_updated
+      FROM vsac_runs
+      ORDER BY ts DESC
+        LIMIT 200`,
+      []
+    );
 
     // ISO date (YYYY-MM-DD UTC) for grouping
     const dayKey = ts => ts

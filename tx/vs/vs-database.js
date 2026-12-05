@@ -1,9 +1,9 @@
 const fs = require('fs').promises;
 const crypto = require('crypto');
-const sqlite3 = require('sqlite3');
+const { SqliteWorkerPool } = require('../../library/sql/node-sqlite');
 const { VersionUtilities } = require('../../library/fhir/version-utilities');
-const ValueSet = require("../library/valueset");
-const { guarded } = require('../library/sqlite-utilities');
+const ValueSet = require('../library/valueset');
+
 // the server log ({tx}), looked up when used (the database is opened by importers and tests too)
 const txLog = () => require('../../library/server/logger').getInstance().child({ module: 'tx' });
 
@@ -65,162 +65,133 @@ class ValueSetDatabase {
     this.dbPath = dbPath;
     this.shared = !!options.shared;
     this.readOnly = !!options.readOnly;
-    // Single read-write connection used for everything. Using a separate
-    // OPEN_READONLY connection for reads can miss WAL-based schema changes
-    // made through the write connection (because read-only opens can't fully
+    // Single-worker pool used for ordinary reads and writes. Using a separate
+    // read-only connection for reads can miss WAL-based schema changes made
+    // through the write connection (because read-only opens can't fully
     // participate in the shared-memory protocol), so queries issued right
     // after a migration ALTER TABLE can fail with a stale schema cache.
     this._writeDb = null;
     this._migrationPromise = null;
-    // a second connection, for the scans that read every value set (_getScanConnection)
+    // a second pool, for the scans that read every value set (_getScanConnection)
     this._scanDbPromise = null;
   }
 
   /**
    * Apply any pending schema migrations
-   * @param {sqlite3.Database} db
+   * @param {SqliteWorkerPool} db
    * @returns {Promise<void>}
    * @private
    */
-  _migrateIfNeeded(db) {
-    // Run migrations SEQUENTIALLY. node-sqlite3 does not guarantee that
-    // separately-submitted statements run in submission order on the same
-    // connection — `db.serialize()` is opt-in. Without sequencing, a
-    // `CREATE INDEX` can race ahead of its `CREATE TABLE`, or a `PRAGMA
-    // table_info` can race ahead of a `CREATE TABLE IF NOT EXISTS`, and
-    // you get "no such table" errors on DDL that should have been fine.
-    const run = (sql) => new Promise((res, rej) => {
-      db.run(sql, [], guarded(rej, (err) => err ? rej(err) : res()));
-    });
-    const all = (sql) => new Promise((res, rej) => {
-      db.all(sql, [], guarded(rej, (err, rows) => err ? rej(err) : res(rows)));
-    });
+  async _migrateIfNeeded(db) {
+    const cols = await db.all('PRAGMA table_info(valuesets)');
+    const hasDateFirstSeen = cols.some(c => c.name === 'date_first_seen');
+    const hasContentHash = cols.some(c => c.name === 'content_hash');
 
-    return (async () => {
-      if (this.shared) {
-        db.configure('busyTimeout', 5000);
-        await all('PRAGMA journal_mode = WAL');
-      }
-      const cols = await all("PRAGMA table_info(valuesets)");
-      const hasDateFirstSeen = cols.some(c => c.name === 'date_first_seen');
-      const hasContentHash = cols.some(c => c.name === 'content_hash');
+    if (!hasDateFirstSeen) {
+      await db.exec('ALTER TABLE valuesets ADD COLUMN date_first_seen INTEGER DEFAULT 0');
+    }
+    if (!hasContentHash) {
+      await db.exec('ALTER TABLE valuesets ADD COLUMN content_hash TEXT');
+    }
 
-      if (!hasDateFirstSeen) {
-        await run("ALTER TABLE valuesets ADD COLUMN date_first_seen INTEGER DEFAULT 0");
-      }
-      if (!hasContentHash) {
-        await run("ALTER TABLE valuesets ADD COLUMN content_hash TEXT");
-      }
+    // Ensure vsac_runs table exists (with total_updated for fresh installs)
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS vsac_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        started_at INTEGER NOT NULL,
+        finished_at INTEGER,
+        status TEXT NOT NULL DEFAULT 'running',
+        error_message TEXT,
+        total_fetched INTEGER,
+        total_new INTEGER,
+        total_updated INTEGER
+      )
+    `);
 
-      // Ensure vsac_runs table exists (with total_updated for fresh installs)
-      await run(`
-        CREATE TABLE IF NOT EXISTS vsac_runs (
-                                               id INTEGER PRIMARY KEY AUTOINCREMENT,
-                                               started_at INTEGER NOT NULL,
-                                               finished_at INTEGER,
-                                               status TEXT NOT NULL DEFAULT 'running',
-                                               error_message TEXT,
-                                               total_fetched INTEGER,
-                                               total_new INTEGER,
-                                               total_updated INTEGER
-        )
-      `);
+    // If vsac_runs already existed (older schema), add total_updated column
+    const runCols = await db.all('PRAGMA table_info(vsac_runs)');
+    const hasTotalUpdated = runCols.some(c => c.name === 'total_updated');
+    if (!hasTotalUpdated && runCols.length > 0) {
+      await db.exec('ALTER TABLE vsac_runs ADD COLUMN total_updated INTEGER');
+    }
 
-      // If vsac_runs already existed (older schema), add total_updated column
-      const runCols = await all("PRAGMA table_info(vsac_runs)");
-      const hasTotalUpdated = runCols.some(c => c.name === 'total_updated');
-      if (!hasTotalUpdated && runCols.length > 0) {
-        await run("ALTER TABLE vsac_runs ADD COLUMN total_updated INTEGER");
-      }
+    // Ensure vsac_settings table exists (for _lastUpdated tracking etc.)
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS vsac_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT
+      )
+    `);
 
-      // Ensure vsac_settings table exists (for _lastUpdated tracking etc.)
-      await run(`
-        CREATE TABLE IF NOT EXISTS vsac_settings (
-                                                   key TEXT PRIMARY KEY,
-                                                   value TEXT
-        )
-      `);
+    // Ensure vsac_events table exists (audit log of new/updated/deleted value sets)
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS vsac_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        timestamp INTEGER NOT NULL,
+        event_type TEXT NOT NULL,
+        url TEXT NOT NULL,
+        version TEXT,
+        detail TEXT
+      )
+    `);
+    await db.exec('CREATE INDEX IF NOT EXISTS idx_events_timestamp ON vsac_events(timestamp)');
 
-      // Ensure vsac_events table exists (audit log of new/updated/deleted value sets)
-      await run(`
-        CREATE TABLE IF NOT EXISTS vsac_events (
-                                                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                                                 timestamp INTEGER NOT NULL,
-                                                 event_type TEXT NOT NULL,
-                                                 url TEXT NOT NULL,
-                                                 version TEXT,
-                                                 detail TEXT
-        )
-      `);
-      await run("CREATE INDEX IF NOT EXISTS idx_events_timestamp ON vsac_events(timestamp)");
-
-      // Backfill content_hash for any existing rows that don't have one.
-      // This establishes a baseline so the NEXT sync can detect real content
-      // changes immediately (otherwise the first sync just silently populates
-      // hashes and can never flag anything as 'updated').
-      const needHash = await all(
-          "SELECT COUNT(*) AS n FROM valuesets WHERE content_hash IS NULL"
-      );
-      const missing = (needHash[0] && needHash[0].n) || 0;
-      if (missing > 0) {
-        txLog().info(`Backfilling content_hash for ${missing} existing value sets...`);
-        const rows = await all(
-            "SELECT id, content FROM valuesets WHERE content_hash IS NULL"
-        );
-        let done = 0;
+    // Backfill content_hash for any existing rows that don't have one.
+    // This establishes a baseline so the NEXT sync can detect real content
+    // changes immediately (otherwise the first sync just silently populates
+    // hashes and can never flag anything as 'updated').
+    const needHash = await db.get('SELECT COUNT(*) AS n FROM valuesets WHERE content_hash IS NULL');
+    const missing = (needHash && needHash.n) || 0;
+    if (missing > 0) {
+      txLog().info(`Backfilling content_hash for ${missing} existing value sets...`);
+      const rows = await db.all('SELECT id, content FROM valuesets WHERE content_hash IS NULL');
+      let done = 0;
+      await db.transaction(async (t) => {
         for (const row of rows) {
           const hash = crypto.createHash('sha256').update(row.content).digest('hex');
-          await new Promise((res, rej) => {
-            db.run(
-                'UPDATE valuesets SET content_hash = ? WHERE id = ?',
-                [hash, row.id],
-                guarded(rej, (err) => err ? rej(err) : res())
-            );
-          });
+          await t.run('UPDATE valuesets SET content_hash = ? WHERE id = ?', [hash, row.id]);
           done++;
           if (done % 1000 === 0) {
             txLog().info(`  ...${done}/${missing}`);
           }
         }
-        txLog().info(`Backfilled ${done} hashes.`);
-      }
-    })();
+      });
+      txLog().info(`Backfilled ${done} hashes.`);
+    }
   }
 
   /**
-   * Get a read-only database connection (opens lazily if needed)
-   * @returns {Promise<sqlite3.Database>}
+   * Get a database connection for reads (opens lazily if needed)
+   * @returns {Promise<SqliteWorkerPool>}
    * @private
    */
   _getReadConnection() {
-    // Reads go through the same connection as writes. See the constructor
-    // comment for why we don't use a separate OPEN_READONLY connection.
+    // Reads go through the same pool as writes. See the constructor
+    // comment for why we don't use a separate read-only connection.
     return this._ensureMigrated().then(() => this._writeDb);
   }
 
   /**
    * A connection of its own for the scans that read every value set (scanAllValueSets: the
    * problems page, the usage tracker), opened when first wanted, once the schema is up to date.
-   * sqlite3 serialises each connection with a mutex: while a worker thread ran one of a scan's
-   * long reads on the one connection everything else uses, the main thread waited on the
-   * mutex whenever it touched that connection - 3-4 s on tx.fhir.org (2026-11-24, the
-   * problems page). Read-only where the main connection is
-   * @returns {Promise<sqlite3.Database>}
+   * Keeping scans off the main pool stops a long scan from queuing behind or delaying
+   * ordinary reads. Read-only where the main connection is.
+   * @returns {Promise<SqliteWorkerPool>}
    * @private
    */
   _getScanConnection() {
-    if (!this._scanDbPromise) {
-      this._scanDbPromise = this._ensureMigrated().then(() => new Promise((resolve, reject) => {
-        const mode = this.readOnly ? sqlite3.OPEN_READONLY : sqlite3.OPEN_READWRITE;
-        const db = new sqlite3.Database(this.dbPath, mode, guarded(reject, (err) => {
-          if (err) {
-            reject(new Error(`Failed to open database ${this.dbPath} for scanning: ${err.message}`));
-            return;
-          }
-          db.configure('busyTimeout', 5000);
-          resolve(db);
-        }));
-      }));
+    if (this._scanDbPromise === null) {
+      this._scanDbPromise = this._ensureMigrated().then(async () => {
+        try {
+          return await SqliteWorkerPool.open(this.dbPath, {
+            size: 1,
+            readOnly: this.readOnly,
+            busyTimeout: 5000
+          });
+        } catch (err) {
+          throw new Error(`Failed to open database ${this.dbPath} for scanning: ${err.message}`);
+        }
+      });
       this._scanDbPromise.catch(() => { this._scanDbPromise = null; });
     }
     return this._scanDbPromise;
@@ -228,7 +199,7 @@ class ValueSetDatabase {
 
   /**
    * Get a read-write database connection (opens lazily if needed)
-   * @returns {Promise<sqlite3.Database>}
+   * @returns {Promise<SqliteWorkerPool>}
    * @private
    */
   _getWriteConnection() {
@@ -244,26 +215,38 @@ class ValueSetDatabase {
    * @private
    */
   _ensureMigrated() {
-    if (this._migrationPromise) {
+    if (this._migrationPromise !== null) {
       return this._migrationPromise;
     }
     if (this.readOnly) {
       return this._openReadOnly();
     }
-    this._migrationPromise = new Promise((resolve, reject) => {
-      if (this._writeDb) {
-        this._migrateIfNeeded(this._writeDb).then(resolve).catch(reject);
-        return;
-      }
-      this._writeDb = new sqlite3.Database(this.dbPath, guarded(reject, (err) => {
-        if (err) {
+    this._migrationPromise = (async () => {
+      if (!this._writeDb) {
+        const pragmas = this.shared ? ['PRAGMA journal_mode = WAL'] : [];
+        try {
+          this._writeDb = await SqliteWorkerPool.open(this.dbPath, {
+            size: 1,
+            readOnly: false,
+            busyTimeout: 5000,
+            pragmas
+          });
+        } catch (err) {
           this._writeDb = null;
-          reject(new Error(`Failed to open database for writing: ${err.message}`));
-          return;
+          throw new Error(`Failed to open database for writing: ${err.message}`);
         }
-        this._migrateIfNeeded(this._writeDb).then(resolve).catch(reject);
-      }));
-    });
+      }
+      try {
+        await this._migrateIfNeeded(this._writeDb);
+      } catch (err) {
+        const db = this._writeDb;
+        this._writeDb = null;
+        if (db) {
+          await db.close().catch(() => {});
+        }
+        throw err;
+      }
+    })();
     // If migration fails, clear the cached promise so a retry can attempt again
     this._migrationPromise.catch(() => { this._migrationPromise = null; });
     return this._migrationPromise;
@@ -276,21 +259,25 @@ class ValueSetDatabase {
    * @private
    */
   _openReadOnly() {
-    this._migrationPromise = new Promise((resolve, reject) => {
-      const db = new sqlite3.Database(this.dbPath, sqlite3.OPEN_READONLY, (err) => {
-        if (err) {
-          reject(new Error(`Failed to open database ${this.dbPath} read-only: ${err.message}`));
-          return;
-        }
-        db.configure('busyTimeout', 5000);
-        this._checkFinal(db).then(() => {
-          this._writeDb = db;
-          resolve();
-        }, (error) => {
-          db.close(() => reject(error));
+    this._migrationPromise = (async () => {
+      let db;
+      try {
+        db = await SqliteWorkerPool.open(this.dbPath, {
+          size: 1,
+          readOnly: true,
+          busyTimeout: 5000
         });
-      });
-    });
+      } catch (err) {
+        throw new Error(`Failed to open database ${this.dbPath} read-only: ${err.message}`);
+      }
+      try {
+        await this._checkFinal(db);
+      } catch (err) {
+        await db.close().catch(() => {});
+        throw err;
+      }
+      this._writeDb = db;
+    })();
     this._migrationPromise.catch(() => { this._migrationPromise = null; });
     return this._migrationPromise;
   }
@@ -298,15 +285,12 @@ class ValueSetDatabase {
   /**
    * Reject unless the file is as _migrateIfNeeded leaves it: every column and table there,
    * and no row without its content_hash
-   * @param {sqlite3.Database} db
+   * @param {SqliteWorkerPool} db
    * @returns {Promise<void>}
    * @private
    */
   async _checkFinal(db) {
-    const all = (sql) => new Promise((res, rej) => {
-      db.all(sql, [], (err, rows) => err ? rej(err) : res(rows));
-    });
-    const columns = async (table) => (await all(`PRAGMA table_info(${table})`)).map(c => c.name);
+    const columns = async (table) => (await db.all(`PRAGMA table_info(${table})`)).map(c => c.name);
     const vsCols = await columns('valuesets');
     const pending = [];
     for (const col of ['date_first_seen', 'content_hash']) {
@@ -323,9 +307,9 @@ class ValueSetDatabase {
       }
     }
     if (pending.length === 0) {
-      const rows = await all('SELECT COUNT(*) AS n FROM valuesets WHERE content_hash IS NULL');
-      if (rows[0] && rows[0].n > 0) {
-        pending.push(`content_hash of ${rows[0].n} value sets`);
+      const row = await db.get('SELECT COUNT(*) AS n FROM valuesets WHERE content_hash IS NULL');
+      if (row && row.n > 0) {
+        pending.push(`content_hash of ${row.n} value sets`);
       }
     }
     if (pending.length > 0) {
@@ -341,12 +325,12 @@ class ValueSetDatabase {
     // Clear the cached migration promise so a subsequent open re-migrates
     this._migrationPromise = null;
 
-    if (this._scanDbPromise) {
+    if (this._scanDbPromise !== null) {
       const opening = this._scanDbPromise;
       this._scanDbPromise = null;
       try {
         const db = await opening;
-        await new Promise((resolve) => db.close(() => resolve()));
+        await db.close();
       } catch (e) {
         // it never opened
       }
@@ -356,13 +340,13 @@ class ValueSetDatabase {
       return;
     }
 
-    await new Promise((resolve) => {
-      this._writeDb.close((err) => {
-        if (err) txLog().warn(`Warning closing database connection: ${err.message}`);
-        this._writeDb = null;
-        resolve();
-      });
-    });
+    const db = this._writeDb;
+    this._writeDb = null;
+    try {
+      await db.close();
+    } catch (err) {
+      txLog().warn(`Warning closing database connection: ${err.message}`);
+    }
   }
 
   /**
@@ -386,131 +370,126 @@ class ValueSetDatabase {
     // Close any existing connections first
     await this.close();
 
-    return new Promise((resolve, reject) => {
-      const db = new sqlite3.Database(this.dbPath, guarded(reject, (err) => {
-        if (err) {
-          reject(new Error(`Failed to create database ${this.dbPath}: ${err.message}`));
-          return;
-        }
+    let db;
+    try {
+      db = await SqliteWorkerPool.open(this.dbPath, { size: 1, readOnly: false, busyTimeout: 5000 });
+    } catch (err) {
+      throw new Error(`Failed to create database ${this.dbPath}: ${err.message}`);
+    }
 
-        // Create tables
-        db.serialize(() => {
-          // Main value sets table
-          db.run(`
-            CREATE TABLE valuesets (
-                                     id TEXT PRIMARY KEY,
-                                     url TEXT,
-                                     version TEXT,
-                                     date TEXT,
-                                     description TEXT,
-                                     effectivePeriod_start TEXT,
-                                     effectivePeriod_end TEXT,
-                                     expansion_identifier TEXT,
-                                     name TEXT,
-                                     publisher TEXT,
-                                     status TEXT,
-                                     title TEXT,
-                                     content TEXT NOT NULL,
-                                     content_hash TEXT,
-                                     last_seen INTEGER DEFAULT (strftime('%s', 'now')),
-                                     date_first_seen INTEGER DEFAULT (strftime('%s', 'now'))
-            )
-          `);
+    try {
+      await db.transaction(async (t) => {
+        // Main value sets table
+        await t.exec(`
+          CREATE TABLE valuesets (
+            id TEXT PRIMARY KEY,
+            url TEXT,
+            version TEXT,
+            date TEXT,
+            description TEXT,
+            effectivePeriod_start TEXT,
+            effectivePeriod_end TEXT,
+            expansion_identifier TEXT,
+            name TEXT,
+            publisher TEXT,
+            status TEXT,
+            title TEXT,
+            content TEXT NOT NULL,
+            content_hash TEXT,
+            last_seen INTEGER DEFAULT (strftime('%s', 'now')),
+            date_first_seen INTEGER DEFAULT (strftime('%s', 'now'))
+          )
+        `);
 
-          // Identifiers table (0..* Identifier)
-          db.run(`
-            CREATE TABLE valueset_identifiers (
-                                                valueset_id TEXT,
-                                                system TEXT,
-                                                value TEXT,
-                                                use_code TEXT,
-                                                type_system TEXT,
-                                                type_code TEXT,
-                                                FOREIGN KEY (valueset_id) REFERENCES valuesets(url)
-            )
-          `);
+        // Identifiers table (0..* Identifier)
+        await t.exec(`
+          CREATE TABLE valueset_identifiers (
+            valueset_id TEXT,
+            system TEXT,
+            value TEXT,
+            use_code TEXT,
+            type_system TEXT,
+            type_code TEXT,
+            FOREIGN KEY (valueset_id) REFERENCES valuesets(url)
+          )
+        `);
 
-          // Jurisdictions table (0..* CodeableConcept with 0..* Coding)
-          db.run(`
-            CREATE TABLE valueset_jurisdictions (
-                                                  valueset_id TEXT,
-                                                  system TEXT,
-                                                  code TEXT,
-                                                  display TEXT,
-                                                  FOREIGN KEY (valueset_id) REFERENCES valuesets(url)
-            )
-          `);
+        // Jurisdictions table (0..* CodeableConcept with 0..* Coding)
+        await t.exec(`
+          CREATE TABLE valueset_jurisdictions (
+            valueset_id TEXT,
+            system TEXT,
+            code TEXT,
+            display TEXT,
+            FOREIGN KEY (valueset_id) REFERENCES valuesets(url)
+          )
+        `);
 
-          // Systems table (from compose.include[].system)
-          db.run(`
-            CREATE TABLE valueset_systems (
-                                            valueset_id TEXT,
-                                            system TEXT,
-                                            version TEXT,
-                                            FOREIGN KEY (valueset_id) REFERENCES valuesets(url)
-            )
-          `);
+        // Systems table (from compose.include[].system)
+        await t.exec(`
+          CREATE TABLE valueset_systems (
+            valueset_id TEXT,
+            system TEXT,
+            version TEXT,
+            FOREIGN KEY (valueset_id) REFERENCES valuesets(url)
+          )
+        `);
 
-          // Run tracking table
-          db.run(`
-            CREATE TABLE vsac_runs (
-                                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                                     started_at INTEGER NOT NULL,
-                                     finished_at INTEGER,
-                                     status TEXT NOT NULL DEFAULT 'running',
-                                     error_message TEXT,
-                                     total_fetched INTEGER,
-                                     total_new INTEGER,
-                                     total_updated INTEGER
-            )
-          `);
+        // Run tracking table
+        await t.exec(`
+          CREATE TABLE vsac_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            started_at INTEGER NOT NULL,
+            finished_at INTEGER,
+            status TEXT NOT NULL DEFAULT 'running',
+            error_message TEXT,
+            total_fetched INTEGER,
+            total_new INTEGER,
+            total_updated INTEGER
+          )
+        `);
 
-          // Settings table (key-value store for _lastUpdated tracking etc.)
-          db.run(`
-            CREATE TABLE IF NOT EXISTS vsac_settings (
-                                                       key TEXT PRIMARY KEY,
-                                                       value TEXT
-            )
-          `);
+        // Settings table (key-value store for _lastUpdated tracking etc.)
+        await t.exec(`
+          CREATE TABLE IF NOT EXISTS vsac_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT
+          )
+        `);
 
-          // Event log table (new/updated/deleted value sets)
-          db.run(`
-            CREATE TABLE IF NOT EXISTS vsac_events (
-                                                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                                                     timestamp INTEGER NOT NULL,
-                                                     event_type TEXT NOT NULL,
-                                                     url TEXT NOT NULL,
-                                                     version TEXT,
-                                                     detail TEXT
-            )
-          `);
-          db.run('CREATE INDEX idx_events_timestamp ON vsac_events(timestamp)');
+        // Event log table (new/updated/deleted value sets)
+        await t.exec(`
+          CREATE TABLE IF NOT EXISTS vsac_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp INTEGER NOT NULL,
+            event_type TEXT NOT NULL,
+            url TEXT NOT NULL,
+            version TEXT,
+            detail TEXT
+          )
+        `);
+        await t.exec('CREATE INDEX idx_events_timestamp ON vsac_events(timestamp)');
 
-          // Create indexes for better search performance
-          db.run('CREATE INDEX idx_valuesets_url ON valuesets(url, version)');
-          db.run('CREATE INDEX idx_valuesets_version ON valuesets(version)');
-          db.run('CREATE INDEX idx_valuesets_status ON valuesets(status)');
-          db.run('CREATE INDEX idx_valuesets_name ON valuesets(name)');
-          db.run('CREATE INDEX idx_valuesets_title ON valuesets(title)');
-          db.run('CREATE INDEX idx_valuesets_publisher ON valuesets(publisher)');
-          db.run('CREATE INDEX idx_valuesets_last_seen ON valuesets(last_seen)');
-          db.run('CREATE INDEX idx_valuesets_date_first_seen ON valuesets(date_first_seen)');
-          db.run('CREATE INDEX idx_identifiers_system ON valueset_identifiers(system)');
-          db.run('CREATE INDEX idx_identifiers_value ON valueset_identifiers(value)');
-          db.run('CREATE INDEX idx_jurisdictions_system ON valueset_jurisdictions(system)');
-          db.run('CREATE INDEX idx_jurisdictions_code ON valueset_jurisdictions(code)');
-          db.run('CREATE INDEX idx_systems_system ON valueset_systems(system, version)');
-
-          db.close((err) => {
-            if (err) {
-              reject(new Error(`Failed to close database after creation: ${err.message}`));
-            } else {
-              resolve();
-            }
-          });
-        });
-      }));
-    });
+        // Create indexes for better search performance
+        await t.exec('CREATE INDEX idx_valuesets_url ON valuesets(url, version)');
+        await t.exec('CREATE INDEX idx_valuesets_version ON valuesets(version)');
+        await t.exec('CREATE INDEX idx_valuesets_status ON valuesets(status)');
+        await t.exec('CREATE INDEX idx_valuesets_name ON valuesets(name)');
+        await t.exec('CREATE INDEX idx_valuesets_title ON valuesets(title)');
+        await t.exec('CREATE INDEX idx_valuesets_publisher ON valuesets(publisher)');
+        await t.exec('CREATE INDEX idx_valuesets_last_seen ON valuesets(last_seen)');
+        await t.exec('CREATE INDEX idx_valuesets_date_first_seen ON valuesets(date_first_seen)');
+        await t.exec('CREATE INDEX idx_identifiers_system ON valueset_identifiers(system)');
+        await t.exec('CREATE INDEX idx_identifiers_value ON valueset_identifiers(value)');
+        await t.exec('CREATE INDEX idx_jurisdictions_system ON valueset_jurisdictions(system)');
+        await t.exec('CREATE INDEX idx_jurisdictions_code ON valueset_jurisdictions(code)');
+        await t.exec('CREATE INDEX idx_systems_system ON valueset_systems(system, version)');
+      });
+    } catch (err) {
+      throw new Error(`Failed to create database ${this.dbPath}: ${err.message}`);
+    } finally {
+      await db.close();
+    }
   }
 
   /**
@@ -519,13 +498,10 @@ class ValueSetDatabase {
    */
   async startRun() {
     const db = await this._getWriteConnection();
-    return new Promise((resolve, reject) => {
-      db.run(
-          `INSERT INTO vsac_runs (started_at, status) VALUES (strftime('%s','now'), 'running')`,
-          [],
-          function(err) { err ? reject(err) : resolve(this.lastID); }
-      );
-    });
+    const res = await db.run(
+      `INSERT INTO vsac_runs (started_at, status) VALUES (strftime('%s','now'), 'running')`
+    );
+    return res.lastID;
   }
 
   /**
@@ -538,14 +514,11 @@ class ValueSetDatabase {
    */
   async finishRun(id, totalFetched, totalNew, totalUpdated = 0) {
     const db = await this._getWriteConnection();
-    return new Promise((resolve, reject) => {
-      db.run(
-          `UPDATE vsac_runs SET finished_at = strftime('%s','now'), status = 'ok',
-                                total_fetched = ?, total_new = ?, total_updated = ? WHERE id = ?`,
-          [totalFetched, totalNew, totalUpdated, id],
-          err => err ? reject(err) : resolve()
-      );
-    });
+    await db.run(
+      `UPDATE vsac_runs SET finished_at = strftime('%s','now'), status = 'ok',
+                            total_fetched = ?, total_new = ?, total_updated = ? WHERE id = ?`,
+      [totalFetched, totalNew, totalUpdated, id]
+    );
   }
 
   /**
@@ -558,14 +531,11 @@ class ValueSetDatabase {
    */
   async recordEvent(eventType, url, version, detail = null) {
     const db = await this._getWriteConnection();
-    return new Promise((resolve, reject) => {
-      db.run(
-          `INSERT INTO vsac_events (timestamp, event_type, url, version, detail)
-           VALUES (strftime('%s','now'), ?, ?, ?, ?)`,
-          [eventType, url, version || null, detail],
-          err => err ? reject(err) : resolve()
-      );
-    });
+    await db.run(
+      `INSERT INTO vsac_events (timestamp, event_type, url, version, detail)
+       VALUES (strftime('%s','now'), ?, ?, ?, ?)`,
+      [eventType, url, version || null, detail]
+    );
   }
 
   /**
@@ -576,14 +546,11 @@ class ValueSetDatabase {
    */
   async failRun(id, errorMessage) {
     const db = await this._getWriteConnection();
-    return new Promise((resolve, reject) => {
-      db.run(
-          `UPDATE vsac_runs SET finished_at = strftime('%s','now'), status = 'error',
-                                error_message = ? WHERE id = ?`,
-          [errorMessage, id],
-          err => err ? reject(err) : resolve()
-      );
-    });
+    await db.run(
+      `UPDATE vsac_runs SET finished_at = strftime('%s','now'), status = 'error',
+                            error_message = ? WHERE id = ?`,
+      [errorMessage, id]
+    );
   }
 
   /**
@@ -592,10 +559,8 @@ class ValueSetDatabase {
    */
   async getLastRun() {
     const db = await this._getReadConnection();
-    return new Promise((resolve, reject) => {
-      db.get('SELECT id, status, started_at, finished_at FROM vsac_runs ORDER BY id DESC LIMIT 1', [],
-          (err, row) => err ? reject(err) : resolve(row || null));
-    });
+    const row = await db.get('SELECT id, status, started_at, finished_at FROM vsac_runs ORDER BY id DESC LIMIT 1');
+    return row || null;
   }
 
   /**
@@ -605,15 +570,12 @@ class ValueSetDatabase {
    */
   async markInterruptedRuns() {
     const db = await this._getWriteConnection();
-    return new Promise((resolve, reject) => {
-      db.run(
-          `UPDATE vsac_runs SET finished_at = strftime('%s','now'), status = 'error',
-                                error_message = 'interrupted (server stopped during the sync)'
-           WHERE status = 'running'`,
-          [],
-          function(err) { err ? reject(err) : resolve(this.changes); }
-      );
-    });
+    const res = await db.run(
+      `UPDATE vsac_runs SET finished_at = strftime('%s','now'), status = 'error',
+                            error_message = 'interrupted (server stopped during the sync)'
+       WHERE status = 'running'`
+    );
+    return res.changes;
   }
 
   /**
@@ -623,12 +585,8 @@ class ValueSetDatabase {
    */
   async getSetting(key) {
     const db = await this._getReadConnection();
-    return new Promise((resolve, reject) => {
-      db.get('SELECT value FROM vsac_settings WHERE key = ?', [key], guarded(reject, (err, row) => {
-        if (err) reject(err);
-        else resolve(row ? row.value : null);
-      }));
-    });
+    const row = await db.get('SELECT value FROM vsac_settings WHERE key = ?', [key]);
+    return row ? row.value : null;
   }
 
   /**
@@ -646,11 +604,11 @@ class ValueSetDatabase {
    */
   async bumpGeneration() {
     const db = await this._getWriteConnection();
-    return new Promise((resolve, reject) => {
-      db.run(`INSERT INTO vsac_settings (key, value) VALUES (?, '1')
-                ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1`,
-          [GENERATION_KEY], err => err ? reject(err) : resolve());
-    });
+    await db.run(
+      `INSERT INTO vsac_settings (key, value) VALUES (?, '1')
+         ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1`,
+      [GENERATION_KEY]
+    );
   }
 
   /**
@@ -661,14 +619,11 @@ class ValueSetDatabase {
    */
   async setSetting(key, value) {
     const db = await this._getWriteConnection();
-    return new Promise((resolve, reject) => {
-      db.run(
-          `INSERT INTO vsac_settings (key, value) VALUES (?, ?)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-          [key, value],
-          err => err ? reject(err) : resolve()
-      );
-    });
+    await db.run(
+      `INSERT INTO vsac_settings (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      [key, value]
+    );
   }
 
   /**
@@ -678,9 +633,7 @@ class ValueSetDatabase {
    */
   async deleteSetting(key) {
     const db = await this._getWriteConnection();
-    return new Promise((resolve, reject) => {
-      db.run('DELETE FROM vsac_settings WHERE key = ?', [key], err => err ? reject(err) : resolve());
-    });
+    await db.run('DELETE FROM vsac_settings WHERE key = ?', [key]);
   }
 
   /**
@@ -730,79 +683,75 @@ class ValueSetDatabase {
 
     const db = await this._getWriteConnection();
 
-    return new Promise((resolve, reject) => {
+    await db.transaction(async (t) => {
       // Step 1: Delete existing related records
-      db.run('DELETE FROM valueset_identifiers WHERE valueset_id = ?', [valueSet.id], guarded(reject, (err) => {
-        if (err) {
-          reject(new Error(`Failed to delete identifiers: ${err.message}`));
-          return;
-        }
+      try {
+        await t.run('DELETE FROM valueset_identifiers WHERE valueset_id = ?', [valueSet.id]);
+      } catch (err) {
+        throw new Error(`Failed to delete identifiers: ${err.message}`);
+      }
 
-        db.run('DELETE FROM valueset_jurisdictions WHERE valueset_id = ?', [valueSet.id], guarded(reject, (err) => {
-          if (err) {
-            reject(new Error(`Failed to delete jurisdictions: ${err.message}`));
-            return;
-          }
+      try {
+        await t.run('DELETE FROM valueset_jurisdictions WHERE valueset_id = ?', [valueSet.id]);
+      } catch (err) {
+        throw new Error(`Failed to delete jurisdictions: ${err.message}`);
+      }
 
-          db.run('DELETE FROM valueset_systems WHERE valueset_id = ?', [valueSet.id], guarded(reject, (err) => {
-            if (err) {
-              reject(new Error(`Failed to delete systems: ${err.message}`));
-              return;
-            }
+      try {
+        await t.run('DELETE FROM valueset_systems WHERE valueset_id = ?', [valueSet.id]);
+      } catch (err) {
+        throw new Error(`Failed to delete systems: ${err.message}`);
+      }
 
-            // Step 2: Insert main record
-            const effectiveStart = valueSet.effectivePeriod?.start || null;
-            const effectiveEnd = valueSet.effectivePeriod?.end || null;
-            const expansionId = valueSet.expansion?.identifier || null;
+      // Step 2: Insert main record
+      const effectiveStart = valueSet.effectivePeriod?.start || null;
+      const effectiveEnd = valueSet.effectivePeriod?.end || null;
+      const expansionId = valueSet.expansion?.identifier || null;
 
-            db.run(`
-              INSERT INTO valuesets (
-                id, url, version, date, description, effectivePeriod_start, effectivePeriod_end,
-                expansion_identifier, name, publisher, status, title, content, content_hash,
-                last_seen, date_first_seen
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%s', 'now'), strftime('%s', 'now'))
-                ON CONFLICT(id) DO UPDATE SET
-                url=excluded.url,
-                                     version=excluded.version,
-                                     date=excluded.date,
-                                     description=excluded.description,
-                                     effectivePeriod_start=excluded.effectivePeriod_start,
-                                     effectivePeriod_end=excluded.effectivePeriod_end,
-                                     expansion_identifier=excluded.expansion_identifier,
-                                     name=excluded.name,
-                                     publisher=excluded.publisher,
-                                     status=excluded.status,
-                                     title=excluded.title,
-                                     content=excluded.content,
-                                     content_hash=excluded.content_hash,
-                                     last_seen=strftime('%s', 'now')
-            `, [
-              valueSet.id,
-              valueSet.url,
-              valueSet.version || null,
-              valueSet.date || null,
-              valueSet.description || null,
-              effectiveStart,
-              effectiveEnd,
-              expansionId,
-              valueSet.name || null,
-              valueSet.publisher || null,
-              valueSet.status || null,
-              valueSet.title || null,
-              content,
-              contentHash
-            ], guarded(reject, (err) => {
-              if (err) {
-                reject(new Error(`Failed to insert main record: ${err.message}`));
-                return;
-              }
+      try {
+        await t.run(`
+          INSERT INTO valuesets (
+            id, url, version, date, description, effectivePeriod_start, effectivePeriod_end,
+            expansion_identifier, name, publisher, status, title, content, content_hash,
+            last_seen, date_first_seen
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%s', 'now'), strftime('%s', 'now'))
+            ON CONFLICT(id) DO UPDATE SET
+            url=excluded.url,
+            version=excluded.version,
+            date=excluded.date,
+            description=excluded.description,
+            effectivePeriod_start=excluded.effectivePeriod_start,
+            effectivePeriod_end=excluded.effectivePeriod_end,
+            expansion_identifier=excluded.expansion_identifier,
+            name=excluded.name,
+            publisher=excluded.publisher,
+            status=excluded.status,
+            title=excluded.title,
+            content=excluded.content,
+            content_hash=excluded.content_hash,
+            last_seen=strftime('%s', 'now')
+        `, [
+          valueSet.id,
+          valueSet.url,
+          valueSet.version || null,
+          valueSet.date || null,
+          valueSet.description || null,
+          effectiveStart,
+          effectiveEnd,
+          expansionId,
+          valueSet.name || null,
+          valueSet.publisher || null,
+          valueSet.status || null,
+          valueSet.title || null,
+          content,
+          contentHash
+        ]);
+      } catch (err) {
+        throw new Error(`Failed to insert main record: ${err.message}`);
+      }
 
-              // Step 3: Insert related records
-              this._insertRelatedRecords(db, valueSet, resolve, reject);
-            }));
-          }));
-        }));
-      }));
+      // Step 3: Insert related records
+      await this._insertRelatedRecords(t, valueSet);
     });
   }
 
@@ -815,13 +764,7 @@ class ValueSetDatabase {
    */
   async setContentHash(id, hash) {
     const db = await this._getWriteConnection();
-    return new Promise((resolve, reject) => {
-      db.run(
-          'UPDATE valuesets SET content_hash = ? WHERE id = ?',
-          [hash, id],
-          err => err ? reject(err) : resolve()
-      );
-    });
+    await db.run('UPDATE valuesets SET content_hash = ? WHERE id = ?', [hash, id]);
   }
 
   /**
@@ -836,8 +779,8 @@ class ValueSetDatabase {
 
     const db = await this._getWriteConnection();
 
-    return new Promise((resolve, reject) => {
-      db.run(`
+    try {
+      await db.run(`
         update valuesets
         set last_seen = strftime('%s', 'now')
         where url = ?
@@ -845,65 +788,43 @@ class ValueSetDatabase {
       `, [
         valueSet.url,
         valueSet.version
-      ], (err) => {
-        if (err) {
-          reject(new Error(`Failed to update value Set: ${err.message}`));
-          return;
-        }
-        resolve();
-      });
-    });
+      ]);
+    } catch (err) {
+      throw new Error(`Failed to update value Set: ${err.message}`);
+    }
   }
 
   /**
    * Insert related records for a ValueSet
-   * @param {sqlite3.Database} db - Database connection
+   * @param {Object} t - Transaction query handle
    * @param {Object} valueSet - ValueSet resource
-   * @param {Function} resolve - Promise resolve function
-   * @param {Function} reject - Promise reject function
+   * @returns {Promise<void>}
    * @private
    */
-  _insertRelatedRecords(db, valueSet, resolve, reject) {
-    let pendingOperations = 0;
-    let hasError = false;
-
-    const operationComplete = () => {
-      pendingOperations--;
-      if (pendingOperations === 0 && !hasError) {
-        resolve();
-      }
-    };
-
-    const operationError = (err) => {
-      if (!hasError) {
-        hasError = true;
-        reject(err);
-      }
-    };
-
+  async _insertRelatedRecords(t, valueSet) {
     // Insert identifiers
     if (valueSet.identifier) {
       const identifiers = Array.isArray(valueSet.identifier) ? valueSet.identifier : [valueSet.identifier];
       for (const id of identifiers) {
-        pendingOperations++;
         const typeSystem = id.type?.coding?.[0]?.system || null;
         const typeCode = id.type?.coding?.[0]?.code || null;
 
-        db.run(`
-          INSERT INTO valueset_identifiers (
-            valueset_id, system, value, use_code, type_system, type_code
-          ) VALUES (?, ?, ?, ?, ?, ?)
-        `, [
-          valueSet.id,
-          id.system || null,
-          id.value || null,
-          id.use || null,
-          typeSystem,
-          typeCode
-        ], (err) => {
-          if (err) operationError(new Error(`Failed to insert identifier: ${err.message}`));
-          else operationComplete();
-        });
+        try {
+          await t.run(`
+            INSERT INTO valueset_identifiers (
+              valueset_id, system, value, use_code, type_system, type_code
+            ) VALUES (?, ?, ?, ?, ?, ?)
+          `, [
+            valueSet.id,
+            id.system || null,
+            id.value || null,
+            id.use || null,
+            typeSystem,
+            typeCode
+          ]);
+        } catch (err) {
+          throw new Error(`Failed to insert identifier: ${err.message}`);
+        }
       }
     }
 
@@ -912,20 +833,20 @@ class ValueSetDatabase {
       for (const jurisdiction of valueSet.jurisdiction) {
         if (jurisdiction.coding) {
           for (const coding of jurisdiction.coding) {
-            pendingOperations++;
-            db.run(`
-              INSERT INTO valueset_jurisdictions (
-                valueset_id, system, code, display
-              ) VALUES (?, ?, ?, ?)
-            `, [
-              valueSet.id,
-              coding.system || null,
-              coding.code || null,
-              coding.display || null
-            ], (err) => {
-              if (err) operationError(new Error(`Failed to insert jurisdiction: ${err.message}`));
-              else operationComplete();
-            });
+            try {
+              await t.run(`
+                INSERT INTO valueset_jurisdictions (
+                  valueset_id, system, code, display
+                ) VALUES (?, ?, ?, ?)
+              `, [
+                valueSet.id,
+                coding.system || null,
+                coding.code || null,
+                coding.display || null
+              ]);
+            } catch (err) {
+              throw new Error(`Failed to insert jurisdiction: ${err.message}`);
+            }
           }
         }
       }
@@ -935,24 +856,15 @@ class ValueSetDatabase {
     if (valueSet.compose?.include) {
       for (const include of valueSet.compose.include) {
         if (include.system) {
-          pendingOperations++;
-
-          db.run(`
-            INSERT INTO valueset_systems (valueset_id, system, version) VALUES (?, ?, ?)
-          `, [valueSet.id, include.system, include.version], function(err) {
-            if (err) {
-              operationError(new Error(`Failed to insert system: ${err.message}`));
-            } else {
-              operationComplete();
-            }
-          });
+          try {
+            await t.run(`
+              INSERT INTO valueset_systems (valueset_id, system, version) VALUES (?, ?, ?)
+            `, [valueSet.id, include.system, include.version]);
+          } catch (err) {
+            throw new Error(`Failed to insert system: ${err.message}`);
+          }
         }
       }
-    }
-
-    // If no pending operations, resolve immediately
-    if (pendingOperations === 0) {
-      resolve();
     }
   }
 
@@ -963,33 +875,31 @@ class ValueSetDatabase {
   async loadAllValueSets(source) {
     const db = await this._getReadConnection();
 
-    return new Promise((resolve, reject) => {
-      db.all('SELECT id, url, version, content, content_hash FROM valuesets', [], guarded(reject, (err, rows) => {
-        if (err) {
-          reject(new Error(`Failed to load value sets: ${err.message}`));
-          return;
+    let rows;
+    try {
+      rows = await db.all('SELECT id, url, version, content, content_hash FROM valuesets');
+    } catch (err) {
+      throw new Error(`Failed to load value sets: ${err.message}`);
+    }
+
+    try {
+      this.vsCount = rows.length;
+      const valueSetMap = new Map();
+
+      for (const row of rows) {
+        const valueSet = this._rowToValueSet(row, source);
+        if (!valueSet) {
+          this.vsCount--;
+          continue;
         }
+        // Store by URL and id alone
+        this.addToMap(valueSetMap, row.id, row.url, row.version, valueSet);
+      }
 
-        try {
-          this.vsCount = rows.length;
-          const valueSetMap = new Map();
-
-          for (const row of rows) {
-            const valueSet = this._rowToValueSet(row, source);
-            if (!valueSet) {
-              this.vsCount--;
-              continue;
-            }
-            // Store by URL and id alone
-            this.addToMap(valueSetMap, row.id, row.url, row.version, valueSet);
-          }
-
-          resolve(valueSetMap);
-        } catch (error) {
-          reject(new Error(`Failed to parse value set content: ${error.message}`));
-        }
-      }));
-    });
+      return valueSetMap;
+    } catch (error) {
+      throw new Error(`Failed to parse value set content: ${error.message}`);
+    }
   }
 
   /**
@@ -1027,10 +937,12 @@ class ValueSetDatabase {
    */
   async loadValueSet(id, source) {
     const db = await this._getReadConnection();
-    const row = await new Promise((resolve, reject) => {
-      db.get('SELECT id, url, version, content, content_hash FROM valuesets WHERE id = ?', [id],
-        (err, row) => err ? reject(new Error(`Failed to load value set ${id}: ${err.message}`)) : resolve(row));
-    });
+    let row;
+    try {
+      row = await db.get('SELECT id, url, version, content, content_hash FROM valuesets WHERE id = ?', [id]);
+    } catch (err) {
+      throw new Error(`Failed to load value set ${id}: ${err.message}`);
+    }
     const vs = row ? this._rowToValueSet(row, source) : null;
     if (vs) {
       // the size of what it was read from, for a provider that keeps some (see VSAC RecentValueSets)
@@ -1048,10 +960,14 @@ class ValueSetDatabase {
    */
   async listVersions(url) {
     const db = await this._getReadConnection();
-    return new Promise((resolve, reject) => {
-      db.all(url == null ? 'SELECT id, url, version FROM valuesets ORDER BY rowid' : 'SELECT id, url, version FROM valuesets WHERE url = ? ORDER BY rowid', url == null ? [] : [url],
-        (err, rows) => err ? reject(new Error(`Failed to list versions of ${url}: ${err.message}`)) : resolve(rows));
-    });
+    try {
+      return await db.all(
+        url == null ? 'SELECT id, url, version FROM valuesets ORDER BY rowid' : 'SELECT id, url, version FROM valuesets WHERE url = ? ORDER BY rowid',
+        url == null ? [] : [url]
+      );
+    } catch (err) {
+      throw new Error(`Failed to list versions of ${url}: ${err.message}`);
+    }
   }
 
   /**
@@ -1061,10 +977,11 @@ class ValueSetDatabase {
    */
   async listVersionsForScan() {
     const db = await this._getScanConnection();
-    return new Promise((resolve, reject) => {
-      db.all('SELECT id, url, version FROM valuesets ORDER BY rowid', [],
-        guarded(reject, (err, rows) => err ? reject(new Error(`Failed to list the value sets: ${err.message}`)) : resolve(rows)));
-    });
+    try {
+      return await db.all('SELECT id, url, version FROM valuesets ORDER BY rowid');
+    } catch (err) {
+      throw new Error(`Failed to list the value sets: ${err.message}`);
+    }
   }
 
   /**
@@ -1114,10 +1031,11 @@ class ValueSetDatabase {
    */
   async getVersion(url, version) {
     const db = await this._getReadConnection();
-    return new Promise((resolve, reject) => {
-      db.get('SELECT id, content_hash FROM valuesets WHERE url = ? AND version = ?', [url, version],
-        (err, row) => err ? reject(new Error(`Failed to read ${url}|${version}: ${err.message}`)) : resolve(row));
-    });
+    try {
+      return await db.get('SELECT id, content_hash FROM valuesets WHERE url = ? AND version = ?', [url, version]);
+    } catch (err) {
+      throw new Error(`Failed to read ${url}|${version}: ${err.message}`);
+    }
   }
 
   /**
@@ -1126,15 +1044,12 @@ class ValueSetDatabase {
    */
   async listVersionKeys() {
     const db = await this._getReadConnection();
-    return new Promise((resolve, reject) => {
-      db.all('SELECT url, version FROM valuesets WHERE version IS NOT NULL', [], guarded(reject, (err, rows) => {
-        if (err) {
-          reject(new Error(`Failed to list value set versions: ${err.message}`));
-        } else {
-          resolve(new Set(rows.map(row => `${row.url}|${row.version}`)));
-        }
-      }));
-    });
+    try {
+      const rows = await db.all('SELECT url, version FROM valuesets WHERE version IS NOT NULL');
+      return new Set(rows.map(row => `${row.url}|${row.version}`));
+    } catch (err) {
+      throw new Error(`Failed to list value set versions: ${err.message}`);
+    }
   }
 
   /**
@@ -1143,10 +1058,12 @@ class ValueSetDatabase {
    */
   async countValueSets() {
     const db = await this._getReadConnection();
-    const row = await new Promise((resolve, reject) => {
-      db.get('SELECT COUNT(*) AS total, COUNT(DISTINCT url) AS urls FROM valuesets', [],
-        (err, row) => err ? reject(new Error(`Failed to count value sets: ${err.message}`)) : resolve(row));
-    });
+    let row;
+    try {
+      row = await db.get('SELECT COUNT(*) AS total, COUNT(DISTINCT url) AS urls FROM valuesets');
+    } catch (err) {
+      throw new Error(`Failed to count value sets: ${err.message}`);
+    }
     this.vsCount = row.total;
     return row;
   }
@@ -1193,65 +1110,62 @@ class ValueSetDatabase {
   async search(spaceId, map, searchParams, elements = null) {
     // Check if we can optimize by selecting only indexed columns
     const canOptimize = elements && elements.length > 0 &&
-        elements.every(e => INDEXED_COLUMNS.includes(e));
+      elements.every(e => INDEXED_COLUMNS.includes(e));
 
     // Always include 'id' in the columns to select when optimizing (and the version, when the
     // results are matched on it - see versionSearchMatches)
     const versionAsked = searchParams.filter(p => p.name.toLowerCase() === 'version').map(p => p.value);
     let columnsToSelect = canOptimize
-        ? (elements.includes('id') ? elements : ['id', ...elements])
-        : null;
+      ? (elements.includes('id') ? elements : ['id', ...elements])
+      : null;
     if (columnsToSelect && versionAsked.length > 0 && !columnsToSelect.includes('version')) {
       columnsToSelect = [...columnsToSelect, 'version'];
     }
 
     const db = await this._getReadConnection();
+    const { query, params } = this._buildSearchQuery(searchParams, columnsToSelect);
 
-    return new Promise((resolve, reject) => {
-      const { query, params } = this._buildSearchQuery(searchParams, columnsToSelect);
+    let rows;
+    try {
+      rows = await db.all(query, params);
+    } catch (err) {
+      throw new Error(`Search query failed: ${err.message}`);
+    }
 
-      db.all(query, params, guarded(reject, (err, rows) => {
-        if (err) {
-          reject(new Error(`Search query failed: ${err.message}`));
-          return;
-        }
-
-        try {
-          let results;
-          if (canOptimize) {
-            // Construct objects directly from columns - much faster!
-            results = rows.map(row => {
-              const obj = { resourceType: 'ValueSet' };
-              for (const elem of columnsToSelect) {
-                if (row[elem] !== null && row[elem] !== undefined) {
-                  if (elem === 'id' && spaceId) {
-                    obj[elem] = `${spaceId}-${row[elem]}`;
-                  } else {
-                    obj[elem] = row[elem];
-                  }
-                }
+    try {
+      let results;
+      if (canOptimize) {
+        // Construct objects directly from columns - much faster!
+        results = rows.map(row => {
+          const obj = { resourceType: 'ValueSet' };
+          for (const elem of columnsToSelect) {
+            if (row[elem] !== null && row[elem] !== undefined) {
+              if (elem === 'id' && spaceId) {
+                obj[elem] = `${spaceId}-${row[elem]}`;
+              } else {
+                obj[elem] = row[elem];
               }
-              return obj;
-            });
-          } else {
-            // Fall back to parsing JSON
-            // a value set the map doesn't have was rejected when the map was loaded
-            // (see loadAllValueSets), so it isn't a result
-            results = rows.map(row => map.get(row.id)).filter(vs => vs);
+            }
           }
-          for (const criteria of versionAsked) {
-            results = results.filter(r => {
-              const json = r.jsonObj || r;
-              return VersionUtilities.versionSearchMatches(criteria, json.version, VersionUtilities.versionAlgorithmOf(json));
-            });
-          }
+          return obj;
+        });
+      } else {
+        // Fall back to parsing JSON
+        // a value set the map doesn't have was rejected when the map was loaded
+        // (see loadAllValueSets), so it isn't a result
+        results = rows.map(row => map.get(row.id)).filter(vs => vs);
+      }
+      for (const criteria of versionAsked) {
+        results = results.filter(r => {
+          const json = r.jsonObj || r;
+          return VersionUtilities.versionSearchMatches(criteria, json.version, VersionUtilities.versionAlgorithmOf(json));
+        });
+      }
 
-          resolve(results);
-        } catch (error) {
-          reject(new Error(`Failed to parse search results: ${error.message}`));
-        }
-      }));
-    });
+      return results;
+    } catch (error) {
+      throw new Error(`Failed to parse search results: ${error.message}`);
+    }
   }
 
   /**
@@ -1264,9 +1178,12 @@ class ValueSetDatabase {
   async searchRows(searchParams) {
     const db = await this._getReadConnection();
     const { query, params } = this._buildSearchQuery(searchParams, ['id', 'url', 'version', 'date', 'name']);
-    const rows = await new Promise((resolve, reject) => {
-      db.all(query, params, (err, rows) => err ? reject(new Error(`Search query failed: ${err.message}`)) : resolve(rows));
-    });
+    let rows;
+    try {
+      rows = await db.all(query, params);
+    } catch (err) {
+      throw new Error(`Search query failed: ${err.message}`);
+    }
     // the query only narrows a version search to the versions that could match: they are matched
     // here, as search() matches them (on the version alone: the rows have no versionAlgorithm)
     const versionAsked = searchParams.filter(p => p.name.toLowerCase() === 'version').map(p => p.value);
@@ -1275,22 +1192,21 @@ class ValueSetDatabase {
 
   /**
    * Read the rows for a list of ids
-   * @param {sqlite3.Database} db
+   * @param {SqliteWorkerPool} db
    * @param {string[]} ids
    * @returns {Promise<Map<string, Object>>} id -> row (id, url, version, content, content_hash)
    * @private
    */
-  _readRows(db, ids) {
-    return new Promise((resolve, reject) => {
-      db.all('SELECT id, url, version, content, content_hash FROM valuesets WHERE id IN (SELECT value FROM json_each(?))',
-        [JSON.stringify(ids)], guarded(reject, (err, rows) => {
-          if (err) {
-            reject(new Error(`Failed to read value sets: ${err.message}`));
-          } else {
-            resolve(new Map(rows.map(row => [row.id, row])));
-          }
-        }));
-    });
+  async _readRows(db, ids) {
+    try {
+      const rows = await db.all(
+        'SELECT id, url, version, content, content_hash FROM valuesets WHERE id IN (SELECT value FROM json_each(?))',
+        [JSON.stringify(ids)]
+      );
+      return new Map(rows.map(row => [row.id, row]));
+    } catch (err) {
+      throw new Error(`Failed to read value sets: ${err.message}`);
+    }
   }
 
   /**
@@ -1301,66 +1217,45 @@ class ValueSetDatabase {
   async deleteOldValueSets(cutoffTimestamp) {
     const db = await this._getWriteConnection();
 
-    return new Promise((resolve, reject) => {
-      // Get URLs to delete first
-      db.all('SELECT url FROM valuesets WHERE last_seen < ?', [cutoffTimestamp], guarded(reject, (err, rows) => {
-        if (err) {
-          reject(new Error(`Failed to find old records: ${err.message}`));
-          return;
-        }
+    return await db.transaction(async (t) => {
+      let rows;
+      try {
+        rows = await t.all('SELECT id, url FROM valuesets WHERE last_seen < ?', [cutoffTimestamp]);
+      } catch (err) {
+        throw new Error(`Failed to find old records: ${err.message}`);
+      }
 
-        if (rows.length === 0) {
-          resolve(0);
-          return;
-        }
+      if (rows.length === 0) {
+        return 0;
+      }
 
-        const idsToDelete = rows.map(row => row.id);
-        let deletedCount = 0;
-        let pendingDeletes = 0;
-        let hasError = false;
+      const idsToDelete = rows.map(row => row.id);
+      const placeholders = idsToDelete.map(() => '?').join(',');
 
-        const deleteComplete = () => {
-          pendingDeletes--;
-          if (pendingDeletes === 0 && !hasError) {
-            // Finally delete main records
-            db.run('DELETE FROM valuesets WHERE last_seen < ?', [cutoffTimestamp], function(err) {
-              if (err) {
-                reject(new Error(`Failed to delete old records: ${err.message}`));
-              } else {
-                deletedCount = this.changes;
-                resolve(deletedCount);
-              }
-            });
-          }
-        };
+      try {
+        await t.run(`DELETE FROM valueset_identifiers WHERE valueset_id IN (${placeholders})`, idsToDelete);
+      } catch (err) {
+        throw new Error(`Failed to delete identifier records: ${err.message}`);
+      }
 
-        const deleteError = (err) => {
-          if (!hasError) {
-            hasError = true;
-            reject(err);
-          }
-        };
+      try {
+        await t.run(`DELETE FROM valueset_jurisdictions WHERE valueset_id IN (${placeholders})`, idsToDelete);
+      } catch (err) {
+        throw new Error(`Failed to delete jurisdiction records: ${err.message}`);
+      }
 
-        // Delete related records first
-        const placeholders = idsToDelete.map(() => '?').join(',');
+      try {
+        await t.run(`DELETE FROM valueset_systems WHERE valueset_id IN (${placeholders})`, idsToDelete);
+      } catch (err) {
+        throw new Error(`Failed to delete system records: ${err.message}`);
+      }
 
-        pendingDeletes = 3; // identifiers, jurisdictions, systems
-
-        db.run(`DELETE FROM valueset_identifiers WHERE valueset_id IN (${placeholders})`, idsToDelete, guarded(reject, (err) => {
-          if (err) deleteError(new Error(`Failed to delete identifier records: ${err.message}`));
-          else deleteComplete();
-        }));
-
-        db.run(`DELETE FROM valueset_jurisdictions WHERE valueset_id IN (${placeholders})`, idsToDelete, guarded(reject, (err) => {
-          if (err) deleteError(new Error(`Failed to delete jurisdiction records: ${err.message}`));
-          else deleteComplete();
-        }));
-
-        db.run(`DELETE FROM valueset_systems WHERE valueset_id IN (${placeholders})`, idsToDelete, guarded(reject, (err) => {
-          if (err) deleteError(new Error(`Failed to delete system records: ${err.message}`));
-          else deleteComplete();
-        }));
-      }));
+      try {
+        const res = await t.run('DELETE FROM valuesets WHERE last_seen < ?', [cutoffTimestamp]);
+        return res.changes;
+      } catch (err) {
+        throw new Error(`Failed to delete old records: ${err.message}`);
+      }
     });
   }
 
@@ -1371,64 +1266,20 @@ class ValueSetDatabase {
   async getStatistics() {
     const db = await this._getReadConnection();
 
-    return new Promise((resolve, reject) => {
-      const queries = [
-        'SELECT COUNT(*) as total FROM valuesets',
-        'SELECT status, COUNT(*) as count FROM valuesets GROUP BY status',
-        'SELECT COUNT(DISTINCT system) as systems FROM valueset_systems'
-      ];
+    const totalRow = await db.get('SELECT COUNT(*) as total FROM valuesets');
+    const statusRows = await db.all('SELECT status, COUNT(*) as count FROM valuesets GROUP BY status');
+    const sysRow = await db.get('SELECT COUNT(DISTINCT system) as systems FROM valueset_systems');
 
-      const results = {};
-      let completed = 0;
-      let hasError = false;
+    const byStatus = {};
+    for (const row of statusRows) {
+      byStatus[row.status || 'null'] = row.count;
+    }
 
-      const checkComplete = () => {
-        completed++;
-        if (completed === queries.length && !hasError) {
-          resolve(results);
-        }
-      };
-
-      const handleError = (err) => {
-        if (!hasError) {
-          hasError = true;
-          reject(err);
-        }
-      };
-
-      // Total count
-      db.get(queries[0], [], guarded(reject, (err, row) => {
-        if (err) {
-          handleError(err);
-          return;
-        }
-        results.totalValueSets = row.total;
-        checkComplete();
-      }));
-
-      // Status breakdown
-      db.all(queries[1], [], guarded(reject, (err, rows) => {
-        if (err) {
-          handleError(err);
-          return;
-        }
-        results.byStatus = {};
-        for (const row of rows) {
-          results.byStatus[row.status || 'null'] = row.count;
-        }
-        checkComplete();
-      }));
-
-      // System count
-      db.get(queries[2], [], guarded(reject, (err, row) => {
-        if (err) {
-          handleError(err);
-          return;
-        }
-        results.totalSystems = row.systems;
-        checkComplete();
-      }));
-    });
+    return {
+      totalValueSets: totalRow.total,
+      byStatus,
+      totalSystems: sysRow.systems
+    };
   }
 
   /**
@@ -1521,7 +1372,7 @@ class ValueSetDatabase {
             conditions.push('vs.system = ?');
             params.push(value.substring(0, value.indexOf('|')));
             conditions.push('vs.version = ?');
-            params.push(value.substring(value.indexOf('|')+1));
+            params.push(value.substring(value.indexOf('|') + 1));
           } else {
             conditions.push('vs.system = ?');
             params.push(value);
@@ -1561,25 +1412,18 @@ class ValueSetDatabase {
     return { query, params };
   }
 
-
   /**
    * Get a list of all ValueSet URLs in the database
    * @returns {Promise<string[]>} Array of ValueSet URLs
    */
   async listAllValueSets() {
     const db = await this._getReadConnection();
-
-    return new Promise((resolve, reject) => {
-      db.all('SELECT url FROM valuesets ORDER BY url', [], guarded(reject, (err, rows) => {
-        if (err) {
-          reject(new Error(`Failed to list value sets: ${err.message}`));
-          return;
-        }
-
-        const urls = rows.map(row => row.url);
-        resolve(urls);
-      }));
-    });
+    try {
+      const rows = await db.all('SELECT url FROM valuesets ORDER BY url');
+      return rows.map(row => row.url);
+    } catch (err) {
+      throw new Error(`Failed to list value sets: ${err.message}`);
+    }
   }
 }
 

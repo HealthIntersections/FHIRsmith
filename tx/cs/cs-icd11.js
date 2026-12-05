@@ -13,7 +13,6 @@
  * implemented.
  */
 
-const sqlite3 = require('sqlite3').verbose();
 const { CodeSystem } = require('../library/codesystem');
 const { CodeSystemFactoryProvider, FilterExecutionContext } = require('./cs-api');
 const { BaseCSServices } = require('./cs-base');
@@ -22,7 +21,7 @@ const { ICD11Expression, parseExpression, plainCodeIssues, axisLabel } = require
 const { Issue } = require('../library/operation-outcome');
 const { DesignationUse } = require('../library/designations');
 const assert = require('assert');
-const { guarded } = require('../library/sqlite-utilities');
+const { SqliteDatabase, SqliteWorkerPool } = require('../../library/sql/node-sqlite');
 const { TextQuery, languageOf, bestRanks } = require('../library/text-match');
 const { TEXT_INDEX_TABLE, isCurrentTextIndex } = require('../importers/icd11-text-index');
 
@@ -130,28 +129,27 @@ class ICD11Prefetched {
 }
 
 class ICD11Services extends BaseCSServices {
-  constructor(opContext, supplements, db, shared) {
+  constructor(opContext, supplements, db, shared, ownsDb = true) {
     super(opContext, supplements);
     this.db = db;
+    this.ownsDb = ownsDb;
     this.shared = shared;             // { systemCode, url, version, title, isTree, systemId, count }
   }
 
   close() {
-    this.closeDb();
+    if (this.ownsDb !== false) {
+      this.closeDb();
+    }
   }
 
-  // -- small promise wrappers, so no query below carries callback boilerplate -----------
+  // -- small async helpers working identically on SqliteWorkerPool and SqliteDatabase --
 
-  #get(sql, params = []) {
-    return new Promise((resolve, reject) => {
-      this.db.get(sql, params, (err, row) => err ? reject(err) : resolve(row));
-    });
+  async #get(sql, params = []) {
+    return await this.db.get(sql, params);
   }
 
-  #all(sql, params = []) {
-    return new Promise((resolve, reject) => {
-      this.db.all(sql, params, guarded(reject, (err, rows) => err ? reject(err) : resolve(rows || [])));
-    });
+  async #all(sql, params = []) {
+    return (await this.db.all(sql, params)) || [];
   }
 
   /** MMS and ICF codes are bare entity ids; the Foundation's are still entity uris. */
@@ -1086,10 +1084,12 @@ class ICD11ServicesFactory extends CodeSystemFactoryProvider {
    * @param dbPath       the ICD-11 database
    * @param systemCode   which of the three code systems in it this factory serves
    */
-  constructor(i18n, dbPath, systemCode) {
+  constructor(i18n, dbPath, systemCode, options = {}) {
     super(i18n);
     this.dbPath = dbPath;
     this.systemCode = systemCode;
+    this.readOnly = options.readOnly !== undefined ? !!options.readOnly : true;
+    this._poolPromise = null;
     this.uses = 0;
     this._loaded = false;
     this._shared = null;
@@ -1127,24 +1127,20 @@ class ICD11ServicesFactory extends CodeSystemFactoryProvider {
 
   async load() {
     if (this._loaded) return;
-    const db = new sqlite3.Database(this.dbPath, sqlite3.OPEN_READONLY);
+    const db = new SqliteDatabase(this.dbPath, { readOnly: this.readOnly });
     try {
-      const get = (sql, p) => new Promise((res, rej) =>
-        db.get(sql, p, guarded(rej, (e, r) => e ? rej(e) : res(r))));
-      const sys = await get('SELECT * FROM system WHERE code = ?', [this.systemCode]);
+      const sys = db.get('SELECT * FROM system WHERE code = ?', [this.systemCode]);
       if (!sys) {
         throw new Error(`ICD-11 database ${this.dbPath} has no '${this.systemCode}' code system`);
       }
-      const count = await get('SELECT COUNT(*) n FROM concept WHERE system = ?', [sys.id]);
-      const langs = await get("SELECT value FROM meta WHERE key = 'languages'", []);
+      const count = db.get('SELECT COUNT(*) n FROM concept WHERE system = ?', [sys.id]);
+      const langs = db.get("SELECT value FROM meta WHERE key = 'languages'");
       // per-language titles; a database built before system_title existed has none
-      const all = (sql, p) => new Promise((res, rej) =>
-        db.all(sql, p, guarded(rej, (e, r) => e ? rej(e) : res(r || []))));
       const titles = {};
-      const hasTitles = await get(
-        "SELECT 1 x FROM sqlite_master WHERE type = 'table' AND name = 'system_title'", []);
+      const hasTitles = db.get(
+        "SELECT 1 x FROM sqlite_master WHERE type = 'table' AND name = 'system_title'");
       if (hasTitles) {
-        for (const r of await all('SELECT lang, title FROM system_title WHERE system = ?', [sys.id])) {
+        for (const r of db.all('SELECT lang, title FROM system_title WHERE system = ?', [sys.id])) {
           titles[r.lang] = r.title;
         }
       }
@@ -1159,7 +1155,7 @@ class ICD11ServicesFactory extends CodeSystemFactoryProvider {
         count: count.n,
         languages: (langs?.value || 'en').split(','),
         // the text index (icd11-text-index.js); a database made before it is searched by a LIKE scan
-        textIndex: isCurrentTextIndex((await get("SELECT sql FROM sqlite_master WHERE name = ?", [TEXT_INDEX_TABLE]))?.sql),
+        textIndex: isCurrentTextIndex(db.get('SELECT sql FROM sqlite_master WHERE name = ?', [TEXT_INDEX_TABLE])?.sql),
       };
       if (!this._shared.textIndex && !textIndexHintGiven.has(this.dbPath)) {
         textIndexHintGiven.add(this.dbPath);
@@ -1174,11 +1170,33 @@ class ICD11ServicesFactory extends CodeSystemFactoryProvider {
     this._loaded = true;
   }
 
+  #pool() {
+    if (!this._poolPromise) {
+      this._poolPromise = SqliteWorkerPool.open(this.dbPath, {
+        size: 2,
+        readOnly: this.readOnly
+      }).catch((err) => {
+        this._poolPromise = null;
+        throw err;
+      });
+    }
+    return this._poolPromise;
+  }
+
   async build(opContext, supplements) {
     if (!this._loaded) await this.load();
     this.recordUse();
-    const db = new sqlite3.Database(this.dbPath, sqlite3.OPEN_READONLY);
-    return new ICD11Services(opContext, supplements, db, this._shared);
+    const db = await this.#pool();
+    return new ICD11Services(opContext, supplements, db, this._shared, false);
+  }
+
+  async close() {
+    const promise = this._poolPromise;
+    this._poolPromise = null;
+    const pool = promise ? await promise.catch(() => null) : null;
+    if (pool && !pool.closed) {
+      await pool.close();
+    }
   }
 
   /**
@@ -1193,63 +1211,60 @@ class ICD11ServicesFactory extends CodeSystemFactoryProvider {
     if (!this._loaded) await this.load();
     if (version && version !== this._shared.version) return null;
 
-    const db = new sqlite3.Database(this.dbPath, sqlite3.OPEN_READONLY);
-    try {
-      const get = (sql, p) => new Promise((res, rej) => db.get(sql, p, guarded(rej, (e, r) => e ? rej(e) : res(r))));
-      const all = (sql, p) => new Promise((res, rej) => db.all(sql, p, guarded(rej, (e, r) => e ? rej(e) : res(r || []))));
-      const scale = await get(
-        `SELECT ps.id, ps.axis, ps.axis_name, ps.required, ps.allow_multiple,
-                c.entity_id, c.code AS stem_code, c.uri AS stem_uri
-           FROM pc_scale ps JOIN concept c ON c.id = ps.concept
-          WHERE ps.value_set_uri = ? AND c.system = ?`, [url, this._shared.systemId]);
-      if (!scale) return null;
-      // the filter values are codes, so ids: the scale root's uri is system + '/' + its id
-      const roots = await all(
-        `SELECT target_uri FROM pc_scale_entity WHERE scale = ? ORDER BY seq`, [scale.id]);
-      const prefix = `${this._shared.url}/`;
-      const rootCode = (u) => (u.startsWith(prefix) ? u.slice(prefix.length) : u);
+    const db = await this.#pool();
+    const scale = await db.get(
+      `SELECT ps.id, ps.axis, ps.axis_name, ps.required, ps.allow_multiple,
+              c.entity_id, c.code AS stem_code, c.uri AS stem_uri
+         FROM pc_scale ps JOIN concept c ON c.id = ps.concept
+        WHERE ps.value_set_uri = ? AND c.system = ?`, [url, this._shared.systemId]);
+    if (!scale) return null;
+    // the filter values are codes, so ids: the scale root's uri is system + '/' + its id
+    const roots = (await db.all(
+      `SELECT target_uri FROM pc_scale_entity WHERE scale = ? ORDER BY seq`, [scale.id])) || [];
+    const prefix = `${this._shared.url}/`;
+    const rootCode = (u) => (u.startsWith(prefix) ? u.slice(prefix.length) : u);
 
-      const slug = `${this._shared.systemCode}-${scale.entity_id}-${scale.axis_name}`.replace(/\//g, '-');
-      return {
-        resourceType: 'ValueSet',
-        id: `icd11-${slug}`.slice(0, 64),
-        url,
-        version: this._shared.version,
-        name: `ICD11_${slug.replace(/[^A-Za-z0-9_]/g, '_')}`,
-        title: `${scale.axis_name} for ${scale.stem_code || scale.entity_id}`,
-        status: 'active',
-        experimental: false,
-        date: this._shared.version,
-        publisher: 'World Health Organization',
-        description: `The values WHO permits on the ${scale.axis_name} postcoordination axis `
-          + `of ${scale.stem_code || scale.entity_id}.`,
-        compose: {
-          // one include per scale root: membership is the root and everything under it,
-          // which is exactly how WHO expresses it in its own published value sets
-          include: roots.map(r => ({
-            system: this._shared.url,
-            version: this._shared.version,
-            filter: [{ property: 'concept', op: 'is-a', value: rootCode(r.target_uri) }],
-          })),
-        },
-      };
-    } finally {
-      db.close();
-    }
+    const slug = `${this._shared.systemCode}-${scale.entity_id}-${scale.axis_name}`.replace(/\//g, '-');
+    return {
+      resourceType: 'ValueSet',
+      id: `icd11-${slug}`.slice(0, 64),
+      url,
+      version: this._shared.version,
+      name: `ICD11_${slug.replace(/[^A-Za-z0-9_]/g, '_')}`,
+      title: `${scale.axis_name} for ${scale.stem_code || scale.entity_id}`,
+      status: 'active',
+      experimental: false,
+      date: this._shared.version,
+      publisher: 'World Health Organization',
+      description: `The values WHO permits on the ${scale.axis_name} postcoordination axis `
+        + `of ${scale.stem_code || scale.entity_id}.`,
+      compose: {
+        // one include per scale root: membership is the root and everything under it,
+        // which is exactly how WHO expresses it in its own published value sets
+        include: roots.map(r => ({
+          system: this._shared.url,
+          version: this._shared.version,
+          filter: [{ property: 'concept', op: 'is-a', value: rootCode(r.target_uri) }],
+        })),
+      },
+    };
   }
 
   /** Which code systems a given database holds, so the library can register one each. */
-  static listSystems(dbPath) {
-    return new Promise((resolve, reject) => {
-      const db = new sqlite3.Database(dbPath, sqlite3.OPEN_READONLY, guarded(reject, (err) => {
-        if (err) { reject(new Error(`cannot open ICD-11 database ${dbPath}: ${err.message}`)); return; }
-        db.all('SELECT code, url, version, title FROM system ORDER BY code', guarded(reject, (e, rows) => {
-          db.close();
-          if (e) reject(new Error(`${dbPath} is not an ICD-11 database: ${e.message}`));
-          else resolve(rows || []);
-        }));
-      }));
-    });
+  static async listSystems(dbPath) {
+    let db;
+    try {
+      db = new SqliteDatabase(dbPath, { readOnly: true });
+    } catch (err) {
+      throw new Error(`cannot open ICD-11 database ${dbPath}: ${err.message}`);
+    }
+    try {
+      return db.all('SELECT code, url, version, title FROM system ORDER BY code') || [];
+    } catch (e) {
+      throw new Error(`${dbPath} is not an ICD-11 database: ${e.message}`);
+    } finally {
+      db.close();
+    }
   }
 }
 

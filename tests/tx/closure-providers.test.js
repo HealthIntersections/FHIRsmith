@@ -19,7 +19,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const sqlite3 = require('sqlite3');
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const ClosureWorker = require('../../tx/workers/closure');
 const { ClosureStore } = require('../../tx/closure/closure-store');
 const { OperationContext } = require('../../tx/operation-context');
@@ -55,13 +55,12 @@ function shuffle(random, list) {
 }
 
 function dbAll(file, sql, params = []) {
-  return new Promise((resolve, reject) => {
-    const db = new sqlite3.Database(file, sqlite3.OPEN_READONLY);
-    db.all(sql, params, (err, rows) => {
-      db.close();
-      return err ? reject(err) : resolve(rows);
-    });
-  });
+  const db = new SqliteDatabase(file, { readOnly: true });
+  try {
+    return db.all(sql, params);
+  } finally {
+    db.close();
+  }
 }
 
 function entriesOf(cm) {
@@ -217,6 +216,7 @@ describe.each(loincDbs)('$closure with LOINC ancestorsOf (%s)', (label, given) =
       expect(await sameBothWays(provider, adds)).toBeGreaterThan(20);
     } finally {
       provider.close();
+      await factory.close();
     }
   }, 300000);
 });
@@ -352,12 +352,19 @@ describe.each(flat)('$closure with %s ancestorsOf', (label, makeFactory, file, s
       await factory.load();
     }
     const provider = await factory.build(opContext, []);
-    const codes = (await dbAll(file, sql)).map(r => String(r.code));
-    const pairwise = await run(provider, batches(rng(51), codes, SIZES), false);
-    const hooked = await run(provider, batches(rng(51), codes, SIZES), true);
-    expect(hooked.responses).toEqual(pairwise.responses);
-    expect(hooked.resync).toEqual([]);
-    expect(pairwise.calls.subsumesTest).toBeGreaterThan(0);
-    expect(hooked.calls.subsumesTest).toBe(0);
+    try {
+      const codes = dbAll(file, sql).map(r => String(r.code));
+      const pairwise = await run(provider, batches(rng(51), codes, SIZES), false);
+      const hooked = await run(provider, batches(rng(51), codes, SIZES), true);
+      expect(hooked.responses).toEqual(pairwise.responses);
+      expect(hooked.resync).toEqual([]);
+      expect(pairwise.calls.subsumesTest).toBeGreaterThan(0);
+      expect(hooked.calls.subsumesTest).toBe(0);
+    } finally {
+      provider.close();
+      if (factory.close) {
+        await factory.close();
+      }
+    }
   });
 });

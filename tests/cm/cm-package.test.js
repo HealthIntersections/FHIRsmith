@@ -354,13 +354,15 @@ describe('PackageConceptMapProvider', () => {
   describe('incomplete cache', () => {
     // a cache whose population was cut short (process killed part way through) has no
     // complete marker, and must be rebuilt rather than trusted with what it holds
-    const sqlite3 = require('sqlite3');
-    const exec = (dbPath, sql) => new Promise((resolve, reject) => {
-      const db = new sqlite3.Database(dbPath, (err) => {
-        if (err) { reject(err); return; }
-        db.exec(sql, (err) => db.close(() => err ? reject(err) : resolve()));
-      });
-    });
+    const { SqliteDatabase } = require('../../library/sql/node-sqlite');
+    const exec = (dbPath, sql) => {
+      const db = new SqliteDatabase(dbPath);
+      try {
+        db.exec(sql);
+      } finally {
+        db.close();
+      }
+    };
 
     test('a finished cache is marked complete', async () => {
       expect(await provider.database.isComplete()).toBe(true);
