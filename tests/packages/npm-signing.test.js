@@ -324,17 +324,21 @@ describe('packages module: signing the versions an older database holds', () => 
       const key = (await mod.module.dbGet('SELECT PackageVersionKey AS k FROM PackageVersions WHERE Id = ? AND Version = ?', [PKG, '1.0.0'])).k;
       const kept = await mod.module.dbGet('SELECT * FROM PackageDist WHERE PackageVersionKey = ?', [key]);
       await mod.module.dbRun('DELETE FROM PackageDist WHERE PackageVersionKey = ?', [key]);
-      // the crawler replaces the tarball between the backfill reading it and writing the row
-      const realGet = mod.module.dbGet.bind(mod.module);
-      mod.module.dbGet = async (sql, params) => {
+      // the crawler replaces the tarball between the backfill reading it (through the readers) and writing the row
+      const reader = mod.module.reader;
+      const realGet = reader.get.bind(reader);
+      reader.get = async (sql, params) => {
         const row = await realGet(sql, params);
         if (/SELECT Content, Hash/.test(sql)) {
           await mod.module.dbRun('UPDATE PackageVersions SET Hash = ? WHERE PackageVersionKey = ?', ['replaced', key]);
         }
         return row;
       };
-      await mod.module.fillDist(key, null);
-      delete mod.module.dbGet;
+      try {
+        await mod.module.fillDist(key, null);
+      } finally {
+        delete reader.get;
+      }
       expect(await mod.module.dbGet('SELECT * FROM PackageDist WHERE PackageVersionKey = ?', [key])).toBeUndefined();
       await mod.module.dbRun('INSERT INTO PackageDist (PackageVersionKey, Integrity, KeyId, Signature) VALUES (?, ?, ?, ?)',
         [kept.PackageVersionKey, kept.Integrity, kept.KeyId, kept.Signature]);

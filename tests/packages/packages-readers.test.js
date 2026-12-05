@@ -1,5 +1,6 @@
-// The packages module reads through a pool of connections (openReaders), so requests don't queue
-// behind each other, or behind the crawler's writes, on the one connection
+// The packages module reads through a pool of connections on worker threads (openReaders), so
+// requests don't queue behind each other, or behind the crawler's writes; and it writes through one
+// connection on a worker thread of its own (the writer), so a write doesn't hold the event loop
 
 const fs = require('fs');
 const os = require('os');
@@ -129,10 +130,9 @@ describe('packages: download counts', () => {
       await Promise.all([1, 2, 3].map(() => module.serveDownload(true, 'example.fhir.counted', '1.0.0', res())));
       const read = () => module.dbGet(`SELECT v.DownloadCount AS v, p.DownloadCount AS p FROM PackageVersions v, Packages p
         WHERE v.Id = p.Id AND v.Id = 'example.fhir.counted' AND v.Version = '1.0.0'`);
-      // nothing written yet: they are written every 30 s, through a connection of their own
+      // nothing written yet: they are written every 30 s, by the writer (a worker thread)
       expect(await read()).toEqual({ v: 0, p: 0 });
-      expect(module.countsDb).not.toBeNull();
-      expect(module.countsDb).not.toBe(module.db);
+      expect(module.db.size).toBe(1);
       await module.flushDownloadCounts();
       expect(await read()).toEqual({ v: 3, p: 3 });
       expect(module.pendingDownloads.size).toBe(0);
@@ -151,6 +151,44 @@ describe('packages: download counts', () => {
       if (!stopped) {
         await module.shutdown();
       }
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('packages: the writer', () => {
+  test('a write while the crawler\'s transaction holds it waits for that, off the event loop', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'packages-writer-'));
+    const module = await start(tmp, { bucketPath: 'https://bucket.example.org/packages' });
+    try {
+      const link = 'http://example.org/feed/example.fhir.writer-1.0.0.tgz';
+      await module.crawler.store('test-feed', link, link, new Date('2025-01-01T00:00:00Z'),
+        tarball('example.fhir.writer', '1.0.0'), 'example.fhir.writer#1.0.0', {});
+      await module.serveDownload(true, 'example.fhir.writer', '1.0.0', { redirect: jest.fn(), status: jest.fn(), setHeader: jest.fn(), send: jest.fn(), json: jest.fn() });
+      let ticks = 0;
+      const timer = setInterval(() => ticks++, 10);
+      let flushed = false;
+      try {
+        // a crawl's transaction, with other work in the middle of it (writing the mirror file, say)
+        const crawl = module.crawler.transaction(async () => {
+          await module.crawler.run("INSERT INTO FeedPages (Url, VisitedAt) VALUES ('http://example.org/feed?page=2', 'now')");
+          await new Promise(resolve => setTimeout(resolve, 200));
+          expect(flushed).toBe(false); // the counts are waiting for the writer
+        });
+        await new Promise(resolve => setTimeout(resolve, 20));
+        const flush = module.flushDownloadCounts().then(() => { flushed = true; });
+        // and a page's read meanwhile isn't held up (the readers, and this thread's connection)
+        expect((await module.getPackageVersions('example.fhir.writer')).length).toBe(1);
+        await crawl;
+        await flush;
+      } finally {
+        clearInterval(timer);
+      }
+      expect(ticks).toBeGreaterThan(10); // the event loop ran all along
+      expect(await module.dbGet("SELECT DownloadCount AS v FROM PackageVersions WHERE Id = 'example.fhir.writer'")).toEqual({ v: 1 });
+      expect(await module.dbGet("SELECT COUNT(*) AS n FROM FeedPages WHERE Url = 'http://example.org/feed?page=2'")).toEqual({ n: 1 });
+    } finally {
+      await module.shutdown();
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });

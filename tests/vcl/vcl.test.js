@@ -22,14 +22,14 @@ describe('VCL Module', () => {
 
   // these all use characters the module once had a (never used) whitelist against: ; ^ < ~ * " { } ? !
   test.each([
-    ['union', 'A;B'],
+    ['union', '(http://example.org/fhir/CodeSystem/vcl)(A;B)'],
     ['value set', '^http://hl7.org/fhir/ValueSet/payeetype'],
     ['is-a', '(http://snomed.info/sct)concept<<17311000168105'],
     ['is-not-a', '(http://snomed.info/sct)concept~<<929360061000036106'],
     ['star', '(http://hl7.org/fhir/administrative-gender)*'],
     ['regex', '(http://loinc.org)COMPONENT/".*Dichloroethane.*"'],
     ['in a list', '(http://loinc.org)parent^{LP46821-2,LP259418-4}'],
-    ['exists', 'ingredient?true'],
+    ['exists', '(http://snomed.info/sct)ingredient?true'],
     ['descendent-leaf', '(http://snomed.info/sct)concept!!<17311000168105'],
     ['exclusion', '(http://hl7.org/fhir/administrative-gender)* - (http://hl7.org/fhir/administrative-gender)male']
   ])('accepts valid VCL: %s', async (name, vcl) => {
@@ -55,8 +55,14 @@ describe('VCL Module', () => {
     expect(res.body.compose.include[0].concept).toEqual([{ code: 'male' }, { code: 'female' }]);
   });
 
+  test('a default system, for what has no system of its own', async () => {
+    const res = await request(app).get('/VCL').query({ vcl: 'A;B', system: 'http://example.org/fhir/CodeSystem/vcl' });
+    expect(res.status).toBe(200);
+    expect(res.body.compose.include).toEqual([{ system: 'http://example.org/fhir/CodeSystem/vcl', concept: [{ code: 'A' }, { code: 'B' }] }]);
+  });
+
   test('the old http://fhir.org/VCL/ form', async () => {
-    const res = await get('http://fhir.org/VCL/A;B');
+    const res = await get('http://fhir.org/VCL/(http://example.org/fhir/CodeSystem/vcl)(A;B)');
     expect(res.status).toBe(200);
     expect(res.body.compose.include[0].concept).toEqual([{ code: 'A' }, { code: 'B' }]);
   });
@@ -65,6 +71,7 @@ describe('VCL Module', () => {
     ['mixed operators', 'A;B,C'],
     ['unbalanced', '(A;B'],
     ['unexpected character', 'A&B'],
+    ['no code system', 'A;B'],
     ['too deep', '('.repeat(200) + 'a' + ')'.repeat(200)],
     ['bad implicit URL', VCL_URI + '%E0%A4%A']
   ])('invalid VCL is a 400 with the parser\'s message: %s', async (name, vcl) => {

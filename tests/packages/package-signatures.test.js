@@ -131,11 +131,9 @@ describe('crawler: publishers\' signatures', () => {
   });
 
   const link = (id, version) => `https://example.org/fhir/${id}/${version}/package.tgz`;
-  const signatures = () => new Promise((resolve, reject) => module.db.all(
-    'SELECT v.Id, v.Version, s.Url, s.KeyId, s.Valid, s.Message, s.Bundle FROM PackageSignatures s JOIN PackageVersions v ON v.PackageVersionKey = s.PackageVersionKey ORDER BY v.Id',
-    (e, r) => e ? reject(e) : resolve(r)));
-  const stored = id => new Promise((resolve, reject) => module.db.get(
-    'SELECT COUNT(*) AS n FROM PackageVersions WHERE Id = ?', [id], (e, r) => e ? reject(e) : resolve(r.n)));
+  const signatures = () => module.db.all(
+    'SELECT v.Id, v.Version, s.Url, s.KeyId, s.Valid, s.Message, s.Bundle FROM PackageSignatures s JOIN PackageVersions v ON v.PackageVersionKey = s.PackageVersionKey ORDER BY v.Id');
+  const stored = async id => (await module.db.get('SELECT COUNT(*) AS n FROM PackageVersions WHERE Id = ?', [id])).n;
 
   // Runs one item of a feed through the crawler. sig: the signature file's content (or null: unsigned)
   async function crawl(id, version, { buf = tarball(id, version), sig = null, sigUrl = undefined, feed = { keys: [key.entry] } } = {}) {

@@ -13,12 +13,16 @@
  *    can take a while (whole-table reads): they run off the event loop, and a slow one only
  *    holds up the others when every worker is busy. The main thread only sends the query and
  *    takes the rows back (a structured clone: cheap next to the query, but not free for a
- *    very big result).
+ *    very big result). And for writes that mustn't hold the event loop (a COMMIT's fsync, a
+ *    wait for another writer's lock): pool.transaction() holds one worker's connection for a
+ *    transaction, across awaits; a pool of one is a writer.
  *
  * Both keep what sqlite3 did where node:sqlite differs, so a module moves without changing what
  * it stores or reads:
  *  - undefined is bound as NULL and a boolean as 1 or 0 (node:sqlite refuses both)
  *  - rows are ordinary objects (node:sqlite's have no prototype)
+ *  - a BLOB is a Buffer (node:sqlite gives a Uint8Array, which res.send() would send as JSON,
+ *    and which has no Buffer methods), wrapping the same bytes, not a copy
  *  - foreign key constraints are not enforced unless asked for (node:sqlite turns them on by
  *    default; publisher's tables reference a users table that the server's auth store replaced)
  *
@@ -59,8 +63,23 @@ function bindAll(params) {
   return (params || []).map(bindable);
 }
 
+/** A BLOB as sqlite3 gave it: a Buffer over the same bytes (ArrayBuffer.isView: across realms too) */
+function blob(value) {
+  return value !== null && typeof value === 'object' && ArrayBuffer.isView(value) && !Buffer.isBuffer(value)
+    ? Buffer.from(value.buffer, value.byteOffset, value.byteLength)
+    : value;
+}
+
+/** A row as sqlite3 gave it: an ordinary object, its BLOBs Buffers */
 function plain(row) {
-  return row === undefined ? undefined : { ...row };
+  if (row === undefined || row === null) {
+    return row === null ? undefined : row;
+  }
+  const out = {};
+  for (const key of Object.keys(row)) {
+    out[key] = blob(row[key]);
+  }
+  return out;
 }
 
 function runResult(result) {
@@ -225,7 +244,10 @@ class SqliteWorkerPool {
 
   constructor(path, { size, readOnly = true, pragmas = [], busyTimeout, options = {} } = {}) {
     this.config = { [WORKER_MARK]: true, path, options: { ...options, readOnly, busyTimeout }, pragmas };
-    this.queue = []; // queries waiting for a worker: {id, method, sql, params, resolve, reject}
+    // queries waiting for a worker: {id, method, sql, params, resolve, reject, slot?} - a query of a
+    // transaction has the slot it must run on; {reserve: true, resolve, reject} waits for a worker to
+    // hold for a transaction
+    this.queue = [];
     this.closed = false;
     this.nextId = 1;
     const count = Number.isInteger(size) && size > 0 ? size : DEFAULT_POOL_SIZE;
@@ -257,12 +279,65 @@ class SqliteWorkerPool {
   }
 
   /**
-   * One statement, on whichever connection is free: nothing that needs one connection (a
-   * transaction, a temporary table) goes through a pool
+   * One statement, on whichever connection is free: what needs one connection (a transaction,
+   * a temporary table) goes through transaction()
    * @returns {Promise<{lastID: number, changes: number}>}
    */
   run(sql, params) {
     return this._query('run', sql, params);
+  }
+
+  /** Statements with no parameters and no result (several may be given at once), on whichever connection is free */
+  exec(sql) {
+    return this._query('exec', sql, null);
+  }
+
+  /**
+   * Run fn in a transaction (BEGIN IMMEDIATE) on one connection, which is held for it until it
+   * ends, across fn's awaits: the pool's other queries go to its other workers, or wait. fn gets
+   * t, with get, all, run and exec on that connection; t's queries are the transaction's, and
+   * one asked for after the transaction has ended is an error. Committed if fn resolves, rolled
+   * back if it rejects (and its error thrown on), or if the COMMIT fails. Transactions don't nest:
+   * fn mustn't wait for a query on the pool itself when the pool has one worker (it would wait for
+   * the transaction to end).
+   * @param {function({get, all, run, exec}): Promise<*>} fn
+   * @returns {Promise<*>} what fn resolves to
+   */
+  async transaction(fn) {
+    const slot = await this._reserve();
+    const hold = slot.reserved;
+    const q = (method) => (sql, params) => hold.over
+      ? Promise.reject(new Error('The transaction has ended'))
+      : this._query(method, sql, method === 'exec' ? null : params, slot);
+    const t = { get: q('get'), all: q('all'), run: q('run'), exec: q('exec') };
+    const end = async (sql) => {
+      if (!hold.lost) {
+        await this._query('exec', sql, null, slot);
+      }
+    };
+    try {
+      await this._query('exec', 'BEGIN IMMEDIATE', null, slot);
+      let result;
+      try {
+        result = await fn(t);
+      } catch (err) {
+        await end('ROLLBACK').catch(() => {});
+        throw err;
+      }
+      if (hold.lost) {
+        throw new Error('The SQLite worker stopped during the transaction: it was not committed');
+      }
+      try {
+        await end('COMMIT');
+      } catch (err) {
+        await end('ROLLBACK').catch(() => {}); // a COMMIT that fails (SQLITE_BUSY) leaves the transaction open
+        throw err;
+      }
+      return result;
+    } finally {
+      hold.over = true;
+      this._release(slot, hold);
+    }
   }
 
   /**
@@ -280,14 +355,35 @@ class SqliteWorkerPool {
     await Promise.all(this.slots.map(slot => this._stop(slot)));
   }
 
-  _query(method, sql, params) {
+  _query(method, sql, params, slot = null) {
+    if (this.closed) {
+      return Promise.reject(new Error('The database is closed'));
+    }
+    if (slot && slot.reserved && slot.reserved.lost) {
+      return Promise.reject(new Error('The SQLite worker stopped during the transaction'));
+    }
+    return new Promise((resolve, reject) => {
+      this.queue.push({ id: this.nextId++, method, sql, params: params === null ? null : bindAll(params), resolve, reject, slot });
+      this._dispatch();
+    });
+  }
+
+  /** A worker to hold for a transaction: the first that is free (in turn with the other queries) */
+  _reserve() {
     if (this.closed) {
       return Promise.reject(new Error('The database is closed'));
     }
     return new Promise((resolve, reject) => {
-      this.queue.push({ id: this.nextId++, method, sql, params: bindAll(params), resolve, reject });
+      this.queue.push({ reserve: true, resolve, reject });
       this._dispatch();
     });
+  }
+
+  _release(slot, hold) {
+    if (slot.reserved === hold) {
+      slot.reserved = null;
+    }
+    this._dispatch();
   }
 
   _start(slot) {
@@ -336,7 +432,8 @@ class SqliteWorkerPool {
     if (msg.error) {
       job.reject(rebuildError(msg.error, job.sql));
     } else {
-      job.resolve(msg.result);
+      // rows arrive as ordinary objects (structured clone); a BLOB arrives as a Uint8Array
+      job.resolve(job.method === 'get' ? plain(msg.result) : job.method === 'all' ? msg.result.map(plain) : msg.result);
     }
     if (slot.onIdle) {
       slot.onIdle();
@@ -354,6 +451,14 @@ class SqliteWorkerPool {
       const job = slot.job;
       slot.job = null;
       job.reject(new Error(`The SQLite worker stopped while running the query (${why})`));
+    }
+    if (slot.reserved) {
+      // its transaction went with the connection: the rest of its queries can't run on a new one
+      slot.reserved.lost = true;
+      for (const job of this.queue.filter(j => j.slot === slot)) {
+        this.queue.splice(this.queue.indexOf(job), 1);
+        job.reject(new Error(`The SQLite worker stopped during the transaction (${why})`));
+      }
     }
     if (slot.state === 'starting') {
       slot.onReady.reject(new Error(`The SQLite worker stopped before its connection was open (${why})`));
@@ -385,17 +490,33 @@ class SqliteWorkerPool {
     }
   }
 
+  // Each idle worker takes the first query it may run: its transaction's, while one holds it;
+  // otherwise any that isn't another transaction's. A reservation takes a worker no transaction
+  // holds, and sends it nothing.
   _dispatch() {
-    while (this.queue.length > 0) {
-      const slot = this.slots.find(s => s.state === 'idle');
-      if (!slot) {
-        return;
+    let progress = true;
+    while (progress && this.queue.length > 0) {
+      progress = false;
+      for (const slot of this.slots) {
+        if (slot.state !== 'idle') {
+          continue;
+        }
+        const i = this.queue.findIndex(job => (slot.reserved ? job.slot === slot : !job.slot));
+        if (i < 0) {
+          continue;
+        }
+        const [job] = this.queue.splice(i, 1);
+        progress = true;
+        if (job.reserve) {
+          slot.reserved = { over: false, lost: false };
+          job.resolve(slot);
+          continue;
+        }
+        slot.job = job;
+        slot.state = 'busy';
+        slot.worker.ref(); // a query in hand keeps the process alive until it's answered
+        slot.worker.postMessage({ id: job.id, method: job.method, sql: job.sql, params: job.params });
       }
-      const job = this.queue.shift();
-      slot.job = job;
-      slot.state = 'busy';
-      slot.worker.ref(); // a query in hand keeps the process alive until it's answered
-      slot.worker.postMessage({ id: job.id, method: job.method, sql: job.sql, params: job.params });
     }
   }
 
@@ -460,6 +581,11 @@ function runWorker({ path, options, pragmas }) {
       return;
     }
     try {
+      if (method === 'exec') {
+        db.exec(sql);
+        parentPort.postMessage({ id, result: null });
+        return;
+      }
       const statement = prepared(sql);
       let result;
       if (method === 'get') {

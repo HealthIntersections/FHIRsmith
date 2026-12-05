@@ -3,7 +3,7 @@
 
 const express = require('express');
 const request = require('supertest');
-const sqlite3 = require('sqlite3');
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const PackagesModule = require('../../packages/packages');
 
 // [id, version, kind, fhirVersion, canonical, description, dependencies, pubDate, current]
@@ -18,41 +18,50 @@ const FIXTURES = [
 ];
 
 function run(db, sql, params = []) {
-  return new Promise((resolve, reject) => {
-    db.run(sql, params, function (err) {
-      if (err) {
-        reject(err);
-      } else {
-        resolve(this.lastID);
-      }
-    });
-  });
+  return db.run(sql, params).lastID;
+}
+
+/**
+ * One in-memory database as the module's connections: module.db (the writer, and the reader
+ * without read connections) is a worker pool in the module, whose queries are promises; here
+ * they are this database's, as promises. module.local is the database itself.
+ */
+function memoryConnections() {
+  const local = new SqliteDatabase(':memory:');
+  const db = {
+    get: async (sql, params) => local.get(sql, params),
+    all: async (sql, params) => local.all(sql, params),
+    run: async (sql, params) => local.run(sql, params),
+    exec: async (sql) => local.exec(sql),
+    close: async () => local.close()
+  };
+  return { db, local };
 }
 
 async function buildModule(configOverrides = {}) {
   const module = new PackagesModule({ countRequest() {} });
   module.config = { database: ':memory:', mirrorPath: '/nonexistent', crawler: { enabled: false }, ...configOverrides };
-  module.db = new sqlite3.Database(':memory:');
+  Object.assign(module, memoryConnections());
   await module.createTables();
 
   const current = {};
   for (const [id, version, kind, fhirVersion, canonical, description, deps, pubDate, isCurrent] of FIXTURES) {
-    const key = await run(module.db,
+    const key = run(module.local,
       `INSERT INTO PackageVersions (GUID, PubDate, Indexed, Id, Version, Kind, DownloadCount, Canonical,
          FhirVersions, Hash, Author, License, HomePage, Description, Content)
        VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, 'hash', 'HL7', 'CC0-1.0', '', ?, ?)`,
       [`${id}#${version}`, pubDate, pubDate, id, version, kind, canonical, fhirVersion,
         Buffer.from(description, 'utf8'), Buffer.from('tgz')]);
-    await run(module.db, 'INSERT INTO PackageFHIRVersions (PackageVersionKey, Version) VALUES (?, ?)', [key, fhirVersion]);
+    run(module.local, 'INSERT INTO PackageFHIRVersions (PackageVersionKey, Version) VALUES (?, ?)', [key, fhirVersion]);
     for (const dep of deps) {
-      await run(module.db, 'INSERT INTO PackageDependencies (PackageVersionKey, Dependency) VALUES (?, ?)', [key, dep]);
+      run(module.local, 'INSERT INTO PackageDependencies (PackageVersionKey, Dependency) VALUES (?, ?)', [key, dep]);
     }
     if (isCurrent) {
       current[id] = { key, canonical };
     }
   }
   for (const [id, { key, canonical }] of Object.entries(current)) {
-    await run(module.db,
+    run(module.local,
       'INSERT INTO Packages (Id, Canonical, DownloadCount, CurrentVersion) VALUES (?, ?, 5, ?)', [id, canonical, key]);
   }
   return module;
@@ -75,7 +84,7 @@ describe('package server search', () => {
     app = appFor(module);
   });
 
-  afterAll(() => module.db.close());
+  afterAll(() => module.local.close());
 
   const catalog = query => request(app).get('/packages/catalog').query(query).set('Accept', 'application/json');
 
@@ -229,7 +238,7 @@ describe('package server with bucket storage', () => {
     app = appFor(module);
   });
 
-  afterAll(() => module.db.close());
+  afterAll(() => module.local.close());
 
   test('tarball and search URLs for a scoped package use the mirror file name', async () => {
     const doc = await request(app).get('/packages/%40example%2Fscoped').set('Accept', 'application/json');
