@@ -142,6 +142,8 @@ class SqliteV2Provider extends BaseCSServices {
    */
   hasParents() { return !!this.store.hierarchy && !this.store.compat.expansionNeverNests; }
   isNotClosed() { return !!this.store.notClosed; }
+  /** code_system.hierarchy_meaning (CodeSystem.hierarchyMeaning); null: not said, which is is-a ($subsumes refuses any other) */
+  hierarchyMeaning() { return this.store.cs.hierarchy_meaning || null; }
   contentMode() { return this.store.cs.content || 'complete'; }
   versionAlgorithm() { return this.f.versionAlgorithm(); }
   /**

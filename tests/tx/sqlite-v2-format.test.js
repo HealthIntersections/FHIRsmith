@@ -161,6 +161,12 @@ describe('identification and the meta rule', () => {
     expect(() => openStore(withMeta(base, { codeLink: '"https://example.org/c/"' }))).toThrow(/meta codeLink = .* is not a value/);
   });
 
+  test('hierarchyMeaning: code_system.hierarchy_meaning, null when the file does not say', async () => {
+    expect((await provider(base)).p.hierarchyMeaning()).toBe('is-a');
+    expect((await provider(withSql(base, 'UPDATE code_system SET hierarchy_meaning = NULL'))).p.hierarchyMeaning()).toBeNull();
+    expect((await provider(withSql(base, "UPDATE code_system SET hierarchy_meaning = 'part-of'"))).p.hierarchyMeaning()).toBe('part-of');
+  });
+
   test('codeLink: the link a page gives a code, the template with the code URI-encoded; none without it', async () => {
     const link = async (file) => { const { f, p } = await provider(file); return f.codeLink((await p.locate('A')).context); };
     expect(await link(base)).toBeUndefined();
