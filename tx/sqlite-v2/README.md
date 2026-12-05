@@ -793,25 +793,21 @@ the fhir-reading revision, is refused at start-up with a message to re-import it
 
 ## Known differences from main
 
-| case | main | sqlite-v2 |
+Each row is a request that main's providers (`snomed` on a cache from its importer; `ndc`, `cpt`,
+`unii`, `icd11`, `loinc` on databases from its importers, ICD-11 with its text index; `rxnorm-v2` on a
+file from main's importer) and this reader, on files of the same release, answer differently. SNOMED CT
+rows are on the test edition (31000003106, 20250909).
+
+| request | main | sqlite-v2 |
 |---|---|---|
-| an unknown SNOMED CT concept in a `concept is-not-a` filter | 500 `exception` | 400 `invalid` |
-| RxNorm `REL` / `RELA = AUI:<rxaui>` | follows RXNREL's atom-level rows of every source | 422 FILTER_NOT_UNDERSTOOD (no filter row takes `AUI:`) |
-| SNOMED CT ECL `{{ D id = <description id> }}` | the concepts of those descriptions | the same |
-| SNOMED CT reference set whose members are descriptions (`^ R`, `concept in R`) | not compared on these editions | the concepts of the member descriptions |
-| an AU refset in ECL; code `0` in the US edition; a code with its term attached; RxNorm PSN display in a VSAC value set sent as a tx-resource | `invalid`; a second issue; no `normalized-code`; rejected | `not-supported`; one issue; `normalized-code`; accepted |
-| SNOMED CT `filter=0` with `count=0` | 20,184 on the test cache (each concept once per identifier length its range covers) | 2,227 (each concept once) |
-| SNOMED CT `concept in A,B` | in list order | by concept id |
-| SNOMED CT `concept generalizes X` | in its ancestor walk's order | by concept id |
-| SNOMED CT `expressions = true/false` as the only filter | no codes | every concept |
-| NDC `code-type = 11-digit` | packages in import order (NDCKey) | the 11-digit forms in their concepts' stored order, then value (not compared on the same data) |
-| NDC `category = X` and `code-type = 11-digit` in one include | no codes, total 0: expand.js walks the first filter, whose packages are written in their 10-digit form, and cs-ndc.js's `code-type` check reads the written code (`check`, cs-ndc.js:541; the walk writes `row.Code`, :619) | the 11-digit forms of the category's packages ("Alternate codes") |
-| NDC an include of the whole system with `count` > 0 | no codes, total 0: cs-ndc.js has no iterator (`iterator` of cs-api.js returns null), so expand.js walks nothing; `count=0` is counted (`countAllCodes`) | the codes in stored order, no total; `count=0` the same count |
-| LOINC an include of the whole system with `count=0` | one more than the concepts (2.83: 257,267; 2.82: 252,208): `countAllCodes` is `codes.size` (cs-loinc.js:295), and `codes` holds every `Codes` row (cs-loinc.js:1949-1962), including an Answer row with code `''` and no display that databases built before import-loinc.module.js:1194-1199 have (the one row the 65 externally defined answer lists' blank `AnswerStringId` rows made). Upstream on the same database with that row deleted: 257,266 | 257,266 / 252,207 (the importer skips a row with no `AnswerStringId`, as import-loinc.module.js now does) |
-| UNII an include of the whole system with `count=0` | no total: `countAllCodes` (cs-api.js:256) returns `totalCount()`, which is -1, "not known" (cs-unii.js:44-46), and expand.js adds it to the total as a count (expand.js:1423-1426, `addToTotal`), leaving -1, which is reported as no total (expand.js:2582). The same request without `count` walks the include and reports total 0 | total 0, as the expansion it counts (`wholeSystemIncludeEmpty`: no codes) |
-| ICD-11 text search (`filter=`) | only on a database without the `designation_text` index: the concepts with a name containing the whole text (`LIKE`), in classification order (cs-icd11.js:1023-1035). With the index built (`import-icd11.js --text-index-only`) the answers are the same as here | the `text-match/1` word rules, by score |
-| CPT `$validate-code` of an expression against a `modified = true` include | not in the value set (validate.js asks `filterLocate`, which never finds an expression) | in it ("Grammar": cs-cpt.js `filterCheck`) |
-| CPT modifier `95` | valid on a base code with the property `telemedicine` = `true` | never valid: the CPT 2023 file has no `telemedicine` property, so upstream's rule finds none |
-| CPT a code with two values of one property (`kind`) | in the release's row order | by value (`order.literals` default) |
-| ICD-11 an expression's display | each part's title in the request's language | each part's display (`concept.display`, English: ICD-11's files have no `language_display_rank` use) |
-| OMOP `$lookup` | `synonym` properties (from its ConceptSynonyms); two links to one target in row order | no `synonym` (the 20240716 file has none); by `order.links` |
+| SNOMED CT `$expand`, `concept is-not-a 22298006` (a concept not in the edition) | 500, `exception`: "The SNOMED CT Concept 22298006 is not known" | 400, `invalid`, the same text |
+| SNOMED CT `$expand`, `concept in 1000601000003105` (a reference set whose members are descriptions) | six codes that are not concept ids (327640, 327680, ...), each marked inactive | one code: 1000601000003105 itself. ECL `^ 1000601000003105` is refused by both with the same 400 |
+| SNOMED CT `$expand` of the whole system with `filter=0` and `count=0` | total 20,184 | total 2,227 |
+| SNOMED CT `$expand`, `concept in 1000901000003102,1000891000003103` | the first set's members, then the second's: 262797004, 262798009, 16763008, 262796008 | by concept id: 16763008, 262796008, 262797004, 262798009 |
+| SNOMED CT `$expand`, `expressions = true` (or `= false`) as the only filter | no codes, total 0 | every concept, total 2,286 |
+| RxNorm `$expand`, `has_ingredient = AUI:828` (or `RO = AUI:828`), on a file built with `--atom-relationships` | two codes, 105050 and 105446 | 422 FILTER_NOT_UNDERSTOOD. On a file built without the option both answer 422 |
+| NDC `$expand`, `category = IND` and `code-type = 11-digit` in one include, `count=10` | no codes, total 0 | 70304000101 and 70304000201, total 2 |
+| NDC `$expand` of the whole system, `count=5` | no codes, total 0 (`count=0`: total 1,049,697) | five codes in stored order, no total (`count=0`: total 1,049,697) |
+| UNII `$expand` of the whole system, `count=0` | no total | total 0. Without `count`, or with `count=10`, both answer total 0 and no codes |
+| CPT `$validate-code` of `99213:25` against an include with `modified = true` | `result` false, not in the value set | `result` true |
+| ICD-11 MMS `$lookup` of the expression `1A00&XN8P1` with `displayLanguage=es` | the English display; its designation has language `en`; a warning that there is no display in `es` | the same English display; its designation has language `es`; no warning |
