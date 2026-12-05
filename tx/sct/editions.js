@@ -101,9 +101,31 @@ const SNOMED_LINKABLE_EDITIONS = new Set([
   '827022005' // IPS Terminology
 ]);
 
+/**
+ * The link a page gives a SNOMED CT code (the same links as SnomedUtilities.getSctLink in
+ * org.hl7.fhir.core): a concept links to snomed.info, which redirects to a browser - in its
+ * edition when that is one snomed.info knows (SNOMED_LINKABLE_EDITIONS), otherwise without an
+ * edition. Anything that isn't a concept id (an expression) links to the browser's home page.
+ * Both engines use it (cs-snomed.js, sqlite-v2/snomed.js).
+ * @param {string|null} code - the concept id; null for an expression that isn't one concept
+ * @param {string} versionUri - the edition's version (http://snomed.info/sct/<edition>/version/<date>)
+ * @returns {string}
+ */
+function snomedCodeLink(code, versionUri) {
+  if (!code || !/^\d+$/.test(code)) {
+    return 'https://browser.ihtsdotools.org/';
+  }
+  const m = /^http:\/\/snomed\.info\/sct\/(\d+)/.exec(versionUri || '');
+  if (m && SNOMED_LINKABLE_EDITIONS.has(m[1])) {
+    return `http://snomed.info/sct/${m[1]}/id/${code}`;
+  }
+  return `http://snomed.info/id/${code}`;
+}
+
 module.exports = {
   EDITIONS,
   SNOMED_LINKABLE_EDITIONS,
   editionName,
-  editionCode
+  editionCode,
+  snomedCodeLink
 };

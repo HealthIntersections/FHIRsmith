@@ -39,7 +39,7 @@ const fs = require('fs');
 const { addCommonOptions, resolveCommonOptions, importAction } = require('./sqlite-v2/cli-options');
 const path = require('path');
 const { BaseTerminologyModule } = require('./tx-import-base');
-const Database = require('better-sqlite3');
+const Database = require('../../library/sql/better-sqlite3');
 const { TerminologyBuilder, vacuumFile, analyze } = require('./sqlite-v2/builder');
 const { lines } = require('./sqlite-v2/text');
 

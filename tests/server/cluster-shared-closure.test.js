@@ -15,7 +15,7 @@
  * limit stop exactly at it; and $closure through the launcher reaches the workers.
  */
 const path = require('path');
-const Database = require('better-sqlite3');
+const Database = require('../../library/sql/better-sqlite3');
 const { startCluster, request, sleep } = require('../utils/cluster-harness');
 const fs = require('fs');
 

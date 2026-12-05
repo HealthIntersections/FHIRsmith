@@ -1,7 +1,7 @@
 // /xig/sitemap.xml: an index of gzipped sitemap files naming every resource page, so crawlers can
 // find them without paging through the lists (which robots.txt keeps them out of)
 
-const sqlite3 = require('sqlite3');
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const zlib = require('zlib');
 const express = require('express');
 const request = require('supertest');
@@ -10,7 +10,7 @@ const xig = require('../../xig/xig');
 describe('XIG sitemap', () => {
   let db;
   let app;
-  const run = (sql, p = []) => new Promise((res, rej) => db.run(sql, p, e => e ? rej(e) : res()));
+  const run = async (sql, p = []) => { db.run(sql, p); };
   const gunzip = (res, cb) => {
     const chunks = [];
     res.on('data', c => chunks.push(c));
@@ -18,7 +18,7 @@ describe('XIG sitemap', () => {
   };
 
   beforeAll(async () => {
-    db = new sqlite3.Database(':memory:');
+    db = new SqliteDatabase(':memory:');
     await run('CREATE TABLE Resources (ResourceKey INTEGER PRIMARY KEY, ResourceType TEXT, Id TEXT, PackageKey INTEGER)');
     await run('CREATE TABLE Packages (PackageKey INTEGER, PID TEXT)');
     await run("INSERT INTO Packages VALUES (1, 'test.pkg#1.0.0'), (2, 'other.pkg#2.0.0')");
@@ -39,7 +39,7 @@ describe('XIG sitemap', () => {
   afterAll(async () => {
     xig.setSitemapSizeForTests(xig.SITEMAP_SIZE);
     xig.setDatabaseForTests(null);
-    await new Promise(r => db.close(r));
+    db.close();
   });
 
   test('the index names one file per SITEMAP_SIZE resources', async () => {

@@ -30,7 +30,7 @@
 // file without one made by these rules has it built in memory on the first search; so does each
 // language whose stemmer is not this server's (usableLanguages).
 
-const { RoaringBitmap32 } = require('roaring');
+const { RoaringBitmap32 } = require('roaring-js');
 const { TextQuery, words: textWords, stem: stemOf, languageOf, stemmerName } = require('../library/text-match');
 
 const FORMAT = 'text-match/1';

@@ -9,7 +9,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const Database = require('better-sqlite3');
+const Database = require('../../library/sql/better-sqlite3');
 const { TerminologyBuilder } = require('../../tx/importers/sqlite-v2/builder');
 const { openStore } = require('../../tx/sqlite-v2/store');
 const { readMeta } = require('../../tx/sqlite-v2/meta');
@@ -314,7 +314,7 @@ describe('the word index: meta search.names, stemmers per language, little-endia
     const f = rich({ names: { items: { active: true, designations: true } }, shortlist: 200 });
     const g = withMeta(f, { 'ix.ix_word.stemmers': JSON.stringify({ de: 'snowball:german', en: stemmerName('en') }) });
     const w = new Database(g);
-    const empty = Buffer.from(new (require('roaring').RoaringBitmap32)().serialize('portable'));
+    const empty = Buffer.from(new (require('roaring-js').RoaringBitmap32)().serialize('portable'));
     w.prepare("UPDATE ix_word SET ids = ? WHERE lang = 'de' AND word <> ''").run(empty);
     w.prepare("UPDATE ix_word SET ids = ? WHERE lang = 'en' AND word = 'banana'").run(empty);
     w.close();
@@ -791,12 +791,17 @@ describe('contracts checked by the builder; cheap id checks at open', () => {
     expect(broken("UPDATE property SET internal = 1 WHERE code = 'colour'")).toThrow(/internal, and reported/);
     expect(broken("UPDATE filter SET reads = '\"nothing\"'")).toThrow(/reads nothing, which is no property/);
     expect(broken('DROP INDEX item_concept')).toThrow(/contract: the index item_concept is missing/);
-    expect(broken('ANALYZE')).toThrow(/contract: sqlite_stat4 is present/);
+    // node:sqlite's SQLite has no STAT4, so ANALYZE writes sqlite_stat1 only; a file analyzed by a
+    // SQLite with STAT4 has the table, made here as that SQLite makes it
+    expect(broken((w) => {
+      w._db.enableDefensive(false);
+      w.exec('PRAGMA writable_schema = ON; CREATE TABLE sqlite_stat4(tbl, idx, neq, nlt, ndlt, sample); PRAGMA writable_schema = OFF');
+    })).toThrow(/contract: sqlite_stat4 is present/);
   });
 
   test('the builder refuses to finish a file that breaks one (a kind 4 set holding its own anchor)', () => {
     const descendants = broken((w) => {
-      const { RoaringBitmap32 } = require('roaring');
+      const { RoaringBitmap32 } = require('roaring-js');
       const [value] = w.prepare('SELECT value FROM ix_set WHERE kind = 4 LIMIT 1').raw().get();
       const bm = new RoaringBitmap32([value]);
       w.prepare('UPDATE ix_set SET data = ?, card = 1 WHERE kind = 4 AND value = ?').run(Buffer.from(bm.serialize('portable')), value);

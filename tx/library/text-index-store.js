@@ -29,7 +29,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const Database = require('better-sqlite3');
+const Database = require('../../library/sql/better-sqlite3');
 const { languageOf, indexColumns, TEXT_INDEX_TOKENIZE } = require('./text-match');
 
 const SCHEMA_VERSION = 1;

@@ -13,7 +13,7 @@
 // earlier epoch is no longer logged in.
 
 const crypto = require('crypto');
-const Database = require('better-sqlite3');
+const Database = require('../../sql/better-sqlite3');
 const bcrypt = require('bcrypt');
 
 const TOKEN_PREFIX = 'fhs_';

@@ -40,7 +40,6 @@ const FETCH_TIMEOUT_MS = 120000;
 const BINARY_TERMS = {
   snomed: 'SNOMED_CACHE',
   loinc: 'LOINC_DB',
-  rxnorm: 'RXNORM_DB',
   ndc: 'NDC_DB',
   unii: 'UNII_DB',
   omop: 'OMOP_DB',

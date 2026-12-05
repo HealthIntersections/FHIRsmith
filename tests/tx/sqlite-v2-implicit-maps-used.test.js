@@ -36,7 +36,7 @@ function build(file, used) {
   b.mapping(c100, { property: b.propertyId('source-concept-code'), system: TARGET, code: 'T1', display: 'Target one', relationship: 'equivalent' });
   b.finish();
   // fhir_type date (OMOP's dates; the JS builder writes no such type)
-  const Database = require('better-sqlite3');
+  const Database = require('../../library/sql/better-sqlite3');
   const db = new Database(file);
   db.prepare("UPDATE property SET fhir_type = 'date' WHERE code = 'valid-start-date'").run();
   db.close();

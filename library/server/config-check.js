@@ -877,7 +877,11 @@ function checkFile(file, where, report, what) {
   return true;
 }
 
-const SOURCE_TYPES = ['internal', 'ucum', 'loinc', 'rxnorm', 'ndc', 'unii', 'snomed', 'cpt', 'omop', 'icd11',
+// source types that are gone, and what to use instead
+const RETIRED_SOURCE_TYPES = {
+  rxnorm: 'is no longer a source type: RxNorm is served from a sqlite-v2 file - import the release with tx-import rxnorm-v2, and load it with rxnorm-v2:<file> (tx/importers/readme.md)'
+};
+const SOURCE_TYPES = ['internal', 'ucum', 'loinc', 'ndc', 'unii', 'snomed', 'cpt', 'omop', 'icd11',
   'snomed-v2', 'loinc-v2', 'rxnorm-v2', 'npm', 'npm/cs', 'url', 'url/cs', 'ocl', 'folder', 'file'];
 
 /**
@@ -919,6 +923,10 @@ function checkLibrary(file, where, report) {
     }
     const type = source.substring(0, colon).replace(/!$/, '');
     let details = source.substring(colon + 1);
+    if (RETIRED_SOURCE_TYPES[type]) {
+      report.error(here, `'${type}' ${RETIRED_SOURCE_TYPES[type]}`);
+      continue;
+    }
     if (!SOURCE_TYPES.includes(type)) {
       report.error(here, `'${type}' is not a source type (${SOURCE_TYPES.join(', ')})`);
       continue;
@@ -1021,7 +1029,7 @@ function checkEnvironment(report) {
   if (m && major < Number(m[1])) {
     report.error('environment', `Node.js ${process.version} is too old: FHIRsmith needs ${want}`);
   }
-  for (const mod of ['better-sqlite3', 'sqlite3']) {
+  for (const mod of ['node:sqlite', 'sqlite3']) {
     try {
       require(mod);
     } catch (error) {

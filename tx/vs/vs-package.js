@@ -1,4 +1,5 @@
 const path = require('path');
+const { PACKAGE_CACHE_VERSION } = require('../library/package-cache-version');
 const { assertNoActiveContent } = require('../../library/fhir/narrative-check');
 const fs = require('fs').promises;
 const { AbstractValueSetProvider } = require('./vs-api');
@@ -56,7 +57,7 @@ class PackageValueSetProvider extends AbstractValueSetProvider {
     }
     await this.packageLoader.initialize();
     if (this.readOnly) {
-      await waitForCache(async () => (await this.database.exists()) && (await this.database.isComplete()),
+      await waitForCache(async () => (await this.database.exists()) && (await this.database.isComplete(PACKAGE_CACHE_VERSION)),
         `Package ${this.packageLoader.pid ? this.packageLoader.pid() : ''}: value set cache ${this.dbPath}`);
       this.valueSetMap = await this.database.loadAllValueSets(this.sourcePackage());
       this.#finishLoad();
@@ -66,11 +67,18 @@ class PackageValueSetProvider extends AbstractValueSetProvider {
 
     // A cache is only used once its population finished. One that was cut short
     // (the process killed part way through) would otherwise be trusted forever,
-    // silently missing whatever hadn't been written yet
+    // silently missing whatever hadn't been written yet; and only if it was made with
+    // this version of what it holds (the conversion to R5 may have changed since)
     let dbExists = await this.database.exists();
-    if (dbExists && !(await this.database.isComplete())) {
-      require('../../library/server/logger').getInstance().child({ module: 'tx' })
-        .warn(`Package ${this.packageLoader.pid ? this.packageLoader.pid() : ''}: value set cache ${this.dbPath} is incomplete - rebuilding it`);
+    if (dbExists && !(await this.database.isComplete(PACKAGE_CACHE_VERSION))) {
+      // made by an earlier version is routine after an upgrade (info); cut short is not (warn)
+      const log = require('../../library/server/logger').getInstance().child({ module: 'tx' });
+      const pid = this.packageLoader.pid ? this.packageLoader.pid() : '';
+      if (await this.database.isComplete()) {
+        log.info(`Package ${pid}: value set cache ${this.dbPath} was made by an earlier version of the server (package-cache-version.js) - rebuilding it`);
+      } else {
+        log.warn(`Package ${pid}: value set cache ${this.dbPath} is incomplete - rebuilding it`);
+      }
       await this.#discardDatabase();
       dbExists = false;
     }
@@ -120,7 +128,7 @@ class PackageValueSetProvider extends AbstractValueSetProvider {
   async #buildDatabase() {
     await this.database.create();
     await this._populateDatabase();
-    await this.database.markComplete();
+    await this.database.markComplete(PACKAGE_CACHE_VERSION);
   }
 
   /**

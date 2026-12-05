@@ -4,14 +4,13 @@ const fs = require('fs');
 const validation = require('./validation');
 const gitRemote = require('./git-remote');
 const githubRelease = require('./github-release');
-const Database = require('sqlite3').Database;
+const { SqliteDatabase } = require('../library/sql/node-sqlite');
 const auth = require('../library/security/auth');
 const rateLimit = require('express-rate-limit');
 const folders = require('../library/server/folder-setup');
 const escape = require('escape-html');
 const { requireSameOrigin } = require('../library/security/same-origin');
 const {Utilities} = require("../library/utils/utilities");
-const { guarded } = require('../library/sql/sqlite-utilities');
 
 // GitHub refuses any file larger than this at the pre-receive hook, and the rejection takes down
 // the whole push rather than just the offending file.
@@ -96,18 +95,14 @@ class PublisherModule {
       this.logger.info('Created database directory: ' + dbDir);
     }
 
-    return new Promise((resolve, reject) => {
-      this.db = new Database(dbPath, (err) => {
-        if (err) {
-          this.logger.error('Failed to connect to database:', err);
-          reject(err);
-          return;
-        }
-
-        this.logger.info('Connected to SQLite database: ' + dbPath);
-        this.createTables().then(resolve).catch(reject);
-      });
-    });
+    try {
+      this.db = new SqliteDatabase(dbPath);
+    } catch (err) {
+      this.logger.error('Failed to connect to database:', err);
+      throw err;
+    }
+    this.logger.info('Connected to SQLite database: ' + dbPath);
+    await this.createTables();
   }
 
   async createTables() {
@@ -196,16 +191,12 @@ class PublisherModule {
     ];
 
     for (const sql of tables) {
-      await new Promise((resolve, reject) => {
-        this.db.run(sql, guarded(reject, (err) => {
-          if (err) {
-            this.logger.error('Failed to create table:', err);
-            reject(err);
-          } else {
-            resolve();
-          }
-        }));
-      });
+      try {
+        this.db.exec(sql);
+      } catch (err) {
+        this.logger.error('Failed to create table:', err);
+        throw err;
+      }
     }
 
     // Schema migrations for existing databases
@@ -214,63 +205,28 @@ class PublisherModule {
 
   async runMigrations() {
     // Add announcement column if it doesn't exist (added after initial schema)
-    const columns = await new Promise((resolve, reject) => {
-      this.db.all("PRAGMA table_info(tasks)", guarded(reject, (err, rows) => {
-        if (err) reject(err);
-        else resolve(rows || []);
-      }));
-    });
+    const columns = this.db.all("PRAGMA table_info(tasks)");
     const columnNames = columns.map(c => c.name);
     if (!columnNames.includes('announcement')) {
-      await new Promise((resolve, reject) => {
-        this.db.run('ALTER TABLE tasks ADD COLUMN announcement TEXT', guarded(reject, (err) => {
-          if (err) reject(err);
-          else {
-            this.logger.info('Migration: added announcement column to tasks table');
-            resolve();
-          }
-        }));
-      });
+      this.db.exec('ALTER TABLE tasks ADD COLUMN announcement TEXT');
+      this.logger.info('Migration: added announcement column to tasks table');
     }
     if (!columnNames.includes('publisher_version')) {
-      await new Promise((resolve, reject) => {
-        this.db.run('ALTER TABLE tasks ADD COLUMN publisher_version TEXT', guarded(reject, (err) => {
-          if (err) reject(err);
-          else {
-            this.logger.info('Migration: added publisher_version column to tasks table');
-            resolve();
-          }
-        }));
-      });
+      this.db.exec('ALTER TABLE tasks ADD COLUMN publisher_version TEXT');
+      this.logger.info('Migration: added publisher_version column to tasks table');
     }
     if (!columnNames.includes('release_url')) {
-      await new Promise((resolve, reject) => {
-        this.db.run('ALTER TABLE tasks ADD COLUMN release_url TEXT', guarded(reject, (err) => {
-          if (err) reject(err);
-          else {
-            this.logger.info('Migration: added release_url column to tasks table');
-            resolve();
-          }
-        }));
-      });
+      this.db.exec('ALTER TABLE tasks ADD COLUMN release_url TEXT');
+      this.logger.info('Migration: added release_url column to tasks table');
     }
-    const websiteColumns = await new Promise((resolve, reject) => {
-      this.db.all("PRAGMA table_info(websites)", guarded(reject, (err, rows) => {
-        if (err) reject(err);
-        else resolve(rows || []);
-      }));
-    });
+    const websiteColumns = this.db.all("PRAGMA table_info(websites)");
     const websiteColumnNames = websiteColumns.map(c => c.name);
     // who queued and approved a task, and who took an action, by name: the users are the
     // server's (library/security/auth), in another database, so the pages can't join to them
     for (const [table, column] of [['tasks', 'created_by_label'], ['tasks', 'approved_by_label'], ['user_actions', 'actor_label']]) {
-      const cols = await new Promise((resolve, reject) => {
-        this.db.all(`PRAGMA table_info(${table})`, guarded(reject, (err, rows) => err ? reject(err) : resolve(rows || [])));
-      });
+      const cols = this.db.all(`PRAGMA table_info(${table})`);
       if (!cols.some(c => c.name === column)) {
-        await new Promise((resolve, reject) => {
-          this.db.run(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`, guarded(reject, (err) => err ? reject(err) : resolve()));
-        });
+        this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
         this.logger.info(`Migration: added ${column} column to ${table} table`);
       }
     }
@@ -278,15 +234,8 @@ class PublisherModule {
     // neither, and every insert or update of a website failed
     for (const column of ['git_root', 'history_templates', 'web_templates']) {
       if (!websiteColumnNames.includes(column)) {
-        await new Promise((resolve, reject) => {
-          this.db.run(`ALTER TABLE websites ADD COLUMN ${column} TEXT`, guarded(reject, (err) => {
-            if (err) reject(err);
-            else {
-              this.logger.info(`Migration: added ${column} column to websites table`);
-              resolve();
-            }
-          }));
-        });
+        this.db.exec(`ALTER TABLE websites ADD COLUMN ${column} TEXT`);
+        this.logger.info(`Migration: added ${column} column to websites table`);
       }
     }
   }
@@ -444,29 +393,11 @@ class PublisherModule {
   }
 
   async getNextQueuedTask() {
-    return new Promise((resolve, reject) => {
-      this.db.get(
-          'SELECT * FROM tasks WHERE status = ? ORDER BY queued_at ASC LIMIT 1',
-          ['queued'],
-          guarded(reject, (err, row) => {
-            if (err) reject(err);
-            else resolve(row);
-          })
-      );
-    });
+    return this.db.get('SELECT * FROM tasks WHERE status = ? ORDER BY queued_at ASC LIMIT 1', ['queued']);
   }
 
   async getNextApprovedTask() {
-    return new Promise((resolve, reject) => {
-      this.db.get(
-          'SELECT * FROM tasks WHERE status = ? ORDER BY publishing_at ASC LIMIT 1',
-          ['publishing'],
-          guarded(reject, (err, row) => {
-            if (err) reject(err);
-            else resolve(row);
-          })
-      );
-    });
+    return this.db.get('SELECT * FROM tasks WHERE status = ? ORDER BY publishing_at ASC LIMIT 1', ['publishing']);
   }
 
   async updateTaskStatus(taskId, status, additionalFields = {}) {
@@ -495,16 +426,7 @@ class PublisherModule {
 
     values.push(taskId);
 
-    return new Promise((resolve, reject) => {
-      this.db.run(
-          'UPDATE tasks SET ' + fields.join(', ') + ' WHERE id = ?',
-          values,
-          guarded(reject, (err) => {
-            if (err) reject(err);
-            else resolve();
-          })
-      );
-    });
+    this.db.run('UPDATE tasks SET ' + fields.join(', ') + ' WHERE id = ?', values);
   }
 
   // Update arbitrary task fields WITHOUT touching status. Use this from long-running
@@ -517,26 +439,16 @@ class PublisherModule {
     const values = keys.map(key => fields[key]);
     values.push(taskId);
 
-    return new Promise((resolve, reject) => {
-      this.db.run(
-          'UPDATE tasks SET ' + assignments.join(', ') + ' WHERE id = ?',
-          values,
-          guarded(reject, (err) => {
-            if (err) reject(err);
-            else resolve();
-          })
-      );
-    });
+    this.db.run('UPDATE tasks SET ' + assignments.join(', ') + ' WHERE id = ?', values);
   }
 
   async logTaskMessage(taskId, level, message) {
-    return new Promise((resolve, reject) => {
-      this.db.run(
-          'INSERT INTO task_logs (task_id, level, message) VALUES (?, ?, ?)',
-          [taskId.toString(), level, message],
-          guarded(reject, () => resolve()) // Don't fail if logging fails
-      );
-    });
+    try {
+      this.db.run('INSERT INTO task_logs (task_id, level, message) VALUES (?, ?, ?)', [taskId.toString(), level, message]);
+    } catch (err) {
+      // Don't fail if logging fails
+      this.logger.warn('Could not log a message for task #' + taskId + ': ' + err.message);
+    }
   }
 
   async processDraftBuild(task) {
@@ -1861,18 +1773,10 @@ class PublisherModule {
         }
 
         // Insert task (ID will be auto-generated)
-        const result = await new Promise((resolve, reject) => {
-          this.db.run(
-              'INSERT INTO tasks (user_id, created_by_label, website_id, github_org, github_repo, git_branch, npm_package_id, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-              [req.pub.userId, this.label(req), website_id, github_org, github_repo, git_branch, npm_package_id, version],
-              guarded(reject, function (err) {
-                if (err) reject(err);
-                else resolve(this.lastID);
-              })
-          );
-        });
-
-        const taskId = result;
+        const taskId = this.db.run(
+            'INSERT INTO tasks (user_id, created_by_label, website_id, github_org, github_repo, git_branch, npm_package_id, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [req.pub.userId, this.label(req), website_id, github_org, github_repo, git_branch, npm_package_id, version]
+        ).lastID;
 
         // Log the action
         this.logUserAction(req.pub.userId, 'create_task', taskId.toString(), req.ip);
@@ -1911,16 +1815,10 @@ class PublisherModule {
         }
 
         // Update task status
-        await new Promise((resolve, reject) => {
-          this.db.run(
-              'UPDATE tasks SET status = ?, approved_by = ?, approved_by_label = ?, publishing_at = CURRENT_TIMESTAMP WHERE id = ?',
-              ['publishing', req.pub.userId, this.label(req), taskId],
-              guarded(reject, (err) => {
-                if (err) reject(err);
-                else resolve();
-              })
-          );
-        });
+        this.db.run(
+            'UPDATE tasks SET status = ?, approved_by = ?, approved_by_label = ?, publishing_at = CURRENT_TIMESTAMP WHERE id = ?',
+            ['publishing', req.pub.userId, this.label(req), taskId]
+        );
 
         // Log the action
         this.logUserAction(req.pub.userId, 'approve_task', taskId, req.ip);
@@ -1975,20 +1873,10 @@ class PublisherModule {
         }
 
         // Delete task logs
-        await new Promise((resolve, reject) => {
-          this.db.run('DELETE FROM task_logs WHERE task_id = ?', [taskId.toString()], guarded(reject, (err) => {
-            if (err) reject(err);
-            else resolve();
-          }));
-        });
+        this.db.run('DELETE FROM task_logs WHERE task_id = ?', [taskId.toString()]);
 
         // Delete task record
-        await new Promise((resolve, reject) => {
-          this.db.run('DELETE FROM tasks WHERE id = ?', [taskId], guarded(reject, (err) => {
-            if (err) reject(err);
-            else resolve();
-          }));
-        });
+        this.db.run('DELETE FROM tasks WHERE id = ?', [taskId]);
 
         this.logUserAction(req.pub.userId, 'delete_task', taskId, req.ip);
         this.logger.info('Task deleted: ' + taskId + ' by user ' + req.pub.userId);
@@ -2014,13 +1902,10 @@ class PublisherModule {
         if (!canQueue) return res.status(403).send('You do not have permission to queue tasks for this website');
         const existingTask = await this.findActiveTask(task.npm_package_id, task.version);
         if (existingTask) return res.status(400).send('An active task for this package and version is already in progress.');
-        const newTaskId = await new Promise((resolve, reject) => {
-          this.db.run(
-              'INSERT INTO tasks (user_id, created_by_label, website_id, github_org, github_repo, git_branch, npm_package_id, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-              [req.pub.userId, this.label(req), task.website_id, task.github_org, task.github_repo, task.git_branch, task.npm_package_id, task.version],
-              guarded(reject, function (err) { if (err) reject(err); else resolve(this.lastID); })
-          );
-        });
+        const newTaskId = this.db.run(
+            'INSERT INTO tasks (user_id, created_by_label, website_id, github_org, github_repo, git_branch, npm_package_id, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [req.pub.userId, this.label(req), task.website_id, task.github_org, task.github_repo, task.git_branch, task.npm_package_id, task.version]
+        ).lastID;
         this.logUserAction(req.pub.userId, 'retry_task', newTaskId.toString(), req.ip);
         this.logger.info('Task retried: new ID=' + newTaskId + ' from task #' + taskId);
         res.redirect('/publisher/tasks/' + newTaskId + '/history');
@@ -2429,13 +2314,10 @@ class PublisherModule {
       const { name, local_folder,  git_root, history_templates, web_templates, server_update_script, is_active } = req.body;
       const websiteId = req.params.id;
 
-      await new Promise((resolve, reject) => {
-        this.db.run(
-            'UPDATE websites SET name=?, local_folder=?,  git_root = ?, history_templates=?, web_templates=?, server_update_script=?, is_active=? WHERE id=?',
-            [name, local_folder,  git_root, history_templates, web_templates, server_update_script, is_active === '1' ? 1 : 0, websiteId],
-            guarded(reject, (err) => err ? reject(err) : resolve())
-        );
-      });
+      this.db.run(
+          'UPDATE websites SET name=?, local_folder=?,  git_root = ?, history_templates=?, web_templates=?, server_update_script=?, is_active=? WHERE id=?',
+          [name, local_folder,  git_root, history_templates, web_templates, server_update_script, is_active === '1' ? 1 : 0, websiteId]
+      );
 
       this.logUserAction(req.pub.userId, 'update_website', websiteId, req.ip);
       await this.refreshWebsiteList();
@@ -2547,16 +2429,10 @@ class PublisherModule {
       try {
         const {name, local_folder,  git_root, history_templates, web_templates, server_update_script} = req.body;
 
-        await new Promise((resolve, reject) => {
-          this.db.run(
-              'INSERT INTO websites (name, local_folder,  git_root, history_templates, web_templates, server_update_script) VALUES (?, ?, ?, ?, ?, ?)',
-              [name, local_folder, git_root, history_templates, web_templates, server_update_script],
-              guarded(reject, function (err) {
-                if (err) reject(err);
-                else resolve();
-              })
-          );
-        });
+        this.db.run(
+            'INSERT INTO websites (name, local_folder,  git_root, history_templates, web_templates, server_update_script) VALUES (?, ?, ?, ?, ?, ?)',
+            [name, local_folder, git_root, history_templates, web_templates, server_update_script]
+        );
 
         this.logUserAction(req.pub.userId, 'create_website', name, req.ip);
         await this.refreshWebsiteList();
@@ -2575,57 +2451,33 @@ class PublisherModule {
 
   // Helper methods
   async getTasks(limit = null) {
-    return new Promise((resolve, reject) => {
-      let sql = 'SELECT t.*, COALESCE(t.created_by_label, u.name) as user_name, w.name as website_name, COALESCE(t.approved_by_label, approver.name) as approved_by_name FROM tasks t LEFT JOIN users u ON t.user_id = u.id AND t.created_by_label IS NULL JOIN websites w ON t.website_id = w.id LEFT JOIN users approver ON t.approved_by = approver.id AND t.approved_by_label IS NULL ORDER BY t.queued_at DESC';
+    let sql = 'SELECT t.*, COALESCE(t.created_by_label, u.name) as user_name, w.name as website_name, COALESCE(t.approved_by_label, approver.name) as approved_by_name FROM tasks t LEFT JOIN users u ON t.user_id = u.id AND t.created_by_label IS NULL JOIN websites w ON t.website_id = w.id LEFT JOIN users approver ON t.approved_by = approver.id AND t.approved_by_label IS NULL ORDER BY t.queued_at DESC';
 
-      if (limit) {
-        sql += ' LIMIT ' + limit;
-      }
-
-      this.db.all(sql, guarded(reject, (err, rows) => {
-        if (err) reject(err);
-        else resolve(rows || []);
-      }));
-    });
+    if (limit) {
+      sql += ' LIMIT ' + limit;
+    }
+    return this.db.all(sql);
   }
 
   async getTask(taskId) {
-    return new Promise((resolve, reject) => {
-      this.db.get(
-          'SELECT t.*, COALESCE(t.created_by_label, u.name) as user_name, u.login as user_login, w.name as website_name, COALESCE(t.approved_by_label, approver.name) as approved_by_name FROM tasks t LEFT JOIN users u ON t.user_id = u.id AND t.created_by_label IS NULL JOIN websites w ON t.website_id = w.id LEFT JOIN users approver ON t.approved_by = approver.id AND t.approved_by_label IS NULL WHERE t.id = ?',
-          [taskId],
-          guarded(reject, (err, row) => {
-            if (err) reject(err);
-            else resolve(row);
-          })
-      );
-    });
+    return this.db.get(
+        'SELECT t.*, COALESCE(t.created_by_label, u.name) as user_name, u.login as user_login, w.name as website_name, COALESCE(t.approved_by_label, approver.name) as approved_by_name FROM tasks t LEFT JOIN users u ON t.user_id = u.id AND t.created_by_label IS NULL JOIN websites w ON t.website_id = w.id LEFT JOIN users approver ON t.approved_by = approver.id AND t.approved_by_label IS NULL WHERE t.id = ?',
+        [taskId]
+    );
   }
 
   async getTaskLogs(taskId) {
-    return new Promise((resolve, reject) => {
-      this.db.all(
-          'SELECT * FROM task_logs WHERE task_id = ? ORDER BY timestamp ASC',
-          [taskId.toString()],
-          guarded(reject, (err, rows) => {
-            if (err) reject(err);
-            else resolve(rows || []);
-          })
-      );
-    });
+    return this.db.all(
+        'SELECT * FROM task_logs WHERE task_id = ? ORDER BY timestamp ASC',
+        [taskId.toString()]
+    );
   }
 
   async getTaskActions(taskId) {
-    return new Promise((resolve, reject) => {
-      this.db.all(
-          'SELECT ua.*, COALESCE(ua.actor_label, u.name) as user_name, u.login as user_login FROM user_actions ua LEFT JOIN users u ON ua.user_id = u.id AND ua.actor_label IS NULL WHERE ua.target_id = ? ORDER BY ua.timestamp ASC',
-          [taskId.toString()],
-          guarded(reject, (err, rows) => {
-            if (err) reject(err);
-            else resolve(rows || []);
-          })
-      );
-    });
+    return this.db.all(
+        'SELECT ua.*, COALESCE(ua.actor_label, u.name) as user_name, u.login as user_login FROM user_actions ua LEFT JOIN users u ON ua.user_id = u.id AND ua.actor_label IS NULL WHERE ua.target_id = ? ORDER BY ua.timestamp ASC',
+        [taskId.toString()]
+    );
   }
 
   /** The active websites a user may queue for (the publisher "queue" role, library/security/auth) */
@@ -2658,47 +2510,25 @@ class PublisherModule {
   }
 
   async findActiveTask(packageId, version) {
-    return new Promise((resolve, reject) => {
-      this.db.get(
-          'SELECT * FROM tasks WHERE npm_package_id = ? AND version = ? AND status NOT IN (?, ?) ORDER BY queued_at DESC LIMIT 1',
-          [packageId, version, 'complete', 'failed'],
-          guarded(reject, (err, row) => {
-            if (err) reject(err);
-            else resolve(row);
-          })
-      );
-    });
+    return this.db.get(
+        'SELECT * FROM tasks WHERE npm_package_id = ? AND version = ? AND status NOT IN (?, ?) ORDER BY queued_at DESC LIMIT 1',
+        [packageId, version, 'complete', 'failed']
+    );
   }
 
   async findExistingTask(packageId, version) {
-    return new Promise((resolve, reject) => {
-      this.db.get(
-          'SELECT * FROM tasks WHERE npm_package_id = ? AND version = ? ORDER BY queued_at DESC LIMIT 1',
-          [packageId, version],
-          guarded(reject, (err, row) => {
-            if (err) reject(err);
-            else resolve(row);
-          })
-      );
-    });
+    return this.db.get(
+        'SELECT * FROM tasks WHERE npm_package_id = ? AND version = ? ORDER BY queued_at DESC LIMIT 1',
+        [packageId, version]
+    );
   }
 
   async getWebsites() {
-    return new Promise((resolve, reject) => {
-      this.db.all('SELECT * FROM websites ORDER BY name', guarded(reject, (err, rows) => {
-        if (err) reject(err);
-        else resolve(rows || []);
-      }));
-    });
+    return this.db.all('SELECT * FROM websites ORDER BY name');
   }
 
   async getWebsite(websiteId) {
-    return new Promise((resolve, reject) => {
-      this.db.get('SELECT * FROM websites WHERE id = ?', [websiteId], guarded(reject, (err, row) => {
-        if (err) reject(err);
-        else resolve(row);
-      }));
-    });
+    return this.db.get('SELECT * FROM websites WHERE id = ?', [websiteId]);
   }
 
   async runCommand(command, args, options, taskId, description) {
@@ -2807,8 +2637,7 @@ class PublisherModule {
     if (!this.db) {
       return 'The database is not open.';
     }
-    const get = (sql, params) => new Promise((resolve, reject) =>
-      this.db.get(sql, params, guarded(reject, (err, row) => err ? reject(err) : resolve(row))));
+    const get = (sql, params) => this.db.get(sql, params);
     // the timestamps are CURRENT_TIMESTAMP: UTC, 'YYYY-MM-DD HH:MM:SS'
     const utc = ms => new Date(ms).toISOString().replace('T', ' ').substring(0, 19);
     try {
@@ -2850,16 +2679,12 @@ class PublisherModule {
 
     // Close database
     if (this.db) {
-      return new Promise((resolve, reject) => {
-        this.db.close(guarded(reject, (err) => {
-          if (err) {
-            this.logger.error('Error closing database:', err);
-          } else {
-            this.logger.info('Database closed');
-          }
-          resolve();
-        }));
-      });
+      try {
+        this.db.close();
+        this.logger.info('Database closed');
+      } catch (err) {
+        this.logger.error('Error closing database:', err);
+      }
     }
   }
 
@@ -2875,15 +2700,18 @@ class PublisherModule {
     return colors[status] || 'secondary';
   }
 
-  // Fire-and-forget audit logging: callers don't await this, and it must never fail a
-  // request, so it returns void and swallows any DB error in the callback.
+  // Audit logging: callers don't await this, and it must never fail a request, so it
+  // returns void and swallows any DB error.
   logUserAction(userId, action, targetId, ipAddress) {
     const p = userId ? auth.principalById(userId) : null;
-    this.db.run(
-        'INSERT INTO user_actions (user_id, actor_label, action, target_id, ip_address) VALUES (?, ?, ?, ?, ?)',
-        [userId, p ? `${p.name} (${p.login})` : null, action, targetId, ipAddress],
-        () => {} // don't fail (or block) the request if audit logging fails
-    );
+    try {
+      this.db.run(
+          'INSERT INTO user_actions (user_id, actor_label, action, target_id, ip_address) VALUES (?, ?, ?, ?, ?)',
+          [userId, p ? `${p.name} (${p.login})` : null, action, targetId, ipAddress]
+      );
+    } catch (err) {
+      this.logger.warn('Could not record the user action ' + action + ': ' + err.message);
+    }
   }
 
   getStatus() {

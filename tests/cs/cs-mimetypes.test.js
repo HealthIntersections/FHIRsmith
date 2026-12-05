@@ -98,7 +98,8 @@ describe('MimeTypeServices', () => {
       for (const invalidType of invalidMimeTypes) {
         const result = await provider.locate(invalidType);
         expect(result.context).toBeNull();
-        expect(result.message).toBeUndefined();
+        // why (RFC 9110 section 8.3.1), and where
+        expect(result.message).toMatch(/^The code '.*' isn't a valid media type \(RFC 9110 section 8\.3\.1\): the error is at character \d+$/);
       }
 
       const result = await provider.locate('');
@@ -106,7 +107,7 @@ describe('MimeTypeServices', () => {
       expect(result.message).toContain('Empty code');
     });
 
-    test('should handle whitespace in MIME types', async () => {
+    test('whitespace around a MIME type makes it invalid (RFC 9110 section 8.3.1)', async () => {
       const mimeTypesWithWhitespace = [
         '  text/plain  ',
         '\ttext/html\t',
@@ -116,8 +117,7 @@ describe('MimeTypeServices', () => {
 
       for (const mimeType of mimeTypesWithWhitespace) {
         const result = await provider.locate(mimeType);
-        expect(result.context).toBeTruthy();
-        expect(result.message).toBeNull();
+        expect(result.context).toBeNull();
       }
     });
   });
@@ -131,18 +131,12 @@ describe('MimeTypeServices', () => {
     });
 
     test('should return null for invalid MIME types', async () => {
-      await expect(provider.code('invalid-mime-type')).rejects.toThrow("Invalid MIME type 'invalid-mime-type'");
+      await expect(provider.code('invalid-mime-type')).rejects.toThrow("The code 'invalid-mime-type' isn't a valid media type");
     });
 
-    test('should return correct display (trimmed code)', async () => {
-      const testMimeType = '  text/plain  ';
-      const result = await provider.locate(testMimeType);
-      const display = await provider.display(result.context);
-      expect(display).toBe('text/plain');
-    });
 
     test('should throw error for invalid MIME types', async () => {
-      await expect(provider.display('invalid')).rejects.toThrow("Invalid MIME type 'invalid'");
+      await expect(provider.display('invalid')).rejects.toThrow("The code 'invalid' isn't a valid media type");
     });
 
     test('should return null definition', async () => {

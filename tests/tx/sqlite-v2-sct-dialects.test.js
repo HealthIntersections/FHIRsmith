@@ -247,7 +247,7 @@ describe('display reference sets without members (Australian edition)', () => {
 
   test('the RF2 import of the same release reports the same fallbacks, and the same displays', () => {
     expect(sum.rf2.importer.displayRefsetWarnings.map((x) => x.split(' ')[3]).sort()).toEqual([GB, US].sort());
-    const read = (f) => { const d = new (require('better-sqlite3'))(f, { readonly: true });
+    const read = (f) => { const d = new (require('../../library/sql/better-sqlite3'))(f, { readonly: true });
       try { return d.prepare('SELECT code, display FROM concept ORDER BY code').all(); } finally { d.close(); } };
     expect(read(db('au-shipped-rf2'))).toEqual(read(db('au-shipped')));
   });

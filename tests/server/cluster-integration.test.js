@@ -294,7 +294,7 @@ describe('master and two tx-workers behind cluster.js', () => {
   });
 
   test('the master\'s statistics database counts every process\'s requests, once each', () => {
-    const Database = require('better-sqlite3');
+    const Database = require('../../library/sql/better-sqlite3');
     const db = new Database(path.join(dir, 'databases', 'stats.db'), { readonly: true });
     try {
       const row = db.prepare("SELECT SUM(count_delta) AS n FROM request_counts WHERE module = 'tx' AND operation = '$lookup'").get();

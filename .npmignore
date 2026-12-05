@@ -63,6 +63,8 @@ docs/
 
 # Release and development scripts, and test reports
 release.sh
+# anchored: an unanchored vendor/ also drops ips/vendor/, the IPS export libraries the server loads at startup
+/vendor/
 changelog-template.md
 tsconfig.eslint.json
 test-scripts/

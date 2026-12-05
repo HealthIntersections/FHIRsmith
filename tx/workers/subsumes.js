@@ -295,6 +295,15 @@ class SubsumesWorker extends TerminologyWorker {
       throw error;
     }
 
+    // a hierarchy that is not is-a (part-of, grouped-by, classified-with) doesn't describe
+    // subsumption, so it can't be tested (triage B16; as core's TerminologySubsumptionTester)
+    const meaning = csProvider.hierarchyMeaning();
+    if (meaning && meaning !== 'is-a') {
+      const vurl = csProvider.system() + (csProvider.version() ? '|' + csProvider.version() : '');
+      throw new Issue('error', 'not-supported', null, 'SUBSUMPTION_CS_HIERARCHY_MEANING',
+        this.i18n.translate('SUBSUMPTION_CS_HIERARCHY_MEANING', txp ? txp.HTTPLanguages : null, [vurl, meaning]), 'not-supported', 422);
+    }
+
     // Validate both codes exist
     const locateA = await csProvider.locate(codingA.code);
     if (!locateA || !locateA.context) {

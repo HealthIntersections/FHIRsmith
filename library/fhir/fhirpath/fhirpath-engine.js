@@ -1488,7 +1488,8 @@ class FHIRPathEngine {
         this.checkParamTypes(exp, code, paramTypes, S(FP_String));
         const p = exp.parameters[0];
         if (p.kind === Kind.Constant && p.constant != null) {
-          const url = primitiveValue(p.constant);
+          // (a %constant as it was written, as Java has it - for the warning when it isn't known)
+          const url = p.constant.type === 'constant' ? javaConstant(primitiveValue(p.constant)) : primitiveValue(p.constant);
           if (!isAbsoluteUrl(url) && focus.hasType('Extension')) {
             const res = new TypeDetails(CollectionStatus.ORDERED);
             const profiles = focus.getProfiles('Extension');

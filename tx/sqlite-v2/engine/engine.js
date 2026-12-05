@@ -12,7 +12,7 @@
 // (text/regex scan) and the request is paged: then only the members up to offset+count are
 // produced (lazy first page, no total).
 
-const { RoaringBitmap32 } = require('roaring');
+const { RoaringBitmap32 } = require('roaring-js');
 const { Evaluator, runSync, runAsync } = require('./evaluate');
 const { KIND, registry } = require('../store');
 

@@ -1,7 +1,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const Database = require('better-sqlite3');
+const Database = require('../../library/sql/better-sqlite3');
 
 const DailyReport = require('../../library/server/daily-report');
 const { nextMidnight, localDate, formatSpan, describeSpan } = require('../../library/server/daily-report');

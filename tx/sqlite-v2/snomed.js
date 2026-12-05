@@ -13,7 +13,7 @@ const { KIND } = require('./store');
 const { Issue } = require('../library/operation-outcome');
 const { ECLLexer, ECLParser } = require('../sct/ecl');
 const { ConceptMap } = require('../library/conceptmap');
-const { editionName } = require('../sct/editions');
+const { editionName, snomedCodeLink } = require('../sct/editions');
 const { formatDateMMDDYYYY } = require('../../library/utils/utilities');
 
 const SCT = 'http://snomed.info/sct';
@@ -296,8 +296,9 @@ class SnomedV2Provider extends SqliteV2Provider {
     try {
       const exp = new E.SnomedExpressionParser().parse(code);
       await svc.checkExpression(exp); // async in main since 1.0.5 (the MRCM range check runs ECL)
-      if (exp.isSimple() && !exp.concepts[0].literal) {
-        // a single concept (with its term, say): the concept itself
+      if (exp.isSimple() && !exp.concepts[0].literal && exp.status !== E.SnomedExpressionStatus.SubsumedBy) {
+        // a single concept (with its term, or ===, say): the concept itself. Not <<< X, which is
+        // a subtype of X, not X (triage B8): its normal form keeps the <<<
         return super._locate(exp.concepts[0].code);
       }
       return { context: new NativeExprContext(code, exp), message: null };
@@ -364,7 +365,10 @@ class SnomedV2Provider extends SqliteV2Provider {
     }
     this._addNormalForms(null, ctxt.expression, props, params);
     const svc = this._native();
+    // the refinement's attributes asked for, as for a concept's (all of them when no property is
+    // asked for; triage B9)
     const add = async (refinement) => {
+      if (!this._hasProp(props, refinement.name.code, true)) return;
       const value = new NativeExprContext('', refinement.value);
       const code = value.isComplex() ? svc.renderExpression(refinement.value, E.SnomedServicesRenderOption.Minimal) : refinement.value.concepts[0].code;
       const description = value.isComplex() ? svc.renderExpression(refinement.value, E.SnomedServicesRenderOption.FillMissing) : svc.getDisplayName(refinement.value.concepts[0].reference);
@@ -483,7 +487,8 @@ class SnomedV2Provider extends SqliteV2Provider {
   _nativeAnswer(m, ctxt, rest) {
     const svc = this._native();
     switch (m) {
-      case 'code': return ctxt.isComplex() ? svc.renderExpression(ctxt.expression, E.SnomedServicesRenderOption.Minimal) : ctxt.source;
+      case 'code': return ctxt.isComplex() || ctxt.expression.status === E.SnomedExpressionStatus.SubsumedBy
+        ? svc.renderExpression(ctxt.expression, E.SnomedServicesRenderOption.Minimal) : ctxt.source;
       case 'display': {
         const sup = this._displayFromSupplements(ctxt.source);
         if (sup) return sup;
@@ -610,6 +615,22 @@ class SnomedV2Factory extends SqliteV2Factory {
   edition() { return this.store.cs.edition; }
 
   nameBase() { return 'SCT'; }
+
+  /**
+   * The `snomed` grammar's code links, as cs-snomed.js gives them (editions.js snomedCodeLink): a
+   * concept to snomed.info, in its edition when snomed.info knows it; an expression that is more
+   * than one concept to the browser's home page. A context is a concept (V2Concept) or an
+   * expression (NativeExprContext).
+   */
+  codeLink(context) {
+    if (!context) {
+      return undefined;
+    }
+    if (context.expression) {
+      return snomedCodeLink(context.isComplex() ? null : context.expression.concepts[0].code, this.version());
+    }
+    return context.code ? snomedCodeLink(String(context.code), this.version()) : undefined;
+  }
 
   describeVersion(version) {
     const m = String(version).match(/^http:\/\/snomed\.info\/sct\/(\d+)(?:\/version\/(\d{8}))?$/);
@@ -880,4 +901,4 @@ for (const m of ['code', 'display', 'definition', 'isAbstract', 'isInactive', 'i
   };
 }
 
-module.exports = { SnomedV2Provider, SnomedV2Factory };
+module.exports = { SnomedV2Provider, SnomedV2Factory, NativeExprContext };

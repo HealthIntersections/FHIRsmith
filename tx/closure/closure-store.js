@@ -41,7 +41,7 @@
 
 const path = require('path');
 const fs = require('fs');
-const Database = require('better-sqlite3');
+const Database = require('../../library/sql/better-sqlite3');
 const folders = require('../../library/server/folder-setup');
 
 const NARROWER = 'source-is-narrower-than-target';

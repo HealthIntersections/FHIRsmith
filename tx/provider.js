@@ -533,6 +533,22 @@ class Provider {
     return result;
   }
 
+  /**
+   * The versions of a code system the library has as a resource that can't be used for codes:
+   * its content is example or not-present (see listCodeSystemVersions)
+   * @param {string} url
+   * @returns {Map<string, string>} version -> content
+   */
+  unusableCodeSystemVersions(url) {
+    const result = new Map();
+    for (const cs of this.codeSystems.values()) {
+      if (cs.url == url && cs.version && ['example', 'not-present'].includes(cs.content)) {
+        result.set(cs.version, cs.content);
+      }
+    }
+    return result;
+  }
+
   async listCodeSystemVersions(url) {
     let result = new Set();
     for (let cs of this.codeSystems.values()) {
@@ -725,11 +741,11 @@ class Provider {
     }
     // A code from a factory's code system is checked with locate(), and one that is there gets
     // a link: the code system page for an iteratable one (US states), the factory's own
-    // codeLink() where it has one (RxNav, the SNOMED browser...), and $lookup on this server
-    // for the rest. A code that isn't there gets none - a link to a code that doesn't exist
-    // is worse than no link. Checking costs a locate() a code, which a database-backed code
-    // system keeps cheap (RxNorm caches what it has located), except where locate() goes to
-    // another server (HGVS, OCL): those codes aren't checked, and get no link.
+    // codeLink() where it has one (the SNOMED browser, loinc.org, the ICD-11 browser...), and
+    // $lookup on this server for the rest. A code that isn't there gets none - a link to a code
+    // that doesn't exist is worse than no link. Checking costs a locate() a code, which a
+    // database-backed code system keeps cheap, except where locate() goes to another server
+    // (HGVS, OCL): those codes aren't checked, and get no link.
     const checksCodes = factory != null && !(factory.locateCallsOut && factory.locateCallsOut());
     const csp = checksCodes ? await this.resolveCodeProvider(opContext, factory) : null;
     let cs = this.codeSystems.get(vurl);

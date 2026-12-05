@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const sqlite3 = require('sqlite3');
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 
 const ServerStats = require('../../stats');
 const { ServerRegistries, ServerRegistry, ServerInformation, ServerVersionInformation } = require('../../registry/model');
@@ -101,6 +102,15 @@ function asyncDb(statements) {
       });
     });
   });
+}
+
+// an in-memory node:sqlite database (library/sql/node-sqlite: what publisher and shl use)
+function nodeDb(statements) {
+  const db = new SqliteDatabase(':memory:');
+  for (const sql of statements) {
+    db.exec(sql);
+  }
+  return db;
 }
 
 const utc = ms => new Date(ms).toISOString().replace('T', ' ').substring(0, 19);
@@ -206,7 +216,7 @@ describe('module paragraphs', () => {
 
   test('shl: QR codes created in either form, accesses, and the documents behind them', async () => {
     const module = Object.create(SHLModule.prototype);
-    module.db = await asyncDb([
+    module.db = nodeDb([
       'CREATE TABLE SHL (uuid TEXT PRIMARY KEY, vhl BOOLEAN, created_at DATETIME)',
       'CREATE TABLE SHLFiles (id TEXT, shl_uuid TEXT)',
       'CREATE TABLE SHLViews (id INTEGER PRIMARY KEY, shl_uuid TEXT, created_at DATETIME)',
@@ -226,7 +236,7 @@ describe('module paragraphs', () => {
 
   test('publisher: runs started and finished', async () => {
     const module = Object.create(PublisherModule.prototype);
-    module.db = await asyncDb([
+    module.db = nodeDb([
       "CREATE TABLE tasks (id INTEGER PRIMARY KEY, status TEXT, building_at DATETIME, completed_at DATETIME, failed_at DATETIME)",
       `INSERT INTO tasks (status, building_at, completed_at) VALUES ('complete', '${utc(SINCE + HOUR)}', '${utc(SINCE + 2 * HOUR)}')`,
       `INSERT INTO tasks (status, building_at, failed_at) VALUES ('failed', '${utc(SINCE + 3 * HOUR)}', '${utc(SINCE + 4 * HOUR)}')`,

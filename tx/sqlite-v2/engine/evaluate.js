@@ -22,7 +22,7 @@
 // then narrows the candidates with each costly input by probing the candidates' facts when there
 // are few of them, or by materialising the input when that is cheaper.
 
-const { RoaringBitmap32 } = require('roaring');
+const { RoaringBitmap32 } = require('roaring-js');
 const { KIND } = require('../store');
 const regexUtilities = require('../../../library/utils/regex-utilities');
 const { ftsQuery, stripAnyAffixes } = require('./regex-literals');

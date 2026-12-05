@@ -3,7 +3,7 @@
 // Regenerate with: node generate-tests.js
 
 function txTestVersion() {
-  return '1.11.1-snapshot';
+  return '1.12.0';
 }
 
 // the build of hl7.fhir.uv.tx-ecosystem the tests were generated from: "current", "current$<branch>" (a

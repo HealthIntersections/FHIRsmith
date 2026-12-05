@@ -11,7 +11,10 @@
 // defaults to the one at the repository root.
 //
 // Allowlist entries: { "id": "GHSA-...", "reason": "...", "until": "YYYY-MM-DD" }. An entry
-// past its date no longer applies, so it can't quietly outlive the reason for it.
+// past its date no longer applies, so it can't quietly outlive the reason for it. An entry
+// with "package" in place of "id" accepts every advisory against that package, for a package
+// that can't be updated where it is audited: new advisories against it would fail the check
+// with nothing to be done about them.
 
 const { execFileSync } = require('child_process');
 const fs = require('fs');
@@ -69,6 +72,7 @@ function check(found, allowlist, level, today = new Date().toISOString().substri
   const min = LEVELS.indexOf(level);
   const entries = (allowlist && allowlist.advisories) || [];
   const active = new Map();
+  const packages = new Map();
   const expired = [];
   for (const e of entries) {
     const id = String(e.id || '').toUpperCase();
@@ -76,6 +80,8 @@ function check(found, allowlist, level, today = new Date().toISOString().substri
       expired.push(e);
     } else if (id) {
       active.set(id, e);
+    } else if (e.package) {
+      packages.set(e.package, e);
     }
   }
   const failures = [];
@@ -84,14 +90,16 @@ function check(found, allowlist, level, today = new Date().toISOString().substri
     if (LEVELS.indexOf(a.severity) < min) {
       continue;
     }
-    if (active.has(a.id.toUpperCase())) {
+    if (active.has(a.id.toUpperCase()) || packages.has(a.name)) {
       accepted.push(a);
     } else {
       failures.push(a);
     }
   }
   const seen = new Set(found.map(a => a.id.toUpperCase()));
-  const unused = [...active.values()].filter(e => !seen.has(String(e.id).toUpperCase()));
+  const names = new Set(found.map(a => a.name));
+  const unused = [...active.values()].filter(e => !seen.has(String(e.id).toUpperCase()))
+    .concat([...packages.values()].filter(e => !names.has(e.package)));
   return { failures, accepted, expired, unused };
 }
 
@@ -118,13 +126,13 @@ function main() {
   }
   const result = check(advisories(report), allowlist, args.level);
   for (const a of result.accepted) {
-    console.log(`accepted (audit-allowlist.json): ${a.id} ${a.name} ${a.range} (${a.severity}) - ${a.title}`);
+    console.log(`accepted (${path.basename(args.allowlist)}): ${a.id} ${a.name} ${a.range} (${a.severity}) - ${a.title}`);
   }
   for (const e of result.expired) {
-    console.log(`::warning::audit-allowlist.json entry ${e.id} expired on ${e.until}: it no longer applies - look at it again`);
+    console.log(`::warning::${path.basename(args.allowlist)} entry ${e.id || e.package} expired on ${e.until}: it no longer applies - look at it again`);
   }
   for (const e of result.unused) {
-    console.log(`::warning::audit-allowlist.json entry ${e.id} matches nothing any more: remove it`);
+    console.log(`::warning::${path.basename(args.allowlist)} entry ${e.id || e.package} matches nothing any more: remove it`);
   }
   for (const a of result.failures) {
     console.log(`::error::${a.id} ${a.name} ${a.range} (${a.severity}) - ${a.title} ${a.url || ''}`);

@@ -8,6 +8,13 @@ This document is the format. It describes the revision named `fhir-reading`: eve
 `format` = `tx-terminology/1`, `PRAGMA user_version = 1`, and `requires` =
 `["identifier-text", "fhir-reading"]`. Files written before it are refused (see "Identification").
 
+RxNorm is served only this way. Its earlier provider (`tx/cs/cs-rxnorm.js`) and importer
+(`tx/importers/import-rxnorm.module.js`, with `rxnorm-text-index.js`) were removed once
+`rxnorm-v2` was live (Dec 2026). The comments here that say "as cs-rxnorm.js" describe the
+behaviour that was carried over from it (git history has the file). The tests that compared the
+two now compare sqlite-v2 with that provider's answers, recorded before it was removed
+(`tests/data/rxnorm-v1-answers.json`).
+
 ## Layers
 
 Each fact in a file belongs to one of four layers.
@@ -33,6 +40,13 @@ The FHIR reading maps these FHIR notions:
 | `CodeSystem.filter` | `filter` rows | source properties, the hierarchy, the display |
 | version matching, answer order, text search, expansion limits, implicit value sets and maps | one meta key each | |
 | an upstream provider's answer where it differs from FHIR | meta `compatibility` | |
+
+RxNorm is served only this way. Its earlier provider (`tx/cs/cs-rxnorm.js`) and importer
+(`tx/importers/import-rxnorm.module.js`, with `rxnorm-text-index.js`) were removed once
+`rxnorm-v2` was live (Dec 2026). The comments here that say "as cs-rxnorm.js" describe the
+behaviour that was carried over from it (git history has the file). The tests that compared the
+two now compare sqlite-v2 with that provider's answers, recorded before it was removed
+(`tests/data/rxnorm-v1-answers.json`).
 
 ## The model
 

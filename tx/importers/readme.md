@@ -51,7 +51,6 @@ additional terminologies.
    again. Run it while no server has the file open:
    ```bash
    ./tx-import.js loinc upgrade-text-index --dest ./data/loinc.db
-   ./tx-import.js rxnorm upgrade-text-index --dest ./data/rxnorm.db
    node tx/importers/import-icd11.js --text-index-only --dest ./data/icd11.db
    ```
 
@@ -62,7 +61,7 @@ additional terminologies.
 | **LOINC** | `loinc` | Logical Observation Identifiers Names and Codes | 45-120 min |
 | **LOINC Subset** | `loinc-subset` | Create LOINC subsets for testing | 5-15 min |
 | **SNOMED CT** | `snomed` | SNOMED Clinical Terms | 2-6 hours |
-| **RxNorm** | `rxnorm` | Prescribable drug nomenclature (NLM) | 15-45 min |
+| **RxNorm** | `rxnorm-v2` | Prescribable drug nomenclature (NLM), as a sqlite-v2 file - see [RxNorm Import](#rxnorm-import) | 15-45 min |
 | **RxNorm Subset** | `rxnorm-subset` | Create RxNorm subsets for testing | 10-30 min |
 | **UNII** | `unii` | Unique Ingredient Identifier (FDA) | 15-45 min |
 | **NDC** | `ndc` | National Drug Code Directory | 30-90 min |
@@ -75,7 +74,7 @@ To import:
 ```bash
 tx-import loinc import
 tx-import snomed import
-tx-import rxnorm import
+tx-import rxnorm-v2 import -s /path/to/RxNorm_full_MMDDYYYY/rrf -d ./data/rxnorm-MMDDYYYY.db -v MMDDYYYY
 tx-import unii import
 tx-import ndc import
 tx-import loinc-subset subset
@@ -88,7 +87,7 @@ See additional commands below.
 
 * LOINC: Import from a full Download (all files, including accessories)
 * SNOMED: Import from a full snapshot download
-* RxNorm: Import from RxNorm Full Monthly Release (RRF files)
+* RxNorm: Import from RxNorm Full Monthly Release (RRF files), into a sqlite-v2 file
 * UNII: Import from a set of past downloads (see discussion below about UNII)
 * NDC: import from NDC downloads
 
@@ -312,47 +311,30 @@ rf2_files/
 
 ### RxNorm Import
 
-**Import RxNorm Data:**
+RxNorm is imported into a sqlite-v2 terminology file, which the library loads with
+`rxnorm-v2:<file>` (the `rxnorm:` source type and its importer are gone: the sqlite-v2 provider
+serves RxNorm). The command and its options are under
+[sqlite-v2 Terminology Files](#sqlite-v2-terminology-files):
+
 ```bash
-# Interactive mode
-tx-import rxnorm import
-
-# Batch mode
-tx-import rxnorm import \
-  --source /path/to/RxNorm_full_MMDDYYYY/rrf \
-  --dest ./data/rxnorm.db \
-  --version "RXNORM-2025-02-03" \
-  --yes
-
-# Skip the text index for faster import (text filters won't work)
-tx-import rxnorm import \
-  --source /path/to/rrf/files \
-  --dest ./data/rxnorm.db \
-  --no-stems \
-  --yes
+tx-import rxnorm-v2 import -s /path/to/RxNorm_full_MMDDYYYY/rrf -d ./data/rxnorm-MMDDYYYY.db -v MMDDYYYY
 ```
 
-**Options:**
-- `--no-indexes`: Skip index creation for faster import
-- `--no-stems`: Skip the text index (`RXNTEXT`, what text filters search; it replaces `RXNSTEMS`)
+`-v` is required (the release date, `MMDDYYYY`): it isn't taken from the folder name.
 
 **Required RRF Structure:**
 ```
-rrf_files/
-├── RXNCONSO.RRF    (required - concepts/names)
-├── RXNREL.RRF      (required - relationships)
-├── RXNSTY.RRF      (required - semantic types)
-├── RXNSAB.RRF      (optional - source info)
-├── RXNATOMARCHIVE.RRF (optional - archived atoms)
-└── RXNCUI.RRF      (optional - concept history)
+rrf/
+├── RXNCONSO.RRF       (required - concepts/names)
+├── RXNREL.RRF         (required - relationships)
+├── RXNSTY.RRF         (required - semantic types)
+└── RXNATOMARCHIVE.RRF (optional - archived atoms)
 ```
+Other files in the folder are not read.
 
 **Source File Format:**
 RxNorm uses Rich Release Format (RRF), which is pipe-delimited with fields ending in `|`.
 Download the "RxNorm Full Monthly Release" from the [NLM RxNorm page](https://www.nlm.nih.gov/research/umls/rxnorm/docs/rxnormfiles.html).
-
-**Version Auto-Detection:**
-The importer can auto-detect the version from directory names like `RxNorm_full_08042025`.
 
 ### RxNorm Subset Creation
 

@@ -22,7 +22,7 @@
  * @module tester/store
  */
 
-const Database = require('better-sqlite3');
+const Database = require('../library/sql/better-sqlite3');
 
 const STATUSES = ['queued', 'running', 'completed', 'cancelled', 'error', 'interrupted'];
 

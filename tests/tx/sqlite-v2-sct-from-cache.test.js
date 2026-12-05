@@ -136,7 +136,7 @@ test('records (refset rows, language refsets included) differ only where a field
 });
 
 test('link order: the cache\'s record order gives the same parents and children order as the RF2 rows', () => {
-  const Database = require('better-sqlite3');
+  const Database = require('../../library/sql/better-sqlite3');
   const order = (file) => {
     const db = new Database(file, { readonly: true });
     try {
@@ -156,7 +156,7 @@ test('link order: the cache\'s record order gives the same parents and children 
 });
 
 describe('the system order (ix_order, tx/sqlite-v2/orders.js)', () => {
-  const Database = require('better-sqlite3');
+  const Database = require('../../library/sql/better-sqlite3');
   const { computeOrder, storedOrder } = require('../../tx/sqlite-v2/orders');
   const { openStore } = require('../../tx/sqlite-v2/store');
   const arrays = (file) => {

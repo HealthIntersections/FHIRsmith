@@ -86,17 +86,29 @@ class NpmAudit {
     this.lastError = null; // message from the last attempt, if it failed
     this.lastAttempt = null;
     this.installedVersion = null; // this server's fhirsmith version, from package.json
+    this.packages = null; // what collectPackages found (read once)
     this.latestVersion = null; // the latest fhirsmith release on npm, if it could be found
   }
 
   /**
-   * name -> [installed versions], production packages only, plus this package itself
+   * name -> [installed versions], production packages only, plus this package itself. Read
+   * without holding the event loop (a global install has no lock file, and its node_modules is
+   * read package by package: on npm.fhir.org, 2026-12, that held the server for 2.4s), and read
+   * once: what is installed doesn't change while the server runs
+   * @returns {Promise<Object<string, string[]>>}
    */
-  collectPackages() {
+  async collectPackages() {
+    if (!this.packages) {
+      this.packages = await this.readPackages();
+    }
+    return this.packages;
+  }
+
+  async readPackages() {
     let lock = null;
     for (const file of [path.join(this.appDir, 'node_modules', '.package-lock.json'), path.join(this.appDir, 'package-lock.json')]) {
       try {
-        lock = JSON.parse(fs.readFileSync(file, 'utf8'));
+        lock = JSON.parse(await fs.promises.readFile(file, 'utf8'));
         break;
       } catch (e) {
         // try the next one
@@ -118,11 +130,11 @@ class NpmAudit {
         const name = info.name || key.substring(key.lastIndexOf(marker) + marker.length);
         add(name, info.version);
       }
-    } else if (!this.scanInstalled(path.join(this.appDir, 'node_modules'), add)) {
+    } else if (!(await this.scanInstalled(path.join(this.appDir, 'node_modules'), add))) {
       throw new Error('No package-lock.json or node_modules found to audit');
     }
     try {
-      const pkg = JSON.parse(fs.readFileSync(path.join(this.appDir, 'package.json'), 'utf8'));
+      const pkg = JSON.parse(await fs.promises.readFile(path.join(this.appDir, 'package.json'), 'utf8'));
       if (pkg.name && pkg.version) {
         add(pkg.name, pkg.version);
         this.installedVersion = pkg.version;
@@ -142,12 +154,12 @@ class NpmAudit {
    * including scoped packages and the node_modules nested inside packages. Linked packages
    * (symlinks) are left out, as they are from a lock file.
    *
-   * @returns {boolean} false if there is no node_modules folder
+   * @returns {Promise<boolean>} false if there is no node_modules folder
    */
-  scanInstalled(dir, add) {
+  async scanInstalled(dir, add) {
     let entries;
     try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
     } catch (e) {
       return false;
     }
@@ -159,7 +171,7 @@ class NpmAudit {
       if (entry.name.startsWith('@')) {
         let scoped = [];
         try {
-          scoped = fs.readdirSync(path.join(dir, entry.name), { withFileTypes: true });
+          scoped = await fs.promises.readdir(path.join(dir, entry.name), { withFileTypes: true });
         } catch (e) {
           // unreadable scope folder - nothing in it
         }
@@ -173,14 +185,14 @@ class NpmAudit {
       }
       for (const pkgDir of dirs) {
         try {
-          const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
+          const pkg = JSON.parse(await fs.promises.readFile(path.join(pkgDir, 'package.json'), 'utf8'));
           if (pkg.name && pkg.version) {
             add(pkg.name, pkg.version);
           }
         } catch (e) {
           // not a package
         }
-        this.scanInstalled(path.join(pkgDir, 'node_modules'), add);
+        await this.scanInstalled(path.join(pkgDir, 'node_modules'), add);
       }
     }
     return true;
@@ -273,7 +285,7 @@ class NpmAudit {
     this.readInstalledVersion();
     await this.checkLatest();
     try {
-      const packages = this.collectPackages();
+      const packages = await this.collectPackages();
       const response = await axios.post(this.url, packages, {
         timeout: this.timeout,
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }

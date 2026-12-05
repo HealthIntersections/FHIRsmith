@@ -26,8 +26,8 @@ const p = (name, type, max, doc, extra = {}) => ({ name, type, min: 0, max, doc,
 // Additional resources, and the cache they can be kept in. Every operation that resolves
 // code systems or value sets reads these.
 const RESOURCES = [
-  p('tx-resource', 'Resource', '*', 'A CodeSystem, ValueSet or ConceptMap the operation may need (e.g. a value set that the value set being expanded imports), used instead of any the server has with the same url and version'),
-  p('cache-id', 'id', '1', 'A cache of tx-resources started with $cache-control (mode=start). Sending it in the `X-Cache-Id` header instead is preferred')
+  p('tx-resource', 'Resource', '*', 'A CodeSystem, ValueSet or ConceptMap the operation may need (e.g. a value set that the value set being expanded imports), used instead of any the server has with the same url and version. ' +
+    'To keep them in a cache, start one with $cache-control (mode=start) and send its id in the `X-Cache-Id` header (the old `cache-id` parameter is refused)')
 ];
 
 // TxParameters (params.js): read by every operation that works with code systems and value sets
@@ -335,7 +335,8 @@ const OPERATIONS = [
       p('concept', 'Coding', '*', 'A concept to add'),
       p('version', 'string', '1', 'Return the changes since this version of the table, instead of adding concepts'),
       p('reset', 'boolean', '1', 'Start the table again'),
-      p('dispose', 'boolean', '1', 'The client has finished with the table, and the server can delete it (not in the specification)')
+      p('dispose', 'boolean', '1', 'The client has finished with the table, and the server can delete it (not in the specification)'),
+      p('displayLanguage', 'code', '1', 'The language of the displays of the concepts added (else Accept-Language), from the code system and the supplements the table was set up with (not in the specification)')
     ],
     returns: 'ConceptMap',
     returnsDoc: 'The new relationships'

@@ -93,23 +93,6 @@ describe('a throw inside a sqlite3 callback', () => {
     expect(r.stdout).not.toMatch(/uncaught/);
   });
 
-  test('an RxNorm lookup under way when the provider is closed does not abort', () => {
-    const r = runChild(`
-      const { RxNormServices } = require(repo + '/tx/cs/cs-rxnorm');
-      const db = new sqlite3.Database(':memory:');
-      await exec(db, \`CREATE TABLE rxnconso (RXCUI TEXT, SAB TEXT, STR TEXT, TTY TEXT, SUPPRESS TEXT);
-        CREATE TABLE RXNATOMARCHIVE (RXCUI TEXT, SAB TEXT, STR TEXT, TTY TEXT);
-        INSERT INTO RXNATOMARCHIVE VALUES ('99', 'RXNORM', 'archived', 'SCD');\`);
-      const provider = new RxNormServices(new OperationContext(new Languages(null)), [], db, {});
-      const located = provider.locate('99'); // not current: the archive is queried from the callback
-      provider.close();
-      return (await located).context;
-    `);
-    expect(r.stderr).not.toMatch(/FATAL/);
-    expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/resolved|rejected/);
-    expect(r.stdout).not.toMatch(/uncaught/);
-  });
 });
 
 describe('guarded()', () => {

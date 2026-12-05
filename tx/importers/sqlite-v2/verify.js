@@ -7,7 +7,7 @@
 // Readers make none of these checks but the cheap id ranges (tx/sqlite-v2/store.js).
 
 const fs = require('fs');
-const Database = require('better-sqlite3');
+const Database = require('../../../library/sql/better-sqlite3');
 
 /**
  * The checks, in order: [{check, ok, detail}]. Stops the contract checks at the first one broken

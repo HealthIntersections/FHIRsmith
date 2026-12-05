@@ -289,7 +289,7 @@ describe('binaries', () => {
     const store = makeStore(fakeFetch({ [`${base}/sct_test_20250909d.cache`]: { length: 3 } }));
     await store.inductBinary({ sourceType: 'snomed', filePath: file, baseUrl: base, system: 'http://snomed.info/sct', version: 'v' });
     const other = binary('rxnorm_x.db', 'x');
-    await store.inductBinary({ sourceType: 'rxnorm', filePath: other, baseUrl: base, system: 's', version: 'v' });
+    await store.inductBinary({ sourceType: 'rxnorm-v2', filePath: other, baseUrl: base, system: 's', version: 'v' });
     expect(store.entries).toHaveLength(0);
   });
 

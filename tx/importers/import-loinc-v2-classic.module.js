@@ -32,7 +32,7 @@
 
 const fs = require('fs');
 const { addCommonOptions, resolveCommonOptions, importAction } = require('./sqlite-v2/cli-options');
-const Database = require('better-sqlite3');
+const Database = require('../../library/sql/better-sqlite3');
 const { BaseTerminologyModule } = require('./tx-import-base');
 const { TerminologyBuilder, vacuumFile } = require('./sqlite-v2/builder');
 const { loincCatalog, loincCodeSystem, loincWalk, writeOrders, hierarchyCheck, KIND, LOINC, loincItemRank } = require('./import-loinc-v2.module');

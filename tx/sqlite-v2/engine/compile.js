@@ -943,7 +943,9 @@ class Compiler {
       return p && p.refinable ? [p.id] : [];
     }
     if (name.type === 'Wildcard') {
-      return [...S.props.values()].filter((p) => p.wildcard).map((p) => p.id);
+      // any attribute, is-a included: it is an attribute (a 246061005 |Attribute|) like the others,
+      // in either direction (triage B6), as cs-snomed.js has it
+      return [...S.props.values()].filter((p) => p.wildcard || (p.isHierarchy && p.refinable)).map((p) => p.id);
     }
     if (name.type === 'SubExpressionConstraint' && name.focus.type === 'ConceptReference' && !name.filters) {
       const id = this.eclConcept(name.focus.conceptId);
@@ -954,13 +956,14 @@ class Compiler {
         const ids = d.toArray();
         if (op === 'DESCENDANT_OR_SELF_OF') ids.push(id);
         const rows = S.conceptRows(ids, this.stats);
-        const out = [];
+        // is-a too, when it is one of them (it is a descendant of 246061005 |Attribute|)
+        const out = new Set();
         for (const r of rows.values()) {
           const p = S.props.get(r.code);
-          if (p && p.refinable && !p.isHierarchy) out.push(p.id);
+          if (p && p.refinable) out.add(p.id);
         }
-        if (op === 'DESCENDANT_OR_SELF_OF' && S.hierarchy && S.hierarchy.code === name.focus.conceptId) out.push(S.hierarchy.id);
-        return out;
+        if (op === 'DESCENDANT_OR_SELF_OF' && S.hierarchy && S.hierarchy.code === name.focus.conceptId) out.add(S.hierarchy.id);
+        return [...out];
       }
     }
     throw new Unsupported('ecl-feature', 'attribute name expression');

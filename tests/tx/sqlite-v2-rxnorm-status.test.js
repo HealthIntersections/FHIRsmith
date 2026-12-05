@@ -14,7 +14,7 @@ const { importRxNormV2 } = require('../../tx/importers/import-rxnorm-v2.module')
 const { openStore } = require('../../tx/sqlite-v2/store');
 const { Engine } = require('../../tx/sqlite-v2/engine/engine');
 const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
-const Database = require('better-sqlite3');
+const Database = require('../../library/sql/better-sqlite3');
 
 const RX = 'http://www.nlm.nih.gov/research/umls/rxnorm';
 let dir, db;

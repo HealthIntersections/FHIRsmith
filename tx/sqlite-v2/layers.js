@@ -22,7 +22,7 @@
 // the last request using it ends.
 
 const crypto = require('crypto');
-const Database = require('better-sqlite3');
+const Database = require('../../library/sql/better-sqlite3');
 const { Store, KIND, VK, FORMAT } = require('./store');
 const { serialize, rangeSet, RoaringBitmap32 } = require('../importers/sqlite-v2/sets');
 const { schemaSections } = require('../importers/sqlite-v2/builder');

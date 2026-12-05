@@ -15,7 +15,7 @@
 // single editions.
 
 const fs = require('fs');
-const Database = require('better-sqlite3');
+const Database = require('../../../library/sql/better-sqlite3');
 const sets = require('./sets'); // RoaringBitmap32 through sets: roaring loads on first use
 
 const FACTS = ['concept', 'item', 'item_use', 'property', 'property_member', 'filter', 'link', 'literal', 'identifier', 'record', 'mapping', 'value_label'];

@@ -30,7 +30,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const Database = require('better-sqlite3');
+const Database = require('../../../library/sql/better-sqlite3');
 const { numberConcepts } = require('../sqlite-v2/numbering');
 const { buildIndexes } = require('./indexes');
 const { readMeta, WRITTEN_FEATURES, FILTER_ROW_OPERATORS } = require('../../sqlite-v2/meta');
@@ -935,7 +935,7 @@ function checkContracts(db) {
     OR (kind IN (6, 7) AND (value <> 0 OR value_kind <> 0)) OR (kind = 4 AND value_kind <> 1)`);
   if (badKeys) fail(`${badKeys} ix_set rows break the key conventions of their kind`);
   // bitmaps: concept ids only; a kind 4 set without its anchor; all and active sets of N and A
-  const { RoaringBitmap32 } = require('roaring');
+  const { RoaringBitmap32 } = require('roaring-js');
   const card = (kind) => one('SELECT card FROM main.ix_set WHERE kind = ? AND property_id = 0 AND value = 0 AND value_kind = 0', kind) ?? 0;
   if (card(1) !== n) fail(`the all set (ix_set kind 1) has ${card(1)} members, concept_count ${n}`);
   if (card(2) !== a) fail(`the active set (ix_set kind 2) has ${card(2)} members, active_count ${a}`);

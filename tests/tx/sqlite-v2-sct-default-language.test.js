@@ -11,7 +11,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const Database = require('better-sqlite3');
+const Database = require('../../library/sql/better-sqlite3');
 const { SnomedServicesFactory } = require('../../tx/cs/cs-snomed');
 const { SnomedImporter } = require('../../tx/importers/import-sct.module');
 // main's importer requires the license the edition is distributed under (cache format 21)

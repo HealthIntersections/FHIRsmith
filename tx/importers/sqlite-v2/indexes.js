@@ -25,7 +25,7 @@
 //                    search gets no word index
 //   ix_key           nothing generic (SNOMED normal forms are derived-by-importer)
 
-const Database = require('better-sqlite3');
+const Database = require('../../../library/sql/better-sqlite3');
 const { serialize, rangeSet, descendantsFromEdges, descendantsFromPairs } = require('../sqlite-v2/sets');
 const sets = require('../sqlite-v2/sets');
 

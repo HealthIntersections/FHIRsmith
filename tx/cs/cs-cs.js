@@ -367,6 +367,13 @@ class FhirCodeSystemProvider extends BaseCSServices {
   }
 
   /**
+   * @returns {string|null} CodeSystem.hierarchyMeaning, if it has one
+   */
+  hierarchyMeaning() {
+    return (this.codeSystem && this.codeSystem.jsonObj && this.codeSystem.jsonObj.hierarchyMeaning) || null;
+  }
+
+  /**
    * @param {string} checkVersion - First version
    * @param {string} actualVersion - Second version
    * @returns {boolean} True if v1 is more detailed than v2
@@ -1025,7 +1032,9 @@ class FhirCodeSystemProvider extends BaseCSServices {
     if (!(ctxt instanceof FhirCodeSystemProviderContext) || (typeof code === 'string' && ctxt.code !== code)) {
       return null;
     }
-    return new Set(this.hasParents() ? this.codeSystem.getAncestors(ctxt.code) : []);
+    // a hierarchy that isn't is-a doesn't say anything subsumes anything (triage B16)
+    const isA = !this.hierarchyMeaning() || this.hierarchyMeaning() === 'is-a';
+    return new Set(this.hasParents() && isA ? this.codeSystem.getAncestors(ctxt.code) : []);
   }
 
   /**
@@ -1207,7 +1216,7 @@ class FhirCodeSystemProvider extends BaseCSServices {
     }
     // Supported hierarchy filters
     if ((prop === 'concept' || prop === 'code') &&
-      ['is-a', 'descendent-of', 'descendent-leaf', 'is-not-a', 'child-of', 'in', 'not-in', '=', 'regex'].includes(op)) {
+      ['is-a', 'descendent-of', 'descendent-leaf', 'is-not-a', 'child-of', 'generalizes', 'in', 'not-in', '=', 'regex'].includes(op)) {
       return true;
     }
 
@@ -1619,6 +1628,19 @@ class FhirCodeSystemProvider extends BaseCSServices {
     } else if (op === 'child-of') {
       // Find all descendants of the specified code
       await this._addChildren(results, value);
+    } else if (op === 'generalizes') {
+      // the code and the codes it is a kind of: its ancestors (triage B17)
+      const concept = this.codeSystem.getConceptByCode(value);
+      if (concept) {
+        results.add(concept, 0);
+        for (const code of this.codeSystem.getAncestors(value)) {
+          this.opContext.deadCheck('cs:conceptFilter:generalizes');
+          const ancestor = this.codeSystem.getConceptByCode(code);
+          if (ancestor && code !== value) {
+            results.add(ancestor, 0);
+          }
+        }
+      }
     } else if (op === 'is-not-a') {
       // Find all concepts that are NOT descendants of the specified code
       const excludeDescendants = this.codeSystem.getDescendants(value);

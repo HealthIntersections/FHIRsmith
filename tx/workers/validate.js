@@ -642,9 +642,9 @@ class ValueSetChecker {
             result = true;
             cause.value = 'code-invalid';
             this.worker.opContext.addNote(this.valueSet, 'Not found in Incomplete Code System', this.indentCount);
-            let msg = this.worker.i18n.translate('UNKNOWN_CODE_IN_FRAGMENT', this.params.HTTPLanguages, [code, cs.system(), cs.version()]);
+            const [fid, msg] = this.unknownInFragment(code, cs.system(), cs.version());
             // messages.push(msg); disabled 15-1-2026 GG - it's not considered invalid if it's just a warning
-            op.addIssue(new Issue('warning', 'code-invalid', addToPath(path, 'code'), 'UNKNOWN_CODE_IN_FRAGMENT', msg, 'invalid-code'));
+            op.addIssue(new Issue('warning', 'code-invalid', addToPath(path, 'code'), fid, msg, 'invalid-code'));
           } else {
             result = false;
             cause.value = 'code-invalid';
@@ -740,9 +740,9 @@ class ValueSetChecker {
             result = true;
             cause.value = 'code-invalid';
             this.worker.opContext.addNote(this.valueSet, 'Not found in Incomplete Code System', this.indentCount);
-            let msg = this.worker.i18n.translate('UNKNOWN_CODE_IN_FRAGMENT', this.params.HTTPLanguages, [code, system, version]);
+            const [fid, msg] = this.unknownInFragment(code, system, version);
             // messages.push(msg); it's just a warning
-            op.addIssue(new Issue('warning', 'code-invalid', addToPath(path, 'code'), 'UNKNOWN_CODE_IN_FRAGMENT', msg, 'invalid-code'));
+            op.addIssue(new Issue('warning', 'code-invalid', addToPath(path, 'code'), fid, msg, 'invalid-code'));
           } else {
             result = false;
             cause.value = 'code-invalid';
@@ -1324,10 +1324,11 @@ class ValueSetChecker {
                 msg(m);
                 op.addIssue(new Issue('error', 'code-invalid', addToPath(path, 'code'), 'Unknown_Code_in_Version', m, 'invalid-code'), true);
               } else {
-                m = this.worker.i18n.translate('UNKNOWN_CODE_IN_FRAGMENT', this.params.HTTPLanguages, [c.code, ws, prov.version()]);
+                let fid;
+                [fid, m] = this.unknownInFragment(c.code, ws, prov.version());
                 cause.value = 'code-invalid';
                 // msg(m); - it's just a warning
-                op.addIssue(new Issue('warning', 'code-invalid', addToPath(path, 'code'), 'UNKNOWN_CODE_IN_FRAGMENT', m, 'invalid-code'), true);
+                op.addIssue(new Issue('warning', 'code-invalid', addToPath(path, 'code'), fid, m, 'invalid-code'), true);
               }
             }
           } else {
@@ -1377,7 +1378,12 @@ class ValueSetChecker {
 
               let dc = list.displayCount(this.params.workingLanguages(), null, true);
               let m;
-              if (dc === 0) {
+              if (dc === 0 && list.displayCount(this.params.workingLanguages(), null, false) > 0) {
+                // no display, but other designations (a synonym, say): a display that is none of
+                // them is as wrong as any other wrong display
+                baseMsg = 'NO_KNOWN_DISPLAY';
+                m = this.noKnownDisplayMessage(list, defLang, prov.system(), c);
+              } else if (dc === 0) {
                 severity = 'warning';
                 baseMsg = 'NO_VALID_DISPLAY_AT_ALL';
                 m = this.worker.i18n.translate('NO_VALID_DISPLAY_AT_ALL', this.params.HTTPLanguages,
@@ -1649,6 +1655,34 @@ class ValueSetChecker {
     }
   }
 
+  /**
+   * The message (and its id) for a code that isn't in a code system that is a fragment
+   * @param {string} code
+   * @param {string} system
+   * @param {string|null} version
+   * @returns {string[]} [message id, message]
+   */
+  unknownInFragment(code, system, version) {
+    // a code system with no version: no version '' (or 'null') in the message (triage B13)
+    const id = version ? 'UNKNOWN_CODE_IN_FRAGMENT' : 'UNKNOWN_CODE_IN_FRAGMENT_NO_VERSION';
+    return [id, this.worker.i18n.translate(id, this.params.HTTPLanguages, version ? [code, system, version] : [code, system])];
+  }
+
+  /**
+   * The message for a display that isn't right for a code that has no display (for the languages),
+   * only other designations (a synonym, say): that there's no known display, and what it does have
+   * @param {Designations} list
+   * @param {Object} defLang
+   * @param {string} system
+   * @param {Object} c - the coding (code, display)
+   * @returns {string}
+   */
+  noKnownDisplayMessage(list, defLang, system, c) {
+    const shown = list.presentCount(this.params.workingLanguages(), defLang.value, false);
+    return this.worker.i18n.translate('NO_KNOWN_DISPLAY' + (shown === 1 ? '_one' : '_other'), this.params.HTTPLanguages,
+      [shown === 1 ? '' : shown.toString(), system, c.code, list.present(this.params.workingLanguages(), defLang.value, false), c.display, this.params.langSummary()]);
+  }
+
   async checkDisplays(list, defLang, c, msg, op, path) {
     let hd = list.hasDisplay(this.params.workingLanguages(), null, c.display, false, DisplayCheckingStyle.CASE_INSENSITIVE)
     if (!hd.found) {
@@ -1667,10 +1701,19 @@ class ValueSetChecker {
       }
       let dc = list.displayCount(this.params.workingLanguages(), null, true);
       let mid = baseMsg;
+      // no display, but other designations (a synonym, say): they are what the message lists
+      let noDisplay = false;
       if (severity !== 'information') {
         if (dc === 0) {
+          const s0 = severity;
           severity = 'warning';
           dc = list.displayCount(this.params.workingLanguages(), null, false);
+          noDisplay = dc > 0;
+          if (noDisplay) {
+            // the designations it has are what a display can be, so a display that is none of them
+            // is as wrong as any other wrong display
+            severity = s0;
+          }
         }
       }
 
@@ -1678,7 +1721,7 @@ class ValueSetChecker {
       if (dc === 0) {
         ds = await list.preferredDisplay(null);
         if (!ds) {
-          m = this.worker.i18n.translate('NO_VALID_DISPLAY_AT_ALL', this.params.HTTPLanguages, [c.display, c.system, c.code]);
+          m = this.worker.i18n.translate('NO_VALID_DISPLAY_AT_ALL', this.params.HTTPLanguages, [c.display, c.system, c.code, this.params.langSummary()]);
           mid = 'NO_VALID_DISPLAY_AT_ALL';
         } else {
           // no displays in the requested language(s): fall back to checking against the
@@ -1699,6 +1742,9 @@ class ValueSetChecker {
             }
           }
         }
+      } else if (noDisplay) {
+        m = this.noKnownDisplayMessage(list, defLang, c.system, c);
+        mid = 'NO_KNOWN_DISPLAY';
       } else {
         // the count in the message is the number of choices the message lists
         const shown = list.presentCount(this.params.workingLanguages(), defLang.value, true);
@@ -1867,7 +1913,8 @@ class ValueSetChecker {
         this.worker.opContext.addNote(this.valueSet, 'Code "' + code + '" not found in ' + this.worker.renderer.displayCoded(cs)+": "+loc.message, this.indentCount);
         if (!this.params.membershipOnly && role !== 'not in') {
           if (cs.contentMode() !== 'complete') {
-            op.addIssue(new Issue('warning', 'code-invalid', addToPath(path, 'code'), 'UNKNOWN_CODE_IN_FRAGMENT', this.worker.i18n.translate('UNKNOWN_CODE_IN_FRAGMENT', this.params.HTTPLanguages, [code, cs.system(), cs.version()]), 'invalid-code'));
+            const [fid, fmsg] = this.unknownInFragment(code, cs.system(), cs.version());
+            op.addIssue(new Issue('warning', 'code-invalid', addToPath(path, 'code'), fid, fmsg, 'invalid-code'));
             result = true;
           } else {
             unknownMsg = this.worker.i18n.translate(Unknown_Code_in_VersionSCT(cs.system(), cs.version()), this.params.HTTPLanguages, [code, cs.system(), cs.version(), SCTVersion(cs.system(), cs.version())]);

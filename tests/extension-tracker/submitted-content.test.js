@@ -50,8 +50,8 @@ describe('extension tracker: submitted content', () => {
     });
   });
 
-  afterAll(() => {
-    module.shutdown();
+  afterAll(async () => {
+    await module.shutdown();
     jest.restoreAllMocks();
     fs.rmSync(dir, { recursive: true, force: true });
   });
@@ -129,8 +129,8 @@ describe('extension tracker: submitting', () => {
     await module.initialize({ database: path.join(dir, 'ext.db'), token: 'the-token' }, app);
   });
 
-  afterAll(() => {
-    module.shutdown();
+  afterAll(async () => {
+    await module.shutdown();
     jest.restoreAllMocks();
     fs.rmSync(dir, { recursive: true, force: true });
   });
@@ -146,21 +146,21 @@ describe('extension tracker: submitting', () => {
       .send({ ...PUBLISHER, package: 'other.pkg', profiles: { [EVIL]: [{ url: 'http://x/p' }] } });
     expect(res.status).toBe(400);
     expect(res.body.issues.join()).toMatch(/is not a resource type/);
-    expect(module.db.prepare('SELECT COUNT(*) AS n FROM packages WHERE package = ?').get('other.pkg').n).toBe(0);
-    expect(module.db.prepare('SELECT COUNT(*) AS n FROM submissions WHERE package = ?').get('other.pkg').n).toBe(0);
+    expect(module.db.get('SELECT COUNT(*) AS n FROM packages WHERE package = ?', ['other.pkg']).n).toBe(0);
+    expect(module.db.get('SELECT COUNT(*) AS n FROM submissions WHERE package = ?', ['other.pkg']).n).toBe(0);
   });
 
   test('each package id\'s submissions are counted, across the data being replaced, and shown', async () => {
     const submit = (body) => request(app).post('/ext-tracker').set('Authorization', 'Bearer the-token').send(body);
-    const before = module.db.prepare('SELECT n FROM submissions WHERE package = ?').get(PUBLISHER.package);
+    const before = module.db.get('SELECT n FROM submissions WHERE package = ?', [PUBLISHER.package]);
     const n0 = before ? before.n : 0;
     expect((await submit(PUBLISHER)).status).toBe(200);
     expect((await submit({ ...PUBLISHER, version: '9.9.9' })).status).toBe(200);
     expect((await submit({ ...PUBLISHER, package: 'another.pkg' })).status).toBe(200);
-    const row = module.db.prepare('SELECT n, since, last_at FROM submissions WHERE package = ?').get(PUBLISHER.package);
+    const row = module.db.get('SELECT n, since, last_at FROM submissions WHERE package = ?', [PUBLISHER.package]);
     expect(row.n).toBe(n0 + 2);
     expect(row.since <= row.last_at).toBe(true);
-    expect(module.db.prepare('SELECT n FROM submissions WHERE package = ?').get('another.pkg').n).toBe(1);
+    expect(module.db.get('SELECT n FROM submissions WHERE package = ?', ['another.pkg']).n).toBe(1);
 
     const home = await request(app).get('/ext-tracker');
     expect(home.text).toContain('<th>Submissions</th>');
@@ -185,8 +185,8 @@ describe('extension tracker: usage of one extension', () => {
     });
   });
 
-  afterAll(() => {
-    module.shutdown();
+  afterAll(async () => {
+    await module.shutdown();
     jest.restoreAllMocks();
     fs.rmSync(dir, { recursive: true, force: true });
   });
@@ -246,8 +246,8 @@ describe('extension tracker: long values wrap', () => {
     });
   });
 
-  afterAll(() => {
-    module.shutdown();
+  afterAll(async () => {
+    await module.shutdown();
     jest.restoreAllMocks();
     fs.rmSync(dir, { recursive: true, force: true });
   });

@@ -22,8 +22,8 @@
 // The stored sets (ix_set) are read in batches through loadSets, with the evaluation's working
 // set and counters; text search is text-index.js over the file's word index.
 
-const Database = require('better-sqlite3');
-const { RoaringBitmap32 } = require('roaring');
+const Database = require('../../library/sql/better-sqlite3');
+const { RoaringBitmap32 } = require('roaring-js');
 const { readMeta, orderOf, FILTER_ROW_OPERATORS } = require('./meta');
 
 const FORMAT = 'tx-terminology/1';

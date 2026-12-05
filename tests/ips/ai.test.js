@@ -144,7 +144,7 @@ describe('the AI client', () => {
 
 describe('the ai_calls table', () => {
   test('is rebuilt from its first shape, keeping the calls', () => {
-    const Database = require('better-sqlite3');
+    const Database = require('../../library/sql/better-sqlite3');
     const { IpsStore } = require('../../ips/store');
     const fs = require('fs');
     const os = require('os');

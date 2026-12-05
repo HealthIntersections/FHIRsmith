@@ -187,6 +187,8 @@ const DisplayDifference = {
 };
 
 
+const DESIGNATION_USAGE = 'http://terminology.hl7.org/CodeSystem/designation-usage';
+
 /**
  * Standard use codes for designations
  */
@@ -744,7 +746,10 @@ class Designations {
     if ((cd.use.system === DesignationUse.DISPLAY.system &&
         cd.use.code === DesignationUse.DISPLAY.code) ||
       (cd.use.system === DesignationUse.PREFERRED.system &&
-        cd.use.code === DesignationUse.PREFERRED.code)) {
+        cd.use.code === DesignationUse.PREFERRED.code) ||
+      // designation-usage#display (THO; 303 R4 core resources use it): a display, so it is one of
+      // the valid displays a wrong display is told about (triage B11)
+      (cd.use.system === DESIGNATION_USAGE && cd.use.code === 'display')) {
       return true;
     }
     return this.source && this.source.isDisplay(cd);

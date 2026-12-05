@@ -22,7 +22,7 @@ const { cmpCodeNumber } = require('./text-index');
 const { DesignationUse } = require('../library/designations');
 const { VersionUtilities } = require('../../library/fhir/version-utilities');
 const { SupplementLayers } = require('./layers');
-const { RoaringBitmap32 } = require('roaring');
+const { RoaringBitmap32 } = require('roaring-js');
 const { searchG, textLanguages, searchCandidates } = require('./text-index');
 const { runAsync: runPausing } = require('./engine/evaluate');
 const { SupplementTextIndex } = require('../library/supplement-text-index');
@@ -1952,6 +1952,14 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
 
   /** designation languages: data read at load */
   languages() { return this._langs; }
+
+  /**
+   * The link a page gives a code: none here (a reader has no branch on a system's URI); the
+   * `snomed` grammar gives SNOMED CT's (snomed.js)
+   */
+  codeLink(context) {
+    return undefined;
+  }
 
   async build(opContext, supplements) {
     this.recordUse();

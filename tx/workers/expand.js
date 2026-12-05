@@ -238,6 +238,8 @@ class ValueSetExpander {
   worker;
   params;
   doingVersion = true;
+  /** the code system versions of the value set being imported (importValueSet) */
+  importVersions = null;
   excludedSystems = new Set();
   excludedProviders = []; // {system, cs} - see checkForExclusionVersionSpecialCase
   excluded = new Set();
@@ -777,6 +779,46 @@ class ValueSetExpander {
    * reported once - an import used twice, or two imports with the same problem, or one this
    * expansion has found itself (e.g. a request supplement's), is not reported again
    */
+  /**
+   * valueset-unclosed (0..1) and its reason, once each on the expansion, whatever number of
+   * includes (fragments, grammars, imports, a stored expansion) marked it: the first unclosed,
+   * and one reason with the different reasons in it
+   * @param {Object} exp - the expansion
+   */
+  #singleUnclosed(exp) {
+    if (!Array.isArray(exp.extension)) {
+      return;
+    }
+    const UNCLOSED = 'http://hl7.org/fhir/StructureDefinition/valueset-unclosed';
+    const REASON = 'http://hl7.org/fhir/StructureDefinition/valueset-unclosed-reason';
+    const reasons = [];
+    let unclosed = null;
+    let reason = null;
+    const kept = [];
+    for (const ext of exp.extension) {
+      if (ext.url === UNCLOSED) {
+        if (!unclosed) {
+          unclosed = ext;
+          kept.push(ext);
+        }
+      } else if (ext.url === REASON) {
+        if (ext.valueString && !reasons.includes(ext.valueString)) {
+          reasons.push(ext.valueString);
+        }
+        if (!reason) {
+          reason = { ...ext };
+          kept.push(reason);
+        }
+      } else {
+        kept.push(ext);
+      }
+    }
+    if (reason && reasons.length > 0) {
+      reason.valueString = reasons.join('; ');
+    }
+    exp.extension = kept;
+  }
+
   #addImportedIssues(vs, exp) {
     if (!this.importedIssues) {
       return;
@@ -1020,9 +1062,24 @@ class ValueSetExpander {
     // the expansions whose property declarations the codes returned use: the import's, and, for
     // codes whose details were read only now (see #buildDeferred), the ones that added them
     const sources = new Set([vs.expansion]);
-    for (const c of vs.expansion.contains || []) {
-      await this.worker.checkAndYield('importValueSet');
-      count += await this.importValueSetItem(null, c, imports, offset, imported, sources);
+    // the versions of the code systems the import used: when this expansion has more than one
+    // version of a code system (doingVersion), its codes carry versions, the imported ones too
+    // (triage B15)
+    const prior = this.importVersions;
+    this.importVersions = new Map();
+    for (const p of vs.expansion.parameter || []) {
+      const v = p.name === 'used-codesystem' ? getValuePrimitive(p) : null;
+      if (v && v.includes('|')) {
+        this.importVersions.set(v.substring(0, v.indexOf('|')), v.substring(v.indexOf('|') + 1));
+      }
+    }
+    try {
+      for (const c of vs.expansion.contains || []) {
+        await this.worker.checkAndYield('importValueSet');
+        count += await this.importValueSetItem(null, c, imports, offset, imported, sources);
+      }
+    } finally {
+      this.importVersions = prior;
     }
     for (const source of sources) {
       this.importPropertyDefinitions(expansion, source.property, imported);
@@ -1033,6 +1090,12 @@ class ValueSetExpander {
   async importValueSetItem(p, c, imports, offset, imported, sources) {
     let count = 0;
     await this.worker.checkAndYield('importValueSetItem');
+    const orig = c;
+    if (this.doingVersion && !c.version && this.importVersions && this.importVersions.has(c.system)) {
+      // a copy: the import's expansion isn't changed (its own contains are walked below)
+      c = { ...c, version: this.importVersions.get(c.system) };
+      delete c.contains;
+    }
     const s = this.keyC(c);
     if (this.paging && (this.walked < this.offset || this.pageFilled()) && this.passesImports(imports, c.system, c.code, offset)
         && !(await this.isExcluded(c.system, c.version, c.code))) {
@@ -1059,7 +1122,7 @@ class ValueSetExpander {
       }
       this.map.set(s, c);
     }
-    for (const cc of c.contains || []) {
+    for (const cc of orig.contains || []) {
       await this.worker.checkAndYield('importValueSetItem');
       count += await this.importValueSetItem(c, cc, imports, offset, imported, sources);
     }
@@ -2561,6 +2624,7 @@ class ValueSetExpander {
 
     this.worker.opContext.log('finish up');
 
+    this.#singleUnclosed(exp);
     let list;
     if (notClosed.value) {
       if (!Extensions.has(exp, 'http://hl7.org/fhir/StructureDefinition/valueset-unclosed')) {
