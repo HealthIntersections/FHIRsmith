@@ -38,7 +38,7 @@ const useCoding = (u) => {
   if (u.display != null) c.display = u.display;
   return c;
 };
-const PAGE_ROWS = 2000;
+const PAGE_ROWS = 2000; // a processSelection page's rows read per statement, with a pause between
 
 /** two sort keys (_linkKey, _literalKey) compared element by element */
 const cmpKeys = (a, b) => {
@@ -52,7 +52,7 @@ const cmpKeys = (a, b) => {
     if (r) return r;
   }
   return 0;
-}; // a processSelection page's rows read per statement, with a pause between
+};
 
 /** a concept handle: id (concept_id), code; row/designations filled lazily or by a page batch */
 class V2Concept {
