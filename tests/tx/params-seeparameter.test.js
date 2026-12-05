@@ -88,3 +88,22 @@ test('showsDisplayOnly: no designations asked for, and English or no languages',
   expect(read(mk(), [{name:'designation', valueString:'en'}]).showsDisplayOnly(en)).toBe(false);
   expect(read(mk(), [{name:'displayLanguage', valueCode:'en'}]).showsDisplayOnly(en)).toBe(false);
 });
+
+test('a value set system-version is replaced by the request\'s for the same system, not added to it', () => {
+  // the request read first, then the value set's own parameters
+  const p = read(mk(), [{name:'system-version', valueString:'http://loinc.org|2.77'}]);
+  p.seeParameter('system-version', {url:'value', valueCanonical:'http://loinc.org|2.76'}, false);
+  p.seeParameter('system-version', {url:'value', valueCanonical:'http://snomed.info/sct|1'}, false);
+  expect(p.versionRules.map(r => r.system + '|' + r.version).sort()).toEqual(['http://loinc.org|2.77', 'http://snomed.info/sct|1']);
+  // the value set's first, then the request's
+  const q = mk();
+  q.seeParameter('system-version', {url:'value', valueCanonical:'http://loinc.org|2.76'}, false);
+  q.seeParameter('system-version', {name:'system-version', valueCanonical:'http://loinc.org|2.77'}, true);
+  expect(q.versionRules.map(r => r.version)).toEqual(['2.77']);
+});
+
+test('request version parameters for different systems all count, and other modes are kept apart', () => {
+  const p = read(mk(), [{name:'system-version', valueString:'http://loinc.org|2.77'}, {name:'system-version', valueString:'http://snomed.info/sct|1'}]);
+  p.seeParameter('check-system-version', {url:'value', valueCanonical:'http://loinc.org|2.76'}, false);
+  expect(p.versionRules.length).toBe(3);
+});

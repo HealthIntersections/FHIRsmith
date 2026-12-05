@@ -45,7 +45,7 @@ async function setup() {
     }
     return crawler.served[url];
   });
-  const all = sql => new Promise((resolve, reject) => module.db.all(sql, (e, r) => e ? reject(e) : resolve(r)));
+  const all = sql => module.db.all(sql);
   return { tmp, module, crawler, all };
 }
 
@@ -290,18 +290,7 @@ describe('dedupe-versions.js', () => {
     env = await setup();
     dbPath = path.join(env.tmp, 'packages.db');
     mirrorPath = path.join(env.tmp, 'mirror');
-    // node-sqlite3 runs statements in parallel, so this can meet the start-up PRAGMAs
-    for (let i = 0; ; i++) {
-      try {
-        await env.crawler.run('DROP INDEX SK_PackageVersions_IdVersion');
-        break;
-      } catch (e) {
-        if (i > 20 || !/LOCKED|BUSY/.test(e.message)) {
-          throw e;
-        }
-        await new Promise(r => setTimeout(r, 50));
-      }
-    }
+    await env.crawler.run('DROP INDEX SK_PackageVersions_IdVersion');
     await storeRaw('d.simp', '1.0.0', simplifier('d.simp', '1.0.0'), bufs.simpOnly1, '2024-01-01');
     await storeRaw('d.simp', '1.0.0', simplifier('d.simp', '1.0.0') + '/', bufs.simpOnly2, '2024-01-02');
     // the Simplifier copy stored last, so it is in the mirror

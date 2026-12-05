@@ -122,11 +122,17 @@ class VCLModule {
       vcl: {
         required: true,
         maxLength: 10000
+      },
+      // the code system of what in the expression has none of its own (a url, or url|version)
+      system: {
+        required: false,
+        maxLength: 1000
       }
     };
 
     // VCL parsing endpoint: ?vcl= any valid VCL expression, or an implicit VCL value set URL
-    // (http://fhir.org/VCL?v1=...). The parser is the only check on the expression: it accepts
+    // (http://fhir.org/VCL?v1=...), and optionally &system= the code system of what in it has none of its own
+    // (without one, a code or filter with no system is an error). The parser is the only check on the expression: it accepts
     // exactly VCL, and has its own limits (nesting depth; time linear in the length)
     this.router.get('/', this.validateQueryParams(vclParams), (req, res) => {
       const start = Date.now();
@@ -149,7 +155,8 @@ class VCLModule {
             // the old form
             vcl = vcl.substring(20);
           }
-          const valueSet = parseVCLAndSetId(vcl);
+          const system = typeof req.query.system === 'string' && req.query.system ? req.query.system : null;
+          const valueSet = parseVCLAndSetId(vcl, null, system);
           if (url) {
             valueSet.url = url;
           }

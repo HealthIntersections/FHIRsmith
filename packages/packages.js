@@ -5,8 +5,7 @@
 //
 
 const express = require('express');
-const sqlite3 = require('sqlite3').verbose();
-const { SqlitePool } = require('../library/sql/sqlite-pool');
+const { SqliteDatabase, SqliteWorkerPool } = require('../library/sql/node-sqlite');
 const cron = require('node-cron');
 const path = require('path');
 const fs = require('fs');
@@ -18,7 +17,6 @@ const Logger = require('../library/server/logger');
 const {validateParameter, Utilities} = require("../library/utils/utilities");
 const {describeCron} = require("../library/utils/cron-utilities");
 const auth = require('../library/security/auth');
-const { guarded } = require('../library/sql/sqlite-utilities');
 const pckLog = Logger.getInstance().child({ module: 'packages' });
 const packagesOpenApi = require('./openapi');
 const rateLimit = require('express-rate-limit');
@@ -179,9 +177,9 @@ class PackagesModule {
   constructor(stats) {
     this.router = express.Router();
     this.config = null;
-    this.db = null;
-    this.readers = null; // the read connections (openReaders)
-    this.countsDb = null; // the connection download counts are written through (openCountsConnection)
+    this.db = null; // the writer: the one connection that writes, on a worker thread (initializeDatabase)
+    this.readers = null; // the read connections, on worker threads, for searches and lists (openReaders)
+    this.local = null; // a read connection on this thread, for reads of a row or a few (openLocal)
     this.pendingDownloads = new Map(); // PackageVersionKey -> downloads not yet written
     this.downloadFlushTimer = null;
     this.downloadFlush = null; // the flush under way
@@ -439,12 +437,7 @@ class PackagesModule {
 
         const { query, params: queryParams } = this.buildSecureQuery(baseQuery, conditions);
 
-        this.reader.all(query + ' ORDER BY PubDate', queryParams, guarded(reject, (err, rows) => {
-          if (err) {
-            reject(err);
-            return;
-          }
-
+        this.reader.all(query + ' ORDER BY PubDate', queryParams).then((rows) => {
           const results = rows.map(row => {
             const packageInfo = {
               name: row.Id,
@@ -473,7 +466,7 @@ class PackagesModule {
           });
 
           resolve(this.applySorting(results, sort));
-        }));
+        }, reject);
       } catch (error) {
         reject(error);
       }
@@ -659,42 +652,12 @@ class PackagesModule {
   }
 
   async getDatabaseTableCounts() {
-    return new Promise((resolve, reject) => {
-      if (!this.db) {
-        resolve({packages: 0, packageVersions: 0});
-        return;
-      }
-
-      const counts = {};
-      let completedQueries = 0;
-      const totalQueries = 2;
-
-      this.reader.get('SELECT COUNT(*) as count FROM Packages', [], guarded(reject, (err, row) => {
-        if (err) {
-          counts.packages = 0;
-        } else {
-          counts.packages = row ? row.count : 0;
-        }
-
-        completedQueries++;
-        if (completedQueries === totalQueries) {
-          resolve(counts);
-        }
-      }));
-
-      this.reader.get('SELECT COUNT(*) as count FROM PackageVersions', [], guarded(reject, (err, row) => {
-        if (err) {
-          counts.packageVersions = 0;
-        } else {
-          counts.packageVersions = row ? row.count : 0;
-        }
-
-        completedQueries++;
-        if (completedQueries === totalQueries) {
-          resolve(counts);
-        }
-      }));
-    });
+    if (!this.db) {
+      return {packages: 0, packageVersions: 0};
+    }
+    const count = (table) => this.reader.get(`SELECT COUNT(*) as count FROM ${table}`).then(row => (row ? row.count : 0), () => 0);
+    const [packages, packageVersions] = await Promise.all([count('Packages'), count('PackageVersions')]);
+    return {packages, packageVersions};
   }
 
   buildPackagesMainPageContent() {
@@ -760,7 +723,7 @@ class PackagesModule {
     await this.dbRun(PACKAGE_DIST_TABLE);
     await this.dbRun(PACKAGE_SIGNATURES_TABLE);
     await this.openReaders();
-    await this.openCountsConnection();
+    this.openLocal();
 
     // Ensure mirror directory exists
     await this.ensureMirrorDirectory();
@@ -825,28 +788,18 @@ class PackagesModule {
     return path.isAbsolute(file) ? file : path.join(path.dirname(this.getDatabasePath()), file);
   }
 
+  /** A statement on the writer (a worker thread): {lastID, changes} */
   dbRun(sql, params = []) {
-    return new Promise((resolve, reject) => {
-      this.db.run(sql, params, guarded(reject, function (err) {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(this);
-        }
-      }));
-    });
+    return this.db.run(sql, params);
   }
 
+  /** Reads on the writer: what it has written, at once (the module reads through this.reader and this.local) */
   dbAll(sql, params = []) {
-    return new Promise((resolve, reject) => {
-      this.db.all(sql, params, guarded(reject, (err, rows) => err ? reject(err) : resolve(rows)));
-    });
+    return this.db.all(sql, params);
   }
 
   dbGet(sql, params = []) {
-    return new Promise((resolve, reject) => {
-      this.db.get(sql, params, guarded(reject, (err, row) => err ? reject(err) : resolve(row)));
-    });
+    return this.db.get(sql, params);
   }
 
   // Starts the background job that fills in PackageDist, unless it is already running.
@@ -871,7 +824,7 @@ class PackagesModule {
                  FROM PackageVersions v LEFT JOIN PackageDist d ON d.PackageVersionKey = v.PackageVersionKey
                  WHERE d.PackageVersionKey IS NULL` + (this.signer ? ' OR d.KeyId IS NOT ?' : '') + `
                  ORDER BY v.PackageVersionKey`;
-    return this.dbAll(sql, this.signer ? [this.signer.keyid] : []);
+    return this.reader.all(sql, this.signer ? [this.signer.keyid] : []);
   }
 
   // Gives every version its dist.integrity, and its signature when this server signs: the
@@ -904,8 +857,8 @@ class PackagesModule {
       }
       await new Promise(resolve => setImmediate(resolve));
     }
-    // Something stored meanwhile is done by the crawler, but a write here can be lost (it
-    // joins a crawl's transaction, and that rolls back), so count again
+    // Something stored meanwhile is done by the crawler, and a write here waits for a crawl's
+    // transaction, which may have replaced the tarball it hashed: so count again
     const left = todo.length === 0 ? 0 : (await this.versionsMissingDist()).length;
     this.distStatus.missing = left;
     this.distStatus.state = left === 0 ? 'complete' : 'incomplete';
@@ -922,14 +875,14 @@ class PackagesModule {
   async fillDist(key, integrity) {
     let hash = null;
     if (!integrity) {
-      const row = await this.dbGet('SELECT Content, Hash FROM PackageVersions WHERE PackageVersionKey = ?', [key]);
+      const row = await this.reader.get('SELECT Content, Hash FROM PackageVersions WHERE PackageVersionKey = ?', [key]);
       if (!row) {
         return; // deleted meanwhile
       }
       integrity = await integrityOf(row.Content);
       hash = row.Hash;
     }
-    const v = await this.dbGet('SELECT Id, Version, Hash FROM PackageVersions WHERE PackageVersionKey = ?', [key]);
+    const v = this.local.get('SELECT Id, Version, Hash FROM PackageVersions WHERE PackageVersionKey = ?', [key]);
     if (!v) {
       return;
     }
@@ -942,59 +895,65 @@ class PackagesModule {
       [key, integrity, keyid, sig, key, hash || v.Hash]);
   }
 
+  /**
+   * The writer (this.db): the one connection that writes - the crawler, the download counts, the
+   * npm signatures - on a worker thread of its own (library/sql/node-sqlite.js SqliteWorkerPool,
+   * size 1). node:sqlite is synchronous, and a write on this thread would hold the event loop
+   * through its COMMIT (an fsync, or a WAL checkpoint) and through any wait for a lock: seconds,
+   * under IO pressure (npm.fhir.org, 2026-11-18). The crawler's transactions hold it
+   * (transaction()); anything else that writes meanwhile waits for them, off this thread.
+   */
   async initializeDatabase() {
-    return new Promise((resolve, reject) => {
-      // Use config path if absolute, otherwise resolve relative to data dir
-      const dbPath = this.getDatabasePath();
+    // Use config path if absolute, otherwise resolve relative to data dir
+    const dbPath = this.getDatabasePath();
 
-      // Ensure directory exists
-      const dbDir = path.dirname(dbPath);
-      if (!fs.existsSync(dbDir)) {
-        fs.mkdirSync(dbDir, {recursive: true});
-      }
+    // Ensure directory exists
+    const dbDir = path.dirname(dbPath);
+    if (!fs.existsSync(dbDir)) {
+      fs.mkdirSync(dbDir, {recursive: true});
+    }
 
-      const dbExists = fs.existsSync(dbPath);
+    const dbExists = fs.existsSync(dbPath);
 
-      this.db = new sqlite3.Database(dbPath, (err) => {
-        if (err) {
-          pckLog.error('Error opening packages database:', err.message);
-          reject(err);
-        } else {
-          pckLog.info('Connected to packages SQLite database:', dbPath);
+    try {
+      this.db = await SqliteWorkerPool.open(dbPath, { size: 1, readOnly: false, pragmas: ['PRAGMA journal_mode = WAL'] });
+    } catch (err) {
+      pckLog.error('Error opening packages database:', err.message);
+      throw err;
+    }
+    pckLog.info('Connected to packages SQLite database:', dbPath);
 
-          if (!dbExists) {
-            pckLog.info('Database does not exist, creating tables...');
-            this.createTables().then(resolve).catch(reject);
-          } else {
-            pckLog.info('Packages database already exists');
-            // Run migrations for tables added after initial schema
-            this.db.run(`CREATE TABLE IF NOT EXISTS FeedPages (
+    if (!dbExists) {
+      pckLog.info('Database does not exist, creating tables...');
+      await this.createTables();
+      return;
+    }
+    pckLog.info('Packages database already exists');
+    // Run migrations for tables added after initial schema
+    try {
+      await this.db.exec(`CREATE TABLE IF NOT EXISTS FeedPages (
               Url TEXT PRIMARY KEY,
               VisitedAt TEXT NOT NULL
-            )`, guarded(reject, (err) => {
-              if (err) pckLog.error('Failed to create FeedPages table:', err.message);
-            }));
-            // Fails while the database still holds duplicate id#version rows (from before the
-            // crawler checked for them): packages/utilities/dedupe-versions.js removes them
-            this.db.run(UNIQUE_ID_VERSION_INDEX.replace('CREATE UNIQUE INDEX', 'CREATE UNIQUE INDEX IF NOT EXISTS'), guarded(reject, (err) => {
-              if (err) pckLog.warn('PackageVersions has duplicate id#version rows, so they are not yet unique; run packages/utilities/dedupe-versions.js: ' + err.message);
-            }));
-            resolve();
-          }
-        }
-      });
-      this.db.run('PRAGMA journal_mode = WAL');
-      this.db.run('PRAGMA busy_timeout = 5000');
-    });
+            )`);
+    } catch (err) {
+      pckLog.error('Failed to create FeedPages table:', err.message);
+    }
+    // Fails while the database still holds duplicate id#version rows (from before the
+    // crawler checked for them): packages/utilities/dedupe-versions.js removes them
+    try {
+      await this.db.exec(UNIQUE_ID_VERSION_INDEX.replace('CREATE UNIQUE INDEX', 'CREATE UNIQUE INDEX IF NOT EXISTS'));
+    } catch (err) {
+      pckLog.warn('PackageVersions has duplicate id#version rows, so they are not yet unique; run packages/utilities/dedupe-versions.js: ' + err.message);
+    }
   }
 
   /**
-   * The connections the requests read through (this.reader). A connection runs one query at a
-   * time (library/sql/sqlite-pool.js), and with one for everything, /id, /download (which reads the
-   * tarball out of the database), the catalog and the crawler's writes all queued behind each
-   * other. this.db stays the only one that writes; the readers are opened once the tables are
-   * made, read-write but only read through (WAL: they don't wait for the writer, nor it for
-   * them). Without them (they couldn't be opened, or readConnections is 0) this.db reads too.
+   * The connections searches and lists read through (this.reader), each on a worker thread
+   * (SqliteWorkerPool): what reads many rows - the catalog, a search, the updates, the reports -
+   * runs off the event loop, and a slow one holds up the others only when every reader is busy.
+   * Opened once the tables are made, read-write but only read through (WAL: they don't wait for
+   * the writer, nor it for them; and they see a schema change it makes). Without them (they
+   * couldn't be opened, or readConnections is 0) the writer reads too.
    */
   async openReaders() {
     const size = this.config.readConnections ?? 4;
@@ -1002,212 +961,141 @@ class PackagesModule {
       return;
     }
     try {
-      this.readers = await SqlitePool.open(this.getDatabasePath(), {
-        size,
-        mode: sqlite3.OPEN_READWRITE,
-        configure: (db) => new Promise((resolve, reject) => db.run('PRAGMA busy_timeout = 5000', err => err ? reject(err) : resolve()))
-      });
+      this.readers = await SqliteWorkerPool.open(this.getDatabasePath(), { size, readOnly: false });
     } catch (e) {
-      pckLog.warn(`Unable to open the packages database's read connections, so it is read through the one connection: ${e.message}`);
+      pckLog.warn(`Unable to open the packages database's read connections, so it is read through the writer: ${e.message}`);
       this.readers = null;
     }
   }
 
   /**
-   * The connection download counts are written through: one of their own, used for nothing else.
-   *
-   * Each download was two UPDATEs on this.db, as it happened - the connection the crawler writes
-   * through too. node-sqlite3 runs one statement at a time on a connection, and Database#run
-   * finalizes its statement on the main thread, which takes the connection's mutex: so when two
-   * downloads came together, or a download during the crawler's writes, the main thread waited
-   * for the other statement to end. And under IO pressure a write takes seconds (its commit, or a
-   * WAL checkpoint, or waiting out another writer's lock with busy_timeout). npm.fhir.org's event
-   * loop stalled for 3-4 s with no request in flight - the counts are written after the response
-   * has gone - and the main thread was waiting on a futex (2026-11-18).
-   *
-   * Now downloads are counted in memory, and written every DOWNLOAD_COUNT_FLUSH_MS in one
-   * transaction, as one exec (which runs entirely on a libuv thread), through this connection,
-   * which never has more than that one thing running.
+   * The connection on this thread (this.local), for the reads of a row or a few by an index: a
+   * version's hash or signature, a package's versions and their dependencies. They are quicker
+   * done here than sent to a worker. Read-write but only read through, as the readers.
    */
-  async openCountsConnection() {
-    await new Promise((resolve) => {
-      const db = new sqlite3.Database(this.getDatabasePath(), sqlite3.OPEN_READWRITE, (err) => {
-        if (err) {
-          pckLog.warn(`Unable to open a connection for the download counts, so they go through the main connection: ${err.message}`);
-          resolve();
-          return;
-        }
-        db.exec('PRAGMA busy_timeout = 5000', (e) => {
-          if (e) {
-            pckLog.warn(`Unable to set up the connection for the download counts: ${e.message}`);
-          }
-          this.countsDb = db;
-          resolve();
-        });
-      });
-    });
+  openLocal() {
+    this.local = new SqliteDatabase(this.getDatabasePath(), { readOnly: false });
   }
 
-  /** What requests read through: the read connections, or the one connection without them */
+  /** What searches and lists read through: the read connections, or the writer without them */
   get reader() {
     return this.readers || this.db;
   }
 
   async createTables() {
-    return new Promise((resolve, reject) => {
-      const tables = [
-        // Packages table
-        `CREATE TABLE Packages
-         (
-             PackageKey     INTEGER PRIMARY KEY AUTOINCREMENT,
-             Id             TEXT(64) NOT NULL,
-             Canonical      TEXT(128) NOT NULL,
-             DownloadCount  INTEGER NOT NULL,
-             Security       INTEGER,
-             ManualToken    TEXT(64),
-             CurrentVersion INTEGER NOT NULL
-         )`,
+    const tables = [
+      // Packages table
+      `CREATE TABLE Packages
+       (
+           PackageKey     INTEGER PRIMARY KEY AUTOINCREMENT,
+           Id             TEXT(64) NOT NULL,
+           Canonical      TEXT(128) NOT NULL,
+           DownloadCount  INTEGER NOT NULL,
+           Security       INTEGER,
+           ManualToken    TEXT(64),
+           CurrentVersion INTEGER NOT NULL
+       )`,
 
-        // PackageVersions table
-        `CREATE TABLE PackageVersions
-         (
-             PackageVersionKey INTEGER PRIMARY KEY AUTOINCREMENT,
-             GUID              TEXT(128) NOT NULL,
-             PubDate           DATETIME NOT NULL,
-             Indexed           DATETIME NOT NULL,
-             Id                TEXT(64) NOT NULL,
-             Version           TEXT(64) NOT NULL,
-             Kind              INTEGER  NOT NULL,
-             UploadCount       INTEGER,
-             DownloadCount     INTEGER  NOT NULL,
-             ManualToken       TEXT(64),
-             Canonical         TEXT(255) NOT NULL,
-             FhirVersions      TEXT(255) NOT NULL,
-             Hash              TEXT(128) NOT NULL,
-             Author            TEXT(128) NOT NULL,
-             License           TEXT(128) NOT NULL,
-             HomePage          TEXT(128) NOT NULL,
-             Description       BLOB,
-             Content           BLOB     NOT NULL
-         )`,
+      // PackageVersions table
+      `CREATE TABLE PackageVersions
+       (
+           PackageVersionKey INTEGER PRIMARY KEY AUTOINCREMENT,
+           GUID              TEXT(128) NOT NULL,
+           PubDate           DATETIME NOT NULL,
+           Indexed           DATETIME NOT NULL,
+           Id                TEXT(64) NOT NULL,
+           Version           TEXT(64) NOT NULL,
+           Kind              INTEGER  NOT NULL,
+           UploadCount       INTEGER,
+           DownloadCount     INTEGER  NOT NULL,
+           ManualToken       TEXT(64),
+           Canonical         TEXT(255) NOT NULL,
+           FhirVersions      TEXT(255) NOT NULL,
+           Hash              TEXT(128) NOT NULL,
+           Author            TEXT(128) NOT NULL,
+           License           TEXT(128) NOT NULL,
+           HomePage          TEXT(128) NOT NULL,
+           Description       BLOB,
+           Content           BLOB     NOT NULL
+       )`,
 
-        // PackageFHIRVersions table
-        `CREATE TABLE PackageFHIRVersions
-         (
-             PackageVersionKey INTEGER NOT NULL,
-             Version           TEXT(128) NOT NULL
-         )`,
+      // PackageFHIRVersions table
+      `CREATE TABLE PackageFHIRVersions
+       (
+           PackageVersionKey INTEGER NOT NULL,
+           Version           TEXT(128) NOT NULL
+       )`,
 
-        // PackageDependencies table
-        `CREATE TABLE PackageDependencies
-         (
-             PackageVersionKey INTEGER NOT NULL,
-             Dependency        TEXT(128) NOT NULL
-         )`,
+      // PackageDependencies table
+      `CREATE TABLE PackageDependencies
+       (
+           PackageVersionKey INTEGER NOT NULL,
+           Dependency        TEXT(128) NOT NULL
+       )`,
 
-        // PackageURLs table
-        `CREATE TABLE PackageURLs
-         (
-             PackageVersionKey INTEGER NOT NULL,
-             URL               TEXT(128) NOT NULL
-         )`,
+      // PackageURLs table
+      `CREATE TABLE PackageURLs
+       (
+           PackageVersionKey INTEGER NOT NULL,
+           URL               TEXT(128) NOT NULL
+       )`,
 
-        // PackagePermissions table
-        `CREATE TABLE PackagePermissions
-         (
-             PackagePermissionKey INTEGER PRIMARY KEY AUTOINCREMENT,
-             ManualToken          TEXT(64) NOT NULL,
-             Email                TEXT(128) NOT NULL,
-             Mask                 TEXT(64)
-         )`,
+      // PackagePermissions table
+      `CREATE TABLE PackagePermissions
+       (
+           PackagePermissionKey INTEGER PRIMARY KEY AUTOINCREMENT,
+           ManualToken          TEXT(64) NOT NULL,
+           Email                TEXT(128) NOT NULL,
+           Mask                 TEXT(64)
+       )`,
 
-        // FeedPages table - tracks which paginated feed archive pages have been visited
-        `CREATE TABLE FeedPages
-         (
-             Url       TEXT PRIMARY KEY,
-             VisitedAt TEXT NOT NULL
-         )`,
+      // FeedPages table - tracks which paginated feed archive pages have been visited
+      `CREATE TABLE FeedPages
+       (
+           Url       TEXT PRIMARY KEY,
+           VisitedAt TEXT NOT NULL
+       )`,
 
-        // PackageDist table - each version's dist.integrity and npm signature
-        PACKAGE_DIST_TABLE,
+      // PackageDist table - each version's dist.integrity and npm signature
+      PACKAGE_DIST_TABLE,
 
-        // PackageSignatures table - the publisher's signature of each version, as checked
-        PACKAGE_SIGNATURES_TABLE
-      ];
+      // PackageSignatures table - the publisher's signature of each version, as checked
+      PACKAGE_SIGNATURES_TABLE
+    ];
 
-      const indexes = [
-        'CREATE INDEX SK_Packages_Id ON Packages (Id, PackageKey)',
-        'CREATE INDEX SK_Packages_Canonical ON Packages (Canonical, PackageKey)',
-        'CREATE INDEX SK_PackageVersions_Id ON PackageVersions (Id, Version, PackageVersionKey)',
-        UNIQUE_ID_VERSION_INDEX,
-        'CREATE INDEX SK_PackageVersions_Canonical ON PackageVersions (Canonical, PackageVersionKey)',
-        'CREATE INDEX SK_PackageVersions_PubDate ON PackageVersions (Id, PubDate, PackageVersionKey)',
-        'CREATE INDEX SK_PackageVersions_Indexed ON PackageVersions (Indexed, PackageVersionKey)',
-        'CREATE INDEX SK_PackageVersions_GUID ON PackageVersions (GUID)',
-        'CREATE INDEX SK_PackageFHIRVersions ON PackageFHIRVersions (PackageVersionKey)',
-        'CREATE INDEX SK_PackageDependencies ON PackageDependencies (PackageVersionKey)',
-        'CREATE INDEX SK_PackageURLs ON PackageURLs (PackageVersionKey)',
-        'CREATE INDEX SK_PackagePermissions_Token ON PackagePermissions (ManualToken)'
-      ];
+    const indexes = [
+      'CREATE INDEX SK_Packages_Id ON Packages (Id, PackageKey)',
+      'CREATE INDEX SK_Packages_Canonical ON Packages (Canonical, PackageKey)',
+      'CREATE INDEX SK_PackageVersions_Id ON PackageVersions (Id, Version, PackageVersionKey)',
+      UNIQUE_ID_VERSION_INDEX,
+      'CREATE INDEX SK_PackageVersions_Canonical ON PackageVersions (Canonical, PackageVersionKey)',
+      'CREATE INDEX SK_PackageVersions_PubDate ON PackageVersions (Id, PubDate, PackageVersionKey)',
+      'CREATE INDEX SK_PackageVersions_Indexed ON PackageVersions (Indexed, PackageVersionKey)',
+      'CREATE INDEX SK_PackageVersions_GUID ON PackageVersions (GUID)',
+      'CREATE INDEX SK_PackageFHIRVersions ON PackageFHIRVersions (PackageVersionKey)',
+      'CREATE INDEX SK_PackageDependencies ON PackageDependencies (PackageVersionKey)',
+      'CREATE INDEX SK_PackageURLs ON PackageURLs (PackageVersionKey)',
+      'CREATE INDEX SK_PackagePermissions_Token ON PackagePermissions (ManualToken)'
+    ];
 
-      // First create all tables
-      let tablesCompleted = 0;
-      const totalTables = tables.length;
-
-      const checkTablesComplete = () => {
-        tablesCompleted++;
-        if (tablesCompleted === totalTables) {
-          pckLog.info('All packages database tables created successfully');
-          // Now create indexes
-          createIndexes();
-        }
-      };
-
-      const createIndexes = () => {
-        let indexesCompleted = 0;
-        const totalIndexes = indexes.length;
-
-        const checkIndexesComplete = () => {
-          indexesCompleted++;
-          if (indexesCompleted === totalIndexes) {
-            pckLog.info('All packages database indexes created successfully');
-            resolve();
-          }
-        };
-
-        const handleIndexError = (err) => {
-          pckLog.error('Error creating packages database index:', err);
-          reject(err);
-        };
-
-        // Create indexes
-        indexes.forEach(sql => {
-          this.db.run(sql, guarded(reject, (err) => {
-            if (err) {
-              handleIndexError(err);
-            } else {
-              checkIndexesComplete();
-            }
-          }));
-        });
-      };
-
-      const handleTableError = (err) => {
+    for (const sql of tables) {
+      try {
+        await this.db.exec(sql);
+      } catch (err) {
         pckLog.error('Error creating packages database table:', err);
-        reject(err);
-      };
-
-      // Create tables first
-      tables.forEach(sql => {
-        this.db.run(sql, guarded(reject, (err) => {
-          if (err) {
-            handleTableError(err);
-          } else {
-            checkTablesComplete();
-          }
-        }));
-      });
-    });
+        throw err;
+      }
+    }
+    pckLog.info('All packages database tables created successfully');
+    for (const sql of indexes) {
+      try {
+        await this.db.exec(sql);
+      } catch (err) {
+        pckLog.error('Error creating packages database index:', err);
+        throw err;
+      }
+    }
+    pckLog.info('All packages database indexes created successfully');
   }
 
   async ensureMirrorDirectory() {
@@ -1486,9 +1374,9 @@ class PackagesModule {
           res.status(400).json({error: 'Expected {name}@{version}'});
           return;
         }
-        const row = await this.dbGet(`SELECT s.Bundle FROM PackageSignatures s
-                                      JOIN PackageVersions v ON v.PackageVersionKey = s.PackageVersionKey
-                                      WHERE v.Id = ? AND v.Version = ?`, [id, version]);
+        const row = this.local.get(`SELECT s.Bundle FROM PackageSignatures s
+                                   JOIN PackageVersions v ON v.PackageVersionKey = s.PackageVersionKey
+                                   WHERE v.Id = ? AND v.Version = ?`, [id, version]);
         if (!row) {
           res.status(404).json({error: `No signature is held for ${id}#${version}`});
           return;
@@ -2017,7 +1905,7 @@ class PackagesModule {
     const found = new Map();
     for (let i = 0; i < ids.length; i += 500) {
       const chunk = ids.slice(i, i + 500);
-      const rows = await this.dbAll(`SELECT v.Id, v.Version, s.Valid, s.KeyId, s.Message, s.Checked
+      const rows = await this.reader.all(`SELECT v.Id, v.Version, s.Valid, s.KeyId, s.Message, s.Checked
                                      FROM PackageSignatures s JOIN PackageVersions v ON v.PackageVersionKey = s.PackageVersionKey
                                      WHERE v.Id IN (${chunk.map(() => '?').join(',')})`, chunk);
       for (const r of rows) {
@@ -2111,20 +1999,12 @@ class PackagesModule {
   }
 
   async getPackageUpdatesSince(date) {
-    return new Promise((resolve, reject) => {
-      const sql = `SELECT Id, Version, PubDate, FhirVersions, Kind, Canonical, Description
-                   FROM PackageVersions
-                   WHERE PubDate >= ?
-                   ORDER BY PubDate DESC`;
+    const sql = `SELECT Id, Version, PubDate, FhirVersions, Kind, Canonical, Description
+                 FROM PackageVersions
+                 WHERE PubDate >= ?
+                 ORDER BY PubDate DESC`;
 
-      this.reader.all(sql, [date], guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(rows);
-        }
-      }));
-    });
+    return this.reader.all(sql, [date]);
   }
 
   /**
@@ -2228,7 +2108,7 @@ class PackagesModule {
     this.feedCheckRunning = true;
     const check = new FeedCheck(this.config, {
       master: () => this.feedCheckMasterList(),
-      held: (id, version) => this.dbGet('SELECT Hash AS hash FROM PackageVersions WHERE Id = ? AND Version = ?', [id, version]),
+      held: async (id, version) => this.local.get('SELECT Hash AS hash FROM PackageVersions WHERE Id = ? AND Version = ?', [id, version]),
       signing,
       maxItems: cfg.maxItems,
       maxTotalMB: cfg.maxTotalMB
@@ -2417,13 +2297,9 @@ class PackagesModule {
         ? [id, version]
         : [id, `${version}-%`];
 
-      this.reader.get(sql, params, guarded(reject, (err, row) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(row || null);
-        }
-      }));
+      // the tarball (megabytes) is read on a worker; the key alone is a row read here
+      Promise.resolve(withContent ? this.reader.get(sql, params) : this.local.get(sql, params))
+        .then(row => resolve(row || null), reject);
     });
   }
 
@@ -2460,7 +2336,7 @@ class PackagesModule {
 
   /**
    * Count a download (of a package version, by its PackageVersionKey). Counted in memory, and
-   * written every DOWNLOAD_COUNT_FLUSH_MS (see openCountsConnection), so the counts in the
+   * written every DOWNLOAD_COUNT_FLUSH_MS (see flushDownloadCounts), so the counts in the
    * database lag by up to that long
    */
   incrementDownloadCounts(packageVersionKey) {
@@ -2484,9 +2360,14 @@ class PackagesModule {
   }
 
   /**
-   * Write the downloads counted since the last time: one transaction, run as one exec (the
-   * statements are built here, from integers only). Counts that can't be written are kept for
-   * next time. Not critical: a failure is logged, never thrown
+   * Write the downloads counted since the last time: one transaction on the writer, its UPDATEs
+   * one exec (the statements are built here, from integers only). Counts that can't be written
+   * are kept for next time. Not critical: a failure is logged, never thrown.
+   *
+   * Each download was two UPDATEs as it happened, and they waited on the crawler's writes and on
+   * each other: npm.fhir.org's event loop stalled for 3-4 s with no request in flight (2026-11-18).
+   * So downloads are counted in memory and written together, and the writer is a worker thread:
+   * the commit, and any wait for the crawler's transaction, happen off the event loop.
    * @returns {Promise<void>}
    */
   async flushDownloadCounts() {
@@ -2498,26 +2379,17 @@ class PackagesModule {
     }
     const counts = this.pendingDownloads;
     this.pendingDownloads = new Map();
-    const statements = ['BEGIN IMMEDIATE'];
+    const statements = [];
     for (const [key, n] of counts) {
       statements.push(`UPDATE PackageVersions SET DownloadCount = DownloadCount + ${n} WHERE PackageVersionKey = ${key}`);
       statements.push(`UPDATE Packages SET DownloadCount = DownloadCount + ${n} WHERE Id = (SELECT Id FROM PackageVersions WHERE PackageVersionKey = ${key})`);
     }
-    statements.push('COMMIT');
-    const db = this.countsDb || this.db;
-    this.downloadFlush = new Promise((resolve) => {
-      db.exec(statements.join(';\n'), (err) => {
-        if (!err) {
-          resolve();
-          return;
-        }
-        pckLog.warn(`Unable to write the download counts (they are kept for next time): ${err.message}`);
-        for (const [key, n] of counts) {
-          this.pendingDownloads.set(key, (this.pendingDownloads.get(key) || 0) + n);
-        }
-        this.scheduleDownloadFlush();
-        db.exec('ROLLBACK', () => resolve());
-      });
+    this.downloadFlush = this.db.transaction((t) => t.exec(statements.join(';\n'))).catch((err) => {
+      pckLog.warn(`Unable to write the download counts (they are kept for next time): ${err.message}`);
+      for (const [key, n] of counts) {
+        this.pendingDownloads.set(key, (this.pendingDownloads.get(key) || 0) + n);
+      }
+      this.scheduleDownloadFlush();
     });
     try {
       await this.downloadFlush;
@@ -2563,72 +2435,59 @@ class PackagesModule {
   }
 
   async getPackageVersions(id) {
-    return new Promise((resolve, reject) => {
-      const sql = `SELECT v.PackageVersionKey,
-                          Version,
-                          PubDate,
-                          FhirVersions,
-                          Canonical,
-                          DownloadCount,
-                          Kind,
-                          HomePage,
-                          Author,
-                          License,
-                          Hash,
-                          GUID,
-                          Description,
-                          d.Integrity,
-                          d.KeyId,
-                          d.Signature,
-                          s.Valid AS PublisherSigValid,
-                          s.KeyId AS PublisherSigKeyId
-                   FROM PackageVersions v LEFT JOIN PackageDist d ON d.PackageVersionKey = v.PackageVersionKey
-                     LEFT JOIN PackageSignatures s ON s.PackageVersionKey = v.PackageVersionKey
-                   WHERE Id = ?
-                   ORDER BY PubDate DESC`;  // Changed from ASC to DESC for most recent first
+    const sql = `SELECT v.PackageVersionKey,
+                        Version,
+                        PubDate,
+                        FhirVersions,
+                        Canonical,
+                        DownloadCount,
+                        Kind,
+                        HomePage,
+                        Author,
+                        License,
+                        Hash,
+                        GUID,
+                        Description,
+                        d.Integrity,
+                        d.KeyId,
+                        d.Signature,
+                        s.Valid AS PublisherSigValid,
+                        s.KeyId AS PublisherSigKeyId
+                 FROM PackageVersions v LEFT JOIN PackageDist d ON d.PackageVersionKey = v.PackageVersionKey
+                   LEFT JOIN PackageSignatures s ON s.PackageVersionKey = v.PackageVersionKey
+                 WHERE Id = ?
+                 ORDER BY PubDate DESC`;  // Changed from ASC to DESC for most recent first
 
-      this.reader.all(sql, [id], guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(rows);
-        }
-      }));
-    });
+    // a package's versions, by its id: read here
+    return this.local.all(sql, [id]);
   }
 
   async getPackageDependencies(packageVersionKeys) {
     if (packageVersionKeys.length === 0) return {};
 
-    return new Promise((resolve, reject) => {
-      const placeholders = packageVersionKeys.map(() => '?').join(',');
-      const sql = `SELECT PackageVersionKey, Dependency
-                   FROM PackageDependencies
-                   WHERE PackageVersionKey IN (${placeholders})`;
+    const placeholders = packageVersionKeys.map(() => '?').join(',');
+    const sql = `SELECT PackageVersionKey, Dependency
+                 FROM PackageDependencies
+                 WHERE PackageVersionKey IN (${placeholders})`;
 
-      this.reader.all(sql, packageVersionKeys, guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          // Group dependencies by PackageVersionKey
-          const deps = {};
-          for (const row of rows) {
-            if (!deps[row.PackageVersionKey]) {
-              deps[row.PackageVersionKey] = {};
-            }
+    // one package's versions' dependencies, by key: read here
+    const rows = this.local.all(sql, packageVersionKeys);
+    // Group dependencies by PackageVersionKey
+    const deps = {};
+    for (const row of rows) {
+      if (!deps[row.PackageVersionKey]) {
+        deps[row.PackageVersionKey] = {};
+      }
 
-            const dependency = row.Dependency;
-            const atIndex = dependency.indexOf('@');
-            if (atIndex > 0) {
-              const depName = dependency.substring(0, atIndex);
-              const depVersion = dependency.substring(atIndex + 1);
-              deps[row.PackageVersionKey][depName] = depVersion;
-            }
-          }
-          resolve(deps);
-        }
-      }));
-    });
+      const dependency = row.Dependency;
+      const atIndex = dependency.indexOf('@');
+      if (atIndex > 0) {
+        const depName = dependency.substring(0, atIndex);
+        const depVersion = dependency.substring(atIndex + 1);
+        deps[row.PackageVersionKey][depName] = depVersion;
+      }
+    }
+    return deps;
   }
 
   async buildRegistryResponse(id, packageVersions, secure, req) {
@@ -3056,27 +2915,13 @@ class PackagesModule {
   }
 
   async getTotalPackageCount() {
-    return new Promise((resolve, reject) => {
-      this.reader.get('SELECT COUNT(*) as count FROM PackageVersions', [], guarded(reject, (err, row) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(row ? row.count : 0);
-        }
-      }));
-    });
+    const row = await this.reader.get('SELECT COUNT(*) as count FROM PackageVersions', []);
+    return row ? row.count : 0;
   }
 
   async getTotalDownloadCount() {
-    return new Promise((resolve, reject) => {
-      this.reader.get('SELECT SUM(DownloadCount) as total FROM PackageVersions', [], guarded(reject, (err, row) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(row ? row.total || 0 : 0);
-        }
-      }));
-    });
+    const row = await this.reader.get('SELECT SUM(DownloadCount) as total FROM PackageVersions', []);
+    return row ? row.total || 0 : 0;
   }
 
   getAbsoluteUrl(secure) {
@@ -3349,10 +3194,9 @@ class PackagesModule {
     const sentences = [`${plural(downloads, 'package')} ${downloads === 1 ? 'was' : 'were'} served (${plural(counts.total, 'request')} in all).`];
     if (this.db) {
       try {
-        const row = await new Promise((resolve, reject) => this.db.get(
+        const row = await this.reader.get(
           'SELECT COUNT(*) AS n, COUNT(DISTINCT Id) AS ids FROM PackageVersions WHERE Indexed > ?',
-          [new Date(since).toISOString().replace('T', ' ').substring(0, 19)],
-          guarded(reject, (err, row) => err ? reject(err) : resolve(row))));
+          [new Date(since).toISOString().replace('T', ' ').substring(0, 19)]);
         sentences.push(row.n === 0
           ? 'No new package versions were found.'
           : `${plural(row.n, 'new package version')} ${row.n === 1 ? 'was' : 'were'} found, of ${plural(row.ids, 'package')}.`);
@@ -3379,35 +3223,36 @@ class PackagesModule {
       this.downloadFlushTimer = null;
     }
     await this.flushDownloadCounts();
-    if (this.countsDb) {
-      const countsDb = this.countsDb;
-      this.countsDb = null;
-      await new Promise((resolve) => countsDb.close(() => resolve()));
-    }
 
     if (this.readers) {
       const readers = this.readers;
       this.readers = null;
-      await new Promise((resolve) => readers.close((err) => {
-        if (err) {
-          pckLog.error('Error closing the packages database read connections:', err.message);
-        }
-        resolve();
-      }));
+      try {
+        await readers.close();
+      } catch (err) {
+        pckLog.error('Error closing the packages database read connections:', err.message);
+      }
+    }
+    if (this.local) {
+      const local = this.local;
+      this.local = null;
+      try {
+        local.close();
+      } catch (err) {
+        pckLog.error('Error closing the packages database\'s local connection:', err.message);
+      }
     }
 
-    // Close database connection
+    // Close the writer (what it has in hand finishes first)
     if (this.db) {
-      return new Promise((resolve, reject) => {
-        this.db.close(guarded(reject, (err) => {
-          if (err) {
-            pckLog.error('Error closing packages database:', err.message);
-          } else {
-            pckLog.info('Packages database connection closed');
-          }
-          resolve();
-        }));
-      });
+      const db = this.db;
+      this.db = null;
+      try {
+        await db.close();
+        pckLog.info('Packages database connection closed');
+      } catch (err) {
+        pckLog.error('Error closing packages database:', err.message);
+      }
     }
 
     pckLog.info('Packages module shut down');
@@ -3448,74 +3293,56 @@ class PackagesModule {
   }
 
   async getValidPackageReferences() {
-    return new Promise((resolve, reject) => {
-      const sql = 'SELECT Id, Version FROM PackageVersions';
-
-      this.reader.all(sql, [], guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          const validPackages = new Set();
-
-          for (const row of rows) {
-            // Create reference in format: Id#MajorMinorVersion
-            const majorMinorVersion = this.getMajorMinorVersion(row.Version);
-            const packageRef = `${row.Id}#${majorMinorVersion}`;
-            validPackages.add(packageRef);
-          }
-
-          resolve(validPackages);
-        }
-      }));
-    });
+    const rows = await this.reader.all('SELECT Id, Version FROM PackageVersions', []);
+    const validPackages = new Set();
+    for (const row of rows) {
+      // Create reference in format: Id#MajorMinorVersion
+      const majorMinorVersion = this.getMajorMinorVersion(row.Version);
+      const packageRef = `${row.Id}#${majorMinorVersion}`;
+      validPackages.add(packageRef);
+    }
+    return validPackages;
   }
 
   async findBrokenDependencies(validPackages, filter) {
-    return new Promise((resolve, reject) => {
-      const sql = `SELECT PackageVersions.Id || '#' || PackageVersions.Version as Source,
-                          PackageDependencies.Dependency
-                   FROM PackageDependencies,
-                        PackageVersions
-                   WHERE PackageDependencies.PackageVersionKey = PackageVersions.PackageVersionKey`;
+    const sql = `SELECT PackageVersions.Id || '#' || PackageVersions.Version as Source,
+                        PackageDependencies.Dependency
+                 FROM PackageDependencies,
+                      PackageVersions
+                 WHERE PackageDependencies.PackageVersionKey = PackageVersions.PackageVersionKey`;
 
-      this.reader.all(sql, [], guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          const brokenDeps = {};
+    const rows = await this.reader.all(sql, []);
+    const brokenDeps = {};
 
-          for (const row of rows) {
-            const source = row.Source;
-            const dependency = row.Dependency;
+    for (const row of rows) {
+      const source = row.Source;
+      const dependency = row.Dependency;
 
-            // Apply filter if specified
-            if (filter && !source.includes(filter)) {
-              continue;
-            }
+      // Apply filter if specified
+      if (filter && !source.includes(filter)) {
+        continue;
+      }
 
-            // Extract dependency name and version
-            const atIndex = dependency.indexOf('@');
-            if (atIndex > 0) {
-              const depName = dependency.substring(0, atIndex);
-              const depVersion = dependency.substring(atIndex + 1);
-              const depMajorMinor = this.getMajorMinorVersion(depVersion);
-              const depRef = `${depName}#${depMajorMinor}`;
+      // Extract dependency name and version
+      const atIndex = dependency.indexOf('@');
+      if (atIndex > 0) {
+        const depName = dependency.substring(0, atIndex);
+        const depVersion = dependency.substring(atIndex + 1);
+        const depMajorMinor = this.getMajorMinorVersion(depVersion);
+        const depRef = `${depName}#${depMajorMinor}`;
 
-              // Check if this dependency exists in valid packages
-              if (!validPackages.has(depRef)) {
-                // This is a broken dependency
-                if (!brokenDeps[source]) {
-                  brokenDeps[source] = [];
-                }
-                brokenDeps[source].push(dependency);
-              }
-            }
+        // Check if this dependency exists in valid packages
+        if (!validPackages.has(depRef)) {
+          // This is a broken dependency
+          if (!brokenDeps[source]) {
+            brokenDeps[source] = [];
           }
-
-          resolve(brokenDeps);
+          brokenDeps[source].push(dependency);
         }
-      }));
-    });
+      }
+    }
+
+    return brokenDeps;
   }
 
   getMajorMinorVersion(version) {

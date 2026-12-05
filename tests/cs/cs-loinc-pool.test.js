@@ -1,7 +1,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const sqlite3 = require('sqlite3').verbose();
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const { LoincServicesFactory } = require('../../tx/cs/cs-loinc');
 const { OperationContext } = require('../../tx/operation-context');
 const { TestUtilities } = require('../test-utilities');
@@ -9,7 +9,7 @@ const { loincTestingDbCopy } = require('../loinc-testing-db');
 const { Designations } = require('../../tx/library/designations');
 
 /**
- * LOINC requests share the factory's connections (library/sql/sqlite-pool.js) rather than each
+ * LOINC requests share the factory's connections (library/sql/node-sqlite.js) rather than each
  * opening and closing one of its own; modules.tx.loincConnections sets how many, and 0 goes back
  * to a connection per request. Either way a request has to get the same answers.
  */
@@ -24,10 +24,12 @@ describe('LOINC: shared connections', () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'loinc-pool-'));
     dbPath = await loincTestingDbCopy(dir);
     opContext = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
-    const db = new sqlite3.Database(dbPath, sqlite3.OPEN_READONLY);
-    codes = await new Promise((resolve, reject) => db.all('SELECT Code FROM Codes ORDER BY Code LIMIT 40', [],
-      (err, rows) => err ? reject(err) : resolve(rows.map(r => r.Code))));
-    await new Promise(resolve => db.close(resolve));
+    const db = new SqliteDatabase(dbPath, { readOnly: true });
+    try {
+      codes = db.all('SELECT Code FROM Codes ORDER BY Code LIMIT 40').map(r => r.Code);
+    } finally {
+      db.close();
+    }
   });
 
   afterAll(() => {
@@ -91,7 +93,7 @@ describe('LOINC: shared connections', () => {
     const factory = new LoincServicesFactory(opContext.i18n, dbPath, { connections: 0 });
     const a = await factory.build(opContext, []);
     const b = await factory.build(opContext, []);
-    expect(a.db).toBeInstanceOf(sqlite3.Database);
+    expect(a.db).toBeInstanceOf(SqliteDatabase);
     expect(a.db).not.toBe(b.db);
     a.close();
     b.close();
@@ -106,7 +108,9 @@ describe('LOINC: shared connections', () => {
     await factory.close();
     const provider = await factory.build(opContext, []).catch(e => e);
     // without the shared connections, it tried to open its own - which can't be opened either
-    expect(String(provider && provider.message)).toMatch(/SQLITE_CANTOPEN/);
+    expect(provider).toBeTruthy();
+    expect(String(provider.message)).toMatch(/unable to open/i);
+    expect(provider.code).toBe('ERR_SQLITE_ERROR');
     expect(factory._poolPromise).toBeNull(); // the next request tries again
   });
 });

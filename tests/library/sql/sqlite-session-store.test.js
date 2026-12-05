@@ -1,14 +1,12 @@
 // The express-session store that replaced connect-sqlite3 (library/sql/sqlite-session-store.js)
 
-const sqlite3 = require('sqlite3');
+const { SqliteDatabase } = require('../../../library/sql/node-sqlite');
 const { SqliteSessionStore } = require('../../../library/sql/sqlite-session-store');
 
 const HOUR = 60 * 60 * 1000;
 
 function openDb() {
-  return new Promise((resolve, reject) => {
-    const db = new sqlite3.Database(':memory:', err => err ? reject(err) : resolve(db));
-  });
+  return new SqliteDatabase(':memory:');
 }
 
 function call(store, method, ...args) {
@@ -18,7 +16,7 @@ function call(store, method, ...args) {
 }
 
 function all(db, sql, params = []) {
-  return new Promise((resolve, reject) => db.all(sql, params, (err, rows) => err ? reject(err) : resolve(rows)));
+  return db.all(sql, params);
 }
 
 function sess(data, maxAge = HOUR) {
@@ -28,16 +26,16 @@ function sess(data, maxAge = HOUR) {
 let db;
 let store;
 
-beforeEach(async () => {
-  db = await openDb();
+beforeEach(() => {
+  db = openDb();
 });
 
-afterEach(async () => {
+afterEach(() => {
   if (store) {
     store.close();
     store = null;
   }
-  await new Promise(resolve => db.close(resolve));
+  db.close();
 });
 
 describe('SqliteSessionStore', () => {
@@ -81,18 +79,18 @@ describe('SqliteSessionStore', () => {
   });
 
   test('expired sessions are deleted at startup', async () => {
-    await new Promise(resolve => db.run('CREATE TABLE sessions (sid PRIMARY KEY, expired, sess)', resolve));
-    await new Promise(resolve => db.run('INSERT INTO sessions VALUES (?, ?, ?)', ['gone', Date.now() - 1000, '{}'], resolve));
+    db.run('CREATE TABLE sessions (sid PRIMARY KEY, expired, sess)');
+    db.run('INSERT INTO sessions VALUES (?, ?, ?)', ['gone', Date.now() - 1000, '{}']);
     store = new SqliteSessionStore({ db });
     await store.ready;
-    expect(await all(db, 'SELECT * FROM sessions')).toEqual([]);
+    expect(all(db, 'SELECT * FROM sessions')).toEqual([]);
   });
 
   test('reads sessions written by connect-sqlite3 (same table layout)', async () => {
     // connect-sqlite3's DDL and row format, verbatim
-    await new Promise(resolve => db.exec('CREATE TABLE IF NOT EXISTS sessions (sid PRIMARY KEY, expired, sess)', resolve));
+    db.exec('CREATE TABLE IF NOT EXISTS sessions (sid PRIMARY KEY, expired, sess)');
     const legacy = JSON.stringify({ cookie: { originalMaxAge: HOUR, httpOnly: true, path: '/' }, passport: { user: 42 } });
-    await new Promise(resolve => db.run('INSERT OR REPLACE INTO sessions VALUES (?, ?, ?)', ['legacy', Date.now() + HOUR, legacy], resolve));
+    db.run('INSERT OR REPLACE INTO sessions VALUES (?, ?, ?)', ['legacy', Date.now() + HOUR, legacy]);
     store = new SqliteSessionStore({ db, table: 'sessions' });
     expect((await call(store, 'get', 'legacy')).passport.user).toBe(42);
   });

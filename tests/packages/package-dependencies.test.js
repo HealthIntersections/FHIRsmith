@@ -1,4 +1,4 @@
-const sqlite3 = require('sqlite3').verbose();
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 
 describe('Package dependencies format', () => {
 
@@ -40,95 +40,78 @@ describe('Package dependencies format', () => {
   describe('dependency parsing with @ separator', () => {
     let db;
 
-    beforeAll((done) => {
-      db = new sqlite3.Database(':memory:', (err) => {
-        if (err) return done(err);
-        db.run(`CREATE TABLE PackageDependencies (
-          PackageVersionKey INTEGER NOT NULL,
-          Dependency TEXT(128) NOT NULL
-        )`, done);
-      });
+    beforeAll(() => {
+      db = new SqliteDatabase(':memory:');
+      db.exec(`CREATE TABLE PackageDependencies (
+        PackageVersionKey INTEGER NOT NULL,
+        Dependency TEXT(128) NOT NULL
+      )`);
     });
 
-    afterAll((done) => {
-      db.close(done);
+    afterAll(() => {
+      db.close();
     });
 
-    test('parses dependencies stored with @ separator', (done) => {
+    test('parses dependencies stored with @ separator', () => {
       const deps = [
         [1, 'hl7.fhir.r4.core@4.0.1'],
         [1, 'hl7.fhir.uv.ips@1.1.0'],
         [2, 'hl7.fhir.r5.core@5.0.0']
       ];
 
-      const inserts = deps.map(([key, dep]) =>
-        new Promise((resolve, reject) => {
-          db.run('INSERT INTO PackageDependencies VALUES (?, ?)', [key, dep],
-            (err) => err ? reject(err) : resolve());
-        })
-      );
+      for (const [key, dep] of deps) {
+        db.run('INSERT INTO PackageDependencies VALUES (?, ?)', [key, dep]);
+      }
 
-      Promise.all(inserts).then(() => {
-        // Replicate getPackageDependencies logic from packages.js
-        const packageVersionKeys = [1, 2];
-        const placeholders = packageVersionKeys.map(() => '?').join(',');
-        const sql = `SELECT PackageVersionKey, Dependency FROM PackageDependencies WHERE PackageVersionKey IN (${placeholders})`;
+      // Replicate getPackageDependencies logic from packages.js
+      const packageVersionKeys = [1, 2];
+      const placeholders = packageVersionKeys.map(() => '?').join(',');
+      const sql = `SELECT PackageVersionKey, Dependency FROM PackageDependencies WHERE PackageVersionKey IN (${placeholders})`;
 
-        db.all(sql, packageVersionKeys, (err, rows) => {
-          if (err) return done(err);
+      const rows = db.all(sql, packageVersionKeys);
+      const result = {};
+      for (const row of rows) {
+        if (!result[row.PackageVersionKey]) {
+          result[row.PackageVersionKey] = {};
+        }
+        const dependency = row.Dependency;
+        const atIndex = dependency.indexOf('@');
+        if (atIndex > 0) {
+          const depName = dependency.substring(0, atIndex);
+          const depVersion = dependency.substring(atIndex + 1);
+          result[row.PackageVersionKey][depName] = depVersion;
+        }
+      }
 
-          const result = {};
-          for (const row of rows) {
-            if (!result[row.PackageVersionKey]) {
-              result[row.PackageVersionKey] = {};
-            }
-            const dependency = row.Dependency;
-            const atIndex = dependency.indexOf('@');
-            if (atIndex > 0) {
-              const depName = dependency.substring(0, atIndex);
-              const depVersion = dependency.substring(atIndex + 1);
-              result[row.PackageVersionKey][depName] = depVersion;
-            }
-          }
-
-          expect(result[1]).toEqual({
-            'hl7.fhir.r4.core': '4.0.1',
-            'hl7.fhir.uv.ips': '1.1.0'
-          });
-          expect(result[2]).toEqual({
-            'hl7.fhir.r5.core': '5.0.0'
-          });
-          done();
-        });
+      expect(result[1]).toEqual({
+        'hl7.fhir.r4.core': '4.0.1',
+        'hl7.fhir.uv.ips': '1.1.0'
+      });
+      expect(result[2]).toEqual({
+        'hl7.fhir.r5.core': '5.0.0'
       });
     });
 
-    test('dependencies with # separator are NOT parsed', (done) => {
-      db.run('INSERT INTO PackageDependencies VALUES (?, ?)', [3, 'hl7.fhir.r4.core#4.0.1'], (err) => {
-        if (err) return done(err);
+    test('dependencies with # separator are NOT parsed', () => {
+      db.run('INSERT INTO PackageDependencies VALUES (?, ?)', [3, 'hl7.fhir.r4.core#4.0.1']);
 
-        db.all('SELECT PackageVersionKey, Dependency FROM PackageDependencies WHERE PackageVersionKey = 3', [], (err, rows) => {
-          if (err) return done(err);
+      const rows = db.all('SELECT PackageVersionKey, Dependency FROM PackageDependencies WHERE PackageVersionKey = 3', []);
+      const result = {};
+      for (const row of rows) {
+        if (!result[row.PackageVersionKey]) {
+          result[row.PackageVersionKey] = {};
+        }
+        const dependency = row.Dependency;
+        const atIndex = dependency.indexOf('@');
+        if (atIndex > 0) {
+          const depName = dependency.substring(0, atIndex);
+          const depVersion = dependency.substring(atIndex + 1);
+          result[row.PackageVersionKey][depName] = depVersion;
+        }
+      }
 
-          const result = {};
-          for (const row of rows) {
-            if (!result[row.PackageVersionKey]) {
-              result[row.PackageVersionKey] = {};
-            }
-            const dependency = row.Dependency;
-            const atIndex = dependency.indexOf('@');
-            if (atIndex > 0) {
-              const depName = dependency.substring(0, atIndex);
-              const depVersion = dependency.substring(atIndex + 1);
-              result[row.PackageVersionKey][depName] = depVersion;
-            }
-          }
-
-          // # format should NOT be parsed by the @ reader
-          expect(result[3]).toEqual({});
-          done();
-        });
-      });
+      // # format should NOT be parsed by the @ reader
+      expect(result[3]).toEqual({});
     });
   });
 });

@@ -122,33 +122,10 @@ class TestUtils {
   
   /**
    * Create an in-memory SQLite database for testing
-   * Note: This now returns a mock database when sqlite3 is mocked by Jest
    */
   static createTestDatabase() {
-    // Use dynamic import to avoid loading sqlite3 at module level
-    try {
-      const sqlite3 = require('sqlite3');
-      return new sqlite3.Database(':memory:');
-    } catch (error) {
-      // If sqlite3 fails to load, return a simple mock
-      return {
-        get: jest.fn((sql, params, callback) => {
-          if (typeof params === 'function') callback = params;
-          setTimeout(() => callback(null, {}), 10);
-        }),
-        all: jest.fn((sql, params, callback) => {
-          if (typeof params === 'function') callback = params;
-          setTimeout(() => callback(null, []), 10);
-        }),
-        run: jest.fn((sql, params, callback) => {
-          if (typeof params === 'function') callback = params;
-          setTimeout(() => callback.call({ lastID: 1, changes: 1 }, null), 10);
-        }),
-        close: jest.fn((callback) => {
-          if (callback) setTimeout(callback, 10);
-        })
-      };
-    }
+    const { SqliteDatabase } = require('../../library/sql/node-sqlite');
+    return new SqliteDatabase(':memory:');
   }
   
   /**
@@ -319,27 +296,17 @@ MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgtest
   /**
    * Wait for database to be ready
    */
-  static waitForDatabase(db, timeout = 5000) {
-    return new Promise((resolve, reject) => {
-      const start = Date.now();
-      
-      const check = () => {
-        if (Date.now() - start > timeout) {
-          reject(new Error('Database timeout'));
-          return;
-        }
-        
-        db.get('SELECT 1', (err) => {
-          if (err) {
-            setTimeout(check, 50);
-          } else {
-            resolve();
-          }
-        });
-      };
-      
-      check();
-    });
+  static async waitForDatabase(db, timeout = 5000) {
+    const start = Date.now();
+    while (Date.now() - start <= timeout) {
+      try {
+        await db.get('SELECT 1');
+        return;
+      } catch {
+        await this.delay(50);
+      }
+    }
+    throw new Error('Database timeout');
   }
   
   /**

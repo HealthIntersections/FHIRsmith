@@ -1,6 +1,6 @@
 const { BaseTerminologyModule } = require('./tx-import-base');
 const fs = require('fs');
-const sqlite3 = require('sqlite3').verbose();
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const path = require("path");
 const readline = require("readline");
 const terminal = require('./terminal');
@@ -258,63 +258,51 @@ class UniiModule extends BaseTerminologyModule {
   }
 
   async getDatabaseStats(dbPath) {
-    const sqlite3 = require('sqlite3').verbose();
-    const db = new sqlite3.Database(dbPath);
-
-    return new Promise((resolve, reject) => {
+    const db = new SqliteDatabase(dbPath, { readOnly: true });
+    try {
       const stats = {};
-      
+
       // Get version
-      db.get('SELECT Version FROM UniiVersion LIMIT 1', (err, row) => {
-        if (err) return reject(err);
-        stats.version = row ? row.Version : 'Unknown';
-        
-        // Get counts
-        db.get('SELECT COUNT(*) as count FROM Unii', (err, row) => {
-          if (err) return reject(err);
-          stats.uniiCount = row.count;
-          
-          db.get('SELECT COUNT(*) as count FROM UniiDesc', (err, row) => {
-            if (err) return reject(err);
-            stats.descCount = row.count;
-            
-            // Get file stats
-            const fileStat = fs.statSync(dbPath);
-            stats.sizeGB = fileStat.size / (1024 * 1024 * 1024);
-            stats.lastModified = fileStat.mtime.toISOString();
-            
-            db.close();
-            resolve(stats);
-          });
-        });
-      });
-    });
+      const versionRow = db.get('SELECT Version FROM UniiVersion LIMIT 1');
+      stats.version = versionRow ? versionRow.Version : 'Unknown';
+
+      // Get counts
+      const uniiRow = db.get('SELECT COUNT(*) as count FROM Unii');
+      stats.uniiCount = uniiRow.count;
+
+      const descRow = db.get('SELECT COUNT(*) as count FROM UniiDesc');
+      stats.descCount = descRow.count;
+
+      // Get file stats
+      const fileStat = fs.statSync(dbPath);
+      stats.sizeGB = fileStat.size / (1024 * 1024 * 1024);
+      stats.lastModified = fileStat.mtime.toISOString();
+
+      return stats;
+    } finally {
+      db.close();
+    }
   }
 
   async createIndexes(dbPath) {
-    const sqlite3 = require('sqlite3').verbose();
-    const db = new sqlite3.Database(dbPath);
+    const db = new SqliteDatabase(dbPath);
+    try {
+      const indexes = [
+        'CREATE INDEX IF NOT EXISTS idx_unii_code ON Unii(Code)',
+        'CREATE INDEX IF NOT EXISTS idx_uniidesc_uniikey ON UniiDesc(UniiKey)',
+        'CREATE INDEX IF NOT EXISTS idx_uniidesc_type ON UniiDesc(Type)'
+      ];
 
-    const indexes = [
-      'CREATE INDEX IF NOT EXISTS idx_unii_code ON Unii(Code)',
-      'CREATE INDEX IF NOT EXISTS idx_uniidesc_uniikey ON UniiDesc(UniiKey)',
-      'CREATE INDEX IF NOT EXISTS idx_uniidesc_type ON UniiDesc(Type)'
-    ];
-
-    return new Promise((resolve, reject) => {
-      db.serialize(() => {
-        indexes.forEach(sql => {
-          db.run(sql, (err) => {
-            if (err) terminal.warn(`Index creation warning: ${err.message}`);
-          });
-        });
-      });
-      
-      db.close((err) => {
-        if (err) reject(err);
-        else resolve();
-      });
-    });
+      for (const sql of indexes) {
+        try {
+          db.exec(sql);
+        } catch (err) {
+          terminal.warn(`Index creation warning: ${err.message}`);
+        }
+      }
+    } finally {
+      db.close();
+    }
   }
 }
 
@@ -342,18 +330,18 @@ class UniiDataMigrator {
     }
 
     // Create new SQLite database
-    const db = new sqlite3.Database(destFile);
+    const db = new SqliteDatabase(destFile);
 
     try {
       // Create tables
-      await this.#createTables(db, version, verbose);
+      this.#createTables(db, version, verbose);
 
       // Process source file
       await this.#processSourceFile(db, sourceFile, verbose);
 
       if (verbose) terminal.log('UNII data migration completed successfully');
     } finally {
-      await this.#closeDatabase(db, verbose);
+      this.#closeDatabase(db, verbose);
     }
   }
 
@@ -361,51 +349,38 @@ class UniiDataMigrator {
    * Creates the required database tables
    * @private
    */
-  async #createTables(db, version, verbose = true) {
+  #createTables(db, version, verbose = true) {
     if (verbose) terminal.log('Creating database tables...');
 
-    return new Promise((resolve, reject) => {
-      db.serialize(() => {
-        // Create Unii table
-        db.run(`
-            CREATE TABLE Unii (
-                                  UniiKey INTEGER NOT NULL PRIMARY KEY,
-                                  Code TEXT(20) NOT NULL,
-                                  Display TEXT(255) NULL
-            )
-        `, (err) => {
-          if (err) return reject(err);
-        });
+    // Create Unii table
+    db.exec(`
+      CREATE TABLE Unii (
+        UniiKey INTEGER NOT NULL PRIMARY KEY,
+        Code TEXT(20) NOT NULL,
+        Display TEXT(255) NULL
+      )
+    `);
 
-        // Create UniiDesc table
-        db.run(`
-            CREATE TABLE UniiDesc (
-                                      UniiDescKey INTEGER NOT NULL PRIMARY KEY,
-                                      UniiKey INTEGER NOT NULL,
-                                      Type TEXT(20) NOT NULL,
-                                      Display TEXT(255) NULL
-            )
-        `, (err) => {
-          if (err) return reject(err);
-        });
+    // Create UniiDesc table
+    db.exec(`
+      CREATE TABLE UniiDesc (
+        UniiDescKey INTEGER NOT NULL PRIMARY KEY,
+        UniiKey INTEGER NOT NULL,
+        Type TEXT(20) NOT NULL,
+        Display TEXT(255) NULL
+      )
+    `);
 
-        // Create UniiVersion table
-        db.run(`
-            CREATE TABLE UniiVersion (
-                                         Version TEXT(20) NOT NULL
-            )
-        `, (err) => {
-          if (err) return reject(err);
-        });
+    // Create UniiVersion table
+    db.exec(`
+      CREATE TABLE UniiVersion (
+        Version TEXT(20) NOT NULL
+      )
+    `);
 
-        // Insert version
-        db.run('INSERT INTO UniiVersion (Version) VALUES (?)', [version], (err) => {
-          if (err) return reject(err);
-          if (verbose) terminal.log('Database tables created');
-          resolve();
-        });
-      });
-    });
+    // Insert version
+    db.run('INSERT INTO UniiVersion (Version) VALUES (?)', [version]);
+    if (verbose) terminal.log('Database tables created');
   }
 
   /**
@@ -447,67 +422,51 @@ class UniiDataMigrator {
     let lastUniiDescKey = 0;
     let processedLines = 0;
 
+    const insertUnii = db.statement('INSERT INTO Unii (UniiKey, Code, Display) VALUES (?, ?, ?)');
+    const insertUniiDesc = db.statement('INSERT INTO UniiDesc (UniiDescKey, UniiKey, Type, Display) VALUES (?, ?, ?, ?)');
+
     const BATCH_SIZE = 1000;
 
     // Process batches sequentially
     for (let batchStart = 1; batchStart < lines.length; batchStart += BATCH_SIZE) {
       const batchEnd = Math.min(batchStart + BATCH_SIZE, lines.length);
 
-      await new Promise((resolve, reject) => {
-        const insertUnii = db.prepare('INSERT INTO Unii (UniiKey, Code, Display) VALUES (?, ?, ?)');
-        const insertUniiDesc = db.prepare('INSERT INTO UniiDesc (UniiDescKey, UniiKey, Type, Display) VALUES (?, ?, ?, ?)');
+      db.transaction(() => {
+        for (let i = batchStart; i < batchEnd; i++) {
+          const line = lines[i].trim();
+          if (!line) continue; // Skip empty lines
 
-        db.serialize(() => {
-          db.run('BEGIN TRANSACTION');
+          const cols = line.split('\t');
 
-          for (let i = batchStart; i < batchEnd; i++) {
-            const line = lines[i].trim();
-            if (!line) continue; // Skip empty lines
-
-            const cols = line.split('\t');
-
-            // Need at least 3 columns (Display, Type, Code)
-            if (cols.length < 3) {
-              if (verbose) terminal.warn(`Skipping line ${i + 1}: insufficient columns`);
-              continue;
-            }
-
-            const display = cols[0] || '';
-            const type = cols[1] || '';
-            const code = cols[2] || '';
-
-            if (!code) {
-              if (verbose) terminal.warn(`Skipping line ${i + 1}: empty UNII code`);
-              continue;
-            }
-
-            // Get or create UniiKey for this code
-            let uniiKey = codeMap.get(code);
-            if (!uniiKey) {
-              lastUniiKey++;
-              uniiKey = lastUniiKey;
-              insertUnii.run(uniiKey, code, cols[3]);
-              codeMap.set(code, uniiKey);
-            }
-
-            lastUniiDescKey++;
-            insertUniiDesc.run(lastUniiDescKey, uniiKey, type, display);
-
-            processedLines++;
+          // Need at least 3 columns (Display, Type, Code)
+          if (cols.length < 3) {
+            if (verbose) terminal.warn(`Skipping line ${i + 1}: insufficient columns`);
+            continue;
           }
 
-          db.run('COMMIT', (err) => {
-            if (err) return reject(err);
+          const display = cols[0] || '';
+          const type = cols[1] || '';
+          const code = cols[2] || '';
 
-            insertUnii.finalize((err) => {
-              if (err) return reject(err);
-              insertUniiDesc.finalize((err) => {
-                if (err) return reject(err);
-                resolve();
-              });
-            });
-          });
-        });
+          if (!code) {
+            if (verbose) terminal.warn(`Skipping line ${i + 1}: empty UNII code`);
+            continue;
+          }
+
+          // Get or create UniiKey for this code
+          let uniiKey = codeMap.get(code);
+          if (!uniiKey) {
+            lastUniiKey++;
+            uniiKey = lastUniiKey;
+            insertUnii.run([uniiKey, code, cols[3]]);
+            codeMap.set(code, uniiKey);
+          }
+
+          lastUniiDescKey++;
+          insertUniiDesc.run([lastUniiDescKey, uniiKey, type, display]);
+
+          processedLines++;
+        }
       });
 
       if (processedLines % 10000 === 0) {
@@ -526,15 +485,14 @@ class UniiDataMigrator {
    * Closes the database connection
    * @private
    */
-  async #closeDatabase(db, verbose = true) {
-    return new Promise((resolve) => {
-      db.close((err) => {
-        if (err && verbose) {
-          terminal.error('Error closing database:', err);
-        }
-        resolve();
-      });
-    });
+  #closeDatabase(db, verbose = true) {
+    try {
+      db.close();
+    } catch (err) {
+      if (verbose) {
+        terminal.error('Error closing database:', err);
+      }
+    }
   }
 }
 

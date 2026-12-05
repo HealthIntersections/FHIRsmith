@@ -1,9 +1,8 @@
-const sqlite3 = require('sqlite3').verbose();
 const assert = require('assert');
 const { CodeSystem } = require('../library/codesystem');
 const { CodeSystemProvider, CodeSystemFactoryProvider} = require('./cs-api');
 const {validateArrayParameter} = require("../../library/utils/utilities");
-const { guarded } = require('../library/sqlite-utilities');
+const { SqliteDatabase, SqliteWorkerPool } = require('../../library/sql/node-sqlite');
 const { Issue } = require('../library/operation-outcome');
 
 class NdcConcept {
@@ -58,9 +57,10 @@ class NdcPropertyFilter {
 }
 
 class NdcServices extends CodeSystemProvider {
-  constructor(opContext, supplements, db, lookupTables, packageCount, productCount, version, activeCount = null) {
+  constructor(opContext, supplements, db, lookupTables, packageCount, productCount, version, activeCount = null, ownsDb = true) {
     super(opContext, supplements);
     this.db = db;
+    this.ownsDb = ownsDb;
     this._version = version;
     this._lookupTables = lookupTables;
     this._packageCount = packageCount;
@@ -70,7 +70,9 @@ class NdcServices extends CodeSystemProvider {
 
   // Clean up database connection when provider is destroyed
   close() {
-    this.closeDb();
+    if (this.ownsDb !== false) {
+      this.closeDb();
+    }
   }
 
   // Metadata methods
@@ -282,10 +284,11 @@ class NdcServices extends CodeSystemProvider {
   }
 
   async #ownsCode11(key, code11) {
-    return new Promise((resolve, reject) => {
-      this.db.get(`SELECT NDCKey FROM NDCPackages pkg WHERE Code11 = ? ORDER BY ${NDC_CODE11_PREFERENCE} LIMIT 1`, [code11],
-        guarded(reject, (err, row) => err ? reject(err) : resolve(!!row && row.NDCKey === key)));
-    });
+    const row = await this.db.get(
+      `SELECT NDCKey FROM NDCPackages pkg WHERE Code11 = ? ORDER BY ${NDC_CODE11_PREFERENCE} LIMIT 1`,
+      [code11]
+    );
+    return !!row && row.NDCKey === key;
   }
 
   async #getExtraProperties(ctxt) {
@@ -298,9 +301,7 @@ class NdcServices extends CodeSystemProvider {
          ORDER BY IsPackage DESC, rowid`
       : 'SELECT Name, Value, IsPackage FROM NDCProperties WHERE IsPackage = 0 AND NDCKey = ? ORDER BY rowid';
     const args = ctxt.isPackage ? [ctxt.key, ctxt.key] : [ctxt.key];
-    return new Promise((resolve, reject) => {
-      this.db.all(sql, args, guarded(reject, (err, rows) => err ? reject(err) : resolve(rows)));
-    });
+    return await this.db.all(sql, args);
   }
 
   #addProperty(params, name, value) {
@@ -321,60 +322,55 @@ class NdcServices extends CodeSystemProvider {
   }
 
   async #getFullConceptData(concept) {
-    return new Promise((resolve, reject) => {
-      let sql, params;
+    let sql, params;
 
-      if (concept.isPackage) {
-        sql = `
-          SELECT p.Code as PCode, pkg.Code, pkg.Code11, pkg.Active, pkg.Description,
-                 p.TradeName, p.Suffix, p.Type, p.DoseForm, p.Route, p.Company, 
-                 p.Category, p.Generics
-          FROM NDCProducts p
-          JOIN NDCPackages pkg ON p.NDCKey = pkg.ProductKey
-          WHERE pkg.NDCKey = ?
-        `;
-        params = [concept.key];
-      } else {
-        sql = `
-          SELECT Code, TradeName, Suffix, Type, DoseForm, Route, Company, 
-                 Category, Generics, Active
-          FROM NDCProducts 
-          WHERE NDCKey = ?
-        `;
-        params = [concept.key];
-      }
+    if (concept.isPackage) {
+      sql = `
+        SELECT p.Code as PCode, pkg.Code, pkg.Code11, pkg.Active, pkg.Description,
+               p.TradeName, p.Suffix, p.Type, p.DoseForm, p.Route, p.Company, 
+               p.Category, p.Generics
+        FROM NDCProducts p
+        JOIN NDCPackages pkg ON p.NDCKey = pkg.ProductKey
+        WHERE pkg.NDCKey = ?
+      `;
+      params = [concept.key];
+    } else {
+      sql = `
+        SELECT Code, TradeName, Suffix, Type, DoseForm, Route, Company, 
+               Category, Generics, Active
+        FROM NDCProducts 
+        WHERE NDCKey = ?
+      `;
+      params = [concept.key];
+    }
 
-      this.db.get(sql, params, guarded(reject, (err, row) => {
-        if (err) {
-          reject(err);
-        } else if (!row) {
-          resolve({});
-        } else {
-          const result = {
-            active: row.Active === 1,
-            tradeName: row.TradeName,
-            suffix: row.Suffix,
-            type: row.Type,
-            doseForm: row.DoseForm,
-            route: row.Route,
-            company: row.Company,
-            category: row.Category,
-            generics: row.Generics
-          };
+    const row = await this.db.get(sql, params);
+    if (!row) {
+      return {};
+    }
 
-          if (concept.isPackage) {
-            result.productCode = row.PCode;
-            result.code11 = row.Code11;
-            result.originalCode = row.Code;
-            result.display = this.#packageDisplay(row);
-          } else {
-            result.display = this.#productDisplay(row);
-          }
+    const result = {
+      active: row.Active === 1,
+      tradeName: row.TradeName,
+      suffix: row.Suffix,
+      type: row.Type,
+      doseForm: row.DoseForm,
+      route: row.Route,
+      company: row.Company,
+      category: row.Category,
+      generics: row.Generics
+    };
 
-          resolve(result);
-        }
-      }));
-    });
+    if (concept.isPackage) {
+      result.productCode = row.PCode;
+      result.code11 = row.Code11;
+      result.originalCode = row.Code;
+      result.display = this.#packageDisplay(row);
+    } else {
+      result.display = this.#productDisplay(row);
+    }
+
+    return result;
   }
 
   #productDisplay(row) {
@@ -574,16 +570,12 @@ class NdcServices extends CodeSystemProvider {
     };
   }
 
-  #get(sql, args) {
-    return new Promise((resolve, reject) => {
-      this.db.get(sql, args, guarded(reject, (err, row) => err ? reject(err) : resolve(row)));
-    });
+  async #get(sql, args) {
+    return await this.db.get(sql, args);
   }
 
-  #all(sql, args) {
-    return new Promise((resolve, reject) => {
-      this.db.all(sql, args, guarded(reject, (err, rows) => err ? reject(err) : resolve(rows)));
-    });
+  async #all(sql, args) {
+    return await this.db.all(sql, args);
   }
 
   async filterSize(filterContext, set) {
@@ -675,6 +667,7 @@ class NdcServicesFactory extends CodeSystemFactoryProvider {
     super(i18n);
     this.dbPath = dbPath;
     this.readOnly = !!options.readOnly;
+    this._poolPromise = null;
     this.uses = 0;
     this._loaded = false;
     this._lookupTables = null;
@@ -704,7 +697,20 @@ class NdcServicesFactory extends CodeSystemFactoryProvider {
   }
 
   #open() {
-    return this.readOnly ? new sqlite3.Database(this.dbPath, sqlite3.OPEN_READONLY) : new sqlite3.Database(this.dbPath);
+    return new SqliteDatabase(this.dbPath, { readOnly: this.readOnly });
+  }
+
+  #pool() {
+    if (!this._poolPromise) {
+      this._poolPromise = SqliteWorkerPool.open(this.dbPath, {
+        size: 1,
+        readOnly: this.readOnly
+      }).catch((err) => {
+        this._poolPromise = null;
+        throw err;
+      });
+    }
+    return this._poolPromise;
   }
 
   async load() {
@@ -713,12 +719,8 @@ class NdcServicesFactory extends CodeSystemFactoryProvider {
 
     try {
       // Load version
-      this._version = await new Promise((resolve, reject) => {
-        tempDb.get('SELECT Version FROM NDCVersion ORDER BY Version DESC LIMIT 1', guarded(reject, (err, row) => {
-          if (err) reject(err);
-          else resolve(row ? ndcVersionName(row.Version) : 'unknown');
-        }));
-      });
+      const versionRow = tempDb.get('SELECT Version FROM NDCVersion ORDER BY Version DESC LIMIT 1');
+      this._version = versionRow ? ndcVersionName(versionRow.Version) : 'unknown';
 
       // Initialize lookup tables
       this._lookupTables = {
@@ -737,49 +739,24 @@ class NdcServicesFactory extends CodeSystemFactoryProvider {
       ];
 
       for (const table of tables) {
-        await new Promise((resolve, reject) => {
-          tempDb.all(table.sql, guarded(reject, (err, rows) => {
-            if (err) reject(err);
-            else {
-              const map = this._lookupTables[table.name];
-              rows.forEach(row => map.set(row.NDCKey, row.Name));
-              resolve();
-            }
-          }));
-        });
+        const rows = tempDb.all(table.sql);
+        const map = this._lookupTables[table.name];
+        rows.forEach(row => map.set(row.NDCKey, row.Name));
       }
 
       // databases from before the importer recorded properties don't have NDCProperties
-      this._lookupTables.hasProperties = await new Promise((resolve, reject) => {
-        tempDb.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'NDCProperties'", guarded(reject, (err, row) => {
-          if (err) reject(err);
-          else resolve(!!row);
-        }));
-      });
+      this._lookupTables.hasProperties = !!tempDb.get(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'NDCProperties'"
+      );
 
       // Load counts
-      this._packageCount = await new Promise((resolve, reject) => {
-        tempDb.get('SELECT COUNT(NDCKey) as count FROM NDCPackages', guarded(reject, (err, row) => {
-          if (err) reject(err);
-          else resolve(row.count);
-        }));
-      });
-
-      this._productCount = await new Promise((resolve, reject) => {
-        tempDb.get('SELECT COUNT(NDCKey) as count FROM NDCProducts', guarded(reject, (err, row) => {
-          if (err) reject(err);
-          else resolve(row.count);
-        }));
-      });
+      this._packageCount = tempDb.get('SELECT COUNT(NDCKey) as count FROM NDCPackages').count;
+      this._productCount = tempDb.get('SELECT COUNT(NDCKey) as count FROM NDCProducts').count;
 
       // the active ones, for count=0 with activeOnly (countAllCodes)
-      this._activeCount = await new Promise((resolve, reject) => {
-        tempDb.get('SELECT (SELECT COUNT(NDCKey) FROM NDCPackages WHERE Active = 1) + (SELECT COUNT(NDCKey) FROM NDCProducts WHERE Active = 1) as count',
-          guarded(reject, (err, row) => {
-            if (err) reject(err);
-            else resolve(row.count);
-          }));
-      });
+      this._activeCount = tempDb.get(
+        'SELECT (SELECT COUNT(NDCKey) FROM NDCPackages WHERE Active = 1) + (SELECT COUNT(NDCKey) FROM NDCProducts WHERE Active = 1) as count'
+      ).count;
 
     } finally {
       tempDb.close();
@@ -795,8 +772,7 @@ class NdcServicesFactory extends CodeSystemFactoryProvider {
     
     this.recordUse();
 
-    // Create fresh database connection for this provider instance
-    const db = this.#open();
+    const db = await this.#pool();
 
     return new NdcServices(
       opContext, supplements,
@@ -805,8 +781,18 @@ class NdcServicesFactory extends CodeSystemFactoryProvider {
       this._packageCount,
       this._productCount,
       this._version,
-      this._activeCount
+      this._activeCount,
+      false
     );
+  }
+
+  async close() {
+    const promise = this._poolPromise;
+    this._poolPromise = null;
+    const pool = promise ? await promise.catch(() => null) : null;
+    if (pool && !pool.closed) {
+      await pool.close();
+    }
   }
 
   useCount() {

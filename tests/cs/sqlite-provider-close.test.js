@@ -12,7 +12,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const sqlite3 = require('sqlite3');
+const { SqliteDatabase, SqliteWorkerPool } = require('../../library/sql/node-sqlite');
 const { UniiServices } = require('../../tx/cs/cs-unii');
 const { LoincServices } = require('../../tx/cs/cs-loinc');
 const { NdcServices } = require('../../tx/cs/cs-ndc');
@@ -22,25 +22,26 @@ const { ICD11Services } = require('../../tx/cs/cs-icd11');
 const { OperationContext } = require('../../tx/operation-context');
 const { Languages } = require('../../library/i18n/languages');
 
-function run(db, sql) {
-  return new Promise((resolve, reject) => db.run(sql, (err) => err ? reject(err) : resolve()));
-}
-
 describe('sqlite provider close() with a query in flight', () => {
   let dir;
   let dbPath;
   const uncaught = [];
   const onUncaught = (e) => uncaught.push(e);
 
-  beforeAll(async () => {
+  beforeAll(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sqlite-close-'));
     dbPath = path.join(dir, 'unii.db');
-    const db = new sqlite3.Database(dbPath);
-    await run(db, 'CREATE TABLE Unii (UniiKey INTEGER PRIMARY KEY, Code TEXT, Display TEXT)');
-    await run(db, 'CREATE TABLE UniiDesc (UniiKey INTEGER, Display TEXT)');
-    await run(db, "INSERT INTO Unii VALUES (1, 'G9ZF61LE7G', 'TEST SUBSTANCE')");
-    await run(db, "INSERT INTO UniiDesc VALUES (1, 'Another name')");
-    await new Promise((resolve) => db.close(resolve));
+    const db = new SqliteDatabase(dbPath);
+    try {
+      db.exec(`
+        CREATE TABLE Unii (UniiKey INTEGER PRIMARY KEY, Code TEXT, Display TEXT);
+        CREATE TABLE UniiDesc (UniiKey INTEGER, Display TEXT);
+        INSERT INTO Unii VALUES (1, 'G9ZF61LE7G', 'TEST SUBSTANCE');
+        INSERT INTO UniiDesc VALUES (1, 'Another name');
+      `);
+    } finally {
+      db.close();
+    }
     process.prependListener('uncaughtException', onUncaught);
   });
 
@@ -50,17 +51,32 @@ describe('sqlite provider close() with a query in flight', () => {
   });
 
   function provider() {
-    return new UniiServices(new OperationContext(new Languages(null)), [], new sqlite3.Database(dbPath, sqlite3.OPEN_READONLY), '1');
+    return new UniiServices(new OperationContext(new Languages(null)), [], new SqliteDatabase(dbPath, { readOnly: true }), '1');
   }
 
-  test('a lookup under way when close() is called completes, and no callback throws', async () => {
+  test('a lookup under way when close() is called on a shared pool completes, and no error is uncaught', async () => {
+    const pool = await SqliteWorkerPool.open(dbPath, { size: 1, readOnly: true });
+    try {
+      const csp = new UniiServices(new OperationContext(new Languages(null)), [], pool, '1', false);
+      const located = csp.locate('G9ZF61LE7G');
+      csp.close();
+      csp.close(); // closing twice is harmless
+      const result = await located;
+      expect(result.context.display).toBe('TEST SUBSTANCE');
+      expect(result.context.others).toEqual(['Another name']);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(uncaught).toEqual([]);
+    } finally {
+      await pool.close();
+    }
+  });
+
+  test('a lookup under way when an owned connection is closed rejects cleanly, with no uncaught exception', async () => {
     const csp = provider();
     const located = csp.locate('G9ZF61LE7G');
     csp.close();
     csp.close(); // closing twice is harmless
-    const result = await located;
-    expect(result.context.display).toBe('TEST SUBSTANCE');
-    expect(result.context.others).toEqual(['Another name']);
+    await expect(located).rejects.toThrow(/not open/i);
     await new Promise((resolve) => setImmediate(resolve));
     expect(uncaught).toEqual([]);
   });
@@ -68,8 +84,14 @@ describe('sqlite provider close() with a query in flight', () => {
   test('a lookup asked for after the connection has closed fails as an error', async () => {
     const csp = provider();
     csp.close();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await expect(csp.locate('G9ZF61LE7G')).rejects.toThrow(/SQLITE_MISUSE/);
+    await expect(csp.locate('G9ZF61LE7G')).rejects.toThrow(/not open/i);
+    expect(uncaught).toEqual([]);
+
+    const pool = await SqliteWorkerPool.open(dbPath, { size: 1, readOnly: true });
+    const pooled = new UniiServices(new OperationContext(new Languages(null)), [], pool, '1', true);
+    pooled.close();
+    await pool.close();
+    await expect(pooled.locate('G9ZF61LE7G')).rejects.toThrow(/database is closed/i);
     expect(uncaught).toEqual([]);
   });
 });

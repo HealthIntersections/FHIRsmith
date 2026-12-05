@@ -1,5 +1,5 @@
 const path = require('path');
-const sqlite3 = require('sqlite3').verbose();
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const folders = require('../../library/server/folder-setup');
 const { NdcDataMigrator, findNdcSources, findNdcJsonSources } = require('../../tx/importers/import-ndc.module');
 const { NdcServicesFactory, ndcVersionName } = require('../../tx/cs/cs-ndc');
@@ -27,28 +27,27 @@ describe('NDC import from a history of snapshots', () => {
   let stats;
   let db;
 
-  const all = (sql, params = []) => new Promise((resolve, reject) =>
-    db.all(sql, params, (err, rows) => err ? reject(err) : resolve(rows)));
+  const all = (sql, params = []) => db.all(sql, params);
 
-  const product = async (code) => (await all('SELECT p.*, t.Name as TypeName FROM NDCProducts p JOIN NDCProductTypes t ON t.NDCKey = p.Type WHERE p.Code = ?', [code]))[0];
-  const pkg = async (code) => (await all('SELECT * FROM NDCPackages WHERE Code = ?', [code]))[0];
-  const props = async (code, name) => {
-    const p = await product(code);
-    return (await all('SELECT Value FROM NDCProperties WHERE IsPackage = 0 AND NDCKey = ? AND Name = ? ORDER BY Value', [p.NDCKey, name])).map(r => r.Value);
+  const product = (code) => all('SELECT p.*, t.Name as TypeName FROM NDCProducts p JOIN NDCProductTypes t ON t.NDCKey = p.Type WHERE p.Code = ?', [code])[0];
+  const pkg = (code) => all('SELECT * FROM NDCPackages WHERE Code = ?', [code])[0];
+  const props = (code, name) => {
+    const p = product(code);
+    return all('SELECT Value FROM NDCProperties WHERE IsPackage = 0 AND NDCKey = ? AND Name = ? ORDER BY Value', [p.NDCKey, name]).map(r => r.Value);
   };
-  const packageProps = async (code) => {
-    const k = await pkg(code);
-    const rows = await all('SELECT Name, Value FROM NDCProperties WHERE IsPackage = 1 AND NDCKey = ? ORDER BY Name', [k.NDCKey]);
+  const packageProps = (code) => {
+    const k = pkg(code);
+    const rows = all('SELECT Name, Value FROM NDCProperties WHERE IsPackage = 1 AND NDCKey = ? ORDER BY Name', [k.NDCKey]);
     return Object.fromEntries(rows.map(r => [r.Name, r.Value]));
   };
 
   beforeAll(async () => {
     stats = await new NdcDataMigrator().migrate(sourceDir, dbPath, null, { verbose: false });
-    db = new sqlite3.Database(dbPath);
+    db = new SqliteDatabase(dbPath, { readOnly: true });
   });
 
-  afterAll(async () => {
-    await new Promise((resolve) => db.close(resolve));
+  afterAll(() => {
+    db.close();
   });
 
   test('finds the snapshots, newest first, listings before excluded files', () => {
@@ -257,17 +256,14 @@ describe('NDC import from a history of snapshots', () => {
 
     test('countAllCodes counts the products and packages, and without the inactive ones the active ones (A9)', async () => {
       // NDC has no iterator over all its codes, so the counts are checked against the database
-      const count = (sql) => new Promise((resolve, reject) => {
-        const db = new sqlite3.Database(dbPath, sqlite3.OPEN_READONLY);
-        db.get(sql, (err, row) => {
-          db.close();
-          if (err) {
-            reject(err);
-          } else {
-            resolve(row.n);
-          }
-        });
-      });
+      const count = (sql) => {
+        const roDb = new SqliteDatabase(dbPath, { readOnly: true });
+        try {
+          return roDb.get(sql).n;
+        } finally {
+          roDb.close();
+        }
+      };
       const all = await count('SELECT (SELECT COUNT(*) FROM NDCPackages) + (SELECT COUNT(*) FROM NDCProducts) AS n');
       const active = await count('SELECT (SELECT COUNT(*) FROM NDCPackages WHERE Active = 1) + (SELECT COUNT(*) FROM NDCProducts WHERE Active = 1) AS n');
       expect(all).toBeGreaterThan(active); // the test data has inactive codes

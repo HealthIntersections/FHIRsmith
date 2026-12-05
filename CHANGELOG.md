@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- packages: the database is read and written through node:sqlite (library/sql/node-sqlite.js), not sqlite3. Searches and lists (the catalog, searches, `/updates`, `/broken`, the totals) read through connections on worker threads (`readConnections`, as before); the crawler, the download counts and the npm signatures write through one connection on a worker thread of its own, so a COMMIT, or a wait for another's lock, doesn't hold the event loop; reads of a row or a few (a package's versions, a signature) are done on the server's thread. `SqliteWorkerPool.transaction()` holds a worker's connection for a transaction across awaits (the crawler's), and BLOBs are read as Buffers, as sqlite3 gave them
 - 
 
 ### Fixed

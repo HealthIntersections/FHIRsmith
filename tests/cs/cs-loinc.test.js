@@ -1,7 +1,7 @@
-const sqlite3 = require('sqlite3').verbose();
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const { normaliseExternalSystem } = require('../../tx/importers/import-loinc.module');
 const { LoincServices, LoincServicesFactory, LoincProviderContext } = require('../../tx/cs/cs-loinc');
 const { OperationContext } = require('../../tx/operation-context');
@@ -44,7 +44,7 @@ describe('LOINC Module Import', () => {
 
   test('should have all expected tables with data', async () => {
     // Open database connection
-    const db = new sqlite3.Database(testDbPath, sqlite3.OPEN_READONLY);
+    const db = new SqliteDatabase(testDbPath, { readOnly: true });
 
     try {
       // Define expected tables and their minimum expected record counts
@@ -68,97 +68,97 @@ describe('LOINC Module Import', () => {
 
       // Check each table
       for (const table of expectedTables) {
-        const count = await getTableCount(db, table.name);
+        const count = getTableCount(db, table.name);
 
         expect(count).toBeGreaterThanOrEqual(table.minRecords);
       }
 
       // Verify TextIndex virtual table exists and has data
-      const textIndexCount = await getTableCount(db, 'TextIndex');
+      const textIndexCount = getTableCount(db, 'TextIndex');
       expect(textIndexCount).toBeGreaterThan(0);
 
       // Verify config table has correct entries
-      const version = await getConfigValue(db, 2);
+      const version = getConfigValue(db, 2);
       expect(version).toBe('2.80-test');
 
-      const systemId = await getConfigValue(db, 1);
+      const systemId = getConfigValue(db, 1);
       expect(systemId).toBeTruthy();
 
     } finally {
       // Close database connection
-      await closeDatabase(db);
+      db.close();
     }
   });
 
   test('should have valid LOINC data structure', async () => {
-    const db = new sqlite3.Database(testDbPath, sqlite3.OPEN_READONLY);
+    const db = new SqliteDatabase(testDbPath, { readOnly: true });
 
     try {
       // Verify we have main LOINC codes (Type = 1)
-      const mainCodes = await getCodesByType(db, 1);
+      const mainCodes = getCodesByType(db, 1);
       expect(mainCodes).toBeGreaterThan(0);
 
       // Verify we have parts (Type = 2)
-      const parts = await getCodesByType(db, 2);
+      const parts = getCodesByType(db, 2);
       expect(parts).toBeGreaterThan(0);
 
       // Verify codes have valid LOINC code format
-      const invalidCodes = await getInvalidLoincCodes(db);
+      const invalidCodes = getInvalidLoincCodes(db);
       expect(invalidCodes).toBe(0);
 
       // Verify relationships exist
-      const relationshipCount = await getTableCount(db, 'Relationships');
+      const relationshipCount = getTableCount(db, 'Relationships');
       expect(relationshipCount).toBeGreaterThan(0);
 
       // Verify descriptions exist for main codes
-      const descriptionsCount = await getDescriptionsForMainCodes(db);
+      const descriptionsCount = getDescriptionsForMainCodes(db);
       expect(descriptionsCount).toBeGreaterThan(0);
 
     } finally {
-      await closeDatabase(db);
+      db.close();
     }
   });
 
   test('should have language variants if available', async () => {
-    const db = new sqlite3.Database(testDbPath, sqlite3.OPEN_READONLY);
+    const db = new SqliteDatabase(testDbPath, { readOnly: true });
 
     try {
       // Check if we have multiple languages
-      const languageCount = await getTableCount(db, 'Languages');
+      const languageCount = getTableCount(db, 'Languages');
 
       // If we have language variants, there should be descriptions in multiple languages
       if (languageCount > 1) {
-        const multiLangDescriptions = await getMultiLanguageDescriptions(db);
+        const multiLangDescriptions = getMultiLanguageDescriptions(db);
         expect(multiLangDescriptions).toBeGreaterThan(0);
       }
 
     } finally {
-      await closeDatabase(db);
+      db.close();
     }
   });
 
   test('should have proper referential integrity', async () => {
-    const db = new sqlite3.Database(testDbPath, sqlite3.OPEN_READONLY);
+    const db = new SqliteDatabase(testDbPath, { readOnly: true });
 
     try {
       // Verify relationships reference valid codes
-      const orphanedRelationships = await getOrphanedRelationships(db);
+      const orphanedRelationships = getOrphanedRelationships(db);
       expect(orphanedRelationships).toBe(0);
 
       // Verify descriptions reference valid codes
-      const orphanedDescriptions = await getOrphanedDescriptions(db);
+      const orphanedDescriptions = getOrphanedDescriptions(db);
       expect(orphanedDescriptions).toBe(0);
 
       // Verify properties reference valid codes
-      const orphanedProperties = await getOrphanedProperties(db);
+      const orphanedProperties = getOrphanedProperties(db);
       expect(orphanedProperties).toBe(0);
 
       // Verify closure table references valid codes
-      const orphanedClosure = await getOrphanedClosure(db);
+      const orphanedClosure = getOrphanedClosure(db);
       expect(orphanedClosure).toBe(0);
 
     } finally {
-      await closeDatabase(db);
+      db.close();
     }
   });
 
@@ -166,53 +166,49 @@ describe('LOINC Module Import', () => {
     // tx/data/loinc's hierarchy has a CODE_TEXT with a line break in it, as LOINC 2.83 does.
     // Read line by line, the second half looked like a second root, and the import failed
     // on a duplicate Config key
-    const db = new sqlite3.Database(testDbPath, sqlite3.OPEN_READONLY);
+    const db = new SqliteDatabase(testDbPath, { readOnly: true });
     try {
-      const parents = await new Promise((resolve, reject) => {
-        db.all(`SELECT p.Code FROM Relationships r
+      const parents = db.all(`SELECT p.Code FROM Relationships r
                 JOIN Codes c ON c.CodeKey = r.SourceKey
                 JOIN Codes p ON p.CodeKey = r.TargetKey
                 JOIN RelationshipTypes t ON t.RelationshipTypeKey = r.RelationshipTypeKey
-                WHERE c.Code = '107188-5' AND t.Description = 'parent'`, (err, rows) => err ? reject(err) : resolve(rows));
-      });
+                WHERE c.Code = '107188-5' AND t.Description = 'parent'`);
       expect(parents.map(r => r.Code)).toEqual(['LP442038-8']);
-      expect(await getTableCountWhere(db, 'Config', 'ConfigKey = 3')).toBe(1);
+      expect(getTableCountWhere(db, 'Config', 'ConfigKey = 3')).toBe(1);
     } finally {
-      await closeDatabase(db);
+      db.close();
     }
   });
 
   test('should have external code mappings', async () => {
-    const db = new sqlite3.Database(testDbPath, sqlite3.OPEN_READONLY);
+    const db = new SqliteDatabase(testDbPath, { readOnly: true });
 
-    const mapsFor = (code) => new Promise((resolve, reject) => {
-      db.all(`SELECT e.System, e.Version, e.Code, e.Display, m.Equivalence
+    const mapsFor = (code) => db.all(`SELECT e.System, e.Version, e.Code, e.Display, m.Equivalence
               FROM ExternalMappings m
               JOIN Codes c ON c.CodeKey = m.CodeKey
               JOIN ExternalCodes e ON e.ExternalCodeKey = m.ExternalCodeKey
-              WHERE c.Code = ? ORDER BY e.System, e.Code`, [code], (err, rows) => err ? reject(err) : resolve(rows));
-    });
+              WHERE c.Code = ? ORDER BY e.System, e.Code`, [code]);
 
     try {
       // PartRelatedCodeMapping: the file's own equivalence is kept
-      const creatinine = await mapsFor('LP14355-9');
+      const creatinine = mapsFor('LP14355-9');
       expect(creatinine).toContainEqual({
         System: 'http://snomed.info/sct', Version: 'http://snomed.info/sct/900000000000207008/version/20260101',
         Code: '15373003', Display: 'Creatinine (substance)', Equivalence: 'narrower'
       });
-      const bacteria = await mapsFor('LP14082-9');
+      const bacteria = mapsFor('LP14082-9');
       expect(bacteria).toContainEqual({
         System: 'https://www.ncbi.nlm.nih.gov/taxonomy', Version: null, Code: '2', Display: 'Bacteria', Equivalence: 'equivalent'
       });
 
       // IEEE: code is the CF_CODE10, display the REFID; the IEEE 'broader' (LOINC is broader) becomes 'narrower'
-      const potassium = await mapsFor('6298-4');
+      const potassium = mapsFor('6298-4');
       expect(potassium).toEqual([{
         System: 'urn:iso:std:iso:11073:10101', Version: null, Code: '160016', Display: 'MDC_CONC_K_GEN', Equivalence: 'narrower'
       }]);
 
       // AnswerList ExtCode*: always equivalent
-      const answer = await mapsFor('LA6576-8');
+      const answer = mapsFor('LA6576-8');
       expect(answer).toEqual([{
         System: 'http://snomed.info/sct', Version: 'http://snomed.info/sct/900000000000207008/version/20240701',
         Code: '10828004', Display: expect.anything(), Equivalence: 'equivalent'
@@ -225,247 +221,164 @@ describe('LOINC Module Import', () => {
       expect(normaliseExternalSystem('http://snomed.info/sct')).toBe('http://snomed.info/sct');
 
       // the same target is stored once, however many codes map to it
-      const mdcTargets = await getTableCountWhere(db, 'ExternalCodes', `System = 'urn:iso:std:iso:11073:10101' AND Code = '160016'`);
+      const mdcTargets = getTableCountWhere(db, 'ExternalCodes', `System = 'urn:iso:std:iso:11073:10101' AND Code = '160016'`);
       expect(mdcTargets).toBe(1);
 
       // RadLex is not imported yet; every mapping points at real rows
-      expect(await getTableCountWhere(db, 'ExternalCodes', `System = 'http://www.radlex.org'`)).toBe(0);
-      expect(await getTableCountWhere(db, 'ExternalMappings',
+      expect(getTableCountWhere(db, 'ExternalCodes', `System = 'http://www.radlex.org'`)).toBe(0);
+      expect(getTableCountWhere(db, 'ExternalMappings',
         'CodeKey NOT IN (SELECT CodeKey FROM Codes) OR ExternalCodeKey NOT IN (SELECT ExternalCodeKey FROM ExternalCodes)')).toBe(0);
     } finally {
-      await closeDatabase(db);
+      db.close();
     }
   });
 
   test('should have reasonable data distribution', async () => {
-    const db = new sqlite3.Database(testDbPath, sqlite3.OPEN_READONLY);
+    const db = new SqliteDatabase(testDbPath, { readOnly: true });
 
     try {
       // Check that we have active codes
-      const activeCodes = await getActiveCodesCount(db);
+      const activeCodes = getActiveCodesCount(db);
       expect(activeCodes).toBeGreaterThan(0);
 
       // Check that main codes have properties
-      const codesWithProperties = await getCodesWithProperties(db);
+      const codesWithProperties = getCodesWithProperties(db);
       expect(codesWithProperties).toBeGreaterThan(0);
 
       // Check that we have various description types
-      const descriptionTypes = await getUsedDescriptionTypes(db);
+      const descriptionTypes = getUsedDescriptionTypes(db);
       expect(descriptionTypes).toBeGreaterThan(0);
 
       // Check that we have various property types
-      const propertyTypes = await getUsedPropertyTypes(db);
+      const propertyTypes = getUsedPropertyTypes(db);
       expect(propertyTypes).toBeGreaterThan(0);
 
     } finally {
-      await closeDatabase(db);
+      db.close();
     }
   });
 });
 
 // Helper functions for database queries
 function getTableCount(db, tableName) {
-  return new Promise((resolve, reject) => {
-    db.get(`SELECT COUNT(*) as count FROM ${tableName}`, (err, row) => {
-      if (err) reject(err);
-      else resolve(row.count);
-    });
-  });
+  return db.get(`SELECT COUNT(*) as count FROM ${tableName}`).count;
 }
 
 function getTableCountWhere(db, tableName, where) {
-  return new Promise((resolve, reject) => {
-    db.get(`SELECT COUNT(*) as count FROM ${tableName} WHERE ${where}`, (err, row) => {
-      if (err) reject(err);
-      else resolve(row.count);
-    });
-  });
+  return db.get(`SELECT COUNT(*) as count FROM ${tableName} WHERE ${where}`).count;
 }
 
 function getConfigValue(db, configKey) {
-  return new Promise((resolve, reject) => {
-    db.get('SELECT Value FROM Config WHERE ConfigKey = ?', [configKey], (err, row) => {
-      if (err) reject(err);
-      else resolve(row ? row.Value : null);
-    });
-  });
+  const row = db.get('SELECT Value FROM Config WHERE ConfigKey = ?', [configKey]);
+  return row ? row.Value : null;
 }
 
 function getCodesByType(db, type) {
-  return new Promise((resolve, reject) => {
-    db.get('SELECT COUNT(*) as count FROM Codes WHERE Type = ?', [type], (err, row) => {
-      if (err) reject(err);
-      else resolve(row.count);
-    });
-  });
+  return db.get('SELECT COUNT(*) as count FROM Codes WHERE Type = ?', [type]).count;
 }
 
 function getInvalidLoincCodes(db) {
-  return new Promise((resolve, reject) => {
-    // LOINC codes should be in format like "1000-9" or "LP1234-5"
-    db.get(`
-      SELECT COUNT(*) as count
-      FROM Codes 
-      WHERE Type = 1 
-        AND (
-          Code = '' 
-          OR Code IS NULL 
-          OR LENGTH(Code) < 5 
-          OR LENGTH(Code) > 15
-          OR Code NOT GLOB '*-*'
-        )
-    `, (err, row) => {
-      if (err) reject(err);
-      else resolve(row.count);
-    });
-  });
+  // LOINC codes should be in format like "1000-9" or "LP1234-5"
+  return db.get(`
+    SELECT COUNT(*) as count
+    FROM Codes 
+    WHERE Type = 1 
+      AND (
+        Code = '' 
+        OR Code IS NULL 
+        OR LENGTH(Code) < 5 
+        OR LENGTH(Code) > 15
+        OR Code NOT GLOB '*-*'
+      )
+  `).count;
 }
 
 function getDescriptionsForMainCodes(db) {
-  return new Promise((resolve, reject) => {
-    db.get(`
-      SELECT COUNT(DISTINCT d.CodeKey) as count
-      FROM Descriptions d
-      INNER JOIN Codes c ON d.CodeKey = c.CodeKey
-      WHERE c.Type = 1
-    `, (err, row) => {
-      if (err) reject(err);
-      else resolve(row.count);
-    });
-  });
+  return db.get(`
+    SELECT COUNT(DISTINCT d.CodeKey) as count
+    FROM Descriptions d
+    INNER JOIN Codes c ON d.CodeKey = c.CodeKey
+    WHERE c.Type = 1
+  `).count;
 }
 
 function getMultiLanguageDescriptions(db) {
-  return new Promise((resolve, reject) => {
-    db.get(`
-      SELECT COUNT(*) as count
-      FROM Descriptions d
-      INNER JOIN Languages l ON d.LanguageKey = l.LanguageKey
-      WHERE l.Code != 'en-US'
-    `, (err, row) => {
-      if (err) reject(err);
-      else resolve(row.count);
-    });
-  });
+  return db.get(`
+    SELECT COUNT(*) as count
+    FROM Descriptions d
+    INNER JOIN Languages l ON d.LanguageKey = l.LanguageKey
+    WHERE l.Code != 'en-US'
+  `).count;
 }
 
 function getOrphanedRelationships(db) {
-  return new Promise((resolve, reject) => {
-    db.get(`
-      SELECT COUNT(*) as count
-      FROM Relationships r
-      LEFT JOIN Codes cs ON r.SourceKey = cs.CodeKey
-      LEFT JOIN Codes ct ON r.TargetKey = ct.CodeKey
-      WHERE cs.CodeKey IS NULL OR ct.CodeKey IS NULL
-    `, (err, row) => {
-      if (err) reject(err);
-      else resolve(row.count);
-    });
-  });
+  return db.get(`
+    SELECT COUNT(*) as count
+    FROM Relationships r
+    LEFT JOIN Codes cs ON r.SourceKey = cs.CodeKey
+    LEFT JOIN Codes ct ON r.TargetKey = ct.CodeKey
+    WHERE cs.CodeKey IS NULL OR ct.CodeKey IS NULL
+  `).count;
 }
 
 function getOrphanedDescriptions(db) {
-  return new Promise((resolve, reject) => {
-    db.get(`
-      SELECT COUNT(*) as count
-      FROM Descriptions d
-      LEFT JOIN Codes c ON d.CodeKey = c.CodeKey
-      WHERE c.CodeKey IS NULL
-    `, (err, row) => {
-      if (err) reject(err);
-      else resolve(row.count);
-    });
-  });
+  return db.get(`
+    SELECT COUNT(*) as count
+    FROM Descriptions d
+    LEFT JOIN Codes c ON d.CodeKey = c.CodeKey
+    WHERE c.CodeKey IS NULL
+  `).count;
 }
 
 function getOrphanedProperties(db) {
-  return new Promise((resolve, reject) => {
-    db.get(`
-      SELECT COUNT(*) as count
-      FROM Properties p
-      LEFT JOIN Codes c ON p.CodeKey = c.CodeKey
-      WHERE c.CodeKey IS NULL
-    `, (err, row) => {
-      if (err) reject(err);
-      else resolve(row.count);
-    });
-  });
+  return db.get(`
+    SELECT COUNT(*) as count
+    FROM Properties p
+    LEFT JOIN Codes c ON p.CodeKey = c.CodeKey
+    WHERE c.CodeKey IS NULL
+  `).count;
 }
 
 function getOrphanedClosure(db) {
-  return new Promise((resolve, reject) => {
-    db.get(`
-      SELECT COUNT(*) as count
-      FROM Closure cl
-      LEFT JOIN Codes ca ON cl.AncestorKey = ca.CodeKey
-      LEFT JOIN Codes cd ON cl.DescendentKey = cd.CodeKey
-      WHERE ca.CodeKey IS NULL OR cd.CodeKey IS NULL
-    `, (err, row) => {
-      if (err) reject(err);
-      else resolve(row.count);
-    });
-  });
+  return db.get(`
+    SELECT COUNT(*) as count
+    FROM Closure cl
+    LEFT JOIN Codes ca ON cl.AncestorKey = ca.CodeKey
+    LEFT JOIN Codes cd ON cl.DescendentKey = cd.CodeKey
+    WHERE ca.CodeKey IS NULL OR cd.CodeKey IS NULL
+  `).count;
 }
 
 function getActiveCodesCount(db) {
-  return new Promise((resolve, reject) => {
-    db.get(`
-      SELECT COUNT(*) as count
-      FROM Codes c
-      INNER JOIN StatusCodes s ON c.StatusKey = s.StatusKey
-      WHERE s.Description = 'ACTIVE'
-    `, (err, row) => {
-      if (err) reject(err);
-      else resolve(row.count);
-    });
-  });
+  return db.get(`
+    SELECT COUNT(*) as count
+    FROM Codes c
+    INNER JOIN StatusCodes s ON c.StatusKey = s.StatusKey
+    WHERE s.Description = 'ACTIVE'
+  `).count;
 }
 
 function getCodesWithProperties(db) {
-  return new Promise((resolve, reject) => {
-    db.get(`
-      SELECT COUNT(DISTINCT p.CodeKey) as count
-      FROM Properties p
-      INNER JOIN Codes c ON p.CodeKey = c.CodeKey
-      WHERE c.Type = 1
-    `, (err, row) => {
-      if (err) reject(err);
-      else resolve(row.count);
-    });
-  });
+  return db.get(`
+    SELECT COUNT(DISTINCT p.CodeKey) as count
+    FROM Properties p
+    INNER JOIN Codes c ON p.CodeKey = c.CodeKey
+    WHERE c.Type = 1
+  `).count;
 }
 
 function getUsedDescriptionTypes(db) {
-  return new Promise((resolve, reject) => {
-    db.get(`
-      SELECT COUNT(DISTINCT DescriptionTypeKey) as count
-      FROM Descriptions
-    `, (err, row) => {
-      if (err) reject(err);
-      else resolve(row.count);
-    });
-  });
+  return db.get(`
+    SELECT COUNT(DISTINCT DescriptionTypeKey) as count
+    FROM Descriptions
+  `).count;
 }
 
 function getUsedPropertyTypes(db) {
-  return new Promise((resolve, reject) => {
-    db.get(`
-      SELECT COUNT(DISTINCT PropertyTypeKey) as count
-      FROM Properties
-    `, (err, row) => {
-      if (err) reject(err);
-      else resolve(row.count);
-    });
-  });
-}
-
-function closeDatabase(db) {
-  return new Promise((resolve) => {
-    db.close((err) => {
-      if (err) console.warn('Error closing database:', err);
-      resolve();
-    });
-  });
+  return db.get(`
+    SELECT COUNT(DISTINCT PropertyTypeKey) as count
+    FROM Properties
+  `).count;
 }
 
 // Load expected results from JSON template
@@ -492,9 +405,12 @@ describe('LOINC Provider', () => {
     provider = await factory.build(opContext, []);
   });
 
-  afterAll(() => {
+  afterAll(async () => {
     if (provider) {
       provider.close();
+    }
+    if (factory) {
+      await factory.close();
     }
     fs.rmSync(dir, { recursive: true, force: true });
   });
@@ -705,7 +621,7 @@ describe('LOINC Provider', () => {
   describe('Checking codes without reading the filter ($validate-code: getPrepContext(false))', () => {
     // a filter that is only asked whether a code is in it doesn't read its codes: each check is
     // one query (lsql). It must give the same answer as the codes the filter lists
-    const one = sql => new Promise((resolve, reject) => provider.db.get(sql, (err, row) => err ? reject(err) : resolve(row)));
+    const one = sql => provider.db.get(sql);
 
     async function listed(property, operator, value) {
       const prep = await provider.getPrepContext(true);
@@ -854,11 +770,15 @@ describe('LOINC Provider', () => {
     });
 
     test('a part given by name: the codes related to the parts with that name, in any case', async () => {
-      const db = new sqlite3.Database(testDbPath, sqlite3.OPEN_READONLY);
-      const want = await new Promise((resolve, reject) => db.all(`SELECT c.Code FROM Relationships r, RelationshipTypes t, Codes c, Codes p
+      const db = new SqliteDatabase(testDbPath, { readOnly: true });
+      let want;
+      try {
+        want = db.all(`SELECT c.Code FROM Relationships r, RelationshipTypes t, Codes c, Codes p
           WHERE t.Description = 'SCALE_TYP' AND r.RelationshipTypeKey = t.RelationshipTypeKey
-            AND r.SourceKey = c.CodeKey AND r.TargetKey = p.CodeKey AND p.Description = 'Doc'`,
-      (err, rows) => { db.close(); return err ? reject(err) : resolve(rows.map(r => r.Code).sort()); }));
+            AND r.SourceKey = c.CodeKey AND r.TargetKey = p.CodeKey AND p.Description = 'Doc'`).map(r => r.Code).sort();
+      } finally {
+        db.close();
+      }
       expect(want.length).toBeGreaterThan(0);
       for (const name of ['Doc', 'DOC']) {
         expect([name, [...await listed('SCALE_TYP', '=', name)].sort()]).toEqual([name, want]);
@@ -879,7 +799,7 @@ describe('LOINC Provider', () => {
         // the requests share the factory's connections: count each one's queries once
         if (!counted.has(p.db)) {
           counted.add(p.db);
-          for (const method of ['all', 'get', 'each']) {
+          for (const method of ['all', 'get']) {
             const original = p.db[method];
             p.db[method] = function (sql, ...args) {
               statements.push(sql);
@@ -898,12 +818,16 @@ describe('LOINC Provider', () => {
       }
       const byName = sql => /Description = /.test(sql);
       const classScan = sql => /SELECT CodeKey as Key, Description FROM Codes/.test(sql);
-      for (const name of ['Doc', 'DOC', 'doc']) {
-        expect(await validate('SCALE_TYP', '=', name, '15507-7')).not.toBeNull();
-        expect(await validate('CLASS', 'regex', 'CHE.*', '12814-0')).not.toBeNull();
+      try {
+        for (const name of ['Doc', 'DOC', 'doc']) {
+          expect(await validate('SCALE_TYP', '=', name, '15507-7')).not.toBeNull();
+          expect(await validate('CLASS', 'regex', 'CHE.*', '12814-0')).not.toBeNull();
+        }
+        // (before: 3 and 3, one per request; Doc, DOC and doc are one name, as NOCASE compares)
+        expect([statements.filter(byName).length, statements.filter(classScan).length]).toEqual([1, 1]);
+      } finally {
+        await f.close();
       }
-      // (before: 3 and 3, one per request; Doc, DOC and doc are one name, as NOCASE compares)
-      expect([statements.filter(byName).length, statements.filter(classScan).length]).toEqual([1, 1]);
     });
 
     test('a filter prepared for checking codes cannot list them', async () => {
@@ -945,9 +869,9 @@ describe('LOINC Provider', () => {
       // 2,367 lists. The test data's lists share no answers, so the rows are reversed here
       const db = provider.db;
       const all = db.all;
-      db.all = function (sql, ...args) {
-        const callback = args.pop();
-        return all.call(db, sql, ...args, (err, rows) => callback(err, rows ? [...rows].reverse() : rows));
+      db.all = async function (sql, ...args) {
+        const rows = await all.call(db, sql, ...args);
+        return rows ? [...rows].reverse() : rows;
       };
       try {
         const testCase = expectedResults.filters.answerList.find(t => t.property === 'answers-for');
@@ -1268,10 +1192,13 @@ describe('LOINC Provider', () => {
     test('a database with the old text index is searched as before, for the whole text in the display', async () => {
       const old = path.join(dir, 'old-text-index.db');
       fs.copyFileSync(testDbPath, old);
-      const db = new sqlite3.Database(old);
-      await new Promise((resolve, reject) => db.exec(`DROP TABLE TextIndex;
-        CREATE VIRTUAL TABLE TextIndex USING fts5(codekey UNINDEXED, type UNINDEXED, lang UNINDEXED, text);`, (err) => err ? reject(err) : resolve()));
-      await new Promise((resolve) => db.close(() => resolve()));
+      const db = new SqliteDatabase(old);
+      try {
+        db.exec(`DROP TABLE TextIndex;
+          CREATE VIRTUAL TABLE TextIndex USING fts5(codekey UNINDEXED, type UNINDEXED, lang UNINDEXED, text);`);
+      } finally {
+        db.close();
+      }
       const oldFactory = new LoincServicesFactory(opContext.i18n, old);
       const oldProvider = await oldFactory.build(opContext, []);
       try {
@@ -1280,6 +1207,7 @@ describe('LOINC Provider', () => {
         expect(await textCodes('in Serum or Plasma --pre 250', null, oldProvider)).toContain('10332-5');
       } finally {
         oldProvider.close();
+        await oldFactory.close();
       }
     });
 
@@ -1567,16 +1495,16 @@ describe('LOINC Provider', () => {
         .map(p => p.part[1].valueCode);
       expect(parents).toEqual(['LP31398-8']);
 
-      const rows = await new Promise((resolve, reject) => {
-        const db = new sqlite3.Database(testDbPath, sqlite3.OPEN_READONLY);
-        db.all(`SELECT COUNT(*) AS n FROM Relationships r, RelationshipTypes t, Codes s, Codes p
+      const db = new SqliteDatabase(testDbPath, { readOnly: true });
+      let rows;
+      try {
+        rows = db.all(`SELECT COUNT(*) AS n FROM Relationships r, RelationshipTypes t, Codes s, Codes p
                 WHERE r.RelationshipTypeKey = t.RelationshipTypeKey AND t.Description = 'parent'
                   AND r.SourceKey = s.CodeKey AND s.Code = 'LP14355-9'
-                  AND r.TargetKey = p.CodeKey AND p.Code = 'LP31398-8'`, (err, result) => {
-          db.close();
-          if (err) reject(err); else resolve(result);
-        });
-      });
+                  AND r.TargetKey = p.CodeKey AND p.Code = 'LP31398-8'`);
+      } finally {
+        db.close();
+      }
       expect(rows[0].n).toBe(1);
 
       const parent = await provider.locate('LP31398-8');
@@ -1599,14 +1527,14 @@ describe('LOINC Provider', () => {
         .map(m => m[1] + '-' + m[2])
         .sort();
       expect(fileLangs).toContain('ko-KR');
-      const rows = await new Promise((resolve, reject) => {
-        const db = new sqlite3.Database(testDbPath, sqlite3.OPEN_READONLY);
-        db.all(`SELECT DISTINCT Languages.Code AS Lang FROM Descriptions, Languages
-                WHERE Descriptions.LanguageKey = Languages.LanguageKey`, (err, result) => {
-          db.close();
-          if (err) reject(err); else resolve(result);
-        });
-      });
+      const db = new SqliteDatabase(testDbPath, { readOnly: true });
+      let rows;
+      try {
+        rows = db.all(`SELECT DISTINCT Languages.Code AS Lang FROM Descriptions, Languages
+                WHERE Descriptions.LanguageKey = Languages.LanguageKey`);
+      } finally {
+        db.close();
+      }
       const loaded = rows.map(r => r.Lang);
       expect(fileLangs.filter(l => !loaded.includes(l))).toEqual([]);
     });

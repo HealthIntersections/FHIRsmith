@@ -50,12 +50,20 @@ function parametersOf(expansion) {
   return map;
 }
 
-function countContains(list) {
+/** the codes in the expansion: entries with a code (not the ones that only group others) */
+function countCodes(list) {
   let n = 0;
   for (const c of list || []) {
-    n += 1 + countContains(c.contains);
+    n += (c.code ? 1 : 0) + countCodes(c.contains);
   }
   return n;
+}
+
+/** an integer parameter of the stored expansion (absent or not an integer: 0) */
+function storedInt(stored, name) {
+  const v = stored.get(name);
+  const i = v ? parseInt(v[0], 10) : NaN;
+  return Number.isInteger(i) ? i : 0;
 }
 
 /** a boolean parameter of the stored expansion (absent: false, the default) */
@@ -101,15 +109,22 @@ function usesSystem(expansion, stored, system) {
   return walk(expansion.contains);
 }
 
+/**
+ * Whether a version of a code system (used) is one a request asks for (wanted): as versions are compared elsewhere
+ * (VersionUtilities.versionSearchMatches - by the version's format, so a SNOMED CT edition on its own matches any
+ * version of that edition)
+ */
 function versionMatches(wanted, used) {
-  if (wanted === used) {
-    return true;
-  }
-  try {
-    return VersionUtilities.versionMatches(wanted, used);
-  } catch (e) {
-    return false;
-  }
+  return VersionUtilities.versionSearchMatches(wanted, used, null);
+}
+
+/**
+ * Whether the value set fixes the version of a code system: it has includes for it, and they all have a version.
+ * system-version is a default, for a code system whose version the value set doesn't fix
+ */
+function composeFixesVersion(vs, system) {
+  const includes = ((vs.compose || {}).include || []).filter(inc => inc.system === system);
+  return includes.length > 0 && includes.every(inc => !!inc.version);
 }
 
 /**
@@ -125,13 +140,23 @@ function storedExpansionProblem(vs, params, purpose, filterText = null) {
   const stored = parametersOf(expansion);
   const expand = purpose === 'expand';
 
-  // only part of an expansion: a page of one
-  const n = countContains(expansion.contains);
-  if (typeof expansion.offset === 'number' && expansion.offset > 0) {
-    return { msgId: 'VALUESET_STORED_EXPANSION_PARTIAL', args: [`offset ${expansion.offset}`] };
+  // only part of an expansion: a page of one. Servers echo offset = 0 and a big count on a complete
+  // expansion, so it's a page if it doesn't start at the beginning, if the total says there's more, or
+  // (no total) if it has filled the count it was made with
+  const n = countCodes(expansion.contains);
+  const offset = typeof expansion.offset === 'number' ? expansion.offset : storedInt(stored, 'offset');
+  if (offset > 0) {
+    return { msgId: 'VALUESET_STORED_EXPANSION_PARTIAL', args: [`offset ${offset}`] };
   }
-  if (typeof expansion.total === 'number' && expansion.total > n) {
-    return { msgId: 'VALUESET_STORED_EXPANSION_PARTIAL', args: [`${n} of ${expansion.total} codes`] };
+  if (typeof expansion.total === 'number') {
+    if (expansion.total > n) {
+      return { msgId: 'VALUESET_STORED_EXPANSION_PARTIAL', args: [`${n} of ${expansion.total} codes`] };
+    }
+  } else {
+    const count = storedInt(stored, 'count');
+    if (count > 0 && n >= count) {
+      return { msgId: 'VALUESET_STORED_EXPANSION_PARTIAL', args: [`${n} codes, made with count ${count}`] };
+    }
   }
 
   // made with a text filter: only some of the value set
@@ -159,6 +184,10 @@ function storedExpansionProblem(vs, params, purpose, filterText = null) {
     if (!usesSystem(expansion, stored, rule.system)) {
       // a rule about a code system the stored expansion has nothing from (the context's system-version for
       // SNOMED CT, on a value set of LOINC codes): it doesn't apply
+      continue;
+    }
+    if (rule.mode === 'default' && composeFixesVersion(vs, rule.system)) {
+      // a default: the value set says which version, so it doesn't apply
       continue;
     }
     const used = versionsUsed(expansion, stored, rule.system);
@@ -247,4 +276,4 @@ function storedExpansionIssue(vs, label, params, purpose, i18n, filterText = nul
   return new Issue('error', 'not-supported', null, problem.msgId, message, 'vs-invalid', 422).handleAsOO(422);
 }
 
-module.exports = { storedExpansionProblem, storedExpansionIssue, countContains };
+module.exports = { storedExpansionProblem, storedExpansionIssue, countCodes };

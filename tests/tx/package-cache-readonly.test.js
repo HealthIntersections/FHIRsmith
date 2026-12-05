@@ -7,21 +7,19 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const sqlite3 = require('sqlite3');
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const { ValueSetDatabase } = require('../../tx/vs/vs-database');
 const { waitForCache } = require('../../tx/library/wait-for-cache');
 
 const vs = (id) => ({ resourceType: 'ValueSet', id, url: `http://example.org/vs/${id}`, version: '1', status: 'active' });
 
 function run(file, sql) {
-  return new Promise((resolve, reject) => {
-    const db = new sqlite3.Database(file, (err) => {
-      if (err) {
-        return reject(err);
-      }
-      db.run(sql, [], (err) => db.close(() => err ? reject(err) : resolve()));
-    });
-  });
+  const db = new SqliteDatabase(file);
+  try {
+    db.run(sql, []);
+  } finally {
+    db.close();
+  }
 }
 
 describe('package value set cache, read-only', () => {
@@ -44,7 +42,7 @@ describe('package value set cache, read-only', () => {
   test('a value set is stored with the hash the backfill would give it', async () => {
     const db = new ValueSetDatabase(file, { readOnly: true });
     const conn = await db._getReadConnection();
-    const rows = await new Promise((resolve, reject) => conn.all('SELECT content, content_hash FROM valuesets', [], (e, r) => e ? reject(e) : resolve(r)));
+    const rows = await conn.all('SELECT content, content_hash FROM valuesets', []);
     expect(rows.length).toBe(2);
     for (const row of rows) {
       expect(row.content_hash).toBe(crypto.createHash('sha256').update(row.content).digest('hex'));
@@ -55,7 +53,7 @@ describe('package value set cache, read-only', () => {
   });
 
   test('a file that needs a backfill is not opened read-only, nor changed; it is once migrated', async () => {
-    await run(file, 'UPDATE valuesets SET content_hash = NULL');
+    run(file, 'UPDATE valuesets SET content_hash = NULL');
     const before = fs.readFileSync(file);
     const ro = new ValueSetDatabase(file, { readOnly: true });
     expect(await ro.isComplete()).toBe(false);
@@ -69,7 +67,7 @@ describe('package value set cache, read-only', () => {
     await rw.close();
     expect(await ro.isComplete()).toBe(true);
     // and a write through the read-only one still fails
-    await expect(ro.setSetting('x', 'y')).rejects.toThrow(/SQLITE_READONLY/);
+    await expect(ro.setSetting('x', 'y')).rejects.toMatchObject({ errcode: 8, message: expect.stringMatching(/readonly/i) });
     await ro.close();
   });
 
