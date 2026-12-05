@@ -148,34 +148,39 @@ class Icd11V2Provider extends SqliteV2Provider {
 
   /** the display of a part: the concept's display (in a requested language where the file gives one) */
   async _title(part) {
-    return (await this.display(part.v2)) || null;
+    const c = await this._ensure(part.v2);
+    return c ? this._displayOf(c).term || null : null;
   }
 
-  /** an expression's display (cs-icd11.js #expressionDisplay): the members as written, each value in brackets after its code */
-  async _expressionDisplay(expr) {
+  /**
+   * An expression's display (cs-icd11.js #expressionDisplay): the members as written, each value in
+   * brackets after its code. Its language is the language of its parts' displays where they all
+   * have one and the same; else (parts in different languages, or a supplement's display, whose
+   * language is not known) the display designation's (_displayLanguageOf)
+   * @returns {{text: string, language: string}}
+   */
+  async _expressionDisplayOf(expr) {
+    const languages = new Set();
+    const title = async (token) => {
+      const c = await this._ensure(token.concept.v2);
+      const got = c ? this._displayOf(c) : { term: '', language: null };
+      if (!got.term) return token.text;
+      languages.add(got.language);
+      return got.term;
+    };
     const parts = [];
     for (const m of expr.members) {
-      let text = (await this._title(m.head.concept)) || m.head.text;
-      for (const t of m.tail) text += ` [${(await this._title(t.concept)) || t.text}]`;
+      let text = await title(m.head);
+      for (const t of m.tail) text += ` [${await title(t)}]`;
       parts.push(text);
     }
-    return parts.join(' / ');
-  }
-
-  /** the language a display is in: the first requested language the file has names in, else the default */
-  _requestedDisplayLanguage() {
-    const langs = this.displayLanguages();
-    const have = this.f.languages().map((l) => String(l).toLowerCase().split('-')[0]);
-    for (const l of (langs && langs.languages) || []) {
-      const base = String((l && (l.language || l.code)) || '').toLowerCase().split('-')[0];
-      if (base && have.includes(base)) return base;
-    }
-    return this.defLang();
+    const [only] = languages;
+    return { text: parts.join(' / '), language: languages.size === 1 && only ? only : this._displayLanguageOf(null) };
   }
 
   async display(context) {
     const c = await this._ensure(context);
-    return c instanceof ICD11Expression ? this._expressionDisplay(c) : super.display(c);
+    return c instanceof ICD11Expression ? (await this._expressionDisplayOf(c)).text : super.display(c);
   }
 
   async definition(context) {
@@ -203,12 +208,14 @@ class Icd11V2Provider extends SqliteV2Provider {
     return c instanceof ICD11Expression ? null : super.getStatus(c);
   }
 
-  /** an expression has one designation: its display */
+  /** an expression has one designation: its display, in the language of its text */
   async _designations(context, displays, significantOnly) {
     const c = await this._ensure(context);
     if (!(c instanceof ICD11Expression)) return super._designations(c, displays, significantOnly);
-    const text = await this._expressionDisplay(c);
-    if (text) displays.addDesignation(true, 'active', this._requestedDisplayLanguage(), CodeSystem.makeUseForDisplay(), text);
+    // labelled with the language its text is in, not the one asked for: a request for es of a file
+    // whose parts' displays are English is answered in en, and the lookup warns there is no es display
+    const { text, language } = await this._expressionDisplayOf(c);
+    if (text) displays.addDesignation(true, 'active', language, CodeSystem.makeUseForDisplay(), text);
   }
 
   async properties(context, names) {

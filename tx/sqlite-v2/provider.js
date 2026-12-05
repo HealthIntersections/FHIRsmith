@@ -605,10 +605,20 @@ class SqliteV2Provider extends BaseCSServices {
   async display(context) {
     const c = await this._ensure(context);
     if (!c) return null;
+    return this._displayOf(c).term;
+  }
+
+  /**
+   * A concept's display and the language its text is in: a supplement's display (language not
+   * known: null); else the display in a requested language (README.md "Display in a requested
+   * language"), where a use of the file has language_display_rank and a requested language is not
+   * the stored display's; else concept.display, in the display designation's language
+   * (_displayLanguageOf)
+   * @returns {{term: string, language: string|null}}
+   */
+  _displayOf(c) {
     const s = this._displayFromSupplements(c.code);
-    if (s) return s;
-    // the display in a requested language (README.md "Display in a requested language"): where a use
-    // of the file has language_display_rank and a requested language is not the stored display's
+    if (s) return { term: s, language: null };
     const uses = this.store.languageDisplayUses;
     const displayLangs = this.displayLanguages();
     const langs = ((displayLangs && displayLangs.languages) || []).filter((l) => l && l.code !== '*');
@@ -624,13 +634,13 @@ class SqliteV2Provider extends BaseCSServices {
         for (const exact of [true, false]) {
           for (const l of langs) {
             for (const d of cands) {
-              if (d.language && (exact ? String(d.language).toLowerCase() === tag(l) : primary(d.language) === primary(tag(l)))) return d.term;
+              if (d.language && (exact ? String(d.language).toLowerCase() === tag(l) : primary(d.language) === primary(tag(l)))) return { term: d.term, language: d.language };
             }
           }
         }
       }
     }
-    return (c.row && c.row.display) || '';
+    return { term: (c.row && c.row.display) || '', language: this._displayLanguageOf(c) };
   }
 
   async definition(context) {

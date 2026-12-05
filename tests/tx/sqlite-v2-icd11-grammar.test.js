@@ -42,6 +42,9 @@ function build(file) {
     b.identifier(shortCode, short, c[id], { resolves: 1 });
     if (up) b.link(c[id], parent, c[up]);
   }
+  // Spanish names for two codes (the file has names in es; its displays are English)
+  b.item(c['100'], { language: 'es', text: 'Enfermedad troncal', preferred: true });
+  b.item(c['501'], { language: 'es', text: 'Leve', preferred: true });
   // 100's axes: hasSeverity (record seq 0, values under 500), specificAnatomy (seq 1, required, values under 600)
   b.record(axis, c['100'], { fields: ['http://example.org/axis/hasSeverity', 'hasSeverity', 0, 'NotAllowed', null] });
   b.record(axis, c['100'], { fields: ['http://example.org/axis/specificAnatomy', 'specificAnatomy', 1, 'AllowAlways', 'http://example.org/vs/anatomy'] });
@@ -162,6 +165,18 @@ test('$lookup of an expression: code, classificationCode, stem, the valued axes;
   const required = (p) => p.part.find((x) => x.name === 'subproperty' && x.part[0].valueCode === 'required').part[1].valueBoolean;
   expect(plain.map(required)).toEqual([false, true]);
   expect((await lookup('100')).filter((p) => p.name === 'property' && p.part[0].valueCode === 'postcoordination')).toEqual([]);
+});
+
+test('$lookup of an expression with displayLanguage=es: the display is its parts\' (English) displays, in language en, with a warning', async () => {
+  const ps = await lookup('100&501', [{ name: 'displayLanguage', valueCode: 'es' }]);
+  expect(param({ parameter: ps }, 'display').valueString).toBe('Stem disease [Mild]');
+  const des = ps.filter((p) => p.name === 'designation').map((p) => [p.part.find((x) => x.name === 'language').valueCode, p.part.find((x) => x.name === 'value').valueString]);
+  expect(des).toEqual([['en', 'Stem disease [Mild]']]);
+  expect(ps.filter((p) => p.name === 'warning').map((p) => p.valueString)).toEqual([expect.stringMatching(/no display in the language 'es'.*default language 'en'/)]);
+  // a plain code: its Spanish name, no warning
+  const plain = await lookup('100', [{ name: 'displayLanguage', valueCode: 'es' }]);
+  expect(param({ parameter: plain }, 'display').valueString).toBe('Enfermedad troncal');
+  expect(plain.filter((p) => p.name === 'warning')).toEqual([]);
 });
 
 test('filters select concepts only: an expression is in no filtered include; a filter value may be a short code', async () => {
