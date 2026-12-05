@@ -147,7 +147,7 @@ rows that exist only to report something (shapes `item-use`, `mapping`, `reading
 | `presentation` | JSON `{value?: code, string, display, coding; parts?: [description, code-display, partCode, equivalence, version]}` | none | the value's form and extra parts: `description` the target's display (or a literal's `value_label`), `code-display` what the property is called (`display`, else the display of the concept whose code is the property's code, else the code), `partCode` the target's code; on a `mapping` row only: `equivalence` (each value carries the subproperty `equivalence`, the row's `mapping.relationship`), `version` (the Coding carries `mapping.version` when the row has one) |
 | `value_system` | a system URI | none | an identifier scheme's values are codes of this system (reported as a Coding) |
 | `internal` | 0, 1 | 0 | 1: storage only (RxNorm `has_precise_ingredient@RN`); never reported, filtered or declared |
-| `alias_parameter`, `alias_extension`, `alias_literals` | text / JSON | none | identifier rows only: how a code read through an alias identifier is reported (ICD-11, NDC); see "Alternate codes". The JS reader implements `alias_literals`, and refuses a file that sets `alias_parameter` or `alias_extension` |
+| `alias_parameter`, `alias_extension`, `alias_literals` | text / JSON | none | identifier rows only: how a code read through an alias identifier is reported (ICD-11, NDC); see "Alternate codes" |
 | structural columns | `concept_id`, `subject_kind`, `subsumption`, `closure_from`, `refinable`, `wildcard`, `inverse_of`, `by_target`, `by_subject`, `ordered`, `fields` | | the hierarchy (`subsumption = 1`, at most one row), explicit ancestor pairs (`closure_from`), ECL attributes (`refinable`, `wildcard`), virtual inverse rows (`inverse_of`), an ordered list property (`ordered = 1`, at most one link row), record field schemas |
 
 The three shapes without rows of their own:
@@ -424,9 +424,15 @@ written. The identifier's scheme (its `property` row) carries how such a code is
   values (NDC: none). A membership check of such a code tests the same way, filter by filter: a
   package's 11-digit form is in `kind = package` and `code-type = 11-digit`, and not in
   `code-type = 10-digit`.
-- `alias_parameter` (the name of an output parameter) and `alias_extension` (a URL): ICD-11's
-  classification-code form and the Coding extension that restates it. The JS reader does not
-  implement them yet, and refuses a file that sets one.
+- `alias_parameter` (the name of an output parameter; this server reports `classificationCode`
+  only, and refuses another name): the concept's identifier of this scheme with `resolves` 1 (the
+  least value) is the code's classification-code form. `$validate-code` of a code written as its
+  concept's code (an expression: every part so written) returns it as that parameter, and an
+  expansion's membership check of a code written another way reports the normal form.
+- `alias_extension` (a URL): a Coding extension of this URL restates the code's alias form, and
+  `$validate-code` checks it: `ICD11_CLASSIFICATION_CODE_SYSTEM` when no scheme of the file has
+  `alias_parameter` (ICD-11 Foundation), `_NOT_ID` beside a code not written as its concept's code,
+  `_NONE` for a code without an alias form, `_WRONG` when it differs.
 
 ## Expansion limits
 
@@ -589,7 +595,7 @@ does not implement. There is no fallback by system URI.
 | name | used by | defines | JS reader |
 |---|---|---|---|
 | `snomed` | SNOMED CT | expressions and ECL; filters `constraint =` (ECL), `expressions =`; a `concept` or attribute value that is not 6-18 digits is `Invalid concept ID` (422); an unknown concept on a `concept` row is `The SNOMED CT Concept {x} is not known`; the display ranking from `displayContexts`; the MRCM typing of concrete values; `?fhir_vs` | implemented (`snomed.js`) |
-| `icd11` | ICD-11 MMS, ICF | postcoordinated expressions | refused |
+| `icd11` | ICD-11 MMS, ICF | postcoordinated expressions over the record relations `postcoordinationAxis` (fields `axis`, `axisCode`, `required`, `allowMultiple`, `valueSet`; `seq` the axis) and `postcoordinationRoot` (target the root of an axis's values, field `axisSeq`); an expression's display, `$lookup` (`stem`, `postcoordination`) and validation issues; a plain code's axes in `$lookup` with `post-coordination-metadata`; no filter selects an expression | implemented (`icd11.js`, with upstream's parser `tx/cs/icd11-expressions.js`) |
 | `cpt` | CPT | codes with modifiers (`<code>:<modifier>...`, valid by upstream's rules: `tx/cs/cs-cpt.js`, run over the parts' literals and items); `modified =` (`true`: no concept, an open selection; `false`: every concept); an expression is a member only of filters that are all `modified = true` | implemented (`cpt.js`) |
 
 ## Compatibility
@@ -615,7 +621,7 @@ refuses a file with a member it does not implement, and refuses an unknown membe
 | `lookupListsCopyright` | bool | false | CPT | `$lookup` lists `code_system.resource.copyright` as a property `copyright` (refused without one) |
 | `lookupNameIsTitle` | bool | false | LOINC, ICD-11, OMOP | `$lookup` `name` is the title (meta `titles` in the requested language, else `code_system.title`) |
 | `expansionDeclaresProperties` | bool | true | SNOMED CT, LOINC, RxNorm false | no `expansion.property` declarations |
-| `expansionKeepsRepeatedDesignations` | bool | false | ICD-11 | an expansion row keeps a designation that repeats another exactly (the JS reader does not implement it: its expansion code removes repeats) |
+| `expansionKeepsRepeatedDesignations` | bool | false | ICD-11 | an expansion row keeps a designation that repeats another exactly. (The JS server's expansion code lists every designation a provider gives, repeats included, for every system: a file that sets it is served as it says; the default, dropping repeats, is not what this server's expansions do for any system) |
 | `expansionNeverNests` | bool | false | SNOMED CT, LOINC | an expansion never nests a row under its parent, whatever `excludeNested` says (the rows are listed flat, as for a system without a hierarchy); the JS provider then says it has no parents (`hasParents()`), which the expansion code reads |
 | `unknownCodeMessage` | text with `{code}` | none | UNII `UNII Code '{code}' not found` | the reason for a code the system does not have |
 | `filterUnknownCodeMessage` | text with `{code}` | none | LOINC `Not a valid code: {code}`; OMOP | the reason for a code a value-set filter check cannot locate |
@@ -647,18 +653,21 @@ content is in the same keys.
 
 ## What the JS reader serves
 
-It reads any file of this revision whose keys it implements, whatever the system: the library loads
-a file of any code system from a `sqlite-v2:` source line (and SNOMED CT, LOINC and RxNorm files from
-`snomed-v2:`, `loinc-v2:`, `rxnorm-v2:` lines, which also check the system). The file's grammar
-chooses the provider (index.js): none, the generic provider (`provider.js`); `snomed` (`snomed.js`), `cpt` (`cpt.js`). It refuses,
-naming the key:
+It reads every file of this revision, whatever the system: the library loads a file of any code
+system from a `sqlite-v2:` source line (and SNOMED CT, LOINC and RxNorm files from `snomed-v2:`,
+`loinc-v2:`, `rxnorm-v2:` lines, which also check the system). The file's grammar chooses the
+provider (index.js): none, the generic provider (`provider.js`); `snomed` (`snomed.js`), `cpt`
+(`cpt.js`), `icd11` (`icd11.js`). It refuses a file with a key or value it does not implement,
+naming it; no file of the installed editions has one.
 
-| file | refused because |
-|---|---|
-| ICD-11 MMS, ICF | `grammar` `icd11`; `compatibility.expansionKeepsRepeatedDesignations`; alias columns (`alias_parameter`, `alias_extension`) |
-| ICD-11 Foundation | `compatibility.expansionKeepsRepeatedDesignations`; alias columns (`alias_extension`) |
-
-It serves NDC (`alias_literals` on `code11`: "Alternate codes"), OMOP (`implicitMaps.used`: "Implicit maps"), CPT (`grammar` `cpt`: `cpt.js`).
+| file | the keys beyond the generic provider's | where |
+|---|---|---|
+| SNOMED CT | `grammar` `snomed` | `snomed.js` |
+| ICD-11 MMS, ICF | `grammar` `icd11`; `alias_parameter`, `alias_extension` on `shortCode`; `compatibility.expansionKeepsRepeatedDesignations` | `icd11.js`; "Alternate codes"; "Compatibility" |
+| ICD-11 Foundation | `alias_extension` on `shortCode` (no `alias_parameter`, no identifier rows: every extension is `ICD11_CLASSIFICATION_CODE_SYSTEM`); `compatibility.expansionKeepsRepeatedDesignations` | "Alternate codes" |
+| CPT | `grammar` `cpt` | `cpt.js` |
+| NDC | `alias_literals` on `code11` (11-digit codes as codes in their own right) | "Alternate codes" |
+| OMOP | `implicitMaps.used`, with `forwardOnly` and `compatibility.translationDisplayIsSourceDisplay` | "Implicit maps" |
 
 ## Not settled in the revision
 

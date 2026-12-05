@@ -341,10 +341,8 @@ class Store {
     this.implicitValueSets = m.get('implicitValueSets');
     this.implicitMapsSpec = m.get('implicitMaps');
     this.grammar = m.get('grammar');
-    // compatibility members this server does not implement: refused, never ignored
-    if (this.compat.expansionKeepsRepeatedDesignations) {
-      throw new Error(`${this.file}: compatibility.expansionKeepsRepeatedDesignations is set (the server's expansion code removes repeated designations, which this reader does not control), which this server does not implement`);
-    }
+    // (compatibility.expansionKeepsRepeatedDesignations: the server's expansion code lists every
+    // designation a provider gives, repeats included, so a file that sets it is served as it says)
     // compatibility.lookupListsCopyright: the notice $lookup lists (code_system.resource.copyright)
     this.copyright = null;
     if (this.compat.lookupListsCopyright) {
@@ -583,12 +581,24 @@ class Store {
         }
         d.aliasLiterals = v;
       }
-      // (alias_parameter, alias_extension: not implemented here)
-      for (const c of ['alias_parameter', 'alias_extension']) {
-        if (d[c] != null) throw new Error(`${this.file}: property ${d.code} has ${c}, which this server does not implement`);
+      for (const [c, k] of [['alias_parameter', 'aliasParameter'], ['alias_extension', 'aliasExtension']]) {
+        if (d[c] == null) continue;
+        if (typeof d[c] !== 'string' || d[c] === '') throw new Error(`${this.file}: property ${d.code}: ${c} ${d[c]} is not a name`);
+        d[k] = d[c];
       }
       this.aliasSchemes.push(d);
     }
+    // the output parameter $validate-code reports the alias under: the server's one such parameter
+    for (const d of this.aliasSchemes) {
+      if (d.aliasParameter != null && d.aliasParameter !== 'classificationCode') {
+        throw new Error(`${this.file}: property ${d.code} has alias_parameter ${d.aliasParameter}; this server reports an alias as the parameter classificationCode only`);
+      }
+    }
+    if (this.aliasSchemes.filter((d) => d.aliasParameter != null).length > 1 || this.aliasSchemes.filter((d) => d.aliasExtension != null).length > 1) {
+      throw new Error(`${this.file}: more than one property has alias_parameter or alias_extension`);
+    }
+    this.aliasParameterScheme = this.aliasSchemes.find((d) => d.aliasParameter != null) || null;
+    this.aliasExtensionScheme = this.aliasSchemes.find((d) => d.aliasExtension != null) || null;
   }
 
   /**
@@ -600,6 +610,11 @@ class Store {
     const rows = q.all(d.id, this.hi).map(([s, v]) => [s, String(v)]);
     if (stats) count(stats, this, q, rows.length);
     return rows;
+  }
+
+  /** a concept's identifiers of a scheme that resolve as an alias (resolves = 1), in value order */
+  aliasValuesOf(d, id) {
+    return this.stmt('SELECT value FROM main.identifier WHERE property_id = ? AND subject_id = ? AND resolves = 1 ORDER BY value').pluck().all(d.id, id).map(String);
   }
 
   _checkIdRanges(n) {
@@ -855,7 +870,7 @@ class Store {
 
   // ---- codes ------------------------------------------------------------------------------
 
-  resolveCodes(codes, stats) {
+  resolveCodes(codes, stats, opts = {}) {
     const out = new Map();
     const want = [...new Set(codes.filter((c) => c != null).map(String))];
     if (!want.length) return out;
@@ -864,8 +879,17 @@ class Store {
       : this.stmt('SELECT id, code FROM main.concept WHERE cs_id = +? AND code IN (SELECT value FROM json_each(?))');
     const rows = q.raw().all(this.csId, want.length === 1 ? want[0] : JSON.stringify(want));
     for (const [id, code] of rows) out.set(code, id);
-    for (const c of want) if (!out.has(c)) out.set(c, null);
     if (stats) count(stats, this, q, rows.length);
+    // (opts.identifiers: a code that is no concept code may be an identifier accepted as a code,
+    // README.md "Alternate codes": its concept)
+    if (opts.identifiers && this.hasCodeIdentifiers) {
+      for (const c of want) {
+        if (out.has(c)) continue;
+        const hit = this.identifierAsCode(c, stats);
+        if (hit) out.set(c, hit.concept_id);
+      }
+    }
+    for (const c of want) if (!out.has(c)) out.set(c, null);
     return out;
   }
 
@@ -1153,6 +1177,12 @@ class Store {
   mappingsOf(id, pids) {
     return this.stmt('SELECT property_id, system, version, code, display, relationship AS equivalence FROM main.mapping WHERE concept_id = ? AND property_id IN (SELECT value FROM json_each(?)) ORDER BY system, code')
       .all(id, json(pids));
+  }
+
+  /** a subject's active rows of a record relation, in seq order: [{seq, target, fields}] (fields: the JSON array, parsed) */
+  recordRowsOf(relationId, subjectId) {
+    return this.stmt('SELECT seq, target_id, fields FROM main.record WHERE relation_id = ? AND subject_id = ? AND active = 1 ORDER BY seq').raw().all(relationId, subjectId)
+      .map(([seq, target, fields]) => ({ seq, target, fields: fields ? JSON.parse(fields) : [] }));
   }
 
   /** the targets of a concept's active rows of a record relation, in seq order */

@@ -174,9 +174,9 @@ describe('identification and the meta rule', () => {
     expect(() => openStore(withMeta(base, { implicitValueSets: '[{"url": "http://x/vs", "include": {}, "name": "All {code}"}]' }))).toThrow(/meta implicitValueSets = .* is not a value/);
   });
 
-  test('an unknown compatibility member is refused; one this reader does not implement too', () => {
+  test('an unknown compatibility member is refused; the members of the final revision are read', () => {
     expect(() => openStore(withMeta(base, { compatibility: '{"keepEverything": true}' }))).toThrow(/meta compatibility = .* is not a value/);
-    expect(() => openStore(withMeta(base, { compatibility: '{"expansionKeepsRepeatedDesignations": true}' }))).toThrow(/expansionKeepsRepeatedDesignations is set .* which this server does not implement/);
+    withStore(withMeta(base, { compatibility: '{"expansionKeepsRepeatedDesignations": true}' }), (S) => expect(S.compat.expansionKeepsRepeatedDesignations).toBe(true));
     withStore(withMeta(base, { implicitMaps: '{"base": "http://x/", "maps": [], "used": "to-"}' }), (S) => expect(S.implicitMapsSpec.used).toBe('to-'));
     // the alias columns: on an identifier row only, and alias_literals an object of templates
     expect(() => openStore(withSql(base, "UPDATE property SET alias_literals = '{}' WHERE code = 'colour'"))).toThrow(/property colour has alias_literals, which only an identifier row may have/);
@@ -196,14 +196,16 @@ describe('identification and the meta rule', () => {
     withStore(path.join(dir, 'prov.db'), (S) => expect(S.conceptCount).toBe(1));
   });
 
-  test('the grammar registry: plain codes, snomed and cpt served; any other grammar refused, whatever the system', async () => {
+  test('the grammar registry: plain codes, snomed, cpt and icd11 served; any other grammar refused, whatever the system', async () => {
     const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
     const plain = await loadSqliteV2Factory(op.i18n, base);
     plain.store.close();
     const cpt = await loadSqliteV2Factory(op.i18n, withMeta(base, { grammar: '"cpt"' }));
     expect(cpt.constructor.grammar).toBe('cpt');
     cpt.store.close();
-    for (const g of ['icd11', 'klingon']) {
+    // icd11 reads its record relations: a file without them is refused, naming what is missing
+    await expect(loadSqliteV2Factory(op.i18n, withMeta(base, { grammar: '"icd11"' }))).rejects.toThrow(/the grammar icd11 reads the record relation postcoordinationAxis, which the file does not have/);
+    for (const g of ['klingon']) {
       await expect(loadSqliteV2Factory(op.i18n, withMeta(base, { grammar: JSON.stringify(g) }))).rejects.toThrow(new RegExp(`its codes are in the grammar ${g} \\(meta grammar\\), which this server does not implement`));
     }
     expect(() => openStore(withMeta(base, { implicitValueSets: '[{"grammar": "fhir_vs"}]' }))).toThrow(/a grammar template, but the file has no grammar/);

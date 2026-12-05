@@ -9,6 +9,7 @@ const Database = require('better-sqlite3');
 const { SqliteV2Factory } = require('./provider');
 const { SnomedV2Factory } = require('./snomed');
 const { CptV2Factory } = require('./cpt');
+const { Icd11V2Factory } = require('./icd11');
 const { checkFormat } = require('./store');
 const { readMeta } = require('./meta');
 
@@ -22,6 +23,8 @@ const GRAMMARS = Object.freeze({
   snomed: SnomedV2Factory,
   // codes with modifiers (cpt.js)
   cpt: CptV2Factory,
+  // ICD-11 postcoordinated expressions (icd11.js)
+  icd11: Icd11V2Factory,
 });
 
 /** the factory class for a grammar; throws for a grammar this server does not implement */

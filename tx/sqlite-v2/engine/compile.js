@@ -60,7 +60,7 @@ class Compiler {
 
   ids(codes) {
     const miss = codes.filter((c) => c != null && !this.codeMap.has(String(c)));
-    if (miss.length) for (const [c, id] of this.store.resolveCodes(miss, this.stats)) this.codeMap.set(c, id);
+    if (miss.length) for (const [c, id] of this.store.resolveCodes(miss, this.stats, { identifiers: true })) this.codeMap.set(c, id);
     const out = new Map();
     for (const c of codes) if (c != null) out.set(c, this.codeMap.get(String(c)) ?? null);
     return out;

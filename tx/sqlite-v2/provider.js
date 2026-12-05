@@ -453,6 +453,61 @@ class SqliteV2Provider extends BaseCSServices {
     return own;
   }
 
+  // ---- an alias form reported beside the code (README.md "Alternate codes": alias_parameter, alias_extension) ----
+
+  /**
+   * The concept's alias form: its identifier (resolves 1) of the scheme with alias_parameter, the
+   * least value; null without such a scheme or identifier. $validate-code reports it as the output
+   * parameter alias_parameter names (classificationCode: store.js checks the name)
+   */
+  async classificationCode(context) {
+    const d = this.store.aliasParameterScheme;
+    if (!d) return null;
+    const c = await this._ensure(context);
+    if (!(c instanceof V2Concept) || c.alias) return null;
+    return this.store.aliasValuesOf(d, c.id)[0] || null;
+  }
+
+  /** the alias form is reported for a code written canonically (the concept's own code) only */
+  async reportedClassificationCode(context, code) {
+    const c = await this._ensure(context);
+    if (!(c instanceof V2Concept) || c.alias || code !== c.code) return null;
+    return this.classificationCode(c);
+  }
+
+  /** an expansion lists a code a value set enumerated as the file answers it (an alias, resolves 1, as its concept's code) */
+  async expansionCode(context, requested) {
+    if (!this.store.hasCodeIdentifiers) return requested;
+    return (await this.code(context)) || requested;
+  }
+
+  /**
+   * The Coding extension of the scheme's alias_extension restates the code's alias form, and must be
+   * right: only defined where a scheme has alias_parameter (_SYSTEM), beside the canonical code
+   * (_NOT_ID), of a code that has an alias form (_NONE), and equal to it (_WRONG)
+   */
+  async checkCodingExtensions(coding, context) {
+    const d = this.store.aliasExtensionScheme;
+    if (!d) return [];
+    const out = [];
+    const exts = coding.extension || [];
+    for (let index = 0; index < exts.length; index++) {
+      const ext = exts[index];
+      if (!ext || ext.url !== d.aliasExtension) continue;
+      const value = ext.valueCode ?? '';
+      if (!this.store.aliasParameterScheme) {
+        out.push({ index, msgId: 'ICD11_CLASSIFICATION_CODE_SYSTEM', params: [this.system()] });
+        continue;
+      }
+      const id = await this.code(context);
+      const expected = await this.classificationCode(context);
+      if (coding.code !== id) out.push({ index, msgId: 'ICD11_CLASSIFICATION_CODE_NOT_ID', params: [coding.code, id] });
+      else if (!expected) out.push({ index, msgId: 'ICD11_CLASSIFICATION_CODE_NONE', params: [value, coding.code] });
+      else if (value !== expected) out.push({ index, msgId: 'ICD11_CLASSIFICATION_CODE_WRONG', params: [value, coding.code, expected] });
+    }
+    return out;
+  }
+
   /** a listed code that locate() finds as written, so processSelection can resolve it by code */
   _plainListedCode(code) { return typeof code === 'string' && code !== '' && this.normaliseCode(code) === code; }
 
