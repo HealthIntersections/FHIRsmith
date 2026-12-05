@@ -196,11 +196,14 @@ describe('identification and the meta rule', () => {
     withStore(path.join(dir, 'prov.db'), (S) => expect(S.conceptCount).toBe(1));
   });
 
-  test('the grammar registry: plain codes and snomed served; any other grammar refused, whatever the system', async () => {
+  test('the grammar registry: plain codes, snomed and cpt served; any other grammar refused, whatever the system', async () => {
     const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
     const plain = await loadSqliteV2Factory(op.i18n, base);
     plain.store.close();
-    for (const g of ['icd11', 'cpt', 'klingon']) {
+    const cpt = await loadSqliteV2Factory(op.i18n, withMeta(base, { grammar: '"cpt"' }));
+    expect(cpt.constructor.grammar).toBe('cpt');
+    cpt.store.close();
+    for (const g of ['icd11', 'klingon']) {
       await expect(loadSqliteV2Factory(op.i18n, withMeta(base, { grammar: JSON.stringify(g) }))).rejects.toThrow(new RegExp(`its codes are in the grammar ${g} \\(meta grammar\\), which this server does not implement`));
     }
     expect(() => openStore(withMeta(base, { implicitValueSets: '[{"grammar": "fhir_vs"}]' }))).toThrow(/a grammar template, but the file has no grammar/);

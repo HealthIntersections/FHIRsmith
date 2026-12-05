@@ -590,7 +590,7 @@ does not implement. There is no fallback by system URI.
 |---|---|---|---|
 | `snomed` | SNOMED CT | expressions and ECL; filters `constraint =` (ECL), `expressions =`; a `concept` or attribute value that is not 6-18 digits is `Invalid concept ID` (422); an unknown concept on a `concept` row is `The SNOMED CT Concept {x} is not known`; the display ranking from `displayContexts`; the MRCM typing of concrete values; `?fhir_vs` | implemented (`snomed.js`) |
 | `icd11` | ICD-11 MMS, ICF | postcoordinated expressions | refused |
-| `cpt` | CPT | codes with modifiers; the `modified` filter | refused |
+| `cpt` | CPT | codes with modifiers (`<code>:<modifier>...`, valid by upstream's rules: `tx/cs/cs-cpt.js`, run over the parts' literals and items); `modified =` (`true`: no concept, an open selection; `false`: every concept); an expression is a member only of filters that are all `modified = true` | implemented (`cpt.js`) |
 
 ## Compatibility
 
@@ -650,16 +650,15 @@ content is in the same keys.
 It reads any file of this revision whose keys it implements, whatever the system: the library loads
 a file of any code system from a `sqlite-v2:` source line (and SNOMED CT, LOINC and RxNorm files from
 `snomed-v2:`, `loinc-v2:`, `rxnorm-v2:` lines, which also check the system). The file's grammar
-chooses the provider (index.js): none, the generic provider (`provider.js`); `snomed` (`snomed.js`). It refuses,
+chooses the provider (index.js): none, the generic provider (`provider.js`); `snomed` (`snomed.js`), `cpt` (`cpt.js`). It refuses,
 naming the key:
 
 | file | refused because |
 |---|---|
 | ICD-11 MMS, ICF | `grammar` `icd11`; `compatibility.expansionKeepsRepeatedDesignations`; alias columns (`alias_parameter`, `alias_extension`) |
 | ICD-11 Foundation | `compatibility.expansionKeepsRepeatedDesignations`; alias columns (`alias_extension`) |
-| CPT | `grammar` `cpt` |
 
-It serves NDC (`alias_literals` on `code11`: "Alternate codes"), OMOP (`implicitMaps.used`: "Implicit maps").
+It serves NDC (`alias_literals` on `code11`: "Alternate codes"), OMOP (`implicitMaps.used`: "Implicit maps"), CPT (`grammar` `cpt`: `cpt.js`).
 
 ## Not settled in the revision
 

@@ -8,6 +8,7 @@
 const Database = require('better-sqlite3');
 const { SqliteV2Factory } = require('./provider');
 const { SnomedV2Factory } = require('./snomed');
+const { CptV2Factory } = require('./cpt');
 const { checkFormat } = require('./store');
 const { readMeta } = require('./meta');
 
@@ -19,6 +20,8 @@ const { readMeta } = require('./meta');
 const GRAMMARS = Object.freeze({
   // SNOMED CT expressions and ECL (snomed.js)
   snomed: SnomedV2Factory,
+  // codes with modifiers (cpt.js)
+  cpt: CptV2Factory,
 });
 
 /** the factory class for a grammar; throws for a grammar this server does not implement */
