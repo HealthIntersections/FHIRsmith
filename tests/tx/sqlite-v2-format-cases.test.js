@@ -157,15 +157,14 @@ describe('1. SNOMED CT description ids', () => {
 
 describe('2. a property with links and literals', () => {
   test('the catalog row is shape both', () => {
-    expect(sct.store.filterProp(COUNT_OF_BASE).shape).toBe('both');
+    expect(sct.store.catalog.get(COUNT_OF_BASE).shape).toBe('both');
   });
 
-  test(`${COUNT_OF_BASE} = 1: the concepts whose concrete value is 1 (main: 500 Invalid concept ID: 1)`, async () => {
-    const r = await expand(SCT, [[COUNT_OF_BASE, '=', '1']]);
-    expect(r.status).toBe(200);
-    expect(r.codes).toEqual(expect.arrayContaining([SOURCE, TARGET, '779430005', '1204474000']));
-    expect(await expand(SCT, [[COUNT_OF_BASE, '=', '#1']])).toEqual(r);
-    expect(await expand(SCT, [[COUNT_OF_BASE, '=', '7']])).toEqual({ status: 200, codes: [] });
+  test(`${COUNT_OF_BASE} = 1: Invalid concept ID, as main (an attribute filter's value is a concept id; concrete values through ECL)`, async () => {
+    for (const v of ['1', '#1', '7']) {
+      const r = await expand(SCT, [[COUNT_OF_BASE, '=', v]]);
+      expect([v, r.status, r.text]).toEqual([v, 500, `Invalid concept ID: ${v}`]);
+    }
   });
 
   test(`${COUNT_OF_BASE} = <a code>: the concepts linked to it`, async () => {
@@ -202,6 +201,7 @@ describe('4. RxNorm atom-level relationships (importer option atomRelationships)
   const run = async (f, filters) => { use(RX, f); try { return await expand(RX, filters); } finally { use(SCT, sct); } };
   const main = (filters) => rxnormV1('format-cases', JSON.stringify(filters)); // cs-rxnorm.js's answer, recorded
 
+  // AUI: values read the name's AUI: union by value (a second filter row, value prefix AUI:)
   test.each(AUI)('every source\'s atom rows: as main (cs-rxnorm.js) %j', async (...filters) => {
     const want = main(filters);
     expect(want.status).toBe(200);
@@ -212,8 +212,8 @@ describe('4. RxNorm atom-level relationships (importer option atomRelationships)
     const db = rxAtoms.store.db;
     const rows = db.prepare(`SELECT p.code, i.value, c.code FROM identifier i JOIN property p ON p.id = i.property_id JOIN concept c ON c.id = i.subject_id
       ORDER BY 1, 2, 3`).raw().all();
-    // 2002 -> 5001 (concept 500, no RxNorm atom) is left out; values are stored as integers
-    expect(rows).toEqual([['AUI:RO:has_active_ingredient', 2002, '300'], ['AUI:RO:has_ingredient', 2002, '100'], ['AUI:SY:', 1001, '100'], ['AUI:SY:', 3001, '300']]);
+    // 2002 -> 5001 (concept 500, no RxNorm atom) is left out; values are stored as text (identifier-text)
+    expect(rows).toEqual([['AUI:RO:has_active_ingredient', '2002', '300'], ['AUI:RO:has_ingredient', '2002', '100'], ['AUI:SY:', '1001', '100'], ['AUI:SY:', '3001', '300']]);
     const members = db.prepare(`SELECT u.code, group_concat(m.code, ',' ORDER BY m.code) FROM property_member x JOIN property u ON u.id = x.parent_id JOIN property m ON m.id = x.child_id
       WHERE u.code LIKE 'AUI:%' GROUP BY u.code ORDER BY u.code`).raw().all();
     expect(members).toEqual([['AUI:RO', 'AUI:RO:has_active_ingredient,AUI:RO:has_ingredient'], ['AUI:SY', 'AUI:SY:'],
@@ -221,8 +221,32 @@ describe('4. RxNorm atom-level relationships (importer option atomRelationships)
     expect(db.prepare("SELECT count(*) FROM item WHERE external_id IN ('1003', '2002', '3002')").pluck().get()).toBe(0);
   });
 
+  test('a relationship with no atom-level rows takes AUI: values and selects nothing; the default build refuses them', async () => {
+    // tradename_of has concept-level rows only; RB is its REL
+    for (const f of [[['tradename_of', '=', 'AUI:2002']], [['RB', 'in', 'AUI:3001,AUI:2002']]]) {
+      expect(await run(rxAtoms, f)).toEqual({ status: 200, codes: [] });
+      expect((await run(rx, f)).status).toBe(422);
+    }
+    // a value with neither prefix, or a list with one such value, is not understood
+    for (const f of [[['has_ingredient', '=', '2002']], [['has_ingredient', 'in', 'AUI:2002,2002']], [['has_ingredient', 'in', 'AUI:2002,XUI:1']]]) {
+      expect((await run(rxAtoms, f)).status).toBe(422);
+    }
+    expect(await run(rxAtoms, [['has_ingredient', 'in', 'AUI:9999,AUI:2002']])).toEqual({ status: 200, codes: ['100'] });
+    expect(await run(rxAtoms, [['has_active_ingredient', 'in', 'CUI:200,AUI:2002']])).toEqual({ status: 200, codes: ['300'] });
+  });
+
+  test('the filter rows: a relationship\'s CUI: row and its AUI: row, reading the name\'s atom-level rows', () => {
+    const rows = (f) => f.store.db.prepare("SELECT code, operators, reads, value_prefix FROM filter WHERE code IN ('has_ingredient', 'RB', 'tradename_of') ORDER BY id").raw().all();
+    expect(rows(rx).sort()).toEqual([['RB', '["=","in"]', '"RB"', 'CUI:'], ['has_ingredient', '["=","in"]', '"has_ingredient"', 'CUI:'],
+      ['tradename_of', '["=","in"]', '"tradename_of"', 'CUI:']]);
+    expect(rows(rxAtoms).filter((r) => r[3] === 'AUI:').sort()).toEqual([['RB', '["=","in"]', '"AUI:RB"', 'AUI:'],
+      ['has_ingredient', '["=","in"]', '"AUI:has_ingredient"', 'AUI:'], ['tradename_of', '["=","in"]', '"AUI:tradename_of"', 'AUI:']]);
+    const shape = (code) => rxAtoms.store.catalog.get(code);
+    expect([shape('AUI:has_ingredient').shape, shape('AUI:has_ingredient').kind, shape('AUI:tradename_of').shape]).toEqual(['union', 'identifier', 'identifier']);
+    expect(rxAtoms.store.filterRows('has_ingredient', '=').map((h) => h.row.prefix)).toEqual(['CUI:', 'AUI:']);
+  });
+
   test('the default build has no atom rows: AUI: values are refused (422), CUI: values answered as main', async () => {
-    expect(rx.store.hasAtomRelationships).toBe(false);
     const r = await run(rx, AUI[0]);
     expect(r.status).toBe(422);
     expect(await run(rx, [['has_ingredient', '=', 'CUI:200']])).toEqual(main([['has_ingredient', '=', 'CUI:200']]));

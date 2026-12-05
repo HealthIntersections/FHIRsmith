@@ -71,7 +71,7 @@ function fillLayer(db, base, json) {
   const props = new Map();
   const types = new Map();
   const insConcept = db.prepare('INSERT OR IGNORE INTO concept (id, cs_id, code, active, display) VALUES (?, 1, ?, 1, ?)');
-  const insUse = db.prepare('INSERT INTO item_use (use_id, system, code, display) VALUES (?, ?, ?, ?)');
+  const insUse = db.prepare('INSERT INTO item_use (use_id, system, code, display) VALUES (?, ?, ?, ?)'); // (reported_as: NULL)
   const insItem = db.prepare('INSERT INTO item (id, concept_id, kind, cs_id, language, use_id, text, active, preferred) VALUES (?, ?, 0, 1, ?, ?, ?, 1, 0)');
   const insLit = db.prepare('INSERT OR IGNORE INTO literal (subject_id, property_id, group_id, value, active) VALUES (?, ?, 0, ?, 1)');
   const pending = [];
@@ -117,9 +117,9 @@ function fillLayer(db, base, json) {
     // the catalog: literal properties of concepts
     const counts = new Map();
     for (const [pid] of pending) counts.set(pid, (counts.get(pid) || 0) + 1);
-    const insProp = db.prepare(`INSERT INTO property (id, cs_id, code, uri, shape, fhir_type, subject_kind, n_rows)
-      VALUES (?, 1, ?, ?, 'literal', ?, ?, ?)`);
-    for (const [pid, t] of types) insProp.run(pid, t.code, t.uri, t.type, counts.get(pid) ? 'concept' : null, counts.get(pid) || 0);
+    const insProp = db.prepare(`INSERT INTO property (id, cs_id, code, uri, shape, fhir_type, subject_kind)
+      VALUES (?, 1, ?, ?, 'literal', ?, ?)`);
+    for (const [pid, t] of types) insProp.run(pid, t.code, t.uri, t.type, counts.get(pid) ? 'concept' : null);
     // sets: all / active are the BASE ranges, so layer-side complements mean the same thing
     const insSet = db.prepare('INSERT INTO ix_set (kind, property_id, value_kind, value, card, data) VALUES (?, ?, ?, ?, ?, ?)');
     const put = (kind, pid, vk, value, bm) => { if (bm.size) insSet.run(kind, pid, vk, value, bm.size, serialize(bm)); };
@@ -145,6 +145,7 @@ function fillLayer(db, base, json) {
     db.prepare(`INSERT INTO code_system (cs_id, uri, version, name, content, served, concept_count, active_count) VALUES (1, ?, ?, ?, 'supplement', 1, ?, ?)`)
       .run(json.url || 'urn:supplement', json.version || '', json.name || null, base.conceptCount, base.activeCount);
     db.prepare("INSERT INTO meta (key, value) VALUES ('format', ?)").run(FORMAT);
+    db.prepare("INSERT INTO meta (key, value) VALUES ('requires', ?)").run(JSON.stringify(require('./meta').WRITTEN_FEATURES));
   });
   tx();
   db.pragma('user_version = 1');
@@ -283,7 +284,7 @@ class LayerSet {
       const def = l.store.props.get(prop);
       if (!def) continue;
       const { Compiler } = require('./engine/compile');
-      const node = new Compiler({ store: l.store, dialect: {} }, { stats: compiler.stats }).propertyFilter(def, op, value);
+      const node = new Compiler({ store: l.store, grammar: {} }, { stats: compiler.stats }).propertyFilter(def, op, value);
       return { t: 'layer', layer: l, node, label: `supplement ${l.info.url} ${prop} ${op} ${value}` };
     }
     return null;

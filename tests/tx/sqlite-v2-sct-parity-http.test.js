@@ -147,6 +147,28 @@ describe('SNOMED CT concept in / not-in with an unknown concept', () => {
   });
 });
 
+describe('SNOMED CT a reference set whose members are descriptions (1000601000003105, the Dutch language reference set)', () => {
+  // ECL ^ R: refused by both, the same 400; concept in R: v2 refuses it for the same reason (main
+  // lists description indexes as codes: a known difference)
+  const expand = async (filter) => {
+    const vs = { resourceType: 'ValueSet', status: 'active', compose: { include: [{ system: SCT, filter: [filter] }] } };
+    const res = await call('post', '/tx/r5/ValueSet/$expand', { resourceType: 'Parameters', parameter: [{ name: 'valueSet', resource: vs }, { name: 'count', valueInteger: 20 }] });
+    return { status: res.status, codes: ((res.body.expansion || {}).contains || []).map((c) => c.code), issues: issuesOf(res.body) };
+  };
+  const WHY = 'The members of reference set 1000601000003105 are descriptions, not concepts, so';
+  test('^ 1000601000003105: refused, as main', async () => {
+    const r = await both(() => expand({ property: 'constraint', op: '=', value: '^ 1000601000003105' }));
+    expect(r.v2).toEqual(r.main);
+    expect(r.v2.status).toBe(400);
+    expect(r.v2.issues[0][2]).toContain(`${WHY} ^ cannot be evaluated for it`);
+  });
+  test('concept in 1000601000003105: refused for the same reason, 400 invalid', async () => {
+    use(v2);
+    expect(await expand({ property: 'concept', op: 'in', value: '1000601000003105' })).toEqual({ status: 400, codes: [],
+      issues: [['error', 'invalid', `${WHY} concept in cannot be evaluated for it`]] });
+  });
+});
+
 describe('SNOMED CT filter properties and operators: accepted and refused as main', () => {
   // 235856003 |Disease of liver| (41 children in the test cache), 64572001 |Disease|, 10200004 |Liver structure|
   const props = ['concept', 'code', 'inactive', 'moduleId', 'constraint', 'expressions', 'display', 'parent', 'child', '116680003', '363698007', 'mapped:30051010000102', 'nonsense'];
@@ -211,5 +233,68 @@ describe('SNOMED CT closedness of unions and excludes, as main', () => {
     expect(r.v2).toEqual(r.main);
     expect(r.v2.status).toBe(200);
     expect(r.v2.unclosed).toBe(unclosed);
+  });
+});
+
+describe('SNOMED CT row order of ancestor and is-a filters, as main', () => {
+  // main lists ancestors level by level from the concept's parents (cs-snomed.js filterGeneralizes;
+  // ECL >> adds the concept last), and walks an include's first filter, the others narrowing it
+  // 129249002 |Needle biopsy|, 86273004 |Biopsy|, 192008 (several levels of ancestors)
+  const f = (property, op, value) => ({ property, op, value });
+  const cases = [
+    ['generalizes', [f('concept', 'generalizes', '129249002')]],
+    ['generalizes, deep', [f('concept', 'generalizes', '192008')]],
+    ['ECL >', [f('constraint', '=', '> 192008')]],
+    ['ECL >>', [f('constraint', '=', '>> 192008')]],
+    ['generalizes + expressions = false', [f('concept', 'generalizes', '192008'), f('expressions', '=', 'false')]],
+    ['is-a + expressions = false', [f('concept', 'is-a', '86273004'), f('expressions', '=', 'false')]],
+    ['is-a + expressions = true', [f('concept', 'is-a', '86273004'), f('expressions', '=', 'true')]],
+    ['is-a + inactive = false', [f('concept', 'is-a', '86273004'), f('inactive', '=', 'false')]],
+  ];
+  test.each(cases)('%s', async (name, filter) => {
+    const vs = { resourceType: 'ValueSet', status: 'active', compose: { include: [{ system: SCT, filter }] } };
+    const r = await both(async () => {
+      const res = await call('post', '/tx/r5/ValueSet/$expand', { resourceType: 'Parameters', parameter: [{ name: 'valueSet', resource: vs }, { name: 'count', valueInteger: 50 }] });
+      return { status: res.status, codes: ((res.body.expansion || {}).contains || []).map((c) => c.code) };
+    });
+    expect(r.v2).toEqual(r.main);
+    expect(r.v2.status).toBe(200);
+    expect(r.v2.codes.length).toBeGreaterThan(1);
+  });
+});
+
+describe('SNOMED CT expressions in $validate-code and $lookup, as main (<<< kept, triage B8)', () => {
+  // 64572001 |Disease|; 128241005 |Inflammatory disease of liver|, 363698007 |Finding site|, 181268008 |Entire liver|.
+  // A single concept written <<< X has the code <<<X and is the concept X otherwise (display, status);
+  // a refined expression is displayed as rendered. Neither has a classificationCode (it was a 500).
+  const codes = ['<<<64572001', '<<< 64572001 |Disease|', '<<<128241005:{363698007=181268008}', '128241005:{363698007=181268008}', '===64572001'];
+  const P = (...parameter) => ({ resourceType: 'Parameters', parameter });
+
+  test.each(codes)('$validate-code %j', async (code) => {
+    const r = await both(async () => {
+      const res = await call('post', '/tx/r5/CodeSystem/$validate-code', P({ name: 'url', valueUri: SCT }, { name: 'code', valueCode: code }));
+      return { status: res.status, body: res.body };
+    });
+    expect(r.v2.status).toBe(200);
+    expect(r.v2).toEqual(r.main);
+  });
+
+  test.each([['<<<64572001', 'Disease'], ['<<<64572001', 'Not the display']])('$validate-code %j with display %j', async (code, display) => {
+    const r = await both(async () => {
+      const res = await call('post', '/tx/r5/CodeSystem/$validate-code', P({ name: 'url', valueUri: SCT }, { name: 'code', valueCode: code }, { name: 'display', valueString: display }));
+      return { status: res.status, body: res.body };
+    });
+    expect(r.v2.status).toBe(200);
+    expect(r.v2).toEqual(r.main);
+  });
+
+  test.each(codes)('$lookup %j', async (code) => {
+    const r = await both(async () => {
+      const res = await call('post', '/tx/r5/CodeSystem/$lookup', P({ name: 'system', valueUri: SCT }, { name: 'code', valueCode: code },
+        { name: 'property', valueCode: 'inactive' }, { name: 'property', valueCode: 'parent' }, { name: 'property', valueCode: 'designation' }));
+      return { status: res.status, body: res.body };
+    });
+    expect(r.v2.status).toBe(200);
+    expect(r.v2).toEqual(r.main);
   });
 });

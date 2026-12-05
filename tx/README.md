@@ -623,12 +623,15 @@ How the cache files are loaded is a deployment choice, so it is set in `config.j
 tx module's `snomed` block), not here - see [Loading SNOMED CT](#loading-snomed-ct).
 
 
-#### `snomed-v2`, `loinc-v2`, `rxnorm-v2` - SNOMED CT, LOINC and RxNorm from sqlite-v2 files
+#### `sqlite-v2`, `snomed-v2`, `loinc-v2`, `rxnorm-v2` - code systems from sqlite-v2 files
 
-Serve one release of SNOMED CT or LOINC from a sqlite-v2 terminology file instead of the `snomed`
-or `loinc` file of the same release; each line is chosen on its own, and `!` works as on the other
-types. RxNorm is only served this way: there is no `rxnorm` type any more (its provider and
-importer were removed once `rxnorm-v2` was live). The format, the importers that build the files
+Serve one release of a code system from a sqlite-v2 terminology file: `sqlite-v2:` takes a file
+of any code system (SNOMED CT, LOINC, RxNorm, UNII, NDC, OMOP, CPT, ICD-11: the file names its
+system); `snomed-v2:`, `loinc-v2:` and `rxnorm-v2:` also check that the file holds that system, and
+`snomed-v2:` and `loinc-v2:` serve it instead of the `snomed` or `loinc` file of the same release.
+RxNorm is only served this way: there is no `rxnorm` type any more (its provider and importer were
+removed once `rxnorm-v2` was live). Each line is chosen on its own, and `!` works as on the other
+types. The format, the importers that build the files
 (from the release, or from the `.cache` / `.db` a server already has) and the known differences
 from the built-in providers are in [sqlite-v2/README.md](sqlite-v2/README.md).
 
@@ -636,6 +639,7 @@ from the built-in providers are in [sqlite-v2/README.md](sqlite-v2/README.md).
 - loinc-v2!:loinc-2.83.db
 - snomed-v2!:sct-intl-20260701.db
 - rxnorm-v2:rxnorm-03022026.db
+- sqlite-v2:ndc-20261117.db
 ```
 
 #### `cpt` - CPT (Current Procedural Terminology)

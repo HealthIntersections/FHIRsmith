@@ -61,6 +61,18 @@ class Result {
   }
 }
 
+/**
+ * The node whose own order a part lists its members in (compatibility.isAListsFocusFirst): an is-a
+ * or generalizes filter, alone or the first of an include's filters (the others only narrow it:
+ * cs-snomed.js walks the first filter's list)
+ */
+function orderedBy(node) {
+  if (node.t === 'self' || node.t === 'anc') return node;
+  if (node.t !== 'and') return null;
+  const first = node.items.find((n) => !(n.t === 'all' && !n.whole));
+  return first && (first.t === 'self' || first.t === 'anc') ? first : null;
+}
+
 class Engine {
   constructor(store, opts = {}) {
     this.store = store;
@@ -169,8 +181,10 @@ class Engine {
         const ordered = [...new Set(this.store.linkSourcesInOrder(p.node.pid, p.node.value).filter((id) => b.has(id)))];
         const rest = RoaringBitmap32.andNot(b, new RoaringBitmap32(ordered));
         r.add({ list: [...ordered, ...this._ordered(rest)] });
-      } else if (p.node.t === 'all' && p.node.whole && this._order && this._order.hasWalk) {
-        // (an include of the whole code system: the built-in walk, see orders.js snomedWalk,
+      } else if (p.node.whole && this._order && this._order.hasWalk) {
+        // (an include of the whole code system, whatever node compile.js made of it (all, its listed
+        // concepts, or its active ones with compatibility.wholeSystemIncludeActiveOnly; b holds just
+        // those): the built-in walk, see orders.js snomedWalk,
         // loincOrder; SNOMED CT's leaves out the concepts it does not reach. wholeSystem: its
         // count=0 total is the code system's size, SqliteV2Provider.processSelection. Every code
         // otherwise, as ECL *: the system order, by id for SNOMED CT, as cs-snomed.js lists it)
@@ -186,10 +200,10 @@ class Engine {
       } else if (this._order && this._order.selfFirst && p.node.eclOrder) {
         // (SNOMED CT ECL: the order cs-snomed.js lists a compound, refined or filtered result in)
         r.add({ list: yield* this._eclOrdered(ev, p.node, b) });
-      } else if (this._order && this._order.selfFirst && p.node.t === 'self' && b.has(p.node.id)) {
+      } else if (this._order && this._order.selfFirst && orderedBy(p.node)) {
         // (SNOMED CT is-a, ECL <<: the concept, then its descendants in the system order; <<!: then
-        // its children in release order)
-        r.add({ list: yield* this._eclOrdered(ev, p.node, b) });
+        // its children in release order; generalizes, ECL >: the ancestors nearest first)
+        r.add({ list: yield* this._eclOrdered(ev, orderedBy(p.node), b) });
       } else if (this._order) {
         r.add({ list: this._ordered(b) });
       } else {
@@ -289,6 +303,25 @@ class Engine {
         return left.concat(right);
       }
       default: break;
+    }
+    if (node.t === 'anc') {
+      // level by level from the concept's parents, each concept's parents in release order; the
+      // concept itself (>>) last: as cs-snomed.js filterGeneralizes and ecl.js list them
+      const out = [];
+      const seen = new Set();
+      let level = this.store.parentsInOrder(node.id);
+      while (level.length) {
+        const next = [];
+        for (const id of level) {
+          if (seen.has(id)) continue;
+          seen.add(id);
+          if (b.has(id)) out.push(id);
+          next.push(...this.store.parentsInOrder(id));
+        }
+        level = next;
+      }
+      if (out.length < b.size) out.push(...this._ordered(RoaringBitmap32.andNot(b, new RoaringBitmap32(out))));
+      return out;
     }
     if (node.t === 'self' && b.has(node.id)) {
       const rest = b.clone(); rest.remove(node.id);

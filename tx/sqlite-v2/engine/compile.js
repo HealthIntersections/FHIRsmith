@@ -1,9 +1,10 @@
 'use strict';
 // ValueSet.compose includes / filters and ECL -> IR (see evaluate.js for the node list).
 //
-// Generic rules cover the concept filters (is-a, descendent-of, child-of, generalizes, =, in,
-// not-in, is-not-a, descendent-leaf, regex) and every catalog property a filter may name (=, in, not-in,
-// exists, regex). A per-system dialect (dialects.js) adds or overrides filters. Two error kinds:
+// A filter is understood when a row of the file's filter table names it (README.md "filter"); the
+// row says what it reads (the concept hierarchy, a catalog property, the display, designations, the
+// status) and how its values match. What only an algorithm can do (SNOMED CT ECL and expressions)
+// is the file's grammar (`term.grammar`: the rules snomed.js supplies). Two error kinds:
 //   FilterError  - the request is wrong for this system (the message is what upstream reports)
 //   Unsupported  - the engine cannot do it; the caller hands the request back to expand.js
 
@@ -14,6 +15,15 @@ const { KIND } = require('../store');
 
 // an ECL wild: term: main's matcher (cs-snomed.js wildTermMatcher), linear with no regex
 const { wildTermMatcher } = require('../../sct/ecl');
+const regexUtilities = require('../../../library/utils/regex-utilities');
+
+/**
+ * A filter no filter row understands (README.md "filter"): FILTER_NOT_UNDERSTOOD, 422 (the
+ * provider translates it, provider.js filterError)
+ */
+function notUnderstood(prop, op, value) {
+  return new FilterError(`The filter "${prop} ${op} ${value}" is not understood or supported`, { notUnderstood: [prop, op, value] });
+}
 
 class FilterError extends Error {
   constructor(message, extra = {}) {
@@ -21,6 +31,14 @@ class FilterError extends Error {
     Object.assign(this, extra);
     this.filterError = true;
   }
+}
+
+/**
+ * A reference set whose members are descriptions (a language relation) where concepts are wanted:
+ * `^ R` (main's text, cs-snomed.js) and `concept in R`. invalid: the request is wrong (400)
+ */
+function descriptionMembers(code, what) {
+  return new FilterError(`The members of reference set ${code} are descriptions, not concepts, so ${what} cannot be evaluated for it`, { invalid: true });
 }
 
 function splitList(v) {
@@ -33,14 +51,16 @@ function uniqSorted(ids) {
 
 class Compiler {
   /**
-   * @param {object} term { store, dialect, layers: [{store, ...}] }
+   * @param {object} term { store, grammar (the grammar's filter rules, or none), layers: [{store, ...}] }
    * @param {object} [opts] { stats }
    */
   constructor(term, opts = {}) {
     this.term = term;
     this.store = term.store;
-    this.dialect = term.dialect || {};
+    this.grammar = term.grammar || {};
     this.stats = opts.stats || null;
+    // then_link rows over an ordered list property in the list's order (implicitValueSets enumerate)
+    this.listOrder = !!opts.listOrder;
     this.codeMap = new Map(); // codes resolved while compiling this request (one statement for all)
   }
 
@@ -48,7 +68,7 @@ class Compiler {
 
   ids(codes) {
     const miss = codes.filter((c) => c != null && !this.codeMap.has(String(c)));
-    if (miss.length) for (const [c, id] of this.store.resolveCodes(miss, this.stats)) this.codeMap.set(c, id);
+    if (miss.length) for (const [c, id] of this.store.resolveCodes(miss, this.stats, { identifiers: true })) this.codeMap.set(c, id);
     const out = new Map();
     for (const c of codes) if (c != null) out.set(c, this.codeMap.get(String(c)) ?? null);
     return out;
@@ -60,11 +80,11 @@ class Compiler {
     return this.ids([c]).get(c);
   }
 
-  /** concept ids for a filter value: the code, or a dialect-specific alternative (LOINC part names) */
-  valueIds(v) {
+  /** concept ids for a filter value: the code, or the targets with that display where the filter row says so (value_as_display) */
+  valueIds(v, asDisplay = false) {
     const id = this.id(v);
     if (id != null) return [id];
-    return this.dialect.valuesByName ? this.dialect.valuesByName(this, v) : [];
+    return asDisplay ? this.store.displayIdsNoCase(v) : [];
   }
 
   // ---- compose -------------------------------------------------------------------------------
@@ -98,7 +118,7 @@ class Compiler {
       // translated into this file's ids by code (tx/sqlite-v2/store.js translateFrom)
       const other = inc.provider && inc.provider.store;
       if (!other || other.system !== this.store.system) throw new Unsupported('other-version', inc.version);
-      const oc = new Compiler({ store: other, dialect: inc.provider.dialect }, { stats: this.stats });
+      const oc = new Compiler({ store: other, grammar: inc.provider.grammarRules }, { stats: this.stats });
       oc.prefetch([inc]);
       const parts = oc.include({ ...inc, otherVersion: false });
       return { parts: parts.parts.map((p) => ({ node: { t: 'xlate', from: other, node: p.node, label: 'from ' + other.version }, order: null })) };
@@ -115,8 +135,19 @@ class Compiler {
     }
     const parts = [];
     if (!(inc.concept && inc.concept.length) && !(inc.filter && inc.filter.length)) {
-      // (whole: the include names the whole code system, which the built-in provider walks)
-      parts.push({ node: this.domain({ t: 'all', whole: true }), order: null });
+      // an include of the whole code system: refused as too costly (expansionLimits.wholeSystem),
+      // empty (compatibility.wholeSystemIncludeEmpty), its listed concepts, or its active ones
+      // (compatibility.wholeSystemIncludeActiveOnly)
+      const S = this.store;
+      if (S.expansionLimits.wholeSystem === 'refuse') {
+        const msg = (S.compat.wholeSystemRefusalMessage || 'The code system {system} cannot be expanded as a whole').split('{system}').join(S.system);
+        throw new FilterError(msg, { wholeSystemRefused: true });
+      }
+      if (S.compat.wholeSystemIncludeEmpty) parts.push({ node: { t: 'empty' }, order: null });
+      else {
+        const all = this.domain({ t: 'all', whole: true });
+        parts.push({ node: S.compat.wholeSystemIncludeActiveOnly ? { t: 'and', items: [all, { t: 'active' }], whole: true } : all, order: null });
+      }
       return { parts };
     }
     if (inc.concept && inc.concept.length) {
@@ -135,11 +166,12 @@ class Compiler {
     return { parts };
   }
 
-  /** the concepts a filter can select at all (RxNorm: never archived concepts) */
+  /** the concepts a filter can select at all: the listed ones (not unlisted: README.md "Concept status") */
   domain(node) {
-    if (this.dialect.domain !== 'live') return node;
-    const live = this.dialect.live(this.store);
-    return node.t === 'all' ? live : { t: 'and', items: [node, live] };
+    const u = this.store.readingValues('unlisted');
+    if (!u.length) return node;
+    const listed = { t: 'listed' };
+    return node.t === 'all' ? { ...listed, whole: !!node.whole } : { t: 'and', items: [node, listed] };
   }
 
   /** an imported value set's compose as one node: its includes minus its excludes */
@@ -154,51 +186,200 @@ class Compiler {
     return node;
   }
 
-  // ---- filters -------------------------------------------------------------------------------
+  // ---- filters ---------------------------------------------------------------------------
 
+  /**
+   * A filter as a request names it (README.md "filter"): the filter row that understands its name
+   * and operator. No row: a property only a supplement in use defines (a supplement layer), else
+   * FILTER_NOT_UNDERSTOOD.
+   */
   filter(prop, op, value) {
-    if (this.dialect.filter) {
-      const n = this.dialect.filter(this, prop, op, value);
-      if (n) return n;
-    }
-    if (prop === 'display' && !this.store.filterProp('display')) return this.displayFilter(op, value);
-    if (prop === 'designation' && !this.store.filterProp('designation')) {
-      // R5 CodeSystem 4.8.15 generic filters: designation = / regex; the display counts as one
-      if (op === '=') return { t: 'desigMatch', eq: String(value), label: `designation = "${value}"` };
-      if (op === 'regex') return { t: 'desigMatch', re: String(value), label: `designation regex /${value}/` };
-      throw this.notSupported(prop, op, value);
-    }
-    if (prop === 'concept' || prop === 'code' || (this.store.hierarchy && prop === this.store.hierarchy.code && op !== '=' && op !== 'in' && op !== 'exists')) {
-      return this.conceptFilter(op, value, prop);
-    }
-    // the property's catalog entry is its access path (store filterProp)
-    const p = this.store.filterProp(prop);
-    if (!p) {
+    const hits = this.store.filterRows(prop, op);
+    const nu = () => notUnderstood(this.grammar.filterName ? this.grammar.filterName(this, prop) : prop, op, value);
+    if (!hits.length) {
       const n = this.term.layers ? this.term.layers.filterNode(this, prop, op, value) : null;
       if (n) return n;
-      throw this.notSupported(prop, op, value);
+      // (a grammar may name the filter otherwise in the message: SNOMED CT reports code as concept)
+      throw nu();
     }
-    return this.propertyFilter(p, op, value);
+    if (hits.length === 1) return this.rowFilter(hits[0].row, hits[0].capture, prop, op, value);
+    // rows told apart by value_prefix (RxNorm CUI: and AUI:): each value is read by the row whose
+    // prefix it has; `in` is the union over the values, `not-in` its complement
+    const listOp = op === 'in' || op === 'not-in';
+    const vals = listOp ? splitList(value) : value == null || String(value) === '' ? [] : [String(value)];
+    if (!vals.length) throw nu();
+    const groups = new Map();
+    for (const v of vals) {
+      const h = hits.find((x) => v.startsWith(x.row.prefix));
+      if (!h) throw nu();
+      if (!groups.has(h)) groups.set(h, []);
+      groups.get(h).push(v);
+    }
+    if (!listOp) return this.rowFilter(hits.find((h) => groups.has(h)).row, null, prop, op, vals[0]);
+    const items = [...groups].map(([h, vs]) => this.rowFilter(h.row, h.capture, prop, 'in', vs.join(',')));
+    const node = items.length === 1 ? items[0] : { t: 'or', items };
+    return op === 'not-in' ? { t: 'minus', a: { t: 'all' }, b: node } : node;
   }
 
-  /** display = / in / regex (the concept's display; FHIR's "display" filter property) */
-  displayFilter(op, value) {
+  /** the selection of one filter row (README.md "What a row reads") */
+  rowFilter(row, capture, prop, op, value) {
+    const S = this.store;
+    const nu = () => notUnderstood(this.grammar.filterName ? this.grammar.filterName(this, prop) : prop, op, value);
+    // the values (README.md "filter": values)
+    let vals;
+    if (op === 'in' || op === 'not-in') {
+      vals = splitList(value);
+      if (!vals.length) throw nu();
+    } else {
+      if (value == null || String(value) === '') throw nu();
+      vals = [String(value)];
+    }
+    if (op === 'exists' && vals[0] !== 'true' && vals[0] !== 'false') throw nu();
+    if (Array.isArray(row.allowed) && !vals.every((v) => row.allowed.includes(v))) throw nu();
+    if (row.allowed === 'codes') {
+      const m = this.ids(vals);
+      if (!vals.every((v) => m.get(v.trim()) != null)) throw nu();
+    }
+    // (exists takes true or false: the prefix is for the values of the other operators)
+    if (row.prefix != null && op !== 'exists') {
+      if (!vals.every((v) => v.startsWith(row.prefix))) throw nu();
+      vals = vals.map((v) => v.substring(row.prefix.length));
+    }
+    // the grammar's checks of a value (README.md "grammar")
+    if (this.grammar.checkValues) this.grammar.checkValues(this, row, op, vals);
+    // the union over the row's reads, for one value; `in` the union over the values, `not-in` its complement
+    const one = (v) => {
+      // (not-in: the complement of the `in` selection, below)
+      const selOp = op === 'not-in' ? 'in' : op;
+      const items = row.reads.map((x) => this.readSelection(row, x === '{1}' ? capture : x, x === '{1}', selOp, v, prop));
+      return items.length === 1 ? items[0] : { t: 'or', items };
+    };
+    const listOp = op === 'in' || op === 'not-in';
+    let node;
+    if (listOp && !this._selectsLists(row)) {
+      const items = vals.map(one);
+      node = items.length === 1 ? items[0] : { t: 'or', items };
+    } else node = one(listOp ? vals.join(',') : vals[0]);
+    if (op === 'not-in') node = { t: 'minus', a: { t: 'all' }, b: node };
+    // where_literal: every named literal value also holds (exact)
+    if (row.where) {
+      const where = Object.entries(row.where).map(([k, v]) => ({ t: 'set', kind: KIND.prop, pid: S.catalog.get(k).id, value: v }));
+      node = { t: 'and', items: [node, ...where] };
+    }
+    // then_link P: the targets of P's links from what was read (an ordered list property: by
+    // list, in the order of the lists, each in its link.seq order)
+    if (row.then) {
+      const of = node;
+      // (README.md "What a row reads", then_link: a row that reads only `concept` (LOINC LIST = LL...)
+      // lists its selection in the order of any other selection, as cs-loinc.js (ORDER BY TargetKey:
+      // the stored rank); the other then_link rows (answers-for) in the order of the lists; an
+      // implicit value set's `enumerate` in the list's order: this.listOrder)
+      const listOrder = row.then.ordered && (this.listOrder || !(row.reads.length === 1 && row.reads[0] === 'concept'));
+      node = { t: 'propOf', pids: pidsOf(row.then), sources: of, ...(listOrder ? { order: 'lists', of } : {}) };
+    }
+    return node;
+  }
+
+  /** rows whose reads take the whole value list at once (concept in X,Y: one rule over the list) */
+  _selectsLists(row) {
+    return row.reads.length === 1 && row.reads[0] === 'concept';
+  }
+
+  /**
+   * What one element of a row's reads selects for a value (an array for `in` / `not-in` on a
+   * concept row): README.md "What a row reads"
+   * @param {boolean} captured the element is `{1}`: x is the captured text, a property code
+   */
+  readSelection(row, x, captured, op, v, prop) {
+    const S = this.store;
+    const nu = () => notUnderstood(prop, op, Array.isArray(v) ? v.join(',') : v);
+    if (captured) {
+      const d = x != null ? S.catalog.get(x) : null;
+      if (!d || !['link', 'literal', 'both', 'union', 'identifier'].includes(d.shape) || d.internal) return { t: 'empty' };
+      return this.propertyRead(row, d, op, v, prop);
+    }
+    switch (x) {
+      case 'concept': return this.conceptFilter(op, v, prop);
+      case 'inactive':
+        if (op !== '=' || (v !== 'true' && v !== 'false')) throw nu();
+        return v === 'true' ? { t: 'inactive' } : { t: 'active' };
+      case 'display':
+        return this.displayFilter(op, v, prop);
+      case 'designations': {
+        if (op !== 'regex') throw nu();
+        // some active designation whose use has role fsn or synonym, in the request's text-search language
+        const lits = this.store.hasFts ? requiredLiterals(v) : [];
+        const lang = (this.term && this.term.lang) || 'en';
+        const uses = [...S.uses.values()].filter((u) => u.role === 'fsn' || u.role === 'synonym').map((u) => u.code);
+        return { t: 'desigRegex', re: String(v), lang, uses, ...(lits.length ? { lits } : {}), label: `display (${lang}) ~ /${v}/` };
+      }
+      case 'grammar': {
+        const n = this.grammar.filter ? this.grammar.filter(this, prop, op, v) : null;
+        if (!n) throw nu();
+        return n;
+      }
+      default: {
+        const d = S.catalog.get(x);
+        return this.propertyRead(row, d, op, v, prop);
+      }
+    }
+  }
+
+  /** a filter row's read of a catalog property (link, union, inverse, both, literal, identifier) */
+  propertyRead(row, d, op, v, prop) {
+    const S = this.store;
+    const nu = () => notUnderstood(prop, op, v);
+    if (d.kind === 'identifier') {
+      // = / in: the subjects of the identifiers with the value (of every member, for a union)
+      if (op === '=' || op === 'in') {
+        const vals = op === 'in' ? splitList(v) : [String(v)];
+        return { t: 'ids', ids: S.subjectsOfIdentifiers(d, vals), label: `${d.code} ${op} ${vals.join(',')}` };
+      }
+      if (op !== 'exists' || d.shape !== 'identifier') throw nu();
+      const has = { t: 'ids', ids: S.subjectsOfScheme(d), label: `${d.code} exists` };
+      return v === 'true' ? has : { t: 'minus', a: { t: 'all' }, b: has };
+    }
+    if (!['link', 'literal', 'both', 'union'].includes(d.shape)) throw nu();
+    // a closure source (LOINC ancestor): its pairs are the descendants sets
+    if (S.closure != null && d.id === S.closure && (op === '=' || op === 'in')) {
+      const id = this.id(v);
+      return id == null ? { t: 'empty' } : { t: 'set', kind: KIND.descendants, pid: 0, value: id };
+    }
+    return this.propertyFilter(d, op, v, row);
+  }
+
+  /** display = / in / regex (the concept's display) */
+  displayFilter(op, value, prop = 'display') {
     if (op === 'regex') {
       // literals every match contains: candidates from the trigram index before RE2 runs (evaluate.js)
       const lits = this.store.hasFts ? requiredLiterals(value) : [];
       return lits.length ? { t: 'text', field: 'display', re: value, lits } : { t: 'text', field: 'display', re: value };
     }
     if (op === '=' || op === 'in') {
-      const vals = op === '=' ? [String(value)] : splitList(value);
+      const vals = Array.isArray(value) ? value : [String(value)];
       const esc = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       return { t: 'text', field: 'display', re: '^(?:' + vals.map(esc).join('|') + ')$' };
     }
-    throw this.notSupported('display', op, value);
+    throw notUnderstood(prop, op, value);
   }
 
-  notSupported(prop, op, value) {
-    if (this.dialect.notSupported) return this.dialect.notSupported(prop, op, value);
-    return new FilterError(`The filter "${prop} ${op} ${value}" is not supported for ${this.store.system}`);
+  /**
+   * concept in X,Y,...: a concept that defines a record relation (catalog relations: a reference
+   * set) contributes its members, none when it has none; any other concept itself. A language
+   * relation's members are items (descriptions), which no concept set holds: refused as ECL ^ is
+   * (descriptionMembers), not answered as an empty set or as the concept itself
+   */
+  conceptIn(ids, op = 'in') {
+    const S = this.store;
+    const items = [];
+    const plain = [];
+    for (const id of ids) {
+      if (!(S.relations && S.relations.has(id))) plain.push(id);
+      else if (S.isLanguageRefset(id)) throw descriptionMembers(S.codesOf([id])[0], `concept ${op}`);
+      else items.push({ t: 'set', kind: KIND.refset, pid: 0, value: id });
+    }
+    if (plain.length) items.push({ t: 'ids', ids: plain });
+    return items.length === 1 ? items[0] : items.length ? { t: 'or', items } : { t: 'ids', ids: [] };
   }
 
   conceptFilter(op, value, prop = 'concept') {
@@ -207,17 +388,17 @@ class Compiler {
       const vals = splitList(value);
       const m = this.ids(vals);
       const unknown = vals.filter((v) => m.get(v) == null);
-      // SNOMED: a concept (or refset) the edition does not have is an error, as upstream reports it
-      if (unknown.length && this.dialect.strictIn && this.dialect.unknownConcept) this.dialect.unknownConcept(this, op, unknown[0]);
+      // a concept the file does not have: the grammar may make it an error (SNOMED CT)
+      if (unknown.length && this.grammar.unknownConcept) this.grammar.unknownConcept(this, op, unknown[0]);
       const ids = uniqSorted(vals.map((v) => m.get(v)).filter((x) => x != null));
-      const n = this.dialect.conceptIn ? this.dialect.conceptIn(this, ids) : { t: 'ids', ids };
+      const n = this.conceptIn(ids, op);
       return op === 'in' ? n : { t: 'minus', a: { t: 'all' }, b: n };
     }
     if (op === 'regex') return { t: 'text', field: 'code', re: value };
-    if (op === 'exists') throw this.notSupported(prop, op, value);
+    if (op === 'exists') throw notUnderstood(prop, op, value);
     const id = this.id(value);
     if (id == null) {
-      if (this.dialect.unknownConcept) return this.dialect.unknownConcept(this, op, value);
+      if (this.grammar.unknownConcept) return this.grammar.unknownConcept(this, op, value);
       return { t: 'empty', why: 'unknown code ' + value };
     }
     const desc = { t: 'set', kind: KIND.descendants, pid: 0, value: id };
@@ -226,10 +407,10 @@ class Compiler {
       case 'is-a': return { t: 'self', id, of: desc };
       case 'descendent-of': return desc;
       case 'is-not-a': return { t: 'minus', a: { t: 'all' }, b: { t: 'self', id, of: desc } };
-      case 'generalizes': return { t: 'anc', id, self: !this.dialect.generalizesExcludesSelf };
+      case 'generalizes': return { t: 'anc', id, self: !S.compat.generalizesLeavesOutFocus };
       case 'child-of': return S.hierarchy ? { t: 'set', kind: KIND.prop, pid: S.hierarchy.id, value: id } : { t: 'empty' };
       case 'descendent-leaf': return { t: 'and', items: [desc, { t: 'leaf' }] };
-      default: throw this.notSupported(prop, op, value);
+      default: throw notUnderstood(prop, op, value);
     }
   }
 
@@ -243,9 +424,11 @@ class Compiler {
    *   'both' (links and literals): a value that is a code is a node, otherwise a literal;
    *   literal: the prop sets of the stored values that match (labels, search prefixes).
    */
-  propertyFilter(p, op, value) {
-    if (p.reverses) return this.inverseFilter(p, op, value);
+  propertyFilter(p, op, value, row = null) {
+    if (p.reverses) return this.inverseFilter(p, op, value, row);
     const pids = pidsOf(p);
+    const asDisplay = !!(row && row.asDisplay);
+    const exact = !!(row && row.exactCase);
     switch (op) {
       case '=':
       case 'in':
@@ -253,32 +436,46 @@ class Compiler {
         const vals = op === '=' ? [String(value)] : splitList(value);
         let node;
         if (p.kind === 'concept') {
-          node = this.nodeSets(pids, uniqSorted(vals.flatMap((v) => this.valueIds(v))));
+          node = this.nodeSets(pids, uniqSorted(vals.flatMap((v) => this.valueIds(v, asDisplay))));
         } else if (p.shape === 'both') {
           node = this.bothValues(p, vals);
         } else if (op === '=' && ['integer', 'decimal', 'dateTime'].includes(p.type) && /^(eq|ne|gt|lt|ge|le|sa|eb|ap)./.test(String(value))) {
           // R5 CodeSystem 4.8.15.1: FHIR search prefixes on integer, decimal and dateTime properties
           node = litSets(p.id, this.store.propValues(p.id, this.stats).filter((r) => searchPrefixMatch(p.type, String(value), r.value)).map((r) => r.value));
         } else {
-          node = litSets(p.id, this.literalKeys(p, vals));
+          node = litSets(p.id, this.literalKeys(p, vals, exact, asDisplay));
+          // compatibility.missingValueFiltersAs: a concept with no row of the property has that value
+          const missing = this.store.compat.missingValueFiltersAs[p.code];
+          if (missing != null && vals.includes(missing)) {
+            node = { t: 'or', items: [{ t: 'minus', a: { t: 'all' }, b: { t: 'set', kind: KIND.hasProp, pid: p.id, value: 0 } }, node] };
+          }
         }
         return op === 'not-in' ? { t: 'minus', a: { t: 'all' }, b: node } : node;
       }
       case 'exists': {
         const v = String(value).toLowerCase();
-        if (v !== 'true' && v !== 'false') throw this.notSupported(p.code, op, value);
+        if (v !== 'true' && v !== 'false') throw notUnderstood(p.code, op, value);
         const items = pids.map((pid) => ({ t: 'set', kind: KIND.hasProp, pid, value: 0 }));
         const n = items.length === 1 ? items[0] : items.length ? { t: 'or', items } : { t: 'empty' };
         return v === 'false' ? { t: 'minus', a: { t: 'all' }, b: n } : n;
       }
       case 'regex':
         if (p.kind === 'concept') {
-          // regex over the target's code or display: match the target keys, then their sources
-          return { t: 'propIn', pids, values: { t: 'text', field: this.dialect.conceptRegexField || 'display', re: value } };
+          // regex over the target's display: match the target keys, then their sources
+          return { t: 'propIn', pids, values: { t: 'text', field: 'display', re: value } };
+        }
+        {
+          // the stored values; the labels instead where the property has value_label rows
+          const labels = this.store.valueLabels(p);
+          if (labels) {
+            const re = regexUtilities.compile('^(?:' + value + ')$');
+            const keys = Object.keys(labels).filter((k) => re.test(String(labels[k])));
+            return litSets(p.id, this.store.propValues(p.id, this.stats).map((r) => r.value).filter((x) => keys.includes(String(x))));
+          }
         }
         return { t: 'litMatch', pid: p.id, re: value };
       default:
-        throw this.notSupported(p.code, op, value);
+        throw notUnderstood(p.code, op, value);
     }
   }
 
@@ -316,7 +513,7 @@ class Compiler {
   }
 
   /** P' op X where P' reverses P: the targets of P from X's concepts (of a hierarchy: X's parents) */
-  inverseFilter(p, op, value) {
+  inverseFilter(p, op, value, row = null) {
     const rev = p.reverses;
     const hier = rev.filter((q) => q.isHierarchy);
     const other = rev.filter((q) => !q.isHierarchy).map((q) => q.id);
@@ -330,30 +527,38 @@ class Compiler {
       case 'in':
       case 'not-in': {
         const vals = op === '=' ? [String(value)] : splitList(value);
-        const node = of({ t: 'ids', ids: uniqSorted(vals.flatMap((v) => this.valueIds(v))) });
+        const node = of({ t: 'ids', ids: uniqSorted(vals.flatMap((v) => this.valueIds(v, !!(row && row.asDisplay)))) });
         return op === 'not-in' ? { t: 'minus', a: { t: 'all' }, b: node } : node;
       }
       case 'exists': {
         const v = String(value).toLowerCase();
-        if (v !== 'true' && v !== 'false') throw this.notSupported(p.code, op, value);
+        if (v !== 'true' && v !== 'false') throw notUnderstood(p.code, op, value);
         // the inverse row's has-property set (the reversed properties' targets), where the file has one
         const n = p.id != null ? { t: 'set', kind: KIND.hasProp, pid: p.id, value: 0 } : of({ t: 'all' });
         return v === 'false' ? { t: 'minus', a: { t: 'all' }, b: n } : n;
       }
       case 'regex': return of({ t: 'text', field: 'display', re: value });
-      default: throw this.notSupported(p.code, op, value);
+      default: throw notUnderstood(p.code, op, value);
     }
   }
 
-  /** map literal filter values onto stored keys (case-insensitive for strings) */
-  literalKeys(p, vals) {
+  /**
+   * literal filter values -> the stored keys they match: ignoring case (Unicode simple folding),
+   * or exactly (filter.value_case exact); with value_as_display, a value may be a value label
+   * (ignoring case)
+   */
+  literalKeys(p, vals, exact = false, asDisplay = false) {
     const keys = this.store.propValues(p.id, this.stats);
     const out = new Set();
-    const map = this.store.valueLabels(p);
-    for (let v of vals) {
-      if (map) for (const [k, d] of Object.entries(map)) if (String(d).toLowerCase() === v.toLowerCase()) v = k;
-      const lv = v.toLowerCase();
-      for (const r of keys) if (String(r.value).toLowerCase() === lv) out.add(r.value);
+    const labels = asDisplay ? this.store.valueLabels(p) : null;
+    const fold = (x) => String(x).toLowerCase();
+    for (const v of vals) {
+      const want = [v];
+      if (labels) for (const [k, d] of Object.entries(labels)) if (fold(d) === fold(v)) want.push(k);
+      for (const r of keys) {
+        const sv = String(r.value);
+        if (want.some((w) => (exact ? sv === w : fold(sv) === fold(w)))) out.add(r.value);
+      }
     }
     return [...out];
   }
@@ -373,9 +578,9 @@ class Compiler {
     try {
       return this.eclNode(ast);
     } catch (e) {
-      // a feature the engine does not evaluate: the dialect may hand the expression on (SNOMED CT:
+      // a feature the engine does not evaluate: the grammar may hand the expression on (SNOMED CT:
       // main's ECL over this file); otherwise the error stands
-      if (e.unsupported && this.dialect.eclFallback) return this.dialect.eclFallback(this, text, e);
+      if (e.unsupported && this.grammar.eclFallback) return this.grammar.eclFallback(this, text, e);
       throw e;
     }
   }
@@ -439,10 +644,8 @@ class Compiler {
       }
       if (f.refSet.type === 'ConceptReference') {
         const rid = this.eclConcept(f.refSet.conceptId);
-        if (!this.store.getSet(KIND.refset, 0, rid, this.stats).size && this.store.isLanguageRefset(rid)) {
-          // a language reference set: its members are descriptions (as main reports it)
-          throw new FilterError(`The members of reference set ${f.refSet.conceptId} are descriptions, not concepts, so ^ cannot be evaluated for it`);
-        }
+        // a language reference set: its members are descriptions (as main reports it)
+        if (this.store.isLanguageRefset(rid)) throw descriptionMembers(f.refSet.conceptId, '^');
         base = { t: 'set', kind: KIND.refset, pid: 0, value: rid };
       } else if (f.refSet.type === 'Wildcard') {
         throw new Unsupported('ecl-feature', '^ *');
@@ -506,8 +709,8 @@ class Compiler {
     const not = (n) => (neg ? { t: 'minus', a: { t: 'all' }, b: n } : n);
     if (field === 'active') return (f.value === true) !== neg ? { t: 'active' } : { t: 'inactive' };
     // a concept filter field is the catalog row of that name (moduleId, definitionStatusId,
-    // effectiveTime: filterable, not refinable)
-    const row = [...S.props.values()].find((d) => d.code.toLowerCase() === field && d.filterable && !d.refinable);
+    // effectiveTime: not refinable)
+    const row = [...S.props.values()].find((d) => d.code.toLowerCase() === field && !d.refinable);
     if (field === 'moduleid' || field === 'definitionstatusid') {
       if (!row) return { t: 'empty' };
       return not({ t: 'propIn', pids: [row.id], values: this.eclNode(f.value) });
@@ -864,4 +1067,4 @@ function collectIds(n, out) {
   }
 }
 
-module.exports = { Compiler, FilterError, Unsupported, splitList, uniqSorted, litSets, pidsOf };
+module.exports = { Compiler, FilterError, Unsupported, notUnderstood, splitList, uniqSorted, litSets, pidsOf };

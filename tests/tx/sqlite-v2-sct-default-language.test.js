@@ -169,17 +169,17 @@ describe('SNOMED CT default language', () => {
     const saved = store._textLangs;
     try {
       store._textLangs = new Set(['en', 'no']);
-      expect(p._sctFilterLanguage(['nb'])).toBe('no');
-      expect(p._sctFilterLanguage(['nn-NO'])).toBe('no');
+      expect(p._fileSearchLanguage(['nb'])).toBe('no');
+      expect(p._fileSearchLanguage(['nn-NO'])).toBe('no');
       store._textLangs = new Set(['en', 'nb']);
-      expect(p._sctFilterLanguage(['no'])).toBe('nb');
-      expect(p._sctFilterLanguage(['de', 'nb'])).toBe('nb');
+      expect(p._fileSearchLanguage(['no'])).toBe('nb');
+      expect(p._fileSearchLanguage(['de', 'nb'])).toBe('nb');
       // none named: the default (nl), if the edition has it, else its language with the lowest byte
-      expect(p._sctFilterLanguage([])).toBe('en');
+      expect(p._fileSearchLanguage([])).toBe('en');
       store._textLangs = new Set(['nb', 'fr']);
-      expect(p._sctFilterLanguage([])).toBe('fr');
+      expect(p._fileSearchLanguage([])).toBe('fr');
       store._textLangs = new Set(['nl', 'en']);
-      expect(p._sctFilterLanguage([])).toBe('nl');
+      expect(p._fileSearchLanguage([])).toBe('nl');
     } finally {
       store._textLangs = saved;
     }

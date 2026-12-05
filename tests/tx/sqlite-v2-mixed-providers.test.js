@@ -33,6 +33,9 @@ const VALIDATE = '/tx/r5/ValueSet/$validate-code';
 function buildV2(dest) {
   const b = new TerminologyBuilder(dest, { overwrite: true, importer: 'test' });
   b.codeSystem({ uri: V2, version: '1' });
+  // the hierarchy filter (a filter that is no row of the file is not understood); the display is
+  // listed first among the designations (the expansion's display is the preferred designation)
+  b.reading({ meta: { compatibility: { displayDesignation: 'once' } }, filters: [{ code: 'concept', operators: ['is-a', 'descendent-of', '='], reads: 'concept' }] });
   const isa = b.property({ code: 'parent', shape: 'link', subsumption: true });
   const c = {};
   for (const code of ['root', 'A', 'A1', 'A2', 'A3', 'B', 'B1']) {
@@ -49,6 +52,7 @@ const V2OPEN = 'http://example.org/fhir/CodeSystem/v2-open';
 function buildV2Open(dest) {
   const b = new TerminologyBuilder(dest, { overwrite: true, importer: 'test' });
   b.codeSystem({ uri: V2OPEN, version: '1', compositional: true });
+  b.reading({ filters: [{ code: 'concept', operators: ['is-a', 'descendent-of', '='], reads: 'concept' }] });
   const isa = b.property({ code: 'parent', shape: 'link', subsumption: true });
   const c = {};
   for (const code of ['X', 'X1', 'X2', 'X3']) c[code] = b.concept(code, { active: true, display: `display ${code}` });

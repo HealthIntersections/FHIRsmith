@@ -78,8 +78,10 @@ async function folderSize(dir) {
  * based on the stated FHIR version, and the other (optional) context information
  *
  */
-// the code system each sqlite-v2 source type's file must hold (loadSqliteV2)
+// the code system each sqlite-v2 source type's file must hold (loadSqliteV2); `sqlite-v2`: any,
+// the one the file names
 const SQLITE_V2_SYSTEMS = {
+  'sqlite-v2': null,
   'snomed-v2': 'http://snomed.info/sct',
   'loinc-v2': 'http://loinc.org',
   'rxnorm-v2': 'http://www.nlm.nih.gov/research/umls/rxnorm'
@@ -508,6 +510,7 @@ class Library {
         await this.loadIcd11(details, isDefault, mode);
         break;
 
+      case 'sqlite-v2':
       case 'snomed-v2':
       case 'loinc-v2':
       case 'rxnorm-v2':
@@ -1115,8 +1118,9 @@ class Library {
   }
 
   /**
-   * A SNOMED CT, LOINC or RxNorm file in the sqlite-v2 format (tx/sqlite-v2; source syntax
-   * `snomed-v2:<file>`, `loinc-v2:<file>`, `rxnorm-v2:<file>`, with `!` as for the other types).
+   * A file in the sqlite-v2 format (tx/sqlite-v2; source syntax `sqlite-v2:<file>` for a file of
+   * any code system, or `snomed-v2:<file>`, `loinc-v2:<file>`, `rxnorm-v2:<file>`, which also check
+   * the system the file holds; with `!` as for the other types).
    * Opt-in: the engine (and its roaring dependency) is required only when a library names such a
    * file. The file is opened read-only, so tx-workers in a cluster load the same line as the master.
    */
@@ -1128,7 +1132,7 @@ class Library {
     const { loadSqliteV2Factory } = require('./sqlite-v2');
     const factory = await loadSqliteV2Factory(this.i18n, fn);
     const expected = SQLITE_V2_SYSTEMS[type];
-    if (factory.system() !== expected) {
+    if (expected != null && factory.system() !== expected) {
       throw new Error(`${type}:${details}: the file holds ${factory.system()}, not ${expected}`);
     }
     this.registerProvider(fn, factory, isDefault);
