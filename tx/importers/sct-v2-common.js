@@ -40,7 +40,7 @@
 //                    then the file is vacuumed.
 
 const path = require('path');
-const Database = require('better-sqlite3');
+const Database = require('../../library/sql/better-sqlite3');
 const { TerminologyBuilder, vacuumFile, analyze } = require('./sqlite-v2/builder');
 
 const MODULE_DEPENDENCY = '900000000000534007';

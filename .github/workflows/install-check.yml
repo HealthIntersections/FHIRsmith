@@ -85,7 +85,10 @@ jobs:
           node -e '
             const { RoaringBitmap32 } = require("roaring-js");
             console.log("roaring-js", new RoaringBitmap32([1, 2, 3]).size);
-            console.log("better-sqlite3", require("better-sqlite3")(":memory:").prepare("select sqlite_version() v").get().v);
+            const SyncDB = require("./library/sql/better-sqlite3");
+            const sdb = new SyncDB(":memory:");
+            console.log("node:sqlite sync", sdb.prepare("select sqlite_version() v").get().v);
+            sdb.close();
             require("bcrypt").hashSync("x", 4);
             new (require("sqlite3").Database)(":memory:").get("select sqlite_version() v", (error, row) => {
               if (error) throw error;

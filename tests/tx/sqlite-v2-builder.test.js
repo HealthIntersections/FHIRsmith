@@ -8,7 +8,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const Database = require('better-sqlite3');
+const Database = require('../../library/sql/better-sqlite3');
 const { RoaringBitmap32 } = require('roaring-js');
 const { TerminologyBuilder, FORMAT } = require('../../tx/importers/sqlite-v2/builder');
 const { buildIndexes } = require('../../tx/importers/sqlite-v2/indexes');

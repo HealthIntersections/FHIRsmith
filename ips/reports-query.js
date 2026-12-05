@@ -108,7 +108,7 @@ if (require.main === module && process.argv[2] === '--reports-query' && process.
     let reply;
     let db = null;
     try {
-      const Database = require('better-sqlite3');
+      const Database = require('../library/sql/better-sqlite3');
       db = new Database(dbPath, { readonly: true, fileMustExist: true });
       reply = { ok: true, result: runRequest(db, request) };
     } catch (e) {

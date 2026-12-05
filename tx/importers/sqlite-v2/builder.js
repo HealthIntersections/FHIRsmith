@@ -22,7 +22,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const Database = require('better-sqlite3');
+const Database = require('../../../library/sql/better-sqlite3');
 const { numberConcepts } = require('../sqlite-v2/numbering');
 const { buildIndexes } = require('./indexes');
 

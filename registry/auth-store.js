@@ -6,7 +6,7 @@
 // The users and tokens tables are from before users and tokens were the server's
 // (library/security/auth): no longer used, and kept so a database from before still opens.
 
-const Database = require('better-sqlite3');
+const Database = require('../library/sql/better-sqlite3');
 
 class AuthStore {
   /**

@@ -9,7 +9,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const Database = require('better-sqlite3');
+const Database = require('../../library/sql/better-sqlite3');
 const { ICD11ServicesFactory } = require('../../tx/cs/cs-icd11');
 const { SCHEMA } = require('../../tx/importers/import-icd11');
 const { buildTextIndex } = require('../../tx/importers/icd11-text-index');

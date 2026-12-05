@@ -558,7 +558,7 @@ describe('run length', () => {
     const fs = require('fs');
     const os = require('os');
     const path = require('path');
-    const Database = require('better-sqlite3');
+    const Database = require('../../library/sql/better-sqlite3');
     const { TestReportStore } = require('../../testing/store');
     const file = path.join(os.tmpdir(), `testing-migrate-${process.pid}.db`);
     fs.rmSync(file, { force: true });

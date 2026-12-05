@@ -6,7 +6,7 @@
 //   node tx/importers/sqlite-v2/verify-indexes.js <copy.db>
 
 const crypto = require('crypto');
-const Database = require('better-sqlite3');
+const Database = require('../../../library/sql/better-sqlite3');
 const { buildIndexes, dropIndexes } = require('./indexes');
 
 function digests(db) {

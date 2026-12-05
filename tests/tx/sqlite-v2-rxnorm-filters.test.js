@@ -210,7 +210,7 @@ describe('sqlite-v2 RxNorm filters, as main', () => {
   });
 
   test('the default file holds no atom-level rows; the REL and RELA names of every source are catalog rows', () => {
-    const Database = require('better-sqlite3');
+    const Database = require('../../library/sql/better-sqlite3');
     const db = new Database(path.join(dir, 'rx.db'), { readonly: true });
     try {
       expect(db.prepare("SELECT count(*) FROM property WHERE code LIKE 'AUI:%'").pluck().get()).toBe(0);

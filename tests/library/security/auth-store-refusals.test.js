@@ -5,7 +5,7 @@
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
-const Database = require('better-sqlite3');
+const Database = require('../../../library/sql/better-sqlite3');
 const { AuthStore } = require('../../../library/security/auth/store');
 
 test('the table of requests told to log in is dropped', () => {

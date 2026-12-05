@@ -632,7 +632,7 @@ describe('ClosureStore', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'closure-'));
     const db = path.join(dir, 'old.db');
     try {
-      const Database = require('better-sqlite3');
+      const Database = require('../../library/sql/better-sqlite3');
       const old = new Database(db);
       old.exec(`
         CREATE TABLE closure_table (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, version INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, last_used TEXT NOT NULL);

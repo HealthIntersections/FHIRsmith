@@ -11,7 +11,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const Database = require('better-sqlite3');
+const Database = require('../../library/sql/better-sqlite3');
 const { importLoincV2 } = require('../../tx/importers/import-loinc-v2.module');
 const { importLoincV2FromClassic } = require('../../tx/importers/import-loinc-v2-classic.module');
 const { LoincDataMigrator } = require('../../tx/importers/import-loinc.module');
