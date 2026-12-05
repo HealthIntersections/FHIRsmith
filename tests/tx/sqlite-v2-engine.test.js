@@ -374,12 +374,19 @@ describe('sqlite-v2 SNOMED concept in / code in', () => {
     b.reading({ meta: { grammar: 'snomed' }, filters: [{ code: 'concept', operators: ops, reads: 'concept' }, { code: 'code', operators: ops, reads: 'concept' }] });
     const isa = b.property({ code: '116680003', shape: 'link', subsumption: true });
     const c = {};
-    for (const code of ['138875005', '1001001', '1002001', '1003001', '1004001', '9001001']) c[code] = b.concept(code, { active: true, display: 'c ' + code });
-    for (const k of ['1001001', '1002001', '1003001', '1004001', '9001001']) b.link(c[k], isa, c['138875005']);
+    for (const code of ['138875005', '1001001', '1002001', '1003001', '1004001', '9001001', '9002001', '9003001', '900000000000548007']) c[code] = b.concept(code, { active: true, display: 'c ' + code });
+    for (const k of ['1001001', '1002001', '1003001', '1004001', '9001001', '9002001', '9003001', '900000000000548007']) b.link(c[k], isa, c['138875005']);
     // a simple reference set: a record relation with no columns, defined by its concept
     const refset = b.property({ code: '9001001', shape: 'record', concept: c['9001001'], fields: [] });
     b.record(refset, c['1001001']);
     b.record(refset, c['1002001']);
+    // a reference set with no active members
+    const empty = b.property({ code: '9002001', shape: 'record', concept: c['9002001'], fields: [] });
+    b.record(empty, c['1003001'], { active: false });
+    // a language reference set: its members are descriptions (items)
+    const lang = b.property({ code: '9003001', shape: 'record', role: 'language', concept: c['9003001'], fields: [{ name: 'acceptabilityId', type: 'c', target: true }] });
+    b.record(lang, b.item(c['1004001'], { language: 'nl', text: 'term 1004001' }), { target: c['900000000000548007'] });
+    b.setMeta('displayContexts', { relations: [], preferred: '900000000000548007' });
     b.finish();
     sct = openStore(path.join(dir, 'sct.db'));
   });
@@ -396,6 +403,15 @@ describe('sqlite-v2 SNOMED concept in / code in', () => {
       expect(() => expand(sct, [sinc([f(prop, 'not-in', '1003001')])])).toThrow('not understood or supported');
     }
     expect(() => expand(sct, [sinc([f('code', 'in', '1003001,41000147108')])])).toThrow('The SNOMED CT Concept 41000147108 is not known');
+  });
+
+  test('a refset with no active members is none; a language refset (description members) is refused, as ECL ^ is', () => {
+    expect(expand(sct, [sinc([f('concept', 'in', '9002001')])]).codes).toEqual([]);
+    expect(expand(sct, [sinc([f('concept', 'in', '9002001,1004001')])]).codes).toEqual(['1004001']);
+    const refused = 'The members of reference set 9003001 are descriptions, not concepts, so concept in cannot be evaluated for it';
+    expect(() => expand(sct, [sinc([f('concept', 'in', '9003001')])])).toThrow(refused);
+    expect(() => expand(sct, [sinc([f('concept', 'in', '1001001,9003001')])])).toThrow(refused);
+    expect(() => new Compiler({ store: sct, grammar: {} }).ecl('^ 9003001')).toThrow('The members of reference set 9003001 are descriptions, not concepts, so ^ cannot be evaluated for it');
   });
 });
 

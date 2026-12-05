@@ -223,7 +223,7 @@ minus the `in` selection; every selection is cut to the listed concepts, see "Co
 | a literal property | concepts whose value is x (by `value_case`; labels with `value_as_display`; FHIR search prefixes `ge5` on integer, decimal, dateTime) | with / without a value | the stored values, or their labels where the property has `value_label` rows | |
 | a `both` property | a code of the file: as a link; else as a literal | | | |
 | an identifier property | | with / without an identifier of the scheme | | |
-| `concept` | the concept x (`in`: a concept that defines a record relation contributes its members) | | the code | `is-a`, `descendent-of`, `is-not-a`, `descendent-leaf`, `child-of`, `generalizes` by the hierarchy |
+| `concept` | the concept x (`in`: a concept that defines a record relation contributes its members, none when it has no active ones; one whose relation has role `language`, whose members are items, is refused, 400 `invalid`, as ECL `^` is for it) | | the code | `is-a`, `descendent-of`, `is-not-a`, `descendent-leaf`, `child-of`, `generalizes` by the hierarchy |
 | `inactive` | `true`: inactive concepts; `false`: active ones | | | |
 | `display` | `concept.display` is x | | `concept.display` | |
 | `designations` | | | an active designation whose use has role `fsn` or `synonym`, in the text-search language | |
@@ -801,7 +801,7 @@ rows are on the test edition (31000003106, 20250909).
 | request | main | sqlite-v2 |
 |---|---|---|
 | SNOMED CT `$expand`, `concept is-not-a 22298006` (a concept not in the edition) | 500, `exception`: "The SNOMED CT Concept 22298006 is not known" | 400, `invalid`, the same text |
-| SNOMED CT `$expand`, `concept in 1000601000003105` (a reference set whose members are descriptions) | six codes that are not concept ids (327640, 327680, ...), each marked inactive | one code: 1000601000003105 itself. ECL `^ 1000601000003105` is refused by both with the same 400 |
+| SNOMED CT `$expand`, `concept in 1000601000003105` (a reference set whose members are descriptions) | six codes that are not concept ids (327640, 327680, ...), each marked inactive | 400, `invalid`: "The members of reference set 1000601000003105 are descriptions, not concepts, so concept in cannot be evaluated for it", the refusal of ECL `^ 1000601000003105`, which both give (400, `UNSUPPORTED_ECL`) |
 | SNOMED CT `$expand` of the whole system with `filter=0` and `count=0` | total 20,184 | total 2,227 |
 | SNOMED CT `$expand`, `concept in 1000901000003102,1000891000003103` | the first set's members, then the second's: 262797004, 262798009, 16763008, 262796008 | by concept id: 16763008, 262796008, 262797004, 262798009 |
 | SNOMED CT `$expand`, `expressions = true` (or `= false`) as the only filter | no codes, total 0 | every concept, total 2,286 |

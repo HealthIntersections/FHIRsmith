@@ -33,6 +33,14 @@ class FilterError extends Error {
   }
 }
 
+/**
+ * A reference set whose members are descriptions (a language relation) where concepts are wanted:
+ * `^ R` (main's text, cs-snomed.js) and `concept in R`. invalid: the request is wrong (400)
+ */
+function descriptionMembers(code, what) {
+  return new FilterError(`The members of reference set ${code} are descriptions, not concepts, so ${what} cannot be evaluated for it`, { invalid: true });
+}
+
 function splitList(v) {
   return String(v).split(',').map((s) => s.trim()).filter(Boolean);
 }
@@ -334,18 +342,19 @@ class Compiler {
   }
 
   /**
-   * concept in X,Y,...: a concept that defines a record relation with members (catalog relations: a
-   * reference set) contributes its members, any other concept itself
+   * concept in X,Y,...: a concept that defines a record relation (catalog relations: a reference
+   * set) contributes its members, none when it has none; any other concept itself. A language
+   * relation's members are items (descriptions), which no concept set holds: refused as ECL ^ is
+   * (descriptionMembers), not answered as an empty set or as the concept itself
    */
-  conceptIn(ids) {
+  conceptIn(ids, op = 'in') {
     const S = this.store;
-    const rel = ids.filter((id) => S.relations && S.relations.has(id));
-    const sets = rel.length ? S.loadSets(KIND.refset, 0, rel, this.stats) : new Map();
     const items = [];
     const plain = [];
     for (const id of ids) {
-      if (sets.get(id) && sets.get(id).size) items.push({ t: 'set', kind: KIND.refset, pid: 0, value: id });
-      else plain.push(id);
+      if (!(S.relations && S.relations.has(id))) plain.push(id);
+      else if (S.isLanguageRefset(id)) throw descriptionMembers(S.codesOf([id])[0], `concept ${op}`);
+      else items.push({ t: 'set', kind: KIND.refset, pid: 0, value: id });
     }
     if (plain.length) items.push({ t: 'ids', ids: plain });
     return items.length === 1 ? items[0] : items.length ? { t: 'or', items } : { t: 'ids', ids: [] };
@@ -360,7 +369,7 @@ class Compiler {
       // a concept the file does not have: the grammar may make it an error (SNOMED CT)
       if (unknown.length && this.grammar.unknownConcept) this.grammar.unknownConcept(this, op, unknown[0]);
       const ids = uniqSorted(vals.map((v) => m.get(v)).filter((x) => x != null));
-      const n = this.conceptIn(ids);
+      const n = this.conceptIn(ids, op);
       return op === 'in' ? n : { t: 'minus', a: { t: 'all' }, b: n };
     }
     if (op === 'regex') return { t: 'text', field: 'code', re: value };
@@ -613,10 +622,8 @@ class Compiler {
       }
       if (f.refSet.type === 'ConceptReference') {
         const rid = this.eclConcept(f.refSet.conceptId);
-        if (!this.store.getSet(KIND.refset, 0, rid, this.stats).size && this.store.isLanguageRefset(rid)) {
-          // a language reference set: its members are descriptions (as main reports it)
-          throw new FilterError(`The members of reference set ${f.refSet.conceptId} are descriptions, not concepts, so ^ cannot be evaluated for it`);
-        }
+        // a language reference set: its members are descriptions (as main reports it)
+        if (this.store.isLanguageRefset(rid)) throw descriptionMembers(f.refSet.conceptId, '^');
         base = { t: 'set', kind: KIND.refset, pid: 0, value: rid };
       } else if (f.refSet.type === 'Wildcard') {
         throw new Unsupported('ecl-feature', '^ *');

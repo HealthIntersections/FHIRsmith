@@ -1464,6 +1464,8 @@ class SqliteV2Provider extends BaseCSServices {
       return new Issue('error', 'not-supported', null, 'FILTER_NOT_UNDERSTOOD',
         this.opContext.i18n.translate('FILTER_NOT_UNDERSTOOD', this.opContext.langs, e.notUnderstood), 'vs-invalid', 422);
     }
+    // a filter that cannot be evaluated for its value (a reference set of descriptions in concept in): a 400
+    if (e.invalid) return new Issue('error', 'invalid', null, null, e.message, 'vs-invalid').handleAsOO(400);
     return e;
   }
 
