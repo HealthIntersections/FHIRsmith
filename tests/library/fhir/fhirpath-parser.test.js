@@ -8,7 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { parse, FHIRPathParseError } = require('../../../library/fhir/fhirpath/parser');
+const { parse, FHIRPathParseError, MAX_PARSE_DEPTH, MAX_OPERATOR_CHAIN } = require('../../../library/fhir/fhirpath/parser');
 const { Kind, Function, Operation, ExpressionNode } = require('../../../library/fhir/fhirpath/expression-node');
 const { testCaseFile } = require('../../helpers/fhir-test-cases');
 
@@ -245,6 +245,47 @@ describe('errors', () => {
 
   test('instance selectors are not supported', () => {
     expect(() => parse('Quantity { value: 1 }')).toThrow('Instance selectors are not supported');
+  });
+});
+
+describe('size limits (a parse error, not a RangeError)', () => {
+  const thrown = (text) => {
+    try {
+      parse(text);
+    } catch (e) {
+      return e;
+    }
+    return null;
+  };
+
+  test('nesting: up to the limit, and past it', () => {
+    expect(thrown('('.repeat(MAX_PARSE_DEPTH) + '1' + ')'.repeat(MAX_PARSE_DEPTH))).toBeNull();
+    for (const n of [MAX_PARSE_DEPTH + 1, 10000]) {
+      const e = thrown('('.repeat(n) + '1' + ')'.repeat(n));
+      expect(e).toBeInstanceOf(FHIRPathParseError);
+      expect(e.message).toMatch(/nests more than/);
+    }
+    expect(thrown('iif('.repeat(10000) + 'true' + ', 1, 2)'.repeat(10000))).toBeInstanceOf(FHIRPathParseError);
+  });
+
+  test('operators in a row: up to the limit, and past it', () => {
+    const plus = (n) => Array(n + 1).fill('1').join(' + ');
+    expect(thrown(plus(MAX_OPERATOR_CHAIN))).toBeNull();
+    expect(thrown('true' + '.not()'.repeat(MAX_OPERATOR_CHAIN))).toBeNull();
+    for (const text of [plus(MAX_OPERATOR_CHAIN + 1), plus(20000), 'true' + '.not()'.repeat(10000)]) {
+      const e = thrown(text);
+      expect(e).toBeInstanceOf(FHIRPathParseError);
+      expect(e.message).toMatch(/too many operators in a row/);
+    }
+  });
+
+  test('brackets and operators in strings and comments do not count', () => {
+    expect(thrown('\'' + '('.repeat(500) + '+'.repeat(2000) + '\'.length() /* ' + '('.repeat(500) + ' */')).toBeNull();
+  });
+
+  test('a new parameter starts a new chain', () => {
+    const plus = (n) => Array(n + 1).fill('1').join(' + ');
+    expect(thrown(`iif(true, ${plus(MAX_OPERATOR_CHAIN)}, ${plus(MAX_OPERATOR_CHAIN)})`)).toBeNull();
   });
 });
 

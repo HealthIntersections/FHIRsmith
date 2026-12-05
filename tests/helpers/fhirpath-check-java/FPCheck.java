@@ -48,6 +48,9 @@ public class FPCheck {
     NodeList groups = dom.getDocumentElement().getElementsByTagName("group");
     for (int gi = 0; gi < groups.getLength(); gi++) {
       Element g = (Element) groups.item(gi);
+      if (g.getParentNode() != dom.getDocumentElement()) {
+        continue; // only the suite's own groups: not the hacker group (inside <hacker>), which isn't run here
+      }
       int ndx = 0;
       for (Node n = g.getFirstChild(); n != null; n = n.getNextSibling()) {
         if (!(n instanceof Element)) continue;

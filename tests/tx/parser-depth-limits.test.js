@@ -34,12 +34,14 @@ function thrown(fn) {
 }
 
 describe('VCL parser limits', () => {
+  // most of these have codes or filters with no system of their own: they're parsed with a default one
+  const parse = (vcl) => parseVCL(vcl, null, 'http://example.org/fhir/CodeSystem/vcl');
   const nested = (n) => '(http://x)' + '('.repeat(n) + 'a' + ')'.repeat(n);
 
   test('an unterminated filter list is a parse error, promptly', () => {
     for (const vcl of ['(http://x){a', '(http://x){', '(http://x){a{b}', '(http://x)x.{a=b']) {
       const start = Date.now();
-      const e = thrown(() => parseVCL(vcl));
+      const e = thrown(() => parse(vcl));
       expect(e).toBeInstanceOf(VCLParseException);
       expect(Date.now() - start).toBeLessThan(500);
       expect(validateVCLExpression(vcl)).toBe(false);
@@ -47,33 +49,33 @@ describe('VCL parser limits', () => {
   });
 
   test('a terminated filter list still parses', () => {
-    expect(() => parseVCL('(http://x){concept<<a}.b')).not.toThrow();
-    expect(() => parseVCL('(http://x){a,c}.b')).not.toThrow();
+    expect(() => parse('(http://x){concept<<a}.b')).not.toThrow();
+    expect(() => parse('(http://x){a,c}.b')).not.toThrow();
     // ({a} is neither: a list of codes has at least two, and a is not a filter)
-    expect(() => parseVCL('(http://x){a}.b')).toThrow(VCLParseException);
+    expect(() => parse('(http://x){a}.b')).toThrow(VCLParseException);
   });
 
   test('nesting up to the limit parses', () => {
-    expect(() => parseVCL(nested(MAX_VCL_DEPTH))).not.toThrow();
+    expect(() => parse(nested(MAX_VCL_DEPTH))).not.toThrow();
   });
 
   test('nesting past the limit is a parse error', () => {
-    const e = thrown(() => parseVCL(nested(MAX_VCL_DEPTH + 1)));
+    const e = thrown(() => parse(nested(MAX_VCL_DEPTH + 1)));
     expect(e).toBeInstanceOf(VCLParseException);
     expect(e.message).toMatch(/nests more than/);
   });
 
   test('hostile nesting is our error, not a RangeError', () => {
-    const e = thrown(() => parseVCL(nested(HOSTILE)));
+    const e = thrown(() => parse(nested(HOSTILE)));
     expect(e).toBeInstanceOf(VCLParseException);
     expect(e.message).toMatch(/nests more than/);
   });
 
   test('filter lists ({...}) nest too, and count towards the same limit', () => {
     const lists = (n) => 'p^' + '{q^'.repeat(n - 1) + '{x=y' + '}'.repeat(n);
-    expect(() => parseVCL(lists(MAX_VCL_DEPTH))).not.toThrow();
-    expect(thrown(() => parseVCL(lists(MAX_VCL_DEPTH + 1)))).toBeInstanceOf(VCLParseException);
-    expect(thrown(() => parseVCL(lists(HOSTILE)))).toBeInstanceOf(VCLParseException);
+    expect(() => parse(lists(MAX_VCL_DEPTH))).not.toThrow();
+    expect(thrown(() => parse(lists(MAX_VCL_DEPTH + 1)))).toBeInstanceOf(VCLParseException);
+    expect(thrown(() => parse(lists(HOSTILE)))).toBeInstanceOf(VCLParseException);
   });
 
   // each of these took quadratic time (or time in proportion to depth times size) at one point
@@ -83,15 +85,15 @@ describe('VCL parser limits', () => {
     const big = list(1000, i => 'p=c' + i, ';');
 
     test('a union of codes', () => {
-      expect(parseVCL(codes).compose.include[0].concept.length).toBe(100000);
+      expect(parse(codes).compose.include[0].concept.length).toBe(100000);
     });
 
     test('an intersection of two lists of codes', () => {
-      expect(parseVCL(`(${codes}),(${codes})`).compose.include[0].concept.length).toBe(100000);
+      expect(parse(`(${codes}),(${codes})`).compose.include[0].concept.length).toBe(100000);
     });
 
     test('a union of codes in many systems', () => {
-      expect(parseVCL(list(100000, i => `(http://s${i})c${i}`, ';')).compose.include.length).toBe(100000);
+      expect(parse(list(100000, i => `(http://s${i})c${i}`, ';')).compose.include.length).toBe(100000);
     });
 
     test('nested unions and intersections of filters', () => {
@@ -99,7 +101,7 @@ describe('VCL parser limits', () => {
       for (let i = 0; i < 49; i++) {
         s = `((${s}),q${i}=x);(${big})`;
       }
-      expect(parseVCL(s).compose.include.length).toBeGreaterThan(0);
+      expect(parse(s).compose.include.length).toBeGreaterThan(0);
     });
 
     test('nested intersections in different systems', () => {
@@ -107,7 +109,7 @@ describe('VCL parser limits', () => {
       for (let i = 0; i < 99; i++) {
         s = `(http://s${i})a${i},(${s}),(${big})`;
       }
-      expect(parseVCL(s).compose.include.length).toBeGreaterThan(0);
+      expect(parse(s).compose.include.length).toBeGreaterThan(0);
     });
   });
 });
