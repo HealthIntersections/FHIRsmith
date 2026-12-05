@@ -1954,11 +1954,15 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
   languages() { return this._langs; }
 
   /**
-   * The link a page gives a code: none here (a reader has no branch on a system's URI); the
-   * `snomed` grammar gives SNOMED CT's (snomed.js)
+   * The link a page gives a code (meta codeLink, README.md "Code links"): the template with the
+   * code, URI-encoded; none without one. The `snomed` grammar gives SNOMED CT's (snomed.js).
    */
   codeLink(context) {
-    return undefined;
+    const template = this.store.codeLink;
+    if (!template || !context || !context.code) {
+      return undefined;
+    }
+    return template.split('{code}').join(encodeURIComponent(context.code));
   }
 
   async build(opContext, supplements) {

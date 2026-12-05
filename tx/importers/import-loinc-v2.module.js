@@ -233,6 +233,8 @@ const LOINC_READING = {
     // text search reads the display (English) and every name but RELATEDNAMES2
     search: { names: { display: 'en', items: { designations: true, excludeUses: ['RELATEDNAMES2'] } } },
     version: { match: 'prefix' },
+    // a code's page (org.hl7.fhir.core LoincLinker): codes, parts, answers and groups
+    codeLink: 'https://loinc.org/{code}/',
     implicitValueSets: [
       // (the texts as cs-loinc.js gives them)
       { url: 'http://loinc.org/vs', include: {}, name: 'LOINC Value Set - all LOINC codes', description: 'All LOINC codes' },
@@ -660,4 +662,4 @@ class LoincV2Module extends BaseTerminologyModule {
 }
 
 module.exports = { LoincV2Module, importLoincV2, loincCatalog, loincCodeSystem, loincWalk, writeOrders, hierarchyCheck, files, status,
-  KIND, LOINC, ORDER_TYPE, ORDER_STAGE, ORDER, LITERALS, PART_LINK, loincCatalogId, loincItemRank };
+  KIND, LOINC, ORDER_TYPE, ORDER_STAGE, ORDER, LITERALS, PART_LINK, loincCatalogId, loincItemRank, LOINC_READING };

@@ -341,6 +341,7 @@ class Store {
     this.implicitValueSets = m.get('implicitValueSets');
     this.implicitMapsSpec = m.get('implicitMaps');
     this.grammar = m.get('grammar');
+    this.codeLink = m.get('codeLink');
     // (compatibility.expansionKeepsRepeatedDesignations: the server's expansion code lists every
     // designation a provider gives, repeats included, so a file that sets it is served as it says)
     // compatibility.lookupListsCopyright: the notice $lookup lists (code_system.resource.copyright)

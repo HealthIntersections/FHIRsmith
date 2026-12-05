@@ -182,6 +182,8 @@ const KEYS = Object.freeze({
   // an open name: a reader refuses a grammar it does not implement (index.js)
   grammar: json(isText, null),
   compatibility: json(isCompatibility, {}),
+  // the link a page gives a code: a URL with {code}, the code URI-encoded (README.md "Code links")
+  codeLink: json((v) => isString(v) && v.includes('{code}'), null),
   // facts about indexes
   'ix.ix_word.format': text((v) => v !== '', null),
   'ix.ix_word.stemmers': json((v) => isPlainObject(v) && Object.values(v).every((x) => isString(x) && x !== ''), null),

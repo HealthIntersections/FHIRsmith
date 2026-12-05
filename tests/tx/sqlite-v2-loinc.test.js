@@ -222,6 +222,7 @@ describe('LOINC v2 importer over the test fixture', () => {
     expect(JSON.parse(meta.order)).toEqual({ expansion: ['stored'], searchTies: ['display', 'stored'], links: ['stored', 'property-id', 'group', 'code'] });
     expect(JSON.parse(meta.search)).toEqual({ names: { display: 'en', items: { designations: true, excludeUses: ['RELATEDNAMES2'] } } });
     expect(JSON.parse(meta.compatibility).statusReadingsIgnored).toEqual([{ property: 'STATUS', values: { DEPRECATED: ['inactive'] } }]);
+    expect(JSON.parse(meta.codeLink)).toBe('https://loinc.org/{code}/');
     expect(Object.keys(meta).filter((k) => k.startsWith('behaviour.') || ['linkOrder', 'searchTieBreak', 'ix.ix_word.names'].includes(k))).toEqual([]);
     const col = (code) => db.prepare('SELECT shape, lookup, expansion, lookup_rank, internal, also_asked_as FROM property WHERE code = ?').get(code);
     expect(col('CLASS')).toMatchObject({ lookup: 'default', lookup_rank: 0 });
@@ -345,6 +346,13 @@ describe('LOINC v2 dialect against main\'s provider (same fixture)', () => {
       expect(calls).toEqual([['v2', 1], ['classic', 0]]);
       expect(codes(r.v2)).toEqual(codes(r.classic));
     } finally { sel.mockRestore(); }
+  });
+
+  test('a code\'s link: its page at loinc.org, as main\'s provider gives it', async () => {
+    const { V2Concept } = require('../../tx/sqlite-v2/provider');
+    for (const code of ['2345-7', 'LP14355-9', 'LA6576-8']) {
+      expect(v2.codeLink(new V2Concept(1, code))).toBe(classic.codeLink({ code }));
+    }
   });
 
   test('CodeSystem/x-loinc<version>: read and search give the same placeholder as main', async () => {

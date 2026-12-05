@@ -22,7 +22,7 @@ Each fact in a file belongs to one of four layers.
 | layer | what it is | where | who writes it | can a tool rebuild it |
 |---|---|---|---|---|
 | source material | what the release says, under the release's own names and values | `concept` (id, code), `item`, `link`, `literal`, `identifier`, `record`, `mapping`, `value_label`, `code_system`, `resource`, `node_extra` | importer | no |
-| the FHIR reading | how the source material maps to FHIR notions, one place per notion, the same shape for every terminology | `property` (reporting columns), `item_use`, `filter`, meta `conceptStatus`, `expansionLimits`, `order`, `search`, `version`, `implicitValueSets`, `implicitMaps`, `grammar`, `compatibility` | importer | no |
+| the FHIR reading | how the source material maps to FHIR notions, one place per notion, the same shape for every terminology | `property` (reporting columns), `item_use`, `filter`, meta `conceptStatus`, `expansionLimits`, `order`, `search`, `version`, `implicitValueSets`, `implicitMaps`, `grammar`, `compatibility`, `codeLink` | importer | no |
 | derived | computed from the two layers above | `concept.active` (when `conceptStatus` gives any value the meaning `inactive`), `concept.display`, `item.rank`, the concept numbering (active first), every `ix_*` table | importer and index builder | yes |
 | named procedures | what needs an algorithm, named in the file | `grammar` values, the text-match rules (`ix.ix_word.format`), stemmer names | reader code | n/a |
 
@@ -38,7 +38,7 @@ The FHIR reading maps these FHIR notions:
 | `CodeSystem.property` and how `$lookup` / expansions report it | `property` rows | source properties |
 | `designation.use`, which names are displays | `item_use` rows | the source's kinds of name |
 | `CodeSystem.filter` | `filter` rows | source properties, the hierarchy, the display |
-| version matching, answer order, text search, expansion limits, implicit value sets and maps | one meta key each | |
+| version matching, answer order, text search, expansion limits, implicit value sets and maps, code links | one meta key each | |
 | an upstream provider's answer where it differs from FHIR | meta `compatibility` | |
 
 RxNorm is served only this way. Its earlier provider (`tx/cs/cs-rxnorm.js`) and importer
@@ -276,6 +276,7 @@ Every value below is JSON. An absent key has the default.
 | `implicitMaps` | `{}` | Implicit maps |
 | `grammar` | absent: plain codes | Grammar |
 | `compatibility` | `{}` | Compatibility |
+| `codeLink` | absent: no link | Code links |
 
 Release facts and facts about indexes:
 
@@ -607,6 +608,15 @@ So `http://loinc.org/vs/LL6136-7` is the list's answers, enumerated in sequence;
   `equivalence` and R5 `relationship`. `$translate` of `307530000` with
   `http://snomed.info/sct?fhir_cm=900000000000526001` gives its REPLACED BY target.
 
+## Code links
+
+Meta `codeLink` is a JSON string, a URL with `{code}`: the link a rendered page (a value set's or
+code system's list of codes) gives a code, with `{code}` replaced by the code, URI-encoded
+(`encodeURIComponent`). Absent: codes have no link. LOINC writes `https://loinc.org/{code}/`
+(codes, parts, answers and groups, as org.hl7.fhir.core's LoincLinker), RxNorm
+`https://mor.nlm.nih.gov/RxNav/search?searchBy=RXCUI&searchTerm={code}`. A grammar may give its
+own links instead (`snomed`).
+
 ## Grammar
 
 A grammar name: the expression syntax of the codes, the filters whose `reads` is `grammar`, and the
@@ -615,7 +625,7 @@ does not implement. There is no fallback by system URI.
 
 | name | used by | defines | JS reader |
 |---|---|---|---|
-| `snomed` | SNOMED CT | expressions and ECL; filters `constraint =` (ECL), `expressions =`; a `concept` or attribute value that is not 6-18 digits is `Invalid concept ID` (422); an unknown concept on a `concept` row is `The SNOMED CT Concept {x} is not known`; the display ranking from `displayContexts`; the MRCM typing of concrete values; `?fhir_vs` | implemented (`snomed.js`) |
+| `snomed` | SNOMED CT | expressions and ECL; filters `constraint =` (ECL), `expressions =`; a `concept` or attribute value that is not 6-18 digits is `Invalid concept ID` (422); an unknown concept on a `concept` row is `The SNOMED CT Concept {x} is not known`; the display ranking from `displayContexts`; the MRCM typing of concrete values; `?fhir_vs`; code links (a concept to snomed.info, in its edition when snomed.info knows it, `tx/sct/editions.js` snomedCodeLink; an expression of more than one concept to the browser's home page) | implemented (`snomed.js`) |
 | `icd11` | ICD-11 MMS, ICF | postcoordinated expressions over the record relations `postcoordinationAxis` (fields `axis`, `axisCode`, `required`, `allowMultiple`, `valueSet`; `seq` the axis) and `postcoordinationRoot` (target the root of an axis's values, field `axisSeq`); an expression's display, `$lookup` (`stem`, `postcoordination`) and validation issues; a plain code's axes in `$lookup` with `post-coordination-metadata`; no filter selects an expression; the value set an axis row names in `valueSet` (a postcoordination scale: an include `concept is-a <root>` per root of the axis, upstream's names and texts); a located code an include of one filter does not select: `'<code>' is not in the value set`, the code in its `alias_parameter` form | implemented (`icd11.js`, with upstream's parser `tx/cs/icd11-expressions.js`) |
 | `cpt` | CPT | codes with modifiers (`<code>:<modifier>...`, valid by upstream's rules: `tx/cs/cs-cpt.js`, run over the parts' literals and items); `modified =` (`true`: no concept, an open selection; `false`: every concept); an expression is a member only of filters that are all `modified = true` | implemented (`cpt.js`) |
 
@@ -664,6 +674,7 @@ What each importer writes (the reader knows none of it):
 | `implicitValueSets` | `{"grammar": "fhir_vs"}` | `/vs`, `/vs/LP...`, `/vs/LL...`, with upstream's names and descriptions | none | none |
 | `implicitMaps` | the association relations the file has | the twelve map keys | none | none |
 | `grammar` | `snomed` | none | none | none |
+| `codeLink` | none (the grammar's) | `https://loinc.org/{code}/` | RxNav | none |
 | `compatibility` | generalizesLeavesOutFocus, wholeSystemIncludeActiveOnly, isAListsFocusFirst, lookupOmitsTextDefinitions, expansionDeclaresProperties false, expansionNeverNests | statusReadingsIgnored, displayDesignation always, lookupNameIsTitle, expansionDeclaresProperties false, expansionNeverNests, filterUnknownCodeMessage, missingValueFiltersAs | displayDesignation once, designationUse none, expansionDeclaresProperties false | displayDesignation once, wholeSystemIncludeEmpty, unknownCodeMessage |
 | `filter` rows | 13 (concept, code, inactive, display, moduleId `=` `of`, definitionStatusId, effectiveTime, constraint, expressions, attribute pattern `=` `of`, `mapped:` pattern, parent `of`, child `of`) | 61 | 61 (TTY, STY, SAB any case; relationships with `CUI:`; concept, code) | none |
 | `item_use` | synonym, fsn roles | display roles, `language_display_rank`, `RELATEDNAMES2` as property | the term types | none |

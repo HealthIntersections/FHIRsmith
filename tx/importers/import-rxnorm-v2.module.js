@@ -71,6 +71,8 @@ const RXNORM_READING = {
     order: { expansion: ['stored'], searchTies: ['code'], links: ['property', 'code'] },
     search: { names: { items: { designations: true, language: 'en' } }, candidates: { hasLiteral: { property: 'TTY', except: ['SY'] } } },
     version: { match: 'prefix', describe: 'release-date' },
+    // a concept's page (org.hl7.fhir.core DataRenderer.getLinkForCode): RxNav
+    codeLink: 'https://mor.nlm.nih.gov/RxNav/search?searchBy=RXCUI&searchTerm={code}',
     compatibility: { displayDesignation: 'once', designationUse: 'none', expansionDeclaresProperties: false },
   },
   rows: [
@@ -370,4 +372,4 @@ class RxNormV2Module extends BaseTerminologyModule {
   }
 }
 
-module.exports = { RxNormV2Module, importRxNormV2, rxnormCatalogId };
+module.exports = { RxNormV2Module, importRxNormV2, rxnormCatalogId, RXNORM_READING };

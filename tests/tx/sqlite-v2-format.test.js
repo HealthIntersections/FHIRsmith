@@ -158,6 +158,13 @@ describe('identification and the meta rule', () => {
     expect(() => openStore(withMeta(base, { version: 'prefix' }))).toThrow(/meta version = prefix is not JSON/);
     expect(() => openStore(withMeta(base, { languages: '"en"' }))).toThrow(/meta languages = "en" is not a value/);
     expect(() => openStore(withMeta(base, { 'ix.ix_order.walk.reached': '-1' }))).toThrow(/meta ix.ix_order.walk.reached = -1 is not a value/);
+    expect(() => openStore(withMeta(base, { codeLink: '"https://example.org/c/"' }))).toThrow(/meta codeLink = .* is not a value/);
+  });
+
+  test('codeLink: the link a page gives a code, the template with the code URI-encoded; none without it', async () => {
+    const link = async (file) => { const { f, p } = await provider(file); return f.codeLink((await p.locate('A')).context); };
+    expect(await link(base)).toBeUndefined();
+    expect(await link(withMeta(base, { codeLink: '"https://example.org/c/{code}?x={code}"' }))).toBe('https://example.org/c/A?x=A');
   });
 
   test('the members and keys of the final revision are known: expansionNeverNests, translationDisplayIsSourceDisplay, implicitMaps.forwardOnly', () => {
