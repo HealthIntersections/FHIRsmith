@@ -147,6 +147,24 @@ describe('stored expansions', () => {
     test('only part of an expansion: offset, or fewer codes than the total', async () => {
       refused(await expand(vs({ total: 10 })), 'VALUESET_STORED_EXPANSION_PARTIAL');
       refused(await expand(vs({ offset: 2 })), 'VALUESET_STORED_EXPANSION_PARTIAL');
+      refused(await expand(vs({ parameter: [{ name: 'offset', valueInteger: 2 }] })), 'VALUESET_STORED_EXPANSION_PARTIAL');
+    });
+
+    test('only part of an expansion: no total, and it filled the count it was made with', async () => {
+      const count = (c, extra = {}) => vs({ total: undefined, parameter: [{ name: 'count', valueInteger: c }], ...extra });
+      refused(await expand(count(4)), 'VALUESET_STORED_EXPANSION_PARTIAL');
+      expect((await expand(count(10))).status).toBe(200);
+      // a total says how many there are, whatever the count was
+      expect((await expand(count(4, { total: 4 }))).status).toBe(200);
+    });
+
+    test('only part of an expansion: an entry that only groups others is not a code', async () => {
+      const grouped = vs({ total: 5 });
+      grouped.expansion.contains = [{ display: 'All of them', abstract: true, contains: grouped.expansion.contains }];
+      refused(await expand(grouped), 'VALUESET_STORED_EXPANSION_PARTIAL');
+      const right = vs();
+      right.expansion.contains = [{ display: 'All of them', abstract: true, contains: right.expansion.contains }];
+      expect((await expand(right)).status).toBe(200);
     });
 
     test('made with a filter: only the same filter', async () => {
@@ -166,6 +184,25 @@ describe('stored expansions', () => {
       expect((await expand(vs(), [{ name: 'force-system-version', valueCanonical: CS + '|1.0.0' }])).status).toBe(200);
       refused(await expand(vs(), [{ name: 'force-system-version', valueCanonical: CS + '|2.0.0' }]), 'VALUESET_STORED_EXPANSION_VERSION');
       refused(await expand(vs(), [{ name: 'check-system-version', valueCanonical: CS + '|2.0.0' }]), 'VALUESET_STORED_EXPANSION_VERSION');
+    });
+
+    test('system-version is a default: not for a code system whose version the value set fixes', async () => {
+      const pinned = vs();
+      pinned.compose = { include: [{ system: CS, version: '1.0.0' }] };
+      expect((await expand(pinned, [{ name: 'system-version', valueCanonical: CS + '|2.0.0' }])).status).toBe(200);
+      refused(await expand(pinned, [{ name: 'force-system-version', valueCanonical: CS + '|2.0.0' }]), 'VALUESET_STORED_EXPANSION_VERSION');
+      const unpinned = vs();
+      unpinned.compose = { include: [{ system: CS }] };
+      refused(await expand(unpinned, [{ name: 'system-version', valueCanonical: CS + '|2.0.0' }]), 'VALUESET_STORED_EXPANSION_VERSION');
+    });
+
+    test('a SNOMED CT edition on its own matches any version of that edition', async () => {
+      const SCT = 'http://snomed.info/sct';
+      const AU = 'http://snomed.info/sct/32506021000036107';
+      const sct = vs({ parameter: [{ name: 'used-codesystem', valueUri: SCT + '|' + AU + '/version/20261130' }],
+        contains: [{ system: SCT, version: AU + '/version/20261130', code: '22298006', display: 'Myocardial infarction' }], total: 1 });
+      expect((await expand(sct, [{ name: 'system-version', valueCanonical: SCT + '|' + AU }])).status).toBe(200);
+      refused(await expand(sct, [{ name: 'system-version', valueCanonical: SCT + '|http://snomed.info/sct/900000000000207008' }]), 'VALUESET_STORED_EXPANSION_VERSION');
     });
 
     test('code system versions for a code system it has nothing from', async () => {

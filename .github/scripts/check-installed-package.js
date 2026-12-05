@@ -124,7 +124,7 @@ const pkgRequire = createRequire(manifestPath);
 const native = [
   ['roaring-js', (m) => new m.RoaringBitmap32([1, 2, 3]).size],
   ['./library/sql/better-sqlite3', (m) => { const d = new m(':memory:'); const v = d.prepare('select sqlite_version() v').get().v; d.close(); return v; }],
-  ['sqlite3', (m) => { new m.Database(':memory:').close(); return 'opened'; }],
+  ['./library/sql/node-sqlite', (m) => { const d = new m.SqliteDatabase(':memory:'); const v = d.get('select sqlite_version() v').v; d.close(); return v; }],
   ['bcrypt', (m) => (m.hashSync('x', 4) ? 'hashed' : '')]
 ];
 for (const [name, use] of native) {

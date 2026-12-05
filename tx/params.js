@@ -329,27 +329,27 @@ class TxParameters {
     switch (name) {
       // -- accumulating parameters: version rules --------------------------
       case 'system-version': {
-        this.seeVersionRule(getValuePrimitive(value), false, 'default');
+        this.seeVersionRule(getValuePrimitive(value), false, 'default', overwrite);
         break;
       }
       case 'check-system-version': {
-        this.seeVersionRule(getValuePrimitive(value), false, 'check');
+        this.seeVersionRule(getValuePrimitive(value), false, 'check', overwrite);
         break;
       }
       case 'force-system-version': {
-        this.seeVersionRule(getValuePrimitive(value), false, 'override');
+        this.seeVersionRule(getValuePrimitive(value), false, 'override', overwrite);
         break;
       }
       case 'default-valueset-version': {
-        this.seeVersionRule(getValuePrimitive(value), true, 'default');
+        this.seeVersionRule(getValuePrimitive(value), true, 'default', overwrite);
         break;
       }
       case 'force-valueset-version': {
-        this.seeVersionRule(getValuePrimitive(value), true, 'override');
+        this.seeVersionRule(getValuePrimitive(value), true, 'override', overwrite);
         break;
       }
       case 'check-valueset-version': {
-        this.seeVersionRule(getValuePrimitive(value), true, 'check');
+        this.seeVersionRule(getValuePrimitive(value), true, 'check', overwrite);
         break;
       }
 
@@ -570,12 +570,27 @@ class TxParameters {
 
   /**
    * A version rule: the url of a code system (or value set), '|', and the version. Anything else
-   * (no '|', or nothing either side of it) is a 400 that says which parameter, and why
+   * (no '|', or nothing either side of it) is a 400 that says which parameter, and why.
+   *
+   * There's one rule of each kind for each url: a value set's own rule (valueset-expansion-parameter:
+   * overwrite false) is a default, so the request's rule for the same url and kind replaces it - two from
+   * the request, for different versions, are still a conflict (see the multiple version checks)
    */
-  seeVersionRule(url, vs, mode) {
+  seeVersionRule(url, vs, mode, overwrite = true) {
     const i = typeof url === 'string' ? url.indexOf('|') : -1;
     if (i > 0 && i < url.length - 1) {
-      this.versionRules.push(new VersionRule(url.substring(0, i), url.substring(i + 1), vs, mode));
+      const system = url.substring(0, i);
+      const same = t => t.system === system && !!t.vs === !!vs && t.mode === mode;
+      if (!overwrite) {
+        if (this.versionRules.some(same)) {
+          return; // the request's rule wins
+        }
+      } else {
+        this.FVersionRules = this.versionRules.filter(t => !(same(t) && t.fromValueSet));
+      }
+      const rule = new VersionRule(system, url.substring(i + 1), vs, mode);
+      rule.fromValueSet = !overwrite;
+      this.versionRules.push(rule);
     } else {
       const name = new VersionRule('', '', vs, mode).asParam().split('=')[0];
       throw new Issue('error', 'invalid', null, 'TX_PARAM_VERSION_RULE_INVALID',

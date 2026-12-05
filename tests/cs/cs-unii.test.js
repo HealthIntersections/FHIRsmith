@@ -1,6 +1,6 @@
 const path = require('path');
 const fs = require('fs');
-const sqlite3 = require('sqlite3').verbose();
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const { Languages } = require('../../library/i18n/languages');
 const { UniiServicesFactory, UniiConcept } = require('../../tx/cs/cs-unii');
 const { UniiDataMigrator } = require('../../tx/importers/import-unii.module');
@@ -26,21 +26,13 @@ describe('UniiDataMigrator', () => {
     await new UniiDataMigrator().migrate(sourceFile, destFile, '20250702', false);
 
     expect(fs.existsSync(destFile)).toBe(true);
-    const db = new sqlite3.Database(destFile);
+    const db = new SqliteDatabase(destFile, { readOnly: true });
 
     try {
-      const count = await new Promise((resolve, reject) => {
-        db.get('SELECT COUNT(*) as count FROM Unii', (err, row) => {
-          if (err) reject(err);
-          else resolve(row.count);
-        });
-      });
-
-      expect(count).toBeGreaterThan(0);
+      const row = db.get('SELECT COUNT(*) as count FROM Unii');
+      expect(row.count).toBeGreaterThan(0);
     } finally {
-      await new Promise((resolve) => {
-        db.close(() => resolve());
-      });
+      db.close();
     }
   }, 3000000);
 

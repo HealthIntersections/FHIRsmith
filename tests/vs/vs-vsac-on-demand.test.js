@@ -91,7 +91,7 @@ describe('VSAC value sets read on demand', () => {
     expect(v.contentHash).toMatch(/^[0-9a-f]{64}$/);
     // the stored content (which a refresh hashes) is untouched
     const db = await provider.database._getReadConnection();
-    const stored = await new Promise((res, rej) => db.get('SELECT content FROM valuesets', [], (e, r) => e ? rej(e) : res(r.content)));
+    const stored = (await db.get('SELECT content FROM valuesets', [])).content;
     expect(JSON.parse(stored).compose.include[0].version).toBe('http://snomed.info/sct/731000124108/version/20250901');
   });
 
@@ -193,7 +193,7 @@ describe('VSAC value sets read on demand', () => {
     await provider.database.close();
     expect(provider.database._scanDbPromise).toBeNull();
     // the closed connection refuses work
-    await expect(new Promise((resolve, reject) => scanDb.get('SELECT 1', (err) => err ? reject(err) : resolve()))).rejects.toThrow();
+    await expect(scanDb.get('SELECT 1')).rejects.toThrow();
   });
 
   test('scanSignature moves with the generation and the last sync', async () => {

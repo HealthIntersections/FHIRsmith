@@ -30,14 +30,25 @@ describe('VCL: the shared test cases (fhir-test-cases vcl/vcl-tests.json)', () =
   });
 
   test.each(suite.cases.map(c => [c.name, c]))('%s', (name, c) => {
+    // a case's system, if it has one, is the code system of what has none of its own
     if (c.error) {
-      expect(() => parseVCL(c.vcl)).toThrow();
+      expect(() => parseVCL(c.vcl, null, c.system || null)).toThrow();
       return;
     }
-    const vs = parseVCL(c.vcl);
+    const vs = parseVCL(c.vcl, null, c.system || null);
     expect(vs.compose).toEqual(c.compose);
     for (const url of implicitUrls(vs.compose)) {
       expect(() => parseVCL(vclFromImplicitUrl(url))).not.toThrow();
+    }
+  });
+});
+
+describe('VCL: reading implicit value set URLs (fhir-test-cases vcl/vcl-tests.json implicitUrls)', () => {
+  test.each(suite.implicitUrls.map(c => [c.name, c]))('%s', (name, c) => {
+    if (c.error) {
+      expect(() => vclFromImplicitUrl(c.url)).toThrow();
+    } else {
+      expect(vclFromImplicitUrl(c.url)).toBe(c.vcl);
     }
   });
 });

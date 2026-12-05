@@ -210,8 +210,9 @@
     "packages": {
       "enabled": false,
       "database": "/absolute/path/to/packages.db",
-      // how many connections requests read the database through (each runs one query at a
-      // time; the crawler writes through another). 0: everything through the one. Optional; 4
+      // how many connections searches and lists read the database through, each on a worker
+      // thread and running one query at a time (the crawler writes through another, the writer).
+      // 0: searches and lists through the writer. Optional; 4
       "readConnections": 4,
       "mirrorPath": "/absolute/path/to/mirror",
       // a crawl on demand is started by the server's administrators, logged in, on /packages/log.

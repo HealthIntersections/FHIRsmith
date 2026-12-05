@@ -1,6 +1,6 @@
 const { BaseTerminologyModule } = require('./tx-import-base');
 const fs = require('fs');
-const sqlite3 = require('sqlite3').verbose();
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const path = require('path');
 const readline = require('readline');
 const { csvRecords } = require('./csv-records');
@@ -233,7 +233,7 @@ class LoincModule extends BaseTerminologyModule {
       return;
     }
     this.logInfo(`Rebuilding the text index of ${dbPath}`);
-    const db = new sqlite3.Database(dbPath);
+    const db = new SqliteDatabase(dbPath);
     const start = Date.now();
     try {
       const rows = await buildTextIndex(db, (msg) => terminal.log(`  ${msg}`));
@@ -241,7 +241,7 @@ class LoincModule extends BaseTerminologyModule {
     } catch (error) {
       this.logError(`Rebuilding the text index failed: ${error.message}`);
     } finally {
-      await new Promise((resolve) => db.close(() => resolve()));
+      db.close();
     }
   }
 
@@ -407,101 +407,85 @@ class LoincModule extends BaseTerminologyModule {
   }
 
   async getDatabaseStats(dbPath) {
-    const sqlite3 = require('sqlite3').verbose();
-    const db = new sqlite3.Database(dbPath);
-
-    return new Promise((resolve, reject) => {
+    const db = new SqliteDatabase(dbPath, { readOnly: true });
+    try {
       const stats = {};
+      const versionRow = db.get('SELECT Value FROM Config WHERE ConfigKey = 2');
+      stats.version = versionRow ? versionRow.Value : 'Unknown';
 
-      db.get('SELECT Value FROM Config WHERE ConfigKey = 2', (err, row) => {
-        if (err) return reject(err);
-        stats.version = row ? row.Value : 'Unknown';
+      const queries = [
+        { name: 'codeCount', sql: 'SELECT COUNT(*) as count FROM Codes' },
+        { name: 'mainCodeCount', sql: 'SELECT COUNT(*) as count FROM Codes WHERE Type = 1' },
+        { name: 'partCount', sql: 'SELECT COUNT(*) as count FROM Codes WHERE Type = 2' },
+        { name: 'answerListCount', sql: 'SELECT COUNT(*) as count FROM Codes WHERE Type = 3' },
+        { name: 'languageCount', sql: 'SELECT COUNT(*) as count FROM Languages' },
+        { name: 'relationshipCount', sql: 'SELECT COUNT(*) as count FROM Relationships' }
+      ];
 
-        const queries = [
-          { name: 'codeCount', sql: 'SELECT COUNT(*) as count FROM Codes' },
-          { name: 'mainCodeCount', sql: 'SELECT COUNT(*) as count FROM Codes WHERE Type = 1' },
-          { name: 'partCount', sql: 'SELECT COUNT(*) as count FROM Codes WHERE Type = 2' },
-          { name: 'answerListCount', sql: 'SELECT COUNT(*) as count FROM Codes WHERE Type = 3' },
-          { name: 'languageCount', sql: 'SELECT COUNT(*) as count FROM Languages' },
-          { name: 'relationshipCount', sql: 'SELECT COUNT(*) as count FROM Relationships' }
-        ];
+      for (const query of queries) {
+        const row = db.get(query.sql);
+        stats[query.name] = row.count;
+      }
 
-        let completed = 0;
+      const fileStat = fs.statSync(dbPath);
+      stats.sizeGB = fileStat.size / (1024 * 1024 * 1024);
+      stats.lastModified = fileStat.mtime.toISOString();
 
-        queries.forEach(query => {
-          db.get(query.sql, (err, row) => {
-            if (err) return reject(err);
-            stats[query.name] = row.count;
-            completed++;
-
-            if (completed === queries.length) {
-              const fileStat = fs.statSync(dbPath);
-              stats.sizeGB = fileStat.size / (1024 * 1024 * 1024);
-              stats.lastModified = fileStat.mtime.toISOString();
-
-              db.close();
-              resolve(stats);
-            }
-          });
-        });
-      });
-    });
+      return stats;
+    } finally {
+      db.close();
+    }
   }
 
   async createIndexes(dbPath) {
-    const sqlite3 = require('sqlite3').verbose();
-    const db = new sqlite3.Database(dbPath);
+    const db = new SqliteDatabase(dbPath);
+    try {
+      const indexes = [
+        // Codes table indexes
+        'CREATE INDEX IF NOT EXISTS idx_codes_code ON Codes(Code)',
+        'CREATE INDEX IF NOT EXISTS idx_codes_type ON Codes(Type)',
+        'CREATE INDEX IF NOT EXISTS idx_codes_status ON Codes(StatusKey)',
+        'CREATE INDEX IF NOT EXISTS idx_codes_type_status ON Codes(Type, StatusKey)',
+        'CREATE INDEX IF NOT EXISTS idx_codes_description ON Codes(Description COLLATE NOCASE)',
 
-    const indexes = [
-      // Codes table indexes
-      'CREATE INDEX IF NOT EXISTS idx_codes_code ON Codes(Code)',
-      'CREATE INDEX IF NOT EXISTS idx_codes_type ON Codes(Type)',
-      'CREATE INDEX IF NOT EXISTS idx_codes_status ON Codes(StatusKey)',
-      'CREATE INDEX IF NOT EXISTS idx_codes_type_status ON Codes(Type, StatusKey)',
-      'CREATE INDEX IF NOT EXISTS idx_codes_description ON Codes(Description COLLATE NOCASE)',
+        // Relationships table indexes
+        'CREATE INDEX IF NOT EXISTS idx_relationships_source ON Relationships(RelationshipTypeKey, SourceKey)',
+        'CREATE INDEX IF NOT EXISTS idx_relationships_target ON Relationships(RelationshipTypeKey, TargetKey)',
+        'CREATE INDEX IF NOT EXISTS idx_relationships_source_type ON Relationships(SourceKey, RelationshipTypeKey)',
 
-      // Relationships table indexes
-      'CREATE INDEX IF NOT EXISTS idx_relationships_source ON Relationships(RelationshipTypeKey, SourceKey)',
-      'CREATE INDEX IF NOT EXISTS idx_relationships_target ON Relationships(RelationshipTypeKey, TargetKey)',
-      'CREATE INDEX IF NOT EXISTS idx_relationships_source_type ON Relationships(SourceKey, RelationshipTypeKey)',
+        // Properties table indexes
+        'CREATE INDEX IF NOT EXISTS idx_properties_code ON Properties(PropertyTypeKey, CodeKey)',
+        'CREATE INDEX IF NOT EXISTS idx_properties_code2 ON Properties(CodeKey, PropertyTypeKey)',
+        'CREATE INDEX IF NOT EXISTS idx_properties_valuekey ON Properties(PropertyValueKey)',
 
-      // Properties table indexes
-      'CREATE INDEX IF NOT EXISTS idx_properties_code ON Properties(PropertyTypeKey, CodeKey)',
-      'CREATE INDEX IF NOT EXISTS idx_properties_code2 ON Properties(CodeKey, PropertyTypeKey)',
-      'CREATE INDEX IF NOT EXISTS idx_properties_valuekey ON Properties(PropertyValueKey)',
+        // PropertyValues table indexes - for value lookups in filters
+        'CREATE INDEX IF NOT EXISTS idx_propertyvalues_value ON PropertyValues(Value COLLATE NOCASE)',
 
-      // PropertyValues table indexes - for value lookups in filters
-      'CREATE INDEX IF NOT EXISTS idx_propertyvalues_value ON PropertyValues(Value COLLATE NOCASE)',
+        // Descriptions table indexes
+        'CREATE INDEX IF NOT EXISTS idx_descriptions_code ON Descriptions(CodeKey, LanguageKey)',
+        'CREATE INDEX IF NOT EXISTS idx_descriptions_type ON Descriptions(DescriptionTypeKey)',
+        'CREATE INDEX IF NOT EXISTS idx_descriptions_code_type ON Descriptions(CodeKey, DescriptionTypeKey)',
 
-      // Descriptions table indexes
-      'CREATE INDEX IF NOT EXISTS idx_descriptions_code ON Descriptions(CodeKey, LanguageKey)',
-      'CREATE INDEX IF NOT EXISTS idx_descriptions_type ON Descriptions(DescriptionTypeKey)',
-      'CREATE INDEX IF NOT EXISTS idx_descriptions_code_type ON Descriptions(CodeKey, DescriptionTypeKey)',
+        // External mapping indexes
+        'CREATE INDEX IF NOT EXISTS idx_externalcodes_code ON ExternalCodes(System, Code)',
+        'CREATE INDEX IF NOT EXISTS idx_externalmappings_code ON ExternalMappings(CodeKey)',
+        'CREATE INDEX IF NOT EXISTS idx_externalmappings_target ON ExternalMappings(ExternalCodeKey)',
 
-      // External mapping indexes
-      'CREATE INDEX IF NOT EXISTS idx_externalcodes_code ON ExternalCodes(System, Code)',
-      'CREATE INDEX IF NOT EXISTS idx_externalmappings_code ON ExternalMappings(CodeKey)',
-      'CREATE INDEX IF NOT EXISTS idx_externalmappings_target ON ExternalMappings(ExternalCodeKey)',
+        // Closure table indexes
+        'CREATE INDEX IF NOT EXISTS idx_closure_ancestor ON Closure(AncestorKey)',
+        'CREATE INDEX IF NOT EXISTS idx_closure_descendent ON Closure(DescendentKey)'
+      ];
 
-      // Closure table indexes
-      'CREATE INDEX IF NOT EXISTS idx_closure_ancestor ON Closure(AncestorKey)',
-      'CREATE INDEX IF NOT EXISTS idx_closure_descendent ON Closure(DescendentKey)'
-    ];
-
-    return new Promise((resolve, reject) => {
-      db.serialize(() => {
-        indexes.forEach(sql => {
-          db.run(sql, (err) => {
-            if (err) terminal.warn(`Index creation warning: ${err.message}`);
-          });
-        });
-      });
-
-      db.close((err) => {
-        if (err) reject(err);
-        else resolve();
-      });
-    });
+      for (const sql of indexes) {
+        try {
+          db.exec(sql);
+        } catch (err) {
+          terminal.warn(`Index creation warning: ${err.message}`);
+        }
+      }
+    } finally {
+      db.close();
+    }
   }
 }
 
@@ -642,92 +626,97 @@ class LoincDataMigrator {
       fs.unlinkSync(destFile);
     }
 
-    const db = new sqlite3.Database(destFile);
-    // Run every statement in submission order, and the whole import as one transaction:
-    // without it each INSERT autocommits and waits on its own fsync (~10 ms each), which
-    // made even the small test fixture take minutes
-    db.serialize();
-    const exec = (sql) => new Promise((resolve, reject) => db.exec(sql, (err) => err ? reject(err) : resolve()));
+    const db = new SqliteDatabase(destFile);
 
     try {
-      await exec('BEGIN');
+      // Run the whole import as one transaction: without it each INSERT autocommits and waits on
+      // its own fsync (~10 ms each), which made even the small test fixture take minutes
+      db.exec('BEGIN');
+      try {
+        // Initialize tracking variables
+        this.codeKey = 0;
+        this.relKey = 0;
+        this.relSeen = new Set();
+        this.axisParts = new Map(); // term key -> { COMPONENT: part key, ... } (see processLanguage)
+        this.partNamesSeen = new Set();
+        this.descKey = 0;
+        this.propKey = 0;
+        this.propValueKey = 0;
+        this.langKey = 1;
 
-      // Initialize tracking variables
-      this.codeKey = 0;
-      this.relKey = 0;
-      this.relSeen = new Set();
-      this.axisParts = new Map(); // term key -> { COMPONENT: part key, ... } (see processLanguage)
-      this.partNamesSeen = new Set();
-      this.descKey = 0;
-      this.propKey = 0;
-      this.propValueKey = 0;
-      this.langKey = 1;
+        this.codes = new Map();
+        this.codeList = [];
+        this.statii = new Map();
+        this.langs = new Map();
+        this.rels = new Map();
+        this.dTypes = new Map();
+        this.props = new Map();
+        this.propValues = new Map();
+        this.partNames = new Map();
+        this.extCodeKey = 0;
+        this.extCodes = new Map(); // system|version|code -> ExternalCodeKey
+        this.extMapKey = 0;
+        this.extMaps = new Set(); // codeKey|ExternalCodeKey
 
-      this.codes = new Map();
-      this.codeList = [];
-      this.statii = new Map();
-      this.langs = new Map();
-      this.rels = new Map();
-      this.dTypes = new Map();
-      this.props = new Map();
-      this.propValues = new Map();
-      this.partNames = new Map();
-      this.extCodeKey = 0;
-      this.extCodes = new Map(); // system|version|code -> ExternalCodeKey
-      this.extMapKey = 0;
-      this.extMaps = new Set(); // codeKey|ExternalCodeKey
+        // Create tables and initial data
+        await this.createTables(db, version, options.verbose);
 
-      // Create tables and initial data
-      await this.createTables(db, version, options.verbose);
-
-      if (!options.mainOnly) {
-        this.stepCount = 12 + languageVariants.length;
-      }
-
-      // Process all data with proper operation names
-      this.updateProgress(0, 'Language Variants');
-      await this.processLanguageVariants(db, sourceDir, 2, options);
-
-      this.updateProgress(0, 'Parts');
-      await this.processParts(db, sourceDir, 3, options);
-
-      this.updateProgress(0, 'Main Codes');
-      await this.processCodes(db, sourceDir, 4, options);
-
-      this.updateProgress(0, 'Consumer Names');
-      await this.processConsumerNames(db, sourceDir, 5, options);
-
-      this.updateProgress(0, 'Answer Lists');
-      await this.processLists(db, sourceDir, 6, options);
-
-      this.updateProgress(0, 'Part Links');
-      await this.processPartLinks(db, sourceDir, 7, options);
-
-      this.updateProgress(0, 'List Links');
-      await this.processListLinks(db, sourceDir, 8, options);
-
-      this.updateProgress(0, 'External Mappings');
-      await this.processPartMappings(db, sourceDir, 9, options);
-      await this.processIeeeMappings(db, sourceDir, 9, options);
-
-      this.updateProgress(0, 'Hierarchy');
-      await this.processHierarchy(db, sourceDir, 9, options);
-
-      this.updateProgress(0, 'Property Values');
-      await this.processPropertyValues(db, 10, options);
-
-      this.updateProgress(0, 'Closure Table');
-      await this.storeClosureTable(db, 11, options);
-
-      // Process individual language variants
-      if (!options.mainOnly) {
-        for (let i = 0; i < languageVariants.length; i++) {
-          this.updateProgress(0, `Lang: ${languageVariants[i]}`);
-          await this.processLanguage(db, sourceDir, 12 + i, languageVariants[i], options);
+        if (!options.mainOnly) {
+          this.stepCount = 12 + languageVariants.length;
         }
-      }
 
-      await exec('COMMIT');
+        // Process all data with proper operation names
+        this.updateProgress(0, 'Language Variants');
+        await this.processLanguageVariants(db, sourceDir, 2, options);
+
+        this.updateProgress(0, 'Parts');
+        await this.processParts(db, sourceDir, 3, options);
+
+        this.updateProgress(0, 'Main Codes');
+        await this.processCodes(db, sourceDir, 4, options);
+
+        this.updateProgress(0, 'Consumer Names');
+        await this.processConsumerNames(db, sourceDir, 5, options);
+
+        this.updateProgress(0, 'Answer Lists');
+        await this.processLists(db, sourceDir, 6, options);
+
+        this.updateProgress(0, 'Part Links');
+        await this.processPartLinks(db, sourceDir, 7, options);
+
+        this.updateProgress(0, 'List Links');
+        await this.processListLinks(db, sourceDir, 8, options);
+
+        this.updateProgress(0, 'External Mappings');
+        await this.processPartMappings(db, sourceDir, 9, options);
+        await this.processIeeeMappings(db, sourceDir, 9, options);
+
+        this.updateProgress(0, 'Hierarchy');
+        await this.processHierarchy(db, sourceDir, 9, options);
+
+        this.updateProgress(0, 'Property Values');
+        await this.processPropertyValues(db, 10, options);
+
+        this.updateProgress(0, 'Closure Table');
+        await this.storeClosureTable(db, 11, options);
+
+        // Process individual language variants
+        if (!options.mainOnly) {
+          for (let i = 0; i < languageVariants.length; i++) {
+            this.updateProgress(0, `Lang: ${languageVariants[i]}`);
+            await this.processLanguage(db, sourceDir, 12 + i, languageVariants[i], options);
+          }
+        }
+
+        db.exec('COMMIT');
+      } catch (err) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          // SQLite may have already rolled it back
+        }
+        throw err;
+      }
 
       // the text index, from what's now in Codes and Descriptions (loinc-text-index.js)
       this.updateProgress(0, 'Text Index');
@@ -826,31 +815,24 @@ class LoincDataMigrator {
       // TextIndex is built at the end, from Codes and Descriptions (loinc-text-index.js)
     ];
 
-    return new Promise((resolve, reject) => {
-      db.serialize(() => {
-        tableSQL.forEach(sql => {
-          db.run(sql, (err) => {
-            if (err) return reject(err);
-          });
-        });
+    for (const sql of tableSQL) {
+      db.exec(sql);
+    }
 
-        this.insertInitialData(db, version);
-        if (verbose) terminal.log('Database tables created');
-        resolve();
-      });
-    });
+    this.insertInitialData(db, version);
+    if (verbose) terminal.log('Database tables created');
   }
 
   insertInitialData(db, version) {
     // Config
-    db.run('INSERT INTO Config (ConfigKey, Value) VALUES (1, "c3c89b66-5930-4aa2-8962-124561a5f8c1")');
+    db.run("INSERT INTO Config (ConfigKey, Value) VALUES (1, 'c3c89b66-5930-4aa2-8962-124561a5f8c1')");
     db.run('INSERT INTO Config (ConfigKey, Value) VALUES (2, ?)', [version]);
 
     // Types
-    db.run('INSERT INTO Types (TypeKey, Code) VALUES (1, "Code")');
-    db.run('INSERT INTO Types (TypeKey, Code) VALUES (2, "Part")');
-    db.run('INSERT INTO Types (TypeKey, Code) VALUES (3, "AnswerList")');
-    db.run('INSERT INTO Types (TypeKey, Code) VALUES (4, "Answer")');
+    db.run("INSERT INTO Types (TypeKey, Code) VALUES (1, 'Code')");
+    db.run("INSERT INTO Types (TypeKey, Code) VALUES (2, 'Part')");
+    db.run("INSERT INTO Types (TypeKey, Code) VALUES (3, 'AnswerList')");
+    db.run("INSERT INTO Types (TypeKey, Code) VALUES (4, 'Answer')");
 
     // Status codes
     const statusCodes = [
@@ -906,7 +888,7 @@ class LoincDataMigrator {
     });
 
     // Languages (English US is default)
-    db.run('INSERT INTO Languages (LanguageKey, Code, Description) VALUES (1, "en-US", "English (United States)")');
+    db.run("INSERT INTO Languages (LanguageKey, Code, Description) VALUES (1, 'en-US', 'English (United States)')");
     this.langs.set('en-US', 1);
   }
 
@@ -1647,14 +1629,13 @@ class LoincDataMigrator {
   }
 
   async closeDatabase(db, verbose = true) {
-    return new Promise((resolve) => {
-      db.close((err) => {
-        if (err && verbose) {
-          terminal.error('Error closing database:', err);
-        }
-        resolve();
-      });
-    });
+    try {
+      db.close();
+    } catch (err) {
+      if (verbose) {
+        terminal.error('Error closing database:', err);
+      }
+    }
   }
 }
 

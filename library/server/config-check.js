@@ -1029,11 +1029,11 @@ function checkEnvironment(report) {
   if (m && major < Number(m[1])) {
     report.error('environment', `Node.js ${process.version} is too old: FHIRsmith needs ${want}`);
   }
-  for (const mod of ['node:sqlite', 'sqlite3']) {
+  for (const mod of ['node:sqlite', 'bcrypt']) {
     try {
       require(mod);
     } catch (error) {
-      report.error('environment', `the native module ${mod} doesn't load (${error.code || error.message}): run npm install (or npm rebuild) with this Node.js`);
+      report.error('environment', `required module ${mod} doesn't load (${error.code || error.message}): check your Node.js version or reinstall dependencies`);
     }
   }
   try {

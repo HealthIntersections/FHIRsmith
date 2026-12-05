@@ -12,16 +12,18 @@
  */
 const fs = require('fs');
 const path = require('path');
-const sqlite3 = require('sqlite3');
+const { SqliteDatabase } = require('../library/sql/node-sqlite');
 
 const LOINC_TESTING_DB = path.resolve(__dirname, '../data/loinc-testing.db');
 const SOURCE = path.resolve(__dirname, '../tx/data/loinc');
 
 function exec(file, sql) {
-  return new Promise((resolve, reject) => {
-    const db = new sqlite3.Database(file);
-    db.exec(sql, (err) => db.close(() => err ? reject(err) : resolve()));
-  });
+  const db = new SqliteDatabase(file);
+  try {
+    db.exec(sql);
+  } finally {
+    db.close();
+  }
 }
 
 /**

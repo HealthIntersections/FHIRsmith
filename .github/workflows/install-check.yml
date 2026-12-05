@@ -1,20 +1,21 @@
 name: Install check
 
-# Installs the dependencies on Linux, macOS and Windows and checks what the tar overrides in
-# package.json are there for (see vendor/README.md): no tar older than 8 is installed, the native
-# modules load, and sqlite3 still builds from source. Runs when the dependencies change
+# Installs the dependencies on Linux, macOS and Windows and verifies that no tar older than 8
+# is installed and all core & native modules load cleanly. Runs when dependencies change.
 on:
   push:
     paths:
       - package.json
       - package-lock.json
-      - vendor/**
+      - library/sql/node-sqlite.js
+      - library/sql/better-sqlite3.js
       - .github/workflows/install-check.yml
   pull_request:
     paths:
       - package.json
       - package-lock.json
-      - vendor/**
+      - library/sql/node-sqlite.js
+      - library/sql/better-sqlite3.js
       - .github/workflows/install-check.yml
   workflow_dispatch:
 
@@ -43,20 +44,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Check the packed shim is the one in vendor/tar-stream-shim
-        run: |
-          node -e '
-            const fs = require("fs"), path = require("path"), tar = require("tar");
-            const out = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, "shim-"));
-            tar.extractSync({ file: "vendor/tar-stream-shim-1.0.0.tgz", cwd: out });
-            const read = (dir) => Object.fromEntries(fs.readdirSync(dir).sort().map((name) =>
-              [name, fs.readFileSync(path.join(dir, name), "utf8").replace(/\r\n/g, "\n")]));
-            const source = read("vendor/tar-stream-shim"), packed = read(path.join(out, "package"));
-            const differ = [...new Set([...Object.keys(source), ...Object.keys(packed)])].filter((name) => source[name] !== packed[name]);
-            if (differ.length > 0) { console.error("differ: " + differ.join(", ") + " - pack it again (vendor/README.md)"); process.exit(1); }
-            console.log("the same: " + Object.keys(source).join(", "));
-          '
-
       - name: Check no tar older than 8 is installed
         run: |
           node -e '
@@ -80,7 +67,7 @@ jobs:
             if (found.length === 0 || old.length > 0) { console.error("expected tar 8 or later, and nothing older"); process.exit(1); }
           '
 
-      - name: Load the native modules
+      - name: Load core and native modules
         run: |
           node -e '
             const { RoaringBitmap32 } = require("roaring-js");
@@ -89,22 +76,13 @@ jobs:
             const sdb = new SyncDB(":memory:");
             console.log("node:sqlite sync", sdb.prepare("select sqlite_version() v").get().v);
             sdb.close();
+            const { SqliteDatabase, SqliteWorkerPool } = require("./library/sql/node-sqlite");
+            const ndb = new SqliteDatabase(":memory:");
+            console.log("node:sqlite db", ndb.get("select sqlite_version() v").v);
+            ndb.close();
             require("bcrypt").hashSync("x", 4);
-            new (require("sqlite3").Database)(":memory:").get("select sqlite_version() v", (error, row) => {
-              if (error) throw error;
-              console.log("sqlite3", row.v);
+            SqliteWorkerPool.open(":memory:", { size: 1, readOnly: false }).then(async (pool) => {
+              console.log("node:sqlite pool", (await pool.get("select sqlite_version() v")).v);
+              await pool.close();
             });
           '
-
-      # node-gyp is found at node_modules/node-gyp (npm puts it there for sqlite3); if a
-      # dependency change moves it, this step fails at once, and the path needs changing.
-      # The build unpacks the SQLite source with tar (node_modules/sqlite3/deps/extract.js) and
-      # then deletes its VERSION file, which on macOS and Windows hides the C++ <version> header
-      - name: Build sqlite3 from source
-        working-directory: node_modules/sqlite3
-        run: |
-          node ../node-gyp/bin/node-gyp.js rebuild
-          left=$(find build -name VERSION | wc -l)
-          echo "VERSION files left: $left"
-          [ "$left" -eq 0 ]
-          node -e 'new (require(".").Database)(":memory:").get("select sqlite_version() v", (error, row) => { if (error) throw error; console.log("sqlite3 built from source", row.v); })'

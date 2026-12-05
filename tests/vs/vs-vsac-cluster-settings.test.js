@@ -4,12 +4,7 @@ const path = require('path');
 const { VSACValueSetProvider } = require('../../tx/vs/vs-vsac');
 
 describe('VSAC database settings follow the cluster role', () => {
-  const pragmas = db => {
-    const get = sql => new Promise((resolve, reject) => {
-      db.get(sql, (error, row) => error ? reject(error) : resolve(row));
-    });
-    return Promise.all([get('PRAGMA journal_mode'), get('PRAGMA busy_timeout')]);
-  };
+  const pragmas = db => Promise.all([db.get('PRAGMA journal_mode'), db.get('PRAGMA busy_timeout')]);
 
   test('the leader opens a fresh database with WAL and a busy timeout', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vsac-role-'));
@@ -42,9 +37,10 @@ describe('VSAC database settings follow the cluster role', () => {
       const db = await follower.database._getReadConnection();
       expect(await pragmas(db)).toEqual([{ journal_mode: 'wal' }, { timeout: 5000 }]);
       expect(follower.database.shared).toBe(true);
-      await expect(new Promise((resolve, reject) => {
-        db.run('CREATE TABLE t (x)', error => error ? reject(error) : resolve());
-      })).rejects.toMatchObject({ code: 'SQLITE_READONLY' });
+      await expect(db.run('CREATE TABLE t (x)')).rejects.toMatchObject({
+        errcode: 8,
+        message: expect.stringMatching(/readonly/i)
+      });
     } finally {
       await follower.database.close();
       await leader.database.close();

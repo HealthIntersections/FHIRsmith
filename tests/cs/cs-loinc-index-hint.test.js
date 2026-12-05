@@ -5,7 +5,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const sqlite3 = require('sqlite3');
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const { LoincDataMigrator } = require('../../tx/importers/import-loinc.module');
 const { LoincServicesFactory } = require('../../tx/cs/cs-loinc');
 const Logger = require('../../library/server/logger');
@@ -14,10 +14,12 @@ const { TestUtilities } = require('../test-utilities');
 const INDEX_SQL = 'CREATE INDEX IF NOT EXISTS idx_codes_description ON Codes(Description COLLATE NOCASE)';
 
 function exec(file, sql) {
-  return new Promise((resolve, reject) => {
-    const db = new sqlite3.Database(file);
-    db.exec(sql, (err) => db.close(() => err ? reject(err) : resolve()));
-  });
+  const db = new SqliteDatabase(file);
+  try {
+    db.exec(sql);
+  } finally {
+    db.close();
+  }
 }
 
 describe('LOINC factory: the idx_codes_description hint', () => {
@@ -33,12 +35,15 @@ describe('LOINC factory: the idx_codes_description hint', () => {
     // the importer's tables, empty, with no indexes (the importer makes those last): as a
     // database imported before it made this one. Enough for the factory to load
     withoutIndex = path.join(dir, 'without index.db');
-    const db = new sqlite3.Database(withoutIndex);
-    // (what migrate() sets up before it creates the tables)
-    const migrator = Object.assign(new LoincDataMigrator(),
-      { statii: new Map(), langs: new Map(), rels: new Map(), dTypes: new Map(), props: new Map() });
-    await migrator.createTables(db, '2.80-test', false);
-    await new Promise((resolve, reject) => db.close(err => err ? reject(err) : resolve()));
+    const db = new SqliteDatabase(withoutIndex);
+    try {
+      // (what migrate() sets up before it creates the tables)
+      const migrator = Object.assign(new LoincDataMigrator(),
+        { statii: new Map(), langs: new Map(), rels: new Map(), dTypes: new Map(), props: new Map() });
+      await migrator.createTables(db, '2.80-test', false);
+    } finally {
+      db.close();
+    }
     await exec(withoutIndex, 'PRAGMA journal_mode = DELETE');
     withIndex = path.join(dir, 'with-index.db');
     fs.copyFileSync(withoutIndex, withIndex);
@@ -89,12 +94,10 @@ describe('LOINC factory: the idx_codes_description hint', () => {
   test('if the check itself fails, the database loads all the same, and nothing is said', async () => {
     const copy = path.join(dir, 'check-fails.db');
     fs.copyFileSync(withoutIndex, copy);
-    const get = sqlite3.Database.prototype.get;
-    jest.spyOn(sqlite3.Database.prototype, 'get').mockImplementation(function (sql, ...rest) {
+    const get = SqliteDatabase.prototype.get;
+    jest.spyOn(SqliteDatabase.prototype, 'get').mockImplementation(function (sql, ...rest) {
       if (/idx_codes_description/.test(sql)) {
-        const done = rest[rest.length - 1];
-        setImmediate(() => done(new Error('disk I/O error')));
-        return this;
+        throw new Error('disk I/O error');
       }
       return get.call(this, sql, ...rest);
     });

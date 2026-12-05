@@ -1,4 +1,3 @@
-const sqlite3 = require('sqlite3').verbose();
 const assert = require('assert');
 const { CodeSystem } = require('../library/codesystem');
 const { Language, Languages} = require('../../library/i18n/languages');
@@ -8,14 +7,20 @@ const {BaseCSServices} = require("./cs-base");
 const {sqlEscapeString} = require("../../library/sql/sqlite-utilities");
 const regexUtilities = require('../../library/utils/regex-utilities');
 const {ConceptMap} = require("../library/conceptmap");
-const { guarded } = require('../library/sqlite-utilities');
 const { Issue } = require('../library/operation-outcome');
 const { isCurrentTextIndex } = require('../importers/loinc-text-index');
 const { languageOf, bestRanks } = require('../library/text-match');
-const { SqlitePool } = require('../../library/sql/sqlite-pool');
+const { SqliteDatabase, SqliteWorkerPool } = require('../../library/sql/node-sqlite');
 
 // how many connections the requests share (LoincServicesFactory.#pool), unless the library says
 const DEFAULT_CONNECTIONS = 4;
+
+// per-connection read PRAGMAs (connection-local; do not write to the database file)
+const LOINC_READ_PRAGMAS = [
+  'PRAGMA cache_size = 10000',
+  'PRAGMA temp_store = MEMORY',
+  'PRAGMA mmap_size = 268435456'
+];
 
 // Context kinds matching Pascal enum
 const LoincProviderContextKind = {
@@ -523,10 +528,8 @@ class LoincServices extends BaseCSServices {
     }
   }
 
-  #dbAll(sql, args) {
-    return new Promise((resolve, reject) => {
-      this.db.all(sql, args, (err, rows) => err ? reject(err) : resolve(rows));
-    });
+  async #dbAll(sql, args) {
+    return await this.db.all(sql, args);
   }
 
   /**
@@ -600,92 +603,67 @@ class LoincServices extends BaseCSServices {
   }
 
   async #addRelationshipProperties(ctxt, props, params) {
-    return new Promise((resolve, reject) => {
-      // DISTINCT: databases imported before the importer de-duplicated relationships have the
-      // same row more than once - a part listed twice under the same parent in
-      // ComponentHierarchyBySystem (on two paths) has two parent rows
-      const sql = `
-          SELECT DISTINCT RelationshipTypes.Description as Relationship, Codes.Code, Codes.Description as Value
-          FROM Relationships, RelationshipTypes, Codes
-          WHERE Relationships.SourceKey = ?
-            AND Relationships.RelationshipTypeKey = RelationshipTypes.RelationshipTypeKey
-            AND Relationships.TargetKey = Codes.CodeKey
-      `;
+    // DISTINCT: databases imported before the importer de-duplicated relationships have the
+    // same row more than once - a part listed twice under the same parent in
+    // ComponentHierarchyBySystem (on two paths) has two parent rows
+    const sql = `
+        SELECT DISTINCT RelationshipTypes.Description as Relationship, Codes.Code, Codes.Description as Value
+        FROM Relationships, RelationshipTypes, Codes
+        WHERE Relationships.SourceKey = ?
+          AND Relationships.RelationshipTypeKey = RelationshipTypes.RelationshipTypeKey
+          AND Relationships.TargetKey = Codes.CodeKey
+    `;
 
-      this.db.all(sql, [ctxt.key], guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
+    const rows = await this.db.all(sql, [ctxt.key]);
+    for (const row of rows) {
+      if (this._hasProp(props, row.Relationship, true)) {
+        if (row.Relationship === 'CLASS') {
+          // CLASS is a string property - the class name (e.g. PULM). The Part code for the
+          // class is also returned, as partCode (an informal extension to the property)
+          this._addStringProperty(params, 'property', row.Relationship, row.Value || row.Code)
+            .part.push({name: 'partCode', valueCode: row.Code});
         } else {
-          for (const row of rows) {
-            if (this._hasProp(props, row.Relationship, true)) {
-              if (row.Relationship === 'CLASS') {
-                // CLASS is a string property - the class name (e.g. PULM). The Part code for the
-                // class is also returned, as partCode (an informal extension to the property)
-                this._addStringProperty(params, 'property', row.Relationship, row.Value || row.Code)
-                  .part.push({name: 'partCode', valueCode: row.Code});
-              } else {
-                // the code's display as the description, so a reader needn't look the code up
-                this._addCodeProperty(params, 'property', row.Relationship, row.Code, null, row.Value || null);
-              }
-            }
-          }
-          resolve();
+          // the code's display as the description, so a reader needn't look the code up
+          this._addCodeProperty(params, 'property', row.Relationship, row.Code, null, row.Value || null);
         }
-      }));
-    });
+      }
+    }
   }
 
   async #addConceptProperties(ctxt, props, params) {
-    return new Promise((resolve, reject) => {
-      const sql = `
-          SELECT PropertyTypes.Description, PropertyValues.Value
-          FROM Properties, PropertyTypes, PropertyValues
-          WHERE Properties.CodeKey = ?
-            AND Properties.PropertyTypeKey = PropertyTypes.PropertyTypeKey
-            AND Properties.PropertyValueKey = PropertyValues.PropertyValueKey
-      `;
+    const sql = `
+        SELECT PropertyTypes.Description, PropertyValues.Value
+        FROM Properties, PropertyTypes, PropertyValues
+        WHERE Properties.CodeKey = ?
+          AND Properties.PropertyTypeKey = PropertyTypes.PropertyTypeKey
+          AND Properties.PropertyValueKey = PropertyValues.PropertyValueKey
+    `;
 
-      this.db.all(sql, [ctxt.key], guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
+    const rows = await this.db.all(sql, [ctxt.key]);
+    for (const row of rows) {
+      if (this._hasProp(props, row.Description, true)) {
+        if (row.Description == 'CLASSTYPE') {
+          // the code (1-4), with its description; a description with no known code is the value
+          this._addStringProperty(params, 'property', row.Description, classTypes[row.Value] || row.Value)
+            .part.push({name: 'description', valueString: row.Value});
         } else {
-          for (const row of rows) {
-            if (this._hasProp(props, row.Description, true)) {
-              if (row.Description == 'CLASSTYPE') {
-                // the code (1-4), with its description; a description with no known code is the value
-                this._addStringProperty(params, 'property', row.Description, classTypes[row.Value] || row.Value)
-                  .part.push({name: 'description', valueString: row.Value});
-              } else {
-                this._addStringProperty(params, 'property', row.Description, row.Value);
-              }
-            }
-          }
-          resolve();
+          this._addStringProperty(params, 'property', row.Description, row.Value);
         }
-      }));
-    });
+      }
+    }
   }
 
   async #addStatusProperty(ctxt, props, params) {
-    return new Promise((resolve, reject) => {
-      const sql = 'SELECT StatusKey FROM Codes WHERE CodeKey = ? AND StatusKey != 0';
-
-      this.db.get(sql, [ctxt.key], guarded(reject, (err, row) => {
-        if (err) {
-          reject(err);
-        } else if (row) {
-          const statusDesc = this.statusCodes.get(row.StatusKey.toString());
-          if (row.StatusKey && statusDesc) {
-            if (this._hasProp(props, 'STATUS', true)) {
-              this._addStringProperty(params, 'property', 'STATUS', statusDesc);
-            }
-          }
-          resolve();
-        } else {
-          resolve();
+    const sql = 'SELECT StatusKey FROM Codes WHERE CodeKey = ? AND StatusKey != 0';
+    const row = await this.db.get(sql, [ctxt.key]);
+    if (row) {
+      const statusDesc = this.statusCodes.get(row.StatusKey.toString());
+      if (row.StatusKey && statusDesc) {
+        if (this._hasProp(props, 'STATUS', true)) {
+          this._addStringProperty(params, 'property', 'STATUS', statusDesc);
         }
-      }));
-    });
+      }
+    }
   }
 
   async #addRelatedNames(ctxt, props, params) {
@@ -702,58 +680,43 @@ class LoincServices extends BaseCSServices {
       return;
     }
 
-    return new Promise((resolve, reject) => {
-      const sql = `
-          SELECT Languages.Code as Lang, DescriptionTypes.Description as DType, Descriptions.Value
-          FROM Descriptions, Languages, DescriptionTypes
-          WHERE Descriptions.CodeKey = ?
-            AND Descriptions.DescriptionTypeKey != 4 
-          AND Descriptions.DescriptionTypeKey = DescriptionTypes.DescriptionTypeKey 
-          AND Descriptions.LanguageKey = Languages.LanguageKey
-      `;
+    const sql = `
+        SELECT Languages.Code as Lang, DescriptionTypes.Description as DType, Descriptions.Value
+        FROM Descriptions, Languages, DescriptionTypes
+        WHERE Descriptions.CodeKey = ?
+          AND Descriptions.DescriptionTypeKey != 4 
+        AND Descriptions.DescriptionTypeKey = DescriptionTypes.DescriptionTypeKey 
+        AND Descriptions.LanguageKey = Languages.LanguageKey
+    `;
 
-      this.db.all(sql, [ctxt.key], guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          for (const row of rows) {
-            this._addProperty(params, 'designation', row.dtype, row.value, row.lang);
-          }
-          resolve();
-        }
-      }));
-    });
+    const rows = await this.db.all(sql, [ctxt.key]);
+    for (const row of rows) {
+      this._addProperty(params, 'designation', row.dtype, row.value, row.lang);
+    }
   }
 
   async #getDisplaysForContext(ctxt, langs) {
     validateOptionalParameter(langs, "langs", Languages);
     const displays = [new LoincDisplay('en-US', ctxt.desc)];
 
-    return new Promise((resolve, reject) => {
-      const sql = `
-          SELECT Languages.Code as Lang, Descriptions.Value
-          FROM Descriptions, Languages
-          WHERE Descriptions.CodeKey = ?
-            AND Descriptions.DescriptionTypeKey IN (1,2,5)
-            AND Descriptions.LanguageKey = Languages.LanguageKey
-          ORDER BY DescriptionTypeKey
-      `;
+    const sql = `
+        SELECT Languages.Code as Lang, Descriptions.Value
+        FROM Descriptions, Languages
+        WHERE Descriptions.CodeKey = ?
+          AND Descriptions.DescriptionTypeKey IN (1,2,5)
+          AND Descriptions.LanguageKey = Languages.LanguageKey
+        ORDER BY DescriptionTypeKey
+    `;
 
-      this.db.all(sql, [ctxt.key], guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          for (const row of rows) {
-            displays.push(new LoincDisplay(row.Lang, row.Value));
-          }
+    const rows = await this.db.all(sql, [ctxt.key]);
+    for (const row of rows) {
+      displays.push(new LoincDisplay(row.Lang, row.Value));
+    }
 
-          // Add supplement displays
-          this.#addSupplementDisplays(displays, ctxt.code);
+    // Add supplement displays
+    this.#addSupplementDisplays(displays, ctxt.code);
 
-          resolve(displays);
-        }
-      }));
-    });
+    return displays;
   }
 
   #addSupplementDisplays(displays, code) {
@@ -776,53 +739,39 @@ class LoincServices extends BaseCSServices {
   }
 
   async #loadDesignationsForContext(ctxt) {
-    return new Promise((resolve, reject) => {
-      const sql = `
-          SELECT Languages.Code as Lang, DescriptionTypes.Description as DType, Descriptions.Value
-          FROM Descriptions, Languages, DescriptionTypes
-          WHERE Descriptions.CodeKey = ?
-            AND Descriptions.DescriptionTypeKey != 4
-            AND Descriptions.DescriptionTypeKey = DescriptionTypes.DescriptionTypeKey
-            AND Descriptions.LanguageKey = Languages.LanguageKey
-      `;
+    const sql = `
+        SELECT Languages.Code as Lang, DescriptionTypes.Description as DType, Descriptions.Value
+        FROM Descriptions, Languages, DescriptionTypes
+        WHERE Descriptions.CodeKey = ?
+          AND Descriptions.DescriptionTypeKey != 4
+          AND Descriptions.DescriptionTypeKey = DescriptionTypes.DescriptionTypeKey
+          AND Descriptions.LanguageKey = Languages.LanguageKey
+    `;
 
-      this.db.all(sql, [ctxt.key], guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          const results = [];
-          for (const row of rows) {
-            const isDisplay = row.DType === 'LONG_COMMON_NAME';
-            results.push(new DescriptionCacheEntry(isDisplay, row.Lang, row.Value, row.DType));
-          }
-          resolve(results);
-        }
-      }));
-    });
+    const rows = await this.db.all(sql, [ctxt.key]);
+    const results = [];
+    for (const row of rows) {
+      const isDisplay = row.DType === 'LONG_COMMON_NAME';
+      results.push(new DescriptionCacheEntry(isDisplay, row.Lang, row.Value, row.DType));
+    }
+    return results;
   }
 
   async #loadRelatedNames(ctxt) {
-    return new Promise((resolve, reject) => {
-      const sql = `
-          SELECT Languages.Code as Lang, Descriptions.Value
-          FROM Descriptions, Languages
-          WHERE Descriptions.CodeKey = ?
-            AND Descriptions.DescriptionTypeKey = 4
-            AND Descriptions.LanguageKey = Languages.LanguageKey
-      `;
+    const sql = `
+        SELECT Languages.Code as Lang, Descriptions.Value
+        FROM Descriptions, Languages
+        WHERE Descriptions.CodeKey = ?
+          AND Descriptions.DescriptionTypeKey = 4
+          AND Descriptions.LanguageKey = Languages.LanguageKey
+    `;
 
-      this.db.all(sql, [ctxt.key], guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          const results = [];
-          for (const row of rows) {
-            results.push(new DescriptionCacheEntry(false, row.Lang, row.Value, 'RELATEDNAMES2'));
-          }
-          resolve(results);
-        }
-      }));
-    });
+    const rows = await this.db.all(sql, [ctxt.key]);
+    const results = [];
+    for (const row of rows) {
+      results.push(new DescriptionCacheEntry(false, row.Lang, row.Value, 'RELATEDNAMES2'));
+    }
+    return results;
   }
 
   async #ensureContext(context) {
@@ -1436,15 +1385,10 @@ class LoincServices extends BaseCSServices {
    */
   async #partKeysByName(name) {
     const key = 'name ' + name.replace(/[A-Z]/g, c => c.toLowerCase());
-    return this.filterLookups.get(key, () => new Promise((resolve, reject) => {
-      this.db.all('SELECT CodeKey FROM Codes WHERE Description = ? COLLATE NOCASE', [name], guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(rows.map(row => row.CodeKey));
-        }
-      }));
-    }));
+    return this.filterLookups.get(key, async () => {
+      const rows = await this.db.all('SELECT CodeKey FROM Codes WHERE Description = ? COLLATE NOCASE', [name]);
+      return rows.map(row => row.CodeKey);
+    });
   }
 
   /** the keys (keyColumn) of the rows of sql whose valueColumn matches the regex (kept, as above) */
@@ -1453,25 +1397,18 @@ class LoincServices extends BaseCSServices {
   }
 
   async #scanRegexMatches(sql, pattern, valueColumn, keyColumn) {
-    return new Promise((resolve, reject) => {
-      // the whole value, as for every regex filter: a|b is ^(?:a|b)$
-      const regex = regexUtilities.compile('^(?:' + pattern + ')$');
-      const matchingKeys = [];
+    // the whole value, as for every regex filter: a|b is ^(?:a|b)$
+    const regex = regexUtilities.compile('^(?:' + pattern + ')$');
+    const matchingKeys = [];
 
-      this.db.all(sql, guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          for (const row of rows) {
-            if (this.opContext) this.opContext.deadCheck('loinc:findRegexMatches');
-            if (regex.test(row[valueColumn])) {
-              matchingKeys.push(row[keyColumn]);
-            }
-          }
-          resolve(matchingKeys);
-        }
-      }));
-    });
+    const rows = await this.db.all(sql);
+    for (const row of rows) {
+      if (this.opContext) this.opContext.deadCheck('loinc:findRegexMatches');
+      if (regex.test(row[valueColumn])) {
+        matchingKeys.push(row[keyColumn]);
+      }
+    }
+    return matchingKeys;
   }
 
   /** the values of an in filter's comma separated list, trimmed, without empty ones */
@@ -1496,29 +1433,19 @@ class LoincServices extends BaseCSServices {
     return ctxt ? ctxt.desc || null : null;
   }
 
-  #all(sql, params = []) {
-    return new Promise((resolve, reject) => {
-      this.db.all(sql, params, guarded(reject, (err, rows) => err ? reject(err) : resolve(rows || [])));
-    });
+  async #all(sql, params = []) {
+    return (await this.db.all(sql, params)) || [];
   }
 
   async #executeSQL(sql, filter, params = []) {
-    return new Promise((resolve, reject) => {
-      this.db.all(sql, params, guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          filter.keys = rows.map(row => row.Key).filter(key => key !== 0);
-          // hasKey binary-searches the keys, which only works when they ascend. Not every query
-          // gives them in key order (answers-for gives an answer list's answers in the list's
-          // order, which an expansion keeps), so then hasKey uses a set
-          if (!ascending(filter.keys)) {
-            filter.keySet = new Set(filter.keys);
-          }
-          resolve();
-        }
-      }));
-    });
+    const rows = await this.db.all(sql, params);
+    filter.keys = rows.map(row => row.Key).filter(key => key !== 0);
+    // hasKey binary-searches the keys, which only works when they ascend. Not every query
+    // gives them in key order (answers-for gives an answer list's answers in the list's
+    // order, which an expansion keeps), so then hasKey uses a set
+    if (!ascending(filter.keys)) {
+      filter.keySet = new Set(filter.keys);
+    }
   }
 
   #sqlWrapString(str) {
@@ -1599,9 +1526,7 @@ class LoincServices extends BaseCSServices {
     if (set.keys !== null) {
       return set.hasKey(key);
     }
-    const row = await new Promise((resolve, reject) => {
-      this.db.get(set.lsql + Number(key), guarded(reject, (err, r) => err ? reject(err) : resolve(r)));
-    });
+    const row = await this.db.get(set.lsql + Number(key));
     return !!row && Object.values(row)[0] > 0;
   }
 
@@ -1653,10 +1578,7 @@ class LoincServices extends BaseCSServices {
     if (!(ctxt instanceof LoincProviderContext)) {
       return null;
     }
-    const rows = await new Promise((resolve, reject) => {
-      this.db.all('SELECT AncestorKey FROM Closure WHERE DescendentKey = ?', [ctxt.key],
-        guarded(reject, (err, rows) => err ? reject(err) : resolve(rows)));
-    });
+    const rows = await this.db.all('SELECT AncestorKey FROM Closure WHERE DescendentKey = ?', [ctxt.key]);
     const ancestors = new Set();
     for (const row of rows) {
       const a = this.codeList[row.AncestorKey];
@@ -1674,16 +1596,9 @@ class LoincServices extends BaseCSServices {
    * @returns {Promise<boolean>}
    */
   async #isAncestorOf(ancestorKey, descendentKey) {
-    return new Promise((resolve, reject) => {
-      const sql = 'SELECT 1 FROM Closure WHERE AncestorKey = ? AND DescendentKey = ? LIMIT 1';
-      this.db.get(sql, [ancestorKey, descendentKey], (err, row) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(!!row);
-        }
-      });
-    });
+    const sql = 'SELECT 1 FROM Closure WHERE AncestorKey = ? AND DescendentKey = ? LIMIT 1';
+    const row = await this.db.get(sql, [ancestorKey, descendentKey]);
+    return !!row;
   }
 
   versionAlgorithm() {
@@ -1734,13 +1649,13 @@ class LoincServicesFactory extends CodeSystemFactoryProvider {
   }
 
   async load() {
-    const db = this.readOnly ? new sqlite3.Database(this.dbPath, sqlite3.OPEN_READONLY) : new sqlite3.Database(this.dbPath);
-
-    // Enable performance optimizations
-    await this.#optimizeDatabase(db);
+    const db = new SqliteDatabase(this.dbPath, { readOnly: this.readOnly });
 
     try {
-      await this.#checkIndexes(db);
+      // Enable performance optimizations
+      this.#optimizeDatabase(db);
+
+      this.#checkIndexes(db);
       this._sharedData = {
         langs: new Map(),
         codes: new Map(),
@@ -1760,28 +1675,23 @@ class LoincServicesFactory extends CodeSystemFactoryProvider {
         // whether TextIndex is the stemmed one, with every display (loinc-text-index.js)
         currentTextIndex: false
       };
-      this._sharedData.currentTextIndex = await this.#checkTextIndex(db);
+      this._sharedData.currentTextIndex = this.#checkTextIndex(db);
 
-      // Load small lookup tables in parallel
-      // eslint-disable-next-line no-unused-vars
-      const [langs, statusCodes, relationships, propertyList, config] = await Promise.all([
-        this.#loadLanguages(db),
-        this.#loadStatusCodes(db),
-        this.#loadRelationshipTypes(db),
-        this.#loadPropertyTypes(db),
-        this.#loadConfig(db),
-        this.#loadHasMappings(db)
-      ]);
+      // Load small lookup tables
+      this.#loadLanguages(db);
+      this.#loadStatusCodes(db);
+      this.#loadRelationshipTypes(db);
+      this.#loadPropertyTypes(db);
+      this.#loadConfig(db);
+      this.#loadHasMappings(db);
 
       // Load codes (largest operation)
-      await this.#loadCodes(db);
-      await this.#loadMappingIndex(db);
+      this.#loadCodes(db);
+      this.#loadMappingIndex(db);
 
-      // Load dependent data in parallel
-      await Promise.all([
-        // this.#loadDesignationsCache(db),
-        this.#loadHierarchy(db)
-      ]);
+      // Load dependent data
+      // this.#loadDesignationsCache(db);
+      this.#loadHierarchy(db);
 
     } finally {
       db.close();
@@ -1796,17 +1706,14 @@ class LoincServicesFactory extends CodeSystemFactoryProvider {
    * master, which opens the same file. It is only advice: if the check itself fails, the
    * database loads all the same, and nothing is said
    */
-  async #checkIndexes(db) {
+  #checkIndexes(db) {
     if (this.readOnly || indexHintGiven.has(this.dbPath)) {
       return;
     }
     let row;
     try {
-      row = await new Promise((resolve, reject) => {
-        db.get("SELECT 1 AS x FROM sqlite_master WHERE type = 'index' AND name = 'idx_codes_description'", [],
-          guarded(reject, (err, r) => err ? reject(err) : resolve(r)));
-      });
-    } catch (e) {
+      row = db.get("SELECT 1 AS x FROM sqlite_master WHERE type = 'index' AND name = 'idx_codes_description'");
+    } catch {
       return;
     }
     if (row) {
@@ -1826,14 +1733,11 @@ class LoincServicesFactory extends CodeSystemFactoryProvider {
    * search. A database made before it is still searched, as before - the display, for the whole
    * filter text - and says once that it can be brought up to date
    */
-  async #checkTextIndex(db) {
+  #checkTextIndex(db) {
     let row = null;
     try {
-      row = await new Promise((resolve, reject) => {
-        db.get("SELECT sql FROM sqlite_master WHERE name = 'TextIndex'", [],
-          guarded(reject, (err, r) => err ? reject(err) : resolve(r)));
-      });
-    } catch (e) {
+      row = db.get("SELECT sql FROM sqlite_master WHERE name = 'TextIndex'");
+    } catch {
       return false;
     }
     const current = isCurrentTextIndex(row && row.sql);
@@ -1847,220 +1751,153 @@ class LoincServicesFactory extends CodeSystemFactoryProvider {
     return current;
   }
 
-  async #optimizeDatabase(db) {
-    return new Promise((resolve, reject) => {
-      db.serialize(() => {
-        if (this.readOnly) {
-          // this connection's settings only; the file is the master's
-          db.run('PRAGMA cache_size = 10000');
-          db.run('PRAGMA temp_store = MEMORY');
-          db.run('PRAGMA mmap_size = 268435456', (err) => err ? reject(err) : resolve());
-          return;
-        }
-        db.run('PRAGMA journal_mode = WAL');
-        db.run('PRAGMA synchronous = NORMAL');
-        db.run('PRAGMA cache_size = 10000');
-        db.run('PRAGMA temp_store = MEMORY');
-        db.run('PRAGMA mmap_size = 268435456'); // 256MB
-
-        // Ensure indexes exist for per-request query patterns
-        db.run('CREATE INDEX IF NOT EXISTS idx_descriptions_codekey_typkey ON Descriptions(CodeKey, DescriptionTypeKey)');
-        db.run('CREATE INDEX IF NOT EXISTS idx_relationships_sourcekey ON Relationships(SourceKey)');
-        db.run('CREATE INDEX IF NOT EXISTS idx_properties_codekey ON Properties(CodeKey)', (err) => {
-          if (err) reject(err);
-          else resolve();
-        });
-      });
-    });
+  #optimizeDatabase(db) {
+    if (this.readOnly) {
+      // this connection's settings only; the file is the master's
+      for (const pragma of LOINC_READ_PRAGMAS) {
+        db.exec(pragma);
+      }
+      return;
+    }
+    db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = NORMAL;
+      PRAGMA cache_size = 10000;
+      PRAGMA temp_store = MEMORY;
+      PRAGMA mmap_size = 268435456;
+      CREATE INDEX IF NOT EXISTS idx_descriptions_codekey_typkey ON Descriptions(CodeKey, DescriptionTypeKey);
+      CREATE INDEX IF NOT EXISTS idx_relationships_sourcekey ON Relationships(SourceKey);
+      CREATE INDEX IF NOT EXISTS idx_properties_codekey ON Properties(CodeKey);
+    `);
   }
 
-  async #loadLanguages(db) {
-    return new Promise((resolve, reject) => {
-      db.all('SELECT LanguageKey, Code FROM Languages', guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          for (const row of rows) {
-            this._sharedData.langs.set(row.Code, row.LanguageKey);
-          }
-          resolve();
-        }
-      }));
-    });
+  #loadLanguages(db) {
+    const rows = db.all('SELECT LanguageKey, Code FROM Languages');
+    for (const row of rows) {
+      this._sharedData.langs.set(row.Code, row.LanguageKey);
+    }
   }
 
-  async #loadStatusCodes(db) {
-    return new Promise((resolve, reject) => {
-      db.all('SELECT StatusKey, Description FROM StatusCodes', guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          for (const row of rows) {
-            this._sharedData.statusKeys.set(row.Description, row.StatusKey.toString());
-            this._sharedData.statusCodes.set(row.StatusKey.toString(), row.Description);
-          }
-          resolve();
-        }
-      }));
-    });
+  #loadStatusCodes(db) {
+    const rows = db.all('SELECT StatusKey, Description FROM StatusCodes');
+    for (const row of rows) {
+      this._sharedData.statusKeys.set(row.Description, row.StatusKey.toString());
+      this._sharedData.statusCodes.set(row.StatusKey.toString(), row.Description);
+    }
   }
 
-  async #loadRelationshipTypes(db) {
-    return new Promise((resolve, reject) => {
-      db.all('SELECT RelationshipTypeKey, Description FROM RelationshipTypes', guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          for (const row of rows) {
-            this._sharedData.relationships.set(row.Description, row.RelationshipTypeKey.toString());
-          }
-          resolve();
-        }
-      }));
-    });
+  #loadRelationshipTypes(db) {
+    const rows = db.all('SELECT RelationshipTypeKey, Description FROM RelationshipTypes');
+    for (const row of rows) {
+      this._sharedData.relationships.set(row.Description, row.RelationshipTypeKey.toString());
+    }
   }
 
-  async #loadPropertyTypes(db) {
-    return new Promise((resolve, reject) => {
-      db.all('SELECT PropertyTypeKey, Description FROM PropertyTypes', guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          for (const row of rows) {
-            this._sharedData.propertyList.set(row.Description, row.PropertyTypeKey.toString());
-          }
-          resolve();
-        }
-      }));
-    });
+  #loadPropertyTypes(db) {
+    const rows = db.all('SELECT PropertyTypeKey, Description FROM PropertyTypes');
+    for (const row of rows) {
+      this._sharedData.propertyList.set(row.Description, row.PropertyTypeKey.toString());
+    }
   }
 
-  async #loadCodes(db) {
-    return new Promise((resolve, reject) => {
-      // First get the count to pre-allocate array
-      db.get('SELECT MAX(CodeKey) as maxKey FROM Codes', guarded(reject, (err, row) => {
-        if (err) return reject(err);
+  #loadCodes(db) {
+    // First get the count to pre-allocate array
+    const maxRow = db.get('SELECT MAX(CodeKey) as maxKey FROM Codes');
 
-        // Pre-allocate the array to avoid repeated resizing
-        const maxKey = row.maxKey || 0;
-        this._sharedData.codeList = new Array(maxKey + 1).fill(null);
+    // Pre-allocate the array to avoid repeated resizing
+    const maxKey = maxRow.maxKey || 0;
+    this._sharedData.codeList = new Array(maxKey + 1).fill(null);
 
-        // Now load all codes
-        db.all('SELECT CodeKey, Code, Type, Codes.Description, StatusCodes.Description as Status FROM Codes, StatusCodes where StatusCodes.StatusKey = Codes.StatusKey order by Type Asc, CodeKey Asc', guarded(reject, (err, rows) => {
-          if (err) return reject(err);
+    // Now load all codes
+    const rows = db.all('SELECT CodeKey, Code, Type, Codes.Description, StatusCodes.Description as Status FROM Codes, StatusCodes where StatusCodes.StatusKey = Codes.StatusKey order by Type Asc, CodeKey Asc');
 
-          // Batch process rows
-          for (const row of rows) {
-            const context = new LoincProviderContext(
-              row.CodeKey,
-              row.Type - 1,
-              row.Code,
-              row.Description,
-              row.Status
-            );
+    // Batch process rows
+    for (const row of rows) {
+      const context = new LoincProviderContext(
+        row.CodeKey,
+        row.Type - 1,
+        row.Code,
+        row.Description,
+        row.Status
+      );
 
-            this._sharedData.codes.set(row.Code, context);
-            this._sharedData.codeList[row.CodeKey] = context;
-            this._sharedData.allKeys.push(row.CodeKey);
+      this._sharedData.codes.set(row.Code, context);
+      this._sharedData.codeList[row.CodeKey] = context;
+      this._sharedData.allKeys.push(row.CodeKey);
 
-            if (this._sharedData.firstCodeKey === 0 && context.kind === LoincProviderContextKind.CODE) {
-              this._sharedData.firstCodeKey = context.key;
-            }
-          }
-          resolve();
-        }));
-      }));
-    });
+      if (this._sharedData.firstCodeKey === 0 && context.kind === LoincProviderContextKind.CODE) {
+        this._sharedData.firstCodeKey = context.key;
+      }
+    }
   }
 
-  async #loadDesignationsCache(db) {
-    return new Promise((resolve, reject) => {
-      const sql = `
-          SELECT
-              d.CodeKey,
-              l.Code as Lang,
-              dt.Description as DType,
-              d.Value,
-              dt.Description = 'LONG_COMMON_NAME' as IsDisplay
-          FROM Descriptions d
-                   JOIN Languages l ON d.LanguageKey = l.LanguageKey
-                   JOIN DescriptionTypes dt ON d.DescriptionTypeKey = dt.DescriptionTypeKey
-          WHERE d.DescriptionTypeKey != 4
-          ORDER BY d.CodeKey
-      `;
+  #loadDesignationsCache(db) {
+    const sql = `
+        SELECT
+            d.CodeKey,
+            l.Code as Lang,
+            dt.Description as DType,
+            d.Value,
+            dt.Description = 'LONG_COMMON_NAME' as IsDisplay
+        FROM Descriptions d
+                 JOIN Languages l ON d.LanguageKey = l.LanguageKey
+                 JOIN DescriptionTypes dt ON d.DescriptionTypeKey = dt.DescriptionTypeKey
+        WHERE d.DescriptionTypeKey != 4
+        ORDER BY d.CodeKey
+    `;
 
-      db.all(sql, guarded(reject, (err, rows) => {
-        if (err) return reject(err);
+    const rows = db.all(sql);
 
-        // Batch process by CodeKey to reduce lookups
-        let currentKey = null;
-        let currentContext = null;
+    // Batch process by CodeKey to reduce lookups
+    let currentKey = null;
+    let currentContext = null;
 
-        for (const row of rows) {
-          if (row.CodeKey !== currentKey) {
-            currentKey = row.CodeKey;
-            currentContext = this._sharedData.codeList[currentKey];
-          }
+    for (const row of rows) {
+      if (row.CodeKey !== currentKey) {
+        currentKey = row.CodeKey;
+        currentContext = this._sharedData.codeList[currentKey];
+      }
 
-          if (currentContext) {
-            currentContext.displays.push(
-              new DescriptionCacheEntry(row.IsDisplay, row.Lang, row.Value, row.DType)
-            );
-          }
-        }
-        resolve();
-      }));
-    });
+      if (currentContext) {
+        currentContext.displays.push(
+          new DescriptionCacheEntry(row.IsDisplay, row.Lang, row.Value, row.DType)
+        );
+      }
+    }
   }
 
-  async #loadHierarchy(db) {
+  #loadHierarchy(db) {
     const childRelKey = this._sharedData.relationships.get('child');
     if (!childRelKey) {
       return; // No child relationships defined
     }
 
-    return new Promise((resolve, reject) => {
-      // DISTINCT, for databases imported with duplicate rows (see #addRelationshipProperties)
-      const sql = `
-          SELECT DISTINCT SourceKey, TargetKey FROM Relationships
-          WHERE RelationshipTypeKey = ${childRelKey}
-      `;
+    // DISTINCT, for databases imported with duplicate rows (see #addRelationshipProperties)
+    const sql = `
+        SELECT DISTINCT SourceKey, TargetKey FROM Relationships
+        WHERE RelationshipTypeKey = ${childRelKey}
+    `;
 
-      db.all(sql, guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          for (const row of rows) {
-            if (row.SourceKey !== 0 && row.TargetKey !== 0) {
-              const parentContext = this._sharedData.codeList[row.SourceKey];
-              if (parentContext) {
-                parentContext.addChild(row.TargetKey);
-              }
-            }
-          }
-          resolve();
+    const rows = db.all(sql);
+    for (const row of rows) {
+      if (row.SourceKey !== 0 && row.TargetKey !== 0) {
+        const parentContext = this._sharedData.codeList[row.SourceKey];
+        if (parentContext) {
+          parentContext.addChild(row.TargetKey);
         }
-      }));
-    });
+      }
+    }
   }
 
-  async #loadConfig(db) {
-    return new Promise((resolve, reject) => {
-      db.all('SELECT ConfigKey, Value FROM Config WHERE ConfigKey IN (2, 3)', guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          for (const row of rows) {
-            if (row.ConfigKey === 2) {
-              this._sharedData._version = row.Value;
-            } else if (row.ConfigKey === 3) {
-              this._sharedData.root = row.Value;
-            }
-          }
-          resolve();
-        }
-      }));
-    });
+  #loadConfig(db) {
+    const rows = db.all('SELECT ConfigKey, Value FROM Config WHERE ConfigKey IN (2, 3)');
+    for (const row of rows) {
+      if (row.ConfigKey === 2) {
+        this._sharedData._version = row.Value;
+      } else if (row.ConfigKey === 3) {
+        this._sharedData.root = row.Value;
+      }
+    }
   }
 
   defaultVersion() {
@@ -2068,45 +1905,29 @@ class LoincServicesFactory extends CodeSystemFactoryProvider {
   }
 
   // the mapping tables were added with the LOINC 2.83 importer; older databases don't have them
-  async #loadHasMappings(db) {
-    return new Promise((resolve, reject) => {
-      db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ExternalMappings'", guarded(reject, (err, row) => {
-        if (err) {
-          reject(err);
-        } else {
-          this._sharedData.hasMappings = !!row;
-          resolve();
-        }
-      }));
-    });
+  #loadHasMappings(db) {
+    const row = db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ExternalMappings'");
+    this._sharedData.hasMappings = !!row;
   }
 
   // which codes have mappings, so that a map is only offered for a code it says something about
-  async #loadMappingIndex(db) {
+  #loadMappingIndex(db) {
     if (!this._sharedData.hasMappings) {
       return;
     }
-    return new Promise((resolve, reject) => {
-      db.all(`SELECT Codes.Code as LoincCode, ExternalCodes.System, ExternalCodes.Code
-              FROM ExternalMappings, ExternalCodes, Codes
-              WHERE ExternalMappings.ExternalCodeKey = ExternalCodes.ExternalCodeKey
-                AND ExternalMappings.CodeKey = Codes.CodeKey`, guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          for (const row of rows) {
-            let systems = this._sharedData.mappedCodes.get(row.LoincCode);
-            if (!systems) {
-              systems = new Set();
-              this._sharedData.mappedCodes.set(row.LoincCode, systems);
-            }
-            systems.add(row.System);
-            this._sharedData.mappedTargets.add(row.System + '|' + row.Code);
-          }
-          resolve();
-        }
-      }));
-    });
+    const rows = db.all(`SELECT Codes.Code as LoincCode, ExternalCodes.System, ExternalCodes.Code
+            FROM ExternalMappings, ExternalCodes, Codes
+            WHERE ExternalMappings.ExternalCodeKey = ExternalCodes.ExternalCodeKey
+              AND ExternalMappings.CodeKey = Codes.CodeKey`);
+    for (const row of rows) {
+      let systems = this._sharedData.mappedCodes.get(row.LoincCode);
+      if (!systems) {
+        systems = new Set();
+        this._sharedData.mappedCodes.set(row.LoincCode, systems);
+      }
+      systems.add(row.System);
+      this._sharedData.mappedTargets.add(row.System + '|' + row.Code);
+    }
   }
 
   /**
@@ -2179,23 +2000,15 @@ class LoincServicesFactory extends CodeSystemFactoryProvider {
     }
 
     // Create read-only database connection for this provider instance
-    const db = await new Promise((resolve, reject) => {
-      const conn = new sqlite3.Database(this.dbPath, sqlite3.OPEN_READONLY, (err) => {
-        if (err) reject(err);
-        else resolve(conn);
-      });
-    });
-    // Apply performance PRAGMAs to per-request connection
-    await new Promise((resolve, reject) => {
-      db.serialize(() => {
-        db.run('PRAGMA cache_size = 10000');
-        db.run('PRAGMA temp_store = MEMORY');
-        db.run('PRAGMA mmap_size = 268435456', (err) => {
-          if (err) reject(err);
-          else resolve();
-        });
-      });
-    });
+    const db = new SqliteDatabase(this.dbPath, { readOnly: true });
+    try {
+      for (const pragma of LOINC_READ_PRAGMAS) {
+        db.exec(pragma);
+      }
+    } catch (err) {
+      db.close();
+      throw err;
+    }
 
     return new LoincServices(opContext, supplements, db, this._sharedData);
   }
@@ -2205,22 +2018,17 @@ class LoincServicesFactory extends CodeSystemFactoryProvider {
    * connection of its own and close it at the end: opening it, setting it up, and starting
    * with an empty page cache, every time - a share of a LOINC $validate-code, which takes 4ms
    * on tx.fhir.org. Several, because a connection runs one query at a time
-   * (library/sql/sqlite-pool.js). Nothing LOINC does needs a connection to itself (no
+   * (library/sql/node-sqlite.js). Nothing LOINC does needs a connection to itself (no
    * transactions or temporary tables), so any query can go to any of them. If they can't be
    * opened, requests open their own as before, and the next request tries again.
-   * @returns {Promise<SqlitePool|null>}
+   * @returns {Promise<SqliteWorkerPool|null>}
    */
   #pool() {
     if (!this._poolPromise) {
-      this._poolPromise = SqlitePool.open(this.dbPath, {
+      this._poolPromise = SqliteWorkerPool.open(this.dbPath, {
         size: this.connections,
-        configure: (db) => new Promise((resolve, reject) => {
-          db.serialize(() => {
-            db.run('PRAGMA cache_size = 10000');
-            db.run('PRAGMA temp_store = MEMORY');
-            db.run('PRAGMA mmap_size = 268435456', (err) => err ? reject(err) : resolve());
-          });
-        })
+        readOnly: true,
+        pragmas: LOINC_READ_PRAGMAS
       }).catch((error) => {
         this._poolPromise = null;
         require('../../library/server/logger').getInstance().child({ module: 'tx-loinc' }).warn(`Unable to open the LOINC connections (${this.dbPath}), so each request opens its own: ${error.message}`);
@@ -2235,7 +2043,7 @@ class LoincServicesFactory extends CodeSystemFactoryProvider {
     this._poolPromise = null;
     const pool = promise ? await promise : null;
     if (pool && !pool.closed) {
-      await new Promise((resolve) => pool.close(() => resolve()));
+      await pool.close();
     }
   }
 
@@ -2304,26 +2112,26 @@ class LoincServicesFactory extends CodeSystemFactoryProvider {
    * @returns {Promise<Array>} Array of {code, display} objects
    */
   async #getAnswerListConcepts(sourceKey) {
-    const db = new sqlite3.Database(this.dbPath, sqlite3.OPEN_READONLY);
+    const sql = `
+        SELECT Code, Description
+        FROM Relationships, Codes
+        WHERE SourceKey = ?
+          AND RelationshipTypeKey = 40
+          AND Relationships.TargetKey = Codes.CodeKey
+    `;
+    if (this.connections > 0) {
+      const pool = await this.#pool();
+      if (pool) {
+        const rows = await pool.all(sql, [sourceKey]);
+        return rows.map(row => ({ code: row.Code }));
+      }
+    }
+    const db = new SqliteDatabase(this.dbPath, { readOnly: true });
     try {
-      const sql = `
-          SELECT Code, Description
-          FROM Relationships, Codes
-          WHERE SourceKey = ?
-            AND RelationshipTypeKey = 40
-            AND Relationships.TargetKey = Codes.CodeKey
-      `;
-
-      const rows = await new Promise((resolve, reject) => {
-        db.all(sql, [sourceKey], (err, result) => {
-          if (err) reject(err);
-          else resolve(result);
-        });
-      });
-
+      const rows = db.all(sql, [sourceKey]);
       return rows.map(row => ({ code: row.Code }));
     } finally {
-      await new Promise((resolve) => db.close(() => resolve()));
+      db.close();
     }
   }
 

@@ -468,6 +468,48 @@ function tail(n) {
   return n;
 }
 
+/** How deep brackets ( [ { may nest (as Java's FHIRPathEngine MAX_PARSE_DEPTH) */
+const MAX_PARSE_DEPTH = 100;
+/** How many operators (or '.'s) may follow one another, between brackets (as Java's MAX_OPERATOR_CHAIN) */
+const MAX_OPERATOR_CHAIN = 1000;
+const CHAIN_TOKENS = new Set(['.', '+', '-', '*', '/', '&', '|', '=', '!=', '~', '!~', '<', '>', '<=', '>=',
+  'and', 'or', 'xor', 'implies', 'div', 'mod', 'in', 'contains', 'is', 'as']);
+
+/**
+ * The ANTLR parser (and the conversion after it) goes one level down the stack for each level of
+ * nesting, and for each operator in a chain, so an expression that is deep enough runs out of stack
+ * (a RangeError, not a parse error). The tokens are checked first, in a loop: brackets nested more
+ * than MAX_PARSE_DEPTH deep, or more than MAX_OPERATOR_CHAIN operators in a row, are a parse error
+ */
+function checkSize(expression) {
+  const lexer = new Lexer(new antlr4.InputStream(expression));
+  lexer.removeErrorListeners(); // a lexical error is reported by the real parse
+  const chains = [0]; // the operators so far in the chain at each bracket depth
+  for (const t of lexer.getAllTokens()) {
+    if (t.channel !== 0) {
+      continue; // white space, comments
+    }
+    const text = t.text;
+    if (text === '(' || text === '[' || text === '{') {
+      chains.push(0);
+      if (chains.length - 1 > MAX_PARSE_DEPTH) {
+        throw new FHIRPathParseError(`The expression nests more than ${MAX_PARSE_DEPTH} deep`, t.line, t.column + 1);
+      }
+    } else if (text === ')' || text === ']' || text === '}') {
+      if (chains.length > 1) {
+        chains.pop();
+      }
+    } else if (text === ',') {
+      chains[chains.length - 1] = 0; // a new parameter starts a new chain
+    } else if (CHAIN_TOKENS.has(text)) {
+      chains[chains.length - 1]++;
+      if (chains[chains.length - 1] > MAX_OPERATOR_CHAIN) {
+        throw new FHIRPathParseError(`The expression has too many operators in a row (more than ${MAX_OPERATOR_CHAIN})`, t.line, t.column + 1);
+      }
+    }
+  }
+}
+
 /**
  * Parse a FHIRPath expression, without evaluating it.
  * @param {string} expression
@@ -483,6 +525,7 @@ function parse(expression, options) {
   if (typeof expression !== 'string' || !expression.trim()) {
     throw new FHIRPathParseError('Path cannot be empty');
   }
+  checkSize(expression);
   const errors = new ErrorCollector();
   const lexer = new Lexer(new antlr4.InputStream(expression));
   lexer.removeErrorListeners();
@@ -499,4 +542,4 @@ function parse(expression, options) {
   return new Converter(options).expression(tree.children[0], true);
 }
 
-module.exports = { parse, FHIRPathParseError };
+module.exports = { parse, FHIRPathParseError, MAX_PARSE_DEPTH, MAX_OPERATOR_CHAIN };

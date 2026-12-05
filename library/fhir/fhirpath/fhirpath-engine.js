@@ -47,6 +47,10 @@ const {
   FP_Time, FP_SimpleTypeInfo, FP_ClassInfo, FP_NUMBERS, javaHashSetOrder, javaListString, isAbsoluteUrl
 } = require('./type-details');
 
+// the types the System model has (FHIRPath's own types): an unqualified type name that isn't a FHIR type is one of these
+const SYSTEM_TYPE_NAMES = ['Boolean', 'String', 'Integer', 'Long', 'Decimal', 'Date', 'DateTime', 'Time', 'Quantity',
+  'SimpleTypeInfo', 'ClassInfo', 'ListTypeInfo', 'TupleTypeInfo'];
+
 const NS_SYSTEM_TYPE = 'http://hl7.org/fhirpath/System.';
 const NS_FHIR_ROOT = 'http://hl7.org/fhir';
 const NS_CDA_ROOT = 'http://hl7.org/cda/stds/core';
@@ -317,7 +321,9 @@ class FHIRPathEngine {
     this.checkWithHostServicesBeforeHand = false;
     this.emitSQLonFHIRWarning = false;
     this.typeWarnings = [];
-    this.doNotEnforceAsCaseSensitive = false;
+    // FHIR type names in is, as and ofType match whatever their case (see resolveTypeName). Strongly
+    // discouraged, and off by default in every version: FHIRPath type names are case sensitive
+    this.fhirPathTypesCaseInsensitive = false;
     this.doNotEnforceAsSingletonRule = false;
     // what Java keeps as its FHIRPathAnalysis
     this.allTypes = new Map();
@@ -338,7 +344,6 @@ class FHIRPathEngine {
 
   initFlags() {
     if (!VersionUtilities.isR5Plus(this.version)) {
-      this.doNotEnforceAsCaseSensitive = true;
       this.doNotEnforceAsSingletonRule = true;
     }
   }
@@ -945,8 +950,66 @@ class FHIRPathEngine {
     }
   }
 
-  compareTypeNames(left, right) {
-    return this.doNotEnforceAsCaseSensitive ? left.toLowerCase() === right.toLowerCase() : left === right;
+  /**
+   * Resolves a type name in is, as or ofType (the operator or the function). A qualified name (System.X, FHIR.x,
+   * CDA.x) names its model. An unqualified name is a type of the context's model (FHIR) if there is one, and
+   * otherwise a System type: Quantity is FHIR.Quantity, String is System.String. Type names are case sensitive,
+   * unless fhirPathTypesCaseInsensitive is set: then a FHIR type name matches whatever its case, so String is
+   * FHIR.string (and doesn't fall through to System), and so is FHIR.sTRING
+   *
+   * @returns {string|null} the qualified name (System.X, FHIR.x, CDA.x), or null if there's no such type
+   */
+  resolveTypeName(tn) {
+    if (tn == null) {
+      return null;
+    }
+    const i = tn.indexOf('.');
+    if (i < 0) {
+      const f = this.fhirTypeName(tn);
+      if (f != null) {
+        return 'FHIR.' + f;
+      }
+      return SYSTEM_TYPE_NAMES.includes(tn) ? 'System.' + tn : null;
+    }
+    const ns = tn.substring(0, i);
+    const n = tn.substring(i + 1);
+    if (ns === 'System') {
+      return SYSTEM_TYPE_NAMES.includes(n) ? tn : null;
+    } else if (ns === 'FHIR') {
+      const f = this.fhirTypeName(n);
+      return f == null ? null : 'FHIR.' + f;
+    } else if (ns === 'CDA') {
+      return this.isKnownType(tn) ? tn : null;
+    }
+    return null;
+  }
+
+  /** The FHIR type with the name n (whatever its case, if fhirPathTypesCaseInsensitive is set), or null */
+  fhirTypeName(n) {
+    if (!n || n.includes('.')) {
+      return null;
+    }
+    try {
+      const sd = this.worker.fetchTypeDefinition(n);
+      if (sd != null && sd.type === n) {
+        return n;
+      }
+    } catch (e) {
+      // not a type
+    }
+    if (!this.fhirPathTypesCaseInsensitive) {
+      return null;
+    }
+    if (this.fhirTypeNamesByLowerCase == null) {
+      this.fhirTypeNamesByLowerCase = new Map();
+      for (const sd of this.allTypes.values()) {
+        const t = sd.type ?? sd.name;
+        if (t && !this.fhirTypeNamesByLowerCase.has(t.toLowerCase())) {
+          this.fhirTypeNamesByLowerCase.set(t.toLowerCase(), t);
+        }
+      }
+    }
+    return this.fhirTypeNamesByLowerCase.get(n.toLowerCase()) ?? null;
   }
 
   isKnownType(tn) {
@@ -1712,10 +1775,13 @@ class FHIRPathEngine {
     if (p.inner != null) {
       tn = p.name + '.' + p.inner.name;
     } else {
-      tn = 'FHIR.' + p.name;
+      tn = p.name;
     }
+    // resolved as is, as and ofType resolve it (resolveTypeName): an unknown name is left as a FHIR type name
+    const rtn = this.resolveTypeName(tn);
+    tn = rtn != null ? rtn : tn.includes('.') ? tn : 'FHIR.' + tn;
     if (tn.startsWith('System.')) {
-      tn = tn.substring(7);
+      tn = FP_NS + tn; // as TypeDetails names System types (http://hl7.org/fhirpath/System.String)
     } else if (tn.startsWith('FHIR.')) {
       tn = pathURL(NS_FHIR_ROOT, 'StructureDefinition', tn.substring(5));
     } else if (tn.startsWith('CDA.')) {

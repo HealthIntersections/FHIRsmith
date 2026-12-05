@@ -212,15 +212,8 @@ describe('the database form', () => {
     expect(isTextIndexSql("CREATE VIRTUAL TABLE TextIndex USING fts5(codekey UNINDEXED, text, tokenize = 'porter unicode61 remove_diacritics 2')")).toBe(false);
   });
 
-  // the same names match in SQLite as in memory (needs the native sqlite3)
-  let sqlite3 = null;
-  try {
-    sqlite3 = require('sqlite3');
-    new sqlite3.Database(':memory:').close();
-  } catch (e) {
-    sqlite3 = null;
-  }
-  (sqlite3 ? test : test.skip)('FTS5 matches the same names as nameMatches', async () => {
+  test('FTS5 matches the same names as nameMatches', () => {
+    const { SqliteDatabase } = require('../../library/sql/node-sqlite');
     const names = [
       ['en', 'Glucose [Mass/volume] in Serum or Plasma'], ['en', 'Calcium [Mass/time] in 24 hour Urine'],
       ['en', 'Hepatitis B virus surface Ag'], ['en', 'Hepatitis C virus Ab'], ['en', 'Catheter tip culture'],
@@ -231,24 +224,25 @@ describe('the database form', () => {
     const filters = ['glucose serum', 'gluc ser', 'serum glucoses', 'calcium 24 hour urine', 'hepatitis b', 'hepatitis',
       'cats', 'catheter', 'infecti', 'fractures', 'therapies', 'kalium urin', 'untersuchungen', 'potassium urine',
       'नमस', 'colera', 'potassium in urine', 'b'];
-    const db = new sqlite3.Database(':memory:');
-    const run = (sql, p = []) => new Promise((res, rej) => db.run(sql, p, e => e ? rej(e) : res()));
-    const all = (sql, p = []) => new Promise((res, rej) => db.all(sql, p, (e, rows) => e ? rej(e) : res(rows)));
-    await run(createTextIndexSql('T', ['id', 'lang']));
-    for (let i = 0; i < names.length; i++) {
-      const [lang, name] = names[i];
-      const c = indexColumns(name, lang);
-      await run('INSERT INTO T (id, lang, words, stems) VALUES (?, ?, ?, ?)', [i, lang, c.words, c.stems]);
-    }
-    for (const filter of filters) {
-      for (const lang of ['en', 'de', 'fr', 'hi', 'es']) {
-        const q = new TextQuery(filter);
-        const expected = names.map(([l, name], i) => (l === lang && q.nameMatches(name, lang) ? i : -1)).filter(i => i >= 0);
-        const fts = q.ftsQuery(lang);
-        const got = fts ? (await all('SELECT id FROM T WHERE T MATCH ? AND lang = ? ORDER BY id', [fts, lang])).map(r => Number(r.id)) : [];
-        expect([filter, lang, got]).toEqual([filter, lang, expected]);
+    const db = new SqliteDatabase(':memory:');
+    try {
+      db.exec(createTextIndexSql('T', ['id', 'lang']));
+      for (let i = 0; i < names.length; i++) {
+        const [lang, name] = names[i];
+        const c = indexColumns(name, lang);
+        db.run('INSERT INTO T (id, lang, words, stems) VALUES (?, ?, ?, ?)', [i, lang, c.words, c.stems]);
       }
+      for (const filter of filters) {
+        for (const lang of ['en', 'de', 'fr', 'hi', 'es']) {
+          const q = new TextQuery(filter);
+          const expected = names.map(([l, name], i) => (l === lang && q.nameMatches(name, lang) ? i : -1)).filter(i => i >= 0);
+          const fts = q.ftsQuery(lang);
+          const got = fts ? db.all('SELECT id FROM T WHERE T MATCH ? AND lang = ? ORDER BY id', [fts, lang]).map(r => Number(r.id)) : [];
+          expect([filter, lang, got]).toEqual([filter, lang, expected]);
+        }
+      }
+    } finally {
+      db.close();
     }
-    db.close();
   });
 });

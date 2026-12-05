@@ -4,7 +4,6 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const sqlite3 = require('sqlite3');
 const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 
 const ServerStats = require('../../stats');
@@ -87,24 +86,7 @@ function statsWith(operations, endpoints = {}) {
   return { countsSince: () => ({ total, operations, endpoints, persisted: true }) };
 }
 
-// an in-memory sqlite3 (async API) database with the given schema and rows
-function asyncDb(statements) {
-  return new Promise((resolve, reject) => {
-    const db = new sqlite3.Database(':memory:', (err) => {
-      if (err) {
-        return reject(err);
-      }
-      db.serialize(() => {
-        for (const sql of statements) {
-          db.run(sql);
-        }
-        db.run('SELECT 1', (e) => e ? reject(e) : resolve(db));
-      });
-    });
-  });
-}
-
-// an in-memory node:sqlite database (library/sql/node-sqlite: what publisher and shl use)
+// an in-memory node:sqlite database (library/sql/node-sqlite: what publisher, shl and packages use)
 function nodeDb(statements) {
   const db = new SqliteDatabase(':memory:');
   for (const sql of statements) {
@@ -199,7 +181,7 @@ describe('module paragraphs', () => {
   test('packages: downloads served and new versions found', async () => {
     const module = Object.create(PackagesModule.prototype);
     module.stats = statsWith({ download: 42, version: 100, page: 7 });
-    module.db = await asyncDb([
+    module.db = nodeDb([
       'CREATE TABLE PackageVersions (Id TEXT, Version TEXT, Indexed DATETIME)',
       `INSERT INTO PackageVersions VALUES ('hl7.fhir.us.core', '7.0.0', '${utc(SINCE + HOUR)}')`,
       `INSERT INTO PackageVersions VALUES ('hl7.fhir.us.core', '7.0.1', '${utc(SINCE + 2 * HOUR)}')`,

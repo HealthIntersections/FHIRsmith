@@ -21,11 +21,10 @@ const repo = path.resolve(__dirname, '../..');
 function runChild(body) {
   const script = `
     const repo = ${JSON.stringify(repo)};
-    const sqlite3 = require(repo + '/node_modules/sqlite3');
+    const { SqliteDatabase } = require(repo + '/library/sql/node-sqlite');
     const { OperationContext } = require(repo + '/tx/operation-context');
     const { Languages } = require(repo + '/library/i18n/languages');
     process.on('uncaughtException', (e) => { console.log('uncaught: ' + e.message); });
-    const exec = (db, sql) => new Promise((resolve, reject) => db.exec(sql, (err) => err ? reject(err) : resolve()));
     (async () => { ${body} })().then(
       (r) => console.log('resolved: ' + JSON.stringify(r)),
       (e) => console.log('rejected: ' + e.message));
@@ -33,12 +32,12 @@ function runChild(body) {
   return spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', timeout: 60000 });
 }
 
-describe('a throw inside a sqlite3 callback', () => {
+describe('a throw inside a sqlite query handler', () => {
   test('a LOINC regex filter that runs over its time limit fails the request, not the process', () => {
     const r = runChild(`
       const { LoincServices } = require(repo + '/tx/cs/cs-loinc');
-      const db = new sqlite3.Database(':memory:');
-      await exec(db, \`CREATE TABLE PropertyValues (PropertyValueKey INTEGER PRIMARY KEY, Value TEXT);
+      const db = new SqliteDatabase(':memory:');
+      db.exec(\`CREATE TABLE PropertyValues (PropertyValueKey INTEGER PRIMARY KEY, Value TEXT);
         CREATE TABLE Properties (PropertyTypeKey INTEGER, CodeKey INTEGER, PropertyValueKey INTEGER);
         INSERT INTO PropertyValues VALUES (1, 'Glucose');
         INSERT INTO Properties VALUES (1, 1, 1);\`);
@@ -57,16 +56,16 @@ describe('a throw inside a sqlite3 callback', () => {
     expect(r.stdout).toMatch(/rejected: Request took too long to process/);
   });
 
-  test('an OMOP lookup whose callback throws rejects', () => {
+  test('an OMOP lookup whose handler throws rejects', () => {
     const r = runChild(`
       const { OMOPServices, OMOPConcept } = require(repo + '/tx/cs/cs-omop');
-      const db = new sqlite3.Database(':memory:');
-      await exec(db, \`CREATE TABLE Concepts (concept_id TEXT, concept_class_id TEXT, domain_id TEXT, vocabulary_id INTEGER,
+      const db = new SqliteDatabase(':memory:');
+      db.exec(\`CREATE TABLE Concepts (concept_id TEXT, concept_class_id TEXT, domain_id TEXT, vocabulary_id INTEGER,
           valid_start_date TEXT, valid_end_date TEXT, concept_code TEXT, invalid_reason TEXT, concept_name TEXT);
         CREATE TABLE ConceptSynonyms (concept_id TEXT, concept_synonym_name TEXT, language_concept_id TEXT);
         INSERT INTO Concepts VALUES ('1', 'Clinical Finding', 'Condition', 44819097, NULL, NULL, '123', NULL, 'x');\`);
       const provider = new OMOPServices(new OperationContext(new Languages(null)), [], db, { _version: '1' });
-      // adding a property to a frozen array throws, inside the callback
+      // adding a property to a frozen array throws
       await provider.extendLookup(new OMOPConcept('1', 'x', 'Condition', 'Clinical Finding', 'S', 44819097),
         ['vocabulary-concept-id'], Object.freeze([]));
     `);
@@ -78,8 +77,8 @@ describe('a throw inside a sqlite3 callback', () => {
   test('a UNII lookup under way when the provider is closed does not abort', () => {
     const r = runChild(`
       const { UniiServices } = require(repo + '/tx/cs/cs-unii');
-      const db = new sqlite3.Database(':memory:');
-      await exec(db, \`CREATE TABLE Unii (UniiKey INTEGER PRIMARY KEY, Code TEXT, Display TEXT);
+      const db = new SqliteDatabase(':memory:');
+      db.exec(\`CREATE TABLE Unii (UniiKey INTEGER PRIMARY KEY, Code TEXT, Display TEXT);
         CREATE TABLE UniiDesc (UniiKey INTEGER, Display TEXT);
         INSERT INTO Unii VALUES (1, 'G9ZF61LE7G', 'TEST SUBSTANCE');\`);
       const provider = new UniiServices(new OperationContext(new Languages(null)), [], db, '1');

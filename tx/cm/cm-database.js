@@ -1,8 +1,8 @@
 const fs = require('fs').promises;
-const sqlite3 = require('sqlite3').verbose();
+const { SqliteDatabase, SqliteWorkerPool } = require('../../library/sql/node-sqlite');
 const { VersionUtilities } = require('../../library/fhir/version-utilities');
 const { ConceptMap } = require('../library/conceptmap');
-const { guarded } = require('../library/sqlite-utilities');
+
 // Key of the row written once the cache has been fully populated (see isComplete)
 const CACHE_COMPLETE_KEY = 'cache-complete';
 // Key of the row that holds the version of what the cache holds (see package-cache-version.js)
@@ -23,6 +23,37 @@ class ConceptMapDatabase {
    */
   constructor(dbPath) {
     this.dbPath = dbPath;
+    this._readPoolPromise = null;
+  }
+
+  /**
+   * Get the lazy read-only worker pool (opened on first read, unref'd when idle)
+   * @returns {Promise<SqliteWorkerPool>}
+   * @private
+   */
+  _getReadPool() {
+    if (this._readPoolPromise === null) {
+      this._readPoolPromise = SqliteWorkerPool.open(this.dbPath, { size: 1, readOnly: true });
+      this._readPoolPromise.catch(() => { this._readPoolPromise = null; });
+    }
+    return this._readPoolPromise;
+  }
+
+  /**
+   * Close any open database pool
+   * @returns {Promise<void>}
+   */
+  async close() {
+    if (this._readPoolPromise !== null) {
+      const opening = this._readPoolPromise;
+      this._readPoolPromise = null;
+      try {
+        const db = await opening;
+        await db.close();
+      } catch {
+        // it never opened
+      }
+    }
   }
 
   /**
@@ -43,100 +74,97 @@ class ConceptMapDatabase {
    * @returns {Promise<void>}
    */
   async create() {
-    return new Promise((resolve, reject) => {
-      const db = new sqlite3.Database(this.dbPath, guarded(reject, (err) => {
-        if (err) {
-          reject(new Error(`Failed to create database: ${err.message}`));
-          return;
-        }
+    await this.close();
 
-        // Create tables
-        db.serialize(() => {
-          // Main concept maps table
-          db.run(`
-              CREATE TABLE conceptmaps (
-                                         id TEXT PRIMARY KEY,
-                                         url TEXT,
-                                         version TEXT,
-                                         date TEXT,
-                                         description TEXT,
-                                         effectivePeriod_start TEXT,
-                                         effectivePeriod_end TEXT,
-                                         expansion_identifier TEXT,
-                                         name TEXT,
-                                         publisher TEXT,
-                                         status TEXT,
-                                         title TEXT,
-                                         content TEXT NOT NULL,
-                                         last_seen INTEGER DEFAULT (strftime('%s', 'now'))
-              )
-          `);
+    let db;
+    try {
+      db = await SqliteWorkerPool.open(this.dbPath, { size: 1, readOnly: false });
+    } catch (err) {
+      throw new Error(`Failed to create database: ${err.message}`);
+    }
 
-          // Identifiers table (0..* Identifier)
-          db.run(`
-              CREATE TABLE conceptmap_identifiers (
-                                                    conceptmap_id TEXT,
-                                                    system TEXT,
-                                                    value TEXT,
-                                                    use_code TEXT,
-                                                    type_system TEXT,
-                                                    type_code TEXT,
-                                                    FOREIGN KEY (conceptmap_id) REFERENCES conceptmaps(url)
-              )
-          `);
+    try {
+      await db.transaction(async (t) => {
+        // Main concept maps table
+        await t.exec(`
+          CREATE TABLE conceptmaps (
+            id TEXT PRIMARY KEY,
+            url TEXT,
+            version TEXT,
+            date TEXT,
+            description TEXT,
+            effectivePeriod_start TEXT,
+            effectivePeriod_end TEXT,
+            expansion_identifier TEXT,
+            name TEXT,
+            publisher TEXT,
+            status TEXT,
+            title TEXT,
+            content TEXT NOT NULL,
+            last_seen INTEGER DEFAULT (strftime('%s', 'now'))
+          )
+        `);
 
-          // Jurisdictions table (0..* CodeableConcept with 0..* Coding)
-          db.run(`
-              CREATE TABLE conceptmap_jurisdictions (
-                                                      conceptmap_id TEXT,
-                                                      system TEXT,
-                                                      code TEXT,
-                                                      display TEXT,
-                                                      FOREIGN KEY (conceptmap_id) REFERENCES conceptmaps(url)
-              )
-          `);
+        // Identifiers table (0..* Identifier)
+        await t.exec(`
+          CREATE TABLE conceptmap_identifiers (
+            conceptmap_id TEXT,
+            system TEXT,
+            value TEXT,
+            use_code TEXT,
+            type_system TEXT,
+            type_code TEXT,
+            FOREIGN KEY (conceptmap_id) REFERENCES conceptmaps(url)
+          )
+        `);
 
-          // Systems table (from compose.include[].system)
-          db.run(`
-              CREATE TABLE conceptmap_systems (
-                                                conceptmap_id TEXT,
-                                                system TEXT,
-                                                FOREIGN KEY (conceptmap_id) REFERENCES conceptmaps(url)
-              )
-          `);
+        // Jurisdictions table (0..* CodeableConcept with 0..* Coding)
+        await t.exec(`
+          CREATE TABLE conceptmap_jurisdictions (
+            conceptmap_id TEXT,
+            system TEXT,
+            code TEXT,
+            display TEXT,
+            FOREIGN KEY (conceptmap_id) REFERENCES conceptmaps(url)
+          )
+        `);
 
-          // Create indexes for better search performance
-          db.run('CREATE INDEX idx_conceptmaps_url ON conceptmaps(url, version)');
-          db.run('CREATE INDEX idx_conceptmaps_version ON conceptmaps(version)');
-          db.run('CREATE INDEX idx_conceptmaps_status ON conceptmaps(status)');
-          db.run('CREATE INDEX idx_conceptmaps_name ON conceptmaps(name)');
-          db.run('CREATE INDEX idx_conceptmaps_title ON conceptmaps(title)');
-          db.run('CREATE INDEX idx_conceptmaps_publisher ON conceptmaps(publisher)');
-          db.run('CREATE INDEX idx_conceptmaps_last_seen ON conceptmaps(last_seen)');
-          db.run('CREATE INDEX idx_identifiers_system ON conceptmap_identifiers(system)');
-          db.run('CREATE INDEX idx_identifiers_value ON conceptmap_identifiers(value)');
-          db.run('CREATE INDEX idx_jurisdictions_system ON conceptmap_jurisdictions(system)');
-          db.run('CREATE INDEX idx_jurisdictions_code ON conceptmap_jurisdictions(code)');
-          db.run('CREATE INDEX idx_systems_system ON conceptmap_systems(system)');
+        // Systems table (from compose.include[].system)
+        await t.exec(`
+          CREATE TABLE conceptmap_systems (
+            conceptmap_id TEXT,
+            system TEXT,
+            FOREIGN KEY (conceptmap_id) REFERENCES conceptmaps(url)
+          )
+        `);
 
-          // Cache status (key-value) - holds the marker that population finished
-          db.run(`
-              CREATE TABLE cache_status (
-                                          key TEXT PRIMARY KEY,
-                                          value TEXT
-              )
-          `);
+        // Create indexes for better search performance
+        await t.exec('CREATE INDEX idx_conceptmaps_url ON conceptmaps(url, version)');
+        await t.exec('CREATE INDEX idx_conceptmaps_version ON conceptmaps(version)');
+        await t.exec('CREATE INDEX idx_conceptmaps_status ON conceptmaps(status)');
+        await t.exec('CREATE INDEX idx_conceptmaps_name ON conceptmaps(name)');
+        await t.exec('CREATE INDEX idx_conceptmaps_title ON conceptmaps(title)');
+        await t.exec('CREATE INDEX idx_conceptmaps_publisher ON conceptmaps(publisher)');
+        await t.exec('CREATE INDEX idx_conceptmaps_last_seen ON conceptmaps(last_seen)');
+        await t.exec('CREATE INDEX idx_identifiers_system ON conceptmap_identifiers(system)');
+        await t.exec('CREATE INDEX idx_identifiers_value ON conceptmap_identifiers(value)');
+        await t.exec('CREATE INDEX idx_jurisdictions_system ON conceptmap_jurisdictions(system)');
+        await t.exec('CREATE INDEX idx_jurisdictions_code ON conceptmap_jurisdictions(code)');
+        await t.exec('CREATE INDEX idx_systems_system ON conceptmap_systems(system)');
 
-          db.close((err) => {
-            if (err) {
-              reject(new Error(`Failed to close database after creation: ${err.message}`));
-            } else {
-              resolve();
-            }
-          });
-        });
-      }));
-    });
+        // Cache status (key-value) - holds the marker that population finished
+        await t.exec(`
+          CREATE TABLE cache_status (
+            key TEXT PRIMARY KEY,
+            value TEXT
+          )
+        `);
+      });
+    } catch (err) {
+      throw new Error(`Failed to create database: ${err.message}`);
+    } finally {
+      await db.close();
+    }
   }
 
   /**
@@ -149,18 +177,23 @@ class ConceptMapDatabase {
    * @returns {Promise<boolean>}
    */
   async isComplete(version = null) {
-    return new Promise((resolve, reject) => {
-      const db = new sqlite3.Database(this.dbPath, sqlite3.OPEN_READONLY, guarded(reject, (err) => {
-        if (err) {
-          resolve(false);
-          return;
+    let db;
+    try {
+      db = new SqliteDatabase(this.dbPath, { readOnly: true });
+      const rows = db.all('SELECT key, value FROM cache_status WHERE key IN (?, ?)', [CACHE_COMPLETE_KEY, CACHE_VERSION_KEY]);
+      const get = (k) => ((rows || []).find(r => r.key === k) || {}).value;
+      return get(CACHE_COMPLETE_KEY) != null && (version == null || get(CACHE_VERSION_KEY) === version);
+    } catch {
+      return false;
+    } finally {
+      if (db) {
+        try {
+          db.close();
+        } catch {
+          // ignore close errors
         }
-        db.all('SELECT key, value FROM cache_status WHERE key IN (?, ?)', [CACHE_COMPLETE_KEY, CACHE_VERSION_KEY], guarded(reject, (err, rows) => {
-          const get = (k) => ((rows || []).find(r => r.key === k) || {}).value;
-          db.close(() => resolve(!err && get(CACHE_COMPLETE_KEY) != null && (version == null || get(CACHE_VERSION_KEY) === version)));
-        }));
-      }));
-    });
+      }
+    }
   }
 
   /**
@@ -170,32 +203,28 @@ class ConceptMapDatabase {
    * @returns {Promise<void>}
    */
   async markComplete(version = null) {
-    return new Promise((resolve, reject) => {
-      const db = new sqlite3.Database(this.dbPath, guarded(reject, (err) => {
-        if (err) {
-          reject(new Error(`Failed to open database: ${err.message}`));
-          return;
+    let db;
+    try {
+      db = await SqliteWorkerPool.open(this.dbPath, { size: 1, readOnly: false });
+    } catch (err) {
+      throw new Error(`Failed to open database: ${err.message}`);
+    }
+
+    try {
+      await db.transaction(async (t) => {
+        await t.exec('CREATE TABLE IF NOT EXISTS cache_status (key TEXT PRIMARY KEY, value TEXT)');
+        if (version != null) {
+          await t.run(`INSERT INTO cache_status (key, value) VALUES (?, ?)
+                       ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [CACHE_VERSION_KEY, String(version)]);
         }
-        db.serialize(() => {
-          db.run('CREATE TABLE IF NOT EXISTS cache_status (key TEXT PRIMARY KEY, value TEXT)');
-          if (version != null) {
-            db.run(`INSERT INTO cache_status (key, value) VALUES (?, ?)
-                    ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [CACHE_VERSION_KEY, String(version)]);
-          }
-          db.run(`INSERT INTO cache_status (key, value) VALUES (?, ?)
-                    ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-            [CACHE_COMPLETE_KEY, new Date().toISOString()], guarded(reject, (err) => {
-              db.close(guarded(reject, (closeErr) => {
-                if (err || closeErr) {
-                  reject(new Error(`Failed to mark cache complete: ${(err || closeErr).message}`));
-                } else {
-                  resolve();
-                }
-              }));
-            }));
-        });
-      }));
-    });
+        await t.run(`INSERT INTO cache_status (key, value) VALUES (?, ?)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [CACHE_COMPLETE_KEY, new Date().toISOString()]);
+      });
+    } catch (err) {
+      throw new Error(`Failed to mark cache complete: ${err.message}`);
+    } finally {
+      await db.close();
+    }
   }
 
   /**
@@ -208,127 +237,118 @@ class ConceptMapDatabase {
       throw new Error('ConceptMap must have a url property');
     }
 
-    return new Promise((resolve, reject) => {
-      const db = new sqlite3.Database(this.dbPath, guarded(reject, (err) => {
-        if (err) {
-          reject(new Error(`Failed to open database: ${err.message}`));
-          return;
-        }
+    let db;
+    try {
+      db = await SqliteWorkerPool.open(this.dbPath, { size: 1, readOnly: false });
+    } catch (err) {
+      throw new Error(`Failed to open database: ${err.message}`);
+    }
 
-        // Step 1: Delete existing related records
-        db.run('DELETE FROM conceptmap_identifiers WHERE conceptmap_id = ?', [conceptMap.id], guarded(reject, (err) => {
-          if (err) {
-            db.close();
-            reject(new Error(`Failed to delete identifiers: ${err.message}`));
-            return;
-          }
+    try {
+      await db.transaction(async (t) => {
+        await this._upsertConceptMapInTx(t, conceptMap);
+      });
+    } finally {
+      await db.close();
+    }
+  }
 
-          db.run('DELETE FROM conceptmap_jurisdictions WHERE conceptmap_id = ?', [conceptMap.id], guarded(reject, (err) => {
-            if (err) {
-              db.close();
-              reject(new Error(`Failed to delete jurisdictions: ${err.message}`));
-              return;
-            }
+  /**
+   * Insert or update a single ConceptMap inside an open transaction
+   * @param {Object} t - Transaction query handle
+   * @param {Object} conceptMap - The ConceptMap resource
+   * @returns {Promise<void>}
+   * @private
+   */
+  async _upsertConceptMapInTx(t, conceptMap) {
+    if (!conceptMap.url) {
+      throw new Error('ConceptMap must have a url property');
+    }
 
-            db.run('DELETE FROM conceptmap_systems WHERE conceptmap_id = ?', [conceptMap.id], guarded(reject, (err) => {
-              if (err) {
-                db.close();
-                reject(new Error(`Failed to delete systems: ${err.message}`));
-                return;
-              }
+    // Step 1: Delete existing related records
+    try {
+      await t.run('DELETE FROM conceptmap_identifiers WHERE conceptmap_id = ?', [conceptMap.id]);
+    } catch (err) {
+      throw new Error(`Failed to delete identifiers: ${err.message}`);
+    }
 
-              // Step 2: Insert main record
-              const effectiveStart = conceptMap.effectivePeriod?.start || null;
-              const effectiveEnd = conceptMap.effectivePeriod?.end || null;
-              const expansionId = conceptMap.expansion?.identifier || null;
+    try {
+      await t.run('DELETE FROM conceptmap_jurisdictions WHERE conceptmap_id = ?', [conceptMap.id]);
+    } catch (err) {
+      throw new Error(`Failed to delete jurisdictions: ${err.message}`);
+    }
 
-              db.run(`
-                  INSERT OR REPLACE INTO conceptmaps (
-                  id, url, version, date, description, effectivePeriod_start, effectivePeriod_end,
-                  expansion_identifier, name, publisher, status, title, content, last_seen
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%s', 'now'))
-              `, [
-                conceptMap.id,
-                conceptMap.url,
-                conceptMap.version || null,
-                conceptMap.date || null,
-                conceptMap.description || null,
-                effectiveStart,
-                effectiveEnd,
-                expansionId,
-                conceptMap.name || null,
-                conceptMap.publisher || null,
-                conceptMap.status || null,
-                conceptMap.title || null,
-                JSON.stringify(conceptMap)
-              ], guarded(reject, (err) => {
-                if (err) {
-                  db.close();
-                  reject(new Error(`Failed to insert main record: ${err.message}`));
-                  return;
-                }
+    try {
+      await t.run('DELETE FROM conceptmap_systems WHERE conceptmap_id = ?', [conceptMap.id]);
+    } catch (err) {
+      throw new Error(`Failed to delete systems: ${err.message}`);
+    }
 
-                // Step 3: Insert related records
-                this._insertRelatedRecords(db, conceptMap, resolve, reject);
-              }));
-            }));
-          }));
-        }));
-      }));
-    });
+    // Step 2: Insert main record
+    const effectiveStart = conceptMap.effectivePeriod?.start || null;
+    const effectiveEnd = conceptMap.effectivePeriod?.end || null;
+    const expansionId = conceptMap.expansion?.identifier || null;
+
+    try {
+      await t.run(`
+        INSERT OR REPLACE INTO conceptmaps (
+          id, url, version, date, description, effectivePeriod_start, effectivePeriod_end,
+          expansion_identifier, name, publisher, status, title, content, last_seen
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%s', 'now'))
+      `, [
+        conceptMap.id,
+        conceptMap.url,
+        conceptMap.version || null,
+        conceptMap.date || null,
+        conceptMap.description || null,
+        effectiveStart,
+        effectiveEnd,
+        expansionId,
+        conceptMap.name || null,
+        conceptMap.publisher || null,
+        conceptMap.status || null,
+        conceptMap.title || null,
+        JSON.stringify(conceptMap)
+      ]);
+    } catch (err) {
+      throw new Error(`Failed to insert main record: ${err.message}`);
+    }
+
+    // Step 3: Insert related records
+    await this._insertRelatedRecords(t, conceptMap);
   }
 
   /**
    * Insert related records for a ConceptMap
-   * @param {sqlite3.Database} db - Database connection
+   * @param {Object} t - Transaction query handle
    * @param {Object} conceptMap - ConceptMap resource
-   * @param {Function} resolve - Promise resolve function
-   * @param {Function} reject - Promise reject function
+   * @returns {Promise<void>}
    * @private
    */
-  _insertRelatedRecords(db, conceptMap, resolve, reject) {
-    let pendingOperations = 0;
-    let hasError = false;
-
-    const operationComplete = () => {
-      pendingOperations--;
-      if (pendingOperations === 0 && !hasError) {
-        db.close();
-        resolve();
-      }
-    };
-
-    const operationError = (err) => {
-      if (!hasError) {
-        hasError = true;
-        db.close();
-        reject(err);
-      }
-    };
-
+  async _insertRelatedRecords(t, conceptMap) {
     // Insert identifiers
     if (conceptMap.identifier) {
       const identifiers = Array.isArray(conceptMap.identifier) ? conceptMap.identifier : [conceptMap.identifier];
       for (const id of identifiers) {
-        pendingOperations++;
         const typeSystem = id.type?.coding?.[0]?.system || null;
         const typeCode = id.type?.coding?.[0]?.code || null;
 
-        db.run(`
+        try {
+          await t.run(`
             INSERT INTO conceptmap_identifiers (
-                conceptmap_id, system, value, use_code, type_system, type_code
+              conceptmap_id, system, value, use_code, type_system, type_code
             ) VALUES (?, ?, ?, ?, ?, ?)
-        `, [
-          conceptMap.id,
-          id.system || null,
-          id.value || null,
-          id.use || null,
-          typeSystem,
-          typeCode
-        ], (err) => {
-          if (err) operationError(new Error(`Failed to insert identifier: ${err.message}`));
-          else operationComplete();
-        });
+          `, [
+            conceptMap.id,
+            id.system || null,
+            id.value || null,
+            id.use || null,
+            typeSystem,
+            typeCode
+          ]);
+        } catch (err) {
+          throw new Error(`Failed to insert identifier: ${err.message}`);
+        }
       }
     }
 
@@ -337,20 +357,20 @@ class ConceptMapDatabase {
       for (const jurisdiction of conceptMap.jurisdiction) {
         if (jurisdiction.coding) {
           for (const coding of jurisdiction.coding) {
-            pendingOperations++;
-            db.run(`
+            try {
+              await t.run(`
                 INSERT INTO conceptmap_jurisdictions (
-                    conceptmap_id, system, code, display
+                  conceptmap_id, system, code, display
                 ) VALUES (?, ?, ?, ?)
-            `, [
-              conceptMap.id,
-              coding.system || null,
-              coding.code || null,
-              coding.display || null
-            ], (err) => {
-              if (err) operationError(new Error(`Failed to insert jurisdiction: ${err.message}`));
-              else operationComplete();
-            });
+              `, [
+                conceptMap.id,
+                coding.system || null,
+                coding.code || null,
+                coding.display || null
+              ]);
+            } catch (err) {
+              throw new Error(`Failed to insert jurisdiction: ${err.message}`);
+            }
           }
         }
       }
@@ -360,25 +380,15 @@ class ConceptMapDatabase {
     if (conceptMap.compose?.include) {
       for (const include of conceptMap.compose.include) {
         if (include.system) {
-          pendingOperations++;
-
-          db.run(`
+          try {
+            await t.run(`
               INSERT INTO conceptmap_systems (conceptmap_id, system) VALUES (?, ?)
-          `, [conceptMap.id, include.system], function(err) {
-            if (err) {
-              operationError(new Error(`Failed to insert system: ${err.message}`));
-            } else {
-              operationComplete();
-            }
-          });
+            `, [conceptMap.id, include.system]);
+          } catch (err) {
+            throw new Error(`Failed to insert system: ${err.message}`);
+          }
         }
       }
-    }
-
-    // If no pending operations, close immediately
-    if (pendingOperations === 0) {
-      db.close();
-      resolve();
     }
   }
 
@@ -392,9 +402,21 @@ class ConceptMapDatabase {
       return;
     }
 
-    // Process sequentially to avoid database locking
-    for (const conceptMap of conceptMaps) {
-      await this.upsertConceptMap(conceptMap.jsonObj);
+    let db;
+    try {
+      db = await SqliteWorkerPool.open(this.dbPath, { size: 1, readOnly: false });
+    } catch (err) {
+      throw new Error(`Failed to open database: ${err.message}`);
+    }
+
+    try {
+      await db.transaction(async (t) => {
+        for (const conceptMap of conceptMaps) {
+          await this._upsertConceptMapInTx(t, conceptMap.jsonObj);
+        }
+      });
+    } finally {
+      await db.close();
     }
   }
 
@@ -403,74 +425,64 @@ class ConceptMapDatabase {
    * @returns {Promise<Map<string, Object>>} Map of all ConceptMaps keyed by various combinations
    */
   async loadAllConceptMaps() {
-    return new Promise((resolve, reject) => {
-      const db = new sqlite3.Database(this.dbPath, sqlite3.OPEN_READONLY, guarded(reject, (err) => {
-        if (err) {
-          reject(new Error(`Failed to open database for loading: ${err.message}`));
-          return;
+    let db;
+    try {
+      db = await this._getReadPool();
+    } catch (err) {
+      throw new Error(`Failed to open database for loading: ${err.message}`);
+    }
+
+    let rows;
+    try {
+      rows = await db.all('SELECT id, url, version, content FROM conceptmaps');
+    } catch (err) {
+      throw new Error(`Failed to load concept maps: ${err.message}`);
+    }
+
+    try {
+      const conceptMapMap = new Map();
+      this.cmCount = rows.length;
+
+      for (const row of rows) {
+        let conceptMap;
+        try {
+          conceptMap = new ConceptMap(JSON.parse(row.content));
+        } catch (e) {
+          // one unacceptable concept map must not take the rest with it
+          require('../../library/server/logger').getInstance().child({ module: 'tx' })
+            .warn(`ConceptMap database: skipping ConceptMap ${row.url || row.id}: ${e.message}`);
+          this.cmCount--;
+          continue;
         }
 
-        db.all('SELECT id, url, version, content FROM conceptmaps', [], guarded(reject, (err, rows) => {
-          if (err) {
-            db.close();
-            reject(new Error(`Failed to load concept maps: ${err.message}`));
-            return;
-          }
+        // Store by URL and id alone
+        conceptMapMap.set(row.url, conceptMap);
+        conceptMapMap.set(row.id, conceptMap);
 
+        if (row.version) {
+          // Store by url|version
+          const versionKey = `${row.url}|${row.version}`;
+          conceptMapMap.set(versionKey, conceptMap);
+
+          // If version is semver, also store by url|major.minor
           try {
-            const conceptMapMap = new Map();
-            this.cmCount = rows.length;
-
-            for (const row of rows) {
-              let conceptMap;
-              try {
-                conceptMap = new ConceptMap(JSON.parse(row.content));
-              } catch (e) {
-                // one unacceptable concept map must not take the rest with it
-                require('../../library/server/logger').getInstance().child({ module: 'tx' })
-                  .warn(`ConceptMap database: skipping ConceptMap ${row.url || row.id}: ${e.message}`);
-                this.cmCount--;
-                continue;
-              }
-
-              // Store by URL and id alone
-              conceptMapMap.set(row.url, conceptMap);
-              conceptMapMap.set(row.id, conceptMap);
-
-              if (row.version) {
-                // Store by url|version
-                const versionKey = `${row.url}|${row.version}`;
-                conceptMapMap.set(versionKey, conceptMap);
-
-                // If version is semver, also store by url|major.minor
-                try {
-                  if (VersionUtilities.isSemVer(row.version)) {
-                    const majorMinor = VersionUtilities.getMajMin(row.version);
-                    if (majorMinor) {
-                      const majorMinorKey = `${row.url}|${majorMinor}`;
-                      conceptMapMap.set(majorMinorKey, conceptMap);
-                    }
-                  }
-                } catch (error) {
-                  // Ignore version parsing errors, just don't add major.minor key
-                }
+            if (VersionUtilities.isSemVer(row.version)) {
+              const majorMinor = VersionUtilities.getMajMin(row.version);
+              if (majorMinor) {
+                const majorMinorKey = `${row.url}|${majorMinor}`;
+                conceptMapMap.set(majorMinorKey, conceptMap);
               }
             }
-
-            db.close((err) => {
-              if (err) {
-                reject(new Error(`Failed to close database after loading: ${err.message}`));
-              } else {
-                resolve(conceptMapMap);
-              }
-            });
           } catch (error) {
-            db.close();
-            reject(new Error(`Failed to parse concept map content: ${error.message}`));
+            // Ignore version parsing errors, just don't add major.minor key
           }
-        }));
-      }));
-    });
+        }
+      }
+
+      return conceptMapMap;
+    } catch (error) {
+      throw new Error(`Failed to parse concept map content: ${error.message}`);
+    }
   }
 
   /**
@@ -494,68 +506,58 @@ class ConceptMapDatabase {
       columnsToSelect = [...columnsToSelect, 'version'];
     }
 
-    return new Promise((resolve, reject) => {
-      const db = new sqlite3.Database(this.dbPath, sqlite3.OPEN_READONLY, guarded(reject, (err) => {
-        if (err) {
-          reject(new Error(`Failed to open database for search: ${err.message}`));
-          return;
-        }
+    let db;
+    try {
+      db = await this._getReadPool();
+    } catch (err) {
+      throw new Error(`Failed to open database for search: ${err.message}`);
+    }
 
-        const { query, params } = this._buildSearchQuery(searchParams, columnsToSelect);
+    const { query, params } = this._buildSearchQuery(searchParams, columnsToSelect);
 
-        db.all(query, params, guarded(reject, (err, rows) => {
-          if (err) {
-            db.close();
-            reject(new Error(`Search query failed: ${err.message}`));
-            return;
-          }
+    let rows;
+    try {
+      rows = await db.all(query, params);
+    } catch (err) {
+      throw new Error(`Search query failed: ${err.message}`);
+    }
 
-          try {
-            let results;
-            if (canOptimize) {
-              // Construct objects directly from columns - much faster!
-              results = rows.map(row => {
-                const obj = { resourceType: 'ConceptMap' };
-                for (const elem of columnsToSelect) {
-                  if (row[elem] !== null && row[elem] !== undefined) {
-                    if (elem === 'id' && spaceId) {
-                      obj[elem] = `${spaceId}-${row[elem]}`;
-                    } else {
-                      obj[elem] = row[elem];
-                    }
-                  }
-                }
-                return obj;
-              });
-            } else {
-              // Fall back to parsing JSON
-              results = rows.map(row => {
-                const parsed = JSON.parse(row.content);
-                // Prefix id with spaceId if provided
-                if (spaceId && parsed.id) {
-                  parsed.id = `${spaceId}-${parsed.id}`;
-                }
-                return parsed;
-              });
-            }
-            for (const criteria of versionAsked) {
-              results = results.filter(r => VersionUtilities.versionSearchMatches(criteria, r.version, VersionUtilities.versionAlgorithmOf(r)));
-            }
-
-            db.close((err) => {
-              if (err) {
-                reject(new Error(`Failed to close database after search: ${err.message}`));
+    try {
+      let results;
+      if (canOptimize) {
+        // Construct objects directly from columns - much faster!
+        results = rows.map(row => {
+          const obj = { resourceType: 'ConceptMap' };
+          for (const elem of columnsToSelect) {
+            if (row[elem] !== null && row[elem] !== undefined) {
+              if (elem === 'id' && spaceId) {
+                obj[elem] = `${spaceId}-${row[elem]}`;
               } else {
-                resolve(results);
+                obj[elem] = row[elem];
               }
-            });
-          } catch (error) {
-            db.close();
-            reject(new Error(`Failed to parse search results: ${error.message}`));
+            }
           }
-        }));
-      }));
-    });
+          return obj;
+        });
+      } else {
+        // Fall back to parsing JSON
+        results = rows.map(row => {
+          const parsed = JSON.parse(row.content);
+          // Prefix id with spaceId if provided
+          if (spaceId && parsed.id) {
+            parsed.id = `${spaceId}-${parsed.id}`;
+          }
+          return parsed;
+        });
+      }
+      for (const criteria of versionAsked) {
+        results = results.filter(r => VersionUtilities.versionSearchMatches(criteria, r.version, VersionUtilities.versionAlgorithmOf(r)));
+      }
+
+      return results;
+    } catch (error) {
+      throw new Error(`Failed to parse search results: ${error.message}`);
+    }
   }
 
   /**
@@ -564,79 +566,57 @@ class ConceptMapDatabase {
    * @returns {Promise<number>} Number of records deleted
    */
   async deleteOldConceptMaps(cutoffTimestamp) {
-    return new Promise((resolve, reject) => {
-      const db = new sqlite3.Database(this.dbPath, guarded(reject, (err) => {
-        if (err) {
-          reject(new Error(`Failed to open database for cleanup: ${err.message}`));
-          return;
+    let db;
+    try {
+      db = await SqliteWorkerPool.open(this.dbPath, { size: 1, readOnly: false });
+    } catch (err) {
+      throw new Error(`Failed to open database for cleanup: ${err.message}`);
+    }
+
+    try {
+      return await db.transaction(async (t) => {
+        let rows;
+        try {
+          rows = await t.all('SELECT id, url FROM conceptmaps WHERE last_seen < ?', [cutoffTimestamp]);
+        } catch (err) {
+          throw new Error(`Failed to find old records: ${err.message}`);
         }
 
-        // Get URLs to delete first
-        db.all('SELECT url FROM conceptmaps WHERE last_seen < ?', [cutoffTimestamp], guarded(reject, (err, rows) => {
-          if (err) {
-            db.close();
-            reject(new Error(`Failed to find old records: ${err.message}`));
-            return;
-          }
+        if (rows.length === 0) {
+          return 0;
+        }
 
-          if (rows.length === 0) {
-            db.close();
-            resolve(0);
-            return;
-          }
+        const idsToDelete = rows.map(row => row.id);
+        const placeholders = idsToDelete.map(() => '?').join(',');
 
-          const idsToDelete = rows.map(row => row.id);
-          let deletedCount = 0;
-          let pendingDeletes = 0;
-          let hasError = false;
+        try {
+          await t.run(`DELETE FROM conceptmap_identifiers WHERE conceptmap_id IN (${placeholders})`, idsToDelete);
+        } catch (err) {
+          throw new Error(`Failed to delete identifier records: ${err.message}`);
+        }
 
-          const deleteComplete = () => {
-            pendingDeletes--;
-            if (pendingDeletes === 0 && !hasError) {
-              // Finally delete main records
-              db.run('DELETE FROM conceptmaps WHERE last_seen < ?', [cutoffTimestamp], guarded(reject, function(err) {
-                if (err) {
-                  db.close();
-                  reject(new Error(`Failed to delete old records: ${err.message}`));
-                } else {
-                  deletedCount = this.changes;
-                  db.close();
-                  resolve(deletedCount);
-                }
-              }));
-            }
-          };
+        try {
+          await t.run(`DELETE FROM conceptmap_jurisdictions WHERE conceptmap_id IN (${placeholders})`, idsToDelete);
+        } catch (err) {
+          throw new Error(`Failed to delete jurisdiction records: ${err.message}`);
+        }
 
-          const deleteError = (err) => {
-            if (!hasError) {
-              hasError = true;
-              db.close();
-              reject(err);
-            }
-          };
+        try {
+          await t.run(`DELETE FROM conceptmap_systems WHERE conceptmap_id IN (${placeholders})`, idsToDelete);
+        } catch (err) {
+          throw new Error(`Failed to delete system records: ${err.message}`);
+        }
 
-          // Delete related records first
-          const placeholders = idsToDelete.map(() => '?').join(',');
-
-          pendingDeletes = 3; // identifiers, jurisdictions, systems
-
-          db.run(`DELETE FROM conceptmap_identifiers WHERE conceptmap_id IN (${placeholders})`, idsToDelete, guarded(reject, (err) => {
-            if (err) deleteError(new Error(`Failed to delete identifier records: ${err.message}`));
-            else deleteComplete();
-          }));
-
-          db.run(`DELETE FROM conceptmap_jurisdictions WHERE conceptmap_id IN (${placeholders})`, idsToDelete, guarded(reject, (err) => {
-            if (err) deleteError(new Error(`Failed to delete jurisdiction records: ${err.message}`));
-            else deleteComplete();
-          }));
-
-          db.run(`DELETE FROM conceptmap_systems WHERE conceptmap_id IN (${placeholders})`, idsToDelete, guarded(reject, (err) => {
-            if (err) deleteError(new Error(`Failed to delete system records: ${err.message}`));
-            else deleteComplete();
-          }));
-        }));
-      }));
-    });
+        try {
+          const res = await t.run('DELETE FROM conceptmaps WHERE last_seen < ?', [cutoffTimestamp]);
+          return res.changes;
+        } catch (err) {
+          throw new Error(`Failed to delete old records: ${err.message}`);
+        }
+      });
+    } finally {
+      await db.close();
+    }
   }
 
   /**
@@ -644,67 +624,27 @@ class ConceptMapDatabase {
    * @returns {Promise<Object>} Statistics object
    */
   async getStatistics() {
-    return new Promise((resolve, reject) => {
-      const db = new sqlite3.Database(this.dbPath, sqlite3.OPEN_READONLY, guarded(reject, (err) => {
-        if (err) {
-          reject(new Error(`Failed to open database for statistics: ${err.message}`));
-          return;
-        }
+    let db;
+    try {
+      db = await this._getReadPool();
+    } catch (err) {
+      throw new Error(`Failed to open database for statistics: ${err.message}`);
+    }
 
-        const queries = [
-          'SELECT COUNT(*) as total FROM conceptmaps',
-          'SELECT status, COUNT(*) as count FROM conceptmaps GROUP BY status',
-          'SELECT COUNT(DISTINCT system) as systems FROM conceptmap_systems'
-        ];
+    const totalRow = await db.get('SELECT COUNT(*) as total FROM conceptmaps');
+    const statusRows = await db.all('SELECT status, COUNT(*) as count FROM conceptmaps GROUP BY status');
+    const systemRow = await db.get('SELECT COUNT(DISTINCT system) as systems FROM conceptmap_systems');
 
-        const results = {};
-        let completed = 0;
+    const byStatus = {};
+    for (const row of statusRows) {
+      byStatus[row.status || 'null'] = row.count;
+    }
 
-        const checkComplete = () => {
-          completed++;
-          if (completed === queries.length) {
-            db.close();
-            resolve(results);
-          }
-        };
-
-        // Total count
-        db.get(queries[0], [], guarded(reject, (err, row) => {
-          if (err) {
-            db.close();
-            reject(err);
-            return;
-          }
-          results.totalConceptMaps = row.total;
-          checkComplete();
-        }));
-
-        // Status breakdown
-        db.all(queries[1], [], guarded(reject, (err, rows) => {
-          if (err) {
-            db.close();
-            reject(err);
-            return;
-          }
-          results.byStatus = {};
-          for (const row of rows) {
-            results.byStatus[row.status || 'null'] = row.count;
-          }
-          checkComplete();
-        }));
-
-        // System count
-        db.get(queries[2], [], guarded(reject, (err, row) => {
-          if (err) {
-            db.close();
-            reject(err);
-            return;
-          }
-          results.totalSystems = row.systems;
-          checkComplete();
-        }));
-      }));
-    });
+    return {
+      totalConceptMaps: totalRow.total,
+      byStatus,
+      totalSystems: systemRow.systems
+    };
   }
 
   /**
@@ -829,7 +769,6 @@ class ConceptMapDatabase {
 
     return { query, params };
   }
-
 }
 
 module.exports = {

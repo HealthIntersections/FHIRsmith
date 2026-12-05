@@ -48,6 +48,15 @@ describe('SqliteDatabase', () => {
     expect(db.get('SELECT COUNT(*) AS n FROM t').n).toBe(2);
   });
 
+  test('a BLOB is a Buffer, as sqlite3 gave it', () => {
+    db.exec('CREATE TABLE b (j BLOB)');
+    db.run('INSERT INTO b VALUES (?)', [Buffer.from('xyz')]);
+    const j = db.get('SELECT j FROM b').j;
+    expect(Buffer.isBuffer(j)).toBe(true);
+    expect(j.toString()).toBe('xyz');
+    expect(Buffer.isBuffer(db.all('SELECT j FROM b')[0].j)).toBe(true);
+  });
+
   test('a prepared statement takes its parameters as an array', () => {
     const insert = db.statement('INSERT INTO t (a, b) VALUES (?, ?)');
     insert.run(['one', true]);
@@ -96,6 +105,17 @@ describe('SqliteWorkerPool', () => {
     expect(await pool.get('SELECT * FROM t WHERE id = ?', [999])).toBeUndefined();
     expect((await pool.all('SELECT id FROM t WHERE b = ?', [true])).length).toBe(50);
     expect(await pool.get('SELECT COUNT(*) AS n FROM t WHERE a IS ?', [undefined])).toEqual({ n: 0 });
+  });
+
+  test('a BLOB arrives as a Buffer', async () => {
+    pool = await SqliteWorkerPool.open(file, { readOnly: false });
+    await pool.exec('CREATE TABLE IF NOT EXISTS blobs (j BLOB)');
+    await pool.run('INSERT INTO blobs VALUES (?)', [Buffer.from('tarball')]);
+    const row = await pool.get('SELECT j FROM blobs');
+    expect(Buffer.isBuffer(row.j)).toBe(true);
+    expect(row.j.toString()).toBe('tarball');
+    expect(Buffer.isBuffer((await pool.all('SELECT j FROM blobs'))[0].j)).toBe(true);
+    await pool.exec('DROP TABLE blobs');
   });
 
   test('read-only unless asked otherwise', async () => {
@@ -222,6 +242,128 @@ describe('SqliteWorkerPool', () => {
       })();`;
     const out = require('child_process').execFileSync(process.execPath, ['--no-warnings', '-e', script], { encoding: 'utf8', timeout: 20000 });
     expect(out.trim()).toBe('after close');
+  });
+
+  describe('exec and transactions (a pool that writes)', () => {
+    let txFile;
+    const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+    beforeEach(() => {
+      txFile = path.join(dir, `tx-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
+      const db = new SqliteDatabase(txFile);
+      db.exec('PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT)');
+      db.close();
+    });
+
+    test('exec runs several statements', async () => {
+      pool = await SqliteWorkerPool.open(txFile, { size: 1, readOnly: false });
+      await pool.exec("INSERT INTO t (a) VALUES ('x'); INSERT INTO t (a) VALUES ('y')");
+      expect((await pool.all('SELECT a FROM t ORDER BY id')).map(r => r.a)).toEqual(['x', 'y']);
+    });
+
+    test('a transaction commits what fn did, and gives what fn resolves to', async () => {
+      pool = await SqliteWorkerPool.open(txFile, { size: 1, readOnly: false });
+      const id = await pool.transaction(async (t) => {
+        const r = await t.run('INSERT INTO t (a) VALUES (?)', ['one']);
+        await t.run('INSERT INTO t (a) VALUES (?)', ['two']);
+        return r.lastID;
+      });
+      expect(id).toBe(1);
+      expect((await pool.all('SELECT a FROM t ORDER BY id')).map(r => r.a)).toEqual(['one', 'two']);
+    });
+
+    test('one that throws is rolled back, and its error thrown on', async () => {
+      pool = await SqliteWorkerPool.open(txFile, { size: 1, readOnly: false });
+      await expect(pool.transaction(async (t) => {
+        await t.run('INSERT INTO t (a) VALUES (?)', ['lost']);
+        throw new Error('stop');
+      })).rejects.toThrow('stop');
+      expect(await pool.all('SELECT a FROM t')).toEqual([]);
+      // and the connection is free again
+      await pool.transaction(async (t) => t.run('INSERT INTO t (a) VALUES (?)', ['after']));
+      expect((await pool.get('SELECT COUNT(*) AS n FROM t')).n).toBe(1);
+    });
+
+    test('it holds its connection across awaits: a pool of one does the rest after it; a bigger one meanwhile', async () => {
+      pool = await SqliteWorkerPool.open(txFile, { size: 1, readOnly: false });
+      const order = [];
+      const tx = pool.transaction(async (t) => {
+        await t.run('INSERT INTO t (a) VALUES (?)', ['in']);
+        await sleep(100); // other work (writing a file, say) in the middle of the transaction
+        order.push('commit');
+        await t.run('INSERT INTO t (a) VALUES (?)', ['in too']);
+      });
+      await sleep(20);
+      const read = pool.all('SELECT a FROM t').then(rows => { order.push('read'); return rows; });
+      await tx;
+      expect((await read).length).toBe(2); // it ran after the commit, and saw it
+      expect(order).toEqual(['commit', 'read']);
+      await pool.close();
+
+      pool = await SqliteWorkerPool.open(txFile, { size: 2, readOnly: false });
+      let readDuring;
+      const tx2 = pool.transaction(async (t) => {
+        await t.run('INSERT INTO t (a) VALUES (?)', ['three']);
+        await sleep(100);
+      });
+      await sleep(20);
+      readDuring = await pool.all('SELECT a FROM t'); // on the other worker: doesn't wait, doesn't see the uncommitted row
+      await tx2;
+      expect(readDuring.length).toBe(2);
+      expect((await pool.all('SELECT a FROM t')).length).toBe(3);
+    });
+
+    test('two transactions on a pool of one take turns', async () => {
+      pool = await SqliteWorkerPool.open(txFile, { size: 1, readOnly: false });
+      const write = (a) => pool.transaction(async (t) => {
+        await t.run('INSERT INTO t (a) VALUES (?)', [a + '1']);
+        await sleep(30);
+        await t.run('INSERT INTO t (a) VALUES (?)', [a + '2']);
+      });
+      await Promise.all([write('a'), write('b')]);
+      expect((await pool.all('SELECT a FROM t ORDER BY id')).map(r => r.a)).toEqual(['a1', 'a2', 'b1', 'b2']);
+    });
+
+    test('t is the transaction\'s: after it has ended, using it is an error', async () => {
+      pool = await SqliteWorkerPool.open(txFile, { size: 1, readOnly: false });
+      let kept;
+      await pool.transaction(async (t) => { kept = t; });
+      await expect(kept.run('INSERT INTO t (a) VALUES (?)', ['late'])).rejects.toThrow(/transaction has ended/);
+      expect(await pool.all('SELECT a FROM t')).toEqual([]);
+    });
+
+    test('a worker that dies during a transaction: nothing is committed, and the pool carries on', async () => {
+      pool = await SqliteWorkerPool.open(txFile, { size: 1, readOnly: false });
+      const tx = pool.transaction(async (t) => {
+        await t.run('INSERT INTO t (a) VALUES (?)', ['doomed']);
+        await pool.slots[0].worker.terminate();
+        await t.run('INSERT INTO t (a) VALUES (?)', ['never']);
+      });
+      await expect(tx).rejects.toThrow(/stopped/);
+      expect(await pool.all('SELECT a FROM t')).toEqual([]);
+      await pool.transaction(async (t) => t.run('INSERT INTO t (a) VALUES (?)', ['after']));
+      expect((await pool.all('SELECT a FROM t')).map(r => r.a)).toEqual(['after']);
+    });
+
+    test('close lets an in-flight transaction finish and commit across awaits', async () => {
+      pool = await SqliteWorkerPool.open(txFile, { size: 1, readOnly: false });
+      const tx = pool.transaction(async (t) => {
+        await t.run('INSERT INTO t (a) VALUES (?)', ['before-close']);
+        await sleep(60);
+        await t.run('INSERT INTO t (a) VALUES (?)', ['after-close']);
+      });
+      await sleep(20);
+      expect(pool.pending).toBeGreaterThan(0);
+      const closing = pool.close();
+      await tx;
+      await closing;
+      pool = null;
+      const check = new SqliteDatabase(txFile, { readOnly: true });
+      try {
+        expect(check.all('SELECT a FROM t ORDER BY id').map(r => r.a)).toEqual(['before-close', 'after-close']);
+      } finally {
+        check.close();
+      }
+    });
   });
 
   test('a database that cannot be opened fails open()', async () => {

@@ -1,7 +1,7 @@
-const sqlite3 = require('sqlite3').verbose();
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const { LoincServicesFactory } = require('../../tx/cs/cs-loinc');
 const { OperationContext } = require('../../tx/operation-context');
 const { TestUtilities } = require('../test-utilities');
@@ -14,11 +14,9 @@ const { loincTestingDbCopy } = require('../loinc-testing-db');
  * LOINC test subset has no claims attachment codes, so a copy of the test database gets one.
  */
 
-const run = (db, sql, args = []) => new Promise((resolve, reject) => db.run(sql, args, function (err) { err ? reject(err) : resolve(this); }));
-const get = (db, sql, args = []) => new Promise((resolve, reject) => db.get(sql, args, (err, row) => err ? reject(err) : resolve(row)));
-
 describe('LOINC CLASSTYPE: claims attachments', () => {
   let dir;
+  let factory;
   let provider;
   let code;
 
@@ -27,24 +25,30 @@ describe('LOINC CLASSTYPE: claims attachments', () => {
     const dbPath = await loincTestingDbCopy(dir);
 
     // make one code's CLASSTYPE a claims attachment, as the importer stores it
-    const db = new sqlite3.Database(dbPath);
-    const row = await get(db, `SELECT Codes.Code, Properties.PropertyKey FROM Codes, Properties, PropertyTypes
-      WHERE Properties.CodeKey = Codes.CodeKey AND Properties.PropertyTypeKey = PropertyTypes.PropertyTypeKey
-        AND PropertyTypes.Description = 'CLASSTYPE' ORDER BY Codes.Code LIMIT 1`);
-    code = row.Code;
-    const max = await get(db, 'SELECT MAX(PropertyValueKey) AS k FROM PropertyValues');
-    await run(db, 'INSERT INTO PropertyValues (PropertyValueKey, Value) VALUES (?, ?)', [max.k + 1, 'Claims attachment']);
-    await run(db, 'UPDATE Properties SET PropertyValueKey = ? WHERE PropertyKey = ?', [max.k + 1, row.PropertyKey]);
-    await new Promise(resolve => db.close(resolve));
+    const db = new SqliteDatabase(dbPath);
+    try {
+      const row = db.get(`SELECT Codes.Code, Properties.PropertyKey FROM Codes, Properties, PropertyTypes
+        WHERE Properties.CodeKey = Codes.CodeKey AND Properties.PropertyTypeKey = PropertyTypes.PropertyTypeKey
+          AND PropertyTypes.Description = 'CLASSTYPE' ORDER BY Codes.Code LIMIT 1`);
+      code = row.Code;
+      const max = db.get('SELECT MAX(PropertyValueKey) AS k FROM PropertyValues');
+      db.run('INSERT INTO PropertyValues (PropertyValueKey, Value) VALUES (?, ?)', [max.k + 1, 'Claims attachment']);
+      db.run('UPDATE Properties SET PropertyValueKey = ? WHERE PropertyKey = ?', [max.k + 1, row.PropertyKey]);
+    } finally {
+      db.close();
+    }
 
     const opContext = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
-    const factory = new LoincServicesFactory(opContext.i18n, dbPath);
+    factory = new LoincServicesFactory(opContext.i18n, dbPath);
     provider = await factory.build(opContext, []);
   });
 
-  afterAll(() => {
+  afterAll(async () => {
     if (provider) {
       provider.close();
+    }
+    if (factory) {
+      await factory.close();
     }
     fs.rmSync(dir, { recursive: true, force: true });
   });

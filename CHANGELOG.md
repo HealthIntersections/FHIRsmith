@@ -17,10 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- packages: the database is read and written through node:sqlite (library/sql/node-sqlite.js), not sqlite3. Searches and lists (the catalog, searches, `/updates`, `/broken`, the totals) read through connections on worker threads (`readConnections`, as before); the crawler, the download counts and the npm signatures write through one connection on a worker thread of its own, so a COMMIT, or a wait for another's lock, doesn't hold the event loop; reads of a row or a few (a package's versions, a signature) are done on the server's thread. `SqliteWorkerPool.transaction()` holds a worker's connection for a transaction across awaits (the crawler's), and BLOBs are read as Buffers, as sqlite3 gave them
 - 
 
 ### Fixed
 
+- FHIRPath parser: an expression nested more than 100 deep, or with more than 1000 operators (or `.`s) in a row, is a parse error. It ran the stack out instead (a RangeError), in the fhirpath.js grammar it parses with. The limits are core's, and the fhir-test-cases `hacker` group's deep expressions expect them
+- FHIRPath type checking: type names in `is`, `as` and `ofType` are resolved as FHIRPath says, in every version - an unqualified name is a FHIR type if there is one, else a System type (`String` is System.String, `Quantity` is FHIR.Quantity), and names are case sensitive. R4 and earlier no longer match type names whatever their case; `fhirPathTypesCaseInsensitive` (off by default, and discouraged) does that, for FHIR type names only. This follows core
 - tx: codes from a sqlite-v2 file (`snomed-v2`, `loinc-v2`, `rxnorm-v2`) link where the other providers' do - SNOMED CT to snomed.info (in the edition, where snomed.info knows it), LOINC to loinc.org, RxNorm to RxNav - not to `$lookup` on the server. The SNOMED CT links are made in one place for both engines (`tx/sct/editions.js` `snomedCodeLink`)
 - The 1.1.0 npm package didn't include `ips/vendor/` (the IPS export libraries the server loads at startup): `.npmignore` had an unanchored `vendor/`
 - `npm install -g fhirsmith` with npm 12 leaves sqlite3, better-sqlite3 and roaring without their native binary (any FHIRsmith version; roaring is a dependency since 1.1.0): npm 12 doesn't run the install scripts of dependencies unless they are allowed, and for a global install it doesn't read the `allowScripts` in our package.json. The install command in the README is now `npm install -g --allow-scripts=bcrypt,better-sqlite3,koffi,roaring,sqlite3 fhirsmith`, and the published install check installs that way

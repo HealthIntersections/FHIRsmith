@@ -1,11 +1,10 @@
-const sqlite3 = require('sqlite3').verbose();
 const assert = require('assert');
 const { CodeSystem } = require('../library/codesystem');
 const { FilterExecutionContext, CodeSystemFactoryProvider } = require('./cs-api');
 const {validateOptionalParameter, validateArrayParameter} = require("../../library/utils/utilities");
 const {ConceptMap} = require("../library/conceptmap");
 const {BaseCSServices} = require("./cs-base");
-const { guarded } = require('../library/sqlite-utilities');
+const { SqliteDatabase, SqliteWorkerPool } = require('../../library/sql/node-sqlite');
 const { Issue } = require('../library/operation-outcome');
 
 class OMOPConcept {
@@ -33,35 +32,15 @@ class OMOPFilter extends FilterExecutionContext {
   async execute(params = []) {
     if (this.executed) return;
 
-    return new Promise((resolve, reject) => {
-      const callback = (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          this.rows = rows || [];
-          this.executed = true;
-          resolve();
-        }
-      };
-
-      if (params.length > 0) {
-        this.db.all(this.sql, params, callback);
-      } else {
-        this.db.all(this.sql, callback);
-      }
-    });
+    const rows = params.length > 0
+      ? await this.db.all(this.sql, params)
+      : await this.db.all(this.sql);
+    this.rows = rows || [];
+    this.executed = true;
   }
 
   async executeForLocate(params) {
-    return new Promise((resolve, reject) => {
-      this.db.get(this.sql, params, (err, row) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(row);
-        }
-      });
-    });
+    return await this.db.get(this.sql, params);
   }
 
   close() {
@@ -130,14 +109,17 @@ function getLang(langConcept) {
 }
 
 class OMOPServices extends BaseCSServices {
-  constructor(opContext, supplements, db, sharedData) {
+  constructor(opContext, supplements, db, sharedData, ownsDb = true) {
     super(opContext, supplements);
     this.db = db;
+    this.ownsDb = ownsDb;
     this._version = sharedData._version;
   }
 
   close() {
-    this.closeDb();
+    if (this.ownsDb !== false) {
+      this.closeDb();
+    }
   }
 
   // Metadata methods
@@ -164,12 +146,8 @@ class OMOPServices extends BaseCSServices {
   }
 
   async totalCount() {
-    return new Promise((resolve, reject) => {
-      this.db.get('SELECT COUNT(*) as count FROM Concepts', guarded(reject, (err, row) => {
-        if (err) reject(err);
-        else resolve(row.count);
-      }));
-    });
+    const row = await this.db.get('SELECT COUNT(*) as count FROM Concepts');
+    return row.count;
   }
 
   // Core concept methods
@@ -236,26 +214,18 @@ class OMOPServices extends BaseCSServices {
   }
 
   async #getSynonyms(code) {
-    return new Promise((resolve, reject) => {
-      const sql = `
-          SELECT concept_synonym_name, concept_name
-          FROM ConceptSynonyms, Concepts
-          WHERE ConceptSynonyms.language_concept_id = Concepts.concept_id
-            AND ConceptSynonyms.concept_id = ?
-      `;
+    const sql = `
+        SELECT concept_synonym_name, concept_name
+        FROM ConceptSynonyms, Concepts
+        WHERE ConceptSynonyms.language_concept_id = Concepts.concept_id
+          AND ConceptSynonyms.concept_id = ?
+    `;
 
-      this.db.all(sql, [code], guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          const synonyms = rows.map(row => ({
-            language: getLang(row.concept_name),
-            value: row.concept_synonym_name
-          }));
-          resolve(synonyms);
-        }
-      }));
-    });
+    const rows = await this.db.all(sql, [code]);
+    return rows.map(row => ({
+      language: getLang(row.concept_name),
+      value: row.concept_synonym_name
+    }));
   }
 
   /**
@@ -319,98 +289,71 @@ class OMOPServices extends BaseCSServices {
   }
 
   async #addExtendedProperties(ctxt, props, params) {
-    return new Promise((resolve, reject) => {
-      const sql = 'SELECT * FROM Concepts WHERE concept_id = ?';
-
-      this.db.get(sql, [ctxt.code], guarded(reject, (err, row) => {
-        if (err) {
-          reject(err);
-        } else if (row) {
-          if (this._hasProp(props, 'concept-class-concept-id', true)) {
-            this.#addCodeProperty(params, 'property', 'concept-class-concept-id', row.concept_class_id);
-          }
-          if (this._hasProp(props, 'domain-concept-id', true)) {
-            this.#addCodeProperty(params, 'property', 'domain-concept-id', row.domain_id);
-          }
-          if (this._hasProp(props, 'valid-start-date', true) && row.valid_start_date) {
-            this.#addDateProperty(params, 'property', 'valid-start-date', row.valid_start_date);
-          }
-          if (this._hasProp(props, 'valid-end-date', true) && row.valid_end_date) {
-            this.#addDateProperty(params, 'property', 'valid-end-date', row.valid_end_date);
-          }
-          if (this._hasProp(props, 'source-concept-code', true) && row.concept_code && getUri(row.vocabulary_id)) {
-            this.#addCodingProperty(params, 'property', 'source-concept-code',
-              getUriOrError(row.vocabulary_id), row.concept_code);
-          }
-          if (this._hasProp(props, 'vocabulary-concept-id', true)) {
-            this.#addCodeProperty(params, 'property', 'vocabulary-concept-id', row.vocabulary_id);
-          }
-          if (this._hasProp(props, 'invalid-reason', true) && row.invalid_reason) {
-            this.#addStringProperty(params, 'property', 'invalid-reason', row.invalid_reason);
-          }
-          resolve();
-        } else {
-          resolve();
-        }
-      }));
-    });
+    const sql = 'SELECT * FROM Concepts WHERE concept_id = ?';
+    const row = await this.db.get(sql, [ctxt.code]);
+    if (row) {
+      if (this._hasProp(props, 'concept-class-concept-id', true)) {
+        this.#addCodeProperty(params, 'property', 'concept-class-concept-id', row.concept_class_id);
+      }
+      if (this._hasProp(props, 'domain-concept-id', true)) {
+        this.#addCodeProperty(params, 'property', 'domain-concept-id', row.domain_id);
+      }
+      if (this._hasProp(props, 'valid-start-date', true) && row.valid_start_date) {
+        this.#addDateProperty(params, 'property', 'valid-start-date', row.valid_start_date);
+      }
+      if (this._hasProp(props, 'valid-end-date', true) && row.valid_end_date) {
+        this.#addDateProperty(params, 'property', 'valid-end-date', row.valid_end_date);
+      }
+      if (this._hasProp(props, 'source-concept-code', true) && row.concept_code && getUri(row.vocabulary_id)) {
+        this.#addCodingProperty(params, 'property', 'source-concept-code',
+          getUriOrError(row.vocabulary_id), row.concept_code);
+      }
+      if (this._hasProp(props, 'vocabulary-concept-id', true)) {
+        this.#addCodeProperty(params, 'property', 'vocabulary-concept-id', row.vocabulary_id);
+      }
+      if (this._hasProp(props, 'invalid-reason', true) && row.invalid_reason) {
+        this.#addStringProperty(params, 'property', 'invalid-reason', row.invalid_reason);
+      }
+    }
   }
 
   async #addRelationships(ctxt, props, params) {
     const seenConcepts = new Set();
 
     // Forward relationships
-    await new Promise((resolve, reject) => {
-      const sql = `
-          SELECT Concepts.concept_id, Concepts.concept_name, Relationships.relationship_id
-          FROM Concepts, ConceptRelationships, Relationships
-          WHERE ConceptRelationships.relationship_id = Relationships.relationship_concept_id
-            AND ConceptRelationships.concept_id_2 = Concepts.concept_id
-            AND ConceptRelationships.concept_id_1 = ?
-      `;
-
-      this.db.all(sql, [ctxt.code], guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          for (const row of rows) {
-            seenConcepts.add(row.concept_id);
-            if (this._hasProp(props, row.relationship_id, true)) {
-              this.#addCodingProperty(params, 'property', row.relationship_id,
-                this.system(), row.concept_id, row.concept_name);
-            }
-          }
-          resolve();
-        }
-      }));
-    });
+    const forwardSql = `
+        SELECT Concepts.concept_id, Concepts.concept_name, Relationships.relationship_id
+        FROM Concepts, ConceptRelationships, Relationships
+        WHERE ConceptRelationships.relationship_id = Relationships.relationship_concept_id
+          AND ConceptRelationships.concept_id_2 = Concepts.concept_id
+          AND ConceptRelationships.concept_id_1 = ?
+    `;
+    const forwardRows = await this.db.all(forwardSql, [ctxt.code]);
+    for (const row of forwardRows) {
+      seenConcepts.add(row.concept_id);
+      if (this._hasProp(props, row.relationship_id, true)) {
+        this.#addCodingProperty(params, 'property', row.relationship_id,
+          this.system(), row.concept_id, row.concept_name);
+      }
+    }
 
     // Reverse relationships
-    await new Promise((resolve, reject) => {
-      const sql = `
-          SELECT Concepts.concept_id, Concepts.concept_name, Relationships.reverse_relationship_id
-          FROM Concepts, ConceptRelationships, Relationships
-          WHERE ConceptRelationships.relationship_id = Relationships.relationship_concept_id
-            AND ConceptRelationships.concept_id_1 = Concepts.concept_id
-            AND ConceptRelationships.concept_id_2 = ?
-      `;
-
-      this.db.all(sql, [ctxt.code], guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          for (const row of rows) {
-            if (!seenConcepts.has(row.concept_id)) {
-              if (this._hasProp(props, row.reverse_relationship_id, true)) {
-                this.#addCodingProperty(params, 'property', row.reverse_relationship_id,
-                  this.system(), row.concept_id, row.concept_name);
-              }
-            }
-          }
-          resolve();
+    const reverseSql = `
+        SELECT Concepts.concept_id, Concepts.concept_name, Relationships.reverse_relationship_id
+        FROM Concepts, ConceptRelationships, Relationships
+        WHERE ConceptRelationships.relationship_id = Relationships.relationship_concept_id
+          AND ConceptRelationships.concept_id_1 = Concepts.concept_id
+          AND ConceptRelationships.concept_id_2 = ?
+    `;
+    const reverseRows = await this.db.all(reverseSql, [ctxt.code]);
+    for (const row of reverseRows) {
+      if (!seenConcepts.has(row.concept_id)) {
+        if (this._hasProp(props, row.reverse_relationship_id, true)) {
+          this.#addCodingProperty(params, 'property', row.reverse_relationship_id,
+            this.system(), row.concept_id, row.concept_name);
         }
-      }));
-    });
+      }
+    }
   }
 
   #addStringProperty(params, type, name, value, language = null) {
@@ -512,40 +455,34 @@ class OMOPServices extends BaseCSServices {
 
   // Lookup methods
   async locate(code) {
-    
+
     assert(!code || typeof code === 'string', 'code must be string');
     if (!code) return { context: null, message: 'Empty code' };
 
-    return new Promise((resolve, reject) => {
-      const sql = `
-          SELECT concept_id, concept_name, standard_concept,
-                 Domains.domain_id, ConceptClasses.concept_class_id,
-                 Vocabularies.vocabulary_id
-          FROM Concepts, Domains, ConceptClasses, Vocabularies
-          WHERE Concepts.domain_id = Domains.domain_concept_id
-            AND ConceptClasses.concept_class_concept_id = Concepts.concept_class_id
-            AND Concepts.vocabulary_id = Vocabularies.vocabulary_concept_id
-            AND concept_id = ?
-      `;
+    const sql = `
+        SELECT concept_id, concept_name, standard_concept,
+               Domains.domain_id, ConceptClasses.concept_class_id,
+               Vocabularies.vocabulary_id
+        FROM Concepts, Domains, ConceptClasses, Vocabularies
+        WHERE Concepts.domain_id = Domains.domain_concept_id
+          AND ConceptClasses.concept_class_concept_id = Concepts.concept_class_id
+          AND Concepts.vocabulary_id = Vocabularies.vocabulary_concept_id
+          AND concept_id = ?
+    `;
 
-      this.db.get(sql, [code], guarded(reject, (err, row) => {
-        if (err) {
-          reject(err);
-        } else if (row && row.concept_id.toString() === code) {
-          const concept = new OMOPConcept(
-            code,
-            row.concept_name,
-            row.domain_id,
-            row.concept_class_id,
-            row.standard_concept || 'NS',
-            row.vocabulary_id
-          );
-          resolve({ context: concept, message: null });
-        } else {
-          resolve({ context: null, message: undefined });
-        }
-      }));
-    });
+    const row = await this.db.get(sql, [code]);
+    if (row && row.concept_id.toString() === code) {
+      const concept = new OMOPConcept(
+        code,
+        row.concept_name,
+        row.domain_id,
+        row.concept_class_id,
+        row.standard_concept || 'NS',
+        row.vocabulary_id
+      );
+      return { context: concept, message: null };
+    }
+    return { context: null, message: undefined };
   }
 
   // Iterator methods - not supported for OMOP due to size
@@ -721,106 +658,81 @@ class OMOPServices extends BaseCSServices {
       return [];
     }
 
-    return new Promise((resolve, reject) => {
-      const sql = `
-          SELECT concept_code, concept_name
-          FROM Concepts
-          WHERE concept_id = ? AND vocabulary_id = ?
-      `;
+    const sql = `
+        SELECT concept_code, concept_name
+        FROM Concepts
+        WHERE concept_id = ? AND vocabulary_id = ?
+    `;
 
-      this.db.all(sql, [coding.code, vocabId], guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          const translations = rows.map(row => ({
-            system: target,
-            code: row.concept_code,
-            display: row.concept_name,
-            relationship: 'equivalent',
-            map: `${this.system()}/ConceptMap/to-${vocabId}|${this._version}`
-          }));
-          resolve(translations);
-        }
-      }));
-    });
+    const rows = await this.db.all(sql, [coding.code, vocabId]);
+    return rows.map(row => ({
+      system: target,
+      code: row.concept_code,
+      display: row.concept_name,
+      relationship: 'equivalent',
+      map: `${this.system()}/ConceptMap/to-${vocabId}|${this._version}`
+    }));
   }
 
   // Build value sets for domains
   async buildValueSet(factory, id) {
     const domain = id.substring(44); // Remove prefix
 
-    return new Promise((resolve, reject) => {
-      const sql = `
-          SELECT concept_id, concept_name, Domains.domain_id
-          FROM Concepts, Domains
-          WHERE Domains.domain_id = ?
-            AND Domains.domain_concept_id = Concepts.concept_id
-      `;
+    const sql = `
+        SELECT concept_id, concept_name, Domains.domain_id
+        FROM Concepts, Domains
+        WHERE Domains.domain_id = ?
+          AND Domains.domain_concept_id = Concepts.concept_id
+    `;
 
-      this.db.get(sql, [domain], guarded(reject, (err, row) => {
-        if (err) {
-          reject(err);
-        } else if (row && row.domain_id === domain) {
-          // Create value set structure
-          const valueSet = {
-            url: id,
-            status: 'active',
-            version: this._version,
-            name: `OMOPDomain${domain}`,
-            description: `OMOP value set for domain ${row.concept_name}`,
-            date: new Date().toISOString(),
-            experimental: false,
-            compose: {
-              include: [{
-                system: this.system(),
-                filter: [{
-                  property: 'domain',
-                  op: '=',
-                  value: domain
-                }]
-              }]
-            }
-          };
-          resolve(valueSet);
-        } else {
-          reject(new Error(`Unknown Value Domain ${id}`));
+    const row = await this.db.get(sql, [domain]);
+    if (row && row.domain_id === domain) {
+      // Create value set structure
+      return {
+        url: id,
+        status: 'active',
+        version: this._version,
+        name: `OMOPDomain${domain}`,
+        description: `OMOP value set for domain ${row.concept_name}`,
+        date: new Date().toISOString(),
+        experimental: false,
+        compose: {
+          include: [{
+            system: this.system(),
+            filter: [{
+              property: 'domain',
+              op: '=',
+              value: domain
+            }]
+          }]
         }
-      }));
-    });
+      };
+    }
+    throw new Error(`Unknown Value Domain ${id}`);
   }
 
   // Register concept maps for vocabularies
   async registerConceptMaps(list) {
-    return new Promise((resolve, reject) => {
-      const sql = 'SELECT DISTINCT vocabulary_id FROM Concepts';
-
-      this.db.all(sql, guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          for (const row of rows) {
-            const key = row.vocabulary_id;
-            const uri = getUri(key);
-            if (uri) {
-              // Create concept maps (simplified structure)
-              list.push({
-                id: `to-${key}`,
-                url: `${this.system()}/ConceptMap/to-${key}`,
-                sourceUri: this.system(),
-                targetUri: uri
-              });
-              list.push({
-                id: `from-${key}`,
-                url: `${this.system()}/ConceptMap/from-${key}`,
-                sourceUri: uri,
-                targetUri: this.system()
-              });
-            }
-          }
-          resolve();
-        }
-      }));
-    });
+    const rows = await this.db.all('SELECT DISTINCT vocabulary_id FROM Concepts');
+    for (const row of rows) {
+      const key = row.vocabulary_id;
+      const uri = getUri(key);
+      if (uri) {
+        // Create concept maps (simplified structure)
+        list.push({
+          id: `to-${key}`,
+          url: `${this.system()}/ConceptMap/to-${key}`,
+          sourceUri: this.system(),
+          targetUri: uri
+        });
+        list.push({
+          id: `from-${key}`,
+          url: `${this.system()}/ConceptMap/from-${key}`,
+          sourceUri: uri,
+          targetUri: this.system()
+        });
+      }
+    }
   }
 
   versionAlgorithm() {
@@ -837,6 +749,7 @@ class OMOPServicesFactory extends CodeSystemFactoryProvider {
     super(i18n);
     this.dbPath = dbPath;
     this.readOnly = !!options.readOnly;
+    this._poolPromise = null;
     this.uses = 0;
     this._loaded = false;
     this._sharedData = null;
@@ -906,7 +819,20 @@ class OMOPServicesFactory extends CodeSystemFactoryProvider {
   }
 
   #open() {
-    return this.readOnly ? new sqlite3.Database(this.dbPath, sqlite3.OPEN_READONLY) : new sqlite3.Database(this.dbPath);
+    return new SqliteDatabase(this.dbPath, { readOnly: this.readOnly });
+  }
+
+  #pool() {
+    if (!this._poolPromise) {
+      this._poolPromise = SqliteWorkerPool.open(this.dbPath, {
+        size: 2,
+        readOnly: this.readOnly
+      }).catch((err) => {
+        this._poolPromise = null;
+        throw err;
+      });
+    }
+    return this._poolPromise;
   }
 
   async load() {
@@ -918,7 +844,7 @@ class OMOPServicesFactory extends CodeSystemFactoryProvider {
       };
 
       // Load version from OMOP Extension vocabulary
-      await this.#loadVersion(db);
+      this.#loadVersion(db);
 
     } finally {
       db.close();
@@ -926,30 +852,23 @@ class OMOPServicesFactory extends CodeSystemFactoryProvider {
     this._loaded = true;
   }
 
-  async #loadVersion(db) {
-    return new Promise((resolve, reject) => {
-      const sql = `
-          SELECT vocabulary_version
-          FROM Vocabularies
-          WHERE vocabulary_id = 'OMOP Extension'
-      `;
+  #loadVersion(db) {
+    const sql = `
+        SELECT vocabulary_version
+        FROM Vocabularies
+        WHERE vocabulary_id = 'OMOP Extension'
+    `;
 
-      db.get(sql, guarded(reject, (err, row) => {
-        if (err) {
-          reject(err);
-        } else if (row) {
-          // Extract version number from the end of the version string
-          const version = row.vocabulary_version;
-          const lastSpaceIndex = version.lastIndexOf(' ');
-          this._sharedData._version = lastSpaceIndex !== -1 ?
-            version.substring(lastSpaceIndex + 1) : version;
-          resolve();
-        } else {
-          this._sharedData._version = 'unknown';
-          resolve();
-        }
-      }));
-    });
+    const row = db.get(sql);
+    if (row) {
+      // Extract version number from the end of the version string
+      const version = row.vocabulary_version;
+      const lastSpaceIndex = version.lastIndexOf(' ');
+      this._sharedData._version = lastSpaceIndex !== -1 ?
+        version.substring(lastSpaceIndex + 1) : version;
+    } else {
+      this._sharedData._version = 'unknown';
+    }
   }
 
   defaultVersion() {
@@ -960,10 +879,18 @@ class OMOPServicesFactory extends CodeSystemFactoryProvider {
     await this.#ensureLoaded();
     this.recordUse();
 
-    // Create fresh database connection for this provider instance
-    const db = this.#open();
+    const db = await this.#pool();
 
-    return new OMOPServices(opContext, supplements, db, this._sharedData);
+    return new OMOPServices(opContext, supplements, db, this._sharedData, false);
+  }
+
+  async close() {
+    const promise = this._poolPromise;
+    this._poolPromise = null;
+    const pool = promise ? await promise.catch(() => null) : null;
+    if (pool && !pool.closed) {
+      await pool.close();
+    }
   }
 
   static async checkDB(dbPath) {
@@ -982,25 +909,20 @@ class OMOPServicesFactory extends CodeSystemFactoryProvider {
 
     let db;
     try {
-      db = new sqlite3.Database(dbPath, sqlite3.OPEN_READONLY);
+      db = new SqliteDatabase(dbPath, { readOnly: true });
     } catch (e) {
       return `Database error: ${e.message}`;
     }
 
     try {
       // Simple count query to verify database integrity. If the Concepts
-      // table is missing, db.get rejects and we fall through to the catch.
-      const row = await new Promise((resolve, reject) => {
-        db.get('SELECT COUNT(*) as count FROM Concepts', (err, result) => {
-          if (err) reject(err);
-          else resolve(result);
-        });
-      });
+      // table is missing, db.get throws and we fall through to the catch.
+      const row = db.get('SELECT COUNT(*) as count FROM Concepts');
       return `OK (${row && row.count != null ? row.count : 0} Concepts)`;
     } catch (_e) {
       return 'Missing Tables - needs re-importing (by java)';
     } finally {
-      await new Promise((resolve) => db.close(() => resolve()));
+      db.close();
     }
   }
 

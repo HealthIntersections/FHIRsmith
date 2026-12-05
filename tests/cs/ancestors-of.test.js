@@ -17,7 +17,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const sqlite3 = require('sqlite3');
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const { OperationContext } = require('../../tx/operation-context');
 const { TestUtilities } = require('../test-utilities');
 const { LoincServicesFactory } = require('../../tx/cs/cs-loinc');
@@ -83,13 +83,12 @@ async function agree(provider, pairs) {
 }
 
 function dbAll(file, sql, params = []) {
-  return new Promise((resolve, reject) => {
-    const db = new sqlite3.Database(file, sqlite3.OPEN_READONLY);
-    db.all(sql, params, (err, rows) => {
-      db.close();
-      return err ? reject(err) : resolve(rows);
-    });
-  });
+  const db = new SqliteDatabase(file, { readOnly: true });
+  try {
+    return db.all(sql, params);
+  } finally {
+    db.close();
+  }
 }
 
 let opContext;
@@ -127,7 +126,14 @@ describe.each(loincDbs)('LOINC ancestorsOf (%s)', (label, given) => {
     factory = new LoincServicesFactory(opContext.i18n, file);
     provider = await factory.build(opContext, []);
   }, 120000);
-  afterAll(() => provider && provider.close && provider.close());
+  afterAll(async () => {
+    if (provider && provider.close) {
+      await provider.close();
+    }
+    if (factory && factory.close) {
+      await factory.close();
+    }
+  });
 
   test('agrees with subsumesTest over random pairs', async () => {
     const random = rng(11);

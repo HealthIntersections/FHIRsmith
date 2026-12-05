@@ -1,10 +1,9 @@
-const sqlite3 = require('sqlite3').verbose();
 const assert = require('assert');
 const { CodeSystem } = require('../library/codesystem');
 const { FilterExecutionContext, CodeSystemFactoryProvider } = require('./cs-api');
 const {validateArrayParameter} = require("../../library/utils/utilities");
 const {BaseCSServices} = require("./cs-base");
-const { guarded } = require('../library/sqlite-utilities');
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const { Issue } = require('../library/operation-outcome');
 
 class CPTConceptDesignation {
@@ -643,7 +642,7 @@ class CPTServicesFactory extends CodeSystemFactoryProvider {
   }
 
   #open() {
-    return this.readOnly ? new sqlite3.Database(this.dbPath, sqlite3.OPEN_READONLY) : new sqlite3.Database(this.dbPath);
+    return new SqliteDatabase(this.dbPath, { readOnly: this.readOnly });
   }
 
   async load() {
@@ -659,16 +658,16 @@ class CPTServicesFactory extends CodeSystemFactoryProvider {
       };
 
       // Load version information
-      await this.#loadVersion(db);
+      this.#loadVersion(db);
 
       // Load all concepts
-      await this.#loadConcepts(db);
+      this.#loadConcepts(db);
 
       // Load properties
-      await this.#loadProperties(db);
+      this.#loadProperties(db);
 
       // Load designations
-      await this.#loadDesignations(db);
+      this.#loadDesignations(db);
 
     } finally {
       db.close();
@@ -676,81 +675,49 @@ class CPTServicesFactory extends CodeSystemFactoryProvider {
     this._loaded = true;
   }
 
-  async #loadVersion(db) {
-    return new Promise((resolve, reject) => {
-      db.all('SELECT * FROM Information', guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          for (const row of rows) {
-            if (row.name === 'version') {
-              this._sharedData._version = row.value;
-            }
-          }
-          resolve();
-        }
-      }));
-    });
+  #loadVersion(db) {
+    const rows = db.all('SELECT * FROM Information');
+    for (const row of rows) {
+      if (row.name === 'version') {
+        this._sharedData._version = row.value;
+      }
+    }
   }
 
-  async #loadConcepts(db) {
-    return new Promise((resolve, reject) => {
-      db.all('SELECT * FROM Concepts', guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          for (const row of rows) {
-            const concept = new CPTConcept(row.code, row.modifier === 1);
+  #loadConcepts(db) {
+    const rows = db.all('SELECT * FROM Concepts');
+    for (const row of rows) {
+      const concept = new CPTConcept(row.code, row.modifier === 1);
 
-            this._sharedData.conceptMap.set(concept.code, concept);
-            this._sharedData.conceptList.push(concept);
+      this._sharedData.conceptMap.set(concept.code, concept);
+      this._sharedData.conceptList.push(concept);
 
-            if (concept.modifier) {
-              this._sharedData.modifierList.push(concept);
-            } else {
-              this._sharedData.baseList.push(concept);
-            }
-          }
-          resolve();
-        }
-      }));
-    });
+      if (concept.modifier) {
+        this._sharedData.modifierList.push(concept);
+      } else {
+        this._sharedData.baseList.push(concept);
+      }
+    }
   }
 
-  async #loadProperties(db) {
-    return new Promise((resolve, reject) => {
-      db.all('SELECT * FROM Properties', guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          for (const row of rows) {
-            const concept = this._sharedData.conceptMap.get(row.code);
-            if (concept) {
-              concept.addProperty(row.name, row.value);
-            }
-          }
-          resolve();
-        }
-      }));
-    });
+  #loadProperties(db) {
+    const rows = db.all('SELECT * FROM Properties');
+    for (const row of rows) {
+      const concept = this._sharedData.conceptMap.get(row.code);
+      if (concept) {
+        concept.addProperty(row.name, row.value);
+      }
+    }
   }
 
-  async #loadDesignations(db) {
-    return new Promise((resolve, reject) => {
-      db.all('SELECT * FROM Designations', guarded(reject, (err, rows) => {
-        if (err) {
-          reject(err);
-        } else {
-          for (const row of rows) {
-            const concept = this._sharedData.conceptMap.get(row.code);
-            if (concept) {
-              !concept.addDesignation(row.type, row.value);
-            }
-          }
-          resolve();
-        }
-      }));
-    });
+  #loadDesignations(db) {
+    const rows = db.all('SELECT * FROM Designations');
+    for (const row of rows) {
+      const concept = this._sharedData.conceptMap.get(row.code);
+      if (concept) {
+        concept.addDesignation(row.type, row.value);
+      }
+    }
   }
 
   defaultVersion() {
@@ -783,7 +750,7 @@ class CPTServicesFactory extends CodeSystemFactoryProvider {
       }
 
       // Try to open database (this will fail if file is corrupted)
-      const db = new sqlite3.Database(dbPath);
+      const db = new SqliteDatabase(dbPath, { readOnly: true });
       db.close();
 
       // For the fragment database, we know it should have 9 concepts

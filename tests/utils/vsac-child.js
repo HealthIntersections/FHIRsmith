@@ -67,7 +67,10 @@ process.on('message', async (msg) => {
       }
       case 'write':
         // what a write to the database does in this process: null if it is allowed
-        result = await provider.database.setSetting('write-test', 'x').then(() => null, e => e.code || e.message);
+        result = await provider.database.setSetting('write-test', 'x').then(
+          () => null,
+          e => ({ code: e.code, errcode: e.errcode, message: e.message })
+        );
         break;
       case 'catchUpNow':
         provider.generationCheckedAt = 0;

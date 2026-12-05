@@ -44,6 +44,13 @@ class SqliteSessionStore extends session.Store {
   }
 
   run(sql, params = []) {
+    if (this.db.run.length < 3) {
+      try {
+        return Promise.resolve(this.db.run(sql, params));
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    }
     return new Promise((resolve, reject) => {
       this.db.run(sql, params, function (err) {
         if (err) {
@@ -56,6 +63,13 @@ class SqliteSessionStore extends session.Store {
   }
 
   query(method, sql, params = []) {
+    if (this.db[method].length < 3) {
+      try {
+        return Promise.resolve(this.db[method](sql, params));
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    }
     return new Promise((resolve, reject) => {
       this.db[method](sql, params, (err, result) => err ? reject(err) : resolve(result));
     });

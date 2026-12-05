@@ -1,6 +1,6 @@
 const { BaseTerminologyModule } = require('./tx-import-base');
 const fs = require('fs');
-const sqlite3 = require('sqlite3').verbose();
+const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const path = require('path');
 const readline = require('readline');
 const zlib = require('zlib');
@@ -696,78 +696,63 @@ class NdcModule extends BaseTerminologyModule {
   }
 
   async getDatabaseStats(dbPath) {
-    const sqlite3 = require('sqlite3').verbose();
-    const db = new sqlite3.Database(dbPath);
-
-    return new Promise((resolve, reject) => {
+    const db = new SqliteDatabase(dbPath, { readOnly: true });
+    try {
       const stats = {};
 
       // Get versions
-      db.all('SELECT Version FROM NDCVersion', (err, rows) => {
-        if (err) return reject(err);
-        stats.versions = rows.map(row => row.Version);
+      const rows = db.all('SELECT Version FROM NDCVersion');
+      stats.versions = rows.map(row => row.Version);
 
-        // Get counts
-        const queries = [
-          { name: 'productCount', sql: 'SELECT COUNT(*) as count FROM NDCProducts' },
-          { name: 'packageCount', sql: 'SELECT COUNT(*) as count FROM NDCPackages' },
-          { name: 'orgCount', sql: 'SELECT COUNT(*) as count FROM NDCOrganizations' },
-          { name: 'typeCount', sql: 'SELECT COUNT(*) as count FROM NDCProductTypes' }
-        ];
+      // Get counts
+      const queries = [
+        { name: 'productCount', sql: 'SELECT COUNT(*) as count FROM NDCProducts' },
+        { name: 'packageCount', sql: 'SELECT COUNT(*) as count FROM NDCPackages' },
+        { name: 'orgCount', sql: 'SELECT COUNT(*) as count FROM NDCOrganizations' },
+        { name: 'typeCount', sql: 'SELECT COUNT(*) as count FROM NDCProductTypes' }
+      ];
 
-        let completed = 0;
+      for (const query of queries) {
+        const row = db.get(query.sql);
+        stats[query.name] = row.count;
+      }
 
-        queries.forEach(query => {
-          db.get(query.sql, (err, row) => {
-            if (err) return reject(err);
-            stats[query.name] = row.count;
-            completed++;
+      // Get file stats
+      const fileStat = fs.statSync(dbPath);
+      stats.sizeGB = fileStat.size / (1024 * 1024 * 1024);
+      stats.lastModified = fileStat.mtime.toISOString();
 
-            if (completed === queries.length) {
-              // Get file stats
-              const fileStat = fs.statSync(dbPath);
-              stats.sizeGB = fileStat.size / (1024 * 1024 * 1024);
-              stats.lastModified = fileStat.mtime.toISOString();
-
-              db.close();
-              resolve(stats);
-            }
-          });
-        });
-      });
-    });
+      return stats;
+    } finally {
+      db.close();
+    }
   }
 
   async createIndexes(dbPath) {
-    const sqlite3 = require('sqlite3').verbose();
-    const db = new sqlite3.Database(dbPath);
+    const db = new SqliteDatabase(dbPath);
+    try {
+      const indexes = [
+        'CREATE INDEX IF NOT EXISTS idx_ndcproducts_code ON NDCProducts(Code)',
+        'CREATE INDEX IF NOT EXISTS idx_ndcproducts_active ON NDCProducts(Active)',
+        'CREATE INDEX IF NOT EXISTS idx_ndcproducts_type ON NDCProducts(Type)',
+        'CREATE INDEX IF NOT EXISTS idx_ndcproducts_company ON NDCProducts(Company)',
+        'CREATE INDEX IF NOT EXISTS idx_ndcpackages_code ON NDCPackages(Code)',
+        'CREATE INDEX IF NOT EXISTS idx_ndcpackages_code11 ON NDCPackages(Code11)',
+        'CREATE INDEX IF NOT EXISTS idx_ndcpackages_productkey ON NDCPackages(ProductKey)',
+        'CREATE INDEX IF NOT EXISTS idx_ndcpackages_active ON NDCPackages(Active)',
+        'CREATE INDEX IF NOT EXISTS idx_ndcproperties_key ON NDCProperties(IsPackage, NDCKey)'
+      ];
 
-    const indexes = [
-      'CREATE INDEX IF NOT EXISTS idx_ndcproducts_code ON NDCProducts(Code)',
-      'CREATE INDEX IF NOT EXISTS idx_ndcproducts_active ON NDCProducts(Active)',
-      'CREATE INDEX IF NOT EXISTS idx_ndcproducts_type ON NDCProducts(Type)',
-      'CREATE INDEX IF NOT EXISTS idx_ndcproducts_company ON NDCProducts(Company)',
-      'CREATE INDEX IF NOT EXISTS idx_ndcpackages_code ON NDCPackages(Code)',
-      'CREATE INDEX IF NOT EXISTS idx_ndcpackages_code11 ON NDCPackages(Code11)',
-      'CREATE INDEX IF NOT EXISTS idx_ndcpackages_productkey ON NDCPackages(ProductKey)',
-      'CREATE INDEX IF NOT EXISTS idx_ndcpackages_active ON NDCPackages(Active)',
-      'CREATE INDEX IF NOT EXISTS idx_ndcproperties_key ON NDCProperties(IsPackage, NDCKey)'
-    ];
-
-    return new Promise((resolve, reject) => {
-      db.serialize(() => {
-        indexes.forEach(sql => {
-          db.run(sql, (err) => {
-            if (err) terminal.warn(`Index creation warning: ${err.message}`);
-          });
-        });
-      });
-
-      db.close((err) => {
-        if (err) reject(err);
-        else resolve();
-      });
-    });
+      for (const sql of indexes) {
+        try {
+          db.exec(sql);
+        } catch (err) {
+          terminal.warn(`Index creation warning: ${err.message}`);
+        }
+      }
+    } finally {
+      db.close();
+    }
   }
 }
 
@@ -811,7 +796,7 @@ class NdcDataMigrator {
       fs.unlinkSync(destFile);
     }
 
-    const db = new sqlite3.Database(destFile);
+    const db = new SqliteDatabase(destFile);
 
     // lookups are shared by all the snapshots. Key 1 is 'no value'
     this.typesMap = new Map([['', 1]]);
@@ -837,13 +822,13 @@ class NdcDataMigrator {
     this.jsonDone = new Set(); // products that have their openfda properties
 
     try {
-      await this.#createTables(db, options.verbose);
-      await this.#prepare(db);
+      this.#createTables(db, options.verbose);
+      this.#prepare(db);
 
       for (const group of groups) {
         const before = { products: this.stats.products, packages: this.stats.packages };
         await this.#processGroup(group, options);
-        await this.#flush(db);
+        this.#flush(db);
         if (options.verbose) {
           terminal.log(`${describeNdcGroup(group)}: ${this.stats.products - before.products} new products, ${this.stats.packages - before.packages} new packages`);
         }
@@ -853,22 +838,20 @@ class NdcDataMigrator {
       for (const source of findNdcJsonSources(sourceDir)) {
         const before = this.stats.jsonProducts;
         this.#processJson(source);
-        await this.#flush(db);
+        this.#flush(db);
         if (options.verbose) {
           terminal.log(`${source.date} openFDA json ${source.origin}: properties for ${this.stats.jsonProducts - before} products`);
         }
       }
 
-      await this.#finalize();
-
       // The newest snapshot is the version
-      await this.#recordVersion(db, groups[0].date);
+      this.#recordVersion(db, groups[0].date);
 
-      await this.#createLookupTables(db, options.verbose);
+      this.#createLookupTables(db, options.verbose);
 
       if (options.verbose) terminal.log('NDC data migration completed successfully');
     } finally {
-      await this.#closeDatabase(db, options.verbose);
+      this.#closeDatabase(db, options.verbose);
     }
     return this.stats;
   }
@@ -1097,32 +1080,26 @@ class NdcDataMigrator {
     return id;
   }
 
-  #run(db, sql, params = []) {
-    return new Promise((resolve, reject) => {
-      db.run(sql, params, (err) => err ? reject(err) : resolve());
-    });
-  }
-
-  async #prepare(db) {
-    this.insertProduct = db.prepare(`
+  #prepare(db) {
+    this.insertProduct = db.statement(`
       INSERT INTO NDCProducts
       (NDCKey, Code, LastSeen, Active, Type, TradeName, Suffix, DoseForm, Route, StartDate, EndDate, Category, Company, Generics)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
-    this.updateProduct = db.prepare(`
+    this.updateProduct = db.statement(`
       INSERT OR REPLACE INTO NDCProducts
       (NDCKey, Code, LastSeen, Active, Type, TradeName, Suffix, DoseForm, Route, StartDate, EndDate, Category, Company, Generics)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
-    this.insertProperty = db.prepare('INSERT INTO NDCProperties (NDCKey, IsPackage, Name, Value) VALUES (?, ?, ?, ?)');
-    this.insertPackage = db.prepare(`
+    this.insertProperty = db.statement('INSERT INTO NDCProperties (NDCKey, IsPackage, Name, Value) VALUES (?, ?, ?, ?)');
+    this.insertPackage = db.statement(`
       INSERT INTO NDCPackages
       (NDCKey, ProductKey, Code, Code11, LastSeen, Active, Description)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
   }
 
-  async #flush(db) {
+  #flush(db) {
     const products = this.productRows;
     const packages = this.packageRows;
     const updates = this.productUpdates;
@@ -1132,39 +1109,33 @@ class NdcDataMigrator {
     this.packageRows = [];
     this.productUpdates = [];
     for (let i = 0; i < Math.max(products.length, packages.length); i += this.batchSize) {
-      await this.#run(db, 'BEGIN TRANSACTION');
-      const pending = [];
-      for (const row of products.slice(i, i + this.batchSize)) {
-        pending.push(new Promise((resolve, reject) => this.insertProduct.run(row, (err) => err ? reject(err) : resolve())));
-      }
-      for (const row of packages.slice(i, i + this.batchSize)) {
-        pending.push(new Promise((resolve, reject) => this.insertPackage.run(row, (err) => err ? reject(err) : resolve())));
-      }
-      await Promise.all(pending);
-      await this.#run(db, 'COMMIT');
+      db.transaction(() => {
+        for (const row of products.slice(i, i + this.batchSize)) {
+          this.insertProduct.run(row);
+        }
+        for (const row of packages.slice(i, i + this.batchSize)) {
+          this.insertPackage.run(row);
+        }
+      });
     }
     // stub products filled in from an older product row (after the inserts, which may include the stub)
     if (updates.length > 0) {
-      await this.#run(db, 'BEGIN TRANSACTION');
-      await Promise.all(updates.map(row => new Promise((resolve, reject) => this.updateProduct.run(row, (err) => err ? reject(err) : resolve()))));
-      await this.#run(db, 'COMMIT');
+      db.transaction(() => {
+        for (const row of updates) {
+          this.updateProduct.run(row);
+        }
+      });
     }
     for (let i = 0; i < properties.length; i += this.batchSize) {
-      await this.#run(db, 'BEGIN TRANSACTION');
-      await Promise.all(properties.slice(i, i + this.batchSize).map(row =>
-        new Promise((resolve, reject) => this.insertProperty.run(row, (err) => err ? reject(err) : resolve()))));
-      await this.#run(db, 'COMMIT');
+      db.transaction(() => {
+        for (const row of properties.slice(i, i + this.batchSize)) {
+          this.insertProperty.run(row);
+        }
+      });
     }
   }
 
-  async #finalize() {
-    await new Promise((resolve) => this.insertProduct.finalize(resolve));
-    await new Promise((resolve) => this.insertPackage.finalize(resolve));
-    await new Promise((resolve) => this.updateProduct.finalize(resolve));
-    await new Promise((resolve) => this.insertProperty.finalize(resolve));
-  }
-
-  async #createTables(db, verbose = true) {
+  #createTables(db, verbose = true) {
     if (verbose) terminal.log('Creating database tables...');
 
     const tableSQL = [
@@ -1229,7 +1200,7 @@ class NdcDataMigrator {
     ];
 
     for (const sql of tableSQL) {
-      await this.#run(db, sql);
+      db.exec(sql);
     }
     if (verbose) terminal.log('Database tables created');
   }
@@ -1283,11 +1254,11 @@ class NdcDataMigrator {
   }
 
   // the version is the date as YYYYMMDD, the way HL7 refers to an NDC distribution
-  async #recordVersion(db, date) {
-    await this.#run(db, 'INSERT INTO NDCVersion (Version) VALUES (?)', [date.replace(/-/g, '')]);
+  #recordVersion(db, date) {
+    db.run('INSERT INTO NDCVersion (Version) VALUES (?)', [date.replace(/-/g, '')]);
   }
 
-  async #createLookupTables(db, verbose = true) {
+  #createLookupTables(db, verbose = true) {
     if (verbose) terminal.log('Creating lookup tables...');
 
     const lookups = [
@@ -1298,25 +1269,25 @@ class NdcDataMigrator {
     ];
 
     // One transaction for all of them: otherwise each row commits (and waits on a disk sync) on its own
-    await this.#run(db, 'BEGIN TRANSACTION');
-    for (const lookup of lookups) {
-      for (const [name, id] of lookup.map) {
-        await this.#run(db, `INSERT INTO ${lookup.table} (NDCKey, Name) VALUES (?, ?)`, [id, name.substring(0, 500)]);
+    db.transaction(() => {
+      for (const lookup of lookups) {
+        const stmt = db.statement(`INSERT INTO ${lookup.table} (NDCKey, Name) VALUES (?, ?)`);
+        for (const [name, id] of lookup.map) {
+          stmt.run([id, name.substring(0, 500)]);
+        }
       }
-    }
-    await this.#run(db, 'COMMIT');
+    });
     if (verbose) terminal.log('Lookup tables created');
   }
 
-  async #closeDatabase(db, verbose = true) {
-    return new Promise((resolve) => {
-      db.close((err) => {
-        if (err && verbose) {
-          terminal.error('Error closing database:', err);
-        }
-        resolve();
-      });
-    });
+  #closeDatabase(db, verbose = true) {
+    try {
+      db.close();
+    } catch (err) {
+      if (verbose) {
+        terminal.error('Error closing database:', err);
+      }
+    }
   }
 }
 
