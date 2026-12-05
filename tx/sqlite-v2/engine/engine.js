@@ -181,8 +181,10 @@ class Engine {
         const ordered = [...new Set(this.store.linkSourcesInOrder(p.node.pid, p.node.value).filter((id) => b.has(id)))];
         const rest = RoaringBitmap32.andNot(b, new RoaringBitmap32(ordered));
         r.add({ list: [...ordered, ...this._ordered(rest)] });
-      } else if (p.node.t === 'all' && p.node.whole && this._order && this._order.hasWalk) {
-        // (an include of the whole code system: the built-in walk, see orders.js snomedWalk,
+      } else if (p.node.whole && this._order && this._order.hasWalk) {
+        // (an include of the whole code system, whatever node compile.js made of it (all, its listed
+        // concepts, or its active ones with compatibility.wholeSystemIncludeActiveOnly; b holds just
+        // those): the built-in walk, see orders.js snomedWalk,
         // loincOrder; SNOMED CT's leaves out the concepts it does not reach. wholeSystem: its
         // count=0 total is the code system's size, SqliteV2Provider.processSelection. Every code
         // otherwise, as ECL *: the system order, by id for SNOMED CT, as cs-snomed.js lists it)

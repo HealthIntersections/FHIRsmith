@@ -617,7 +617,7 @@ refuses a file with a member it does not implement, and refuses an unknown membe
 |---|---|---|---|---|
 | `statusReadingsIgnored` | list, shape of `conceptStatus` | `[]` | LOINC `DEPRECATED: inactive`; OMOP `invalid-reason D, U: inactive` | the listed readings are removed before the status is read, so the derived `concept.active` is computed without them |
 | `generalizesLeavesOutFocus` | bool | false | SNOMED CT | `generalizes` selects the ancestors without the focus concept |
-| `wholeSystemIncludeActiveOnly` | bool | false | SNOMED CT | an include of the whole system holds active concepts only |
+| `wholeSystemIncludeActiveOnly` | bool | false | SNOMED CT | an include of the whole system holds active concepts only, listed in the same order (the stored `walk` where there is one); `count=0` still counts every concept (the active ones with `activeOnly`) |
 | `isAListsFocusFirst` | bool | false | SNOMED CT | with `order.expansion` `stored`: `is-a` lists its focus first; `child-of` in `ix_in` seq order; `generalizes` nearest ancestors first |
 | `wholeSystemIncludeEmpty` | bool | false | UNII | an `$expand` include of the whole system has no codes |
 | `wholeSystemRefusalMessage` | text, `{system}` substituted | none | OMOP | the text of the whole-system refusal |

@@ -3,8 +3,10 @@
 // The source orders a file stores (README.md "Order"): order.literals `stored` lists a concept's
 // values of one property by literal.seq (the release's row order), not by value; order.expansion
 // `stored` lists a literal filter's selection (a `where_literal` row, as OMOP's `domain`) in
-// ix_order rank order, not by concept id. A file without those words keeps the defaults. The
-// fixtures have the shapes of the NDC and OMOP importers' files, nothing in them real.
+// ix_order rank order, not by concept id; an include of the whole system walks the stored `walk`
+// (also when compatibility.wholeSystemIncludeActiveOnly leaves the inactive concepts out). A file
+// without those words keeps the defaults. The fixtures have the shapes of the NDC, OMOP and SNOMED CT
+// importers' files, nothing in them real.
 
 const fs = require('fs');
 const os = require('os');
@@ -18,6 +20,8 @@ const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
 const PACKAGES = 'http://example.org/packages';
 const PLAIN = 'http://example.org/packages-plain';
 const VOCAB = 'http://example.org/vocabulary';
+const TREE = 'http://example.org/tree';
+const TREE_ALL = 'http://example.org/tree-all';
 let app, tx, dir;
 const factories = [];
 
@@ -79,12 +83,47 @@ function buildVocabulary(file) {
   b.finish();
 }
 
+// a hierarchy whose walk from the root is not code order: root R (code last of the active ones), its
+// children B then A in release order, A's child C; X inactive (no is-a: the walk does not reach it)
+const TREE_LINKS = [['B', 'R'], ['A', 'R'], ['C', 'A']];
+
+function buildTree(file, uri, compatibility) {
+  const b = new TerminologyBuilder(file, { overwrite: true, importer: 'test' });
+  b.codeSystem({ uri, version: '1', name: 'Tree', hierarchyMeaning: 'is-a' });
+  const isa = b.property({ code: 'parent', shape: 'link', subsumption: true });
+  const c = {};
+  for (const code of ['A', 'B', 'C', 'R', 'X']) {
+    c[code] = b.concept(code, { active: code !== 'X', display: `Concept ${code}` });
+    b.item(c[code], { language: 'en', text: `Concept ${code}`, preferred: true });
+  }
+  TREE_LINKS.forEach(([child, parent], seq) => b.link(c[child], isa, c[parent], { seq }));
+  // the stored orders, written by the importer: rank / ids by code; the walk from the root, depth
+  // first, children in release order, then the concepts it does not reach (reached: 4)
+  b.setMeta('derived-by-importer', [{ table: 'ix_order', name: 'rank' }, { table: 'ix_order', name: 'ids' }, { table: 'ix_order', name: 'walk' }]);
+  b.deriveFacts((db, n) => {
+    const idOf = new Map(db.prepare('SELECT code, id FROM main.concept').raw().all());
+    const rank = new Uint32Array(n + 1), ids = new Uint32Array(n + 1);
+    ['A', 'B', 'C', 'R', 'X'].forEach((code, k) => { rank[idOf.get(code)] = k; ids[k] = idOf.get(code); });
+    const walk = Uint32Array.from(['R', 'B', 'A', 'C', 'X'].map((code) => idOf.get(code)));
+    walk.reached = 4;
+    db.exec('CREATE TABLE IF NOT EXISTS ix_order (name TEXT, block INTEGER, data BLOB, PRIMARY KEY (name, block)) WITHOUT ROWID');
+    writeOrderArray(db, 'rank', rank);
+    writeOrderArray(db, 'ids', ids);
+    writeOrderArray(db, 'walk', walk);
+  });
+  b.reading({ meta: { order: { expansion: ['stored'] }, compatibility: { expansionNeverNests: true, ...compatibility } } });
+  b.finish();
+}
+
 beforeAll(async () => {
   dir = fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), 'sqlite-v2-stored-orders-'));
   const files = [[PACKAGES, '20260101', 'packages.db'], [PLAIN, '20260101', 'plain.db'], [VOCAB, '20240101', 'vocab.db']];
   buildPackages(path.join(dir, 'packages.db'), PACKAGES, true);
   buildPackages(path.join(dir, 'plain.db'), PLAIN, false);
   buildVocabulary(path.join(dir, 'vocab.db'));
+  buildTree(path.join(dir, 'tree.db'), TREE, { wholeSystemIncludeActiveOnly: true });
+  buildTree(path.join(dir, 'tree-all.db'), TREE_ALL, {});
+  files.push([TREE, '1', 'tree.db'], [TREE_ALL, '1', 'tree-all.db']);
   app = await getTestApp();
   tx = getTxModule();
   const p = tx.endpoints[0].provider;
@@ -141,4 +180,23 @@ test('without the word: by group, then value (the default), the same seq stored'
 test('order.expansion stored: a where_literal filter lists its selection in ix_order rank order', async () => {
   expect(await expand({ property: 'domain', op: '=', value: 'Measurement' })).toEqual(['4000004', '3000483', '3003181', '4043089']);
   expect(await expand({ property: 'domain', op: '=', value: 'Condition' })).toEqual(['2000002']);
+});
+
+/** the codes of an $expand of the whole system, with count / offset when given */
+async function expandWhole(system, { count, offset } = {}) {
+  const vs = { resourceType: 'ValueSet', status: 'active', compose: { include: [{ system }] } };
+  const parameter = [{ name: 'valueSet', resource: vs }];
+  if (count != null) parameter.push({ name: 'count', valueInteger: count });
+  if (offset != null) parameter.push({ name: 'offset', valueInteger: offset });
+  const res = await post('ValueSet/$expand', parameter);
+  expect(res.status).toBe(200);
+  return (res.body.expansion.contains || []).map((c) => c.code);
+}
+
+test('order.expansion stored: an include of the whole system walks the stored walk, paged or not', async () => {
+  for (const system of [TREE_ALL, TREE]) {
+    expect(await expandWhole(system)).toEqual(['R', 'B', 'A', 'C']);
+    expect(await expandWhole(system, { count: 2, offset: 0 })).toEqual(['R', 'B']);
+    expect(await expandWhole(system, { count: 2, offset: 1 })).toEqual(['B', 'A']);
+  }
 });
