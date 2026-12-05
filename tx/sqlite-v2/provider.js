@@ -56,8 +56,12 @@ class V2FilterSet {
     this.bufStart = 0;
     this.current = null;
     this.expressionsFalse = !!opts.expressionsFalse;
+    // codes in their own right read through an identifier scheme (README.md "Alternate codes"),
+    // listed after the concepts: [{id, code, scheme}]
+    this.extra = opts.extra || [];
   }
-  get size() { return this.ids ? this.ids.length : (this.bm ? this.bm.size : 0); }
+  get baseSize() { return this.ids ? this.ids.length : (this.bm ? this.bm.size : 0); }
+  get size() { return this.baseSize + this.extra.length; }
 }
 
 class V2Prep {
@@ -433,7 +437,19 @@ class SqliteV2Provider extends BaseCSServices {
     if (!hit) return null;
     const c = this._concept(hit.concept_id, hit);
     if (hit.resolves !== 2) return c;
-    const own = new V2Concept(c.id, n, { ...hit, code: n });
+    return this._aliasConcept(c.id, n, this.store.propsById.get(hit.scheme_id), hit);
+  }
+
+  /**
+   * A code in its own right read through an identifier of a scheme (resolves 2): the concept's row
+   * and designations under the code as written; alias.scheme says which scheme (its alias_literals
+   * are the values it reports), alias.conceptCode the concept's own code
+   */
+  _aliasConcept(id, code, scheme, row = null) {
+    const c = this._concept(id, row);
+    if (!c.row) this._loadRows([c], false);
+    const own = new V2Concept(id, code, { ...c.row, code });
+    own.alias = { scheme, conceptCode: c.code };
     return own;
   }
 
@@ -485,7 +501,8 @@ class SqliteV2Provider extends BaseCSServices {
       const rows = this.store.rowsForCodes(uniq, this._stats());
       for (const n of uniq) {
         const r = rows.get(n);
-        ids.set(n, r ? r.concept_id : null);
+        // (a code that is no concept code may be an identifier accepted as a code: locate() reads it)
+        if (r || !this.store.hasCodeIdentifiers) ids.set(n, r ? r.concept_id : null);
         if (r) concepts.push(this._concept(r.concept_id, r));
       }
       for (const c of concepts) read.set(c.id, c);
@@ -833,7 +850,17 @@ class SqliteV2Provider extends BaseCSServices {
     if (!rows.length) return [];
     const out = [];
     const rankOf = this._ranks(c, rows);
-    const add = (d, kind, key, text, emit) => out.push({ d, rank: rankOf(d), kind, key, name: d.name, text: String(text), emit });
+    // a code read through a scheme's identifier reports the scheme's alias_literals instead of the
+    // concept's stored values of those properties (README.md "Alternate codes")
+    const aliasLits = (c.alias && c.alias.scheme && c.alias.scheme.aliasLiterals) || null;
+    const overridden = (d) => !!aliasLits && Object.prototype.hasOwnProperty.call(aliasLits, d.name);
+    const add = (d, kind, key, text, emit) => { if (!overridden(d)) out.push({ d, rank: rankOf(d), kind, key, name: d.name, text: String(text), emit }); };
+    if (aliasLits) {
+      for (const d of rows.filter(overridden)) {
+        const v = aliasLits[d.name].split('{code}').join(c.alias.conceptCode);
+        out.push({ d, rank: rankOf(d), kind: 1, key: this._literalKey(d, { v, g: 0 }), name: d.name, text: v, emit: (params) => this._addReported(params, d, v, null) });
+      }
+    }
     // links (link, both, union rows) and inverse links, with their targets' rows
     const linkRows = rows.filter((d) => ['link', 'both', 'union'].includes(d.shape) && !d.reverses);
     const byPid = new Map();
@@ -1179,8 +1206,145 @@ class SqliteV2Provider extends BaseCSServices {
     }
     if (node.t === 'all' && node.expressionsFalse) prep.expressionsFalse = true;
     prep.nodes.push(node);
-    prep.specs.push({ prop, op, value });
+    prep.specs.push({ prop, op, value, node });
     return null;
+  }
+
+  // ---- codes in their own right read through an identifier scheme (README.md "Alternate codes") ---
+
+  /**
+   * The alias schemes whose alias_literals name a property a filter reads: [{scheme, template, row}]
+   * (the filter row that understands prop and op)
+   */
+  _aliasReads(prop, op) {
+    const S = this.store;
+    if (!S.aliasSchemes.length) return [];
+    const hit = S.filterRow(prop, op);
+    if (!hit) return [];
+    const out = [];
+    for (const x of hit.row.reads) {
+      const d = S.catalog.get(x === '{1}' ? hit.capture : x);
+      if (!d) continue;
+      for (const s of S.aliasSchemes) {
+        if (s.aliasLiterals && Object.prototype.hasOwnProperty.call(s.aliasLiterals, d.name)) out.push({ scheme: s, template: s.aliasLiterals[d.name], row: hit.row });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Whether a filter holds for a code read through the scheme's identifier, whose property values
+   * are the scheme's alias_literals ({code}: the concept's own code): true or false; null when the
+   * filter reads no property the scheme's alias_literals names (then the concept's own values decide)
+   */
+  _aliasHolds(spec, scheme, conceptCode) {
+    const r = this._aliasReads(spec.prop, spec.op).find((x) => x.scheme === scheme);
+    if (!r) return null;
+    const v = r.template.split('{code}').join(conceptCode == null ? '' : conceptCode);
+    const row = r.row;
+    const value = String(spec.value == null ? '' : spec.value);
+    if (spec.op === 'exists') return value === 'true';
+    let vals = spec.op === 'in' || spec.op === 'not-in' ? value.split(',').map((x) => x.trim()).filter(Boolean) : [value];
+    if (row.prefix != null) vals = vals.map((x) => (x.startsWith(row.prefix) ? x.substring(row.prefix.length) : null)).filter((x) => x != null);
+    const eq = (x) => (row.exactCase ? x === v : x.toLowerCase() === v.toLowerCase());
+    switch (spec.op) {
+      case '=': return vals.length === 1 && eq(vals[0]);
+      case 'in': return vals.some(eq);
+      case 'not-in': return !vals.some(eq);
+      case 'regex': try { return new RegExp('^(?:' + value + ')$').test(v); } catch (e) { return false; }
+      default: return false;
+    }
+  }
+
+  /**
+   * The schemes whose codes in their own right a filter lists: a filter `=` (or `in`) on a property
+   * the scheme's alias_literals names, with the template's value (one without {code})
+   */
+  _aliasListingSchemes(specs) {
+    const out = [];
+    for (const sp of specs) {
+      if (sp.op !== '=' && sp.op !== 'in') continue;
+      for (const r of this._aliasReads(sp.prop, sp.op)) {
+        if (!r.template.includes('{code}') && this._aliasHolds(sp, r.scheme, null) && !out.includes(r.scheme)) out.push(r.scheme);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * The codes in their own right a set of filters lists (README.md "Alternate codes"): the
+   * identifiers with resolves 2 of each scheme a filter lists by its template value, for which every
+   * filter holds (on a property the alias_literals name: the template's value; else the concept's
+   * own), in the order of their concepts, then value. [{id, code, scheme}]
+   */
+  async _aliasEntries(specs) {
+    const schemes = this._aliasListingSchemes(specs);
+    if (!schemes.length) return [];
+    const S = this.store;
+    const st = this._stats();
+    const listed = S.listed(st);
+    const sets = new Map();
+    const setOf = async (sp) => {
+      if (!sets.has(sp)) sets.set(sp, await this.engine.evaluateAsync(sp.node, this._trace, this._pause()));
+      return sets.get(sp);
+    };
+    const out = [];
+    for (const scheme of schemes) {
+      let rows = S.codeIdentifiersOf(scheme, st);
+      if (listed) rows = rows.filter(([id]) => listed.has(id));
+      // the concepts' own codes, where a template of a filter names {code}
+      let codes = null;
+      for (const sp of specs) {
+        const r = this._aliasReads(sp.prop, sp.op).find((x) => x.scheme === scheme);
+        if (r && r.template.includes('{code}') && !codes) {
+          const ids = [...new Set(rows.map(([id]) => id))];
+          const cr = S.conceptRows(ids, st);
+          codes = new Map(ids.map((id) => [id, (cr.get(id) || {}).code]));
+        }
+      }
+      for (const sp of specs) {
+        const r = this._aliasReads(sp.prop, sp.op).find((x) => x.scheme === scheme);
+        if (!r) {
+          const bm = await setOf(sp);
+          rows = rows.filter(([id]) => bm.has(id));
+        } else if (!r.template.includes('{code}')) {
+          if (!this._aliasHolds(sp, scheme, null)) rows = [];
+        } else rows = rows.filter(([id]) => this._aliasHolds(sp, scheme, codes.get(id)));
+      }
+      // in the order of their concepts (the expansion order), then value
+      const ids = [...new Set(rows.map(([id]) => id))];
+      const order = this.engine._order ? this.engine._ordered(new RoaringBitmap32(ids)) : ids.sort((a, b) => a - b);
+      const pos = new Map(order.map((id, i) => [id, i]));
+      rows.sort((a, b) => (pos.get(a[0]) - pos.get(b[0])) || cmpText(a[1], b[1]));
+      for (const [id, code] of rows) out.push({ id, code, scheme });
+    }
+    return out;
+  }
+
+  /** whether a code read through a scheme's identifier is in a filter set: every filter holds for it */
+  _aliasMember(set, c) {
+    const listed = this.store.listed(this._stats());
+    if (listed && !listed.has(c.id)) return false;
+    for (const sp of set.specs || []) {
+      const h = this._aliasHolds(sp, c.alias.scheme, c.alias.conceptCode);
+      if (h === false) return false;
+      if (h === null && !this.engine.contains(sp.node, c.id, this._trace)) return false;
+    }
+    return true;
+  }
+
+  /** whether a compose names codes in their own right of a scheme: in a filter that lists them, or a listed code that is no concept code */
+  _composeHasAliasCodes(includes, excludes) {
+    const S = this.store;
+    if (!S.hasCodeIdentifiers) return false;
+    const listed = [];
+    for (const cset of [...includes, ...excludes]) {
+      if (cset.filter && this._aliasListingSchemes(cset.filter.map((f) => ({ prop: f.property, op: f.op, value: f.value }))).length) return true;
+      for (const cc of cset.concept || []) listed.push(this.normaliseCode(cc.code));
+    }
+    if (!listed.length) return false;
+    const ids = S.resolveCodes(listed, this._stats());
+    return listed.some((n) => ids.get(n) == null && !!S.identifierAsCode(n, this._stats()));
   }
 
   /** errors as the upstream provider reports them; a grammar may wrap them (SNOMED ECL) */
@@ -1281,6 +1445,8 @@ class SqliteV2Provider extends BaseCSServices {
       prep.filters = [new V2FilterSet(null, { node, expressionsFalse: prep.expressionsFalse })];
     }
     for (const f of prep.filters) f.specs = prep.specs;
+    // codes in their own right of an identifier scheme a filter lists by its alias value
+    if (prep.forIterate && this.store.aliasSchemes.length) prep.filters[0].extra = await this._aliasEntries(prep.specs);
     return prep.filters;
   }
 
@@ -1301,6 +1467,11 @@ class SqliteV2Provider extends BaseCSServices {
     if (!set.bm && !set.ids) set.bm = await this.engine.evaluateAsync(set.node, this._trace, this._pause());
     set.pos++;
     if (set.pos >= set.size) return false;
+    if (set.pos >= set.baseSize) {
+      const e = set.extra[set.pos - set.baseSize];
+      set.current = this._aliasConcept(e.id, e.code, e.scheme);
+      return true;
+    }
     const off = set.pos - set.bufStart;
     if (off >= set.buf.length || set.pos < set.bufStart) {
       const ids = set.ids ? set.ids.slice(set.pos, set.pos + CHUNK) : Array.from(set.bm.rangeUint32Array(set.pos, CHUNK));
@@ -1324,14 +1495,14 @@ class SqliteV2Provider extends BaseCSServices {
     const compat = this.store.compat;
     // compatibility.filterUnknownCodeMessage: the reason for a code a value-set filter check cannot locate
     if (!r.context) return compat.filterUnknownCodeMessage ? this._message(compat.filterUnknownCodeMessage, code) : r.message;
-    if (this._member(set, r.context.id)) return r.context;
+    if (r.context.alias ? this._aliasMember(set, r.context) : this._member(set, r.context.id)) return r.context;
     // compatibility.filterRejectMessage: the reason for a located code the clause does not select
     return compat.filterRejectMessage ? this._message(compat.filterRejectMessage, code) : null;
   }
 
   async filterCheck(prep, set, concept) {
     const c = await this._ensure(concept);
-    return this._member(set, c.id);
+    return c.alias ? this._aliasMember(set, c) : this._member(set, c.id);
   }
 
   _member(set, id) {
@@ -1382,6 +1553,8 @@ class SqliteV2Provider extends BaseCSServices {
     // usual path reports it (#396: an expansion-issue warning, or 422 with errorsForInvalidCodes)
     // and the include adds nothing
     if (await this._namesUnknownConcept(includes)) return null;
+    // codes in their own right read through an identifier scheme: the usual path lists and checks them
+    if (this._composeHasAliasCodes(includes, excludes)) return null;
     // listed codes (an exclude's concept list) are resolved by the code as written. One that
     // locate() would read otherwise (normalised, or an expression) is left to the usual path
     for (const cset of [...includes, ...excludes]) {

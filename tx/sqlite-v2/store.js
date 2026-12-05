@@ -567,11 +567,41 @@ class Store {
    * read from, and every column this reader obeys has a value it implements
    */
   _checkReading() {
+    // the alias columns (README.md "Alternate codes"): identifier rows only. alias_literals is
+    // {fhir code: template} (a string each; {code} is the concept's own code)
+    this.aliasSchemes = [];
     for (const d of this.catalog.values()) {
-      for (const c of ['alias_parameter', 'alias_extension', 'alias_literals']) {
-        if (d[c] != null) throw new Error(`${this.file}: property ${d.code} has ${c} (identifier-aliased codes), which this server does not implement`);
+      d.aliasLiterals = null;
+      d.aliasParameter = null;
+      d.aliasExtension = null;
+      const has = ['alias_parameter', 'alias_extension', 'alias_literals'].filter((c) => d[c] != null);
+      if (!has.length) continue;
+      if (d.shape !== 'identifier') throw new Error(`${this.file}: property ${d.code} has ${has.join(', ')}, which only an identifier row may have`);
+      if (d.alias_literals != null) {
+        let v;
+        try { v = JSON.parse(d.alias_literals); } catch (e) { v = null; }
+        if (!(v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((x) => typeof x === 'string'))) {
+          throw new Error(`${this.file}: property ${d.code}: alias_literals ${d.alias_literals} is not {fhir code: template}`);
+        }
+        d.aliasLiterals = v;
       }
+      // (alias_parameter, alias_extension: not implemented here)
+      for (const c of ['alias_parameter', 'alias_extension']) {
+        if (d[c] != null) throw new Error(`${this.file}: property ${d.code} has ${c}, which this server does not implement`);
+      }
+      this.aliasSchemes.push(d);
     }
+  }
+
+  /**
+   * The identifiers of a scheme that are codes in their own right (resolves = 2), as
+   * [[concept id, value]] in concept id, then value order; within the listed concepts (subject <= hi)
+   */
+  codeIdentifiersOf(d, stats) {
+    const q = this.stmt('SELECT subject_id, value FROM main.identifier WHERE property_id = ? AND resolves = 2 AND subject_id <= ? ORDER BY subject_id, value').raw();
+    const rows = q.all(d.id, this.hi).map(([s, v]) => [s, String(v)]);
+    if (stats) count(stats, this, q, rows.length);
+    return rows;
   }
 
   _checkIdRanges(n) {
@@ -878,7 +908,7 @@ class Store {
    * and resolves, or null; the lowest resolves first, then the lowest property and subject id
    */
   identifierAsCode(value, stats) {
-    const q = this.stmt(`SELECT ${this._rowCols}, i.resolves FROM main.identifier i JOIN main.concept c ON c.id = i.subject_id AND c.cs_id = ${this.csId}
+    const q = this.stmt(`SELECT ${this._rowCols}, i.resolves, i.property_id AS scheme_id FROM main.identifier i JOIN main.concept c ON c.id = i.subject_id AND c.cs_id = ${this.csId}
       WHERE i.value = ? AND i.resolves > 0 ORDER BY i.resolves, i.property_id, i.subject_id LIMIT 1`);
     const r = q.get(this._idProbe(value)) || null;
     if (stats) count(stats, this, q, r ? 1 : 0);

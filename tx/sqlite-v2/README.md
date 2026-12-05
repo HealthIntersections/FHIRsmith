@@ -147,7 +147,7 @@ rows that exist only to report something (shapes `item-use`, `mapping`, `reading
 | `presentation` | JSON `{value?: code, string, display, coding; parts?: [description, code-display, partCode, equivalence, version]}` | none | the value's form and extra parts: `description` the target's display (or a literal's `value_label`), `code-display` what the property is called (`display`, else the display of the concept whose code is the property's code, else the code), `partCode` the target's code; on a `mapping` row only: `equivalence` (each value carries the subproperty `equivalence`, the row's `mapping.relationship`), `version` (the Coding carries `mapping.version` when the row has one) |
 | `value_system` | a system URI | none | an identifier scheme's values are codes of this system (reported as a Coding) |
 | `internal` | 0, 1 | 0 | 1: storage only (RxNorm `has_precise_ingredient@RN`); never reported, filtered or declared |
-| `alias_parameter`, `alias_extension`, `alias_literals` | text / JSON | none | identifier rows only: how a code read through an alias identifier is reported (ICD-11, NDC). The JS reader does not implement them and refuses a file that sets one |
+| `alias_parameter`, `alias_extension`, `alias_literals` | text / JSON | none | identifier rows only: how a code read through an alias identifier is reported (ICD-11, NDC); see "Alternate codes". The JS reader implements `alias_literals`, and refuses a file that sets `alias_parameter` or `alias_extension` |
 | structural columns | `concept_id`, `subject_kind`, `subsumption`, `closure_from`, `refinable`, `wildcard`, `inverse_of`, `by_target`, `by_subject`, `ordered`, `fields` | | the hierarchy (`subsumption = 1`, at most one row), explicit ancestor pairs (`closure_from`), ECL attributes (`refinable`, `wildcard`), virtual inverse rows (`inverse_of`), an ordered list property (`ordered = 1`, at most one link row), record field schemas |
 
 The three shapes without rows of their own:
@@ -406,6 +406,28 @@ rows with `expansion_rank` first, then the rest in the `$lookup` order. An expan
 (`expansion.property`) each listed row that has a `uri`, unless
 `compatibility.expansionDeclaresProperties` is false.
 
+## Alternate codes
+
+An identifier with `resolves` 1 or 2 is accepted as a code wherever a code is (a concept code
+always wins): by `$lookup`, `$validate-code`, a compose's `concept` list and a filter value. With
+`resolves` 1 (an alias: ICD-11 short codes) the code is answered with its concept's code (an
+expansion lists the concept's code); with 2 (a code in its own right: NDC's 11-digit forms) as
+written. The identifier's scheme (its `property` row) carries how such a code is reported:
+
+- `alias_literals` (JSON `{fhir code: template}`; NDC `{"code-type": "11-digit", "synonym": "{code}"}`):
+  a code read through an identifier of the scheme with `resolves` 2 reports these values for those
+  properties instead of its concept's stored ones (`{code}`: the concept's own code). A filter on
+  such a property whose value is a template's (one without `{code}`: `code-type = 11-digit`) lists
+  the scheme's identifiers with `resolves` 2 for which every filter of the include holds (on such a
+  property: the template's value; on any other: the concept's own), in the order of their concepts
+  (the expansion order), then by value, after the concepts the filters select by their stored
+  values (NDC: none). A membership check of such a code tests the same way, filter by filter: a
+  package's 11-digit form is in `kind = package` and `code-type = 11-digit`, and not in
+  `code-type = 10-digit`.
+- `alias_parameter` (the name of an output parameter) and `alias_extension` (a URL): ICD-11's
+  classification-code form and the Coding extension that restates it. The JS reader does not
+  implement them yet, and refuses a file that sets one.
+
 ## Expansion limits
 
 ```json
@@ -623,16 +645,19 @@ content is in the same keys.
 ## What the JS reader serves
 
 It reads any file of this revision whose keys it implements, whatever the system: the library loads
-SNOMED CT, LOINC and RxNorm files (`snomed-v2:`, `loinc-v2:`, `rxnorm-v2:` source lines), and the
-generic provider serves any plain-code file (UNII). It refuses, naming the key:
+a file of any code system from a `sqlite-v2:` source line (and SNOMED CT, LOINC and RxNorm files from
+`snomed-v2:`, `loinc-v2:`, `rxnorm-v2:` lines, which also check the system). The file's grammar
+chooses the provider (index.js): none, the generic provider (`provider.js`); `snomed` (`snomed.js`). It refuses,
+naming the key:
 
 | file | refused because |
 |---|---|
-| ICD-11 MMS, ICF | `grammar` `icd11`; `compatibility.expansionKeepsRepeatedDesignations`; alias columns |
+| ICD-11 MMS, ICF | `grammar` `icd11`; `compatibility.expansionKeepsRepeatedDesignations`; alias columns (`alias_parameter`, `alias_extension`) |
 | ICD-11 Foundation | `compatibility.expansionKeepsRepeatedDesignations`; alias columns (`alias_extension`) |
 | CPT | `grammar` `cpt` |
-| NDC | `alias_literals` on `code11` (11-digit codes as codes in their own right) |
 | OMOP | `implicitMaps.used` (it implements `implicitMaps.forwardOnly` and `compatibility.translationDisplayIsSourceDisplay`, which OMOP's file also sets) |
+
+It serves NDC (`alias_literals` on `code11`: "Alternate codes").
 
 ## Not settled in the revision
 

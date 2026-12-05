@@ -178,7 +178,8 @@ describe('identification and the meta rule', () => {
     expect(() => openStore(withMeta(base, { compatibility: '{"keepEverything": true}' }))).toThrow(/meta compatibility = .* is not a value/);
     expect(() => openStore(withMeta(base, { compatibility: '{"expansionKeepsRepeatedDesignations": true}' }))).toThrow(/expansionKeepsRepeatedDesignations is set .* which this server does not implement/);
     expect(() => openStore(withMeta(base, { implicitMaps: '{"base": "http://x/", "maps": [], "used": "to-"}' }))).toThrow(/implicitMaps.used is set, which this server does not implement/);
-    expect(() => openStore(withSql(base, "UPDATE property SET alias_literals = '{}' WHERE code = 'colour'"))).toThrow(/property colour has alias_literals .* which this server does not implement/);
+    // the alias columns: on an identifier row only, and alias_literals an object of templates
+    expect(() => openStore(withSql(base, "UPDATE property SET alias_literals = '{}' WHERE code = 'colour'"))).toThrow(/property colour has alias_literals, which only an identifier row may have/);
   });
 
   test('the builder refuses to finish a file with a key it does not know; provenance.* is free-form', () => {
