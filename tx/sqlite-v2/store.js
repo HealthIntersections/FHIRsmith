@@ -1212,6 +1212,12 @@ class Store {
     return r;
   }
 
+  /** the concept's parents in the release's row order (link seq), else as stored */
+  parentsInOrder(id) {
+    if (!this.hierarchy) return [];
+    return this.stmt('SELECT target_id FROM main.link WHERE subject_id = +? AND property_id = +? AND active = 1 ORDER BY seq').pluck().all(id, this.hierarchy.id);
+  }
+
   /** all ancestors: the explicit pairs (catalog closure_from), else a walk up the hierarchy */
   ancestorsOf(id, stats) {
     if (this.closure == null) return [...this._walkUp(id, stats)];

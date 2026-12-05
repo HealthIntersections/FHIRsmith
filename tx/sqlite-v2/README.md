@@ -475,8 +475,10 @@ Each member is a list of words compared left to right; a final tie makes the ord
 Expansions: with `["stored"]`, an include of the whole system walks the stored `walk` (up to
 `reached`) where the file has one; every other selection is listed in `rank` order. `["id"]`:
 concept id; `["code"]`: code. A list of concepts written in the compose is listed in its own order.
-With `compatibility.isAListsFocusFirst`, an `is-a` (or ECL `<<`) selection lists its focus first, and
-`child-of` lists the children in `ix_in` seq order. Example: SNOMED CT `["stored"]` and
+With `compatibility.isAListsFocusFirst`, an `is-a` (or ECL `<<`) selection lists its focus first,
+`child-of` lists the children in `ix_in` seq order, and `generalizes` (or ECL `>`) lists the ancestors
+level by level from the concept's parents, each concept's parents in `link` seq order (ECL `>>`: the
+concept last). When an include has several filters, the first one's order holds if it is one of these. Example: SNOMED CT `["stored"]` and
 `isAListsFocusFirst`: `concept is-a 86273004` lists 86273004, then its descendants by code number.
 
 ## Text search
@@ -611,7 +613,7 @@ refuses a file with a member it does not implement, and refuses an unknown membe
 | `statusReadingsIgnored` | list, shape of `conceptStatus` | `[]` | LOINC `DEPRECATED: inactive`; OMOP `invalid-reason D, U: inactive` | the listed readings are removed before the status is read, so the derived `concept.active` is computed without them |
 | `generalizesLeavesOutFocus` | bool | false | SNOMED CT | `generalizes` selects the ancestors without the focus concept |
 | `wholeSystemIncludeActiveOnly` | bool | false | SNOMED CT | an include of the whole system holds active concepts only |
-| `isAListsFocusFirst` | bool | false | SNOMED CT | with `order.expansion` `stored`: `is-a` lists its focus first; `child-of` in `ix_in` seq order |
+| `isAListsFocusFirst` | bool | false | SNOMED CT | with `order.expansion` `stored`: `is-a` lists its focus first; `child-of` in `ix_in` seq order; `generalizes` nearest ancestors first |
 | `wholeSystemIncludeEmpty` | bool | false | UNII | an `$expand` include of the whole system has no codes |
 | `wholeSystemRefusalMessage` | text, `{system}` substituted | none | OMOP | the text of the whole-system refusal |
 | `lookupOmitsTextDefinitions` | bool | false | SNOMED CT | `$lookup` lists no `definition` |

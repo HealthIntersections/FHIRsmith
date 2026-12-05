@@ -213,3 +213,30 @@ describe('SNOMED CT closedness of unions and excludes, as main', () => {
     expect(r.v2.unclosed).toBe(unclosed);
   });
 });
+
+describe('SNOMED CT row order of ancestor and is-a filters, as main', () => {
+  // main lists ancestors level by level from the concept's parents (cs-snomed.js filterGeneralizes;
+  // ECL >> adds the concept last), and walks an include's first filter, the others narrowing it
+  // 129249002 |Needle biopsy|, 86273004 |Biopsy|, 192008 (several levels of ancestors)
+  const f = (property, op, value) => ({ property, op, value });
+  const cases = [
+    ['generalizes', [f('concept', 'generalizes', '129249002')]],
+    ['generalizes, deep', [f('concept', 'generalizes', '192008')]],
+    ['ECL >', [f('constraint', '=', '> 192008')]],
+    ['ECL >>', [f('constraint', '=', '>> 192008')]],
+    ['generalizes + expressions = false', [f('concept', 'generalizes', '192008'), f('expressions', '=', 'false')]],
+    ['is-a + expressions = false', [f('concept', 'is-a', '86273004'), f('expressions', '=', 'false')]],
+    ['is-a + expressions = true', [f('concept', 'is-a', '86273004'), f('expressions', '=', 'true')]],
+    ['is-a + inactive = false', [f('concept', 'is-a', '86273004'), f('inactive', '=', 'false')]],
+  ];
+  test.each(cases)('%s', async (name, filter) => {
+    const vs = { resourceType: 'ValueSet', status: 'active', compose: { include: [{ system: SCT, filter }] } };
+    const r = await both(async () => {
+      const res = await call('post', '/tx/r5/ValueSet/$expand', { resourceType: 'Parameters', parameter: [{ name: 'valueSet', resource: vs }, { name: 'count', valueInteger: 50 }] });
+      return { status: res.status, codes: ((res.body.expansion || {}).contains || []).map((c) => c.code) };
+    });
+    expect(r.v2).toEqual(r.main);
+    expect(r.v2.status).toBe(200);
+    expect(r.v2.codes.length).toBeGreaterThan(1);
+  });
+});
