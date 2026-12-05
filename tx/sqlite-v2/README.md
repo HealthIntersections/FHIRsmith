@@ -816,6 +816,7 @@ rows are on the test edition (31000003106, 20250909).
 | SNOMED CT `$expand` of the whole system with `filter=0` and `count=0` | total 20,184 | total 2,227 |
 | SNOMED CT `$expand`, `concept in 1000901000003102,1000891000003103` | the first set's members, then the second's: 262797004, 262798009, 16763008, 262796008 | by concept id: 16763008, 262796008, 262797004, 262798009 |
 | SNOMED CT `$expand`, `expressions = true` (or `= false`) as the only filter | no codes, total 0 | every concept, total 2,286 |
+| RxNorm `$expand`, a `=` filter value with white space around it: `has_ingredient = " CUI:161"` (or `" AUI:828"`, `"AUI:828 "`), `TTY = "SBD "`, `STY = " T200"` | the value trimmed first (cs-rxnorm.js), then the prefix removed: the same answer as without the white space | the value as written: a leading space before `CUI:` / `AUI:` is 422 FILTER_NOT_UNDERSTOOD; a trailing one is ignored after `CUI:` (codes are looked up trimmed), not after `AUI:` (no codes); `TTY` / `STY` select no codes. No file fact says a system's values are trimmed |
 | NDC `$expand`, `category = IND` and `code-type = 11-digit` in one include, `count=10` | no codes, total 0 | 70304000101 and 70304000201, total 2 |
 | NDC `$expand` of the whole system, `count=5` | no codes, total 0 (`count=0`: total 1,049,697) | five codes in stored order, no total (`count=0`: total 1,049,697) |
 | UNII `$expand` of the whole system, `count=0` | no total | total 0. Without `count`, or with `count=10`, both answer total 0 and no codes |
