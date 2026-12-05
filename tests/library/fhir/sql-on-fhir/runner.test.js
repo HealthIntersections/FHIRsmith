@@ -10,7 +10,7 @@
  * trickle mode, the repeat guards, asynchronous functions, and the SQLite and CSV storages.
  */
 
-const Database = require('better-sqlite3');
+const Database = require('../../../../library/sql/better-sqlite3');
 const r4 = require('fhirpath/fhir-context/r4');
 const {
   Runner, MemoryProvider, JsonStorage, SqliteStorage, CsvStorage, ViewDefinitionError, prepareView

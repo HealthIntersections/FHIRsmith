@@ -11,7 +11,7 @@
 // Owners are user ids of the login system (library/security/auth), or SYSTEM for the server's own keys.
 
 const fs = require('fs');
-const Database = require('better-sqlite3');
+const Database = require('../../sql/better-sqlite3');
 
 const SYSTEM = '#system';
 const DAY_MS = 24 * 60 * 60 * 1000;

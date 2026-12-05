@@ -17,7 +17,7 @@
  * @module ips/store
  */
 
-const Database = require('better-sqlite3');
+const Database = require('../library/sql/better-sqlite3');
 const { indexDocument, parseSearch, compositionOf, patientOf, identifierClause } = require('./search');
 const patients = require('./patients');
 const fhirJson = require('../library/fhir/fhir-json');

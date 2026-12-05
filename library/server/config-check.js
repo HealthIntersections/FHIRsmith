@@ -1029,7 +1029,7 @@ function checkEnvironment(report) {
   if (m && major < Number(m[1])) {
     report.error('environment', `Node.js ${process.version} is too old: FHIRsmith needs ${want}`);
   }
-  for (const mod of ['better-sqlite3', 'sqlite3']) {
+  for (const mod of ['node:sqlite', 'sqlite3']) {
     try {
       require(mod);
     } catch (error) {

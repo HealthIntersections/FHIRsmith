@@ -83,7 +83,7 @@ describe('a publisher database from before the website templates columns', () =>
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'publisher-old-db-'));
     const dbPath = path.join(tmp, 'publisher.db');
     // the websites table as early databases have it: no git_root, history_templates or web_templates
-    const Database = require('better-sqlite3');
+    const Database = require('../../library/sql/better-sqlite3');
     const old = new Database(dbPath);
     old.exec(`CREATE TABLE websites (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, local_folder TEXT NOT NULL,
       server_update_script TEXT NOT NULL, is_active BOOLEAN DEFAULT 1, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`);

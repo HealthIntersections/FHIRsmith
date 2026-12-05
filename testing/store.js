@@ -15,7 +15,7 @@
  * @module testing/store
  */
 
-const Database = require('better-sqlite3');
+const Database = require('../library/sql/better-sqlite3');
 const { dateRange } = require('./search');
 
 const SCHEMA = `

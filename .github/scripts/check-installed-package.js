@@ -123,7 +123,7 @@ console.log(`${scanned} files scanned, ${checked} requires checked`);
 const pkgRequire = createRequire(manifestPath);
 const native = [
   ['roaring-js', (m) => new m.RoaringBitmap32([1, 2, 3]).size],
-  ['better-sqlite3', (m) => m(':memory:').prepare('select sqlite_version() v').get().v],
+  ['./library/sql/better-sqlite3', (m) => { const d = new m(':memory:'); const v = d.prepare('select sqlite_version() v').get().v; d.close(); return v; }],
   ['sqlite3', (m) => { new m.Database(':memory:').close(); return 'opened'; }],
   ['bcrypt', (m) => (m.hashSync('x', 4) ? 'hashed' : '')]
 ];

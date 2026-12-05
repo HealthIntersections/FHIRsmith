@@ -4,7 +4,7 @@
 // A library source line `snomed-v2:<file>`, `loinc-v2:<file>` or `rxnorm-v2:<file>` loads one file
 // (Library.loadSqliteV2). Without such a line nothing here, nor roaring, is loaded.
 
-const Database = require('better-sqlite3');
+const Database = require('../../library/sql/better-sqlite3');
 const { SqliteV2Factory } = require('./provider');
 const { SnomedV2Factory } = require('./snomed');
 const { checkFormat } = require('./store');
