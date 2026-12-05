@@ -177,7 +177,7 @@ describe('identification and the meta rule', () => {
   test('an unknown compatibility member is refused; one this reader does not implement too', () => {
     expect(() => openStore(withMeta(base, { compatibility: '{"keepEverything": true}' }))).toThrow(/meta compatibility = .* is not a value/);
     expect(() => openStore(withMeta(base, { compatibility: '{"expansionKeepsRepeatedDesignations": true}' }))).toThrow(/expansionKeepsRepeatedDesignations is set .* which this server does not implement/);
-    expect(() => openStore(withMeta(base, { implicitMaps: '{"base": "http://x/", "maps": [], "used": "to-"}' }))).toThrow(/implicitMaps.used is set, which this server does not implement/);
+    withStore(withMeta(base, { implicitMaps: '{"base": "http://x/", "maps": [], "used": "to-"}' }), (S) => expect(S.implicitMapsSpec.used).toBe('to-'));
     // the alias columns: on an identifier row only, and alias_literals an object of templates
     expect(() => openStore(withSql(base, "UPDATE property SET alias_literals = '{}' WHERE code = 'colour'"))).toThrow(/property colour has alias_literals, which only an identifier row may have/);
   });

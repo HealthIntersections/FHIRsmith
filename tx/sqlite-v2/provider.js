@@ -1054,7 +1054,8 @@ class SqliteV2Provider extends BaseCSServices {
    * system, both ways, or from this system only with implicitMaps.forwardOnly; each target with the
    * display of the concept translated with compatibility.translationDisplayIsSourceDisplay), or an
    * association (implicitMaps.associations: the active record rows of the relation, subject ->
-   * target, forward only)
+   * target, forward only). With implicitMaps.used, the map a translation reports as used is
+   * `{base}{used}{key}|{version}`.
    */
   async getTranslations(map, coding, target, reverse) {
     const S = this.store;
@@ -1073,12 +1074,13 @@ class SqliteV2Provider extends BaseCSServices {
     const lm = map && map.jsonObj && map.jsonObj.loincMap;
     if (!lm) return [];
     const out = [];
+    const usedMap = S.implicitMapsSpec.used !== undefined ? `${S.implicitMapsSpec.base}${S.implicitMapsSpec.used}${lm.key}|${this.version()}` : map.vurl;
     if (coding.system === this.system() && (!targetSystem || targetSystem === lm.system)) {
       const id = S.idOf(coding.code);
       if (id == null) return [];
       const sourceDisplay = S.compat.translationDisplayIsSourceDisplay ? ((S.conceptRows([id]).get(id) || {}).display || null) : null;
       for (const r of S.externalMaps(id, lm.system)) {
-        const t = { map: map.vurl, system: lm.system, code: r.code, relationship: mapRelationship(r.equivalence, true) };
+        const t = { map: usedMap, system: lm.system, code: r.code, relationship: mapRelationship(r.equivalence, true) };
         if (r.version) t.version = r.version;
         const display = S.compat.translationDisplayIsSourceDisplay ? sourceDisplay : r.display;
         if (display) t.display = display;
@@ -1087,7 +1089,7 @@ class SqliteV2Provider extends BaseCSServices {
     } else if (!S.implicitMapsSpec.forwardOnly && coding.system === lm.system && (!targetSystem || targetSystem === this.system())) {
       for (const r of S.mapsTo(lm.system, coding.code)) {
         const display = S.compat.translationDisplayIsSourceDisplay ? r.source_display : r.display;
-        out.push({ map: map.vurl, system: this.system(), version: this.version(), code: r.code, display, relationship: mapRelationship(r.equivalence, false) });
+        out.push({ map: usedMap, system: this.system(), version: this.version(), code: r.code, display, relationship: mapRelationship(r.equivalence, false) });
       }
     }
     return out;
@@ -1922,17 +1924,24 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
     return vs;
   }
 
-  // the file's implicit concept maps over mapping rows (meta implicitMaps: {base}{key})
+  /**
+   * The file's implicit concept maps over mapping rows (meta implicitMaps: {base}{key}), offered for
+   * a translation between this system and the map's: from this system when the code has a row of
+   * it; into this system (not with implicitMaps.forwardOnly) when some row maps the code. With
+   * implicitMaps.used a map is offered both ways whether or not it translates the code (its
+   * translations are getTranslations': forwardOnly still finds nothing into this system).
+   */
   async findImplicitConceptMaps(conceptMaps, source, sourceVersion, dest, code = null) {
     const maps = implicitMaps(this.store);
     if (!maps.length || !dest) return;
     const me = this.system();
     const destSystem = dest.split('|')[0];
-    // (implicitMaps.forwardOnly: only maps from this system)
-    const other = source === me ? destSystem : destSystem === me && !this.store.implicitMapsSpec.forwardOnly ? source : null;
+    const spec = this.store.implicitMapsSpec;
+    const always = spec.used !== undefined;
+    const other = source === me ? destSystem : destSystem === me && (always || !spec.forwardOnly) ? source : null;
     const lm = maps.find((m) => m.system === other);
     if (!lm || conceptMaps.some((m) => m.url === lm.url)) return;
-    if (code) {
+    if (code && !always) {
       const id = this.store.idOf(code);
       if (!this.store.hasMap(id, lm.system, code)) return;
     }

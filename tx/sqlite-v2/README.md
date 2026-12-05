@@ -571,7 +571,10 @@ So `http://loinc.org/vs/LL6136-7` is the list's answers, enumerated in sequence;
   `$lookup` is decided by its `property_id` only.
 - `forwardOnly` (bool, default false): the maps translate this system's concepts into the other
   systems only; a `$translate` of a code of another system into this one finds nothing (OMOP).
-- `used`: a member the JS reader does not implement (a file with it is refused).
+- `used` (text): the maps are offered for a translation between this system and the map's system
+  whether or not they translate the code (both ways; with `forwardOnly` a translation into this
+  system still finds nothing, so it answers no match), and a translation names the map it used
+  (`used-conceptmap`) `{base}{used}{key}|{version}` (OMOP: `.../ConceptMap/to-44819097|20240716`).
 - `associations` (SNOMED CT): each entry is the map `<system>?fhir_cm=<relation>` over the active
   `record` rows of that relation (subject -> target, in seq order), forward only, with R4
   `equivalence` and R5 `relationship`. `$translate` of `307530000` with
@@ -655,9 +658,8 @@ naming the key:
 | ICD-11 MMS, ICF | `grammar` `icd11`; `compatibility.expansionKeepsRepeatedDesignations`; alias columns (`alias_parameter`, `alias_extension`) |
 | ICD-11 Foundation | `compatibility.expansionKeepsRepeatedDesignations`; alias columns (`alias_extension`) |
 | CPT | `grammar` `cpt` |
-| OMOP | `implicitMaps.used` (it implements `implicitMaps.forwardOnly` and `compatibility.translationDisplayIsSourceDisplay`, which OMOP's file also sets) |
 
-It serves NDC (`alias_literals` on `code11`: "Alternate codes").
+It serves NDC (`alias_literals` on `code11`: "Alternate codes"), OMOP (`implicitMaps.used`: "Implicit maps").
 
 ## Not settled in the revision
 

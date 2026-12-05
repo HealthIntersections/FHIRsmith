@@ -345,8 +345,6 @@ class Store {
     if (this.compat.expansionKeepsRepeatedDesignations) {
       throw new Error(`${this.file}: compatibility.expansionKeepsRepeatedDesignations is set (the server's expansion code removes repeated designations, which this reader does not control), which this server does not implement`);
     }
-    // implicitMaps.used (maps reported as used whether or not they translate): not implemented here
-    if (this.implicitMapsSpec.used !== undefined) throw new Error(`${this.file}: implicitMaps.used is set, which this server does not implement`);
     // compatibility.lookupListsCopyright: the notice $lookup lists (code_system.resource.copyright)
     this.copyright = null;
     if (this.compat.lookupListsCopyright) {
