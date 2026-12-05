@@ -240,7 +240,24 @@ class SnomedReferences {
 
   post() {
     if (this.builder) {
-      this.master = Buffer.concat([this.master, ...this.builder]);
+      // Append into a buffer with spare capacity. Buffer.concat here copied the whole of master
+      // on every call, and the closure build calls this once per concept
+      const used = this.master.length;
+      let pending = 0;
+      for (const record of this.builder) {
+        pending += record.length;
+      }
+      if (!this.store || this.store.buffer !== this.master.buffer || used + pending > this.store.length) {
+        const grown = Buffer.allocUnsafe(Math.max((used + pending) * 2, 1 << 20));
+        this.master.copy(grown, 0);
+        this.store = grown;
+      }
+      let at = used;
+      for (const record of this.builder) {
+        record.copy(this.store, at);
+        at += record.length;
+      }
+      this.master = this.store.subarray(0, at);
       this.builder = [];
       this.currentOffset = this.master.length; // UPDATE: offset to new master length
     }
@@ -253,6 +270,7 @@ class SnomedReferences {
 
     this.master = Buffer.concat([this.master, ...this.builder]);
     this.builder = null;
+    this.store = null; // the spare capacity post() kept
     this.currentOffset = 0; // RESET: for potential future builds
   }
 
