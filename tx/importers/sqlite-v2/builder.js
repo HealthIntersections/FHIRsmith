@@ -118,7 +118,7 @@ class TerminologyBuilder {
       CREATE TABLE s_item (id INTEGER PRIMARY KEY, concept INTEGER, kind INTEGER, external_id, cs_id INTEGER,
         language TEXT, use_id INTEGER, text TEXT, active INTEGER, preferred INTEGER, rank INTEGER);
       CREATE TABLE s_link (subject INTEGER, prop INTEGER, grp INTEGER, target INTEGER, active INTEGER, seq INTEGER);
-      CREATE TABLE s_literal (subject INTEGER, prop INTEGER, grp INTEGER, value, active INTEGER);
+      CREATE TABLE s_literal (subject INTEGER, prop INTEGER, grp INTEGER, value, active INTEGER, seq INTEGER);
       CREATE TABLE s_identifier (prop INTEGER, value, subject INTEGER, resolves INTEGER);
       CREATE TABLE s_record (id INTEGER PRIMARY KEY, relation INTEGER, subject INTEGER, target INTEGER, active INTEGER, fields TEXT);
       CREATE TABLE s_mapping (concept INTEGER, prop INTEGER, system TEXT, version TEXT, code TEXT, display TEXT, relationship TEXT);
@@ -128,7 +128,7 @@ class TerminologyBuilder {
     this.ins = {
       item: p('INSERT INTO s_item (concept, kind, external_id, cs_id, language, use_id, text, active, preferred, rank) VALUES (?,?,?,?,?,?,?,?,?,?)'),
       link: p('INSERT INTO s_link VALUES (?,?,?,?,?,?)'),
-      literal: p('INSERT INTO s_literal VALUES (?,?,?,?,?)'),
+      literal: p('INSERT INTO s_literal VALUES (?,?,?,?,?,?)'),
       identifier: p('INSERT INTO s_identifier VALUES (?,?,?,?)'),
       record: p('INSERT INTO s_record (relation, subject, target, active, fields) VALUES (?,?,?,?,?)'),
       mapping: p('INSERT INTO s_mapping VALUES (?,?,?,?,?,?,?)'),
@@ -353,9 +353,10 @@ class TerminologyBuilder {
     this._tick();
   }
 
-  literal(subject, property, value, { group = 0, active = true } = {}) {
+  /** seq: the value's source order among the subject's values of the property (order.literals stored) */
+  literal(subject, property, value, { group = 0, active = true, seq = null } = {}) {
     if (value === null || value === undefined || value === '') return;
-    this.ins.literal.run(subject, property, group, this._typed(property, value), active ? 1 : 0);
+    this.ins.literal.run(subject, property, group, this._typed(property, value), active ? 1 : 0, seq);
     this._count('literals');
     this._tick();
   }
@@ -593,8 +594,9 @@ class TerminologyBuilder {
     run('link', `INSERT INTO link SELECT ms.new, l.prop, l.grp, mt.new, l.active, min(l.seq) FROM st.s_link l
       JOIN st.s_node ms ON ms.old = l.subject JOIN st.s_node mt ON mt.old = l.target
       GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5`);
-    run('literal', `INSERT OR IGNORE INTO literal SELECT m.new, l.prop, l.grp, l.value, l.active FROM st.s_literal l
-      JOIN st.s_node m ON m.old = l.subject ORDER BY 1, 2, 3, 4, 5`);
+    // (a literal in several rows keeps its first seq, as a link does)
+    run('literal', `INSERT INTO literal (subject_id, property_id, group_id, value, active, seq) SELECT m.new, l.prop, l.grp, l.value, l.active, min(l.seq) FROM st.s_literal l
+      JOIN st.s_node m ON m.old = l.subject GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5`);
     run('identifier', `INSERT OR IGNORE INTO identifier SELECT i.prop, i.value, m.new, i.resolves FROM st.s_identifier i
       JOIN st.s_node m ON m.old = i.subject ORDER BY 1, 2, 3`);
     this._time('rewrite record', () => this._rewriteRecords(db));
@@ -988,6 +990,10 @@ function checkContracts(db) {
   const order = metaOf('order') || {};
   if ((['expansion', 'searchTies'].some((m) => (order[m] || []).includes('stored'))) && !(arrays.has('rank') && arrays.has('ids'))) {
     fail(`meta order ${JSON.stringify(order)} uses the stored order without ix_order rank and ids`);
+  }
+  // order.literals stored reads literal.seq
+  if ((order.literals || []).includes('stored') && !db.prepare('PRAGMA main.table_info(literal)').all().some((c) => c.name === 'seq')) {
+    fail('meta order.literals names stored but literal has no seq column');
   }
   // the word index exactly with search; its counts row exactly with search.shortlist
   const search = metaOf('search');

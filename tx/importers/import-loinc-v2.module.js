@@ -180,7 +180,7 @@ function loincCatalog(b) {
   for (const code of LOINC_UNUSED_RELATIONSHIPS) link(code);
   // copyright: LOINC's own, or 3rdParty for a code with an external copyright notice
   const copyright = b.property({ code: 'copyright', uri: `${PROP}/copyright`, shape: 'literal', fhirType: 'code', display: 'copyright' });
-  b.deriveFacts((db) => db.prepare(`INSERT INTO literal SELECT c.id, ?, 0,
+  b.deriveFacts((db) => db.prepare(`INSERT INTO literal (subject_id, property_id, group_id, value, active) SELECT c.id, ?, 0,
     CASE WHEN EXISTS (SELECT 1 FROM literal l WHERE l.subject_id = c.id AND l.property_id = ?) THEN '3rdParty' ELSE 'LOINC' END, 1
     FROM concept c`).run(copyright, lit.Copyright).changes);
   b.reading(LOINC_READING);

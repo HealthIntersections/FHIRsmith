@@ -44,7 +44,7 @@ const ORDER_WORDS = Object.freeze({
   expansion: { words: ['id', 'stored', 'code'], default: ['id'] },
   searchTies: { words: ['id', 'stored', 'code', 'code-number', 'display'], default: ['id'] },
   links: { words: ['property-id', 'property', 'group', 'stored', 'code', 'code-number'], default: ['property-id', 'group', 'code'] },
-  literals: { words: ['property-id', 'property', 'group', 'value'], default: ['property-id', 'group', 'value'] },
+  literals: { words: ['property-id', 'property', 'group', 'stored', 'value'], default: ['property-id', 'group', 'value'] },
 });
 
 /** meta keys of the earlier revisions: a file of this revision that has one is refused */

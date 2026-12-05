@@ -1195,9 +1195,14 @@ class Store {
     return this.stmt(`SELECT subject_id AS s, property_id AS p, group_id AS g, active FROM main.ix_in WHERE target_id = +? ${activeOnly ? 'AND active = 1' : ''}`).all(id);
   }
 
+  /**
+   * literal rows {c, p, g, v, active, q (literal.seq, read only when order.literals names stored: a
+   * file written before the column has none)}
+   */
   literalsOf(ids, activeOnly = true, stats) {
     if (!ids.length) return [];
-    const q = this.stmt(`SELECT subject_id AS c, property_id AS p, group_id AS g, value AS v, active FROM main.literal
+    const seq = this.orderWords('literals').includes('stored') ? ', seq AS q' : '';
+    const q = this.stmt(`SELECT subject_id AS c, property_id AS p, group_id AS g, value AS v, active${seq} FROM main.literal
        WHERE subject_id IN (SELECT value FROM json_each(?)) ${activeOnly ? 'AND active = 1' : ''}`);
     const rows = q.all(json(ids));
     if (stats) count(stats, this, q, rows.length);

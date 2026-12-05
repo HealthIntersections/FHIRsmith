@@ -105,7 +105,7 @@ Fact tables:
 | `property`, `property_member` | the catalog (below); a union property's members |
 | `filter` | the filters the system understands (below) |
 | `link` | subject, property, role group, target, active, seq (source order) |
-| `literal` | subject, property, role group, value, active |
+| `literal` | subject, property, role group, value, active, seq (source order among the subject's values of the property; NULL as 0; read only through `order.literals` `stored`, so a file written before the column is read as before) |
 | `identifier` | property (the scheme), value (text), subject, `resolves`: 0 not a code; 1 an alias, accepted as a code and answered with the subject's own code (ICD-11 short codes); 2 a code in its own right, answered as written (NDC 11-digit forms). A concept code always wins. A probe for codes that are identifiers says `resolves > 0` as well as `value = ?` (the partial index `identifier_code`) |
 | `record` | relation, subject, seq, target (the field the schema marks `target`, when it is a node), active, fields (JSON array of the other fields in schema order; in a field typed `c` or `n` a number is a node id of this file, a string a code that is not in it) |
 | `value_label` | displays of literal values (LOINC CLASSTYPE `1` = `Laboratory class`) |
@@ -458,12 +458,12 @@ Each member is a list of words compared left to right; a final tie makes the ord
 | `expansion` | `id`, `stored`, `code` | `["id"]` | concept id |
 | `searchTies` | `id`, `stored`, `code`, `code-number`, `display` | `["id"]` | concept id |
 | `links` | `property-id`, `property`, `group`, `stored`, `code`, `code-number` | `["property-id", "group", "code"]` | property id, group, target code, target id |
-| `literals` | `property-id`, `property`, `group`, `value` | `["property-id", "group", "value"]` | property id, group, value |
+| `literals` | `property-id`, `property`, `group`, `stored`, `value` | `["property-id", "group", "value"]` | property id, group, value |
 
 | word | concepts | links | literals |
 |---|---|---|---|
 | `id` | concept id | | |
-| `stored` | `ix_order` `rank` (the file must have `rank` and `ids`) | `link.seq` (NULL as 0); an inverse link takes the seq of the link it reverses, and inverse links of one seq keep the order of the links by target (`ix_in`: then the subject's id) | |
+| `stored` | `ix_order` `rank` (the file must have `rank` and `ids`) | `link.seq` (NULL as 0); an inverse link takes the seq of the link it reverses, and inverse links of one seq keep the order of the links by target (`ix_in`: then the subject's id) | `literal.seq` (NULL as 0; the file must have the column) |
 | `code` | code as binary text | target code as binary text | |
 | `code-number` | code as an unsigned integer: shorter digit strings (without leading zeros) first, then binary text | the same on the target code | |
 | `display` | `concept.display` in the Unicode root collation | | |
@@ -710,6 +710,7 @@ them on request.
 | `ix_set` keys: kinds 1, 2, 3 property 0, value 0, value kind 0; kinds 6, 7 value 0, value kind 0; kind 4 value kind 1, without its anchor; kind 5 sets only for the properties of `ix_set` above | yes |
 | `ix_in` holds exactly the links of the `by_target = 1` properties; `ix_by_subject` exactly the identifier rows of the `by_subject = 1` properties | yes |
 | `ix_order` arrays: little-endian u32 in 1,024-entry blocks, all full but the last; `rank` and `ids` N+1 entries; an `order` member that uses `stored` for concepts needs `rank` and `ids` | yes |
+| `order.literals` that uses `stored` needs the column `literal.seq` | yes |
 | `ix_word` rows exist exactly when `search` does; the counts row (`2 * (N + 1)` bytes) exactly when `search.shortlist` does; every language has an `ix.ix_word.stemmers` entry | yes |
 | the secondary indexes of `schema.sql` exist; `sqlite_stat1` exists and `sqlite_stat4` does not | yes |
 

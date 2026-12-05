@@ -1078,6 +1078,7 @@ class SqliteV2Provider extends BaseCSServices {
         case 'property-id': key.push(d.id); break;
         case 'property': key.push(d.name); break;
         case 'group': key.push(r.g || 0); break;
+        case 'stored': key.push(r.q ?? 0); break;
         case 'value': key.push(val); break;
         default: break;
       }

@@ -235,7 +235,7 @@ const DERIVED = [{ table: 'ix_key', name: 'normalForm' }, { table: 'ix_order', n
 function semanticTags(db, propertyId) {
   const fsn = db.prepare('SELECT use_id FROM item_use WHERE code = ?').pluck().get(FSN);
   if (fsn == null) return 0;
-  const ins = db.prepare('INSERT INTO literal VALUES (?, ?, 0, ?, 1)');
+  const ins = db.prepare('INSERT INTO literal (subject_id, property_id, group_id, value, active) VALUES (?, ?, 0, ?, 1)');
   const tags = [];
   let last = null;
   for (const [concept, text] of db.prepare(`SELECT concept_id, text FROM item WHERE use_id = ? AND active = 1

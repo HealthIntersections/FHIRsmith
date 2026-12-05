@@ -140,6 +140,7 @@ CREATE TABLE link (
 CREATE TABLE literal (
   subject_id INTEGER NOT NULL, property_id INTEGER NOT NULL, group_id INTEGER NOT NULL,
   value NOT NULL, active INTEGER NOT NULL,
+  seq INTEGER,                        -- source order among the subject's values of the property (order.literals stored)
   PRIMARY KEY (subject_id, property_id, group_id, value, active)
 ) WITHOUT ROWID;
 
