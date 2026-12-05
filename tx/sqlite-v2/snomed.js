@@ -885,16 +885,35 @@ class SnomedV2Factory extends SqliteV2Factory {
 }
 
 
-// an expression context is answered natively
+// An expression context is answered natively. A single concept written <<< X (the only simple
+// expression _nativeLocate keeps as an expression, triage B8) is the concept X for everything but
+// its code (cs-snomed.js answers it as a concept that is not complex): its display, designations,
+// status and properties are X's. Its code and $lookup (which adds the normal forms) stay native,
+// and an expression has no classificationCode (cs-api.js, as cs-snomed.js).
+const NATIVE_ALWAYS = new Set(['code', 'extendLookup', 'expansionCode', 'classificationCode', 'reportedClassificationCode']);
 for (const m of ['code', 'display', 'definition', 'isAbstract', 'isInactive', 'isDeprecated', 'getStatus', 'itemWeight',
-  'parent', 'designations', 'extensions', 'properties', 'incompleteValidationMessage', 'extendLookup', 'expansionCode']) {
+  'parent', 'designations', 'extensions', 'properties', 'incompleteValidationMessage', 'extendLookup', 'expansionCode',
+  'classificationCode', 'reportedClassificationCode']) {
   const own = SnomedV2Provider.prototype[m];
+  const answer = async function (ctxt, rest) {
+    if (NATIVE_ALWAYS.has(m) || ctxt.isComplex() || ctxt.expression.concepts[0].literal) return this._nativeAnswer(m, ctxt, rest);
+    if (m === 'display') {
+      const sup = this._displayFromSupplements(ctxt.source);
+      if (sup) return sup;
+    }
+    if (!ctxt.concept) {
+      const r = await SqliteV2Provider.prototype._locate.call(this, ctxt.expression.concepts[0].code);
+      if (!r.context) throw new Error(r.message || `Unknown code ${ctxt.expression.concepts[0].code}`);
+      ctxt.concept = r.context;
+    }
+    return own.call(this, ctxt.concept, ...rest);
+  };
   SnomedV2Provider.prototype[m] = async function (context, ...rest) {
-    if (context instanceof NativeExprContext) return this._nativeAnswer(m, context, rest);
+    if (context instanceof NativeExprContext) return answer.call(this, context, rest);
     if (typeof context === 'string' && context !== '' && !isConceptId(context)) {
       const r = await this._nativeLocate(context);
       if (!r.context) throw new Error(r.message);
-      if (r.context instanceof NativeExprContext) return this._nativeAnswer(m, r.context, rest);
+      if (r.context instanceof NativeExprContext) return answer.call(this, r.context, rest);
       return own.call(this, r.context, ...rest);
     }
     return own.call(this, context, ...rest);

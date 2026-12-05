@@ -240,3 +240,39 @@ describe('SNOMED CT row order of ancestor and is-a filters, as main', () => {
     expect(r.v2.codes.length).toBeGreaterThan(1);
   });
 });
+
+describe('SNOMED CT expressions in $validate-code and $lookup, as main (<<< kept, triage B8)', () => {
+  // 64572001 |Disease|; 128241005 |Inflammatory disease of liver|, 363698007 |Finding site|, 181268008 |Entire liver|.
+  // A single concept written <<< X has the code <<<X and is the concept X otherwise (display, status);
+  // a refined expression is displayed as rendered. Neither has a classificationCode (it was a 500).
+  const codes = ['<<<64572001', '<<< 64572001 |Disease|', '<<<128241005:{363698007=181268008}', '128241005:{363698007=181268008}', '===64572001'];
+  const P = (...parameter) => ({ resourceType: 'Parameters', parameter });
+
+  test.each(codes)('$validate-code %j', async (code) => {
+    const r = await both(async () => {
+      const res = await call('post', '/tx/r5/CodeSystem/$validate-code', P({ name: 'url', valueUri: SCT }, { name: 'code', valueCode: code }));
+      return { status: res.status, body: res.body };
+    });
+    expect(r.v2.status).toBe(200);
+    expect(r.v2).toEqual(r.main);
+  });
+
+  test.each([['<<<64572001', 'Disease'], ['<<<64572001', 'Not the display']])('$validate-code %j with display %j', async (code, display) => {
+    const r = await both(async () => {
+      const res = await call('post', '/tx/r5/CodeSystem/$validate-code', P({ name: 'url', valueUri: SCT }, { name: 'code', valueCode: code }, { name: 'display', valueString: display }));
+      return { status: res.status, body: res.body };
+    });
+    expect(r.v2.status).toBe(200);
+    expect(r.v2).toEqual(r.main);
+  });
+
+  test.each(codes)('$lookup %j', async (code) => {
+    const r = await both(async () => {
+      const res = await call('post', '/tx/r5/CodeSystem/$lookup', P({ name: 'system', valueUri: SCT }, { name: 'code', valueCode: code },
+        { name: 'property', valueCode: 'inactive' }, { name: 'property', valueCode: 'parent' }, { name: 'property', valueCode: 'designation' }));
+      return { status: res.status, body: res.body };
+    });
+    expect(r.v2.status).toBe(200);
+    expect(r.v2).toEqual(r.main);
+  });
+});
