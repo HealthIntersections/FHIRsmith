@@ -124,6 +124,17 @@ test('$lookup of an expression: the copyright, the base code\'s lookup (its copy
   expect(typed).toEqual([['display', 'Visit of one kind', 'en'], ['upper', 'VISIT OF ONE KIND', 'en']]);
 });
 
+test('$lookup of an expression with property=*: the notSelectable of the expression after the modifiers, not the base code\'s', async () => {
+  const res = await post('CodeSystem/$lookup', [{ name: 'system', valueUri: URI }, { name: 'code', valueCode: 'A0001:95' }, { name: 'property', valueCode: '*' }]);
+  expect(res.status).toBe(200);
+  const props = res.body.parameter.filter((p) => p.name === 'property').map((p) => p.part[0].valueCode);
+  expect(props).toEqual(['inactive', 'copyright', 'copyright', 'kind', 'telemedicine', 'modifier', 'modifier-definition', 'notSelectable']);
+  expect(res.body.parameter.filter((p) => p.name === 'property' && p.part[0].valueCode === 'notSelectable')[0].part[1].valueBoolean).toBe(false);
+  // a plain code: its own notSelectable, after its properties
+  const plain = await post('CodeSystem/$lookup', [{ name: 'system', valueUri: URI }, { name: 'code', valueCode: 'A0001' }, { name: 'property', valueCode: '*' }]);
+  expect(plain.body.parameter.filter((p) => p.name === 'property').map((p) => p.part[0].valueCode).slice(-1)).toEqual(['notSelectable']);
+});
+
 test('modified = true: no concept, an open expansion; an expression is a member only of filters that are all modified = true', async () => {
   expect(await expand({ filter: [f('modified', '=', 'true')] })).toEqual({ codes: [], open: true });
   const all = await expand({ filter: [f('modified', '=', 'false')] });

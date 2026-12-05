@@ -111,13 +111,20 @@ class CptV2Provider extends SqliteV2Provider {
 
   /**
    * $lookup of an expression (cs-cpt.js extendLookup): the copyright, the base code's lookup, then
-   * per modifier its code and its first designation (`modifier`, `modifier-definition`)
+   * per modifier its code and its first designation (`modifier`, `modifier-definition`). The base
+   * code's notSelectable is not the expression's: the lookup reports the expression's own (never
+   * abstract) after everything the provider lists
    */
   async _extendLookup(context, props, params) {
     const c = await this._ensure(context);
     if (!(c instanceof CptExpression)) return super._extendLookup(c, props, params);
     if (this.store.copyright != null) this._addStringProperty(params, 'property', 'copyright', this.store.copyright);
+    const before = params.length;
     await super._extendLookup(c.focus, props, params);
+    for (let i = params.length - 1; i >= before; i--) {
+      const p = params[i];
+      if (p.name === 'property' && (p.part || []).some((x) => x.name === 'code' && x.valueCode === 'notSelectable')) params.splice(i, 1);
+    }
     for (const m of c.modifiers) {
       this._addStringProperty(params, 'property', 'modifier', m.code);
       if (m.cpt && m.cpt.designations.length) this._addStringProperty(params, 'property', 'modifier-definition', m.cpt.designations[0].value);
