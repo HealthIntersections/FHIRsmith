@@ -197,7 +197,8 @@ class SqliteV2Provider extends BaseCSServices {
 
   /**
    * A literal value in the form of its property's fhir_type: code, string, integer, decimal,
-   * boolean, dateTime (an 8-digit date written YYYY-MM-DD)
+   * boolean, dateTime (an 8-digit date written YYYY-MM-DD); date as dateTime (a concept property
+   * has no date value: OMOP's valid-start-date, as cs-omop.js reports it)
    */
   _literalValue(d, value) {
     switch (d.type) {
@@ -205,6 +206,7 @@ class SqliteV2Provider extends BaseCSServices {
       case 'integer': return { valueInteger: Math.round(Number(value)) };
       case 'decimal': return { valueDecimal: Number(value) };
       case 'boolean': return { valueBoolean: value === 1 || value === true || value === '1' || value === 'true' };
+      case 'date':
       case 'dateTime': {
         const t = String(value);
         return { valueDateTime: /^\d{8}$/.test(t) ? t.substring(0, 4) + '-' + t.substring(4, 6) + '-' + t.substring(6, 8) : t };

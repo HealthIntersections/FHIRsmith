@@ -138,7 +138,7 @@ rows that exist only to report something (shapes `item-use`, `mapping`, `reading
 | `uri`, `display` | text | none | `CodeSystem.property.uri` / `description`; `display` is also the `code-display` part (below) |
 | `shape` | `link`, `literal`, `both`, `identifier`, `record`, `union`, `item-use`, `mapping`, `reading` | required | where its values are |
 | `role` | `language`, `status` | none | `language`: a relation on items that ranks displays (SNOMED CT language reference sets); `status`: the literal that holds the status text (at most one row) |
-| `fhir_type` | FHIR type | `code` | `CodeSystem.property.type`; a literal without a `presentation` is reported in this type (`dateTime`: an 8-digit `YYYYMMDD` as `YYYY-MM-DD`) |
+| `fhir_type` | FHIR type | `code` | `CodeSystem.property.type`; a literal without a `presentation` is reported in this type (`dateTime`: an 8-digit `YYYYMMDD` as `YYYY-MM-DD`; `date` (OMOP) as a `dateTime`: a concept property has no date value) |
 | `lookup` | `default`, `named`, `never` | `default` | `$lookup`: listed with no `property` parameter (`default`), only when asked for by name or `*` (`named`), not at all (`never`) |
 | `expansion` | `asked`, `always`, `never` | `asked` | expansion rows: when asked for by name or `*`, on every row, or never |
 | `lookup_rank` | integer >= 0 | after every ranked row | its place among the properties `$lookup` lists |
@@ -771,3 +771,9 @@ the fhir-reading revision, is refused at start-up with a message to re-import it
 | SNOMED CT `concept in A,B` | in list order | by concept id |
 | SNOMED CT `concept generalizes X` | in its ancestor walk's order | by concept id |
 | SNOMED CT `expressions = true/false` as the only filter | no codes | every concept |
+| NDC `code-type = 11-digit` | packages in import order (NDCKey) | the 11-digit forms in their concepts' stored order, then value (not compared on the same data) |
+| CPT `$validate-code` of an expression against a `modified = true` include | not in the value set (validate.js asks `filterLocate`, which never finds an expression) | in it ("Grammar": cs-cpt.js `filterCheck`) |
+| CPT modifier `95` | valid on a base code with the property `telemedicine` = `true` | never valid: the CPT 2023 file has no `telemedicine` property, so upstream's rule finds none |
+| CPT a code with two values of one property (`kind`) | in the release's row order | by value (`order.literals` default) |
+| ICD-11 an expression's display | each part's title in the request's language | each part's display (`concept.display`, English: ICD-11's files have no `language_display_rank` use) |
+| OMOP `$lookup` | `synonym` properties (from its ConceptSynonyms); two links to one target in row order | no `synonym` (the 20240716 file has none); by `order.links` |

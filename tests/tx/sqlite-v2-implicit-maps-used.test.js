@@ -24,6 +24,7 @@ function build(file, used) {
   const b = new TerminologyBuilder(file, { overwrite: true, importer: 'test' });
   b.codeSystem({ uri: URI, version: '20240101', name: 'Vocabularies' });
   const c100 = b.concept('100', { display: 'Thing one' });
+  b.literal(c100, b.property({ code: 'valid-start-date', shape: 'literal', fhirType: 'string' }), '1970-01-01');
   b.concept('200', { display: 'Thing two' });
   b.reading({
     meta: {
@@ -34,6 +35,11 @@ function build(file, used) {
   });
   b.mapping(c100, { property: b.propertyId('source-concept-code'), system: TARGET, code: 'T1', display: 'Target one', relationship: 'equivalent' });
   b.finish();
+  // fhir_type date (OMOP's dates; the JS builder writes no such type)
+  const Database = require('better-sqlite3');
+  const db = new Database(file);
+  db.prepare("UPDATE property SET fhir_type = 'date' WHERE code = 'valid-start-date'").run();
+  db.close();
 }
 
 beforeAll(async () => {
@@ -103,4 +109,12 @@ test('without used: the map is offered only where it translates, and named by it
   } finally {
     plain.store.close();
   }
+});
+
+test('a literal of fhir_type date is reported as a dateTime (as cs-omop.js reports valid-start-date)', async () => {
+  const res = await request(app).post('/tx/r5/CodeSystem/$lookup').send({ resourceType: 'Parameters', parameter: [
+    { name: 'system', valueUri: URI }, { name: 'code', valueCode: '100' }] });
+  expect(res.status).toBe(200);
+  const p = res.body.parameter.find((x) => x.name === 'property' && x.part[0].valueCode === 'valid-start-date');
+  expect(p.part[1]).toEqual({ name: 'value', valueDateTime: '1970-01-01' });
 });
