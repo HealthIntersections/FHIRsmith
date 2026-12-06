@@ -185,7 +185,12 @@ class SqliteV2Provider extends BaseCSServices {
     }
     if (d.lookup === 'never') return false;
     if (!props || props.length === 0) return d.lookup === 'default';
-    return props.some((p) => p === '*' || this._names(d).includes(String(p).toLowerCase()));
+    return props.some((p) => {
+      if (p === '*') return true;
+      const low = String(p).toLowerCase();
+      return this._names(d).includes(low)
+        || (d.shape === 'mapping' && low.endsWith('.details') && this._names(d).includes(low.slice(0, -8)));
+    });
   }
 
   /** the names a row is asked for by, lower case */
