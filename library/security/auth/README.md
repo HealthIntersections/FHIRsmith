@@ -166,7 +166,7 @@ or to `oauth2.googleapis.com` and `openidconnect.googleapis.com` - so a firewall
 | GitHub says *The redirect_uri is not associated with this application* | The callback the server sent isn't the app's *Authorization callback URL*: check `publicUrl` (and `http` vs `https`) |
 | *GitHub did not give an access token: incorrect_client_credentials* | The client secret is wrong, or has been regenerated |
 | *GitHub did not give an access token: bad_verification_code* | The code was used already or expired: the user went back, or took too long. Try again |
-| *The GitHub login did not start here, or took too long* | The session cookie didn't come back: over plain http with `cookieSecure` true, or a proxy not sending `X-Forwarded-Proto` ([nginx.md](../../../nginx.md)) |
+| *The GitHub login did not start here, or took too long* | The login cookie (`fhirsmith.oauth`) didn't come back: over plain http with `cookieSecure` true, or a proxy not sending `X-Forwarded-Proto` ([nginx.md](../../../nginx.md)) |
 | *GitHub login was cancelled* | The user chose *Cancel* on GitHub's Authorize page |
 | No *Log in with Google* button | `google.clientId` or `google.clientSecret` is missing, or the server hasn't been restarted |
 | Google says *Error 400: redirect_uri_mismatch* | The callback the server sent isn't one of the client's *Authorized redirect URIs*: Google shows the one it was sent; check `publicUrl` |
@@ -174,7 +174,7 @@ or to `oauth2.googleapis.com` and `openidconnect.googleapis.com` - so a firewall
 | *Google did not give an access token: ...* (`invalid_client`) | The client id or secret is wrong, or the secret has been replaced |
 | *Google did not give an access token: ...* (`invalid_grant`) | The code was used already or expired: try again |
 | *Google did not give a verified email address for the account* | Google says the account's address isn't verified |
-| *The Google login did not start here, or took too long* | As for GitHub: the session cookie didn't come back |
+| *The Google login did not start here, or took too long* | As for GitHub: the login cookie didn't come back |
 | Logged in, but can't do anything | The account has no roles yet: an administrator gives them on `/auth/admin/users` |
 
 Failed logins are logged (`Auth: GitHub login failed from ...`, `Auth: Google login failed from ...`) with the reason.
@@ -423,6 +423,14 @@ router.post('/api', auth.requireApi(p => p.has('mymodule', 'edit')), handler);
 The session cookie (`fhirsmith.sid`) is for the whole site (path `/`), `HttpOnly`, `SameSite=Lax`,
 and `Secure` unless `cookieSecure` is false. Every form carries a CSRF token, and every form post
 must come from this site (its `Origin`) - the same three layers as before.
+
+A session is saved only once someone logs in. Before that - the login, forgotten password and
+password link forms, and starting a GitHub or Google login - what is needed is kept in two signed
+cookies, with the same settings: `fhirsmith.pre`, which the forms' CSRF token is tied to (a day),
+and `fhirsmith.oauth`, the state of a GitHub or Google login (10 minutes). Web crawlers follow the
+*Login* links (which say `rel="nofollow"`, but not all crawlers care): with the token in the
+session, every page they fetched saved a session (npm.fhir.org, 2026-12: 30,000 a day). Both are
+signed with `sessionSecret`.
 
 A request whose `Origin` names another site is nobody, whatever cookie it brings: the browser
 attaches the login cookie to requests that scripts on the same *site* make (`build.fhir.org` and

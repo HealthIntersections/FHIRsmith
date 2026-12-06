@@ -129,7 +129,7 @@ function buildRouter(auth) {
   const r = express.Router();
   // everything here may look someone up: limited, for logins and tokens (auth.credentialLimits)
   r.use(rateLimit(auth.credentialLimits()));
-  const { session, csrf, form, sameOrigin } = auth;
+  const { session, csrf, preLoginCsrf, form, sameOrigin } = auth;
   const limiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: auth.config.loginAttemptsPerWindow ?? 20,
@@ -149,9 +149,9 @@ function buildRouter(auth) {
 
   // ---- login / logout ----
 
-  r.get('/login', session, csrf, h((req, res) => sendLogin(auth, req, res, 200)));
+  r.get('/login', session, preLoginCsrf, h((req, res) => sendLogin(auth, req, res, 200)));
   r.get('/why-login', h((req, res) => sendWhyLogin(auth, req, res)));
-  r.post('/login', sameOrigin, limiter, session, form, csrf, h((req, res) => login(auth, req, res)));
+  r.post('/login', sameOrigin, limiter, session, form, preLoginCsrf, h((req, res) => login(auth, req, res)));
   r.post('/logout', sameOrigin, session, form, csrf, h((req, res) => {
     const back = str(req.body.return);
     req.session.destroy(() => redirectBack(res, back, auth.afterLogout()));
@@ -204,10 +204,10 @@ function buildRouter(auth) {
 
   // ---- forgotten passwords, and the links that set one ----
 
-  r.get('/forgot', session, csrf, h((req, res) => sendForgot(auth, req, res, 200)));
-  r.post('/forgot', sameOrigin, limiter, session, form, csrf, h((req, res) => forgot(auth, req, res)));
-  r.get('/reset/:secret', session, csrf, h((req, res) => sendReset(auth, req, res, 200)));
-  r.post('/reset/:secret', sameOrigin, limiter, session, form, csrf, h((req, res) => reset(auth, req, res)));
+  r.get('/forgot', session, preLoginCsrf, h((req, res) => sendForgot(auth, req, res, 200)));
+  r.post('/forgot', sameOrigin, limiter, session, form, preLoginCsrf, h((req, res) => forgot(auth, req, res)));
+  r.get('/reset/:secret', session, preLoginCsrf, h((req, res) => sendReset(auth, req, res, 200)));
+  r.post('/reset/:secret', sameOrigin, limiter, session, form, preLoginCsrf, h((req, res) => reset(auth, req, res)));
 
   // ---- a user's own account ----
 
@@ -312,7 +312,7 @@ function sendLogin(auth, req, res, status, error) {
   // first, logging in with another site's account: anyone can, and the first time makes an account
   const providers = Object.values(oauth.PROVIDERS).filter(p => auth.providers[p.key]);
   if (providers.length > 0) {
-    h += '<p>' + providers.map(p => `<a class="btn btn-primary" role="button" style="margin: 0 8px 8px 0; min-width: 200px" href="/auth/${p.key}${q}">Log in with ${p.label}</a>`).join('') + '</p>' +
+    h += '<p>' + providers.map(p => `<a class="btn btn-primary" role="button" rel="nofollow" style="margin: 0 8px 8px 0; min-width: 200px" href="/auth/${p.key}${q}">Log in with ${p.label}</a>`).join('') + '</p>' +
       `<p class="text-muted"><small>Logging in with ${providers.map(p => p.label).join(' or ')} the first time makes you an account. ` +
       (auth.loginKinds().length > 0
         ? `With it you can see the things on this server that <a href="${WHY_LOGIN_PATH}">need a login</a>, and make API tokens for your software; anything more needs a role, which the administrator gives.`
@@ -324,7 +324,7 @@ function sendLogin(auth, req, res, status, error) {
     field('login', 'Username or email', 'text', { required: true, autocomplete: 'username' }) +
     field('password', 'Password', 'password', { required: true, autocomplete: 'current-password' }) +
     '<button type="submit" class="btn btn-primary">Log in</button> &nbsp; ' +
-    `<a href="/auth/forgot${q}">Forgotten your password?</a></form>`;
+    `<a href="/auth/forgot${q}" rel="nofollow">Forgotten your password?</a></form>`;
   h += `<p class="text-muted"><small><a href="${HELP_URL}">How logging in works</a></small></p>`;
   render(auth, req, res, 'Log in', h, status);
 }
@@ -337,8 +337,8 @@ const WHY_LOGIN_PATH = '/auth/why-login';
 function loginButtons(auth, back) {
   const q = back ? `?return=${escape(encodeURIComponent(back))}` : '';
   const providers = Object.values(oauth.PROVIDERS).filter(p => auth.providers[p.key]);
-  return '<p>' + providers.map(p => `<a class="btn btn-primary" role="button" style="margin: 0 8px 8px 0; min-width: 200px" href="/auth/${p.key}${q}">Log in with ${p.label}</a>`).join('') +
-    `<a class="btn btn-${providers.length ? 'outline-secondary' : 'primary'}" role="button" style="margin: 0 8px 8px 0" href="/auth/login${q}">${providers.length ? 'Other ways to log in' : 'Log in'}</a></p>`;
+  return '<p>' + providers.map(p => `<a class="btn btn-primary" role="button" rel="nofollow" style="margin: 0 8px 8px 0; min-width: 200px" href="/auth/${p.key}${q}">Log in with ${p.label}</a>`).join('') +
+    `<a class="btn btn-${providers.length ? 'outline-secondary' : 'primary'}" role="button" rel="nofollow" style="margin: 0 8px 8px 0" href="/auth/login${q}">${providers.length ? 'Other ways to log in' : 'Log in'}</a></p>`;
 }
 
 /**
@@ -430,7 +430,7 @@ async function providerCallback(auth, p, req, res) {
   let o;
   let who;
   try {
-    o = oauth.checkState(p, req);
+    o = oauth.checkState(auth, p, req, res);
     who = await oauth.identity(auth, p, req);
   } catch (e) {
     auth.log.info(`Auth: ${p.label} login failed from ${req.ip}: ${e.message}`);
