@@ -750,7 +750,7 @@ class Compiler {
       } else if (field === 'active') out.value = f.value;
       else if (field === 'id') out.ids = f.values.map(String); // a description's own id (item external_id)
       else if (field === 'moduleid' || field === 'effectivetime') {
-        throw new FilterError(`Unsupported ECL description filter ${f.field}: the edition file holds no description ${field === 'moduleid' ? 'modules' : 'effective times'}`);
+        throw new FilterError(`Unsupported ECL description filter ${f.field}: the edition files hold no description ${field === 'moduleid' ? 'modules' : 'effective times'}`);
       } else throw new Unsupported('ecl-feature', 'description filter ' + f.field);
       return out;
     });

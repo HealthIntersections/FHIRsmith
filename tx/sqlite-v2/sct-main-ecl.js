@@ -519,7 +519,7 @@ function assertSupportedByFile(node) {
     for (const f of node.filters) {
       const field = f && f.field ? String(f.field).toLowerCase() : '';
       if (field === 'moduleid' || field === 'effectivetime') {
-        throw new Error(`Unsupported ECL description filter ${f.field}: the edition file holds no description ${field === 'moduleid' ? 'modules' : 'effective times'}`);
+        throw new Error(`Unsupported ECL description filter ${f.field}: the edition files hold no description ${field === 'moduleid' ? 'modules' : 'effective times'}`);
       }
     }
   }
