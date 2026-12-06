@@ -122,8 +122,42 @@ function snomedCodeLink(code, versionUri) {
   return `http://snomed.info/id/${code}`;
 }
 
+// the SNOMED CT releases this server has loaded (version URIs, with the module id and date:
+// http://snomed.info/sct/<module>/version/<date>), from either engine
+const LOADED_RELEASES = new Set();
+
+function releaseKey(versionUri) {
+  const m = /^http:\/\/snomed\.info\/x?sct\/(\d+)\/version\/(\d{8})$/.exec(versionUri || '');
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+
+/** A SNOMED CT release has been loaded (cs-snomed.js and sqlite-v2/snomed.js call this on load). */
+function noteLoadedRelease(versionUri) {
+  const k = releaseKey(versionUri);
+  if (k) {
+    LOADED_RELEASES.add(k);
+  }
+}
+
+/**
+ * The version a translation into an edition reports: the release the source edition depends
+ * on, if this server holds that release; otherwise just the edition - a server must not hand
+ * out codes of a release it does not hold (nothing it says about them could be checked here).
+ * @param {string} moduleId - the target edition's module
+ * @param {string|null} effectiveTime - the release the source depends on (yyyymmdd), if stated
+ * @returns {string} http://snomed.info/sct/<module>[/version/<date>]
+ */
+function heldReleaseVersion(moduleId, effectiveTime) {
+  if (effectiveTime && LOADED_RELEASES.has(`${moduleId}/${effectiveTime}`)) {
+    return `http://snomed.info/sct/${moduleId}/version/${effectiveTime}`;
+  }
+  return `http://snomed.info/sct/${moduleId}`;
+}
+
 module.exports = {
   EDITIONS,
+  noteLoadedRelease,
+  heldReleaseVersion,
   SNOMED_LINKABLE_EDITIONS,
   editionName,
   editionCode,

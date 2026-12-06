@@ -42,6 +42,14 @@ const FLUSH_MS = 60 * 1000;
 // what each request has been worked out to be (a promise), so the question is asked once
 const PRINCIPALS = new WeakMap();
 const SESSION_COOKIE = 'fhirsmith.sid';
+// the CSRF token of the forms used before logging in (login, forgotten password, password
+// links), and the state of a GitHub/Google login, are kept in signed cookies, not the session:
+// web crawlers following the login links made a session row for every page they fetched
+// (npm.fhir.org, 2026-12: 30,000 a day). A session is saved only once someone logs in
+const PRE_LOGIN_COOKIE = 'fhirsmith.pre';
+const PRE_LOGIN_MS = 24 * 60 * 60 * 1000;
+const OAUTH_COOKIE = 'fhirsmith.oauth';
+const COOKIE_NONCE = /^[A-Za-z0-9_-]{16,64}$/;
 // requests a minute from one address that bring a login or a token (auth.requestsPerMinute)
 const DEFAULT_REQUESTS_PER_MINUTE = 1000;
 
@@ -195,6 +203,32 @@ class Auth {
     this.csrf = (req, res, next) => (this._csrf ? this._csrf(req, res, next) : next());
     // pages a visitor reads: the token (and with it a session) only for someone logged in
     this.csrfIfLoggedIn = (req, res, next) => (this._csrf && this.currentUser(req) ? this._csrf(req, res, next) : next());
+    // the forms used before logging in (login, forgotten password, password links): for someone
+    // logged in, the session's token; for anyone else a token tied to a signed cookie, so
+    // showing the form saves no session (PRE_LOGIN_COOKIE). Put this.session before it
+    this.preLoginCsrf = (req, res, next) => {
+      if (!this._csrf || this.currentUser(req)) {
+        return this.csrf(req, res, next);
+      }
+      let nonce = this.readCookie(req, PRE_LOGIN_COOKIE);
+      const safe = req.method === 'GET' || req.method === 'HEAD';
+      if (!nonce || !COOKIE_NONCE.test(nonce)) {
+        if (!safe) {
+          return next(new Error('CSRF token missing'));
+        }
+        nonce = crypto.randomBytes(24).toString('base64url');
+        this.setCookie(res, PRE_LOGIN_COOKIE, nonce, PRE_LOGIN_MS);
+      }
+      const token = this.sign('csrf', nonce);
+      res.locals._csrf = token;
+      if (!safe) {
+        const sent = req.body && typeof req.body._csrf === 'string' ? req.body._csrf : '';
+        if (!this.sameSigned(sent, token)) {
+          return next(new Error('CSRF token mismatch'));
+        }
+      }
+      next();
+    };
     // the session and, for a logged in user, the CSRF token: for the pages of every module
     this.web = [this.session, this.csrfIfLoggedIn];
     this.form = express.urlencoded({ extended: false, limit: '64kb' });
@@ -402,11 +436,13 @@ class Auth {
       this.log.warn('Auth: no auth.sessionSecret configured - using a random one, so logins will not survive a restart ' +
         '(and, under the launcher, are not shared between processes)');
     }
+    // signs the session cookie, and the cookies used before logging in
+    this.cookieSecret = this.config.sessionSecret || crypto.randomBytes(64).toString('hex');
     this.sessionStore = new SqliteSessionStore({ db: betterSqlite(this.store.db), table: 'sessions' });
     this._session = session({
       name: SESSION_COOKIE,
       store: this.sessionStore,
-      secret: this.config.sessionSecret || crypto.randomBytes(64).toString('hex'),
+      secret: this.cookieSecret,
       resave: false,
       saveUninitialized: false,
       cookie: {
@@ -497,6 +533,67 @@ class Auth {
   /** Headers that make an in-process request (library dispatch) this server itself */
   internalHeaders() {
     return { [INTERNAL_HEADER]: this.internalSecret };
+  }
+
+  // ---- signed cookies (used before logging in: PRE_LOGIN_COOKIE, OAUTH_COOKIE) ----
+
+  /** An HMAC of value, for one purpose, with the cookie secret */
+  sign(purpose, value) {
+    return crypto.createHmac('sha256', this.cookieSecret || this.internalSecret).update(purpose + '\n' + value).digest('base64url');
+  }
+
+  sameSigned(a, b) {
+    return typeof a === 'string' && typeof b === 'string' && a.length === b.length &&
+      crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+  }
+
+  /** A cookie the request sent, or null */
+  readCookie(req, name) {
+    for (const part of String(req.headers.cookie || '').split(';')) {
+      const i = part.indexOf('=');
+      if (i > 0 && part.substring(0, i).trim() === name) {
+        try {
+          return decodeURIComponent(part.substring(i + 1).trim());
+        } catch {
+          return null;
+        }
+      }
+    }
+    return null;
+  }
+
+  /** Set (maxAge > 0) or clear (0) one of the cookies used before logging in */
+  setCookie(res, name, value, maxAge) {
+    const options = { path: '/', httpOnly: true, sameSite: 'lax', secure: this.config.cookieSecure ?? true };
+    if (maxAge > 0) {
+      res.cookie(name, value, { ...options, maxAge });
+    } else {
+      res.clearCookie(name, options);
+    }
+  }
+
+  /** Keep data (JSON) in a signed cookie, for maxAge ms */
+  setSignedCookie(res, name, data, maxAge) {
+    const value = Buffer.from(JSON.stringify(data)).toString('base64url');
+    this.setCookie(res, name, value + '.' + this.sign(name, value), maxAge);
+  }
+
+  /** What setSignedCookie kept, if the request sent it unchanged (else null); the cookie is cleared */
+  takeSignedCookie(req, res, name) {
+    const raw = this.readCookie(req, name);
+    if (!raw) {
+      return null;
+    }
+    this.setCookie(res, name, '', 0);
+    const dot = raw.lastIndexOf('.');
+    if (dot <= 0 || !this.sameSigned(raw.substring(dot + 1), this.sign(name, raw.substring(0, dot)))) {
+      return null;
+    }
+    try {
+      return JSON.parse(Buffer.from(raw.substring(0, dot), 'base64url').toString('utf8'));
+    } catch {
+      return null;
+    }
   }
 
   // ---- guards ----
@@ -1000,7 +1097,8 @@ class Auth {
     }
     // from the /auth pages (the login page, a password link), not back to them
     const url = typeof req.originalUrl === 'string' && !req.originalUrl.startsWith('/auth/') ? this.loginUrl(req) : '/auth/login';
-    return `<a href="${escape(url)}" style="color: gold">Login</a>`;
+    // nofollow: crawlers followed this link from every page, each with its own ?return=
+    return `<a href="${escape(url)}" rel="nofollow" style="color: gold">Login</a>`;
   }
 
   sendError(req, res, status, message) {
@@ -1008,4 +1106,4 @@ class Auth {
   }
 }
 
-module.exports = { LOGIN_FOR, EXPENSIVE, WHY_LOGIN, Auth, Principal, presentedToken, safeReturn, isLocalUrl, redirectBack, SERVER, ADMINISTRATOR, BY_CONFIGURATION, MIN_PASSWORD, INTERNAL_HEADER, SESSION_COOKIE };
+module.exports = { PRE_LOGIN_COOKIE, OAUTH_COOKIE, LOGIN_FOR, EXPENSIVE, WHY_LOGIN, Auth, Principal, presentedToken, safeReturn, isLocalUrl, redirectBack, SERVER, ADMINISTRATOR, BY_CONFIGURATION, MIN_PASSWORD, INTERNAL_HEADER, SESSION_COOKIE };

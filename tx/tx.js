@@ -60,6 +60,7 @@ const SubsumesWorker = require('./workers/subsumes');
 const { MetadataHandler } = require('./workers/metadata');
 const { BatchValidateWorker } = require('./workers/batch-validate');
 const { CacheControlWorker } = require('./workers/cache-control');
+const { SPECIAL_CODE_SYSTEM_ROLE } = require('./workers/worker');
 const {CapabilityStatementXML} = require("./xml/capabilitystatement-xml");
 const fhirXml = require('../library/fhir/fhir-xml');
 const {TerminologyCapabilitiesXML} = require("./xml/terminologycapabilities-xml");
@@ -340,6 +341,24 @@ class TXModule {
   static DEFAULT_UNCACHED_MAX_BODY_MB = 10;
 
   /**
+   * modules.tx.specialCodeSystems: urls of code systems that, like those the server has providers
+   * for and those of fhir.tx.support, a client may send only with the upload-special-code-systems
+   * role (a version after | is ignored)
+   * @param {Object} config - Module configuration
+   * @returns {Set<string>}
+   */
+  static specialCodeSystems(config) {
+    const list = config.specialCodeSystems;
+    if (list === undefined || list === null) {
+      return new Set();
+    }
+    if (!Array.isArray(list) || list.some(u => typeof u !== 'string' || !u.trim())) {
+      throw new Error(`modules.tx.specialCodeSystems must be a list of code system urls, not ${JSON.stringify(list)}`);
+    }
+    return new Set(list.map(u => u.trim().split('|')[0]));
+  }
+
+  /**
    * Is this a request (to one of this module's endpoints) that sends a body of length bytes with
    * no client side cache, bigger than uncachedMaxBodyMB? Then it is answered, 413 too-costly,
    * and this says so (true). A client with a cache sends each resource once; one without sends
@@ -468,6 +487,16 @@ class TXModule {
     // the biggest body a request without a client side cache may send (uncachedMaxBodyMB), refused
     // by its Content-Length before it is read (a body sent without one is checked once it is)
     this.uncachedMaxBody = TXModule.uncachedMaxBodyBytes(config);
+    // who to ask about sending a code system the server supports itself (server.administratorEmail,
+    // which server.js requires to run this module), and the code systems, besides the server's own
+    // providers and fhir.tx.support, that are treated so (TerminologyWorker.refuseSpecialCodeSystem)
+    this.administratorEmail = typeof server.administratorEmail === 'string' && server.administratorEmail ? server.administratorEmail : null;
+    this.specialCodeSystems = TXModule.specialCodeSystems(config);
+    auth.defineRoles('tx', [{
+      role: SPECIAL_CODE_SYSTEM_ROLE, label: 'Send special code systems',
+      description: 'Send, as a tx-resource, a code system that this server supports itself (LOINC, SNOMED CT, ' +
+        'the code systems of fhir.tx.support, modules.tx.specialCodeSystems): only for someone who has convinced the administrator they need to'
+    }], { title: 'Terminology' });
     if (this.uncachedMaxBody < Infinity) {
       addPreBodyCheck((req, res) => this.refuseUncachedBody(req, res, Number(req.get('Content-Length'))));
     }
@@ -845,6 +874,11 @@ class TXModule {
       // a request another server sent on while resolving a code system through the ecosystem
       // isn't resolved through the ecosystem again (see EcosystemResolver)
       opContext.ecosystemForwarded = !!req.get(FORWARDED_HEADER);
+      // sending a code system the server supports itself (TerminologyWorker.refuseSpecialCodeSystem):
+      // who is asking is looked up only if the request sends one
+      opContext.specialCodeSystems = this.specialCodeSystems;
+      opContext.administratorEmail = this.administratorEmail;
+      opContext.mayUploadSpecialCheck = () => auth.principal(req).then(p => !!p && p.has('tx', SPECIAL_CODE_SYSTEM_ROLE));
 
       // Attach everything to request
       req.txProvider = endpointInfo.provider;

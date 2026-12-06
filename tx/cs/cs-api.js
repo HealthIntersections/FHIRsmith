@@ -1222,9 +1222,9 @@ class CodeSystemProvider {
    * register the concept maps that are implicitly defined as part of the code system
    *
    * @param {ConceptMap[]} conceptMaps
-   *
+   * @returns {Promise<void>}
    */
-  registerConceptMaps(list) {}
+  async registerConceptMaps(list) {}
 
 
   /**

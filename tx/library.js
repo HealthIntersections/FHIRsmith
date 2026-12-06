@@ -1508,9 +1508,10 @@ class Library {
       const request = protocol.get(url, (response) => {
         // Handle redirects
         if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
-          return this.downloadFile(response.headers.location, filePath)
+          this.downloadFile(response.headers.location, filePath)
             .then(resolve)
             .catch(reject);
+          return;
         }
 
         // Check for successful response

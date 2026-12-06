@@ -283,7 +283,7 @@ These methods are on **`CodeSystemProvider`**:
 
 | Method | Default | Description |
 |---|---|---|
-| `registerConceptMaps(list)` | no-op | Called at startup; the provider should add any implicit `ConceptMap` resources it owns to `list`. |
+| `registerConceptMaps(list)` | no-op (async) | Called at startup; the provider should add any implicit `ConceptMap` resources it owns to `list`. |
 | `getTranslations(coding, target)` | `null` | Returns `CodeTranslation[]` mapping the given `coding` to the `target` system, or `null` if no translation is available. |
 
 These methods are on **`CodeSystemFactoryProvider`**:

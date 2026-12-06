@@ -191,6 +191,32 @@ describe('logging in with a password', () => {
     expect((await agent.get('/module/page')).text).toBe('hello person');
   });
 
+  test('showing the login and forgotten password forms saves no session (crawlers fetch them)', async () => {
+    const sessions = () => auth.store.db.prepare('SELECT COUNT(*) AS n FROM sessions').get().n;
+    const before = sessions();
+    for (const url of ['/auth/login?return=%2Fmodule%2Fpage', '/auth/forgot', '/auth/login']) {
+      const page = await request(app).get(url);
+      expect(page.status).toBe(200);
+      const cookies = (page.headers['set-cookie'] || []).map(c => c.split('=')[0]);
+      expect(cookies).not.toContain('fhirsmith.sid');
+      expect(cookies).toContain('fhirsmith.pre');
+    }
+    expect(sessions()).toBe(before);
+  });
+
+  test('the login form\'s token must go with its cookie', async () => {
+    const agent = request.agent(app);
+    const _csrf = (await agent.get('/auth/login')).text.match(/name="_csrf" value="([^"]+)"/)[1];
+    // no cookie: refused
+    expect((await request(app).post('/auth/login').type('form').send({ login: 'person', password: GOOD, _csrf })).status).toBe(403);
+    // another browser's cookie: refused
+    const other = request.agent(app);
+    await other.get('/auth/login');
+    expect((await other.post('/auth/login').type('form').send({ login: 'person', password: GOOD, _csrf })).status).toBe(403);
+    expect((await agent.post('/auth/login').type('form').send({ login: 'person', password: GOOD, _csrf: 'x' + _csrf.substring(1) })).status).toBe(403);
+    expect((await agent.post('/auth/login').type('form').send({ login: 'person', password: GOOD, _csrf })).status).toBe(302);
+  });
+
   test('a wrong password, an unknown user, a disabled user: the same answer', async () => {
     expect((await login(app, 'person', 'wrong-password-here')).res.status).toBe(401);
     expect((await login(app, 'nobody', GOOD)).res.status).toBe(401);
@@ -390,10 +416,10 @@ describe('a user\'s account', () => {
     // a module's page, made with a template, knowing nothing about logins
     app.get('/module/html', (req, res) => res.send(htmlServer.renderPage('root', 'A page', '<p>content</p>')));
     let page = (await request(app).get('/module/html')).text;
-    expect(page).toContain('<span style="float: right"><a href="/auth/login?return=%2Fmodule%2Fhtml" style="color: gold">Login</a></span>');
+    expect(page).toContain('<span style="float: right"><a href="/auth/login?return=%2Fmodule%2Fhtml" rel="nofollow" style="color: gold">Login</a></span>');
     // the login page's Login doesn't come back to itself
     page = (await request(app).get('/auth/login?return=%2Fmodule%2Fhtml')).text;
-    expect(page).toContain('<span style="float: right"><a href="/auth/login" style="color: gold">Login</a></span>');
+    expect(page).toContain('<span style="float: right"><a href="/auth/login" rel="nofollow" style="color: gold">Login</a></span>');
     const { agent } = await login(app, 'person', GOOD);
     page = (await agent.get('/module/html')).text;
     expect(page).toContain('<span style="float: right"><a href="/auth/account" style="color: gold" title="Your account">person</a></span>');
@@ -467,6 +493,25 @@ describe('logging in with GitHub', () => {
     await viaGithub(request.agent(app));
     expect(auth.store.users()).toHaveLength(1);
     expect(auth.store.userByGithub(42).github_login).toBe('octocat-renamed');
+  });
+
+  test('starting a login saves no session; the state is in a signed cookie', async () => {
+    const sessions = () => auth.store.db.prepare('SELECT COUNT(*) AS n FROM sessions').get().n;
+    const before = sessions();
+    const start = await request(app).get('/auth/github?return=%2Fmodule%2Fpage');
+    expect(start.status).toBe(302);
+    const cookies = (start.headers['set-cookie'] || []).map(c => c.split(';')[0]);
+    expect(cookies.map(c => c.split('=')[0])).toEqual(['fhirsmith.oauth']);
+    expect(sessions()).toBe(before);
+    // a changed cookie is refused, even with the right state
+    const state = new URL(start.headers.location).searchParams.get('state');
+    const [value, sig] = cookies[0].substring('fhirsmith.oauth='.length).split('.');
+    const kept = JSON.parse(Buffer.from(value, 'base64url').toString());
+    const forged = Buffer.from(JSON.stringify({ ...kept, returnTo: '/elsewhere' })).toString('base64url') + '.' + sig;
+    expect((await request(app).get(`/auth/github/callback?code=good&state=${encodeURIComponent(state)}`)
+      .set('Cookie', `fhirsmith.oauth=${forged}`)).status).toBe(400);
+    expect((await request(app).get(`/auth/github/callback?code=good&state=${encodeURIComponent(state)}`)
+      .set('Cookie', cookies[0])).status).toBe(302);
   });
 
   test('a state that isn\'t this session\'s, or a bad code, is refused', async () => {

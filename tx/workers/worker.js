@@ -17,6 +17,8 @@ const {editionName} = require("../sct/editions");
 // source of truth without a circular require. Express lower-cases header names.
 const CACHE_ID_HEADER = 'x-cache-id';
 const auth = require('../../library/security/auth');
+// the tx role that lets a client send a code system the server supports itself (refuseSpecialCodeSystem)
+const SPECIAL_CODE_SYSTEM_ROLE = 'upload-special-code-systems';
 // the cache limit issues, to which a client not logged in is told it could have a bigger cache
 const LIMIT_ISSUES = new Set(['CACHE_ID_DISCARDED_TOO_BIG', 'CACHE_REQUEST_TOO_BIG', 'CACHE_START_TOO_BIG']);
 
@@ -805,11 +807,13 @@ class TerminologyWorker {
     for (const param of params.parameter) {
       this.deadCheck('collectSuppliedResources');
       if (param.name === 'tx-resource' && param.resource) {
+        await this.refuseSpecialCodeSystem(param.resource);
         const res = await this.wrapRawResourceAsync(param.resource);
         if (res) {
           txResources.push(res);
         }
       } else if ((param.name === 'valueSet' || param.name === 'codeSystem') && param.resource && param.resource.url) {
+        await this.refuseSpecialCodeSystem(param.resource);
         const res = await this.wrapRawResourceAsync(param.resource);
         if (res) {
           primaryResources.push(res);
@@ -817,6 +821,45 @@ class TerminologyWorker {
       }
     }
     return { txResources, primaryResources };
+  }
+
+  /**
+   * A client may send a code system this server supports itself (Provider.specialCodeSystem: a
+   * provider of its own like LOINC or SNOMED CT, or one from fhir.tx.support; or one listed in
+   * modules.tx.specialCodeSystems) only when it is logged in with the tx role
+   * 'upload-special-code-systems', which an administrator gives: otherwise 403, saying to leave it
+   * out (the server uses its own), or to ask the server's administrator. Clients sent their own
+   * copies (all of LOINC from a national package, the 11073 code system), which then took the
+   * place of the server's, and cost seconds to read (tx.fhir.org, 2026-12)
+   * @param {Object} resource - as sent (JSON)
+   */
+  async refuseSpecialCodeSystem(resource) {
+    if (!resource || resource.resourceType !== 'CodeSystem' || typeof resource.url !== 'string') {
+      return;
+    }
+    const ctx = this.opContext || {};
+    const url = resource.url.split('|')[0];
+    const why = ctx.specialCodeSystems && ctx.specialCodeSystems.has(url) ? 'configuration'
+      : (this.provider && typeof this.provider.specialCodeSystem === 'function' ? this.provider.specialCodeSystem(url) : null);
+    if (!why) {
+      return;
+    }
+    if (ctx.mayUploadSpecial === undefined) {
+      // asked once per request
+      ctx.mayUploadSpecial = typeof ctx.mayUploadSpecialCheck === 'function' ? !!(await ctx.mayUploadSpecialCheck()) : false;
+    }
+    if (ctx.mayUploadSpecial) {
+      return;
+    }
+    const what = url + (resource.version ? '|' + resource.version : '');
+    const params = [what, SPECIAL_CODE_SYSTEM_ROLE, ctx.administratorEmail || 'the administrator of this server'];
+    if (this.log) {
+      this.log.info(`[${ctx.id || '-'}] refused: ${what} sent as a tx-resource (special: ${why}) without the ${SPECIAL_CODE_SYSTEM_ROLE} role`);
+    }
+    const err = new Issue('error', 'forbidden', null, 'TX_SPECIAL_CODE_SYSTEM_SENT',
+      this.i18n.translate('TX_SPECIAL_CODE_SYSTEM_SENT', ctx.langs, params), null, 403).handleAsOO(403);
+    err.msgParams = params;
+    throw err;
   }
 
   /**
@@ -1450,6 +1493,7 @@ module.exports = {
   TerminologyWorker,
   TerminologySetupError,
   CACHE_ID_HEADER,
+  SPECIAL_CODE_SYSTEM_ROLE,
   Unknown_Code_in_VersionSCT,
   SCTVersion
 };

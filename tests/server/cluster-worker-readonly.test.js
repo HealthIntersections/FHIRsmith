@@ -110,7 +110,7 @@ describe('a tx-worker on read-only databases', () => {
     fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
       hostName: 'worker-readonly-test',
       logging: { console: false },
-      server: { port: PORT },
+      server: { port: PORT, administratorEmail: 'fhirsmith@healthintersections.com.au' },
       modules: {
         tx: {
           enabled: true, instanceCode: 'm0', librarySource: path.join(dir, 'library.yml'),

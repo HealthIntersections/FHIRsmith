@@ -71,7 +71,7 @@ function summarise(result) {
   };
 }
 
-http.createServer(async (req, res) => {
+async function handle(req, res) {
   const body = await collectBody(req);
 
   if (!isJsonRequest(req)) {
@@ -120,6 +120,16 @@ http.createServer(async (req, res) => {
     res.writeHead(502);
     res.end('Bad Gateway');
   }
+}
+
+http.createServer((req, res) => {
+  handle(req, res).catch((e) => {
+    console.error(e);
+    if (!res.headersSent) {
+      res.writeHead(500);
+    }
+    res.end();
+  });
 }).listen(LISTEN_PORT);
 
 console.log(`Comparison proxy listening on port ${LISTEN_PORT}`);

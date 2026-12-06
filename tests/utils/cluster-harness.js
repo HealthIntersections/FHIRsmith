@@ -120,7 +120,7 @@ async function startCluster({ front, vsac, workers = 2, cluster = {}, tx = {}, s
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
     hostName: 'cluster-test',
     logging: { console: false },
-    server: { port: front, cluster: { workers, internalPort: master, ...cluster } },
+    server: { port: front, administratorEmail: ADMINISTRATOR_EMAIL, cluster: { workers, internalPort: master, ...cluster } },
     modules: {
       tx: {
         enabled: true,
@@ -207,4 +207,7 @@ async function startCluster({ front, vsac, workers = 2, cluster = {}, tx = {}, s
     get exited() { return exited; }, waitUp, upAt, stop, stopLauncher, restart };
 }
 
-module.exports = { startCluster, request, isUp, param, issueCodes, unknownCache, pidOn, canFindPid, sleep, ROOT };
+// server.administratorEmail, which the tx module needs to start, for the servers the tests start
+const ADMINISTRATOR_EMAIL = 'fhirsmith@healthintersections.com.au';
+
+module.exports = { ADMINISTRATOR_EMAIL, startCluster, request, isUp, param, issueCodes, unknownCache, pidOn, canFindPid, sleep, ROOT };
