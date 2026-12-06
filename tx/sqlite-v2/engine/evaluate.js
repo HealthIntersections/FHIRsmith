@@ -561,13 +561,19 @@ class Evaluator {
     let m = this.history.get(refsetId);
     if (!m) {
       m = new Map();
-      const rows = S.refsetMemberRows(refsetId);
-      const targets = S.resolveCodes([...new Set(rows.map((r) => JSON.parse(r.fields)[0]).filter(Boolean).map(String))]);
-      for (const r of rows) {
-        const t = targets.get(String(JSON.parse(r.fields)[0]));
-        if (t == null) continue;
-        if (!m.has(t)) m.set(t, []);
-        m.get(t).push(r.concept_id);
+      // Concept-valued association reference sets only (as cs-snomed.js _historyIndex: concept
+      // subjects with a concept target). Description-level refsets such as 900000000000531004
+      // |REFERS TO| reference inactivated descriptions, not inactive concepts.
+      const def = S.refsetDef(refsetId);
+      if (def && def.types[0] === 'c') {
+        const rows = S.refsetMemberRows(refsetId, null, { raw: true, conceptsOnly: true });
+        for (const r of rows) {
+          const raw = r.f[0];
+          const t = typeof raw === 'number' ? raw : (raw ? S.idOf(String(raw)) : null);
+          if (t == null || t > S.hi) continue;
+          if (!m.has(t)) m.set(t, []);
+          m.get(t).push(r.concept_id);
+        }
       }
       this.history.set(refsetId, m);
     }

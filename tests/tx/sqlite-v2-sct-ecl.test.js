@@ -14,6 +14,10 @@ const { SnomedImporter } = require('../../tx/importers/import-sct.module');
 // main's importer requires the license the edition is distributed under (cache format 21)
 const SCT_LICENSE = path.join(__dirname, '../../tx/data/snomed/license.txt');
 const { importSnomedV2FromCache } = require('../../tx/importers/import-sct-v2-cache.module');
+const { TerminologyBuilder } = require('../../tx/importers/sqlite-v2/builder');
+const { openStore } = require('../../tx/sqlite-v2/store');
+const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
+const { Engine } = require('../../tx/sqlite-v2/engine/engine');
 const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
 const { OperationContext } = require('../../tx/operation-context');
 const { TestUtilities } = require('../test-utilities');
@@ -156,5 +160,62 @@ describe('SNOMED CT ECL the engine hands to main\'s ECL (sct-main-ecl.js)', () =
     const p = await engine.build(op, []);
     const prep = await p.getPrepContext(true, null);
     await expect(p.filter(prep, true, 'constraint', '=', '< 404684003 : { [1..1] 363698007 = << 999999999999 }')).rejects.toThrow();
+  });
+});
+
+describe('{{ + HISTORY-* }} ignores description-level association refsets (item subjects)', () => {
+  test('HISTORY-MAX skips 900000000000531004 |REFERS TO| and item rows in mixed association refsets', () => {
+    const dbPath = path.join(dir, 'history-item-refset.db');
+    const b = new TerminologyBuilder(dbPath, { overwrite: true, importer: 'test' });
+    b.codeSystem({ uri: 'http://snomed.info/sct', version: 'http://snomed.info/sct/900000000000207008/version/20260701' });
+    b.reading({
+      meta: { grammar: 'snomed' },
+      filters: [{ code: 'constraint', operators: ['='], reads: 'grammar' }]
+    });
+    const isa = b.property({ code: '116680003', shape: 'link', subsumption: true, refinable: true });
+    const c = {
+      histRoot: b.concept('900000000000522004', { active: true, display: 'Historical association' }),
+      sameAs: b.concept('900000000000527005', { active: true, display: 'SAME AS association reference set' }),
+      wasA: b.concept('900000000000528000', { active: true, display: 'WAS A association reference set' }),
+      refersTo: b.concept('900000000000531004', { active: true, display: 'REFERS TO concept association reference set' }),
+      mod: b.concept('900000000000207008', { active: true, display: 'SNOMED CT core module' }),
+      asthma: b.concept('195967001', { active: true, display: 'Asthma' }),
+      asthmaticEos: b.concept('233691007', { active: true, display: 'Asthmatic pulmonary eosinophilia' }),
+      pulmEos: b.concept('367542003', { active: true, display: 'Pulmonary eosinophilia' }),
+      oldAsthma: b.concept('100001', { active: false, display: 'Old asthma' }),
+      oldEos: b.concept('100002', { active: false, display: 'Old asthmatic pulmonary eosinophilia' })
+    };
+    b.link(c.sameAs, isa, c.histRoot);
+    b.link(c.wasA, isa, c.histRoot);
+    b.link(c.refersTo, isa, c.histRoot);
+    b.link(c.asthmaticEos, isa, c.asthma);
+    const fields = [{ name: 'effectiveTime', type: 't' }, { name: 'moduleId', type: 'c' }, { name: 'targetComponentId', type: 'c', target: true }];
+    const pSameAs = b.property({ code: '900000000000527005', concept: c.sameAs, shape: 'record', fields });
+    const pWasA = b.property({ code: '900000000000528000', concept: c.wasA, shape: 'record', fields });
+    const pRefersTo = b.property({ code: '900000000000531004', concept: c.refersTo, shape: 'record', fields });
+    const inactiveDesc1 = b.item(c.pulmEos, { language: 'en', text: 'Eosinophilic asthma', active: false });
+    const inactiveDesc2 = b.item(c.pulmEos, { language: 'en', text: 'Asthma-like eosinophilia', active: false });
+    b.record(pSameAs, c.oldAsthma, { target: c.asthma, fields: ['20220228', c.mod] });
+    b.record(pWasA, c.oldEos, { target: c.asthmaticEos, fields: ['20220228', c.mod] });
+    b.record(pWasA, inactiveDesc2, { target: c.asthma, fields: ['20220228', c.mod] });
+    b.record(pRefersTo, inactiveDesc1, { target: c.asthmaticEos, fields: ['20220228', c.mod] });
+    b.finish();
+
+    const s = openStore(dbPath);
+    try {
+      const eng = new Engine(s);
+      const evalEcl = (text) => {
+        const comp = new Compiler({ store: s, grammar: {} });
+        const bm = eng.evaluate(comp.ecl(text));
+        const rows = s.conceptRows(bm.toArray());
+        return bm.toArray().map((id) => rows.get(id).code).sort();
+      };
+      expect(evalEcl('<< 195967001 {{ + HISTORY-MAX }}')).toEqual(['100001', '100002', '195967001', '233691007']);
+      expect(evalEcl('<< 195967001 {{ + HISTORY (900000000000531004) }}')).toEqual(['195967001', '233691007']);
+      expect(evalEcl('<< 195967001 {{ + HISTORY (900000000000528000) }}')).toEqual(['100002', '195967001', '233691007']);
+      expect(s.refsetMemberRows(s.idOf('900000000000531004'), null, { conceptsOnly: true })).toEqual([]);
+    } finally {
+      s.close();
+    }
   });
 });

@@ -1296,13 +1296,16 @@ class Store {
    * decoded by the relation's columns (property.fields; the target column from record.target_id).
    * opts.raw: no codes looked up; `f` is the own columns as an array, a node column's value its
    * node id (a number) where it is a node of this file (ECL member filters compare ids).
-   * opts.targetIn: only the rows whose target column is one of these node ids (in SQL)
+   * opts.targetIn: only the rows whose target column is one of these node ids (in SQL).
+   * opts.conceptsOnly: only rows whose subject is a concept (subject_id <= hi), not item rows
+   * projected onto their owning concept (e.g. ECL history supplements skip description refsets).
    */
   refsetMemberRows(refsetId, subjectId = null, opts = {}) {
     const rel = this.relations.get(refsetId);
     if (!rel) return [];
+    if (opts.conceptsOnly && rel.subjectKind === 'item') return [];
     // rows about items (a refset of descriptions) are projected to the items' concepts, in item order
-    const onItems = rel.role !== 'language' && (rel.subjectKind === 'item' || rel.subjectKind === 'both');
+    const onItems = !opts.conceptsOnly && rel.role !== 'language' && (rel.subjectKind === 'item' || rel.subjectKind === 'both');
     let rows;
     if (subjectId != null) {
       rows = this.stmt('SELECT subject_id, target_id, fields FROM main.record WHERE relation_id = ? AND subject_id = ? AND active = 1 ORDER BY seq').raw().all(rel.id, subjectId);

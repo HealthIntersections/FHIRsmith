@@ -355,8 +355,9 @@ function refSetIndexAndMembers(v) {
   };
   const members = (rid, names, types) => {
     // v4 files keep each row's effectiveTime, module and RF2 order
-    let rows = S.refsetMemberRows(rid);
-    if (!rows.length) {
+    const rel = S.relations.get(rid);
+    let rows = S.refsetMemberRows(rid, null, { conceptsOnly: true });
+    if (!rows.length && !(rel && rel.subjectKind === 'item')) {
       const bm = S.loadSets(KIND.refset, 0, [rid]).get(rid);
       rows = bm ? bm.toArray().map((c) => ({ concept_id: c, fields: '[]' })) : [];
     }
