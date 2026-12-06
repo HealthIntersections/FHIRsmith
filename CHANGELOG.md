@@ -5,6 +5,34 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.2] - 2026-mm-dd
+
+### Security
+
+- 
+
+### Added
+
+- 
+
+### Changed
+
+- TerminologyCapabilities lists only the code systems (and versions) that the server supports, i.e. can `$validate-code` against: CodeSystem resources with content `complete` or `fragment`, and code systems with a native provider. `not-present` stubs, examples and supplements are no longer listed. `codeSystem.content` is the best content of the versions listed
+- Registry and ecosystem resolution: a server that lists a code system in its TerminologyCapabilities supports it, whatever content it reports (as Ontoserver means it). Candidates are no longer passed over for reporting `not-present`; a candidate with only a `fragment` comes after the others
+
+### Fixed
+
+- `$validate-code` on a CodeableConcept with codings from several code systems the server doesn't know reports all of them - an issue at each coding's system and an `x-caused-by-unknown-system` for each system - not just the first (CodeSystem and ValueSet `$validate-code`; reported by the Ontoserver team)
+- CodeSystem `$validate-code` on a CodeableConcept, with no `url`: the code system is that of the first coding whose system is known, not always the first coding's. A CodeableConcept with a valid coding was invalid if an unknown-system coding came before it
+
+### Removed
+
+-
+
+### Tx Conformance Statement
+
+(paste)
+
 ## [1.1.1] - 2026-12-06
 
 ### Security
