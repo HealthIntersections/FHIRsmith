@@ -571,13 +571,38 @@ function noSystem() {
  * Worked out once for each node (an implicit value set inside another is checked when its URL is made)
  */
 function checkHasSystem(e) {
-  if (e._systemless === undefined) {
-    const sets = e.t === 'minus' ? [...includes(e.a, NO_SCOPE), ...includes(e.b, NO_SCOPE)] : includes(e, NO_SCOPE);
-    e._systemless = sets.some(isSystemless);
-  }
-  if (e._systemless) {
+  if (systemless(e)) {
     throw noSystem();
   }
+}
+
+/**
+ * Whether e has a code, filter, "of" or * with no system: one that isn't inside a (system). Worked out from the
+ * tree, once for each node, so that checking each implicit value set inside another isn't quadratic in the depth.
+ * (A filter's value needs no separate walk: the filter itself is one that needs a system)
+ */
+function systemless(e) {
+  if (e._systemless === undefined) {
+    switch (e.t) {
+      case 'code':
+      case 'filter':
+      case 'of':
+      case 'star':
+        e._systemless = true;
+        break;
+      case 'and':
+      case 'or':
+        e._systemless = e.parts.some(systemless);
+        break;
+      case 'minus':
+        e._systemless = systemless(e.a) || systemless(e.b);
+        break;
+      default:
+        // a scope gives what's in it a system, and a value set needs none
+        e._systemless = false;
+    }
+  }
+  return e._systemless;
 }
 
 /** the includes, with an error if one has no system */
