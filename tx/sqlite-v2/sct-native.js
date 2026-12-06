@@ -346,8 +346,14 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
       case ECLNodeType.SUB_EXPRESSION_CONSTRAINT: {
         const f = node.focus;
         if (f.type === ECLNodeType.WILDCARD) return true;
-        if (f.type === ECLNodeType.MEMBER_OF) return false; // an expression is not a refset member
         if (f.type === ECLNodeType.CONCEPT_REFERENCE) return this.exprConcept(expr, f.conceptId, node.operator);
+        if (node.operator) {
+          if (node.operator === ECLTokenType.DESCENDANT_OR_SELF_OF || node.operator === ECLTokenType.DESCENDANT_OF) {
+            return this.exprBelowNode(expr, f, node.operator);
+          }
+          return false;
+        }
+        if (f.type === ECLNodeType.MEMBER_OF || f.type === ECLNodeType.ALT_IDENTIFIER) return false; // an expression is not a refset member
         return this.exprNode(expr, rels, f);
       }
       case ECLNodeType.COMPOUND_EXPRESSION_CONSTRAINT: {
@@ -360,15 +366,41 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
       }
       case ECLNodeType.REFINED_EXPRESSION_CONSTRAINT:
         return this.exprNode(expr, rels, node.base) && this.refinementMatches(rels, node.refinement);
+      case ECLNodeType.DOTTED_EXPRESSION_CONSTRAINT: {
+        // A dotted constraint (S).A evaluates to a set of pre-coordinated target concepts.
+        // A complex/refined expression is strictly below its focus, so it cannot equal any
+        // target concept (matching exprConcept without < / << and Rust ecl.rs); a simple
+        // equivalent expression matches iff its focus concept is in that target set.
+        if (!expr.isSimple() || expr.status === E.SnomedExpressionStatus.SubsumedBy) return false;
+        const ref = expr.concepts && expr.concepts[0] && expr.concepts[0].reference;
+        if (ref == null || ref === NO_REFERENCE) return false;
+        return this.evalNode(node).has(ref);
+      }
       case ECLNodeType.CONCEPT_REFERENCE:
         return this.exprConcept(expr, node.conceptId, null);
       case ECLNodeType.WILDCARD:
         return true;
       case ECLNodeType.MEMBER_OF:
+      case ECLNodeType.ALT_IDENTIFIER:
         return false;
       default:
         throw new Error(`Unsupported ECL node type for expression membership: ${node.type}`);
     }
+  }
+
+  /** whether every focus concept of expr is below focusNode (<< for refined/subsumed expressions) */
+  exprBelowNode(expr, focusNode, operator) {
+    const focus = (expr.concepts || []).map((c) => c.reference).filter((r) => r != null && r !== NO_REFERENCE);
+    if (!focus.length) return false;
+    const op = (expr.isSimple() && expr.status !== E.SnomedExpressionStatus.SubsumedBy)
+      ? operator
+      : ECLTokenType.DESCENDANT_OR_SELF_OF;
+    const below = this.evalNode({
+      type: ECLNodeType.SUB_EXPRESSION_CONSTRAINT,
+      operator: op,
+      focus: focusNode,
+    });
+    return focus.every((f) => below.has(f));
   }
 
   /** a refined expression is strictly below its focus: only < and << can hold */

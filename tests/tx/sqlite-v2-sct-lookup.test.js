@@ -200,6 +200,42 @@ describe('sqlite-v2 SNOMED CT $lookup and implicit value sets, as main', () => {
     expect(svc.exprSatisfies(expr, astPass)).toBe(true);
     expect(svc.exprSatisfies(expr, astFail)).toBe(false);
   });
+
+  test('post-coordinated SCG membership against dotted ECL returns false/true cleanly without 500', async () => {
+    const E = require('../../tx/sct/expressions');
+    const { ECLLexer, ECLParser } = require('../../tx/sct/ecl');
+    const p = await factory.build(op, []);
+    const member = async (ecl, code) => {
+      const prep = await p.getPrepContext(true);
+      await p.filter(prep, true, 'constraint', '=', ecl);
+      const [set] = await p.executeFilters(prep);
+      const loc = await p.filterLocate(prep, set, code);
+      return loc != null && typeof loc === 'object';
+    };
+
+    // Complex SCG with refinements against single-hop and multi-hop dotted ECL -> false (no throw/500)
+    expect(await member('(<< 40468003).363698007', '40468003:{363698007=181268008}')).toBe(false);
+    expect(await member('(<< 404684003).363698007.272741003', '40468003:{363698007=181268008}')).toBe(false);
+    // Compound ECL containing a dotted branch evaluates cleanly for a complex SCG
+    expect(await member('((<< 40468003).363698007) OR (<< 404684003)', '40468003:{363698007=181268008}')).toBe(true);
+    // Equivalent simple expression matching a dotted target -> true; non-target -> false
+    expect(await member('(<< 40468003).363698007', '=== 10200004')).toBe(true);
+    expect(await member('(<< 40468003).363698007', '=== 64572001')).toBe(false);
+
+    // Direct exprSatisfies coverage for DottedExpressionConstraint and << (DottedExpressionConstraint)
+    const svc = p._native();
+    const parseExpr = (s) => new E.SnomedExpressionParser(svc.conceptList).parse(s);
+    const parseEcl = (s) => new ECLParser(new ECLLexer(s).tokenize()).parse();
+    const dottedAst = parseEcl('(<< 40468003).363698007');
+    const belowDottedAst = parseEcl('<< ((<< 40468003).363698007)');
+    expect(svc.exprSatisfies(parseExpr('40468003:{363698007=181268008}'), dottedAst)).toBe(false);
+    expect(svc.exprSatisfies(parseExpr('10200004:{272741003=182353008}'), dottedAst)).toBe(false);
+    expect(svc.exprSatisfies(parseExpr('10200004:{272741003=182353008}'), belowDottedAst)).toBe(true);
+    expect(svc.exprSatisfies(parseExpr('181268008:{272741003=182353008}'), belowDottedAst)).toBe(true);
+    expect(svc.exprSatisfies(parseExpr('=== 10200004'), dottedAst)).toBe(true);
+    expect(svc.exprSatisfies(parseExpr('=== 64572001'), dottedAst)).toBe(false);
+    expect(svc.exprSatisfies(parseExpr('<<< 10200004'), dottedAst)).toBe(false);
+  });
 });
 
 describe('sqlite-v2 SNOMED CT designation rank', () => {
