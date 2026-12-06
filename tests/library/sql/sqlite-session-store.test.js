@@ -86,6 +86,29 @@ describe('SqliteSessionStore', () => {
     expect(all(db, 'SELECT * FROM sessions')).toEqual([]);
   });
 
+  test('expired sessions are deleted in batches, letting other work run between them', async () => {
+    store = new SqliteSessionStore({ db });
+    await store.ready;
+    const insert = db.statement('INSERT INTO sessions VALUES (?, ?, ?)');
+    for (let i = 0; i < 1234; i++) {
+      insert.run([`old${i}`, Date.now() - 1000, '{}']);
+    }
+    await call(store, 'set', 'live', sess({ userId: 3 }));
+    const running = store.cleanup();
+    // other work gets a turn after the first batch, before the rest
+    const between = await new Promise(resolve => setImmediate(() => resolve(all(db, 'SELECT COUNT(*) AS n FROM sessions')[0].n)));
+    expect(between).toBe(1235 - 500);
+    expect(await running).toBe(1234);
+    expect(all(db, 'SELECT sid FROM sessions')).toEqual([{ sid: 'live' }]);
+  });
+
+  test('the expired column is indexed', async () => {
+    store = new SqliteSessionStore({ db });
+    await store.ready;
+    const plan = all(db, 'EXPLAIN QUERY PLAN SELECT rowid FROM sessions WHERE expired < ?', [0]);
+    expect(plan.map(r => r.detail).join(' ')).toContain('sessions_expired');
+  });
+
   test('reads sessions written by connect-sqlite3 (same table layout)', async () => {
     // connect-sqlite3's DDL and row format, verbatim
     db.exec('CREATE TABLE IF NOT EXISTS sessions (sid PRIMARY KEY, expired, sess)');

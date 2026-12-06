@@ -13,6 +13,7 @@ const session = require('express-session');
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const TABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const CLEANUP_BATCH = 500; // expired sessions deleted between turns of the event loop
 
 class SqliteSessionStore extends session.Store {
   /**
@@ -34,6 +35,8 @@ class SqliteSessionStore extends session.Store {
     this.table = table;
     this.timer = null;
     this.ready = this.run(`CREATE TABLE IF NOT EXISTS ${table} (sid PRIMARY KEY, expired, sess)`)
+      // connect-sqlite3 made no index on expired, so the cleanup read the whole table
+      .then(() => this.run(`CREATE INDEX IF NOT EXISTS ${table}_expired ON ${table} (expired)`))
       .then(() => this.cleanup());
     this.ready.catch(() => { /* reported by the first operation that waits on it */ });
     const interval = options.cleanupIntervalMs > 0 ? options.cleanupIntervalMs : ONE_DAY_MS;
@@ -80,8 +83,25 @@ class SqliteSessionStore extends session.Store {
     promise.then(result => cb && cb(null, result), err => cb && cb(err));
   }
 
-  cleanup() {
-    return this.run(`DELETE FROM ${this.table} WHERE expired < ?`, [Date.now()]);
+  /**
+   * Delete the expired sessions, a batch at a time with a turn of the event loop between: the
+   * store may be synchronous (better-sqlite3, node:sqlite), and one DELETE of a day's expired
+   * sessions held npm.fhir.org for 2-3s (2026-12)
+   * @returns {Promise<number>} how many were deleted
+   */
+  async cleanup() {
+    const now = Date.now();
+    let total = 0;
+    for (;;) {
+      const info = await this.run(`DELETE FROM ${this.table} WHERE rowid IN ` +
+        `(SELECT rowid FROM ${this.table} WHERE expired < ? LIMIT ${CLEANUP_BATCH})`, [now]);
+      const n = info && Number(info.changes) || 0;
+      total += n;
+      if (n < CLEANUP_BATCH) {
+        return total;
+      }
+      await new Promise(resolve => setImmediate(resolve));
+    }
   }
 
   static expiry(sess) {

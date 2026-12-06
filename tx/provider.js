@@ -943,6 +943,33 @@ class Provider {
     return pid != null && pid.startsWith("hl7.terminology");
   }
 
+  /** fhir.tx.support (or a version specific fhir.tx.support.rN), not fhir.tx.support.tests */
+  static isTxSupportPackage(pid) {
+    return pid != null && /^fhir\.tx\.support(\.r[0-9]+)?#/.test(pid);
+  }
+
+  /**
+   * Does this server support the code system itself - a provider of its own (cs-loinc,
+   * cs-snomed...: not an ordinary CodeSystem resource), or a CodeSystem from fhir.tx.support?
+   * (A client sends such a code system as a tx-resource only with a role: see
+   * TerminologyWorker.refuseSpecialCodeSystems. modules.tx.specialCodeSystems adds others.)
+   * @param {string} url - with or without |version
+   * @returns {string|null} why: 'provider' or 'fhir.tx.support', or null if it isn't
+   */
+  specialCodeSystem(url) {
+    const u = String(url || '').split('|')[0];
+    if (!u) {
+      return null;
+    }
+    if (this.codeSystemFactories && this.codeSystemFactories.has(u)) {
+      return 'provider';
+    }
+    if (this.txSupportUrls && this.txSupportUrls.has(u)) {
+      return 'fhir.tx.support';
+    }
+    return null;
+  }
+
   /**
    * Add a code system to the ones this endpoint knows, by url and by url|version.
    *
@@ -959,6 +986,9 @@ class Provider {
    * deleteCodeSystem).
    */
   addCodeSystem(cs) {
+    if (Provider.isTxSupportPackage(cs.sourcePackage)) {
+      (this.txSupportUrls ||= new Set()).add(cs.url);
+    }
     // one that takes precedence (a rest: source's, tx/rest/rest-source.js) is the default for
     // its url, and its url|version, whatever else provides them; the others only fill gaps
     const current = this.codeSystems.get(cs.url);

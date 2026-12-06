@@ -14,6 +14,9 @@
   // },
   "server": {
     "port": 3000,
+    // The email address of the server's administrator: required to run the tx module, which
+    // names it to a client refused for sending a code system the server supports itself
+    "administratorEmail": "admin@example.org",
     // Any site's scripts may call the APIs. Not "credentials": true - that lets other sites'
     // scripts read what a logged in user sees; API clients send tokens in a header instead
     "cors": {

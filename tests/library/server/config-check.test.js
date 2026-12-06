@@ -32,6 +32,7 @@ function library(text) {
 
 function txConfig(extra = {}) {
   return {
+    server: { administratorEmail: 'admin@example.org' },
     modules: {
       tx: {
         enabled: true,
@@ -66,7 +67,7 @@ describe('config-check', () => {
   });
 
   test('an unknown setting is a warning, with the setting it may have meant', () => {
-    const report = check({ servr: {}, server: { port: 3000, prot: 1 }, ...txConfig({ cacheTimout: 30 }) });
+    const report = check({ servr: {}, ...txConfig({ cacheTimout: 30 }), server: { port: 3000, prot: 1, administratorEmail: 'admin@example.org' } });
     expect(report.ok).toBe(true);
     expect(where(report.warnings)).toEqual(expect.arrayContaining(['servr', 'server.prot', 'modules.tx.cacheTimout']));
     expect(report.warnings.find(w => w.where === 'modules.tx.cacheTimout').message).toContain('did you mean cacheTimeout?');
@@ -120,7 +121,7 @@ describe('config-check', () => {
 
   test('types, ranges, allowed values and schedules', () => {
     const report = check({
-      server: { port: 70000, memory: { rejectFraction: 1.5 } },
+      server: { port: 70000, administratorEmail: 'admin@example.org', memory: { rejectFraction: 1.5 } },
       logging: { level: 'loud' },
       modules: {
         packages: { enabled: true, database: 'p.db', crawler: { schedule: '61 * * * *', signatures: 'maybe', maxFiles: 0 } },
@@ -159,6 +160,15 @@ describe('config-check', () => {
   test('a required setting', () => {
     const report = check({ modules: { tx: { enabled: true, endpoints: [{ fhirVersion: '4.0' }] } } });
     expect(where(report.errors)).toEqual(expect.arrayContaining(['modules.tx.librarySource', 'modules.tx.endpoints[0].path']));
+  });
+
+  test('the tx module needs the administrator\'s email address', () => {
+    const { server, ...rest } = txConfig();
+    expect(where(check(rest).errors)).toEqual(['server.administratorEmail']);
+    expect(where(check({ ...rest, server: { administratorEmail: 'nobody' } }).errors)).toEqual(['server.administratorEmail']);
+    expect(check(txConfig()).errors).toEqual([]);
+    expect(check(txConfig({ specialCodeSystems: ['http://example.org/cs'] })).errors).toEqual([]);
+    expect(where(check(txConfig({ specialCodeSystems: 'http://example.org/cs' })).errors)).toEqual(['modules.tx.specialCodeSystems']);
   });
 
   test('a replaced setting is an error that names its replacement', () => {

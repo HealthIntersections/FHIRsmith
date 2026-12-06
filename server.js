@@ -482,11 +482,19 @@ async function initializeModules() {
   // Note: TX module registers its own endpoints directly on the app
   // because it supports multiple endpoints at different paths
   if (config.modules?.tx?.enabled) {
+    // who a client refused for sending a code system the server supports itself is told to ask
+    // (TerminologyWorker.refuseSpecialCodeSystem): the tx module doesn't run without it
+    const administratorEmail = config.server?.administratorEmail;
+    if (typeof administratorEmail !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(administratorEmail)) {
+      const error = new Error('The tx module needs server.administratorEmail: the email address of the server\'s administrator');
+      serverLog.error(error.message);
+      throw error;
+    }
     try {
       serverLog.info('Initializing module: tx...');
       modules.tx = new TXModule(stats.forModule('tx'));
       // (the rest module's endpoints, for a tx library source that publishes one's terminology)
-      await modules.tx.initialize(config.modules.tx, app, { hostName: config.hostName, restEndpoints: config.modules?.rest?.endpoints });
+      await modules.tx.initialize(config.modules.tx, app, { hostName: config.hostName, restEndpoints: config.modules?.rest?.endpoints, administratorEmail });
     } catch (error) {
       serverLog.error('Failed to initialize TX module:', error);
       throw error;
