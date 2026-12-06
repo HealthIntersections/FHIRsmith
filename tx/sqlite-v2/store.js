@@ -883,6 +883,17 @@ class Store {
     return ids.sort((a, b) => a - b);
   }
 
+  /** language reference sets (role 'language') with at least one record row, by concept id */
+  languageRefsetIds() {
+    const ids = [];
+    if (!this.langRelations.size) return ids;
+    const q = this.stmt('SELECT EXISTS(SELECT 1 FROM main.record WHERE relation_id = ?)').pluck();
+    for (const [relId, cid] of this.langRelations) {
+      if (cid != null && q.get(relId)) ids.push(cid);
+    }
+    return ids.sort((a, b) => a - b);
+  }
+
   // ---- codes ------------------------------------------------------------------------------
 
   resolveCodes(codes, stats, opts = {}) {

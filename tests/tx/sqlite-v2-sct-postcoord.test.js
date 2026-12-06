@@ -98,15 +98,55 @@ describe('sqlite-v2 SNOMED CT post-coordination (native) and ECL fallback', () =
 
   test('mapped:<scheme> exists: concepts with (or without) an alternate identifier', async () => {
     const p = await factory.build(op, []);
-    const count = async (v) => {
+    const count = async (scheme, v) => {
       const prep = await p.getPrepContext(true);
-      await p.filter(prep, true, 'mapped:30051010000102', 'exists', v);
+      await p.filter(prep, true, `mapped:${scheme}`, 'exists', v);
       const [set] = await p.executeFilters(prep);
       return set.bm.size;
     };
-    const yes = await count('true');
+    const yes = await count('30051010000102', 'true');
     expect(yes).toBeGreaterThan(0);
-    expect(yes + (await count('false'))).toBe(factory.store.conceptCount);
+    expect(yes + (await count('30051010000102', 'false'))).toBe(factory.store.conceptCount);
+    // unknown scheme (no identifier property in the edition): exists true -> 0, exists false -> all concepts
+    expect(await count('447562003', 'true')).toBe(0);
+    expect(await count('447562003', 'false')).toBe(factory.store.conceptCount);
+  });
+
+  test('concrete-domain SCG $lookup emits typed concrete refinement properties without crashing on NO_REFERENCE', async () => {
+    const p = await factory.build(op, []);
+    const lookupProps = async (expr) => {
+      const r = await p.locate(expr);
+      expect([expr, r.message || null]).toEqual([expr, null]);
+      const params = [];
+      await p.extendLookup(r.context, ['*'], params);
+      return params.filter((x) => x.name === 'property');
+    };
+    const intProps = await lookupProps('763158003 : 1142139005 = #1');
+    const countProp = intProps.find((x) => x.part.some((y) => y.name === 'code' && y.valueCode === '1142139005'));
+    expect(countProp).toBeTruthy();
+    expect(countProp.part.find((y) => y.name === 'value')).toEqual({ name: 'value', valueInteger: 1 });
+    expect(countProp.part.find((y) => y.name === 'code-display').valueString).toMatch(/Count of base/i);
+
+    const decProps = await lookupProps('763158003 : { 1142135004 = #2.5 }');
+    const strengthProp = decProps.find((x) => x.part.some((y) => y.name === 'code' && y.valueCode === '1142135004'));
+    expect(strengthProp).toBeTruthy();
+    expect(strengthProp.part.find((y) => y.name === 'value')).toEqual({ name: 'value', valueDecimal: 2.5 });
+  });
+
+  test('ECL description moduleId / effectiveTime filters return 400 UNSUPPORTED_ECL instead of silent empty fallback', async () => {
+    const p = await factory.build(op, []);
+    for (const ecl of [
+      '<< 404684003 {{ D moduleId = 900000000000207008 }}',
+      '<< 404684003 {{ D effectiveTime >= "20200101" }}',
+      '(< 404684003 : { [1..1] 363698007 = << 123037004 }) AND (<< 404684003 {{ D moduleId = 900000000000207008 }})',
+    ]) {
+      const prep = await p.getPrepContext(true);
+      const err = await p.filter(prep, true, 'constraint', '=', ecl).then(() => null, (e) => e);
+      expect(err).toBeTruthy();
+      expect(err.statusCode).toBe(400);
+      expect(err.msgId).toBe('UNSUPPORTED_ECL');
+      expect(err.asIssue()).toMatchObject({ severity: 'error', code: 'invalid' });
+    }
   });
 
   test('refset members keep effectiveTime, module and RF2 order; ECL member filters use them natively', async () => {

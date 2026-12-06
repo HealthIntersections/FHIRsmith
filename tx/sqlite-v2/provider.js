@@ -2037,9 +2037,9 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
       const node = c.filter(f.property, f.op, f.value);
       const ids = this.engine.ordered(node);
       const rows = this.store.conceptRows(ids);
-      include = { system: this.system(), version: this.version(), concept: ids.map((id) => ({ code: rows.get(id).code })) };
+      include = { system: this.system(), concept: ids.map((id) => ({ code: rows.get(id).code })) };
     } else {
-      include = { system: this.system(), version: this.version(), ...substitute(t.include, vars) };
+      include = { system: this.system(), ...substitute(t.include, vars) };
     }
     vs.compose = { include: [include] };
     return vs;

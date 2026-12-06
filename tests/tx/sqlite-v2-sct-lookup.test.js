@@ -97,6 +97,34 @@ describe('sqlite-v2 SNOMED CT $lookup and implicit value sets, as main', () => {
     expect(generic.compose.include[0].version).toBeUndefined();
   });
 
+  test('?fhir_vs=refset includes language refsets and module dependency refset when present', async () => {
+    const vs = await factory.buildKnownValueSet('http://snomed.info/sct?fhir_vs=refset', null);
+    const codes = vs.compose.include[0].concept.map((c) => c.code);
+    expect(codes).toEqual([...new Set(codes)].sort());
+    // concept-member refset
+    expect(codes).toContain('723264001');
+    // language refsets (stored in record on items, not ix_set kind=7)
+    expect(codes).toContain('900000000000509007');
+    expect(codes).toContain('900000000000508004');
+    // module dependency refset (900000000000534007): included whenever the concept exists and moduleDependencies is non-empty
+    const origIdOf = factory.store.idOf.bind(factory.store);
+    const sentinel = origIdOf('138875005'); // not itself a refset
+    expect(codes).not.toContain('138875005');
+    const spy = jest.spyOn(factory.store, 'idOf').mockImplementation((c) => (c === '900000000000534007' ? sentinel : origIdOf(c)));
+    const savedMd = factory.store.moduleDependencies;
+    try {
+      expect(savedMd.length).toBeGreaterThan(0);
+      const vsWithMd = await factory.buildKnownValueSet('http://snomed.info/sct?fhir_vs=refset', null);
+      expect(vsWithMd.compose.include[0].concept.map((c) => c.code)).toContain('138875005');
+      factory.store.moduleDependencies = [];
+      const vsNoMd = await factory.buildKnownValueSet('http://snomed.info/sct?fhir_vs=refset', null);
+      expect(vsNoMd.compose.include[0].concept.map((c) => c.code)).not.toContain('138875005');
+    } finally {
+      factory.store.moduleDependencies = savedMd;
+      spy.mockRestore();
+    }
+  });
+
   test('$expand properties: no property definitions (no uris), and each code\'s properties in main\'s order', async () => {
     // main's SNOMED CT provider declares no property definitions, so expansion.property has codes
     // and no uris. The HL7 tester sorts expansion.property by uri (absent first), then code: a

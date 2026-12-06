@@ -581,7 +581,7 @@ A list of templates, tried in order; the first whose `url` and `v` match answers
 | `url` | the value set URL; `{v}` stands for the rest of the requested URL |
 | `v` | a regular expression `{v}` must match (search) |
 | `mustBeCode` | `{v}` must be a code of the file, else the URL names no value set |
-| `include` | the compose include (system and version the file's), `{v}` substituted in every string |
+| `include` | the compose include (system the file's; no `version` unless the template sets one, so `system-version` overrides apply), `{v}` substituted in every string |
 | `enumerate` | instead of `include`: one filter whose concepts, in the filter's order (a `then_link` row: the list's `link.seq` order), are listed as `include.concept` |
 | `name`, `title`, `description` | the resource's texts: the reader substitutes `{v}`, `{v_}` (`{v}` with each `-` written `_`, as cs-loinc.js), `{display}` (the display of concept `{v}`) and `{version}` (the file's version); no other `{...}` placeholder is allowed; absent: the reader's own text |
 | `grammar` | alone: the grammar answers the URLs of its form (SNOMED CT `{"grammar": "fhir_vs"}`: `?fhir_vs`, `?fhir_vs=isa/<id>`, `refset/<id>`, `ecl/<ecl>`, on the system, an edition or a version URI) |

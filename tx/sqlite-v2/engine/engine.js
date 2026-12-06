@@ -302,6 +302,12 @@ class Engine {
         const right = yield* this._eclOrdered(ev, node.items[1], RoaringBitmap32.andNot(b, inLeft));
         return left.concat(right);
       }
+      case 'history': {
+        const inBase = RoaringBitmap32.and(b, yield* ev.matG(node.of));
+        const base = yield* this._eclOrdered(ev, node.of, inBase);
+        const added = this._ordered(RoaringBitmap32.andNot(b, inBase));
+        return base.concat(added);
+      }
       default: break;
     }
     if (node.t === 'anc') {

@@ -778,12 +778,39 @@ describe('versions, implicit value sets and maps, expansion limits, lookup name'
       filters: [{ code: 'concept', operators: ALL_OPS, reads: 'concept' }, { code: 'list', operators: ['='], reads: 'concept', thenLink: 'member' }],
     } });
     const { f: fac } = await provider(f);
-    expect(await fac.buildKnownValueSet('http://example.org/vs')).toMatchObject({ name: 'All', compose: { include: [{ system: 'http://example.org/cs', version: '1' }] } });
-    expect((await fac.buildKnownValueSet('http://example.org/vs/root')).compose.include[0].concept).toEqual([{ code: 'B' }, { code: 'A' }]);
-    expect(await fac.buildKnownValueSet('http://example.org/vs/A')).toMatchObject({ name: 'BelowA', description: 'below display A',
+    const allVs = await fac.buildKnownValueSet('http://example.org/vs');
+    expect(allVs).toMatchObject({ name: 'All', version: '1', compose: { include: [{ system: 'http://example.org/cs' }] } });
+    expect(allVs.compose.include[0].version).toBeUndefined();
+    const rootVs = await fac.buildKnownValueSet('http://example.org/vs/root');
+    expect(rootVs.compose.include[0].concept).toEqual([{ code: 'B' }, { code: 'A' }]);
+    expect(rootVs.compose.include[0].version).toBeUndefined();
+    const aVs = await fac.buildKnownValueSet('http://example.org/vs/A');
+    expect(aVs).toMatchObject({ name: 'BelowA', description: 'below display A',
       compose: { include: [{ filter: [{ property: 'concept', op: 'is-a', value: 'A' }] }] } });
+    expect(aVs.compose.include[0].version).toBeUndefined();
     expect(await fac.buildKnownValueSet('http://example.org/vs/A-1')).toMatchObject({ name: 'BelowA_1', description: 'below display A-1' });
     expect(await fac.buildKnownValueSet('http://example.org/vs/nope')).toBeNull();
+  });
+
+  test('captured filter row for unknown property: exists false selects all concepts, exists true selects none', async () => {
+    const f = fixture((b, c) => {
+      const s = b.property({ code: 'known', shape: 'identifier', fhirType: 'code' });
+      b.identifier(s, 'id-a', c.A);
+    }, { reading: {
+      filters: [{ codePattern: '^mapped:([a-z0-9]+)$', operators: ['exists'], reads: '{1}' }],
+    } });
+    const { p } = await provider(f);
+    const run = async (prop, v) => {
+      const prep = await p.getPrepContext(true);
+      await p.filter(prep, true, prop, 'exists', v);
+      const [set] = await p.executeFilters(prep);
+      return set.bm.size;
+    };
+    const total = p.store.conceptCount;
+    expect(await run('mapped:known', 'true')).toBe(1);
+    expect(await run('mapped:known', 'false')).toBe(total - 1);
+    expect(await run('mapped:unknown', 'true')).toBe(0);
+    expect(await run('mapped:unknown', 'false')).toBe(total);
   });
 
   test('implicitMaps maps: {base}{key} over the mapping rows of the system, both ways', async () => {

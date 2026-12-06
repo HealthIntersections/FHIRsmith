@@ -511,10 +511,26 @@ function noTextIndexes() {
   return NO_TEXT_INDEXES || (NO_TEXT_INDEXES = new SnomedTextIndexes([], new Map()).serialize());
 }
 
+/** description moduleId / effectiveTime are not stored in the file (description() has 0 for both) */
+function assertSupportedByFile(node) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) { for (const x of node) assertSupportedByFile(x); return; }
+  if (node.kind === 'D' && Array.isArray(node.filters)) {
+    for (const f of node.filters) {
+      const field = f && f.field ? String(f.field).toLowerCase() : '';
+      if (field === 'moduleid' || field === 'effectivetime') {
+        throw new Error(`Unsupported ECL description filter ${f.field}: the edition file holds no description ${field === 'moduleid' ? 'modules' : 'effective times'}`);
+      }
+    }
+  }
+  for (const v of Object.values(node)) assertSupportedByFile(v);
+}
+
 async function evaluateEcl(store, text, opContext) {
   const { ECLLexer, ECLParser } = require('../sct/ecl');
   const sv = servicesFor({ store });
   const ast = new ECLParser(new ECLLexer(text).tokenize()).parse();
+  assertSupportedByFile(ast);
   const ctx = await sv._evalECLNode(ast, opContext || null);
   if (ctx.eclWildcard && !(ctx.descendants && ctx.descendants.length)) return store.all();
   return new RoaringBitmap32(sv._eclToIndexArray(ctx).map((i) => i / CONCEPT_SIZE + 1));

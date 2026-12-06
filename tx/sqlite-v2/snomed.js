@@ -369,10 +369,33 @@ class SnomedV2Provider extends SqliteV2Provider {
     // asked for; triage B9)
     const add = async (refinement) => {
       if (!this._hasProp(props, refinement.name.code, true)) return;
+      const cv = svc.concreteValueOf(refinement.value);
+      if (cv) {
+        let val;
+        if (cv.string !== null) {
+          val = { valueString: cv.string };
+        } else {
+          const dec = refinement.value.concepts[0].decimal;
+          const constraint = svc.mrcmAttributeRanges().get(refinement.name.reference);
+          const range = constraint ? svc.parseConcreteRange(constraint) : null;
+          const type = range && (range.type === 'dec' || range.type === 'int') ? range.type : (dec.includes('.') ? 'dec' : 'int');
+          val = type === 'int' && Number.isInteger(cv.number) ? { valueInteger: cv.number } : { valueDecimal: cv.number };
+        }
+        params.push({
+          name: 'property',
+          part: [
+            { name: 'code', valueCode: refinement.name.code },
+            { name: 'value', ...val },
+            { name: 'code-display', valueString: svc.getDisplayName(refinement.name.code) }
+          ]
+        });
+        return;
+      }
       const value = new NativeExprContext('', refinement.value);
-      const code = value.isComplex() ? svc.renderExpression(refinement.value, E.SnomedServicesRenderOption.Minimal) : refinement.value.concepts[0].code;
-      const description = value.isComplex() ? svc.renderExpression(refinement.value, E.SnomedServicesRenderOption.FillMissing) : svc.getDisplayName(refinement.value.concepts[0].reference);
-      const p = this._addCodeProperty(params, 'property', refinement.name.code, code, null, description);
+      const c0 = refinement.value.concepts[0];
+      const code = value.isComplex() ? svc.renderExpression(refinement.value, E.SnomedServicesRenderOption.Minimal) : c0.code;
+      const description = value.isComplex() ? svc.renderExpression(refinement.value, E.SnomedServicesRenderOption.FillMissing) : (c0.reference !== E.NO_REFERENCE ? svc.getDisplayName(c0.reference) : null);
+      const p = this._addCodeProperty(params, 'property', refinement.name.code, code, null, description || null);
       p.part.push({ name: 'code-display', valueString: svc.getDisplayName(refinement.name.code) });
     };
     for (const r of ctxt.expression.refinements) await add(r);
@@ -736,7 +759,13 @@ class SnomedV2Factory extends SqliteV2Factory {
       return { ...base, name: 'ALLSNOMEDCT', title: 'SNOMED CT Reference Set (All of SNOMED CT)', description: 'SNOMED CT Reference Set (All of SNOMED CT)', compose: { include: [{ system: SCT }] } };
     }
     if (id === '?fhir_vs=refset') {
-      const codes = this.store.codesOf(this.store.refsetIds()).sort();
+      const ids = new Set(this.store.refsetIds());
+      for (const cid of this.store.languageRefsetIds()) ids.add(cid);
+      if ((this.store.moduleDependencies || []).length) {
+        const md = this.store.idOf('900000000000534007');
+        if (md != null) ids.add(md);
+      }
+      const codes = this.store.codesOf([...ids]).sort();
       return { ...base, name: 'SNOMEDCTReferenceSetList', title: 'SNOMED CT Reference Set List', description: 'Reference Sets defined in this SNOMED-CT version', compose: { include: [{ system: SCT, concept: codes.map((code) => ({ code })) }] } };
     }
     if (id.startsWith('?fhir_vs=refset/')) {

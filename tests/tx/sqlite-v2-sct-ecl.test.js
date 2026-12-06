@@ -99,6 +99,29 @@ describe('SNOMED CT ECL description filters and compound ECL, as cs-snomed.js', 
       '(<< 159033005 {{ term = "renal" }}) OR (<< 159033005 {{ term = "liver" }})', '<< 159033005 MINUS (<< 159033005 {{ term = "renal" }})']) await same(e);
     expect((await same('<< 309413008 OR << 159033005'))[0]).toBe('309413008');
   });
+
+  test('{{ + HISTORY-* }} preserves focus-first ordering before added inactive concepts, as cs-snomed.js', async () => {
+    for (const e of [
+      '<< 404684003 {{ + HISTORY-MIN }}',
+      '<< 404684003 {{ + HISTORY-MOD }}',
+      '<< 404684003 {{ + HISTORY-MAX }}',
+    ]) {
+      const got = await same(e);
+      expect(got[0]).toBe('404684003');
+    }
+  });
+
+  test('?fhir_vs=refset lists the same reference sets as cs-snomed.js (including language refsets)', async () => {
+    // In this minimal test edition, 900000000000534007 (Module dependency refset) has no concept row,
+    // so main's cache stores definition=0 (concept index 0 = 192008); every real refset matches.
+    const want = (await main.buildKnownValueSet('http://snomed.info/sct?fhir_vs=refset', null)).compose.include[0].concept
+      .map((c) => c.code).filter((c) => c !== '192008').sort();
+    const got = (await engine.buildKnownValueSet('http://snomed.info/sct?fhir_vs=refset', null)).compose.include[0].concept
+      .map((c) => c.code).sort();
+    expect(got).toEqual(want);
+    expect(got).toContain('900000000000509007');
+    expect(got).toContain('900000000000508004');
+  });
 });
 
 describe('SNOMED CT ECL reversed is-a (triage B6), as cs-snomed.js', () => {

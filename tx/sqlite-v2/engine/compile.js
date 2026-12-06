@@ -295,7 +295,9 @@ class Compiler {
     const nu = () => notUnderstood(prop, op, Array.isArray(v) ? v.join(',') : v);
     if (captured) {
       const d = x != null ? S.catalog.get(x) : null;
-      if (!d || !['link', 'literal', 'both', 'union', 'identifier'].includes(d.shape) || d.internal) return { t: 'empty' };
+      if (!d || !['link', 'literal', 'both', 'union', 'identifier'].includes(d.shape) || d.internal) {
+        return op === 'exists' && String(v).toLowerCase() === 'false' ? { t: 'all' } : { t: 'empty' };
+      }
       return this.propertyRead(row, d, op, v, prop);
     }
     switch (x) {
@@ -747,7 +749,9 @@ class Compiler {
         }));
       } else if (field === 'active') out.value = f.value;
       else if (field === 'id') out.ids = f.values.map(String); // a description's own id (item external_id)
-      else throw new Unsupported('ecl-feature', 'description filter ' + f.field);
+      else if (field === 'moduleid' || field === 'effectivetime') {
+        throw new FilterError(`Unsupported ECL description filter ${f.field}: the edition file holds no description ${field === 'moduleid' ? 'modules' : 'effective times'}`);
+      } else throw new Unsupported('ecl-feature', 'description filter ' + f.field);
       return out;
     });
     // words for a full-text pre-selection (match terms with words of >= 3 characters)
@@ -781,7 +785,7 @@ class Compiler {
       const root = this.id('900000000000522004');
       refsets = root == null ? [] : this.store.getSet(KIND.descendants, 0, root, this.stats).toArray();
     } else refsets = (PROFILES[hs.profile] || []).map((c) => this.id(c)).filter((x) => x != null);
-    return { t: 'history', of: node, refsets };
+    return { t: 'history', of: node, refsets, eclOrder: 'history' };
   }
 
   eclRefinement(r) {
