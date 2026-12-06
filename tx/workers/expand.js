@@ -11,7 +11,7 @@
 const { supplementProperties } = require('../library/supplement-properties');
 const { TerminologyWorker } = require('./worker');
 const {TxParameters} = require("../params");
-const {Designations, SearchFilterText} = require("../library/designations");
+const {Designations, DesignationUse, SearchFilterText} = require("../library/designations");
 const { storedExpansionIssue } = require("../library/stored-expansion");
 const {Extensions} = require("../library/extensions");
 const {getValuePrimitive, getValueName, validateParameter} = require("../../library/utils/utilities");
@@ -300,15 +300,27 @@ class ValueSetExpander {
   }
 
   listDisplaysFromIncludeConcept(displays, concept, vs) {
+    const hasSame = (langCode, use, value) => displays.designations.some(d =>
+      (d.language ? d.language.code : '') === (langCode || '') &&
+      (d.use ? d.use.system : '') === (use ? use.system : '') &&
+      (d.use ? d.use.code : '') === (use ? use.code : '') &&
+      d.value === value
+    );
     if (concept.display) {
       if (!VersionUtilities.isR4Plus(this.worker.provider.getFhirVersion())) {
         displays.clear();
       }
       let lang = vs.language ? this.worker.languages.parse(vs.language) : null;
-      displays.addDesignation(true, "active", lang, null, concept.display);
+      const langCode = lang ? lang.code : '';
+      if (!hasSame(langCode, DesignationUse.DISPLAY, concept.display)) {
+        displays.addDesignation(true, "active", lang, null, concept.display);
       }
+    }
     for (const cd of concept.designation || []) {
-      displays.addDesignationFromConcept(cd);
+      const val = cd && cd.value ? cd.value.trim() : '';
+      if (!val || !hasSame(cd.language || '', cd.use || null, val)) {
+        displays.addDesignationFromConcept(cd);
+      }
     }
   }
   canonical(system, version) {
