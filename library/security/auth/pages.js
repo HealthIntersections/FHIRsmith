@@ -326,12 +326,18 @@ function sendLogin(auth, req, res, status, error) {
     '<button type="submit" class="btn btn-primary">Log in</button> &nbsp; ' +
     `<a href="/auth/forgot${q}" rel="nofollow">Forgotten your password?</a></form>`;
   h += `<p class="text-muted"><small><a href="${HELP_URL}">How logging in works</a></small></p>`;
+  h += loginNotes(auth, ret);
   render(auth, req, res, 'Log in', h, status);
 }
 
 // ---- login for expensive operations (auth.loginForExpensive) ----
 
 const WHY_LOGIN_PATH = '/auth/why-login';
+
+/** The notes modules added for the page being returned to (Auth.addLoginNote), as HTML */
+function loginNotes(auth, ret) {
+  return auth.loginNotesFor(ret).map(n => `<div class="alert alert-info" style="margin-top: 16px">${n.html}</div>`).join('');
+}
 
 /** The ways to log in, as buttons, coming back to `back` (a path on this server) */
 function loginButtons(auth, back) {
@@ -358,7 +364,8 @@ function sendLoginNeeded(auth, req, res, what, back) {
       ? `<p class="text-muted"><small>Any ${escape(providers.join(' or '))} account will do. The first time, it makes you an account here; nothing else is needed.</small></p>`
       : '') +
     (back ? `<p><a href="${escape(back)}">Back to what you can see without logging in</a></p>` : '') +
-    `<p class="text-muted"><small><a href="${WHY_LOGIN_PATH}">What needs a login, and why</a></small></p>`;
+    `<p class="text-muted"><small><a href="${WHY_LOGIN_PATH}">What needs a login, and why</a></small></p>` +
+    loginNotes(auth, ret);
   render(auth, req, res, 'Please log in', h, 401);
 }
 
