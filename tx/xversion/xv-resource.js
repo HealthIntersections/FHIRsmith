@@ -28,7 +28,7 @@ function convertResourceToR5(data, sourceVersion) {
 }
 
 function convertResourceFromR5(data, targetVersion) {
-  if (!data || targetVersion == "5.0" || !data.resourceType) {
+  if (!data || !data.resourceType) {
     return data;
   }
   switch (data.resourceType) {

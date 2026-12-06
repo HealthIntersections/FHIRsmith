@@ -2645,7 +2645,7 @@ class TXModule {
   }
 
   transformResourceForVersion(data, fhirVersion) {
-    if (fhirVersion == "5.0" || !data.resourceType) {
+    if (!data.resourceType) {
       return data;
     }
     switch (data.resourceType) {

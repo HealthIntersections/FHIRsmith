@@ -11,11 +11,7 @@ const { mapShared } = require("./xv-shared");
 
 function parametersToR5(jsonObj, sourceVersion) {
   if (VersionUtilities.isR5Ver(sourceVersion)) {
-    if (jsonObj.parameter && jsonObj.parameter.find(p => p.name == 'match')) {
-      return convertResourceWithinR5(JSON.parse(JSON.stringify(jsonObj)));
-    } else {
-      return jsonObj; // No conversion needed
-    }
+    return jsonObj; // No conversion needed
   }
 
   const {convertResourceToR5} = require("./xv-resource");
@@ -39,7 +35,25 @@ function parametersToR5(jsonObj, sourceVersion) {
  */
 function parametersFromR5(r5Obj, targetVersion) {
   if (VersionUtilities.isR5Ver(targetVersion)) {
-    return r5Obj; // No conversion needed
+    if (!Array.isArray(r5Obj.parameter)) {
+      return r5Obj;
+    }
+    const { convertResourceFromR5 } = require("./xv-resource");
+    const parameter = mapShared(r5Obj.parameter, p => {
+      let copy = p;
+      if (p.resource) {
+        const resource = convertResourceFromR5(p.resource, targetVersion);
+        if (resource !== p.resource) {
+          copy = { ...copy, resource };
+        }
+      }
+      // Strip legacy R4 'equivalence' parts from $translate match entries on R5 responses
+      if (p.name === 'match' && Array.isArray(p.part) && p.part.some(pp => pp.name === 'equivalence')) {
+        copy = { ...copy, part: p.part.filter(pp => pp.name !== 'equivalence') };
+      }
+      return copy;
+    });
+    return parameter === r5Obj.parameter ? r5Obj : { ...r5Obj, parameter };
   }
   let convert;
   if (VersionUtilities.isR4Ver(targetVersion)) {
@@ -100,22 +114,6 @@ function parameterR5ToR3(p, topLevel) {
     }
   }
   return copy;
-}
-
-function convertResourceWithinR5(r5Obj) {
-  for (let p of r5Obj.parameter || []) {
-    if (p.name == 'match') {
-      fixMatchParameterfor5(p);
-    }
-  }
-  return r5Obj;
-
-}
-
-function fixMatchParameterfor5(p) {
-  if (p.part) {
-    p.part = p.part.filter(pp => pp.name !== 'equivalence');
-  }
 }
 
 // The parts of a $translate match, for R4: a new array (the parts themselves are not changed)
