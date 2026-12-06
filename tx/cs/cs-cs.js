@@ -1162,7 +1162,10 @@ class FhirCodeSystemProvider extends BaseCSServices {
         let parts = [];
         parts.push({ name: 'code', valueCode: 'parent' });
         parts.push({ name: 'value', valueCode: parentCode });
-        parts.push({ name: 'description', valueString: await this.display(parentCode) });
+        const parentDisplay = await this.display(parentCode);
+        if (parentDisplay) {
+          parts.push({ name: 'description', valueString: parentDisplay });
+        }
         params.push({ name: 'property', part : [...parts]});
       }
     }
@@ -1175,7 +1178,10 @@ class FhirCodeSystemProvider extends BaseCSServices {
           let parts = [];
           parts.push({ name: 'code', valueCode: 'child' });
           parts.push({ name: 'value', valueCode: childCode });
-          parts.push({ name: 'description', valueString: await this.display(childCode) });
+          const childDisplay = await this.display(childCode);
+          if (childDisplay) {
+            parts.push({ name: 'description', valueString: childDisplay });
+          }
           params.push({ name: 'property', part : [...parts]});
         }
       }
