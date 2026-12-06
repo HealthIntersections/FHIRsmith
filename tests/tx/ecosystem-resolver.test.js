@@ -117,21 +117,21 @@ describe('EcosystemResolver', () => {
       expect(await withKey.findServer(SCT, EE, 5)).toBe(KEYED);
     });
 
-    test('a candidate without the content is passed over', async () => {
+    // a candidate lists the code system in its TerminologyCapabilities, and that says it supports
+    // it, whatever content it reports
+    test('a candidate is used whatever content it reports, but one with a fragment comes after the others', async () => {
       const r = resolver();
       mockListing();
-      mockResolve(SCT, { candidates: [{ url: KEYED, open: true, content: 'not-present' }, { url: OPEN, open: true, content: 'complete' }] });
-      expect(await r.findServer(SCT, null, 5)).toBe(OPEN);
+      mockResolve(SCT, { candidates: [{ url: KEYED, open: true, content: 'fragment' }, { url: OPEN, open: true, content: 'not-present' }] });
+      expect(await r.findServers(SCT, null, 5)).toEqual([{ url: OPEN, authoritative: false }, { url: KEYED, authoritative: false }]);
     });
 
-    // a server that holds the concepts in its own tables, and says not-present, has to be
-    // registered as authoritative to be used
-    test('an authoritative server is used whatever the registry says about the content', async () => {
+    test('what the registry says about the content doesn\'t stop a server being used', async () => {
       const r = resolver();
       mockListing();
       mockResolve(`${SCT}|${EE}`, { authoritative: [{ url: KEYED, open: true, content: 'not-present' }],
         candidates: [{ url: OPEN, open: true, content: 'not-present' }, { url: OAUTH, open: true }] });
-      expect(await r.findServers(SCT, EE, 5)).toEqual([{ url: KEYED, authoritative: true }, { url: OAUTH, authoritative: false }]);
+      expect(await r.findServers(SCT, EE, 5)).toEqual([{ url: KEYED, authoritative: true }, { url: OPEN, authoritative: false }, { url: OAUTH, authoritative: false }]);
     });
   });
 
@@ -225,28 +225,24 @@ describe('EcosystemResolver', () => {
       expect(search.isDone()).toBe(false);
     });
 
-    test('a code system the TerminologyCapabilities doesn\'t list, or says has no content, is searched for', async () => {
+    test('a code system the TerminologyCapabilities lists is supported, whatever content it says; one it doesn\'t list is searched for', async () => {
       const r = resolver();
       mockListing();
+      // a server that holds the codes in its own tables, with a stub CodeSystem: listing it says
+      // it supports it
       nock('https://open.example').get('/fhir/metadata').query({ mode: 'terminology' }).reply(200, { resourceType: 'TerminologyCapabilities', codeSystem: [
         { uri: 'http://example.org/tables', version: [{ code: '1' }], content: 'not-present' }
-      ] });
-      // a server that holds the codes in its own tables, and says so in the CodeSystem too
-      nock('https://open.example').get('/fhir/CodeSystem').query(q => q.url === 'http://example.org/tables' && q._summary === 'true').reply(200, { resourceType: 'Bundle', entry: [
-        { resource: { resourceType: 'CodeSystem', url: 'http://example.org/tables', version: '1', content: 'not-present' } }
       ] });
       nock('https://open.example').get('/fhir/CodeSystem').query(q => q.url === 'http://example.org/unlisted').reply(200, { resourceType: 'Bundle', entry: [
         { resource: { resourceType: 'CodeSystem', url: 'http://example.org/unlisted', version: '2024', content: 'complete' } },
         { resource: { resourceType: 'CodeSystem', url: 'http://example.org/unlisted', version: '2025', content: 'fragment' } },
         { resource: { resourceType: 'CodeSystem', url: 'http://example.org/unlisted', version: '2023', content: 'example' } }
       ] });
-      expect(await r.listVersions(OPEN, 'http://example.org/tables')).toBeNull();
+      expect(await r.listVersions(OPEN, 'http://example.org/tables')).toEqual([{ code: '1', isDefault: false }]);
       expect(await r.listVersions(OPEN, 'http://example.org/unlisted')).toEqual([{ code: '2024', isDefault: false }, { code: '2025', isDefault: false }]);
       expect(nock.isDone()).toBe(true);
       // and what the search found is kept
       expect(await r.listVersions(OPEN, 'http://example.org/unlisted')).toEqual([{ code: '2024', isDefault: false }, { code: '2025', isDefault: false }]);
-      // for an authoritative server, what it says about the content doesn't matter
-      expect(await r.listVersions(OPEN, 'http://example.org/tables', null, true)).toEqual([{ code: '1', isDefault: false }]);
     });
   });
 

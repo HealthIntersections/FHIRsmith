@@ -440,6 +440,10 @@ class VCLParserClass {
         if (this.current().type !== TokenType.QUOTED_VALUE) {
           throw new VCLParseException('A regex must be a quoted value', this.current().position);
         }
+        if (this.current().value === '') {
+          // as for a quoted code or value (parseCode): the filter would have no value
+          throw new VCLParseException("A regex can't be empty", this.current().position);
+        }
         value = { str: this.consume(TokenType.QUOTED_VALUE).value };
         break;
       case TokenType.IN:

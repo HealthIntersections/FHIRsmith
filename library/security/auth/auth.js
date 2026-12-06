@@ -189,6 +189,8 @@ class Auth {
     this.mailer = null;
     this.roleDefs = new Map(); // module -> [{role, label, description, scope: {label, values()}}]
     this.moduleInfo = new Map(); // module -> {title, path, adminPages: [{label, path, description}]}
+    // notes the login pages show when the page being returned to is under a path (addLoginNote)
+    this.loginNotes = []; // [{path, html, text}]
     // the request a page is being made for, so the template's [%account%] can say who is logged in
     this.pageRequests = new AsyncLocalStorage();
     this.internalSecret = crypto.randomBytes(32).toString('base64url');
@@ -970,6 +972,25 @@ class Auth {
     return (LOGIN_FOR[kind] || 'this').replace('{n}', this.anonymousMaxRows().toLocaleString('en-US')).replace('{old}', tools);
   }
 
+  /**
+   * A note for the login pages (the page asking someone to log in, and /auth/login) when the page
+   * they'll come back to is under path: e.g. the XIG says the whole index can be downloaded instead.
+   * Software told to log in (refuseAnonymous, not HTML) gets the text
+   * @param {string} path - a path on this server ('/xig': /xig and everything under it)
+   * @param {string} html - the note, as HTML (the module's own text: not escaped)
+   * @param {string} text - the same as plain text, for software
+   */
+  addLoginNote(path, html, text) {
+    this.loginNotes = this.loginNotes.filter(n => n.path !== path);
+    this.loginNotes.push({ path, html, text });
+  }
+
+  /** The login notes for a page on this server (addLoginNote) */
+  loginNotesFor(url) {
+    const path = String(url || '').split(/[?#]/)[0];
+    return this.loginNotes.filter(n => path === n.path || path.startsWith(n.path.endsWith('/') ? n.path : n.path + '/'));
+  }
+
   /** Why a kind of request needs a login, in a sentence */
   whyLoginFor(kind) {
     if (kind === 'old-tool') {
@@ -1018,6 +1039,9 @@ class Auth {
       text = `To get ${what} from this server, log in: send an API token (Authorization: Bearer {token}). ${this.whyLoginFor(kind)} ${how}`;
     }
     text += hint ? `. ${hint}` : '';
+    for (const n of this.loginNotesFor(req.originalUrl)) {
+      text += ` ${n.text}`;
+    }
     if (as === 'fhir-xml') {
       res.setHeader('Content-Type', 'application/fhir+xml');
       return res.send('<?xml version="1.0" encoding="UTF-8"?>\n<OperationOutcome xmlns="http://hl7.org/fhir"><issue>' +

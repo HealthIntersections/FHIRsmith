@@ -33,6 +33,30 @@ const XIG_DB_URL = 'https://fhir.org/guides/stats/xig.db';
 const XIG_DB_PATH = folders.filePath('xig', 'xig.db');
 const TEMPLATE_PATH = path.join(__dirname, 'xig-template.html');
 
+// For the login pages (auth.addLoginNote): someone who wants the whole index should download it
+// once, not page through /xig (much cheaper for the server; npm.fhir.org, 2026-12)
+const XIG_DOWNLOAD_NOTE_HTML =
+  '<p><strong>Want the whole index?</strong> Rather than paging through it here, download it once: ' +
+  `<a href="${XIG_DB_URL}">xig.db</a> is the whole XIG as one SQLite database (a few GB), and any SQLite ` +
+  'client can query it locally. No login needed.</p>' +
+  '<p>The main tables:</p><ul>' +
+  '<li><code>Packages</code>: one row per package version (<code>PackageKey</code>, <code>PID</code> = id#version, ' +
+  '<code>Title</code>, <code>Canonical</code>, <code>Web</code>, <code>Realm</code>, <code>Auth</code>, and the FHIR version flags <code>R2</code>..<code>R6</code>)</li>' +
+  '<li><code>Resources</code>: one row per resource in those packages (<code>ResourceKey</code>, <code>PackageKey</code>, ' +
+  '<code>ResourceType</code>, <code>Id</code>, <code>Url</code>, <code>Version</code>, <code>Name</code>, <code>Title</code>, <code>Status</code>, ' +
+  '<code>Type</code>, <code>Kind</code>, <code>Description</code>, <code>Web</code> (its page), <code>Realm</code>, <code>Authority</code>)</li>' +
+  '<li><code>Contents</code>: the resource itself (<code>ResourceKey</code>, <code>Json</code>: gzipped JSON)</li>' +
+  '<li><code>DependencyList</code>: which resources use which (the resource <code>SourceKey</code> uses <code>TargetKey</code>)</li>' +
+  '<li><code>Categories</code>: (<code>ResourceKey</code>, <code>Mode</code>, <code>Code</code>), where <code>Mode</code> 1 is a terminology ' +
+  'source, 2 an extension context and 3 an extension type</li>' +
+  '<li><code>ExtensionDefns</code>, <code>ExtensionUsers</code> and <code>ExtensionUsages</code>: where each extension is used</li>' +
+  '</ul><p>For example, every extension and the package it is in:<br/><code>SELECT p.PID, r.Url FROM Resources r JOIN Packages p ' +
+  'ON p.PackageKey = r.PackageKey WHERE r.ResourceType = \'StructureDefinition\' AND r.Type = \'Extension\'</code></p>';
+const XIG_DOWNLOAD_NOTE_TEXT = `To go through the whole XIG, download it once instead of paging: ${XIG_DB_URL} is the whole index as ` +
+  'one SQLite database (no login needed). Main tables: Packages (one row per package version), Resources (one row per resource, ' +
+  'PackageKey to Packages), Contents (Json: the resource, gzipped), DependencyList (SourceKey uses TargetKey), ' +
+  'Categories (Mode 1 terminology source, 2 extension context, 3 extension type).';
+
 // Global database instance
 let xigDb = null;
 
@@ -3368,6 +3392,7 @@ async function initializeXigModule(stats, xigConfig) {
     globalStats = stats;
     setXigSettings(xigConfig);
     loadTemplate();
+    auth.addLoginNote('/xig', XIG_DOWNLOAD_NOTE_HTML, XIG_DOWNLOAD_NOTE_TEXT);
 
     await initializeDatabase();
 

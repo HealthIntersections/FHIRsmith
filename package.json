@@ -1,6 +1,6 @@
 {
   "name": "fhirsmith",
-  "version": "1.1.1",
+  "version": "1.1.2-snapshot",
   "txVersion": "1.12.1-snapshot",
   "description": "A Node.js server that provides a collection of tools to serve the FHIR ecosystem",
   "main": "server.js",
@@ -122,5 +122,11 @@
   "bugs": {
     "url": "https://github.com/HealthIntersections/fhirsmith/issues"
   },
-  "homepage": "https://github.com/HealthIntersections/fhirsmith#readme"
+  "homepage": "https://github.com/HealthIntersections/fhirsmith#readme",
+  "allowScripts": {
+    "@parcel/watcher": false,
+    "bcrypt": false,
+    "koffi": false,
+    "unrs-resolver": false
+  }
 }

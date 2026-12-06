@@ -608,6 +608,94 @@ describe('NDC Provider', () => {
     });
   });
 
+  describe('Combined filters (#484)', () => {
+    async function walk(set) {
+      const codes = [];
+      let c = await provider.filterConcept(null, set);
+      while (c) {
+        codes.push(c);
+        c = await provider.filterConcept(null, set);
+      }
+      return codes;
+    }
+
+    async function bla11() {
+      const db = new SqliteDatabase(testDbPath, { readOnly: true });
+      try {
+        return db.all(`SELECT pkg.Code11 FROM NDCPackages pkg JOIN NDCProducts p ON pkg.ProductKey = p.NDCKey
+          WHERE p.Category = 'BLA' ORDER BY pkg.NDCKey`).map(r => r.Code11);
+      } finally {
+        db.close();
+      }
+    }
+
+    test.each([
+      ['category first', [['category', 'BLA'], ['code-type', '11-digit']]],
+      ['code-type first', [['code-type', '11-digit'], ['category', 'BLA']]]
+    ])('category and 11-digit, %s: the 11 digit codes of the category\'s packages', async (name, filters) => {
+      const ctxt = await provider.getPrepContext(true);
+      for (const [prop, value] of filters) {
+        await provider.filter(ctxt, true, prop, '=', value);
+      }
+      const sets = await provider.executeFilters(ctxt);
+      expect(sets.length).toBe(1);
+      const expected = await bla11();
+      expect(expected.length).toBeGreaterThan(0);
+      const codes = await walk(sets[0]);
+      expect(codes.map(c => c.code)).toEqual(expected);
+      expect(await provider.filterSize(ctxt, sets[0])).toBe(expected.length);
+      // membership: the 11 digit form is in, the 10 digit form isn't
+      const pkg = codes[0];
+      expect(await provider.filterLocate(ctxt, sets[0], pkg.code)).toBeInstanceOf(NdcConcept);
+      const db = new SqliteDatabase(testDbPath, { readOnly: true });
+      let tenDigit;
+      try {
+        tenDigit = db.get('SELECT Code FROM NDCPackages WHERE Code11 = ?', [pkg.code]).Code;
+      } finally {
+        db.close();
+      }
+      expect(tenDigit).toContain('-');
+      expect(await provider.filterLocate(ctxt, sets[0], tenDigit)).toBeNull();
+    });
+
+    test('10-digit and 11-digit together: nothing', async () => {
+      const ctxt = await provider.getPrepContext(true);
+      await provider.filter(ctxt, true, 'code-type', '=', '10-digit');
+      await provider.filter(ctxt, true, 'code-type', '=', '11-digit');
+      const sets = await provider.executeFilters(ctxt);
+      expect(await provider.filterSize(ctxt, sets[0])).toBe(0);
+      expect(await walk(sets[0])).toEqual([]);
+    });
+  });
+
+  describe('Iterator (#485)', () => {
+    test('walks every product and package, as many as it counts', async () => {
+      const total = await provider.totalCount();
+      const iter = await provider.iterator(null);
+      expect(iter.total).toBe(total);
+      const codes = new Set();
+      let products = 0;
+      let c = await provider.nextContext(iter);
+      while (c) {
+        expect(c).toBeInstanceOf(NdcConcept);
+        if (!c.isPackage) {
+          products++;
+        }
+        codes.add(c.code);
+        c = await provider.nextContext(iter);
+      }
+      expect(codes.size).toBe(total);
+      expect(products).toBe(factory._productCount);
+      expect(await provider.countAllCodes(false)).toBe(total);
+    });
+
+    test('a concept has nothing under it', async () => {
+      const iter = await provider.iterator((await provider.locate('0002-0152')).context);
+      expect(iter.total).toBe(0);
+      expect(await provider.nextContext(iter)).toBeNull();
+    });
+  });
+
   describe('Error Handling', () => {
 
     test('should handle unsupported filters', async () => {

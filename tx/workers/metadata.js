@@ -14,6 +14,13 @@ const {TerminologyCapabilities} = require("../library/terminologycapabilities");
  * Used by TXModule to handle /metadata requests
  */
 class MetadataHandler {
+  /** the CodeSystem.content values for which a CodeSystem resource is listed in TerminologyCapabilities */
+  static LISTED_CONTENT = ['complete', 'fragment'];
+
+  static contentRank(content) {
+    return content === 'complete' ? 2 : content === 'fragment' ? 1 : 0;
+  }
+
   host;
 
   /**
@@ -351,14 +358,19 @@ class MetadataHandler {
   async buildCodeSystemEntries(provider) {
     const seenSystems = new Map(); // url -> entry for deduplication
 
-    // Process provider.codeSystems (direct CodeSystem resources)
+    // Listing a code system (version) here says this server supports it: $validate-code works
+    // on it. That's how the tx ecosystem reads it (and what Ontoserver means), whatever the
+    // content element says. So only CodeSystem resources with content complete or fragment are
+    // listed; not-present stubs, examples and supplements aren't. A code system we hold a stub
+    // for but support natively is listed by its factory below. This applies to each version
+    // separately
     if (provider && provider.codeSystems) {
       for (const cs of provider.codeSystems.values()) {
         const url = cs.url || (cs.jsonObj && cs.jsonObj.url);
         const version = cs.version || (cs.jsonObj && cs.jsonObj.version);
-        const content = cs.content || cs.jsonObj.content;
+        const content = cs.content || (cs.jsonObj && cs.jsonObj.content);
 
-        if (url) {
+        if (url && MetadataHandler.LISTED_CONTENT.includes(content)) {
           this.addCodeSystemEntry(seenSystems, url, version, content);
         }
       }
@@ -441,7 +453,9 @@ class MetadataHandler {
       if (!entry.version) {
         entry.version = [];
       }
-      if (content) {
+      // content is per code system, not per version: report the best of the versions listed
+      // (complete over fragment), so clients can prefer a server with the whole code system
+      if (content && MetadataHandler.contentRank(content) > MetadataHandler.contentRank(entry.content)) {
         entry.content = content;
       }
       // Check if version already exists

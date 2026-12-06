@@ -76,6 +76,24 @@ describe('login for expensive operations', () => {
       expect(plain.body.message).toContain('a filtered XIG list past its first page');
     });
 
+    test('a module\'s note for its pages is on the login pages that come back to them, and in what software reads', async () => {
+      auth.addLoginNote('/expensive', '<p>Download <a href="https://example.org/all.db">all.db</a> instead</p>', 'Download https://example.org/all.db instead.');
+      try {
+        const page = await request(app).get('/expensive?_offset=20');
+        expect(page.text).toContain('<a href="https://example.org/all.db">all.db</a>');
+        const loginPage = await request(app).get('/auth/login?return=%2Fexpensive%3F_offset%3D20');
+        expect(loginPage.text).toContain('<a href="https://example.org/all.db">all.db</a>');
+        const json = await request(app).get('/expensive?kind=xig-page&as=json');
+        expect(json.body.message).toContain('Download https://example.org/all.db instead.');
+        // not for other pages, or for a path that only starts the same
+        expect((await request(app).get('/auth/login?return=%2Fother')).text).not.toContain('all.db');
+        expect(auth.loginNotesFor('/expensive-too')).toEqual([]);
+        expect(auth.loginNotesFor('/expensive/sub?x=1')).toHaveLength(1);
+      } finally {
+        auth.loginNotes = [];
+      }
+    });
+
     test('/auth/why-login says what needs a login, and how software logs in', async () => {
       const res = await request(app).get('/auth/why-login');
       expect(res.status).toBe(200);

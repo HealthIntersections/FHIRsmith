@@ -637,9 +637,9 @@ class RegistryAPI {
    * - language: only for language sensitive requests (see resolveCodeSystem).
    *
    * Differences from the Java code:
-   * - 'Does a candidate really have the code system' is answered from the content mode the
-   *   server reported in its TerminologyCapabilities, not by searching the server. If it
-   *   didn't report one, the candidate is assumed to be usable.
+   * - 'Does a candidate really have the code system' is answered by its TerminologyCapabilities:
+   *   a server that lists a code system (version) there supports it, whatever content mode it
+   *   reports. The content mode only ranks candidates: one with a fragment comes after the others.
    * - The 'primary server' for the systems tx.fhir.org handles specially is the default.
    * - The value set's source server is found by resolving the value set here.
    * - Ties are broken by order (the first system, then registration order), not hash order.
@@ -721,15 +721,27 @@ class RegistryAPI {
     }
 
     // 4. a server that's a candidate for all of them (again, systems no server is known for
-    // don't constrain the choice), and that has a usable copy of the code systems
+    // don't constrain the choice). Being a candidate means it lists the code system in its
+    // TerminologyCapabilities, which says it supports it, whatever content it reports; but one
+    // with the whole of each code system is preferred over one that has only a fragment of some
+    let fragmentOnly = null;
     for (const c of choices) {
       for (const s of c.candidates) {
-        if (choices.every(t => unresolved(t) || t.candidates.includes(s)) &&
-          this._supportsAll(s, choices, unresolved, log)) {
-          log.push(`Found candidate server ${s}`);
-          return s;
+        if (choices.every(t => unresolved(t) || t.candidates.includes(s))) {
+          const fragment = this._fragmentOf(s, choices, unresolved);
+          if (!fragment) {
+            log.push(`Found candidate server ${s}`);
+            return s;
+          }
+          if (!fragmentOnly) {
+            fragmentOnly = { server: s, system: fragment };
+          }
         }
       }
+    }
+    if (fragmentOnly) {
+      log.push(`Found candidate server ${fragmentOnly.server} (it has only a fragment of ${fragmentOnly.system})`);
+      return fragmentOnly.server;
     }
 
     // 5. no agreement - take the one that is most authoritative
@@ -766,24 +778,22 @@ class RegistryAPI {
   }
 
   /**
-   * Whether a candidate server has a usable copy (complete or fragment) of each code system
-   * it's a candidate for. Systems for which tx.fhir.org is a candidate aren't checked
+   * The first code system that a candidate server says it has only a fragment of, or null if
+   * there isn't one. Systems for which tx.fhir.org is a candidate aren't checked
    */
-  _supportsAll(server, choices, unresolved, log) {
+  _fragmentOf(server, choices, unresolved) {
     if (isTxFhirOrg(server)) {
-      return true;
+      return null;
     }
     for (const t of choices) {
       if (unresolved(t) || !t.candidates.includes(server) || t.candidates.some(isTxFhirOrg)) {
         continue;
       }
-      const content = t.content[server];
-      if (content && content !== 'complete' && content !== 'fragment') {
-        log.push(`Candidate server ${server} dropped for ${t.system}: its copy of the code system is '${content}'`);
-        return false;
+      if (t.content[server] === 'fragment') {
+        return t.system;
       }
     }
-    return true;
+    return null;
   }
 
   /**
