@@ -84,7 +84,10 @@ const SQLITE_V2_SYSTEMS = {
   'sqlite-v2': null,
   'snomed-v2': 'http://snomed.info/sct',
   'loinc-v2': 'http://loinc.org',
-  'rxnorm-v2': 'http://www.nlm.nih.gov/research/umls/rxnorm'
+  'rxnorm-v2': 'http://www.nlm.nih.gov/research/umls/rxnorm',
+  'ndc-v2': 'http://hl7.org/fhir/sid/ndc',
+  'unii-v2': 'http://fdasis.nlm.nih.gov',
+  'cpt-v2': 'http://www.ama-assn.org/go/cpt'
 };
 
 class Library {
@@ -514,6 +517,9 @@ class Library {
       case 'snomed-v2':
       case 'loinc-v2':
       case 'rxnorm-v2':
+      case 'ndc-v2':
+      case 'unii-v2':
+      case 'cpt-v2':
         await this.loadSqliteV2(type, details, isDefault, mode);
         break;
 
@@ -1119,8 +1125,8 @@ class Library {
 
   /**
    * A file in the sqlite-v2 format (tx/sqlite-v2; source syntax `sqlite-v2:<file>` for a file of
-   * any code system, or `snomed-v2:<file>`, `loinc-v2:<file>`, `rxnorm-v2:<file>`, which also check
-   * the system the file holds; with `!` as for the other types).
+   * any code system, or `snomed-v2:`, `loinc-v2:`, `rxnorm-v2:`, `ndc-v2:`, `unii-v2:`, `cpt-v2:`,
+   * which also check the system the file holds; with `!` as for the other types).
    * Opt-in: the engine (and its roaring dependency) is required only when a library names such a
    * file. The file is opened read-only, so tx-workers in a cluster load the same line as the master.
    */

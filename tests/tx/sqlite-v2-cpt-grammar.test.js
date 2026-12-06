@@ -143,6 +143,33 @@ test('modified = true: no concept, an open expansion; an expression is a member 
   expect((await expand({ filter: [f('modifier', '=', 'true')] })).codes.sort()).toEqual(['25', '59', '95']);
   expect((await validate('A0001:95', { filter: [f('modified', '=', 'true')] })).result).toBe(true);
   expect((await validate('A0001:95', { filter: [f('kind', '=', 'code')] })).result).toBe(false);
+  expect((await validate('A0001:95', { filter: [f('modified', '=', 'false')] })).result).toBe(false);
+  expect((await validate('A0001:95', { filter: [f('modifier', '=', 'true')] })).result).toBe(false);
+  expect((await validate('A0001:95', { filter: [f('modifier', '=', 'false')] })).result).toBe(false);
+  expect((await validate('A0001:95', { filter: [f('modified', '=', 'true'), f('kind', '=', 'code')] })).result).toBe(false);
   expect((await validate('A0001', { filter: [f('modified', '=', 'true')] })).result).toBe(false);
   expect((await validate('A0001', { filter: [f('modified', '=', 'false')] })).result).toBe(true);
+});
+
+test('invalid expressions against open vs closed filters (#486): open reports the parse reason, closed does not', async () => {
+  // open filter (modified = true): expression parse error is reported
+  const badModOpen = await validate('A0001:ZZ', { filter: [f('modified', '=', 'true')] });
+  expect(badModOpen.result).toBe(false);
+  expect(badModOpen.message).toMatch(/Modifier CPT code 'ZZ' not found/);
+  const badBaseOpen = await validate('ZZ:95', { filter: [f('modified', '=', 'true')] });
+  expect(badBaseOpen.result).toBe(false);
+  expect(badBaseOpen.message).toMatch(/Base CPT Code 'ZZ' not found/);
+  const exclOpen = await validate('A0001:25:59', { filter: [f('modified', '=', 'true')] });
+  expect(exclOpen.result).toBe(false);
+  expect(exclOpen.message).toMatch(/There can only be one modifier in the set 25, 57, 59/);
+
+  // closed filters (modified = false, kind = code, modifier = false): do not parse expressions
+  for (const flt of [f('modified', '=', 'false'), f('kind', '=', 'code'), f('modifier', '=', 'false')]) {
+    const badBaseClosed = await validate('ZZ:95', { filter: [flt] });
+    expect(badBaseClosed.result).toBe(false);
+    expect(badBaseClosed.message).not.toMatch(/Base CPT Code 'ZZ' not found/);
+    const badModClosed = await validate('A0001:ZZ', { filter: [flt] });
+    expect(badModClosed.result).toBe(false);
+    expect(badModClosed.message).not.toMatch(/Modifier CPT code 'ZZ' not found/);
+  }
 });

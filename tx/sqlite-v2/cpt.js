@@ -144,9 +144,11 @@ class CptV2Provider extends SqliteV2Provider {
 
   async _filterLocate(prep, set, code) {
     if (!isExpression(code)) return super._filterLocate(prep, set, code);
+    // only an open filter (modified = true) admits expressions; closed filters do not parse them (#486)
+    if (!this._expressionMember(set)) return null;
     const r = await this.locate(code);
     if (!r.context) return r.message;
-    return this._expressionMember(set) ? r.context : null;
+    return r.context;
   }
 
   async filterCheck(prep, set, concept) {

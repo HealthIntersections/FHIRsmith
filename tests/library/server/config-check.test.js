@@ -227,6 +227,11 @@ describe('config-check', () => {
     expect(report.errors.map(e => e.message)).toEqual([expect.stringContaining('\'rxnorm\' is no longer a source type: RxNorm is served from a sqlite-v2 file')]);
   });
 
+  test('the library: sqlite-v2, ndc-v2, unii-v2, and cpt-v2 source types are accepted', () => {
+    const report = check(txConfig({ librarySource: library('base:\n  url: https://example.org\nsources:\n  - sqlite-v2:omop.db\n  - ndc-v2!:ndc.db\n  - unii-v2:unii.db\n  - cpt-v2:cpt.db\n') }));
+    expect(report.errors).toEqual([]);
+  });
+
   test('the library: no base url, and YAML that doesn\'t parse', () => {
     expect(check(txConfig({ librarySource: library('sources:\n  - internal:lang\n') })).errors[0].message).toContain('no base: url:');
     expect(check(txConfig({ librarySource: library('base: [\n') })).errors[0].message).toContain('can\'t be read');

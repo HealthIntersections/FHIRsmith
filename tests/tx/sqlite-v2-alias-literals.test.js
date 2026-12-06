@@ -86,10 +86,16 @@ async function post(op, parameter) {
   return request(app).post(`/tx/r5/${op}`).send({ resourceType: 'Parameters', parameter });
 }
 
-async function expand(include) {
-  const res = await post('ValueSet/$expand', [{ name: 'valueSet', resource: vs(include) }]);
+async function expand(include, extras = []) {
+  const res = await post('ValueSet/$expand', [{ name: 'valueSet', resource: vs(include) }, ...extras]);
   expect(res.status).toBe(200);
   return (res.body.expansion.contains || []).map((c) => c.code);
+}
+
+async function expandRaw(include, extras = []) {
+  const res = await post('ValueSet/$expand', [{ name: 'valueSet', resource: vs(include) }, ...extras]);
+  expect(res.status).toBe(200);
+  return res.body.expansion;
 }
 
 async function lookup(code) {
@@ -150,4 +156,56 @@ test('membership of an 11-digit form: the template decides code-type, its concep
 test('an include that lists an 11-digit form expands it as written', async () => {
   expect(await expand({ concept: [{ code: '05555066677' }, { code: '1111-222' }] })).toEqual(['05555066677', '1111-222']);
   expect((await validate('05555066677', { concept: [{ code: '05555066677' }] })).result).toBe(true);
+});
+
+test('whole code system $expand (#485): count=0, paged, and full walk list all products and 10-digit packages', async () => {
+  const counted = await expandRaw({}, [{ name: 'count', valueInteger: 0 }]);
+  expect(counted.total).toBe(5);
+  expect(counted.contains).toBeUndefined();
+
+  const page = await expandRaw({}, [{ name: 'count', valueInteger: 2 }]);
+  expect(page.total).toBe(5);
+  expect(page.contains.length).toBe(2);
+
+  const offsetPage = await expandRaw({}, [{ name: 'offset', valueInteger: 2 }, { name: 'count', valueInteger: 2 }]);
+  expect(offsetPage.total).toBe(5);
+  expect(offsetPage.contains.length).toBe(2);
+
+  const full = await expandRaw({});
+  expect(full.total).toBe(5);
+  expect(full.contains.map((c) => c.code).sort()).toEqual(['1111-222', '1111-222-33', '1111-222-44', '5555-666', '5555-666-77']);
+});
+
+test('combined category + code-type = 11-digit in either order (#484): expand, count=0, paging, and validate-code', async () => {
+  const catFirst = [f('category', '=', 'A'), f('code-type', '=', '11-digit')];
+  const typeFirst = [f('code-type', '=', '11-digit'), f('category', '=', 'A')];
+  for (const filter of [catFirst, typeFirst]) {
+    const exp = await expandRaw({ filter });
+    expect(exp.total).toBe(2);
+    expect(exp.contains.map((c) => c.code)).toEqual(['01111022233', '01111022244']);
+    const counted = await expandRaw({ filter }, [{ name: 'count', valueInteger: 0 }]);
+    expect(counted.total).toBe(2);
+    const page = await expandRaw({ filter }, [{ name: 'count', valueInteger: 1 }]);
+    expect(page.total).toBe(2);
+    expect(page.contains.map((c) => c.code)).toEqual(['01111022233']);
+    // 11-digit form is in, 10-digit form is not
+    expect((await validate('01111022233', { filter })).result).toBe(true);
+    expect((await validate('1111-222-33', { filter })).result).toBe(false);
+  }
+  // contradictory 10-digit and 11-digit together: empty
+  const both = [f('code-type', '=', '10-digit'), f('code-type', '=', '11-digit')];
+  const empty = await expandRaw({ filter: both });
+  expect(empty.total).toBe(0);
+  expect(empty.contains).toBeUndefined();
+  expect((await validate('01111022233', { filter: both })).result).toBe(false);
+  expect((await validate('1111-222-33', { filter: both })).result).toBe(false);
+});
+
+test('$expand with property=* on code-type = 11-digit reports template code-type and synonym', async () => {
+  const exp = await expandRaw({ filter: [f('category', '=', 'B'), f('code-type', '=', '11-digit')] }, [{ name: 'property', valueCode: '*' }]);
+  expect(exp.contains.length).toBe(1);
+  const props = new Map(exp.contains[0].property.map((p) => [p.code, p.valueString ?? p.valueCode]));
+  expect(props.get('code-type')).toBe('11-digit');
+  expect(props.get('synonym')).toBe('5555-666-77');
+  expect(props.get('category')).toBe('B');
 });

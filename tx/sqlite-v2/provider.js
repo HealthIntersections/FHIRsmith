@@ -1770,6 +1770,7 @@ class SqliteV2Provider extends BaseCSServices {
     const open = async (cset) => {
       const filters = cset.filter || [];
       const prep = {
+        specs: filters.map((f) => ({ prop: f.property, op: f.op, value: f.value })),
         expressionsFalse: filters.some((f) => f.property === 'expressions' && String(f.value) === 'false'),
         supplementOnly: filters.length > 0 && filters.every((f) => this._isSupplementFilter(f))
       };

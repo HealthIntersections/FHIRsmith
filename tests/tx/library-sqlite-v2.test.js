@@ -98,5 +98,14 @@ describe('Library: sqlite-v2 source lines', () => {
 
   test('a file that holds another code system than the type names stops the load', async () => {
     await expect(load([`loinc-v2:${NAME}`])).rejects.toThrow(/holds http:\/\/snomed.info\/sct, not http:\/\/loinc.org/);
+    await expect(load([`ndc-v2:${NAME}`])).rejects.toThrow(/holds http:\/\/snomed.info\/sct, not http:\/\/hl7.org\/fhir\/sid\/ndc/);
+    await expect(load([`unii-v2:${NAME}`])).rejects.toThrow(/holds http:\/\/snomed.info\/sct, not http:\/\/fdasis.nlm.nih.gov/);
+    await expect(load([`cpt-v2:${NAME}`])).rejects.toThrow(/holds http:\/\/snomed.info\/sct, not http:\/\/www.ama-assn.org\/go\/cpt/);
+  });
+
+  test('sqlite-v2 accepts any code system file', async () => {
+    const library = await load([`sqlite-v2!:${NAME}`]);
+    const factory = library.codeSystemFactories.get('http://snomed.info/sct');
+    expect(factory.constructor.name).toBe('SnomedV2Factory');
   });
 });
