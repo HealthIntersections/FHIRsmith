@@ -142,8 +142,8 @@ class I18nSupport {
       return messageId; // Fallback to message ID if not found
     }
 
-    // Substitute parameters {0}, {1}, etc.
-    return this._substituteParameters(message.trim(), parameters).replaceAll("''", "'");
+    // Unescape ICU '' in the template before substituting parameters so values starting with ' are preserved
+    return this._substituteParameters(message.trim().replaceAll("''", "'"), parameters);
   }
 
   _formatMessagePluralFromBundle(bundles, languages, messageId, count, parameters = []) {
@@ -166,8 +166,8 @@ class I18nSupport {
     // Prepend count as parameter 0, shift other parameters
     const allParameters = [count.toString(), ...parameters];
 
-    // Substitute parameters {0}, {1}, etc.
-    return this._substituteParameters(message, allParameters).replaceAll("''", "'");
+    // Unescape ICU '' in the template before substituting parameters
+    return this._substituteParameters(message.replaceAll("''", "'"), allParameters);
   }
 
   /**
@@ -279,7 +279,7 @@ function englishMessage(messageId, parameters = []) {
   if (!message) {
     return messageId;
   }
-  return I18nSupport.prototype._substituteParameters(message.trim(), parameters).replaceAll("''", "'");
+  return I18nSupport.prototype._substituteParameters(message.trim().replaceAll("''", "'"), parameters);
 }
 
 let shared = null;
