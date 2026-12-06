@@ -921,7 +921,8 @@ class ValueSetChecker {
               this.worker.checkSupplements(cs, cc, this.worker.requiredSupplements, this.worker.usedSupplements);
               contentMode.value = cs.contentMode();
               let msg = '';
-              excluded = (system === '%%null%%' || cs.system() === system) && await this.checkConceptSet(path, 'not in', cs, cc, code, displays, this.valueSet, msg, inactive, normalForm, vstatus, op, vcc);
+              const excludeDisplays = new Designations(this.worker.i18n.languageDefinitions);
+              excluded = (system === '%%null%%' || cs.system() === system) && await this.checkConceptSet(path, 'not in', cs, cc, code, excludeDisplays, this.valueSet, msg, inactive, normalForm, vstatus, op, vcc);
               if (msg) {
                 messages.push(msg);
               }
@@ -1336,6 +1337,7 @@ class ValueSetChecker {
             if (!c.version && mode == 'codeableConcept' && prov.version()) {
               c.version = prov.version();
             }
+            list.clear();
             await this.worker.listDisplaysFromCodeSystem(list, prov, ctxt.context);
             // the code resolved in the code system, so its status is known whether or not it
             // turns out to be in the value set. check() only picks the status up on the paths
