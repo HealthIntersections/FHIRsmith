@@ -279,6 +279,17 @@ describe('sqlite-v2 supplement layers', () => {
     expect(expand(store, [inc([f('concept', 'is-a', 'D'), f('flavour', 'exists', 'false')])], { layers }).codes).toEqual([]);
   });
 
+  test('non-enumerable supplement-only filters (not-in, exists=false alone) are refused as FILTER_NOT_UNDERSTOOD', () => {
+    const layers = new LayerSet([{ json: supp, build: () => ({ layer: buildLayer(store, supp), entry: null }) }]);
+    expect(() => expand(store, [inc([f('flavour', 'not-in', 'sweet')])], { layers }))
+      .toThrow('The filter "flavour not-in sweet" is not understood or supported');
+    expect(() => expand(store, [inc([f('flavour', 'exists', 'false')])], { layers }))
+      .toThrow('The filter "flavour exists false" is not understood or supported');
+    // combined with an enumerable supplement filter or a base filter: allowed
+    expect(expand(store, [inc([f('flavour', 'exists', 'true'), f('flavour', 'not-in', 'sweet')])], { layers }).codes).toEqual(['D']);
+    expect(expand(store, [inc([f('concept', 'is-a', 'D'), f('flavour', 'not-in', 'sweet')])], { layers }).codes).toEqual(['D']);
+  });
+
   describe('the layer cache', () => {
     const { SupplementLayers, layerCache } = require('../../tx/sqlite-v2/layers');
     const { settings } = require('../../tx/sqlite-v2/settings');

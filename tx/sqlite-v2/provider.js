@@ -17,7 +17,7 @@ const { BaseCSServices } = require('../cs/cs-base');
 const { Language } = require('../../library/i18n/languages');
 const { openStore, KIND } = require('./store');
 const { Engine } = require('./engine/engine');
-const { Compiler, FilterError, pidsOf } = require('./engine/compile');
+const { Compiler, FilterError, notUnderstood, isEnumerableLayer, pidsOf } = require('./engine/compile');
 const { cmpCodeNumber } = require('./text-index');
 const { DesignationUse } = require('../library/designations');
 const { VersionUtilities } = require('../../library/fhir/version-utilities');
@@ -1547,6 +1547,11 @@ class SqliteV2Provider extends BaseCSServices {
 
   async _executeFilters(prep) {
     if (!prep.nodes.length) return [];
+    if (prep.forIterate && prep.specs.length > 0 && prep.specs.every((sp) => sp.node.t === 'layer')
+      && !prep.specs.some((sp) => isEnumerableLayer(sp.node))) {
+      const sp = prep.specs[0];
+      throw this.filterError(notUnderstood(sp.prop, sp.op, sp.value));
+    }
     // within the listed concepts, as processSelection's includes are (compile.js domain: an
     // unlisted concept is never selected by a filter)
     const node = this._compiler().domain(prep.nodes.length === 1 ? prep.nodes[0] : { t: 'and', items: prep.nodes });
@@ -1701,6 +1706,10 @@ class SqliteV2Provider extends BaseCSServices {
       if (e.wholeSystemRefused) {
         if (count === 0 && includes.length === 1 && !excludes.length) return null;
         throw this._wholeSystemRefusal();
+      }
+      if (e.supplementNotEnumerable) {
+        throw new Issue('error', 'not-supported', e.filterPath || null, 'FILTER_NOT_UNDERSTOOD',
+          this.opContext.i18n.translate('FILTER_NOT_UNDERSTOOD', (params && params.HTTPLanguages) || this.opContext.langs, e.notUnderstood), 'vs-invalid', 422);
       }
       if (e.filterError) return null; // expand.js reports it through filter()
       throw e;

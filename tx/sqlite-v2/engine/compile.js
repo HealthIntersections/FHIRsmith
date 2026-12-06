@@ -25,6 +25,11 @@ function notUnderstood(prop, op, value) {
   return new FilterError(`The filter "${prop} ${op} ${value}" is not understood or supported`, { notUnderstood: [prop, op, value] });
 }
 
+/** whether a supplement-layer filter selects codes the supplement lists (supplement-filters.js) */
+function isEnumerableLayer(n) {
+  return n.op !== 'not-in' && !(n.op === 'exists' && String(n.value).toLowerCase() === 'false');
+}
+
 class FilterError extends Error {
   constructor(message, extra = {}) {
     super(message);
@@ -105,13 +110,13 @@ class Compiler {
   selection(includes, excludes, activeOnly) {
     this.prefetch([...includes, ...excludes]);
     return {
-      includes: includes.map((inc) => this.include(inc)),
-      excludes: excludes.map((inc) => this.include(inc)),
+      includes: includes.map((inc, i) => this.include(inc, 'ValueSet.compose.include[' + i + ']')),
+      excludes: excludes.map((inc) => this.include(inc, 'ValueSet.compose.exclude')),
       activeOnly: !!activeOnly
     };
   }
 
-  include(inc) {
+  include(inc, path = null) {
     if (inc.valueSet && inc.valueSet.length) throw new Unsupported('valueset-import');
     if (inc.otherVersion) {
       // another version of this system (an exclude): compiled on that file, evaluated there and
@@ -120,7 +125,7 @@ class Compiler {
       if (!other || other.system !== this.store.system) throw new Unsupported('other-version', inc.version);
       const oc = new Compiler({ store: other, grammar: inc.provider.grammarRules }, { stats: this.stats });
       oc.prefetch([inc]);
-      const parts = oc.include({ ...inc, otherVersion: false });
+      const parts = oc.include({ ...inc, otherVersion: false }, path);
       return { parts: parts.parts.map((p) => ({ node: { t: 'xlate', from: other, node: p.node, label: 'from ' + other.version }, order: null })) };
     }
     if (inc.imports && inc.imports.length) {
@@ -128,7 +133,7 @@ class Compiler {
       // intersection with its own concepts/filters (FHIR include semantics)
       const items = inc.imports.map((c) => this.importNode(c));
       if (inc.system && ((inc.filter && inc.filter.length) || (inc.concept && inc.concept.length))) {
-        const own = this.include({ ...inc, imports: undefined });
+        const own = this.include({ ...inc, imports: undefined }, path);
         items.push(own.parts.length === 1 ? own.parts[0].node : { t: 'or', items: own.parts.map((p) => p.node) });
       }
       return { parts: [{ node: items.length === 1 ? items[0] : { t: 'and', items }, order: null }] };
@@ -162,10 +167,18 @@ class Compiler {
       const node = items.length === 1 ? items[0] : { t: 'and', items };
       let order = null;
       if (items.every((n) => n.t === 'layer')) {
-        const driver = items.find((n) => n.op !== 'not-in'
-          && !(n.op === 'exists' && String(n.value).toLowerCase() === 'false')
-          && n.layer && n.layer.conceptOrder);
-        if (driver) order = driver.layer.conceptOrder;
+        const driver = items.find(isEnumerableLayer);
+        if (!driver) {
+          // not-in / exists = false select codes by what the supplement doesn't say, so cannot
+          // drive an expansion on their own (expand.js #supplementFilterConcepts)
+          const f = inc.filter[0];
+          throw new FilterError(`The filter "${f.property} ${f.op} ${f.value}" is not understood or supported`, {
+            notUnderstood: [f.property, f.op, f.value],
+            supplementNotEnumerable: true,
+            filterPath: path ? path + '.filter' : null
+          });
+        }
+        if (driver.layer && driver.layer.conceptOrder) order = driver.layer.conceptOrder;
       }
       // upstream adds an include's concepts and its filters separately (expand.js includeCodes)
       parts.push({ node: this.domain(node), order });
@@ -1080,4 +1093,4 @@ function collectIds(n, out) {
   }
 }
 
-module.exports = { Compiler, FilterError, Unsupported, notUnderstood, splitList, uniqSorted, litSets, pidsOf };
+module.exports = { Compiler, FilterError, Unsupported, notUnderstood, isEnumerableLayer, splitList, uniqSorted, litSets, pidsOf };

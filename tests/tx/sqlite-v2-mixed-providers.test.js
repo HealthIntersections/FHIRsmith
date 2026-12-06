@@ -257,6 +257,36 @@ describe('sqlite-v2 in mixed value sets (custom-code providers alongside the eng
     expect(unclosed(await expand(vs(inc(V2OPEN, { filters: [['concept', 'is-a', 'X'], ['tier', '=', 'gold']] })), supp))).toBe(true);
   });
 
+  test('non-enumerable supplement-only filter (not-in / exists=false alone): 422 on $expand, 200 on $validate-code', async () => {
+    const supp = [{ name: 'tx-resource', resource: SUPP_TIER }, { name: 'useSupplement', valueCanonical: SUPP_TIER.url }];
+    const vs = (...include) => ({ resourceType: 'ValueSet', status: 'active', compose: { include } });
+
+    // single-system $expand (processSelection path): 422 FILTER_NOT_UNDERSTOOD with expression
+    for (const [op, val] of [['not-in', 'gold'], ['exists', 'false']]) {
+      const res = await post(EXPAND, [{ name: 'valueSet', resource: vs(inc(V2OPEN, { filters: [['tier', op, val]] })) }, ...supp]);
+      expect(res.status).toBe(422);
+      expect(res.body.resourceType).toBe('OperationOutcome');
+      expect(res.body.issue[0].code).toBe('not-supported');
+      expect(res.body.issue[0].expression).toEqual(['ValueSet.compose.include[0].filter']);
+      expect(res.body.issue[0].details.coding[0].code).toBe('vs-invalid');
+      expect(res.body.issue[0].extension[0].valueString).toBe('FILTER_NOT_UNDERSTOOD');
+    }
+
+    // multi-system $expand (includeCodes fallback path): also 422 FILTER_NOT_UNDERSTOOD
+    const mixedRes = await post(EXPAND, [{ name: 'valueSet', resource: vs(inc(V2OPEN, { filters: [['tier', 'not-in', 'gold']] }), inc(UCUM, { codes: ['mg'] })) }, ...supp]);
+    expect(mixedRes.status).toBe(422);
+    expect(mixedRes.body.issue[0].extension[0].valueString).toBe('FILTER_NOT_UNDERSTOOD');
+
+    // combined with a base filter on $expand: 200 OK
+    const withBase = await expand(vs(inc(V2OPEN, { filters: [['concept', 'is-a', 'X'], ['tier', 'not-in', 'gold']] })), supp);
+    expect(flat(withBase.expansion.contains).map(([, code]) => code).sort()).toEqual(['X', 'X2']);
+
+    // $validate-code with not-in alone: 200 OK (membership check does not enumerate)
+    const vsNotIn = vs(inc(V2OPEN, { filters: [['tier', 'not-in', 'gold']] }));
+    expect(named(await validate(vsNotIn, V2OPEN, 'X2', supp), 'result').valueBoolean).toBe(true);
+    expect(named(await validate(vsNotIn, V2OPEN, 'X1', supp), 'result').valueBoolean).toBe(false);
+  });
+
   test('$translate with a ConceptMap from the v2 system to UCUM and from BCP-47', async () => {
     const cm = { resourceType: 'ConceptMap', url: 'http://example.org/fhir/ConceptMap/v2-mixed', version: '1', status: 'active',
       group: [{ source: V2, target: UCUM, element: [{ code: 'A1', target: [{ code: 'mg', relationship: 'equivalent' }] }] },
