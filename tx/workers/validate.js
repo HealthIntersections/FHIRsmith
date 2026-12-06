@@ -80,24 +80,25 @@ class ValueSetChecker {
 
   checkCanonicalStatusFull(path, op, rtype, vurl, pid, status, standardsStatus, experimental, source) {
     if (op !== null) {
+      const src = source && source.jsonObj ? source.jsonObj : source;
       if (standardsStatus === 'deprecated') {
         op.addIssueIfNew(new Issue('information', 'business-rule', '', 'MSG_DEPRECATED', this.worker.i18n.translate('MSG_DEPRECATED', this.params.HTTPLanguages, [vurl, '', rtype]), 'status-check'), false);
       } else if (standardsStatus === 'withdrawn') {
         op.addIssueIfNew(new Issue('information', 'business-rule', '', 'MSG_WITHDRAWN', this.worker.i18n.translate('MSG_WITHDRAWN', this.params.HTTPLanguages, [vurl, '', rtype]), 'status-check'), false);
       } else if (status === 'retired') {
         op.addIssueIfNew(new Issue('information', 'business-rule', '', 'MSG_RETIRED', this.worker.i18n.translate('MSG_RETIRED', this.params.HTTPLanguages, [vurl, '', rtype]), 'status-check'), false);
-      } else if (source !== null) {
-        if (experimental && !source.experimental) {
+      } else if (src !== null && src !== undefined) {
+        if (experimental && !src.experimental) {
           op.addIssueIfNew(new Issue('information', 'business-rule', '', 'MSG_EXPERIMENTAL', this.worker.i18n.translate('MSG_EXPERIMENTAL', this.params.HTTPLanguages, [vurl, '', rtype]), 'status-check'), false);
         } else if ((status === 'draft' || standardsStatus === 'draft') &&
-          !((source.status === 'draft') || (Extensions.readString(source, 'http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status') === 'draft'))) {
+          !((src.status === 'draft') || (Extensions.readString(src, 'http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status') === 'draft'))) {
           // MSG_DRAFT_SRC_STATUS names the referring resource's status and type as well as its
           // url, so the reader can see why the reference is reported at all: a resource that is
           // not draft pointing at one that is. Matches ValueSetProcessBase.checkCanonical in the
           // java implementation, so both terminology services report this the same way
           op.addIssueIfNew(new Issue('information', 'business-rule', '', 'MSG_DRAFT_SRC_STATUS',
             this.worker.i18n.translate('MSG_DRAFT_SRC_STATUS', this.params.HTTPLanguages,
-              [vurl, this.worker.makeVurl(source), rtype, source.status, source.resourceType]), 'status-check'), false);
+              [vurl, this.worker.makeVurl(src), rtype, src.status, src.resourceType]), 'status-check'), false);
         }
       }
     }
@@ -632,7 +633,7 @@ class ValueSetChecker {
       } else {
         defLang.value = cs.defLang();
         this.worker.opContext.addNote(this.valueSet, 'Using CodeSystem "' + this.worker.renderer.displayCoded(cs) + '" (content = ' + cs.contentMode() + ')', this.indentCount);
-        await this.checkCanonicalStatus(path, op, cs, this.valueSet);
+        await this.checkCanonicalStatusCS(path, op, cs, this.valueSet);
         ver.value = cs.version();
         contentMode.value = cs.contentMode();
         let ctxt = await cs.locate(code, await this.batchPrefetched(cs));
@@ -730,7 +731,7 @@ class ValueSetChecker {
         }
       } else {
         defLang.value = cs.defLang();
-        this.checkCanonicalStatus(path, op, cs, this.valueSet);
+        await this.checkCanonicalStatusCS(path, op, cs, this.valueSet);
         ver.value = cs.version();
         contentMode.value = cs.contentMode();
         let ctxt = cs.locate(code);
@@ -916,7 +917,7 @@ class ValueSetChecker {
                 // this server doesn't have), not with the server
                 throw await this.unknownExcludeSystem(cc);
               }
-              await this.checkCanonicalStatus(path, op, cs, this.valueSet);
+              await this.checkCanonicalStatusCS(path, op, cs, this.valueSet);
               this.worker.checkSupplements(cs, cc, this.worker.requiredSupplements, this.worker.usedSupplements);
               contentMode.value = cs.contentMode();
               let msg = '';
@@ -1001,7 +1002,7 @@ class ValueSetChecker {
             }
           }
           defLang.value = cs.defLang();
-          await this.checkCanonicalStatus(path, op, cs, this.valueSet);
+          await this.checkCanonicalStatusCS(path, op, cs, this.valueSet);
           ver.value = cs.version();
           contentMode.value = cs.contentMode();
           let msg = '';
