@@ -163,7 +163,8 @@ describe('config-check', () => {
   });
 
   test('the tx module needs the administrator\'s email address', () => {
-    const { server, ...rest } = txConfig();
+    const rest = txConfig();
+    delete rest.server;
     expect(where(check(rest).errors)).toEqual(['server.administratorEmail']);
     expect(where(check({ ...rest, server: { administratorEmail: 'nobody' } }).errors)).toEqual(['server.administratorEmail']);
     expect(check(txConfig()).errors).toEqual([]);

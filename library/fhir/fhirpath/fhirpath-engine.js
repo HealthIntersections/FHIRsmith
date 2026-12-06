@@ -1160,9 +1160,7 @@ class FHIRPathEngine {
   }
 
   operateTypes(left, operation, right, expr) {
-    const w = this.worker;
     const boolean = () => new TypeDetails(CollectionStatus.SINGLETON, FP_Boolean);
-    let result;
     switch (operation) {
       case Operation.Equals:
       case Operation.Equivalent:

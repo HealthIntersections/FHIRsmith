@@ -434,7 +434,7 @@ class SnomedServices {
    * @returns {Promise<Uint32Array>}
    */
   wholeWalkOrder(pause = () => new Promise(resolve => setImmediate(resolve))) {
-    if (!this._wholeWalkOrder) {
+    if (this._wholeWalkOrder == null) {
       this._wholeWalkOrder = this.#makeWholeWalkOrder(pause);
       // a failure isn't kept: the next one tries again
       this._wholeWalkOrder.catch(() => {

@@ -1184,7 +1184,8 @@ async function startServer() {
     }
     // Run usage tracker in background after startup
     if (modules.tx && modules.tx.library && modules.tx.usageTracker.enabled) {
-      setImmediate(async () => {
+      // (the scan's promise isn't setImmediate's to wait for: it catches its own errors)
+      setImmediate(() => void (async () => {
         try {
           serverLog.info('Starting ConceptUsageTracker scan...');
           let count = await modules.tx.usageTracker.scanValueSets(modules.tx.library);
@@ -1193,7 +1194,7 @@ async function startServer() {
           console.log(err);
           serverLog.error('ConceptUsageTracker scan failed:', err);
         }
-      });
+      })());
     }
   } catch (error) {
     console.error('FATAL - Failed to start server:', error);
