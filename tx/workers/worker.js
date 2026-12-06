@@ -940,8 +940,8 @@ class TerminologyWorker {
       }
       this.additionalResourcesCacheId = cacheId;
     } else {
-      // No cache-id, just use the tx-resources directly
-      this.additionalResources = txResources;
+      // No cache-id, use both tx-resources and primary inline resources directly
+      this.additionalResources = txResources.concat(primaryResources);
     }
   }
 
