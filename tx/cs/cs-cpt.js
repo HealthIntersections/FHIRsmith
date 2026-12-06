@@ -557,6 +557,16 @@ class CPTServices extends BaseCSServices {
     if (concept) {
       return concept;
     }
+    if (!set.closed && code && code.includes(':')) {
+      // an open filter (modified = true) has expressions in it, which aren't listed: parse the
+      // code as one, and it's in if the filter takes it (#486). An expression that doesn't
+      // parse gets the reason
+      const located = this.#parse(code);
+      if (!located.context) {
+        return located.message;
+      }
+      return (await this.filterCheck(filterContext, set, located.context)) ? located.context : null;
+    }
     return null;
   }
 
