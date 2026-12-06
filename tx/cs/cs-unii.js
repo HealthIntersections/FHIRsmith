@@ -11,12 +11,27 @@ class UniiConcept {
   }
 }
 
+/**
+ * A walk over all the UNII codes, read from the database a batch at a time (in UniiKey order)
+ */
+class UniiIteratorContext {
+  constructor(total) {
+    this.total = total;
+    this.lastKey = -1;
+    this.buffer = [];
+    this.done = total === 0;
+  }
+}
+
+const ITERATOR_BATCH = 1000;
+
 class UniiServices extends CodeSystemProvider {
-  constructor(opContext, supplements, db, version, ownsDb = true) {
+  constructor(opContext, supplements, db, version, ownsDb = true, count = null) {
     super(opContext, supplements);
     this.db = db;
     this._version = version;
     this.ownsDb = ownsDb;
+    this._count = count;
   }
 
   // Clean up database connection when provider is destroyed
@@ -43,8 +58,14 @@ class UniiServices extends CodeSystemProvider {
     return 'UNII Codes';
   }
 
-  totalCount() {
-    return -1; // Database-driven, use count query if needed
+  /**
+   * The number of UNII codes: counted when the factory loads, or here if it wasn't (#487)
+   */
+  async totalCount() {
+    if (this._count == null) {
+      this._count = await this.#getTotalCount();
+    }
+    return this._count;
   }
 
   hasParents() {
@@ -182,6 +203,55 @@ class UniiServices extends CodeSystemProvider {
   versionAlgorithm() {
     return 'date';
   }
+
+  // Iterator methods: UNII has no hierarchy, so only the whole code system can be walked (#487)
+  async iterator(context) {
+    if (context) {
+      await this.#ensureContext(context);
+      return new UniiIteratorContext(0);
+    }
+    return new UniiIteratorContext(await this.totalCount());
+  }
+
+  async nextContext(iteratorContext) {
+    if (!iteratorContext) {
+      return null;
+    }
+    if (iteratorContext.buffer.length === 0 && !iteratorContext.done) {
+      await this.#readBatch(iteratorContext);
+    }
+    return iteratorContext.buffer.length > 0 ? iteratorContext.buffer.shift() : null;
+  }
+
+  async #readBatch(iteratorContext) {
+    const rows = await this.db.all('SELECT UniiKey, Code, Display FROM Unii WHERE UniiKey > ? ORDER BY UniiKey LIMIT ?',
+      [iteratorContext.lastKey, ITERATOR_BATCH]);
+    if (rows.length < ITERATOR_BATCH) {
+      iteratorContext.done = true;
+    }
+    if (rows.length === 0) {
+      return;
+    }
+    const first = rows[0].UniiKey;
+    const last = rows[rows.length - 1].UniiKey;
+    iteratorContext.lastKey = last;
+    const byKey = new Map();
+    for (const row of rows) {
+      const concept = new UniiConcept(row.Code, row.Display);
+      byKey.set(row.UniiKey, concept);
+      iteratorContext.buffer.push(concept);
+    }
+    // the other descriptions, as locate() gives them
+    const descs = await this.db.all('SELECT UniiKey, Display FROM UniiDesc WHERE UniiKey BETWEEN ? AND ? ORDER BY UniiDescKey',
+      [first, last]);
+    for (const row of descs) {
+      const concept = byKey.get(row.UniiKey);
+      const desc = row.Display ? row.Display.trim() : '';
+      if (concept && desc && !concept.others.includes(desc)) {
+        concept.others.push(desc);
+      }
+    }
+  }
 }
 
 class UniiServicesFactory extends CodeSystemFactoryProvider {
@@ -196,6 +266,7 @@ class UniiServicesFactory extends CodeSystemFactoryProvider {
     this._pool = null;
     this.uses = 0;
     this._version = null;
+    this._count = null;
   }
 
   async load() {
@@ -203,6 +274,7 @@ class UniiServicesFactory extends CodeSystemFactoryProvider {
     try {
       const row = db.get('SELECT Version FROM UniiVersion');
       this._version = row ? row.Version : 'unknown';
+      this._count = db.get('SELECT COUNT(*) as count FROM Unii').count;
     } finally {
       db.close();
     }
@@ -230,7 +302,7 @@ class UniiServicesFactory extends CodeSystemFactoryProvider {
   build(opContext, supplements) {
     this.uses++;
 
-    return new UniiServices(opContext, supplements, this.#pool(), this._version, false);
+    return new UniiServices(opContext, supplements, this.#pool(), this._version, false, this._count);
   }
 
   async close() {
@@ -266,5 +338,6 @@ class UniiServicesFactory extends CodeSystemFactoryProvider {
 module.exports = {
   UniiServices,
   UniiServicesFactory,
-  UniiConcept
+  UniiConcept,
+  UniiIteratorContext
 };
