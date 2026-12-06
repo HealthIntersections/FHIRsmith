@@ -318,8 +318,14 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
     for (const r of rels) if (r.group > maxGroup) maxGroup = r.group;
     const toRel = (ref, g) => {
       const t = ref.name ? ref.name.reference : NO_REFERENCE;
+      if (t == null || t === NO_REFERENCE) return null;
+      const cv = this.concreteValueOf(ref.value);
+      if (cv) {
+        const concrete = cv.string !== null ? { kind: 'string', value: cv.string } : { kind: 'number', value: cv.number };
+        return { active: true, relType: t, target: -1, group: g, concrete };
+      }
       const v = ref.value && ref.value.concepts && ref.value.concepts.length ? ref.value.concepts[0].reference : NO_REFERENCE;
-      return t === NO_REFERENCE || v === NO_REFERENCE ? null : { active: true, relType: t, target: v, group: g };
+      return v == null || v === NO_REFERENCE ? null : { active: true, relType: t, target: v, group: g };
     };
     for (const ref of expression.refinements || []) { const r = toRel(ref, 0); if (r) rels.push(r); }
     let g = maxGroup;

@@ -276,7 +276,7 @@ class Evaluator {
       case 'desigRegex': return yield* this._desigRegex(node, null);
       case 'text': return yield* this._textScan(node, null);
       case 'search': return (yield* S.searchTextG(node.text, st, node.lang || null)) || new RoaringBitmap32();
-      case 'group': return yield* this.filterG(node, yield* this.matG({ t: 'and', items: node.attrs.map(attrNode) }));
+      case 'group': return yield* this._group(node, yield* this.matG({ t: 'and', items: node.attrs.map(attrNode) }), true);
       case 'attrCard': {
         const has = yield* this.matG(node.base); // at least one occurrence
         const counted = yield* this._attrCard(node, has);
@@ -600,32 +600,39 @@ class Evaluator {
    * attributes that must hold together in one role group (group 0, ungrouped, is not a role
    * group); with min/max, the number of such groups must be in range
    */
-  * _group(node, cand) {
+  * _group(node, cand, preFiltered = false) {
     let pre = cand;
-    for (const a of node.attrs) pre = yield* this.filterG(attrNode(a), pre);
+    if (!preFiltered) {
+      for (const a of node.attrs) pre = yield* this.filterG(attrNode(a), pre);
+    }
     if (!pre.size) return pre;
     const allPids = new Set(node.attrs.flatMap((a) => a.pids));
-    const rows = this.store.linksFrom(pre.toArray(), allPids, true, this.stats);
     const valueSets = [];
     for (const a of node.attrs) valueSets.push(yield* this.matG(a.values));
-    const bySource = new Map();
-    for (const r of rows) {
-      if (r.g === 0) continue;
-      let m = bySource.get(r.s);
-      if (!m) bySource.set(r.s, m = new Map());
-      let g = m.get(r.g);
-      if (!g) m.set(r.g, g = []);
-      g.push(r);
-    }
     const min = node.min ?? 1;
     const max = node.max ?? Infinity;
     const out = new RoaringBitmap32();
-    for (const [s, groups] of bySource) {
-      let n = 0;
-      for (const g of groups.values()) {
-        if (node.attrs.every((a, i) => g.some((r) => a.pids.includes(r.p) && valueSets[i].has(r.t)))) n++;
+    this.spend(pre.size * 8, 'group count');
+    const ids = pre.toArray();
+    for (let i = 0; i < ids.length; i += 50000) {
+      if (i) yield;
+      const rows = this.store.linksFrom(ids.slice(i, i + 50000), allPids, true, this.stats);
+      const bySource = new Map();
+      for (const r of rows) {
+        if (r.g === 0) continue;
+        let m = bySource.get(r.s);
+        if (!m) bySource.set(r.s, m = new Map());
+        let g = m.get(r.g);
+        if (!g) m.set(r.g, g = []);
+        g.push(r);
       }
-      if (n >= min && n <= max) out.add(s);
+      for (const [s, groups] of bySource) {
+        let n = 0;
+        for (const g of groups.values()) {
+          if (node.attrs.every((a, j) => g.some((r) => a.pids.includes(r.p) && valueSets[j].has(r.t)))) n++;
+        }
+        if (n >= min && n <= max) out.add(s);
+      }
     }
     return out;
   }

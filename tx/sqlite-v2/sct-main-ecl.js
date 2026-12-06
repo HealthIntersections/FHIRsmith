@@ -71,6 +71,10 @@ class Handles {
 class V2View {
   constructor(store) {
     this.store = store;
+    if (store._mainEclOrder === undefined) {
+      store._mainEclOrder = store.db.prepare("SELECT 1 FROM main.ix_order WHERE name = 'rank' LIMIT 1").get() ? store.systemOrder() : null;
+    }
+    this.order = store._mainEclOrder;
     this.h = new Handles();
     this.rows = new Map();      // concept_id -> row (+ facts)
     this.idByCode = new Map();
@@ -99,8 +103,11 @@ class V2View {
     return this.refsetSets.filter(([, bm]) => bm.has(id)).map(([rid]) => this.idx(rid));
   }
 
-  idx(id) { return (id - 1) * CONCEPT_SIZE; }
-  idOf(index) { return index / CONCEPT_SIZE + 1; }
+  idx(id) { return (this.order ? this.order.rank[id] : id - 1) * CONCEPT_SIZE; }
+  idOf(index) {
+    const r = index / CONCEPT_SIZE;
+    return this.order ? this.order.ids[r] : r + 1;
+  }
 
   conceptId(code) {
     const c = String(code);
@@ -201,7 +208,7 @@ function concepts(v) {
     },
     count() { return S.conceptCount; },
     getConceptByCount(ord) { return self.getConcept(ord * CONCEPT_SIZE); },
-    conceptExists(index) { return index >= 0 && index % CONCEPT_SIZE === 0 && v.idOf(index) <= S.conceptCount; },
+    conceptExists(index) { return index >= 0 && index % CONCEPT_SIZE === 0 && index / CONCEPT_SIZE < S.conceptCount; },
     getConcept(index) {
       const id = v.idOf(index);
       const f = v.facts(id);
@@ -242,7 +249,10 @@ function concepts(v) {
       const id = v.idOf(index);
       return v.h.lazy(() => {
         const bm = S.loadSets(KIND.descendants, 0, [id]).get(id);
-        return bm ? bm.toArray().map((d) => v.idx(d)) : [];
+        if (!bm || !bm.size) return [];
+        const out = bm.toArray().map((d) => v.idx(d));
+        if (v.order) out.sort((a, b) => a - b);
+        return out;
       });
     },
     getDepth(index) {
@@ -435,7 +445,12 @@ function servicesFor(factory) {
     refSetMembers: sv.refSetMembers, refSetIndex: sv.refSetIndex
   }, sv.isAIndex);
   // whole-edition enumerations come from the stored sets, without reading each concept
-  sv._eclEnumerateAllConcepts = () => store.all().toArray().map((id) => v.idx(id));
+  sv._eclEnumerateAllConcepts = () => {
+    const out = store.all().toArray().map((id) => v.idx(id));
+    if (v.order) out.sort((a, b) => a - b);
+    return out;
+  };
+  sv._v2 = v;
   sv.activeConceptCount = () => store.active().size;
   // read when first used
   lazyField(sv, ['identifiersByConcept', 'conceptsByIdentifier', 'identifierModules'], () => loadIdentifiers(sv, v));
@@ -526,14 +541,19 @@ function assertSupportedByFile(node) {
   for (const v of Object.values(node)) assertSupportedByFile(v);
 }
 
-async function evaluateEcl(store, text, opContext) {
+async function evaluateEclOrdered(store, text, opContext) {
   const { ECLLexer, ECLParser } = require('../sct/ecl');
   const sv = servicesFor({ store });
   const ast = new ECLParser(new ECLLexer(text).tokenize()).parse();
   assertSupportedByFile(ast);
   const ctx = await sv._evalECLNode(ast, opContext || null);
-  if (ctx.eclWildcard && !(ctx.descendants && ctx.descendants.length)) return store.all();
-  return new RoaringBitmap32(sv._eclToIndexArray(ctx).map((i) => i / CONCEPT_SIZE + 1));
+  if (ctx.eclWildcard && !(ctx.descendants && ctx.descendants.length)) return { bm: store.all(), order: null };
+  const order = sv._eclToIndexArray(ctx).map((i) => sv._v2.idOf(i));
+  return { bm: new RoaringBitmap32(order), order };
+}
+
+async function evaluateEcl(store, text, opContext) {
+  return (await evaluateEclOrdered(store, text, opContext)).bm;
 }
 
 // ---- results kept per file, for the synchronous compiler ------------------------------------
@@ -560,7 +580,7 @@ async function resolveMainEcl(store, text) {
   if (kept.has(text)) return;
   let entry;
   try {
-    entry = { bm: await evaluateEcl(store, text, null) };
+    entry = await evaluateEclOrdered(store, text, null);
   } catch (err) {
     entry = { err };
   }

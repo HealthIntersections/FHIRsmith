@@ -558,6 +558,13 @@ class SnomedV2Provider extends SqliteV2Provider {
     return super._subsumesTest(a.context, b.context);
   }
 
+  async doesFilter(prop, op, value) {
+    // constraint = <ecl> is always a supported SNOMED filter (cs-snomed.js doesFilter);
+    // syntax/unknown-concept errors are reported as 400 INVALID_ECL when filter() runs.
+    if (prop === 'constraint' && op === '=') return true;
+    return super.doesFilter(prop, op, value);
+  }
+
   /** ECL failures are reported as upstream does: INVALID_ECL / UNSUPPORTED_ECL, 400 */
   filterError(e, prop, op, value) {
     if (prop === 'constraint' && op === '=' && (e.unsupported || e.eclSyntax || e.eclUnknown || e.filterError)) {
@@ -626,7 +633,9 @@ const SNOMED_RULES = Object.freeze({
       if ((err && err.eclInvalid) || /is not known/.test(msg)) throw new FilterError(msg, { eclUnknown: true });
       throw new Unsupported('ecl-feature', msg);
     }
-    return { t: 'ids', ids: kept.bm.toArray(), label: 'ECL (main) ' + text.slice(0, 60) };
+    const node = { t: 'ids', ids: kept.bm.toArray(), label: 'ECL (main) ' + text.slice(0, 60) };
+    if (kept.order) node.order = kept.order;
+    return node;
   },
 });
 
@@ -783,7 +792,13 @@ class SnomedV2Factory extends SqliteV2Factory {
       return { ...base, name: 'SNOMEDCTConcept' + code, title: 'SNOMED CT Concept ' + code + ' and descendants', description: 'All Snomed CT concepts for ' + row.display, compose: { include: [{ system: SCT, filter: [{ property: 'concept', op: 'is-a', value: code }] }] } };
     }
     if (id.startsWith('?fhir_vs=ecl/')) {
-      const ecl = decodeURIComponent(id.substring(13));
+      let ecl = id.substring(13);
+      try {
+        ecl = decodeURIComponent(ecl);
+      } catch (e) {
+        // not encoded (or not validly): use it as it stands (as cs-snomed.js)
+      }
+      if (!ecl.trim()) return null;
       return { ...base, name: 'SNOMEDCTECL', title: 'SNOMED CT ECL ' + ecl, description: 'SNOMED CT concepts matching ' + ecl, compose: { include: [{ system: SCT, filter: [{ property: 'constraint', op: '=', value: ecl }] }] } };
     }
     return null;

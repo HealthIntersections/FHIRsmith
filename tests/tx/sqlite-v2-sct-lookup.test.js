@@ -139,9 +139,66 @@ describe('sqlite-v2 SNOMED CT $lookup and implicit value sets, as main', () => {
   });
 
   test('main\'s ECL over the file: refinements see the relationships', async () => {
-    const { evaluateEcl } = require('../../tx/sqlite-v2/sct-main-ecl');
-    const bm = await evaluateEcl(factory.store, '< 64572001 : 363698007 = << 10200004', null);
+    const { evaluateEcl, resolveMainEcl, mainEclResult } = require('../../tx/sqlite-v2/sct-main-ecl');
+    const expr = '< 64572001 : 363698007 = << 10200004';
+    const bm = await evaluateEcl(factory.store, expr, null);
     expect(bm.size).toBeGreaterThan(0);
+    await resolveMainEcl(factory.store, expr);
+    const kept = mainEclResult(factory.store, expr);
+    expect(Array.isArray(kept.order)).toBe(true);
+    expect(kept.order.length).toBe(bm.size);
+  });
+
+  test('doesFilter accepts constraint = <bad ECL> so filter() reports 400 INVALID_ECL', async () => {
+    const p = await factory.build(op, []);
+    expect(await p.doesFilter('constraint', '=', '!!< << 64572001')).toBe(true);
+    const prep = await p.getPrepContext(false);
+    await expect(p.filter(prep, false, 'constraint', '=', '!!< << 64572001')).rejects.toMatchObject({
+      statusCode: 400,
+      msgId: 'INVALID_ECL',
+    });
+  });
+
+  test('Evaluator._mat on a group node does not recurse via filterG', () => {
+    const { Evaluator } = require('../../tx/sqlite-v2/engine/evaluate');
+    const S = factory.store;
+    const site = S.props.get('363698007').id;
+    const ev = new Evaluator(S);
+    const groupNode = {
+      t: 'group',
+      attrs: [{ pids: [site], values: { t: 'all' } }],
+      min: 2,
+      max: 3,
+    };
+    const origFilterG = ev.filterG.bind(ev);
+    let groupFilterCalls = 0;
+    ev.filterG = function* (n, cand) {
+      if (n === groupNode) groupFilterCalls++;
+      return yield* origFilterG(n, cand);
+    };
+    const res = ev.mat(groupNode);
+    expect(groupFilterCalls).toBe(0);
+    expect(res.has(S.idOf('51292008'))).toBe(true);
+  });
+
+  test('implicit ?fhir_vs=ecl/ returns null when empty and tolerates invalid % escapes', async () => {
+    expect(await factory.buildKnownValueSet('http://snomed.info/sct?fhir_vs=ecl/', null)).toBeNull();
+    expect(await factory.buildKnownValueSet('http://snomed.info/sct?fhir_vs=ecl/%20%20', null)).toBeNull();
+    const vs = await factory.buildKnownValueSet('http://snomed.info/sct?fhir_vs=ecl/%ZZ', null);
+    expect(vs).not.toBeNull();
+    expect(vs.compose.include[0].filter[0].value).toBe('%ZZ');
+  });
+
+  test('NativeExpressionServices.exprRels preserves concrete refinements for ECL matching', () => {
+    const E = require('../../tx/sct/expressions');
+    const { ECLLexer, ECLParser } = require('../../tx/sct/ecl');
+    const { NativeExpressionServices } = require('../../tx/sqlite-v2/sct-native');
+    const svc = new NativeExpressionServices(factory.store);
+    const expr = new E.SnomedExpressionParser(svc.conceptList).parse('64572001 : 363698007 = #500');
+    const astPass = new ECLParser(new ECLLexer('<< 64572001 : 363698007 >= #100').tokenize()).parse();
+    const astFail = new ECLParser(new ECLLexer('<< 64572001 : 363698007 < #100').tokenize()).parse();
+    expect(svc.exprSatisfies(expr, astPass)).toBe(true);
+    expect(svc.exprSatisfies(expr, astFail)).toBe(false);
   });
 });
 
