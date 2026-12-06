@@ -880,4 +880,18 @@ describe('LOINC v2 provider filter API against main\'s', () => {
     const outside = (await p2.locate('LP432695-7')).context;
     expect(!!(await p2.filterCheck(a.prep, a.set, outside))).toBe(a.out.includes('LP432695-7'));
   });
+
+  test('iterator(null) follows the stored walk order (matching classic LOINC whole-system order)', async () => {
+    const firstN = async (prov, n) => {
+      const it = await prov.iterator(null);
+      const out = [];
+      for (let i = 0; i < n; i++) {
+        const c = await prov.nextContext(it);
+        if (!c) break;
+        out.push(await prov.code(c));
+      }
+      return out;
+    };
+    expect(await firstN(p2, 10)).toEqual(await firstN(pc, 10));
+  });
 });

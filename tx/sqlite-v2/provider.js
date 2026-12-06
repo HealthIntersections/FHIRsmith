@@ -824,7 +824,11 @@ class SqliteV2Provider extends BaseCSServices {
   _roots() {
     const S = this.store;
     if (S.expansionLimits.wholeSystem === 'refuse') throw this._wholeSystemRefusal();
-    if (S.hierarchy && S.closure != null) return S.all().toArray();
+    if (S.hierarchy && S.closure != null) {
+      const ord = this.engine._order;
+      if (ord && ord.hasWalk) return ord.walk;
+      return ord ? this.engine._ordered(S.all()) : S.all().toArray();
+    }
     if (!S.hierarchy) {
       const b = S.listed(this._stats()) || S.all();
       return this.engine._order ? this.engine._ordered(b) : b.toArray();
@@ -845,7 +849,7 @@ class SqliteV2Provider extends BaseCSServices {
   async nextContext(iter) {
     if (!iter || iter.pos >= iter.ids.length) return null;
     if (!iter.loaded || iter.pos >= iter.loaded) {
-      const batch = iter.ids.slice(iter.pos, iter.pos + CHUNK).map((id) => this._concept(id));
+      const batch = Array.from(iter.ids.slice(iter.pos, iter.pos + CHUNK), (id) => this._concept(id));
       this._loadChunk(batch);
       iter.loaded = iter.pos + batch.length;
     }
