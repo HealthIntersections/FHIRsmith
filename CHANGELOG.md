@@ -5,11 +5,11 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.1.1] - 2026-mm-dd
+## [1.1.1] - 2026-12-06
 
 ### Security
 
-- 
+- GitHub workflows: the published install check, and the release's call of it, run with read-only access to the repository
 
 ### Added
 
@@ -23,8 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ips: the Translation and Terminology tabs are one Terminology tab. The translation summary sits at the top with the "Only concepts with a problem" filter; each concept has a Path (wrapping at the dots), its Contents, a Status (ok, warning, error or ?, after translation, with translated, no translation or translation failed where translation did something) and the translation's Details. Old `?view=translation` links land on it
 - packages: the database is read and written through node:sqlite (library/sql/node-sqlite.js), not sqlite3. Searches and lists (the catalog, searches, `/updates`, `/broken`, the totals) read through connections on worker threads (`readConnections`, as before); the crawler, the download counts and the npm signatures write through one connection on a worker thread of its own, so a COMMIT, or a wait for another's lock, doesn't hold the event loop; reads of a row or a few (a package's versions, a signature) are done on the server's thread. `SqliteWorkerPool.transaction()` holds a worker's connection for a transaction across awaits (the crawler's), and BLOBs are read as Buffers, as sqlite3 gave them
 - tx: a client may not send, as a tx-resource (or as the operation's codeSystem, or into a client side cache), a code system this server supports itself - one it has a provider of its own for (LOINC, SNOMED CT, UCUM...), one from fhir.tx.support, or one listed in the new `modules.tx.specialCodeSystems` - unless it is logged in with the new tx role `upload-special-code-systems`, which an administrator gives: anyone else gets 403 forbidden (`TX_SPECIAL_CODE_SYSTEM_SENT`), which says to leave it out (the server uses its own), or to ask the server's administrator. Clients were sending all of LOINC from a national package, and the ISO 11073 code system with every new cache, which then took the place of the server's (tx.fhir.org, 2026-12). The IG Publisher sends tx.fhir.org a token for the IGs listed in the IG registry's igs-with-special-codesystems.json
-- The tx module needs `server.administratorEmail`, the email address of the server's administrator (the server doesn't start without it, and `--check` says so): a client refused for sending a code system the server supports itself is told to ask there
-- 
+- The tx module needs `server.administratorEmail`, the email address of the server's administrator (the server doesn't start without it, and `--check` says so): a client refused for sending a code system the server supports itself is told to ask there. **Add it to the configuration before upgrading**
+- FHIRsmith no longer uses the sqlite3 or better-sqlite3 packages: every database is read and written through `node:sqlite` (built into Node), through `library/sql/node-sqlite.js` (and `library/sql/better-sqlite3.js`, a synchronous adapter with better-sqlite3's API). The code system providers (LOINC, NDC, UNII, ICD-11, OMOP, CPT), the VSAC and package value set databases, the concept map database and the rest module's databases answer requests from worker threads of their own (`SqliteWorkerPool`), so a query doesn't hold the event loop; the importers work synchronously. What is stored is unchanged
+- The native roaring addon is replaced by roaring-js (JavaScript, no dependencies). With sqlite3 and better-sqlite3 gone too, an install builds nothing and runs no install scripts: `npm install -g fhirsmith` is all it takes (with npm 12 as well), the Docker image has no build stage (python3, make, g++), and tar 7 and the tar adapter in vendor/ are gone. `engines` asks for Node 24 or later again
+- Dependencies no longer used are gone: winston, winston-daily-rotate-file and fs-extra (and, from the development dependencies, @types/jest, eslint-plugin-promise, jest-environment-node and mock-fs)
 
 ### Fixed
 
@@ -34,11 +36,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - FHIRPath type checking: type names in `is`, `as` and `ofType` are resolved as FHIRPath says, in every version - an unqualified name is a FHIR type if there is one, else a System type (`String` is System.String, `Quantity` is FHIR.Quantity), and names are case sensitive. R4 and earlier no longer match type names whatever their case; `fhirPathTypesCaseInsensitive` (off by default, and discouraged) does that, for FHIR type names only. This follows core
 - tx: codes from a sqlite-v2 file (`snomed-v2`, `loinc-v2`, `rxnorm-v2`) link where the other providers' do - SNOMED CT to snomed.info (in the edition, where snomed.info knows it), LOINC to loinc.org, RxNorm to RxNav - not to `$lookup` on the server. The SNOMED CT links are made in one place for both engines (`tx/sct/editions.js` `snomedCodeLink`)
 - The 1.1.0 npm package didn't include `ips/vendor/` (the IPS export libraries the server loads at startup): `.npmignore` had an unanchored `vendor/`
-- `npm install -g fhirsmith` with npm 12 leaves sqlite3, better-sqlite3 and roaring without their native binary (any FHIRsmith version; roaring is a dependency since 1.1.0): npm 12 doesn't run the install scripts of dependencies unless they are allowed, and for a global install it doesn't read the `allowScripts` in our package.json. The install command in the README is now `npm install -g --allow-scripts=bcrypt,better-sqlite3,koffi,roaring,sqlite3 fhirsmith`, and the published install check installs that way
+- `npm install -g fhirsmith` with npm 12 left sqlite3, better-sqlite3 and roaring without their native binary (any FHIRsmith version): npm 12 doesn't run the install scripts of dependencies unless they are allowed, and for a global install it doesn't read the `allowScripts` in our package.json. None of them is a dependency now (see Changed), so nothing needs to be allowed; the published install check installs with a plain `npm install -g`
 - tx: a package's concept map and value set caches (`.conceptmaps-2.db`, `.valuesets-2.db`) record the version of what they hold (`tx/library/package-cache-version.js`), and one made by an earlier version is rebuilt: a server upgraded in place went on serving what the old code had converted (the R4 -> R5 ConceptMap conversion fix in 1.1.0: 86 of 93 `product` entries, not 93). The existing caches have no version, so they are all rebuilt once
 - tx: a Coding or CodeableConcept whose elements aren't what FHIR JSON says they are (a `code` that is a number, a `coding` that isn't an array) is a 400 (`TX_PARAM_INVALID_VALUE`), as for a top-level value - it was accepted and echoed back. In `$batch-validate-code` validation entries too
 - tx: `$closure` works out the displays of the concepts added as `$lookup` does: the preferred designation in the languages asked for (`displayLanguage`, else Accept-Language), from the code system and the supplements the table was set up with (`useSupplement`); the supplements weren't used
-- The daily npm audit read what is installed without letting anything else run: a global install (npm.fhir.org) has no lock file, so it read every package.json under node_modules, which held the server for 2.4s. It now reads them asynchronously, and only once, as what is installed doesn't change while the server runs
+- The daily npm audit read what is installed without letting anything else run: a global install (npm.fhir.org) has no lock file, so it read every package.json under node_modules. It now reads them asynchronously, and only once, as what is installed doesn't change while the server runs
+- tx: stored expansions: a `system-version` (or `force-` / `check-system-version`) for a code system a value set's stored expansion has nothing from - the context's SNOMED CT version, on a value set of LOINC codes - no longer stops the stored expansion being used
+- cluster.js: a failure while stopping is reported, and the launcher exits with 1 (it was an unhandled rejection)
 - Web crawlers following the *Login* links made a login session for every page they fetched (npm.fhir.org, 2026-12: 30,000 a day, mostly Baiduspider): the login, forgotten password and password link forms kept their CSRF token in a session, and starting a GitHub or Google login kept its state there. Those are now in signed cookies (`fhirsmith.pre`, `fhirsmith.oauth`), and a session is saved only when someone logs in. The links to the login pages say `rel="nofollow"`
 - The daily clean-up of expired login sessions deleted them in one statement with nothing else running, and with no index to find them by: on npm.fhir.org that held the server for 2-3s every day. The `expired` column is now indexed, and they are deleted 500 at a time, letting other work run between
 - SNOMED CT ECL: an attribute with any value (`363714003 = *`) gathered every concept in the edition into a set to look values up in, reading each concept's record to do it; several such expansions at once held tx.fhir.org for up to 12s. Any value now needs no set, and listing every concept (for `*` as the focus) no longer reads each record
@@ -49,7 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tx Conformance Statement
 
-(paste)
+FHIRsmith v1.1.1 passed all 6529 HL7 terminology service tests (modes tx.fhir.org+omop+general+snomed+mimetypes+icd-11+icf+closure+loinc, tests v1.12.0, runner v7.0.9)
 
 ## [1.1.0] - 2026-12-04
 

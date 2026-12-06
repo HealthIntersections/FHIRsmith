@@ -767,7 +767,10 @@ function createLauncher(settings) {
         }
         const delay = Math.min(MAX_BACKOFF_MS, 1000 * 2 ** (proc.failures - 1));
         log(`${proc.name} exited (${signal || code}); restarting in ${delay / 1000} s`);
-        proc.restartTimer = setTimeout(() => startProcess(proc), delay);
+        // (startProcess's promise only resolves: there's nothing to wait for here)
+        proc.restartTimer = setTimeout(() => {
+          void startProcess(proc);
+        }, delay);
       });
       // ready: the process says so from its listen callback (server.js), on its own channel,
       // so an old process still shutting down on the same port can't answer for it
@@ -1370,7 +1373,12 @@ async function main() {
     console.error(`cluster.js: ${error.message}`);
     process.exit(1);
   }
-  const shutdown = () => launcher.stop().then(() => process.exit(0));
+  const shutdown = () => {
+    launcher.stop().then(() => process.exit(0), (error) => {
+      console.error(`cluster.js: stopping failed: ${error.message}`);
+      process.exit(1);
+    });
+  };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
   await launcher.start();

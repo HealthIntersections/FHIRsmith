@@ -430,22 +430,31 @@ class VSACValueSetProvider extends AbstractValueSetProvider {
     }
 
     const intervalMs = this._refreshIntervalMs();
-    this.refreshTimer = setTimeout(async () => {
-      let next = intervalMs;
-      try {
-        await this.refreshValueSets();
-        this._failedSyncs = 0;
-      } catch (error) {
-        debugLog(error);
-        this._failedSyncs = (this._failedSyncs || 0) + 1;
-        next = this._retryDelayMs(this._failedSyncs);
-        vsacLog.error(`scheduled sync failed (next try in ${Math.round(next / 60000)} min): ${error.message}`);
-      } finally {
-        if (!this._stopped) {
-          this._startRefreshTimer(next);
-        }
-      }
+    this.refreshTimer = setTimeout(() => {
+      void this._scheduledRefresh(intervalMs);
     }, delayMs ?? intervalMs);
+  }
+
+  /**
+   * A scheduled refresh, and the timer for the next one (sooner, after a failure). Catches its
+   * own errors: the timer doesn't wait for it
+   * @private
+   */
+  async _scheduledRefresh(intervalMs) {
+    let next = intervalMs;
+    try {
+      await this.refreshValueSets();
+      this._failedSyncs = 0;
+    } catch (error) {
+      debugLog(error);
+      this._failedSyncs = (this._failedSyncs || 0) + 1;
+      next = this._retryDelayMs(this._failedSyncs);
+      vsacLog.error(`scheduled sync failed (next try in ${Math.round(next / 60000)} min): ${error.message}`);
+    } finally {
+      if (!this._stopped) {
+        this._startRefreshTimer(next);
+      }
+    }
   }
 
   /**
