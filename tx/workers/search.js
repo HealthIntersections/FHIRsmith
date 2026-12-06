@@ -11,7 +11,7 @@ const { VersionUtilities } = require("../../library/fhir/version-utilities");
 const {debugLog} = require("../operation-context");
 const {acceptsHtml} = require("../tx-html");
 
-const { buildOperationOutcome } = require('../library/operation-outcome');
+const { Issue, OperationOutcome, buildOperationOutcome } = require('../library/operation-outcome');
 class SearchWorker extends TerminologyWorker {
   /**
    * @param {OperationContext} opContext - Operation context
@@ -69,10 +69,17 @@ class SearchWorker extends TerminologyWorker {
     this.log.debug(`Search ${resourceType} with params:`, params);
 
     try {
+      if (!params || typeof params !== 'object' || Array.isArray(params)) {
+        return res.status(400).json(buildOperationOutcome('error', 'invalid',
+          this.i18n.translate('TX_SEARCH_PARAMS_NOT_OBJECT', this.opContext.langs), 'invalid-data'));
+      }
+
       // Parse pagination parameters
-      const offset = Math.max(0, parseInt(params._offset) || 0);
-      const summary = params._summary || 'false';
-      const totalMode = params._total || 'accurate';
+      const firstVal = (v) => (Array.isArray(v) ? v[0] : v);
+      const offsetRaw = firstVal(params._offset);
+      const offset = Math.max(0, parseInt(offsetRaw) || 0);
+      const summary = firstVal(params._summary) || 'false';
+      const totalMode = firstVal(params._total) || 'accurate';
 
       // Determine elements based on _summary parameter
       let elements;
@@ -86,9 +93,11 @@ class SearchWorker extends TerminologyWorker {
         case 'data':
           elements = null; // no filter for terminology
           break;
-        default:
-          elements = params._elements ? decodeURIComponent(params._elements).split(',').map(e => e.trim()) : null;
+        default: {
+          const rawElements = Array.isArray(params._elements) ? params._elements.join(',') : params._elements;
+          elements = rawElements ? decodeURIComponent(String(rawElements)).split(',').map(e => e.trim()) : null;
           break;
+        }
       }
 
       // Default page size depends on the return format: browsers get small pages
@@ -96,8 +105,9 @@ class SearchWorker extends TerminologyWorker {
       // the data, and small pages make crawlers (e.g. the tx registry) painfully
       // slow. An explicit _count always wins, subject to the caps.
       const defaultCount = acceptsHtml(req) ? SearchWorker.HTML_PAGE_SIZE : 1000;
-      const count = summary === 'count' ? 0 : Math.min(elements ? 2000 : 200, params._count && Utilities.isInteger(params._count) ? parseInt(params._count) : defaultCount);
-      const sort = params._sort || "id";
+      const countRaw = firstVal(params._count);
+      const count = summary === 'count' ? 0 : Math.min(elements ? 2000 : 200, countRaw !== undefined && countRaw !== null && Utilities.isInteger(String(countRaw)) ? parseInt(countRaw) : defaultCount);
+      const sort = firstVal(params._sort) || "id";
 
       // A person using the HTML search form gets a partial match on url (e.g. an OID); an API
       // client gets the match it always has, because clients look resources up by url and
@@ -148,6 +158,11 @@ class SearchWorker extends TerminologyWorker {
       this.log.error(error);
       debugLog(error);
       req.logInfo = "error "+(error.msgId || error.className);
+      if (error instanceof Issue) {
+        const oo = new OperationOutcome();
+        oo.addIssue(error);
+        return res.status(error.statusCode || 500).json(oo.jsonObj);
+      }
       return res.status(500).json(buildOperationOutcome('error', 'exception', error.message));
     }
   }
@@ -158,14 +173,14 @@ class SearchWorker extends TerminologyWorker {
   searchCodeSystems(params, partialUrl = false) {
     const matches = [];
 
-    // Extract search parameters (excluding special params)
-    const searchParams = {};
-    for (const { name, value } of this.searchParamsFor(params, partialUrl)) {
-      searchParams[name] = name == 'url' || name == 'url:below' || name == 'version' ? value : value.toLowerCase();
-    }
+    // Extract search parameters (excluding special params), preserving repeated params as AND criteria
+    const searchParams = this.searchParamsFor(params, partialUrl).map(({ name, value }) => ({
+      name,
+      value: name == 'url' || name == 'url:below' || name == 'version' ? value : value.toLowerCase()
+    }));
 
     // If no search params, return all
-    const hasSearchParams = Object.keys(searchParams).length > 0;
+    const hasSearchParams = searchParams.length > 0;
 
     this.searchCodeSystemResources(searchParams, hasSearchParams, matches);
     this.searchCodeSystemProviders(searchParams, hasSearchParams, matches);
@@ -178,21 +193,33 @@ class SearchWorker extends TerminologyWorker {
    * an exact match, url:below a left match (the url starts with the value, case-sensitive) and
    * url:contains the url contains the value, without regard to case. With partialUrl (the HTML
    * search form), url becomes url:contains, and the value is trimmed (a form value often picks
-   * up a space)
+   * up a space). Repeated query parameters expand into separate AND-ed criteria; non-primitive
+   * values in POST /_search JSON are rejected with 400.
    * @param {Object} params - the request parameters
    * @param {boolean} partialUrl
    * @returns {Array<{name: string, value: string}>}
    */
   searchParamsFor(params, partialUrl) {
     const searchParams = [];
-    for (const [key, value] of Object.entries(params)) {
-      if (!key.startsWith('_') && value && SearchWorker.ALLOWED_PARAMS.includes(key)) {
-        if (key === 'url' && partialUrl && typeof value === 'string') {
-          if (value.trim()) {
-            searchParams.push({ name: 'url:contains', value: value.trim() });
+    for (const [key, rawValue] of Object.entries(params || {})) {
+      if (!key.startsWith('_') && rawValue !== undefined && rawValue !== null && rawValue !== '' && SearchWorker.ALLOWED_PARAMS.includes(key)) {
+        const values = Array.isArray(rawValue) ? rawValue : [rawValue];
+        for (const v of values) {
+          if (v === undefined || v === null || v === '') {
+            continue;
           }
-        } else {
-          searchParams.push({ name: key, value: value });
+          if (typeof v !== 'string' && typeof v !== 'number' && typeof v !== 'boolean') {
+            throw new Issue('error', 'invalid', null, 'TX_SEARCH_PARAM_NOT_PRIMITIVE',
+              this.i18n.translate('TX_SEARCH_PARAM_NOT_PRIMITIVE', this.opContext.langs, [key]), 'invalid-data', 400);
+          }
+          const strVal = String(v);
+          if (key === 'url' && partialUrl) {
+            if (strVal.trim()) {
+              searchParams.push({ name: 'url:contains', value: strVal.trim() });
+            }
+          } else {
+            searchParams.push({ name: key, value: strVal });
+          }
         }
       }
     }
@@ -380,10 +407,18 @@ class SearchWorker extends TerminologyWorker {
 
     // Preserve search params for pagination links (excluding _offset)
     const searchParams = new URLSearchParams();
-    const params = req.method === 'POST' ? req.body : req.query;
+    const params = (req.method === 'POST' ? req.body : req.query) || {};
     for (const [key, value] of Object.entries(params)) {
-      if (key !== '_offset' && value) {
-        searchParams.set(key, value);
+      if (key !== '_offset' && value !== undefined && value !== null && value !== '') {
+        if (Array.isArray(value)) {
+          for (const v of value) {
+            if (v !== undefined && v !== null && v !== '') {
+              searchParams.append(key, String(v));
+            }
+          }
+        } else {
+          searchParams.append(key, String(value));
+        }
       }
     }
 
@@ -505,7 +540,7 @@ class SearchWorker extends TerminologyWorker {
 
         // Check each search parameter for partial match
         let isMatch = true;
-        for (const [param, searchValue] of Object.entries(searchParams)) {
+        for (const { name: param, value: searchValue } of searchParams) {
 
           // Map content-mode to content property
           const jsonProp = param === 'content-mode' ? 'content' : param;
@@ -595,7 +630,7 @@ class SearchWorker extends TerminologyWorker {
 
       // Check each search parameter for partial match
       let isMatch = true;
-      for (const [param, searchValue] of Object.entries(searchParams)) {
+      for (const { name: param, value: searchValue } of searchParams) {
 
         // Map content-mode to content property
         const jsonProp = param === 'content-mode' ? 'content' : param;
