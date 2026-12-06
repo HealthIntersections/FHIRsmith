@@ -500,12 +500,14 @@ class OMOPServices extends BaseCSServices {
   // Iterator methods - not supported for OMOP due to size
   async iterator(context) {
     await this.#ensureContext(context);
-    throw new Error('getNextContext not supported by OMOP - too large to iterate');
+    throw new Issue('error', 'too-costly', null, 'CODESYSTEM_TOO_LARGE_TO_ITERATE',
+      this.opContext.i18n.translate('CODESYSTEM_TOO_LARGE_TO_ITERATE', this.opContext.langs, [this.system()]), 'too-costly', 422);
   }
 
   // eslint-disable-next-line no-unused-vars
   async nextContext(iteratorContext) {
-    throw new Error('getNextContext not supported by OMOP - too large to iterate');
+    throw new Issue('error', 'too-costly', null, 'CODESYSTEM_TOO_LARGE_TO_ITERATE',
+      this.opContext.i18n.translate('CODESYSTEM_TOO_LARGE_TO_ITERATE', this.opContext.langs, [this.system()]), 'too-costly', 422);
   }
 
   // Filter support
