@@ -22,7 +22,7 @@ const {Issue} = require("../library/operation-outcome");
 const ECL_YIELD_EVERY = 256;
 let eclTicks = 0;
 const {debugLog} = require("../operation-context");
-const {editionName, editionCode, snomedCodeLink} = require("../sct/editions");
+const {editionName, editionCode, snomedCodeLink, noteLoadedRelease, heldReleaseVersion} = require("../sct/editions");
 const {SnomedTextIndex, SnomedTextIndexes, rankMatches} = require("../sct/text-index");
 const { TextQuery } = require("../library/text-match");
 const {Language} = require("../../library/i18n/languages");
@@ -434,7 +434,7 @@ class SnomedServices {
    * @returns {Promise<Uint32Array>}
    */
   wholeWalkOrder(pause = () => new Promise(resolve => setImmediate(resolve))) {
-    if (!this._wholeWalkOrder) {
+    if (this._wholeWalkOrder == null) {
       this._wholeWalkOrder = this.#makeWholeWalkOrder(pause);
       // a failure isn't kept: the next one tries again
       this._wholeWalkOrder.catch(() => {
@@ -896,7 +896,8 @@ class SnomedServices {
     if (!mine || !target.found) return null;
     for (const d of this.moduleDependencies(mine)) {
       if (d.module === target.index && (!m[2] || m[2] === d.targetEffectiveTime)) {
-        const version = d.targetEffectiveTime ? `http://snomed.info/sct/${m[1]}/version/${d.targetEffectiveTime}` : `http://snomed.info/sct/${m[1]}`;
+        // the release depended on, if this server holds it; else just the edition
+        const version = heldReleaseVersion(m[1], d.targetEffectiveTime);
         return { moduleId: m[1], moduleIndex: target.index, version, modules: this.editionModules(target.index) };
       }
     }
@@ -1260,11 +1261,16 @@ class SnomedServices {
    * @returns {number[]}
    */
   _eclEnumerateAllConcepts = function (opContext) {
-    const all = [];
+    // a concept's index is its place in the list times the record size: no need to read
+    // each record (tx.fhir.org, 2026-12: reading them all held the server for seconds)
+    // (sqlite-v2's views of the structures (sqlite-v2/sct-main-ecl.js) are not a
+    // SnomedConceptList: those are read one by one)
+    const size = this.concepts.constructor.CONCEPT_SIZE;
     const n = this.concepts.count();
+    const all = new Array(n);
     for (let i = 0; i < n; i++) {
-      if (opContext) opContext.deadCheck('ecl:enumerateAllConcepts');
-      all.push(this.concepts.getConceptByCount(i).index);
+      if (opContext && (i & 4095) === 0) opContext.deadCheck('ecl:enumerateAllConcepts');
+      all[i] = Number.isInteger(size) ? i * size : this.concepts.getConceptByCount(i).index;
     }
     return all;
   };
@@ -2456,7 +2462,15 @@ class SnomedServices {
     if (!resolved) {
       resolved = { types: await this._eclAttributeTypes(attr.name, opContext) };
       if (attr.comparison.type === ECLNodeType.EXPRESSION_COMPARISON) {
-        resolved.valueSet = new Set(this._eclResolveSet(await this._evalECLNode(attr.comparison.value, opContext), opContext));
+        const value = await this._evalECLNode(attr.comparison.value, opContext);
+        if (value.eclWildcard && (!value.descendants || value.descendants.length === 0)) {
+          // `= *`: any value. No set of every concept to build (and look up in): valueSet is
+          // null. tx.fhir.org, 2026-12: building it held the server for up to 12s
+          resolved.anyValue = true;
+          resolved.valueSet = null;
+        } else {
+          resolved.valueSet = new Set(this._eclResolveSet(value, opContext));
+        }
       } else {
         resolved.concrete = this._eclConcreteMatcher(attr.comparison);
       }
@@ -2561,7 +2575,8 @@ class SnomedServices {
     if (attr.reverse) return null;
     if (attr.cardinality && !(attr.cardinality.min >= 1)) return null;
     const { types, valueSet } = await this._eclResolveAttribute(attr, opContext);
-    if (valueSet.size >= baseSize) return null;
+    // any value (`= *`): every concept with the attribute; no cheaper than testing the base set
+    if (!valueSet || valueSet.size >= baseSize) return null;
     const candidates = new Set();
     for (const valueIdx of valueSet) {
       if (this._eclTick(opContext, 'ecl:refinementCandidates')) await opContext.checkAndYield('ecl:refinementCandidates');
@@ -2705,7 +2720,8 @@ class SnomedServices {
       if (!types.any && !types.types.has(rel.relType)) continue;
       if (groupFilter !== null && rel.group !== groupFilter) continue;
       const value = reverse ? rel.source : rel.target;
-      if (valueSet.has(value) !== notEquals) matched.add(rel.group + ':' + value);
+      // no valueSet: any value (`= *`)
+      if ((valueSet ? valueSet.has(value) : true) !== notEquals) matched.add(rel.group + ':' + value);
     }
     return matched.size;
   };
@@ -5307,6 +5323,7 @@ class SnomedServicesFactory extends CodeSystemFactoryProvider {
     this.mapped = reader.mapped;
     this.snomedServices = new SnomedServices(this._sharedData);
     this._loaded = true;
+    noteLoadedRelease(this.version());
   }
 
   defaultVersion() {

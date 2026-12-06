@@ -92,7 +92,7 @@ describe('a secured registry: members and their tokens', () => {
 
   test('the navbar ends with Login, or the user\'s name; the administrator also gets usage', async () => {
     const anon = (await request(app).get('/tx-reg/').set('Accept', 'text/html')).text;
-    expect(anon).toContain('<span style="float: right"><a href="/auth/login?return=%2Ftx-reg%2F" style="color: gold">Login</a></span>');
+    expect(anon).toContain('<span style="float: right"><a href="/auth/login?return=%2Ftx-reg%2F" rel="nofollow" style="color: gold">Login</a></span>');
     expect(anon).not.toContain('/tx-reg/usage');
     const { agent } = await login(app, 'admin', ADMIN_PASSWORD);
     const page = await agent.get('/tx-reg/').set('Accept', 'text/html');

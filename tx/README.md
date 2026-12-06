@@ -70,6 +70,7 @@ Add the `tx` section to your `config.json`:
 | `cacheResendMaxConcepts`        | integer | No       | Concepts a resource a client side cache holds may have for the client to send it again for that cache, as a `tx-resource` (the same type, url and version). Default: 20000. A request that sends again one with more is refused, 422 too-costly (message id `CACHE_RESOURCE_RESENT`), and the cache is kept: a client that keeps track of what it has sent (fhir-core does) has no need to, and one that doesn't was sending the same 12-40 MB with request after request. Only `tx-resource` is checked, unless `cacheResendPrimary` is set. 0 = no limit |
 | `cacheResendPrimary`            | boolean | No       | Whether `cacheResendMaxConcepts` applies to the operation's own `valueSet` or `codeSystem` too (the cache keeps those, as well as the `tx-resource`s). Default: false: fhir-core before 7.0.9 sends the value set of an `$expand` again every time; from 7.0.9 it sends it by url once the cache has it, as it always has for `$validate-code` |
 | `uncachedMaxBodyMB`             | number  | No       | The biggest body (in MB) a POST or PUT with no client side cache may send: one without an `X-Cache-Id` header (fhir-core has sent it since 6.9.11; older versions, which name their cache in the body, count as having none). Default: 10. A bigger one is refused, 413 too-costly (message id `UPLOAD_NEEDS_CACHE`), by its `Content-Length` before any of it is read (one sent without a length is measured once read, before it is parsed). `$cache-control`, which starts a cache, isn't limited. A client with a cache sends each resource once; one without was sending the same 12 MB value set every two seconds. 0 = no limit |
+| `specialCodeSystems`           | array   | No       | Urls of more code systems that, like those this server supports itself, a client may send only with the `upload-special-code-systems` role (see *Code systems the server supports itself*, below). A version after `\|` is ignored |
 | `usageTrackerMaxCodes`          | integer | No       | Distinct codes the usage tracker (`usage-count` expansion property) keeps, when it is on (it is off for now: nothing uses the counts yet, and `usage-count` is 0). Default: 1000000, 2x the about 500,000 codes the value sets of a full library list. Codes beyond it aren't counted (no error); codes already tracked still are. 0 = no limit |
 | `usageTrackerMaxCodeLength`     | integer | No       | Longest code, in characters, the usage tracker keeps. Default: 100, 2.5x the longest code those value sets list (40). Longer codes aren't counted (no error). 0 = no limit |
 | `filterMemoMaxConcepts`         | integer | No       | Concepts the filter results remembered on package value sets may hold between them (one result for each filter, for each code system version, and language for a SNOMED CT display regex, it was resolved against: the ECL, or the concepts a full scan found). The least recently used are dropped to stay under it; one bigger than it isn't kept. About 8 bytes a concept. Default: 10000000 (about 80 MB). 0 = no limit. On the value sets a client cache holds, the results count as concepts the cache holds (`cacheMaxConcepts`, `cacheMaxTotalConcepts`), and go with it |
@@ -181,6 +182,30 @@ cluster mode every worker keeps its own.
 The `x-too-costly-threshold` request header sets the `externalLimit` for that request, for any client. It is there so test cases can ask for a lower limit: it can't be more than the `internalLimit` (a bigger value is cut down to it), and a value that isn't a positive whole number is ignored, so there is always a limit.
 
 The largest request body the server accepts is a server setting, `server.maxBodyMB` (see the main README); a tx endpoint answers a bigger one with a 413 OperationOutcome (too-costly). A request with no client side cache may send less: `uncachedMaxBodyMB` (10 MB).
+
+### Code systems the server supports itself
+
+A client may not send, as a `tx-resource` (or as the operation's `codeSystem`, or into a client
+side cache), a code system this server supports itself:
+
+* one it has a provider of its own for - LOINC, SNOMED CT, UCUM, NDC, CPT, ICD-11, OMOP, and the
+  `internal:` ones (languages, countries, currencies...): any of `tx/cs/` but the ordinary
+  CodeSystem resources
+* one from the `fhir.tx.support` package (ICD-10-CM, ISO 11073, CVX...)
+* one listed in `specialCodeSystems`
+
+unless it is logged in (a session, or an API token) as a user with the tx role
+`upload-special-code-systems`, which an administrator gives on `/auth/admin/users` (an
+administrator has it too). Anyone else is refused, 403 forbidden (message id
+`TX_SPECIAL_CODE_SYSTEM_SENT`): leave the code system out, and the server uses its own; if you
+believe you need to send it, ask the server's administrator, whose address
+(`server.administratorEmail`, which the tx module needs to run) the message gives. Clients were
+sending their own copies - all of LOINC (170,000 concepts) from a national package, the ISO
+11073 code system with every new cache - which then took the place of the server's, and cost
+seconds to read (tx.fhir.org, 2026-12).
+
+The IG Publisher sends a token for tx.fhir.org only when it is building an IG listed in the IG
+registry's `igs-with-special-codesystems.json`.
 
 ### Endpoint Configuration
 

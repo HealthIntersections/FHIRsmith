@@ -93,6 +93,7 @@ cookie on a request whose `Origin` is another site.) `node server.js --check` wa
 
 | Option | Default | Description |
 |---|---|---|
+| `server.administratorEmail` | (none) | The email address of the server's administrator. **Required to run the tx module**, which names it to a client it refuses for sending a code system the server supports itself (tx/README.md, *Code systems the server supports itself*). `node server.js --check` says if it is missing |
 | `server.maxBodyMB` | `50` | Largest request body accepted, in MB. A body is read whole into memory before it is parsed, so this bounds what one request can take. A bigger body gets a 413: an OperationOutcome (too-costly) on a tx endpoint, and the module's own handling elsewhere. The largest IG Publisher request seen on build.fhir.org was 1.39 MB, so 50 leaves plenty of room. The ips module reads its own bodies, with its own limit |
 
 Behind nginx, nginx's `client_max_body_size` is checked first. If it is lower than `maxBodyMB`, nginx refuses a bigger body with its own 413 HTML page before FHIRsmith sees it, so set it at or above `maxBodyMB` to get FHIRsmith's OperationOutcome; if it is higher, `maxBodyMB` applies. Requests of over 100 MB have been seen, caused by client-side issues: choose `maxBodyMB` (default 50) and the nginx limit with that in mind. See [nginx.md](nginx.md).

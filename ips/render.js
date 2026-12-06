@@ -245,11 +245,7 @@ const STYLE = `
   .ips-generated .ips-as-submitted { font-size: 85%; color: #6c757d; margin-bottom: 4px; }
   .ips-generated h1 { font-size: 150%; } .ips-generated h2 { font-size: 125%; margin-top: 16px; } .ips-generated h3 { font-size: 110%; }
   .ips-translated { font-size: 80%; color: #fff; background: #6f42c1; border-radius: 3px; padding: 0 5px; cursor: help; }
-  .ips-check { font-size: 130%; font-weight: bold; cursor: help; }
-  .ips-check-in { color: #1e7e34; }
-  .ips-check-international { color: #a35200; }
-  .ips-check-not-in { color: #c82333; }
-  .ips-check-unknown { color: #6c757d; }
+  .ips-term .ips-badge { cursor: help; }
   .ips-inline { display: inline; }
   .ips-tree-tools { margin-bottom: 8px; font-size: 90%; }
   .ips-an { font-size: 90%; }
@@ -1247,40 +1243,164 @@ function codingHtml(c, codeSystemLink) {
   return parts.join(' ');
 }
 
+// the terminology check's verdict, as the status column says it: [word, colour] (white text,
+// each at least 4.5:1 against it)
+const CHECK_STATUS = {
+  in: ['ok', '#1e7e34'],
+  international: ['warning', '#8a6100'],
+  'not-in': ['error', '#c82333'],
+  unknown: ['?', '#6c757d']
+};
+
+// what the translate step did, where it did something: [word, colour]
+const TRANSLATION_STATUS = {
+  translated: ['translated', '#6f42c1'],
+  'no-translation': ['no translation', '#c82333'],
+  failed: ['translation failed', '#c82333']
+};
+
+/** The words for a check result, for hover text. */
+function checkWords(check) {
+  return [check.message, check.valueSet ? `Value set: ${check.valueSet}` : '', check.system ? `Code system: ${check.system}` : ''].filter(Boolean).join('\n');
+}
+
 /**
- * The analysis of a concept: the terminology check's verdict from the analysed copy - a
- * green tick (a coding is in an IPS value set), a red cross (none is), or an orange question
- * mark (the server could not say) - with the detail on hover; nothing for an element the
- * IPS doesn't bind, or a document not yet analysed.
+ * The status of a concept: the terminology check's verdict from the analysed copy (after
+ * translation) - ok, warning (international, not preferred), error, or ? (the server could
+ * not say) - with the value set and the detail on hover; then what translation did, if it
+ * did anything (translated, no translation, translation failed). Nothing for a document
+ * not yet analysed.
+ *
+ * @param {Object} concept - the CodeableConcept, from the analysed copy
+ * @param {boolean} analysed
+ * @param {Object|null} tr - the translate step's entry for the concept
  */
-function analysisHtml(concept, analysed) {
+function statusHtml(concept, analysed, tr) {
   // verdicts come from the analysed copy only: the master is the submitter's, extensions
   // and all
   const check = analysed ? checkOf(concept) : null;
-  if (!check) {
-    return '';
+  const parts = [];
+  if (check) {
+    const [word, colour] = CHECK_STATUS[check.result] || [check.result, '#6c757d'];
+    let title = checkWords(check);
+    // what it was before translation, where translation changed the concept
+    if (tr?.check && tr.outcome === 'translated') {
+      const [before] = CHECK_STATUS[tr.check.result] || [tr.check.result];
+      title += `\nBefore translation: ${before}${tr.check.message ? ` - ${tr.check.message}` : ''}`;
+    }
+    parts.push(`<span class="ips-badge ips-status-${escape(check.result)}" style="background-color: ${colour}" title="${escape(title)}">${escape(word)}</span>`);
   }
-  const symbol = { in: '&#10003;', international: '&#9888;', 'not-in': '&#10007;', unknown: '?' }[check.result];
-  const name = (url) => url.substring(url.lastIndexOf('/') + 1);
-  const title = [check.message, check.valueSet ? `Value set: ${check.valueSet}` : '', check.system ? `Code system: ${check.system}` : ''].filter(Boolean).join('\n');
-  return `<span class="ips-check ips-check-${check.result}" title="${escape(title)}">${symbol}</span>` +
-    (check.valueSet ? ` <span class="ips-small">${escape(name(check.valueSet))}</span>` : check.system ? ` <span class="ips-small">${escape(name(check.system))}</span>` : '');
+  if (tr && TRANSLATION_STATUS[tr.outcome]) {
+    const [word, colour] = TRANSLATION_STATUS[tr.outcome];
+    const into = tr.target ? `Translating into ${tr.target}${tr.ownValueSet ? '' : ' (fallback)'}` : '';
+    parts.push(`<span class="ips-badge ips-status-${escape(tr.outcome)}" style="background-color: ${colour}"${into ? ` title="${escape(into)}"` : ''}>${escape(word)}</span>`);
+  }
+  return parts.join(' ');
 }
 
-function conceptRowFor(c, codeSystemLink, analysed) {
-  return `<tr><td><code>${escape(c.path)}</code></td><td>${conceptHtml(c.concept, codeSystemLink)}</td><td>${analysisHtml(c.concept, analysed)}</td>` +
+/**
+ * The details of what translation did with a concept: its message, and the codings that came
+ * back with their relationships and concept maps. Nothing when it did nothing.
+ */
+function translationDetailHtml(tr) {
+  if (!tr || !TRANSLATION_STATUS[tr.outcome]) {
+    return '';
+  }
+  let detail = tr.message ? escape(tr.message) : '';
+  if (Array.isArray(tr.added) && tr.added.length > 0) {
+    detail += '<ul>' + tr.added.map(m => `<li>${briefCoding(m.coding)}` + (m.relationship ? ` <i>${escape(m.relationship)}</i>` : '') +
+      (m.conceptMap ? ` from <code>${escape(m.conceptMap)}</code>` : '') + (m.present ? ' (already in the concept)' : '') + '</li>').join('') + '</ul>';
+  }
+  return detail;
+}
+
+/** A path that wraps cleanly: a break opportunity after each dot. */
+function pathHtml(path) {
+  return escape(path).replace(/\./g, '.<wbr>');
+}
+
+function conceptRowFor(c, codeSystemLink, analysed, tr) {
+  return `<tr><td><code>${pathHtml(c.path)}</code></td><td>${conceptHtml(c.concept, codeSystemLink)}</td><td>${statusHtml(c.concept, analysed, tr)}</td>` +
+    `<td>${translationDetailHtml(tr)}</td>` +
     `<td><button type="button" class="btn btn-default ips-copy" data-json="${escape(JSON.stringify(c.concept))}">Copy</button></td></tr>`;
 }
 
 /**
- * The terminology view: every CodeableConcept in the document, by section and resource.
- * @param {Object} bundle
- * @param {{codeSystemLink?: Function|null}} [ctx]
+ * The translate step's entry for each concept. The step walked the same concepts in the
+ * same order, once each (a resource in two sections, or a concept in two places, is one
+ * entry), so they pair up in turn; if a path doesn't match, the record isn't for this copy
+ * of the document, and the rest go without rather than with the wrong entry.
+ *
+ * @returns {Map<Object, Object>} concept -> entry
+ */
+function translationEntries(t, record) {
+  const map = new Map();
+  const entries = Array.isArray(record?.entries) ? record.entries : [];
+  const concepts = [...t.composition];
+  for (const s of t.sections) {
+    for (const e of s.entries) {
+      concepts.push(...e.concepts);
+    }
+  }
+  const seen = new Set();
+  let i = 0;
+  for (const c of concepts) {
+    if (seen.has(c.concept)) {
+      continue;
+    }
+    seen.add(c.concept);
+    const e = entries[i++];
+    if (!e || e.path !== c.path) {
+      break;
+    }
+    map.set(c.concept, e);
+  }
+  return map;
+}
+
+/**
+ * The summary of the translate step, for the top of the terminology view: when, with which
+ * server, how many concepts it translated, and the SNOMED CT edition unversioned codes were
+ * taken to be; or why there isn't one.
+ */
+function translationSummary(row, canManage) {
+  const r = row?.results?.translate;
+  if (!r) {
+    return '';
+  }
+  if (r.result?.status === 'failed') {
+    return noResultNote(row, 'translate', 'There is no translation record for this document', { canManage });
+  }
+  if ((r.result?.status && r.result.status !== 'done') || !Array.isArray(r.result?.entries)) {
+    return '';
+  }
+  const v = r.result;
+  const counts = v.counts || {};
+  let h = `<p class="ips-small">Translated ${escape(r.made)}` + (v.server ? ` with ${escape(String(v.server))}` : '') +
+    (typeof v.ms === 'number' ? ` in ${escape(String(v.ms))} ms` : '') + '</p>';
+  h += `<p><b>${escape(`${counts.translated || 0} of ${counts.tried || 0} concepts translated (${counts.codings || 0} codings added)`)}` +
+    (counts.failed ? escape(`, ${counts.failed} failed`) : '') + '</b></p>';
+  if (v.defaultEdition && v.defaultEdition.edition) {
+    const d = v.defaultEdition;
+    h += `<p class="ips-small">SNOMED CT codes with no version were translated as codes of the ${editionHtml(d.edition)} - the SNOMED CT edition of the national profile ` +
+      `<code>${escape(`${d.packageId}#${d.version}`)}</code>, for ${escape(d.jurisdiction)}, the jurisdiction the document is from.</p>`;
+  }
+  return h;
+}
+
+/**
+ * The terminology view: every CodeableConcept in the document, by section and resource,
+ * with its status - the terminology check's verdict, and what translation did - and the
+ * details of any translation.
+ * @param {Object} bundle - the analysed copy, if there is one
+ * @param {{codeSystemLink?: Function|null, analysed?: boolean, row?: Object, problemsOnly?: boolean, docUrl?: string, canManage?: boolean}} [ctx]
  */
 function renderTerminology(bundle, ctx = {}) {
   const t = terminologyOf(bundle);
   const link = ctx.codeSystemLink || null;
-  const conceptRow = (c) => conceptRowFor(c, link, !!ctx.analysed);
+  // the translate step's record belongs with the analysed copy it wrote to
+  const translations = ctx.analysed ? translationEntries(t, ctx.row?.results?.translate?.result) : new Map();
+  const conceptRow = (c) => conceptRowFor(c, link, !!ctx.analysed, translations.get(c.concept) || null);
   // "problems only": just the concepts whose check found something wrong (not in a value
   // set, or undeterminable); the rest, and the section and resource headings left with
   // nothing under them, are hidden
@@ -1298,48 +1418,53 @@ function renderTerminology(bundle, ctx = {}) {
       kept += shown(e.concepts).length;
     }
   }
-  // the explanation goes at the bottom of the page; the filter stays at the top
+  const badge = (word, colour) => `<span class="ips-badge" style="background-color: ${colour}">${word}</span>`;
+  // the explanation goes at the bottom of the page; the summary and the filter stay at the top
   const explanation = '<p class="ips-small">Every CodeableConcept in the document: the Composition\'s own, then each section\'s entries, ' +
-    'sections in the IPS order. Section codes, categories, and the clinical and verification status of conditions and allergies are left out. ' +
-    'Analysis: whether any coding is in the value set this server holds the element to for international exchange - ' +
-    '<span class="ips-check ips-check-in">&#10003;</span> yes (or, for an element with no value set of its own, the coding is international anyway); ' +
-    '<span class="ips-check ips-check-international">&#9888;</span> no, but a coding is international (SNOMED CT International, LOINC, or an HL7 terminology); ' +
-    '<span class="ips-check ips-check-not-in">&#10007;</span> no coding is; ' +
-    '<span class="ips-check ips-check-unknown">?</span> the terminology server could not say' +
-    (ctx.analysed ? '' : '; blank until the document has been processed') + '. The value set, or the code system, is named beside the mark, in full on hover. ' +
-    'A coding marked <span class="ips-translated">translated</span> was added by this server, translating the concept into the value set; the server, concept map and relationship are on hover.</p>';
-  let h = '';
+    'sections in the IPS order. Section codes, categories, and the clinical and verification status of conditions and allergies are left out.</p>' +
+    '<p class="ips-small">Status: whether the concept is fit for international exchange, after translation - whether any coding is in the value set this server holds the element to - ' +
+    `${badge('ok', CHECK_STATUS.in[1])} yes (or, for an element with no value set of its own, a coding is international anyway); ` +
+    `${badge('warning', CHECK_STATUS.international[1])} no, but a coding is international (SNOMED CT International, LOINC, or an HL7 terminology); ` +
+    `${badge('error', CHECK_STATUS['not-in'][1])} no coding is; ` +
+    `${badge('?', CHECK_STATUS.unknown[1])} the terminology server could not say` +
+    (ctx.analysed ? '' : '; blank until the document has been processed') + '. The value set, the detail, and the status before translation are on hover.</p>' +
+    '<p class="ips-small">Before validation, each concept not already in its value set (or, with no value set of its own, already international) is sent to the terminology server to translate into the value set ' +
+    `(<code>ConceptMap/$translate</code>): ${badge('translated', TRANSLATION_STATUS.translated[1])} codings came back, and were added to the concept in the modified copy; ` +
+    `${badge('no translation', TRANSLATION_STATUS['no-translation'][1])} none did; ${badge('translation failed', TRANSLATION_STATUS.failed[1])} the server call failed. ` +
+    'Details: what the server said, and the codings it gave, with the relationship and concept map for each. ' +
+    'In Contents, a coding marked <span class="ips-translated">translated</span> was added by this server; the server, concept map and relationship are on hover.</p>';
+  let h = ctx.analysed ? translationSummary(ctx.row, ctx.canManage) : '';
   if (ctx.analysed) {
     h += `<form method="get" action="${escape(ctx.docUrl || '')}" class="ips-filter mb-2"><input type="hidden" name="view" value="terminology"/>` +
       `<label><input type="checkbox" name="problems" value="1"${problemsOnly ? ' checked' : ''} onchange="this.form.submit()"/> Only concepts with a problem</label>` +
       '<noscript><button type="submit" class="btn btn-default ips-btn">Apply</button></noscript>' +
       (problemsOnly ? `<span class="ips-small">Showing ${kept} of ${total} concepts</span>` : '') + '</form>';
   }
-  h += '<table class="table table-sm table-bordered ips-table ips-term"><tr><th style="width: 30%">Element</th><th>Contents</th><th style="width: 25%">Analysis</th><th></th></tr>';
+  h += '<table class="table table-sm table-bordered ips-table ips-term"><tr><th style="width: 22%">Path</th><th>Contents</th><th style="width: 12%">Status</th><th style="width: 28%">Details</th><th></th></tr>';
   const compositionRows = shown(t.composition);
   if (!problemsOnly || compositionRows.length > 0) {
-    h += '<tr><th colspan="4" class="ips-section">Composition</th></tr>';
-    h += t.composition.length === 0 ? '<tr><td colspan="4"><i>No CodeableConcepts</i></td></tr>' : compositionRows.map(conceptRow).join('');
+    h += '<tr><th colspan="5" class="ips-section">Composition</th></tr>';
+    h += t.composition.length === 0 ? '<tr><td colspan="5"><i>No CodeableConcepts</i></td></tr>' : compositionRows.map(conceptRow).join('');
   }
   for (const s of t.sections) {
     const entries = problemsOnly ? s.entries.filter(e => shown(e.concepts).length > 0) : s.entries;
     if (problemsOnly && entries.length === 0) {
       continue;
     }
-    h += `<tr><th colspan="4" class="ips-section">${escape(s.title)}${s.known ? '' : ' <small>(not an IPS section)</small>'}</th></tr>`;
+    h += `<tr><th colspan="5" class="ips-section">${escape(s.title)}${s.known ? '' : ' <small>(not an IPS section)</small>'}</th></tr>`;
     if (s.entries.length === 0) {
-      h += '<tr><td colspan="4"><i>No entries</i></td></tr>';
+      h += '<tr><td colspan="5"><i>No entries</i></td></tr>';
     }
     for (const e of entries) {
-      h += `<tr><th colspan="4" class="ips-resource">${escape(e.label)}${e.resolved ? '' : ' - <b>not found in the document</b>'}</th></tr>`;
+      h += `<tr><th colspan="5" class="ips-resource">${escape(e.label)}${e.resolved ? '' : ' - <b>not found in the document</b>'}</th></tr>`;
       if (e.resolved && e.concepts.length === 0) {
-        h += '<tr><td colspan="4"><i>No CodeableConcepts</i></td></tr>';
+        h += '<tr><td colspan="5"><i>No CodeableConcepts</i></td></tr>';
       }
       h += shown(e.concepts).map(conceptRow).join('');
     }
   }
   if (problemsOnly && kept === 0) {
-    h += '<tr><td colspan="4"><i>No problems: every checked concept is in a value set the IPS prefers.</i></td></tr>';
+    h += '<tr><td colspan="5"><i>No problems: every checked concept is in a value set the IPS prefers.</i></td></tr>';
   }
   h += '</table>';
   h += `<div class="ips-explain">${explanation}</div>`;
@@ -1445,67 +1570,12 @@ function renderProfileChecks(row, options = {}) {
   return h;
 }
 
-// what the translate step's outcomes mean on the page: [label, colour]
-const TRANSLATION_OUTCOMES = {
-  translated: ['Translated', '#1e7e34'],
-  'no-translation': ['No translation', '#c82333'],
-  failed: ['Failed', '#c82333'],
-  'not-needed': ['Not needed', '#6c757d'],
-  'not-checked': ['Not checked', '#a35200'],
-  'no-codings': ['No codings', '#6c757d']
-};
-
 /** A coding, briefly: system|code "display". */
 function briefCoding(c) {
   // the version too (for SNOMED CT, the edition): the same code in two editions is two codings
   const v = describeVersion(c.version);
   const ver = v.text ? ` <small title="${escape(v.title ? `${v.title} (${c.version})` : c.version)}">[${escape(v.text)}]</small>` : '';
   return `<code>${escape(`${systemName(c.system) || c.system || ''}|${c.code}`)}</code>${ver}` + (typeof c.display === 'string' && c.display ? ` "${escape(c.display)}"` : '');
-}
-
-/**
- * The translation view: what the translate step did with each CodeableConcept - left it
- * (already in its value set, or the check could not say), translated it (the codings that
- * came back, with their concept maps and relationships), or found no translation.
- * @param {Object} row - from store.read(), with .results.translate or not
- */
-function renderTranslation(row, options = {}) {
-  const r = row.results?.translate;
-  if (!r || (r.result.status && r.result.status !== 'done') || !Array.isArray(r.result.entries)) {
-    return noResultNote(row, 'translate', 'There is no translation record for this document', options);
-  }
-  const v = r.result;
-  const counts = v.counts || {};
-  let h = `<p class="ips-small">Translated ${escape(r.made)}` + (v.server ? ` with ${escape(String(v.server))}` : '') +
-    (typeof v.ms === 'number' ? ` in ${escape(String(v.ms))} ms` : '') + '</p>';
-  h += `<p><b>${escape(`${counts.translated || 0} of ${counts.tried || 0} concepts translated (${counts.codings || 0} codings added)`)}` +
-    (counts.failed ? escape(`, ${counts.failed} failed`) : '') + '</b></p>';
-  if (v.defaultEdition && v.defaultEdition.edition) {
-    const d = v.defaultEdition;
-    h += `<p class="ips-small">SNOMED CT codes with no version were translated as codes of the ${editionHtml(d.edition)} - the SNOMED CT edition of the national profile ` +
-      `<code>${escape(`${d.packageId}#${d.version}`)}</code>, for ${escape(d.jurisdiction)}, the jurisdiction the document is from.</p>`;
-  }
-  h += '<table class="table table-sm table-striped ips-table"><tr><th>Element</th><th>Codings</th><th>Value set</th><th>Outcome</th><th>Detail</th></tr>';
-  for (const e of v.entries) {
-    const [label, colour] = TRANSLATION_OUTCOMES[e.outcome] || [e.outcome || '?', '#6c757d'];
-    const codings = (Array.isArray(e.codings) ? e.codings : []).map(c => `<li>${briefCoding(c)}</li>`);
-    if (e.text) {
-      codings.unshift(`<li>Text: ${escape(e.text)}</li>`);
-    }
-    let detail = e.message ? escape(e.message) : '';
-    if (Array.isArray(e.added) && e.added.length > 0) {
-      detail += '<ul>' + e.added.map(m => `<li>${briefCoding(m.coding)}` + (m.relationship ? ` <i>${escape(m.relationship)}</i>` : '') +
-        (m.conceptMap ? ` from <code>${escape(m.conceptMap)}</code>` : '') + (m.present ? ' (already in the concept)' : '') + '</li>').join('') + '</ul>';
-    }
-    h += `<tr><td><code>${escape(e.path || '')}</code></td><td>${codings.length ? `<ul>${codings.join('')}</ul>` : '<i>(empty)</i>'}</td>` +
-      `<td><span title="${escape(e.target || '')}">${escape(e.target ? e.target.substring(e.target.lastIndexOf('/') + 1) : '')}</span>${e.ownValueSet ? '' : ' <small>(fallback)</small>'}</td>` +
-      `<td><span class="ips-badge" style="background-color: ${colour}">${escape(label)}</span></td><td>${detail}</td></tr>`;
-  }
-  h += '</table>';
-  h += '<div class="ips-explain"><p class="ips-small">What the translate step did with each CodeableConcept, before validation: a concept already in the value set this server holds its element to ' +
-    '(or, with no value set of its own, already international) needs no translation; one the terminology server could not check is left alone; the rest are sent to the server to translate into the value set ' +
-    '(<code>ConceptMap/$translate</code>), and the codings that come back are added to the concept in the analysed copy, with the concept map and relationship the server gave for each.</p></div>';
-  return h;
 }
 
 /**
@@ -3011,7 +3081,6 @@ const VIEWS = [
   ['narrative', 'Narrative'],
   ['structure', 'Structure'],
   ['analysis', 'Analysis'],
-  ['translation', 'Translation'],
   ['terminology', 'Terminology'],
   ['validation', 'Validation'],
   ['national', 'Jurisdictions'],
@@ -3022,10 +3091,12 @@ const VIEWS = [
 ];
 
 // views that were tabs once, so old links still land: generated is now the narrative
-// tab's switch, json is now source
+// tab's switch, json is now source, translation is part of terminology
 const VIEW_ALIASES = {
   generated: { view: 'narrative', narrative: 'generated' },
-  json: { view: 'source' }
+  json: { view: 'source' },
+  // translation and terminology are one view now
+  translation: { view: 'terminology' }
 };
 
 /**
@@ -3079,7 +3150,7 @@ const STEP_LABELS = {
   signatures: ['Signatures', 'view=analysis'],
   nationality: ['Jurisdiction', 'view=analysis'],
   analysis: ['Analysis', 'view=analysis'],
-  translate: ['Translate', 'view=translation'],
+  translate: ['Translate', 'view=terminology'],
   narrative: ['Narrative', 'view=narrative&narrative=generated'],
   validation: ['Validation', 'view=validation'],
   national: ['Jurisdictions', 'view=national'],
@@ -3155,9 +3226,7 @@ function renderDocument(project, row, view, ctx) {
     h += renderSource(row, durl, { ...ctx, projectCode: project.code, docId: row.id });
   } else if (view === 'terminology') {
     // the analysed copy carries the checks; the concepts are the same
-    h += renderTerminology(row.analysed || row.bundle, { ...ctx, analysed: !!row.analysed, docUrl: durl });
-  } else if (view === 'translation') {
-    h += renderTranslation(row, { canManage: ctx.canManage });
+    h += renderTerminology(row.analysed || row.bundle, { ...ctx, analysed: !!row.analysed, row, docUrl: durl });
   } else if (view === 'profiles') {
     h += renderProfileChecks(row, { base: ctx.base, canManage: ctx.canManage });
   } else if (view === 'ai') {
@@ -3473,6 +3542,6 @@ function renderProjectReport(project, report, out, problem, errors, ctx, maxRows
 module.exports = {
   analysisOk,
   renderHome, renderProjects, renderProject, renderSubmit, renderSettings, renderDocument,
-  assembledNarrative, renderStructure, renderAnalysis, renderTerminology, renderTranslation, renderGenerated, renderAi, renderPatientComments, PATIENT_COMMENT_MAX, renderValidation, renderNational, renderShare, renderCompose, renderComposeChoice, renderPatientEditor, renderPatients, renderPatient, renderProfileChecks,
+  assembledNarrative, renderStructure, renderAnalysis, renderTerminology, renderGenerated, renderAi, renderPatientComments, PATIENT_COMMENT_MAX, renderValidation, renderNational, renderShare, renderCompose, renderComposeChoice, renderPatientEditor, renderPatients, renderPatient, renderProfileChecks,
   renderProfiles, renderProfile, profileCodings, renderNationalProfiles, renderReports, renderReportDefinition, renderReportEditor, renderProjectReports, renderProjectReport, renderQueue, renderViewerStart, renderView, VIEWS, viewOf
 };

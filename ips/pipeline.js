@@ -350,6 +350,16 @@ function answerOf(tx, r) {
     if (result && typeof result.valueBoolean === 'boolean') {
       const message = (res.parameter || []).find(p => p?.name === 'message');
       const inactive = (res.parameter || []).find(p => p?.name === 'inactive');
+      // a no because the server doesn't know the code system, or that version of it (a
+      // SNOMED CT release it doesn't hold), isn't a no: the server couldn't say
+      const unknown = (res.parameter || []).filter(p => p?.name === 'x-unknown-system' || p?.name === 'x-caused-by-unknown-system')
+        .map(p => p.valueCanonical || p.valueUri).filter(x => typeof x === 'string');
+      if (!result.valueBoolean && unknown.length > 0) {
+        return {
+          result: null,
+          message: (typeof message?.valueString === 'string' && message.valueString) ? message.valueString : `The terminology server does not know ${unknown.join(', ')}`
+        };
+      }
       return { result: result.valueBoolean, message: typeof message?.valueString === 'string' ? message.valueString : null, inactive: inactive?.valueBoolean === true };
     }
     const issues = (res.parameter || []).find(p => p?.name === 'issues');

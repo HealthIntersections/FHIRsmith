@@ -87,7 +87,7 @@ describe('master and two tx-workers behind cluster.js', () => {
     fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
       hostName: 'cluster-test',
       logging: { console: false },
-      server: { port: FRONT, cluster: { workers: 2, internalPort: MASTER } },
+      server: { port: FRONT, administratorEmail: 'fhirsmith@healthintersections.com.au', cluster: { workers: 2, internalPort: MASTER } },
       modules: {
         vcl: { enabled: true },
         tx: {

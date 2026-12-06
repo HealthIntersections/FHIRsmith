@@ -147,11 +147,11 @@ Managers get "Process again" and "Delete" buttons. The views of a document are t
 with `?view=`: `narrative` (the default; a switch, `&narrative=generated`, chooses between
 the narrative as provided - the Composition's narrative followed by each section's, with
 the section titles - and the narrative this server generates, below), `structure` (the
-document's logical structure, below), `analysis` (what the analysis step found, below), `translation` (what
-the translate step did with each concept, below), `terminology`, `validation` (below),
+document's logical structure, below), `analysis` (what the analysis step found, below), `terminology` (each
+concept's terminology check and what the translate step did with it, below), `validation` (below),
 `national` (below), `profiles` (the clinical profile checks), `ai` (the AI assessment,
-below) and `source` (the JSON, pretty-printed, monospaced). The old view names `generated`
-and `json` still work. The actions (Edit, the Share buttons, and for managers Process again
+below) and `source` (the JSON, pretty-printed, monospaced). The old view names `generated`,
+`json` and `translation` (now part of `terminology`) still work. The actions (Edit, the Share buttons, and for managers Process again
 and Delete) are on a line of their own below the pipeline.
 `structure` shows the document as a tree table, in the style of the FHIR specification's
 structure tables: columns Path, Type, Id and Details, with the tree drawn in the Path column
@@ -271,9 +271,37 @@ Host, which anyone can set): without one, there is no signing. What the signatur
 document hasn't been changed since it left this server - nothing about where it came from, or whether it is right;
 the user's, that they asked for it to be signed, and it names them (`sign()` gets their name, login and email).
 `verify()` makes no network requests (it gets keys from the KeyProvider, or the signature itself), and has 60
-seconds; `sign()` has 30. `sign()` is not written yet: it gives the document back as it was. They don't go into the document's
-status line, and a check that fails is an error outcome, not a failed step. `verify()` itself is not written yet: it
-says so, as an information outcome.
+seconds; `sign()` has 30. They don't go into the document's status line, and a check that fails is an error outcome,
+not a failed step.
+
+The form is the one in [FHIR's signatures page](https://build.fhir.org/signatures.html), as core's validator and the
+IG publisher make and check it. A signature is a Provenance entry whose `target` includes `#/` (the document), with
+`recorded` and `occurredDateTime` the signing time, an agent (its type the same ASTM code as the Signature's, and
+the provenance-participant-type role: verifier for the user, custodian for the system), and a Signature: `type` from ASTM E1762-95(2013) (system
+`urn:iso-astm:E1762-95:2013`) - the user's is 1.2.840.10065.1.12.1.13 Review Signature, the system's
+1.2.840.10065.1.12.1.14 Source Signature - `when`, `who` (and `agent.who`: the key's permalink as an identifier, and
+the user's name and email, or "FHIRsmith server {host}" as a Device), `targetFormat`
+`application/fhir+json; canonicalization="http://hl7.org/fhir/canonicalization/json#document"` (the URL quoted, as
+RFC 9110 requires of a parameter value with `:` or `/` in it; `verify()` takes it unquoted too), `sigFormat`
+`application/jose`, and `data`, the base64 of a compact JWS with its payload left out. Its header has `alg`, `typ`
+JOSE, `kid` (the key store's key id), `sigT`, `canon` and `srCms` (the purpose, as `urn:oid:...`). The payload is the
+document in canonical JSON (RFC 8785: a decimal's value, not its written precision) without `Bundle.id`, `Bundle.meta`
+and `Bundle.signature`, and without the entries holding signing Provenances - so the server's own id and meta don't
+matter, and adding a signature doesn't change what the others signed. When the user and the system both sign, the
+system counter-signs: its Provenance's targets are `#/` and the user's Provenance, and its payload is the canonical JSON
+array of the two (the document as above, then the user's Provenance, signature and all). Signatures already in a
+document are kept as they are.
+
+`verify()` checks each such signature: JWS only (`application/pkcs7-signature` and other forms are information:
+not checked); XML canonicalizations are not supported (a warning), and any JSON one but `#document` can't be valid
+here (the server replaced the document's id and meta when it stored it - an error). The key comes from the signature's
+certificate (`x5c`: its public key, still looked up in the KeyProvider; the certificate's chain is not checked), else
+from the KeyProvider by `kid` (an unknown key is a warning: not checked). It checks the algorithm against the key,
+`crit`, the signature, `sigT` against `when`, `srCms` against `type`, `who` against the agents, and the key's
+standing: revoked is an error, unless the document was received before the key's revocation took effect (a
+warning). An R4 `Bundle.signature` is noted, not checked. (Core differs, to be fixed there: it keeps the signing
+Provenances' entries, without their resources, in what is signed, and doesn't do counter-signatures or Ed25519
+keys.)
 
 Patient notes: `verify()` gets the document without any patient notes section (LOINC 51855-5),
 since a copy downloaded or shared with the patient's comments has them added there after
@@ -356,7 +384,7 @@ concept as submitted) and `targetScope` (the element's value set, or the fallbac
 value set and what it draws on as `tx-resource`. A SNOMED CT coding with no version is sent as a code of
 the edition of the document's jurisdiction: when the [jurisdiction](#jurisdiction) step found one, and a national profile
 for that jurisdiction names a SNOMED CT edition, the coding goes with `version` = `http://snomed.info/sct/{edition}`
-(the document is not changed, and the translation view says which edition was used). Which edition a code is
+(the document is not changed, and the terminology view says which edition was used). Which edition a code is
 from decides which maps apply - a national edition's own concepts translate to the International Edition. The
 terminology check does not do this: it takes the codes as they are, so a SNOMED CT code with no version passes if
 it is fine as it is, and one whose version names another edition does not. The server chooses the concept maps. Every
@@ -376,7 +404,7 @@ were tried and translated, and its result (`document_results`, step `translate`)
 what happened to every concept - not needed (already in its value set), not checked (the
 server could not say), translated (the codings that came back, with their concept maps and
 relationships, and which were already present), no translation, or failed - which the
-document's `translation` view shows as a table.
+document's `terminology` view shows (below).
 
 ### Narrative
 
@@ -495,11 +523,25 @@ written onto the concept in the analysed copy as an extension
 (`http://healthintersections.com.au/fhirsmith/StructureDefinition/ips-valueset-check`:
 `result` in | international | not-in | unknown, the `valueSet` it is held to or that
 accepted it, the `system` for an HL7 code, the matching `coding`, a `message`), and the
-terminology view's Analysis column shows it: a green tick when a coding is in the element's
+terminology view's Status column shows it: ok when a coding is in the element's
 value set (or, for an element with no value set of its own, when a coding is international),
-an orange warning sign when no coding is in the element's value set but one is international,
-a red cross when no coding is anywhere (a concept with no codings is a cross too), and a grey
-question mark when the server could not say true or false. Answers are cached across
+warning when no coding is in the element's value set but one is international,
+error when no coding is anywhere (a concept with no codings is an error too), and ? when the
+server could not say true or false - including a false it gives because it doesn't know the code
+system or that version of it (`x-unknown-system` / `x-caused-by-unknown-system`), such as a SNOMED CT
+release it doesn't hold; the value set and the message are on hover.
+
+The terminology view (`?view=terminology`) puts the translate step and the check together.
+At the top: the translate step's summary (when, with which server, how many concepts were
+translated, and the SNOMED CT edition unversioned codes were taken as), then the "Only concepts
+with a problem" filter (anything not ok). Then a table of every CodeableConcept, by section and
+resource: Path (breaking after each dot), Contents (the text and codings, with translated codings
+marked), Status (the check's verdict, after translation - with the verdict before translation on
+hover when the concept was translated - followed by translated, no translation or translation
+failed where the translate step did something), Details (what the server said, and the codings
+it gave with their relationships and concept maps), and a Copy button for the concept's JSON.
+The translate step's record is paired with the concepts in order; if its paths don't match the
+analysed copy, nothing more is claimed from it. Answers are cached across
 documents. A resubmitted analysed copy has its old verdicts stripped before it is checked
 again.
 

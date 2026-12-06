@@ -111,6 +111,26 @@ describe('VCL parser limits', () => {
       }
       expect(parse(s).compose.include.length).toBeGreaterThan(0);
     });
+
+    // the same, with no default system: every code and filter has its own (system), and each implicit value set
+    // inside another is checked for one
+    const bigScoped = `(http://b)(${big})`;
+
+    test('nested unions and intersections of filters, with no default system', () => {
+      let s = bigScoped;
+      for (let i = 0; i < 49; i++) {
+        s = `((${s}),(http://q)q${i}=x);(${bigScoped})`;
+      }
+      expect(parseVCL(s).compose.include.length).toBeGreaterThan(0);
+    });
+
+    test('nested intersections in different systems, with no default system', () => {
+      let s = '(http://x)a';
+      for (let i = 0; i < 99; i++) {
+        s = `(http://s${i})a${i},(${s}),(${bigScoped})`;
+      }
+      expect(parseVCL(s).compose.include.length).toBeGreaterThan(0);
+    });
   });
 });
 

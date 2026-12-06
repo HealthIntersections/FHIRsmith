@@ -9,7 +9,7 @@ const { KIND } = require('./store');
 const { Issue } = require('../library/operation-outcome');
 const { ECLLexer, ECLParser } = require('../sct/ecl');
 const { ConceptMap } = require('../library/conceptmap');
-const { editionName, editionCode, snomedCodeLink } = require('../sct/editions');
+const { editionName, editionCode, snomedCodeLink, noteLoadedRelease, heldReleaseVersion } = require('../sct/editions');
 const { formatDateMMDDYYYY } = require('../../library/utils/utilities');
 
 const SCT = 'http://snomed.info/sct';
@@ -759,6 +759,7 @@ class SnomedV2Factory extends SqliteV2Factory {
   async load() {
     await super.load();
     LOADED.add(this); // the SNOMED files this server loaded (load-time data, for edition-only URLs)
+    noteLoadedRelease(this.version());
     // data read at load (no caches): the acceptability and display refset ids
     this._preferredId = this.store.idOf(PREFERRED);
     this._displayRefsets = [].concat(this.store.displayRefsets || ['900000000000509007'])
@@ -886,7 +887,8 @@ class SnomedV2Factory extends SqliteV2Factory {
           for (const dd of this._moduleDeps(x)) todo.push(dd.module);
         }
         const ids = new Set([...modules].map((c) => this.store.idOf(c)).filter((x) => x != null));
-        const version = d.targetEffectiveTime ? `http://snomed.info/sct/${m[1]}/version/${d.targetEffectiveTime}` : `http://snomed.info/sct/${m[1]}`;
+        // the release depended on, if this server holds it; else just the edition
+        const version = heldReleaseVersion(m[1], d.targetEffectiveTime);
         return { moduleId: m[1], version, modules: ids };
       }
     }

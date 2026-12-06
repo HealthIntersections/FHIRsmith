@@ -10,8 +10,17 @@
  * signs a copy of a document for download or sharing (the source view's banner: ips.js
  * signedCopy).
  *
- * This file is the contract; the implementation is still to be written. See
- * https://build.fhir.org/signatures.html for what a FHIR signature is.
+ * Signatures are as https://build.fhir.org/signatures.html has them, and as core's validator
+ * (BundleValidator) and the IG publisher (PublisherSigner) make and check them: a Provenance
+ * entry whose target is "#/" (the document), with a Signature whose data is the base64 of a
+ * compact JWS with its payload left out (detached). The payload is the document in canonical
+ * JSON (RFC 8785) as #document has it - no Bundle.id, Bundle.meta or Bundle.signature - and
+ * without the entries that hold signing Provenances. Only that form is checked: other
+ * canonicalizations are invalid here (the server replaces the document's id and meta when it
+ * stores it), and XML signatures are not supported. A counter-signature is a signing Provenance
+ * that also targets another (by its fullUrl): its payload is the canonical JSON array of its
+ * targets, in order. (Core differs, to be fixed there: it leaves the signing Provenances'
+ * entries in, without their resources, and doesn't do counter-signatures or Ed25519.)
  *
  * ## verify(bundle, keys, options)
  *
@@ -134,23 +143,507 @@
  * The key types sign() can sign with, best first. A user (or the system) with none of them
  * can't sign.
  */
+const crypto = require('crypto');
+
 const signingKeyTypes = ['EC-P256', 'EC-P384', 'Ed25519', 'RSA'];
 
+// ---- the form of a signature (https://build.fhir.org/signatures.html, as core's validator and
+// the IG publisher do it) ----
+
+const CANON_DOCUMENT = 'http://hl7.org/fhir/canonicalization/json#document';
+// the canonicalization is a quoted-string: a media type parameter value with ':' or '/' in it has to be (RFC 9110)
+const TARGET_FORMAT = `application/fhir+json; canonicalization="${CANON_DOCUMENT}"`;
+const SIG_FORMAT = 'application/jose';
+const ASTM_SYSTEM = 'urn:iso-astm:E1762-95:2013';
+// the purposes (ASTM E1762-95(2013)) each signer signs for, and the role (provenance-participant-type)
+// each has as the Provenance's agent
+const PURPOSES = {
+  user: { code: '1.2.840.10065.1.12.1.13', display: 'Review Signature', role: { code: 'verifier', display: 'Verifier' } },
+  system: { code: '1.2.840.10065.1.12.1.14', display: 'Source Signature', role: { code: 'custodian', display: 'Custodian' } }
+};
+const PARTICIPANT_TYPE_SYSTEM = 'http://terminology.hl7.org/CodeSystem/provenance-participant-type';
+// how far the time in the header (sigT) and Signature.when may differ (as core's validator)
+const TIME_TOLERANCE_MS = 2000;
+// the header parameters a crit list may name that this code understands (JAdES's)
+const UNDERSTOOD_CRIT = ['sigT', 'srCms', 'canon'];
+
 /**
- * Check the signatures in a document.
+ * JSON canonicalization (RFC 8785, JCS): no whitespace, object members sorted by their names'
+ * UTF-16 code units, strings escaped as JSON.stringify does (only ", \ and control characters),
+ * numbers as ECMAScript writes them. A decimal's written precision (fhir-json's notes: 70.50)
+ * is not kept: its value is - 70.50 is 70.5, as RFC 8785 (and core's JsonCreatorCanonical) has it.
+ * @param {*} value
+ * @returns {string}
+ */
+function canonicalJson(value) {
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') {
+    return JSON.stringify(value);
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) {
+      throw new Error(`${value} can't be in canonical JSON`);
+    }
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return '[' + value.map(v => (v === undefined ? 'null' : canonicalJson(v))).join(',') + ']';
+  }
+  if (typeof value === 'object') {
+    const names = Object.keys(value).filter(k => value[k] !== undefined).sort();
+    return '{' + names.map(k => JSON.stringify(k) + ':' + canonicalJson(value[k])).join(',') + '}';
+  }
+  throw new Error(`A ${typeof value} can't be in JSON`);
+}
+
+/** Is this a Provenance that signs the document (a target of "#/")? */
+function isSigningProvenance(resource) {
+  return !!resource && resource.resourceType === 'Provenance' && Array.isArray(resource.target) &&
+    resource.target.some(t => t && t.reference === '#/');
+}
+
+/**
+ * The document as it is signed (#document): without Bundle.id, Bundle.meta and Bundle.signature,
+ * and without the entries that hold signing Provenances - the whole entry, so that adding a
+ * signature doesn't change what the others signed. (Core's validator and the publisher leave the
+ * entry, without its resource: that's to be fixed there.)
+ */
+function documentToSign(bundle) {
+  const doc = { ...bundle };
+  delete doc.id;
+  delete doc.meta;
+  delete doc.signature;
+  if (Array.isArray(bundle.entry)) {
+    doc.entry = bundle.entry.filter(e => !isSigningProvenance(e && e.resource));
+    if (doc.entry.length === 0) {
+      delete doc.entry;
+    }
+  }
+  return doc;
+}
+
+/**
+ * What a signing Provenance's signatures cover: each of its targets - "#/" the document as
+ * signed, "#" the Provenance itself without its signatures, anything else the resource of the
+ * entry with that fullUrl (a counter-signature: another signing Provenance, signatures and all) -
+ * canonical, and in an array in target order when there is more than one.
+ * @returns {{payload: Buffer}|{problem: string}}
+ */
+function payloadOf(bundle, provenance) {
+  const items = [];
+  for (const t of provenance.target || []) {
+    const ref = t && t.reference;
+    if (ref === '#/') {
+      items.push(documentToSign(bundle));
+    } else if (ref === '#') {
+      const p = { ...provenance };
+      delete p.signature;
+      items.push(p);
+    } else {
+      const entry = typeof ref === 'string' ? (bundle.entry || []).find(e => e && e.fullUrl === ref && e.resource) : null;
+      if (!entry) {
+        return { problem: `it signs '${ref || t?.identifier?.value || '?'}', which is not in the document` };
+      }
+      items.push(entry.resource);
+    }
+  }
+  return { payload: Buffer.from(canonicalJson(items.length === 1 ? items[0] : items), 'utf8') };
+}
+
+/** The JOSE algorithm a key signs with, from the key itself; null if it can't sign with JOSE */
+function algsForKey(key) {
+  switch (key.asymmetricKeyType) {
+    case 'ec': {
+      const curve = key.asymmetricKeyDetails?.namedCurve;
+      return curve === 'prime256v1' ? ['ES256'] : curve === 'secp384r1' ? ['ES384'] : curve === 'secp521r1' ? ['ES512'] : [];
+    }
+    case 'rsa':
+      return ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'];
+    case 'rsa-pss':
+      return ['PS256', 'PS384', 'PS512'];
+    case 'ed25519':
+      // RFC 9864's fully-specified Ed25519, and the polymorphic EdDSA it deprecates
+      return ['Ed25519', 'EdDSA'];
+    default:
+      return [];
+  }
+}
+
+/** crypto.sign / crypto.verify's arguments for a JOSE algorithm (ECDSA signatures as r||s) */
+function joseArgs(alg, data, key) {
+  if (alg === 'Ed25519' || alg === 'EdDSA') {
+    return [null, data, key];
+  }
+  const m = /^(ES|RS|PS)(256|384|512)$/.exec(alg);
+  if (!m) {
+    throw new Error(`the algorithm '${alg}' is not supported`);
+  }
+  const hash = `sha${m[2]}`;
+  if (m[1] === 'ES') {
+    return [hash, data, { key, dsaEncoding: 'ieee-p1363' }];
+  }
+  if (m[1] === 'PS') {
+    return [hash, data, { key, padding: crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength: Number(m[2]) / 8 }];
+  }
+  return [hash, data, key];
+}
+
+/** A time to the second, as an instant (2026-12-06T04:46:00Z) */
+function instant(date) {
+  return new Date(Math.round(date.getTime() / 1000) * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+function parseTime(s) {
+  if (typeof s !== 'string') {
+    return null;
+  }
+  const t = Date.parse(s);
+  return Number.isNaN(t) ? null : t;
+}
+
+/** The canonicalization a targetFormat names (application/fhir+json; canonicalization=...) */
+function canonOfTargetFormat(tf) {
+  if (typeof tf !== 'string') {
+    return { base: null, canon: null };
+  }
+  const parts = tf.split(';').map(s => s.trim());
+  let canon = null;
+  for (const p of parts.slice(1)) {
+    const eq = p.indexOf('=');
+    if (eq > 0 && p.substring(0, eq).trim() === 'canonicalization') {
+      canon = p.substring(eq + 1).trim().replace(/^"(.*)"$/, '$1');
+    }
+  }
+  return { base: parts[0], canon };
+}
+
+function sameKey(a, b) {
+  return a.export({ type: 'spki', format: 'der' }).equals(b.export({ type: 'spki', format: 'der' }));
+}
+
+/** Who a Reference says: its display, else its identifier, else its reference */
+function whoText(ref) {
+  if (!ref || typeof ref !== 'object') {
+    return null;
+  }
+  return ref.display || ref.identifier?.value || ref.reference || null;
+}
+
+function sameWho(a, b) {
+  if (!a || !b) {
+    return false;
+  }
+  if (a.reference || b.reference) {
+    return a.reference === b.reference;
+  }
+  if (a.identifier || b.identifier) {
+    return !!a.identifier && !!b.identifier && a.identifier.system === b.identifier.system && a.identifier.value === b.identifier.value;
+  }
+  return a.display === b.display;
+}
+
+// ---- verify ----
+
+/**
+ * Check a document's signatures. See the contract at the top of this file.
  *
  * @param {Object} bundle - the document (a copy)
  * @param {{getKeyById: function(string): Promise<Object|null>, getKeyByPublicKey: function(import('crypto').KeyObject): Promise<Object|null>}} keys
  * @param {{receivedAt?: string, log?: Object}} [options]
  * @returns {Promise<Array<{status: 'error'|'warning'|'information', keyId: string|null, description: string}>>}
  */
-// eslint-disable-next-line no-unused-vars
 async function verify(bundle, keys, options = {}) {
-  return [{ status: 'information', keyId: null, description: 'Signature checking is not implemented yet' }];
+  const outcomes = [];
+  if (!bundle || bundle.resourceType !== 'Bundle') {
+    return [{ status: 'error', keyId: null, description: 'This is not a Bundle' }];
+  }
+  if (bundle.signature) {
+    outcomes.push({ status: 'information', keyId: null, description: 'The document has a Bundle.signature (the R4 form of a signature): it is not checked' });
+  }
+  const signing = (bundle.entry || []).filter(e => e && isSigningProvenance(e.resource));
+  if (signing.length === 0) {
+    if (outcomes.length === 0) {
+      outcomes.push({ status: 'information', keyId: null, description: 'The document has no signatures' });
+    }
+    return outcomes;
+  }
+  for (const entry of signing) {
+    const provenance = entry.resource;
+    const sigs = Array.isArray(provenance.signature) ? provenance.signature : [];
+    const where = entry.fullUrl ? `The signature in ${entry.fullUrl}` : 'A signature';
+    if (sigs.length === 0) {
+      outcomes.push({ status: 'warning', keyId: null, description: `${where} - a Provenance that signs the document - has no signature in it` });
+    }
+    for (const sig of sigs) {
+      outcomes.push(...await verifySignature(bundle, entry, provenance, sig || {}, keys, options, where));
+    }
+  }
+  return outcomes;
+}
+
+/** The outcomes for one Signature */
+async function verifySignature(bundle, entry, provenance, sig, keys, options, where) {
+  const out = [];
+  if (sig.sigFormat !== SIG_FORMAT) {
+    out.push({
+      status: 'information', keyId: null,
+      description: sig.sigFormat ? `${where} is a ${sig.sigFormat} signature: only JWS (application/jose) signatures are checked here` :
+        `${where} has no sigFormat: it is not a digital signature this server can check`
+    });
+    return out;
+  }
+  if (typeof sig.data !== 'string' || !sig.data) {
+    out.push({ status: 'error', keyId: null, description: `${where} has no data: there is no signature to check` });
+    return out;
+  }
+  // the JWS: base64 of the compact serialization, its payload detached
+  const jws = Buffer.from(sig.data, 'base64').toString('latin1');
+  const parts = jws.split('.');
+  if (parts.length !== 3 || !/^[A-Za-z0-9_-]+$/.test(parts[0]) || !/^[A-Za-z0-9_-]*$/.test(parts[1]) || !/^[A-Za-z0-9_-]+$/.test(parts[2])) {
+    out.push({ status: 'error', keyId: null, description: `${where} is not a JWS (Signature.data should be the base64 of a compact JWS: header..signature)` });
+    return out;
+  }
+  let header;
+  try {
+    header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+  } catch (e) {
+    out.push({ status: 'error', keyId: null, description: `${where}: the JWS header is not JSON (${e.message})` });
+    return out;
+  }
+  if (!header || typeof header !== 'object' || Array.isArray(header)) {
+    out.push({ status: 'error', keyId: null, description: `${where}: the JWS header is not a JSON object` });
+    return out;
+  }
+  const kid = typeof header.kid === 'string' && header.kid ? header.kid : null;
+  const problem = (status, description) => out.push({ status, keyId: kid, description: `${where}: ${description}` });
+
+  // the canonicalization: #document, and JSON only
+  const tf = canonOfTargetFormat(sig.targetFormat);
+  const canon = typeof header.canon === 'string' ? header.canon : null;
+  if (canon && tf.canon && canon !== tf.canon) {
+    problem('error', `the header's canonicalization (${canon}) and Signature.targetFormat's (${tf.canon}) differ`);
+    return out;
+  }
+  const used = canon || tf.canon || CANON_DOCUMENT;
+  if ((tf.base && !/json/.test(tf.base)) || !used.startsWith('http://hl7.org/fhir/canonicalization/json')) {
+    problem('warning', `it was made over ${used}${tf.base ? ` (${tf.base})` : ''}: only JSON (${CANON_DOCUMENT}) signatures are supported here, so it was not checked`);
+    return out;
+  }
+  if (used !== CANON_DOCUMENT) {
+    problem('error', `it was made over ${used}: a signed document must use ${CANON_DOCUMENT} (the document's id and meta are not signed, so that it can be stored elsewhere) - it can't be valid here`);
+    return out;
+  }
+  if (header.b64 === false) {
+    problem('error', 'it uses an unencoded payload (b64: false), which is not supported');
+    return out;
+  }
+  if (Array.isArray(header.crit)) {
+    const unknown = header.crit.filter(c => !UNDERSTOOD_CRIT.includes(c));
+    if (unknown.length > 0) {
+      problem('error', `its header marks ${unknown.join(', ')} as critical, which this server doesn't understand`);
+      return out;
+    }
+  }
+  const alg = header.alg;
+  if (typeof alg !== 'string' || alg === 'none' || /^HS/.test(alg)) {
+    problem('error', `its algorithm (${alg === undefined ? 'none given' : alg}) is not one a signature can use`);
+    return out;
+  }
+  if (!kid && !Array.isArray(header.x5c)) {
+    problem('error', 'its header has neither a kid nor a certificate (x5c), so there is no way to know which key made it');
+    return out;
+  }
+
+  // the key: from the certificate (x5c), else the key provider by kid; either way, the provider's word on it
+  let publicKey = null;
+  let known = null;
+  let cert = null;
+  if (Array.isArray(header.x5c) && header.x5c.length > 0) {
+    try {
+      cert = new crypto.X509Certificate(Buffer.from(String(header.x5c[0]), 'base64'));
+      publicKey = cert.publicKey;
+    } catch (e) {
+      problem('error', `its certificate (x5c) can't be read: ${e.message}`);
+      return out;
+    }
+    known = await keys.getKeyByPublicKey(publicKey);
+    if (kid) {
+      const named = await keys.getKeyById(kid);
+      if (named && !sameKey(named.key, publicKey)) {
+        problem('error', `its kid (${kid}) names a different key from the one in its certificate`);
+        return out;
+      }
+      known = known || named;
+    }
+  } else {
+    known = await keys.getKeyById(kid);
+    if (!known) {
+      problem('warning', `it was made with the key ${kid}, which this server doesn't know (and the signature has no certificate), so it could not be checked`);
+      return out;
+    }
+    publicKey = known.key;
+  }
+  const keyId = known ? known.keyId : kid;
+  const say = (status, description) => out.push({ status, keyId, description: `${where}: ${description}` });
+  if (alg === 'EdDSA') {
+    say('information', 'its algorithm is EdDSA, which RFC 9864 deprecates: Ed25519 (or Ed448) says which curve the key is on');
+  }
+  if (!algsForKey(publicKey).includes(alg)) {
+    say('error', `its algorithm (${alg}) is not one a ${publicKey.asymmetricKeyType}${publicKey.asymmetricKeyDetails?.namedCurve ? ` ${publicKey.asymmetricKeyDetails.namedCurve}` : ''} key signs with`);
+    return out;
+  }
+
+  // what was signed, and the check itself
+  const built = payloadOf(bundle, provenance);
+  if (built.problem) {
+    say('error', `it could not be checked: ${built.problem}`);
+    return out;
+  }
+  if (parts[1]) {
+    say('warning', 'its payload is in the JWS: a signature in a document should leave it out (detached)');
+  }
+  let valid;
+  try {
+    valid = crypto.verify(...joseArgs(alg, Buffer.from(`${parts[0]}.${built.payload.toString('base64url')}`, 'ascii'), publicKey), Buffer.from(parts[2], 'base64url'));
+  } catch (e) {
+    say('error', `the signature could not be checked: ${e.message}`);
+    return out;
+  }
+  if (!valid) {
+    say('error', 'the signature is not valid: the document has changed since it was signed, or it was not signed with this key');
+    return out;
+  }
+
+  // it checks: then what else it says, and whether it agrees with itself
+  const sigT = typeof header.sigT === 'string' ? header.sigT : null;
+  const sigTime = parseTime(sigT);
+  const when = parseTime(sig.when);
+  if (sigT && sigTime === null) {
+    say('warning', `the time in its header (sigT: ${sigT}) is not a time`);
+  }
+  if (sigTime !== null && when !== null && Math.abs(sigTime - when) > TIME_TOLERANCE_MS) {
+    say('error', `the time in its header (${sigT}) and Signature.when (${sig.when}) differ`);
+  }
+  if (!sigT) {
+    say('warning', 'its header has no signing time (sigT)');
+  }
+  const occurred = parseTime(provenance.occurredDateTime);
+  if (when !== null && occurred !== null && Math.abs(occurred - when) > TIME_TOLERANCE_MS) {
+    say('warning', `Signature.when (${sig.when}) and the Provenance's occurredDateTime (${provenance.occurredDateTime}) differ`);
+  }
+  const commId = Array.isArray(header.srCms) ? header.srCms[0]?.commId : null;
+  const purpose = commId && typeof commId.id === 'string' ? commId.id : null;
+  const types = (Array.isArray(sig.type) ? sig.type : []).map(t => (/^[0-2](\.\d+)+$/.test(t?.code || '') ? `urn:oid:${t.code}` : `${t?.system}#${t?.code}`));
+  if (!purpose) {
+    say('warning', 'its header does not say what it was signed for (srCms)');
+  } else if (types.length > 0 && !types.includes(purpose)) {
+    say('error', `its header says it was signed for ${purpose}${commId.desc ? ` (${commId.desc})` : ''}, but Signature.type says ${types.join(', ')}`);
+  }
+  const agents = (Array.isArray(provenance.agent) ? provenance.agent : []).map(a => a && a.who).filter(Boolean);
+  if (sig.who && agents.length > 0 && !agents.some(a => sameWho(a, sig.who))) {
+    say('warning', `Signature.who (${whoText(sig.who)}) is not one of the Provenance's agents`);
+  }
+
+  // the key's standing, from the provider
+  let standing = '';
+  if (known) {
+    if (known.status === 'revoked') {
+      const expires = parseTime(known.expires);
+      const received = parseTime(options.receivedAt);
+      if (expires !== null && received !== null && received < expires) {
+        say('warning', `the key has been revoked (from ${known.expires}${known.reason ? `: ${known.reason}` : ''}), but the document was received before that`);
+      } else {
+        say('error', `the key has been revoked${known.expires ? ` (from ${known.expires})` : ''}${known.reason ? `: ${known.reason}` : ''}`);
+        return out;
+      }
+    } else if (known.status === 'retired') {
+      standing = ' (a retired key: replaced by a newer one, but its signatures stand)';
+    }
+  } else {
+    standing = ' (a key this server doesn\'t know, from the signature\'s own certificate)';
+  }
+  if (cert) {
+    say('information', `the certificate (${cert.subject.replace(/\n/g, ', ')}) is not checked against any authority: who it says it is has not been verified`);
+  }
+  const counters = (provenance.target || []).filter(t => t && t.reference && t.reference !== '#/' && t.reference !== '#').map(t => t.reference);
+  const by = whoText(sig.who) || whoText(agents[0]) || (known ? known.owner : null);
+  say('information', `a valid signature` + (commId?.desc ? ` (${commId.desc})` : '') + (by ? ` by ${by}` : '') +
+    (sigT ? `, made ${sigT}` : '') + (counters.length ? `, counter-signing ${counters.join(', ')}` : '') +
+    (known ? `, with a key ${known.owner}` : '') + standing);
+  return out;
+}
+
+// ---- sign ----
+
+/** The Reference a signer is named by: the key's permalink, and who they are */
+function signerWho(signer, kind) {
+  const who = { identifier: { system: 'urn:ietf:rfc:3986', value: signer.url } };
+  if (kind === 'system') {
+    who.type = 'Device';
+    let host = null;
+    try {
+      host = new URL(signer.url).host;
+    } catch {
+      host = null;
+    }
+    who.display = host ? `FHIRsmith server ${host}` : 'FHIRsmith server';
+  } else {
+    const id = signer.identity || {};
+    const name = id.name || id.login || 'a user';
+    who.display = id.email ? `${name} <${id.email}>` : (id.login && id.login !== name ? `${name} (${id.login})` : name);
+  }
+  return who;
 }
 
 /**
- * Sign a document.
+ * A signing Provenance for a signer, with its Signature (no data yet)
+ * @returns {{entry: Object, provenance: Object, signature: Object}}
+ */
+function signingProvenance(signer, kind, when, targets) {
+  const id = crypto.randomUUID();
+  const purpose = PURPOSES[kind];
+  const type = { system: ASTM_SYSTEM, code: purpose.code, display: purpose.display };
+  const who = signerWho(signer, kind);
+  const signature = { type: [type], when, who, targetFormat: TARGET_FORMAT, sigFormat: SIG_FORMAT };
+  const provenance = {
+    resourceType: 'Provenance',
+    id,
+    target: targets.map(reference => ({ reference })),
+    occurredDateTime: when,
+    recorded: when,
+    // the agent's type: the purpose, as Signature.type has it, and the role from the agent type value set
+    agent: [{ type: { coding: [type, { system: PARTICIPANT_TYPE_SYSTEM, code: purpose.role.code, display: purpose.role.display }] }, who }],
+    signature: [signature]
+  };
+  return { entry: { fullUrl: `urn:uuid:${id}`, resource: provenance }, provenance, signature };
+}
+
+/** Sign what a signing Provenance covers with a signer's key: the JWS, its payload detached */
+function jwsFor(bundle, provenance, signer, kind, when) {
+  // an Ed25519 key signs as Ed25519 (RFC 9864), not the deprecated EdDSA the key store calls it
+  const alg = signer.key.alg === 'EdDSA' && signer.privateKey.asymmetricKeyType === 'ed25519' ? 'Ed25519' : signer.key.alg;
+  if (!algsForKey(signer.privateKey).includes(alg)) {
+    throw new Error(`the key ${signer.key.keyId} can't sign with ${alg}`);
+  }
+  const purpose = PURPOSES[kind];
+  const header = {
+    alg, typ: 'JOSE', kid: signer.key.keyId, sigT: when, canon: CANON_DOCUMENT,
+    srCms: [{ commId: { id: `urn:oid:${purpose.code}`, desc: purpose.display } }]
+  };
+  const built = payloadOf(bundle, provenance);
+  if (built.problem) {
+    throw new Error(built.problem);
+  }
+  const h = Buffer.from(JSON.stringify(header), 'utf8').toString('base64url');
+  const signature = crypto.sign(...joseArgs(alg, Buffer.from(`${h}.${built.payload.toString('base64url')}`, 'ascii'), signer.privateKey));
+  return Buffer.from(`${h}..${signature.toString('base64url')}`, 'ascii').toString('base64');
+}
+
+/**
+ * Sign a document. See the contract at the top of this file. The first signer (the user, if
+ * there is one) signs the document; with both, the system counter-signs: its Provenance's
+ * targets are the document and the user's Provenance, signature and all. Signatures already in
+ * the document are left as they are: each signature leaves the others out, so they still stand
+ * if the document is otherwise as it was.
  *
  * @param {Object} bundle - the document (a copy)
  * @param {{user: Object|null, system: Object|null}} signers
@@ -159,7 +652,32 @@ async function verify(bundle, keys, options = {}) {
  */
 // eslint-disable-next-line no-unused-vars
 async function sign(bundle, signers, options = {}) {
+  if (!bundle || bundle.resourceType !== 'Bundle') {
+    throw new Error('Only a Bundle can be signed');
+  }
+  if (bundle.type !== 'document') {
+    throw new Error('Only a document Bundle can be signed');
+  }
+  const order = [['user', signers?.user], ['system', signers?.system]].filter(([, s]) => s);
+  if (order.length === 0) {
+    throw new Error('There is no one to sign the document');
+  }
+  for (const [kind, s] of order) {
+    if (!s.key || !s.privateKey || typeof s.url !== 'string' || !s.url) {
+      throw new Error(`The ${kind}'s signing key is not complete`);
+    }
+  }
+  const when = instant(new Date());
+  bundle.entry = Array.isArray(bundle.entry) ? bundle.entry : [];
+  let previous = null;
+  for (const [kind, signer] of order) {
+    const targets = previous ? ['#/', previous.entry.fullUrl] : ['#/'];
+    const made = signingProvenance(signer, kind, when, targets);
+    bundle.entry.push(made.entry);
+    made.signature.data = jwsFor(bundle, made.provenance, signer, kind, when);
+    previous = made;
+  }
   return bundle;
 }
 
-module.exports = { verify, sign, signingKeyTypes };
+module.exports = { verify, sign, signingKeyTypes, canonicalJson, documentToSign, payloadOf, isSigningProvenance, CANON_DOCUMENT, TARGET_FORMAT, PURPOSES, ASTM_SYSTEM };

@@ -455,8 +455,8 @@ describe('the web pages', () => {
     expect(page.text).not.toContain('Process again');
     const term = await html('/ips/demo/Bundle/1?view=terminology');
     expect(term.text).toContain('<li class="active"><a href="/ips/demo/Bundle/1?view=terminology">Terminology</a></li>');
-    expect(term.text).toContain('<code>AllergyIntolerance.code</code>');
-    expect(term.text).not.toContain('<code>Composition.type</code>');
+    expect(term.text).toContain('<code>AllergyIntolerance.<wbr>code</code>');
+    expect(term.text).not.toContain('<code>Composition.<wbr>type</code>');
     expect(term.text).toContain('>Allergies and Intolerances</th>');
     expect(term.text).toContain('<a href="https://browser.ihtsdotools.org/" title="http://snomed.info/sct">SNOMED CT</a>');
     expect(term.text).not.toContain('CodeSystem?url=');
@@ -474,7 +474,7 @@ describe('the web pages', () => {
     expect(structure.text).toContain('<td><b>Medication Summary</b> <i>(empty)</i></td>');
     // the tabs, in order
     expect([...page.text.matchAll(/<li(?: class="active")?><a href="\/ips\/demo\/Bundle\/1\?view=[a-z]+">([^<]+)<\/a><\/li>/g)].map(m => m[1]))
-      .toEqual(['Narrative', 'Structure', 'Analysis', 'Translation', 'Terminology', 'Validation', 'Jurisdictions', 'Clinical Profiles', 'AI Check', 'Patient Comments', 'Source']);
+      .toEqual(['Narrative', 'Structure', 'Analysis', 'Terminology', 'Validation', 'Jurisdictions', 'Clinical Profiles', 'AI Check', 'Patient Comments', 'Source']);
     expect(page.text).toContain('<a href="/ips/demo/Bundle/1?view=narrative" class="active" title="The narrative in the document as it was submitted">Provided</a>');
     expect((await html('/ips/demo/Bundle/9')).status).toBe(404);
     const dl = await request(app).get('/ips/demo/Bundle/1?download=1').set('Accept', 'text/html');
@@ -915,7 +915,7 @@ describe('hardening', () => {
     d.entry[3].resource.code.extension = [{ url: CHECK_EXTENSION, extension: [{ url: 'result', valueCode: 'in' }, { url: 'valueSet', valueCanonical: 'http://x' }] }];
     await post(app, 'demo', d);
     const page = await request(app).get('/ips/demo/Bundle/1?view=terminology').set('Accept', 'text/html');
-    expect(page.text).not.toContain('ips-check-in" title=');
+    expect(page.text).not.toContain('ips-status-in" style=');
     expect(page.text).not.toContain('name="problems"');
   });
 });
@@ -1379,6 +1379,12 @@ describe('the terminology step', () => {
       if (coding.code === 'odd') {
         return res.send(JSON.stringify({ resourceType: 'Parameters', parameter: [] }));
       }
+      // 'unheld': a code of a release the server doesn't hold - a false, caused by the unknown version
+      if (coding.code === 'unheld') {
+        return res.send(JSON.stringify({ resourceType: 'Parameters', parameter: [{ name: 'result', valueBoolean: false },
+          { name: 'message', valueString: `A definition for CodeSystem '${coding.system}' version '${coding.version}' could not be found` },
+          { name: 'x-caused-by-unknown-system', valueCanonical: `${coding.system}|${coding.version}` }] }));
+      }
       const result = (vs === VS + 'ips-allergy-code' && coding.code === '91936005') ||
         (vs === VS + 'ips-observation-code' && coding.system === 'http://loinc.org' && coding.code.startsWith('1234')) ||
         (vs === VS + 'ips-vaccine' && coding.code === 'no-known-immunizations') ||
@@ -1485,6 +1491,17 @@ describe('the terminology step', () => {
     expect(JSON.stringify(json.body)).not.toContain(CHECK_EXTENSION);
   });
 
+  test('a no caused by a code system version the server doesn\'t know is not a no: the check could not say', async () => {
+    const d = withObservation('unheld', {}, SCT);
+    d.entry[4].resource.code.coding[0].version = 'http://snomed.info/sct/900000000000207008/version/20250701';
+    await post(app, 'demo', d);
+    await mod.processQueue();
+    const row = mod.store.read(1);
+    expect(checks(row.analysed)['entry[4].resource.code']).toBe('unknown');
+    expect(msg(row.analysed.entry[4].resource.code)).toBe(`Could not be determined - ${SCT}|unheld in ${VS}ips-observation-code: A definition for CodeSystem '${SCT}' version 'http://snomed.info/sct/900000000000207008/version/20250701' could not be found; ` +
+      `${SCT}|unheld in ${FALLBACK}: A definition for CodeSystem '${SCT}' version 'http://snomed.info/sct/900000000000207008/version/20250701' could not be found`);
+  });
+
   test('a coding that misses the element\'s value set but is international is marked so', async () => {
     const d = withObservation('intl', {}, SCT);
     await post(app, 'demo', d);
@@ -1499,7 +1516,7 @@ describe('the terminology step', () => {
     ]);
     expect(row.status_message).toBe('terminology: 1 in, 1 international only, 0 not in, 0 unknown');
     const page = await request(app).get('/ips/demo/Bundle/1?view=terminology').set('Accept', 'text/html');
-    expect(page.text).toContain(`<span class="ips-check ips-check-international" title="${SCT}|intl is in ${FALLBACK}, but not in ${VS}ips-observation-code (the code is inactive)\nValue set: ${FALLBACK}">&#9888;</span> <span class="ips-small">ips-international-codes</span>`);
+    expect(page.text).toContain(`<span class="ips-badge ips-status-international" style="background-color: #8a6100" title="${SCT}|intl is in ${FALLBACK}, but not in ${VS}ips-observation-code (the code is inactive)\nValue set: ${FALLBACK}">warning</span>`);
   });
 
   test('an element with no value set of its own takes any international code, including an HL7 one', async () => {
@@ -1529,7 +1546,7 @@ describe('the terminology step', () => {
     expect(msg(row.analysed.entry[4].resource.dataAbsentReason)).toBe('No coding is in an international terminology (SNOMED CT International, LOINC, or an HL7 terminology)');
     expect(row.status_message).toBe('terminology: 3 in, 0 international only, 1 not in, 0 unknown');
     const page = await request(app).get('/ips/demo/Bundle/1?view=terminology').set('Accept', 'text/html');
-    expect(page.text).toContain('>&#10003;</span> <span class="ips-small">v3-ObservationMethod</span>');
+    expect(page.text).toContain('Code system: http://terminology.hl7.org/CodeSystem/v3-ObservationMethod">ok</span>');
   });
 
   test('the resources a value set draws on go with the question', async () => {
@@ -1622,13 +1639,14 @@ describe('the terminology step', () => {
   test('the terminology view shows the verdicts', async () => {
     await post(app, 'demo', withObservation('odd'));
     const before = await request(app).get('/ips/demo/Bundle/1?view=terminology').set('Accept', 'text/html');
-    expect(before.text).not.toContain('ips-check-in" title=');
+    expect(before.text).not.toContain('ips-status-in" style=');
     expect(before.text).toContain('until the document has been processed');
-    expect((await request(app).get('/ips/demo/Bundle/1?view=translation').set('Accept', 'text/html')).text).toContain('There is no translation record for this document - the document is waiting in the queue');
+    // the old translation tab's links land on the terminology tab
+    expect((await request(app).get('/ips/demo/Bundle/1?view=translation').set('Accept', 'text/html')).text).toContain('<li class="active"><a href="/ips/demo/Bundle/1?view=terminology">Terminology</a></li>');
     await mod.processQueue();
     const page = await request(app).get('/ips/demo/Bundle/1?view=terminology').set('Accept', 'text/html');
-    expect(page.text).toContain(`<span class="ips-check ips-check-in" title="${SCT}|91936005 is in ${VS}ips-allergy-code\nValue set: ${VS}ips-allergy-code">&#10003;</span> <span class="ips-small">ips-allergy-code</span>`);
-    expect(page.text).toContain(`ips-check-unknown" title="Could not be determined - http://loinc.org|odd in ${VS}ips-observation-code: The terminology server gave no result; http://loinc.org|odd in ${FALLBACK}: The terminology server gave no result\nValue set: ${VS}ips-observation-code">?</span> <span class="ips-small">ips-observation-code</span>`);
+    expect(page.text).toContain(`<span class="ips-badge ips-status-in" style="background-color: #1e7e34" title="${SCT}|91936005 is in ${VS}ips-allergy-code\nValue set: ${VS}ips-allergy-code">ok</span>`);
+    expect(page.text).toContain(`ips-status-unknown" style="background-color: #6c757d" title="Could not be determined - http://loinc.org|odd in ${VS}ips-observation-code: The terminology server gave no result; http://loinc.org|odd in ${FALLBACK}: The terminology server gave no result\nValue set: ${VS}ips-observation-code">?</span>`);
     expect(page.text).not.toContain('until the document has been processed');
     // the terminology view's concept rows are unchanged by the extensions
     expect((page.text.match(/class="btn btn-default ips-copy"/g) || []).length).toBe((before.text.match(/class="btn btn-default ips-copy"/g) || []).length);
@@ -1638,9 +1656,9 @@ describe('the terminology step', () => {
     const problems = await request(app).get('/ips/demo/Bundle/1?view=terminology&problems=1').set('Accept', 'text/html');
     expect(problems.text).toContain('name="problems" value="1" checked');
     expect(problems.text).toContain('Showing 1 of 2 concepts');
-    expect(problems.text).not.toContain('<code>AllergyIntolerance.code</code>');
+    expect(problems.text).not.toContain('<code>AllergyIntolerance.<wbr>code</code>');
     expect(problems.text).not.toContain('>Allergies and Intolerances</th>');
-    expect(problems.text).toContain('<code>Observation.code</code>');
+    expect(problems.text).toContain('<code>Observation.<wbr>code</code>');
     expect(problems.text).toContain('>Medication Summary</th>');
     expect(problems.text).not.toContain('class="ips-section">Composition</th>');
   });
@@ -1698,12 +1716,19 @@ describe('the terminology step', () => {
       { coding: { system: SCT, code: '6736007' }, relationship: 'wider', conceptMap: 'http://example.org/ConceptMap/other', present: true },
       { coding: { system: SCT, code: '272141005', display: 'Severities' }, relationship: 'source-is-narrower-than-target', conceptMap: null }
     ]);
-    const view = await request(app).get('/ips/demo/Bundle/1?view=translation').set('Accept', 'text/html');
-    expect(view.text).toContain('<li class="active"><a href="/ips/demo/Bundle/1?view=translation">Translation</a></li>');
+    // the terminology view: the translation summary at the top, and each concept's status and translation details
+    const view = await request(app).get('/ips/demo/Bundle/1?view=terminology').set('Accept', 'text/html');
     expect(view.text).toContain('<b>1 of 2 concepts translated (2 codings added)</b>');
-    expect(view.text).toContain('<td><code>Condition.severity</code></td><td><ul><li><code>LOINC|LA-mod</code> "Moderate"</li></ul></td><td><span title="http://healthintersections.com.au/fhirsmith/ValueSet/ips-condition-severity">ips-condition-severity</span></td><td><span class="ips-badge" style="background-color: #1e7e34">Translated</span></td><td>2 codings added<ul><li><code>SNOMED CT|6736007</code> "Moderate" <i>equivalent</i> from <code>http://example.org/ConceptMap/loinc-sct</code></li><li><code>SNOMED CT|6736007</code> <i>wider</i> from <code>http://example.org/ConceptMap/other</code> (already in the concept)</li><li><code>SNOMED CT|272141005</code> "Severities" <i>source-is-narrower-than-target</i></li></ul></td></tr>');
-    expect(view.text).toContain('<span class="ips-badge" style="background-color: #6c757d">Not needed</span></td><td>http://snomed.info/sct|91936005 is in http://healthintersections.com.au/fhirsmith/ValueSet/ips-allergy-code</td>');
-    expect(view.text).toContain('<span class="ips-badge" style="background-color: #c82333">No translation</span></td><td>No ConceptMap is available</td>');
+    expect(view.text.indexOf('concepts translated')).toBeLessThan(view.text.indexOf('name="problems"'));
+    expect(view.text).toContain(`<td><span class="ips-badge ips-status-in" style="background-color: #1e7e34" title="${SCT}|6736007 is in ${VS}ips-condition-severity\nValue set: ${VS}ips-condition-severity\nBefore translation: warning - http://loinc.org|LA-mod is in ${FALLBACK}, but not in ${VS}ips-condition-severity">ok</span> ` +
+      `<span class="ips-badge ips-status-translated" style="background-color: #6f42c1" title="Translating into ${VS}ips-condition-severity">translated</span></td>` +
+      '<td>2 codings added<ul><li><code>SNOMED CT|6736007</code> "Moderate" <i>equivalent</i> from <code>http://example.org/ConceptMap/loinc-sct</code></li><li><code>SNOMED CT|6736007</code> <i>wider</i> from <code>http://example.org/ConceptMap/other</code> (already in the concept)</li><li><code>SNOMED CT|272141005</code> "Severities" <i>source-is-narrower-than-target</i></li></ul></td>');
+    // not needed: the check's verdict alone, no details
+    expect(view.text).toContain('Value set: http://healthintersections.com.au/fhirsmith/ValueSet/ips-allergy-code">ok</span></td><td></td>');
+    // no translation: the verdict, without a 'before', and the server's word
+    expect(view.text).toContain(`(the code is inactive)\nValue set: ${FALLBACK}">warning</span> <span class="ips-badge ips-status-no-translation" style="background-color: #c82333" title="Translating into ${VS}ips-condition-code">no translation</span></td><td>No ConceptMap is available</td>`);
+    // the old translation tab lands here
+    expect((await request(app).get('/ips/demo/Bundle/1?view=translation').set('Accept', 'text/html')).text).toContain('<b>1 of 2 concepts translated (2 codings added)</b>');
     // the translations are cached: the same document again asks nothing
     const n = calls.length;
     await post(app, 'demo', withCondition({ coding: [{ system: 'http://loinc.org', code: 'LA-mod', display: 'Moderate' }] }));
@@ -1736,7 +1761,7 @@ describe('the terminology step', () => {
     expect(mod.store.read(1).analysed.entry[4].resource.code.coding[0]).toEqual({ system: SCT, code: 'intl' });
     const rec = mod.store.readResult(1, 'translate').result;
     expect(rec.defaultEdition).toEqual({ edition: US, packageId: 'hl7.fhir.us.pcs', version: '1.0.0', jurisdiction: 'US' });
-    const view = await request(app).get('/ips/demo/Bundle/1?view=translation').set('Accept', 'text/html');
+    const view = await request(app).get('/ips/demo/Bundle/1?view=terminology').set('Accept', 'text/html');
     expect(view.text).toContain('SNOMED CT codes with no version were translated as codes of the <span title="http://snomed.info/sct/731000124108">US Edition</span> - the SNOMED CT edition of the national profile <code>hl7.fhir.us.pcs#1.0.0</code>, for US');
 
     // no nation (or none with an edition): the codes go as they are
@@ -1783,9 +1808,10 @@ describe('the terminology step', () => {
     const entries = mod.store.readResult(1, 'translate').result.entries;
     expect(entries.map(e => [e.path, e.outcome])).toEqual([['AllergyIntolerance.code', 'not-needed'], ['Condition.code', 'no-translation'], ['Condition.severity', 'not-checked'], ['Condition.stage[0].type', 'no-translation']]);
     expect(entries[3]).toMatchObject({ ownValueSet: false, target: FALLBACK });
-    const view = await request(app).get('/ips/demo/Bundle/1?view=translation').set('Accept', 'text/html');
-    expect(view.text).toContain('>ips-international-codes</span> <small>(fallback)</small></td>');
-    expect(view.text).toContain('<span class="ips-badge" style="background-color: #a35200">Not checked</span></td><td>Could not be determined - ');
+    const view = await request(app).get('/ips/demo/Bundle/1?view=terminology').set('Accept', 'text/html');
+    expect(view.text).toContain(`title="Translating into ${FALLBACK} (fallback)">no translation</span></td>`);
+    // not checked: the check could not say, and translation did nothing - no translation status, no details
+    expect(view.text).toMatch(/title="Could not be determined - [^"]*">\?<\/span><\/td><td><\/td>/);
     // a server failure on the translation itself: logged, and the document still processed
     await post(app, 'demo', withCondition({ coding: [{ system: 'http://loinc.org', code: 'tboom' }] }));
     await mod.processQueue();
@@ -1794,7 +1820,7 @@ describe('the terminology step', () => {
     expect(row2.status_message).toMatch(/^translate: 0 of 2 concepts translated \(0 codings added\), 1 not translated \(see the log\); terminology/);
     expect(logged).toEqual(['IPS module: document 2: Condition.severity could not be translated: kaboom']);
     expect(mod.store.readResult(2, 'translate').result.entries[2]).toMatchObject({ outcome: 'failed', message: 'kaboom' });
-    expect((await request(app).get('/ips/demo/Bundle/2?view=translation').set('Accept', 'text/html')).text).toContain('<span class="ips-badge" style="background-color: #c82333">Failed</span></td><td>kaboom</td>');
+    expect((await request(app).get('/ips/demo/Bundle/2?view=terminology').set('Accept', 'text/html')).text).toContain('">translation failed</span></td><td>kaboom</td>');
     const { translateConcept } = require('../../ips/pipeline');
     expect(await translateConcept(mod.tx, mod.valueSets, { coding: [{ system: 'http://loinc.org', code: 'tboom' }] }, VS + 'ips-condition-severity')).toEqual({ matches: [], message: 'kaboom', failed: true });
     // resubmitting an analysed copy: the translation extensions go, the codings stay
@@ -2850,9 +2876,9 @@ describe('national profiles', () => {
     expect(page.text).not.toContain('<form');
     expect((await request(app).get('/ips/national-profiles').set('Accept', 'application/json')).body).toEqual([AU]);
 
-    // not logged in: off to the login page; a manager: refused
+    // not logged in: no session, so no token for the form (the login page's is not a session's): refused; a manager: refused
     const anon = request.agent(app);
-    expect((await form(anon, '/ips/national-profiles', { ...AU, version: '2.0.0' })).status).toBe(302);
+    expect((await form(anon, '/ips/national-profiles', { ...AU, version: '2.0.0' })).status).toBe(403);
     await makeUser('mgr', 'password1', { name: 'Manager' });
     const mgr = (await loginAs(app, 'mgr', 'password1')).agent;
     expect((await mgr.get('/ips/national-profiles').set('Accept', 'text/html')).text).toContain('Only the administrator can change them');
@@ -4338,14 +4364,14 @@ describe('the signatures step', () => {
     mod.shutdown();
   });
 
-  test('the empty implementation says so; no note for the status line; shown at the top of the analysis view', async () => {
+  test('a document with no signatures says so; no note for the status line; shown at the top of the analysis view', async () => {
     await post(app, 'demo', ips());
     expect(await mod.processQueue()).toBe(1);
     expect(mod.store.read(1)).toMatchObject({ status: 'processed', status_message: null });
-    expect(mod.store.readResult(1, 'signatures').result.outcomes).toEqual([{ status: 'information', keyId: null, description: 'Signature checking is not implemented yet' }]);
+    expect(mod.store.readResult(1, 'signatures').result.outcomes).toEqual([{ status: 'information', keyId: null, description: 'The document has no signatures' }]);
     const page = await request(app).get('/ips/demo/Bundle/1?view=analysis').set('Accept', 'text/html');
     expect(page.text).toContain('<h4>Signatures</h4>');
-    expect(page.text).toContain('>Information</span> Signature checking is not implemented yet</li>');
+    expect(page.text).toContain('>Information</span> The document has no signatures</li>');
     expect(page.text).toContain('title="signatures - done"');
   });
 
@@ -4505,7 +4531,15 @@ describe('signing a document for download', () => {
     expect(r.status).toBe(200);
     expect(r.body.resourceType).toBe('Bundle');
     const [doc, signers] = spy.mock.calls[0];
-    expect(doc).toEqual(mod.store.read(1).bundle);
+    // sign() was given a copy (which it signed, adding its Provenance)
+    expect({ ...doc, entry: doc.entry.filter(e => e.resource.resourceType !== 'Provenance') }).toEqual(mod.store.read(1).bundle);
+    expect(doc).not.toBe(mod.store.read(1).bundle);
+    // and the signed copy checks out, with the server's keys
+    const { KeyStoreKeyProvider } = require('../../ips/signature-keys');
+    const checked = await signatures.verify(JSON.parse(JSON.stringify(r.body)), new KeyStoreKeyProvider(keystore));
+    expect(checked).toHaveLength(1);
+    expect(checked[0]).toMatchObject({ status: 'information' });
+    expect(checked[0].description).toMatch(/a valid signature \(Source Signature\) by FHIRsmith server fhir\.example\.org, made .*, with a key created by System$/);
     expect(signers.user).toBeNull();
     expect(signers.system.key).toMatchObject({ status: 'active', origin: 'created', owner: 'created by System', ownerKind: 'system', alg: 'ES256' });
     expect(signers.system.privateKey.type).toBe('private');

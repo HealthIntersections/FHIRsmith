@@ -14,6 +14,7 @@
 const crypto = require('crypto');
 
 const STATE_MS = 10 * 60 * 1000;
+const OAUTH_COOKIE = 'fhirsmith.oauth';
 const TIMEOUT_MS = 15000;
 
 async function getJson(url, init) {
@@ -109,7 +110,14 @@ function callbackUrl(auth, provider, req) {
  */
 function start(auth, provider, req, res, { returnTo, link = null }) {
   const state = crypto.randomBytes(24).toString('base64url');
-  req.session.oauth = { provider: provider.key, state, returnTo, link, at: Date.now() };
+  const kept = { provider: provider.key, state, returnTo, link, at: Date.now() };
+  if (link) {
+    // linking to the account logged in: in its session
+    req.session.oauth = kept;
+  } else {
+    // logging in: in a signed cookie, not a session (crawlers followed these links too)
+    auth.setSignedCookie(res, OAUTH_COOKIE, kept, STATE_MS);
+  }
   const url = new URL(provider.authorize);
   url.searchParams.set('client_id', auth.providers[provider.key].clientId);
   url.searchParams.set('redirect_uri', callbackUrl(auth, provider, req));
@@ -118,15 +126,24 @@ function start(auth, provider, req, res, { returnTo, link = null }) {
   for (const [k, v] of Object.entries(provider.params)) {
     url.searchParams.set(k, v);
   }
-  req.session.save(() => res.redirect(url.toString()));
+  if (link) {
+    req.session.save(() => res.redirect(url.toString()));
+  } else {
+    res.redirect(url.toString());
+  }
 }
 
-/** Check the callback's state against the session's; returns what start() kept, or throws */
-function checkState(provider, req) {
-  const o = req.session && req.session.oauth;
-  delete req.session.oauth;
+/** Check the callback's state against what start() kept (session or cookie); returns it, or throws */
+function checkState(auth, provider, req, res) {
+  const cookie = auth.takeSignedCookie(req, res, OAUTH_COOKIE);
+  let o = req.session && req.session.oauth;
+  if (o) {
+    delete req.session.oauth;
+  } else {
+    o = cookie;
+  }
   const state = typeof req.query.state === 'string' ? req.query.state : '';
-  if (!o || o.provider !== provider.key || !state || state.length !== o.state.length ||
+  if (!o || o.provider !== provider.key || typeof o.state !== 'string' || !state || state.length !== o.state.length ||
     !crypto.timingSafeEqual(Buffer.from(state), Buffer.from(o.state)) || Date.now() - o.at > STATE_MS) {
     throw new Error(`The ${provider.label} login did not start here, or took too long - try again`);
   }

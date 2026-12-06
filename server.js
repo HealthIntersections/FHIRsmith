@@ -482,11 +482,19 @@ async function initializeModules() {
   // Note: TX module registers its own endpoints directly on the app
   // because it supports multiple endpoints at different paths
   if (config.modules?.tx?.enabled) {
+    // who a client refused for sending a code system the server supports itself is told to ask
+    // (TerminologyWorker.refuseSpecialCodeSystem): the tx module doesn't run without it
+    const administratorEmail = config.server?.administratorEmail;
+    if (typeof administratorEmail !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(administratorEmail)) {
+      const error = new Error('The tx module needs server.administratorEmail: the email address of the server\'s administrator');
+      serverLog.error(error.message);
+      throw error;
+    }
     try {
       serverLog.info('Initializing module: tx...');
       modules.tx = new TXModule(stats.forModule('tx'));
       // (the rest module's endpoints, for a tx library source that publishes one's terminology)
-      await modules.tx.initialize(config.modules.tx, app, { hostName: config.hostName, restEndpoints: config.modules?.rest?.endpoints });
+      await modules.tx.initialize(config.modules.tx, app, { hostName: config.hostName, restEndpoints: config.modules?.rest?.endpoints, administratorEmail });
     } catch (error) {
       serverLog.error('Failed to initialize TX module:', error);
       throw error;
@@ -1176,7 +1184,8 @@ async function startServer() {
     }
     // Run usage tracker in background after startup
     if (modules.tx && modules.tx.library && modules.tx.usageTracker.enabled) {
-      setImmediate(async () => {
+      // (the scan's promise isn't setImmediate's to wait for: it catches its own errors)
+      setImmediate(() => void (async () => {
         try {
           serverLog.info('Starting ConceptUsageTracker scan...');
           let count = await modules.tx.usageTracker.scanValueSets(modules.tx.library);
@@ -1185,7 +1194,7 @@ async function startServer() {
           console.log(err);
           serverLog.error('ConceptUsageTracker scan failed:', err);
         }
-      });
+      })());
     }
   } catch (error) {
     console.error('FATAL - Failed to start server:', error);

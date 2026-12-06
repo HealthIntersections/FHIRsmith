@@ -116,8 +116,13 @@ const validatorSpec = obj({
 
 const rateLimitWindow = obj({ windowMinutes: positive(), max: count() });
 
+// an email address (server.administratorEmail), as server.js checks it
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const SERVER = obj({
   port: port(),
+  // who to ask (the tx module names it when it refuses a special code system): required to run tx
+  administratorEmail: str({ pattern: EMAIL, patternText: 'an email address' }),
   cors: any(), // handed to the cors package as is
   maxBodyMB: positive(),
   webBase: str(),
@@ -336,6 +341,8 @@ const MODULES = {
     cacheResendMaxConcepts: count(),
     cacheResendPrimary: bool(),
     uncachedMaxBodyMB: num({ min: 0 }),
+    // more code systems that a client may send only with the upload-special-code-systems role
+    specialCodeSystems: arr(str({ nonEmpty: true })),
     usageTrackerMaxCodes: count(),
     usageTrackerMaxCodeLength: count(),
     languageTagCacheSize: count(),
@@ -1122,6 +1129,10 @@ function checkParsedConfig(config, options = {}) {
       }
     }
     report.note('modules', enabled.length ? `enabled: ${enabled.join(', ')}` : 'none enabled');
+    if (enabled.includes('tx') && !(config.server && typeof config.server.administratorEmail === 'string' && config.server.administratorEmail)) {
+      report.error('server.administratorEmail', 'is needed to run the tx module: the address of the server\'s administrator, whom a client ' +
+        'refused for sending a code system the server supports itself is told to ask');
+    }
   }
   if (isObject(config.dailyReport) && config.dailyReport.enabled && !isObject(config.email)) {
     report.warn('dailyReport', 'is enabled, but there is no "email" block: nothing will be sent');
