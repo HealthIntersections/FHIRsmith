@@ -48,14 +48,15 @@ function isStringParameter(name) {
   return KIND_OF.get(name) === 'string';
 }
 
-/** the value[x] of a parameter: [type (e.g. 'Code'), value], or null */
-function valueOf(p) {
+/** all value[x] entries of a parameter: Array<[type (e.g. 'Code'), value]> */
+function valuesOf(p) {
+  const result = [];
   for (const key of Object.keys(p)) {
-    if (key.startsWith('value') && key.length > 5 && key[5] === key[5].toUpperCase()) {
-      return [key.substring(5), p[key]];
+    if (key.startsWith('value') && key.length > 5 && key[5] === key[5].toUpperCase() && p[key] !== undefined) {
+      result.push([key.substring(5), p[key]]);
     }
   }
-  return null;
+  return result;
 }
 
 /** why the value isn't valid JSON for its type, or null */
@@ -164,7 +165,13 @@ function parameterTypeIssue(params, i18n, langs) {
       if (p.name === 'cache-id') {
         return cacheIdIssue(here, i18n, langs);
       }
-      const v = valueOf(p);
+      const values = valuesOf(p);
+      const contentCount = values.length + (p.resource !== undefined ? 1 : 0) + (p.part !== undefined ? 1 : 0);
+      if (contentCount > 1) {
+        const msg = i18n.translate('TX_PARAM_MULTIPLE_VALUES', langs, [p.name]);
+        return new Issue('error', 'invalid', here, 'TX_PARAM_MULTIPLE_VALUES', msg, 'invalid-data', 400).handleAsOO(400);
+      }
+      const v = values.length === 1 ? values[0] : null;
       if (v) {
         const [type, value] = v;
         const wanted = jsonProblem(type, value);
