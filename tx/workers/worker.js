@@ -1300,9 +1300,12 @@ class TerminologyWorker {
       for (let t of list) {
         if (t.mode === 'check' && !t.vs) {
           if (!VersionUtilities.versionMatchesByAlgorithm(t.version, version, versionAlgorithm)) {
-            let issue = new Issue("error", "exception", null, 'VALUESET_VERSION_CHECK', this.i18n.translate('VALUESET_VERSION_CHECK', params.FHTTPLanguages, [url, version, t.version]), 'version-error', 400);
+            const displayVersion = (version === null || version === undefined || version === '')
+              ? this.i18n.translate('TX_NO_VERSION', params.FHTTPLanguages)
+              : version;
+            let issue = new Issue("error", "exception", null, 'VALUESET_VERSION_CHECK', this.i18n.translate('VALUESET_VERSION_CHECK', params.FHTTPLanguages, [url, displayVersion, t.version]), 'version-error', 400);
             if (op) {
-              op.addIssue(issue);
+              op.addIssueIfNew(issue);
             } else {
               throw issue;
             }
