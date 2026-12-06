@@ -1416,6 +1416,11 @@ class ValueSetExpander {
         this.checkProviderCanonicalStatus(expansion, cs, this.valueSet);
         const sv = this.canonical(await cs.system(), await cs.version());
         this.addParamUri(expansion, 'used-codesystem', sv);
+        if (!this.noDetails && typeof cs.listSupplements === 'function') {
+          for (const supp of cs.listSupplements(false)) {
+            this.reportedSupplements.add(supp);
+          }
+        }
 
         for (const u of cset.valueSet || []) {
           await this.worker.checkAndYield('processCodes#2');
@@ -1918,6 +1923,11 @@ class ValueSetExpander {
         this.checkResourceCanonicalStatus(expansion, cs, this.valueSet);
         const sv = this.canonical(await cs.system(), await cs.version());
         this.addParamUri(expansion, 'used-codesystem', sv);
+        if (!this.noDetails && typeof cs.listSupplements === 'function') {
+          for (const supp of cs.listSupplements(false)) {
+            this.reportedSupplements.add(supp);
+          }
+        }
 
         for (const u of cset.valueSet || []) {
           await this.worker.checkAndYield('processCodes#3');
