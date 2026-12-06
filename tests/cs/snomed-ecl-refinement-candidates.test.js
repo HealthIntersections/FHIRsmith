@@ -139,6 +139,26 @@ describe('ECL refinement shortcuts', () => {
       new ECLParser(new ECLLexer('< 64572001 : [0..1] 363698007 = << 39607008').tokenize()).parse().refinement, 1000, opContext)).toBeNull();
   });
 
+  test('a wildcard value does not gather every concept', async () => {
+    const all = jest.spyOn(sct, '_eclEnumerateAllConcepts');
+    const result = await evaluate('< 64572001 : 116676008 = *');
+    expect(result.length).toBeGreaterThan(0);
+    expect(all).not.toHaveBeenCalled();
+    // != * matches nothing: every value is a value
+    expect(await evaluate('< 64572001 : 116676008 != *')).toEqual([]);
+  });
+
+  test('every concept is enumerated without reading each one', async () => {
+    const read = jest.spyOn(sct.concepts, 'getConceptByCount');
+    const all = sct._eclEnumerateAllConcepts(opContext);
+    expect(read).not.toHaveBeenCalled();
+    expect(all.length).toBe(sct.concepts.count());
+    read.mockRestore();
+    for (const i of [0, 1, all.length - 1]) {
+      expect(all[i]).toBe(sct.concepts.getConceptByCount(i).index);
+    }
+  });
+
   test('evaluation gives the event loop a chance to run', async () => {
     const yields = jest.spyOn(opContext, 'checkAndYield');
     await evaluate('* : 363698007 = *');
