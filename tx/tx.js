@@ -1405,16 +1405,11 @@ class TXModule {
       }
     });
 
-    // CodeSystem/$batch-validate-code (GET and POST)
-    router.get('/CodeSystem/\\$batch-validate-code', async (req, res) => {
-      const start = Date.now();
-      try {
-        let worker = new BatchValidateWorker(req.txOpContext, this.log, req.txProvider, this.languages, this.i18n);
-        worker.conceptMapValueSetMatching = this.config.conceptMapValueSetMatching === true;
-        await worker.handleCodeSystem(req, res);
-      } finally {
-        this.countRequest(endpointPath, '$batch', Date.now() - start, req);
-      }
+    // CodeSystem/$batch-validate-code (POST only; GET returns 405)
+    router.get('/CodeSystem/\\$batch-validate-code', (req, res) => {
+      res.setHeader('Allow', 'POST');
+      return res.status(405).json(this.operationOutcome('error', 'not-supported',
+        `Method ${req.method} is not supported`, 'not-supported'));
     });
     router.post('/CodeSystem/\\$batch-validate-code', async (req, res) => {
       const start = Date.now();
@@ -1468,16 +1463,11 @@ class TXModule {
       }
     });
 
-    // ValueSet/$batch-validate-code (GET and POST)
-    router.get('/ValueSet/\\$batch-validate-code', async (req, res) => {
-      const start = Date.now();
-      try {
-        let worker = new BatchValidateWorker(req.txOpContext, this.log, req.txProvider, this.languages, this.i18n);
-        worker.conceptMapValueSetMatching = this.config.conceptMapValueSetMatching === true;
-        await worker.handleValueSet(req, res);
-      } finally {
-        this.countRequest(endpointPath, '$batch', Date.now() - start, req);
-      }
+    // ValueSet/$batch-validate-code (POST only; GET returns 405)
+    router.get('/ValueSet/\\$batch-validate-code', (req, res) => {
+      res.setHeader('Allow', 'POST');
+      return res.status(405).json(this.operationOutcome('error', 'not-supported',
+        `Method ${req.method} is not supported`, 'not-supported'));
     });
     router.post('/ValueSet/\\$batch-validate-code', async (req, res) => {
       const start = Date.now();
@@ -1777,6 +1767,15 @@ class TXModule {
       router.all(`/${resourceType}/:id`, (req, res, next) => {
         const start = Date.now();
         try {
+          if (req.params.id === '$batch-validate-code' && (resourceType === 'CodeSystem' || resourceType === 'ValueSet')) {
+            res.setHeader('Allow', 'POST');
+            return res.status(405).json(this.operationOutcome(
+              'error',
+              'not-supported',
+              `Method ${req.method} is not supported`,
+              'not-supported'
+            ));
+          }
           // /ConceptMap/$closure etc: an operation this server doesn't have at this
           // level, not a resource that refuses the method
           if (req.params.id.startsWith('$')) {

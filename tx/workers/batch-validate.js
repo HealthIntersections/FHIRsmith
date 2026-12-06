@@ -88,6 +88,15 @@ class BatchValidateWorker extends TerminologyWorker {
   async processBatch(req, res, globalNames, codeSystemRoute = false) {
     try {
       let params = req.body;
+      if (!params || typeof params !== 'object' || params.resourceType !== 'Parameters' ||
+          (params.parameter !== undefined && !Array.isArray(params.parameter))) {
+        return res.status(400).json(outcomeFromError(new Issue('error', 'invalid', null,
+          'TX_BATCH_VALIDATE_PARAMETERS_REQUIRED',
+          this.i18n.translate('TX_BATCH_VALIDATE_PARAMETERS_REQUIRED', this.opContext.langs), 'invalid-data', 400)));
+      }
+      if (!params.parameter) {
+        params.parameter = [];
+      }
       this.addHttpParams(req, params);
 
       let globalParams = [];
@@ -111,6 +120,13 @@ class BatchValidateWorker extends TerminologyWorker {
 
       for (const p of params.parameter) {
         if (p.name == 'validation') {
+          if (!p.resource || p.resource.resourceType !== 'Parameters' ||
+              (p.resource.parameter !== undefined && !Array.isArray(p.resource.parameter))) {
+            return res.status(400).json(outcomeFromError(new Issue('error', 'invalid', null,
+              'TX_BATCH_VALIDATE_ENTRY_PARAMETERS_REQUIRED',
+              this.i18n.translate('TX_BATCH_VALIDATE_ENTRY_PARAMETERS_REQUIRED', this.opContext.langs), 'invalid-data', 400)));
+          }
+          const validationParams = p.resource.parameter || [];
           let op = new Parameters();
           op.jsonObj.parameter = [];
           for (const gp of globalParams) {
@@ -125,14 +141,14 @@ class BatchValidateWorker extends TerminologyWorker {
               }
               continue;
             }
-            let exists = p.resource.parameter.find(pp => gp.name == pp.name);
+            let exists = validationParams.find(pp => gp.name == pp.name);
             if (!exists) {
               op.jsonObj.parameter.push(gp);
             }
           }
           const entryParams = frontLoaded
-            ? p.resource.parameter.filter(pp => pp.name !== 'tx-resource')
-            : p.resource.parameter;
+            ? validationParams.filter(pp => pp.name !== 'tx-resource')
+            : validationParams;
           op.jsonObj.parameter.push(...entryParams);
 
           // Each entry gets its own provider list, closed as soon as the entry is
