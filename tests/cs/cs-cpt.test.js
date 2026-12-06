@@ -481,6 +481,39 @@ describe('CPT Provider', () => {
     });
   });
 
+  describe('Locating expressions in filters (#486)', () => {
+    async function filterSet(prop, value) {
+      const filterContext = await provider.getPrepContext(false);
+      await provider.filter(filterContext, false, prop, '=', value);
+      return { filterContext, set: (await provider.executeFilters(filterContext))[0] };
+    }
+
+    test('modified = true: a valid expression is in', async () => {
+      const { filterContext, set } = await filterSet('modified', 'true');
+      for (const expression of testData.validExpressions) {
+        const located = await provider.filterLocate(filterContext, set, expression);
+        expect(located).toBeInstanceOf(CPTExpression);
+        expect(await provider.code(located)).toBe(expression);
+      }
+    });
+
+    test('modified = true: a plain code is not in', async () => {
+      const { filterContext, set } = await filterSet('modified', 'true');
+      expect(await provider.filterLocate(filterContext, set, testData.baseCodes[0])).toBeNull();
+    });
+
+    test('modified = true: an expression that does not parse gets the reason', async () => {
+      const { filterContext, set } = await filterSet('modified', 'true');
+      expect(await provider.filterLocate(filterContext, set, '99999:25')).toBe("Base CPT Code '99999' not found");
+      expect(await provider.filterLocate(filterContext, set, '99202:99')).toBe("Modifier CPT code '99' not found");
+    });
+
+    test.each([['modified', 'false'], ['modifier', 'true'], ['modifier', 'false']])('%s = %s: an expression is not in', async (prop, value) => {
+      const { filterContext, set } = await filterSet(prop, value);
+      expect(await provider.filterLocate(filterContext, set, testData.validExpressions[0])).toBeNull();
+    });
+  });
+
   describe('Iterator Support', () => {
     test('should iterate all codes', async () => {
       const iterator = await provider.iterator(null);

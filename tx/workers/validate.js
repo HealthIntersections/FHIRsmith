@@ -2409,8 +2409,8 @@ class ValidateWorker extends TerminologyWorker {
         throw new Issue('error', 'invalid', null, null, 'Unable to find code to validate (looked for coding | codeableConcept | code in parameters)', null, 400).handleAsOO(400);
       }
 
-      // Get the CodeSystem - from parameter or by url
-      const codeSystem = await this.resolveCodeSystem(params, txp, coded?.coding?.[0] ?? null, mode);
+      // Get the CodeSystem - from parameter or by url, else from the codings
+      const codeSystem = await this.resolveCodeSystemForCoded(params, txp, coded, mode);
       if (!codeSystem) {
         if (!coded?.coding?.[0].system) {
           let msg = this.i18n.translate('Coding_has_no_system__cannot_validate', txp.HTTPLanguages, []);
@@ -2448,8 +2448,51 @@ class ValidateWorker extends TerminologyWorker {
     switch (mode.mode) {
       case 'code': return 'system';
       case 'coding': return 'Coding.system';
-      default: return 'CodeableConcept.coding[0].system';
+      default: return `CodeableConcept.coding[${mode.codingIndex || 0}].system`;
     }
+  }
+
+  /**
+   * The code system for CodeSystem/$validate-code. With a codeSystem or url parameter, that's it.
+   * Otherwise it comes from the code being validated - and for a CodeableConcept, that's the
+   * first coding whose system is known: the order of the codings doesn't matter, and the other
+   * codings are checked against it as for any value set (one in a system that isn't known is
+   * reported, and doesn't stop the CodeableConcept being valid). If none of the codings' systems
+   * is known, every one of them is reported, not just the first (each issue at its own coding,
+   * each system as x-caused-by-unknown-system: see handlePrepareError).
+   *
+   * mode.codingIndex is set to the coding the code system came from, for the paths of issues
+   * about it (systemPath)
+   */
+  async resolveCodeSystemForCoded(params, txp, coded, mode) {
+    const codings = coded?.coding ?? [];
+    if (mode.mode !== 'codeableConcept' || codings.length < 2 ||
+      this.getResourceParam(params, 'codeSystem') || this.getStringParam(params, 'url')) {
+      return this.resolveCodeSystem(params, txp, codings[0] ?? null, mode);
+    }
+    let failure = null;
+    for (let i = 0; i < codings.length; i++) {
+      if (!codings[i].system) {
+        continue;
+      }
+      mode.codingIndex = i;
+      try {
+        const cs = await this.resolveCodeSystem(params, txp, codings[i], mode);
+        if (cs) {
+          return cs;
+        }
+      } catch (error) {
+        if (!(error instanceof Issue) || error.isHandleAsOO()) {
+          throw error;
+        }
+        failure = failure ? failure.addIssue(error) : error;
+      }
+    }
+    mode.codingIndex = 0;
+    if (failure) {
+      throw failure;
+    }
+    return null;
   }
 
   /**
@@ -2983,14 +3026,19 @@ class ValidateWorker extends TerminologyWorker {
   async handlePrepareError(error, coded, mode, txp) {
     let op = new OperationOutcome();
     op.addIssue(error);
-    const extra = this.ecosystemIssues(error.unknownSystem ? [error.unknownSystem] : [], error.level === 'error' ? 'error' : 'warning');
+    // a CodeableConcept none of whose codings' systems is known: one issue for each, chained to
+    // the first (see resolveCodeSystemForCoded)
+    const unknown = [error, ...error.issues].filter(i => i.unknownSystem);
+    const unknownSystems = [...new Set(unknown.map(i => i.unknownSystem))];
+    const extra = this.ecosystemIssues(unknownSystems, error.level === 'error' ? 'error' : 'warning');
     for (const iss of [...extra, ...this.sameUrlSupplementIssues()]) {
       op.addIssue(iss);
     }
     let p = new Parameters();
     p.addParamResource('issues', op.jsonObj);
     p.addParamBool('result', false);
-    p.addParamStr('message', [error.message, ...extra.filter(i => i.level === 'error').map(i => i.message)].join('; '));
+    p.addParamStr('message', [...new Set([error.message, ...unknown.map(i => i.message),
+      ...extra.filter(i => i.level === 'error').map(i => i.message)])].join('; '));
     if (!mode || !coded) {
       // nothing to add
     } else if (mode == 'codeableConcept') {
@@ -3015,8 +3063,8 @@ class ValidateWorker extends TerminologyWorker {
         p.addParamCode('code', coded.coding[0].code)
       }
     }
-    if (error.unknownSystem) {
-      p.addParamCanonical("x-caused-by-unknown-system", error.unknownSystem);
+    for (const us of unknownSystems) {
+      p.addParamCanonical("x-caused-by-unknown-system", us);
     }
     return p.jsonObj;
   }

@@ -227,6 +227,33 @@ Available tags:
 - `vX.Y.Z`: Specific version (e.g., `v1.0.0`)
 - `cibuild`: Latest build from the main branch
 
+### Clone-and-Run
+
+```bash
+git clone https://github.com/HealthIntersections/FHIRsmith
+cd FHIRsmith
+
+# Install the dependencies a server needs
+npm ci --omit=dev
+
+# Create a data directory
+mkdir -p /var/lib/fhirsmith
+cp config-template.json /var/lib/fhirsmith/config.json
+# Edit config.json as needed
+
+export FHIRSMITH_DATA_DIR=/var/lib/fhirsmith
+npm run check   # check the configuration
+npm start
+```
+
+To update: `git pull`, then `npm ci --omit=dev` again.
+
+`npm ci` installs exactly what `package-lock.json` lists. `--omit=dev` leaves out the
+devDependencies (jest, ESLint and what they bring in), which only the tests and the linter use.
+A plain `npm install` works too, but installs all of those as well, and npm then warns about
+install scripts in some of them (`allowScripts` in package.json says none of them need to run).
+The npm global install and the Docker image never include the devDependencies.
+
 ### Windows Installation
 
 You can install as a windows service using [windows-install.js](utilities/windows-install.js). You might need to

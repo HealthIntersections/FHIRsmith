@@ -531,7 +531,7 @@ class NdcServices extends CodeSystemProvider {
         }
         const hyphen = v === '10-digit';
         return {
-          products: false, packages: true, code11: !hyphen,
+          products: false, packages: true, code11: !hyphen, form: v,
           // an 11 digit code shared by two packages is listed once, as the package it resolves to
           packageWhere: hyphen ? null : `pkg.NDCKey = (SELECT o.NDCKey FROM NDCPackages o WHERE o.Code11 = pkg.Code11 ORDER BY ${NDC_CODE11_PREFERENCE.replace(/pkg\./g, 'o.')} LIMIT 1)`,
           check: (c) => c.isPackage && c.code.includes('-') === hyphen
@@ -553,8 +553,42 @@ class NdcServices extends CodeSystemProvider {
     return set;
   }
 
+  /**
+   * The include's filters, as one set: every filter is SQL conditions on the same rows, so they
+   * are one query whatever order they come in. That matters because a package is written in the
+   * form the set asks for: walking 'category' and checking 'code-type = 11-digit' afterwards wrote
+   * the 10 digit form, which the check then refused (#484). It also makes the set's size the
+   * include's size (count=0, paging)
+   */
   async executeFilters(filterContext) {
-    return filterContext.filters;
+    const filters = filterContext.filters;
+    if (filters.length <= 1) {
+      return filters;
+    }
+    return [{
+      property: filters.map(f => f.property).join(','),
+      op: filters.map(f => f.op).join(','),
+      value: filters.map(f => f.value).join(','),
+      spec: this.#combineSpecs(filters.map(f => f.spec)),
+      _iterator: null
+    }];
+  }
+
+  #combineSpecs(specs) {
+    const forms = new Set(specs.map(sp => sp.form).filter(f => f));
+    // code-type = 10-digit and code-type = 11-digit: a package is written in one form or the other
+    const none = forms.size > 1;
+    const join = (wheres) => wheres.filter(w => w).map(w => `(${w})`).join(' AND ') || null;
+    return {
+      products: !none && specs.every(sp => sp.products),
+      packages: !none && specs.every(sp => sp.packages),
+      code11: specs.some(sp => sp.code11),
+      productWhere: join(specs.map(sp => sp.productWhere)),
+      productArgs: specs.flatMap(sp => sp.productWhere ? (sp.productArgs || []) : []),
+      packageWhere: join(specs.map(sp => sp.packageWhere)),
+      packageArgs: specs.flatMap(sp => sp.packageWhere ? (sp.packageArgs || []) : []),
+      check: (c) => !none && specs.every(sp => sp.check(c))
+    };
   }
 
   #productSql(spec, select) {
@@ -651,7 +685,26 @@ class NdcServices extends CodeSystemProvider {
     return set.spec.check(concept);
   }
 
-  // Iterator methods - not supported for NDC
+  /**
+   * All the codes: the products, then the packages (in their 10 digit form), in NDCKey order -
+   * the codes countAllCodes counts (#485). A product's packages aren't its children, so a
+   * concept has nothing to walk
+   */
+  async iterator(context) {
+    const all = { products: true, packages: true, check: () => true };
+    if (context) {
+      await this.#ensureContext(context);
+      return { total: 0, set: { spec: { products: false, packages: false, check: () => false }, _iterator: null } };
+    }
+    return { total: await this.totalCount(), set: { spec: all, _iterator: null } };
+  }
+
+  async nextContext(iteratorContext) {
+    if (!iteratorContext || !iteratorContext.set) {
+      return null;
+    }
+    return await this.filterConcept(null, iteratorContext.set);
+  }
 
   versionAlgorithm() {
     return 'date';

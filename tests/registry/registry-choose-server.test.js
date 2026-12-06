@@ -39,7 +39,9 @@ const DATA = {
         'https://au.example/CodeSystem/a', 'https://au.example/CodeSystem/b',
         'http://terminology.hl7.org/CodeSystem/v2-0203',
         { uri: 'http://example.org/cs/shared', content: 'complete' },
-        { uri: 'http://example.org/cs/frag', content: 'not-present' }
+        { uri: 'http://example.org/cs/frag', content: 'fragment' },
+        { uri: 'http://example.org/cs/fragonly', content: 'fragment' },
+        { uri: 'http://example.org/cs/stub', content: 'not-present' }
       ]),
       server('nz', NZ, 'https://nz.example/CodeSystem*', [
         'https://nz.example/CodeSystem/x',
@@ -120,11 +122,24 @@ describe('RegistryAPI.chooseServer', () => {
     expect(last(r)).toBe(`Found candidate server ${NZ}`);
   });
 
-  test('a candidate without a usable copy is passed over', () => {
+  test('a candidate with the whole code system is preferred over one with a fragment', () => {
     const r = choose(['http://example.org/cs/frag']);
     expect(r.server).toBe(OTHER);
-    expect(r.log).toContain(`Candidate server ${AU} dropped for http://example.org/cs/frag: its copy of the code system is 'not-present'`);
     expect(last(r)).toBe(`Found candidate server ${OTHER}`);
+  });
+
+  test('a candidate with only a fragment is used if there is nothing better', () => {
+    const r = choose(['http://example.org/cs/fragonly']);
+    expect(r.server).toBe(AU);
+    expect(last(r)).toBe(`Found candidate server ${AU} (it has only a fragment of http://example.org/cs/fragonly)`);
+  });
+
+  // listing a code system in TerminologyCapabilities says the server supports it, whatever
+  // content it reports (e.g. Ontoserver, with stub CodeSystem resources for SNOMED CT)
+  test('a candidate that lists a code system supports it, whatever content it reports', () => {
+    const r = choose(['http://example.org/cs/stub']);
+    expect(r.server).toBe(AU);
+    expect(last(r)).toBe(`Found candidate server ${AU}`);
   });
 
   test('no agreement: the most authoritative, the first on a tie', () => {

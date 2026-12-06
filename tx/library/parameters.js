@@ -46,14 +46,16 @@ class Parameters {
     }
   }
 
+  /**
+   * Adds a canonical parameter. These repeat (x-unknown-system, x-caused-by-unknown-system: one
+   * for each system), so an existing parameter of the same name isn't replaced - but the same
+   * value isn't added twice
+   */
   addParamCanonical(name, value) {
     if (!this.jsonObj.parameter) {
       this.jsonObj.parameter = [];
     }
-    let p = this.jsonObj.parameter.find(x => x.name === name);
-    if (p) {
-      p.valueCanonical = value;
-    } else {
+    if (!this.jsonObj.parameter.some(x => x.name === name && x.valueCanonical === value)) {
       this.jsonObj.parameter.push({name: name, valueCanonical: value});
     }
   }

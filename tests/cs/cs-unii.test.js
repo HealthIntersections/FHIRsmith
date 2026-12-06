@@ -65,8 +65,17 @@ describe('UniiServices', () => {
       expect(provider.description()).toBe('UNII Codes');
     });
 
-    test('should return -1 for total count (database-driven)', () => {
-      expect(provider.totalCount()).toBe(-1);
+    test('should count the codes in the database (#487)', async () => {
+      const db = new SqliteDatabase('./data/unii-testing.db', { readOnly: true });
+      let expected;
+      try {
+        expected = db.get('SELECT COUNT(*) as count FROM Unii').count;
+      } finally {
+        db.close();
+      }
+      expect(expected).toBeGreaterThan(0);
+      expect(await provider.totalCount()).toBe(expected);
+      expect(await provider.countAllCodes(false)).toBe(expected);
     });
 
     test('should not have parents', () => {
@@ -213,21 +222,38 @@ describe('UniiServices', () => {
   });
 
   describe('Iterator Functionality', () => {
-    test('should return basic iterator info', async () => {
+    test('should walk all the codes (#487)', async () => {
+      const total = await provider.totalCount();
       const iterator = await provider.iterator(null);
-      expect(iterator).toBeNull();
+      expect(iterator.total).toBe(total);
+      const codes = new Set();
+      let c = await provider.nextContext(iterator);
+      while (c) {
+        expect(c).toBeInstanceOf(UniiConcept);
+        codes.add(c.code);
+        c = await provider.nextContext(iterator);
+      }
+      expect(codes.size).toBe(total);
+      expect(await provider.nextContext(iterator)).toBeNull();
     });
 
-    test('should return null iterator for specific concept', async () => {
+    test('should give the walked concepts the same descriptions as locate', async () => {
+      const located = (await provider.locate('2T8Q726O95')).context;
+      const iterator = await provider.iterator(null);
+      let c = await provider.nextContext(iterator);
+      while (c && c.code !== '2T8Q726O95') {
+        c = await provider.nextContext(iterator);
+      }
+      expect(c).not.toBeNull();
+      expect(c.display).toBe(located.display);
+      expect(c.others).toEqual(located.others);
+    });
+
+    test('should return an empty iterator for a specific concept (no children)', async () => {
       const result = await provider.locate('2T8Q726O95');
       const iterator = await provider.iterator(result.context);
-      expect(iterator).toBeNull();
-    });
-
-    test('should throw error on nextContext', async () => {
-      const iterator = await provider.iterator(null);
-      const next = await  provider.nextContext(iterator);
-      expect(next).toBeNull();
+      expect(iterator.total).toBe(0);
+      expect(await provider.nextContext(iterator)).toBeNull();
     });
   });
 

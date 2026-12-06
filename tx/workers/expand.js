@@ -1439,6 +1439,8 @@ class ValueSetExpander {
             Extensions.addBoolean(expansion, "http://hl7.org/fhir/StructureDefinition/valueset-unclosed", true);
             Extensions.addString(expansion, "http://hl7.org/fhir/StructureDefinition/valueset-unclosed-reason", "The code System '" + cs.system() + "' has a grammar and so has infinite members. This extension is based on " + cs.specialEnumeration());
             await this.importValueSet(base, expansion, valueSets, 0);
+            // infinite members: there's no total, whatever the other includes add (#488)
+            this.noTotal();
             notClosed.value = true;
           } else if (!cs.canBeExpanded()) {
             throw new Issue("error", "not-supported", null, 'CODESYSTEM_NOT_ENUMERABLE', this.worker.i18n.translate('CODESYSTEM_NOT_ENUMERABLE', this.params.httpLanguages, [cs.system()]), null, 422).withDiagnostics(this.worker.opContext.diagnostics());
@@ -1475,10 +1477,11 @@ class ValueSetExpander {
               // expensive and pointless when no codes are being materialised. Only when it is
               // the value set's only include (another could include the same codes again), and
               // nothing but inactive codes is left out (activeOnly: the provider counts those) (A9)
-              // (null: the provider can't count without the inactive codes, so walk them)
+              // (null: the provider can't count without the inactive codes, so walk them; negative:
+              // it doesn't know how many codes it has (#487), so walk them too)
               counted = await cs.countAllCodes(excludeInactive || this.params.activeOnly);
             }
-            if (counted != null) {
+            if (counted != null && counted >= 0) {
               this.addToTotal(counted);
             } else {
               const iter = await cs.iterator(null);
@@ -1514,7 +1517,7 @@ class ValueSetExpander {
                 // cap limits which codes can be on a page, not how many the value set has, so the
                 // total is all of them, as for count=0 (and the walk stopped at the cap)
                 const all = await cs.countAllCodes(excludeInactive);
-                this.addToTotal(all != null ? all : tcount);
+                this.addToTotal(all != null && all >= 0 ? all : tcount);
               } else {
                 this.addToTotal(tcount);
               }

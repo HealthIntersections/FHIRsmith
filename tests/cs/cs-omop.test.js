@@ -184,12 +184,18 @@ describe('OMOP Provider', () => {
       }
     });
 
-    test('should return false for inactive/deprecated concepts', async () => {
-      if (testData.sampleConcepts.length > 0) {
-        const result = await provider.locate(testData.sampleConcepts[0]);
-        expect(await provider.isInactive(result.context)).toBe(false);
-        expect(await provider.isDeprecated(result.context)).toBe(false);
-      }
+    // in the fixture: 3000483 is valid, 40485492 has invalid_reason D, 44790758 has U
+    test.each([
+      ['3000483', false],
+      ['40485492', true],
+      ['44790758', true]
+    ])('%s: inactive is %s (invalid_reason D or U, #475)', async (code, inactive) => {
+      const result = await provider.locate(code);
+      expect(result.context).not.toBeNull();
+      expect(await provider.isInactive(result.context)).toBe(inactive);
+      expect(await provider.isInactive(code)).toBe(inactive);
+      expect(await provider.getStatus(result.context)).toBe(inactive ? 'inactive' : 'active');
+      expect(await provider.isDeprecated(result.context)).toBe(false);
     });
 
     test('should return empty definition', async () => {
