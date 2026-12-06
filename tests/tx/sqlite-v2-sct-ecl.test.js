@@ -156,6 +156,28 @@ describe('SNOMED CT ECL the engine hands to main\'s ECL (sct-main-ecl.js)', () =
     }
   });
 
+  test('member filters {{ M ... }} inside fallback ECL match cs-snomed.js (getMemberKindsAndValues / getMember)', async () => {
+    // Role-group OR / cardinality / != triggers eclFallback to sct-main-ecl.js; inside it,
+    // cs-snomed.js indexes = filters on integer/string member fields via getMemberKindsAndValues + getMember.
+    const positiveCases = [
+      '(< 404684003 : { [1..2] 363698007 = << 123037004 OR 116676008 = * }) OR (^ 1000901000003102 {{ M mapGroup = #1, mapPriority = #1 }})',
+      '(< 404684003 : { [1..2] 363698007 != << 123037004 OR 363698007 != (^ 1000901000003102 {{ M mapGroup = #1, mapPriority = #1 }}) })',
+      '(< 404684003 : { [1..2] 363698007 = << 123037004 OR 116676008 = * }) OR (^ 1000901000003102 {{ M mapTarget = "S36.115" }})',
+      '(^ 1000901000003102 {{ M mapGroup = #2, mapTarget = "Y92.9" }}) : { [0..1] 363698007 = * }'
+    ];
+    for (const text of positiveCases) {
+      const want = await same(text);
+      expect([text, want.length > 0]).toEqual([text, true]);
+      expect(engine.store._mainEcl && engine.store._mainEcl.has(text)).toBe(true);
+    }
+    expect(await same('(^ 1000901000003102 {{ M mapGroup = #2, mapTarget = "Y92.9" }}) : { [0..1] 363698007 = * }')).toEqual(['262797004']);
+
+    // Empty-result case matching Seed 7 shape
+    const emptyCase = '(^ 1000901000003102 {{ M mapGroup = #1, mapPriority = #1 }}) : { [1..2] 363698007 != * OR 116676008 != (^ 1000901000003102 {{ M mapGroup = #1, mapPriority = #1 }}) }, { 363698007 = 1000901000003102 }';
+    expect(await same(emptyCase)).toEqual([]);
+    expect(engine.store._mainEcl && engine.store._mainEcl.has(emptyCase)).toBe(true);
+  });
+
   test('an unknown concept in such ECL is reported as before (a filter error, at compile)', async () => {
     const p = await engine.build(op, []);
     const prep = await p.getPrepContext(true, null);

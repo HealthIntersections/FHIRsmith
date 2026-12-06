@@ -195,7 +195,22 @@ function strings(v) {
 function refs(v) {
   return {
     getReferences: (h) => (h === 0 || h === NO || h == null ? null : v.h.get(h)),
-    getLength: (h) => (h === 0 || h === NO || h == null ? 0 : (v.h.get(h) || []).length)
+    getLength: (h) => (h === 0 || h === NO || h == null ? 0 : (v.h.get(h) || []).length),
+    hasSortedReference: (h, value) => {
+      if (h === 0 || h === NO || h == null) return false;
+      const list = v.h.get(h);
+      if (!list || !list.length) return false;
+      let lo = 0;
+      let hi = list.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const x = list[mid];
+        if (x === value) return true;
+        if (x < value) lo = mid + 1;
+        else hi = mid - 1;
+      }
+      return false;
+    }
   };
 }
 
@@ -353,24 +368,40 @@ function refSetIndexAndMembers(v) {
     }
     return list;
   };
+  const strHandles = new Map();
+  const strHandle = (s) => {
+    let h = strHandles.get(s);
+    if (h === undefined) {
+      h = v.h.value(s);
+      strHandles.set(s, h);
+    }
+    return h;
+  };
   const members = (rid, names, types) => {
     // v4 files keep each row's effectiveTime, module and RF2 order
     const rel = S.relations.get(rid);
-    let rows = S.refsetMemberRows(rid, null, { conceptsOnly: true });
+    let rows = S.refsetMemberRows(rid, null, { raw: true, conceptsOnly: true });
     if (!rows.length && !(rel && rel.subjectKind === 'item')) {
       const bm = S.loadSets(KIND.refset, 0, [rid]).get(rid);
-      rows = bm ? bm.toArray().map((c) => ({ concept_id: c, fields: '[]' })) : [];
+      rows = bm ? bm.toArray().map((c) => ({ concept_id: c, f: [] })) : [];
     }
     const out = [];
     for (const r of rows) {
-      const fields = JSON.parse(r.fields || '[]');
+      const fields = r.f || [];
       const vals = [];
-      fields.forEach((x, i) => {
+      for (let i = 0; i < fields.length; i++) {
+        const x = fields[i];
         const t = types[i];
-        if (t === 'c') { const c = v.conceptId(x); vals.push(c ? v.idx(c) : 0, 1); }
-        else if (t === 'i') vals.push(Number(x), 4);
-        else vals.push(v.h.value(String(x)), 5);
-      });
+        if (t === 'c') {
+          const c = typeof x === 'number' ? (x <= S.hi ? x : null) : (x ? v.conceptId(x) : null);
+          vals.push(c ? v.idx(c) : 0, 1);
+        } else if (t === 'i') {
+          vals.push(Number(x), 4);
+        } else {
+          const s = typeof x === 'number' ? (S.codesOfNodes([x]).get(x) ?? '') : String(x);
+          vals.push(strHandle(s), 5);
+        }
+      }
       const mod = r.module_id != null ? v.idx(r.module_id) : null;
       out.push({ id: null, module: mod, date: r.effective_time != null ? daysOf(String(r.effective_time)) : null, kind: 0, ref: v.idx(r.concept_id), values: vals.length ? v.h.value(vals) : 0 });
     }
@@ -385,7 +416,30 @@ function refSetIndexAndMembers(v) {
   };
   const mem = {
     getMembers: (h) => (h === NO || h === 0 || h == null ? null : v.h.get(h)),
-    getMemberCount: (h) => (h === NO || h === 0 || h == null ? 0 : (v.h.get(h) || []).length)
+    getMember: (h, pos) => {
+      if (h === NO || h === 0 || h == null) return null;
+      const ms = v.h.get(h);
+      return ms && pos >= 0 && pos < ms.length ? ms[pos] : null;
+    },
+    getMemberCount: (h) => (h === NO || h === 0 || h == null ? 0 : (v.h.get(h) || []).length),
+    getMemberRefs: (h) => {
+      if (h === NO || h === 0 || h == null) return new Uint32Array(0);
+      const ms = v.h.get(h) || [];
+      const out = new Uint32Array(ms.length);
+      for (let i = 0; i < ms.length; i++) out[i] = ms[i].ref;
+      return out;
+    },
+    getMemberKindsAndValues: (h) => {
+      if (h === NO || h === 0 || h == null) return { kinds: new Uint8Array(0), values: new Uint32Array(0) };
+      const ms = v.h.get(h) || [];
+      const kinds = new Uint8Array(ms.length);
+      const values = new Uint32Array(ms.length);
+      for (let i = 0; i < ms.length; i++) {
+        kinds[i] = ms[i].kind;
+        values[i] = ms[i].values;
+      }
+      return { kinds, values };
+    }
   };
   return { index, mem };
 }
