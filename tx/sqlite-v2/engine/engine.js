@@ -67,10 +67,10 @@ class Result {
  * cs-snomed.js walks the first filter's list)
  */
 function orderedBy(node) {
-  if (node.t === 'self' || node.t === 'anc') return node;
+  if (node.t === 'self' || node.t === 'anc' || node.t === 'parents') return node;
   if (node.t !== 'and') return null;
   const first = node.items.find((n) => !(n.t === 'all' && !n.whole));
-  return first && (first.t === 'self' || first.t === 'anc') ? first : null;
+  return first && (first.t === 'self' || first.t === 'anc' || first.t === 'parents') ? first : null;
 }
 
 class Engine {
@@ -161,10 +161,11 @@ class Engine {
       if (active) b = RoaringBitmap32.and(b, active);
       if (excl) b = RoaringBitmap32.andNot(b, excl);
       if (seen) b = RoaringBitmap32.andNot(b, seen);
-      if (p.order) {
+      const explicitOrder = p.order || (Array.isArray(p.node.order) ? p.node.order : null);
+      if (explicitOrder) {
         const list = [];
         const dup = new Set();
-        for (const id of p.order) if (b.has(id) && !dup.has(id)) { dup.add(id); list.push(id); }
+        for (const id of explicitOrder) if (b.has(id) && !dup.has(id)) { dup.add(id); list.push(id); }
         r.add({ list });
       } else if (p.node.order === 'firstSeen') {
         r.add({ list: this._firstSeen(ev, b, p.node.via) });
@@ -325,6 +326,17 @@ class Engine {
           next.push(...this.store.parentsInOrder(id));
         }
         level = next;
+      }
+      if (out.length < b.size) out.push(...this._ordered(RoaringBitmap32.andNot(b, new RoaringBitmap32(out))));
+      return out;
+    }
+    if (node.t === 'parents') {
+      // direct parents in release order; self (>>!) first, as cs-snomed.js lists them
+      const out = [];
+      const seen = new Set();
+      if (node.self && b.has(node.id)) { seen.add(node.id); out.push(node.id); }
+      for (const id of this.store.parentsInOrder(node.id)) {
+        if (!seen.has(id) && b.has(id)) { seen.add(id); out.push(id); }
       }
       if (out.length < b.size) out.push(...this._ordered(RoaringBitmap32.andNot(b, new RoaringBitmap32(out))));
       return out;

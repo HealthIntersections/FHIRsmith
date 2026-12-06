@@ -983,18 +983,23 @@ class SqliteV2Provider extends BaseCSServices {
     const inverse = [];
     for (const d of inverseRows) for (const l of S.linksToOf(c.id, d.reverses.map((r) => r.id), st)) inverse.push({ d, l: { ...l, other: l.s } });
     const targets = S.conceptRows([...new Set([...links.map((l) => l.other), ...inverse.map((x) => x.l.other)])], st);
-    const seen = new Set();
-    const addLink = (d, l) => {
+    const linkEntries = [];
+    const pushLink = (d, l) => {
       const t = targets.get(l.other);
       if (!t) return;
-      // a property lists a target once
-      const k = d.id + '|' + t.code;
-      if (seen.has(k)) return;
-      seen.add(k);
-      add(d, 0, this._linkKey(d, l, t.code), t.code, (params) => this._addReported(params, d, t.code, t.display));
+      linkEntries.push({ d, t, rank: rankOf(d), key: this._linkKey(d, l, t.code) });
     };
-    for (const l of links) for (const d of byPid.get(l.p) || []) addLink(d, l);
-    for (const { d, l } of inverse) addLink(d, l);
+    for (const l of links) for (const d of byPid.get(l.p) || []) pushLink(d, l);
+    for (const { d, l } of inverse) pushLink(d, l);
+    linkEntries.sort((a, b) => (a.rank - b.rank) || cmpKeys(a.key, b.key) || cmpText(a.d.name, b.d.name) || cmpText(a.t.code, b.t.code));
+    const seen = new Set();
+    for (const { d, t, key } of linkEntries) {
+      // a property lists a target once, keeping the earliest link in `order.links`
+      const k = d.id + '|' + t.code;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      add(d, 0, key, t.code, (params) => this._addReported(params, d, t.code, t.display));
+    }
     // literals (literal and both rows)
     const litRows = new Map(rows.filter((d) => d.shape === 'literal' || d.shape === 'both').map((d) => [d.id, d]));
     if (litRows.size) {

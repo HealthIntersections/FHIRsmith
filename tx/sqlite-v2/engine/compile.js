@@ -160,8 +160,15 @@ class Compiler {
     if (inc.filter && inc.filter.length) {
       const items = inc.filter.map((f) => this.filter(f.property, f.op, f.value));
       const node = items.length === 1 ? items[0] : { t: 'and', items };
+      let order = null;
+      if (items.every((n) => n.t === 'layer')) {
+        const driver = items.find((n) => n.op !== 'not-in'
+          && !(n.op === 'exists' && String(n.value).toLowerCase() === 'false')
+          && n.layer && n.layer.conceptOrder);
+        if (driver) order = driver.layer.conceptOrder;
+      }
       // upstream adds an include's concepts and its filters separately (expand.js includeCodes)
-      parts.push({ node: this.domain(node), order: null });
+      parts.push({ node: this.domain(node), order });
     }
     return { parts };
   }
@@ -274,7 +281,7 @@ class Compiler {
       // lists its selection in the order of any other selection, as cs-loinc.js (ORDER BY TargetKey:
       // the stored rank); the other then_link rows (answers-for) in the order of the lists; an
       // implicit value set's `enumerate` in the list's order: this.listOrder)
-      const listOrder = row.then.ordered && (this.listOrder || !(row.reads.length === 1 && row.reads[0] === 'concept'));
+      const listOrder = row.then.ordered && (this.listOrder || (op === '=' && !(row.reads.length === 1 && row.reads[0] === 'concept')));
       node = { t: 'propOf', pids: pidsOf(row.then), sources: of, ...(listOrder ? { order: 'lists', of } : {}) };
     }
     return node;
@@ -392,8 +399,10 @@ class Compiler {
       const unknown = vals.filter((v) => m.get(v) == null);
       // a concept the file does not have: the grammar may make it an error (SNOMED CT)
       if (unknown.length && this.grammar.unknownConcept) this.grammar.unknownConcept(this, op, unknown[0]);
-      const ids = uniqSorted(vals.map((v) => m.get(v)).filter((x) => x != null));
+      const ordered = [...new Set(vals.map((v) => m.get(v)).filter((x) => x != null))];
+      const ids = uniqSorted(ordered);
       const n = this.conceptIn(ids, op);
+      if (op === 'in' && S.compat.isAListsFocusFirst && n.t === 'ids' && ordered.length > 1) n.order = ordered;
       return op === 'in' ? n : { t: 'minus', a: { t: 'all' }, b: n };
     }
     if (op === 'regex') return { t: 'text', field: 'code', re: value };
