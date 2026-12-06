@@ -8,13 +8,15 @@ const { SqliteDatabase, SqliteWorkerPool } = require('../../library/sql/node-sql
 const { Issue } = require('../library/operation-outcome');
 
 class OMOPConcept {
-  constructor(code, display, domain, conceptClass, standard, vocabulary) {
+  constructor(code, display, domain, conceptClass, standard, vocabulary, invalidReason = null) {
     this.code = code;
     this.display = display;
     this.domain = domain;
     this.conceptClass = conceptClass;
     this.standard = standard || 'NS';
     this.vocabulary = vocabulary;
+    // D (deleted) or U (replaced by an update): OMOP says the concept is invalid (#475)
+    this.invalidReason = invalidReason || null;
   }
 }
 
@@ -184,9 +186,18 @@ class OMOPServices extends BaseCSServices {
     return false; // OMOP concepts are not abstract
   }
 
+  /**
+   * A concept is valid only while invalid_reason is empty: D (deleted) and U (replaced by an
+   * update) are inactive (#475)
+   */
   async isInactive(context) {
-    await this.#ensureContext(context);
-    return false; // Handle via standard_concept if needed
+    const ctxt = await this.#ensureContext(context);
+    return !!(ctxt && ctxt.invalidReason);
+  }
+
+  async getStatus(context) {
+    const ctxt = await this.#ensureContext(context);
+    return ctxt && ctxt.invalidReason ? 'inactive' : 'active';
   }
 
   async isDeprecated(context) {
@@ -460,7 +471,7 @@ class OMOPServices extends BaseCSServices {
     if (!code) return { context: null, message: 'Empty code' };
 
     const sql = `
-        SELECT concept_id, concept_name, standard_concept,
+        SELECT concept_id, concept_name, standard_concept, invalid_reason,
                Domains.domain_id, ConceptClasses.concept_class_id,
                Vocabularies.vocabulary_id
         FROM Concepts, Domains, ConceptClasses, Vocabularies
@@ -478,7 +489,8 @@ class OMOPServices extends BaseCSServices {
         row.domain_id,
         row.concept_class_id,
         row.standard_concept || 'NS',
-        row.vocabulary_id
+        row.vocabulary_id,
+        row.invalid_reason
       );
       return { context: concept, message: null };
     }
@@ -513,7 +525,7 @@ class OMOPServices extends BaseCSServices {
 
     if (prop === 'domain' && op === '=') {
       let sql = `
-          SELECT concept_id, concept_name, domain_id
+          SELECT concept_id, concept_name, domain_id, invalid_reason
           FROM Concepts
           WHERE standard_concept = 'S'
             AND domain_id IN (
@@ -564,7 +576,8 @@ class OMOPServices extends BaseCSServices {
       row.domain_id,
       '', // concept_class not in basic filter query
       'S', // standard_concept is 'S' by filter
-      '' // vocabulary not in basic filter query
+      '', // vocabulary not in basic filter query
+      row.invalid_reason
     );
   }
 
@@ -581,7 +594,8 @@ class OMOPServices extends BaseCSServices {
         row.domain_id,
         '',
         'S',
-        ''
+        '',
+        row.invalid_reason
       );
     } else {
       return `Code '${code}' is not in the value set`;
