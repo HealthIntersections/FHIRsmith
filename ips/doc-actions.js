@@ -245,9 +245,14 @@
       });
     }
     if (kind === 'pdf') {
-      var holder = el('div', { style: 'position: absolute; left: -10000px; top: 0; width: 675px; background: white; color: black; font-family: sans-serif; font-size: 12px' });
+      // jsPDF's html() draws the content where the element is on the page, so the element
+      // must sit at the origin: an element moved off screen (left: -10000px) comes out as an
+      // empty PDF. It is hidden instead inside a wrapper with no size that clips it
+      var holder = el('div', { style: 'position: absolute; left: 0; top: 0; width: 675px; background: white; color: black; font-family: sans-serif; font-size: 12px' });
       holder.innerHTML = o.html ? o.html(o.bundle) : defaultHtml(o.bundle);
-      document.body.appendChild(holder);
+      var wrapper = el('div', { style: 'position: fixed; left: 0; top: 0; width: 0; height: 0; overflow: hidden', 'aria-hidden': 'true' });
+      wrapper.appendChild(holder);
+      document.body.appendChild(wrapper);
       return Promise.all([loadScript(o.vendor.jspdf), loadScript(o.vendor.html2canvas), loadScript(o.vendor.pdflib)]).then(function () {
         return new Promise(function (resolve, reject) {
           var doc = new window.jspdf.jsPDF('p', 'pt', 'a4');
@@ -265,7 +270,7 @@
         return Promise.all(adds).then(function () { return pdf.save(); });
       }).then(function (bytes) {
         save(new Blob([bytes], { type: 'application/pdf' }), (o.fileName || o.name) + '.pdf');
-      }).finally(function () { document.body.removeChild(holder); });
+      }).finally(function () { document.body.removeChild(wrapper); });
     }
     return Promise.reject(new Error('Unknown download ' + kind));
   }

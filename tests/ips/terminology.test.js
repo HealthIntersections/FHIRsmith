@@ -183,13 +183,13 @@ describe('terminologyOf', () => {
 describe('renderTerminology', () => {
   test('renders the table with a copy button per concept', () => {
     const h = renderTerminology(doc());
-    expect(h).toContain('<th colspan="4" class="ips-section">Composition</th>');
-    expect(h).not.toContain('<code>Composition.type</code>');
+    expect(h).toContain('<th colspan="5" class="ips-section">Composition</th>');
+    expect(h).not.toContain('<code>Composition.<wbr>type</code>');
     expect(h.indexOf('>Problems<')).toBeLessThan(h.indexOf('>Allergies and Intolerances<'));
     expect(h.indexOf('>Vital Signs<')).toBeLessThan(h.indexOf('>Something Else'));
     expect(h).toContain('Something Else <small>(not an IPS section)</small>');
-    expect(h).toContain('<code>AllergyIntolerance.code</code>');
-    expect(h).not.toContain('<code>AllergyIntolerance.clinicalStatus</code>');
+    expect(h).toContain('<code>AllergyIntolerance.<wbr>code</code>');
+    expect(h).not.toContain('<code>AllergyIntolerance.<wbr>clinicalStatus</code>');
     expect(h).toContain('<li>Text: Penicillin</li>');
     expect(h).toContain('<a href="https://browser.ihtsdotools.org/" title="http://snomed.info/sct">SNOMED CT</a> <code><a href="http://snomed.info/id/91936005">91936005</a></code> "Allergy to penicillin"');
     expect(h).toContain('<a href="https://loinc.org/" title="http://loinc.org">LOINC</a> <code><a href="https://loinc.org/8480-6">8480-6</a></code>');
@@ -224,17 +224,17 @@ describe('renderTerminology', () => {
     addCheck(d.entry[3].resource.code, { result: 'not-in', message: 'no' }, 'http://x');
     addCheck(d.entry[2].resource.code, { result: 'in', valueSet: 'http://x', coding: d.entry[2].resource.code.coding[0], message: 'yes' }, 'http://x');
     const all = renderTerminology(d, { analysed: true });
-    expect(all).toContain('ips-check-not-in" title=');
+    expect(all).toContain('ips-status-not-in" style=');
     // the same document, not analysed: the verdicts are not believed
-    expect(renderTerminology(d, { analysed: false })).not.toContain('ips-check-not-in" title=');
-    expect(all).toContain('<code>AllergyIntolerance.code</code>');
-    expect(all).toContain('<code>Condition.code</code>');
+    expect(renderTerminology(d, { analysed: false })).not.toContain('ips-status-not-in" style=');
+    expect(all).toContain('<code>AllergyIntolerance.<wbr>code</code>');
+    expect(all).toContain('<code>Condition.<wbr>code</code>');
     expect(all).not.toContain('Showing');
     const h = renderTerminology(d, { analysed: true, problemsOnly: true });
     expect(h).toContain('Showing 1 of 12 concepts');
-    expect(h).toContain('<code>Condition.code</code>');
-    expect(h).not.toContain('<code>AllergyIntolerance.code</code>');
-    expect(h).not.toContain('<code>MedicationStatement.medicationCodeableConcept</code>');
+    expect(h).toContain('<code>Condition.<wbr>code</code>');
+    expect(h).not.toContain('<code>AllergyIntolerance.<wbr>code</code>');
+    expect(h).not.toContain('<code>MedicationStatement.<wbr>medicationCodeableConcept</code>');
     expect(h).not.toContain('>Vital Signs</th>');
     expect(h).not.toContain('not an IPS section');
     expect(h).toContain('>Problems</th>');
@@ -243,6 +243,31 @@ describe('renderTerminology', () => {
     expect(clean).toContain('No problems');
     // not analysed yet: no checkbox
     expect(renderTerminology(doc(), {})).not.toContain('name="problems"');
+  });
+
+  test('pairs the translate step\'s record with the concepts, and drops it when it doesn\'t match the document', () => {
+    const d = doc();
+    const paths = [];
+    const t = terminologyOf(d);
+    const seen = new Set();
+    for (const c of [...t.composition, ...t.sections.flatMap(s => s.entries.flatMap(e => e.concepts))]) {
+      if (!seen.has(c.concept)) {
+        seen.add(c.concept);
+        paths.push(c.path);
+      }
+    }
+    const entries = paths.map(path => ({ path, outcome: 'no-translation', message: `nothing for ${path}`, added: [] }));
+    const row = { results: { translate: { made: 'then', result: { status: 'done', counts: { tried: entries.length }, entries } } } };
+    const h = renderTerminology(d, { analysed: true, row });
+    expect((h.match(/ips-status-no-translation/g) || []).length).toBe(entries.length);
+    expect(h).toContain(`<td>nothing for ${paths[0]}</td>`);
+    expect(h).toContain(`0 of ${entries.length} concepts translated`);
+    // a record for some other copy of the document: from the first mismatch, nothing is claimed
+    entries[1] = { ...entries[1], path: 'Other.path' };
+    const h2 = renderTerminology(d, { analysed: true, row });
+    expect((h2.match(/ips-status-no-translation/g) || []).length).toBe(1);
+    // not analysed: the record isn't shown at all
+    expect(renderTerminology(d, { analysed: false, row })).not.toContain('ips-status-no-translation');
   });
 
   test('escapes content from the document', () => {
