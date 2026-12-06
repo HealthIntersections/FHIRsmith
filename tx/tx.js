@@ -1164,6 +1164,12 @@ class TXModule {
           `The request body is bigger than this server accepts (${req.bodyTooLarge.limit} bytes)`));
       }
 
+      // Malformed JSON rejected by the app-level JSON body parser (see below)
+      if (req.bodyParseError) {
+        return res.status(400).json(outcomeFromError(new Issue('error', 'invalid', null, 'INVALID_JSON',
+          this.i18n.translate('INVALID_JSON', req.txOpContext.langs, [req.bodyParseError.message]), 'invalid-data', 400)));
+      }
+
       // Only process POST/PUT
       if (req.method !== 'POST' && req.method !== 'PUT') {
         return next();
@@ -1194,8 +1200,8 @@ class TXModule {
               req.body = JSON.parse(text);
             }
           } catch (e) {
-            this.log.error(`JSON parse error: ${e.message}`);
-            return res.status(400).json(buildOperationOutcome('error', 'invalid', `Invalid JSON: ${e.message}`));
+            return res.status(400).json(outcomeFromError(new Issue('error', 'invalid', null, 'INVALID_JSON',
+              this.i18n.translate('INVALID_JSON', req.txOpContext.langs, [e.message]), 'invalid-data', 400)));
           }
         }
 
@@ -1262,15 +1268,19 @@ class TXModule {
       next();
     });
 
-    // A body over the size limit is refused by the body parsers, which run before this
-    // router, and Express would answer with its HTML error page. Note it and carry on, so
-    // the router answers with an OperationOutcome, in the format the client asked for
+    // A body over the size limit or with invalid JSON is refused by the body parsers, which
+    // run before this router, and Express would answer with its HTML error page. Note it and
+    // carry on, so the router answers with an OperationOutcome, in the format the client asked for
     app.use(endpointPath, (err, req, res, next) => {
-      if (err.type !== 'entity.too.large') {
-        return next(err);
+      if (err.type === 'entity.too.large') {
+        req.bodyTooLarge = err;
+        return next();
       }
-      req.bodyTooLarge = err;
-      next();
+      if (err.type === 'entity.parse.failed') {
+        req.bodyParseError = err;
+        return next();
+      }
+      return next(err);
     });
 
     // Register the router with the app
