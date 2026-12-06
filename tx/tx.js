@@ -27,7 +27,7 @@ const { addPreBodyCheck } = require('../library/server/pre-body');
 const { requestMessage } = require('../library/i18n/i18nsupport');
 const { Library } = require('./library');
 const { OperationContext, ResourceCache, ExpansionCache, ExpansionCacheBudget, debugLog} = require('./operation-context');
-const { LanguageDefinitions } = require('../library/i18n/languages');
+const { LanguageDefinitions, Languages } = require('../library/i18n/languages');
 const { I18nSupport } = require('../library/i18n/i18nsupport');
 const { duplicatesOutcomeAsync } = require('../library/fhir/json-duplicates');
 const { CodeSystemXML } = require('./xml/codesystem-xml');
@@ -2270,10 +2270,11 @@ class TXModule {
    * The languages a request asks for its messages in (Accept-Language), or the default
    */
   requestLanguages(req) {
+    const header = req && req.headers ? req.headers['accept-language'] : null;
     try {
-      return this.languages.parse(req.headers ? req.headers['accept-language'] : null);
+      return Languages.fromAcceptLanguage(header, this.languages, true, true);
     } catch (e) {
-      return this.languages.parse(null);
+      return Languages.fromAcceptLanguage(null, this.languages, true, true);
     }
   }
 

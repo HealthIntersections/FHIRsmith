@@ -678,7 +678,7 @@ class TerminologyWorker {
     if (req.method === 'POST' && req.body && req.body.resourceType === 'Parameters') {
       params = req.body;
     } else if (req.method === 'POST' && req.body && req.body.resourceType) {
-      let langs = this.languages.parse(req.headers['accept-language']);
+      let langs = Languages.fromAcceptLanguage(req.headers?.['accept-language'], this.languages, true, true);
       throw new Issue('error', 'invalid', null, 'Wrong_type_for_resource_expected', this.i18n.translate('Wrong_type_for_resource_expected', langs, ["Parameters", req.body.resourceType])).handleAsOO(400);
     } else {
       // Convert query params or form body to Parameters
