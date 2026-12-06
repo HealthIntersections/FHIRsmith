@@ -995,7 +995,9 @@ class Compiler {
     const S = this.store;
     if (name.type === 'ConceptReference') {
       const p = S.props.get(name.conceptId);
-      return p && p.refinable ? [p.id] : [];
+      if (p) return p.refinable ? [p.id] : [];
+      this.eclConcept(name.conceptId);
+      return [];
     }
     if (name.type === 'Wildcard') {
       // any attribute, is-a included: it is an attribute (a 246061005 |Attribute|) like the others,

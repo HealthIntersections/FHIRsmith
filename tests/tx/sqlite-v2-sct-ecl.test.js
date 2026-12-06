@@ -236,6 +236,7 @@ describe('{{ + HISTORY-* }} ignores description-level association refsets (item 
       expect(evalEcl('<< 195967001 {{ + HISTORY (900000000000531004) }}')).toEqual(['195967001', '233691007']);
       expect(evalEcl('<< 195967001 {{ + HISTORY (900000000000528000) }}')).toEqual(['100002', '195967001', '233691007']);
       expect(s.refsetMemberRows(s.idOf('900000000000531004'), null, { conceptsOnly: true })).toEqual([]);
+      expect(() => evalEcl('(<< 195967001).1166760')).toThrow('The SNOMED CT Concept 1166760 is not known');
     } finally {
       s.close();
     }
