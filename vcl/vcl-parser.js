@@ -246,7 +246,9 @@ class VCLLexer {
         }
         tokens.push(new Token(TokenType.SCODE, this.input.substring(startPos, this.pos), startPos));
       } else {
-        throw new VCLParseException(`Unexpected character: ${ch}`, startPos);
+        const cp = this.input.codePointAt(startPos);
+        const disp = (cp !== undefined ? String.fromCodePoint(cp) : ch).toWellFormed();
+        throw new VCLParseException(`Unexpected character: ${disp}`, startPos);
       }
     }
     tokens.push(new Token(TokenType.EOF, '', this.pos));
