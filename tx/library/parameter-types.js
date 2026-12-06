@@ -48,6 +48,9 @@ function isStringParameter(name) {
   return KIND_OF.get(name) === 'string';
 }
 
+const INT32_MIN = -2147483648;
+const INT32_MAX = 2147483647;
+
 /** all value[x] entries of a parameter: Array<[type (e.g. 'Code'), value]> */
 function valuesOf(p) {
   const result = [];
@@ -68,7 +71,21 @@ function jsonProblem(type, value) {
     if (typeof value !== 'number' || !Number.isFinite(value)) {
       return 'number';
     }
-    return WHOLE.includes(type) && !Number.isInteger(value) ? 'whole number' : null;
+    if (WHOLE.includes(type)) {
+      if (!Number.isInteger(value)) {
+        return 'whole number';
+      }
+      if (type === 'Integer' && (value < INT32_MIN || value > INT32_MAX)) {
+        return '32-bit signed integer';
+      }
+      if (type === 'PositiveInt' && (value < 1 || value > INT32_MAX)) {
+        return 'positive 32-bit integer';
+      }
+      if (type === 'UnsignedInt' && (value < 0 || value > INT32_MAX)) {
+        return 'non-negative 32-bit integer';
+      }
+    }
+    return null;
   }
   if (JSON_BOOLEAN.includes(type)) {
     return typeof value === 'boolean' ? null : 'boolean';
@@ -124,8 +141,16 @@ function kindAccepts(kind, type, value) {
       return JSON_STRING.includes(type);
     case 'boolean':
       return type === 'Boolean' || (JSON_STRING.includes(type) && (value === 'true' || value === 'false'));
-    case 'integer':
-      return WHOLE.includes(type) || (JSON_STRING.includes(type) && /^-?[0-9]+$/.test(value));
+    case 'integer': {
+      if (WHOLE.includes(type)) {
+        return typeof value === 'number' && Number.isInteger(value) && value >= INT32_MIN && value <= INT32_MAX;
+      }
+      if (JSON_STRING.includes(type) && /^-?[0-9]+$/.test(value)) {
+        const n = Number(value);
+        return Number.isSafeInteger(n) && n >= INT32_MIN && n <= INT32_MAX;
+      }
+      return false;
+    }
     default:
       return type === kind;
   }
