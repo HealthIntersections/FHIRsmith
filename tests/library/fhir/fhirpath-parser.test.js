@@ -4,7 +4,8 @@
 // Licensed under BSD-3: https://opensource.org/license/bsd-3-clause
 //
 
-// library/fhir/fhirpath/parser.js: FHIRPath text to the Java engine's ExpressionNode tree.
+// library/fhir/fhirpath/parser.js: FHIRPath text to the Java engine's ExpressionNode tree (a port
+// of the Java FHIRLexer and parser, so what's tested here is Java's behaviour, quirks and all).
 
 const fs = require('fs');
 const path = require('path');
@@ -115,15 +116,19 @@ describe('constants', () => {
     expect(c('\'a\\tb\\u0041\\\'\'')).toEqual({ type: 'string', value: 'a\tbA\'' });
     expect(c('12')).toEqual({ type: 'integer', value: '12' });
     expect(c('1.50')).toEqual({ type: 'decimal', value: '1.50' });
-    expect(c('5L')).toEqual({ type: 'integer64', value: '5' });
+    // as Java's Utilities.isInteger: outside Java's int range, it's a decimal
+    expect(c('2147483647')).toEqual({ type: 'integer', value: '2147483647' });
+    expect(c('2147483648')).toEqual({ type: 'decimal', value: '2147483648' });
     expect(c('true')).toEqual({ type: 'boolean', value: 'true' });
     expect(c('{}')).toBeNull();
     expect(parse('{}').isNullSet()).toBe(true);
     expect(c('@2020-01-02T10:00:00Z')).toEqual({ type: 'constant', value: '@2020-01-02T10:00:00Z' });
     expect(c('@T10:00')).toEqual({ type: 'constant', value: '@T10:00' });
     expect(c('%resource')).toEqual({ type: 'constant', value: '%resource' });
-    expect(c('%`vs-x`')).toEqual({ type: 'constant', value: '%vs-x' });
-    expect(c('%\'us-zip\'')).toEqual({ type: 'constant', value: '%us-zip' });
+    // as written
+    expect(c('%`vs-x`')).toEqual({ type: 'constant', value: '%`vs-x`' });
+    expect(c('%vs-x')).toEqual({ type: 'constant', value: '%vs-x' });
+    expect(parse('%`vs-x`.a').toString()).toBe('%`vs-x`.a');
   });
 
   test('quantities: UCUM, and the calendar durations', () => {
@@ -134,6 +139,11 @@ describe('constants', () => {
     expect(parse('4.5 \'mg\'').toString()).toBe('4.5 \'mg\'');
   });
 
+  test('strings in double quotes, if they are allowed', () => {
+    expect(parse('"a\\tb"', { allowDoubleQuotes: true }).constant).toEqual({ type: 'string', value: 'a\tb' });
+    expect(() => parse('"a"')).toThrow('Premature ExpressionNode termination');
+  });
+
   test('bad escapes', () => {
     expect(() => parse('\'a\\qb\'')).toThrow('Unknown FHIRPath character escape \\q');
     expect(() => parse('\'\\u12\'')).toThrow('Invalid FHIRPath unicode escape');
@@ -141,6 +151,11 @@ describe('constants', () => {
 });
 
 describe('unary + and -', () => {
+  test('apply to their operand, not to the operators after them', () => {
+    expect(parse('-1 + 2').toString()).toBe('(-1) + 2');
+    expect(parse('5 * -2').toString()).toBe('5 * (-2)');
+  });
+
   test('apply to their operand (as the grammar has it)', () => {
     const n = parse('-a.b');
     expect(n.kind).toBe(Kind.Unary);
@@ -175,11 +190,24 @@ describe('names', () => {
     expect(parse('x.aggregate($this + $total, 0)').inner.parameters[0].opNext.name).toBe('$total');
   });
 
-  test('sort(): directions on the parameters', () => {
-    const n = parse('x.sort(a desc, b asc, c)').inner;
+  test('sort(): a descending key is a unary minus (asc and desc are not Java\'s)', () => {
+    const n = parse('x.sort(-family, given)').inner;
     expect(n.function).toBe(Function.Sort);
-    expect(n.parameters.map(p => p.direction || null)).toEqual(['desc', 'asc', null]);
-    expect(n.toString()).toBe('sort(a desc, b asc, c)');
+    expect(n.parameters.map(p => p.kind)).toEqual([Kind.Unary, Kind.Name]);
+    expect(n.toString()).toBe('sort(-family, given)');
+    expect(() => parse('x.sort(a desc)')).toThrow('The token desc is not expected here');
+  });
+
+  test('names can have _ in them, anywhere after the first character', () => {
+    for (const name of ['ab_c', 'a_bc', 'a_', 'value_x']) {
+      expect(parse(name).name).toBe(name);
+      expect(parse('x.' + name).inner.name).toBe(name);
+    }
+    expect(() => parse('_a')).toThrow();
+  });
+
+  test('$names: only $this, $index and $total', () => {
+    expect(() => parse('$foo')).toThrow('Found $foo expecting a valid token name');
   });
 });
 
@@ -189,18 +217,23 @@ describe('where things are', () => {
     expect(loc(n.start)).toBe('1,1');
     expect(loc(n.end)).toBe('1,5');
     expect(loc(n.inner.start)).toBe('1,6');
-    expect(loc(n.inner.end)).toBe('1,22');
+    expect(loc(n.inner.end)).toBe('1,11'); // as Java: a function ends after its name
     const p = n.inner.parameters[0];
     expect(loc(p.opStart)).toBe('1,16');
     expect(loc(p.opEnd)).toBe('1,17');
   });
 
   test('over lines and comments', () => {
+    // as Java: the lines in a string aren't counted (only those between tokens)
     const n = parse('\'A\n\t\t\tB\'.matches(\'A.*B\')');
-    expect(loc(n.end)).toBe('2,6');
-    expect(loc(n.inner.start)).toBe('2,7');
+    expect(loc(n.end)).toBe('1,9');
+    expect(loc(n.inner.start)).toBe('1,10');
+    const l = parse('a\r\n  .b');
+    expect(loc(l.inner.start)).toBe('2,4');
     const m = parse('2 + /* a comment */ 2 = 4');
     expect(loc(m.group.opNext.start)).toBe('1,21');
+    expect(loc(parse('a /* x\n y */ = b').opStart)).toBe('2,7');
+    expect(loc(parse('2 + // a comment\n 2').opNext.start)).toBe('2,2');
   });
 });
 
@@ -214,8 +247,14 @@ describe('errors', () => {
     }
     expect(e).toBeInstanceOf(FHIRPathParseError);
     expect(e.line).toBe(1);
-    expect(e.column).toBe(6);
-    expect(e.message).toMatch(/^Error @1, 6: mismatched input '\('/);
+    expect(e.column).toBe(7);
+    expect(e.detail).toBe('Expression terminated unexpectedly');
+    expect(e.message).toBe('Error @1, 7: Expression terminated unexpectedly');
+    expect(() => parse('a.where(b')).toThrow('The token null is not expected here');
+    expect(() => parse('a b')).toThrow('Premature ExpressionNode termination at unexpected token "b"');
+    expect(() => parse('5L')).toThrow('Premature ExpressionNode termination at unexpected token "L"');
+    expect(() => parse('\'abc')).toThrow('Unterminated string');
+    expect(() => parse('a /* b')).toThrow('Unfinished comment');
   });
 
   test('empty', () => {
@@ -228,7 +267,7 @@ describe('errors', () => {
     expect(() => parse('a.nosuch()')).toThrow('The name nosuch is not a known function name');
     expect(() => parse('a.where()')).toThrow('The function "where" requires 1 parameters');
     expect(() => parse('a.substring(1, 2, 3)')).toThrow('The function "substring" requires between 1 and 2 parameters');
-    expect(() => parse('a.coalesce()')).toThrow('The function "coalesce" requires between 1 and any number of parameters');
+    expect(() => parse('a.coalesce()')).toThrow('The function "coalesce" requires between 1 and 2147483647 parameters');
     expect(() => parse('a.section(1, 2, 3)')).toThrow('The function "section" requires 2 or 4 parameters');
     expect(parse('a.section(1, 2)').inner.function).toBe(Function.Section);
   });
@@ -238,13 +277,13 @@ describe('errors', () => {
     const n = parse('a.mine(1)', { resolveFunction });
     expect(n.inner.function).toBe(Function.Custom);
     expect(n.inner.name).toBe('mine');
-    expect(() => parse('a.mine()', { resolveFunction })).toThrow('The function "mine" requires 1 parameters');
+    expect(() => parse('a.mine()', { resolveFunction })).toThrow('The function "mine" requires between 1 and 1 parameters');
     expect(() => parse('a.other()', { resolveFunction })).toThrow('not a known function name');
     expect(parse('a.other(1, 2)', { allowUnknownFunctions: true }).inner.function).toBe(Function.Custom);
   });
 
   test('instance selectors are not supported', () => {
-    expect(() => parse('Quantity { value: 1 }')).toThrow('Instance selectors are not supported');
+    expect(() => parse('Quantity { value: 1 }')).toThrow('Premature ExpressionNode termination at unexpected token "{"');
   });
 });
 
@@ -263,7 +302,7 @@ describe('size limits (a parse error, not a RangeError)', () => {
     for (const n of [MAX_PARSE_DEPTH + 1, 10000]) {
       const e = thrown('('.repeat(n) + '1' + ')'.repeat(n));
       expect(e).toBeInstanceOf(FHIRPathParseError);
-      expect(e.message).toMatch(/nests more than/);
+      expect(e.message).toMatch(/nested too deeply/);
     }
     expect(thrown('iif('.repeat(10000) + 'true' + ', 1, 2)'.repeat(10000))).toBeInstanceOf(FHIRPathParseError);
   });
@@ -271,11 +310,17 @@ describe('size limits (a parse error, not a RangeError)', () => {
   test('operators in a row: up to the limit, and past it', () => {
     const plus = (n) => Array(n + 1).fill('1').join(' + ');
     expect(thrown(plus(MAX_OPERATOR_CHAIN))).toBeNull();
-    expect(thrown('true' + '.not()'.repeat(MAX_OPERATOR_CHAIN))).toBeNull();
-    for (const text of [plus(MAX_OPERATOR_CHAIN + 1), plus(20000), 'true' + '.not()'.repeat(10000)]) {
+    for (const text of [plus(MAX_OPERATOR_CHAIN + 1), plus(20000)]) {
       const e = thrown(text);
       expect(e).toBeInstanceOf(FHIRPathParseError);
       expect(e.message).toMatch(/too many operators in a row/);
+    }
+  });
+
+  test('a path: each \'.\' is a level (as Java)', () => {
+    expect(thrown('true' + '.not()'.repeat(MAX_PARSE_DEPTH))).toBeNull();
+    for (const n of [MAX_PARSE_DEPTH + 1, 10000]) {
+      expect(thrown('true' + '.not()'.repeat(n)).message).toMatch(/nested too deeply/);
     }
   });
 
@@ -312,7 +357,7 @@ function shape(n) {
   if (!n) {
     return null;
   }
-  return [n.kind, n.name, n.function, n.constant, n.operation, n.proximal, n.direction || null,
+  return [n.kind, n.name, n.function, n.constant, n.operation, n.proximal,
     (n.parameters || []).map(shape), shape(n.group), shape(n.inner), shape(n.opNext)];
 }
 
@@ -343,19 +388,20 @@ describe('real expressions', () => {
     }
   });
 
-  test('the test suite\'s expressions parse, except the ones that are meant not to', () => {
-    // fhirpath.js's grammar is stricter than Java's parser about these: div is a keyword
-    // (text.`div` is right), and times have no time zone
-    const STRICTER = new Set(['text.div.htmlChecks()', '@T14:34:28Z.is(Time)', '@T14:34:28+10:00.is(Time)', 'Bundle.entry.resource.where(id=\'p-inline\').text.div.htmlChecks()', 'Bundle.entry.resource.where(id=\'p-nested-p\').text.div.htmlChecks()', 'Bundle.entry.resource.where(id=\'p-table\').text.div.htmlChecks()']);
+  test('the test suite\'s expressions parse, except the syntax errors', () => {
     const failed = [];
     for (const { text, invalid } of fromSuite) {
       let n = null;
       try {
         n = parse(text, { allowUnknownFunctions: true });
       } catch (e) {
-        if (invalid !== 'syntax' && invalid !== 'semantic' && !STRICTER.has(text)) {
+        if (invalid !== 'syntax') {
           failed.push(`${text}: ${e.message}`);
         }
+        continue;
+      }
+      if (invalid === 'syntax') {
+        failed.push(`${text}: parsed, but is a syntax error`);
         continue;
       }
       expect(shape(parse(n.toString(), { allowUnknownFunctions: true }))).toEqual(shape(n));

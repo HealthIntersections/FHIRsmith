@@ -6,39 +6,37 @@
 
 /**
  * FHIRPath text to an ExpressionNode tree (library/fhir/fhirpath/expression-node.js), without
- * evaluating it. fhirpath.js's parser (its ANTLR grammar) reads the text, and the parse tree it
- * makes is turned into the tree the Java FHIRPathEngine parses to, so that the Java engine's
- * type checking can work over it. What Java's parser checks as it goes is checked here too:
- * that functions are known, and how many parameters they have.
+ * evaluating it: a port of the Java FHIRLexer and of the parsing half of the Java FHIRPathEngine
+ * (org.hl7.fhir.r5.fhirpath: parse, parseExpression, organisePrecedence, gatherPrecedence,
+ * processConstant, checkParameters), core commit 51c48e6c9c, with the fixes to FHIRLexer's isToken
+ * (names with '_') and to locations after a block comment that followed it.
  *
- * This reads fhirpath.js's ANTLR parse tree (src/parser/generated), not the JSON that its
- * parse() gives, because only the parse tree has where each node ends and every token as it
- * was written.
+ * The method names, the order things are done in and the messages are Java's, so changes there
+ * can be carried across. Java's quirks are kept too (where a node ends, which numbers are
+ * integers...), since the tests compare with Java.
  *
- * Where this differs from Java's parser:
- *  - a unary +/- applies to its operand, as the grammar says ("-a + b" is (-a) + b; when the
- *    unary starts the expression, Java's parser makes it -(a + b)). In an operator chain, it's a
- *    Group, since a Unary node has its own operation (as Java's parser has it too)
- *  - a function's end is after its ')' (Java: after its name)
- *  - sort()'s arguments can have asc / desc after them: the parameter's `direction`
- *  - more than one indexer in a row ("a[0][1]") is allowed
- *  - long literals (5L) are constants of type 'integer64'
- *  - instance selectors (Quantity { value: 1 }), which Java doesn't have, are an error
+ * Not ported: liquid mode, the metadata format, comment collection, and parsing part of a
+ * longer text (parsePartial): nothing here needs them.
+ *
+ * Constants are as expression-node.js describes them: { type: 'string' | 'integer' | 'decimal' |
+ * 'boolean', value }, { type: 'Quantity', ... }, and { type: 'constant', value } (Java's
+ * FHIRConstant: a %name or a date / time, as written, so %`vs-x` keeps its backticks); {} is null.
  *
  * @module library/fhir/fhirpath/parser
  */
 
-const antlr4 = require('fhirpath/src/parser/antlr4-index.js');
-const Lexer = require('fhirpath/src/parser/generated/FHIRPathLexer.js');
-const Parser = require('fhirpath/src/parser/generated/FHIRPathParser.js');
 const {
-  ExpressionNode, SourceLocation, Kind, Function, functionFromCode, operationFromCode
+  ExpressionNode, SourceLocation, Kind, Function, Operation, functionFromCode, operationFromCode
 } = require('./expression-node');
 
-/** A problem with the text of an expression: where it is (line and column, from 1) */
+/**
+ * A problem with the text of an expression (Java's FHIRLexerException): where it is (line and
+ * column, from 1). The message starts "Error @line, column: " (as Java's lexer.error), except for
+ * the few that Java makes without it
+ */
 class FHIRPathParseError extends Error {
-  constructor(message, line, column) {
-    super(line != null ? `Error @${line}, ${column}: ${message}` : message);
+  constructor(message, line, column, prefixed = true) {
+    super(prefixed && line != null ? `Error @${line}, ${column}: ${message}` : message);
     this.name = 'FHIRPathParseError';
     this.detail = message;
     this.line = line;
@@ -46,500 +44,823 @@ class FHIRPathParseError extends Error {
   }
 }
 
-// how many parameters each function takes, as Java's checkParameters: [min, max], or
-// { oneOf: [a, b] }
-const PARAM_COUNTS = {
-  Empty: [0, 0], Not: [0, 0], Exists: [0, 1], SubsetOf: [1, 1], SupersetOf: [1, 1],
-  IsDistinct: [0, 0], Distinct: [0, 0], Count: [0, 0], Where: [1, 1], Select: [1, 1],
-  All: [0, 1], Repeat: [1, 1], Aggregate: [1, 2], Item: [1, 1], As: [1, 1], OfType: [1, 1],
-  Type: [0, 0], Is: [1, 1], Single: [0, 0], First: [0, 0], Last: [0, 0], Tail: [0, 0],
-  Skip: [1, 1], Take: [1, 1], Union: [1, 1], Combine: [1, 1], Intersect: [1, 1],
-  Exclude: [1, 1], Iif: [2, 3], Lower: [0, 0], Upper: [0, 0], ToChars: [0, 0],
-  IndexOf: [1, 1], Substring: [1, 2], StartsWith: [1, 1], EndsWith: [1, 1], Matches: [1, 1],
-  MatchesFull: [1, 1], ReplaceMatches: [2, 2], Contains: [1, 1], Replace: [2, 2],
-  Length: [0, 0], Children: [0, 0], Descendants: [0, 0], MemberOf: [1, 1], Trace: [1, 2],
-  DefineVariable: [1, 2], Check: [2, 2], Today: [0, 0], Now: [0, 0], Resolve: [0, 0],
-  Extension: [1, 1], AllFalse: [0, 0], AnyFalse: [0, 0], AllTrue: [0, 0], AnyTrue: [0, 0],
-  HasValue: [0, 0], Encode: [1, 1], Decode: [1, 1], Escape: [1, 1], Unescape: [1, 1],
-  Trim: [0, 0], Split: [1, 1], Join: [0, 1], HtmlChecks1: [0, 0], HtmlChecks2: [0, 0],
-  Comparable: [1, 1], ToInteger: [0, 0], ToDecimal: [0, 0], ToString: [0, 0],
-  ToQuantity: [0, 0], ToBoolean: [0, 0], ToDateTime: [0, 0], ToDate: [0, 0], ToTime: [0, 0],
-  ConvertsToInteger: [0, 0], ConvertsToDecimal: [0, 0], ConvertsToString: [0, 0],
-  ConvertsToQuantity: [0, 0], ConvertsToBoolean: [0, 0], ConvertsToDateTime: [0, 0],
-  ConvertsToDate: [0, 0], ConvertsToTime: [0, 0], ConformsTo: [1, 1], Round: [0, 1],
-  Sqrt: [0, 0], Abs: [0, 0], Ceiling: [0, 0], Exp: [0, 0], Floor: [0, 0], Ln: [0, 0],
-  Log: [1, 1], Power: [1, 1], Truncate: [0, 0], Sort: [0, 10], Coalesce: [1, Infinity],
-  LowBoundary: [0, 1], HighBoundary: [0, 1], Precision: [0, 0], hasTemplateIdOf: [1, 1],
-  Debug: [0, 1], Section: { oneOf: [2, 4] }, Entry: { oneOf: [2, 4] },
-  EntryIn: { oneOf: [1, 3] }, Resources: [2, 3], ResourcesIn: [1, 2], SameSubject: [0, 1],
-  HasCoding: [2, 3], IsKnown: [0, 0], HasData: [0, 0]
-};
+/** How deep the parser may go (as Java's FHIRPathEngine MAX_PARSE_DEPTH): each bracket, parameter and '.' is a level */
+const MAX_PARSE_DEPTH = 100;
+/** How many operators may follow one another (as Java's MAX_OPERATOR_CHAIN) */
+const MAX_OPERATOR_CHAIN = 1000;
+/** Java's Integer.MAX_VALUE: the most parameters coalesce() can have */
+const JAVA_MAX_INT = 2147483647;
 
-// the operators, by the grammar's rule, and the precedence of each (as Java's
-// organisePrecedence: lower binds tighter)
-const LEVELS = new Map([
-  [Parser.MultiplicativeExpressionContext, 0],
-  [Parser.AdditiveExpressionContext, 1],
-  [Parser.TypeExpressionContext, 2],
-  [Parser.UnionExpressionContext, 3],
-  [Parser.InequalityExpressionContext, 4],
-  [Parser.EqualityExpressionContext, 5],
-  [Parser.MembershipExpressionContext, 6],
-  [Parser.AndExpressionContext, 7],
-  [Parser.OrExpressionContext, 8],
-  [Parser.ImpliesExpressionContext, 9]
-]);
+const CALENDAR_UNITS = ['year', 'years', 'month', 'months', 'week', 'weeks', 'day', 'days', 'hour', 'hours',
+  'minute', 'minutes', 'second', 'seconds', 'millisecond', 'milliseconds'];
 
-function levelOf(ctx) {
-  for (const [type, level] of LEVELS) {
-    if (ctx instanceof type) {
-      return level;
+const isAsciiDigit = (ch) => ch >= '0' && ch <= '9';
+const isAsciiLetter = (ch) => (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+// Java's Character.isDigit: any Unicode decimal digit
+const isJavaDigit = (ch) => /^\p{Nd}$/u.test(ch);
+
+/** As Java's Utilities.isWhitespace */
+function isWhitespace(ch) {
+  const c = ch.charCodeAt(0);
+  if (c < 0x80) {
+    return c === 0x20 || (c >= 0x09 && c <= 0x0D);
+  }
+  return [0x0085, 0x00A0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008,
+    0x2009, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000].includes(c);
+}
+
+/** As Java's Utilities.isInteger: digits (and a sign), in Java's int range */
+function isInteger(s) {
+  if (s == null || !s.trim()) {
+    return false;
+  }
+  const value = s.startsWith('-') ? s.substring(1) : s;
+  if (!value) {
+    return false;
+  }
+  for (const ch of value) {
+    if (!isJavaDigit(ch)) {
+      return false;
     }
   }
-  return -1;
-}
-
-// the calendar durations, and their UCUM codes (none for year and month: they're not UCUM's)
-const CALENDAR_UNITS = {
-  year: null, years: null, month: null, months: null, week: 'wk', weeks: 'wk', day: 'd',
-  days: 'd', hour: 'h', hours: 'h', minute: 'min', minutes: 'min', second: 's', seconds: 's',
-  millisecond: 'ms', milliseconds: 'ms'
-};
-
-class ErrorCollector extends antlr4.error.ErrorListener {
-  constructor() {
-    super();
-    this.errors = [];
+  if (value.length > 10) {
+    return false;
   }
-
-  syntaxError(recognizer, symbol, line, column, msg) {
-    this.errors.push({ line, column: column + 1, msg });
+  if (value.length === 10 && value > (s.startsWith('-') ? '2147483648' : '2147483647')) {
+    return false;
   }
+  return true;
 }
 
-/** Where a token starts */
-function startOf(token) {
-  return new SourceLocation(token.line, token.column + 1);
-}
-
-/** The character after a token (which can run over lines: a string) */
-function endOf(token) {
-  const text = token.text || '';
-  const nl = text.lastIndexOf('\n');
-  return nl === -1
-    ? new SourceLocation(token.line, token.column + 1 + text.length)
-    : new SourceLocation(token.line + (text.match(/\n/g) || []).length, text.length - nl);
-}
-
-class Converter {
-  constructor(options) {
-    this.options = options || {};
-    this.nextId = 0;
+/** As Java's Utilities.isDecimal(value, false): no exponent, no leading zeros (out of range is still a decimal) */
+function isDecimal(value) {
+  if (value == null || !value.trim()) {
+    return false;
   }
-
-  node(kind, ctx) {
-    const n = new ExpressionNode(this.nextId++);
-    n.kind = kind;
-    if (ctx) {
-      n.start = startOf(ctx.start);
-      n.end = endOf(ctx.stop || ctx.start);
+  for (const sign of ['', '-', '+']) {
+    if (value.startsWith(sign + '0') && value !== sign + '0' && !value.startsWith(sign + '0.')) {
+      return false;
     }
-    return n;
   }
-
-  error(message, token) {
-    return token ? new FHIRPathParseError(message, token.line, token.column + 1) : new FHIRPathParseError(message);
+  if (value.endsWith('.')) {
+    return false;
   }
+  let havePeriod = false;
+  let haveSign = false;
+  let haveDigits = false;
+  for (const next of value) {
+    if (next === '.') {
+      if (!haveDigits || havePeriod) {
+        return false;
+      }
+      havePeriod = true;
+    } else if (next === '-' || next === '+') {
+      if (haveDigits || haveSign) {
+        return false;
+      }
+      haveSign = true;
+    } else if (!isJavaDigit(next)) {
+      return false;
+    } else {
+      haveDigits = true;
+    }
+  }
+  return true;
+}
 
+/**
+ * The Java FHIRLexer: reads an expression a token at a time. current is the token, and
+ * currentLocation is where it ends (the character after it); currentStartLocation is where it starts
+ */
+class FHIRLexer {
   /**
-   * An expression: an operator chain, or a single operand (proximal: it's the start of an
-   * expression, a group, or a parameter)
+   * @param {string} source
+   * @param {boolean} [allowDoubleQuotes] - strings can be in double quotes too
    */
-  expression(ctx, proximal) {
-    const level = levelOf(ctx);
-    if (level === -1) {
-      const n = this.operand(ctx);
-      n.proximal = proximal;
-      return n;
+  constructor(source, allowDoubleQuotes = false) {
+    this.source = source == null ? '' : String(source).replace(/\uFEFF/g, '');
+    this.allowDoubleQuotes = allowDoubleQuotes;
+    this.cursor = 0;
+    this.currentStart = 0;
+    this.current = null;
+    this.currentLocation = new SourceLocation(1, 1);
+    this.currentStartLocation = null;
+    this.id = 0;
+    this.next();
+  }
+
+  getCurrent() {
+    return this.current;
+  }
+
+  getCurrentLocation() {
+    return this.currentLocation;
+  }
+
+  getCurrentStartLocation() {
+    return this.currentStartLocation;
+  }
+
+  /** As Java's FHIRPathConstant.isFHIRPathConstant */
+  isConstant() {
+    const s = this.current;
+    if (!s) {
+      return false;
     }
-    // the operands and operators of this level, left to right
-    const items = [];
-    this.flatten(ctx, level, items);
-    let first = null;
-    let last = null;
-    for (let i = 0; i < items.length; i += 2) {
-      const n = items[i];
-      if (!first) {
-        first = n;
-      } else {
-        const op = items[i - 1];
-        last.operation = operationFromCode(op.text);
-        last.opStart = startOf(op);
-        last.opEnd = endOf(op);
-        last.opNext = n;
+    const c = s.charAt(0);
+    return c === '\'' || c === '"' || c === '@' || c === '%' || c === '-' || c === '+' || isAsciiDigit(c) ||
+      s === 'true' || s === 'false' || s === '{}';
+  }
+
+  /** As Java's FHIRPathConstant.isFHIRPathFixedName: a name in backticks */
+  isFixedName() {
+    return this.current != null && this.current.charAt(0) === '`';
+  }
+
+  /** As Java's FHIRPathConstant.isFHIRPathStringConstant */
+  isStringConstant() {
+    if (this.current == null) {
+      return false;
+    }
+    const c = this.current.charAt(0);
+    return c === '\'' || c === '"' || c === '`';
+  }
+
+  take() {
+    const s = this.current;
+    this.next();
+    return s;
+  }
+
+  isToken() {
+    const current = this.current;
+    if (!current) {
+      return false;
+    }
+    if (current.startsWith('$')) {
+      return true;
+    }
+    if (current === '*' || current === '**') {
+      return true;
+    }
+    if (isAsciiLetter(current.charAt(0))) {
+      // the same characters next() reads into a name
+      for (let i = 1; i < current.length; i++) {
+        const ch = current.charAt(i);
+        if (!(isAsciiLetter(ch) || isAsciiDigit(ch) || ch === '_')) {
+          return false;
+        }
       }
-      last = n;
+      return true;
     }
-    first.proximal = proximal;
-    return first;
+    return false;
   }
 
-  flatten(ctx, level, items) {
-    const [left, op, right] = ctx.children;
-    if (levelOf(left) === level) {
-      this.flatten(left, level, items);
-    } else {
-      items.push(this.chainOperand(left));
-    }
-    items.push(op.symbol);
-    if (ctx instanceof Parser.TypeExpressionContext) {
-      items.push(this.typeSpecifier(right));
-    } else if (levelOf(right) === level) {
-      // not from the grammar (it's left associative), but as it would be
-      this.flatten(right, level, items);
-    } else {
-      items.push(this.chainOperand(right));
-    }
+  /** An error where the current token ends */
+  error(msg) {
+    return this.errorAt(msg, this.currentLocation);
   }
 
-  /** An operand in an operator chain: an expression of another level, or a unary, is a Group */
-  chainOperand(ctx) {
-    if (levelOf(ctx) !== -1 || ctx instanceof Parser.PolarityExpressionContext) {
-      const g = this.node(Kind.Group, ctx);
-      g.group = this.expression(ctx, true);
-      g.group.proximal = true;
-      return g;
-    }
-    return this.operand(ctx);
+  errorAt(msg, loc) {
+    return new FHIRPathParseError(msg, loc.line, loc.column);
   }
 
-  /** The type after is / as: a name, or a qualified name (FHIR.Patient: FHIR, inner Patient) */
-  typeSpecifier(ctx) {
-    const ids = ctx.qualifiedIdentifier().identifier();
-    let first = null;
-    let last = null;
-    for (const id of ids) {
-      const n = this.node(Kind.Name, id);
-      n.name = this.identifier(id);
-      if (last) {
-        last.inner = n;
+  next() {
+    this.skipWhitespaceAndComments();
+    const source = this.source;
+    const len = source.length;
+    this.current = null;
+    this.currentStart = this.cursor;
+    this.currentStartLocation = this.currentLocation.copy();
+    if (this.cursor < len) {
+      const ch = source.charAt(this.cursor);
+      if (ch === '!' || ch === '>' || ch === '<' || ch === ':' || ch === '-' || ch === '=') {
+        this.cursor++;
+        const c = source.charAt(this.cursor);
+        if ((this.cursor < len && (c === '=' || c === '~' || c === '-')) || (ch === '-' && this.cursor < len && c === '>')) {
+          this.cursor++;
+        }
+        this.current = source.substring(this.currentStart, this.cursor);
+      } else if (ch === '.') {
+        this.cursor++;
+        if (this.cursor < len && source.charAt(this.cursor) === '.') {
+          this.cursor++;
+        }
+        this.current = source.substring(this.currentStart, this.cursor);
+      } else if (isAsciiDigit(ch)) {
+        this.cursor++;
+        let dotted = false;
+        while (this.cursor < len && (isAsciiDigit(source.charAt(this.cursor)) || (source.charAt(this.cursor) === '.' && !dotted))) {
+          if (source.charAt(this.cursor) === '.') {
+            dotted = true;
+          }
+          this.cursor++;
+        }
+        if (source.charAt(this.cursor - 1) === '.') {
+          this.cursor--;
+        }
+        this.current = source.substring(this.currentStart, this.cursor);
+      } else if (isAsciiLetter(ch)) {
+        while (this.cursor < len && (isAsciiLetter(source.charAt(this.cursor)) || isAsciiDigit(source.charAt(this.cursor)) ||
+          source.charAt(this.cursor) === '_')) {
+          this.cursor++;
+        }
+        this.current = source.substring(this.currentStart, this.cursor);
+      } else if (ch === '%') {
+        this.cursor++;
+        if (this.cursor < len && source.charAt(this.cursor) === '`') {
+          this.cursor++;
+          while (this.cursor < len && source.charAt(this.cursor) !== '`') {
+            this.cursor++;
+          }
+          if (this.cursor === len) {
+            throw this.error('Unterminated string');
+          }
+          this.cursor++;
+        } else {
+          while (this.cursor < len) {
+            const c = source.charAt(this.cursor);
+            if (!(isAsciiLetter(c) || isAsciiDigit(c) || c === ':' || c === '-' || c === '_')) {
+              break;
+            }
+            this.cursor++;
+          }
+        }
+        this.current = source.substring(this.currentStart, this.cursor);
+      } else if (ch === '/') {
+        this.cursor++;
+        if (this.cursor < len && source.charAt(this.cursor) === '/') {
+          // Java: metadata (only in the metadata format, which isn't ported)
+          this.cursor += 2;
+        }
+        this.current = source.substring(this.currentStart, this.cursor);
+      } else if (ch === '$') {
+        this.cursor++;
+        while (this.cursor < len && source.charAt(this.cursor) >= 'a' && source.charAt(this.cursor) <= 'z') {
+          this.cursor++;
+        }
+        this.current = source.substring(this.currentStart, this.cursor);
+      } else if (ch === '{') {
+        this.cursor++;
+        if (this.cursor < len && source.charAt(this.cursor) === '}') {
+          this.cursor++;
+        }
+        this.current = source.substring(this.currentStart, this.cursor);
+      } else if ((ch === '"' && this.allowDoubleQuotes) || ch === '`' || ch === '\'') {
+        this.cursor++;
+        let escape = false;
+        while (this.cursor < len && (escape || source.charAt(this.cursor) !== ch)) {
+          if (escape) {
+            escape = false;
+          } else {
+            escape = source.charAt(this.cursor) === '\\';
+          }
+          this.cursor++;
+        }
+        if (this.cursor === len) {
+          throw this.error('Unterminated string');
+        }
+        this.cursor++;
+        this.current = source.substring(this.currentStart, this.cursor);
+      } else if (ch === '@') {
+        const start = this.cursor;
+        this.cursor++;
+        while (this.cursor < len && this.isDateChar(source.charAt(this.cursor), start)) {
+          this.cursor++;
+        }
+        this.current = source.substring(this.currentStart, this.cursor);
       } else {
-        first = n;
+        this.cursor++;
+        this.current = source.substring(this.currentStart, this.cursor);
       }
-      last = n;
     }
-    return first;
+    this.currentLocation.incColumn(this.cursor - this.currentStart);
   }
 
-  /** Not an operator chain: a term, a path, an indexer, or a unary */
-  operand(ctx) {
-    if (ctx instanceof Parser.TermExpressionContext) {
-      return this.term(ctx.children[0]);
+  skipWhitespaceAndComments() {
+    const source = this.source;
+    const len = source.length;
+    let last13 = false;
+    let done = false;
+    while (this.cursor < len && !done) {
+      if (this.cursor < len - 1 && source.substring(this.cursor, this.cursor + 2) === '//') {
+        while (this.cursor < len && !(source.charAt(this.cursor) === '\r' || source.charAt(this.cursor) === '\n')) {
+          this.cursor++;
+          this.currentLocation.incColumn();
+        }
+      } else if (this.cursor < len - 1 && source.substring(this.cursor, this.cursor + 2) === '/*') {
+        const start = this.cursor + 2;
+        while (this.cursor < len - 1 && (this.cursor < start || source.substring(this.cursor, this.cursor + 2) !== '*/')) {
+          // checkChar moves the location on (a column, or to the next line)
+          last13 = this.currentLocation.checkChar(source.charAt(this.cursor), last13);
+          this.cursor++;
+        }
+        if (this.cursor >= len - 1) {
+          throw this.error('Unfinished comment');
+        } else {
+          this.cursor += 2;
+          this.currentLocation.incColumn(2);
+        }
+      } else if (isWhitespace(source.charAt(this.cursor))) {
+        last13 = this.currentLocation.checkChar(source.charAt(this.cursor), last13);
+        this.cursor++;
+      } else {
+        done = true;
+      }
     }
-    if (ctx instanceof Parser.InvocationExpressionContext) {
-      const n = this.operand(ctx.children[0]);
-      tail(n).inner = this.invocation(ctx.children[2]);
-      return n;
+  }
+
+  isDateChar(ch, start) {
+    const eot = this.source.charAt(start + 1) === 'T' ? 10 : 20;
+    return ch === '-' || ch === ':' || ch === 'T' || ch === '+' || ch === 'Z' || isJavaDigit(ch) ||
+      (this.cursor - start === eot && ch === '.' && this.cursor < this.source.length - 1 && isJavaDigit(this.source.charAt(this.cursor + 1)));
+  }
+
+  isOp() {
+    return operationFromCode(this.current) != null;
+  }
+
+  done() {
+    return this.currentStart >= this.source.length;
+  }
+
+  nextId() {
+    this.id++;
+    return this.id;
+  }
+
+  /** special case use */
+  setCurrent(current) {
+    this.current = current;
+  }
+
+  hasToken(...names) {
+    return !this.done() && names.includes(this.current);
+  }
+
+  readConstant(desc) {
+    if (!this.isStringConstant()) {
+      throw this.error(`Found ${this.current} expecting "[${desc}]"`);
     }
-    if (ctx instanceof Parser.IndexerExpressionContext) {
-      const n = this.operand(ctx.children[0]);
-      const item = this.node(Kind.Function, null);
+    return this.processConstant(this.take());
+  }
+
+  readFixedName(desc) {
+    if (!this.isFixedName()) {
+      throw this.error(`Found ${this.current} expecting "[${desc}]"`);
+    }
+    return this.processConstant(this.take());
+  }
+
+  /** The text of a string or delimited name, without its delimiters, and its escapes done */
+  processConstant(s) {
+    return unescape(s, (msg) => this.error(msg), (msg) => {
+      // Java makes this one without the location in the message
+      return new FHIRPathParseError(msg, this.currentLocation.line, this.currentLocation.column, false);
+    });
+  }
+}
+
+/**
+ * Java's FHIRLexer.processConstant and FHIRPathEngine.processConstantString (which are the same,
+ * but for how an unknown escape is reported)
+ */
+function unescape(s, error, unknownEscapeError) {
+  let b = '';
+  let i = 1;
+  while (i < s.length - 1) {
+    const ch = s.charAt(i);
+    if (ch === '\\') {
+      i++;
+      const e = s.charAt(i);
+      switch (e) {
+        case 't': b += '\t'; break;
+        case 'r': b += '\r'; break;
+        case 'n': b += '\n'; break;
+        case 'f': b += '\f'; break;
+        case '\'': b += '\''; break;
+        case '"': b += '"'; break;
+        case '`': b += '`'; break;
+        case '\\': b += '\\'; break;
+        case '/': b += '/'; break;
+        case 'u': {
+          i++;
+          const hex = s.substring(i, Math.min(i + 4, s.length - 1));
+          if (!/^[0-9a-fA-F]{4}$/.test(hex)) {
+            throw error('Invalid FHIRPath unicode escape \\u' + hex);
+          }
+          b += String.fromCharCode(parseInt(hex, 16));
+          i = i + 3;
+          break;
+        }
+        default:
+          throw unknownEscapeError('Unknown FHIRPath character escape \\' + e);
+      }
+      i++;
+    } else {
+      b += ch;
+      i++;
+    }
+  }
+  return b;
+}
+
+const PRECEDENCE = [
+  new Set([Operation.Times, Operation.DivideBy, Operation.Div, Operation.Mod]),
+  new Set([Operation.Plus, Operation.Minus, Operation.Concatenate]),
+  new Set([Operation.Is, Operation.As]),
+  new Set([Operation.Union]),
+  new Set([Operation.LessThan, Operation.Greater, Operation.LessOrEqual, Operation.GreaterOrEqual]),
+  new Set([Operation.Equals, Operation.Equivalent, Operation.NotEquals, Operation.NotEquivalent]),
+  new Set([Operation.In, Operation.Contains, Operation.MemberOf]),
+  new Set([Operation.And]),
+  new Set([Operation.Xor, Operation.Or])
+  // last: implies
+];
+
+// Java's checkParameters: [count], [min, max], or { oneOf: [a, b] }. Functions not here aren't checked
+const PARAM_COUNTS = {
+  Empty: [0], Not: [0], Exists: [0, 1], SubsetOf: [1], SupersetOf: [1], IsDistinct: [0], Distinct: [0],
+  Count: [0], Where: [1], Select: [1], All: [0, 1], Repeat: [1], Aggregate: [1, 2], Item: [1], As: [1],
+  OfType: [1], Type: [0], Is: [1], Single: [0], First: [0], Last: [0], Tail: [0], Skip: [1], Take: [1],
+  Union: [1], Combine: [1], Intersect: [1], Exclude: [1], Iif: [2, 3], Lower: [0], Upper: [0], ToChars: [0],
+  Substring: [1, 2], StartsWith: [1], EndsWith: [1], Matches: [1], MatchesFull: [1], ReplaceMatches: [2],
+  Contains: [1], Replace: [2], Length: [0], Children: [0], Descendants: [0], MemberOf: [1], Trace: [1, 2],
+  DefineVariable: [1, 2], Check: [2], Today: [0], Now: [0], Resolve: [0], Extension: [1], AllFalse: [0],
+  AnyFalse: [0], AllTrue: [0], AnyTrue: [0], HasValue: [0], Encode: [1], Decode: [1], Escape: [1],
+  Unescape: [1], Trim: [0], Split: [1], Join: [0, 1], HtmlChecks1: [0], HtmlChecks2: [0], Comparable: [1],
+  ToInteger: [0], ToDecimal: [0], ToString: [0], ToQuantity: [0], ToBoolean: [0], ToDate: [0],
+  ToDateTime: [0], ToTime: [0], ConvertsToInteger: [0], ConvertsToDecimal: [0], ConvertsToString: [0],
+  ConvertsToQuantity: [0], ConvertsToBoolean: [0], ConvertsToDateTime: [0], ConvertsToDate: [0],
+  ConvertsToTime: [0], ConformsTo: [1], Round: [0, 1], Sqrt: [0], Abs: [0], Truncate: [0], Sort: [0, 10],
+  Coalesce: [1, JAVA_MAX_INT], LowBoundary: [0, 1], HighBoundary: [0, 1], Precision: [0],
+  hasTemplateIdOf: [1], Debug: [0, 1], Section: { oneOf: [2, 4] }, Entry: { oneOf: [2, 4] },
+  EntryIn: { oneOf: [1, 3] }, Resources: [2, 3], ResourcesIn: [1, 2], SameSubject: [0, 1], HasCoding: [2, 3]
+};
+
+/** The parsing half of Java's FHIRPathEngine */
+class FHIRPathParser {
+  constructor(options = {}) {
+    this.resolveFunction = options.resolveFunction || null;
+    this.allowUnknownFunctions = !!options.allowUnknownFunctions;
+    this.allowDoubleQuotes = !!options.allowDoubleQuotes;
+  }
+
+  parse(path) {
+    const lexer = new FHIRLexer(path, this.allowDoubleQuotes);
+    if (lexer.done()) {
+      throw lexer.error('Path cannot be empty');
+    }
+    const result = this.parseExpression(lexer, true, 0);
+    if (!lexer.done()) {
+      throw lexer.error(`Premature ExpressionNode termination at unexpected token "${lexer.getCurrent()}"`);
+    }
+    return result;
+  }
+
+  parseExpression(lexer, proximal, depth) {
+    if (depth > MAX_PARSE_DEPTH) {
+      throw lexer.error(`The expression is nested too deeply (more than ${MAX_PARSE_DEPTH} levels)`);
+    }
+    let result = new ExpressionNode(lexer.nextId());
+    let wrapper = null;
+    const c = lexer.getCurrentStartLocation().copy();
+    result.start = lexer.getCurrentStartLocation().copy();
+    // special: +/- represents a unary operation at this point, but cannot be a feature of the lexer, since that's
+    // not always true. so we back correct for both +/- and as part of a numeric constant below.
+    if (lexer.getCurrent() === '-' || lexer.getCurrent() === '+') {
+      wrapper = new ExpressionNode(lexer.nextId());
+      wrapper.kind = Kind.Unary;
+      wrapper.operation = operationFromCode(lexer.take());
+      wrapper.start = lexer.getCurrentLocation().copy();
+      wrapper.proximal = proximal;
+    }
+
+    if (lexer.getCurrent() == null) {
+      throw lexer.error('Expression terminated unexpectedly');
+    } else if (lexer.isConstant()) {
+      const isString = lexer.isStringConstant();
+      if (!isString && (lexer.getCurrent().startsWith('-') || lexer.getCurrent().startsWith('+'))) {
+        // the grammar says that this is a unary operation; it affects the correct processing order of the inner operations
+        wrapper = new ExpressionNode(lexer.nextId());
+        wrapper.kind = Kind.Unary;
+        wrapper.operation = operationFromCode(lexer.getCurrent().substring(0, 1));
+        wrapper.proximal = proximal;
+        wrapper.start = lexer.getCurrentLocation().copy();
+        const unsigned = lexer.getCurrent().substring(1);
+        if (!unsigned || !isAsciiDigit(unsigned.charAt(0))) {
+          throw lexer.error(`Found ${lexer.getCurrent()} expecting a number`);
+        }
+        lexer.setCurrent(unsigned);
+      }
+      result.end = lexer.getCurrentLocation().copy();
+      result.constant = this.processConstant(lexer);
+      result.kind = Kind.Constant;
+      const numeric = result.constant != null && (result.constant.type === 'integer' || result.constant.type === 'decimal');
+      if (!isString && !lexer.done() && numeric && (lexer.isStringConstant() || lexer.hasToken(...CALENDAR_UNITS))) {
+        // it's a quantity
+        let ucum = null;
+        let unit = null;
+        if (lexer.hasToken(...CALENDAR_UNITS)) {
+          const s = lexer.take();
+          unit = s;
+          if (s === 'year' || s === 'years' || s === 'month' || s === 'months') {
+            // these are not the UCUM year and month
+          } else if (s === 'week' || s === 'weeks') {
+            ucum = 'wk';
+          } else if (s === 'day' || s === 'days') {
+            ucum = 'd';
+          } else if (s === 'hour' || s === 'hours') {
+            ucum = 'h';
+          } else if (s === 'minute' || s === 'minutes') {
+            ucum = 'min';
+          } else if (s === 'second' || s === 'seconds') {
+            ucum = 's';
+          } else {
+            ucum = 'ms';
+          }
+        } else {
+          result.end = lexer.getCurrentLocation().copy();
+          ucum = lexer.readConstant('units');
+        }
+        // a quantity literal is a System.Quantity, as the engine's other quantities are
+        const q = { type: 'Quantity', value: result.constant.value, unit, system: ucum == null ? null : 'http://unitsofmeasure.org', code: ucum };
+        if (unit != null) {
+          q.calendar = true; // a calendar duration, written as one
+        }
+        result.constant = q;
+      }
+    } else if (lexer.getCurrent() === '(') {
+      lexer.next();
+      result.kind = Kind.Group;
+      result.group = this.parseExpression(lexer, true, depth + 1);
+      if (lexer.getCurrent() !== ')') {
+        throw lexer.error(`Found ${lexer.getCurrent()} expecting a ")"`);
+      }
+      result.end = lexer.getCurrentLocation().copy();
+      lexer.next();
+    } else {
+      if (!lexer.isToken() && !lexer.getCurrent().startsWith('`')) {
+        throw lexer.error(`Found ${lexer.getCurrent()} expecting a token name`);
+      }
+      if (lexer.isFixedName()) {
+        result.end = lexer.getCurrentLocation().copy();
+        result.name = lexer.readFixedName('Path Name');
+      } else {
+        result.end = lexer.getCurrentLocation().copy();
+        result.name = lexer.take();
+      }
+      if (!result.checkName()) {
+        throw lexer.error(`Found ${result.name} expecting a valid token name`);
+      }
+      if (lexer.getCurrent() === '(') {
+        let f = functionFromCode(result.name);
+        let details = null;
+        if (f == null) {
+          if (this.resolveFunction) {
+            details = this.resolveFunction(result.name);
+          }
+          if (details == null && !this.allowUnknownFunctions) {
+            throw lexer.error(`The name ${result.name} is not a known function name`);
+          }
+          f = Function.Custom;
+        }
+        result.kind = Kind.Function;
+        result.setFunction(f);
+        lexer.next();
+        while (lexer.getCurrent() !== ')') {
+          result.parameters.push(this.parseExpression(lexer, true, depth + 1));
+          if (lexer.getCurrent() === ',') {
+            lexer.next();
+          } else if (lexer.getCurrent() !== ')') {
+            throw lexer.error(`The token ${lexer.getCurrent()} is not expected here - either a "," or a ")" expected`);
+          }
+        }
+        lexer.next();
+        this.checkParameters(lexer, c, result, details);
+      } else {
+        result.kind = Kind.Name;
+      }
+    }
+    let focus = result;
+    if (lexer.getCurrent() === '[') {
+      const item = new ExpressionNode(lexer.nextId());
+      item.kind = Kind.Function;
       item.setFunction(Function.Item);
-      item.start = startOf(ctx.children[1].symbol);
-      item.end = endOf(ctx.children[3].symbol);
-      item.parameters.push(this.expression(ctx.children[2], true));
-      tail(n).inner = item;
-      return n;
-    }
-    if (ctx instanceof Parser.PolarityExpressionContext) {
-      const sign = ctx.children[0].symbol;
-      const n = this.node(Kind.Unary, ctx);
-      n.operation = operationFromCode(sign.text);
-      n.opNext = this.operand(ctx.children[1]);
-      return n;
-    }
-    if (levelOf(ctx) !== -1) {
-      // an operator chain, as the operand of a unary: "-(a + b)" is a group anyway, but
-      // the grammar doesn't need one for "- a * b"
-      return this.chainOperand(ctx);
-    }
-    throw this.error(`Unexpected ${ctx.constructor.name}`, ctx.start);
-  }
-
-  term(ctx) {
-    if (ctx instanceof Parser.InvocationTermContext) {
-      return this.invocation(ctx.children[0]);
-    }
-    if (ctx instanceof Parser.LiteralTermContext) {
-      return this.literal(ctx.children[0]);
-    }
-    if (ctx instanceof Parser.ExternalConstantTermContext) {
-      const c = ctx.children[0];
-      const n = this.node(Kind.Constant, ctx);
-      const name = c.identifier() ? this.identifier(c.identifier()) : this.string(c.STRING().symbol);
-      n.constant = { type: 'constant', value: '%' + name };
-      return n;
-    }
-    if (ctx instanceof Parser.ParenthesizedTermContext) {
-      const n = this.node(Kind.Group, ctx);
-      n.group = this.expression(ctx.children[1], true);
-      return n;
-    }
-    if (ctx instanceof Parser.InstanceSelectorTermContext) {
-      throw this.error('Instance selectors are not supported', ctx.start);
-    }
-    throw this.error(`Unexpected ${ctx.constructor.name}`, ctx.start);
-  }
-
-  invocation(ctx) {
-    if (ctx instanceof Parser.MemberInvocationContext) {
-      const n = this.node(Kind.Name, ctx);
-      n.name = this.identifier(ctx.children[0]);
-      return n;
-    }
-    if (ctx instanceof Parser.ThisInvocationContext || ctx instanceof Parser.IndexInvocationContext ||
-      ctx instanceof Parser.TotalInvocationContext) {
-      const n = this.node(Kind.Name, ctx);
-      n.name = ctx.getText();
-      return n;
-    }
-    if (ctx instanceof Parser.FunctionInvocationContext) {
-      return this.functn(ctx.children[0]);
-    }
-    throw this.error(`Unexpected ${ctx.constructor.name}`, ctx.start);
-  }
-
-  functn(ctx) {
-    const n = this.node(Kind.Function, ctx);
-    const first = ctx.children[0];
-    n.name = first.symbol ? (first.symbol.text === '`sort`' ? 'sort' : first.symbol.text) : this.identifier(first);
-    let f = functionFromCode(n.name);
-    let details = null;
-    if (f == null) {
-      details = this.options.resolveFunction ? this.options.resolveFunction(n.name) : null;
-      if (details == null && !this.options.allowUnknownFunctions) {
-        throw this.error(`The name ${n.name} is not a known function name`, ctx.start);
+      item.start = lexer.getCurrentStartLocation().copy();
+      lexer.next();
+      item.parameters.push(this.parseExpression(lexer, true, depth + 1));
+      if (lexer.getCurrent() !== ']') {
+        throw lexer.error(`The token ${lexer.getCurrent()} is not expected here - a "]" expected`);
       }
-      f = Function.Custom;
+      item.end = lexer.getCurrentLocation().copy();
+      lexer.next();
+      result.inner = item;
+      focus = item;
     }
-    n.setFunction(f);
-    for (const child of ctx.children) {
-      if (child instanceof Parser.ParamListContext) {
-        for (const e of child.expression()) {
-          n.parameters.push(this.expression(e, true));
+    if (lexer.getCurrent() === '.') {
+      lexer.next();
+      focus.inner = this.parseExpression(lexer, false, depth + 1);
+    }
+    if (wrapper != null && proximal && lexer.isOp()) {
+      // a sign applies to its operand, not to the operators after it: -1 + 2 is (-1) + 2, not -(1 + 2). So the unary
+      // (0 - 1) is made one value before the operators are read, and their precedence can't take it apart
+      wrapper.opNext = result;
+      result.proximal = false;
+      const group = this.newGroup(lexer, wrapper);
+      group.start = wrapper.start;
+      group.end = result.end;
+      result = group;
+      wrapper = null;
+    }
+    result.proximal = proximal;
+    if (proximal) {
+      // the operators apply to the whole expression so far, not to an indexer on it (name[0].family = 'x')
+      focus = result;
+      let operators = 0;
+      while (lexer.isOp()) {
+        if (++operators > MAX_OPERATOR_CHAIN) {
+          throw lexer.error(`The expression has too many operators in a row (more than ${MAX_OPERATOR_CHAIN})`);
         }
-      } else if (child instanceof Parser.SortArgumentContext) {
-        const p = this.expression(child.children[0], true);
-        if (child.children.length > 1) {
-          p.direction = child.children[1].symbol.text;
-        }
-        n.parameters.push(p);
+        focus.operation = operationFromCode(lexer.getCurrent());
+        focus.opStart = lexer.getCurrentStartLocation().copy();
+        focus.opEnd = lexer.getCurrentLocation().copy();
+        lexer.next();
+        focus.opNext = this.parseExpression(lexer, false, depth + 1);
+        focus = focus.opNext;
+      }
+      result = this.organisePrecedence(lexer, result);
+    }
+    if (wrapper != null) {
+      wrapper.opNext = result;
+      result.proximal = false;
+      result = wrapper;
+      if (!proximal) {
+        // the operand of another operator (5 * -2): the unary (0 - 2) has to stay one value, or the operator
+        // precedence would make it 5 * 0 - 2
+        const group = this.newGroup(lexer, wrapper);
+        group.start = wrapper.start;
+        group.end = wrapper.opNext.end;
+        result = group;
       }
     }
-    this.checkParameters(n, ctx, details);
-    return n;
+    return result;
   }
 
-  checkParameters(n, ctx, details) {
-    const count = n.parameters.length;
-    const rule = n.function === Function.Custom
-      ? (details ? [details.minParameters, details.maxParameters] : null)
-      : PARAM_COUNTS[n.function];
+  organisePrecedence(lexer, node) {
+    for (const ops of PRECEDENCE) {
+      node = this.gatherPrecedence(lexer, node, ops);
+    }
+    return node;
+  }
+
+  gatherPrecedence(lexer, start, ops) {
+    // is there anything to do?
+    let work = false;
+    let focus = start.opNext;
+    if (ops.has(start.operation)) {
+      while (focus != null && focus.operation != null) {
+        work = work || !ops.has(focus.operation);
+        focus = focus.opNext;
+      }
+    } else {
+      while (focus != null && focus.operation != null) {
+        work = work || ops.has(focus.operation);
+        focus = focus.opNext;
+      }
+    }
+    if (!work) {
+      return start;
+    }
+
+    // entry point: tricky
+    let group;
+    if (ops.has(start.operation)) {
+      group = this.newGroup(lexer, start);
+      group.proximal = true;
+      focus = start;
+      start = group;
+    } else {
+      let node = start;
+      focus = node.opNext;
+      while (!ops.has(focus.operation)) {
+        node = focus;
+        focus = focus.opNext;
+      }
+      group = this.newGroup(lexer, focus);
+      node.opNext = group;
+    }
+
+    // now, at this point:
+    //   group is the group we are adding to, it already has a .group property filled out.
+    //   focus points at the group.group
+    do {
+      // run until we find the end of the sequence
+      while (ops.has(focus.operation)) {
+        focus = focus.opNext;
+      }
+      if (focus.operation != null) {
+        group.operation = focus.operation;
+        group.opNext = focus.opNext;
+        group.opStart = focus.opStart;
+        group.opEnd = focus.opEnd;
+        focus.operation = null;
+        focus.opNext = null;
+        // now look for another sequence, and start it
+        let node = group;
+        focus = group.opNext;
+        if (focus != null) {
+          while (focus != null && !ops.has(focus.operation)) {
+            node = focus;
+            focus = focus.opNext;
+          }
+          if (focus != null) { // && (focus.operation in ops) - must be true
+            group = this.newGroup(lexer, focus);
+            node.opNext = group;
+          }
+        }
+      }
+    } while (focus != null && focus.operation != null);
+    return start;
+  }
+
+  newGroup(lexer, next) {
+    const result = new ExpressionNode(lexer.nextId());
+    result.kind = Kind.Group;
+    result.group = next;
+    result.group.proximal = true;
+    return result;
+  }
+
+  processConstant(lexer) {
+    const current = lexer.getCurrent();
+    if (lexer.isStringConstant()) {
+      return { type: 'string', value: unescape(lexer.take(), (msg) => lexer.error(msg), (msg) => lexer.error(msg)) };
+    } else if (isInteger(current)) {
+      return { type: 'integer', value: lexer.take() };
+    } else if (isDecimal(current)) {
+      return { type: 'decimal', value: lexer.take() };
+    } else if (current === 'true' || current === 'false') {
+      return { type: 'boolean', value: lexer.take() };
+    } else if (current === '{}') {
+      lexer.take();
+      return null;
+    } else if (current.startsWith('%') || current.startsWith('@')) {
+      return { type: 'constant', value: lexer.take() };
+    } else {
+      throw lexer.error(`Invalid Constant ${current}`);
+    }
+  }
+
+  checkParamCount(lexer, location, exp, countMin, countMax) {
+    const count = exp.parameters.length;
+    if (countMax === undefined) {
+      if (count !== countMin) {
+        throw lexer.errorAt(`The function "${exp.name}" requires ${countMin} parameters`, location);
+      }
+    } else if (count < countMin || count > countMax) {
+      throw lexer.errorAt(`The function "${exp.name}" requires between ${countMin} and ${countMax} parameters`, location);
+    }
+    return true;
+  }
+
+  checkParamCountOneOf(lexer, location, exp, count1, count2) {
+    const count = exp.parameters.length;
+    if (count !== count1 && count !== count2) {
+      throw lexer.errorAt(`The function "${exp.name}" requires ${count1} or ${count2} parameters`, location);
+    }
+    return true;
+  }
+
+  checkParameters(lexer, location, exp, details) {
+    if (exp.function === Function.Custom) {
+      return details != null ? this.checkParamCount(lexer, location, exp, details.minParameters, details.maxParameters) : false;
+    }
+    const rule = PARAM_COUNTS[exp.function];
     if (!rule) {
-      return;
+      return false;
     }
     if (rule.oneOf) {
-      const [a, b] = rule.oneOf;
-      if (count !== a && count !== b) {
-        throw this.error(`The function "${n.name}" requires ${a} or ${b} parameters`, ctx.start);
-      }
-    } else {
-      const [min, max] = rule;
-      if (min === max && count !== min) {
-        throw this.error(`The function "${n.name}" requires ${min} parameters`, ctx.start);
-      }
-      if (count < min || count > max) {
-        throw this.error(`The function "${n.name}" requires between ${min} and ${max === Infinity ? 'any number of' : max} parameters`, ctx.start);
-      }
+      return this.checkParamCountOneOf(lexer, location, exp, rule.oneOf[0], rule.oneOf[1]);
     }
-  }
-
-  literal(ctx) {
-    const n = this.node(Kind.Constant, ctx);
-    if (ctx instanceof Parser.NullLiteralContext) {
-      n.constant = null;
-    } else if (ctx instanceof Parser.BooleanLiteralContext) {
-      n.constant = { type: 'boolean', value: ctx.getText() };
-    } else if (ctx instanceof Parser.StringLiteralContext) {
-      n.constant = { type: 'string', value: this.string(ctx.children[0].symbol) };
-    } else if (ctx instanceof Parser.NumberLiteralContext) {
-      const text = ctx.getText();
-      n.constant = { type: text.includes('.') ? 'decimal' : 'integer', value: text };
-    } else if (ctx instanceof Parser.LongNumberLiteralContext) {
-      n.constant = { type: 'integer64', value: ctx.getText().slice(0, -1) };
-    } else if (ctx instanceof Parser.DateLiteralContext || ctx instanceof Parser.DateTimeLiteralContext ||
-      ctx instanceof Parser.TimeLiteralContext) {
-      n.constant = { type: 'constant', value: ctx.getText() };
-    } else if (ctx instanceof Parser.QuantityLiteralContext) {
-      n.constant = this.quantity(ctx.children[0]);
-    } else {
-      throw this.error(`Unexpected ${ctx.constructor.name}`, ctx.start);
-    }
-    return n;
-  }
-
-  quantity(ctx) {
-    const value = (ctx.INTEGER() || ctx.DECIMAL()).getText();
-    const q = { type: 'Quantity', value, unit: null, system: null, code: null };
-    const unit = ctx.unit();
-    if (unit) {
-      if (unit.STRING()) {
-        q.code = this.string(unit.STRING().symbol);
-        q.system = 'http://unitsofmeasure.org';
-      } else {
-        const word = unit.getText();
-        const ucum = CALENDAR_UNITS[word];
-        q.unit = word;
-        q.calendar = true;
-        if (ucum) {
-          q.code = ucum;
-          q.system = 'http://unitsofmeasure.org';
-        }
-      }
-    }
-    return q;
-  }
-
-  identifier(ctx) {
-    const token = ctx.children[0].symbol;
-    return token.type === Parser.DELIMITEDIDENTIFIER ? this.unescape(token.text, token) : token.text;
-  }
-
-  string(token) {
-    return this.unescape(token.text, token);
-  }
-
-  /** The text of a string or delimited name: without its delimiters, and its escapes done (as Java) */
-  unescape(s, token) {
-    let b = '';
-    let i = 1;
-    while (i < s.length - 1) {
-      const ch = s[i];
-      if (ch === '\\') {
-        i++;
-        const e = s[i];
-        switch (e) {
-          case 't': b += '\t'; break;
-          case 'r': b += '\r'; break;
-          case 'n': b += '\n'; break;
-          case 'f': b += '\f'; break;
-          case '\'': b += '\''; break;
-          case '"': b += '"'; break;
-          case '`': b += '`'; break;
-          case '\\': b += '\\'; break;
-          case '/': b += '/'; break;
-          case 'u': {
-            const hex = s.substring(i + 1, Math.min(i + 5, s.length - 1));
-            if (!/^[0-9a-fA-F]{4}$/.test(hex)) {
-              throw this.error(`Invalid FHIRPath unicode escape \\u${hex}`, token);
-            }
-            b += String.fromCharCode(parseInt(hex, 16));
-            i += 4;
-            break;
-          }
-          default:
-            throw this.error(`Unknown FHIRPath character escape \\${e}`, token);
-        }
-        i++;
-      } else {
-        b += ch;
-        i++;
-      }
-    }
-    return b;
-  }
-}
-
-/** The last node of a path (through inner) */
-function tail(n) {
-  while (n.inner) {
-    n = n.inner;
-  }
-  return n;
-}
-
-/** How deep brackets ( [ { may nest (as Java's FHIRPathEngine MAX_PARSE_DEPTH) */
-const MAX_PARSE_DEPTH = 100;
-/** How many operators (or '.'s) may follow one another, between brackets (as Java's MAX_OPERATOR_CHAIN) */
-const MAX_OPERATOR_CHAIN = 1000;
-const CHAIN_TOKENS = new Set(['.', '+', '-', '*', '/', '&', '|', '=', '!=', '~', '!~', '<', '>', '<=', '>=',
-  'and', 'or', 'xor', 'implies', 'div', 'mod', 'in', 'contains', 'is', 'as']);
-
-/**
- * The ANTLR parser (and the conversion after it) goes one level down the stack for each level of
- * nesting, and for each operator in a chain, so an expression that is deep enough runs out of stack
- * (a RangeError, not a parse error). The tokens are checked first, in a loop: brackets nested more
- * than MAX_PARSE_DEPTH deep, or more than MAX_OPERATOR_CHAIN operators in a row, are a parse error
- */
-function checkSize(expression) {
-  const lexer = new Lexer(new antlr4.InputStream(expression));
-  lexer.removeErrorListeners(); // a lexical error is reported by the real parse
-  const chains = [0]; // the operators so far in the chain at each bracket depth
-  for (const t of lexer.getAllTokens()) {
-    if (t.channel !== 0) {
-      continue; // white space, comments
-    }
-    const text = t.text;
-    if (text === '(' || text === '[' || text === '{') {
-      chains.push(0);
-      if (chains.length - 1 > MAX_PARSE_DEPTH) {
-        throw new FHIRPathParseError(`The expression nests more than ${MAX_PARSE_DEPTH} deep`, t.line, t.column + 1);
-      }
-    } else if (text === ')' || text === ']' || text === '}') {
-      if (chains.length > 1) {
-        chains.pop();
-      }
-    } else if (text === ',') {
-      chains[chains.length - 1] = 0; // a new parameter starts a new chain
-    } else if (CHAIN_TOKENS.has(text)) {
-      chains[chains.length - 1]++;
-      if (chains[chains.length - 1] > MAX_OPERATOR_CHAIN) {
-        throw new FHIRPathParseError(`The expression has too many operators in a row (more than ${MAX_OPERATOR_CHAIN})`, t.line, t.column + 1);
-      }
-    }
+    return this.checkParamCount(lexer, location, exp, rule[0], rule[1]);
   }
 }
 
 /**
- * Parse a FHIRPath expression, without evaluating it.
+ * Parse a FHIRPath expression, without evaluating it (Java's FHIRPathEngine.parse).
  * @param {string} expression
  * @param {Object} [options]
  * @param {function(string): ({minParameters: number, maxParameters: number}|null)} [options.resolveFunction]
  *   - the functions the host knows about, beyond FHIRPath's (Custom), as Java's
  *   hostServices.resolveFunction
  * @param {boolean} [options.allowUnknownFunctions] - functions no one knows are Custom, not an error
+ * @param {boolean} [options.allowDoubleQuotes] - strings can be in double quotes too
  * @returns {ExpressionNode}
  * @throws {FHIRPathParseError}
  */
 function parse(expression, options) {
-  if (typeof expression !== 'string' || !expression.trim()) {
-    throw new FHIRPathParseError('Path cannot be empty');
-  }
-  checkSize(expression);
-  const errors = new ErrorCollector();
-  const lexer = new Lexer(new antlr4.InputStream(expression));
-  lexer.removeErrorListeners();
-  lexer.addErrorListener(errors);
-  const parser = new Parser(new antlr4.CommonTokenStream(lexer));
-  parser.buildParseTrees = true;
-  parser.removeErrorListeners();
-  parser.addErrorListener(errors);
-  const tree = parser.entireExpression();
-  if (errors.errors.length) {
-    const e = errors.errors[0];
-    throw new FHIRPathParseError(e.msg, e.line, e.column);
-  }
-  return new Converter(options).expression(tree.children[0], true);
+  return new FHIRPathParser(options).parse(expression);
 }
 
-module.exports = { parse, FHIRPathParseError, MAX_PARSE_DEPTH, MAX_OPERATOR_CHAIN };
+module.exports = { parse, FHIRPathParser, FHIRLexer, FHIRPathParseError, MAX_PARSE_DEPTH, MAX_OPERATOR_CHAIN };
