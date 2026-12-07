@@ -538,6 +538,31 @@ describe('sqlite-v2 the FHIR reading an importer declares', () => {
     expect(db.prepare("SELECT count(*) FROM meta WHERE key LIKE 'ix.ix_word.%'").pluck().get()).toBe(2);
   });
 
+  test('ix_word bitmaps are run-optimized portable Roaring bitmaps and roundtrip cleanly', () => {
+    const f = path.join(dir, 'ix-word-runopt.db');
+    const b = new TerminologyBuilder(f, { overwrite: true, importer: 'test' });
+    b.codeSystem({ uri: 'http://example.org/runopt', version: '1' });
+    b.reading({ meta: { search: { names: { display: 'en' } } } });
+    // 10 consecutive active concepts sharing a word -> run container (SERIAL_COOKIE = 12347 -> 0x3b300000)
+    for (let i = 1; i <= 10; i++) b.concept(`C${String(i).padStart(2, '0')}`, { display: `sharedrun word${i}` });
+    b.finish();
+    const d = new Database(f);
+    try {
+      const { digests } = require('../../tx/importers/sqlite-v2/verify-indexes');
+      const { dropIndexes } = require('../../tx/importers/sqlite-v2/indexes');
+      const blob = d.prepare("SELECT ids FROM ix_word WHERE lang = 'en' AND word = 'sharedrun'").pluck().get();
+      expect(Buffer.isBuffer(blob)).toBe(true);
+      // CRoaring portable run-optimized cookie (12347 = 0x303b little-endian -> 3b 30 00 00)
+      expect(blob.readUInt16LE(0)).toBe(12347);
+      expect(RoaringBitmap32.deserialize(blob, 'portable').toArray()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+      // Rebuilding indexes reproduces the exact same ix_word bytes
+      const before = digests(d);
+      dropIndexes(d);
+      buildIndexes(d);
+      expect(digests(d)).toEqual(before);
+    } finally { d.close(); }
+  });
+
   test('the reader opens it; verify finds every contract kept', () => {
     const S = openStore(file, { unregistered: true });
     try {

@@ -355,7 +355,7 @@ function writeWords(db, byLang, stem) {
   for (const [lang, x] of byLang) {
     for (const [w, ids] of x.words) {
       if (w === '') throw new Error("ix_word: an empty word (the row with word '' holds the counts)");
-      ins.run(lang, w, stem(w, lang), new sets.RoaringBitmap32(ids).serialize('portable'));
+      ins.run(lang, w, stem(w, lang), serialize(new sets.RoaringBitmap32(ids)));
       words++;
     }
     if (x.counts) ins.run(lang, '', '', countsToLE(x.counts));

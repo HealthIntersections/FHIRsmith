@@ -2094,12 +2094,14 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
     conceptMaps.push(this._implicitMap(lm));
   }
 
-  /** an implicit map by URL: one of implicitMaps.maps, or an association (`<system>?fhir_cm=<relation>`) */
+  /** an implicit map by URL: one of implicitMaps.maps (unless implicitMaps.used is set), or an association (`<system>?fhir_cm=<relation>`) */
   async findImplicitConceptMap(url, version) {
     if (!url) return null;
     if (version && version !== this.version()) return null;
-    const lm = implicitMaps(this.store).find((m) => m.url === url);
-    if (lm) return this._implicitMap(lm);
+    if (this.store.implicitMapsSpec.used === undefined) {
+      const lm = implicitMaps(this.store).find((m) => m.url === url);
+      if (lm) return this._implicitMap(lm);
+    }
     const prefix = this.system() + '?fhir_cm=';
     if (url.startsWith(prefix)) {
       const a = (this.store.implicitMapsSpec.associations || []).find((x) => x.relation === url.substring(prefix.length));

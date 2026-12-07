@@ -96,7 +96,19 @@ test('the map is offered whether or not it translates the code: a code without a
   expect(back.matches).toEqual([]);
 });
 
-test('without used: the map is offered only where it translates, and named by its own URL', async () => {
+test('with used: findImplicitConceptMap refuses URL lookup (HTTP 404 on $translate by url)', async () => {
+  expect(await factory.findImplicitConceptMap(BASE + '777', null)).toBeNull();
+  expect(await factory.findImplicitConceptMap(BASE + '777', '20240101')).toBeNull();
+  expect(await factory.findImplicitConceptMap(BASE + 'to-777', null)).toBeNull();
+  const res = await request(app).post('/tx/r5/ConceptMap/$translate').send({ resourceType: 'Parameters', parameter: [
+    { name: 'url', valueUri: BASE + '777' },
+    { name: 'system', valueUri: URI },
+    { name: 'sourceCode', valueCode: '100' },
+  ] });
+  expect(res.status).toBe(404);
+});
+
+test('without used: the map is offered only where it translates, named by its own URL, and resolved by URL', async () => {
   const plain = await loadSqliteV2Factory(tx.i18n, path.join(dir, 'plain.db'));
   try {
     const maps = [];
@@ -106,6 +118,10 @@ test('without used: the map is offered only where it translates, and named by it
     expect(maps).toEqual([]);
     await plain.findImplicitConceptMaps(maps, URI, null, TARGET, '100');
     expect(maps.map((m) => m.url)).toEqual([BASE + '777']);
+    const byUrl = await plain.findImplicitConceptMap(BASE + '777', null);
+    expect(byUrl && byUrl.url).toBe(BASE + '777');
+    expect(await plain.findImplicitConceptMap(BASE + '777', '20240101')).toBeTruthy();
+    expect(await plain.findImplicitConceptMap(BASE + '777', '99999999')).toBeNull();
   } finally {
     plain.store.close();
   }

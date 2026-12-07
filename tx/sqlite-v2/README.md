@@ -603,8 +603,9 @@ So `http://loinc.org/vs/LL6136-7` is the list's answers, enumerated in sequence;
   systems only; a `$translate` of a code of another system into this one finds nothing (OMOP).
 - `used` (text): the maps are offered for a translation between this system and the map's system
   whether or not they translate the code (both ways; with `forwardOnly` a translation into this
-  system still finds nothing, so it answers no match), and a translation names the map it used
-  (`used-conceptmap`) `{base}{used}{key}|{version}` (OMOP: `.../ConceptMap/to-44819097|20240716`).
+  system still finds nothing, so it answers no match), are not resolved by URL (matched by systems
+  only, as `cs-omop.js`), and a translation names the map it used (`used-conceptmap`)
+  `{base}{used}{key}|{version}` (OMOP: `.../ConceptMap/to-44819097|20240716`).
 - `associations` (SNOMED CT): each entry is the map `<system>?fhir_cm=<relation>` over the active
   `record` rows of that relation (subject -> target, in seq order), forward only, with R4
   `equivalence` and R5 `relationship`. `$translate` of `307530000` with
