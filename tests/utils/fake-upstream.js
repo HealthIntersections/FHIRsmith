@@ -3,6 +3,7 @@
 // /health answers 200; /cluster-events lists the launcher's events it was sent; /cluster-status the
 // launcher's last status snapshot (library/cluster/cluster-status.js); anything else answers {code, url, xff, proto} as JSON, after
 // ?delay=<ms>, with ?status=<code> (503 with Retry-After), with the request body it read
+// (?drop=1: the connection is closed with no answer)
 // (`body`), and ?bytes=<n> more. /r4/seen lists the requests it was sent. With `hang` (a
 // wedged process), nothing but /health is ever answered. Once listening it sends the launcher
 // "ready" over IPC (no-ready: never; fail-after:<ms>: never, and exits 1 after so long). On SIGTERM it finishes the requests it has, then exits.
@@ -60,6 +61,11 @@ const server = http.createServer((req, res) => {
     return;
   }
   const query = new URL(req.url, 'http://x').searchParams;
+  // ?drop=1: the connection is closed with no answer (a process that fails the request)
+  if (query.get('drop')) {
+    req.socket.destroy();
+    return;
+  }
   const delay = Number(query.get('delay')) || 0;
   let body = '';
   req.on('data', d => { body += d; });
