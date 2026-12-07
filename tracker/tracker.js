@@ -13,7 +13,8 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const escape = require('escape-html');
 const htmlServer = require('../library/html/html-server');
-const { magicNumber, isLocalHost } = require('../library/server/tracker-post');
+const { magicNumber, isLocalHost, EMAIL } = require('../library/server/tracker-post');
+const auth = require('../library/security/auth');
 const Logger = require('../library/server/logger');
 
 const trackerLog = Logger.getInstance().child({ module: 'tracker' });
@@ -26,7 +27,7 @@ const DEFAULT_POSTS_PER_HOUR = 20;
 const SAVE_DELAY_MS = 5000;
 
 // What a server posts (TrackerPoster.submission): anything else is refused
-const KEYS = ['magic', 'id', 'version', 'hostName', 'modules', 'requestsPerDay', 'forecast'];
+const KEYS = ['magic', 'id', 'version', 'hostName', 'modules', 'requestsPerDay', 'forecast', 'administratorEmail'];
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(-[A-Za-z0-9.]{1,30})?$/;
 // a host name, optionally with a port, as config.hostName has it
@@ -76,6 +77,9 @@ function validateSubmission(data) {
   if (typeof data.forecast !== 'boolean') {
     errors.push('forecast must be true or false');
   }
+  if (data.administratorEmail !== undefined && data.administratorEmail !== null && !str(data.administratorEmail, EMAIL)) {
+    errors.push('administratorEmail must be an email address');
+  }
   return errors.slice(0, 10);
 }
 
@@ -89,7 +93,7 @@ function ago(time, now) {
 }
 
 function formatDate(time) {
-  return new Date(time).toISOString().substring(0, 16).replace('T', ' ') + ' UTC';
+  return new Date(time).toISOString().substring(0, 10);
 }
 
 class TrackerModule {
@@ -164,6 +168,8 @@ class TrackerModule {
         modules: [...data.modules].sort(),
         requestsPerDay: data.requestsPerDay,
         forecast: data.forecast,
+        // shown only to this server's logged-in administrators (isAdministrator)
+        administratorEmail: data.administratorEmail || null,
         firstSeen: existing ? existing.firstSeen : now,
         lastSeen: now,
         posts: (existing ? existing.posts : 0) + 1
@@ -182,17 +188,32 @@ class TrackerModule {
       (a.hostName || '￿').localeCompare(b.hostName || '￿') || a.firstSeen - b.firstSeen);
   }
 
+  /**
+   * Whether the request is from a logged-in administrator of this server: only they see the
+   * servers' administrators' email addresses
+   */
+  isAdministrator(req) {
+    try {
+      const user = auth.currentUser(req);
+      return Boolean(user && user.isAdmin);
+    } catch {
+      return false;
+    }
+  }
+
   handleJson(req, res) {
     const start = Date.now();
     try {
       const now = Date.now();
-      res.setHeader('Cache-Control', 'no-store');
+      const admin = this.isAdministrator(req);
+      res.setHeader('Cache-Control', 'private, no-store');
       res.json({
         generatedAt: new Date(now).toISOString(),
         keepHours: this.keepMs / HOUR_MS,
         servers: this.current(now).map(s => ({
           hostName: s.hostName, version: s.version, modules: s.modules, requestsPerDay: s.requestsPerDay,
-          forecast: s.forecast, firstSeen: new Date(s.firstSeen).toISOString(), lastSeen: new Date(s.lastSeen).toISOString()
+          forecast: s.forecast, firstSeen: new Date(s.firstSeen).toISOString(), lastSeen: new Date(s.lastSeen).toISOString(),
+          ...(admin ? { administratorEmail: s.administratorEmail || null } : {})
         }))
       });
     } finally {
@@ -204,9 +225,12 @@ class TrackerModule {
     const start = Date.now();
     try {
       const now = Date.now();
-      const html = htmlServer.renderPage(TEMPLATE_NAME, 'FHIRsmith Servers', this.renderList(this.current(now), now),
+      const admin = this.isAdministrator(req);
+      const html = htmlServer.renderPage(TEMPLATE_NAME, 'FHIRsmith Servers', this.renderList(this.current(now), now, { admin }),
         { processingTime: Date.now() - start });
       res.setHeader('Content-Type', 'text/html');
+      // (an administrator's page has the email addresses: never kept by a cache)
+      res.setHeader('Cache-Control', 'private, no-store');
       res.send(html);
     } catch (error) {
       trackerLog.error('Error rendering the tracker page:', error);
@@ -216,14 +240,20 @@ class TrackerModule {
     }
   }
 
-  renderList(servers, now) {
+  renderList(servers, now, { admin = false } = {}) {
     const hours = Math.round(this.keepMs / HOUR_MS);
     const n = (v) => Number(v).toLocaleString('en-US');
     let html = `<p>The FHIRsmith servers that have posted in the last ${hours} hours: ${n(servers.length)}. ` +
       'Each server posts an hour after it starts and then daily, unless its administrator has turned that off ' +
       '(<a href="https://github.com/HealthIntersections/FHIRsmith/blob/main/CONFIGURATION.md#server-tracker">how</a>). ' +
       'Requests a day are over the time since the server\'s last post, or forecast from the time it has been up when that is less than a day. ' +
+      'The links are to the servers as their host names say, by https: not every server answers there, or to everyone. ' +
       'Also as <a href="/tracker/servers.json">JSON</a>.</p>';
+    if (admin) {
+      html += '<p><strong>Administrators only:</strong> the Administrator column has the address each server gives for its administrator ' +
+        '(<code>server.administratorEmail</code>). It is sent solely so the FHIRsmith team can contact them about operational or security problems: ' +
+        'use it for nothing else, and don\'t pass it on.</p>';
+    }
     if (servers.length === 0) {
       return html + '<p>No servers have posted.</p>';
     }
@@ -231,15 +261,21 @@ class TrackerModule {
     html += '<table class="grid">';
     html += `<caption>${n(servers.length)} server${servers.length === 1 ? '' : 's'}, ${n(total)} requests a day between them</caption>`;
     html += '<thead><tr><th scope="col">Host name</th><th scope="col">Version</th><th scope="col">Modules</th>' +
-      '<th scope="col">Requests a day</th><th scope="col">Last heard from</th><th scope="col">First heard from</th></tr></thead><tbody>';
+      '<th scope="col">Requests a day</th><th scope="col">Last heard from</th><th scope="col">First heard from</th>' +
+      (admin ? '<th scope="col">Administrator</th>' : '') + '</tr></thead><tbody>';
     for (const s of servers) {
       html += '<tr>';
-      html += `<td>${s.hostName ? escape(s.hostName) : '<em>(none given)</em>'}</td>`;
+      // a link to the server, as its host name says: https, though not every server answers it
+      // (the name was checked as a host name when it was posted, so it's escaped only to be sure)
+      html += `<td>${s.hostName ? `<a href="https://${escape(s.hostName)}/" rel="nofollow noopener noreferrer">${escape(s.hostName)}</a>` : '<em>(none given)</em>'}</td>`;
       html += `<td>${escape(s.version)}</td>`;
       html += `<td>${s.modules.length ? s.modules.map(m => escape(m)).join(', ') : '<em>(none)</em>'}</td>`;
       html += `<td style="text-align: right">${n(s.requestsPerDay)}${s.forecast ? ' <em>(forecast)</em>' : ''}</td>`;
       html += `<td>${ago(s.lastSeen, now)}</td>`;
       html += `<td>${escape(formatDate(s.firstSeen))}</td>`;
+      if (admin) {
+        html += `<td>${s.administratorEmail ? `<a href="mailto:${escape(s.administratorEmail)}">${escape(s.administratorEmail)}</a>` : '<em>(none given)</em>'}</td>`;
+      }
       html += '</tr>';
     }
     html += '</tbody></table>';

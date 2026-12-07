@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- 
+- tx: a POST or PUT for a client side cache the process doesn't have (lost to a restart, closed, timed out) is answered (404 cache-id-unknown, saying which) before its body is read and parsed: after tx.fhir.org restarted, a client sent a 78,000 concept code system to a cache lost to the restart, and the server took 7 s reading it to say so
 
 ### Removed
 
@@ -35,8 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Server tracker: every server posts its FHIRsmith version, host name, the names of its modules and its request rate to https://www.healthintersections.com.au/tracker an hour after startup and then daily. `"tracker": {"post": false}` in config.json turns this off (see CONFIGURATION.md, "Server tracker"). Development copies - a hostName of localhost, 127.0.0.1, local.fhir.org or the like - never post
-- `tracker` module: receives those posts, and lists the servers heard from in the last two days, at `/tracker`
+- Server tracker: every server posts its FHIRsmith version, host name, the names of its modules, its request rate and `server.administratorEmail` (if set - solely so the FHIRsmith team can contact the administrator about operational or security problems) to https://www.healthintersections.com.au/tracker an hour after startup and then daily. `"tracker": {"post": false}` in config.json turns this off (see CONFIGURATION.md, "Server tracker"). Development copies - a hostName of localhost, 127.0.0.1, local.fhir.org or the like - never post
+- `tracker` module: receives those posts, and lists the servers heard from in the last two days, at `/tracker`. The administrators' email addresses are shown only to administrators logged in to the tracker's server
 - xig: the login pages say that the whole XIG can be downloaded once, as one SQLite database (https://fhir.org/guides/stats/xig.db, no login needed), with its main tables and an example query, rather than paged through at /xig; software told to log in gets the same as text. The footer's "XIG built as of" links to the download. Any module can add such a note for its pages (`auth.addLoginNote`)
 
 ### Changed

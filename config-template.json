@@ -59,7 +59,9 @@
   // An hour after it starts, and then once a day, the server posts its FHIRsmith version, its
   // hostName, the names of the modules it runs and roughly how many requests a day it serves
   // to the FHIRsmith server tracker (https://www.healthintersections.com.au/tracker), which
-  // lists the servers it has heard from in the last two days. Nothing else is sent. Set
+  // lists the servers it has heard from in the last two days. server.administratorEmail is sent
+  // too, if set - solely so the FHIRsmith team can contact you about operational or security
+  // problems; only the tracker's administrators see it. Nothing else is sent. Set
   // "post": false to stop it. A server whose hostName is localhost (or 127.0.0.1, local.fhir.org,
   // ...) never posts. See CONFIGURATION.md, "Server tracker"
   "tracker": {
