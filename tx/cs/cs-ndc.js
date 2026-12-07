@@ -358,7 +358,7 @@ class NdcServices extends CodeSystemProvider {
       route: row.Route,
       company: row.Company,
       category: row.Category,
-      generics: row.Generics
+      generics: row.Generics instanceof Uint8Array ? Buffer.from(row.Generics).toString('utf8') : row.Generics
     };
 
     if (concept.isPackage) {
