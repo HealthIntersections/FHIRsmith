@@ -2918,9 +2918,17 @@ class SnomedServices {
       case ECLNodeType.SUB_EXPRESSION_CONSTRAINT: {
         const focus = node.focus;
         if (focus.type === ECLNodeType.WILDCARD) return true;
-        if (focus.type === ECLNodeType.MEMBER_OF) return false; // an expression is not a refset member
         if (focus.type === ECLNodeType.CONCEPT_REFERENCE) {
           return this._complexExprSatisfiesConcept(expr, focus.conceptId, node.operator);
+        }
+        if (node.operator) {
+          if (node.operator === ECLTokenType.DESCENDANT_OR_SELF_OF || node.operator === ECLTokenType.DESCENDANT_OF) {
+            return await this._complexExprBelowNode(expr, focus, node.operator, opContext);
+          }
+          return false;
+        }
+        if (focus.type === ECLNodeType.MEMBER_OF || focus.type === ECLNodeType.ALT_IDENTIFIER) {
+          return false; // an expression is not a refset member or alternate identifier
         }
         return await this._eclExprNode(expr, rels, focus, opContext); // parenthesised
       }
@@ -2940,15 +2948,50 @@ class SnomedServices {
         }
         await this._eclPrepareRefinement(node.refinement, opContext);
         return this._refinementMatches(rels, node.refinement, opContext);
+      case ECLNodeType.DOTTED_EXPRESSION_CONSTRAINT: {
+        // A dotted constraint (S).A evaluates to a set of pre-coordinated target concepts.
+        // A complex/refined expression is strictly below its focus, so it cannot equal any
+        // target concept (matching _complexExprSatisfiesConcept without < / <<); a simple
+        // equivalent expression matches iff its focus concept is in that target set.
+        if (!expr.isSimple() || expr.status === SnomedExpressionStatus.SubsumedBy) {
+          return false;
+        }
+        const ref = expr.concepts && expr.concepts[0] && expr.concepts[0].reference;
+        if (ref == null || ref === NO_REFERENCE || ref < 0) {
+          return false;
+        }
+        const evaluated = await this._evalECLNode(node, opContext);
+        return new Set(this._eclResolveSet(evaluated, opContext)).has(ref);
+      }
       case ECLNodeType.CONCEPT_REFERENCE:
         return this._complexExprSatisfiesConcept(expr, node.conceptId, null);
       case ECLNodeType.WILDCARD:
         return true;
       case ECLNodeType.MEMBER_OF:
+      case ECLNodeType.ALT_IDENTIFIER:
         return false;
       default:
         throw new Error(`Unsupported ECL node type for expression membership: ${node.type}`);
     }
+  };
+
+  // Whether every focus concept of expr stands below focusNode (using << for
+  // refined or subsumed-by expressions, since they are strictly below their focus).
+  _complexExprBelowNode = async function (expr, focusNode, operator, opContext) {
+    const focusRefs = (expr.concepts || [])
+      .map(c => c.reference)
+      .filter(r => r != null && r !== NO_REFERENCE && r >= 0);
+    if (focusRefs.length === 0) return false;
+    const op = (expr.isSimple() && expr.status !== SnomedExpressionStatus.SubsumedBy)
+      ? operator
+      : ECLTokenType.DESCENDANT_OR_SELF_OF;
+    const evaluated = await this._evalECLNode({
+      type: ECLNodeType.SUB_EXPRESSION_CONSTRAINT,
+      operator: op,
+      focus: focusNode,
+    }, opContext);
+    const below = new Set(this._eclResolveSet(evaluated, opContext));
+    return focusRefs.every(f => below.has(f));
   };
 
   // Whether a post-coordinated expression's focus stands in the given hierarchy
