@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Server tracker: every server posts its FHIRsmith version, host name, the names of its modules and its request rate to https://www.healthintersections.com.au/tracker an hour after startup and then daily. `"tracker": {"post": false}` in config.json turns this off (see CONFIGURATION.md, "Server tracker"). Development copies - a hostName of localhost, 127.0.0.1, local.fhir.org or the like - never post
 - `tracker` module: receives those posts, and lists the servers heard from in the last two days, at `/tracker`
+- xig: the login pages say that the whole XIG can be downloaded once, as one SQLite database (https://fhir.org/guides/stats/xig.db, no login needed), with its main tables and an example query, rather than paged through at /xig; software told to log in gets the same as text. The footer's "XIG built as of" links to the download. Any module can add such a note for its pages (`auth.addLoginNote`)
 
 ### Changed
 
@@ -21,11 +22,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `$validate-code` on a CodeableConcept with codings from several code systems the server doesn't know reports all of them - an issue at each coding's system and an `x-caused-by-unknown-system` for each system - not just the first (CodeSystem and ValueSet `$validate-code`; reported by the Ontoserver team)
 - CodeSystem `$validate-code` on a CodeableConcept, with no `url`: the code system is that of the first coding whose system is known, not always the first coding's. A CodeableConcept with a valid coding was invalid if an unknown-system coding came before it
+- tx: an expansion that includes a code system with a grammar (`urn:ietf:bcp:47`) has infinite members, so it has no total, even when the value set's other includes can be counted (#488)
+- NDC: an include with a `category` filter and `code-type = 11-digit` lists the category's packages in their 11 digit form, whichever filter comes first - the filters are now one query (#484); and the whole code system can be expanded: its products, then its packages (#485)
+- UNII: the whole code system can be expanded, and the total is the number of UNII codes, with or without `count` (#487)
+- CPT: `$validate-code` of an expression (a code with modifiers) against a value set with the filter `modified = true` parses the code as an expression and checks it against the filter, instead of looking for it in the list of codes (#486)
+- OMOP: a concept with an `invalid_reason` of D (deleted) or U (replaced by an update) is inactive (#475)
+- VCL: an empty regex (`property/""`) is a parse error, as an empty quoted code or value is
+- FHIRPath type checking: a System.Quantity's `value` is a Decimal and its `unit` a String
 - Cluster: a request whose client went before the process began its answer was counted as the process failing to answer it (a 502 in the daily report), and the launcher wrote a 502 to the client that had gone. It's now counted apart - the report says how many requests' clients went before the answer began, as not failures - and nothing is written. A real 502 is counted by how the request to the process failed (`ECONNRESET`, `EPIPE`...), which the report gives, and is in the launcher's log with the request (up to 10 a minute)
 
 ### Tx Conformance Statement
 
-(paste)
+FHIRsmith v1.1.2 passed all 6586 HL7 terminology service tests (modes tx.fhir.org+omop+general+snomed+mimetypes+icd-11+icf+closure+loinc, tests v1.12.1-SNAPSHOT, runner v7.0.9)
 
 ## [1.1.1] - 2026-12-06
 
