@@ -1,5 +1,5 @@
 {
-  "core" : "51c48e6c9c+",
+  "core" : "13a6d42d4c+",
   "results" : {
     "defineVariable('v1', 'value1').select(%v1)\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.String]"},
     "defineVariable('n1', name.first()).select(%n1.given)\t\t\tpatient-example.xml\t" : {"types":"ORDERED[http://hl7.org/fhir/StructureDefinition/string]"},
@@ -1815,6 +1815,33 @@
     "(Observation.value + 15 '[lb_av]') is FHIR.Quantity\t\t\tobservation-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.Boolean]"},
     "(Observation.value + 1 'kg') > 187.2 '[lb_av]' and (Observation.value + 1 'kg') < 187.3 '[lb_av]'\t\t\tobservation-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.Boolean]"},
     "(Observation.value - 1 'kg') > 82.9 'kg' and (Observation.value - 1 'kg') < 83 'kg'\t\t\tobservation-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.Boolean]"},
-    "Observation.value + 1 'cm'\t\t\tobservation-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhir/StructureDefinition/time, http://hl7.org/fhir/StructureDefinition/dateTime, http://hl7.org/fhirpath/System.Quantity]"}
+    "Observation.value + 1 'cm'\t\t\tobservation-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhir/StructureDefinition/time, http://hl7.org/fhir/StructureDefinition/dateTime, http://hl7.org/fhirpath/System.Quantity]"},
+    "(3 'mg').value\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.Decimal]"},
+    "(3 'mg').unit\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.String]"},
+    "(3 days).unit\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.String]"},
+    "(1 'g' + 1 'mg').value\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.Decimal]"},
+    "(1 'g' + 1 'mg').unit\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.String]"},
+    "(2 'kg' - 500 'g').value = 1500\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.Boolean]"},
+    "(2 'mg' * 3).unit\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.String]"},
+    "(1 week + 1 day).value.toString()\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.String]"},
+    "(1 'g' + 1 'mg').value.toString()\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.String]"},
+    "'3 \\'mg\\''.toQuantity().unit\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.String]"},
+    "5.toQuantity().unit\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.String]"},
+    "(Observation.value + 1 'kg').unit\t\t\tobservation-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.String]"},
+    "(3 'mg').code\t\t\tpatient-example.xml\t" : {"error":"PathEngineException: Error evaluating FHIRPath expression: The name 'code' is not valid for any of the possible types: [http://hl7.org/fhirpath/System.Quantity] (@char 10)"},
+    "(4 days + 1 day).unit\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.String]"},
+    "(4 days + 1 day).toString()\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.String]"},
+    "(4 days + 1 'd').unit\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.String]"},
+    "(1 year + 1 year).unit\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.String]"},
+    "(2 * 3 days).unit\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.String]"},
+    "'1 year'.toQuantity().unit\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.String]"},
+    "'1 year'.toQuantity().toString()\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.String]"},
+    "'1 year'.toQuantity().toString().toQuantity() = '1 year'.toQuantity()\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.Boolean]"},
+    "'1 day'.toQuantity().unit\t\t\tpatient-example.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.String]"},
+    "Parameters.parameter[4].value > 5 'mg'\t\t\tparameters-example-quantities.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.Boolean]"},
+    "Parameters.parameter[4].value + 1 'mg'\t\t\tparameters-example-quantities.xml\t" : {"types":"SINGLETON[http://hl7.org/fhir/StructureDefinition/time, http://hl7.org/fhir/StructureDefinition/dateTime, http://hl7.org/fhir/StructureDefinition/date, http://hl7.org/fhir/StructureDefinition/instant, http://hl7.org/fhirpath/System.Quantity]"},
+    "Parameters.parameter[4].value = 10 'mg'\t\t\tparameters-example-quantities.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.Boolean]"},
+    "Parameters.parameter[2].value <= Parameters.parameter[3].value\t\t\tparameters-example-quantities.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.Boolean]"},
+    "Parameters.parameter[2].value < Parameters.parameter[4].value\t\t\tparameters-example-quantities.xml\t" : {"types":"SINGLETON[http://hl7.org/fhirpath/System.Boolean]"}
   }
 }

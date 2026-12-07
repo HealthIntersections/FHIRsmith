@@ -98,6 +98,8 @@ const OWNER_QUEUE_MS = 30000;
 // a process that answered 503 gets no new requests for this long while another can take
 // them. Short: its memory guard re-measures only when a request arrives
 const COOLDOWN_MS = 2000;
+// the 502s logged in a minute, at the most (failedToAnswer)
+const FAILED_LOG_PER_MINUTE = 10;
 // a process that hasn't begun its response this long after the request was sent is taken to be
 // wedged: the client gets 504 and the request is aborted. The operation limit
 // (modules.tx.operationTimeLimit, 20 s) counts an operation's own compute, not the turns it
@@ -568,6 +570,10 @@ function createLauncher(settings) {
   let inFlight = 0;
   let writeTimeouts = 0;
   let lastWriteTimeoutLog = 0;
+  // the 502s (failedToAnswer), and how many were logged this minute
+  let upstreamFailures = 0;
+  let failedLogMinute = 0;
+  let failedLogged = 0;
   let memoryTimer = null;
   let statusTimer = null;
   // requests the launcher has passed on, for the status snapshot
@@ -691,7 +697,7 @@ function createLauncher(settings) {
     pendingEvents.event(kind, proc ? proc.name : null, options);
     void deliverEvents();
   }
-  const countEvent = (kind, proc = null) => pendingEvents.count(kind, proc ? proc.name : null);
+  const countEvent = (kind, proc = null, detail = null) => pendingEvents.count(kind, proc ? proc.name : null, detail);
 
   function startProcess(proc) {
     return new Promise((resolve) => {
@@ -886,6 +892,22 @@ function createLauncher(settings) {
     fail(w.res, 503, `The server is busy: no process was free for ${ms / 1000} s; try again shortly`, true);
   }
 
+  // a process that didn't answer (502): logged, with how it failed - but no more than
+  // FAILED_LOG_PER_MINUTE a minute, if a process fails every request
+  function failedToAnswer(req, target, why) {
+    upstreamFailures++;
+    const now = Date.now();
+    if (now - failedLogMinute >= 60000) {
+      failedLogMinute = now;
+      failedLogged = 0;
+    }
+    if (failedLogged < FAILED_LOG_PER_MINUTE) {
+      failedLogged++;
+      log(`${target.name} did not answer ${req.method} ${req.url} (${why}): answered 502 (${upstreamFailures} so far)` +
+        (failedLogged === FAILED_LOG_PER_MINUTE ? '; no more of these are logged this minute' : ''));
+    }
+  }
+
   // a client that took none of a response for writeTimeoutMs: its connection is closed
   function writeTimedOut(req) {
     writeTimeouts++;
@@ -946,6 +968,8 @@ function createLauncher(settings) {
     let released = false;
     let finished = false;
     let timedOut = false;
+    // the client went before the process began its response: the launcher abandoned the request
+    let clientGone = false;
     let timer = null;
     let stall = null;
     // the process is done with it: its response has ended (or failed), so its slot is free,
@@ -1041,21 +1065,38 @@ function createLauncher(settings) {
         res.end();
       });
       ures.on('error', () => res.destroy());
+      // the connection to the process failed before the response was all here
+      ures.on('close', () => {
+        if (!ures.complete) {
+          res.destroy();
+        }
+      });
     });
     upstream.on('error', (err) => {
       if (timedOut) {
         return;
       }
-      if (!res.headersSent) {
-        countEvent(KINDS.failed, target);
-        fail(res, 502, `The ${target.name} process did not answer (${err.code || err.message})`);
+      if (res.headersSent) {
+        // the response is under way. The request failing now is its body failing to go: the
+        // process answered without reading all of it (tx's 413 to a big upload with no cache,
+        // which it refuses before reading the body: EPIPE). The response goes on to the client,
+        // whole; if the connection failed before all of it was here, ures's 'close' cuts it off
+        return;
+      }
+      if (clientGone) {
+        // not the process's failure: the client hung up, and the launcher abandoned the request
+        countEvent(KINDS.clientGone, target);
       } else {
-        res.destroy();
+        const why = err.code || err.message;
+        countEvent(KINDS.failed, target, why);
+        failedToAnswer(req, target, why);
+        fail(res, 502, `The ${target.name} process did not answer (${why})`);
       }
       finish();
     });
     res.on('close', () => {
       if (!res.writableFinished && !released) {
+        clientGone = clientGone || !res.headersSent;
         upstream.destroy();
       }
       finish();

@@ -474,6 +474,48 @@ describe('the launcher, with fake processes', () => {
     expect(rows.filter(r => r.kind === 'ready').length).toBe(1);
   });
 
+  describe('a request the process didn\'t answer', () => {
+    const events = async (kind) => {
+      let rows = [];
+      for (const t0 = Date.now(); !rows.some(r => r.kind === kind) && Date.now() - t0 < 5000; await sleep(100)) {
+        rows = (await get(PORT, '/cluster-events')).json.clusterEvents;
+      }
+      return rows;
+    };
+
+    test('the process dropped it: 502, logged with how, and counted by it', async () => {
+      const lines = [];
+      launcher = createLauncher({ ...settings(false), eventsIntervalMs: 100, log: (m) => lines.push(m) });
+      await launcher.start();
+      await until(() => launcher.procs.every(p => p.ready));
+      const res = await get(PORT, '/r4/ValueSet/$expand?drop=1');
+      expect(res.status).toBe(502);
+      expect(res.json.issue[0].details.text).toMatch(/^The worker tx[12] process did not answer \(ECONNRESET\)$/);
+      expect(lines.filter(l => / did not answer /.test(l))).toEqual([
+        expect.stringMatching(/^worker tx[12] did not answer GET \/r4\/ValueSet\/\$expand\?drop=1 \(ECONNRESET\): answered 502 \(1 so far\)$/)]);
+      const rows = await events('upstream-failed');
+      expect(rows.filter(r => r.kind === 'upstream-failed').map(r => [r.detail, r.count])).toEqual([['ECONNRESET', 1]]);
+    });
+
+    test('the client went before the answer began: not the process\'s failure, and nothing is written', async () => {
+      const lines = [];
+      launcher = createLauncher({ ...settings(false), eventsIntervalMs: 100, log: (m) => lines.push(m) });
+      await launcher.start();
+      await until(() => launcher.procs.every(p => p.ready));
+      await new Promise((resolve) => {
+        const req = http.request({ host: '127.0.0.1', port: PORT, path: '/r4/ValueSet/$expand?delay=1000', agent: false });
+        req.on('error', () => resolve());
+        req.end();
+        setTimeout(() => req.destroy(), 200);
+      });
+      await until(() => launcher.procs.every(p => p.active === 0), 3000);
+      const rows = await events('client-gone');
+      expect(rows.filter(r => r.kind === 'client-gone').map(r => r.count)).toEqual([1]);
+      expect(rows.some(r => r.kind === 'upstream-failed')).toBe(false);
+      expect(lines.some(l => / did not answer /.test(l))).toBe(false);
+    });
+  });
+
   describe('start-up: ready is the process\'s own word, over IPC', () => {
     test('another process answering /health on the master\'s port is not the master: the launcher gives up after maxStartFailures', async () => {
       // an old master still shutting down, say: it holds the port and answers /health. On every

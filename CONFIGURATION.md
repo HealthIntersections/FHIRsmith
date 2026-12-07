@@ -204,6 +204,48 @@ Errors that are the answer to a request - a client error (4xx) such as an unknow
 
 Log files are written to the `logs/` subdirectory of the data directory as `server-YYYY-MM-DD.log`. A `server.log` symlink always points to the current day's file, so `tail -f data/logs/server.log` tracks the active log without needing to know the date.
 
+## Server tracker
+
+An hour after it starts, and then once a day, every FHIRsmith server posts a few facts about
+itself to the FHIRsmith server tracker at https://www.healthintersections.com.au/tracker, which
+lists the servers it has heard from in the last two days. This tells the FHIRsmith maintainers
+how many servers are out there, which versions they run and which modules they use.
+
+What is posted:
+
+- the FHIRsmith version
+- `hostName`, as set in `config.json` (or nothing, if it isn't set)
+- the names of the modules that are on - not their settings
+- roughly how many requests a day the server serves (forecast from the time it has been up, for
+  the post an hour after startup)
+- a random id, made the first time and kept in the data folder as `tracker-id`, so two servers
+  with the same host name are told apart. The tracker doesn't show it
+
+Nothing else: no other configuration, no addresses, no content, nothing about users. The details
+are in [tracker/readme.md](tracker/readme.md).
+
+To stop posting, add this to the top level of `config.json`:
+
+```json
+"tracker": { "post": false }
+```
+
+A server whose `hostName` names the local machine never posts: it's taken to be a development
+copy. That is `localhost` (with or without a port, and its subdomains, such as `dev.localhost`),
+`127.x.x.x`, `::1`, `0.0.0.0`, and `local.fhir.org` (and its subdomains), which some developers use
+for their own copies. A server with no `hostName` does post.
+
+The server says, in its log at startup, whether it will post.
+
+| Option | Default | Description |
+|---|---|---|
+| `tracker.post` | `true` | `false`: the server never posts to the tracker |
+| `tracker.url` | `https://www.healthintersections.com.au/tracker` | Where to post, e.g. a tracker of your own (the `tracker` module) |
+
+Under the launcher ([cluster.md](cluster.md)) only the master posts, for the whole cluster.
+A server with no outbound internet access just logs a warning once a day; set `post` to `false`
+to quieten it.
+
 ## Email and the Daily Report
 
 The server can email a short markdown report on itself once a day. It needs two things in
@@ -327,6 +369,7 @@ Each module has its own entry under `modules`, documented with the module:
 | `xig` | [xig/readme.md](xig/readme.md) |
 | `vcl` | [vcl/readme.md](vcl/readme.md) |
 | `publisher` | [publisher/readme.md](publisher/readme.md) |
+| `tracker` - the server tracker | [tracker/readme.md](tracker/readme.md) |
 
 ## Upgrading to the single login
 
