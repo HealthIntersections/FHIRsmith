@@ -2420,12 +2420,25 @@ class SnomedExpressionServices {
     return this._dispConst;
   }
 
-  _isPreferredSynonym(description) {
+  _isPreferredSynonym(description, refsetIndex = undefined) {
     const K = this._displayConstants();
     if (description.kind !== K.synonym) return false;
     if (!description.valueses) return false;
     const valueses = this.refs.getReferences(description.valueses);
     if (!valueses) return false;
+    const targetRefset = refsetIndex === undefined ? K.usRefset : refsetIndex;
+    if (targetRefset >= 0 && description.refsets) {
+      const refsets = this.refs.getReferences(description.refsets);
+      if (refsets) {
+        for (let i = 0; i < refsets.length && i < valueses.length; i++) {
+          if (refsets[i] === targetRefset) {
+            const vals = this.refs.getReferences(valueses[i]); // [acceptabilityIndex, type]
+            return !!(vals && vals.length > 0 && vals[0] === K.preferred);
+          }
+        }
+        return false;
+      }
+    }
     for (let i = 0; i < valueses.length; i++) {
       const vals = this.refs.getReferences(valueses[i]); // [acceptabilityIndex, type]
       if (vals && vals.length > 0 && vals[0] === K.preferred) return true;
@@ -2445,6 +2458,7 @@ class SnomedExpressionServices {
       }
 
       const descriptionIndices = this.refs.getReferences(descriptionsRef);
+      const activeDescriptions = [];
 
       for (let i = 0; i < descriptionIndices.length; i++) {
         const descIndex = descriptionIndices[i];
@@ -2456,6 +2470,7 @@ class SnomedExpressionServices {
           if (languageFilter === 0 || description.lang === languageFilter) {
             const term = this.strings.getEntry(description.iDesc).trim();
 
+            activeDescriptions.push(description);
             designations.push({
               isPreferred: this._isPreferredSynonym(description), // preferred synonym in US English
               isActive: true,
@@ -2463,6 +2478,17 @@ class SnomedExpressionServices {
               term: term,
               descriptionIndex: descIndex
             });
+          }
+        }
+      }
+
+      // If no synonym is marked Preferred in the US English refset (e.g. a
+      // national-extension-only concept), fall back to a preferred synonym in
+      // any language reference set.
+      if (designations.length > 0 && !designations.some(d => d.isPreferred)) {
+        for (let i = 0; i < designations.length; i++) {
+          if (this._isPreferredSynonym(activeDescriptions[i], -1)) {
+            designations[i].isPreferred = true;
           }
         }
       }
