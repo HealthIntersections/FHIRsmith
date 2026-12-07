@@ -102,6 +102,47 @@ describe('a body from a request with no client side cache', () => {
     expect((await post(app, body(3000), { 'X-Cache-Id': cid })).status).toBe(200);
   });
 
+  test('for a cache this process doesn\'t have: 404 cache-id-unknown, saying which, before the body is read', async () => {
+    tx.uncachedMaxBody = Infinity;
+    const res = await post(app, body(3000), { 'X-Cache-Id': 'never-issued-here' });
+    expect(res.status).toBe(404);
+    expect(reached).toBe(false);
+    const oo = JSON.parse(res.text);
+    expect(oo.issue[0].code).toBe('not-found');
+    expect(oo.issue[0].details.coding).toEqual([{ system: 'http://hl7.org/fhir/tools/CodeSystem/tx-issue-type', code: 'cache-id-unknown' }]);
+    // what the operation itself says, once the body is read
+    reached = false;
+    const later = await post(readFirst, body(3000), { 'X-Cache-Id': 'never-issued-here' });
+    expect(reached).toBe(true);
+    expect(later.status).toBe(404);
+    expect(oo.issue[0].extension).toEqual(JSON.parse(later.text).issue[0].extension);
+    expect(oo.issue[0].details.text).toBe(JSON.parse(later.text).issue[0].details.text);
+  });
+
+  test('a cache it has, a GET, $cache-control, $closure and two cache-ids in one header go on to the operation', async () => {
+    tx.uncachedMaxBody = Infinity;
+    const start = await request(app).post('/tx/r5/$cache-control?mode=start')
+      .set('Accept', 'application/json').set('Content-Type', 'application/json')
+      .send({ resourceType: 'Parameters', parameter: [] });
+    const cid = start.body.parameter.find(p => p.name === 'cache-id').valueId;
+    expect((await post(app, body(3000), { 'X-Cache-Id': cid })).status).toBe(200);
+    reached = false;
+    await request(app).get('/tx/r5/metadata').set('Accept', 'application/json').set('X-Cache-Id', 'gone');
+    expect(reached).toBe(true);
+    reached = false;
+    await request(app).post('/tx/r5/$cache-control?mode=end').set('X-Cache-Id', 'gone')
+      .set('Accept', 'application/json').set('Content-Type', 'application/json').send({ resourceType: 'Parameters', parameter: [] });
+    expect(reached).toBe(true);
+    reached = false;
+    await request(app).post('/tx/r5/$closure').set('X-Cache-Id', 'gone')
+      .set('Accept', 'application/json').set('Content-Type', 'application/json').send({ resourceType: 'Parameters', parameter: [] });
+    expect(reached).toBe(true);
+    reached = false;
+    const two = await post(app, body(300), { 'X-Cache-Id': `${cid}, gone` });
+    expect(reached).toBe(true);
+    expect(JSON.parse(two.text).issue[0].extension[0].valueString).toBe('CACHE_ID_DUPLICATE');
+  });
+
   test('$cache-control (which starts a cache) and GETs aren\'t limited; nor is anything with no limit', async () => {
     const big = JSON.stringify({ resourceType: 'Parameters', parameter: [{ name: 'note', valueString: 'x'.repeat(3000) }] });
     const start = await request(app).post('/tx/r5/$cache-control?mode=start')

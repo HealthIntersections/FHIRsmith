@@ -87,7 +87,7 @@ const { ClosureStore } = require("./closure/closure-store");
 const {BundleXML} = require("./xml/bundle-xml");
 const ConceptUsageTracker = require("./usage-tracker");
 const ProblemFinder = require("./problems");
-const { buildOperationOutcome, outcomeFromError } = require('./library/operation-outcome');
+const { buildOperationOutcome, outcomeFromError, Issue } = require('./library/operation-outcome');
 const { Extensions } = require('./library/extensions');
 const txOpenApi = require('./openapi');
 const { SyndicationStore } = require('./syndication/syndication-store');
@@ -404,6 +404,50 @@ class TXModule {
   }
 
   /**
+   * A POST or PUT to a tx endpoint for a client side cache (X-Cache-Id) that this process doesn't
+   * have - lost to a restart, closed, idle too long, or never issued here - is answered at once, as
+   * the operation would answer it once its body was read and parsed (404 cache-id-unknown, saying
+   * which), and its body thrown away unread: what it sends is for a cache that is gone. After a
+   * restart of tx.fhir.org (2026-12), a client sent a 78,000 concept code system to a cache lost
+   * to it, and the server spent 7 s reading it to say so. $cache-control, $closure (which doesn't
+   * use the cache) and a header with more than one cache-id (the operation says that) are left to
+   * the operation
+   * @param {import('express').Request} req
+   * @param {import('express').Response} res
+   * @returns {boolean} whether it was answered
+   */
+  refuseUnknownCache(req, res) {
+    const cacheId = req.get('X-Cache-Id');
+    if (!cacheId || cacheId.includes(',') || (req.method !== 'POST' && req.method !== 'PUT')) {
+      return false;
+    }
+    const fullPath = (req.baseUrl || '') + req.path;
+    const endpoint = (this.endpoints || []).find(e => fullPath.startsWith(e.path + '/'));
+    // ($closure keeps its own tables, and pays no attention to the cache)
+    if (!endpoint || !endpoint.resourceCache || /\/\$(cache-control|closure)$/.test(fullPath) || endpoint.resourceCache.has(cacheId)) {
+      return false;
+    }
+    const { messageId, params } = endpoint.resourceCache.describeMissing(cacheId);
+    const issue = new Issue('error', 'not-found', null, messageId,
+      requestMessage(req.get('Accept-Language'), messageId, params), 'cache-id-unknown', 404);
+    const oo = { resourceType: 'OperationOutcome', issue: [issue.asIssue()] };
+    const length = Number(req.get('Content-Length'));
+    this.log.info(`${req.method} ${req.originalUrl}: 404, cache-id '${cacheId}' ${messageId}, answered before its body` +
+      `${length > 0 ? ` (${(length / (1024 * 1024)).toFixed(1)} MB)` : ''} was read`);
+    // (as refuseUncachedBody: the body is read and thrown away, and the answer goes once it has
+    // all come, so the client - or the cluster launcher - doesn't lose it)
+    const answer = () => res.status(404).type('application/fhir+json').send(JSON.stringify(oo));
+    if (req.complete) {
+      answer();
+    } else {
+      req.on('end', answer);
+      req.on('error', () => {});
+      req.resume();
+    }
+    return true;
+  }
+
+  /**
    * The memory limits in effect (see "Configuration Options" in tx/README.md): each from the tx setting
    * of the same name, or its default when left out (or null); 0 = no limit (Infinity).
    * @param {Object} config - Module configuration
@@ -500,6 +544,9 @@ class TXModule {
     if (this.uncachedMaxBody < Infinity) {
       addPreBodyCheck((req, res) => this.refuseUncachedBody(req, res, Number(req.get('Content-Length'))));
     }
+    // a request for a cache this process doesn't have (lost to a restart, say) is answered before
+    // its body is read and parsed: the resources sent with it are for a cache that is gone
+    addPreBodyCheck((req, res) => this.refuseUnknownCache(req, res));
     this.log.info(`A request with no client side cache may send a body of at most ${this.uncachedMaxBody === Infinity ? 'any size' : (this.uncachedMaxBody / (1024 * 1024)) + ' MB'} (uncachedMaxBodyMB)`);
     this.usageTracker = new ConceptUsageTracker(this.limits.usageTrackerMaxCodes, this.limits.usageTrackerMaxCodeLength);
     // what providers remember on the filters of the packages' value sets (library/filter-memo.js)
