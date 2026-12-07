@@ -19,6 +19,7 @@ This server provides a set of server-side services that are useful for the FHIR 
 * VCL (`vcl`) - **Parse VCL expressions** into FHIR ValueSet resources (as running at http://fhir.org/vcl)
 * Publisher (`publisher`) - FHIR publishing services (as running at [healthintersections.com.au](http://www.healthintersections.com.au/publisher))
 * [Extension tracker](extension-tracker/readme.md) (`ext-tracker`) - tracks extensions, profiles and extension usage across FHIR Implementation Guides, from data the IG Publisher submits
+* [Server tracker](tracker/readme.md) (`tracker`) - lists the FHIRsmith servers that are running, from what they post (as running at https://www.healthintersections.com.au/tracker)
 * [Folder](folder/readme.md) (`folder`) - serves static files from one or more directories, with optional authenticated upload
 
 ## Planned
@@ -37,6 +38,7 @@ This server provides a set of server-side services that are useful for the FHIR 
 * License: BSD-3-Clause (see [LICENSE](LICENSE))
 * Contribution Policy: Make PRs. PRs have to pass all the tests
 * Security Information: See [security.md](security.md)
+* Every FHIRsmith server posts its version, host name, modules and request rate to the [server tracker](tracker/readme.md) once a day, unless its configuration says not to: see [Server tracker](CONFIGURATION.md#server-tracker)
 
 ## Build Status
 ![CI Build](https://github.com/HealthIntersections/fhirsmith/actions/workflows/ci.yml/badge.svg)

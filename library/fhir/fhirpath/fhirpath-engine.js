@@ -1991,6 +1991,15 @@ class FHIRPathEngine {
     if (type === 'http://hl7.org/fhir/StructureDefinition/xhtml') {
       return;
     }
+    if (type === FP_Quantity) {
+      // a System.Quantity has a value and a unit (the UCUM code, or a calendar duration keyword: see systemUnit)
+      if (name === 'value') {
+        result.addType(FP_Decimal);
+      } else if (name === 'unit') {
+        result.addType(FP_String);
+      }
+      return;
+    }
     if (type === FP_SimpleTypeInfo) {
       this.getSimpleTypeChildTypesByName(name, result);
       return;

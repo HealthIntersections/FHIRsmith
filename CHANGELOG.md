@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- 
+- Server tracker: every server posts its FHIRsmith version, host name, the names of its modules and its request rate to https://www.healthintersections.com.au/tracker an hour after startup and then daily. `"tracker": {"post": false}` in config.json turns this off (see CONFIGURATION.md, "Server tracker"). Development copies - a hostName of localhost, 127.0.0.1, local.fhir.org or the like - never post
+- `tracker` module: receives those posts, and lists the servers heard from in the last two days, at `/tracker`
 
 ### Changed
 
@@ -24,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `$validate-code` on a CodeableConcept with codings from several code systems the server doesn't know reports all of them - an issue at each coding's system and an `x-caused-by-unknown-system` for each system - not just the first (CodeSystem and ValueSet `$validate-code`; reported by the Ontoserver team)
 - CodeSystem `$validate-code` on a CodeableConcept, with no `url`: the code system is that of the first coding whose system is known, not always the first coding's. A CodeableConcept with a valid coding was invalid if an unknown-system coding came before it
+- Cluster: a request whose client went before the process began its answer was counted as the process failing to answer it (a 502 in the daily report), and the launcher wrote a 502 to the client that had gone. It's now counted apart - the report says how many requests' clients went before the answer began, as not failures - and nothing is written. A real 502 is counted by how the request to the process failed (`ECONNRESET`, `EPIPE`...), which the report gives, and is in the launcher's log with the request (up to 10 a minute)
 
 ### Removed
 
