@@ -1002,6 +1002,65 @@ class SnomedReferenceSetMembers {
   }
 
   /**
+   * Concept member refs (kind === 0) of a reference set's list, read in place without
+   * allocating member records. Also reports totalCount so callers can distinguish a
+   * refset whose members are descriptions/non-concepts (totalCount > 0, refs.length === 0)
+   * from an empty refset (totalCount === 0).
+   * @param {number} index - membersByRef (or membersByName)
+   * @returns {{refs: number[], totalCount: number}}
+   */
+  getConceptMemberRefs(index) {
+    if (index === SnomedReferenceSetMembers.MAGIC_NO_CHILDREN) {
+      return { refs: [], totalCount: 0 };
+    }
+    if (index > this.master.length) {
+      throw new Error(`Wrong length index getting Snomed list. asked for ${index}, limit is ${this.master.length}`);
+    }
+    const count = this.master.readUInt32LE(index);
+    const ids = this.master.readUInt8(index + 4) !== 0;
+    const stride = ids ? 31 : 9;
+    let offset = index + 5 + (ids ? 22 : 0);
+    const refs = [];
+    for (let i = 0; i < count; i++) {
+      if (this.master.readUInt8(offset) === 0) {
+        refs.push(this.master.readUInt32LE(offset + 1));
+      }
+      offset += stride;
+    }
+    return { refs, totalCount: count };
+  }
+
+  /**
+   * True when the reference set has at least one member and none of its members are
+   * concepts (kind === 0) — e.g. a language reference set whose members are descriptions.
+   * Stops at the first concept member so concept reference sets return false in O(1).
+   * @param {number} index - membersByRef (or membersByName)
+   * @returns {boolean}
+   */
+  hasOnlyNonConceptMembers(index) {
+    if (index === SnomedReferenceSetMembers.MAGIC_NO_CHILDREN) {
+      return false;
+    }
+    if (index > this.master.length) {
+      throw new Error(`Wrong length index getting Snomed list. asked for ${index}, limit is ${this.master.length}`);
+    }
+    const count = this.master.readUInt32LE(index);
+    if (count === 0) {
+      return false;
+    }
+    const ids = this.master.readUInt8(index + 4) !== 0;
+    const stride = ids ? 31 : 9;
+    let offset = index + 5 + (ids ? 22 : 0);
+    for (let i = 0; i < count; i++) {
+      if (this.master.readUInt8(offset) === 0) {
+        return false;
+      }
+      offset += stride;
+    }
+    return true;
+  }
+
+  /**
    * One member of a reference set's list, by its position in it: the same record getMembers
    * makes for it, or null past the end
    * @param {number} index - membersByRef (or membersByName)

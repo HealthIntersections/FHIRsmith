@@ -1069,6 +1069,11 @@ class SnomedServices {
   // records of every one of its members to show 3) is read as refs only (getMemberRefs), and
   // what it comes to is kept (refSetInCache) for the next request. The members array is shared
   // between the filters that use it: not to be changed
+  isDescriptionRefSet(conceptIndex) {
+    const refSetIndex = this.getConceptRefSet(conceptIndex, false);
+    return refSetIndex !== 0 && this.refSetMembers.hasOnlyNonConceptMembers(refSetIndex);
+  }
+
   filterIn(idList) {
     const result = new SnomedFilterContext();
     const cached = this.#refSetInCache.get(idList);
@@ -1102,7 +1107,13 @@ class SnomedServices {
       if (refSetIndex === 0) {
         add(conceptResult.index);
       } else {
-        for (const ref of this.refSetMembers.getMemberRefs(refSetIndex)) {
+        const { refs, totalCount } = this.refSetMembers.getConceptMemberRefs(refSetIndex);
+        if (totalCount > 0 && refs.length === 0) {
+          const err = new Error(`The members of reference set ${id} are descriptions, not concepts, so concept in cannot be evaluated for it`);
+          err.descriptionRefset = id;
+          throw err;
+        }
+        for (const ref of refs) {
           add(ref);
         }
       }
@@ -4038,13 +4049,25 @@ class SnomedProvider extends BaseCSServices {
     if (prop === 'concept') {
       const id = this.sct.stringToIdOrZero(value);
       if (id !== 0n && ['=', 'is-a', 'descendent-of', 'in', 'generalizes', 'child-of', 'descendent-leaf', 'is-not-a'].includes(op)) {
-        return this.sct.conceptExists(value);
+        const cr = this.sct.concepts.findConcept(id);
+        if (!cr.found) {
+          return false;
+        }
+        if (op === 'in' && this.sct.isDescriptionRefSet(cr.index)) {
+          return false;
+        }
+        return true;
       }
       if (op === 'in' && value.includes(',')) {
         let ok = true;
         for (const idStr of value.split(',')) {
           const id = this.sct.stringToIdOrZero(idStr.trim());
           if (id === 0n) {
+            ok = false;
+            break;
+          }
+          const cr = this.sct.concepts.findConcept(id);
+          if (cr.found && this.sct.isDescriptionRefSet(cr.index)) {
             ok = false;
             break;
           }
@@ -4285,7 +4308,16 @@ class SnomedProvider extends BaseCSServices {
               throw this.#unknownFilterConcept(token);
             }
           }
-          filterContext.filters.push(this.sct.filterIn(value));
+          try {
+            filterContext.filters.push(this.sct.filterIn(value));
+          } catch (err) {
+            if (err && err.descriptionRefset) {
+              throw new Issue('error', 'invalid', null, 'SNOMED_REFSET_NOT_CONCEPTS',
+                this.opContext.i18n.translate('SNOMED_REFSET_NOT_CONCEPTS', this.opContext.langs, [err.descriptionRefset, 'concept in']),
+                'vs-invalid').handleAsOO(400);
+            }
+            throw err;
+          }
           return null;
         }
       }
