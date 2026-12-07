@@ -1051,7 +1051,8 @@ class TranslateWorker extends TerminologyWorker {
           name: 'relationship',
           valueCode: t.relationship
         });
-        if (t.equivalence) {
+        const fhirVersion = this.provider.getFhirVersion();
+        if (t.equivalence && (VersionUtilities.isR4Ver(fhirVersion) || VersionUtilities.isR3Ver(fhirVersion))) {
           matchParts.push({
             name: 'equivalence',
             valueCode: t.equivalence
