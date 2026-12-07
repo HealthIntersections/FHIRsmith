@@ -5,11 +5,7 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.1.2] - 2026-mm-dd
-
-### Security
-
-- 
+## [1.1.2] - 2026-12-07
 
 ### Added
 
@@ -26,10 +22,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `$validate-code` on a CodeableConcept with codings from several code systems the server doesn't know reports all of them - an issue at each coding's system and an `x-caused-by-unknown-system` for each system - not just the first (CodeSystem and ValueSet `$validate-code`; reported by the Ontoserver team)
 - CodeSystem `$validate-code` on a CodeableConcept, with no `url`: the code system is that of the first coding whose system is known, not always the first coding's. A CodeableConcept with a valid coding was invalid if an unknown-system coding came before it
 - Cluster: a request whose client went before the process began its answer was counted as the process failing to answer it (a 502 in the daily report), and the launcher wrote a 502 to the client that had gone. It's now counted apart - the report says how many requests' clients went before the answer began, as not failures - and nothing is written. A real 502 is counted by how the request to the process failed (`ECONNRESET`, `EPIPE`...), which the report gives, and is in the launcher's log with the request (up to 10 a minute)
-
-### Removed
-
--
 
 ### Tx Conformance Statement
 

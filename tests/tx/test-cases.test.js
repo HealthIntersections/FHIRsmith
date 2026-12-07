@@ -2904,6 +2904,86 @@ describe('validation', () => {
     await runTest({"suite":"validation","test":"validation-simple-codeableconcept-unknown-system"}, "4.0");
   });
 
+  it("validation-unknown-systems-cs-cc-unknown-unknown" + 'R5', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-cs-cc-unknown-unknown"}, "5.0");
+  });
+
+  it("validation-unknown-systems-cs-cc-unknown-unknown" + 'R4', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-cs-cc-unknown-unknown"}, "4.0");
+  });
+
+  it("validation-unknown-systems-cs-cc-unknown-unknown-same" + 'R5', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-cs-cc-unknown-unknown-same"}, "5.0");
+  });
+
+  it("validation-unknown-systems-cs-cc-unknown-unknown-same" + 'R4', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-cs-cc-unknown-unknown-same"}, "4.0");
+  });
+
+  it("validation-unknown-systems-cs-cc-unknown-known" + 'R5', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-cs-cc-unknown-known"}, "5.0");
+  });
+
+  it("validation-unknown-systems-cs-cc-unknown-known" + 'R4', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-cs-cc-unknown-known"}, "4.0");
+  });
+
+  it("validation-unknown-systems-cs-cc-known-unknown" + 'R5', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-cs-cc-known-unknown"}, "5.0");
+  });
+
+  it("validation-unknown-systems-cs-cc-known-unknown" + 'R4', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-cs-cc-known-unknown"}, "4.0");
+  });
+
+  it("validation-unknown-systems-cs-cc-unknown-known-bad" + 'R5', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-cs-cc-unknown-known-bad"}, "5.0");
+  });
+
+  it("validation-unknown-systems-cs-cc-unknown-known-bad" + 'R4', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-cs-cc-unknown-known-bad"}, "4.0");
+  });
+
+  it("validation-unknown-systems-vs-cc-unknown-unknown" + 'R5', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-vs-cc-unknown-unknown"}, "5.0");
+  });
+
+  it("validation-unknown-systems-vs-cc-unknown-unknown" + 'R4', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-vs-cc-unknown-unknown"}, "4.0");
+  });
+
+  it("validation-unknown-systems-vs-cc-known-unknown" + 'R5', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-vs-cc-known-unknown"}, "5.0");
+  });
+
+  it("validation-unknown-systems-vs-cc-known-unknown" + 'R4', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-vs-cc-known-unknown"}, "4.0");
+  });
+
+  it("validation-unknown-systems-vs-cc-unknown-known-bad" + 'R5', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-vs-cc-unknown-known-bad"}, "5.0");
+  });
+
+  it("validation-unknown-systems-vs-cc-unknown-known-bad" + 'R4', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-vs-cc-unknown-known-bad"}, "4.0");
+  });
+
+  it("validation-unknown-systems-vs-unknown-cc-unknown-unknown" + 'R5', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-vs-unknown-cc-unknown-unknown"}, "5.0");
+  });
+
+  it("validation-unknown-systems-vs-unknown-cc-unknown-unknown" + 'R4', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-vs-unknown-cc-unknown-unknown"}, "4.0");
+  });
+
+  it("validation-unknown-systems-vs-unknown-cc-unknown-known" + 'R5', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-vs-unknown-cc-unknown-known"}, "5.0");
+  });
+
+  it("validation-unknown-systems-vs-unknown-cc-unknown-known" + 'R4', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-vs-unknown-cc-unknown-known"}, "4.0");
+  });
+
   it("validation-simple-coding-bad-system2" + 'R5', async () => {
     await runTest({"suite":"validation","test":"validation-simple-coding-bad-system2"}, "5.0");
   });
@@ -5322,6 +5402,22 @@ describe('overload', () => {
     await runTest({"suite":"overload","test":"expand-all-sysver"}, "4.0");
   });
 
+  it("expand-sysver-vs" + 'R5', async () => {
+    await runTest({"suite":"overload","test":"expand-sysver-vs"}, "5.0");
+  });
+
+  it("expand-sysver-vs" + 'R4', async () => {
+    await runTest({"suite":"overload","test":"expand-sysver-vs"}, "4.0");
+  });
+
+  it("expand-sysver-vs-override" + 'R5', async () => {
+    await runTest({"suite":"overload","test":"expand-sysver-vs-override"}, "5.0");
+  });
+
+  it("expand-sysver-vs-override" + 'R4', async () => {
+    await runTest({"suite":"overload","test":"expand-sysver-vs-override"}, "4.0");
+  });
+
   it("expand-exclude-enum" + 'R5', async () => {
     await runTest({"suite":"overload","test":"expand-exclude-enum"}, "5.0");
   });
@@ -5950,7 +6046,7 @@ describe('modifiers', () => {
 });
 
 describe('stored-expansion', () => {
-  // Stored expansions: a value set that has an expansion of its own (ValueSet.expansion) - here, sent in the request - is used only when its compose can't be (there isn't one, or a code system it includes isn't available), and then as an expansion made with the parameters it records (expansion.parameter; one that isn't there was the default). The request's count, offset, filter, activeOnly, excludeNotForUI and excludeNested are applied to it; the rest must match what it was made with - the display language (the value set's language, or the default, en, when it doesn't say), designations, properties, the code system versions it was made from, the supplements used - and one that is only part of an expansion, or was made with a filter, isn't the value set. When it can't answer the request, the request is refused (4xx): a stored expansion made some other way is not the answer. The same goes for a value set with a stored expansion that is imported, and for $validate-code, where only what decides membership must match (displays are checked against the code system)
+  // Stored expansions: a value set that has an expansion of its own (ValueSet.expansion) - here, sent in the request - is used only when its compose can't be (there isn't one, or a code system it includes isn't available), and then as an expansion made with the parameters it records (expansion.parameter; one that isn't there was the default). The request's count, offset, filter, activeOnly, excludeNotForUI and excludeNested are applied to it; the rest must match what it was made with - the display language (the value set's language, or the default, en, when it doesn't say), designations, properties, the code system versions it was made from (a version parameter for a code system it has nothing from doesn't apply), the supplements used - and one that is only part of an expansion, or was made with a filter, isn't the value set. When it can't answer the request, the request is refused (4xx): a stored expansion made some other way is not the answer. The same goes for a value set with a stored expansion that is imported, and for $validate-code, where only what decides membership must match (displays are checked against the code system)
 
   it("stored-expansion-expand-none" + 'R5', async () => {
     await runTest({"suite":"stored-expansion","test":"stored-expansion-expand-none"}, "5.0");
@@ -6152,6 +6248,14 @@ describe('stored-expansion', () => {
     await runTest({"suite":"stored-expansion","test":"stored-expansion-expand-supplement"}, "4.0");
   });
 
+  it("stored-expansion-expand-version-other-system" + 'R5', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-expand-version-other-system"}, "5.0");
+  });
+
+  it("stored-expansion-expand-version-other-system" + 'R4', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-expand-version-other-system"}, "4.0");
+  });
+
   it("stored-expansion-refuse-lang" + 'R5', async () => {
     await runTest({"suite":"stored-expansion","test":"stored-expansion-refuse-lang"}, "5.0");
   });
@@ -6214,6 +6318,14 @@ describe('stored-expansion', () => {
 
   it("stored-expansion-refuse-partial-offset" + 'R4', async () => {
     await runTest({"suite":"stored-expansion","test":"stored-expansion-refuse-partial-offset"}, "4.0");
+  });
+
+  it("stored-expansion-refuse-partial-count" + 'R5', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-refuse-partial-count"}, "5.0");
+  });
+
+  it("stored-expansion-refuse-partial-count" + 'R4', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-refuse-partial-count"}, "4.0");
   });
 
   it("stored-expansion-refuse-made-filter" + 'R5', async () => {
@@ -6294,6 +6406,30 @@ describe('stored-expansion', () => {
 
   it("stored-expansion-refuse-version-unrecorded" + 'R4', async () => {
     await runTest({"suite":"stored-expansion","test":"stored-expansion-refuse-version-unrecorded"}, "4.0");
+  });
+
+  it("stored-expansion-system-version-pinned" + 'R5', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-system-version-pinned"}, "5.0");
+  });
+
+  it("stored-expansion-system-version-pinned" + 'R4', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-system-version-pinned"}, "4.0");
+  });
+
+  it("stored-expansion-sct-edition" + 'R5', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-sct-edition"}, "5.0");
+  });
+
+  it("stored-expansion-sct-edition" + 'R4', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-sct-edition"}, "4.0");
+  });
+
+  it("stored-expansion-sct-edition-other" + 'R5', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-sct-edition-other"}, "5.0");
+  });
+
+  it("stored-expansion-sct-edition-other" + 'R4', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-sct-edition-other"}, "4.0");
   });
 
   it("stored-expansion-refuse-supplement" + 'R5', async () => {
@@ -6414,6 +6550,14 @@ describe('stored-expansion', () => {
 
   it("stored-expansion-validate-lang" + 'R4', async () => {
     await runTest({"suite":"stored-expansion","test":"stored-expansion-validate-lang"}, "4.0");
+  });
+
+  it("stored-expansion-validate-version-other-system" + 'R5', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-validate-version-other-system"}, "5.0");
+  });
+
+  it("stored-expansion-validate-version-other-system" + 'R4', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-validate-version-other-system"}, "4.0");
   });
 
   it("stored-expansion-validate-refuse-partial" + 'R5', async () => {
@@ -16345,6 +16489,14 @@ describe('langcodes', () => {
     await runTest({"suite":"langcodes","test":"expand-langcodes-all"}, "4.0");
   });
 
+  it("expand-langcodes-other-include" + 'R5', async () => {
+    await runTest({"suite":"langcodes","test":"expand-langcodes-other-include"}, "5.0");
+  });
+
+  it("expand-langcodes-other-include" + 'R4', async () => {
+    await runTest({"suite":"langcodes","test":"expand-langcodes-other-include"}, "4.0");
+  });
+
 });
 
 describe('ecosystem', () => {
@@ -19144,6 +19296,46 @@ describe('validation', () => {
     await runTest({"suite":"validation","test":"validation-simple-codeableconcept-unknown-system"}, "5.0");
   });
 
+  it("validation-unknown-systems-cs-cc-unknown-unknown" + 'R5-cached', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-cs-cc-unknown-unknown"}, "5.0");
+  });
+
+  it("validation-unknown-systems-cs-cc-unknown-unknown-same" + 'R5-cached', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-cs-cc-unknown-unknown-same"}, "5.0");
+  });
+
+  it("validation-unknown-systems-cs-cc-unknown-known" + 'R5-cached', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-cs-cc-unknown-known"}, "5.0");
+  });
+
+  it("validation-unknown-systems-cs-cc-known-unknown" + 'R5-cached', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-cs-cc-known-unknown"}, "5.0");
+  });
+
+  it("validation-unknown-systems-cs-cc-unknown-known-bad" + 'R5-cached', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-cs-cc-unknown-known-bad"}, "5.0");
+  });
+
+  it("validation-unknown-systems-vs-cc-unknown-unknown" + 'R5-cached', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-vs-cc-unknown-unknown"}, "5.0");
+  });
+
+  it("validation-unknown-systems-vs-cc-known-unknown" + 'R5-cached', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-vs-cc-known-unknown"}, "5.0");
+  });
+
+  it("validation-unknown-systems-vs-cc-unknown-known-bad" + 'R5-cached', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-vs-cc-unknown-known-bad"}, "5.0");
+  });
+
+  it("validation-unknown-systems-vs-unknown-cc-unknown-unknown" + 'R5-cached', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-vs-unknown-cc-unknown-unknown"}, "5.0");
+  });
+
+  it("validation-unknown-systems-vs-unknown-cc-unknown-known" + 'R5-cached', async () => {
+    await runTest({"suite":"validation","test":"validation-unknown-systems-vs-unknown-cc-unknown-known"}, "5.0");
+  });
+
   it("validation-simple-coding-bad-system2" + 'R5-cached', async () => {
     await runTest({"suite":"validation","test":"validation-simple-coding-bad-system2"}, "5.0");
   });
@@ -20358,6 +20550,14 @@ describe('overload', () => {
     await runTest({"suite":"overload","test":"expand-all-sysver"}, "5.0");
   });
 
+  it("expand-sysver-vs" + 'R5-cached', async () => {
+    await runTest({"suite":"overload","test":"expand-sysver-vs"}, "5.0");
+  });
+
+  it("expand-sysver-vs-override" + 'R5-cached', async () => {
+    await runTest({"suite":"overload","test":"expand-sysver-vs-override"}, "5.0");
+  });
+
   it("expand-exclude-enum" + 'R5-cached', async () => {
     await runTest({"suite":"overload","test":"expand-exclude-enum"}, "5.0");
   });
@@ -20686,7 +20886,7 @@ describe('modifiers', () => {
 });
 
 describe('stored-expansion', () => {
-  // Stored expansions: a value set that has an expansion of its own (ValueSet.expansion) - here, sent in the request - is used only when its compose can't be (there isn't one, or a code system it includes isn't available), and then as an expansion made with the parameters it records (expansion.parameter; one that isn't there was the default). The request's count, offset, filter, activeOnly, excludeNotForUI and excludeNested are applied to it; the rest must match what it was made with - the display language (the value set's language, or the default, en, when it doesn't say), designations, properties, the code system versions it was made from, the supplements used - and one that is only part of an expansion, or was made with a filter, isn't the value set. When it can't answer the request, the request is refused (4xx): a stored expansion made some other way is not the answer. The same goes for a value set with a stored expansion that is imported, and for $validate-code, where only what decides membership must match (displays are checked against the code system)
+  // Stored expansions: a value set that has an expansion of its own (ValueSet.expansion) - here, sent in the request - is used only when its compose can't be (there isn't one, or a code system it includes isn't available), and then as an expansion made with the parameters it records (expansion.parameter; one that isn't there was the default). The request's count, offset, filter, activeOnly, excludeNotForUI and excludeNested are applied to it; the rest must match what it was made with - the display language (the value set's language, or the default, en, when it doesn't say), designations, properties, the code system versions it was made from (a version parameter for a code system it has nothing from doesn't apply), the supplements used - and one that is only part of an expansion, or was made with a filter, isn't the value set. When it can't answer the request, the request is refused (4xx): a stored expansion made some other way is not the answer. The same goes for a value set with a stored expansion that is imported, and for $validate-code, where only what decides membership must match (displays are checked against the code system)
 
   it("stored-expansion-expand-none" + 'R5-cached', async () => {
     await runTest({"suite":"stored-expansion","test":"stored-expansion-expand-none"}, "5.0");
@@ -20788,6 +20988,10 @@ describe('stored-expansion', () => {
     await runTest({"suite":"stored-expansion","test":"stored-expansion-expand-supplement"}, "5.0");
   });
 
+  it("stored-expansion-expand-version-other-system" + 'R5-cached', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-expand-version-other-system"}, "5.0");
+  });
+
   it("stored-expansion-refuse-lang" + 'R5-cached', async () => {
     await runTest({"suite":"stored-expansion","test":"stored-expansion-refuse-lang"}, "5.0");
   });
@@ -20818,6 +21022,10 @@ describe('stored-expansion', () => {
 
   it("stored-expansion-refuse-partial-offset" + 'R5-cached', async () => {
     await runTest({"suite":"stored-expansion","test":"stored-expansion-refuse-partial-offset"}, "5.0");
+  });
+
+  it("stored-expansion-refuse-partial-count" + 'R5-cached', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-refuse-partial-count"}, "5.0");
   });
 
   it("stored-expansion-refuse-made-filter" + 'R5-cached', async () => {
@@ -20858,6 +21066,18 @@ describe('stored-expansion', () => {
 
   it("stored-expansion-refuse-version-unrecorded" + 'R5-cached', async () => {
     await runTest({"suite":"stored-expansion","test":"stored-expansion-refuse-version-unrecorded"}, "5.0");
+  });
+
+  it("stored-expansion-system-version-pinned" + 'R5-cached', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-system-version-pinned"}, "5.0");
+  });
+
+  it("stored-expansion-sct-edition" + 'R5-cached', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-sct-edition"}, "5.0");
+  });
+
+  it("stored-expansion-sct-edition-other" + 'R5-cached', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-sct-edition-other"}, "5.0");
   });
 
   it("stored-expansion-refuse-supplement" + 'R5-cached', async () => {
@@ -20918,6 +21138,10 @@ describe('stored-expansion', () => {
 
   it("stored-expansion-validate-lang" + 'R5-cached', async () => {
     await runTest({"suite":"stored-expansion","test":"stored-expansion-validate-lang"}, "5.0");
+  });
+
+  it("stored-expansion-validate-version-other-system" + 'R5-cached', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-validate-version-other-system"}, "5.0");
   });
 
   it("stored-expansion-validate-refuse-partial" + 'R5-cached', async () => {
@@ -26019,6 +26243,10 @@ describe('langcodes', () => {
 
   it("expand-langcodes-all" + 'R5-cached', async () => {
     await runTest({"suite":"langcodes","test":"expand-langcodes-all"}, "5.0");
+  });
+
+  it("expand-langcodes-other-include" + 'R5-cached', async () => {
+    await runTest({"suite":"langcodes","test":"expand-langcodes-other-include"}, "5.0");
   });
 
 });
