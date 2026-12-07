@@ -78,6 +78,11 @@ describe('$validate-code: a CodeableConcept with codings from unknown code syste
       expect(causedBy(res.body)).toEqual([]);
       const unknownAt = coding.findIndex(c => c.system === U2);
       expect(issues(res.body)).toEqual([['warning', 'not-found', `CodeableConcept.coding[${unknownAt}].system`]]);
+      // no value set, so not the message that says another coding is in the value set
+      const iss = param(res.body, 'issues').resource.issue[0];
+      const mid = (iss.extension || []).find(e => e.url === 'http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id');
+      expect(mid.valueString).toBe('UNKNOWN_CODESYSTEM');
+      expect(param(res.body, 'message').valueString).toBe(iss.details.text);
     }
   });
 

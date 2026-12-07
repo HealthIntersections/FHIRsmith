@@ -1419,15 +1419,19 @@ class ValueSetChecker {
           for (let iss of op.jsonObj.issue || []) {
             let mid = (iss.extension || []).find(e => e.url === 'http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id');
             if (iss.severity === 'error' && mid && notChecked.includes(mid.valueString) && (iss.expression || []).includes(sysPath)) {
-              let was = iss.details.text;
-              let now = this.worker.i18n.translate('UNKNOWN_CODESYSTEM_CODING_NOT_CHECKED', this.params.HTTPLanguages,
-                [c.version ? c.system + '|' + c.version : c.system]);
               iss.severity = 'warning';
-              iss.details.text = now;
-              mid.valueString = 'UNKNOWN_CODESYSTEM_CODING_NOT_CHECKED';
-              // the summary message is built from mt, so it has to say the same thing
-              mt = mt.filter(t => t !== was);
-              msg(now);
+              // CodeSystem $validate-code (the internal value set): the message stays "could not be
+              // found" - the other one says another coding is in the value set, and there isn't one
+              if (!this.valueSet.jsonObj.internallyDefined) {
+                let was = iss.details.text;
+                let now = this.worker.i18n.translate('UNKNOWN_CODESYSTEM_CODING_NOT_CHECKED', this.params.HTTPLanguages,
+                  [c.version ? c.system + '|' + c.version : c.system]);
+                iss.details.text = now;
+                mid.valueString = 'UNKNOWN_CODESYSTEM_CODING_NOT_CHECKED';
+                // the summary message is built from mt, so it has to say the same thing
+                mt = mt.filter(t => t !== was);
+                msg(now);
+              }
             }
           }
         }
