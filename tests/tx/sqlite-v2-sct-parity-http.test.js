@@ -87,10 +87,7 @@ describe('SNOMED CT code spellings, as main reads them (BigInt)', () => {
 });
 
 describe('SNOMED CT text filter of digits only', () => {
-  // filter=0 / 00 with count=0: main counts a concept again for each identifier length its range
-  // covers (#addCodeMatches: the ranges for a prefix of zeros nest), so its total is inflated; v2
-  // counts each concept once. A known difference: the codes listed are the same
-  test.each([['0', 0], ['00', 0]])('filter=%s count=%i: main\'s total counts repeats, v2\'s does not', async (filter, count) => {
+  test.each([['0', 0], ['00', 0]])('filter=%s count=%i: both main and v2 count each concept once', async (filter, count) => {
     const r = await both(async () => {
       const res = await call('get', `/tx/r5/ValueSet/$expand?url=${encodeURIComponent(SCT + '?fhir_vs')}&filter=${filter}&count=${count}`);
       return (res.body.expansion || {}).total;
@@ -98,7 +95,7 @@ describe('SNOMED CT text filter of digits only', () => {
     use(v2);
     const all = await call('get', `/tx/r5/ValueSet/$expand?url=${encodeURIComponent(SCT + '?fhir_vs')}&filter=${filter}&count=100000`);
     expect(r.v2).toBe((all.body.expansion.contains || []).length);
-    expect(r.main).toBeGreaterThan(r.v2);
+    expect(r.main).toBe(r.v2);
   });
 
   test.each([['0', 20], ['0', 100000], ['2', 0], ['2229', 20], ['22298006', 0]])('filter=%s count=%i', async (filter, count) => {

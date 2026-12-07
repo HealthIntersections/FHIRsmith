@@ -3214,6 +3214,7 @@ class SnomedServices {
     const size = this.concepts.constructor.CONCEPT_SIZE;
     const count = this.concepts.count();
     const found = [];
+    const have = new Set();
     // identifiers are sorted as numbers: the ones that start with the digits are a range for
     // each length an identifier can have
     for (let length = query.code.length; length <= 18; length++) {
@@ -3221,19 +3222,20 @@ class SnomedServices {
       const low = prefix * scale;
       const high = (prefix + 1n) * scale;
       for (let ordinal = this.concepts.findConcept(low).index / size; ordinal < count; ordinal++) {
-        const id = this.concepts.getConceptId(ordinal * size);
+        const index = ordinal * size;
+        const id = this.concepts.getConceptId(index);
         if (id >= high) {
           break;
         }
-        if (includeInactive || this.isActive(ordinal * size)) {
-          found.push({ index: ordinal * size, term: id, priority: query.codeRank(id.toString()) });
+        if (!have.has(index) && (includeInactive || this.isActive(index))) {
+          have.add(index);
+          found.push({ index, term: id, priority: query.codeRank(id.toString()) });
         }
       }
     }
     if (found.length === 0) {
       return;
     }
-    const have = new Set(found.map(m => m.index));
     result.matches = found.sort((a, b) => b.priority - a.priority).concat(result.matches.filter(m => !have.has(m.index)));
   }
 
