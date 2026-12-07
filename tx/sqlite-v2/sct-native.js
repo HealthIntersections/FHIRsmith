@@ -124,6 +124,13 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
       return r;
     }
     const nf = this.S.normalFormOf(ref);
+    if (!nf && this.isPrimitive(ref) && this.getDefiningRelationships(ref).length > 0) {
+      const exp = new E.SnomedExpression();
+      const c = new E.SnomedConcept(ref);
+      c.code = this.getConceptId(ref);
+      exp.concepts.push(c);
+      return this.normaliseExpression(exp);
+    }
     const r = new E.SnomedExpressionParser().parse(nf || this.getConceptId(ref));
     this.resolveExpressionReferences(r);
     return r;

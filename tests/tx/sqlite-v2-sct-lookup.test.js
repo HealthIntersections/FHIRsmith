@@ -85,6 +85,12 @@ describe('sqlite-v2 SNOMED CT $lookup and implicit value sets, as main', () => {
     expect(nf.normalForm[0]).toMatch(/^64572001\|Disease\|:\{116676008\|Associated morphology\|=409774005\|/);
   });
 
+  test('normal forms include defining attributes for primitive concepts absent from ix_key', async () => {
+    const nf = await lookup('225372007', ['normalForm', 'normalFormTerse']);
+    expect(nf.normalFormTerse).toEqual(['225372007:{260686004=129325002}']);
+    expect(nf.normalForm).toEqual(['225372007|Total parenteral nutrition|:{260686004|Method|=129325002|Introduction - action|}']);
+  });
+
   test('implicit value set urls: generic, edition (sct or the version\'s own base) and version forms', async () => {
     expect(factory.implicitValueSetForm('http://snomed.info/sct?fhir_vs=isa/16763008').form).toBe('generic');
     expect(factory.implicitValueSetForm('http://snomed.info/sct/31000003106?fhir_vs=isa/16763008').form).toBe('edition');
