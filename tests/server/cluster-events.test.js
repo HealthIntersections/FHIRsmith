@@ -33,6 +33,22 @@ describe('the launcher\'s pending events', () => {
     expect(pending.size).toBe(0);
   });
 
+  test('a 502 is counted by how it failed', () => {
+    const pending = new PendingClusterEvents(() => 1000);
+    pending.count(KINDS.failed, 'worker b', 'ECONNRESET');
+    pending.count(KINDS.failed, 'worker b', 'EPIPE');
+    pending.count(KINDS.failed, 'worker b', 'ECONNRESET');
+    pending.count(KINDS.clientGone, 'worker b');
+    const rows = pending.take();
+    expect(rows.map(r => [r.kind, r.detail, r.count])).toEqual([
+      ['upstream-failed', 'ECONNRESET', 2], ['upstream-failed', 'EPIPE', 1], ['client-gone', null, 1]]);
+    // put back, and added to by the same detail
+    pending.add(rows);
+    pending.count(KINDS.failed, 'worker b', 'EPIPE');
+    expect(pending.take().map(r => [r.kind, r.detail, r.count])).toEqual([
+      ['upstream-failed', 'ECONNRESET', 2], ['upstream-failed', 'EPIPE', 2], ['client-gone', null, 1]]);
+  });
+
   test('a lot that could not be delivered is put back, and added to what came since', () => {
     let t = 1000;
     const pending = new PendingClusterEvents(() => t);
@@ -113,7 +129,12 @@ describe('what the launcher saw, in the master\'s statistics and daily report', 
       { time: at + 8, kind: 'lost-to-restart', process: 'worker b', count: 2 },
       { time: at + 9, kind: 'refused-busy', process: null, count: 10 },
       { time: at + 9, kind: 'refused-not-ready', process: null, count: 1 },
-      { time: at + 9, kind: 'write-timeout', process: null, count: 3 }
+      { time: at + 9, kind: 'write-timeout', process: null, count: 3 },
+      { time: at + 10, kind: 'upstream-failed', process: 'worker e', detail: 'ECONNRESET', count: 2 },
+      { time: at + 11, kind: 'upstream-failed', process: 'worker e', detail: 'EPIPE', count: 1 },
+      { time: at + 12, kind: 'upstream-failed', process: 'worker e', detail: 'ECONNRESET', count: 2 },
+      { time: at + 13, kind: 'client-gone', process: 'worker e', count: 7 },
+      { time: at + 14, kind: 'upstream-failed', process: 'worker f', count: 3 }
     ]);
     const text = report(true).clusterParagraph(since, now);
     expect(text).toMatch(/^The launcher started once \(\d{4}-\d\d-\d\d \d\d:\d\d\)\. The launcher refused 11 requests itself \(503\): 10 because no process was free in time, 1 because no process was ready\. It closed 3 connections whose client took none of a response in time \(writeTimeoutSeconds\)\.\n\n/);
@@ -121,7 +142,10 @@ describe('what the launcher saw, in the master\'s statistics and daily report', 
     expect(lines).toEqual([
       '- master: exited once (exit code 1)',
       '- worker b: exited twice (2 × SIGKILL); was unavailable for 3m in all; did not begin 4 responses in time (504); was restarting when 2 requests came for a cache-id it had issued',
-      '- worker d: was recycled once (the last because its memory (4.0 GB) has been over the threshold for 30 s with no request at work); was unavailable for 2m in all'
+      '- worker d: was recycled once (the last because its memory (4.0 GB) has been over the threshold for 30 s with no request at work); was unavailable for 2m in all',
+      '- worker e: failed to answer 5 requests (502: 4 ECONNRESET, 1 EPIPE); had 7 requests whose client went before the answer began (not counted as failures)',
+      // from before how it failed was kept
+      '- worker f: failed to answer 3 requests (502)'
     ]);
     // and in the report, after the stability paragraph
     stats.markStarted('0.17.1');

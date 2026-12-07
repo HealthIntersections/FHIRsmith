@@ -434,9 +434,22 @@ class DailyReport {
       if (timedOut > 0) {
         said.push(`did not begin ${plural(timedOut, 'response')} in time (504)`);
       }
-      const failed = sum(of('upstream-failed', name));
+      const failedRows = of('upstream-failed', name);
+      const failed = sum(failedRows);
       if (failed > 0) {
-        said.push(`failed to answer ${plural(failed, 'request')} (502)`);
+        // how the requests failed (ECONNRESET, EPIPE...), most first; rows from before that was kept have none
+        const how = new Map();
+        for (const r of failedRows) {
+          if (r.detail) {
+            how.set(r.detail, (how.get(r.detail) || 0) + r.count);
+          }
+        }
+        const ways = [...how].sort((a, b) => b[1] - a[1]).map(([d, n]) => `${n} ${d}`);
+        said.push(`failed to answer ${plural(failed, 'request')} (502${ways.length > 0 ? `: ${ways.join(', ')}` : ''})`);
+      }
+      const gone = sum(of('client-gone', name));
+      if (gone > 0) {
+        said.push(`had ${plural(gone, 'request')} whose client went before the answer began (not counted as failures)`);
       }
       const lost = sum(of('lost-to-restart', name));
       if (lost > 0) {

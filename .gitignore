@@ -55,7 +55,11 @@ tx/data/CodeSystem-cpt.db
 
 coverage/
 
-.claude/
+# Claude Code: personal settings and local state (the shared .claude/ setup is committed)
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+.claude/agent-memory-local/
+CLAUDE.local.md
 
 private/
 

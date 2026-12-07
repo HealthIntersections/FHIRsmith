@@ -56,6 +56,17 @@
     "enabled": true,
     "intervalHours": 24
   },
+  // An hour after it starts, and then once a day, the server posts its FHIRsmith version, its
+  // hostName, the names of the modules it runs and roughly how many requests a day it serves
+  // to the FHIRsmith server tracker (https://www.healthintersections.com.au/tracker), which
+  // lists the servers it has heard from in the last two days. server.administratorEmail is sent
+  // too, if set - solely so the FHIRsmith team can contact you about operational or security
+  // problems; only the tracker's administrators see it. Nothing else is sent. Set
+  // "post": false to stop it. A server whose hostName is localhost (or 127.0.0.1, local.fhir.org,
+  // ...) never posts. See CONFIGURATION.md, "Server tracker"
+  "tracker": {
+    "post": true
+  },
   // Outbound email, over SMTP. Optional: without it nothing is emailed. user/password are
   // optional too (an open relay); secure defaults to true for port 465, otherwise STARTTLS
   "email": {
@@ -476,6 +487,14 @@
       // secret, but it keeps out submissions that aren't from the publisher. Omit it and
       // submissions need no token
       "token": "9D1C23C0-3915-4542-882E-2BCC55645DF8"
+    },
+    // The server tracker's receiving end, at /tracker: the list of FHIRsmith servers that have
+    // posted (see the top-level "tracker" block). Only one server needs to run this - www.healthintersections.com.au
+    // does. See tracker/readme.md
+    "tracker": {
+      "enabled": false,
+      // how long a server is listed after its last post
+      "keepHours": 48
     },
     // TestReports from TxTester and other tools, at /testing. See testing/readme.md
     "testing": {

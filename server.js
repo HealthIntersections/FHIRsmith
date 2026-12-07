@@ -174,6 +174,8 @@ const { connectStatus, ownFigures, clusterView, processView, storageView, jobsVi
 const {Liquid} = require("liquidjs");
 const FolderModule = require("./folder/folder");
 const ExtensionTrackerModule = require("./extension-tracker/extension-tracker");
+const TrackerModule = require('./tracker/tracker.js');
+const { TrackerPoster } = require('./library/server/tracker-post');
 
 htmlServer.useLog(serverLog);
 htmlServer.setSponsorMessage(config.sponsorMessage ? config.sponsorMessage : '');
@@ -227,8 +229,8 @@ app.use(memoryGuard.middleware({ log: serverLog, exempt: ['/dashboard'],
 app.use(require('./library/server/pre-body').preBodyMiddleware());
 // The body parsers, for every module but those that read their own bodies with their own
 // limits and checks (the ips module: a document is read only once its submitter's token has
-// been checked, and no bigger than the module's maxSize)
-const OWN_BODIES = ['/ips'];
+// been checked, and no bigger than the module's maxSize; the tracker module: 8 KB)
+const OWN_BODIES = ['/ips', '/tracker'];
 const ownsBody = (req) => OWN_BODIES.some(p => req.path === p || req.path.startsWith(p + '/'));
 const unlessOwnBody = (parser) => (req, res, next) => (ownsBody(req) ? next() : parser(req, res, next));
 // Bodies up to server.maxBodyMB (default 50); a bigger one gets a 413
@@ -285,6 +287,8 @@ let npmAudit = null;
 let stallWatchdog = null;
 // the daily report, emailed at midnight when "email" and "dailyReport.to" are configured - see library/server/daily-report.js
 let dailyReport = null;
+// posts this server's existence to the server tracker, unless "tracker": {"post": false} - see library/server/tracker-post.js
+let trackerPoster = null;
 // outbound email (the daily report, password links), when config.email says how - see library/utils/mailer.js
 const mailer = new Mailer(config.email, Logger.getInstance().child({ module: 'email' }));
 
@@ -516,6 +520,19 @@ async function initializeModules() {
       });
     } catch (error) {
       serverLog.error('Failed to initialize rest module:', error);
+      throw error;
+    }
+  }
+
+  if (config.modules?.tracker?.enabled) {
+    try {
+      serverLog.info('Initializing module: tracker...');
+      modules.tracker = new TrackerModule(stats.forModule('tracker'));
+      await modules.tracker.initialize(config.modules.tracker, { file: config.modules.tracker.file
+        ? path.resolve(folders.dataDir(), config.modules.tracker.file) : folders.ensureFilePath('tracker', 'servers.json') });
+      app.use('/tracker', modules.tracker.router);
+    } catch (error) {
+      serverLog.error('Failed to initialize tracker module:', error);
       throw error;
     }
   }
@@ -780,6 +797,8 @@ function modulePanels() {
     [link('/ips', 'IPS')]);
   add('rest', config.modules?.rest?.enabled, 'rest', 'FHIR REST', 'Database-backed FHIR servers',
     (config.modules?.rest?.endpoints || []).map(e => link(String(e.path), `${e.path} (FHIR v${e.fhirVersion})`)));
+  add('tracker', config.modules?.tracker?.enabled, 'tracker', 'FHIRsmith Servers', 'The FHIRsmith servers that have said they exist in the last two days',
+    [link('/tracker', 'Servers')]);
   add('folder', config.modules?.folder?.enabled, 'folder', 'Cache Folder', 'Cache Folder for Kindling: file folders with write control',
     (config.modules?.folder?.folders || []).filter(fc => fc.enabled !== false).map(fc => link(String(fc.url), String(fc.name))));
   // (the OpenAPI description is for the R5 endpoints)
@@ -1179,6 +1198,20 @@ async function startServer() {
       cluster: Boolean(role && role.role === 'master' && process.send)
     });
     dailyReport.start();
+    // one post for the whole server: under the launcher, the master's, with the cluster's count
+    if (!role || role.role === 'master') {
+      trackerPoster = new TrackerPoster(config.tracker, {
+        log: Logger.getInstance().child({ module: 'tracker-post' }),
+        version: packageJson.version,
+        hostName: config.hostName,
+        // sent so the FHIRsmith team can contact the administrator about operational or security problems
+        administratorEmail: config.server?.administratorEmail,
+        modules: () => Object.keys(config.modules || {}).filter(m => config.modules[m]?.enabled),
+        requestCount: () => requestCounts().count,
+        idFile: folders.filePath('tracker-id')
+      });
+      trackerPoster.start();
+    }
     if (modules.packages && config.modules?.packages?.enabled) {
       modules.packages.startInitialCrawler();
     }
@@ -1222,6 +1255,9 @@ async function shutdown() {
   }
   if (dailyReport) {
     dailyReport.stop();
+  }
+  if (trackerPoster) {
+    trackerPoster.stop();
   }
   blockMonitor.stop();
   if (stallWatchdog) {

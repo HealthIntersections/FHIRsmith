@@ -15,7 +15,8 @@
  *  - time: when it happened (a counted row: the last time in the lot)
  *  - kind: one of KINDS
  *  - process: the process's name ('master', 'worker b'), or null for the launcher itself
- *  - detail: the exit code or signal, or why a process was recycled; otherwise null
+ *  - detail: the exit code or signal, or why a process was recycled; for 'upstream-failed', how
+ *    the request to the process failed (ECONNRESET, EPIPE...); otherwise null
  *  - count: 1 for an event; how many for a counted row
  *  - ms: for 'ready', how long the process had been unavailable; otherwise 0
  */
@@ -34,6 +35,8 @@ const KINDS = {
   lostToRestart: 'lost-to-restart',
   timeout: 'upstream-timeout',
   failed: 'upstream-failed',
+  // not the launcher's answer, nor a failure: the client went before the process began answering
+  clientGone: 'client-gone',
   writeTimeout: 'write-timeout'
 };
 const KNOWN = new Set(Object.values(KINDS));
@@ -81,12 +84,12 @@ class PendingClusterEvents {
     }
   }
 
-  /** Something the launcher answered itself: counted, not kept one by one. */
-  count(kind, process = null) {
-    const key = `${kind}\u001f${process || ''}`;
+  /** Something the launcher answered itself: counted (by kind, process and detail), not kept one by one. */
+  count(kind, process = null, detail = null) {
+    const key = `${kind}\u001f${process || ''}\u001f${detail || ''}`;
     let row = this.counted.get(key);
     if (!row) {
-      row = { time: 0, kind, process, detail: null, count: 0, ms: 0 };
+      row = { time: 0, kind, process, detail: detail == null ? null : String(detail), count: 0, ms: 0 };
       this.counted.set(key, row);
     }
     row.count++;
@@ -97,7 +100,7 @@ class PendingClusterEvents {
   add(rows) {
     for (const row of Array.isArray(rows) ? rows : []) {
       if (!EVENT_KINDS.has(row.kind)) {
-        const key = `${row.kind}\u001f${row.process || ''}`;
+        const key = `${row.kind}\u001f${row.process || ''}\u001f${row.detail || ''}`;
         const sum = this.counted.get(key);
         if (sum) {
           sum.count += row.count;

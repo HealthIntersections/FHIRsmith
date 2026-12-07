@@ -462,8 +462,10 @@ same way it passes on the workers' request counts, and the master keeps it in `s
 * for each process that exited or was recycled: how many times and how (the exit code or
   signal, or why it was recycled), how long it was unavailable in all (from its exit, or the
   start of its recycle, until it was ready again), and the requests that were lost to it (504:
-  no response in `upstreamTimeoutSeconds`; 502: it didn't answer; a cache-id that came while
-  it was restarting);
+  no response in `upstreamTimeoutSeconds`; 502: it didn't answer, by how the request failed -
+  `ECONNRESET`, `EPIPE`... - each in the launcher's log as well, up to 10 a minute; a cache-id that came while it was restarting), and the requests
+  whose client went before it began its answer (not the process's failure: the launcher
+  abandons the request, and answers nothing);
 * the requests the launcher refused itself (503: no process free in `queueSeconds`, no process
   ready, or stopping), and the connections it closed because the client took none of a
   response in `writeTimeoutSeconds`.

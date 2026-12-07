@@ -93,7 +93,7 @@ cookie on a request whose `Origin` is another site.) `node server.js --check` wa
 
 | Option | Default | Description |
 |---|---|---|
-| `server.administratorEmail` | (none) | The email address of the server's administrator. **Required to run the tx module**, which names it to a client it refuses for sending a code system the server supports itself (tx/README.md, *Code systems the server supports itself*). `node server.js --check` says if it is missing |
+| `server.administratorEmail` | (none) | The email address of the server's administrator. **Required to run the tx module**, which names it to a client it refuses for sending a code system the server supports itself (tx/README.md, *Code systems the server supports itself*). `node server.js --check` says if it is missing. It is also sent to the server tracker, solely so the FHIRsmith team can contact the administrator about operational or security problems (see [Server tracker](#server-tracker)) |
 | `server.maxBodyMB` | `50` | Largest request body accepted, in MB. A body is read whole into memory before it is parsed, so this bounds what one request can take. A bigger body gets a 413: an OperationOutcome (too-costly) on a tx endpoint, and the module's own handling elsewhere. The largest IG Publisher request seen on build.fhir.org was 1.39 MB, so 50 leaves plenty of room. The ips module reads its own bodies, with its own limit |
 
 Behind nginx, nginx's `client_max_body_size` is checked first. If it is lower than `maxBodyMB`, nginx refuses a bigger body with its own 413 HTML page before FHIRsmith sees it, so set it at or above `maxBodyMB` to get FHIRsmith's OperationOutcome; if it is higher, `maxBodyMB` applies. Requests of over 100 MB have been seen, caused by client-side issues: choose `maxBodyMB` (default 50) and the nginx limit with that in mind. See [nginx.md](nginx.md).
@@ -203,6 +203,55 @@ is for the long ones, while they are still going on (`library/server/block-monit
 Errors that are the answer to a request - a client error (4xx) such as an unknown code, an unknown code system or cache-id, or a bad `Accept-Language` - aren't logged: the request's own log line has its status. They are logged (with their stack) when `level` is `debug`.
 
 Log files are written to the `logs/` subdirectory of the data directory as `server-YYYY-MM-DD.log`. A `server.log` symlink always points to the current day's file, so `tail -f data/logs/server.log` tracks the active log without needing to know the date.
+
+## Server tracker
+
+An hour after it starts, and then once a day, every FHIRsmith server posts a few facts about
+itself to the FHIRsmith server tracker at https://www.healthintersections.com.au/tracker, which
+lists the servers it has heard from in the last two days. This tells the FHIRsmith maintainers
+how many servers are out there, which versions they run and which modules they use.
+
+What is posted:
+
+- the FHIRsmith version
+- `hostName`, as set in `config.json` (or nothing, if it isn't set)
+- the names of the modules that are on - not their settings
+- roughly how many requests a day the server serves (forecast from the time it has been up, for
+  the post an hour after startup)
+- a random id, made the first time and kept in the data folder as `tracker-id`, so two servers
+  with the same host name are told apart. The tracker doesn't show it
+- **the administrator's email address, `server.administratorEmail`, if it is set.** It is sent
+  solely so that the FHIRsmith development team can contact the server's administrator about
+  operational or security problems - a security fix they need to apply, say, or a problem the
+  server is causing for the tx ecosystem. It is used for nothing else, is not shown publicly, and
+  is not passed on: the tracker shows it only to an administrator logged in to the tracker's own
+  server. To post without it, leave `server.administratorEmail` out (the tx module needs it,
+  though), or stop posting altogether (below)
+
+Nothing else: no other configuration, no addresses, no content, nothing about users. The details
+are in [tracker/readme.md](tracker/readme.md).
+
+To stop posting, add this to the top level of `config.json`:
+
+```json
+"tracker": { "post": false }
+```
+
+A server whose `hostName` names the local machine never posts: it's taken to be a development
+copy. That is `localhost` (with or without a port, and its subdomains, such as `dev.localhost`),
+`127.x.x.x`, `::1`, `0.0.0.0`, and `local.fhir.org` (and its subdomains), which some developers use
+for their own copies. A server with no `hostName` does post.
+
+The server says, in its log at startup, whether it will post.
+
+| Option | Default | Description |
+|---|---|---|
+| `tracker.post` | `true` | `false`: the server never posts to the tracker |
+| `tracker.url` | `https://www.healthintersections.com.au/tracker` | Where to post, e.g. a tracker of your own (the `tracker` module) |
+
+Under the launcher ([cluster.md](cluster.md)) only the master posts, for the whole cluster.
+A server with no outbound internet access just logs a warning once a day; set `post` to `false`
+to quieten it.
 
 ## Email and the Daily Report
 
@@ -327,6 +376,7 @@ Each module has its own entry under `modules`, documented with the module:
 | `xig` | [xig/readme.md](xig/readme.md) |
 | `vcl` | [vcl/readme.md](vcl/readme.md) |
 | `publisher` | [publisher/readme.md](publisher/readme.md) |
+| `tracker` - the server tracker | [tracker/readme.md](tracker/readme.md) |
 
 ## Upgrading to the single login
 
