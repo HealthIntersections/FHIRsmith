@@ -81,6 +81,7 @@ const {terminologyCapabilitiesFromR5} = require("./xversion/xv-terminologyCapabi
 const {capabilityStatementFromR5} = require("./xversion/xv-capabiliityStatement");
 const {bundleFromR5} = require("./xversion/xv-bundle");
 const { parameterTypeIssue } = require('./library/parameter-types');
+const { negotiateFormat } = require('./library/accept');
 const {convertResourceToR5} = require("./xversion/xv-resource");
 const ClosureWorker = require("./workers/closure");
 const { ClosureStore } = require("./closure/closure-store");
@@ -281,47 +282,13 @@ class TXModule {
   }
 
   acceptsXml(req) {
-    let _fmt = req.query._format || req.query.format || req.body?._format;
-    if (_fmt && typeof _fmt !== 'string') {
-      _fmt = null;
-    }
-    if (_fmt && _fmt == 'xml') {
-      return 'application/fhir+xml';
-    }
-    if (!_fmt) {
-      _fmt = req.headers.accept || '';
-    }
-    if (_fmt.includes('application/fhir+xml')) {
-      return 'application/fhir+xml';
-    } else if (_fmt.includes('application/xml+fhir')) {
-      return 'application/xml+fhir';
-    } else if (_fmt.includes('application/xml')) {
-      return 'application/xml';
-    } else {
-      return null;
-    }
+    const negotiated = negotiateFormat(req);
+    return negotiated.kind === 'xml' ? negotiated.mime : null;
   }
 
   acceptsJson(req) {
-    let _fmt = req.query._format || req.query.format || req.body?._format;
-    if (_fmt && typeof _fmt !== 'string') {
-      _fmt = null;
-    }
-    if (_fmt && _fmt == 'json') {
-      return 'application/fhir+json';
-    }
-    if (!_fmt) {
-      _fmt = req.headers.accept || '';
-    }
-    if (_fmt.includes('application/fhir+json')) {
-      return 'application/fhir+json';
-    } else if (_fmt.includes('application/json+fhir')) {
-      return 'application/json+fhir';
-    } else if (_fmt.includes('application/json')) {
-      return 'application/json';
-    } else {
-      return 'application/fhir+json';
-    }
+    const negotiated = negotiateFormat(req);
+    return negotiated.kind === 'json' ? negotiated.mime : 'application/fhir+json';
   }
 
   /**
