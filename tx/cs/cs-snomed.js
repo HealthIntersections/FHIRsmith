@@ -4212,6 +4212,18 @@ class SnomedProvider extends BaseCSServices {
     }
   }
 
+  #badFilterConceptId(prop, value) {
+    return new Issue('error', 'invalid', null, 'VALUESET_BAD_FILTER_VALUE_CODE',
+      this.opContext.i18n.translate('VALUESET_BAD_FILTER_VALUE_CODE', this.opContext.langs, [prop, value]),
+      'vs-invalid').handleAsOO(400);
+  }
+
+  #unknownFilterConcept(value) {
+    return new Issue('error', 'invalid', null, 'FILTER_VALUE_UNKNOWN_CODE',
+      this.opContext.i18n.translate('FILTER_VALUE_UNKNOWN_CODE', this.opContext.langs, [value, this.system()]),
+      'vs-invalid').handleAsOO(400);
+  }
+
   async filter(filterContext, forIteration, prop, op, value, fc) {
     prop = SnomedProvider.#filterProperty(prop);
 
@@ -4221,8 +4233,13 @@ class SnomedProvider extends BaseCSServices {
           this.opContext.i18n.translate('FILTER_NOT_UNDERSTOOD', this.opContext.langs, [prop, op, value]), 'vs-invalid', 422);
       }
       const id = this.sct.stringToIdOrZero(value);
-      if (id === 0n && op !== 'in') {
-        throw new Error(`Invalid concept ID: ${value}`);
+      if (op !== 'in') {
+        if (id === 0n) {
+          throw this.#badFilterConceptId(prop, value);
+        }
+        if (!this.sct.concepts.findConcept(id).found) {
+          throw this.#unknownFilterConcept(value);
+        }
       }
 
       switch (op) {
@@ -4255,6 +4272,19 @@ class SnomedProvider extends BaseCSServices {
           return null;
         }
         case 'in': {
+          for (const raw of String(value).split(',')) {
+            const token = raw.trim();
+            if (!token) {
+              continue;
+            }
+            const tid = this.sct.stringToIdOrZero(token);
+            if (tid === 0n) {
+              throw this.#badFilterConceptId(prop, token);
+            }
+            if (!this.sct.concepts.findConcept(tid).found) {
+              throw this.#unknownFilterConcept(token);
+            }
+          }
           filterContext.filters.push(this.sct.filterIn(value));
           return null;
         }
@@ -4317,7 +4347,10 @@ class SnomedProvider extends BaseCSServices {
       }
       const id = this.sct.stringToIdOrZero(value);
       if (id === 0n) {
-        throw new Error(`Invalid concept ID: ${value}`);
+        throw this.#badFilterConceptId(prop, value);
+      }
+      if (!this.sct.concepts.findConcept(id).found) {
+        throw this.#unknownFilterConcept(value);
       }
       filterContext.filters.push(this.sct.filterModuleId(id));
       return null;
@@ -4362,7 +4395,13 @@ class SnomedProvider extends BaseCSServices {
       }
       const id = this.sct.stringToIdOrZero(value);
       if (id === 0n) {
-        throw new Error(`Invalid concept ID: ${value}`);
+        throw this.#badFilterConceptId(prop, value);
+      }
+      if (!this.sct.concepts.findConcept(cid).found) {
+        throw this.#unknownFilterConcept(prop);
+      }
+      if (!this.sct.concepts.findConcept(id).found) {
+        throw this.#unknownFilterConcept(value);
       }
       filterContext.filters.push(this.sct.filterByProperty(cid, id));
       return null;
