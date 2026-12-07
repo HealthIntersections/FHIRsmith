@@ -4396,9 +4396,17 @@ class SnomedProvider extends BaseCSServices {
       return null;
     }
 
-    if (prop == 'expressions' && op == '=') {
+    if (prop === 'expressions') {
+      if (op !== '=') {
+        throw new Issue('error', 'not-supported', null, 'FILTER_NOT_UNDERSTOOD',
+          this.opContext.i18n.translate('FILTER_NOT_UNDERSTOOD', this.opContext.langs, [prop, op, value]), 'vs-invalid', 422);
+      }
+      if (value !== 'true' && value !== 'false') {
+        throw new Issue('error', 'invalid', null, 'VALUESET_BAD_FILTER_VALUE_BOOLEAN',
+          this.opContext.i18n.translate('VALUESET_BAD_FILTER_VALUE_BOOLEAN', this.opContext.langs, [prop, value]), 'vs-invalid', 422);
+      }
       const filter = new SnomedFilterContext();
-      filter.expressions = value == 'true';
+      filter.expressions = value === 'true';
       filterContext.filters.push(filter);
       return null;
     }
@@ -4470,6 +4478,9 @@ class SnomedProvider extends BaseCSServices {
     if (set.displayRegex) {
       await this.#populateDisplayRegex(set);
     }
+    if (set.expressions !== undefined) {
+      return this.sct.concepts.count();
+    }
     // A wildcard (`*`) set is lazy - it carries the eclWildcard flag rather than a
     // materialised descendant list - so count the active concepts it denotes.
     if (set.eclWildcard && (!set.descendants || set.descendants.length === 0)) {
@@ -4503,7 +4514,9 @@ class SnomedProvider extends BaseCSServices {
     }
 
     let key;
-    if (set.matches && set.matches.length > 0) {
+    if (set.expressions !== undefined) {
+      key = this.sct.concepts.getConceptByCount(set.cursor).index;
+    } else if (set.matches && set.matches.length > 0) {
       key = set.matches[set.cursor].index;
     } else if (set.members && set.members.length > 0) {
       key = set.members[set.cursor].ref;
@@ -4526,6 +4539,10 @@ class SnomedProvider extends BaseCSServices {
 
     const ctxt = conceptResult.context;
     const reference = ctxt.getReference();
+
+    if (set.expressions !== undefined) {
+      return (set.expressions || !ctxt.isComplex()) ? ctxt : null;
+    }
 
     if (set.eclWildcard) {
       return ctxt; // `*` is every concept; inactive ones included
