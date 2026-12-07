@@ -169,7 +169,7 @@ const SERVER = obj({
 
 // the modules' panels on the home page (server.js, modulePanels): homePage.order and
 // homePage.modules name them so
-const HOME_MODULES = ['packages', 'keys', 'xig', 'shl', 'vcl', 'registry', 'publisher', 'ext-tracker', 'testing', 'tester', 'ips', 'rest', 'folder', 'tx'];
+const HOME_MODULES = ['packages', 'keys', 'xig', 'shl', 'vcl', 'registry', 'publisher', 'ext-tracker', 'testing', 'tester', 'ips', 'rest', 'tracker', 'folder', 'tx'];
 const HOME_PANEL = obj({ title: str({ nonEmpty: true }), description: str({ nonEmpty: true }), hide: bool() });
 
 const TOP = obj({
@@ -222,6 +222,8 @@ const TOP = obj({
     rsaBits: int({ values: [2048, 3072, 4096] })
   }),
   accessibility: obj({ checkPanel: bool() }),
+  // posting this server's existence to the server tracker (library/server/tracker-post.js)
+  tracker: obj({ post: bool(), url: url() }),
   logging: obj({
     level: str({ values: LOG_LEVELS }),
     console: bool(),
@@ -413,6 +415,8 @@ const MODULES = {
     enabled: bool(),
     folders: arr(obj({ name: str({ nonEmpty: true }), folder: str({ nonEmpty: true, required: true }), url: str({ required: true }), enabled: bool() }))
   }),
+  // the server tracker's receiving end (tracker/readme.md)
+  tracker: obj({ enabled: bool(), file: str({ nonEmpty: true }), keepHours: positive(), maxServers: int({ min: 1 }), postsPerHour: count() }),
   'ext-tracker': obj({ enabled: bool(), database: str({ nonEmpty: true }), url: str({ nonEmpty: true }), token: str(), connections: int({ min: 1 }) }),
   testing: obj({
     enabled: bool(),
