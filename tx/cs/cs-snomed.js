@@ -2866,17 +2866,25 @@ class SnomedServices {
   };
 
   // Turn one parsed expression refinement (name = attribute concept, value =
-  // sub-expression) into a relationship record in the given group, or null if it
-  // is not a plain concept = concept pair.
+  // sub-expression or concrete value) into a relationship record in the given
+  // group, or null if the attribute or value cannot be resolved.
   _refinementToRel = function (refinement, group) {
     const relType = (refinement.name && refinement.name.reference != null)
       ? refinement.name.reference : NO_REFERENCE;
+    if (relType === NO_REFERENCE) return null;
+    const cv = this.expressionServices.concreteValueOf(refinement.value);
+    if (cv) {
+      const concrete = cv.string !== null
+        ? { kind: 'string', value: cv.string }
+        : { kind: 'number', value: cv.number, decimal: cv.text.includes('.') };
+      return { active: true, relType, target: -1, group, concrete };
+    }
     let target = NO_REFERENCE;
     const val = refinement.value;
     if (val && val.concepts && val.concepts.length > 0) {
       target = val.concepts[0].reference;
     }
-    if (relType === NO_REFERENCE || target === NO_REFERENCE) return null;
+    if (target === NO_REFERENCE) return null;
     return { active: true, relType, target, group };
   };
 
