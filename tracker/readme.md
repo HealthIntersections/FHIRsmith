@@ -19,7 +19,8 @@ module, and is on unless the server's administrator turns it off: see
   "hostName": "tx.example.org",
   "modules": ["packages", "tx"],
   "requestsPerDay": 1234,
-  "forecast": false
+  "forecast": false,
+  "administratorEmail": "admin@example.org"
 }
 ```
 
@@ -40,6 +41,12 @@ module, and is on unless the server's administrator turns it off: see
   posts, with the whole cluster's count.
 - `forecast` - true when that was measured over less than a day (the post an hour after startup):
   the rate is extrapolated.
+- `administratorEmail` - `server.administratorEmail` from the server's config.json, if it is set
+  (otherwise absent). It is sent **solely so that the FHIRsmith development team can contact the
+  server's administrator about operational or security problems**. The tracker keeps it with the
+  server's other details, and shows it only to administrators logged in to the tracker's own server
+  (an Administrator column on the page, and the `administratorEmail` property in the JSON) - never
+  to anyone else. Those administrators must use it for nothing else, and not pass it on.
 
 Nothing else is sent: no other configuration, no addresses, no content.
 
@@ -64,6 +71,11 @@ In `config.json`, under `modules`:
 
 - `POST /tracker` - a submission, as above (JSON, at most 8 KB). Anything that isn't exactly
   that is a 400; a server that has posted before replaces its earlier post.
-- `GET /tracker` - the page: the servers, their versions, modules and requests a day, when they
-  were last and first heard from; and how many run each version.
+- `GET /tracker` - the page: the servers (each a link to `https://{hostName}/`, which not every
+  server answers), their versions, modules and requests a day, when they were last and first
+  heard from; and how many run each version.
 - `GET /tracker/servers.json` - the same, as JSON (without the servers' ids).
+
+Neither has the administrators' email addresses unless the request is from an administrator
+logged in to this server (a session; the pages are sent `Cache-Control: private, no-store`).
+The addresses are in the servers file (`file`) too, so keep the data folder private.

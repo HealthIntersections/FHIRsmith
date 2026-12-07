@@ -93,7 +93,7 @@ cookie on a request whose `Origin` is another site.) `node server.js --check` wa
 
 | Option | Default | Description |
 |---|---|---|
-| `server.administratorEmail` | (none) | The email address of the server's administrator. **Required to run the tx module**, which names it to a client it refuses for sending a code system the server supports itself (tx/README.md, *Code systems the server supports itself*). `node server.js --check` says if it is missing |
+| `server.administratorEmail` | (none) | The email address of the server's administrator. **Required to run the tx module**, which names it to a client it refuses for sending a code system the server supports itself (tx/README.md, *Code systems the server supports itself*). `node server.js --check` says if it is missing. It is also sent to the server tracker, solely so the FHIRsmith team can contact the administrator about operational or security problems (see [Server tracker](#server-tracker)) |
 | `server.maxBodyMB` | `50` | Largest request body accepted, in MB. A body is read whole into memory before it is parsed, so this bounds what one request can take. A bigger body gets a 413: an OperationOutcome (too-costly) on a tx endpoint, and the module's own handling elsewhere. The largest IG Publisher request seen on build.fhir.org was 1.39 MB, so 50 leaves plenty of room. The ips module reads its own bodies, with its own limit |
 
 Behind nginx, nginx's `client_max_body_size` is checked first. If it is lower than `maxBodyMB`, nginx refuses a bigger body with its own 413 HTML page before FHIRsmith sees it, so set it at or above `maxBodyMB` to get FHIRsmith's OperationOutcome; if it is higher, `maxBodyMB` applies. Requests of over 100 MB have been seen, caused by client-side issues: choose `maxBodyMB` (default 50) and the nginx limit with that in mind. See [nginx.md](nginx.md).
@@ -220,6 +220,13 @@ What is posted:
   the post an hour after startup)
 - a random id, made the first time and kept in the data folder as `tracker-id`, so two servers
   with the same host name are told apart. The tracker doesn't show it
+- **the administrator's email address, `server.administratorEmail`, if it is set.** It is sent
+  solely so that the FHIRsmith development team can contact the server's administrator about
+  operational or security problems - a security fix they need to apply, say, or a problem the
+  server is causing for the tx ecosystem. It is used for nothing else, is not shown publicly, and
+  is not passed on: the tracker shows it only to an administrator logged in to the tracker's own
+  server. To post without it, leave `server.administratorEmail` out (the tx module needs it,
+  though), or stop posting altogether (below)
 
 Nothing else: no other configuration, no addresses, no content, nothing about users. The details
 are in [tracker/readme.md](tracker/readme.md).

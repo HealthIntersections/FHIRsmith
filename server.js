@@ -1204,6 +1204,8 @@ async function startServer() {
         log: Logger.getInstance().child({ module: 'tracker-post' }),
         version: packageJson.version,
         hostName: config.hostName,
+        // sent so the FHIRsmith team can contact the administrator about operational or security problems
+        administratorEmail: config.server?.administratorEmail,
         modules: () => Object.keys(config.modules || {}).filter(m => config.modules[m]?.enabled),
         requestCount: () => requestCounts().count,
         idFile: folders.filePath('tracker-id')

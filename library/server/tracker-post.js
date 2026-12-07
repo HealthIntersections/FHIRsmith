@@ -1,8 +1,11 @@
 // library/server/tracker-post.js
 // Every FHIRsmith server says it exists to the server tracker (tracker/, running at
 // https://www.healthintersections.com.au/tracker), an hour after it starts and then once a
-// day: its FHIRsmith version, its host name, which modules it runs and roughly how many
-// requests a day it serves. Nothing else - no configuration, no addresses, no content.
+// day: its FHIRsmith version, its host name, which modules it runs, roughly how many
+// requests a day it serves, and server.administratorEmail if it is set - solely so the FHIRsmith
+// team can contact the server's administrator about operational or security problems; the
+// tracker shows it only to its own logged-in administrators. Nothing else - no other
+// configuration, no addresses, no content.
 //
 // An administrator who doesn't want this sets, at the top level of config.json:
 //   "tracker": { "post": false }
@@ -21,6 +24,8 @@ const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const FIRST_POST_MS = HOUR_MS;
 const TIMEOUT_MS = 15000;
+// an email address, as config-check checks server.administratorEmail
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{1,60}$/;
 // a rate measured over less than this is a forecast
 const FULL_DAY_MS = 23 * HOUR_MS;
 
@@ -88,6 +93,7 @@ class TrackerPoster {
    * @param {Object} options.log
    * @param {string} options.version - FHIRsmith's version
    * @param {string|null} options.hostName - config.hostName
+   * @param {string|null} [options.administratorEmail] - config.server.administratorEmail
    * @param {() => string[]} options.modules - the modules running, at the time of a post
    * @param {() => number} options.requestCount - requests served since startup (the cluster's, on the master)
    * @param {string} options.idFile - where this server's tracker id is kept
@@ -98,6 +104,8 @@ class TrackerPoster {
     this.log = options.log;
     this.version = options.version;
     this.hostName = options.hostName || null;
+    this.administratorEmail = typeof options.administratorEmail === 'string' && EMAIL.test(options.administratorEmail.trim())
+      ? options.administratorEmail.trim() : null;
     this.modules = options.modules;
     this.requestCount = options.requestCount;
     this.idFile = options.idFile;
@@ -126,7 +134,7 @@ class TrackerPoster {
     }
     this.since = Date.now();
     this.countThen = this.requestCount();
-    this.log.info(`Server tracker: this server's version, host name, modules and request rate will be posted to ${this.url} ` +
+    this.log.info(`Server tracker: this server's version, host name, modules and request rate${this.administratorEmail ? ', and server.administratorEmail,' : ''} will be posted to ${this.url} ` +
       'in an hour, then daily ("tracker": {"post": false} in config.json turns this off - see CONFIGURATION.md)');
     const first = setTimeout(() => void this.post(), FIRST_POST_MS);
     const repeat = setInterval(() => void this.post(), DAY_MS);
@@ -160,7 +168,9 @@ class TrackerPoster {
       hostName: this.hostName,
       modules: [...new Set(this.modules())].sort(),
       requestsPerDay: Math.round(count * DAY_MS / elapsed),
-      forecast: elapsed < FULL_DAY_MS
+      forecast: elapsed < FULL_DAY_MS,
+      // for contacting the administrator about operational or security problems only
+      ...(this.administratorEmail ? { administratorEmail: this.administratorEmail } : {})
     };
   }
 
@@ -182,4 +192,4 @@ class TrackerPoster {
   }
 }
 
-module.exports = { TrackerPoster, magicNumber, isLocalHost, DEFAULT_URL };
+module.exports = { TrackerPoster, magicNumber, isLocalHost, DEFAULT_URL, EMAIL };

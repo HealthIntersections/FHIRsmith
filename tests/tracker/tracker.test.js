@@ -25,6 +25,14 @@ describe('tracker: submissions', () => {
     expect(validateSubmission(submission())).toEqual([]);
     expect(validateSubmission(submission({ hostName: null, modules: [] }))).toEqual([]);
     expect(validateSubmission(submission({ hostName: 'tx.example.org:8443' }))).toEqual([]);
+    expect(validateSubmission(submission({ administratorEmail: 'admin@example.org' }))).toEqual([]);
+    expect(validateSubmission(submission({ administratorEmail: null }))).toEqual([]);
+  });
+
+  test('an administrator email that isn\'t one is refused', () => {
+    expect(validateSubmission(submission({ administratorEmail: 'not an email' }))).toHaveLength(1);
+    expect(validateSubmission(submission({ administratorEmail: '<a>@x.org' }))).toEqual([]);
+    expect(validateSubmission(submission({ administratorEmail: 42 }))).toHaveLength(1);
   });
 
   test('without the magic number, nothing more is said', () => {
@@ -80,7 +88,7 @@ describe('tracker: module', () => {
     expect(JSON.stringify(json.body)).not.toContain('0b3f6a52');
     const page = await request(app).get('/tracker');
     expect(page.status).toBe(200);
-    expect(page.text).toContain('tx.example.org');
+    expect(page.text).toContain('<a href="https://tx.example.org/" rel="nofollow noopener noreferrer">tx.example.org</a>');
     expect(page.text).toContain('1,234');
   });
 
@@ -116,9 +124,35 @@ describe('tracker: module', () => {
     await again.shutdown();
   });
 
+  test('the administrator\'s email is kept, and shown only to this server\'s administrators', async () => {
+    await request(app).post('/tracker').send(submission({ administratorEmail: 'admin@example.org' }));
+    expect(module.current()[0].administratorEmail).toBe('admin@example.org');
+    // anyone
+    let page = await request(app).get('/tracker');
+    expect(page.text).not.toContain('admin@example.org');
+    expect(page.headers['cache-control']).toBe('private, no-store');
+    let json = await request(app).get('/tracker/servers.json');
+    expect(JSON.stringify(json.body)).not.toContain('admin@example.org');
+    expect(json.body.servers[0]).not.toHaveProperty('administratorEmail');
+    // a logged-in administrator
+    const spy = jest.spyOn(module, 'isAdministrator').mockReturnValue(true);
+    page = await request(app).get('/tracker');
+    expect(page.text).toContain('<a href="mailto:admin@example.org">admin@example.org</a>');
+    json = await request(app).get('/tracker/servers.json');
+    expect(json.body.servers[0].administratorEmail).toBe('admin@example.org');
+    spy.mockRestore();
+    // and kept across a restart
+    await module.shutdown();
+    expect(fs.readFileSync(path.join(dir, 'servers.json'), 'utf8')).toContain('admin@example.org');
+  });
+
+  test('with no login system, nobody is an administrator', () => {
+    expect(module.isAdministrator({ headers: {} })).toBe(false);
+  });
+
   test('what the servers say can\'t put script in the page', () => {
-    const html = module.renderList([{ hostName: '<script>alert(1)</script>', version: '<b>', modules: ['<i>'],
-      requestsPerDay: 1, forecast: false, firstSeen: Date.now(), lastSeen: Date.now() }], Date.now());
+    const html = module.renderList([{ hostName: '<script>alert(1)</script>', version: '<b>', modules: ['<i>'], administratorEmail: '"><script>@x.org',
+      requestsPerDay: 1, forecast: false, firstSeen: Date.now(), lastSeen: Date.now() }], Date.now(), { admin: true });
     expect(html).not.toContain('<script>');
     expect(html).not.toContain('<b>');
   });
@@ -205,6 +239,16 @@ describe('tracker: posting', () => {
     q.start();
     expect(q.timers).toHaveLength(2);
     q.stop();
+  });
+
+  test('server.administratorEmail is sent when it is set, and not otherwise', () => {
+    const make = (administratorEmail) => new TrackerPoster({}, { log, version: '1.1.2', hostName: 'tx.example.org', administratorEmail,
+      modules: () => [], requestCount: () => 0, idFile: path.join(os.tmpdir(), `tracker-id-${process.pid}`) });
+    const sent = make('admin@example.org').submission();
+    expect(sent.administratorEmail).toBe('admin@example.org');
+    expect(validateSubmission(sent)).toEqual([]);
+    expect(make(undefined).submission()).not.toHaveProperty('administratorEmail');
+    expect(make('nonsense').submission()).not.toHaveProperty('administratorEmail');
   });
 
   test('the same id each time', () => {
