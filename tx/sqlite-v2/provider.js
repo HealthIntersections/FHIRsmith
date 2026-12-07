@@ -204,13 +204,13 @@ class SqliteV2Provider extends BaseCSServices {
    * the form and with the parts property.presentation names; without one, a link's target code and a
    * literal's value in the form its fhir_type gives (_literalValue)
    */
-  _addReported(params, d, value, display) {
+  _addReported(params, d, value, display, isLiteral = false) {
     const pr = d.presentation;
     if (d.trueValue != null) {
       params.push({ name: 'property', part: [{ name: 'code', valueCode: d.name }, { name: 'value', valueBoolean: String(value) === d.trueValue }] });
       return;
     }
-    const node = d.kind === 'concept' || d.shape === 'link' || d.shape === 'both';
+    const node = !isLiteral && (d.kind === 'concept' || d.shape === 'link' || d.shape === 'both');
     const form = pr && pr.value ? pr.value : null;
     const v = form === 'display' ? { valueString: display || String(value) } : form === 'string' ? { valueString: String(value) }
       : form === 'coding' ? { valueCoding: { system: this.system(), code: String(value), ...(display ? { display } : {}) } }
@@ -1017,7 +1017,7 @@ class SqliteV2Provider extends BaseCSServices {
         if (!d) continue;
         const labels = S.valueLabels(d);
         const label = labels ? labels[r.v] : undefined;
-        add(d, 1, this._literalKey(d, r), r.v, (params) => this._addReported(params, d, r.v, label));
+        add(d, 1, this._literalKey(d, r), r.v, (params) => this._addReported(params, d, r.v, label, true));
       }
     }
     // identifiers of the concept (identifier rows)
@@ -1190,7 +1190,8 @@ class SqliteV2Provider extends BaseCSServices {
       const ids = S.recordTargets(rel.id, src);
       const rows = S.conceptRows(ids);
       return ids.filter((id) => rows.get(id)).map((id) => ({ map: map.vurl, code: rows.get(id).code, system: this.system(), version: this.version(),
-        display: rows.get(id).display, relationship: assoc.relationship }));
+        display: rows.get(id).display, relationship: assoc.relationship,
+        ...(assoc.equivalence ? { equivalence: assoc.equivalence } : {}) }));
     }
     const lm = map && map.jsonObj && map.jsonObj.loincMap;
     if (!lm) return [];

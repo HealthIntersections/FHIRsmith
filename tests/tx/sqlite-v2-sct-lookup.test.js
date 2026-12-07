@@ -272,3 +272,70 @@ describe('sqlite-v2 SNOMED CT designation rank', () => {
     }
   });
 });
+
+describe('sqlite-v2 multiedition & wildcard ECL parity regressions', () => {
+  test('_addReported emits typed literal for shape=both literal rows instead of valueCode', async () => {
+    const p = await factory.build(op, []);
+    const prop = { name: '1142139005', code: '1142139005', kind: 'property', shape: 'both', type: 'decimal', attribute: false };
+    const linkParams = [];
+    p._addReported(linkParams, prop, '1', undefined, false);
+    expect(linkParams[0].part.find((x) => x.name === 'value')).toEqual({ name: 'value', valueCode: '1' });
+
+    const litParams = [];
+    p._addReported(litParams, prop, '1', undefined, true);
+    expect(litParams[0].part.find((x) => x.name === 'value')).toEqual({ name: 'value', valueDecimal: 1 });
+  });
+
+  test('NativeExpressionServices.getDisplayName uses edition displayRefsets rather than hardcoding US English', () => {
+    const { NativeExpressionServices } = require('../../tx/sqlite-v2/sct-native');
+    const S = factory.store;
+    const svc = new NativeExpressionServices(S);
+    const id = S.idOf('40468003');
+    const origRefsets = S.displayRefsets;
+    const origDesig = S.designationRows.bind(S);
+    try {
+      // Simulate an edition whose display context is GB (900000000000508004) with no US preference
+      const gbId = S.idOf('900000000000508004');
+      const prefId = S.idOf('900000000000548007');
+      S.displayRefsets = ['900000000000508004'];
+      S.designationRows = () => new Map([[id, [
+        { active: true, use: { code: '900000000000003001' }, term: 'Edition concept (disorder)', language: 'en', acc: null },
+        { active: true, use: { code: '900000000000013009' }, term: 'Edition preferred term', language: 'en', acc: `${gbId}:${prefId}` }
+      ]]]);
+      expect(svc.getDisplayName(id)).toBe('Edition preferred term');
+    } finally {
+      S.displayRefsets = origRefsets;
+      S.designationRows = origDesig;
+    }
+  });
+
+  test('SAME AS implicit association map includes equivalence=equal for R3/R4 alongside relationship=equivalent', async () => {
+    const S = factory.store;
+    const entry = [...S.relations.entries()].find(([, rel]) =>
+      S.db.prepare('SELECT 1 FROM record WHERE relation_id = ? AND active = 1 AND target_id IS NOT NULL AND EXISTS (SELECT 1 FROM concept WHERE id = record.subject_id) AND EXISTS (SELECT 1 FROM concept WHERE id = record.target_id) LIMIT 1').get(rel.id)
+    );
+    expect(entry).toBeTruthy();
+    const [relConceptId, anyRel] = entry;
+    const row = S.db.prepare('SELECT subject_id FROM record WHERE relation_id = ? AND active = 1 AND target_id IS NOT NULL AND EXISTS (SELECT 1 FROM concept WHERE id = record.subject_id) AND EXISTS (SELECT 1 FROM concept WHERE id = record.target_id) LIMIT 1').get(anyRel.id);
+    expect(row).toBeTruthy();
+    const srcCode = S.conceptRows([row.subject_id]).get(row.subject_id).code;
+    const relCode = S.conceptRows([relConceptId]).get(relConceptId).code;
+    const p = await factory.build(op, []);
+    const cm = {
+      vurl: `http://snomed.info/sct?fhir_cm=900000000000527005|${p.version()}`,
+      jsonObj: { association: { relation: relCode, equivalence: 'equal', relationship: 'equivalent' } }
+    };
+    const tr = await p.getTranslations(cm, { system: 'http://snomed.info/sct', code: srcCode }, 'http://snomed.info/sct', false);
+    expect(tr.length).toBeGreaterThan(0);
+    expect(tr[0].relationship).toBe('equivalent');
+    expect(tr[0].equivalence).toBe('equal');
+  });
+
+  test('Evaluator treats multi-property wildcard propIn as non-free so focus candidates are probed', () => {
+    const { Evaluator } = require('../../tx/sqlite-v2/engine/evaluate');
+    const ev = new Evaluator(factory.store);
+    const leaf = { t: 'set', kind: 1, pid: 1, value: 1 };
+    expect(ev.isFree({ t: 'propIn', pids: [1], values: leaf })).toBe(true);
+    expect(ev.isFree({ t: 'propIn', pids: [1, 2, 3], values: leaf })).toBe(false);
+  });
+});

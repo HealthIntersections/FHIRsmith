@@ -143,7 +143,7 @@ class Evaluator {
     if (node.t === 'self') return this.isFree(node.of);
     if (node.t === 'and' || node.t === 'or') return node.items.every((i) => this.isFree(i));
     if (node.t === 'minus') return this.isFree(node.a) && this.isFree(node.b);
-    if (node.t === 'propIn') return this.isFree(node.values);
+    if (node.t === 'propIn') return node.pids.length === 1 && this.isFree(node.values);
     return this.memo.has(key(node));
   }
 

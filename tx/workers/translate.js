@@ -1051,6 +1051,12 @@ class TranslateWorker extends TerminologyWorker {
           name: 'relationship',
           valueCode: t.relationship
         });
+        if (t.equivalence) {
+          matchParts.push({
+            name: 'equivalence',
+            valueCode: t.equivalence
+          });
+        }
         if (t.message) {
           matchParts.push({
             name: 'message',

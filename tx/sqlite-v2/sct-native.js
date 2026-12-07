@@ -166,23 +166,34 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
     }
   }
 
-  /** active FSNs and synonyms, in description order, the US English preferred synonym marked */
+  /** active FSNs and synonyms, in description order, the edition's preferred synonym marked */
   listDisplayNames(ref) {
     const S = this.S;
     const rows = S.designationRows([ref], null, { withAcc: true }).get(ref) || [];
+    const dcIds = (S.displayRefsets || []).map((c) => this.id(c)).filter((x) => x != null);
     const us = this.id(US_ENGLISH);
+    const prefRefsets = dcIds.length ? dcIds : (us != null ? [us] : []);
     const pref = this.id(PREFERRED);
     const out = [];
     for (const d of rows) {
       if (!d.active || !d.use || (d.use.code !== SYNONYM && d.use.code !== FSN)) continue;
       const accs = d.acc ? String(d.acc).split(',').map((x) => x.split(':').map(Number)) : [];
-      const isPreferred = d.use.code === SYNONYM && accs.some(([r, a]) => r === us && a === pref);
-      out.push({ isPreferred, isActive: true, languageCode: String(d.language || 'en').split('-')[0], term: d.term.trim() });
+      let prefRank = Infinity;
+      if (d.use.code === SYNONYM) {
+        for (const [r, a] of accs) {
+          if (a === pref) {
+            const idx = prefRefsets.indexOf(r);
+            if (idx !== -1 && idx < prefRank) prefRank = idx;
+          }
+        }
+      }
+      const isPreferred = prefRank < Infinity;
+      out.push({ isPreferred, prefRank, isActive: true, languageCode: String(d.language || 'en').split('-')[0], term: d.term.trim() });
     }
     // (in description order, as main lists them: messages name a concept by the first)
     if (!out.length) {
       const f = this.fact(ref);
-      if (f.display) out.push({ isPreferred: true, isActive: true, languageCode: 'en', term: f.display });
+      if (f.display) out.push({ isPreferred: true, prefRank: 0, isActive: true, languageCode: 'en', term: f.display });
     }
     return out;
   }
@@ -191,8 +202,14 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
     const ref = typeof conceptIdOrReference === 'string' ? this.id(conceptIdOrReference) : conceptIdOrReference;
     if (ref == null) return '';
     const names = this.listDisplayNames(ref);
-    const p = names.find((d) => d.isPreferred);
-    return p ? p.term : (names[0] ? names[0].term : '');
+    let best = null;
+    for (const d of names) {
+      if (d.isPreferred && (!best || d.prefRank < best.prefRank)) best = d;
+    }
+    if (best) return best.term;
+    const f = this.fact(ref);
+    if (f.display) return f.display;
+    return names[0] ? names[0].term : '';
   }
 
   describeConceptForMessage(ref) {
