@@ -179,4 +179,26 @@ describe('$validate-code: what ConceptMaps say about the codings in a CodeableCo
     expect(res.status).toBe(200);
     expect(mapIssues(res.body)).toEqual([]);
   });
+
+  test('versioned target coding still matches ConceptMaps with unversioned group.target', async () => {
+    const bVer = { system: B, version: '1.0.0', code: 'b1' };
+    const res = await validate([a('a4'), bVer], [CM_AB1]);
+    expect(res.status).toBe(200);
+    expect(result(res.body)).toBe(true);
+    expect(mapIssues(res.body)).toEqual([
+      ['warning', `This CodeableConcept has the codes ${A}#a4 and ${B}|1.0.0#b1, but the ConceptMap ${vurl('ab1')} says that ${A}#a4 has no mapping to ${B}`, ['CodeableConcept']]
+    ]);
+  });
+
+  test('versioned target coding respects explicit version pinned on ConceptMap group.target', async () => {
+    const cmMatch = cm('ab-v1', A, `${B}|1.0.0`, { element: [{ code: 'a4', noMap: true }] });
+    const cmOther = cm('ab-v2', A, `${B}|2.0.0`, { element: [{ code: 'a4', noMap: true }] });
+    const bVer = { system: B, version: '1.0.0', code: 'b1' };
+    const res = await validate([a('a4'), bVer], [cmMatch, cmOther]);
+    expect(res.status).toBe(200);
+    expect(result(res.body)).toBe(true);
+    expect(mapIssues(res.body)).toEqual([
+      ['warning', `This CodeableConcept has the codes ${A}#a4 and ${B}|1.0.0#b1, but the ConceptMap ${vurl('ab-v1')} says that ${A}#a4 has no mapping to ${B}`, ['CodeableConcept']]
+    ]);
+  });
 });
