@@ -271,6 +271,28 @@ describe('sqlite-v2 SNOMED CT designation rank', () => {
       }
     }
   });
+
+  test('$lookup orders same-rank designations (FSN, Definition, Synonym) by ascending description SCTID', async () => {
+    const { Designations } = require('../../tx/library/designations');
+    const p = await factory.build(op, []);
+    const { context } = await p.locate('40468003');
+    // Simulate an RF2 import where sct2_Description rows (FSN/Synonym) have lower item.id than
+    // sct2_TextDefinition rows (Definition) even when the Definition has a smaller SCTID.
+    context.desigs = [
+      { id: 100, sctid: '128451012', language: 'en', use: { code: '900000000000013009', display: 'Synonym' }, term: 'Pregnancy', active: true, preferred: true, rank: 0, acc: null },
+      { id: 101, sctid: '4575583014', language: 'en', use: { code: '900000000000003001', display: 'Fully specified name' }, term: 'Pregnancy (finding)', active: true, preferred: true, rank: 2, acc: null },
+      { id: 102, sctid: '3451242019', language: 'en', use: { code: '900000000000550004', display: 'Definition' }, term: 'Patient currently pregnant', active: true, preferred: true, rank: 2, acc: null },
+      { id: 103, sctid: '4564841016', language: 'en', use: { code: '900000000000550004', display: 'Definition' }, term: 'Patient is currently pregnant.', active: false, preferred: false, rank: 2, acc: null },
+    ];
+    const d = new Designations(op.i18n.languageDefinitions);
+    await p.designations(context, d, false);
+    expect(d.designations.map((x) => [x.use && x.use.code, x.status, x.value])).toEqual([
+      ['900000000000013009', 'active', 'Pregnancy'],
+      ['900000000000550004', 'active', 'Patient currently pregnant'],
+      ['900000000000550004', 'inactive', 'Patient is currently pregnant.'],
+      ['900000000000003001', 'active', 'Pregnancy (finding)'],
+    ]);
+  });
 });
 
 describe('sqlite-v2 multiedition & wildcard ECL parity regressions', () => {

@@ -44,6 +44,8 @@ const sctIdOf = (code) => {
   }
 };
 const isConceptId = (code) => sctIdOf(code) != null;
+// numeric SCTID comparison: shorter decimal string is smaller, then lexical
+const cmpSctid = (a, b) => (a.length !== b.length ? a.length - b.length : a < b ? -1 : a > b ? 1 : 0);
 // post-coordinated expressions and the edition / identifier translations: sct-native.js, over
 // this file (stored normal forms, MRCM from the file)
 const native = require('./sct-native');
@@ -120,6 +122,8 @@ class SnomedV2Provider extends SqliteV2Provider {
     for (const d of c.desigs) d.accs = by.get(d.id) || [];
   }
 
+  _designationRowOpts() { return { withExternalId: true }; }
+
   /**
    * As cs-snomed.js designations(): English dialects. Where the International edition's US and GB
    * English reference sets prefer different terms, both are preferred synonyms in language 'en'.
@@ -135,6 +139,13 @@ class SnomedV2Provider extends SqliteV2Provider {
       return;
     }
     this._needDesigs(c);
+    // cs-snomed.js reads a concept's descriptions in ascending description SCTID order (the cache
+    // sorts all descriptions — including text definitions — by SCTID before indexing). An RF2
+    // import inserts sct2_Description before sct2_TextDefinition (and language files in file order),
+    // so sort by external_id (SCTID) when present to match cs-snomed.js across $expand and $lookup.
+    const desigs = c.desigs.length > 1 && c.desigs.every((d) => d.sctid != null && /^\d+$/.test(d.sctid))
+      ? c.desigs.slice().sort((a, b) => cmpSctid(a.sctid, b.sctid) || (a.id - b.id))
+      : c.desigs;
     const refsets = this.f.displayRefsetIds();
     const preferred = this.f.preferredId();
     const isPreferredIn = (d, ids) => !!d.acc && d.acc.split(',').some((a) => { const [r, v] = a.split(':'); return v === String(preferred) && (!ids || ids.includes(Number(r))); });
@@ -144,7 +155,7 @@ class SnomedV2Provider extends SqliteV2Provider {
     const use = (d) => this._useOf(d, (u) => ({ system: SCT, code: u.code, display: u.display }));
     // the active preferred synonyms; which reference set prefers which matters when a language
     // has two of them, or the edition has more than one display reference set to choose between
-    const prefs = c.desigs.filter((d) => d.active && d.use && d.use.code === SYNONYM && rankOf(d) <= 1);
+    const prefs = desigs.filter((d) => d.active && d.use && d.use.code === SYNONYM && rankOf(d) <= 1);
     const dialects = this.f.dialectRefsets();
     const detailed = refsets.length > 1 || new Set(prefs.map((d) => d.language)).size < prefs.length;
     if (detailed) this._needAcceptability(c);
@@ -168,13 +179,13 @@ class SnomedV2Provider extends SqliteV2Provider {
         if (d) tag = tagOf(d, dialects.find((e) => e.id === refsets[i]));
       }
       if (!tag) {
-        const live = c.desigs.filter((d) => d.active);
+        const live = desigs.filter((d) => d.active);
         const d = prefs[0] || live.find((x) => x.use && x.use.code === FSN) || live[0];
         if (d) tag = tagOf(d, null);
       }
       displays.addDesignation(true, 'active', tag || 'en-US', null, c.row.display || '');
       const seenFsn = new Set();
-      for (const d of c.desigs) {
+      for (const d of desigs) {
         if (!d.active || !d.use) continue;
         if (d.use.code === FSN && !seenFsn.has(d.language)) {
           seenFsn.add(d.language);
@@ -205,7 +216,7 @@ class SnomedV2Provider extends SqliteV2Provider {
         const dr = displayRank(d);
         return dr < other ? dr : 0;
       };
-      const list = c.desigs.map((d, i) => ({ d, i, r: fine(d) })).sort((a, b) => (a.r - b.r) || (a.i - b.i));
+      const list = desigs.map((d, i) => ({ d, i, r: fine(d) })).sort((a, b) => (a.r - b.r) || (a.i - b.i));
       // the first preferred synonym of a language stands for it; another is reported in its dialect
       const languageTerms = new Map();
       for (const { d, r } of list) {

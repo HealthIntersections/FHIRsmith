@@ -353,11 +353,14 @@ class SqliteV2Provider extends BaseCSServices {
       if (nd.length) {
         // the items of a use whose items are a property's values (item_use.as_property) are not designations
         const skip = this.store.propertyUseIds;
-        const d = this.store.designationRows(nd, st, skip.length ? { skipUses: skip } : {});
+        const opts = this._designationRowOpts();
+        const d = this.store.designationRows(nd, st, skip.length ? { ...opts, skipUses: skip } : opts);
         for (const c of concepts) if (!c.desigs) c.desigs = d.get(c.id) || [];
       }
     }
   }
+
+  _designationRowOpts() { return {}; }
 
   /**
    * An iterated chunk's rows now, its designations when one of them first needs them (_needDesigs),

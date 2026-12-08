@@ -127,10 +127,10 @@ describe('SNOMED CT English dialects (engine)', () => {
       expect(await display(engine.uk, '35566002', 'en-US', significantOnly)).toBe('Hematoma');
     });
 
-    // the RF2-built files on $expand only: on $lookup, the designations that no display rule orders
-    // (FSNs, definitions, acceptable synonyms) come in the order the importer read them, which for
-    // this merged test snapshot is not the order main's cache stores them in
-    const names = [...Object.keys(EDITIONS), ...(significantOnly ? Object.keys(EDITIONS).map((n) => n + '-rf2') : [])];
+    // Both cache-built and RF2-built files match cs-snomed.js on $expand and $lookup:
+    // SnomedV2Provider orders descriptions by ascending description SCTID (item.external_id)
+    // within each rank bucket, matching the cache's SCTID-sorted description order.
+    const names = [...Object.keys(EDITIONS), ...Object.keys(EDITIONS).map((n) => n + '-rf2')];
     test.each(names)(op2 + ' designations: every concept, %s, as cs-snomed.js reports them', async (name) => {
       {
         const codes = engine[name].store.db.prepare('SELECT code FROM concept ORDER BY id').pluck().all();
