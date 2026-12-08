@@ -69,6 +69,31 @@ describe('sqlite-v2 SNOMED CT $lookup and implicit value sets, as main', () => {
     expect(nf.normalForm[0]).toMatch(/^64572001\|Disease\|:\{116676008\|Associated morphology\|=409774005\|/);
   });
 
+  test('normalForm is still emitted when extendLookup receives txParams (LookupWorker signature)', async () => {
+    const { TxParameters } = require('../../tx/params');
+    const txParams = new TxParameters(op.i18n.languageDefinitions, op.i18n, true);
+    const p = await factory.build(op, []);
+
+    // Simple concept: txParams must not be mistaken for a noNormalForm flag
+    const r = await p.locate('40468003');
+    const params = [];
+    await p.extendLookup(r.context, ['normalForm', 'normalFormTerse'], params, txParams);
+    const codes = params.map((x) => x.part.find((pp) => pp.name === 'code').valueCode);
+    expect(codes.filter((c) => c === 'normalForm')).toHaveLength(1);
+    expect(codes.filter((c) => c === 'normalFormTerse')).toHaveLength(1);
+
+    // Post-coordinated expression: single focus concept must emit normalForm once (expression's, not focus concept's)
+    const exprRes = await p.locate('64572001:363698007=10200004');
+    const exprParams = [];
+    await p.extendLookup(exprRes.context, ['normalForm', 'normalFormTerse'], exprParams, txParams);
+    const exprCodes = exprParams.map((x) => x.part.find((pp) => pp.name === 'code').valueCode);
+    expect(exprCodes.filter((c) => c === 'normalForm')).toHaveLength(1);
+    expect(exprCodes.filter((c) => c === 'normalFormTerse')).toHaveLength(1);
+    const exprTerse = exprParams.find((x) => x.part.find((pp) => pp.name === 'code').valueCode === 'normalFormTerse')
+      .part.find((pp) => pp.name === 'value').valueString;
+    expect(exprTerse).toBe('64572001:{363698007=10200004}');
+  });
+
   test('normal forms include defining attributes for primitive concepts absent from ix_key', async () => {
     const nf = await lookup('225372007', ['normalForm', 'normalFormTerse']);
     expect(nf.normalFormTerse).toEqual(['225372007:{260686004=129325002}']);

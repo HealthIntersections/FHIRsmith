@@ -247,11 +247,11 @@ class SnomedV2Provider extends SqliteV2Provider {
   }
 
   /** the generic properties, then the normal forms where asked for by name */
-  async _extendLookup(context, props, params, noNormalForm = false) {
+  async _extendLookup(context, props, params, txParams) {
     const c = await this._ensure(context);
     if (!c) return;
-    await super._extendLookup(c, props, params);
-    if (!noNormalForm) this._addNormalForms(c.id, null, props, params);
+    await super._extendLookup(c, props, params, txParams);
+    this._addNormalForms(c.id, null, props, params);
   }
 
   /**
@@ -369,10 +369,10 @@ class SnomedV2Provider extends SqliteV2Provider {
     return true;
   }
 
-  async _nativeLookup(ctxt, props, params) {
+  async _nativeLookup(ctxt, props, params, txParams) {
     if (ctxt.expression.concepts.length === 1) {
       const r = await super._locate(ctxt.expression.concepts[0].code);
-      if (r.context) await this._extendLookup(r.context, props, params, true);
+      if (r.context) await super._extendLookup(r.context, props, params, txParams);
     }
     this._addNormalForms(null, ctxt.expression, props, params);
     const svc = this._native();
@@ -538,7 +538,7 @@ class SnomedV2Provider extends SqliteV2Provider {
         if (d && displays) displays.addDesignation(true, 'active', 'en-US', DesignationUse.PREFERRED, d);
         return null;
       }
-      case 'extendLookup': return this._nativeLookup(ctxt, rest[0], rest[1]);
+      case 'extendLookup': return this._nativeLookup(ctxt, rest[0], rest[1], rest[2]);
       case 'isAbstract': case 'isInactive': case 'isDeprecated': return false;
       case 'properties': return [];
       case 'expansionCode': return rest[0];
