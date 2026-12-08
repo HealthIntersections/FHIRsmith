@@ -1108,9 +1108,11 @@ class TXModule {
         } catch (e) {
           return next(e);
         }
-        // a parameter with a modifier extension the server doesn't understand: every operation
-        // refuses it (the resources in the parameters are checked where they're used)
+        // implicit rules on the Parameters, or a parameter with a modifier extension, that the server
+        // doesn't understand: every operation refuses it (the resources in the parameters are
+        // checked where they're used)
         try {
+          Extensions.checkNoParameterImplicitRules(req.body);
           Extensions.checkNoParameterModifiers(req.body);
         } catch (e) {
           return res.status(e.statusCode || 400).json(outcomeFromError(e));
@@ -1384,12 +1386,7 @@ class TXModule {
       }
     });
 
-    // CodeSystem/$batch-validate-code (POST only; GET returns 405)
-    router.get('/CodeSystem/\\$batch-validate-code', (req, res) => {
-      res.setHeader('Allow', 'POST');
-      return res.status(405).json(this.operationOutcome('error', 'not-supported',
-        `Method ${req.method} is not supported`, 'not-supported'));
-    });
+    // CodeSystem/$batch-validate-code (POST only: other methods get 405, below)
     router.post('/CodeSystem/\\$batch-validate-code', async (req, res) => {
       const start = Date.now();
       try {
@@ -1442,12 +1439,7 @@ class TXModule {
       }
     });
 
-    // ValueSet/$batch-validate-code (POST only; GET returns 405)
-    router.get('/ValueSet/\\$batch-validate-code', (req, res) => {
-      res.setHeader('Allow', 'POST');
-      return res.status(405).json(this.operationOutcome('error', 'not-supported',
-        `Method ${req.method} is not supported`, 'not-supported'));
-    });
+    // ValueSet/$batch-validate-code (POST only: other methods get 405, below)
     router.post('/ValueSet/\\$batch-validate-code', async (req, res) => {
       const start = Date.now();
       try {
@@ -1457,6 +1449,14 @@ class TXModule {
       } finally {
         this.countRequest(endpointPath, 'validate', Date.now() - start, req);
       }
+    });
+
+    // $batch-validate-code is POST only. This has to come before the read route
+    // (/:id), which would otherwise take a GET as a read of a resource with that id
+    router.all(['/CodeSystem/\\$batch-validate-code', '/ValueSet/\\$batch-validate-code'], (req, res) => {
+      res.setHeader('Allow', 'POST');
+      return res.status(405).json(this.operationOutcome('error', 'not-supported',
+        `Method ${req.method} is not supported`, 'not-supported'));
     });
 
     // ValueSet/$expand (GET and POST)
@@ -1746,15 +1746,6 @@ class TXModule {
       router.all(`/${resourceType}/:id`, (req, res, next) => {
         const start = Date.now();
         try {
-          if (req.params.id === '$batch-validate-code' && (resourceType === 'CodeSystem' || resourceType === 'ValueSet')) {
-            res.setHeader('Allow', 'POST');
-            return res.status(405).json(this.operationOutcome(
-              'error',
-              'not-supported',
-              `Method ${req.method} is not supported`,
-              'not-supported'
-            ));
-          }
           // /ConceptMap/$closure etc: an operation this server doesn't have at this
           // level, not a resource that refuses the method
           if (req.params.id.startsWith('$')) {

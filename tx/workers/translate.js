@@ -490,8 +490,22 @@ class TranslateWorker extends TerminologyWorker {
     return result;
   }
 
+  /**
+   * Every target is R5 by now (R3/R4 maps are converted on the way in, which sets relationship
+   * from equivalence), so a target without a relationship isn't valid: report it, whether or not
+   * it carries an R4 equivalence, rather than mapping on the equivalence or skipping the target
+   */
+  checkTargetHasRelationship(cm, map, code) {
+    if (!map.relationship) {
+      throw new Issue('error', 'invalid', null, 'CONCEPTMAP_TARGET_NO_RELATIONSHIP',
+        this.i18n.translate('CONCEPTMAP_TARGET_NO_RELATIONSHIP', this.opContext.langs, [cm.vurl || cm.url || '(inline)', code || '']),
+        'invalid-data', 400);
+    }
+  }
+
   async translateUsingGroupsForwards(cm, coding, targetScope, targetSystem, params, output, origin, visited) {
     // everything in a map is about translating: one it doesn't understand can't be used (A5)
+    Extensions.checkNoImplicitRules(cm, 'CONCEPTMAP_IMPLICIT_RULES_UNKNOWN', 'concept map', cm.vurl);
     Extensions.checkNoModifiersAnywhere(cm, 'CONCEPTMAP_MODIFIER_EXTENSION_UNKNOWN', 'concept map', cm.vurl, CONCEPTMAP_KNOWN_MODIFIERS);
     let result = false;
     // originMap names where the chain of maps started, not the map that happened to
@@ -558,6 +572,7 @@ class TranslateWorker extends TerminologyWorker {
           continue;
         }
         for (const map of em.target || []) {
+          this.checkTargetHasRelationship(cm, map, srcCode);
           let ok = false;
           const equivalence = equivalenceOf(map);
           if (equivalence) { // R4 mode
@@ -566,11 +581,6 @@ class TranslateWorker extends TerminologyWorker {
             ok = ['null', 'related-to', 'equivalent',  'source-is-narrower-than-target', 'source-is-broader-than-target', 'not-related-to'].includes(map.relationship);
           }
           if (ok) {
-            if (!map.relationship) {
-              throw new Issue('error', 'invalid', null, 'CONCEPTMAP_TARGET_NO_RELATIONSHIP',
-                this.i18n.translate('CONCEPTMAP_TARGET_NO_RELATIONSHIP', this.opContext.langs, [cm.vurl || cm.url || '(inline)', srcCode || '']),
-                'invalid-data', 400);
-            }
             groupResult = true;
 
             // a target that names a value set rather than a code: every code in it is a target
@@ -640,6 +650,7 @@ class TranslateWorker extends TerminologyWorker {
   }
 
   async translateUsingGroupsReverse(cm, coding, targetScope, targetSystem, params, output) {
+    Extensions.checkNoImplicitRules(cm, 'CONCEPTMAP_IMPLICIT_RULES_UNKNOWN', 'concept map', cm.vurl);
     Extensions.checkNoModifiersAnywhere(cm, 'CONCEPTMAP_MODIFIER_EXTENSION_UNKNOWN', 'concept map', cm.vurl, CONCEPTMAP_KNOWN_MODIFIERS);
     let result = false;
     const matches = cm.listTranslationsReverse(coding, targetScope, targetSystem);
@@ -658,6 +669,7 @@ class TranslateWorker extends TerminologyWorker {
         const g = match.group;
         const em = match.match;
         const map = match.target;
+        this.checkTargetHasRelationship(cm, map, em.code);
         let ok = false;
         const equivalence = equivalenceOf(map);
         if (equivalence) { // R4 mode
@@ -666,11 +678,6 @@ class TranslateWorker extends TerminologyWorker {
           ok = ['null', 'related-to', 'equivalent',  'source-is-narrower-than-target', 'source-is-broader-than-target', 'not-related-to'].includes(map.relationship);
         }
         if (ok) {
-          if (!map.relationship) {
-            throw new Issue('error', 'invalid', null, 'CONCEPTMAP_TARGET_NO_RELATIONSHIP',
-              this.i18n.translate('CONCEPTMAP_TARGET_NO_RELATIONSHIP', this.opContext.langs, [cm.vurl || cm.url || '(inline)', em.code || '']),
-              'invalid-data', 400);
-          }
           result = true;
 
           const t = {

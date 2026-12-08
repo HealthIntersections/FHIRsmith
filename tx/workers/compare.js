@@ -187,11 +187,13 @@ class CompareWorker extends TerminologyWorker {
     if (!thisC) {
       return this.makeOutcome("indeterminate", `The ValueSet ${thisVS.vurl} has no compose`);
     }
+    Extensions.checkNoImplicitRules(thisVS, 'VALUESET_IMPLICIT_RULES_UNKNOWN', 'value set', thisVS.vurl);
     Extensions.checkNoModifiersAnywhere(thisVS, 'VALUESET_MODIFIER_EXTENSION_UNKNOWN', 'value set', thisVS.vurl);
     this.checkNoLockedDate(thisVS.vurl, thisC);
     if (!otherC) {
       return this.makeOutcome("indeterminate", `The ValueSet ${otherVS.vurl} has no compose`);
     }
+    Extensions.checkNoImplicitRules(otherVS, 'VALUESET_IMPLICIT_RULES_UNKNOWN', 'value set', otherVS.vurl);
     Extensions.checkNoModifiersAnywhere(otherVS, 'VALUESET_MODIFIER_EXTENSION_UNKNOWN', 'value set', otherVS.vurl);
     this.checkNoLockedDate(otherVS.vurl, otherC);
 

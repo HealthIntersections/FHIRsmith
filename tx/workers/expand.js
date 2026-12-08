@@ -313,7 +313,8 @@ class ValueSetExpander {
       let lang = vs.language ? this.worker.languages.parse(vs.language) : null;
       const langCode = lang ? lang.code : '';
       if (!hasSame(langCode, DesignationUse.DISPLAY, concept.display)) {
-        displays.addDesignation(true, "active", lang, null, concept.display);
+        // the value set's own display for the code: the display in the expansion (see includeCode)
+        displays.addDesignation(true, "active", lang, null, concept.display).valueSetDisplay = true;
       }
     }
     for (const cd of concept.designation || []) {
@@ -379,6 +380,18 @@ class ValueSetExpander {
 
   opName() {
     return 'expansion';
+  }
+
+  /**
+   * Whether the value set's display for a code is in the same language as the display chosen from
+   * the code system, so that it takes that display's place. A display with no language is in the
+   * code system's language
+   */
+  #sameDisplayLanguage(vsDisplay, csDisplay, cs) {
+    const def = cs ? cs.defLang() : null;
+    const a = vsDisplay.language ? vsDisplay.language.code : def;
+    const b = csDisplay.language ? csDisplay.language.code : def;
+    return (a || '') === (b || '');
   }
 
   redundantDisplay(n, lang, use, value) {
@@ -550,14 +563,31 @@ class ValueSetExpander {
     }
 
     // display and designations
-    const pref = displays.preferredDesignation(this.params.workingLanguages(), this.reportedSupplements);
+    let pref = displays.preferredDesignation(this.params.workingLanguages(), this.reportedSupplements);
+    // A display the value set gives for the code is the display in the expansion, in place of the
+    // code system's display in the same language. The code system's display is the correct display
+    // for a Coding made from the expansion, so it is always returned too, as a designation
+    // (use: fully specified name, as in the spec's example)
+    let csDisplay = null;
+    const vsDisplay = displays.designations.find(d => d.valueSetDisplay);
+    if (vsDisplay && pref && pref !== vsDisplay && this.#sameDisplayLanguage(vsDisplay, pref, cs)) {
+      csDisplay = pref;
+      pref = vsDisplay;
+    }
     if (pref && pref.value) {
       n.display = pref.value;
+    }
+    if (csDisplay && csDisplay.value && csDisplay.value !== n.display) {
+      const d = { use: { ...DesignationUse.FSN }, value: csDisplay.value };
+      if (csDisplay.language) {
+        d.language = csDisplay.language.code;
+      }
+      n.designation = [d];
     }
 
     if (this.params.includeDesignations) {
       for (const t of displays.designations) {
-        if (t !== pref && this.useDesignation(t) && t.value != null && !this.redundantDisplay(n, t.language, t.use, t.value)) {
+        if (t !== pref && t !== csDisplay && this.useDesignation(t) && t.value != null && !this.redundantDisplay(n, t.language, t.use, t.value)) {
           if (!n.designation) {
             n.designation = [];
           }
@@ -1205,7 +1235,7 @@ class ValueSetExpander {
           } else {
             this.addParamUri(exp, 'used-codesystem', cs.system() + (cs.version() ? '|' + cs.version() : ''));
             Extensions.addBoolean(exp, "http://hl7.org/fhir/StructureDefinition/valueset-unclosed", true);
-            Extensions.addString(exp, "http://hl7.org/fhir/StructureDefinition/valueset-unclosed-reason", "This extension is based on a " + cs.contentMode() + " of the code system " + cset.system);
+            Extensions.addString(exp, "http://hl7.org/fhir/StructureDefinition/valueset-unclosed-reason", "This extension is based on the " + cs.contentMode() + " content of the code system " + cset.system);
           }
         }
 
@@ -2431,7 +2461,7 @@ class ValueSetExpander {
   }
 
   async expand(source, filter, noCacheThisOne) {
-    Extensions.checkNoImplicitRules(source,'ValueSetExpander.Expand', 'ValueSet', source.vurl);
+    Extensions.checkNoImplicitRules(source, 'VALUESET_IMPLICIT_RULES_UNKNOWN', 'value set', source.vurl);
     // the whole value set: there's nowhere in it a modifier extension doesn't matter
     Extensions.checkNoModifiersAnywhere(source, 'VALUESET_MODIFIER_EXTENSION_UNKNOWN', 'value set', source.vurl);
     // circular reference detection: this value set is in the chain being processed until

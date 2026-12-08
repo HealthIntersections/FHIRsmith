@@ -183,6 +183,7 @@ class FhirCodeSystemProvider extends BaseCSServices {
       throw new Issue('error', 'invalid', null, 'CODESYSTEM_CS_NO_SUPPLEMENT', opContext.i18n.translate('CODESYSTEM_CS_NO_SUPPLEMENT', opContext.langs, codeSystem.vurl));
     }
     // the whole code system: there's nowhere in it a modifier extension doesn't matter
+    Extensions.checkNoImplicitRules(codeSystem, 'CODESYSTEM_IMPLICIT_RULES_UNKNOWN', 'code system', codeSystem.vurl);
     Extensions.checkNoModifiersAnywhere(codeSystem, 'CODESYSTEM_MODIFIER_EXTENSION_UNKNOWN', 'code system', codeSystem.vurl);
     this.codeSystem = codeSystem;
     this.hasHierarchyFlag = codeSystem.hasHierarchy();

@@ -98,8 +98,9 @@ class CodeSystemProvider {
       if (!(supplement instanceof CodeSystem)) {
         throw new Error(`Supplement ${index} must be a CodeSystem instance, got ${typeof supplement}`);
       }
-      // a supplement changes what the code system says, so one with a modifier extension the
-      // server doesn't understand can't be used (whatever provider it supplements)
+      // a supplement changes what the code system says, so one with implicit rules or a modifier
+      // extension the server doesn't understand can't be used (whatever provider it supplements)
+      Extensions.checkNoImplicitRules(supplement, 'CODESYSTEM_IMPLICIT_RULES_UNKNOWN', 'code system', supplement.vurl);
       Extensions.checkNoModifiersAnywhere(supplement, 'CODESYSTEM_MODIFIER_EXTENSION_UNKNOWN', 'code system', supplement.vurl);
     });
   }

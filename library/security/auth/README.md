@@ -4,7 +4,7 @@ FHIRsmith has one login system for the whole server. Every module asks it who a 
 and what they may do. There are no module logins or users, and no passwords in the
 configuration.
 
-- **People** log in at `/auth/login`, with GitHub, with Google, or with a password.
+- **People** log in at `/auth/login`, with GitHub, with Google, with HL7, or with a password.
 - **Software** sends an **API token** (`Authorization: Bearer fhs_...`). A token belongs to a
   user, and can do what that user's roles allow.
 - **Roles**: *administrator* is server wide, and passes every check. Modules have their own
@@ -19,10 +19,11 @@ The top-level `auth` block of `config.json` (all optional; see `config-template.
 |---|---|---|
 | `database` | `auth.db` | The users, roles, tokens, password links and sessions, in the databases folder (or an absolute path). Under the cluster launcher every process uses it |
 | `sessionSecret` | random | Signs the login cookie. **Set it**: without it logins don't survive a restart, and under the launcher a login on one process isn't one on the others |
-| `administrators` | none | The server's administrators: email addresses, `github:{name}` (or `github:#{id}`) for GitHub accounts, and `google:{email}` (or `google:#{id}`) for Google accounts. See below |
-| `publicUrl` | `https://{hostName}` (`http://` when `cookieSecure` is false) | Where the links in emails point, and the GitHub and Google callbacks. With neither this nor `hostName`, no password links are made: never from the address a request names, which anyone can forge |
+| `administrators` | none | The server's administrators: email addresses, `github:{name}` (or `github:#{id}`) for GitHub accounts, and `google:{email}` (or `google:#{id}`) for Google accounts, and `hl7:{email}` (or `hl7:#{id}`) for HL7 accounts. See below |
+| `publicUrl` | `https://{hostName}` (`http://` when `cookieSecure` is false) | Where the links in emails point, and the GitHub, Google and HL7 callbacks. With neither this nor `hostName`, no password links are made: never from the address a request names, which anyone can forge |
 | `github` | none | `{ "clientId", "clientSecret" }` of a GitHub OAuth app, for logging in with GitHub ([setting it up](#github)). Optional `callbackUrl` |
 | `google` | none | `{ "clientId", "clientSecret" }` of a Google OAuth client, for logging in with Google ([setting it up](#google)). Optional `callbackUrl` |
+| `hl7` | none | `{ "clientId", "clientSecret" }` of a connected app in HL7's member portal, for logging in with an HL7 account ([setting it up](#hl7)). Optional `callbackUrl`, and `issuer` (another portal, default `https://hl7.my.site.com/LightningMemberPortal`) |
 | `cookieSecure` | `true` | The login cookie only travels over HTTPS. Behind a TLS proxy, the proxy must send `X-Forwarded-Proto` ([nginx.md](../../../nginx.md)). `false` only to run over plain http |
 | `afterLogout` | `/` | Where *Logout* goes: a path on this server, e.g. `/ips` when something else is at the root of the site |
 | `sessionHours` | 24 | How long a login lasts |
@@ -37,11 +38,11 @@ The top-level `auth` block of `config.json` (all optional; see `config-template.
 Email (the top-level `email` block, [CONFIGURATION.md](../../../CONFIGURATION.md#email-and-the-daily-report)) is how
 password links are sent. Without it the administrator is shown each link, to pass on.
 
-## Setting up logging in with GitHub or Google
+## Setting up logging in with GitHub, Google or HL7
 
-The login page offers *Log in with GitHub* and *Log in with Google* first, for whichever are
-set up, and below them the username and password form, for accounts the administrator has made.
-Each needs an app (GitHub) or client (Google) registered for the server, which gives it an id and
+The login page offers *Log in with GitHub*, *Log in with Google* and *Log in with HL7* first, for
+whichever are set up, and below them the username and password form, for accounts the administrator has made.
+Each needs an app (GitHub, HL7) or client (Google) registered for the server, which gives it an id and
 a secret for `config.json`.
 
 ### GitHub
@@ -132,6 +133,39 @@ own client (one project can hold several).
 
 Google must say the account's email address is verified, or the login is refused.
 
+### HL7
+
+Logging in with an HL7 account goes through HL7's member portal
+(`https://hl7.my.site.com/LightningMemberPortal`), a Salesforce Experience Cloud site acting as an
+OpenID Connect provider. HL7 makes the connected app, not us: ask HL7 for one for each server,
+giving it the callback `{publicUrl}/auth/hl7/callback` (e.g. `https://tx.fhir.org/auth/hl7/callback`).
+The app must allow the authorization code flow with PKCE (S256), and the scopes `openid`,
+`email` and `profile`. HL7 sends back a client id (Salesforce calls it the *Consumer Key*,
+`3MVG9...`) and a client secret. Add them to the `auth` block:
+
+   ```json
+   "auth": {
+     "publicUrl": "https://tx.example.org",
+     "hl7": { "clientId": "3MVG9...", "clientSecret": "..." },
+     "administrators": ["hl7:you@example.org"]
+   }
+   ```
+
+The callback the server sends is worked out as for GitHub; `hl7.callbackUrl` overrides it. Restart
+the server, and the login page has *Log in with HL7*. The portal asks the user to log in there
+(and the first time, to allow the app), then sends them back logged in.
+
+- The account is tied to the user's Salesforce user id (`user_id`, `005...`).
+- The handle shown (and matched by `hl7:{email}` in `administrators`) is the account's email
+  address, if the portal says it is verified. Otherwise it is `username:{Salesforce username}`:
+  a username looks like an email address but proves nothing about owning one, so it never
+  matches an `hl7:{email}` entry (name such an account `hl7:#{id}`). An unverified address isn't
+  used at all, so the new account is made without an email.
+- The portal also gives a `badges` attribute (the user's active HL7 membership categories). It
+  isn't used yet.
+- The server calls the portal's `/services/oauth2/token` and `/services/oauth2/userinfo`, on
+  `hl7.my.site.com`, during a login, so a firewall must allow it.
+
 ### What happens next
 
 - **Someone with no account here** gets one, with no roles, so they can't do anything until an
@@ -175,9 +209,13 @@ or to `oauth2.googleapis.com` and `openidconnect.googleapis.com` - so a firewall
 | *Google did not give an access token: ...* (`invalid_grant`) | The code was used already or expired: try again |
 | *Google did not give a verified email address for the account* | Google says the account's address isn't verified |
 | *The Google login did not start here, or took too long* | As for GitHub: the login cookie didn't come back |
+| No *Log in with HL7* button | `hl7.clientId` or `hl7.clientSecret` is missing, or the server hasn't been restarted |
+| The portal says *error=redirect_uri_mismatch* | The callback the server sent isn't the one HL7 registered for the app: check `publicUrl` |
+| *HL7 did not give an access token: ... invalid_client* | The client id or secret is wrong (each server has its own pair) |
+| *HL7 did not give an access token: ... invalid_grant* | The code was used already or expired, or the PKCE verifier didn't match: try again |
 | Logged in, but can't do anything | The account has no roles yet: an administrator gives them on `/auth/admin/users` |
 
-Failed logins are logged (`Auth: GitHub login failed from ...`, `Auth: Google login failed from ...`) with the reason.
+Failed logins are logged (`Auth: GitHub login failed from ...`, `Auth: Google login failed from ...`, `Auth: HL7 login failed from ...`) with the reason.
 
 ## The administrators
 
@@ -192,8 +230,9 @@ Failed logins are logged (`Auth: GitHub login failed from ...`, `Auth: Google lo
   in with GitHub
 - **`google:{email}`**: the Google account with that address is an administrator once it has
   logged in with Google
-- **`github:#{id}`**, **`google:#{id}`**: the account with that GitHub user id, or Google
-  account id (`sub`)
+- **`hl7:{email}`**: the HL7 account with that verified address is an administrator once it has logged in with HL7
+- **`github:#{id}`**, **`google:#{id}`**, **`hl7:#{id}`**: the account with that GitHub user id,
+  Google account id (`sub`), or HL7 (Salesforce) user id
 
 A `github:{name}` or `google:{email}` entry is tied to the first account it matches: the
 provider's id for it is recorded (in the auth database, `admin_pins`), and from then on the entry

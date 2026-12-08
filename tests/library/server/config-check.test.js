@@ -107,6 +107,17 @@ describe('config-check', () => {
     expect(check({}).notes.some(n => n.where === 'auth')).toBe(true);
   });
 
+  test('auth.hl7, and hl7: and id administrators, are known', () => {
+    const report = check({
+      auth: {
+        sessionSecret: 'x', publicUrl: 'https://tx.example.org', administrators: ['hl7:boss@example.org', 'hl7:#005ABC', 'github:#77', 'google:#1001', 'hl7:no-at-sign'],
+        hl7: { clientId: 'id', clientSecret: 's', issuer: 'https://test.my.site.com/portal' }
+      }
+    });
+    expect(where(report.warnings)).toEqual([]);
+    expect(where(report.errors)).toEqual(['auth.administrators[4]']);
+  });
+
   test('an unknown module is a warning', () => {
     const report = check({ modules: { txx: { enabled: true } } });
     expect(report.warnings[0].where).toBe('modules.txx');

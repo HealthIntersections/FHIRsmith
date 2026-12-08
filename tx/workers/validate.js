@@ -348,7 +348,7 @@ class ValueSetChecker {
         await this.checkSupplementsExist(this.valueSet);
       }
 
-      Extensions.checkNoImplicitRules(this.valueSet, 'ValueSetChecker.prepare', 'ValueSet');
+      Extensions.checkNoImplicitRules(this.valueSet, 'VALUESET_IMPLICIT_RULES_UNKNOWN', 'value set', this.valueSet.vurl);
       // the whole value set: there's nowhere in it a modifier extension doesn't matter
       Extensions.checkNoModifiersAnywhere(this.valueSet, 'VALUESET_MODIFIER_EXTENSION_UNKNOWN', 'value set', this.valueSet.vurl);
       // with no compose, membership is the stored expansion's: only if it was made the way this

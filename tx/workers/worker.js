@@ -666,6 +666,17 @@ class TerminologyWorker {
   // ========== Parameter Handling ==========
 
   /**
+   * Refuse a POST whose body is a resource other than Parameters
+   * @param {express.Request} req
+   */
+  checkBodyIsParameters(req) {
+    if (req.method === 'POST' && req.body && req.body.resourceType && req.body.resourceType !== 'Parameters') {
+      let langs = Languages.fromAcceptLanguage(req.headers?.['accept-language'], this.languages, true, true);
+      throw new Issue('error', 'invalid', null, 'Wrong_type_for_resource_expected', this.i18n.translate('Wrong_type_for_resource_expected', langs, ["Parameters", req.body.resourceType])).handleAsOO(400);
+    }
+  }
+
+  /**
    * Build a Parameters resource from the request
    * Handles GET query params, POST form body, and POST Parameters resource
    * @param {express.Request} req
@@ -674,12 +685,10 @@ class TerminologyWorker {
   buildParameters(req) {
     let params;
 
+    this.checkBodyIsParameters(req);
     // If POST with Parameters resource, use directly
     if (req.method === 'POST' && req.body && req.body.resourceType === 'Parameters') {
       params = req.body;
-    } else if (req.method === 'POST' && req.body && req.body.resourceType) {
-      let langs = Languages.fromAcceptLanguage(req.headers?.['accept-language'], this.languages, true, true);
-      throw new Issue('error', 'invalid', null, 'Wrong_type_for_resource_expected', this.i18n.translate('Wrong_type_for_resource_expected', langs, ["Parameters", req.body.resourceType])).handleAsOO(400);
     } else {
       // Convert query params or form body to Parameters
       const source = req.method === 'POST' ? {...req.query, ...req.body} : req.query;

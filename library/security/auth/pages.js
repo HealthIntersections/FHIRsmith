@@ -1,5 +1,5 @@
 // library/security/auth/pages.js
-// The pages under /auth: login (GitHub, Google or a password), logout, forgotten password and the
+// The pages under /auth: login (GitHub, Google, HL7 or a password), logout, forgotten password and the
 // one-time password links, a user's own account, and the administrator's users pages.
 //
 // Every page with a form has auth.session + auth.csrf; every form post has sameOrigin,
@@ -157,7 +157,7 @@ function buildRouter(auth) {
     req.session.destroy(() => redirectBack(res, back, auth.afterLogout()));
   }));
 
-  // ---- GitHub, Google (oauth.js) ----
+  // ---- GitHub, Google, HL7 (oauth.js) ----
 
   for (const p of Object.values(oauth.PROVIDERS)) {
     // the routes exist whether or not the provider is configured: 404 if it isn't
@@ -265,7 +265,7 @@ function buildRouter(auth) {
     }
     await auth.store.setPassword(u.id, null);
     auth.log.info(`Auth: password of '${u.login}' removed by ${req.user.login}`);
-    flash(req, 'Password removed: the user can only log in with GitHub or Google, or after setting a new one from a link');
+    flash(req, 'Password removed: the user can only log in with GitHub, Google or HL7, or after setting a new one from a link');
     res.redirect(`/auth/admin/users/${u.id}`);
   }));
   r.post('/admin/users/:id/sessions', sameOrigin, session, form, csrf, admin, h((req, res) => {
@@ -438,7 +438,7 @@ async function providerCallback(auth, p, req, res) {
   let who;
   try {
     o = oauth.checkState(auth, p, req, res);
-    who = await oauth.identity(auth, p, req);
+    who = await oauth.identity(auth, p, req, o);
   } catch (e) {
     auth.log.info(`Auth: ${p.label} login failed from ${req.ip}: ${e.message}`);
     return sendError(auth, req, res, 400, e.message);
@@ -800,7 +800,7 @@ function sendUsers(auth, req, res, message, status = 200) {
   }
   h += '</tbody></table>';
   h += '<h4 style="margin-top: 1.5em">New account</h4>' +
-    '<p class="text-muted"><small>People who log in with GitHub or Google make their own accounts. Make one here for someone who will log in with a password, ' +
+    '<p class="text-muted"><small>People who log in with GitHub, Google or HL7 make their own accounts. Make one here for someone who will log in with a password, ' +
     `or for software (no email - it uses API tokens). ${auth.canEmail() ? 'Someone with an email address is sent a link to set their password.' : 'This server can\'t send email: you\'ll be shown the link that sets the password, to pass on.'}</small></p>` +
     `<form method="post" action="/auth/admin/users" style="max-width: 480px">${csrfField(res)}` +
     field('login', 'Login', 'text', { required: true, help: 'Letters, digits, and . _ + - (not an email address)' }) +

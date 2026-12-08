@@ -87,6 +87,11 @@ class SearchWorker extends TerminologyWorker {
         }
         const v = getValuePrimitive(p);
         if (v === null || v === undefined) {
+          // a search parameter has a primitive value (as a flat body must, in searchParamsFor)
+          if (p.resource !== undefined || p.part !== undefined || Object.keys(p).some(k => k.startsWith('value'))) {
+            throw new Issue('error', 'invalid', null, 'TX_SEARCH_PARAM_NOT_PRIMITIVE',
+              this.i18n.translate('TX_SEARCH_PARAM_NOT_PRIMITIVE', this.opContext.langs, [p.name]), 'invalid-data', 400);
+          }
           continue;
         }
         const strVal = String(v);

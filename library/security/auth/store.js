@@ -72,6 +72,8 @@ class AuthStore {
         github_login  TEXT,
         google_id     TEXT,
         google_email  TEXT,
+        hl7_id        TEXT,
+        hl7_handle    TEXT,
         enabled       INTEGER NOT NULL DEFAULT 1,
         epoch         INTEGER NOT NULL DEFAULT 0,
         notes         TEXT NOT NULL DEFAULT '',
@@ -117,7 +119,7 @@ class AuthStore {
         user_id INTEGER
       );
       CREATE INDEX IF NOT EXISTS login_events_at ON login_events(at);
-      -- the provider id each github:{name} / google:{email} entry of auth.administrators was
+      -- the provider id each github:{name} / google:{email} / hl7:{email} entry of auth.administrators was
       -- first matched by: from then on the entry is that id, so a name or address someone
       -- else takes later (a renamed GitHub account's old name) doesn't make them an administrator
       CREATE TABLE IF NOT EXISTS admin_pins (
@@ -131,13 +133,14 @@ class AuthStore {
     this.db.exec('DROP TABLE IF EXISTS refusals');
     // columns added since the table was first made
     const cols = new Set(this.db.prepare('PRAGMA table_info(users)').all().map(c => c.name));
-    for (const c of ['google_id', 'google_email']) {
+    for (const c of ['google_id', 'google_email', 'hl7_id', 'hl7_handle']) {
       if (!cols.has(c)) {
         this.db.exec(`ALTER TABLE users ADD COLUMN ${c} TEXT`);
       }
     }
     // (SQLite can't add a UNIQUE column: an index does it)
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_id)');
+    this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_hl7 ON users(hl7_id)');
     this.db.pragma('foreign_keys = ON');
     this.pendingUse = new Map(); // token id -> { count, last }
     const p = sql => this.db.prepare(sql);
@@ -148,6 +151,8 @@ class AuthStore {
       userByGithub: p('SELECT * FROM users WHERE github_id = ?'),
       userByGoogle: p('SELECT * FROM users WHERE google_id = ?'),
       setGoogle: p('UPDATE users SET google_id = ?, google_email = ? WHERE id = ?'),
+      userByHl7: p('SELECT * FROM users WHERE hl7_id = ?'),
+      setHl7: p('UPDATE users SET hl7_id = ?, hl7_handle = ? WHERE id = ?'),
       users: p('SELECT * FROM users ORDER BY login'),
       insertUser: p('INSERT INTO users (login, name, email, github_id, github_login, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'),
       updateUser: p('UPDATE users SET name = ?, email = ?, notes = ? WHERE id = ?'),
@@ -227,14 +232,23 @@ class AuthStore {
     return googleId ? this._user(this.stmts.userByGoogle.get(String(googleId))) : null;
   }
 
-  /** The user an identity from a login provider ('github', 'google') is linked to, or null */
+  userByHl7(hl7Id) {
+    return hl7Id ? this._user(this.stmts.userByHl7.get(String(hl7Id))) : null;
+  }
+
+  /** The user an identity from a login provider ('github', 'google', 'hl7') is linked to, or null */
   userByIdentity(provider, id) {
-    return provider === 'github' ? this.userByGithub(id) : provider === 'google' ? this.userByGoogle(id) : null;
+    switch (provider) {
+      case 'github': return this.userByGithub(id);
+      case 'google': return this.userByGoogle(id);
+      case 'hl7': return this.userByHl7(id);
+      default: return null;
+    }
   }
 
   /**
    * Link (or, with no id, unlink) a provider's identity: its id, and the handle shown for it
-   * (the GitHub login, the Google email)
+   * (the GitHub login, the Google email, the HL7 email or username)
    */
   setIdentity(provider, userId, id, handle) {
     if (provider === 'github') {
@@ -242,6 +256,9 @@ class AuthStore {
     }
     if (provider === 'google') {
       return this.stmts.setGoogle.run(id ? String(id) : null, id ? handle : null, userId).changes > 0;
+    }
+    if (provider === 'hl7') {
+      return this.stmts.setHl7.run(id ? String(id) : null, id ? handle : null, userId).changes > 0;
     }
     throw new Error(`Unknown login provider ${provider}`);
   }
@@ -251,7 +268,8 @@ class AuthStore {
     if (!user) {
       return null;
     }
-    const [id, handle] = provider === 'github' ? [user.github_id, user.github_login] : provider === 'google' ? [user.google_id, user.google_email] : [null, null];
+    const [id, handle] = provider === 'github' ? [user.github_id, user.github_login] : provider === 'google' ? [user.google_id, user.google_email]
+      : provider === 'hl7' ? [user.hl7_id, user.hl7_handle] : [null, null];
     return id ? { id, handle } : null;
   }
 
@@ -357,7 +375,7 @@ class AuthStore {
    * A login (kind 'login'), or a failed login ('failed'), for the daily report. A failed login
    * has the account's id when there is such an account, and none when the name isn't one
    * @param {'login'|'failed'} kind
-   * @param {'password'|'github'|'google'} method
+   * @param {'password'|'github'|'google'|'hl7'} method
    */
   recordLogin(kind, method, userId) {
     this.stmts.insertEvent.run(now(), kind, method, userId ?? null);
@@ -371,7 +389,7 @@ class AuthStore {
     const from = new Date(since).toISOString();
     const to = new Date(until).toISOString();
     this.stmts.purgeEvents.run(new Date(until - EVENT_DAYS * 24 * 60 * 60 * 1000).toISOString());
-    const counts = { login: { password: 0, github: 0, google: 0 }, failed: { password: 0, github: 0, google: 0 } };
+    const counts = { login: { password: 0, github: 0, google: 0, hl7: 0 }, failed: { password: 0, github: 0, google: 0, hl7: 0 } };
     let failedUnknown = 0;
     for (const r of this.stmts.countEvents.all(from, to)) {
       if (r.kind === 'failed' && !r.known) {
@@ -405,7 +423,7 @@ class AuthStore {
 
   // ---- the configured administrators' provider ids ----
 
-  /** The provider id a configured entry ('github:{name}', 'google:{email}') is tied to, or null */
+  /** The provider id a configured entry ('github:{name}', 'google:{email}', 'hl7:{email}') is tied to, or null */
   adminPin(entry) {
     const r = this.stmts.adminPin.get(entry);
     return r ? r.provider_id : null;
