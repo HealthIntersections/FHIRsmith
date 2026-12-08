@@ -786,6 +786,10 @@ class TxParameters {
       this.FDesignations = [...other.FDesignations];
     }
 
+    if (other.supplements) {
+      this.supplements = new Set(other.supplements);
+    }
+
     if (other.FHTTPLanguages) {
       this.FHTTPLanguages = other.FHTTPLanguages;
       this.FHasHTTPLanguages = this.FHasHTTPLanguages || other.FHasHTTPLanguages;
