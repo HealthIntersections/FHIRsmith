@@ -317,3 +317,181 @@ describe('ValueSet/$validate-code does not duplicate displays across compose int
     expect(msg).not.toContain('one of 2 choices');
   });
 });
+
+describe('ValueSet/$validate-code preserves userDefined and extensionCodeDisplay across designation merges', () => {
+  const EC_CS_URL = 'http://example.org/cs/reserved-space';
+  const EC_INNER_VS_URL = 'http://example.org/ValueSet/ec-inner';
+
+  function reservedCS() {
+    return new CodeSystem({
+      resourceType: 'CodeSystem',
+      url: EC_CS_URL,
+      version: '1.0.0',
+      name: 'ReservedSpace',
+      status: 'active',
+      language: 'en',
+      caseSensitive: true,
+      content: 'complete',
+      extension: [{
+        url: 'http://hl7.org/fhir/StructureDefinition/codesystem-reservedCodeSpace',
+        extension: [
+          { url: 'reservedCodeSpace', valueString: 'X.+' },
+          { url: 'description', valueMarkdown: 'Local extension codes' }
+        ]
+      }],
+      concept: [{ code: 'A1', display: 'Defined Code' }]
+    });
+  }
+
+  function extSupplement(url, global, concepts) {
+    const extension = [
+      { url: 'http://hl7.org/fhir/StructureDefinition/codesystem-supplement-type', valueCode: 'extension-codes' }
+    ];
+    if (global) {
+      extension.push({ url: 'http://hl7.org/fhir/StructureDefinition/codesystem-supplement-global', valueBoolean: true });
+    }
+    return new CodeSystem({
+      resourceType: 'CodeSystem',
+      url,
+      version: '1.0.0',
+      status: 'active',
+      content: 'supplement',
+      language: 'en',
+      supplements: `${EC_CS_URL}|1.0.0`,
+      extension,
+      concept: concepts
+    });
+  }
+
+  async function runValidation({ supplements = [], vs, coding }) {
+    const langDefs = await TestUtilities.loadLanguageDefinitions();
+    const i18n = await TestUtilities.loadTranslations(langDefs);
+    const opContext = new OperationContext(new Languages(), i18n);
+    const valueSets = new Map([
+      [EC_INNER_VS_URL, new ValueSet({
+        resourceType: 'ValueSet',
+        url: EC_INNER_VS_URL,
+        version: '1.0.0',
+        status: 'active',
+        compose: { include: [{ system: EC_CS_URL }] }
+      })]
+    ]);
+    const provider = {
+      getCodeSystem: (c, url) => (url === EC_CS_URL ? reservedCS().jsonObj : null),
+      getCodeSystemProvider: (c, url) =>
+        (url === EC_CS_URL ? new FhirCodeSystemProvider(c, reservedCS(), supplements) : null),
+      getCodeSystemById: () => null,
+      findValueSet: (c, url) => valueSets.get(url) || null,
+      getValueSetById: () => null,
+      loadSupplements: () => supplements
+    };
+    const worker = new ValidateWorker(opContext, mockLog, provider, langDefs, i18n);
+    const txp = new TxParameters(langDefs, i18n, true);
+    txp.readParams({
+      resourceType: 'Parameters',
+      parameter: [{ name: '__Accept-Language', valueCode: 'en' }]
+    });
+    return worker.doValidationVS({ coding: [coding] }, vs, txp, 'coded', 'Coding');
+  }
+
+  function firstIssue(res) {
+    const issues = param(res, 'issues');
+    return issues && issues.resource && issues.resource.issue ? issues.resource.issue[0] : null;
+  }
+
+  function msgIdOf(issue) {
+    const ext = (issue && issue.extension || []).find(
+      e => e.url === 'http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id'
+    );
+    return ext ? ext.valueString : null;
+  }
+
+  test('user-defined reserved code with unreferenced display returns information Display_Name_Not_Fixed_use_Supplement', async () => {
+    const vs = new ValueSet({
+      resourceType: 'ValueSet',
+      url: 'http://example.org/ValueSet/ec-all',
+      version: '1.0.0',
+      status: 'active',
+      compose: { include: [{ system: EC_CS_URL }] }
+    });
+    const res = await runValidation({
+      vs,
+      coding: { system: EC_CS_URL, code: 'X99', display: 'Local Custom Name' }
+    });
+    expect(param(res, 'result').valueBoolean).toBe(true);
+    const issue = firstIssue(res);
+    expect(issue.severity).toBe('information');
+    expect(msgIdOf(issue)).toBe('Display_Name_Not_Fixed_use_Supplement');
+  });
+
+  test('reserved code with referenced (non-global) extension-codes supplement and wrong display returns warning, not error', async () => {
+    const supp = extSupplement('http://example.org/cs/ec-local', false, [
+      { code: 'XL1', display: 'Local Referenced Display' }
+    ]);
+    const vs = new ValueSet({
+      resourceType: 'ValueSet',
+      url: 'http://example.org/ValueSet/ec-local-ref',
+      version: '1.0.0',
+      status: 'active',
+      compose: { include: [{ system: EC_CS_URL }] }
+    });
+    const res = await runValidation({
+      supplements: [supp],
+      vs,
+      coding: { system: EC_CS_URL, code: 'XL1', display: 'Different Display' }
+    });
+    expect(param(res, 'result').valueBoolean).toBe(true);
+    const issue = firstIssue(res);
+    expect(issue.severity).toBe('warning');
+    expect(msgIdOf(issue)).toBe('Display_Name_for__should_be_one_of__instead_of');
+  });
+
+  test('reserved code with global extension-codes supplement and wrong display remains error', async () => {
+    const supp = extSupplement('http://example.org/cs/ec-global', true, [
+      { code: 'XG1', display: 'Global Official Display' }
+    ]);
+    const vs = new ValueSet({
+      resourceType: 'ValueSet',
+      url: 'http://example.org/ValueSet/ec-global-ref',
+      version: '1.0.0',
+      status: 'active',
+      compose: { include: [{ system: EC_CS_URL }] }
+    });
+    const res = await runValidation({
+      supplements: [supp],
+      vs,
+      coding: { system: EC_CS_URL, code: 'XG1', display: 'Wrong Display' }
+    });
+    expect(param(res, 'result').valueBoolean).toBe(false);
+    const issue = firstIssue(res);
+    expect(issue.severity).toBe('error');
+  });
+
+  test('intersection with referenced extension-codes supplement preserves warning severity without duplicating displays', async () => {
+    const supp = extSupplement('http://example.org/cs/ec-local', false, [
+      { code: 'XL1', display: 'Local Referenced Display' }
+    ]);
+    const vs = new ValueSet({
+      resourceType: 'ValueSet',
+      url: 'http://example.org/ValueSet/ec-intersect',
+      version: '1.0.0',
+      status: 'active',
+      compose: {
+        include: [{
+          system: EC_CS_URL,
+          valueSet: [EC_INNER_VS_URL]
+        }]
+      }
+    });
+    const res = await runValidation({
+      supplements: [supp],
+      vs,
+      coding: { system: EC_CS_URL, code: 'XL1', display: 'Different Display' }
+    });
+    expect(param(res, 'result').valueBoolean).toBe(true);
+    const issue = firstIssue(res);
+    expect(issue.severity).toBe('warning');
+    expect(param(res, 'message').valueString).toContain("Valid display is 'Local Referenced Display' (en)");
+    expect(param(res, 'message').valueString).not.toContain('one of 2 choices');
+  });
+});

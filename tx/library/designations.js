@@ -323,6 +323,8 @@ class Designations {
     this.baseLang = null;
     this.designations = [];
     this.source = null; // Reference to CodeSystemProvider
+    delete this.userDefined;
+    delete this.extensionCodeDisplay;
   }
 
   /**
