@@ -1127,10 +1127,11 @@ class TXModule {
       next();
     });
 
-    // JSON body parsing - accept both application/json and application/fhir+json
+    // JSON/XML body parsing - accept FHIR JSON and XML media types
     // Handle body that may already be read as a Buffer by app-level middleware
     router.use((req, res, next) => {
       const contentType = req.get('Content-Type') || '';
+      const contentTypeLower = contentType.toLowerCase();
       // the body as R5, then on
       const finish = () => {
         try {
@@ -1184,9 +1185,9 @@ class TXModule {
         return;
       }
 
-      if (contentType.includes('application/json') ||
-        contentType.includes('application/fhir+json') ||
-        contentType.includes('application/json+fhir')) {
+      if (contentTypeLower.includes('application/json') ||
+        contentTypeLower.includes('application/fhir+json') ||
+        contentTypeLower.includes('application/json+fhir')) {
 
         // the text as it came: application/fhir+json is still a Buffer; application/json
         // arrives parsed, with its text alongside (server.js)
@@ -1219,10 +1220,11 @@ class TXModule {
           return;
         }
 
-      } else if (contentType.includes('application/xml') ||
+      } else if (contentTypeLower.includes('application/xml') ||
         // Handle XML
-        contentType.includes('application/fhir+xml') ||
-        contentType.includes('application/xml+fhir')) {
+        contentTypeLower.includes('application/fhir+xml') ||
+        contentTypeLower.includes('application/xml+fhir') ||
+        contentTypeLower.includes('text/xml')) {
 
         let xmlStr;
         if (Buffer.isBuffer(req.body)) {
