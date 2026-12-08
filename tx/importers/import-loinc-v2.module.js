@@ -35,7 +35,7 @@ const fs = require('fs');
 const { addCommonOptions, resolveCommonOptions, importAction } = require('./sqlite-v2/cli-options');
 const path = require('path');
 const Database = require('../../library/sql/better-sqlite3');
-const { TerminologyBuilder, vacuumFile, analyze } = require('./sqlite-v2/builder');
+const { TerminologyBuilder, analyze } = require('./sqlite-v2/builder');
 const { writeOrderArray, writeActiveOrder } = require('./sqlite-v2/indexes');
 const { csvObjects } = require('./sqlite-v2/text');
 const { hierarchyArrays } = require('../sqlite-v2/orders');
@@ -561,15 +561,8 @@ async function importLoincV2(cfg) {
   b.setMeta('derived-by-importer', derived);
   stats.hierarchyArraysStored = storeHier;
 
-  const summary = b.finish(stats, { vacuum: false });
-  const t0 = Date.now();
-  writeOrders(cfg.dest, b, sourceOrder, walkPlace, storeHier ? hier : null);
-  summary.timings.derived = { s: (Date.now() - t0) / 1000, peakRssMiB: Math.round(process.resourceUsage().maxRSS / 1024) };
-  const t1 = Date.now();
-  vacuumFile(cfg.dest);
-  summary.timings.vacuum = { s: (Date.now() - t1) / 1000 };
-  summary.fileBytes = fs.statSync(cfg.dest).size;
-  return summary;
+  b.deriveIndexes((db, { n, idOf }) => writeOrdersToDb(db, idOf, n, sourceOrder, walkPlace, storeHier ? hier : null));
+  return b.finish(stats);
 }
 
 /**
@@ -606,7 +599,31 @@ function hierarchyCheck(n, hier, parentLinks) {
   return { stats: { concepts: n, upstreamEntries: hier.xs.length, conceptsDiffering: differ, withExtraLinks: extra, withMissingLinks: missing, examples } };
 }
 
-/** the derived-by-importer ix_order rows: rank, ids, walk (and hier_start / hier when asked) */
+/** write derived-by-importer ix_order rows onto an open db (inside deriveIndexes) */
+function writeOrdersToDb(db, idOf, n, sourceOrder, walkPlace, hier) {
+  const rows = [...sourceOrder].map(([i, [type, seq]]) => [idOf[i], type, seq, walkPlace.get(i)]);
+  // rank by key, the walk by its place (or, without a walk, by type then key)
+  rows.sort((x, y) => x[2] - y[2]);
+  const rank = new Uint32Array(n + 1), ids = new Uint32Array(n + 1);
+  rows.forEach((r, k) => { rank[r[0]] = k; ids[k] = r[0]; });
+  const byWalk = rows.every((r) => r[3] != null);
+  const walk = Uint32Array.from(rows.slice().sort(byWalk ? (x, y) => x[3] - y[3] : (x, y) => x[1] - y[1]).map((r) => r[0]));
+  db.exec('BEGIN');
+  db.prepare("DELETE FROM main.ix_order WHERE name IN ('rank', 'ids', 'walk', 'hier_start', 'hier')").run();
+  const ins = db.prepare('INSERT INTO main.ix_order VALUES (?, ?, ?)');
+  writeOrderArray(db, 'rank', rank, ins);
+  writeOrderArray(db, 'ids', ids, ins);
+  writeOrderArray(db, 'walk', walk, ins);
+  writeActiveOrder(db);
+  if (hier) {
+    const arrays = hierarchyArrays(n, hier.xs.map((i) => idOf[i]), hier.others.map((i) => idOf[i]), hier.child);
+    writeOrderArray(db, 'hier_start', arrays.start, ins);
+    writeOrderArray(db, 'hier', arrays.entries, ins);
+  }
+  db.exec('COMMIT');
+}
+
+/** standalone wrapper for writing derived-by-importer ix_order rows to an existing file */
 function writeOrders(file, b, sourceOrder, walkPlace, hier) {
   const db = new Database(file);
   db.pragma('journal_mode = OFF');
@@ -615,26 +632,7 @@ function writeOrders(file, b, sourceOrder, walkPlace, hier) {
     const n = db.prepare('SELECT concept_count FROM main.code_system WHERE served = 1').pluck().get();
     const idOf = new Uint32Array(b.codes.length);
     for (const [id, code] of db.prepare('SELECT id, code FROM main.concept').raw().iterate()) idOf[b.idx(code)] = id;
-    const rows = [...sourceOrder].map(([i, [type, seq]]) => [idOf[i], type, seq, walkPlace.get(i)]);
-    // rank by key, the walk by its place (or, without a walk, by type then key)
-    rows.sort((x, y) => x[2] - y[2]);
-    const rank = new Uint32Array(n + 1), ids = new Uint32Array(n + 1);
-    rows.forEach((r, k) => { rank[r[0]] = k; ids[k] = r[0]; });
-    const byWalk = rows.every((r) => r[3] != null);
-    const walk = Uint32Array.from(rows.slice().sort(byWalk ? (x, y) => x[3] - y[3] : (x, y) => x[1] - y[1]).map((r) => r[0]));
-    db.exec('BEGIN');
-    db.prepare("DELETE FROM main.ix_order WHERE name IN ('rank', 'ids', 'walk', 'hier_start', 'hier')").run();
-    const ins = db.prepare('INSERT INTO main.ix_order VALUES (?, ?, ?)');
-    writeOrderArray(db, 'rank', rank, ins);
-    writeOrderArray(db, 'ids', ids, ins);
-    writeOrderArray(db, 'walk', walk, ins);
-    writeActiveOrder(db);
-    if (hier) {
-      const arrays = hierarchyArrays(n, hier.xs.map((i) => idOf[i]), hier.others.map((i) => idOf[i]), hier.child);
-      writeOrderArray(db, 'hier_start', arrays.start, ins);
-      writeOrderArray(db, 'hier', arrays.entries, ins);
-    }
-    db.exec('COMMIT');
+    writeOrdersToDb(db, idOf, n, sourceOrder, walkPlace, hier);
     analyze(db, 'main.ix_order');
     db.pragma('journal_mode = DELETE');
   } finally {
@@ -661,5 +659,5 @@ class LoincV2Module extends BaseTerminologyModule {
   }
 }
 
-module.exports = { LoincV2Module, importLoincV2, loincCatalog, loincCodeSystem, loincWalk, writeOrders, hierarchyCheck, files, status,
+module.exports = { LoincV2Module, importLoincV2, loincCatalog, loincCodeSystem, loincWalk, writeOrders, writeOrdersToDb, hierarchyCheck, files, status,
   KIND, LOINC, ORDER_TYPE, ORDER_STAGE, ORDER, LITERALS, PART_LINK, loincCatalogId, loincItemRank, LOINC_READING };

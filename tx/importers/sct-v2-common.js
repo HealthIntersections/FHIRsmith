@@ -41,7 +41,7 @@
 
 const path = require('path');
 const Database = require('../../library/sql/better-sqlite3');
-const { TerminologyBuilder, vacuumFile, analyze } = require('./sqlite-v2/builder');
+const { TerminologyBuilder, analyze } = require('./sqlite-v2/builder');
 
 const MODULE_DEPENDENCY = '900000000000534007';
 const { firstLine, walk } = require('./sqlite-v2/text');
@@ -155,10 +155,6 @@ function checkDisplayRefsets(edition, present, count, nConcepts) {
   return { fatal, warnings };
 }
 const INFERRED = '900000000000011006';
-const EDITION_NAMES = {
-  '900000000000207008': 'SNOMED CT International Edition',
-  '731000124108': 'SNOMED CT US Edition',
-};
 
 // The edition's language, as main's importer has it (tx/importers/import-sct.module.js, its
 // editions table): the language a text or display filter with no request language searches
@@ -527,65 +523,69 @@ class SnomedSink {
     // semanticTag (the last catalog row): stored, one value per concept that has one (semanticTags below)
     const tagProp = b.property({ code: 'semanticTag', shape: 'literal', fhirType: 'string', refinable: false, wildcard: false });
     b.deriveFacts((db) => semanticTags(db, tagProp));
-    const summary = b.finish({ ...extra, ...this.stats }, { vacuum: false });
-    const t0 = Date.now();
-    const derived = derivedIndexes(this.cfg.dest, this.log, this.cfg.normalForms !== false);
+    let derived = null;
+    b.deriveIndexes((db) => {
+      derived = writeDerivedIndexes(db, this.cfg.dest, this.log, this.cfg.normalForms !== false);
+    });
+    const summary = b.finish({ ...extra, ...this.stats });
     summary.derived = derived;
-    summary.normalForms = derived.normalForms;
-    summary.timings.derived = { s: (Date.now() - t0) / 1000, peakRssMiB: Math.round(process.resourceUsage().maxRSS / 1024) };
-    const t1 = Date.now();
-    vacuumFile(this.cfg.dest);
-    summary.timings.vacuum = { s: (Date.now() - t1) / 1000 };
-    summary.fileBytes = require('fs').statSync(this.cfg.dest).size;
+    summary.normalForms = derived && derived.normalForms;
     return summary;
   }
 }
 
 /**
- * The derived-by-importer indexes of a built SNOMED file: the walk (tx/sqlite-v2/orders.js
- * snomedWalk, over the is-a links) and the normal forms (sct-native.js buildNormalForms over the
- * file's store), into ix_order / ix_key. Rerunnable: replaces the rows of those names.
+ * Write the derived-by-importer indexes of a SNOMED file onto an open db: the walk
+ * (tx/sqlite-v2/orders.js snomedWalk, over the is-a links) and the normal forms (sct-native.js
+ * buildNormalForms over the file's store), into ix_order / ix_key. Rerunnable.
  */
-function derivedIndexes(file, log = () => {}, normalForms = true) {
-  const db = new Database(file);
-  db.pragma('journal_mode = OFF');
-  db.pragma('synchronous = OFF');
+function writeDerivedIndexes(db, file, log = () => {}, normalForms = true) {
   const { writeOrderArray, writeActiveOrder } = require('./sqlite-v2/indexes');
+  const { computeOrder } = require('../sqlite-v2/orders');
   const out = {};
-  try {
-    const { computeOrder } = require('../sqlite-v2/orders');
-    const n = db.prepare('SELECT concept_count FROM main.code_system WHERE served = 1').pluck().get();
-    let t = Date.now();
-    // the system order: by concept id as a number (cs-snomed.js), and the walk
-    const order = computeOrder(db, 'snomed', n);
-    const walk = order.walk;
-    db.exec('BEGIN');
-    db.prepare("DELETE FROM main.ix_order WHERE name IN ('rank', 'ids', 'walk')").run();
-    writeOrderArray(db, 'rank', order.rank);
-    writeOrderArray(db, 'ids', order.ids);
-    out.walk = { rows: writeOrderArray(db, 'walk', walk), reached: walk.reached, seconds: (Date.now() - t) / 1000 };
-    out.activeOrderRows = writeActiveOrder(db);
-    db.exec('COMMIT');
-    log(`  walk: ${walk.reached.toLocaleString()} reached, ${out.walk.seconds.toFixed(1)} s`);
-    if (normalForms) {
-      t = Date.now();
-      const { Store } = require('../sqlite-v2/store');
-      const { buildNormalForms } = require('../sqlite-v2/sct-native');
-      const store = new Store(file, { db, unregistered: true });
-      db.prepare("DELETE FROM main.ix_key WHERE name = 'normalForm'").run();
-      const ins = db.prepare("INSERT OR REPLACE INTO main.ix_key VALUES ('normalForm', ?, ?)");
-      const r = buildNormalForms(store, db, log, { write: (id, nf) => ins.run(nf, id) });
-      out.normalForms = { ...r, seconds: (Date.now() - t) / 1000 };
-      db.prepare("INSERT OR REPLACE INTO main.meta VALUES ('ix.ix_key.normalForm.stats', ?)").run(JSON.stringify(out.normalForms));
-      log(`normal forms: ${r.written.toLocaleString()} stored (${r.failed} could not be built), ${out.normalForms.seconds.toFixed(1)} s`);
-    }
-    analyze(db, 'main.ix_key'); analyze(db, 'main.ix_order');
-    db.pragma('journal_mode = DELETE');
-  } finally {
-    db.close();
+  const n = db.prepare('SELECT concept_count FROM main.code_system WHERE served = 1').pluck().get();
+  let t = Date.now();
+  // the system order: by concept id as a number (cs-snomed.js), and the walk
+  const order = computeOrder(db, 'snomed', n);
+  const walk = order.walk;
+  db.exec('BEGIN');
+  db.prepare("DELETE FROM main.ix_order WHERE name IN ('rank', 'ids', 'walk')").run();
+  writeOrderArray(db, 'rank', order.rank);
+  writeOrderArray(db, 'ids', order.ids);
+  out.walk = { rows: writeOrderArray(db, 'walk', walk), reached: walk.reached, seconds: (Date.now() - t) / 1000 };
+  out.activeOrderRows = writeActiveOrder(db);
+  db.exec('COMMIT');
+  log(`  walk: ${walk.reached.toLocaleString()} reached, ${out.walk.seconds.toFixed(1)} s`);
+  if (normalForms) {
+    t = Date.now();
+    const { Store } = require('../sqlite-v2/store');
+    const { buildNormalForms } = require('../sqlite-v2/sct-native');
+    const store = new Store(file, { db, unregistered: true });
+    db.prepare("DELETE FROM main.ix_key WHERE name = 'normalForm'").run();
+    const ins = db.prepare("INSERT OR REPLACE INTO main.ix_key VALUES ('normalForm', ?, ?)");
+    const r = buildNormalForms(store, db, log, { write: (id, nf) => ins.run(nf, id) });
+    out.normalForms = { ...r, seconds: (Date.now() - t) / 1000 };
+    db.prepare("INSERT OR REPLACE INTO main.meta VALUES ('ix.ix_key.normalForm.stats', ?)").run(JSON.stringify(out.normalForms));
+    log(`normal forms: ${r.written.toLocaleString()} stored (${r.failed} could not be built), ${out.normalForms.seconds.toFixed(1)} s`);
   }
   return out;
 }
 
+/** standalone wrapper for rewriting derived-by-importer indexes on an existing SNOMED file */
+function derivedIndexes(file, log = () => {}, normalForms = true) {
+  const db = new Database(file);
+  db.pragma('journal_mode = OFF');
+  db.pragma('synchronous = OFF');
+  try {
+    const out = writeDerivedIndexes(db, file, log, normalForms);
+    analyze(db, 'main.ix_key');
+    analyze(db, 'main.ix_order');
+    db.pragma('journal_mode = DELETE');
+    return out;
+  } finally {
+    db.close();
+  }
+}
+
 module.exports = { SnomedSink, derivedIndexes, discover, isoDate, idLess, concrete, displayRefsetsFor, checkDisplayRefsets, rf2DefaultLanguage,
-  DISPLAY_REFSETS, EDITION_NAMES, EDITION_LANGUAGES, MODULE_DEPENDENCY, SCT, IS_A, PREFERRED, US_ENGLISH, INFERRED, sctCatalogId, sctCatalogName };
+  DISPLAY_REFSETS, EDITION_LANGUAGES, MODULE_DEPENDENCY, SCT, IS_A, PREFERRED, US_ENGLISH, INFERRED, sctCatalogId, sctCatalogName };

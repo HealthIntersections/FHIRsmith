@@ -166,8 +166,6 @@ class Engine {
         const dup = new Set();
         for (const id of explicitOrder) if (b.has(id) && !dup.has(id)) { dup.add(id); list.push(id); }
         r.add({ list });
-      } else if (p.node.order === 'firstSeen') {
-        r.add({ list: this._firstSeen(ev, b, p.node.via) });
       } else if (p.node.order === 'lists') {
         r.add({ list: yield* this._listsInSequence(ev, p.node.of, b) });
       } else if (p.node.t === 'set' && p.node.kind === KIND.refset && this.store.sequenceOf(p.node.value)) {
@@ -232,32 +230,6 @@ class Engine {
   /** a list's rank in the system order (LOINC: by code), else its id */
   _rank(id) {
     return this._order ? this._order.rank[id] : id;
-  }
-
-  /**
-   * LOINC answers in the order they first appear in the release's answer-list file, which lists
-   * the answer lists by code and each in its sequence: by (the first of its lists, its sequence
-   * there). That is upstream's key order (cs-loinc.js LIST ... ORDER BY TargetKey). Members in no
-   * list (via = the Answer property) come first, in the system order, as upstream's keys put
-   * terms before answers. Two statements: the members' lists, their places in them.
-   */
-  _firstSeen(ev, b, via) {
-    const S = this.store;
-    const ids = b.toArray();
-    const lists = S.loadSets(KIND.prop, via, ids, ev.stats, ev.local);
-    const firstList = new Map();
-    for (const id of ids) {
-      const l = lists.get(id);
-      if (!l || !l.size) continue;
-      let best = -1;
-      for (const x of l) if (best < 0 || this._rank(x) < this._rank(best)) best = x;
-      firstList.set(id, best);
-    }
-    const seq = S.sequenceIn([...firstList].map(([m, l]) => [l, m]));
-    const loose = ids.filter((id) => !firstList.has(id));
-    const answers = ids.filter((id) => firstList.has(id));
-    answers.sort((x, y) => (this._rank(firstList.get(x)) - this._rank(firstList.get(y))) || ((seq.get(x) ?? 0) - (seq.get(y) ?? 0)) || (x - y));
-    return [...(this._order ? this._ordered(new RoaringBitmap32(loose)) : loose), ...answers];
   }
 
   /**
@@ -366,7 +338,7 @@ class Engine {
   * _lazyPlan(ev, node, active, excl) {
     const items = node.t === 'and' ? node.items : [node];
     const free = items.filter((i) => ev.isFree(i));
-    const costly = items.filter((i) => !ev.isFree(i) && ((i.t === 'text' && !i.lits) || (i.t === 'desigRegex' && !i.lits) || i.t === 'litMatch' || i.t === 'descFilter' || (i.t === 'desigMatch' && i.re != null)));
+    const costly = items.filter((i) => !ev.isFree(i) && ((i.t === 'text' && !i.lits) || (i.t === 'desigRegex' && !i.lits) || i.t === 'litMatch' || i.t === 'descFilter'));
     if (!costly.length || free.length + costly.length !== items.length) return null; // (a prefiltered text node is neither: evaluated whole)
     let driver = free.length ? (free.length === 1 ? free[0] : { t: 'and', items: free }) : { t: 'all' };
     if (active) driver = { t: 'and', items: [driver, { t: 'active' }] };
@@ -381,13 +353,6 @@ class Engine {
     const ev = new Evaluator(this.store, { trace });
     ev.prefetch([node]);
     return ev.filter(node, new RoaringBitmap32([id])).has(id);
-  }
-
-  /** contains(), pausing (see runAsync) */
-  async containsAsync(node, id, trace, pause = null) {
-    const ev = new Evaluator(this.store, { trace });
-    ev.prefetch([node]);
-    return (await ev.filterAsync(node, new RoaringBitmap32([id]), pause)).has(id);
   }
 
   /** materialise one node (filter API) */

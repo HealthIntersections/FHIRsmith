@@ -41,8 +41,7 @@ const fs = require('fs');
 const { addCommonOptions, resolveCommonOptions, importAction } = require('./sqlite-v2/cli-options');
 const path = require('path');
 const { BaseTerminologyModule } = require('./tx-import-base');
-const Database = require('../../library/sql/better-sqlite3');
-const { TerminologyBuilder, vacuumFile, analyze } = require('./sqlite-v2/builder');
+const { TerminologyBuilder } = require('./sqlite-v2/builder');
 const { lines } = require('./sqlite-v2/text');
 
 const RXNORM = 'http://www.nlm.nih.gov/research/umls/rxnorm';
@@ -327,8 +326,8 @@ async function importRxNormV2(cfg) {
 
   await b.stage('ordering keys', async () => {
     const n = b.codes.length;
-    const NONE = 1e6;
-    const group = new Float64Array(n).fill(NONE);
+    const stride = Math.max(n + 1, 1);
+    const group = new Float64Array(n).fill(stride);
     const ings = [];
     for (const [i, r] of rank) if (r <= 2) ings.push(i);
     ings.sort((x, y) => (b.codes[x].length - b.codes[y].length) || (b.codes[x] < b.codes[y] ? -1 : 1));
@@ -342,28 +341,23 @@ async function importRxNormV2(cfg) {
       }
       if (!changed) break;
     }
-    for (let i = 0; i < n; i++) b.setSortKey(i, (rank.get(i) ?? TTY_RANK.length) * 2e6 + group[i]);
+    for (let i = 0; i < n; i++) b.setSortKey(i, (rank.get(i) ?? TTY_RANK.length) * (stride + 1) + group[i]);
     towards.length = 0;
     return n;
   });
 
   // the system order (ix_order rank and ids): by RXCUI as text (cs-rxnorm.js), written here
   b.setMeta('derived-by-importer', [{ table: 'ix_order', name: 'rank' }, { table: 'ix_order', name: 'ids' }]);
-  const summary = b.finish(stats, { vacuum: false });
-  const db = new Database(cfg.dest);
-  try {
+  b.deriveIndexes((db, { n }) => {
     const { computeOrder } = require('../sqlite-v2/orders');
     const { writeOrderArray } = require('./sqlite-v2/indexes');
-    const n = db.prepare('SELECT concept_count FROM main.code_system WHERE served = 1').pluck().get();
     const order = computeOrder(db, 'rxnorm', n);
     db.exec('BEGIN');
     writeOrderArray(db, 'rank', order.rank);
     writeOrderArray(db, 'ids', order.ids);
     db.exec('COMMIT');
-    analyze(db, 'main.ix_order');
-  } finally { db.close(); }
-  vacuumFile(cfg.dest);
-  return summary;
+  });
+  return b.finish(stats);
 }
 
 class RxNormV2Module extends BaseTerminologyModule {

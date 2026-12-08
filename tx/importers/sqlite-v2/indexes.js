@@ -26,8 +26,8 @@
 //   ix_key           nothing generic (SNOMED normal forms are derived-by-importer)
 
 const Database = require('../../../library/sql/better-sqlite3');
-const { serialize, rangeSet, descendantsFromEdges, descendantsFromPairs } = require('../sqlite-v2/sets');
-const sets = require('../sqlite-v2/sets');
+const sets = require('./sets');
+const { serialize, rangeSet, intPairs, descendantsFromEdges, streamDescendantsFromPairs } = sets;
 
 const KIND = { all: 1, active: 2, leaf: 3, descendants: 4, prop: 5, hasProp: 6, record: 7 };
 const VK = { none: 0, node: 1, literal: 2 };
@@ -130,7 +130,7 @@ function buildIndexes(db, opts = {}) {
  * properties meta conceptStatus names; with the members of every union among them. A Set of ids.
  */
 function setPropertyIds(db) {
-  const { firstGroup } = require('./builder');
+  const { firstGroup } = require('../../sqlite-v2/schema-contract');
   const props = db.prepare('SELECT id, code, shape, refinable FROM main.property WHERE cs_id = (SELECT cs_id FROM main.code_system WHERE served = 1)').all();
   const byCode = new Map(props.map((p) => [p.code, p.id]));
   const out = new Set();
@@ -190,8 +190,14 @@ function conceptsMeaningSql(db, meaning) {
 function buildSets(db, n, activeCount) {
   const ins = db.prepare('INSERT INTO ix_set VALUES (?, ?, ?, ?, ?, ?)');
   const stats = {};
-  // the sets by key, written after the reads (one connection); a key met twice (rows about
-  // concepts, then rows about items projected to their concepts) is the union
+  const emit = (kind, pid, vk, value, bm) => {
+    if (bm.size === 0) return;
+    const buf = serialize(bm);
+    ins.run(kind, pid, vk, value, bm.size, buf);
+    const st = stats[kind] || (stats[kind] = { sets: 0, members: 0, bytes: 0 });
+    st.sets++; st.members += bm.size; st.bytes += buf.length;
+  };
+  // buffer only keys that may receive both concept rows and projected item rows
   const out = new Map();
   const put = (kind, pid, vk, value, bm) => {
     if (bm.size === 0) return;
@@ -204,34 +210,43 @@ function buildSets(db, n, activeCount) {
   const hasItemRows = (table) => !!db.prepare(`SELECT 1 FROM main.${table} WHERE subject_id > ${n} LIMIT 1`).get();
   const projected = (table, cols, where) => `SELECT ${cols}, i.concept_id FROM main.${table} x JOIN main.item i ON i.id = x.subject_id
     WHERE x.active = 1 AND x.subject_id > ${n} ${where} ORDER BY 1, 2, 3`;
-  put(KIND.all, 0, VK.none, 0, rangeSet(1, n));
-  put(KIND.active, 0, VK.none, 0, rangeSet(1, activeCount));
 
-  // descendants: the explicit pairs of a closure_from property, else the closure of the active
-  // subsumption links between concepts
+  // kinds 1 and 2: serialize, insert, and drop immediately
+  emit(KIND.all, 0, VK.none, 0, rangeSet(1, n));
+  emit(KIND.active, 0, VK.none, 0, rangeSet(1, activeCount));
+
+  // kind 4 (descendants) and kind 3 (leaf): serialize/insert each set and free immediately
   const sub = db.prepare('SELECT id, closure_from FROM main.property WHERE subsumption = 1').all();
   const from = sub.map((p) => p.closure_from).filter((x) => x != null);
-  let res;
+  const leaf = new sets.RoaringBitmap32();
   if (from.length) {
-    // explicit (descendant -> ancestor) pairs as links of the closure_from property
-    const [d, a] = intPairs(db.prepare(`SELECT subject_id, target_id FROM main.link WHERE active = 1 AND property_id IN (${from.join(',')})
-      AND subject_id <= ${n} AND target_id <= ${n}`));
-    res = descendantsFromPairs(n, d, a);
+    // explicit (descendant -> ancestor) pairs streamed ORDER BY target_id one ancestor at a time
+    const hasDesc = new Uint8Array(n + 1);
+    const stmt = db.prepare(`SELECT target_id, subject_id FROM main.link WHERE active = 1 AND property_id IN (${from.join(',')})
+      AND subject_id <= ${n} AND target_id <= ${n} ORDER BY target_id, subject_id`);
+    streamDescendantsFromPairs(stmt, (anc, bm) => {
+      hasDesc[anc] = 1;
+      emit(KIND.descendants, 0, VK.node, anc, bm);
+    });
+    for (let id = 1; id <= activeCount; id++) if (!hasDesc[id]) leaf.add(id);
   } else {
     const [c, p] = sub.length
       ? intPairs(db.prepare(`SELECT subject_id, target_id FROM main.link WHERE active = 1 AND property_id IN (${sub.map((x) => x.id).join(',')})
         AND subject_id <= ${n} AND target_id <= ${n}`))
       : [new Int32Array(0), new Int32Array(0)];
-    res = descendantsFromEdges(n, c, p);
+    const res = descendantsFromEdges(n, c, p);
+    if (res.cyclic) throw new Error(`hierarchy has a cycle: ${res.cyclic} concepts could not be closed`);
+    for (let id = 1; id <= n; id++) {
+      const d = res.desc[id];
+      if (d) {
+        emit(KIND.descendants, 0, VK.node, id, d);
+        res.desc[id] = undefined;
+      } else if (id <= activeCount) {
+        leaf.add(id);
+      }
+    }
   }
-  if (res.cyclic) throw new Error(`hierarchy has a cycle: ${res.cyclic} concepts could not be closed`);
-  const leaf = new sets.RoaringBitmap32();
-  for (let id = 1; id <= n; id++) {
-    const d = res.desc[id];
-    if (d) put(KIND.descendants, 0, VK.node, id, d);
-    else if (id <= activeCount) leaf.add(id);
-  }
-  put(KIND.leaf, 0, VK.none, 0, leaf);
+  emit(KIND.leaf, 0, VK.none, 0, leaf);
 
   // property = value and has-property, from the active rows about concepts (not the closure
   // sources: their rows are the descendants sets above)
@@ -241,28 +256,33 @@ function buildSets(db, n, activeCount) {
   // kind 5 sets only for what a filter row, a refinement or conceptStatus reads (setPropertyIds);
   // has-property sets for every property
   const named = setPropertyIds(db);
-  const passes = [];
   for (const [table, val, vk] of [['link', 'target_id', VK.node], ['literal', 'value', VK.literal]]) {
-    passes.push([vk, `SELECT property_id, ${val}, subject_id FROM main.${table} WHERE active = 1 AND subject_id <= ${n}
-      ${table === 'link' ? closureSources : ''} ORDER BY property_id, ${val}, subject_id`]);
-    if (hasItemRows(table)) passes.push([vk, projected(table, `x.property_id, x.${val}`, table === 'link' ? closureSources.replace('property_id', 'x.property_id') : '')]);
-  }
-  for (const [vk, sql] of passes) {
-    const it = db.prepare(sql).raw().iterate();
-    let curP = null, curV, members = [];
-    const flush = () => {
-      if (curP === null) return;
-      const bm = new sets.RoaringBitmap32(members);
-      if (named.has(curP)) put(KIND.prop, curP, vk, curV, bm);
-      hasOf(curP).orInPlace(bm);
-      members = [];
-    };
-    // rows arrive grouped by (property, value); !== keeps 1 and '1' apart
-    for (const [p, v, s] of it) {
-      if (p !== curP || v !== curV) { flush(); curP = p; curV = v; }
-      members.push(s);
+    const withItems = hasItemRows(table);
+    const tablePasses = [
+      `SELECT property_id, ${val}, subject_id FROM main.${table} WHERE active = 1 AND subject_id <= ${n}
+        ${table === 'link' ? closureSources : ''} ORDER BY property_id, ${val}, subject_id`
+    ];
+    if (withItems) {
+      tablePasses.push(projected(table, `x.property_id, x.${val}`, table === 'link' ? closureSources.replace('property_id', 'x.property_id') : ''));
     }
-    flush();
+    const writeProp = withItems ? put : emit;
+    for (const sql of tablePasses) {
+      const it = db.prepare(sql).raw().iterate();
+      let curP = null, curV, members = [];
+      const flush = () => {
+        if (curP === null) return;
+        const bm = new sets.RoaringBitmap32(members);
+        if (named.has(curP)) writeProp(KIND.prop, curP, vk, curV, bm);
+        hasOf(curP).orInPlace(bm);
+        members = [];
+      };
+      // rows arrive grouped by (property, value); !== keeps 1 and '1' apart
+      for (const [p, v, s] of it) {
+        if (p !== curP || v !== curV) { flush(); curP = p; curV = v; }
+        members.push(s);
+      }
+      flush();
+    }
   }
   // an inverse_of row's has-property set is the targets of the property it reverses (of
   // each member, for a union): `child exists`, `AnswerList exists` read one bitmap
@@ -279,15 +299,18 @@ function buildSets(db, n, activeCount) {
     if (ids.length) has.set(inv, new sets.RoaringBitmap32(ids));
   }
   // a property with both shapes has one has-property set (the union)
-  for (const [p, bm] of [...has].sort((a, b) => a[0] - b[0])) put(KIND.hasProp, p, VK.none, 0, bm);
+  for (const [p, bm] of [...has].sort((a, b) => a[0] - b[0])) emit(KIND.hasProp, p, VK.none, 0, bm);
+  has.clear();
 
   // record members (active rows about concepts, and about items projected), per relation
   const lang = db.prepare("SELECT id FROM main.property WHERE role = 'language'").pluck().all();
+  const recordWithItems = hasItemRows('record');
   const recordPasses = [`SELECT DISTINCT relation_id, subject_id FROM main.record WHERE active = 1 AND subject_id <= ${n} ORDER BY 1, 2`];
-  if (hasItemRows('record')) recordPasses.push(projected('record', 'x.relation_id, 0', lang.length ? `AND x.relation_id NOT IN (${lang.join(',')})` : '').replace('ORDER BY 1, 2, 3', 'ORDER BY 1, 3'));
+  if (recordWithItems) recordPasses.push(projected('record', 'x.relation_id, 0', lang.length ? `AND x.relation_id NOT IN (${lang.join(',')})` : '').replace('ORDER BY 1, 2, 3', 'ORDER BY 1, 3'));
+  const writeRec = recordWithItems ? put : emit;
   for (const sql of recordPasses) {
     let cur = null, members = [];
-    const flushR = () => { if (cur !== null) put(KIND.record, cur, VK.none, 0, new sets.RoaringBitmap32(members)); members = []; };
+    const flushR = () => { if (cur !== null) writeRec(KIND.record, cur, VK.none, 0, new sets.RoaringBitmap32(members)); members = []; };
     for (const row of db.prepare(sql).raw().iterate()) {
       const r = row[0], s = row[row.length - 1];
       if (r !== cur) { flushR(); cur = r; }
@@ -295,12 +318,8 @@ function buildSets(db, n, activeCount) {
     }
     flushR();
   }
-  for (const [kind, pid, vk, value, bm] of out.values()) {
-    const buf = serialize(bm);
-    ins.run(kind, pid, vk, value, bm.size, buf);
-    const st = stats[kind] || (stats[kind] = { sets: 0, members: 0, bytes: 0 });
-    st.sets++; st.members += bm.size; st.bytes += buf.length;
-  }
+  for (const [kind, pid, vk, value, bm] of out.values()) emit(kind, pid, vk, value, bm);
+  out.clear();
   const names = Object.fromEntries(Object.entries(KIND).map(([k, v]) => [v, k]));
   return Object.fromEntries(Object.entries(stats).map(([k, s]) => [names[k], s]));
 }
@@ -361,12 +380,6 @@ function writeWords(db, byLang, stem) {
     if (x.counts) ins.run(lang, '', '', countsToLE(x.counts));
   }
   return words;
-}
-
-function intPairs(stmt) {
-  const a = [], b = [];
-  for (const [x, y] of stmt.raw().iterate()) { a.push(x); b.push(y); }
-  return [Int32Array.from(a), Int32Array.from(b)];
 }
 
 module.exports = { buildIndexes, dropIndexes, ixTables, derivedByImporter, writeOrderArray, writeActiveOrder, setPropertyIds, conceptsMeaningSql, KIND, VK };

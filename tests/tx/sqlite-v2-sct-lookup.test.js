@@ -248,27 +248,34 @@ describe('sqlite-v2 SNOMED CT designation rank', () => {
   test('the stored rank orders designations as acceptability does (files without it)', async () => {
     const { Designations } = require('../../tx/library/designations');
     const S = factory.store;
-    expect(S.hasRank).toBe(true);
+    expect(S.db.prepare('SELECT count(*) FROM item WHERE rank IS NOT NULL').pluck().get()).toBeGreaterThan(0);
     const ids = S.db.prepare('SELECT DISTINCT concept_id FROM item ORDER BY concept_id').pluck().all();
-    const run = async (significant) => {
-      const out = [];
-      for (const id of ids) {
-        const p = await factory.build(op, []);
-        const r = await p.locate(S.db.prepare('SELECT code FROM concept WHERE id = ?').pluck().get(id));
-        const d = new Designations(op.i18n.languageDefinitions);
-        await p.designations(r.context, d, significant);
-        out.push(d.designations.map((x) => [x.language && x.language.code, x.use && x.use.code, x.value]));
+    const origDesig = S.designationRows.bind(S);
+    const run = async (significant, stripRank = false) => {
+      if (stripRank) {
+        S.designationRows = (cids, stats, opts) => {
+          const m = origDesig(cids, stats, { ...opts, withAcc: true });
+          for (const list of m.values()) for (const d of list) d.rank = null;
+          return m;
+        };
       }
-      return out;
+      try {
+        const out = [];
+        for (const id of ids) {
+          const p = await factory.build(op, []);
+          const r = await p.locate(S.db.prepare('SELECT code FROM concept WHERE id = ?').pluck().get(id));
+          const d = new Designations(op.i18n.languageDefinitions);
+          await p.designations(r.context, d, significant);
+          out.push(d.designations.map((x) => [x.language && x.language.code, x.use && x.use.code, x.value]));
+        }
+        return out;
+      } finally {
+        S.designationRows = origDesig;
+      }
     };
     for (const significant of [false, true]) {
-      const ranked = await run(significant);
-      S.hasRank = false; // as a v4 file: acceptability per designation
-      try {
-        expect(await run(significant)).toEqual(ranked);
-      } finally {
-        S.hasRank = true;
-      }
+      const ranked = await run(significant, false);
+      expect(await run(significant, true)).toEqual(ranked);
     }
   });
 

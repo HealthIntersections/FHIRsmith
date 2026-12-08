@@ -890,8 +890,8 @@ describe('contracts checked by the builder; cheap id checks at open', () => {
     expect(broken("DELETE FROM meta WHERE key = 'ix.ix_word.stemmers'")).toThrow(/contract: ix_word language .* has no entry in meta ix.ix_word.stemmers/);
     expect(broken("DELETE FROM meta WHERE key = 'search'")).toThrow(/ix_word rows in a file without meta search/);
     expect(broken("INSERT OR REPLACE INTO meta VALUES ('order', '{\"expansion\": [\"stored\"]}')")).toThrow(/uses the stored order without ix_order rank and ids/);
-    expect(broken("INSERT OR REPLACE INTO meta VALUES ('behaviour.grammar', '\"snomed\"')")).toThrow(/meta keys of an earlier revision: behaviour.grammar/);
-    expect(broken("UPDATE meta SET value = '[\"identifier-text\"]' WHERE key = 'requires'")).toThrow(/meta requires is not/);
+    expect(broken("INSERT OR REPLACE INTO meta VALUES ('behaviour.grammar', '\"snomed\"')")).toThrow(/behaviour\.grammar is a key of an earlier revision/);
+    expect(broken("UPDATE meta SET value = '[\"identifier-text\"]' WHERE key = 'requires'")).toThrow(/written before the fhir-reading revision/);
     expect(broken("UPDATE property SET internal = 1 WHERE code = 'colour'")).toThrow(/internal, and reported/);
     expect(broken("UPDATE filter SET reads = '\"nothing\"'")).toThrow(/reads nothing, which is no property/);
     expect(broken('DROP INDEX item_concept')).toThrow(/contract: the index item_concept is missing/);

@@ -31,9 +31,14 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const Database = require('../../../library/sql/better-sqlite3');
-const { numberConcepts } = require('../sqlite-v2/numbering');
+const { numberConcepts } = require('./numbering');
+const { intPairs } = require('./sets');
 const { buildIndexes } = require('./indexes');
-const { readMeta, WRITTEN_FEATURES, FILTER_ROW_OPERATORS } = require('../../sqlite-v2/meta');
+const { readMeta, WRITTEN_FEATURES } = require('../../sqlite-v2/meta');
+const {
+  SHAPES, READING_SHAPES, ROLES, USE_ROLES, LOOKUP, EXPANSION, LITERAL_TYPES,
+  firstGroup, validateCatalogRows, validateUsesTable, validateFiltersTable, validateStatusAndCompat,
+} = require('../../sqlite-v2/schema-contract');
 const { computeIntegrity, integrityValue } = require('../../sqlite-v2/integrity');
 
 const SCHEMA_PATH = path.join(__dirname, 'schema.sql');
@@ -42,14 +47,6 @@ const FORMAT = 'tx-terminology/1';
 // tell an old file before reading any table
 const USER_VERSION = 1;
 const COMMIT_EVERY = 100000;
-const SHAPES = new Set(['link', 'literal', 'both', 'identifier', 'record', 'union', 'item-use', 'mapping', 'reading']);
-/** the shapes without rows of their own (README.md "property"): rows a reading adds */
-const READING_SHAPES = new Set(['item-use', 'mapping', 'reading']);
-const ROLES = new Set(['language', 'status']);
-const USE_ROLES = new Set(['fsn', 'synonym', 'display']);
-const LOOKUP = new Set(['default', 'named', 'never']);
-const EXPANSION = new Set(['asked', 'always', 'never']);
-const READING_CODES = new Set(['inactive', 'deprecated', 'notSelectable']);
 /** property spec keys of an earlier revision: refused, so an importer that still states one is caught */
 const REMOVED_SPEC = ['filterable', 'filterOps', 'report', 'reportedAs', 'namedLinks', 'nameAnyCase', 'valueAnyCase',
   'defaultValue', 'matchDisplay', 'selectsMembers'];
@@ -59,11 +56,6 @@ const READING_COLUMNS = {
   expansionRank: 'expansion_rank', trueValue: 'true_value', internal: 'internal', aliasParameter: 'alias_parameter',
   aliasExtension: 'alias_extension', aliasLiterals: 'alias_literals',
 };
-/** property columns of an earlier revision: a file of this revision has none of them */
-const REMOVED_COLUMNS = ['filterable', 'filter_ops', 'report', 'reported_as', 'named_links', 'name_any_case', 'value_any_case',
-  'default_value', 'match_display', 'selects_members', 'n_rows', 'target_kind'];
-/** what a filter row may read besides a property code (README.md "filter") */
-const FILTER_READS = new Set(['concept', 'inactive', 'display', 'designations', 'grammar', '{1}']);
 /**
  * a source id that is a canonical decimal integer is stored as INTEGER. Bound as a BigInt:
  * better-sqlite3 binds every JS number as REAL, which an untyped column keeps (and CAST AS TEXT
@@ -81,7 +73,6 @@ function externalIdValue(v) {
   const b = BigInt(t);
   return b > 9223372036854775807n ? t : b;
 }
-const LITERAL_TYPES = new Set(['code', 'Coding', 'string', 'integer', 'decimal', 'boolean', 'dateTime']);
 
 /** the sections of schema.sql: { facts, factIndexes, ix } */
 function schemaSections() {
@@ -119,7 +110,7 @@ class TerminologyBuilder {
         language TEXT, use_id INTEGER, text TEXT, active INTEGER, preferred INTEGER, rank INTEGER);
       CREATE TABLE s_link (subject INTEGER, prop INTEGER, grp INTEGER, target INTEGER, active INTEGER, seq INTEGER);
       CREATE TABLE s_literal (subject INTEGER, prop INTEGER, grp INTEGER, value, active INTEGER, seq INTEGER);
-      CREATE TABLE s_identifier (prop INTEGER, value, subject INTEGER, resolves INTEGER);
+      CREATE TABLE s_identifier (prop INTEGER, value TEXT, subject INTEGER, resolves INTEGER);
       CREATE TABLE s_record (id INTEGER PRIMARY KEY, relation INTEGER, subject INTEGER, target INTEGER, active INTEGER, fields TEXT);
       CREATE TABLE s_mapping (concept INTEGER, prop INTEGER, system TEXT, version TEXT, code TEXT, display TEXT, relationship TEXT);
       CREATE TABLE s_value_label (prop INTEGER, value, display TEXT);
@@ -316,6 +307,14 @@ class TerminologyBuilder {
     (this.derivers || (this.derivers = [])).push(fn);
   }
 
+  /**
+   * fn(db, { n, idOf, log, time }): writes derived-by-importer index rows (ix_order, ix_key)
+   * inside finish() after buildIndexes() and before analyze() / finishFile() / VACUUM.
+   */
+  deriveIndexes(fn) {
+    (this.indexDerivers || (this.indexDerivers = [])).push(fn);
+  }
+
   /** an item_use coding; returns its use_id */
   use({ system = null, code, display = null }) {
     const k = `${system || ''}|${code}`;
@@ -369,7 +368,8 @@ class TerminologyBuilder {
   identifier(property, value, subject, { resolves = 0 } = {}) {
     const r = resolves === true ? 1 : resolves === false ? 0 : resolves;
     if (r !== 0 && r !== 1 && r !== 2) throw new Error(`identifier ${value}: resolves is 0, 1 or 2`);
-    this.ins.identifier.run(property, externalIdValue(value), subject, r);
+    if (value === null || value === undefined || String(value) === '') throw new Error('identifier: value must be non-empty text');
+    this.ins.identifier.run(property, String(value), subject, r);
     this._count('identifiers');
     this._tick();
   }
@@ -400,13 +400,26 @@ class TerminologyBuilder {
   _typed(property, value) {
     const def = this.properties[property - 1];
     switch (def.fhirType) {
-      case 'integer': case 'decimal': {
+      case 'integer': {
+        if (typeof value === 'boolean' || (typeof value === 'string' && value.trim() === '')) {
+          throw new Error(`property ${def.code}: '${value}' is not an integer`);
+        }
         const n = Number(value);
-        if (Number.isNaN(n)) throw new Error(`property ${def.code}: '${value}' is not a number`);
+        if (!Number.isSafeInteger(n)) throw new Error(`property ${def.code}: '${value}' is not an integer`);
+        return n;
+      }
+      case 'decimal': {
+        if (typeof value === 'boolean' || (typeof value === 'string' && value.trim() === '')) {
+          throw new Error(`property ${def.code}: '${value}' is not a number`);
+        }
+        const n = Number(value);
+        if (!Number.isFinite(n)) throw new Error(`property ${def.code}: '${value}' is not a number`);
         return n;
       }
       case 'boolean':
-        return (value === true || value === 'true' || value === '1' || value === 1 || value === 'Y') ? 1 : 0;
+        if (value === true || value === 'true' || value === '1' || value === 1 || value === 'Y') return 1;
+        if (value === false || value === 'false' || value === '0' || value === 0 || value === 'N') return 0;
+        throw new Error(`property ${def.code}: '${value}' is not a boolean`);
       default:
         return String(value);
     }
@@ -598,8 +611,9 @@ class TerminologyBuilder {
     // (a literal in several rows keeps its first seq, as a link does)
     run('literal', `INSERT INTO literal (subject_id, property_id, group_id, value, active, seq) SELECT m.new, l.prop, l.grp, l.value, l.active, min(l.seq) FROM st.s_literal l
       JOIN st.s_node m ON m.old = l.subject GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5`);
-    run('identifier', `INSERT OR IGNORE INTO identifier SELECT i.prop, i.value, m.new, i.resolves FROM st.s_identifier i
-      JOIN st.s_node m ON m.old = i.subject ORDER BY 1, 2, 3`);
+    // duplicates by key collapse deterministically, keeping max(resolves)
+    run('identifier', `INSERT INTO identifier SELECT i.prop, i.value, m.new, max(i.resolves) FROM st.s_identifier i
+      JOIN st.s_node m ON m.old = i.subject GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`);
     this._time('rewrite record', () => this._rewriteRecords(db));
     run('value_label', `INSERT OR IGNORE INTO value_label SELECT prop, value, display FROM st.s_value_label ORDER BY 1, 2`);
     // a mapping row without a property: the mapping-shape row of its system's implicit map, where
@@ -692,8 +706,11 @@ class TerminologyBuilder {
     insMeta.run('provenance.sources', JSON.stringify(this.sources.map((s) => ({ name: path.basename(s.path), size: s.size, sha256: s.sha256 }))));
     insMeta.run('provenance.importerStats', JSON.stringify(extra));
 
-    // indexes: from the fact tables only
+    // indexes: from the fact tables only, then derived-by-importer indexes (ix_order / ix_key)
     const ixStats = buildIndexes(db, { log: this.log, time: (name, fn) => this._time(name, fn) });
+    for (const fn of this.indexDerivers || []) {
+      this._time('derived', () => fn(db, { n, idOf, log: this.log, time: (name, f) => this._time(name, f) }));
+    }
     this._time('analyze', () => analyze(db));
     this.timings.total = (Date.now() - this.t0) / 1000;
     insMeta.run('provenance.timings', JSON.stringify(this.timings));
@@ -768,24 +785,6 @@ function readingColumns(x) {
   return out;
 }
 
-/** the text of the first capturing group of a regular expression, or null */
-function firstGroup(pattern) {
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i];
-    if (ch === '\\') { i++; continue; }
-    if (ch === '(' && pattern[i + 1] !== '?') {
-      let depth = 0;
-      for (let j = i; j < pattern.length; j++) {
-        if (pattern[j] === '\\') { j++; continue; }
-        if (pattern[j] === '(') depth++;
-        else if (pattern[j] === ')' && --depth === 0) return pattern.slice(i + 1, j);
-      }
-      return null;
-    }
-  }
-  return null;
-}
-
 /**
  * The filter table from the reading's filter list: explicit rows, and `each` generators (one row
  * per catalog row the selector names, property id order; not internal, not record). props: the
@@ -852,15 +851,6 @@ function checkFacts(db, n, activeCount) {
   return true;
 }
 
-function intPairs(stmt) {
-  let a = new Int32Array(1 << 16), b = new Int32Array(1 << 16), k = 0;
-  for (const [x, y] of stmt.raw().iterate()) {
-    if (k === a.length) { const a2 = new Int32Array(k * 2); a2.set(a); a = a2; const b2 = new Int32Array(k * 2); b2.set(b); b = b2; }
-    a[k] = x; b[k] = y; k++;
-  }
-  return [a.slice(0, k), b.slice(0, k)];
-}
-
 function sha256File(p) {
   const h = crypto.createHash('sha256');
   const fd = fs.openSync(p, 'r');
@@ -921,9 +911,9 @@ function schemaIndexes() {
 function checkContracts(db) {
   const one = (sql, ...a) => db.prepare(sql).pluck().get(...a);
   const fail = (m) => { throw new Error(`contract: ${m}`); };
-  const cs = db.prepare('SELECT concept_count n, active_count a FROM main.code_system WHERE served = 1').get();
+  const cs = db.prepare('SELECT cs_id, concept_count n, active_count a FROM main.code_system WHERE served = 1').get();
   if (!cs) fail('no served code_system row');
-  const { n, a } = cs;
+  const { cs_id: csId, n, a } = cs;
   // concepts 1..N, 1..A active
   const [clo, chi, cn] = db.prepare('SELECT min(id), max(id), count(*) FROM main.concept').raw().get();
   if (cn !== n || (n > 0 && (clo !== 1 || chi !== n))) fail(`concept ids are not exactly 1..${n} (min ${clo}, max ${chi}, ${cn} rows)`);
@@ -980,18 +970,15 @@ function checkContracts(db) {
     const stemmers = st ? JSON.parse(st) : {};
     for (const l of langs) if (!stemmers[l]) fail(`ix_word language ${l} has no entry in meta ix.ix_word.stemmers`);
   }
-  // the reading (README.md "Contracts")
-  const metaOf = (k) => { const v = one('SELECT value FROM main.meta WHERE key = ?', k); return v == null ? undefined : JSON.parse(v); };
-  if (one("SELECT value FROM main.meta WHERE key = 'requires'") !== JSON.stringify(['identifier-text', 'fhir-reading'])) {
-    fail('meta requires is not ["identifier-text","fhir-reading"]');
+  // the reading (README.md "Contracts"): parse meta via readMeta (order-independent requires set)
+  let meta;
+  try {
+    meta = readMeta(db.prepare('SELECT key, value FROM main.meta').raw().all(), db.name);
+  } catch (e) {
+    fail(e.message);
   }
-  const oldKeys = db.prepare(`SELECT key FROM main.meta WHERE key LIKE 'behaviour.%' OR key IN ('linkOrder', 'searchTieBreak', 'propertyUris', 'ix.ix_word.names')`).pluck().all();
-  if (oldKeys.length) fail(`meta keys of an earlier revision: ${oldKeys.join(', ')}`);
-  const propCols = new Set(db.prepare('PRAGMA main.table_info(property)').all().map((c) => c.name));
-  const oldCols = REMOVED_COLUMNS.filter((c) => propCols.has(c));
-  if (oldCols.length) fail(`property has the columns of an earlier revision: ${oldCols.join(', ')}`);
   // an order member that is the stored order for concepts has its arrays
-  const order = metaOf('order') || {};
+  const order = meta.get('order') || {};
   if ((['expansion', 'searchTies'].some((m) => (order[m] || []).includes('stored'))) && !(arrays.has('rank') && arrays.has('ids'))) {
     fail(`meta order ${JSON.stringify(order)} uses the stored order without ix_order rank and ids`);
   }
@@ -1000,25 +987,17 @@ function checkContracts(db) {
     fail('meta order.literals names stored but literal has no seq column');
   }
   // the word index exactly with search; its counts row exactly with search.shortlist
-  const search = metaOf('search');
+  const search = meta.get('search');
   if (!search && langs.length) fail('ix_word rows in a file without meta search');
   const countsRows = one("SELECT count(*) FROM main.ix_word WHERE word = ''");
   if (search && search.shortlist == null && countsRows) fail('an ix_word counts row without search.shortlist');
   if (search && search.shortlist != null && langs.length && countsRows !== langs.length) fail('search.shortlist without an ix_word counts row for every language');
   if (!search && one("SELECT count(*) FROM main.meta WHERE key LIKE 'ix.ix_word.%'")) fail('meta ix.ix_word.* in a file without search');
-  // the catalog (README.md "property")
-  const props = db.prepare('SELECT * FROM main.property WHERE cs_id = (SELECT cs_id FROM main.code_system WHERE served = 1) ORDER BY id').all();
-  const byCode = new Map(props.map((p) => [p.code, p]));
+  // the catalog, item_use, filter, conceptStatus & compatibility (shared schema-contract.js)
+  const { parsed: props, byCode } = validateCatalogRows(db, csId, fail);
   const names = new Map();
-  for (const p of props) {
-    if (!SHAPES.has(p.shape)) fail(`property ${p.code}: shape ${p.shape}`);
-    if (!LOOKUP.has(p.lookup) || !EXPANSION.has(p.expansion)) fail(`property ${p.code}: lookup ${p.lookup}, expansion ${p.expansion}`);
-    if (p.role != null && !ROLES.has(p.role)) fail(`property ${p.code}: role ${p.role}`);
-    if (p.internal && (p.lookup !== 'never' || p.expansion !== 'never' || p.uri != null)) fail(`property ${p.code}: internal, and reported or with a uri`);
-    if ((p.alias_parameter != null || p.alias_extension != null || p.alias_literals != null) && p.shape !== 'identifier') fail(`property ${p.code}: alias columns on a ${p.shape} row`);
-    if (p.shape === 'reading') {
-      if (!READING_CODES.has(p.code) || p.fhir_type !== 'boolean') fail(`property ${p.code}: a reading row is inactive, deprecated or notSelectable, of type boolean`);
-    }
+  for (const e of props) {
+    const p = e.raw;
     if (READING_SHAPES.has(p.shape)) {
       for (const t of ['link', 'literal', 'identifier']) if (one(`SELECT 1 FROM main.${t} WHERE property_id = ? LIMIT 1`, p.id)) fail(`property ${p.code}: shape ${p.shape} with ${t} rows`);
     }
@@ -1028,81 +1007,19 @@ function checkContracts(db) {
       names.set(name, p.code);
     }
   }
-  for (const p of props) {
-    for (const x of p.also_asked_as ? JSON.parse(p.also_asked_as) : []) {
-      if (names.has(x) && names.get(x) !== p.code) fail(`property ${p.code}: also asked as ${x}, the name of ${names.get(x)}`);
+  for (const e of props) {
+    for (const x of e.alsoAskedAs) {
+      if (names.has(x) && names.get(x) !== e.code) fail(`property ${e.code}: also asked as ${x}, the name of ${names.get(x)}`);
     }
   }
-  // a union's rows are all identifier rows (read by value) or none
-  const byId = new Map(props.map((p) => [p.id, p]));
-  const membersOf = new Map();
-  for (const [a, c] of db.prepare('SELECT parent_id, child_id FROM main.property_member').raw().all()) {
-    if (!membersOf.has(a)) membersOf.set(a, []);
-    membersOf.get(a).push(c);
-  }
-  const storedOf = (id) => (membersOf.has(id) ? membersOf.get(id).flatMap(storedOf) : [id]);
-  for (const p of props) {
-    if (p.shape !== 'union' || !membersOf.has(p.id)) continue;
-    const ident = storedOf(p.id).map((id) => (byId.get(id) || {}).shape === 'identifier');
-    if (ident.some((x) => x) && !ident.every((x) => x)) fail(`property ${p.code}: a union of identifier and other rows`);
-  }
-  if (props.filter((p) => p.alias_parameter != null || p.alias_extension != null || p.alias_literals != null).length > 1) fail('more than one property with alias columns');
-  const status = props.filter((p) => p.role === 'status');
-  if (status.length > 1) fail('more than one property with role status');
-  if (status.length && status[0].shape !== 'literal') fail(`the status property ${status[0].code} is not a literal`);
-  // item_use (README.md "item_use")
-  const asProperty = new Set();
-  for (const u of db.prepare('SELECT code, role, as_property, language_display_rank FROM main.item_use').all()) {
-    if (u.role != null && !USE_ROLES.has(u.role)) fail(`item use ${u.code}: role ${u.role}`);
-    if (u.as_property != null) {
-      const d = byCode.get(u.as_property);
-      if (!d || d.shape !== 'item-use') fail(`item use ${u.code}: as_property ${u.as_property} is no item-use property`);
-      if (asProperty.has(u.as_property)) fail(`two item uses name as_property ${u.as_property}`);
-      asProperty.add(u.as_property);
-    }
-  }
-  for (const p of props) if (p.shape === 'item-use' && !asProperty.has(p.code)) fail(`property ${p.code}: shape item-use, and no item use names it`);
+  validateUsesTable(db, byCode, fail);
   const badMap = one("SELECT count(*) FROM main.mapping m LEFT JOIN main.property p ON p.id = m.property_id WHERE m.property_id IS NOT NULL AND (p.id IS NULL OR p.shape <> 'mapping')");
   if (badMap) fail(`${badMap} mapping rows name a property that is no mapping-shape row`);
-  // the filter rows (README.md "filter")
-  const grammar = metaOf('grammar');
-  const filters = db.prepare('SELECT * FROM main.filter ORDER BY id').all();
-  for (const f of filters) {
-    const what = `filter ${f.id} (${f.code ?? f.code_pattern})`;
-    if ((f.code == null) === (f.code_pattern == null)) fail(`${what}: exactly one of code and code_pattern`);
-    // an internal row may be read, never named: no filter has its code
-    if (f.code != null && (byCode.get(f.code) || {}).internal) fail(`${what}: named by the internal property ${f.code}`);
-    if (f.code_pattern != null) { try { new RegExp(f.code_pattern); } catch (e) { fail(`${what}: code_pattern is not a regular expression`); } }
-    const ops = JSON.parse(f.operators);
-    if (!(Array.isArray(ops) && ops.length && new Set(ops).size === ops.length && ops.every((o) => FILTER_ROW_OPERATORS.includes(o)))) fail(`${what}: operators ${f.operators}`);
-    let reads = JSON.parse(f.reads);
-    if (typeof reads === 'string') reads = [reads];
-    if (!(Array.isArray(reads) && reads.length)) fail(`${what}: reads ${f.reads}`);
-    for (const x of reads) {
-      if (FILTER_READS.has(x)) {
-        if (x === 'grammar' && grammar == null) fail(`${what}: reads grammar without meta grammar`);
-        if (x === '{1}' && !(f.code_pattern != null && firstGroup(f.code_pattern) != null)) fail(`${what}: reads {1} without a capture group`);
-        continue;
-      }
-      if (!byCode.get(x)) fail(`${what}: reads ${x}, which is no property`);
-    }
-    if (!['any', 'exact'].includes(f.value_case)) fail(`${what}: value_case ${f.value_case}`);
-    if (f.then_link != null && !['link', 'both', 'union'].includes((byCode.get(f.then_link) || {}).shape)) fail(`${what}: then_link ${f.then_link} is no link property`);
-    if (f.where_literal != null) {
-      for (const k of Object.keys(JSON.parse(f.where_literal))) if ((byCode.get(k) || {}).shape !== 'literal') fail(`${what}: where_literal names ${k}, no literal property`);
-    }
-    // rows of one code share an operator only when value prefixes tell them apart (not exists)
-    for (const g of filters) {
-      if (!(g.id < f.id && g.code != null && g.code === f.code)) continue;
-      const shared = JSON.parse(g.operators).filter((o) => ops.includes(o));
-      if (!shared.length) continue;
-      const a = g.value_prefix, b = f.value_prefix;
-      if (!(a != null && b != null && !a.startsWith(b) && !b.startsWith(a) && !shared.includes('exists'))) fail(`${what}: shares an operator with filter ${g.id}, and values could be read by both`);
-    }
-  }
-  // conceptStatus names literal rows; concept.active agrees with it when it gives inactive
-  const conceptStatus = metaOf('conceptStatus') || [];
-  for (const e of conceptStatus) if ((byCode.get(e.property) || {}).shape !== 'literal') fail(`meta conceptStatus names ${e.property}, which is no literal property`);
+  const grammar = meta.get('grammar');
+  validateFiltersTable(db, byCode, grammar, fail);
+  const conceptStatus = meta.get('conceptStatus') || [];
+  validateStatusAndCompat(byCode, conceptStatus, meta.compatibility, fail);
+  // concept.active agrees with conceptStatus when it gives inactive
   const { conceptsMeaningSql } = require('./indexes');
   const inactiveSql = conceptStatus.some((e) => Object.values(e.values || {}).some((m) => m.includes('inactive'))) ? conceptsMeaningSql(db, 'inactive') : null;
   if (inactiveSql != null) {
@@ -1114,9 +1031,7 @@ function checkContracts(db) {
   const allowed = setPropertyIds(db);
   const extra = db.prepare('SELECT DISTINCT property_id FROM main.ix_set WHERE kind = 5').pluck().all().filter((p) => !allowed.has(p));
   if (extra.length) fail(`ix_set kind 5 sets of properties no filter, refinement or conceptStatus reads: ${extra.join(', ')}`);
-  // a grammar template needs a grammar
-  if ((metaOf('implicitValueSets') || []).some((t) => t.grammar !== undefined) && grammar == null) fail('a grammar template in implicitValueSets without meta grammar');
-  if (((metaOf('compatibility') || {}).lookupListsCopyright)) {
+  if (meta.compatibility.lookupListsCopyright) {
     const r = one('SELECT resource FROM main.code_system WHERE served = 1');
     let c = null;
     try { c = r ? JSON.parse(r).copyright : null; } catch (e) { c = null; }

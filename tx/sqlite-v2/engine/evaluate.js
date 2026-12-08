@@ -10,7 +10,7 @@
 //   {t:'hier', dir, self, of}                     hierarchy operator applied to a set
 //   {t:'propIn', pids, values:node}               concepts with P -> a member of values
 //   {t:'propOf', pids, sources:node}              targets of P from sources (reverse / dotted)
-//   {t:'litIn', pid, values} {t:'litMatch', pid, re}  literal-valued property
+//   {t:'litMatch', pid, re}                       literal-valued property regex
 //   {t:'text', field:'code'|'display', re}        regex on code / display
 //   {t:'search', text, mode, lang}                full-text (FTS), in one language (lang) or all
 //   {t:'group', attrs:[{pids, values}]}           attributes satisfied inside one role group
@@ -240,10 +240,6 @@ class Evaluator {
         }
         return out;
       }
-      case 'litIn': {
-        const sets = S.loadSets(KIND.prop, node.pid, node.values, st, this.local);
-        return RoaringBitmap32.orMany([...sets.values()]);
-      }
       case 'litMatch': {
         const re = wholeTerm(node.re);
         const vals = S.propValues(node.pid, st);
@@ -280,7 +276,6 @@ class Evaluator {
         }
         return RoaringBitmap32.or(base, add);
       }
-      case 'desigMatch': return yield* this._desigMatch(node, null);
       case 'desigRegex': return yield* this._desigRegex(node, null);
       case 'text': return yield* this._textScan(node, null);
       case 'search': return (yield* S.searchTextG(node.text, st, node.lang || null)) || new RoaringBitmap32();
@@ -445,7 +440,6 @@ class Evaluator {
       case 'group': return yield* this._group(node, cand);
       case 'attrCard': return RoaringBitmap32.and(cand, yield* this.matG(node));
       case 'descFilter': return yield* this._descFilter(node, cand);
-      case 'desigMatch': return yield* this._desigMatch(node, cand);
       case 'desigRegex': return yield* this._desigRegex(node, cand);
       case 'text': return yield* this._textScan(node, cand);
       case 'litMatch': {
@@ -474,40 +468,6 @@ class Evaluator {
       for (const [id, list] of rows) {
         if (list.some((d) => (activeFilter || d.active) && node.filters.every((f) => descMatches(d, f)))) out.add(id);
       }
-    }
-    return out;
-  }
-
-  /** designation = / regex (R5 generic filter): the display or an active designation */
-  * _desigMatch(node, cand) {
-    const S = this.store;
-    const test = node.re != null ? ((re) => (t) => t != null && re.test(t))(wholeTerm(node.re)) : (t) => t === node.eq;
-    if (!cand && node.eq != null && node.eq.length >= 3 && S.hasFts) {
-      // full-text candidates, then the exact test
-      const q = '"' + node.eq.replace(/"/g, '""') + '"';
-      cand = S.ftsDisplayIds(q, this.stats);
-      cand.addMany(S.ftsDesignationConcepts(q, this.stats));
-    }
-    const out = new RoaringBitmap32();
-    if (!cand) {
-      this.spend(S.conceptCount * 4, 'designation scan');
-      for (const [a, b] of idRanges(S)) {
-        for (const [id, display] of S.conceptColumn('display', a, b)) if (test(display)) out.add(id);
-        yield;
-      }
-      for (const [a, b] of idRanges(S)) {
-        for (const [id, term] of S.designationRange(a, b)) if (test(term)) out.add(id);
-        yield;
-      }
-      return out;
-    }
-    this.spend(cand.size * 4, 'designation probe');
-    const ids = cand.toArray();
-    for (let i = 0; i < ids.length; i += ROW_CHUNK) {
-      if (i) yield;
-      const chunk = ids.slice(i, i + ROW_CHUNK);
-      for (const r of S.conceptRows(chunk, this.stats).values()) if (test(r.display)) out.add(r.concept_id);
-      for (const [id, list] of S.designationRows(chunk, this.stats)) if (!out.has(id) && list.some((d) => d.active && test(d.term))) out.add(id);
     }
     return out;
   }

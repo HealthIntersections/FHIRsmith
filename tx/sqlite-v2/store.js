@@ -24,7 +24,8 @@
 
 const Database = require('../../library/sql/better-sqlite3');
 const { RoaringBitmap32 } = require('roaring-js');
-const { readMeta, orderOf, FILTER_ROW_OPERATORS } = require('./meta');
+const { readMeta, orderOf } = require('./meta');
+const { validateCatalogRows, validateUsesTable, validateFiltersTable, validateStatusAndCompat } = require('./schema-contract');
 
 const FORMAT = 'tx-terminology/1';
 const USER_VERSION = 1;
@@ -75,28 +76,6 @@ function setKey(kind, pid, value, vk = 0) {
   return kind + ':' + pid + ':' + (vk ? vk + ':' : '') + (typeof value === 'string' ? 's' + value : value);
 }
 
-
-const FILTER_OPS = new Set(FILTER_ROW_OPERATORS);
-const SHAPES = new Set(['link', 'literal', 'both', 'identifier', 'record', 'union', 'item-use', 'mapping', 'reading']);
-const LOOKUP = new Set(['default', 'named', 'never']);
-const EXPANSION = new Set(['asked', 'always', 'never']);
-const READINGS = new Set(['inactive', 'deprecated', 'notSelectable']);
-// catalog columns of earlier revisions: a file that has one is a writer's mistake (README.md "property")
-const REMOVED_COLUMNS = ['filterable', 'filter_ops', 'report', 'reported_as', 'named_links', 'name_any_case', 'value_any_case',
-  'default_value', 'match_display', 'selects_members', 'n_rows', 'target_kind'];
-// what a filter row may read besides a property code (README.md "filter")
-const FILTER_READS = new Set(['concept', 'inactive', 'display', 'designations', 'grammar', '{1}']);
-
-/**
- * property.presentation: {value?: code|string|display|coding, parts?: [description|code-display|partCode|equivalence|version]};
- * equivalence and version only on a mapping row
- */
-function isPresentation(v, shape) {
-  const parts = ['description', 'code-display', 'partCode'].concat(shape === 'mapping' ? ['equivalence', 'version'] : []);
-  return v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).every((k) => k === 'value' || k === 'parts')
-    && (v.value === undefined || ['code', 'string', 'display', 'coding'].includes(v.value))
-    && (v.parts === undefined || (Array.isArray(v.parts) && v.parts.every((x) => parts.includes(x))));
-}
 
 const NODE_SHAPES = new Set(['link', 'union']);
 const FILTER_SHAPES = new Set(['link', 'literal', 'both', 'union']);
@@ -362,7 +341,6 @@ class Store {
     this._checkReading();
     this.hasFts = true;
     this.hasAcceptability = this.langRelations.size > 0;
-    this.hasRank = true;
     // a concept shows a definition (the kind 1 item with preferred = 1): one probe of a partial index
     this.hasDefinitions = !!db.prepare('SELECT 1 FROM main.item WHERE kind = 1 AND preferred = 1 LIMIT 1').get();
     // identifiers accepted as codes (ICD-11 short codes, NDC 11-digit forms): one probe at open
@@ -374,37 +352,18 @@ class Store {
   /** an order member of meta order with its default (meta.js ORDER_WORDS) */
   orderWords(member) { return orderOf(this.order, member); }
 
+  _fail(msg) { throw new Error(`${this.file}: ${msg}`); }
+
   /**
    * item_use: the kinds of designation (README.md "item_use"): role fsn / synonym / display, a use
    * whose items are the values of an item-use property (as_property), the uses that give a display
    * in a requested language (language_display_rank)
    */
   _loadUses() {
-    const db = this.db;
-    const cols = new Set(db.prepare('PRAGMA main.table_info(item_use)').all().map((c) => c.name));
-    if (cols.has('reported_as')) throw new Error(`${this.file}: item_use has the column reported_as of an earlier revision`);
-    const missing = ['role', 'as_property', 'language_display_rank'].filter((c) => !cols.has(c));
-    if (missing.length) throw new Error(`${this.file}: item_use lacks the columns ${missing.join(', ')}`);
+    const { uses, asProperty } = validateUsesTable(this.db, this.catalog, (m) => this._fail(m));
     this.uses = new Map();
-    const asProperty = new Map();
-    for (const u of db.prepare('SELECT use_id, system, code, display, role, as_property, language_display_rank FROM main.item_use').all()) {
-      if (u.role != null && !['fsn', 'synonym', 'display'].includes(u.role)) throw new Error(`${this.file}: item use ${u.code} has role ${u.role} (fsn, synonym, display or NULL)`);
-      if (u.language_display_rank != null && !(Number.isSafeInteger(u.language_display_rank) && u.language_display_rank >= 0)) {
-        throw new Error(`${this.file}: item use ${u.code} has language_display_rank ${u.language_display_rank}`);
-      }
-      const use = { id: u.use_id, system: u.system, code: u.code, display: u.display, role: u.role ?? null, asProperty: u.as_property ?? null, languageDisplayRank: u.language_display_rank ?? null };
-      if (use.asProperty != null) {
-        const d = this.catalog.get(use.asProperty);
-        if (!d || d.shape !== 'item-use') throw new Error(`${this.file}: item use ${u.code} names as_property ${use.asProperty}, which is no item-use property`);
-        if (asProperty.has(use.asProperty)) throw new Error(`${this.file}: two item uses name as_property ${use.asProperty}`);
-        asProperty.set(use.asProperty, use);
-        d.use = use;
-      }
-      this.uses.set(u.use_id, use);
-    }
-    for (const d of this.catalog.values()) {
-      if (d.shape === 'item-use' && !d.use) throw new Error(`${this.file}: property ${d.code} has shape item-use, and no item use names it`);
-    }
+    for (const use of uses) this.uses.set(use.id, use);
+    for (const [code, use] of asProperty) this.catalog.get(code).use = use;
     // item_use.role by the use's coding (a designation reports its use as a coding)
     this.useRoles = new Map();
     for (const u of this.uses.values()) if (u.role) this.useRoles.set(`${u.system || ''}|${u.code}`, u.role);
@@ -417,63 +376,7 @@ class Store {
 
   /** the filter table (README.md "filter"): every filter the system understands, checked at open */
   _loadFilters() {
-    const db = this.db;
-    if (!db.prepare("SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = 'filter'").get()) throw new Error(`${this.file}: no filter table`);
-    const bad = (r, why) => new Error(`${this.file}: filter ${r.id} (${r.code ?? r.code_pattern}): ${why}`);
-    const parse = (r, col) => { try { return JSON.parse(r[col]); } catch (e) { throw bad(r, `${col} is not JSON`); } };
-    this.filters = [];
-    for (const r of db.prepare('SELECT * FROM main.filter ORDER BY id').all()) {
-      if ((r.code == null) === (r.code_pattern == null)) throw bad(r, 'exactly one of code and code_pattern must be set');
-      let pattern = null;
-      if (r.code_pattern != null) {
-        try { pattern = new RegExp('^(?:' + r.code_pattern + ')$'); } catch (e) { throw bad(r, 'code_pattern is not a regular expression'); }
-      }
-      const ops = parse(r, 'operators');
-      if (!(Array.isArray(ops) && ops.length && new Set(ops).size === ops.length && ops.every((o) => FILTER_OPS.has(o)))) throw bad(r, `operators ${r.operators}`);
-      let reads = parse(r, 'reads');
-      if (typeof reads === 'string') reads = [reads];
-      if (!(Array.isArray(reads) && reads.length && reads.every((x) => typeof x === 'string' && x))) throw bad(r, `reads ${r.reads}`);
-      for (const x of reads) {
-        if (FILTER_READS.has(x)) {
-          if (x === 'grammar' && this.grammar == null) throw bad(r, 'reads grammar, and the file has no grammar');
-          if (x === '{1}' && !(pattern && /\((?!\?)/.test(r.code_pattern))) throw bad(r, 'reads {1} without a capture group');
-          continue;
-        }
-        // (an internal row may be read: it is never a filter's name, reported or declared)
-        if (!this.catalog.get(x)) throw bad(r, `reads ${x}, which is no property of the catalog`);
-      }
-      if (r.code != null && (this.catalog.get(r.code) || {}).internal) throw bad(r, `named by the internal property ${r.code}`);
-      const allowed = r.allowed_values == null ? null : parse(r, 'allowed_values');
-      if (!(allowed === null || allowed === 'codes' || (Array.isArray(allowed) && allowed.every((x) => typeof x === 'string')))) throw bad(r, `allowed_values ${r.allowed_values}`);
-      if (!['any', 'exact'].includes(r.value_case)) throw bad(r, `value_case ${r.value_case}`);
-      const where = r.where_literal == null ? null : parse(r, 'where_literal');
-      if (where !== null) {
-        if (!(where && typeof where === 'object' && !Array.isArray(where))) throw bad(r, `where_literal ${r.where_literal}`);
-        for (const [k, v] of Object.entries(where)) {
-          const d = this.catalog.get(k);
-          if (!d || d.shape !== 'literal' || typeof v !== 'string') throw bad(r, `where_literal names ${k}, which is no literal property`);
-        }
-      }
-      let then = null;
-      if (r.then_link != null) {
-        then = this.catalog.get(r.then_link);
-        if (!then || !['link', 'both', 'union'].includes(then.shape)) throw bad(r, `then_link ${r.then_link} is no link property`);
-      }
-      this.filters.push({ id: r.id, code: r.code, pattern, anyCase: !!r.code_any_case, description: r.description ?? null, operators: ops, reads,
-        allowed, prefix: r.value_prefix ?? null, exactCase: r.value_case === 'exact', asDisplay: !!r.value_as_display, where, then });
-    }
-    // two rows of one name have disjoint operators, or value prefixes that no value has both of
-    // (then not exists, which takes no prefix): a value is read by one row
-    for (let i = 0; i < this.filters.length; i++) {
-      for (let j = i + 1; j < this.filters.length; j++) {
-        const a = this.filters[i], b = this.filters[j];
-        if (a.code == null || a.code !== b.code) continue;
-        const shared = a.operators.filter((o) => b.operators.includes(o));
-        if (!shared.length) continue;
-        const apart = a.prefix != null && b.prefix != null && !a.prefix.startsWith(b.prefix) && !b.prefix.startsWith(a.prefix) && !shared.includes('exists');
-        if (!apart) throw bad(b, `shares an operator with filter ${a.id} of the same code, and values could be read by both`);
-      }
-    }
+    this.filters = validateFiltersTable(this.db, this.catalog, this.grammar, (m) => this._fail(m));
   }
 
   /**
@@ -503,11 +406,11 @@ class Store {
    * value, without the readings compatibility.statusReadingsIgnored removes
    */
   _loadStatus() {
+    validateStatusAndCompat(this.catalog, this.conceptStatus, this.compat, (m) => this._fail(m));
     const ignored = new Map(this.compat.statusReadingsIgnored.map((e) => [e.property, e.values]));
     this.statusReadings = [];
     for (const e of this.conceptStatus) {
       const d = this.catalog.get(e.property);
-      if (!d || d.shape !== 'literal') throw new Error(`${this.file}: conceptStatus names ${e.property}, which is no literal property`);
       const ign = ignored.get(e.property) || {};
       const values = new Map();
       for (const [v, ms] of Object.entries(e.values)) {
@@ -515,9 +418,6 @@ class Store {
         if (left.length) values.set(v, new Set(left));
       }
       this.statusReadings.push({ property: d, values });
-    }
-    for (const e of this.compat.statusReadingsIgnored) {
-      if (!this.conceptStatus.some((x) => x.property === e.property)) throw new Error(`${this.file}: compatibility.statusReadingsIgnored names ${e.property}, which conceptStatus does not`);
     }
     this._statusSets = new Map();
   }
@@ -564,43 +464,15 @@ class Store {
   }
 
   /**
-   * Checks of the reading at open: the rows conceptStatus names have the stored sets a reading is
-   * read from, and every column this reader obeys has a value it implements
+   * Server capability checks on the reading at open (the schema contract checks already ran in
+   * _loadCatalog / _loadUses / _loadFilters / _loadStatus)
    */
   _checkReading() {
-    // the alias columns (README.md "Alternate codes"): identifier rows only. alias_literals is
-    // {fhir code: template} (a string each; {code} is the concept's own code)
-    this.aliasSchemes = [];
-    for (const d of this.catalog.values()) {
-      d.aliasLiterals = null;
-      d.aliasParameter = null;
-      d.aliasExtension = null;
-      const has = ['alias_parameter', 'alias_extension', 'alias_literals'].filter((c) => d[c] != null);
-      if (!has.length) continue;
-      if (d.shape !== 'identifier') throw new Error(`${this.file}: property ${d.code} has ${has.join(', ')}, which only an identifier row may have`);
-      if (d.alias_literals != null) {
-        let v;
-        try { v = JSON.parse(d.alias_literals); } catch (e) { v = null; }
-        if (!(v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((x) => typeof x === 'string'))) {
-          throw new Error(`${this.file}: property ${d.code}: alias_literals ${d.alias_literals} is not {fhir code: template}`);
-        }
-        d.aliasLiterals = v;
-      }
-      for (const [c, k] of [['alias_parameter', 'aliasParameter'], ['alias_extension', 'aliasExtension']]) {
-        if (d[c] == null) continue;
-        if (typeof d[c] !== 'string' || d[c] === '') throw new Error(`${this.file}: property ${d.code}: ${c} ${d[c]} is not a name`);
-        d[k] = d[c];
-      }
-      this.aliasSchemes.push(d);
-    }
     // the output parameter $validate-code reports the alias under: the server's one such parameter
     for (const d of this.aliasSchemes) {
       if (d.aliasParameter != null && d.aliasParameter !== 'classificationCode') {
-        throw new Error(`${this.file}: property ${d.code} has alias_parameter ${d.aliasParameter}; this server reports an alias as the parameter classificationCode only`);
+        this._fail(`property ${d.code} has alias_parameter ${d.aliasParameter}; this server reports an alias as the parameter classificationCode only`);
       }
-    }
-    if (this.aliasSchemes.filter((d) => d.aliasParameter != null).length > 1 || this.aliasSchemes.filter((d) => d.aliasExtension != null).length > 1) {
-      throw new Error(`${this.file}: more than one property has alias_parameter or alias_extension`);
     }
     this.aliasParameterScheme = this.aliasSchemes.find((d) => d.aliasParameter != null) || null;
     this.aliasExtensionScheme = this.aliasSchemes.find((d) => d.aliasExtension != null) || null;
@@ -631,21 +503,15 @@ class Store {
   }
 
   _loadCatalog() {
-    // the catalog columns of this revision (README.md "property"): a file without them, or with a
-    // column of an earlier revision, is refused
-    const cols = new Set(this.db.prepare('PRAGMA main.table_info(property)').all().map((c) => c.name));
-    const old = REMOVED_COLUMNS.filter((c) => cols.has(c));
-    if (old.length) throw new Error(`${this.file}: property has the columns ${old.join(', ')} of an earlier revision`);
-    const missing = ['fhir_code', 'also_asked_as', 'lookup', 'expansion', 'lookup_rank', 'expansion_rank', 'true_value', 'presentation', 'value_system',
-      'internal', 'alias_parameter', 'alias_extension', 'alias_literals'].filter((c) => !cols.has(c));
-    if (missing.length) throw new Error(`${this.file}: property lacks the columns ${missing.join(', ')}`);
-    const rows = this.db.prepare('SELECT * FROM main.property WHERE cs_id = ? ORDER BY id').all(this.csId);
+    const { parsed, membersOf, aliasSchemes } = validateCatalogRows(this.db, this.csId, (m) => this._fail(m));
     this.catalog = new Map();   // code -> def (every catalog row)
     this.propsById = new Map(); // id -> def
-    const bad = (r, why) => new Error(`${this.file}: property ${r.code}: ${why}`);
-    for (const r of rows) {
+    const aliasSet = new Set(aliasSchemes.map((e) => e.id));
+    this.aliasSchemes = [];
+    for (const e of parsed) {
+      const r = e.raw;
       const def = {
-        id: r.id, code: r.code, uri: r.uri, display: r.display, type: r.fhir_type || 'code', shape: r.shape,
+        id: r.id, code: r.code, uri: r.uri, display: r.display, type: e.type, shape: r.shape,
         // the value kind: node-valued (link, union) or literal; a 'both' property is read as literal
         // unless a filter value names a node (compile.js)
         kind: NODE_SHAPES.has(r.shape) ? 'concept' : r.shape === 'record' || r.shape === 'identifier' ? r.shape : 'literal',
@@ -653,30 +519,26 @@ class Store {
         isHierarchy: !!r.subsumption, closureFrom: r.closure_from, refinable: !!r.refinable,
         wildcard: !!r.wildcard, byTarget: !!r.by_target, bySubject: !!r.by_subject, ordered: !!r.ordered, role: r.role,
         attribute: !!r.refinable, // (the SNOMED CT adapters' "attribute": a row ECL refines by)
-        fields: r.fields ? JSON.parse(r.fields) : null, inverseOfId: r.inverse_of, members: null, reverses: null,
+        fields: e.fields, inverseOfId: r.inverse_of, members: null, reverses: null,
         // how it is reported (README.md "property"): under fhir_code (else code), also asked for by
         // also_asked_as; lookup / expansion; ranks; a boolean where true_value is set
-        fhirCode: r.fhir_code ?? null, alsoAskedAs: r.also_asked_as ? JSON.parse(r.also_asked_as) : [], trueValue: r.true_value ?? null,
+        fhirCode: r.fhir_code ?? null, alsoAskedAs: e.alsoAskedAs, trueValue: r.true_value ?? null,
         lookup: r.lookup, expansion: r.expansion, lookupRank: r.lookup_rank ?? null, expansionRank: r.expansion_rank ?? null,
-        internal: !!r.internal, valueSystem: r.value_system ?? null, presentation: r.presentation ? JSON.parse(r.presentation) : null,
-        alias_parameter: r.alias_parameter ?? null, alias_extension: r.alias_extension ?? null, alias_literals: r.alias_literals ?? null,
+        internal: e.internal, valueSystem: r.value_system ?? null, presentation: e.presentation,
+        aliasLiterals: e.aliasLiterals, aliasParameter: e.aliasParameter, aliasExtension: e.aliasExtension,
       };
       def.name = def.fhirCode || def.code;
-      if (!SHAPES.has(def.shape)) throw bad(r, `shape ${def.shape}`);
-      if (!LOOKUP.has(def.lookup)) throw bad(r, `lookup ${def.lookup} (default, named or never)`);
-      if (!EXPANSION.has(def.expansion)) throw bad(r, `expansion ${def.expansion} (asked, always or never)`);
-      for (const k of ['lookupRank', 'expansionRank']) if (def[k] != null && !(Number.isSafeInteger(def[k]) && def[k] >= 0)) throw bad(r, `${k} ${def[k]}`);
-      if (def.role != null && !['language', 'status'].includes(def.role)) throw bad(r, `role ${def.role}`);
-      if (def.internal && (def.lookup !== 'never' || def.expansion !== 'never')) throw bad(r, 'internal, and reported');
-      if (def.shape === 'reading' && !(READINGS.has(def.code) && def.type === 'boolean')) throw bad(r, 'a reading row is inactive, deprecated or notSelectable, of type boolean');
-      if (!(Array.isArray(def.alsoAskedAs) && def.alsoAskedAs.every((x) => typeof x === 'string' && x))) throw bad(r, `also_asked_as ${r.also_asked_as}, not a list of names`);
-      if (def.presentation !== null && !isPresentation(def.presentation, def.shape)) throw bad(r, `presentation ${r.presentation}`);
       this.catalog.set(def.code, def);
       this.propsById.set(def.id, def);
+      if (aliasSet.has(def.id)) this.aliasSchemes.push(def);
     }
-    for (const [a, c] of this.db.prepare('SELECT parent_id, child_id FROM main.property_member ORDER BY parent_id, child_id').raw().all()) {
-      const p = this.propsById.get(a), m = this.propsById.get(c);
-      if (p && m) (p.members || (p.members = [])).push(m);
+    for (const [a, children] of membersOf) {
+      const p = this.propsById.get(a);
+      if (!p) continue;
+      for (const c of children) {
+        const m = this.propsById.get(c);
+        if (m) (p.members || (p.members = [])).push(m);
+      }
     }
     const stored = (d) => (d.members ? d.members.flatMap(stored) : [d]);
     for (const d of this.catalog.values()) {
@@ -686,7 +548,6 @@ class Store {
       if (d.shape === 'union') {
         const all = d.members ? stored(d) : [];
         if (all.length && all.every((m) => m.shape === 'identifier')) d.kind = 'identifier';
-        else if (all.some((m) => m.shape === 'identifier')) throw new Error(`${this.file}: property ${d.code}: a union of identifier and other rows`);
       }
     }
     const closureSources = new Set([...this.catalog.values()].map((d) => d.closureFrom).filter((x) => x != null));
@@ -716,16 +577,10 @@ class Store {
     this.schemes = new Map();
     for (const d of this.catalog.values()) if (d.shape === 'identifier' && d.conceptId != null) this.schemes.set(d.conceptId, d);
     // the literal that holds the concept's status text (role 'status')
-    const status = [...this.catalog.values()].filter((d) => d.role === 'status');
-    if (status.length > 1) throw new Error(`${this.file}: more than one property with role status`);
-    if (status.length && status[0].shape !== 'literal') throw new Error(`${this.file}: the status property ${status[0].code} is not a literal`);
-    this.statusProp = status[0] || null;
+    this.statusProp = [...this.catalog.values()].find((d) => d.role === 'status') || null;
     // an ordered list property (LOINC Answer): a list's members are its targets in seq order
     this.listProp = [...this.catalog.values()].find((d) => d.ordered && d.shape === 'link') || null;
   }
-
-  /** the inverse rows: [{code, reverses (the stored properties reversed)}] */
-  inverses() { return [...this.catalog.values()].filter((d) => d.reverses); }
 
   /** value -> display of a literal property's values (value_label) */
   valueLabels(p) {
@@ -779,19 +634,6 @@ class Store {
 
   /** the built-in answer order (ix_order rank / ids / walk), read array by array */
   systemOrder() { return require('./orders').storedOrder(this); }
-
-  hierarchyOrderOf(id) {
-    if (this._hierOrder === undefined) this._hierOrder = require('./orders').hierarchyOrder(this);
-    return this._hierOrder ? this._hierOrder.of(id) : null;
-  }
-
-  /** the source order of a concept's active links ("property:group:target" -> seq) */
-  linkSeqFrom(id) {
-    if (!this.hasLinkOrder) return null;
-    const m = new Map();
-    for (const [p, g, t, seq] of this.stmt('SELECT property_id, group_id, target_id, seq FROM main.link WHERE subject_id = +? AND active = 1 AND seq IS NOT NULL').raw().all(id)) m.set(p + ':' + g + ':' + t, seq);
-    return m;
-  }
 
   /** the concepts with an active group-0 link of a by-target property to the concept, in source order */
   linkSourcesInOrder(propertyId, id) {
@@ -960,11 +802,6 @@ class Store {
     return r;
   }
 
-  idOfNoCase(code) {
-    const r = this.stmt('SELECT id FROM main.concept WHERE cs_id = +? AND code = ? COLLATE NOCASE LIMIT 1').pluck().get(this.csId, code);
-    return r ?? null;
-  }
-
   codesInRange(low, high) {
     return this.stmt('SELECT id, code FROM main.concept WHERE cs_id = +? AND code >= ? AND code < ?').raw().all(this.csId, low, high);
   }
@@ -972,10 +809,6 @@ class Store {
   /** identifiers accepted as codes (resolves > 0) with a value in [low, high): [[concept id, value]] */
   identifierCodesInRange(low, high) {
     return this.stmt('SELECT subject_id, value FROM main.identifier WHERE resolves > 0 AND value >= ? AND value < ? AND subject_id <= ?').raw().all(low, high, this.hi);
-  }
-
-  codesUpToLength(n) {
-    return this.stmt('SELECT id, code FROM main.concept WHERE cs_id = +? AND length(code) <= ?').raw().all(this.csId, n);
   }
 
   displayIdsNoCase(v) {
@@ -1271,15 +1104,6 @@ class Store {
     return out;
   }
 
-  sequenceIn(pairs) {
-    const out = new Map();
-    if (!pairs.length || !this.listProp) return out;
-    const rows = this.stmt("SELECT l.target_id, l.seq FROM json_each(?) j JOIN main.link l ON l.subject_id = json_extract(j.value, '$[0]') AND l.property_id = ? AND l.group_id = 0 AND l.target_id = json_extract(j.value, '$[1]') AND l.active = 1")
-      .raw().all(JSON.stringify(pairs), this.listProp.id);
-    for (const [m, s] of rows) if (!out.has(m) || s < out.get(m)) out.set(m, s);
-    return out;
-  }
-
   // ---- reference sets (record relations) ------------------------------------------------------
 
   refsetRows(refsetId, conceptId) {
@@ -1430,12 +1254,6 @@ class Store {
     return this.stmt('SELECT DISTINCT subject_id FROM main.identifier WHERE property_id = ? ORDER BY 1').pluck().all(d.id);
   }
 
-  conceptsWithScheme(schemeId) {
-    const d = this.schemes.get(schemeId);
-    if (!d) return [];
-    return this.stmt('SELECT DISTINCT subject_id FROM main.identifier WHERE property_id = ? ORDER BY 1').pluck().all(d.id);
-  }
-
   hasAlternateIds() { return this.schemes.size > 0 && !!this.stmt('SELECT 1 FROM main.identifier LIMIT 1').get(); }
 
   allAlternateIds() {
@@ -1487,10 +1305,6 @@ class Store {
    */
   eachSearchName(fn) {
     require('./text-index').eachSearchName(this, fn);
-  }
-
-  searchNames(ids, fn) {
-    return require('./text-index').searchNamesOf(this, ids, fn);
   }
 
   activeLanguages() {

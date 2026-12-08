@@ -9,8 +9,8 @@
 //     understand names a feature in `requires`). A known key with a malformed value is refused,
 //     and so is a key of the earlier revisions (behaviour.*, linkOrder, searchTieBreak,
 //     propertyUris, ix.ix_word.names): in a file that says fhir-reading it is a writer's mistake.
-//   - A builder checks every key it writes against its own list (KEYS here, plus WRITER_KEYS) and
-//     refuses to finish a file with a key it does not know, so a typo is caught when it is made.
+//   - A builder checks every key it writes against KEYS / KEY_PATTERNS and refuses to finish a
+//     file with a key it does not know, so a typo is caught when it is made.
 //     `provenance.*` is free-form.
 //
 // readMeta is the one check; the reader (store.js) and the builder (tx/importers/sqlite-v2/builder.js)
@@ -197,10 +197,6 @@ const KEY_PATTERNS = Object.freeze([
   [(k) => /^ix\.ix_key\.[^.]+\.stats$/.test(k), json(isPlainObject, null)],
 ]);
 
-/** keys a builder of this repository writes that no reader reads (informational) */
-const WRITER_KEYS = Object.freeze({});
-const WRITER_PATTERNS = Object.freeze([]);
-
 const isProvenance = (key) => key.startsWith('provenance.');
 
 function specOf(key) {
@@ -245,7 +241,7 @@ function readMeta(meta, file, opts = {}) {
     if (key.startsWith('behaviour.') || REMOVED_KEYS.includes(key)) {
       throw new Error(`${name}: meta ${key} is a key of an earlier revision, which a file that requires fhir-reading must not have`);
     }
-    const spec = specOf(key) || (opts.writer ? (WRITER_KEYS[key] || (WRITER_PATTERNS.find(([t]) => t(key)) || [])[1]) : null);
+    const spec = specOf(key);
     if (!spec) {
       if (opts.writer) throw new Error(`${name}: meta ${key} is not a key this builder knows (a typo?)`);
       ignored.push(key);
@@ -274,6 +270,6 @@ function orderOf(order, member) {
 }
 
 module.exports = {
-  readMeta, orderOf, KEYS, WRITER_KEYS, KNOWN_FEATURES, WRITTEN_FEATURES, FILTER_OPERATORS, FILTER_ROW_OPERATORS, STATUS_MEANINGS, ORDER_WORDS,
+  readMeta, orderOf, KEYS, KNOWN_FEATURES, WRITTEN_FEATURES, FILTER_OPERATORS, FILTER_ROW_OPERATORS, STATUS_MEANINGS, ORDER_WORDS,
   COMPATIBILITY, COMPATIBILITY_DEFAULTS, REMOVED_KEYS, FORMAT, REVISION,
 };

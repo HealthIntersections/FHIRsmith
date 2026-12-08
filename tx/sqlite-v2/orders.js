@@ -128,44 +128,6 @@ function codeOrder(store) {
 }
 
 /**
- * A concept's parent and child entries in the built-in provider's order (LOINC): the stored
- * hier_start / hier arrays where the importer kept them; else from the facts, the concept's parent
- * links (by subject) and its children's (ix_in, by target) merged by seq (the hierarchy-file row of
- * the pair). Null for a file whose hierarchy is not read by target.
- */
-function hierarchyOrder(store) {
-  const names = new Set(store.db.prepare("SELECT DISTINCT name FROM main.ix_order WHERE name IN ('hier_start', 'hier')").pluck().all());
-  if (names.size === 2) {
-    let start = null, entries = null;
-    const read = (name) => fromBlob(store.withoutMmap(() => readArray(store, name)));
-    return {
-      of(id) {
-        if (!start) {
-          start = read('hier_start'); entries = read('hier');
-          if (start.length !== store.conceptCount + 2) throw new Error(`${store.file}: ix_order hier_start does not match concept_count`);
-        }
-        return entries.subarray(start[id], start[id + 1]);
-      },
-      loadedBytes() { return start ? start.byteLength + entries.byteLength : 0; },
-    };
-  }
-  const h = store.hierarchy;
-  if (!h || !h.byTarget) return null;
-  const up = store.stmt('SELECT target_id, seq FROM main.link WHERE subject_id = +? AND property_id = +? AND active = 1').raw();
-  const down = store.stmt('SELECT subject_id, seq FROM main.ix_in WHERE target_id = +? AND property_id = +? AND active = 1 AND group_id = 0').raw();
-  return {
-    of(id) {
-      const e = [];
-      for (const [t, seq] of up.all(id, h.id)) e.push([seq ?? 0, t >>> 0]);
-      for (const [c, seq] of down.all(id, h.id)) e.push([seq, (c | HIER_CHILD) >>> 0]);
-      e.sort((a, b) => a[0] - b[0]);
-      return Uint32Array.from(e.map((x) => x[1]));
-    },
-    loadedBytes() { return 0; },
-  };
-}
-
-/**
  * The order arrays from the fact tables, for the index builder: kind 'snomed' (by concept id as
  * a number, as cs-snomed.js lists results; the walk from the is-a links in source order: for is-a
  * and ECL << the concept itself first, selfFirst), 'rxnorm' (by RXCUI as text, '10' before '9':
@@ -210,7 +172,7 @@ function snomedWalk(db, n, byCode) {
 // Where the parent links' seq (the hierarchy-file row of each pair) does not give that order, the
 // importer stores two ix_order arrays: hier_start (concept count + 2 offsets, by concept id) and
 // hier, each concept's entries in that order: the other concept's id, with HIER_CHILD set for a
-// child. Read on the first $lookup that needs it (store.hierarchyOrderOf).
+// child.
 
 const HIER_CHILD = 0x80000000;
 
@@ -232,5 +194,5 @@ function hierarchyArrays(n, xs, others, isChild) {
   return { start, entries };
 }
 
-module.exports = { codeOrder, rankBy, byText, byNumber, walkFrom, fromBlob, orderOf, storedOrder, hierarchyOrder, computeOrder, snomedWalk,
+module.exports = { codeOrder, rankBy, byText, byNumber, walkFrom, fromBlob, orderOf, storedOrder, computeOrder, snomedWalk,
   HIER_CHILD, hierarchyArrays };

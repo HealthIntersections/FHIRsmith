@@ -100,7 +100,7 @@ describe('SNOMED CT English dialects (engine)', () => {
     expect(codes(engine.national)).toEqual(['900000000000509007', '900000000000508004']);
     expect(codes(engine.au)).toEqual(['900000000000508004', '900000000000509007']);
     for (const name of Object.keys(EDITIONS)) expect(codes(engine[name + '-rf2'])).toEqual(codes(engine[name]));
-    expect(engine.intl.store.hasRank).toBe(true); // item.rank: acceptability is read only where needed
+    expect(engine.intl.store.db.prepare('SELECT count(*) FROM item WHERE rank IS NOT NULL').pluck().get()).toBeGreaterThan(0); // item.rank: acceptability is read only where needed
   });
 
   for (const significantOnly of [true, false]) {
