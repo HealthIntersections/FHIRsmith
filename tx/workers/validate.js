@@ -310,6 +310,9 @@ class ValueSetChecker {
         }
       }
     }
+    for (const s of this.params.supplements) {
+      this.worker.requiredSupplements.add(s);
+    }
     // R6's ValueSet.compose.property
     this.params.seeCompose(this.valueSet.jsonObj.compose);
     if (!this.params.HTTPLanguages && this.valueSet.jsonObj.language) {
