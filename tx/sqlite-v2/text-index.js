@@ -493,18 +493,24 @@ function indexedName(term) {
  * zeros, those that start with p's digits and have at most 18 - n + (p's length) digits (p = 0:
  * every code of at most 18 - n digits). The concept itself first, then by code-number.
  */
-function numberPrefixCodes(store, q, cands, stats) {
+function* numberPrefixCodesG(store, q, cands, stats) {
   if (!/^[0-9]{1,18}$/.test(q.code)) return [];
   const n = q.code.length;
   const p = BigInt(q.code);
   const digits = p === 0n ? '' : p.toString();
-  if (!digits) return [];
   const maxLen = 18 - n + digits.length;
-  const rows = store.codesInRange(digits, digits + MAX);
+  if (maxLen <= 0) return [];
+  const rows = digits ? store.codesInRange(digits, digits + MAX) : store.codesUpToLength(maxLen);
   if (stats) { stats.statements++; stats.rows += rows.length; }
-  const found = rows.filter(([id, code]) => (!cands || cands.has(id)) && code.length <= maxLen && /^[1-9][0-9]*$/.test(code));
-  found.sort((a, b) => (a[1] === q.code ? 0 : 1) - (b[1] === q.code ? 0 : 1) || a[1].length - b[1].length || cmpBinary(a[1], b[1]));
-  return found.map((r) => r[0]);
+  const found = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if ((!cands || cands.has(r[0])) && r[1].length <= maxLen && /^[1-9][0-9]*$/.test(r[1])) found.push(r);
+    if ((i & 8191) === 8191) yield;
+  }
+  const cmp = (a, b) => (a[1] === q.code ? 0 : 1) - (b[1] === q.code ? 0 : 1) || a[1].length - b[1].length || cmpBinary(a[1], b[1]);
+  const sorted = yield* sortG(found, cmp);
+  return sorted.map((r) => r[0]);
 }
 
 /**
@@ -589,7 +595,7 @@ function* searchG(store, text, lang, stats = null) {
     // codes
     let codes; // [id, score, code] in their order
     if (sp.codeMatch === 'number-prefix') {
-      codes = numberPrefixCodes(store, q, cands, stats).map((id) => [id, null, null]);
+      codes = (yield* numberPrefixCodesG(store, q, cands, stats)).map((id) => [id, null, null]);
     } else {
       const rows = codesInRanges(store, q.codeRanges(text), stats).filter(([id]) => !cands || cands.has(id));
       codes = rows.map(([id, code]) => [id, q.codeRank(code), code]);

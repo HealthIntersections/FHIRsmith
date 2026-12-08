@@ -1053,7 +1053,7 @@ describe('hardening and contract regressions', () => {
     expect(f.store.db.open).toBe(false);
   });
 
-  test('text search with codeMatch number-prefix and query "0" returns [] without full concept scan', () => {
+  test('text search with codeMatch number-prefix handles leading zeros and guards maxLen <= 0 without scanning', () => {
     const { search } = require('../../tx/sqlite-v2/text-index');
     const dest = path.join(dir, 'num-zero.db');
     const b = new TerminologyBuilder(dest, { overwrite: true, importer: 'test' });
@@ -1062,17 +1062,18 @@ describe('hardening and contract regressions', () => {
       const c = b.concept(code, { display: `item ${code}` });
       b.item(c, { language: 'en', text: `item ${code}`, preferred: true });
     }
-    b.reading({ meta: { search: { names: { display: 'en' }, codeMatch: 'number-prefix' } } });
+    b.reading({ meta: { search: { names: { display: 'en' }, codeMatch: 'number-prefix', codeHits: 'first' } } });
     b.finish();
     const S = openStore(dest);
     try {
-      const spy = jest.spyOn(S, 'codesInRange');
-      expect(Array.from(search(S, '0', 'en').ids)).toEqual([]);
-      expect(Array.from(search(S, '000', 'en').ids)).toEqual([]);
-      expect(spy).not.toHaveBeenCalled();
+      const lenSpy = jest.spyOn(S, 'codesUpToLength');
+      expect(Array.from(search(S, '0'.repeat(18), 'en').ids)).toEqual([]);
+      expect(lenSpy).not.toHaveBeenCalled();
+      // Leading zero with maxLen > 0 preserves cs-snomed.js numeric-range parity
+      expect(search(S, '0', 'en').ids).toHaveLength(3);
+      expect(lenSpy).toHaveBeenCalledTimes(1);
       expect(search(S, '10', 'en').ids).toHaveLength(1);
-      expect(spy).toHaveBeenCalledTimes(1);
-      spy.mockRestore();
+      lenSpy.mockRestore();
     } finally {
       S.close();
     }

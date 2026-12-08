@@ -806,6 +806,10 @@ class Store {
     return this.stmt('SELECT id, code FROM main.concept WHERE cs_id = +? AND code >= ? AND code < ?').raw().all(this.csId, low, high);
   }
 
+  codesUpToLength(n) {
+    return this.stmt('SELECT id, code FROM main.concept WHERE cs_id = +? AND length(code) <= ?').raw().all(this.csId, n);
+  }
+
   /** identifiers accepted as codes (resolves > 0) with a value in [low, high): [[concept id, value]] */
   identifierCodesInRange(low, high) {
     return this.stmt('SELECT subject_id, value FROM main.identifier WHERE resolves > 0 AND value >= ? AND value < ? AND subject_id <= ?').raw().all(low, high, this.hi);
