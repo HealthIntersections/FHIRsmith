@@ -99,6 +99,10 @@
     // logging in with Google: an OAuth client (Google Cloud console, a web application) whose
     // redirect URI is {publicUrl}/auth/google/callback. Without either, passwords only
     // "google": { "clientId": "....apps.googleusercontent.com", "clientSecret": "..." },
+    // logging in with HL7: a connected app in HL7's member portal (Salesforce), set up by HL7,
+    // with the callback URL {publicUrl}/auth/hl7/callback. "issuer" only for another portal
+    // (default https://hl7.my.site.com/LightningMemberPortal)
+    // "hl7": { "clientId": "3MVG9...", "clientSecret": "..." },
     // session cookies only over HTTPS (behind a TLS proxy, make sure it sets X-Forwarded-Proto);
     // false only to run over plain http
     "cookieSecure": true,

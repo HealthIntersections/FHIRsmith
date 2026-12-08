@@ -328,15 +328,16 @@ counts in the statistics database for the period. The modules that report:
 ## Users and logins
 
 The top-level `auth` block configures the server's one login system: the users, roles and API
-tokens of every module, who the administrators are, and logging in with GitHub and Google. See
+tokens of every module, who the administrators are, and logging in with GitHub, Google and HL7. See
 [library/security/auth/README.md](library/security/auth/README.md). In brief:
 
 ```json
 "auth": {
   "sessionSecret": "a long random string",
-  "administrators": ["you@example.org", "github:yourname", "google:you@gmail.com"],
+  "administrators": ["you@example.org", "github:yourname", "google:you@gmail.com", "hl7:you@example.org"],
   "github": { "clientId": "...", "clientSecret": "..." },
-  "google": { "clientId": "....apps.googleusercontent.com", "clientSecret": "..." }
+  "google": { "clientId": "....apps.googleusercontent.com", "clientSecret": "..." },
+  "hl7": { "clientId": "3MVG9...", "clientSecret": "..." }
 }
 ```
 

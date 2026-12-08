@@ -13,14 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- 
+- auth: logging in with an HL7 account (HL7's member portal, OpenID Connect with PKCE), alongside GitHub and Google: configured by `auth.hl7` (`clientId`, `clientSecret`), with `hl7:{email}` and `hl7:#{id}` administrators
 
 ### Changed
 
-- 
+- ips: a document that uses more than one approach to negation (section emptyReason, and codes in entries) is a warning on the Composition, not a problem: the Composition can still be All OK, and the warning says consumers of the document need to pay attention to both
+- ips: in the structure and analysis views, a section with no entries says why it is empty when it has an emptyReason ("empty because Nil Known"); there, in the analysis's Empty finding and in how the document does negation, an emptyReason is the code's display, else the text, else the code
 
 ### Fixed
 
+- tx: a code system, supplement or concept map with implicit rules the server doesn't understand is refused (422), like a value set already was, and so is a request whose Parameters resource has them (400); only https://hl7.org/fhir/implicit-rules/omitted-mandatory-interversion-code is accepted. The refusal now says where the implicit rules are, with a message id
 - tx: a POST or PUT for a client side cache the process doesn't have (lost to a restart, closed, timed out) is answered (404 cache-id-unknown, saying which) before its body is read and parsed: after tx.fhir.org restarted, a client sent a 78,000 concept code system to a cache lost to the restart, and the server took 7 s reading it to say so
 
 ### Removed
