@@ -827,8 +827,9 @@ class ValueSetChecker {
         });
         for (let cc of includes) {
           this.worker.deadCheck('check#2');
+          let incResult = false;
           if (!cc.system) {
-            result = true;
+            incResult = true;
           } else if ((cc.system === system || system === '%%null%%') && (!determinedVersion || cc.version == determinedVersion) && this.useThisVersion(cc, version)) {
             let v = await this.determineVersion(path, cc.system, cc.version, version, op, unknownSystems, messages);
             let cs = await this.worker.findCodeSystem(system, v, this.params, ["complete", "fragment"], op,true, true, false, this.worker.requiredSupplements);
@@ -874,16 +875,16 @@ class ValueSetChecker {
             let msg = '';
             if ((system === '%%null%%' || cs.system() === system) && await this.checkConceptSet(path, 'in', cs, cc, code, displays, this.valueSet, msg, inactive, normalForm, vstatus, op, vcc, reasons)) {
               ver.value = cs.version();
-              result = true;
+              incResult = true;
             } else {
-              result = false;
+              incResult = false;
             }
             if (msg) {
               messages.push(msg);
             }
           } else {
             this.worker.opContext.addNote(this.valueSet, 'Include for ' + this.worker.renderer.displayCoded(cc.system, cc.version) + ' not considered for "' + this.worker.renderer.displayCoded(system, version) + '"', this.indentCount);
-            result = false;
+            incResult = false;
           }
           for (let u of cc.valueSet || []) {
             this.worker.deadCheck('check#3');
@@ -894,12 +895,15 @@ class ValueSetChecker {
               throw new Issue('error', 'unknown', null, null, 'No Match for ' + s + ' in ' + Array.from(this.others.keys()).join(','));
             }
             this.checkCanonicalStatus(path, op, checker.valueSet, this.valueSet);
-            if (result === true) {
-              result = await checker.check(path, system, version, code, displays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, null, params, contentMode, impliedSystem, unkCodes, messages, defLang);
+            if (incResult === true) {
+              incResult = await checker.check(path, system, version, code, displays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, null, params, contentMode, impliedSystem, unkCodes, messages, defLang);
             }
           }
-          if (result === true) {
+          if (incResult === true) {
+            result = true;
             break;
+          } else if (incResult === null) {
+            result = null;
           }
         }
         if (result === true) {
