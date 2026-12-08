@@ -48,14 +48,18 @@ function isStringParameter(name) {
   return KIND_OF.get(name) === 'string';
 }
 
-/** the value[x] of a parameter: [type (e.g. 'Code'), value], or null */
-function valueOf(p) {
+const INT32_MIN = -2147483648;
+const INT32_MAX = 2147483647;
+
+/** all value[x] entries of a parameter: Array<[type (e.g. 'Code'), value]> */
+function valuesOf(p) {
+  const result = [];
   for (const key of Object.keys(p)) {
-    if (key.startsWith('value') && key.length > 5 && key[5] === key[5].toUpperCase()) {
-      return [key.substring(5), p[key]];
+    if (key.startsWith('value') && key.length > 5 && key[5] === key[5].toUpperCase() && p[key] !== undefined) {
+      result.push([key.substring(5), p[key]]);
     }
   }
-  return null;
+  return result;
 }
 
 /** why the value isn't valid JSON for its type, or null */
@@ -67,7 +71,21 @@ function jsonProblem(type, value) {
     if (typeof value !== 'number' || !Number.isFinite(value)) {
       return 'number';
     }
-    return WHOLE.includes(type) && !Number.isInteger(value) ? 'whole number' : null;
+    if (WHOLE.includes(type)) {
+      if (!Number.isInteger(value)) {
+        return 'whole number';
+      }
+      if (type === 'Integer' && (value < INT32_MIN || value > INT32_MAX)) {
+        return '32-bit signed integer';
+      }
+      if (type === 'PositiveInt' && (value < 1 || value > INT32_MAX)) {
+        return 'positive 32-bit integer';
+      }
+      if (type === 'UnsignedInt' && (value < 0 || value > INT32_MAX)) {
+        return 'non-negative 32-bit integer';
+      }
+    }
+    return null;
   }
   if (JSON_BOOLEAN.includes(type)) {
     return typeof value === 'boolean' ? null : 'boolean';
@@ -123,8 +141,16 @@ function kindAccepts(kind, type, value) {
       return JSON_STRING.includes(type);
     case 'boolean':
       return type === 'Boolean' || (JSON_STRING.includes(type) && (value === 'true' || value === 'false'));
-    case 'integer':
-      return WHOLE.includes(type) || (JSON_STRING.includes(type) && /^-?[0-9]+$/.test(value));
+    case 'integer': {
+      if (WHOLE.includes(type)) {
+        return typeof value === 'number' && Number.isInteger(value) && value >= INT32_MIN && value <= INT32_MAX;
+      }
+      if (JSON_STRING.includes(type) && /^-?[0-9]+$/.test(value)) {
+        const n = Number(value);
+        return Number.isSafeInteger(n) && n >= INT32_MIN && n <= INT32_MAX;
+      }
+      return false;
+    }
     default:
       return type === kind;
   }
@@ -164,7 +190,13 @@ function parameterTypeIssue(params, i18n, langs) {
       if (p.name === 'cache-id') {
         return cacheIdIssue(here, i18n, langs);
       }
-      const v = valueOf(p);
+      const values = valuesOf(p);
+      const contentCount = values.length + (p.resource !== undefined ? 1 : 0) + (p.part !== undefined ? 1 : 0);
+      if (contentCount > 1) {
+        const msg = i18n.translate('TX_PARAM_MULTIPLE_VALUES', langs, [p.name]);
+        return new Issue('error', 'invalid', here, 'TX_PARAM_MULTIPLE_VALUES', msg, 'invalid-data', 400).handleAsOO(400);
+      }
+      const v = values.length === 1 ? values[0] : null;
       if (v) {
         const [type, value] = v;
         const wanted = jsonProblem(type, value);

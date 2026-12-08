@@ -27,7 +27,7 @@ const { addPreBodyCheck } = require('../library/server/pre-body');
 const { requestMessage } = require('../library/i18n/i18nsupport');
 const { Library } = require('./library');
 const { OperationContext, ResourceCache, ExpansionCache, ExpansionCacheBudget, debugLog} = require('./operation-context');
-const { LanguageDefinitions } = require('../library/i18n/languages');
+const { LanguageDefinitions, Languages } = require('../library/i18n/languages');
 const { I18nSupport } = require('../library/i18n/i18nsupport');
 const { duplicatesOutcomeAsync } = require('../library/fhir/json-duplicates');
 const { CodeSystemXML } = require('./xml/codesystem-xml');
@@ -1164,6 +1164,12 @@ class TXModule {
           `The request body is bigger than this server accepts (${req.bodyTooLarge.limit} bytes)`));
       }
 
+      // Malformed JSON rejected by the app-level JSON body parser (see below)
+      if (req.bodyParseError) {
+        return res.status(400).json(outcomeFromError(new Issue('error', 'invalid', null, 'INVALID_JSON',
+          this.i18n.translate('INVALID_JSON', req.txOpContext.langs, [req.bodyParseError.message]), 'invalid-data', 400)));
+      }
+
       // Only process POST/PUT
       if (req.method !== 'POST' && req.method !== 'PUT') {
         return next();
@@ -1194,8 +1200,8 @@ class TXModule {
               req.body = JSON.parse(text);
             }
           } catch (e) {
-            this.log.error(`JSON parse error: ${e.message}`);
-            return res.status(400).json(buildOperationOutcome('error', 'invalid', `Invalid JSON: ${e.message}`));
+            return res.status(400).json(outcomeFromError(new Issue('error', 'invalid', null, 'INVALID_JSON',
+              this.i18n.translate('INVALID_JSON', req.txOpContext.langs, [e.message]), 'invalid-data', 400)));
           }
         }
 
@@ -1262,15 +1268,19 @@ class TXModule {
       next();
     });
 
-    // A body over the size limit is refused by the body parsers, which run before this
-    // router, and Express would answer with its HTML error page. Note it and carry on, so
-    // the router answers with an OperationOutcome, in the format the client asked for
+    // A body over the size limit or with invalid JSON is refused by the body parsers, which
+    // run before this router, and Express would answer with its HTML error page. Note it and
+    // carry on, so the router answers with an OperationOutcome, in the format the client asked for
     app.use(endpointPath, (err, req, res, next) => {
-      if (err.type !== 'entity.too.large') {
-        return next(err);
+      if (err.type === 'entity.too.large') {
+        req.bodyTooLarge = err;
+        return next();
       }
-      req.bodyTooLarge = err;
-      next();
+      if (err.type === 'entity.parse.failed') {
+        req.bodyParseError = err;
+        return next();
+      }
+      return next(err);
     });
 
     // Register the router with the app
@@ -1405,16 +1415,11 @@ class TXModule {
       }
     });
 
-    // CodeSystem/$batch-validate-code (GET and POST)
-    router.get('/CodeSystem/\\$batch-validate-code', async (req, res) => {
-      const start = Date.now();
-      try {
-        let worker = new BatchValidateWorker(req.txOpContext, this.log, req.txProvider, this.languages, this.i18n);
-        worker.conceptMapValueSetMatching = this.config.conceptMapValueSetMatching === true;
-        await worker.handleCodeSystem(req, res);
-      } finally {
-        this.countRequest(endpointPath, '$batch', Date.now() - start, req);
-      }
+    // CodeSystem/$batch-validate-code (POST only; GET returns 405)
+    router.get('/CodeSystem/\\$batch-validate-code', (req, res) => {
+      res.setHeader('Allow', 'POST');
+      return res.status(405).json(this.operationOutcome('error', 'not-supported',
+        `Method ${req.method} is not supported`, 'not-supported'));
     });
     router.post('/CodeSystem/\\$batch-validate-code', async (req, res) => {
       const start = Date.now();
@@ -1468,16 +1473,11 @@ class TXModule {
       }
     });
 
-    // ValueSet/$batch-validate-code (GET and POST)
-    router.get('/ValueSet/\\$batch-validate-code', async (req, res) => {
-      const start = Date.now();
-      try {
-        let worker = new BatchValidateWorker(req.txOpContext, this.log, req.txProvider, this.languages, this.i18n);
-        worker.conceptMapValueSetMatching = this.config.conceptMapValueSetMatching === true;
-        await worker.handleValueSet(req, res);
-      } finally {
-        this.countRequest(endpointPath, '$batch', Date.now() - start, req);
-      }
+    // ValueSet/$batch-validate-code (POST only; GET returns 405)
+    router.get('/ValueSet/\\$batch-validate-code', (req, res) => {
+      res.setHeader('Allow', 'POST');
+      return res.status(405).json(this.operationOutcome('error', 'not-supported',
+        `Method ${req.method} is not supported`, 'not-supported'));
     });
     router.post('/ValueSet/\\$batch-validate-code', async (req, res) => {
       const start = Date.now();
@@ -1777,6 +1777,15 @@ class TXModule {
       router.all(`/${resourceType}/:id`, (req, res, next) => {
         const start = Date.now();
         try {
+          if (req.params.id === '$batch-validate-code' && (resourceType === 'CodeSystem' || resourceType === 'ValueSet')) {
+            res.setHeader('Allow', 'POST');
+            return res.status(405).json(this.operationOutcome(
+              'error',
+              'not-supported',
+              `Method ${req.method} is not supported`,
+              'not-supported'
+            ));
+          }
           // /ConceptMap/$closure etc: an operation this server doesn't have at this
           // level, not a resource that refuses the method
           if (req.params.id.startsWith('$')) {
@@ -2261,10 +2270,11 @@ class TXModule {
    * The languages a request asks for its messages in (Accept-Language), or the default
    */
   requestLanguages(req) {
+    const header = req && req.headers ? req.headers['accept-language'] : null;
     try {
-      return this.languages.parse(req.headers ? req.headers['accept-language'] : null);
+      return Languages.fromAcceptLanguage(header, this.languages, true, true);
     } catch (e) {
-      return this.languages.parse(null);
+      return Languages.fromAcceptLanguage(null, this.languages, true, true);
     }
   }
 
@@ -2636,7 +2646,7 @@ class TXModule {
   }
 
   transformResourceForVersion(data, fhirVersion) {
-    if (fhirVersion == "5.0" || !data.resourceType) {
+    if (!data.resourceType) {
       return data;
     }
     switch (data.resourceType) {

@@ -678,7 +678,7 @@ class TerminologyWorker {
     if (req.method === 'POST' && req.body && req.body.resourceType === 'Parameters') {
       params = req.body;
     } else if (req.method === 'POST' && req.body && req.body.resourceType) {
-      let langs = this.languages.parse(req.headers['accept-language']);
+      let langs = Languages.fromAcceptLanguage(req.headers?.['accept-language'], this.languages, true, true);
       throw new Issue('error', 'invalid', null, 'Wrong_type_for_resource_expected', this.i18n.translate('Wrong_type_for_resource_expected', langs, ["Parameters", req.body.resourceType])).handleAsOO(400);
     } else {
       // Convert query params or form body to Parameters
@@ -940,8 +940,8 @@ class TerminologyWorker {
       }
       this.additionalResourcesCacheId = cacheId;
     } else {
-      // No cache-id, just use the tx-resources directly
-      this.additionalResources = txResources;
+      // No cache-id, use both tx-resources and primary inline resources directly
+      this.additionalResources = txResources.concat(primaryResources);
     }
   }
 
@@ -1300,9 +1300,12 @@ class TerminologyWorker {
       for (let t of list) {
         if (t.mode === 'check' && !t.vs) {
           if (!VersionUtilities.versionMatchesByAlgorithm(t.version, version, versionAlgorithm)) {
-            let issue = new Issue("error", "exception", null, 'VALUESET_VERSION_CHECK', this.i18n.translate('VALUESET_VERSION_CHECK', params.FHTTPLanguages, [url, version, t.version]), 'version-error', 400);
+            const displayVersion = (version === null || version === undefined || version === '')
+              ? this.i18n.translate('TX_NO_VERSION', params.FHTTPLanguages)
+              : version;
+            let issue = new Issue("error", "exception", null, 'VALUESET_VERSION_CHECK', this.i18n.translate('VALUESET_VERSION_CHECK', params.FHTTPLanguages, [url, displayVersion, t.version]), 'version-error', 400);
             if (op) {
-              op.addIssue(issue);
+              op.addIssueIfNew(issue);
             } else {
               throw issue;
             }
@@ -1435,7 +1438,7 @@ class TerminologyWorker {
 
   checkNoLockedDate(url, compose) {
     if (compose.lockedDate) {
-      throw new Issue("error", "business-rule", null, null, `Cannot process ValueSet ${url} due to the presence of a lockedDate on the compose`);
+      throw new Issue("error", "business-rule", null, null, `Cannot process ValueSet ${url} due to the presence of a lockedDate on the compose`, null, 422);
     }
     return true;
   }

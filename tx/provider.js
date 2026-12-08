@@ -205,7 +205,7 @@ class Provider {
     if (system.includes("|")) {
       const url = system.substring(0, system.indexOf("|"));
       const v = system.substring(system.indexOf("|")+1);
-      if (version == null || v === version) {
+      if (!version || v === version) {
         version = v;
       } else {
         throw new TerminologyError(`Version inconsistent in ${system}: ${v} vs ${version}`);
@@ -647,7 +647,7 @@ class Provider {
     if (system.includes("|")) {
       const url = system.substring(0, system.indexOf("|"));
       const v = system.substring(system.indexOf("|")+1);
-      if (version == null || v === version) {
+      if (!version || v === version) {
         version = v;
       } else {
         throw new TerminologyError(`Version inconsistent in ${system}: ${v} vs ${version}`);
@@ -724,7 +724,7 @@ class Provider {
     if (system.includes("|")) {
       const url = system.substring(0, system.indexOf("|"));
       const v = system.substring(system.indexOf("|")+1);
-      if (version == null || v === version) {
+      if (!version || v === version) {
         version = v;
       } else {
         throw new TerminologyError(`Version inconsistent in ${system}: ${v} vs ${version}`);

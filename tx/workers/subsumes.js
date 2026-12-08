@@ -12,6 +12,7 @@ const { FhirCodeSystemProvider } = require('../cs/cs-cs');
 const {TxParameters} = require("../params");
 const {Parameters} = require("../library/parameters");
 const {Issue, OperationOutcome} = require("../library/operation-outcome");
+const {Languages} = require("../../library/i18n/languages");
 const {debugLog} = require("../operation-context");
 class SubsumesWorker extends TerminologyWorker {
   /**
@@ -219,6 +220,10 @@ class SubsumesWorker extends TerminologyWorker {
     let result;
     if (req.body && req.body.resourceType === 'Parameters') {
       result = req.body;
+    } else if (req.method === 'POST' && req.body && req.body.resourceType) {
+      const langs = Languages.fromAcceptLanguage(req.headers?.['accept-language'], this.languages, true, true);
+      throw new Issue('error', 'invalid', null, 'Wrong_type_for_resource_expected',
+        this.i18n.translate('Wrong_type_for_resource_expected', langs, ['Parameters', req.body.resourceType])).handleAsOO(400);
     } else {
       // Parse from query params or form body and convert to Parameters resource
       const params = req.method === 'POST' ? req.body : req.query;
