@@ -48,6 +48,10 @@ const FHIR_NS = 'http://hl7.org/fhir';
 // indentation strings, by level
 const INDENTS = Array.from({ length: 32 }, (_, i) => '  '.repeat(i));
 const XHTML_NS = 'http://www.w3.org/1999/xhtml';
+// FHIR integer is a signed 32-bit integer (-2147483648..2147483647)
+const FHIR_INT32_MIN = -2147483648;
+const FHIR_INT32_MAX = 2147483647;
+const FHIR_INTEGER_RE = /^(?:0|-?[1-9][0-9]*)$/;
 
 // ---- JSON to XML ----
 
@@ -509,7 +513,19 @@ class Reader {
       if (!/^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(s)) {
         throw new XmlProblem(`${where}: '${s}' is not a number`);
       }
-      return Number(s);
+      const n = Number(s);
+      if (k.type === 'integer' || k.type === 'positiveInt' || k.type === 'unsignedInt') {
+        if (!FHIR_INTEGER_RE.test(s) || !Number.isSafeInteger(n) || n < FHIR_INT32_MIN || n > FHIR_INT32_MAX) {
+          throw new XmlProblem(`${where}: '${s}' is not a valid 32-bit signed integer`);
+        }
+        if (k.type === 'positiveInt' && n < 1) {
+          throw new XmlProblem(`${where}: '${s}' is not a valid positiveInt`);
+        }
+        if (k.type === 'unsignedInt' && n < 0) {
+          throw new XmlProblem(`${where}: '${s}' is not a valid unsignedInt`);
+        }
+      }
+      return n;
     }
     return s;
   }
