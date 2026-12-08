@@ -29,6 +29,17 @@ function text(v) {
   return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
 }
 
+/**
+ * A CodeableConcept, as words: the display for a code, else its text, else a code.
+ */
+function conceptWords(cc) {
+  if (!isObject(cc)) {
+    return '';
+  }
+  const codings = Array.isArray(cc.coding) ? cc.coding.filter(isObject) : [];
+  return text(codings.find(c => text(c.display))?.display) || text(cc.text) || text(codings.find(c => text(c.code))?.code) || '';
+}
+
 function isObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
@@ -228,6 +239,12 @@ function structureTree(bundle) {
     }
   }
 
+  // a section with no entries: empty, and why, if its emptyReason says
+  function emptyNote(sec) {
+    const why = conceptWords(sec.emptyReason);
+    return why ? `empty because ${why}` : 'empty';
+  }
+
   const rootEntry = { key: 'e0', resource: comp, fullUrl: entries[0].fullUrl };
   const authorsOf = (x) => (Array.isArray(x?.author) ? x.author.filter(isObject) : []);
   function sectionNodes(list, base, prefix, parentAuthors, depth) {
@@ -242,7 +259,7 @@ function structureTree(bundle) {
       children.push(...sectionNodes(sec.section, fullPath, `${path}.`, authors, depth + 1));
       return {
         kind: 'section', key: `s:${fullPath}`, path, fullPath, icon: 'section', type: 'Section', id: '', what: `<b>${escape(title)}</b>`, when: '',
-        note: children.length ? '' : 'empty', open: true, children, section: sec, entry: rootEntry, authors, parentAuthors, nested: base !== 'Composition'
+        note: children.length ? '' : emptyNote(sec), open: true, children, section: sec, entry: rootEntry, authors, parentAuthors, nested: base !== 'Composition'
       };
     });
   }
@@ -265,4 +282,4 @@ function flatten(node, depth = 0, parent = null, out = []) {
   return out;
 }
 
-module.exports = { structureTree, flatten, referencesIn, whatOf, whenOf, whenValue, recordedOf, RECORD_PATHS, iconOf, isObject, text };
+module.exports = { structureTree, flatten, referencesIn, whatOf, whenOf, whenValue, recordedOf, RECORD_PATHS, iconOf, isObject, text, conceptWords };

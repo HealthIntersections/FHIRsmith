@@ -15,7 +15,8 @@
  * a section's emptyReason or author). And for the document as a whole, on the Composition: how
  * it says there's nothing to report (negation) - with a section's emptyReason (the IPS
  * pattern), with entries whose codes say so, like No known allergy (the US Core pattern), or
- * not at all - and a warning when it uses both; and an error when it has SNOMED CT codes that
+ * not at all - with a warning when it uses more than one (common enough, but a consumer of the
+ * document has to look for both); and an error when it has SNOMED CT codes that
  * don't say which edition they are from, and its nationality is unknown (so the edition can't
  * be worked out: the International Edition is assumed).
  *
@@ -35,16 +36,17 @@
  *   attention  a date in the future where one isn't expected, a clinical date after the
  *              date the resource was recorded, a primitive that has an
  *              extension instead of a value (a data-absent-reason, say), a Patient's link, a
- *              Composition that isn't final, a document that uses more than one approach
- *              to negation
+ *              Composition that isn't final
  *   negation   how the document does negation (on the Composition; like narrative, always
- *              there, and doesn't count against ok)
+ *              there, and doesn't count against ok); with warning: true when the document
+ *              uses more than one approach - that's common, and not a problem, but
+ *              consumers of the document need to pay attention to it
  *   note       anything else (a section's emptyReason, a section's author)
  *
  * @module ips/analysis
  */
 
-const { structureTree, flatten, isObject, text, recordedOf } = require('./structure');
+const { structureTree, flatten, isObject, text, recordedOf, conceptWords } = require('./structure');
 const { typeOf } = require('./terminology');
 
 // the resources whose status (or lifecycleStatus) is required, as the element that holds it
@@ -338,15 +340,6 @@ function futureDates(node, modelPath, prefix, skip, now) {
 /** A CodeableConcept or Coding's code is one of codes. */
 const hasCode = (cc, codes) => (Array.isArray(cc?.coding) ? cc.coding : []).some(c => isObject(c) && codes.includes(c.code));
 
-/** A CodeableConcept, as words. */
-function conceptWords(cc) {
-  if (!isObject(cc)) {
-    return '';
-  }
-  const codings = Array.isArray(cc.coding) ? cc.coding.filter(isObject) : [];
-  return text(cc.text) || text(codings.find(c => text(c.display))?.display) || text(codings[0]?.code) || '';
-}
-
 /** A Reference, as words. */
 function referenceWords(ref) {
   if (!isObject(ref)) {
@@ -525,8 +518,8 @@ const sectionTitle = (node) => text(node.section.title) ? node.section.title : t
   (Array.isArray(node.section.code?.coding) && node.section.code.coding.find(c => text(c?.display))?.display) || node.path;
 
 /**
- * How the document does negation: a finding - kind negation for none, or one approach, and
- * attention for more than one.
+ * How the document does negation: a finding of kind negation - for none, one approach, or more
+ * than one (with warning: true: consumers of the document need to look for each).
  * @param {Object} top - the structure tree
  */
 function negationOf(top) {
@@ -551,7 +544,7 @@ function negationOf(top) {
   const byReason = `section emptyReason (${reasons.join('; ')})`;
   const byCode = `codes in entries (${[...new Set(codes)].join('; ')})`;
   if (reasons.length && codes.length) {
-    return { kind: 'attention', text: `Negation: more than one approach - ${byReason}, and ${byCode}. A document should use one approach throughout` };
+    return { kind: 'negation', warning: true, text: `Negation: more than one approach - ${byReason}, and ${byCode}. Consumers of this document need to pay attention to both` };
   }
   if (reasons.length || codes.length) {
     return { kind: 'negation', text: `Negation: ${reasons.length ? byReason : byCode}` };

@@ -3829,8 +3829,9 @@ describe('the analysis step', () => {
     expect(analysisOk([ok, none], false)).toBe(true);
     expect(analysisOk([ok, has], true)).toBe(true);
     expect(analysisOk([ok, none], true)).toBe(false);
-    // the Composition's negation is a note, unless there's more than one approach (attention)
+    // the Composition's negation is a note, and more than one approach is a warning, not a problem
     expect(analysisOk([ok, { kind: 'negation', text: 'Negation: none observed' }, has], false)).toBe(true);
+    expect(analysisOk([ok, { kind: 'negation', warning: true, text: 'Negation: more than one approach - ...' }, has], false)).toBe(true);
     expect(analysisOk([{ kind: 'extension', url: 'http://example.org/x' }, has], false)).toBe(false);
     // a known extension is nothing to look at; an unknown one, or a modifier extension, is
     expect(analysisOk([{ kind: 'extension', url: 'http://example.org/x', found: true }, has], false)).toBe(true);
