@@ -309,7 +309,7 @@ class SnomedV2Provider extends SqliteV2Provider {
       await svc.checkExpression(exp); // async in main since 1.0.5 (the MRCM range check runs ECL)
       if (exp.isSimple() && !exp.concepts[0].literal && exp.status !== E.SnomedExpressionStatus.SubsumedBy) {
         // a single concept (with its term, or ===, say): the concept itself. Not <<< X, which is
-        // a subtype of X, not X (triage B8): its normal form keeps the <<<
+        // a subtype of X, not X: its normal form keeps the <<<
         return super._locate(exp.concepts[0].code);
       }
       return { context: new NativeExprContext(code, exp), message: null };
@@ -377,7 +377,7 @@ class SnomedV2Provider extends SqliteV2Provider {
     this._addNormalForms(null, ctxt.expression, props, params);
     const svc = this._native();
     // the refinement's attributes asked for, as for a concept's (all of them when no property is
-    // asked for; triage B9)
+    // asked for)
     const add = async (refinement) => {
       if (!this._hasProp(props, refinement.name.code, true)) return;
       const cv = svc.concreteValueOf(refinement.value);
@@ -948,7 +948,7 @@ class SnomedV2Factory extends SqliteV2Factory {
 
 
 // An expression context is answered natively. A single concept written <<< X (the only simple
-// expression _nativeLocate keeps as an expression, triage B8) is the concept X for everything but
+// expression _nativeLocate keeps as an expression) is the concept X for everything but
 // its code (cs-snomed.js answers it as a concept that is not complex): its display, designations,
 // status and properties are X's. Its code and $lookup (which adds the normal forms) stay native,
 // and an expression has no classificationCode (cs-api.js, as cs-snomed.js).

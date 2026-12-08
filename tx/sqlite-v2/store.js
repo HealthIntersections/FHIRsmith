@@ -1,7 +1,7 @@
 'use strict';
 // One terminology file (tx/importers/sqlite-v2/schema.sql, meta format tx-terminology/1), opened
 // read-only: every SQL statement the providers, engine and terminology adapters run. The FHIR-facing
-// code (provider.js, snomed.js, dialects.js, engine/) holds none.
+// code (provider.js, snomed.js, cpt.js, icd11.js, engine/) holds none.
 //
 // What a property is and how to read it comes from the catalog (`property`), never from probing:
 //   - its access path: shape (link / literal / both / union / record / identifier, and the three

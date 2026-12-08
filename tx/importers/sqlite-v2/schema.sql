@@ -34,7 +34,7 @@ CREATE TABLE code_system (
 );
 -- release facts with no column (displayContexts, moduleDependencies, languages, edition, titles), the format
 -- and provenance, facts about indexes (ix.*), and the FHIR reading (conceptStatus, expansionLimits, order,
--- search, version, implicitValueSets, implicitMaps, grammar, compatibility: JSON values; meanings and
+-- search, version, implicitValueSets, implicitMaps, grammar, compatibility, codeLink: JSON values; meanings and
 -- defaults in tx/sqlite-v2/README.md "Meta keys"). `requires` (JSON list) names the features the content
 -- uses that a reader must understand: ["identifier-text", "fhir-reading"]; a reader refuses a file that
 -- requires one it does not know, or lacks fhir-reading. A reader ignores a key it does not know and
@@ -99,7 +99,8 @@ CREATE TABLE property (               -- the catalog: one row per source propert
   expansion_rank INTEGER,             -- place in an expansion that asks for '*'; NULL: after the ranked rows
   true_value TEXT,                    -- reported as a boolean: true when its value (a link's target code, a
                                       -- literal's value) equals this; NULL: reported with its own value
-  presentation TEXT,                  -- JSON {value?: code|string|display|coding, parts?: [description|code-display|partCode]}
+  presentation TEXT,                  -- JSON {value?: code|string|display|coding, parts?: [description|code-display|partCode|equivalence|version]}
+                                      -- (equivalence and version on mapping rows only)
   value_system TEXT,                  -- an identifier property's values are codes of this system
   internal INTEGER NOT NULL DEFAULT 0,      -- 1: storage only; never reported, declared or a filter's name (a filter may read it)
   alias_parameter TEXT,               -- identifier rows only: the output parameter that restates the alias form
@@ -147,9 +148,7 @@ CREATE TABLE literal (
 
 CREATE TABLE identifier (
   property_id INTEGER NOT NULL,
-  value TEXT NOT NULL,                -- text (TEXT affinity: SQLite stores whatever is bound as text). A file
-                                      -- written before this column was declared TEXT, and that does not
-                                      -- require identifier-text, may hold INTEGER for a canonical decimal integer
+  value TEXT NOT NULL,                -- always stored as text (TEXT affinity; required by feature `identifier-text`)
   subject_id INTEGER NOT NULL,
   resolves INTEGER NOT NULL DEFAULT 0,      -- 0 not a code; 1 an alias: accepted as a code and answered with
                                             -- the subject's own code (ICD-11 short codes); 2 a code in its own
@@ -212,8 +211,9 @@ CREATE INDEX filter_code ON filter(code);
 -- (property_id = the relation). value_kind: 0 none, 1 node (value = node id), 2 literal. Kind 5 sets exist
 -- only for: the properties a filter row reads by code (members of a union it reads included; a `{1}` row:
 -- every link, literal, both, union or identifier row whose code its capture group matches), the literals a
--- where_literal names, the refinable properties and the properties conceptStatus names; any other
--- property is answered from link / literal.
+-- where_literal names, the refinable properties, the hierarchy property (subsumption = 1), the literal
+-- property of search.candidates.hasLiteral, and the properties conceptStatus names; any other property is
+-- answered from link / literal.
 CREATE TABLE ix_set   (kind INTEGER, property_id INTEGER, value_kind INTEGER, value, card INTEGER, data BLOB,
                        PRIMARY KEY (kind, property_id, value, value_kind)) WITHOUT ROWID;
 -- links by target, for the catalog rows with by_target = 1 only.

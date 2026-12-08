@@ -41,13 +41,6 @@ The FHIR reading maps these FHIR notions:
 | version matching, answer order, text search, expansion limits, implicit value sets and maps, code links | one meta key each | |
 | an upstream provider's answer where it differs from FHIR | meta `compatibility` | |
 
-RxNorm is served only this way. Its earlier provider (`tx/cs/cs-rxnorm.js`) and importer
-(`tx/importers/import-rxnorm.module.js`, with `rxnorm-text-index.js`) were removed once
-`rxnorm-v2` was live (Dec 2026). The comments here that say "as cs-rxnorm.js" describe the
-behaviour that was carried over from it (git history has the file). The tests that compared the
-two now compare sqlite-v2 with that provider's answers, recorded before it was removed
-(`tests/data/rxnorm-v1-answers.json`).
-
 ## The model
 
 - **Nodes.** Concepts have ids 1..N, active ones first. Items (terms, descriptions, atoms,
@@ -131,7 +124,7 @@ Index tables (rebuildable):
 
 | table | holds |
 |---|---|
-| `ix_set` | Roaring bitmaps of concept ids by (kind, property, value, value kind): 1 all, 2 active, 3 leaf, 4 descendants of a concept, 5 property = value, 6 has property (for an inverse row: the targets of what it reverses), 7 record members. Kind 5 sets exist for: the properties a `filter` row reads by code (the members of a union it reads too; a `{1}` row: every link, literal, both, union or identifier row whose code its capture group matches), the literals a `where_literal` names, the `refinable` properties, the hierarchy property (`subsumption = 1`: its sets are each concept's children, for `child-of` and the hierarchy walk), and the properties `conceptStatus` names. A closure source (LOINC `ancestor`) has none: its pairs are the kind 4 sets |
+| `ix_set` | Roaring bitmaps of concept ids by (kind, property, value, value kind): 1 all, 2 active, 3 leaf, 4 descendants of a concept, 5 property = value, 6 has property (for an inverse row: the targets of what it reverses), 7 record members. Kind 5 sets exist for: the properties a `filter` row reads by code (the members of a union it reads too; a `{1}` row: every link, literal, both, union or identifier row whose code its capture group matches), the literals a `where_literal` names, the `refinable` properties, the hierarchy property (`subsumption = 1`: its sets are each concept's children, for `child-of` and the hierarchy walk), the literal property of `search.candidates.hasLiteral`, and the properties `conceptStatus` names. A closure source (LOINC `ancestor`) has none: its pairs are the kind 4 sets |
 | `ix_in` | links by target, for the properties with `by_target = 1` (`seq`: `link.seq`, or 0) |
 | `ix_by_subject` | identifier rows by subject, for the properties with `by_subject = 1` |
 | `ix_order` | per-concept arrays in 1,024-entry blocks (little-endian u32): `rank`, `ids` (the stored order), `walk` (the whole system in the stored walk order; `ix.ix_order.walk.reached` in meta), `active`, `hier_start` / `hier` (LOINC parent and child entries) |
@@ -646,7 +639,7 @@ refuses a file with a member it does not implement, and refuses an unknown membe
 | `generalizesLeavesOutFocus` | bool | false | SNOMED CT | `generalizes` selects the ancestors without the focus concept |
 | `wholeSystemIncludeActiveOnly` | bool | false | SNOMED CT | an include of the whole system holds active concepts only, listed in the same order (the stored `walk` where there is one); `count=0` still counts every concept (the active ones with `activeOnly`) |
 | `isAListsFocusFirst` | bool | false | SNOMED CT | with `order.expansion` `stored`: `is-a` lists its focus first; `child-of` in `ix_in` seq order; `generalizes` nearest ancestors first |
-| `wholeSystemIncludeEmpty` | bool | false | UNII | an `$expand` include of the whole system has no codes |
+| `wholeSystemIncludeEmpty` | bool | false | (optional) | an `$expand` include of the whole system has no codes |
 | `wholeSystemRefusalMessage` | text, `{system}` substituted | none | OMOP | the text of the whole-system refusal |
 | `lookupOmitsTextDefinitions` | bool | false | SNOMED CT | `$lookup` lists no `definition` |
 | `displayDesignation` | `none`, `once`, `always` | `none` | RxNorm, UNII `once`; LOINC `always` | see "Designations and display" |
@@ -678,7 +671,7 @@ What each importer writes (the reader knows none of it):
 | `implicitMaps` | the association relations the file has | the twelve map keys | none | none |
 | `grammar` | `snomed` | none | none | none |
 | `codeLink` | none (the grammar's) | `https://loinc.org/{code}/` | RxNav | none |
-| `compatibility` | generalizesLeavesOutFocus, wholeSystemIncludeActiveOnly, isAListsFocusFirst, lookupOmitsTextDefinitions, expansionDeclaresProperties false, expansionNeverNests | statusReadingsIgnored, displayDesignation always, lookupNameIsTitle, expansionDeclaresProperties false, expansionNeverNests, filterUnknownCodeMessage, missingValueFiltersAs | displayDesignation once, designationUse none, expansionDeclaresProperties false | displayDesignation once, wholeSystemIncludeEmpty, unknownCodeMessage |
+| `compatibility` | generalizesLeavesOutFocus, wholeSystemIncludeActiveOnly, isAListsFocusFirst, lookupOmitsTextDefinitions, expansionDeclaresProperties false, expansionNeverNests | statusReadingsIgnored, displayDesignation always, lookupNameIsTitle, expansionDeclaresProperties false, expansionNeverNests, filterUnknownCodeMessage, missingValueFiltersAs | displayDesignation once, designationUse none, expansionDeclaresProperties false | displayDesignation once, unknownCodeMessage |
 | `filter` rows | 13 (concept, code, inactive, display, moduleId `=` `of`, definitionStatusId, effectiveTime, constraint, expressions, attribute pattern `=` `of`, `mapped:` pattern, parent `of`, child `of`) | 61 | 61 (TTY, STY, SAB any case; relationships with `CUI:`; concept, code); built with `--atom-relationships`, each relationship also with `AUI:`, reading `AUI:<name>` (below) | none |
 | `item_use` | synonym, fsn roles | display roles, `language_display_rank`, `RELATEDNAMES2` as property | the term types | none |
 | `presentation` | `116680003`, `child`, `moduleId`: description; other SCTID links: description, code-display; concrete values: code-display | the twelve map rows: equivalence, version | | |
@@ -714,17 +707,15 @@ naming it; no file of the installed editions has one.
 | NDC | `alias_literals` on `code11` (11-digit codes as codes in their own right) | "Alternate codes" |
 | OMOP | `implicitMaps.used`, with `forwardOnly` and `compatibility.translationDisplayIsSourceDisplay` | "Implicit maps" |
 
-## Not settled in the revision
+## Reader notes
 
-The revision leaves these open; the JS reader's answer at each:
+Behaviour shared across systems or governed by grammar/server rules rather than a file key:
 
-| point | this reader |
+| topic | behaviour |
 |---|---|
-| a SNOMED CT filter value that is not 6-18 digits | `Invalid concept ID: <value>` (the `snomed` grammar's value check, as upstream's filter throws); the other implementation keeps an empty selection until upstream's answer is checked |
-| a supplement's designation as an expansion row's display (`displayDesignation` `none`) | as for any code system: the row may take the supplement's designation in the requested language as the display and leave it out of its designations (not checked on ICD-11, NDC, OMOP or CPT) |
-| the LOINC supplement-designation dedupe | none here: every supplement designation is listed, a supplement display that some designation already has dropped (cs-api.js `_listSupplementDesignations`); no file fact keys it |
-| a value set's `include.concept.display` in `$validate-code` | upstream's rule for every system: the code system's designations, then the include's display; the reported display is the preferred one (the native display). No file fact separates systems; upstream's answer for systems other than SNOMED CT and LOINC was not checked by a run |
-| `ix_set` kind 5 sets | written for the properties the filter rows read, the `where_literal` literals, the `refinable` properties, the `conceptStatus` properties, the property of `search.candidates.hasLiteral`, and the hierarchy property where a `concept` row offers `child-of` (the JS index builder writes the hierarchy's sets whether or not such a row exists) |
+| SNOMED CT concept filter value validation | a value on a concept/attribute filter row that is not 6-18 digits raises `Invalid concept ID: <value>` (the `snomed` grammar's value check) |
+| supplement designations in expansions and `$lookup` | follows `tx/cs/cs-api.js`: with `displayDesignation` `none`, an expansion row may take a supplement designation in the requested language as its display; `$lookup` lists supplement designations while dropping repeats of an existing designation |
+| `include.concept.display` in `$validate-code` | follows the server's standard rule for all code systems: checks the code system's designations and then the value set include's display, reporting the preferred native display |
 
 ## Contracts
 

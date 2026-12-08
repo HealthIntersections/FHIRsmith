@@ -6,11 +6,11 @@
 //             the walk reaches; RxNorm: none)
 //
 // Stored in the file's ix_order table as little-endian Uint32 arrays in 1,024-entry blocks, the
-// array's `reached` in meta 'ix.ix_order.<name>.reached'. The index builder computes them from the
-// fact tables (computeOrder: SNOMED CT and RxNorm by code); an importer may write them itself (meta
-// derived-by-importer: LOINC's orders are the built-in importer's numbering, SNOMED CT's walk). A
-// provider reads each array the first time an answer needs it (storedOrder): no row objects, 4
-// bytes per concept per array, and nothing for an array no request uses.
+// array's `reached` in meta 'ix.ix_order.<name>.reached'. Importers write them via deriveIndexes
+// and list them in meta 'derived-by-importer' (computeOrder computes SNOMED CT and RxNorm from the
+// fact tables; LOINC's orders come from the upstream importer's numbering). A provider reads each
+// array the first time an answer needs it (storedOrder): no row objects, 4 bytes per concept per
+// array, and nothing for an array no request uses.
 
 const os = require('os');
 

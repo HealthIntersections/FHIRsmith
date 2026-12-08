@@ -8,10 +8,10 @@
 //
 //   ix_set           all, active, leaf, descendants (closure of the active subsumption links between
 //                    concepts, or the explicit pairs of the catalog's closure_from property),
-//                    property = value (for the properties a filter row, a refinement or conceptStatus
-//                    reads: setPropertyIds) and has-property (every property), from the active link /
-//                    literal rows about concepts (not for a closure_from source: its sets are the
-//                    descendants),
+//                    property = value (for the properties a filter row, where_literal, refinement,
+//                    hierarchy, search.candidates.hasLiteral, or conceptStatus reads: setPropertyIds)
+//                    and has-property (every property), from the active link / literal rows about
+//                    concepts (not for a closure_from source: its sets are the descendants),
 //                    record members (active rows about concepts)
 //   ix_in            links by target, for the catalog rows with by_target = 1
 //   ix_by_subject    identifier rows by subject, for the catalog rows with by_subject = 1
@@ -126,7 +126,8 @@ function buildIndexes(db, opts = {}) {
 /**
  * The properties with ix_set kind 5 sets (README.md "Contracts"): those a filter row reads by code
  * (a `{1}` row: every link, literal, both, union or identifier row whose code its pattern's first
- * group matches in full), the literals a where_literal names, the refinable properties and the
+ * group matches in full), the literals a where_literal names, the refinable properties, the
+ * hierarchy property (subsumption = 1), the literal of search.candidates.hasLiteral, and the
  * properties meta conceptStatus names; with the members of every union among them. A Set of ids.
  */
 function setPropertyIds(db) {
@@ -149,11 +150,9 @@ function setPropertyIds(db) {
     if (f.where_literal != null) for (const k of Object.keys(JSON.parse(f.where_literal))) if (byCode.has(k)) out.add(byCode.get(k));
   }
   for (const p of props) if (p.refinable) out.add(p.id);
-  // the hierarchy property: its sets are each concept's children (child-of, the hierarchy walk);
-  // (the spec's list, section 10, names it only where a filter row reads it by code)
+  // the hierarchy property: its sets are each concept's children (child-of, the hierarchy walk)
   for (const id of db.prepare('SELECT id FROM main.property WHERE subsumption = 1').pluck().all()) out.add(id);
-  // the literal text search's candidates are cut by (search.candidates.hasLiteral; not in the spec's
-  // list, section 10)
+  // the literal text search's candidates are cut by (search.candidates.hasLiteral)
   const search = db.prepare("SELECT value FROM main.meta WHERE key = 'search'").pluck().get();
   const has = search ? ((JSON.parse(search).candidates || {}).hasLiteral || null) : null;
   if (has && byCode.has(has.property)) out.add(byCode.get(has.property));

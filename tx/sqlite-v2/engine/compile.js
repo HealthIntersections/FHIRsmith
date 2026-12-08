@@ -514,7 +514,7 @@ class Compiler {
   }
 
   /**
-   * Values of a property with links and literals (SCHEMA-REDESIGN, scoping): a value that is a
+   * Values of a property with links and literals (shape 'both'): a value that is a
    * code of this file is a node (the link sets); otherwise, and for a #n or quoted value, a
    * literal (the stored values it matches, numbers as numbers)
    */
@@ -1014,7 +1014,7 @@ class Compiler {
     }
     if (name.type === 'Wildcard') {
       // any attribute, is-a included: it is an attribute (a 246061005 |Attribute|) like the others,
-      // in either direction (triage B6), as cs-snomed.js has it
+      // in either direction, as cs-snomed.js has it
       return [...S.props.values()].filter((p) => p.wildcard || (p.isHierarchy && p.refinable)).map((p) => p.id);
     }
     if (name.type === 'SubExpressionConstraint' && name.focus.type === 'ConceptReference' && !name.filters) {

@@ -17,8 +17,8 @@ const { BaseCSServices } = require('../cs/cs-base');
 const { Language } = require('../../library/i18n/languages');
 const { openStore, KIND, primaryLang } = require('./store');
 const { Engine } = require('./engine/engine');
-const { Compiler, FilterError, notUnderstood, isEnumerableLayer, pidsOf } = require('./engine/compile');
-const { cmpCodeNumber, cmpBinary, searchG, textLanguages, searchCandidates } = require('./text-index');
+const { Compiler, FilterError, notUnderstood, isEnumerableLayer } = require('./engine/compile');
+const { searchG, textLanguages, searchCandidates } = require('./text-index');
 const { DesignationUse } = require('../library/designations');
 const { VersionUtilities } = require('../../library/fhir/version-utilities');
 const { SupplementLayers } = require('./layers');
@@ -26,6 +26,19 @@ const { RoaringBitmap32 } = require('roaring-js');
 const { runAsync: runPausing } = require('./engine/evaluate');
 const { SupplementTextIndex } = require('../library/supplement-text-index');
 const { languageByte, languageCode, languageBytesFor } = require('../sct/languages');
+const {
+  cmpKeys, propertyNames, reportsDef, literalValue, propertyDisplay, addReported,
+  linkKey, literalKey, collectPropertyValues, appendNotSelectable, typedDesignations,
+  formatExpansionProperties, propertyDefinitionsFor,
+} = require('./properties');
+const {
+  aliasReads, aliasHolds, aliasListingSchemes, aliasEntries, aliasMember,
+  composeHasAliasCodes, checkCodingExtensions,
+} = require('./aliases');
+const {
+  compileTemplates, templateValueSet, findImplicitConceptMaps, findImplicitConceptMap,
+  getTranslations,
+} = require('./implicit-resources');
 
 const CHUNK = 500; // rows fetched per statement while iterating a filter set
 const primary = (l) => (l ? primaryLang(l) : '');
@@ -38,20 +51,6 @@ const useCoding = (u) => {
   return c;
 };
 const PAGE_ROWS = 2000; // a processSelection page's rows read per statement, with a pause between
-
-/** two sort keys (_linkKey, _literalKey) compared element by element */
-const cmpKeys = (a, b) => {
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    const x = a[i], y = b[i];
-    if (x === y) continue;
-    if (typeof x === 'number' && typeof y === 'number') return x - y;
-    if (x === undefined) return -1;
-    if (y === undefined) return 1;
-    const r = typeof x === 'object' ? x.cmp(y) : cmpBinary(String(x), String(y));
-    if (r) return r;
-  }
-  return 0;
-};
 
 /** a concept handle: id (concept_id), code; row/designations filled lazily or by a page batch */
 class V2Concept {
@@ -169,95 +168,11 @@ class SqliteV2Provider extends BaseCSServices {
   /** the properties every expansion row reports (property.expansion 'always'), by their reported names */
   mandatoryExpansionProperties() { return [...this.store.catalog.values()].filter((d) => d.expansion === 'always').map((d) => d.name); }
 
-  /**
-   * Whether a request's property list reports a catalog row (README.md "Which rows are reported"):
-   * never an internal, record or language row; $lookup: with no list the rows with lookup default,
-   * else the rows named (fhir_code, code or an also_asked_as name, ASCII case-insensitive), and
-   * with * every row with lookup default or named; expansions (forExpansion): the rows named or *
-   * with expansion asked or always, and every always row
-   */
-  _reportsDef(d, props, forExpansion = false) {
-    if (d.internal || d.shape === 'record' || d.role === 'language') return false;
-    if (forExpansion) {
-      if (d.expansion === 'never') return false;
-      if (d.expansion === 'always') return true;
-      if (!props || !props.length) return false;
-      return props.some((p) => p === '*' || this._names(d).includes(String(p).toLowerCase()));
-    }
-    if (d.lookup === 'never') return false;
-    if (!props || props.length === 0) return d.lookup === 'default';
-    return props.some((p) => {
-      if (p === '*') return true;
-      const low = String(p).toLowerCase();
-      return this._names(d).includes(low)
-        || (d.shape === 'mapping' && low.endsWith('.details') && this._names(d).includes(low.slice(0, -8)));
-    });
-  }
-
-  /** the names a row is asked for by, lower case */
-  _names(d) {
-    if (!d._names) d._names = [...new Set([d.name, ...d.alsoAskedAs].map((n) => n.toLowerCase()))];
-    return d._names;
-  }
-
-  /**
-   * a property's value as reported: a boolean where the catalog says (true_value), else the value in
-   * the form and with the parts property.presentation names; without one, a link's target code and a
-   * literal's value in the form its fhir_type gives (_literalValue)
-   */
-  _addReported(params, d, value, display, isLiteral = false) {
-    const pr = d.presentation;
-    if (d.trueValue != null) {
-      params.push({ name: 'property', part: [{ name: 'code', valueCode: d.name }, { name: 'value', valueBoolean: String(value) === d.trueValue }] });
-      return;
-    }
-    const node = !isLiteral && (d.kind === 'concept' || d.shape === 'link' || d.shape === 'both');
-    const form = pr && pr.value ? pr.value : null;
-    const v = form === 'display' ? { valueString: display || String(value) } : form === 'string' ? { valueString: String(value) }
-      : form === 'coding' ? { valueCoding: { system: this.system(), code: String(value), ...(display ? { display } : {}) } }
-        : form === 'code' || node ? { valueCode: String(value) } : this._literalValue(d, value);
-    const parts = [{ name: 'code', valueCode: d.name }, { name: 'value', ...v }];
-    for (const p of (pr && pr.parts) || []) {
-      if (p === 'description' && display) parts.push({ name: 'description', valueString: display });
-      else if (p === 'code-display') parts.push({ name: 'code-display', valueString: this._propertyDisplay(d) });
-      else if (p === 'partCode') parts.push({ name: 'partCode', valueCode: String(value) });
-    }
-    params.push({ name: 'property', part: parts });
-  }
-
-  /**
-   * A literal value in the form of its property's fhir_type: code, string, integer, decimal,
-   * boolean, dateTime (an 8-digit date written YYYY-MM-DD); date as dateTime (a concept property
-   * has no date value: OMOP's valid-start-date, as cs-omop.js reports it)
-   */
-  _literalValue(d, value) {
-    switch (d.type) {
-      case 'code': return { valueCode: String(value) };
-      case 'integer': return { valueInteger: Math.round(Number(value)) };
-      case 'decimal': return { valueDecimal: Number(value) };
-      case 'boolean': return { valueBoolean: value === 1 || value === true || value === '1' || value === 'true' };
-      case 'date':
-      case 'dateTime': {
-        const t = String(value);
-        return { valueDateTime: /^\d{8}$/.test(t) ? t.substring(0, 4) + '-' + t.substring(4, 6) + '-' + t.substring(6, 8) : t };
-      }
-      default: return { valueString: String(value) };
-    }
-  }
-
-  /**
-   * What a property is called (the code-display part): property.display, else the display of the
-   * concept of the file whose code is the property's code (a SNOMED CT attribute), else its code
-   */
-  _propertyDisplay(d) {
-    if (d.display) return d.display;
-    if (d._conceptDisplay === undefined) {
-      const id = d.conceptId != null ? d.conceptId : this.store.idOf(d.code);
-      const row = id != null ? this.store.conceptRows([id]).get(id) : null;
-      d._conceptDisplay = row && row.display ? row.display : null;
-    }
-    return d._conceptDisplay || d.code;
-  }
+  _reportsDef(d, props, forExpansion = false) { return reportsDef(d, props, forExpansion); }
+  _names(d) { return propertyNames(d); }
+  _addReported(params, d, value, display, isLiteral = false) { addReported(this, params, d, value, display, isLiteral); }
+  _literalValue(d, value) { return literalValue(d, value); }
+  _propertyDisplay(d) { return propertyDisplay(this.store, d); }
   sourcePackage() { return null; }
 
   /**
@@ -521,31 +436,8 @@ class SqliteV2Provider extends BaseCSServices {
     return (await this.code(context)) || requested;
   }
 
-  /**
-   * The Coding extension of the scheme's alias_extension restates the code's alias form, and must be
-   * right: only defined where a scheme has alias_parameter (_SYSTEM), beside the canonical code
-   * (_NOT_ID), of a code that has an alias form (_NONE), and equal to it (_WRONG)
-   */
   async checkCodingExtensions(coding, context) {
-    const d = this.store.aliasExtensionScheme;
-    if (!d) return [];
-    const out = [];
-    const exts = coding.extension || [];
-    for (let index = 0; index < exts.length; index++) {
-      const ext = exts[index];
-      if (!ext || ext.url !== d.aliasExtension) continue;
-      const value = ext.valueCode ?? '';
-      if (!this.store.aliasParameterScheme) {
-        out.push({ index, msgId: 'ICD11_CLASSIFICATION_CODE_SYSTEM', params: [this.system()] });
-        continue;
-      }
-      const id = await this.code(context);
-      const expected = await this.classificationCode(context);
-      if (coding.code !== id) out.push({ index, msgId: 'ICD11_CLASSIFICATION_CODE_NOT_ID', params: [coding.code, id] });
-      else if (!expected) out.push({ index, msgId: 'ICD11_CLASSIFICATION_CODE_NONE', params: [value, coding.code] });
-      else if (value !== expected) out.push({ index, msgId: 'ICD11_CLASSIFICATION_CODE_WRONG', params: [value, coding.code, expected] });
-    }
-    return out;
+    return checkCodingExtensions(this, coding, context);
   }
 
   /** a listed code that locate() finds as written, so processSelection can resolve it by code */
@@ -920,8 +812,7 @@ class SqliteV2Provider extends BaseCSServices {
    * not say subsumes. The walk reaches every such ancestor when the descendant sets are the
    * closure of those links (SNOMED CT: the importer's hierarchy-closure). For LOINC the sets are
    * the explicit PATH_TO_ROOT pairs, and the link graph is a superset of each path (a part's own
-   * rows give its parents), so the walk reaches them too; this is checked over every concept of
-   * the LOINC files in use (engine-1114b/tools/anc-check.js). A file with more than one
+   * rows give its parents), so the walk reaches them too. A file with more than one
    * hierarchy property gets null: the walk follows one.
    *
    * Only a code in the form code() gives is answered: another spelling (a SNOMED CT id with
@@ -979,194 +870,11 @@ class SqliteV2Provider extends BaseCSServices {
     this._appendNotSelectable(c, props, params);
   }
 
-  /**
-   * notSelectable where the file reads it (conceptStatus) without a reading-shape row to place it:
-   * after the properties, when the concept is notSelectable or * or notSelectable is asked for
-   */
-  _appendNotSelectable(c, props, params) {
-    const S = this.store;
-    const set = S.statusSet('notSelectable', this._stats());
-    if (!set || [...S.catalog.values()].some((d) => d.shape === 'reading' && d.code === 'notSelectable')) return;
-    const asked = (props || []).some((p) => p === '*' || String(p).toLowerCase() === 'notselectable');
-    if (set.has(c.id) || asked) params.push({ name: 'property', part: [{ name: 'code', valueCode: 'notSelectable' }, { name: 'value', valueBoolean: set.has(c.id) }] });
-  }
-
-  /**
-   * Every value a $lookup (or an expansion row: forExpansion) reports for a concept, in the order
-   * of README.md "$lookup order": property.lookup_rank (compatibility.lookupRankWhenConceptHas may
-   * change it), then links, literals, identifiers, mappings, item-use values, readings, then meta
-   * order.links / order.literals (identifiers by name then value, mappings by system then code,
-   * item-use values by item rank then id), then the reported name and the value as binary text.
-   * (The spec, 5.4.2, puts the last four in one kind; ordering them by shape keeps each shape's
-   * own key meaningful.)
-   * @returns {Array<{d, rank, kind, key: Array, name, text, emit: function(params)}>}
-   */
-  _propertyValues(c, props, forExpansion) {
-    const S = this.store;
-    const st = this._stats();
-    const rows = [...S.catalog.values()].filter((d) => this._reportsDef(d, props, forExpansion));
-    if (!rows.length) return [];
-    const out = [];
-    const litRows = new Map(rows.filter((d) => d.shape === 'literal' || d.shape === 'both').map((d) => [d.id, d]));
-    const needLits = litRows.size > 0 || S.compat.lookupRankWhenConceptHas.length > 0;
-    const lits = needLits ? S.literalsOf([c.id], true, st) : [];
-    const rankOf = this._ranks(c, lits);
-    // a code read through a scheme's identifier reports the scheme's alias_literals instead of the
-    // concept's stored values of those properties (README.md "Alternate codes")
-    const aliasLits = (c.alias && c.alias.scheme && c.alias.scheme.aliasLiterals) || null;
-    const overridden = (d) => !!aliasLits && Object.prototype.hasOwnProperty.call(aliasLits, d.name);
-    const add = (d, kind, key, text, emit) => { if (!overridden(d)) out.push({ d, rank: rankOf(d), kind, key, name: d.name, text: String(text), emit }); };
-    if (aliasLits) {
-      for (const d of rows.filter(overridden)) {
-        const v = aliasLits[d.name].split('{code}').join(c.alias.conceptCode);
-        out.push({ d, rank: rankOf(d), kind: 1, key: this._literalKey(d, { v, g: 0 }), name: d.name, text: v, emit: (params) => this._addReported(params, d, v, null) });
-      }
-    }
-    // links (link, both, union rows) and inverse links, with their targets' rows
-    const linkRows = rows.filter((d) => ['link', 'both', 'union'].includes(d.shape) && !d.reverses);
-    const byPid = new Map();
-    for (const d of linkRows) for (const pid of pidsOf(d)) { if (!byPid.has(pid)) byPid.set(pid, []); byPid.get(pid).push(d); }
-    const links = byPid.size ? S.linksFrom([c.id], new Set(byPid.keys()), true, st).map((l) => ({ ...l, other: l.t })) : [];
-    const inverseRows = rows.filter((d) => d.reverses);
-    const inverse = [];
-    for (const d of inverseRows) for (const l of S.linksToOf(c.id, d.reverses.map((r) => r.id), st)) inverse.push({ d, l: { ...l, other: l.s } });
-    const targets = S.conceptRows([...new Set([...links.map((l) => l.other), ...inverse.map((x) => x.l.other)])], st);
-    const linkEntries = [];
-    const pushLink = (d, l) => {
-      const t = targets.get(l.other);
-      if (!t) return;
-      linkEntries.push({ d, t, rank: rankOf(d), key: this._linkKey(d, l, t.code) });
-    };
-    for (const l of links) for (const d of byPid.get(l.p) || []) pushLink(d, l);
-    for (const { d, l } of inverse) pushLink(d, l);
-    linkEntries.sort((a, b) => (a.rank - b.rank) || cmpKeys(a.key, b.key) || cmpBinary(a.d.name, b.d.name) || cmpBinary(a.t.code, b.t.code));
-    const seen = new Set();
-    for (const { d, t, key } of linkEntries) {
-      // a property lists a target once, keeping the earliest link in `order.links`
-      const k = d.id + '|' + t.code;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      add(d, 0, key, t.code, (params) => this._addReported(params, d, t.code, t.display));
-    }
-    // literals (literal and both rows)
-    if (litRows.size) {
-      for (const r of lits) {
-        const d = litRows.get(r.p);
-        if (!d) continue;
-        const labels = S.valueLabels(d);
-        const label = labels ? labels[r.v] : undefined;
-        add(d, 1, this._literalKey(d, r), r.v, (params) => this._addReported(params, d, r.v, label, true));
-      }
-    }
-    // identifiers of the concept (identifier rows)
-    const idRows = rows.filter((d) => d.shape === 'identifier');
-    if (idRows.length) {
-      for (const r of S.identifiersOf(c.id, idRows)) {
-        const d = S.propsById.get(r.p);
-        add(d, 2, [d.name, r.v], r.v, (params) => params.push({ name: 'property', part: [{ name: 'code', valueCode: d.name },
-          { name: 'value', ...(d.valueSystem ? { valueCoding: { system: d.valueSystem, code: r.v } } : { valueCode: r.v }) }] }));
-      }
-    }
-    // mappings (mapping rows: README.md "The three shapes without rows of their own")
-    const mapRows = rows.filter((d) => d.shape === 'mapping');
-    if (mapRows.length) {
-      for (const m of S.mappingsOf(c.id, mapRows.map((d) => d.id))) {
-        const d = S.propsById.get(m.property_id);
-        // presentation parts: version (the Coding carries the row's version), equivalence (the subproperty)
-        const parts = (d.presentation && d.presentation.parts) || [];
-        const coding = { system: m.system };
-        if (m.version && parts.includes('version')) coding.version = m.version;
-        coding.code = m.code;
-        if (m.display) coding.display = m.display;
-        const sub = parts.includes('equivalence') ? [{ name: 'subproperty', part: [{ name: 'code', valueCode: 'equivalence' }, { name: 'value', valueCode: m.equivalence }] }] : [];
-        add(d, 3, [m.system, m.code], m.code, (params) => params.push({ name: 'property', part: [{ name: 'code', valueCode: d.name }, { name: 'value', valueCoding: coding }, ...sub] }));
-      }
-    }
-    // item-use values: the active items of the use that names the row
-    for (const d of rows.filter((x) => x.shape === 'item-use')) {
-      const items = S.designationRows([c.id], st, { onlyUse: d.use.id }).get(c.id) || [];
-      for (const it of items) {
-        if (!it.active) continue;
-        add(d, 4, [it.rank ?? Infinity, it.id], it.term, (params) => this._addStringProperty(params, 'property', d.name, it.term, it.language));
-      }
-    }
-    // readings (README.md "Concept status"): true when the concept has the meaning, no value otherwise
-    for (const d of rows.filter((x) => x.shape === 'reading')) {
-      const has = d.code === 'inactive' ? !c.row.active : !!(S.statusSet(d.code, st) || { has: () => false }).has(c.id);
-      if (has) add(d, 5, [], 'true', (params) => params.push({ name: 'property', part: [{ name: 'code', valueCode: d.name }, { name: 'value', valueBoolean: true }] }));
-    }
-    out.sort((a, b) => (a.rank - b.rank) || (a.kind - b.kind) || cmpKeys(a.key, b.key) || cmpBinary(a.name, b.name) || cmpBinary(a.text, b.text));
-    return out;
-  }
-
-  /** property row -> its lookup rank for this concept (unranked rows after every ranked one) */
-  _ranks(c, lits) {
-    const over = new Map();
-    if (this.store.compat.lookupRankWhenConceptHas.length) {
-      const present = new Set(lits.map((r) => r.p));
-      for (const e of this.store.compat.lookupRankWhenConceptHas) {
-        const when = this.store.catalog.get(e.when);
-        if (when && present.has(when.id)) over.set(e.property, e.rank);
-      }
-    }
-    return (d) => (over.has(d.code) ? over.get(d.code) : d.lookupRank != null ? d.lookupRank : Infinity);
-  }
-
-  /**
-   * a link's sort key by meta order.links, ending with property id, group, target code, target id
-   * (for an inverse link the other end, l.other, is the subject of the link it reverses)
-   */
-  _linkKey(d, l, code) {
-    const key = [];
-    for (const w of this.store.orderWords('links')) {
-      switch (w) {
-        case 'property-id': key.push(d.id); break;
-        case 'property': key.push(d.name); break;
-        case 'group': key.push(l.g || 0); break;
-        // an inverse link takes the seq of the link it reverses; inverse links of one seq keep the
-        // stored order of the links by target (ix_in: seq, then subject), as they are read
-        case 'stored': key.push(l.q ?? 0); if (d.reverses) key.push(l.other); break;
-        case 'code': key.push(code); break;
-        case 'code-number': key.push({ v: code, cmp(o) { return cmpCodeNumber(this.v, o.v); } }); break;
-        default: break;
-      }
-    }
-    key.push(d.id, l.g || 0, code, l.other);
-    return key;
-  }
-
-  /** a literal's sort key by meta order.literals, ending with property id, group, value */
-  _literalKey(d, r) {
-    const val = typeof r.v === 'number' ? r.v : String(r.v);
-    const key = [];
-    for (const w of this.store.orderWords('literals')) {
-      switch (w) {
-        case 'property-id': key.push(d.id); break;
-        case 'property': key.push(d.name); break;
-        case 'group': key.push(r.g || 0); break;
-        case 'stored': key.push(r.q ?? 0); break;
-        case 'value': key.push(val); break;
-        default: break;
-      }
-    }
-    key.push(d.id, r.g || 0, val);
-    return key;
-  }
-
-  /**
-   * compatibility.typedDesignationsInLookup: when $lookup lists designations, each item that has a
-   * use once more as a designation with parts code (the use's code), value, language (else en), in
-   * item id order
-   */
-  _typedDesignations(c, props, params) {
-    if (!this._hasProp(props, 'designation', true)) return;
-    const items = this.store.designationRows([c.id], this._stats()).get(c.id) || [];
-    for (const d of items) {
-      if (!d.use) continue;
-      params.push({ name: 'designation', part: [{ name: 'code', valueCode: d.use.code }, { name: 'value', valueString: d.term },
-        { name: 'language', valueCode: d.language || 'en' }] });
-    }
-  }
+  _appendNotSelectable(c, props, params) { appendNotSelectable(this, c, props, params); }
+  _propertyValues(c, props, forExpansion) { return collectPropertyValues(this, c, props, forExpansion); }
+  _linkKey(d, l, code) { return linkKey(this.store, d, l, code); }
+  _literalKey(d, r) { return literalKey(this.store, d, r); }
+  _typedDesignations(c, props, params) { typedDesignations(this, c, props, params); }
 
   /**
    * The properties this system reports ({code, uri, type}), for expansion.property: each row that
@@ -1188,73 +896,12 @@ class SqliteV2Provider extends BaseCSServices {
     if (!wanted && !always) return [];
     const c = await this._ensure(context);
     if (!c) return [];
-    let vals = this._propertyValues(c, wanted || [], true);
-    const star = (wanted || []).includes('*');
-    const pos = (v) => {
-      if (star) return v.d.expansionRank != null ? v.d.expansionRank : Infinity;
-      const names = this._names(v.d);
-      const i = (wanted || []).findIndex((n) => names.includes(String(n).toLowerCase()));
-      return i < 0 ? Infinity : i;
-    };
-    vals = vals.map((v, i) => ({ v, i, p: pos(v) })).sort((a, b) => (a.p - b.p) || (a.i - b.i)).map((x) => x.v);
-    const params = [];
-    for (const v of vals) v.emit(params);
-    const out = [];
-    for (const p of params) {
-      const code = p.part.find((x) => x.name === 'code');
-      const value = p.part.find((x) => x.name === 'value');
-      if (!code || !value) continue;
-      const vk = Object.keys(value).find((k) => k.startsWith('value'));
-      out.push({ code: code.valueCode, [vk]: value[vk] });
-    }
-    return out;
+    return formatExpansionProperties(this, c, wanted);
   }
 
-  /**
-   * $translate over an implicit map: a map of meta implicitMaps.maps (the mapping rows of its
-   * system, both ways, or from this system only with implicitMaps.forwardOnly; each target with the
-   * display of the concept translated with compatibility.translationDisplayIsSourceDisplay), or an
-   * association (implicitMaps.associations: the active record rows of the relation, subject ->
-   * target, forward only). With implicitMaps.used, the map a translation reports as used is
-   * `{base}{used}{key}|{version}`.
-   */
+  /** $translate over an implicit map (implicit-resources.js) */
   async getTranslations(map, coding, target, reverse) {
-    const S = this.store;
-    const targetSystem = target ? target.split('|')[0] : null;
-    const assoc = map && map.jsonObj && map.jsonObj.association;
-    if (assoc) {
-      if (reverse || (targetSystem && targetSystem !== this.system())) return [];
-      const rel = S.relations.get(S.idOf(assoc.relation));
-      const src = S.idOf(this.normaliseCode(coding.code));
-      if (!rel || src == null) return [];
-      const ids = S.recordTargets(rel.id, src);
-      const rows = S.conceptRows(ids);
-      return ids.filter((id) => rows.get(id)).map((id) => ({ map: map.vurl, code: rows.get(id).code, system: this.system(), version: this.version(),
-        display: rows.get(id).display, relationship: assoc.relationship,
-        ...(assoc.equivalence ? { equivalence: assoc.equivalence } : {}) }));
-    }
-    const lm = map && map.jsonObj && map.jsonObj.loincMap;
-    if (!lm) return [];
-    const out = [];
-    const usedMap = S.implicitMapsSpec.used !== undefined ? `${S.implicitMapsSpec.base}${S.implicitMapsSpec.used}${lm.key}|${this.version()}` : map.vurl;
-    if (coding.system === this.system() && (!targetSystem || targetSystem === lm.system)) {
-      const id = S.idOf(coding.code);
-      if (id == null) return [];
-      const sourceDisplay = S.compat.translationDisplayIsSourceDisplay ? ((S.conceptRows([id]).get(id) || {}).display || null) : null;
-      for (const r of S.externalMaps(id, lm.system)) {
-        const t = { map: usedMap, system: lm.system, code: r.code, relationship: mapRelationship(r.equivalence, true) };
-        if (r.version) t.version = r.version;
-        const display = S.compat.translationDisplayIsSourceDisplay ? sourceDisplay : r.display;
-        if (display) t.display = display;
-        out.push(t);
-      }
-    } else if (!S.implicitMapsSpec.forwardOnly && coding.system === lm.system && (!targetSystem || targetSystem === this.system())) {
-      for (const r of S.mapsTo(lm.system, coding.code)) {
-        const display = S.compat.translationDisplayIsSourceDisplay ? r.source_display : r.display;
-        out.push({ map: usedMap, system: this.system(), version: this.version(), code: r.code, display, relationship: mapRelationship(r.equivalence, false) });
-      }
-    }
-    return out;
+    return getTranslations(this, map, coding, target, reverse);
   }
 
   // ---- filters --------------------------------------------------------------------------------
@@ -1374,142 +1021,14 @@ class SqliteV2Provider extends BaseCSServices {
     return null;
   }
 
-  // ---- codes in their own right read through an identifier scheme (README.md "Alternate codes") ---
+  // ---- codes in their own right read through an identifier scheme (aliases.js) ---
 
-  /**
-   * The alias schemes whose alias_literals name a property a filter reads: [{scheme, template, row}]
-   * (a filter row that understands prop and op)
-   */
-  _aliasReads(prop, op) {
-    const S = this.store;
-    if (!S.aliasSchemes.length) return [];
-    const out = [];
-    for (const hit of S.filterRows(prop, op)) {
-      for (const x of hit.row.reads) {
-        const d = S.catalog.get(x === '{1}' ? hit.capture : x);
-        if (!d) continue;
-        for (const s of S.aliasSchemes) {
-          if (s.aliasLiterals && Object.prototype.hasOwnProperty.call(s.aliasLiterals, d.name)) out.push({ scheme: s, template: s.aliasLiterals[d.name], row: hit.row });
-        }
-      }
-    }
-    return out;
-  }
-
-  /**
-   * Whether a filter holds for a code read through the scheme's identifier, whose property values
-   * are the scheme's alias_literals ({code}: the concept's own code): true or false; null when the
-   * filter reads no property the scheme's alias_literals names (then the concept's own values decide)
-   */
-  _aliasHolds(spec, scheme, conceptCode) {
-    const r = this._aliasReads(spec.prop, spec.op).find((x) => x.scheme === scheme);
-    if (!r) return null;
-    const v = r.template.split('{code}').join(conceptCode == null ? '' : conceptCode);
-    const row = r.row;
-    const value = String(spec.value == null ? '' : spec.value);
-    if (spec.op === 'exists') return value === 'true';
-    let vals = spec.op === 'in' || spec.op === 'not-in' ? value.split(',').map((x) => x.trim()).filter(Boolean) : [value];
-    if (row.prefix != null) vals = vals.map((x) => (x.startsWith(row.prefix) ? x.substring(row.prefix.length) : null)).filter((x) => x != null);
-    const eq = (x) => (row.exactCase ? x === v : x.toLowerCase() === v.toLowerCase());
-    switch (spec.op) {
-      case '=': return vals.length === 1 && eq(vals[0]);
-      case 'in': return vals.some(eq);
-      case 'not-in': return !vals.some(eq);
-      case 'regex': try { return new RegExp('^(?:' + value + ')$').test(v); } catch (e) { return false; }
-      default: return false;
-    }
-  }
-
-  /**
-   * The schemes whose codes in their own right a filter lists: a filter `=` (or `in`) on a property
-   * the scheme's alias_literals names, with the template's value (one without {code})
-   */
-  _aliasListingSchemes(specs) {
-    const out = [];
-    for (const sp of specs) {
-      if (sp.op !== '=' && sp.op !== 'in') continue;
-      for (const r of this._aliasReads(sp.prop, sp.op)) {
-        if (!r.template.includes('{code}') && this._aliasHolds(sp, r.scheme, null) && !out.includes(r.scheme)) out.push(r.scheme);
-      }
-    }
-    return out;
-  }
-
-  /**
-   * The codes in their own right a set of filters lists (README.md "Alternate codes"): the
-   * identifiers with resolves 2 of each scheme a filter lists by its template value, for which every
-   * filter holds (on a property the alias_literals name: the template's value; else the concept's
-   * own), in the order of their concepts, then value. [{id, code, scheme}]
-   */
-  async _aliasEntries(specs) {
-    const schemes = this._aliasListingSchemes(specs);
-    if (!schemes.length) return [];
-    const S = this.store;
-    const st = this._stats();
-    const listed = S.listed(st);
-    const sets = new Map();
-    const setOf = async (sp) => {
-      if (!sets.has(sp)) sets.set(sp, await this.engine.evaluateAsync(sp.node, this._trace, this._pause()));
-      return sets.get(sp);
-    };
-    const out = [];
-    for (const scheme of schemes) {
-      let rows = S.codeIdentifiersOf(scheme, st);
-      if (listed) rows = rows.filter(([id]) => listed.has(id));
-      // the concepts' own codes, where a template of a filter names {code}
-      let codes = null;
-      for (const sp of specs) {
-        const r = this._aliasReads(sp.prop, sp.op).find((x) => x.scheme === scheme);
-        if (r && r.template.includes('{code}') && !codes) {
-          const ids = [...new Set(rows.map(([id]) => id))];
-          const cr = S.conceptRows(ids, st);
-          codes = new Map(ids.map((id) => [id, (cr.get(id) || {}).code]));
-        }
-      }
-      for (const sp of specs) {
-        const r = this._aliasReads(sp.prop, sp.op).find((x) => x.scheme === scheme);
-        if (!r) {
-          const bm = await setOf(sp);
-          rows = rows.filter(([id]) => bm.has(id));
-        } else if (!r.template.includes('{code}')) {
-          if (!this._aliasHolds(sp, scheme, null)) rows = [];
-        } else rows = rows.filter(([id]) => this._aliasHolds(sp, scheme, codes.get(id)));
-      }
-      // in the order of their concepts (the expansion order), then value
-      const ids = [...new Set(rows.map(([id]) => id))];
-      const order = this.engine._order ? this.engine._ordered(new RoaringBitmap32(ids)) : ids.sort((a, b) => a - b);
-      const pos = new Map(order.map((id, i) => [id, i]));
-      rows.sort((a, b) => (pos.get(a[0]) - pos.get(b[0])) || cmpBinary(a[1], b[1]));
-      for (const [id, code] of rows) out.push({ id, code, scheme });
-    }
-    return out;
-  }
-
-  /** whether a code read through a scheme's identifier is in a filter set: every filter holds for it */
-  _aliasMember(set, c) {
-    const listed = this.store.listed(this._stats());
-    if (listed && !listed.has(c.id)) return false;
-    for (const sp of set.specs || []) {
-      const h = this._aliasHolds(sp, c.alias.scheme, c.alias.conceptCode);
-      if (h === false) return false;
-      if (h === null && !this.engine.contains(sp.node, c.id, this._trace)) return false;
-    }
-    return true;
-  }
-
-  /** whether a compose names codes in their own right of a scheme: in a filter that lists them, or a listed code that is no concept code */
-  _composeHasAliasCodes(includes, excludes) {
-    const S = this.store;
-    if (!S.hasCodeIdentifiers) return false;
-    const listed = [];
-    for (const cset of [...includes, ...excludes]) {
-      if (cset.filter && this._aliasListingSchemes(cset.filter.map((f) => ({ prop: f.property, op: f.op, value: f.value }))).length) return true;
-      for (const cc of cset.concept || []) listed.push(this.normaliseCode(cc.code));
-    }
-    if (!listed.length) return false;
-    const ids = S.resolveCodes(listed, this._stats());
-    return listed.some((n) => ids.get(n) == null && !!S.identifierAsCode(n, this._stats()));
-  }
+  _aliasReads(prop, op) { return aliasReads(this.store, prop, op); }
+  _aliasHolds(spec, scheme, conceptCode) { return aliasHolds(this.store, spec, scheme, conceptCode); }
+  _aliasListingSchemes(specs) { return aliasListingSchemes(this.store, specs); }
+  async _aliasEntries(specs) { return aliasEntries(this, specs); }
+  _aliasMember(set, c) { return aliasMember(this, set, c); }
+  _composeHasAliasCodes(includes, excludes) { return composeHasAliasCodes(this, includes, excludes); }
 
   /** errors as the upstream provider reports them; a grammar may wrap them (SNOMED ECL) */
   filterError(e) {
@@ -1857,51 +1376,6 @@ class SqliteV2Provider extends BaseCSServices {
 
 }
 
-
-/**
- * The property definitions a file declares in expansions (data built at load): each reportable row
- * with a uri; none where compatibility.expansionDeclaresProperties is false
- */
-function propertyDefinitionsFor(store) {
-  if (!store.compat.expansionDeclaresProperties) return null;
-  const defs = [];
-  const seen = new Set();
-  for (const d of store.catalog.values()) {
-    if (d.internal || d.shape === 'record' || d.role === 'language' || !d.uri || seen.has(d.name)) continue;
-    if (d.lookup === 'never' && d.expansion === 'never') continue;
-    seen.add(d.name);
-    defs.push({ code: d.name, uri: d.uri, type: d.shape === 'link' || d.shape === 'union' ? 'code' : d.type });
-  }
-  return defs;
-}
-
-/**
- * The file's implicit ConceptMaps over mapping rows (meta implicitMaps base and maps): [{system,
- * key, url}], each map `{base}{key}` translating to the target system
- */
-function implicitMaps(store) {
-  const im = store.implicitMapsSpec;
-  return im.maps ? im.maps.map(([system, key]) => ({ system, key, url: im.base + key })) : [];
-}
-
-/** R4 equivalence from the file's side -> R5 relationship from the translated code's side */
-function mapRelationship(equivalence, fromFile) {
-  switch (equivalence) {
-    case 'equivalent': case 'equal': return 'equivalent';
-    case 'narrower': return fromFile ? 'source-is-broader-than-target' : 'source-is-narrower-than-target';
-    case 'wider': return fromFile ? 'source-is-narrower-than-target' : 'source-is-broader-than-target';
-    default: return 'related-to';
-  }
-}
-
-/** substitute {v}, {v_} ({v} with each - written _), {display}, {version} in every string of a JSON value */
-function substitute(x, vars) {
-  if (typeof x === 'string') return x.replace(/\{(v_|v|display|version)\}/g, (m, k) => (vars[k] != null ? vars[k] : m));
-  if (Array.isArray(x)) return x.map((y) => substitute(y, vars));
-  if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, substitute(y, vars)]));
-  return x;
-}
-
 // ---- factory -------------------------------------------------------------------------------
 
 /**
@@ -1950,11 +1424,7 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
       // data, not cache: read once when the file loads
       this._langs = this.store.languages();
       this._titles = this.store.meta.has('titles') ? JSON.parse(this.store.meta.get('titles')) : null;
-      this._compiledTemplates = this.store.implicitValueSets.map((t) => (t.grammar !== undefined ? t : {
-        ...t,
-        _vRe: t.v !== undefined ? new RegExp(t.v) : null,
-        _needsDisplay: /\{display\}/.test(JSON.stringify(t)),
-      }));
+      this._compiledTemplates = compileTemplates(this.store.implicitValueSets);
     } catch (e) {
       this.store.close();
       throw e;
@@ -2084,111 +1554,14 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
   /** a grammar's implicit value sets (snomed.js); none here */
   async grammarValueSet() { return null; }
 
-  /** the value set a template makes of url; undefined: the template does not match */
-  _templateValueSet(t, url) {
-    const i = t.url.indexOf('{v}');
-    let v = '';
-    if (i < 0) {
-      if (url !== t.url) return undefined;
-    } else {
-      const head = t.url.substring(0, i), tail = t.url.substring(i + 3);
-      if (!(url.startsWith(head) && url.endsWith(tail) && url.length >= head.length + tail.length)) return undefined;
-      v = url.substring(head.length, url.length - tail.length);
-    }
-    const vRe = t._vRe !== undefined ? t._vRe : (t.v !== undefined ? new RegExp(t.v) : null);
-    if (vRe && !vRe.test(v)) return undefined;
-    const needsDisplay = t._needsDisplay !== undefined ? t._needsDisplay : /\{display\}/.test(JSON.stringify(t));
-    let row = null;
-    if (t.mustBeCode || t.enumerate || needsDisplay) {
-      const id = this.store.idOf(v);
-      if (id == null) {
-        if (t.mustBeCode) return undefined;
-      } else row = this.store.conceptRows([id]).get(id);
-    }
-    const vars = { v, v_: v.replace(/-/g, '_'), display: row ? row.display : null, version: this.version() };
-    const vs = { resourceType: 'ValueSet', url, version: this.version(), status: 'active' };
-    for (const k of ['name', 'title', 'description']) if (t[k] !== undefined) vs[k] = substitute(t[k], vars);
-    vs.date = new Date().toISOString();
-    vs.experimental = false;
-    let include;
-    if (t.enumerate) {
-      // the concepts one filter selects, in the filter's order, listed
-      const f = substitute(t.enumerate, vars);
-      const c = new Compiler({ store: this.store, grammar: this.grammarRules }, { listOrder: true });
-      const node = c.filter(f.property, f.op, f.value);
-      const ids = this.engine.ordered(node);
-      const rows = this.store.conceptRows(ids);
-      include = { system: this.system(), concept: ids.map((id) => ({ code: rows.get(id).code })) };
-    } else {
-      include = { system: this.system(), ...substitute(t.include, vars) };
-    }
-    vs.compose = { include: [include] };
-    return vs;
-  }
+  _templateValueSet(t, url) { return templateValueSet(this, t, url); }
 
-  /**
-   * The file's implicit concept maps over mapping rows (meta implicitMaps: {base}{key}), offered for
-   * a translation between this system and the map's: from this system when the code has a row of
-   * it; into this system (not with implicitMaps.forwardOnly) when some row maps the code. With
-   * implicitMaps.used a map is offered both ways whether or not it translates the code (its
-   * translations are getTranslations': forwardOnly still finds nothing into this system).
-   */
   async findImplicitConceptMaps(conceptMaps, source, sourceVersion, dest, code = null) {
-    const maps = implicitMaps(this.store);
-    if (!maps.length || !dest) return;
-    const me = this.system();
-    const destSystem = dest.split('|')[0];
-    const spec = this.store.implicitMapsSpec;
-    const always = spec.used !== undefined;
-    const other = source === me ? destSystem : destSystem === me && (always || !spec.forwardOnly) ? source : null;
-    const lm = maps.find((m) => m.system === other);
-    if (!lm || conceptMaps.some((m) => m.url === lm.url)) return;
-    if (code && !always) {
-      const id = this.store.idOf(code);
-      if (!this.store.hasMap(id, lm.system, code)) return;
-    }
-    conceptMaps.push(this._implicitMap(lm));
+    findImplicitConceptMaps(this, conceptMaps, source, sourceVersion, dest, code);
   }
 
-  /** an implicit map by URL: one of implicitMaps.maps (unless implicitMaps.used is set), or an association (`<system>?fhir_cm=<relation>`) */
   async findImplicitConceptMap(url, version) {
-    if (!url) return null;
-    if (version && version !== this.version()) return null;
-    if (this.store.implicitMapsSpec.used === undefined) {
-      const lm = implicitMaps(this.store).find((m) => m.url === url);
-      if (lm) return this._implicitMap(lm);
-    }
-    const prefix = this.system() + '?fhir_cm=';
-    if (url.startsWith(prefix)) {
-      const a = (this.store.implicitMapsSpec.associations || []).find((x) => x.relation === url.substring(prefix.length));
-      if (a) return this._associationMap(a);
-    }
-    return null;
-  }
-
-  _implicitMap(lm) {
-    const { ConceptMap } = require('../library/conceptmap');
-    const me = this.system();
-    const groups = [{ source: me, target: lm.system }];
-    if (lm.system !== me && !this.store.implicitMapsSpec.forwardOnly) groups.push({ source: lm.system, target: me });
-    return new ConceptMap({ resourceType: 'ConceptMap', internalSource: this, loincMap: lm, url: lm.url,
-      name: `${this.name()} ${lm.key} Concept Map`, description: `The mappings between ${this.name()} ${this.version()} and ${lm.system}, as published by ${this.name()}`,
-      status: 'active', group: groups });
-  }
-
-  /** the map of an association relation (implicitMaps.associations), named by the relation's concept */
-  _associationMap(a) {
-    const { ConceptMap } = require('../library/conceptmap');
-    const id = this.store.idOf(a.relation);
-    const row = id != null ? this.store.conceptRows([id]).get(id) : null;
-    const what = row && row.display ? row.display : a.relation;
-    const r = this._resource();
-    return new ConceptMap({
-      resourceType: 'ConceptMap', internalSource: this, association: a, id: a.relation, url: `${this.system()}?fhir_cm=${a.relation}`, version: this.version(),
-      name: `${this.name()} ${what} Concept Map`, description: `The concept map implicitly defined by ${what}`,
-      ...(r && r.copyright ? { copyright: r.copyright } : {}),
-      status: 'active', group: [{ source: this.system(), target: this.system() }]
-    });
+    return findImplicitConceptMap(this, url, version);
   }
 
   async close() { this.store.close(); }
