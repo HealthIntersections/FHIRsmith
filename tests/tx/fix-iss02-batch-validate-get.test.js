@@ -25,6 +25,17 @@ describe('ISS-02: $batch-validate-code GET 405 and malformed POST body 400', () 
     expect(res.body.resourceType).toBe('OperationOutcome');
   });
 
+  test.each(['put', 'delete', 'patch'])('%s /CodeSystem/$batch-validate-code returns 405 with Allow: POST', async (method) => {
+    // a body, so a PUT gets past the content-type check (415) to the router
+    const res = await request(app)[method](`${R5}/CodeSystem/$batch-validate-code`)
+      .set('Accept', 'application/fhir+json')
+      .set('Content-Type', 'application/fhir+json')
+      .send({ resourceType: 'Parameters' });
+    expect(res.status).toBe(405);
+    expect(res.headers.allow).toBe('POST');
+    expect(res.body.resourceType).toBe('OperationOutcome');
+  });
+
   test('POST /ValueSet/$batch-validate-code with non-Parameters body returns 400', async () => {
     const res = await request(app).post(`${R5}/ValueSet/$batch-validate-code`)
       .set('Content-Type', 'application/json')

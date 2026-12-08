@@ -1,4 +1,5 @@
 const { analyseDocument, earliest } = require('../../ips/analysis');
+const { structureTree } = require('../../ips/structure');
 
 const NOW = Date.UTC(2026, 10, 1, 0, 0, 0);
 
@@ -12,6 +13,20 @@ const entry = (resource) => ({ fullUrl: `urn:uuid:${resource.id}`, resource });
 const section = (refs, more = {}) => ({ section: [{ title: 'S', entry: refs.map(r => ({ reference: `urn:uuid:${r}` })), ...more }] });
 const texts = (fs) => fs.map(f => f.text || `${f.kind}:${f.url}@${f.path}:${f.found}`);
 const kinds = (fs) => fs.map(f => f.kind);
+
+describe('the structure tree', () => {
+  test('an empty section says why, when its emptyReason does', () => {
+    const top = structureTree(doc({ section: [
+      { title: 'A', emptyReason: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/list-empty-reason', code: 'nilknown', display: 'Nil Known' }], text: 'none' } },
+      { title: 'B', emptyReason: { text: 'Not recorded' } },
+      { title: 'C', emptyReason: { coding: [{ code: 'notasked' }] } },
+      { title: 'D' },
+      { title: 'E', emptyReason: { coding: [{ code: 'nilknown', display: 'Nil Known' }] }, entry: [{ reference: 'urn:uuid:p' }] }
+    ] }));
+    const notes = top.children.filter(n => n.kind === 'section').map(n => n.note);
+    expect(notes).toEqual(['empty because Nil Known', 'empty because Not recorded', 'empty because notasked', 'empty', '']);
+  });
+});
 
 describe('the analysis', () => {
   test('a document with no Composition', async () => {
@@ -200,13 +215,14 @@ describe('the analysis', () => {
 
   test('sections: emptyReason, an author other than the container\'s, and the same checks otherwise', async () => {
     const d = doc({ section: [
-      { title: 'A', emptyReason: { coding: [{ code: 'nilknown', display: 'Nil Known' }] }, extension: [{ url: 'http://x.org/s' }] },
+      { title: 'A', emptyReason: { coding: [{ code: 'nilknown', display: 'Nil Known' }], text: 'none' }, extension: [{ url: 'http://x.org/s' }] },
       { title: 'B', author: [{ reference: 'urn:uuid:dr' }], text: { status: 'additional', div: '<div>b</div>' },
         section: [{ title: 'B1', author: [{ reference: 'urn:uuid:other' }], focus: { reference: 'urn:uuid:p' } }] },
       { title: 'C', author: [{ reference: 'urn:uuid:other' }] }
     ] });
     const out = await analyseDocument(d, { now: NOW });
     const s = (p) => out.items[`s:Composition.${p}`];
+    // the display for the code, before the text
     expect(texts(s('section[0]'))).toEqual(['Empty: Nil Known', 'extension:http://x.org/s@section:false', 'No narrative']);
     expect(kinds(s('section[1]'))).toEqual(['ok', 'narrative']);
     expect(texts(s('section[1]'))[1]).toBe('Has narrative (additional)');
@@ -268,9 +284,9 @@ describe('the analysis', () => {
         { title: 'Allergies', entry: [{ reference: 'urn:uuid:a' }] },
         { title: 'Problems', emptyReason: nilKnown }
       ] }, allergy('a', SCT, '716186003', 'No known allergy')), { now: NOW });
-      expect(kinds(out.items.e0)).toEqual(['attention', 'narrative']);
-      expect(texts(out.items.e0)[0]).toBe('Negation: more than one approach - section emptyReason (Problems: Nil Known), and codes in entries (Allergies: No known allergy). A document should use one approach throughout');
-      // the Composition isn't All OK any more
+      // a warning, not a problem: the Composition is still All OK
+      expect(kinds(out.items.e0)).toEqual(['ok', 'negation', 'narrative']);
+      expect(out.items.e0[1]).toEqual({ kind: 'negation', warning: true, text: 'Negation: more than one approach - section emptyReason (Problems: Nil Known), and codes in entries (Allergies: No known allergy). Consumers of this document need to pay attention to both' });
       expect(out.counts.ok).toBe(Object.values(out.items).filter(fs => fs[0].kind === 'ok').length);
     });
 
@@ -283,7 +299,7 @@ describe('the analysis', () => {
       ] }, allergy('a', IPS, 'no-known-allergies', 'No known allergies'),
       entry({ resourceType: 'MedicationStatement', id: 'm', status: 'active', subject: { reference: 'urn:uuid:p' }, medicationReference: { reference: 'urn:uuid:med' } }),
       entry({ resourceType: 'Medication', id: 'med', code: { coding: [{ system: IPS, code: 'no-medication-info' }] } })), { now: NOW });
-      expect(texts(out.items.e0)[0]).toBe('Negation: more than one approach - section emptyReason (Problems: Not Asked), and codes in entries (Allergies: No known allergies; Medications: no-medication-info). A document should use one approach throughout');
+      expect(texts(out.items.e0)[1]).toBe('Negation: more than one approach - section emptyReason (Problems: Not Asked), and codes in entries (Allergies: No known allergies; Medications: no-medication-info). Consumers of this document need to pay attention to both');
     });
 
     test('one approach is noted, and is All OK; so is none', async () => {

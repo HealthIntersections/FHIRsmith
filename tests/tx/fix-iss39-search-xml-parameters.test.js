@@ -164,6 +164,23 @@ describe('ISS-39: POST /{Type}/_search with XML/JSON Parameters bodies', () => {
     expect(res.body.issue[0].details.text).toMatch(/Parameters/);
   });
 
+  test.each([
+    // search-only parameters: the operation parameters (url, version...) are checked earlier, in tx.js
+    ['a Coding', { name: 'status', valueCoding: { system: 'http://example.org', code: 'x' } }],
+    ['parts', { name: 'name', part: [{ name: 'x', valueString: 'y' }] }]
+  ])('POST /r5/CodeSystem/_search rejects a Parameters parameter with %s (not a primitive) with HTTP 400', async (label, param) => {
+    const res = await request(app)
+      .post('/tx/r5/CodeSystem/_search')
+      .set('Content-Type', 'application/fhir+json')
+      .set('Accept', 'application/fhir+json')
+      .send(JSON.stringify({ resourceType: 'Parameters', parameter: [param] }));
+
+    expect(res.status).toBe(400);
+    expect(res.body.resourceType).toBe('OperationOutcome');
+    expect(res.body.issue[0].code).toBe('invalid');
+    expect(res.body.issue[0].details.text).toBe(`Search parameter '${param.name}' must have a primitive value`);
+  });
+
   test('extractParams handles undefined req.body safely without throwing', () => {
     const worker = new SearchWorker({}, {}, {}, {}, {});
     expect(worker.extractParams({ method: 'POST', body: undefined, query: {} })).toEqual({});
