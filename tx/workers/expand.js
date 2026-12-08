@@ -2948,7 +2948,8 @@ class ValueSetExpander {
       pd.uri = url;
     }
     if (url && pd.uri != url) {
-      throw new Error('URL mismatch on expansion: ' + pd.uri + ' vs ' + url + ' for code ' + code);
+      throw new Issue('error', 'invalid', null, null,
+        'URL mismatch on expansion: ' + pd.uri + ' vs ' + url + ' for code ' + code, 'invalid-data', 400).handleAsOO(400);
     }
     return pd.code;
   }
