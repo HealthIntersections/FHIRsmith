@@ -1049,6 +1049,14 @@ class ValueSetChecker {
     if (!target.source && source.source) {
       target.source = source.source;
     }
+    if (source.userDefined) {
+      target.userDefined = true;
+    }
+    if (source.extensionCodeDisplay) {
+      target.extensionCodeDisplay = target.extensionCodeDisplay === 'global' || source.extensionCodeDisplay === 'global'
+        ? 'global'
+        : source.extensionCodeDisplay;
+    }
     if (target.designations.length === 0) {
       target.designations.push(...source.designations);
       return;
@@ -1058,15 +1066,17 @@ class ValueSetChecker {
       const useSys = cd.use ? (cd.use.system || '') : '';
       const useCode = cd.use ? (cd.use.code || '') : '';
       const status = cd.status || '';
-      const dup = target.designations.some(d =>
+      const existing = target.designations.find(d =>
         d.value === cd.value &&
         (d.language ? d.language.code : '') === langCode &&
         (d.use ? (d.use.system || '') : '') === useSys &&
         (d.use ? (d.use.code || '') : '') === useCode &&
         (d.status || '') === status
       );
-      if (!dup) {
+      if (!existing) {
         target.designations.push(cd);
+      } else if (!existing.supplement && cd.supplement) {
+        existing.supplement = cd.supplement;
       }
     }
   }
