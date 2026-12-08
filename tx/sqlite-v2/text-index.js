@@ -62,13 +62,17 @@ function cmpCodeNumber(x, y) {
 }
 
 /**
- * The order of text-search hits of equal score (meta order.searchTies, README.md "order"), as an
- * ordinal over the hits: the words compared left to right, then the concept id
+ * Comparator for text-search hits of equal score (meta order.searchTies, README.md "order"):
+ * the words compared left to right, then the concept id. Used directly inside sortG so comparisons
+ * yield cooperatively and only run on actual score ties.
  */
-function tieOrdinal(store, ids, stats) {
+function tieComparator(store, ids, stats) {
   const words = store.orderWords('searchTies');
-  if (words.length === 1 && words[0] === 'id') return (id) => id;
-  if (words.length === 1 && words[0] === 'stored') return store.rankOrdinal();
+  if (words.length === 1 && words[0] === 'id') return (a, b) => a - b;
+  if (words.length === 1 && words[0] === 'stored') {
+    const rank = store.rankOrdinal();
+    return (a, b) => rank(a) - rank(b);
+  }
   const needRows = words.some((w) => w === 'code' || w === 'code-number' || w === 'display');
   const rows = needRows ? store.conceptRows(Array.from(ids), stats) : null;
   const rank = words.includes('stored') ? store.rankOrdinal() : null;
@@ -83,7 +87,18 @@ function tieOrdinal(store, ids, stats) {
       default: throw new Error(`order.searchTies word ${w}`);
     }
   });
-  const cmp = (a, b) => { for (const c of cmps) { const r = c(a, b); if (r) return r; } return a - b; };
+  return (a, b) => { for (const c of cmps) { const r = c(a, b); if (r) return r; } return a - b; };
+}
+
+/**
+ * The order of text-search hits of equal score (meta order.searchTies, README.md "order"), as an
+ * ordinal over the hits: the words compared left to right, then the concept id
+ */
+function tieOrdinal(store, ids, stats) {
+  const words = store.orderWords('searchTies');
+  if (words.length === 1 && words[0] === 'id') return (id) => id;
+  if (words.length === 1 && words[0] === 'stored') return store.rankOrdinal();
+  const cmp = tieComparator(store, ids, stats);
   const pos = new Map([...ids].sort(cmp).map((id, i) => [id, i]));
   return (id) => pos.get(id) ?? Infinity;
 }
@@ -436,7 +451,7 @@ function* cached(store, key, fn) {
   return result;
 }
 
-/** the concepts whose code is in one of the ranges [low, high): ids in code order */
+/** the concepts whose code is in one of the ranges [low, high): [id, code] in code order */
 function codesInRanges(store, ranges, stats) {
   if (!ranges.length) return [];
   const seen = new Set();
@@ -449,7 +464,7 @@ function codesInRanges(store, ranges, stats) {
   if (stats) { stats.statements += ranges.length; stats.rows += rows.length; }
   // binary order, as SQLite compares text: by UTF-8 bytes, which is code point order
   rows.sort((a, b) => cmpBinary(a[1], b[1]));
-  return rows.map((r) => r[0]);
+  return rows;
 }
 
 // SQLite's BINARY order (UTF-8 bytes, so code points); JavaScript's < is UTF-16 units, which is the
@@ -483,8 +498,9 @@ function numberPrefixCodes(store, q, cands, stats) {
   const n = q.code.length;
   const p = BigInt(q.code);
   const digits = p === 0n ? '' : p.toString();
+  if (!digits) return [];
   const maxLen = 18 - n + digits.length;
-  const rows = digits ? store.codesInRange(digits, digits + MAX) : store.codesUpToLength(maxLen);
+  const rows = store.codesInRange(digits, digits + MAX);
   if (stats) { stats.statements++; stats.rows += rows.length; }
   const found = rows.filter(([id, code]) => (!cands || cands.has(id)) && code.length <= maxLen && /^[1-9][0-9]*$/.test(code));
   found.sort((a, b) => (a[1] === q.code ? 0 : 1) - (b[1] === q.code ? 0 : 1) || a[1].length - b[1].length || cmpBinary(a[1], b[1]));
@@ -571,29 +587,30 @@ function* searchG(store, text, lang, stats = null) {
       }
     }
     // codes
-    let codes; // [id, score] in their order
+    let codes; // [id, score, code] in their order
     if (sp.codeMatch === 'number-prefix') {
-      codes = numberPrefixCodes(store, q, cands, stats).map((id) => [id, null]);
+      codes = numberPrefixCodes(store, q, cands, stats).map((id) => [id, null, null]);
     } else {
-      const ids = codesInRanges(store, q.codeRanges(text), stats).filter((id) => !cands || cands.has(id));
-      const rows = store.conceptRows(ids, stats);
-      codes = ids.map((id) => [id, q.codeRank(rows.get(id).code)]);
-      for (const [id, v] of identifierCodes(store, q, text, stats)) if (!cands || cands.has(id)) codes.push([id, q.codeRank(v)]);
+      const rows = codesInRanges(store, q.codeRanges(text), stats).filter(([id]) => !cands || cands.has(id));
+      codes = rows.map(([id, code]) => [id, q.codeRank(code), code]);
+      for (const [id, v] of identifierCodes(store, q, text, stats)) if (!cands || cands.has(id)) codes.push([id, q.codeRank(v), null]);
     }
     yield;
     let out;
     if (sp.codeHits === 'first') {
       // code hits first: exact first, then by code-number; then the names
       if (sp.codeMatch !== 'number-prefix') {
-        const crow = store.conceptRows(codes.map(([id]) => id), stats);
-        const c = (id) => (crow.get(id) || {}).code ?? '';
-        codes.sort((a, b) => ((b[1] === 100) - (a[1] === 100)) || cmpCodeNumber(c(a[0]), c(b[0])) || cmpBinary(c(a[0]), c(b[0])));
+        const missing = codes.filter(([, , code]) => code == null).map(([id]) => id);
+        const crow = missing.length ? store.conceptRows(missing, stats) : null;
+        const c = (entry) => entry[2] ?? ((crow && crow.get(entry[0])) || {}).code ?? '';
+        codes.sort((a, b) => ((b[1] === 100) - (a[1] === 100)) || cmpCodeNumber(c(a), c(b)) || cmpBinary(c(a), c(b)));
       }
       const have = new Set(codes.map(([id]) => id));
       const head = [...named.keys()].filter((id) => !have.has(id));
-      const ord = tieOrdinal(store, [...head, ...tail.filter((id) => !have.has(id))], stats);
-      const sorted = yield* sortG(head, (a, b) => (named.get(b) - named.get(a)) || ord(a) - ord(b));
-      const rest = tail.filter((id) => !have.has(id)).sort((a, b) => ord(a) - ord(b));
+      const tailFiltered = tail.filter((id) => !have.has(id));
+      const tie = tieComparator(store, [...head, ...tailFiltered], stats);
+      const sorted = yield* sortG(head, (a, b) => (named.get(b) - named.get(a)) || tie(a, b));
+      const rest = yield* sortG(tailFiltered, tie);
       out = [...new Set(codes.map(([id]) => id))].concat(sorted, rest);
     } else {
       // code hits scored with the names (the better of the two)
@@ -601,8 +618,8 @@ function* searchG(store, text, lang, stats = null) {
       for (const [id, r] of codes) if (r != null && r > (score.get(id) ?? 0)) score.set(id, r);
       for (const id of tail) if (!score.has(id)) score.set(id, 0);
       const keys = [...score.keys()];
-      const ord = tieOrdinal(store, keys, stats);
-      out = yield* sortG(keys, (a, b) => (score.get(b) - score.get(a)) || ord(a) - ord(b));
+      const tie = tieComparator(store, keys, stats);
+      out = yield* sortG(keys, (a, b) => (score.get(b) - score.get(a)) || tie(a, b));
     }
     return { bm: new RoaringBitmap32(out), ids: Uint32Array.from(out) };
   });
@@ -643,5 +660,5 @@ const search = (...a) => runSync(searchG(...a));
 module.exports = {
   FORMAT, WordIndex, SplitTextIndex, eachSearchName, searchNamesOf, searchNamesSelection, searchCandidates,
   computeTextIndexFrom, textIndexOf, primaryLanguage, countsFromLE, countsToLE, usableLanguages,
-  search, searchG, textLanguages, tieOrdinal, cmpCodeNumber,
+  search, searchG, textLanguages, tieOrdinal, tieComparator, cmpCodeNumber, cmpBinary,
 };

@@ -52,6 +52,7 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
     this.nf = new Map();       // concept_id -> rendered normal form (building mode)
     this.ecl = new Map();      // constraint text -> bitmap | null
     this.compilerFor = opts.compilerFor || null;
+    this.opContext = opts.opContext || null;
     this.isAIndex = this.id(IS_A);
     this.eclConstraintMatcher = (constraint, value) => this.rangeSatisfied(constraint, value);
     this.conceptList = { findConcept: (code) => { const id = this.id(String(code)); return id == null ? { found: false, index: 0 } : { found: true, index: id }; } };
@@ -177,7 +178,7 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
     const out = [];
     for (const d of rows) {
       if (!d.active || !d.use || (d.use.code !== SYNONYM && d.use.code !== FSN)) continue;
-      const accs = d.acc ? String(d.acc).split(',').map((x) => x.split(':').map(Number)) : [];
+      const accs = d.acc || [];
       let prefRank = Infinity;
       if (d.use.code === SYNONYM) {
         for (const [r, a] of accs) {
@@ -278,7 +279,7 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
       } catch (e) {
         // ECL only main's (async) evaluator answers: evaluate it, then compile again
         if (e && e.needsMainEcl && tries < 16) {
-          await e.resolve();
+          await e.resolve(this.opContext);
           continue;
         }
         bm = null;
@@ -291,7 +292,47 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
 
   evalNode(node) {
     const c = this.compilerFor();
-    return c.engineFor().evaluate(c.eclNode(node));
+    try {
+      return c.engineFor().evaluate(c.eclNode(node));
+    } catch (e) {
+      if (e && e.unsupported) {
+        const M = require('./sct-main-ecl');
+        const key = 'ast:' + JSON.stringify(node);
+        const kept = M.mainEclResult(this.S, key);
+        if (kept === undefined) throw new M.NeedsMainEcl(this.S, key, node);
+        if (kept.err) throw kept.err;
+        return kept.bm;
+      }
+      throw e;
+    }
+  }
+
+  async evalNodeAsync(node) {
+    for (let tries = 0; ; tries++) {
+      try {
+        return this.evalNode(node);
+      } catch (e) {
+        if (e && e.needsMainEcl && tries < 16) {
+          await e.resolve(this.opContext);
+          continue;
+        }
+        throw e;
+      }
+    }
+  }
+
+  async exprSatisfiesAsync(expr, node) {
+    for (let tries = 0; ; tries++) {
+      try {
+        return this.exprSatisfies(expr, node);
+      } catch (e) {
+        if (e && e.needsMainEcl && tries < 16) {
+          await e.resolve(this.opContext);
+          continue;
+        }
+        throw e;
+      }
+    }
   }
 
   /** does a refinement value satisfy an MRCM range constraint? null: cannot say (a concrete range) */
@@ -306,7 +347,7 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
     }
     let ast;
     try { ast = new ECLParser(new ECLLexer(constraint).tokenize()).parse(); } catch (e) { return null; }
-    return this.exprSatisfies(value, ast);
+    return this.exprSatisfiesAsync(value, ast);
   }
 
   // ---- an expression against an ECL constraint ------------------------------------------

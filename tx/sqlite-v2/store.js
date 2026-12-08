@@ -33,9 +33,6 @@ const KIND = Object.freeze({ all: 1, active: 2, leaf: 3, descendants: 4, prop: 5
 
 let ownerSeq = 0;
 
-/** every open store and engine, for /<name>/stats */
-const registry = { stores: new Set(), engines: new Set() };
-
 const EMPTY = Object.freeze(new RoaringBitmap32());
 
 function primaryLang(l) { return String(l || 'en').toLowerCase().split('-')[0]; }
@@ -157,11 +154,9 @@ class Store {
       if (!opts.db) this.db.close();
       throw e;
     }
-    if (!opts.unregistered) registry.stores.add(this);
   }
 
   close() {
-    registry.stores.delete(this);
     try { this.db.close(); } catch (e) { /* already closed */ }
   }
 
@@ -557,8 +552,10 @@ class Store {
   /** the readings of one concept (README.md "Concept status"), from its status literals: a Set */
   readingsOf(id, stats) {
     const out = new Set();
+    if (!this.statusReadings.length) return out;
+    const lits = this.literalsOf([id], false, stats);
     for (const { property, values } of this.statusReadings) {
-      for (const r of this.literalsOf([id], false, stats)) {
+      for (const r of lits) {
         if (r.p !== property.id) continue;
         for (const x of values.get(String(r.v)) || []) out.add(x);
       }
@@ -1055,7 +1052,7 @@ class Store {
   /**
    * A concept's designations (the served system's items), in item order: Map(concept id ->
    * [{id, language, use, term, active, preferred, rank, acc}]). opts: skipUses (use ids),
-   * onlyUse, withAcc: acc = "refset:acceptability,..." from the language relations), and
+   * onlyUse, withAcc: acc = [[refsetId, acceptabilityId], ...] from the language relations), and
    * withExternalId: sctid, the item's source id (a description SCTID) as text.
    */
   designationRows(ids, stats, opts = {}) {
@@ -1082,7 +1079,7 @@ class Store {
       const items = [];
       for (const list of out.values()) for (const d of list) items.push(d.id);
       const acc = this._acceptability(items, stats);
-      for (const list of out.values()) for (const d of list) { const a = acc.get(d.id); d.acc = a ? a.map(([r, v]) => r + ':' + v).join(',') : null; }
+      for (const list of out.values()) for (const d of list) d.acc = acc.get(d.id) || [];
     }
     return out;
   }
@@ -1506,4 +1503,4 @@ function openStore(file, opts = {}) {
   return new Store(file, opts);
 }
 
-module.exports = { Store, openStore, checkFormat, FORMAT, KIND, EMPTY, VK, setKey, registry, count, holdReadLock, primaryLang };
+module.exports = { Store, openStore, checkFormat, FORMAT, KIND, EMPTY, VK, setKey, count, holdReadLock, primaryLang };

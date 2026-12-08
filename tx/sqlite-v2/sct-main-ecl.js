@@ -178,11 +178,7 @@ class V2View {
 
   effectiveTime(lits) {
     const t = this.timeProp && lits.find((l) => l.p === this.timeProp.id);
-    if (!t) return 0;
-    const s = String(t.v).replace(/-/g, '');
-    if (!/^\d{8}$/.test(s)) return 0;
-    const d = Date.UTC(+s.substring(0, 4), +s.substring(4, 6) - 1, +s.substring(6, 8));
-    return Math.round((d - Date.UTC(1899, 11, 30)) / 86400000);
+    return t ? (daysOf(t.v) ?? 0) : 0;
   }
 }
 
@@ -385,6 +381,15 @@ function refSetIndexAndMembers(v) {
       const bm = S.loadSets(KIND.refset, 0, [rid]).get(rid);
       rows = bm ? bm.toArray().map((c) => ({ concept_id: c, f: [] })) : [];
     }
+    // Batch-resolve any node ids in non-concept, non-integer columns once
+    const nodeIds = new Set();
+    for (const r of rows) {
+      const fields = r.f || [];
+      for (let i = 0; i < fields.length; i++) {
+        if (types[i] !== 'c' && types[i] !== 'i' && typeof fields[i] === 'number') nodeIds.add(fields[i]);
+      }
+    }
+    const nodeCodes = nodeIds.size ? S.codesOfNodes([...nodeIds]) : null;
     const out = [];
     for (const r of rows) {
       const fields = r.f || [];
@@ -398,7 +403,7 @@ function refSetIndexAndMembers(v) {
         } else if (t === 'i') {
           vals.push(Number(x), 4);
         } else {
-          const s = typeof x === 'number' ? (S.codesOfNodes([x]).get(x) ?? '') : String(x);
+          const s = typeof x === 'number' ? ((nodeCodes && nodeCodes.get(x)) ?? '') : String(x);
           vals.push(strHandle(s), 5);
         }
       }
@@ -596,15 +601,19 @@ function assertSupportedByFile(node) {
   for (const v of Object.values(node)) assertSupportedByFile(v);
 }
 
-async function evaluateEclOrdered(store, text, opContext) {
-  const { ECLLexer, ECLParser } = require('../sct/ecl');
+async function evaluateEclNodeOrdered(store, ast, opContext) {
   const sv = servicesFor({ store });
-  const ast = new ECLParser(new ECLLexer(text).tokenize()).parse();
   assertSupportedByFile(ast);
   const ctx = await sv._evalECLNode(ast, opContext || null);
   if (ctx.eclWildcard && !(ctx.descendants && ctx.descendants.length)) return { bm: store.all(), order: null };
   const order = sv._eclToIndexArray(ctx).map((i) => sv._v2.idOf(i));
   return { bm: new RoaringBitmap32(order), order };
+}
+
+async function evaluateEclOrdered(store, text, opContext) {
+  const { ECLLexer, ECLParser } = require('../sct/ecl');
+  const ast = new ECLParser(new ECLLexer(text).tokenize()).parse();
+  return evaluateEclNodeOrdered(store, ast, opContext);
 }
 
 async function evaluateEcl(store, text, opContext) {
@@ -615,12 +624,12 @@ async function evaluateEcl(store, text, opContext) {
 
 const KEPT_RESULTS = 64; // per file; the oldest is let go first
 
-/** A compile needs main's ECL result for `text`, not evaluated yet: resolve() it and compile again */
+/** A compile needs main's ECL result for `text` (or `ast`), not evaluated yet: resolve(opContext) and try again */
 class NeedsMainEcl extends Error {
-  constructor(store, text) {
-    super(`main's ECL has not evaluated ${text.slice(0, 60)} yet`);
+  constructor(store, text, ast = null) {
+    super(`main's ECL has not evaluated ${String(text).slice(0, 60)} yet`);
     this.needsMainEcl = true;
-    this.resolve = () => resolveMainEcl(store, text);
+    this.resolve = (opContext = null) => resolveMainEcl(store, text, opContext, ast);
   }
 }
 
@@ -629,13 +638,13 @@ function mainEclResult(store, text) {
   return store._mainEcl ? store._mainEcl.get(text) : undefined;
 }
 
-/** evaluate `text` with main's ECL and keep the result (or the error it throws) */
-async function resolveMainEcl(store, text) {
+/** evaluate `text` (or pre-parsed `ast`) with main's ECL and keep the result (or the error it throws) */
+async function resolveMainEcl(store, text, opContext = null, ast = null) {
   const kept = store._mainEcl || (store._mainEcl = new Map());
   if (kept.has(text)) return;
   let entry;
   try {
-    entry = await evaluateEclOrdered(store, text, null);
+    entry = ast ? await evaluateEclNodeOrdered(store, ast, opContext) : await evaluateEclOrdered(store, text, opContext);
   } catch (err) {
     entry = { err };
   }

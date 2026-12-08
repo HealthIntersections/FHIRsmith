@@ -14,7 +14,7 @@
 
 const { RoaringBitmap32 } = require('roaring-js');
 const { Evaluator, runSync, runAsync } = require('./evaluate');
-const { KIND, registry } = require('../store');
+const { KIND } = require('../store');
 
 const LAZY_MIN_DRIVER = 50000; // a costly filter over at least this many candidates goes lazy when paged
 
@@ -76,7 +76,6 @@ function orderedBy(node) {
 class Engine {
   constructor(store, opts = {}) {
     this.store = store;
-    registry.engines.add(this);
     this.lazyMinDriver = opts.lazyMinDriver || LAZY_MIN_DRIVER;
     // optional system order (LOINC, SNOMED CT; orders.js): { rank[id], ids[rank], walk, selfFirst },
     // data the importer stored in the file, read on first use

@@ -1,5 +1,4 @@
 'use strict';
-const { TxParameters } = require('../params');
 // Generic CodeSystemProvider over one sqlite-v2 file: every answer from the file's FHIR reading
 // (tx/sqlite-v2/README.md); snomed.js adds the SNOMED CT grammar (expressions, ECL, editions).
 //
@@ -11,25 +10,25 @@ const { TxParameters } = require('../params');
 // Anything the engine does not support returns null, and expand.js then takes its usual path,
 // which reaches this provider through the filter API (itself engine-backed).
 
+const { TxParameters } = require('../params');
 const { Issue } = require('../library/operation-outcome');
 const { CodeSystemFactoryProvider, CodeSystemProvider } = require('../cs/cs-api');
 const { BaseCSServices } = require('../cs/cs-base');
 const { Language } = require('../../library/i18n/languages');
-const { openStore, KIND } = require('./store');
+const { openStore, KIND, primaryLang } = require('./store');
 const { Engine } = require('./engine/engine');
 const { Compiler, FilterError, notUnderstood, isEnumerableLayer, pidsOf } = require('./engine/compile');
-const { cmpCodeNumber } = require('./text-index');
+const { cmpCodeNumber, cmpBinary, searchG, textLanguages, searchCandidates } = require('./text-index');
 const { DesignationUse } = require('../library/designations');
 const { VersionUtilities } = require('../../library/fhir/version-utilities');
 const { SupplementLayers } = require('./layers');
 const { RoaringBitmap32 } = require('roaring-js');
-const { searchG, textLanguages, searchCandidates } = require('./text-index');
 const { runAsync: runPausing } = require('./engine/evaluate');
 const { SupplementTextIndex } = require('../library/supplement-text-index');
 const { languageByte, languageCode, languageBytesFor } = require('../sct/languages');
 
 const CHUNK = 500; // rows fetched per statement while iterating a filter set
-const primary = (l) => String(l || '').toLowerCase().split('-')[0];
+const primary = (l) => (l ? primaryLang(l) : '');
 /** a stored use (item_use) as a Coding: system and display only when the file has them */
 const useCoding = (u) => {
   const c = {};
@@ -48,7 +47,7 @@ const cmpKeys = (a, b) => {
     if (typeof x === 'number' && typeof y === 'number') return x - y;
     if (x === undefined) return -1;
     if (y === undefined) return 1;
-    const r = typeof x === 'object' ? x.cmp(y) : cmpText(String(x), String(y));
+    const r = typeof x === 'object' ? x.cmp(y) : cmpBinary(String(x), String(y));
     if (r) return r;
   }
   return 0;
@@ -62,6 +61,8 @@ class V2Concept {
     this.row = row;
     this.desigs = null;
     this.peers = null; // the chunk whose designations are read together (_loadChunk)
+    this.parentPeers = null; // the chunk/page whose first parents are read together (parent)
+    this.parentCode = undefined; // first parent code when loaded (undefined = not read, null = none)
     this.status = undefined; // the status literal (role status), when read with the row (undefined = not read)
   }
 }
@@ -372,6 +373,10 @@ class SqliteV2Provider extends BaseCSServices {
     this._loadRows(concepts, false);
     const peers = concepts.filter((c) => !c.desigs && !c.displayOnly);
     for (const c of peers) c.peers = peers;
+    if (this.hasParents()) {
+      const needParents = concepts.filter((c) => c.parentCode === undefined);
+      for (const c of needParents) c.parentPeers = needParents;
+    }
   }
 
   /** a concept's designations, read with its chunk's (see _loadChunk) */
@@ -701,6 +706,35 @@ class SqliteV2Provider extends BaseCSServices {
     return c.row.active ? null : 'inactive';
   }
 
+  /** batch-load the first parent of each concept in `concepts` (2 SQL queries for the whole batch) */
+  _loadParents(concepts) {
+    const S = this.store;
+    if (!S.hierarchy) return;
+    const need = concepts.filter((c) => c.parentCode === undefined && c.id != null);
+    if (!need.length) return;
+    const st = this._stats();
+    const links = S.linksFrom(need.map((c) => c.id), new Set([S.hierarchy.id]), true, st);
+    const bySource = new Map();
+    for (const l of links) {
+      let arr = bySource.get(l.s);
+      if (!arr) bySource.set(l.s, arr = []);
+      arr.push(l);
+    }
+    const targets = S.conceptRows([...new Set(links.map((l) => l.t))], st);
+    for (const c of need) {
+      const clinks = bySource.get(c.id);
+      if (!clinks || !clinks.length) { c.parentCode = null; continue; }
+      let best = null;
+      for (const l of clinks) {
+        const t = targets.get(l.t);
+        if (!t) continue;
+        const key = this._linkKey(S.hierarchy, { ...l, other: l.t }, t.code);
+        if (!best || cmpKeys(key, best.key) < 0) best = { key, code: t.code };
+      }
+      c.parentCode = best ? best.code : null;
+    }
+  }
+
   /**
    * The concept's first parent (an expansion nests its row under it): the first target of its active
    * hierarchy links in the order of order.links; null without a hierarchy or for what is not a
@@ -711,17 +745,16 @@ class SqliteV2Provider extends BaseCSServices {
     if (!S.hierarchy) return null;
     const c = await this._ensure(context);
     if (!(c instanceof V2Concept) || c.id == null) return null;
-    const links = S.linksFrom([c.id], new Set([S.hierarchy.id]), true, this._stats());
-    if (!links.length) return null;
-    const targets = S.conceptRows([...new Set(links.map((l) => l.t))], this._stats());
-    let best = null;
-    for (const l of links) {
-      const t = targets.get(l.t);
-      if (!t) continue;
-      const key = this._linkKey(S.hierarchy, { ...l, other: l.t }, t.code);
-      if (!best || cmpKeys(key, best.key) < 0) best = { key, code: t.code };
+    if (c.parentCode === undefined) {
+      const peers = c.parentPeers;
+      if (peers) {
+        this._loadParents(peers);
+        for (const p of peers) p.parentPeers = null;
+      } else {
+        this._loadParents([c]);
+      }
     }
-    return best ? best.code : null;
+    return c.parentCode;
   }
 
   /** a designation whose text is accepted as a display: its use's role (item_use.role display, fsn or synonym) */
@@ -925,9 +958,9 @@ class SqliteV2Provider extends BaseCSServices {
 
   // ---- $lookup --------------------------------------------------------------------------------
 
-  async extendLookup(context, props, params) {
-    if (!this._trace) await this._extendLookup(context, props, params);
-    else await this._trace.spanAsync('lookup properties', 'rows', this.system(), () => this._extendLookup(context, props, params));
+  async extendLookup(context, props, params, txParams) {
+    if (!this._trace) await this._extendLookup(context, props, params, txParams);
+    else await this._trace.spanAsync('lookup properties', 'rows', this.system(), () => this._extendLookup(context, props, params, txParams));
   }
 
   /**
@@ -974,7 +1007,10 @@ class SqliteV2Provider extends BaseCSServices {
     const rows = [...S.catalog.values()].filter((d) => this._reportsDef(d, props, forExpansion));
     if (!rows.length) return [];
     const out = [];
-    const rankOf = this._ranks(c, rows);
+    const litRows = new Map(rows.filter((d) => d.shape === 'literal' || d.shape === 'both').map((d) => [d.id, d]));
+    const needLits = litRows.size > 0 || S.compat.lookupRankWhenConceptHas.length > 0;
+    const lits = needLits ? S.literalsOf([c.id], true, st) : [];
+    const rankOf = this._ranks(c, lits);
     // a code read through a scheme's identifier reports the scheme's alias_literals instead of the
     // concept's stored values of those properties (README.md "Alternate codes")
     const aliasLits = (c.alias && c.alias.scheme && c.alias.scheme.aliasLiterals) || null;
@@ -1003,7 +1039,7 @@ class SqliteV2Provider extends BaseCSServices {
     };
     for (const l of links) for (const d of byPid.get(l.p) || []) pushLink(d, l);
     for (const { d, l } of inverse) pushLink(d, l);
-    linkEntries.sort((a, b) => (a.rank - b.rank) || cmpKeys(a.key, b.key) || cmpText(a.d.name, b.d.name) || cmpText(a.t.code, b.t.code));
+    linkEntries.sort((a, b) => (a.rank - b.rank) || cmpKeys(a.key, b.key) || cmpBinary(a.d.name, b.d.name) || cmpBinary(a.t.code, b.t.code));
     const seen = new Set();
     for (const { d, t, key } of linkEntries) {
       // a property lists a target once, keeping the earliest link in `order.links`
@@ -1013,9 +1049,8 @@ class SqliteV2Provider extends BaseCSServices {
       add(d, 0, key, t.code, (params) => this._addReported(params, d, t.code, t.display));
     }
     // literals (literal and both rows)
-    const litRows = new Map(rows.filter((d) => d.shape === 'literal' || d.shape === 'both').map((d) => [d.id, d]));
     if (litRows.size) {
-      for (const r of S.literalsOf([c.id], true, st)) {
+      for (const r of lits) {
         const d = litRows.get(r.p);
         if (!d) continue;
         const labels = S.valueLabels(d);
@@ -1060,18 +1095,20 @@ class SqliteV2Provider extends BaseCSServices {
       const has = d.code === 'inactive' ? !c.row.active : !!(S.statusSet(d.code, st) || { has: () => false }).has(c.id);
       if (has) add(d, 5, [], 'true', (params) => params.push({ name: 'property', part: [{ name: 'code', valueCode: d.name }, { name: 'value', valueBoolean: true }] }));
     }
-    out.sort((a, b) => (a.rank - b.rank) || (a.kind - b.kind) || cmpKeys(a.key, b.key) || cmpText(a.name, b.name) || cmpText(a.text, b.text));
+    out.sort((a, b) => (a.rank - b.rank) || (a.kind - b.kind) || cmpKeys(a.key, b.key) || cmpBinary(a.name, b.name) || cmpBinary(a.text, b.text));
     return out;
   }
 
   /** property row -> its lookup rank for this concept (unranked rows after every ranked one) */
-  _ranks(c, rows) {
+  _ranks(c, lits) {
     const over = new Map();
-    for (const e of this.store.compat.lookupRankWhenConceptHas) {
-      const when = this.store.catalog.get(e.when);
-      if (when && this.store.literalsOf([c.id], true).some((r) => r.p === when.id)) over.set(e.property, e.rank);
+    if (this.store.compat.lookupRankWhenConceptHas.length) {
+      const present = new Set(lits.map((r) => r.p));
+      for (const e of this.store.compat.lookupRankWhenConceptHas) {
+        const when = this.store.catalog.get(e.when);
+        if (when && present.has(when.id)) over.set(e.property, e.rank);
+      }
     }
-    void rows;
     return (d) => (over.has(d.code) ? over.get(d.code) : d.lookupRank != null ? d.lookupRank : Infinity);
   }
 
@@ -1232,7 +1269,7 @@ class SqliteV2Provider extends BaseCSServices {
         return fn();
       } catch (e) {
         if (!e || !e.needsMainEcl || tries >= 16) throw e;
-        await e.resolve();
+        await e.resolve(this.opContext);
       }
     }
   }
@@ -1442,7 +1479,7 @@ class SqliteV2Provider extends BaseCSServices {
       const ids = [...new Set(rows.map(([id]) => id))];
       const order = this.engine._order ? this.engine._ordered(new RoaringBitmap32(ids)) : ids.sort((a, b) => a - b);
       const pos = new Map(order.map((id, i) => [id, i]));
-      rows.sort((a, b) => (pos.get(a[0]) - pos.get(b[0])) || cmpText(a[1], b[1]));
+      rows.sort((a, b) => (pos.get(a[0]) - pos.get(b[0])) || cmpBinary(a[1], b[1]));
       for (const [id, code] of rows) out.push({ id, code, scheme });
     }
     return out;
@@ -1505,20 +1542,24 @@ class SqliteV2Provider extends BaseCSServices {
     if (this.supplements && this.supplements.length && filter && typeof filter.passes === 'function') {
       const sources = new Map();
       const codes = await this._supplementSearchCodes(filter, searchLang, sources);
-      const base = codes.size ? ((await this._pausing(this.store.searchTextG(text, this._stats(), node.lang))) || new RoaringBitmap32()) : null;
-      const ids = [];
-      const cands = searchCandidates(this.store, this._stats());
-      const idsOf = this.store.resolveCodes([...codes].map((c) => this.normaliseCode(c)), this._stats());
-      for (const code of codes) {
-        const id = idsOf.get(this.normaliseCode(code));
-        if (id == null || base.has(id) || (cands && !cands.has(id)) || ids.includes(id)) continue;
-        ids.push(id);
-        CodeSystemProvider.noteSupplementUsed(prep, sources.get(code));
-      }
-      if (ids.length) {
-        // codes only a supplement's text matches: after the file's matches, in the supplement's order
-        prep.searchExtras = ids;
-        n = { t: 'or', items: [{ t: 'ids', ids: base.toArray() }, { t: 'ids', ids }] };
+      if (codes.size) {
+        const base = (await this._pausing(this.store.searchTextG(text, this._stats(), node.lang))) || new RoaringBitmap32();
+        const ids = [];
+        const seen = new Set();
+        const cands = searchCandidates(this.store, this._stats());
+        const idsOf = this.store.resolveCodes([...codes].map((c) => this.normaliseCode(c)), this._stats());
+        for (const code of codes) {
+          const id = idsOf.get(this.normaliseCode(code));
+          if (id == null || base.has(id) || (cands && !cands.has(id)) || seen.has(id)) continue;
+          seen.add(id);
+          ids.push(id);
+          CodeSystemProvider.noteSupplementUsed(prep, sources.get(code));
+        }
+        if (ids.length) {
+          // codes only a supplement's text matches: after the file's matches, in the supplement's order
+          prep.searchExtras = ids;
+          n = { t: 'or', items: [node, { t: 'ids', ids }] };
+        }
       }
     }
     prep.nodes.push(n);
@@ -1562,7 +1603,7 @@ class SqliteV2Provider extends BaseCSServices {
     if (prep.forIterate) {
       if (prep.searchText != null) {
         const bm = await this.engine.evaluateAsync(node, this._trace, this._pause());
-        prep.filters = [new V2FilterSet(null, { node, ids: await this._searchOrder(bm, prep.searchText, prep.searchExtras, prep.searchLang), expressionsFalse: prep.expressionsFalse })];
+        prep.filters = [new V2FilterSet(bm, { node, ids: await this._searchOrder(bm, prep.searchText, prep.searchExtras, prep.searchLang), expressionsFalse: prep.expressionsFalse })];
         return prep.filters;
       }
       if (this.engine._order) {
@@ -1641,7 +1682,10 @@ class SqliteV2Provider extends BaseCSServices {
 
   _member(set, id) {
     if (set.bm) return set.bm.has(id);
-    if (set.ids) return set.ids.includes(id);
+    if (set.ids) {
+      set.bm = new RoaringBitmap32(set.ids);
+      return set.bm.has(id);
+    }
     return this.engine.contains(set.node, id, this._trace);
   }
 
@@ -1737,10 +1781,16 @@ class SqliteV2Provider extends BaseCSServices {
       if (!needDesignations) for (const c of concepts) c.displayOnly = true;
       // in slices of PAGE_ROWS with a pause between: a whole-system page (count=-1) is 100,000s of rows
       const pause = this._pause();
+      const prefetchParents = this.hasParents();
       const fetch = async () => {
         for (let i = 0; i < concepts.length; i += PAGE_ROWS) {
           if (i && pause) await pause();
-          this._loadRows(i === 0 && concepts.length <= PAGE_ROWS ? concepts : concepts.slice(i, i + PAGE_ROWS), needDesignations);
+          const slice = i === 0 && concepts.length <= PAGE_ROWS ? concepts : concepts.slice(i, i + PAGE_ROWS);
+          this._loadRows(slice, needDesignations);
+          if (prefetchParents) {
+            const needParents = slice.filter((c) => c.parentCode === undefined);
+            for (const c of needParents) c.parentPeers = needParents;
+          }
         }
       };
       if (trace) await trace.spanAsync('fetch page rows (' + concepts.length + ')', 'rows', this.system(), fetch);
@@ -1808,13 +1858,6 @@ class SqliteV2Provider extends BaseCSServices {
 }
 
 
-/** binary text order (SQLite BINARY for BMP text; code points beyond) */
-function cmpText(x, y) {
-  if (x === y) return 0;
-  if (!/[\uD800-\uDFFF]/.test(x) && !/[\uD800-\uDFFF]/.test(y)) return x < y ? -1 : 1;
-  return Buffer.compare(Buffer.from(x, 'utf8'), Buffer.from(y, 'utf8'));
-}
-
 /**
  * The property definitions a file declares in expansions (data built at load): each reportable row
  * with a uri; none where compatibility.expansionDeclaresProperties is false
@@ -1877,37 +1920,45 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
 
   async load() {
     this.store = openStore(this.file, this.opts);
-    // a file whose codes have a grammar this factory does not implement (index.js GRAMMARS)
-    if (this.store.grammar !== this.constructor.grammar) {
-      const g = this.store.grammar;
-      this.store.close();
-      throw new Error(`${this.file}: ${g == null ? 'its codes are plain codes, not' : `its codes are in the grammar ${g}, not`} ${this.constructor.grammar == null ? 'plain codes' : 'the grammar ' + this.constructor.grammar} (meta grammar), which this provider serves`);
-    }
-    // the grammar's filter rules (snomed.js), or none
-    this.grammarRules = this.constructor.grammarRules || {};
-    // implicit value set templates: the grammar form only where the grammar answers it
-    for (const t of this.store.implicitValueSets) {
-      if (t.grammar !== undefined && !(this.constructor.implicitValueSetGrammars || []).includes(t.grammar)) {
-        this.store.close();
-        throw new Error(`${this.file}: meta implicitValueSets names the grammar form ${t.grammar}, which this server does not implement`);
+    try {
+      // a file whose codes have a grammar this factory does not implement (index.js GRAMMARS)
+      if (this.store.grammar !== this.constructor.grammar) {
+        const g = this.store.grammar;
+        throw new Error(`${this.file}: ${g == null ? 'its codes are plain codes, not' : `its codes are in the grammar ${g}, not`} ${this.constructor.grammar == null ? 'plain codes' : 'the grammar ' + this.constructor.grammar} (meta grammar), which this provider serves`);
       }
-    }
-    // meta order.expansion: concept ids, the stored order (ix_order), or the code
-    const words = this.store.orderWords('expansion');
-    if (words.length !== 1) {
+      // the grammar's filter rules (snomed.js), or none
+      this.grammarRules = this.constructor.grammarRules || {};
+      // implicit value set templates: the grammar form only where the grammar answers it
+      for (const t of this.store.implicitValueSets) {
+        if (t.grammar !== undefined && !(this.constructor.implicitValueSetGrammars || []).includes(t.grammar)) {
+          throw new Error(`${this.file}: meta implicitValueSets names the grammar form ${t.grammar}, which this server does not implement`);
+        }
+      }
+      // meta order.expansion: concept ids, the stored order (ix_order), or the code
+      const words = this.store.orderWords('expansion');
+      if (words.length !== 1) {
+        throw new Error(`${this.file}: meta order.expansion ${JSON.stringify(words)}: this server orders expansions by one word`);
+      }
+      const order = words[0] === 'stored' ? this._systemOrder()
+        : words[0] === 'code' ? require('./orders').codeOrder(this.store) : null;
+      if (order) order.selfFirst = !!this.store.compat.isAListsFocusFirst;
+      this.engine = new Engine(this.store, order ? { ...this.opts, order } : this.opts);
+      // text-search ties by the stored order read the same arrays
+      if (order && words[0] === 'stored') this.store.ordinal = (id) => order.rank[id];
+      this.layers = new SupplementLayers(this.store);
+      this.propDefs = propertyDefinitionsFor(this.store);
+      // data, not cache: read once when the file loads
+      this._langs = this.store.languages();
+      this._titles = this.store.meta.has('titles') ? JSON.parse(this.store.meta.get('titles')) : null;
+      this._compiledTemplates = this.store.implicitValueSets.map((t) => (t.grammar !== undefined ? t : {
+        ...t,
+        _vRe: t.v !== undefined ? new RegExp(t.v) : null,
+        _needsDisplay: /\{display\}/.test(JSON.stringify(t)),
+      }));
+    } catch (e) {
       this.store.close();
-      throw new Error(`${this.file}: meta order.expansion ${JSON.stringify(words)}: this server orders expansions by one word`);
+      throw e;
     }
-    const order = words[0] === 'stored' ? this._systemOrder()
-      : words[0] === 'code' ? require('./orders').codeOrder(this.store) : null;
-    if (order) order.selfFirst = !!this.store.compat.isAListsFocusFirst;
-    this.engine = new Engine(this.store, order ? { ...this.opts, order } : this.opts);
-    // text-search ties by the stored order read the same arrays
-    if (order && words[0] === 'stored') this.store.ordinal = (id) => order.rank[id];
-    this.layers = new SupplementLayers(this.store);
-    this.propDefs = propertyDefinitionsFor(this.store);
-    // data, not cache: read once when the file loads
-    this._langs = this.store.languages();
   }
 
   /** the stored answer order (orders.js): arrays stored in the file (ix_order), read lazily, array by array */
@@ -1936,7 +1987,7 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
   // language from meta titles first; no title: the name; no name: the system)
   _csName() { return this.store.cs.name || this.store.system; }
   _csTitle(langs = null) {
-    const titles = this.store.meta.has('titles') ? JSON.parse(this.store.meta.get('titles')) : null;
+    const titles = this._titles;
     if (titles && langs) {
       for (const l of (langs.languages || [])) {
         const want = primary(l && (l.code || l.language));
@@ -2017,7 +2068,7 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
    * template whose url (with {v}) and v match the URL; a grammar template is the grammar's
    */
   async buildKnownValueSet(url, version) {
-    for (const t of this.store.implicitValueSets) {
+    for (const t of this._compiledTemplates || this.store.implicitValueSets) {
       if (t.grammar !== undefined) {
         const vs = await this.grammarValueSet(t.grammar, url, version);
         if (vs) return vs;
@@ -2044,9 +2095,11 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
       if (!(url.startsWith(head) && url.endsWith(tail) && url.length >= head.length + tail.length)) return undefined;
       v = url.substring(head.length, url.length - tail.length);
     }
-    if (t.v !== undefined && !new RegExp(t.v).test(v)) return undefined;
+    const vRe = t._vRe !== undefined ? t._vRe : (t.v !== undefined ? new RegExp(t.v) : null);
+    if (vRe && !vRe.test(v)) return undefined;
+    const needsDisplay = t._needsDisplay !== undefined ? t._needsDisplay : /\{display\}/.test(JSON.stringify(t));
     let row = null;
-    if (t.mustBeCode || t.enumerate || /\{display\}/.test(JSON.stringify(t))) {
+    if (t.mustBeCode || t.enumerate || needsDisplay) {
       const id = this.store.idOf(v);
       if (id == null) {
         if (t.mustBeCode) return undefined;

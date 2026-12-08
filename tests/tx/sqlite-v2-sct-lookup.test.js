@@ -322,7 +322,7 @@ describe('sqlite-v2 multiedition & wildcard ECL parity regressions', () => {
       S.displayRefsets = ['900000000000508004'];
       S.designationRows = () => new Map([[id, [
         { active: true, use: { code: '900000000000003001' }, term: 'Edition concept (disorder)', language: 'en', acc: null },
-        { active: true, use: { code: '900000000000013009' }, term: 'Edition preferred term', language: 'en', acc: `${gbId}:${prefId}` }
+        { active: true, use: { code: '900000000000013009' }, term: 'Edition preferred term', language: 'en', acc: [[gbId, prefId]] }
       ]]]);
       expect(svc.getDisplayName(id)).toBe('Edition preferred term');
     } finally {
@@ -353,11 +353,13 @@ describe('sqlite-v2 multiedition & wildcard ECL parity regressions', () => {
     expect(tr[0].equivalence).toBe('equal');
   });
 
-  test('Evaluator treats multi-property wildcard propIn as non-free so focus candidates are probed', () => {
+  test('Evaluator treats multi-property or large-values propIn as non-free so focus candidates are probed', () => {
     const { Evaluator } = require('../../tx/sqlite-v2/engine/evaluate');
     const ev = new Evaluator(factory.store);
-    const leaf = { t: 'set', kind: 1, pid: 1, value: 1 };
-    expect(ev.isFree({ t: 'propIn', pids: [1], values: leaf })).toBe(true);
-    expect(ev.isFree({ t: 'propIn', pids: [1, 2, 3], values: leaf })).toBe(false);
+    const small = { t: 'ids', ids: [1, 2] };
+    expect(ev.isFree({ t: 'propIn', pids: [1], values: small })).toBe(true);
+    expect(ev.isFree({ t: 'propIn', pids: [1, 2, 3], values: small })).toBe(false);
+    expect(ev.isFree({ t: 'propIn', pids: [1], values: { t: 'all' } })).toBe(false);
+    expect(ev.isFree({ t: 'propIn', pids: [1], values: { t: 'set', kind: 4, pid: 0, value: 1 } })).toBe(false);
   });
 });

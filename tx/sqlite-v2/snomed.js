@@ -89,7 +89,8 @@ class SnomedV2Provider extends SqliteV2Provider {
   _native() {
     if (!this._nativeSvc) {
       this._nativeSvc = new native.NativeExpressionServices(this.store, {
-        compilerFor: () => { const c = this._compiler(); c.engineFor = () => this.engine; return c; }
+        compilerFor: () => { const c = this._compiler(); c.engineFor = () => this.engine; return c; },
+        opContext: this.opContext
       });
     }
     return this._nativeSvc;
@@ -113,9 +114,8 @@ class SnomedV2Provider extends SqliteV2Provider {
   _needAcceptability(c) {
     if (c.accsRead) return;
     c.accsRead = true;
-    const parse = (acc) => (acc ? String(acc).split(',').map((x) => x.split(':').map(Number)) : []);
     if (!this.store.hasAcceptability || c.desigs.every((d) => d.acc != null)) {
-      for (const d of c.desigs) d.accs = parse(d.acc);
+      for (const d of c.desigs) d.accs = d.acc || [];
       return;
     }
     const by = this.store.acceptabilityOfConcept(c.id);
@@ -148,7 +148,7 @@ class SnomedV2Provider extends SqliteV2Provider {
       : c.desigs;
     const refsets = this.f.displayRefsetIds();
     const preferred = this.f.preferredId();
-    const isPreferredIn = (d, ids) => !!d.acc && d.acc.split(',').some((a) => { const [r, v] = a.split(':'); return v === String(preferred) && (!ids || ids.includes(Number(r))); });
+    const isPreferredIn = (d, ids) => !!d.acc && d.acc.some(([r, v]) => v === preferred && (!ids || ids.includes(r)));
     // the rank the builder derived (0 preferred in a display refset, 1 in another, 2 not); from the
     // acceptability where an item has none
     const rankOf = (d) => (d.rank != null ? d.rank : (!d.use || d.use.code !== SYNONYM ? 2 : isPreferredIn(d, refsets) ? 0 : isPreferredIn(d, null) ? 1 : 2));
@@ -359,7 +359,7 @@ class SnomedV2Provider extends SqliteV2Provider {
       if (f.prop === 'constraint' && f.op === '=' && ctxt.isComplex()) {
         let ast;
         try { ast = new ECLParser(new ECLLexer(String(f.value)).tokenize()).parse(); } catch (e) { return false; }
-        if (!svc.exprSatisfies(ctxt.expression, ast)) return false;
+        if (!(await svc.exprSatisfiesAsync(ctxt.expression, ast))) return false;
         continue;
       }
       // any other filter: its focus concept is tested (as main does)
@@ -726,6 +726,11 @@ class SnomedV2Factory extends SqliteV2Factory {
   async build(opContext, supplements) {
     this.recordUse();
     return new SnomedV2Provider(opContext, supplements, this);
+  }
+
+  async close() {
+    LOADED.delete(this);
+    await super.close();
   }
 
   /**

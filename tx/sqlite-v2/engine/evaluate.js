@@ -143,8 +143,15 @@ class Evaluator {
     if (node.t === 'self') return this.isFree(node.of);
     if (node.t === 'and' || node.t === 'or') return node.items.every((i) => this.isFree(i));
     if (node.t === 'minus') return this.isFree(node.a) && this.isFree(node.b);
-    if (node.t === 'propIn') return node.pids.length === 1 && this.isFree(node.values);
+    if (node.t === 'propIn') return node.pids.length === 1 && this._isSmallValues(node.values);
     return this.memo.has(key(node));
+  }
+
+  _isSmallValues(v) {
+    if (v.t === 'empty') return true;
+    if (v.t === 'ids') return v.ids.length <= 64;
+    const m = this.memo.get(key(v));
+    return !!m && m.size <= 64;
   }
 
   /** load every stored-set leaf of a plan with one statement per (kind, property) */
@@ -239,8 +246,9 @@ class Evaluator {
       }
       case 'litMatch': {
         const re = wholeTerm(node.re);
-        this.spend(S.propValues(node.pid, st).length, 'regex over property values');
-        const keys = S.propValues(node.pid, st).filter((r) => re.test(String(r.value))).map((r) => r.value);
+        const vals = S.propValues(node.pid, st);
+        this.spend(vals.length, 'regex over property values');
+        const keys = vals.filter((r) => re.test(String(r.value))).map((r) => r.value);
         if (!keys.length) return new RoaringBitmap32();
         return RoaringBitmap32.orMany([...S.loadSets(KIND.prop, node.pid, keys, st, this.local).values()]);
       }
@@ -751,7 +759,7 @@ function descMatches(d, f) {
     case 'active': r = d.active === f.value; break;
     case 'id': r = d.sctid != null && f.ids.includes(String(d.sctid)); break;
     case 'dialect': case 'dialectid': {
-      const acc = (d.acc || '').split(',').filter(Boolean).map((a) => a.split(':').map(Number));
+      const acc = d.acc || [];
       r = f.dialects.some((dl) => acc.some(([rs, av]) => (!dl.refsets || dl.refsets.includes(rs)) && (!dl.acceptability || dl.acceptability.includes(av))));
       break;
     }

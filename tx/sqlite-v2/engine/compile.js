@@ -700,12 +700,12 @@ class Compiler {
     }
     if (id != null) {
       const desc = { t: 'set', kind: KIND.descendants, pid: 0, value: id };
-      const hid = this.store.hierarchy.id;
+      const hid = this.store.hierarchy ? this.store.hierarchy.id : null;
       switch (op) {
         case 'DESCENDANT_OF': return desc;
         case 'DESCENDANT_OR_SELF_OF': return { t: 'self', id, of: desc };
-        case 'CHILD_OF': return { t: 'set', kind: KIND.prop, pid: hid, value: id };
-        case 'CHILD_OR_SELF_OF': return { t: 'self', id, of: { t: 'set', kind: KIND.prop, pid: hid, value: id } };
+        case 'CHILD_OF': return hid == null ? { t: 'empty' } : { t: 'set', kind: KIND.prop, pid: hid, value: id };
+        case 'CHILD_OR_SELF_OF': return hid == null ? { t: 'ids', ids: [id] } : { t: 'self', id, of: { t: 'set', kind: KIND.prop, pid: hid, value: id } };
         case 'ANCESTOR_OF': return { t: 'anc', id, self: false };
         case 'ANCESTOR_OR_SELF_OF': return { t: 'anc', id, self: true };
         case 'PARENT_OF': return { t: 'parents', id, self: false };
@@ -741,6 +741,7 @@ class Compiler {
     }
     if (field === 'definitionstatus') {
       const p = S.props.get('definitionStatusId');
+      if (!p) return { t: 'empty' };
       const ids = (f.values || []).map((v) => this.id(v === 'primitive' ? '900000000000074008' : '900000000000073002')).filter((x) => x != null);
       return not({ t: 'propIn', pids: [p.id], values: { t: 'ids', ids } });
     }
@@ -789,7 +790,7 @@ class Compiler {
 
   eclIds(expr) {
     if (!expr) return null;
-    return new (require('./engine').Engine)(this.store).evaluate(this.eclNode(expr)).toArray();
+    return new Evaluator(this.store).mat(this.eclNode(expr)).toArray();
   }
 
   eclCodes(expr) {
@@ -927,17 +928,29 @@ class Compiler {
     const onTarget = target && filters.find((fl) => String(fl.field).toLowerCase() === target && fl.operator === '=' && fl.valueType === 'expression');
     const targetIn = onTarget && setFor(onTarget).size <= 10000 ? setFor(onTarget).toArray() : null;
     // the rows as stored: a node column's value is its node id, compared with the filter's set
-    // without looking codes up (a code only where a string comparison names a node column)
+    // without looking codes up (a code only where a string/boolean comparison names a node column)
     const rows = S.refsetMemberRows(rid, null, targetIn ? { raw: true, targetIn } : { raw: true });
-    const codeCache = new Map();
-    const codeOf = (v) => {
-      if (typeof v !== 'number') return v;
-      if (!codeCache.has(v)) codeCache.set(v, S.codesOfNodes([v]).get(v) ?? '');
-      return codeCache.get(v);
-    };
     const def = S.refsetDef(rid);
     const names = def ? def.names.map((n) => String(n).toLowerCase()) : [];
     const types = def ? def.types : [];
+    // Batch-resolve node ids for any non-expression/non-numeric filter columns upfront
+    const needCodeCols = [];
+    for (const fl of filters) {
+      if (fl.valueType === 'expression' || fl.valueType === 'numeric') continue;
+      const field = String(fl.field).toLowerCase();
+      if (field === 'active' || field === 'effectivetime' || field === 'moduleid') continue;
+      const idx = names.indexOf(field);
+      if (idx >= 0) needCodeCols.push(idx);
+    }
+    let codeCache = null;
+    if (needCodeCols.length) {
+      const nodeIds = new Set();
+      for (const r of rows) {
+        for (const idx of needCodeCols) if (typeof r.f[idx] === 'number') nodeIds.add(r.f[idx]);
+      }
+      codeCache = nodeIds.size ? S.codesOfNodes([...nodeIds]) : new Map();
+    }
+    const codeOf = (v) => (typeof v === 'number' ? ((codeCache && codeCache.get(v)) ?? '') : v);
     const cmp = (actual, op, values, c) => {
       switch (op) {
         case '=': return values.some((v) => c(actual, v) === 0);

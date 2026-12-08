@@ -51,23 +51,29 @@ function fieldPositions(d, spec) {
 class Icd11V2Provider extends SqliteV2Provider {
   // ---- expressions -------------------------------------------------------------------------
 
+  /** the postcoordination axes of a concept, as upstream's expression parser reads them */
+  _axesOf(conceptId, axisById = null) {
+    const g = this.f.icd11;
+    return this.store.recordRowsOf(g.axes.id, conceptId).map((r) => {
+      const f = r.fields;
+      const axis = {
+        id: `${conceptId}/${r.seq}`, concept: conceptId, seq: r.seq, axis: f[g.axesPos.axis], axis_name: f[g.axesPos.axisCode],
+        required: Number(f[g.axesPos.required]) ? 1 : 0, allow_multiple: f[g.axesPos.allowMultiple] ?? null, value_set_uri: f[g.axesPos.valueSet] ?? null
+      };
+      if (axisById) axisById.set(axis.id, axis);
+      return axis;
+    });
+  }
+
   /** what upstream's parser reads: a code as a part, a code's axes, whether a value is permitted on an axis */
   _expressionContext() {
     const S = this.store;
     const g = this.f.icd11;
     const st = this._stats();
     const axisById = new Map();
-    const axesOf = (conceptId) => {
-      const rows = S.recordRowsOf(g.axes.id, conceptId).map((r) => {
-        const f = r.fields;
-        const axis = { id: `${conceptId}/${r.seq}`, concept: conceptId, seq: r.seq, axis: f[g.axesPos.axis], axis_name: f[g.axesPos.axisCode],
-          required: Number(f[g.axesPos.required]) ? 1 : 0, allow_multiple: f[g.axesPos.allowMultiple] ?? null, value_set_uri: f[g.axesPos.valueSet] ?? null };
-        axisById.set(axis.id, axis);
-        return axis;
-      });
+    const axesOf = (conceptId) => this._axesOf(conceptId, axisById)
       // in binding preference: required axes first, then definition order
-      return rows.sort((a, b) => (b.required - a.required) || (a.seq - b.seq));
-    };
+      .sort((a, b) => (b.required - a.required) || (a.seq - b.seq));
     const permitted = (axisId, valueId) => {
       const axis = axisById.get(axisId);
       if (!axis) return false;
@@ -267,19 +273,14 @@ class Icd11V2Provider extends SqliteV2Provider {
 
   // ---- $lookup ---------------------------------------------------------------------------------
 
-  async extendLookup(context, props, params, txParams) {
-    this._pcMetadata = !!(txParams && txParams.postCoordinationMetadata);
-    return super.extendLookup(context, props, params);
-  }
-
   /**
    * $lookup (cs-icd11.js extendLookup): an expression's code, classificationCode, stem and
    * postcoordination entries; a plain code's properties, then with post-coordination-metadata its
    * axes, unvalued
    */
-  async _extendLookup(context, props, params) {
+  async _extendLookup(context, props, params, txParams) {
     const c = await this._ensure(context);
-    const meta = !!this._pcMetadata;
+    const meta = !!(txParams && txParams.postCoordinationMetadata);
     if (c instanceof ICD11Expression) {
       if (this._hasProp(props, 'code', true)) this._addCodeProperty(params, 'property', 'code', c.canonicalCode);
       if (c.classificationCode && this._hasProp(props, 'classificationCode', true)) this._addCodeProperty(params, 'property', 'classificationCode', c.classificationCode);
@@ -292,10 +293,9 @@ class Icd11V2Provider extends SqliteV2Provider {
       }
       return;
     }
-    await super._extendLookup(c, props, params);
+    await super._extendLookup(c, props, params, txParams);
     if (meta && c instanceof V2Concept && this._hasProp(props, 'postcoordination', true)) {
-      const ctx = this._expressionContext();
-      const axes = (await ctx.all('SELECT FROM pc_scale WHERE concept = ?', [c.id])).sort((a, b) => a.seq - b.seq);
+      const axes = this._axesOf(c.id).sort((a, b) => a.seq - b.seq);
       for (const axis of axes) params.push({ name: 'property', part: this._axisEntry(axis, true) });
     }
   }
@@ -393,6 +393,7 @@ class Icd11V2Factory extends SqliteV2Factory {
     const vs = await super.buildKnownValueSet(url, version);
     if (vs || !url || (version && version !== this.version())) return vs;
     const S = this.store;
+    if (!url.startsWith(`${S.system}/`) && !url.startsWith('http://id.who.int/')) return null;
     const g = this.icd11;
     const stemCode = url.startsWith(`${S.system}/`) && url.includes('/postcoordinationScale/')
       ? url.substring(S.system.length + 1, url.indexOf('/postcoordinationScale/')) : null;
@@ -402,10 +403,19 @@ class Icd11V2Factory extends SqliteV2Factory {
       const r = S.recordRowsOf(g.axes.id, stemId).find((x) => x.fields[g.axesPos.valueSet] === url);
       if (r) axis = { subject: stemId, seq: r.seq, fields: r.fields };
     } else if (stemCode == null) {
-      // a URL of another form: the first row (by subject, then seq) that names it
-      const r = S.stmt(`SELECT subject_id, seq, fields FROM main.record WHERE relation_id = ? AND active = 1
-        AND json_extract(fields, '$[${g.axesPos.valueSet}]') = ? ORDER BY subject_id, seq LIMIT 1`).get(g.axes.id, url);
-      if (r) axis = { subject: r.subject_id, seq: r.seq, fields: JSON.parse(r.fields) };
+      // a URL of another form under S.system or http://id.who.int/: cache non-standard scale URLs once
+      if (!this._otherScales) {
+        this._otherScales = new Map();
+        const pattern = `${S.system}/%/postcoordinationScale/%`;
+        for (const r of S.stmt(`SELECT subject_id, seq, fields FROM main.record WHERE relation_id = ? AND active = 1
+          AND json_extract(fields, '$[${g.axesPos.valueSet}]') IS NOT NULL
+          AND json_extract(fields, '$[${g.axesPos.valueSet}]') NOT LIKE ? ORDER BY subject_id, seq`).all(g.axes.id, pattern)) {
+          const fields = JSON.parse(r.fields);
+          const u = fields[g.axesPos.valueSet];
+          if (u && !this._otherScales.has(u)) this._otherScales.set(u, { subject: r.subject_id, seq: r.seq, fields });
+        }
+      }
+      axis = this._otherScales.get(url) || null;
     }
     if (!axis) return null;
     const stem = S.conceptRows([axis.subject]).get(axis.subject);
