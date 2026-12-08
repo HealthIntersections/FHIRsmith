@@ -66,7 +66,7 @@ const { NpmAudit } = require('./library/security/npm-audit');
 const Mailer = require('./library/utils/mailer');
 const DailyReport = require('./library/server/daily-report');
 const BlockMonitor = require('./library/server/block-monitor');
-const { maxBodyBytes } = require('./library/server/body-limit');
+const { maxBodyBytes, FHIR_RAW_JSON_TYPES, FHIR_RAW_XML_TYPES } = require('./library/server/body-limit');
 
 // Load configuration (from the data directory)
 let config;
@@ -235,8 +235,8 @@ const ownsBody = (req) => OWN_BODIES.some(p => req.path === p || req.path.starts
 const unlessOwnBody = (parser) => (req, res, next) => (ownsBody(req) ? next() : parser(req, res, next));
 // Bodies up to server.maxBodyMB (default 50); a bigger one gets a 413
 const maxBody = maxBodyBytes(config.server);
-app.use(unlessOwnBody(express.raw({ type: 'application/fhir+json', limit: maxBody })));
-app.use(unlessOwnBody(express.raw({ type: 'application/fhir+xml', limit: maxBody })));
+app.use(unlessOwnBody(express.raw({ type: FHIR_RAW_JSON_TYPES, limit: maxBody })));
+app.use(unlessOwnBody(express.raw({ type: FHIR_RAW_XML_TYPES, limit: maxBody })));
 // (the text is kept too, as req.rawBody: the rest module reads it again, to keep decimals as
 // they were written and to find duplicate properties, which parsing loses)
 app.use(unlessOwnBody(express.json({ limit: maxBody, verify: (req, res, buf) => {

@@ -81,6 +81,7 @@ const {terminologyCapabilitiesFromR5} = require("./xversion/xv-terminologyCapabi
 const {capabilityStatementFromR5} = require("./xversion/xv-capabiliityStatement");
 const {bundleFromR5} = require("./xversion/xv-bundle");
 const { parameterTypeIssue } = require('./library/parameter-types');
+const { negotiateFormat } = require('./library/accept');
 const {convertResourceToR5} = require("./xversion/xv-resource");
 const ClosureWorker = require("./workers/closure");
 const { ClosureStore } = require("./closure/closure-store");
@@ -281,47 +282,13 @@ class TXModule {
   }
 
   acceptsXml(req) {
-    let _fmt = req.query._format || req.query.format || req.body?._format;
-    if (_fmt && typeof _fmt !== 'string') {
-      _fmt = null;
-    }
-    if (_fmt && _fmt == 'xml') {
-      return 'application/fhir+xml';
-    }
-    if (!_fmt) {
-      _fmt = req.headers.accept || '';
-    }
-    if (_fmt.includes('application/fhir+xml')) {
-      return 'application/fhir+xml';
-    } else if (_fmt.includes('application/xml+fhir')) {
-      return 'application/xml+fhir';
-    } else if (_fmt.includes('application/xml')) {
-      return 'application/xml';
-    } else {
-      return null;
-    }
+    const negotiated = negotiateFormat(req);
+    return negotiated.kind === 'xml' ? negotiated.mime : null;
   }
 
   acceptsJson(req) {
-    let _fmt = req.query._format || req.query.format || req.body?._format;
-    if (_fmt && typeof _fmt !== 'string') {
-      _fmt = null;
-    }
-    if (_fmt && _fmt == 'json') {
-      return 'application/fhir+json';
-    }
-    if (!_fmt) {
-      _fmt = req.headers.accept || '';
-    }
-    if (_fmt.includes('application/fhir+json')) {
-      return 'application/fhir+json';
-    } else if (_fmt.includes('application/json+fhir')) {
-      return 'application/json+fhir';
-    } else if (_fmt.includes('application/json')) {
-      return 'application/json';
-    } else {
-      return 'application/fhir+json';
-    }
+    const negotiated = negotiateFormat(req);
+    return negotiated.kind === 'json' ? negotiated.mime : 'application/fhir+json';
   }
 
   /**
@@ -1127,10 +1094,11 @@ class TXModule {
       next();
     });
 
-    // JSON body parsing - accept both application/json and application/fhir+json
+    // JSON/XML body parsing - accept FHIR JSON and XML media types
     // Handle body that may already be read as a Buffer by app-level middleware
     router.use((req, res, next) => {
       const contentType = req.get('Content-Type') || '';
+      const contentTypeLower = contentType.toLowerCase();
       // the body as R5, then on
       const finish = () => {
         try {
@@ -1184,9 +1152,9 @@ class TXModule {
         return;
       }
 
-      if (contentType.includes('application/json') ||
-        contentType.includes('application/fhir+json') ||
-        contentType.includes('application/json+fhir')) {
+      if (contentTypeLower.includes('application/json') ||
+        contentTypeLower.includes('application/fhir+json') ||
+        contentTypeLower.includes('application/json+fhir')) {
 
         // the text as it came: application/fhir+json is still a Buffer; application/json
         // arrives parsed, with its text alongside (server.js)
@@ -1219,10 +1187,11 @@ class TXModule {
           return;
         }
 
-      } else if (contentType.includes('application/xml') ||
+      } else if (contentTypeLower.includes('application/xml') ||
         // Handle XML
-        contentType.includes('application/fhir+xml') ||
-        contentType.includes('application/xml+fhir')) {
+        contentTypeLower.includes('application/fhir+xml') ||
+        contentTypeLower.includes('application/xml+fhir') ||
+        contentTypeLower.includes('text/xml')) {
 
         let xmlStr;
         if (Buffer.isBuffer(req.body)) {

@@ -30,12 +30,12 @@ function r4OtherElementToExtension(url, d) {
 }
 
 /** The inverse of r4OtherElementToExtension @private */
-function r4OtherElementFromExtension(ext) {
+function r4OtherElementFromExtension(ext, isR3 = false) {
   const d = {};
   for (const e of ext.extension || []) {
     const v = e.valueUri ?? e.valueCanonical ?? e.valueString;
     if (['property', 'system', 'value', 'display'].includes(e.url) && v !== undefined) {
-      d[e.url] = v;
+      d[isR3 && e.url === 'value' ? 'code' : e.url] = v;
     }
   }
   return d;
@@ -146,6 +146,20 @@ function conceptMapToR5(jsonObj, sourceVersion) {
             // their reservation of 'unmatched' for noMap - a real 'not-related-to'
             // target converts to 'disjoint' and carries a code, so it is untouched here.
             if (element.target && Array.isArray(element.target)) {
+              // STU3 spells target.dependsOn[].value and target.product[].value as 'code'
+              if (VersionUtilities.isR3Ver(sourceVersion)) {
+                element.target.forEach(t => {
+                  for (const list of [t.dependsOn, t.product]) {
+                    if (Array.isArray(list)) {
+                      list.forEach(d => {
+                        if (d && (d.code !== undefined || d._code !== undefined) && d.value === undefined) {
+                          renameElement(d, 'code', 'value');
+                        }
+                      });
+                    }
+                  }
+                });
+              }
               const noMapTargets = element.target.filter(t => t.equivalence === 'unmatched' && !t.code);
               if (noMapTargets.length > 0) {
                 element.noMap = true;
@@ -253,7 +267,8 @@ function conceptMapFromR5(r5Obj, targetVersion) {
   if (Array.isArray(r5Obj.group)) {
     // an R5 dependsOn/product names its attribute by code: R4's property is the attribute's uri
     const attributes = new Map((r5Obj.additionalAttribute || []).filter(a => a.code && a.uri).map(a => [a.code, a.uri]));
-    out.group = convertOnce(r5Obj.group, 'cm-r4', groups => mapShared(groups, g => groupFromR5(g, attributes)));
+    const isR3 = VersionUtilities.isR3Ver(targetVersion);
+    out.group = convertOnce(r5Obj.group, isR3 ? 'cm-r3' : 'cm-r4', groups => mapShared(groups, g => groupFromR5(g, attributes, isR3)));
   }
   return out;
 }
@@ -286,9 +301,9 @@ function targetCleanForR5(target) {
 }
 
 /** A group (the same object if nothing in it changes) @private */
-function groupFromR5(group, attributes) {
+function groupFromR5(group, attributes, isR3 = false) {
   const unmapped = unmappedFromR5(group.unmapped);
-  const element = Array.isArray(group.element) ? mapShared(group.element, e => elementFromR5(e, attributes)) : group.element;
+  const element = Array.isArray(group.element) ? mapShared(group.element, e => elementFromR5(e, attributes, isR3)) : group.element;
   if (unmapped === group.unmapped && element === group.element) {
     return group;
   }
@@ -303,7 +318,7 @@ function groupFromR5(group, attributes) {
 }
 
 /** An element (the same object if none of its targets changes) @private */
-function elementFromR5(element, attributes) {
+function elementFromR5(element, attributes, isR3 = false) {
   if (element.noMap === true) {
     // The inverse of conceptMapToR5: R3/R4 have no element.noMap or element.comment, and say
     // "no map" with a target-less target whose equivalence is 'unmatched'.
@@ -318,8 +333,8 @@ function elementFromR5(element, attributes) {
     }
     // the R4 target's dependsOn and products, carried on the element
     if (Array.isArray(element.extension)) {
-      const dependsOn = element.extension.filter(e => e.url === EXT_R4_TARGET_DEPENDSON).map(r4OtherElementFromExtension);
-      const product = element.extension.filter(e => e.url === EXT_R4_TARGET_PRODUCT).map(r4OtherElementFromExtension);
+      const dependsOn = element.extension.filter(e => e.url === EXT_R4_TARGET_DEPENDSON).map(e => r4OtherElementFromExtension(e, isR3));
+      const product = element.extension.filter(e => e.url === EXT_R4_TARGET_PRODUCT).map(e => r4OtherElementFromExtension(e, isR3));
       if (dependsOn.length > 0) {
         unmatched.dependsOn = dependsOn;
       }
@@ -334,11 +349,11 @@ function elementFromR5(element, attributes) {
       }
     }
     elementsToExtensions(copy, [['valueSet', V5 + 'group.element.valueSet', 'Canonical']]);
-    const target = Array.isArray(element.target) ? mapShared(element.target, t => targetFromR5(t, attributes)) : [];
+    const target = Array.isArray(element.target) ? mapShared(element.target, t => targetFromR5(t, attributes, isR3)) : [];
     copy.target = [...target, unmatched];
     return copy;
   }
-  const target = Array.isArray(element.target) ? mapShared(element.target, t => targetFromR5(t, attributes)) : element.target;
+  const target = Array.isArray(element.target) ? mapShared(element.target, t => targetFromR5(t, attributes, isR3)) : element.target;
   // R5's element.valueSet and R6's element.comment have no R4 element; noMap false says nothing
   const r5Only = element.valueSet !== undefined || element._valueSet !== undefined || element.comment !== undefined ||
     element._comment !== undefined || element.noMap !== undefined || element._noMap !== undefined;
@@ -356,9 +371,9 @@ function elementFromR5(element, attributes) {
 }
 
 /** A target: relationship becomes equivalence (the same object if it has no relationship) @private */
-function targetFromR5(target, attributes) {
-  const dependsOn = Array.isArray(target.dependsOn) ? mapShared(target.dependsOn, d => otherElementFromR5(d, 'dependsOn', attributes)) : target.dependsOn;
-  const product = Array.isArray(target.product) ? mapShared(target.product, d => otherElementFromR5(d, 'product', attributes)) : target.product;
+function targetFromR5(target, attributes, isR3 = false) {
+  const dependsOn = Array.isArray(target.dependsOn) ? mapShared(target.dependsOn, d => otherElementFromR5(d, 'dependsOn', attributes, isR3)) : target.dependsOn;
+  const product = Array.isArray(target.product) ? mapShared(target.product, d => otherElementFromR5(d, 'product', attributes, isR3)) : target.product;
   if (target.relationship === undefined && target._relationship === undefined && dependsOn === target.dependsOn &&
       product === target.product && target.valueSet === undefined && target._valueSet === undefined && target.property === undefined) {
     return target;
@@ -400,36 +415,42 @@ function targetFromR5(target, attributes) {
  * @param {Map<string, string>} attributes - additionalAttribute code -> uri
  * @private
  */
-function otherElementFromR5(d, kind, attributes) {
+function otherElementFromR5(d, kind, attributes, isR3 = false) {
   const r5 = Object.keys(d).some(k => k === 'attribute' || k === '_attribute' || k === 'valueSet' || k === '_valueSet' ||
     (k.replace(/^_/, '').startsWith('value') && k.replace(/^_/, '') !== 'value'));
-  if (!r5) {
+  const needsR3Code = isR3 && (d.value !== undefined || d._value !== undefined);
+  if (!r5 && !needsR3Code) {
     return d;
   }
   const out = { ...d };
-  if (out.attribute !== undefined) {
-    out.property = attributes.get(out.attribute) || out.attribute;
-    delete out.attribute;
+  if (r5) {
+    if (out.attribute !== undefined) {
+      out.property = attributes.get(out.attribute) || out.attribute;
+      delete out.attribute;
+    }
+    renameElement(out, '_attribute', '_property');
+    if (out.valueCoding) {
+      if (out.valueCoding.system !== undefined) {
+        out.system = out.valueCoding.system;
+      }
+      if (out.valueCoding.code !== undefined) {
+        out.value = out.valueCoding.code;
+      }
+      if (out.valueCoding.display !== undefined) {
+        out.display = out.valueCoding.display;
+      }
+      delete out.valueCoding;
+      delete out._valueCoding;
+    }
+    renameElement(out, 'valueCode', 'value');
+    renameElement(out, 'valueString', 'value');
+    // any other value type, and valueSet, R4/R3 can't say: the cross-version extensions
+    const others = Object.keys(out).filter(k => /^value[A-Z]/.test(k) && k !== 'valueSet').map(k => [k, V5 + `group.element.target.${kind}.value`, k.slice(5)]);
+    elementsToExtensions(out, [...others, ['valueSet', V5 + `group.element.target.${kind}.valueSet`, 'Canonical']]);
   }
-  renameElement(out, '_attribute', '_property');
-  if (out.valueCoding) {
-    if (out.valueCoding.system !== undefined) {
-      out.system = out.valueCoding.system;
-    }
-    if (out.valueCoding.code !== undefined) {
-      out.value = out.valueCoding.code;
-    }
-    if (out.valueCoding.display !== undefined) {
-      out.display = out.valueCoding.display;
-    }
-    delete out.valueCoding;
-    delete out._valueCoding;
+  if (isR3) {
+    renameElement(out, 'value', 'code');
   }
-  renameElement(out, 'valueCode', 'value');
-  renameElement(out, 'valueString', 'value');
-  // any other value type, and valueSet, R4 can't say: the cross-version extensions
-  const others = Object.keys(out).filter(k => /^value[A-Z]/.test(k) && k !== 'valueSet').map(k => [k, V5 + `group.element.target.${kind}.value`, k.slice(5)]);
-  elementsToExtensions(out, [...others, ['valueSet', V5 + `group.element.target.${kind}.valueSet`, 'Canonical']]);
   return out;
 }
 

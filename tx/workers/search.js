@@ -6,7 +6,7 @@
 //
 
 const { TerminologyWorker } = require('./worker');
-const {Utilities} = require("../../library/utils/utilities");
+const { Utilities, getValuePrimitive } = require("../../library/utils/utilities");
 const { VersionUtilities } = require("../../library/fhir/version-utilities");
 const {debugLog} = require("../operation-context");
 const {acceptsHtml} = require("../tx-html");
@@ -57,6 +57,55 @@ class SearchWorker extends TerminologyWorker {
   static SORT_FIELDS = ['id', 'url', 'version', 'date', 'name', 'vurl'];
 
   /**
+   * Extract flat search parameters from GET query or POST body (form-urlencoded,
+   * FHIR Parameters resource in XML/JSON, or flat JSON object).
+   * @param {express.Request} req
+   * @returns {Object}
+   */
+  extractParams(req) {
+    if (req.method !== 'POST') {
+      return req.query || {};
+    }
+    const base = { ...(req.query || {}) };
+    const body = req.body;
+    if (body === undefined || body === null) {
+      return base;
+    }
+    if (typeof body !== 'object' || Array.isArray(body)) {
+      throw new Issue('error', 'invalid', null, 'TX_SEARCH_PARAMS_NOT_OBJECT',
+        this.i18n.translate('TX_SEARCH_PARAMS_NOT_OBJECT', this.opContext.langs), 'invalid-data', 400);
+    }
+    if (body.resourceType) {
+      if (body.resourceType !== 'Parameters') {
+        throw new Issue('error', 'invalid', null, 'Wrong_type_for_resource_expected',
+          this.i18n.translate('Wrong_type_for_resource_expected', this.opContext.langs,
+            ['Parameters', body.resourceType]), 'invalid-data', 400);
+      }
+      for (const p of (Array.isArray(body.parameter) ? body.parameter : [])) {
+        if (!p || typeof p.name !== 'string' || !p.name) {
+          continue;
+        }
+        const v = getValuePrimitive(p);
+        if (v === null || v === undefined) {
+          continue;
+        }
+        const strVal = String(v);
+        if (Object.prototype.hasOwnProperty.call(base, p.name)) {
+          if (Array.isArray(base[p.name])) {
+            base[p.name].push(strVal);
+          } else {
+            base[p.name] = [base[p.name], strVal];
+          }
+        } else {
+          base[p.name] = strVal;
+        }
+      }
+      return base;
+    }
+    return { ...base, ...body };
+  }
+
+  /**
    * Handle a search request
    * @param {express.Request} req - Express request (with txProvider attached)
    * @param {express.Response} res - Express response
@@ -64,11 +113,11 @@ class SearchWorker extends TerminologyWorker {
    * @param {Object} log - Logger instance
    */
   async handle(req, res, resourceType) {
-    const params = req.method === 'POST' ? req.body : req.query;
-
-    this.log.debug(`Search ${resourceType} with params:`, params);
-
     try {
+      const params = this.extractParams(req);
+
+      this.log.debug(`Search ${resourceType} with params:`, params);
+
       if (!params || typeof params !== 'object' || Array.isArray(params)) {
         return res.status(400).json(buildOperationOutcome('error', 'invalid',
           this.i18n.translate('TX_SEARCH_PARAMS_NOT_OBJECT', this.opContext.langs), 'invalid-data'));
@@ -149,7 +198,7 @@ class SearchWorker extends TerminologyWorker {
 
       // Build and return the bundle
       const bundle = this.buildSearchBundle(
-        req, resourceType, matches, offset, count, elements, summary, totalMode
+        req, resourceType, matches, offset, count, elements, summary, totalMode, params
       );
       req.logInfo = `${bundle.entry ? bundle.entry.length : 0} matches`;
       return res.json(bundle);
@@ -384,7 +433,7 @@ class SearchWorker extends TerminologyWorker {
   /**
    * Build a FHIR search Bundle with pagination
    */
-  buildSearchBundle(req, resourceType, allMatches, offset, count, elements, summary, totalParam) {
+  buildSearchBundle(req, resourceType, allMatches, offset, count, elements, summary, totalParam, params = null) {
     const totalCount = allMatches.length;
 
     // Handle _summary=count - only return total, no entries
@@ -407,8 +456,8 @@ class SearchWorker extends TerminologyWorker {
 
     // Preserve search params for pagination links (excluding _offset)
     const searchParams = new URLSearchParams();
-    const params = (req.method === 'POST' ? req.body : req.query) || {};
-    for (const [key, value] of Object.entries(params)) {
+    const effectiveParams = params || this.extractParams(req);
+    for (const [key, value] of Object.entries(effectiveParams)) {
       if (key !== '_offset' && value !== undefined && value !== null && value !== '') {
         if (Array.isArray(value)) {
           for (const v of value) {

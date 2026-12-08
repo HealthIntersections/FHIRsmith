@@ -208,7 +208,8 @@ describe('conceptMapFromR5', () => {
 
   test('converting the same map again gives the same groups (so their XML can come from the cache)', () => {
     const cm = deepFreeze(conceptMap());
-    expect(conceptMapFromR5(cm, '4.0.1').group).toBe(conceptMapFromR5(cm, '3.0.2').group);
+    expect(conceptMapFromR5(cm, '4.0.1').group).toBe(conceptMapFromR5(cm, '4.0.1').group);
+    expect(conceptMapFromR5(cm, '3.0.2').group).toBe(conceptMapFromR5(cm, '3.0.2').group);
   });
 });
 

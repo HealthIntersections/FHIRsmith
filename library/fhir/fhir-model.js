@@ -270,8 +270,8 @@ class FhirModel {
   }
 
   /**
-   * What a value of an element is: { kind: 'primitive'|'xhtml'|'resource'|'complex', json, key }
-   * (json: what JSON makes of a primitive; key: a complex value's type, or backbone path)
+   * What a value of an element is: { kind: 'primitive'|'xhtml'|'resource'|'complex', json, type, key }
+   * (json: what JSON makes of a primitive; type: the FHIR primitive type name; key: a complex value's type, or backbone path)
    */
   kindOf(el, type) {
     let kinds = el.kinds;
@@ -298,7 +298,7 @@ class FhirModel {
       return { kind: 'xhtml' };
     }
     if (p) {
-      return { kind: 'primitive', json: p };
+      return { kind: 'primitive', json: p, type };
     }
     if (type === 'Resource' || type === 'DomainResource' || this.resources.has(type)) {
       return { kind: 'resource' };
