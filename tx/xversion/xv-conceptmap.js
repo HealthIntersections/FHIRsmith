@@ -196,7 +196,11 @@ function conceptMapToR5(jsonObj, sourceVersion) {
  */
 function conceptMapFromR5(r5Obj, targetVersion) {
   if (VersionUtilities.isR5Ver(targetVersion)) {
-    return r5Obj; // No conversion needed
+    if (!Array.isArray(r5Obj.group)) {
+      return r5Obj;
+    }
+    const group = convertOnce(r5Obj.group, 'cm-r5', groups => mapShared(groups, groupCleanForR5));
+    return group === r5Obj.group ? r5Obj : { ...r5Obj, group };
   }
   // R3 is converted as R4 is
   if (!VersionUtilities.isR4Ver(targetVersion) && !VersionUtilities.isR3Ver(targetVersion)) {
@@ -252,6 +256,33 @@ function conceptMapFromR5(r5Obj, targetVersion) {
     out.group = convertOnce(r5Obj.group, 'cm-r4', groups => mapShared(groups, g => groupFromR5(g, attributes)));
   }
   return out;
+}
+
+/** Strip internal R4 target.equivalence kept alongside relationship, for R5 responses @private */
+function groupCleanForR5(group) {
+  if (!Array.isArray(group.element)) {
+    return group;
+  }
+  const element = mapShared(group.element, elementCleanForR5);
+  return element === group.element ? group : { ...group, element };
+}
+
+function elementCleanForR5(element) {
+  if (!Array.isArray(element.target)) {
+    return element;
+  }
+  const target = mapShared(element.target, targetCleanForR5);
+  return target === element.target ? element : { ...element, target };
+}
+
+function targetCleanForR5(target) {
+  if (target.equivalence === undefined && target._equivalence === undefined) {
+    return target;
+  }
+  const copy = { ...target };
+  delete copy.equivalence;
+  delete copy._equivalence;
+  return copy;
 }
 
 /** A group (the same object if nothing in it changes) @private */

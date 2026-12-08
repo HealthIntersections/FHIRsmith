@@ -135,7 +135,7 @@ class ECLLexer {
   }
 
   skipWhitespace() {
-    while (this.current && /\s/.test(this.current)) {
+    while (this.current && /[ \t\r\n]/.test(this.current)) {
       this.advance();
     }
   }
@@ -167,7 +167,11 @@ class ECLLexer {
     }
 
     this.advance(); // Skip closing |
-    return value.trim();
+    const trimmed = value.trim();
+    if (!trimmed) {
+      this.error('Empty term between | delimiters');
+    }
+    return trimmed;
   }
 
   readString() {
@@ -222,7 +226,7 @@ class ECLLexer {
 
   getNextToken() {
     while (this.current) {
-      if (/\s/.test(this.current)) {
+      if (/[ \t\r\n]/.test(this.current)) {
         this.skipWhitespace();
         continue;
       }
@@ -717,8 +721,12 @@ class ECLParser {
     // into focus.memberFilters; the others are parsed into focus-level
     // `filters` and rejected (as unsupported) at evaluation time.
     const filters = [];
+    let hasHistory = false;
     while (this.match(ECLTokenType.LFILTER)) {
       const fc = this.parseFilterConstraint();
+      if (hasHistory) {
+        throw new Error('A history supplement ({{ + HISTORY... }}) must appear last and at most once per sub-expression constraint');
+      }
       if (fc.kind === 'M') {
         if (focus.type !== ECLNodeType.MEMBER_OF) {
           throw new Error('A member filter ({{ M ... }}) may only follow a memberOf (^) expression constraint');
@@ -727,6 +735,9 @@ class ECLParser {
           throw new Error('A member filter ({{ M ... }}) must precede any description, concept or history filter');
         }
         focus.memberFilters = (focus.memberFilters || []).concat(fc.filters);
+      } else if (fc.kind === '+') {
+        hasHistory = true;
+        filters.push(fc);
       } else {
         filters.push(fc);
       }
@@ -1562,6 +1573,10 @@ class ECLParser {
     }
 
     this.expect(ECLTokenType.RBRACKET);
+
+    if (max !== '*' && max < min) {
+      this.error(`Invalid cardinality [${min}..${max}]: maximum cannot be less than minimum`);
+    }
 
     return {
       type: ECLNodeType.CARDINALITY,

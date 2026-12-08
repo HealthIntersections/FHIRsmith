@@ -566,6 +566,11 @@ class TranslateWorker extends TerminologyWorker {
             ok = ['null', 'related-to', 'equivalent',  'source-is-narrower-than-target', 'source-is-broader-than-target', 'not-related-to'].includes(map.relationship);
           }
           if (ok) {
+            if (!map.relationship) {
+              throw new Issue('error', 'invalid', null, 'CONCEPTMAP_TARGET_NO_RELATIONSHIP',
+                this.i18n.translate('CONCEPTMAP_TARGET_NO_RELATIONSHIP', this.opContext.langs, [cm.vurl || cm.url || '(inline)', srcCode || '']),
+                'invalid-data', 400);
+            }
             groupResult = true;
 
             // a target that names a value set rather than a code: every code in it is a target
@@ -661,6 +666,11 @@ class TranslateWorker extends TerminologyWorker {
           ok = ['null', 'related-to', 'equivalent',  'source-is-narrower-than-target', 'source-is-broader-than-target', 'not-related-to'].includes(map.relationship);
         }
         if (ok) {
+          if (!map.relationship) {
+            throw new Issue('error', 'invalid', null, 'CONCEPTMAP_TARGET_NO_RELATIONSHIP',
+              this.i18n.translate('CONCEPTMAP_TARGET_NO_RELATIONSHIP', this.opContext.langs, [cm.vurl || cm.url || '(inline)', em.code || '']),
+              'invalid-data', 400);
+          }
           result = true;
 
           const t = {

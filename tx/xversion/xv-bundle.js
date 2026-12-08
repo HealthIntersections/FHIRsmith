@@ -1,4 +1,5 @@
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
+const { mapShared } = require("./xv-shared");
 
 /**
  * Converts input Bundle to R5 format (modifies input object for performance)
@@ -32,7 +33,17 @@ function bundleFromR5(r5Obj, targetVersion) {
   const {convertResourceFromR5} = require("./xv-resource");
 
   if (VersionUtilities.isR5Ver(targetVersion)) {
-    return r5Obj; // No conversion needed
+    if (!Array.isArray(r5Obj.entry)) {
+      return r5Obj;
+    }
+    const entry = mapShared(r5Obj.entry, be => {
+      if (!be || !be.resource) {
+        return be;
+      }
+      const resource = convertResourceFromR5(be.resource, targetVersion);
+      return resource === be.resource ? be : { ...be, resource };
+    });
+    return entry === r5Obj.entry ? r5Obj : { ...r5Obj, entry };
   }
 
   // Clone the object to avoid modifying the original

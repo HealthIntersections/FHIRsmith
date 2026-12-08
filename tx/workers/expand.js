@@ -11,7 +11,7 @@
 const { supplementProperties } = require('../library/supplement-properties');
 const { TerminologyWorker } = require('./worker');
 const {TxParameters} = require("../params");
-const {Designations, SearchFilterText} = require("../library/designations");
+const {Designations, DesignationUse, SearchFilterText} = require("../library/designations");
 const { storedExpansionIssue } = require("../library/stored-expansion");
 const {Extensions} = require("../library/extensions");
 const {getValuePrimitive, getValueName, validateParameter} = require("../../library/utils/utilities");
@@ -300,15 +300,27 @@ class ValueSetExpander {
   }
 
   listDisplaysFromIncludeConcept(displays, concept, vs) {
+    const hasSame = (langCode, use, value) => displays.designations.some(d =>
+      (d.language ? d.language.code : '') === (langCode || '') &&
+      (d.use ? d.use.system : '') === (use ? use.system : '') &&
+      (d.use ? d.use.code : '') === (use ? use.code : '') &&
+      d.value === value
+    );
     if (concept.display) {
       if (!VersionUtilities.isR4Plus(this.worker.provider.getFhirVersion())) {
         displays.clear();
       }
       let lang = vs.language ? this.worker.languages.parse(vs.language) : null;
-      displays.addDesignation(true, "active", lang, null, concept.display);
+      const langCode = lang ? lang.code : '';
+      if (!hasSame(langCode, DesignationUse.DISPLAY, concept.display)) {
+        displays.addDesignation(true, "active", lang, null, concept.display);
       }
+    }
     for (const cd of concept.designation || []) {
-      displays.addDesignationFromConcept(cd);
+      const val = cd && cd.value ? cd.value.trim() : '';
+      if (!val || !hasSame(cd.language || '', cd.use || null, val)) {
+        displays.addDesignationFromConcept(cd);
+      }
     }
   }
   canonical(system, version) {
@@ -1191,9 +1203,9 @@ class ValueSetExpander {
             Extensions.addBoolean(exp, "http://hl7.org/fhir/StructureDefinition/valueset-unclosed", true);
             Extensions.addString(exp, "http://hl7.org/fhir/StructureDefinition/valueset-unclosed-reason","This extension is based on a fragment of the code system " + cset.system);
           } else {
-            this.addParamUri(exp, cs.contentMode(), cs.system() + cs.system()+ (cs.version() ?  '|' + cs.version(): ""));
+            this.addParamUri(exp, 'used-codesystem', cs.system() + (cs.version() ? '|' + cs.version() : ''));
             Extensions.addBoolean(exp, "http://hl7.org/fhir/StructureDefinition/valueset-unclosed", true);
-            Extensions.addString(exp, "http://hl7.org/fhir/StructureDefinition/valueset-unclosed-reason","This extension is based on a fragment of the code system " + cset.system);
+            Extensions.addString(exp, "http://hl7.org/fhir/StructureDefinition/valueset-unclosed-reason", "This extension is based on a " + cs.contentMode() + " of the code system " + cset.system);
           }
         }
 
@@ -1423,6 +1435,11 @@ class ValueSetExpander {
         this.checkProviderCanonicalStatus(expansion, cs, this.valueSet);
         const sv = this.canonical(await cs.system(), await cs.version());
         this.addParamUri(expansion, 'used-codesystem', sv);
+        if (!this.noDetails && typeof cs.listSupplements === 'function') {
+          for (const supp of cs.listSupplements(false)) {
+            this.reportedSupplements.add(supp);
+          }
+        }
 
         for (const u of cset.valueSet || []) {
           await this.worker.checkAndYield('processCodes#2');
@@ -1925,6 +1942,11 @@ class ValueSetExpander {
         this.checkResourceCanonicalStatus(expansion, cs, this.valueSet);
         const sv = this.canonical(await cs.system(), await cs.version());
         this.addParamUri(expansion, 'used-codesystem', sv);
+        if (!this.noDetails && typeof cs.listSupplements === 'function') {
+          for (const supp of cs.listSupplements(false)) {
+            this.reportedSupplements.add(supp);
+          }
+        }
 
         for (const u of cset.valueSet || []) {
           await this.worker.checkAndYield('processCodes#3');
