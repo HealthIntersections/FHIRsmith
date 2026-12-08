@@ -126,28 +126,11 @@ describe('sqlite-v2 display regex on the SNOMED CT test edition (tx/data/snomed 
   const { openStore } = require('../../tx/sqlite-v2/store');
   const { Engine } = require('../../tx/sqlite-v2/engine/engine');
   const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
+  const { mergeSnapshot } = require('../helpers/sqlite-v2-test-helpers');
   const SCT = 'http://snomed.info/sct';
   const SRC = path.resolve(__dirname, '../../tx/data/snomed');
   let dir;
   let S;
-
-  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-  // the fixture is split by module; the RF2 importer reads one file per kind
-  function mergeSnapshot(src, dst) {
-    const groups = new Map();
-    for (const f of walk(src)) {
-      if (!f.endsWith('.txt')) continue;
-      const rel = path.relative(src, f);
-      const key = path.join(path.dirname(rel), path.basename(rel).replace(/_(INT|TEST1000003|LO1010000)_/, '_MERGED_'));
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(f);
-    }
-    for (const [k, files] of groups) {
-      const out = path.join(dst, k);
-      fs.mkdirSync(path.dirname(out), { recursive: true });
-      fs.writeFileSync(out, files.flatMap((f, i) => fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean).slice(i ? 1 : 0)).join('\n') + '\n');
-    }
-  }
 
   beforeAll(async () => {
     dir = fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), 'sqlite-v2-regex-test-edition-'));

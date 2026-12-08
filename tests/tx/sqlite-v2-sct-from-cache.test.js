@@ -16,32 +16,10 @@ const { readCache } = require('../../tx/importers/import-sct-v2-cache.module');
 const { importSnomedV2FromCache } = require('../../tx/importers/import-sct-v2-cache.module');
 const { SnomedFileReader } = require('../../tx/sct/structures');
 const { diffFiles } = require('../../tx/importers/sqlite-v2/diff');
+const { mergeSnapshot } = require('../helpers/sqlite-v2-test-helpers');
 
 const SRC = path.resolve(__dirname, '../../tx/data/snomed');
 let dir, report, cacheSummary, olderSummary, olderReport;
-
-function walk(d) {
-  return fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-}
-
-// The fixture is split by module (INT, TEST1000003, LO1010000); the RF2 v2 importer reads one
-// concept / relationship file, so merge each kind into one Snapshot file first.
-function mergeSnapshot(src, dst) {
-  const groups = new Map();
-  for (const f of walk(src)) {
-    if (!f.endsWith('.txt')) continue;
-    const rel = path.relative(src, f);
-    const key = path.join(path.dirname(rel), path.basename(rel).replace(/_(INT|TEST1000003|LO1010000)_/, '_MERGED_'));
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(f);
-  }
-  for (const [k, files] of groups) {
-    const out = path.join(dst, k);
-    fs.mkdirSync(path.dirname(out), { recursive: true });
-    const lines = files.flatMap((f, i) => fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean).slice(i ? 1 : 0));
-    fs.writeFileSync(out, lines.join('\n') + '\n');
-  }
-}
 
 beforeAll(async () => {
   dir = fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), 'sct-from-cache-'));

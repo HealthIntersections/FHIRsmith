@@ -979,3 +979,122 @@ describe('catalog id and name; a file without a hierarchy', () => {
     expect([...(await p.ancestorsOf('a'))]).toEqual([]);
   });
 });
+
+describe('hardening and contract regressions', () => {
+  test('meta.requires accepts equivalent sets in any JSON array order', () => {
+    const { checkContracts } = require('../../tx/importers/sqlite-v2/builder');
+    const base = fixture();
+    const reordered = withSql(base, 'UPDATE meta SET value = \'["fhir-reading","identifier-text"]\' WHERE key = \'requires\'');
+    const db = new Database(reordered, { readonly: true });
+    try { expect(checkContracts(db)).toBe(true); } finally { db.close(); }
+    const { verifyFile } = require('../../tx/importers/sqlite-v2/verify');
+    const rep = verifyFile(reordered);
+    expect(rep.find((c) => c.check === 'contracts').ok).toBe(true);
+    expect(rep.find((c) => c.check === 'meta').ok).toBe(true);
+  });
+
+  test('builder accepts fhirType date directly and rejects non-strict booleans and integers', () => {
+    const dest = path.join(dir, 'typed.db');
+    const b = new TerminologyBuilder(dest, { overwrite: true, importer: 'test' });
+    b.codeSystem({ uri: 'http://example.org/typed', version: '1' });
+    const dt = b.property({ code: 'release-date', shape: 'literal', fhirType: 'date' });
+    const flag = b.property({ code: 'flag', shape: 'literal', fhirType: 'boolean' });
+    const count = b.property({ code: 'count', shape: 'literal', fhirType: 'integer' });
+    const c = b.concept('A', { display: 'Alpha' });
+    b.literal(c, dt, '2026-01-01');
+    b.literal(c, flag, true);
+    b.literal(c, count, '42');
+    expect(() => b.literal(c, flag, 'bogus')).toThrow(/not a boolean/);
+    expect(() => b.literal(c, flag, ' ')).toThrow(/not a boolean/);
+    expect(() => b.literal(c, count, '1.5')).toThrow(/not an integer/);
+    expect(() => b.literal(c, count, ' ')).toThrow(/not an integer/);
+    expect(() => b.literal(c, count, true)).toThrow(/not an integer/);
+    b.finish();
+    const { verifyFile } = require('../../tx/importers/sqlite-v2/verify');
+    expect(verifyFile(dest).every((r) => r.ok)).toBe(true);
+  });
+
+  test('csvObjects throws on an unbalanced quote at EOF', async () => {
+    const { csvObjects } = require('../../tx/importers/sqlite-v2/text');
+    const bad = path.join(dir, 'unbalanced.csv');
+    fs.writeFileSync(bad, 'a,b\n1,"unterminated\n');
+    const readAll = async () => {
+      const out = [];
+      for await (const row of csvObjects(bad)) out.push(row);
+      return out;
+    };
+    await expect(readAll()).rejects.toThrow(/unbalanced CSV quote at EOF/);
+  });
+
+  test('firstGroup ignores escaped parentheses and character classes in filter.code_pattern', () => {
+    const { firstGroup } = require('../../tx/sqlite-v2/schema-contract');
+    expect(firstGroup('^\\(foo\\)$')).toBeNull();
+    expect(firstGroup('^[(]foo[)]$')).toBeNull();
+    expect(firstGroup('^(?:foo)$')).toBeNull();
+    expect(firstGroup('^\\((foo)\\)$')).toBe('foo');
+    const base = fixture();
+    const bad = withSql(base, "INSERT INTO filter (code, operators, reads, code_pattern, value_case) VALUES (NULL, '[\"=\"]', '\"{1}\"', '^\\(foo\\)$', 'exact')");
+    expect(() => openStore(bad)).toThrow(/reads \{1\} without a capture group/);
+  });
+
+  test('store.js does not export a global Engine registry', () => {
+    const storeMod = require('../../tx/sqlite-v2/store');
+    expect(storeMod.registry).toBeUndefined();
+  });
+
+  test('SqliteV2Factory.load() closes the store handle if post-open setup throws', async () => {
+    const { SqliteV2Factory } = require('../../tx/sqlite-v2/provider');
+    const base = fixture();
+    const stored = withMeta(base, { order: '{"expansion":["stored"]}' });
+    const f = new SqliteV2Factory(op.i18n, stored);
+    f._systemOrder = () => { throw new Error('boom-after-open'); };
+    await expect(f.load()).rejects.toThrow('boom-after-open');
+    expect(f.store).toBeTruthy();
+    expect(f.store.db.open).toBe(false);
+  });
+
+  test('text search with codeMatch number-prefix and query "0" returns [] without full concept scan', () => {
+    const { search } = require('../../tx/sqlite-v2/text-index');
+    const dest = path.join(dir, 'num-zero.db');
+    const b = new TerminologyBuilder(dest, { overwrite: true, importer: 'test' });
+    b.codeSystem({ uri: 'http://example.org/num', version: '1', defaultLanguage: 'en' });
+    for (const code of ['100', '200', '300']) {
+      const c = b.concept(code, { display: `item ${code}` });
+      b.item(c, { language: 'en', text: `item ${code}`, preferred: true });
+    }
+    b.reading({ meta: { search: { names: { display: 'en' }, codeMatch: 'number-prefix' } } });
+    b.finish();
+    const S = openStore(dest);
+    try {
+      const spy = jest.spyOn(S, 'codesInRange');
+      expect(Array.from(search(S, '0', 'en').ids)).toEqual([]);
+      expect(Array.from(search(S, '000', 'en').ids)).toEqual([]);
+      expect(spy).not.toHaveBeenCalled();
+      expect(search(S, '10', 'en').ids).toHaveLength(1);
+      expect(spy).toHaveBeenCalledTimes(1);
+      spy.mockRestore();
+    } finally {
+      S.close();
+    }
+  });
+
+  test('lookup _enrichPropertyDetails propagates non-not-found errors and ignores not-found', async () => {
+    const LookupWorker = require('../../tx/workers/lookup');
+    const makeParams = () => [{ name: 'property', part: [
+      { name: 'code', valueCode: 'source' },
+      { name: 'value', valueCoding: { system: 'http://example.org/target', code: 'X' } },
+    ] }];
+    const notFoundWorker = {
+      findCodeSystem: async () => { const e = new Error('missing'); e.type = 'not-found'; throw e; },
+    };
+    const p1 = makeParams();
+    await LookupWorker.prototype._enrichPropertyDetails.call(notFoundWorker, p1, 0, { properties: ['source.details'] });
+    expect(p1[0].part).toHaveLength(2);
+
+    const boomWorker = {
+      findCodeSystem: async () => { const e = new Error('db down'); e.type = 'exception'; throw e; },
+    };
+    await expect(LookupWorker.prototype._enrichPropertyDetails.call(boomWorker, makeParams(), 0, { properties: ['source.details'] }))
+      .rejects.toThrow('db down');
+  });
+});

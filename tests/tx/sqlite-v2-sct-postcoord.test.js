@@ -11,26 +11,10 @@ const { importSnomedV2 } = require('../../tx/importers/import-sct-v2.module');
 const { SnomedV2Factory } = require('../../tx/sqlite-v2/snomed');
 const { OperationContext } = require('../../tx/operation-context');
 const { TestUtilities } = require('../test-utilities');
+const { mergeSnapshot } = require('../helpers/sqlite-v2-test-helpers');
 
 const SRC = path.resolve(__dirname, '../../tx/data/snomed');
 let dir, factory, op;
-
-const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-function mergeSnapshot(src, dst) {
-  const groups = new Map();
-  for (const f of walk(src)) {
-    if (!f.endsWith('.txt') || /Readme/i.test(f)) continue;
-    const rel = path.relative(src, f);
-    const key = path.join(path.dirname(rel), path.basename(rel).replace(/_(INT|TEST1000003|LO1010000)_/, '_MERGED_'));
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(f);
-  }
-  for (const [k, files] of groups) {
-    const out = path.join(dst, k);
-    fs.mkdirSync(path.dirname(out), { recursive: true });
-    fs.writeFileSync(out, files.flatMap((f, i) => fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean).slice(i ? 1 : 0)).join('\n') + '\n');
-  }
-}
 
 beforeAll(async () => {
   dir = fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), 'sqlite-v2-sct-postcoord-'));
@@ -241,5 +225,39 @@ describe('sqlite-v2 SNOMED CT post-coordination (native) and ECL fallback', () =
     expect(await p.ancestorsOf('40468003|Viral hepatitis, type A|')).toBeNull();
     expect(await p.ancestorsOf(' 40468003')).toBeNull();
     expect(await p.ancestorsOf('999999999')).toBeNull();
+  });
+
+  test('SnomedV2Factory.close() removes the closed edition from LOADED', async () => {
+    const newer = path.join(dir, 'newer.db');
+    await importSnomedV2({ source: path.join(dir, 'Snapshot'), dest: newer, edition: '31000003106', version: '20260101',
+      versionUri: 'http://snomed.info/xsct/31000003106/version/20260101', overwrite: true, log: () => {} });
+    const f2 = new SnomedV2Factory(op.i18n, newer);
+    await f2.load();
+    try {
+      expect(factory.laterVersionLoaded()).toBe(true);
+    } finally {
+      f2.close();
+    }
+    expect(factory.laterVersionLoaded()).toBe(false);
+  });
+
+  test('Compiler.eclIds evaluates via Evaluator without retaining an Engine instance', () => {
+    const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
+    const { ECLLexer, ECLParser } = require('../../tx/sct/ecl');
+    const c = new Compiler({ store: factory.store });
+    const ast = new ECLParser(new ECLLexer('<< 40468003').tokenize()).parse();
+    const ids = c.eclIds(ast);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(factory.store._engine).toBeUndefined();
+  });
+
+  test('NativeExpressionServices.evalNodeAsync falls back to main ECL on NeedsMainEcl with opContext', async () => {
+    const { ECLLexer, ECLParser } = require('../../tx/sct/ecl');
+    const p = await factory.build(op, []);
+    const svc = p._native();
+    // Reverse attribute (`R`) triggers NeedsMainEcl in the sqlite-v2 compiler
+    const node = new ECLParser(new ECLLexer('*: R 363698007 = 181268008').tokenize()).parse();
+    const res = await svc.evalNodeAsync(node);
+    expect(res).toBeTruthy();
   });
 });

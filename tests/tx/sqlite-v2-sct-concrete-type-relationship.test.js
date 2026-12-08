@@ -15,34 +15,13 @@ const { openStore } = require('../../tx/sqlite-v2/store');
 const { SnomedImporter } = require('../../tx/importers/import-sct.module');
 const { importSnomedV2 } = require('../../tx/importers/import-sct-v2.module');
 const { importSnomedV2FromCache } = require('../../tx/importers/import-sct-v2-cache.module');
+const { walk, mergeSnapshot } = require('../helpers/sqlite-v2-test-helpers');
 
 const SRC = path.resolve(__dirname, '../../tx/data/snomed');
 const SCT_LICENSE = path.join(SRC, 'license.txt');
 const COUNT_OF_BASE = '1142139005'; // a concrete attribute of the fixture (#1 on 329238006 and 776168003)
 const SOURCE = '329238006', TARGET = '776168003';
 let dir, snap;
-
-function walk(d) {
-  return fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-}
-
-// one file per kind, as the RF2 v2 importer reads (as sqlite-v2-sct-from-cache.test.js)
-function mergeSnapshot(src, dst) {
-  const groups = new Map();
-  for (const f of walk(src)) {
-    if (!f.endsWith('.txt')) continue;
-    const rel = path.relative(src, f);
-    const key = path.join(path.dirname(rel), path.basename(rel).replace(/_(INT|TEST1000003|LO1010000)_/, '_MERGED_'));
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(f);
-  }
-  for (const [k, files] of groups) {
-    const out = path.join(dst, k);
-    fs.mkdirSync(path.dirname(out), { recursive: true });
-    const lines = files.flatMap((f, i) => fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean).slice(i ? 1 : 0));
-    fs.writeFileSync(out, lines.join('\n') + '\n');
-  }
-}
 
 /** the attribute's catalog shape, its rows, and the links the reader gives a $lookup of the source */
 function rows(db, code) {
