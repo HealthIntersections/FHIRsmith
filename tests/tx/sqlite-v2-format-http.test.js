@@ -636,3 +636,56 @@ describe('meta implicitMaps.used and fhir_type date', () => {
     expect(p.part[1]).toEqual({ name: 'value', valueDateTime: '1970-01-01' });
   });
 });
+
+// ---------------------------------------------------------------------------
+// 7. meta expansionLimits.wholeSystem = 'refuse' (OMOP whole-system $expand)
+// ---------------------------------------------------------------------------
+describe('meta expansionLimits.wholeSystem refuse', () => {
+  const URI = 'http://example.org/omop-like';
+
+  beforeAll(async () => {
+    const file = path.join(dir, 'whole-refuse.db');
+    const b = new TerminologyBuilder(file, { overwrite: true, importer: 'test' });
+    b.codeSystem({ uri: URI, version: '20250227', name: 'OmopLike' });
+    b.concept('1', { display: 'One' });
+    b.concept('2', { display: 'Two' });
+    // Include legacy wholeSystemRefusalMessage to verify existing .db files open and still return typed 422
+    b.reading({
+      meta: {
+        expansionLimits: { wholeSystem: 'refuse' },
+        compatibility: { wholeSystemRefusalMessage: 'getNextContext not supported by OMOP - too large to iterate' },
+      },
+    });
+    b.finish();
+    await loadAndRegister(URI, file, '20250227');
+  });
+
+  test('whole-system $expand returns HTTP 422 too-costly CODESYSTEM_TOO_LARGE_TO_ITERATE', async () => {
+    const res = await post('ValueSet/$expand', [
+      { name: 'valueSet', resource: { resourceType: 'ValueSet', status: 'active', compose: { include: [{ system: URI }] } } },
+    ]);
+    expect(res.status).toBe(422);
+    expect(res.body.resourceType).toBe('OperationOutcome');
+    expect(res.body.issue).toHaveLength(1);
+    const issue = res.body.issue[0];
+    expect(issue.severity).toBe('error');
+    expect(issue.code).toBe('too-costly');
+    expect(issue.details).toEqual({
+      text: `The code system '${URI}' is too large to iterate`,
+      coding: [{ system: 'http://hl7.org/fhir/tools/CodeSystem/tx-issue-type', code: 'too-costly' }],
+    });
+    expect(issue.extension).toEqual([
+      { url: 'http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id', valueString: 'CODESYSTEM_TOO_LARGE_TO_ITERATE' },
+    ]);
+    expect(issue.diagnostics).toBeUndefined();
+  });
+
+  test('whole-system $expand with count=0 still returns HTTP 200 with total', async () => {
+    const res = await post('ValueSet/$expand', [
+      { name: 'valueSet', resource: { resourceType: 'ValueSet', status: 'active', compose: { include: [{ system: URI }] } } },
+      { name: 'count', valueInteger: 0 },
+    ]);
+    expect(res.status).toBe(200);
+    expect(res.body.expansion.total).toBe(2);
+  });
+});

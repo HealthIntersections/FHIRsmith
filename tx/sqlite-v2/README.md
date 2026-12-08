@@ -453,7 +453,7 @@ written. The identifier's scheme (its `property` row) carries how such a code is
 | member | values | default | meaning |
 |---|---|---|---|
 | `maxCodes` | integer >= 1 | none | an expansion lists or walks at most this many codes of the system; the rest are dropped with the warning `VALUESET_EXPANSION_CODESYSTEM_LIMITED` (CPT 1000) |
-| `wholeSystem` | `list`, `refuse` | `list` | `refuse`: an `$expand` with an include of the whole system is refused (500, `exception`), with the text of `compatibility.wholeSystemRefusalMessage` or `The code system {system} cannot be expanded as a whole`, also as the issue's `diagnostics`; `count=0` of one include and no exclude is still counted (OMOP) |
+| `wholeSystem` | `list`, `refuse` | `list` | `refuse`: an `$expand` with an include of the whole system is refused (422, `too-costly`, `CODESYSTEM_TOO_LARGE_TO_ITERATE`, matching `cs-omop.js`); `count=0` of one include and no exclude is still counted (OMOP) |
 
 ## Order
 
@@ -640,7 +640,7 @@ refuses a file with a member it does not implement, and refuses an unknown membe
 | `wholeSystemIncludeActiveOnly` | bool | false | SNOMED CT | an include of the whole system holds active concepts only, listed in the same order (the stored `walk` where there is one); `count=0` still counts every concept (the active ones with `activeOnly`) |
 | `isAListsFocusFirst` | bool | false | SNOMED CT | with `order.expansion` `stored`: `is-a` lists its focus first; `child-of` in `ix_in` seq order; `generalizes` nearest ancestors first |
 | `wholeSystemIncludeEmpty` | bool | false | (optional) | an `$expand` include of the whole system has no codes |
-| `wholeSystemRefusalMessage` | text, `{system}` substituted | none | OMOP | the text of the whole-system refusal |
+| `wholeSystemRefusalMessage` | text, `{system}` substituted | none | OMOP (legacy) | accepted for backwards compatibility with older files; whole-system refusals now emit typed 422 `too-costly` (`CODESYSTEM_TOO_LARGE_TO_ITERATE`) |
 | `lookupOmitsTextDefinitions` | bool | false | SNOMED CT | `$lookup` lists no `definition` |
 | `displayDesignation` | `none`, `once`, `always` | `none` | RxNorm, UNII `once`; LOINC `always` | see "Designations and display" |
 | `designationUse` | `source`, `none` | `source` | RxNorm, CPT `none` | designations report no use from the item's kind |

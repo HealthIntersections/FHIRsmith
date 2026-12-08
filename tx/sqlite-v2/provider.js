@@ -367,13 +367,14 @@ class SqliteV2Provider extends BaseCSServices {
   normaliseCode(code) { return String(code); }
 
   /**
-   * expansionLimits.wholeSystem refuse (README.md "expansionLimits"): 500, exception, the text of
-   * compatibility.wholeSystemRefusalMessage ({system} filled in) or the plain one, repeated as the
-   * issue's diagnostics (as the server reports a provider's thrown error)
+   * expansionLimits.wholeSystem refuse (README.md "expansionLimits"): 422, too-costly,
+   * CODESYSTEM_TOO_LARGE_TO_ITERATE (matching cs-omop.js).
    */
   _wholeSystemRefusal() {
-    const msg = (this.store.compat.wholeSystemRefusalMessage || 'The code system {system} cannot be expanded as a whole').split('{system}').join(this.system());
-    return new Issue('error', 'exception', null, null, msg, 'invalid-data', 500).withDiagnostics(msg);
+    const msg = this.opContext && this.opContext.i18n
+      ? this.opContext.i18n.translate('CODESYSTEM_TOO_LARGE_TO_ITERATE', this.opContext.langs, [this.system()])
+      : `The code system '${this.system()}' is too large to iterate`;
+    return new Issue('error', 'too-costly', null, 'CODESYSTEM_TOO_LARGE_TO_ITERATE', msg, 'too-costly', 422);
   }
 
   /** the text of a compatibility message with {code} filled in, or undefined */
@@ -770,12 +771,17 @@ class SqliteV2Provider extends BaseCSServices {
   }
 
   async iteratorAll() {
+    if (this.store.expansionLimits.wholeSystem === 'refuse') throw this._wholeSystemRefusal();
     const ids = (this.store.listed(this._stats()) || this.store.all()).toArray();
     return { ids, pos: 0, total: ids.length };
   }
 
   async nextContext(iter) {
-    if (!iter || iter.pos >= iter.ids.length) return null;
+    if (!iter) {
+      if (this.store.expansionLimits.wholeSystem === 'refuse') throw this._wholeSystemRefusal();
+      return null;
+    }
+    if (iter.pos >= iter.ids.length) return null;
     if (!iter.loaded || iter.pos >= iter.loaded) {
       const batch = Array.from(iter.ids.slice(iter.pos, iter.pos + CHUNK), (id) => this._concept(id));
       this._loadChunk(batch);
