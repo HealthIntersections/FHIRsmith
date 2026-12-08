@@ -298,3 +298,49 @@ describe('SNOMED CT expressions in $validate-code and $lookup, as main (<<< kept
     expect(r.v2).toEqual(r.main);
   });
 });
+
+describe('SNOMED CT implicit association ConceptMap scope parity (V2-NEW-1)', () => {
+  const { conceptMapFromR5 } = require('../../tx/xversion/xv-conceptmap');
+  const CM_URL = `${SCT}?fhir_cm=900000000000526001`;
+  const P = (...parameter) => ({ resourceType: 'Parameters', parameter });
+
+  test('implicit association ConceptMap declares source/target scope across R3, R4, and R5', async () => {
+    const cm = await v2.findImplicitConceptMap(CM_URL);
+    expect(cm).toBeTruthy();
+    expect(cm.sourceScope).toBe(`${SCT}?fhir_vs`);
+    expect(cm.targetScope).toBe(`${SCT}?fhir_vs`);
+    expect(conceptMapFromR5(cm.jsonObj, 'R5')).toMatchObject({
+      sourceScopeUri: `${SCT}?fhir_vs`,
+      targetScopeUri: `${SCT}?fhir_vs`,
+    });
+    for (const ver of ['R4', 'R3']) {
+      const out = conceptMapFromR5(cm.jsonObj, ver);
+      expect(out.sourceUri).toBe(`${SCT}?fhir_vs`);
+      expect(out.targetUri).toBe(`${SCT}?fhir_vs`);
+      expect(out.sourceScopeUri).toBeUndefined();
+      expect(out.targetScopeUri).toBeUndefined();
+    }
+  });
+
+  test.each([
+    ['unknown code fails sourceScope check', '999999999999', false],
+    ['known code without association returns no translations', '64572001', false],
+    ['known inactive code with active REPLACED BY translates', '1000381000003107', true],
+  ])('$translate %s (%s)', async (_label, code, expectedResult) => {
+    const r = await both(async () => {
+      const res = await call('post', '/tx/r5/ConceptMap/$translate', P(
+        { name: 'url', valueUri: CM_URL },
+        { name: 'system', valueUri: SCT },
+        { name: 'code', valueCode: code },
+      ));
+      return { status: res.status, body: res.body };
+    });
+    expect(r.v2.status).toBe(200);
+    expect(r.v2).toEqual(r.main);
+    expect(param(r.v2.body, 'result')).toBe(expectedResult);
+    if (code === '999999999999') {
+      expect(param(r.v2.body, 'message')).toContain(`'${SCT}#${code}' in scope`);
+      expect(param(r.v2.body, 'used-system')).toBeUndefined();
+    }
+  });
+});

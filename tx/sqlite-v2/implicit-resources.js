@@ -106,7 +106,10 @@ function buildAssociationMap(factory, a) {
     url: `${factory.system()}?fhir_cm=${a.relation}`, version: factory.version(),
     name: `${factory.name()} ${what} Concept Map`, description: `The concept map implicitly defined by ${what}`,
     ...(r && r.copyright ? { copyright: r.copyright } : {}),
-    status: 'active', group: [{ source: factory.system(), target: factory.system() }]
+    status: 'active',
+    sourceScopeUri: `${factory.system()}?fhir_vs`,
+    targetScopeUri: `${factory.system()}?fhir_vs`,
+    group: [{ source: factory.system(), target: factory.system() }]
   });
 }
 
