@@ -1,0 +1,108 @@
+{
+  "title": "Medication Codes",
+  "description": "A list of all the codes of the Medication resources in the documents: one row per coding of Medication.code, with its dose form and first ingredient. The medication request and statement reports join to this one, for medications given by reference",
+  "source": "uploaded",
+  "view": {
+    "resourceType": "ViewDefinition",
+    "name": "medication_codings",
+    "title": "Medication codings",
+    "status": "active",
+    "fhirVersion": [
+      "4.0.1"
+    ],
+    "resource": "Bundle",
+    "select": [
+      {
+        "forEach": "entry.resource.ofType(Medication)",
+        "select": [
+          {
+            "column": [
+              {
+                "name": "resource_key",
+                "path": "getResourceKey()",
+                "type": "string"
+              }
+            ]
+          },
+          {
+            "column": [
+              {
+                "name": "text",
+                "path": "code.text",
+                "type": "string",
+                "description": "The medication's text, so that a medication with no codings still shows what it was"
+              }
+            ]
+          },
+          {
+            "forEachOrNull": "code.coding",
+            "column": [
+              {
+                "name": "system",
+                "path": "system",
+                "type": "uri"
+              },
+              {
+                "name": "code",
+                "path": "code",
+                "type": "code"
+              },
+              {
+                "name": "display",
+                "path": "display",
+                "type": "string"
+              }
+            ]
+          },
+          {
+            "column": [
+              {
+                "name": "dose_form_system",
+                "path": "form.coding.first().system",
+                "type": "uri"
+              },
+              {
+                "name": "dose_form_code",
+                "path": "form.coding.first().code",
+                "type": "code"
+              },
+              {
+                "name": "ingredient_system",
+                "path": "ingredient.item.ofType(CodeableConcept).first().coding.first().system",
+                "type": "uri"
+              },
+              {
+                "name": "ingredient_code",
+                "path": "ingredient.item.ofType(CodeableConcept).first().coding.first().code",
+                "type": "code"
+              },
+              {
+                "name": "ingredients",
+                "path": "ingredient.count()",
+                "type": "integer"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "statements": [
+    {
+      "name": "Frequency of Systems",
+      "sql": "SELECT COALESCE(system, '(no system)') AS system,\n       COUNT(*) AS codings,\n       COUNT(DISTINCT resource_key) AS medications,\n       COUNT(DISTINCT _document) AS documents,\n       ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 1) AS percent\nFROM medication_codings\nGROUP BY system\nORDER BY codings DESC, system"
+    },
+    {
+      "name": "Most Common Codes",
+      "sql": "SELECT system AS concept_system,\n       code AS concept_code,\n       MAX(display) AS concept_display,\n       COUNT(DISTINCT display) AS displays,\n       COUNT(DISTINCT resource_key) AS medications,\n       COUNT(DISTINCT _document) AS documents\nFROM medication_codings\nWHERE code IS NOT NULL\nGROUP BY system, code\nORDER BY medications DESC, system, code\nLIMIT 200"
+    },
+    {
+      "name": "Not Coded",
+      "sql": "SELECT resource_key, text\nFROM medication_codings\nWHERE code IS NULL\nORDER BY _document, resource_key"
+    },
+    {
+      "name": "Codings per Concept",
+      "sql": "SELECT codings, COUNT(*) AS medications\nFROM (SELECT resource_key, COUNT(code) AS codings FROM medication_codings GROUP BY resource_key)\nGROUP BY codings\nORDER BY codings"
+    }
+  ]
+}

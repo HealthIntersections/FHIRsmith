@@ -20,7 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- tx: when $translate finds no translation, it says why for each ConceptMap that could have given one - the one named by `url`, or each candidate (the code's system as a group source, and the requested targetSystem or targetScope as the target): an `issues` OperationOutcome with an error per map, naming it by url|version - the map isn't known, the code isn't in its sourceScope, it has no group from the code's system to the target, what it maps the code to is outside the requested targetScope, or it has no mapping for the code. A `url` naming a map that isn't known is now this answer (200, result false) rather than a 404
 - ips: when the translate step finds no translation, its message starts with why it was looking for one - no coding is in the element's value set - and then gives what the terminology server said
+- ips: when the translate step finds no translation, the terminology view lists why, as the terminology server says it (its $translate `issues`): for each ConceptMap that could have translated the concept, why it didn't (FHIRsmith's terminology server says this; others may not), each said once
 - ips: a document that uses more than one approach to negation (section emptyReason, and codes in entries) is a warning on the Composition, not a problem: the Composition can still be All OK, and the warning says consumers of the document need to pay attention to both
 - tx: in $expand, a display a value set gives for a code it lists is the display in the expansion (it was a designation, and only with includeDesignations), and the code system's display is returned with it as a designation (use SNOMED CT 900000000000003001), with or without includeDesignations, since that is the display for a Coding made from the expansion
 - tx: UCUM's displays are only advisory: a display for a UCUM code that isn't one of them is a hint (information), not a warning or error, and when a value set gives its own display for a UCUM code, the UCUM display isn't returned with it in an expansion
@@ -29,8 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- tx: $translate with a CodeableConcept (sourceCodeableConcept, R4's codeableConcept, targetCodeableConcept, and at instance level) translates every coding, not just the first: the matches of all of them, result true if any was translated, and - when none was - why for each
 - tx: a code system, supplement or concept map with implicit rules the server doesn't understand is refused (422), like a value set already was, and so is a request whose Parameters resource has them (400); only https://hl7.org/fhir/implicit-rules/omitted-mandatory-interversion-code is accepted. The refusal now says where the implicit rules are, with a message id
 - tx: a POST or PUT for a client side cache the process doesn't have (lost to a restart, closed, timed out) is answered (404 cache-id-unknown, saying which) before its body is read and parsed: after tx.fhir.org restarted, a client sent a 78,000 concept code system to a cache lost to the restart, and the server took 7 s reading it to say so
+- ips: checking a document's signatures: a signature that also signs its own Provenance (target `#`) covers that Provenance's non-digital signatures (an image of a handwritten signature), which were left out, so changing one went unnoticed; the header's signing time (sigT) and purposes (srCms, all of them, not just the first) are checked against the Provenance's occurredDateTime and agent.type, not only Signature.when and type, which R6 says to leave out; and for a signature with a certificate (x5c), a warning when the certificate wasn't in force at the signing time, or doesn't name the signer (its subject or a subject alternative name). An R4 Bundle.signature (an image of the author's signature, say) is no longer left out of what a document's signatures sign: `#document` leaves out only Bundle.id and Bundle.meta, so signatures made before this on a document with a Bundle.signature no longer verify
 
 ### Removed
 

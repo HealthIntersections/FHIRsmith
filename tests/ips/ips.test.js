@@ -1433,6 +1433,15 @@ describe('the terminology step', () => {
           { name: 'match', part: [{ name: 'equivalence', valueCode: 'wider' }, { name: 'concept', valueCoding: { system: SCT, code: '6736007' } }, { name: 'source', valueUri: 'http://example.org/ConceptMap/other' }] },
           { name: 'match', part: [{ name: 'relationship', valueCode: 'source-is-narrower-than-target' }, { name: 'concept', valueCoding: { system: SCT, code: '272141005', display: 'Severities' } }] }] }));
       }
+      // 'why': no translation, and why each candidate map gave none (one of them said twice)
+      if (cc.coding.some(c => c.code === 'why')) {
+        const why = (id, text) => ({ severity: 'error', code: 'business-rule', details: { text }, extension: [{ url: 'http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id', valueString: id }] });
+        return res.send(JSON.stringify({ resourceType: 'Parameters', parameter: [{ name: 'result', valueBoolean: false }, { name: 'message', valueString: 'No translations found' },
+          { name: 'issues', resource: { resourceType: 'OperationOutcome', issue: [
+            why('TRANSLATE_CONCEPTMAP_NO_MAPPING', `The ConceptMap http://example.org/ConceptMap/a|1.0 has no mapping for ${SCT}#why`),
+            why('TRANSLATE_CONCEPTMAP_SOURCE_SCOPE', `The ConceptMap http://example.org/ConceptMap/b|2.0 doesn't apply: ${SCT}#why is not in its source scope <scope>`),
+            why('TRANSLATE_CONCEPTMAP_NO_MAPPING', `The ConceptMap http://example.org/ConceptMap/a|1.0 has no mapping for ${SCT}#why`)] } }] }));
+      }
       res.send(JSON.stringify({ resourceType: 'Parameters', parameter: [{ name: 'result', valueBoolean: false }, { name: 'message', valueString: 'No ConceptMap is available' }] }));
     });
     mod.steps = STEPS.filter(s => s.name === 'terminology');
@@ -1753,6 +1762,26 @@ describe('the terminology step', () => {
     await mod.processQueue();
     expect(calls.length).toBe(n);
     expect(mod.store.read(2).analysed.entry[4].resource.severity.coding).toHaveLength(3);
+  });
+
+  test('no translation: why each map gave none, as the server said, is kept and shown (once each)', async () => {
+    mod.steps = STEPS.filter(s => s.name === 'translate');
+    const d = withCondition(undefined);
+    d.entry[4].resource.code.coding[0].code = 'why';
+    await post(app, 'demo', d);
+    await mod.processQueue();
+    const entry = mod.store.readResult(1, 'translate').result.entries.find(e => e.path === 'Condition.code');
+    expect(entry).toMatchObject({ outcome: 'no-translation', message: `No coding is in '${VS}ips-condition-code', and the terminology server has no translation into it: No translations found` });
+    expect(entry.notes).toEqual([
+      { severity: 'error', id: 'TRANSLATE_CONCEPTMAP_NO_MAPPING', text: `The ConceptMap http://example.org/ConceptMap/a|1.0 has no mapping for ${SCT}#why` },
+      { severity: 'error', id: 'TRANSLATE_CONCEPTMAP_SOURCE_SCOPE', text: `The ConceptMap http://example.org/ConceptMap/b|2.0 doesn't apply: ${SCT}#why is not in its source scope <scope>` }
+    ]);
+    // under the message, escaped
+    const view = await request(app).get('/ips/demo/Bundle/1?view=terminology').set('Accept', 'text/html');
+    expect(view.text).toContain(`No translations found<ul class="ips-tr-notes"><li>The ConceptMap http://example.org/ConceptMap/a|1.0 has no mapping for ${SCT}#why</li>` +
+      `<li>The ConceptMap http://example.org/ConceptMap/b|2.0 doesn&#39;t apply: ${SCT}#why is not in its source scope &lt;scope&gt;</li></ul></td>`);
+    // a concept that is translated has none
+    expect(mod.store.readResult(1, 'translate').result.entries.every(e => e.path === 'Condition.code' || e.notes === undefined)).toBe(true);
   });
 
   test('SNOMED CT codes with no version are translated as the edition of the document\'s nation - but checked as they are', async () => {
