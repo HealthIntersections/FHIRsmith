@@ -1914,6 +1914,14 @@ describe('designation-display', () => {
     await runTest({"suite":"designation-display","test":"designation-display-only-wrong"}, "4.0");
   });
 
+  it("designation-display-expand-custom" + 'R5', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-expand-custom"}, "5.0");
+  });
+
+  it("designation-display-expand-custom" + 'R4', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-expand-custom"}, "4.0");
+  });
+
 });
 
 describe('hierarchy-meaning', () => {
@@ -6045,6 +6053,75 @@ describe('modifiers', () => {
 
 });
 
+describe('implicit-rules', () => {
+  // Implicit rules: a resource with implicit rules (Resource.implicitRules) the server doesn't understand can't be used: the rules may change the meaning of anything in it, so they are treated like an unknown modifier extension on the resource. Each test presents the resources in the request with made-up implicit rules on one of them - a value set, a code system, a code system a value set includes, a supplement, a concept map, or the request's Parameters resource - to one operation, and the request is refused as an error in the request (4xx), with an issue that says where the implicit rules are. The same requests without the implicit rules succeed. Servers do accept the implicit rules https://hl7.org/fhir/implicit-rules/omitted-mandatory-interversion-code (content converted between FHIR versions that left out a code the other version requires); these tests don't cover that
+
+  it("implicit-rules-vs-expand" + 'R5', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-vs-expand"}, "5.0");
+  });
+
+  it("implicit-rules-vs-expand" + 'R4', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-vs-expand"}, "4.0");
+  });
+
+  it("implicit-rules-vs-validate" + 'R5', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-vs-validate"}, "5.0");
+  });
+
+  it("implicit-rules-vs-validate" + 'R4', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-vs-validate"}, "4.0");
+  });
+
+  it("implicit-rules-cs-lookup" + 'R5', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-cs-lookup"}, "5.0");
+  });
+
+  it("implicit-rules-cs-lookup" + 'R4', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-cs-lookup"}, "4.0");
+  });
+
+  it("implicit-rules-cs-expand" + 'R5', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-cs-expand"}, "5.0");
+  });
+
+  it("implicit-rules-cs-expand" + 'R4', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-cs-expand"}, "4.0");
+  });
+
+  it("implicit-rules-cs-validate" + 'R5', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-cs-validate"}, "5.0");
+  });
+
+  it("implicit-rules-cs-validate" + 'R4', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-cs-validate"}, "4.0");
+  });
+
+  it("implicit-rules-cs-supplement" + 'R5', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-cs-supplement"}, "5.0");
+  });
+
+  it("implicit-rules-cs-supplement" + 'R4', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-cs-supplement"}, "4.0");
+  });
+
+  it("implicit-rules-cm-translate" + 'R5', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-cm-translate"}, "5.0");
+  });
+
+  it("implicit-rules-cm-translate" + 'R4', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-cm-translate"}, "4.0");
+  });
+
+  it("implicit-rules-params-lookup" + 'R5', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-params-lookup"}, "5.0");
+  });
+
+  it("implicit-rules-params-lookup" + 'R4', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-params-lookup"}, "4.0");
+  });
+
+});
+
 describe('stored-expansion', () => {
   // Stored expansions: a value set that has an expansion of its own (ValueSet.expansion) - here, sent in the request - is used only when its compose can't be (there isn't one, or a code system it includes isn't available), and then as an expansion made with the parameters it records (expansion.parameter; one that isn't there was the default). The request's count, offset, filter, activeOnly, excludeNotForUI and excludeNested are applied to it; the rest must match what it was made with - the display language (the value set's language, or the default, en, when it doesn't say), designations, properties, the code system versions it was made from (a version parameter for a code system it has nothing from doesn't apply), the supplements used - and one that is only part of an expansion, or was made with a filter, isn't the value set. When it can't answer the request, the request is refused (4xx): a stored expansion made some other way is not the answer. The same goes for a value set with a stored expansion that is imported, and for $validate-code, where only what decides membership must match (displays are checked against the code system)
 
@@ -7758,6 +7835,30 @@ describe('translate', () => {
     await runTest({"suite":"translate","test":"translate-1-codeableconcept"}, "4.0");
   });
 
+  it("translate-cc-second-coding" + 'R5', async () => {
+    await runTest({"suite":"translate","test":"translate-cc-second-coding"}, "5.0");
+  });
+
+  it("translate-cc-second-coding" + 'R4', async () => {
+    await runTest({"suite":"translate","test":"translate-cc-second-coding"}, "4.0");
+  });
+
+  it("translate-cc-both-codings" + 'R5', async () => {
+    await runTest({"suite":"translate","test":"translate-cc-both-codings"}, "5.0");
+  });
+
+  it("translate-cc-both-codings" + 'R4', async () => {
+    await runTest({"suite":"translate","test":"translate-cc-both-codings"}, "4.0");
+  });
+
+  it("translate-cc-no-coding" + 'R5', async () => {
+    await runTest({"suite":"translate","test":"translate-cc-no-coding"}, "5.0");
+  });
+
+  it("translate-cc-no-coding" + 'R4', async () => {
+    await runTest({"suite":"translate","test":"translate-cc-no-coding"}, "4.0");
+  });
+
   it("translate-1-r4-code" + 'R4', async () => {
     await runTest({"suite":"translate","test":"translate-1-r4-code"}, "4.0");
   });
@@ -7800,6 +7901,38 @@ describe('translate', () => {
 
   it("translate-4" + 'R4', async () => {
     await runTest({"suite":"translate","test":"translate-4"}, "4.0");
+  });
+
+  it("translate-map-unknown" + 'R5', async () => {
+    await runTest({"suite":"translate","test":"translate-map-unknown"}, "5.0");
+  });
+
+  it("translate-map-unknown" + 'R4', async () => {
+    await runTest({"suite":"translate","test":"translate-map-unknown"}, "4.0");
+  });
+
+  it("translate-map-no-group" + 'R5', async () => {
+    await runTest({"suite":"translate","test":"translate-map-no-group"}, "5.0");
+  });
+
+  it("translate-map-no-group" + 'R4', async () => {
+    await runTest({"suite":"translate","test":"translate-map-no-group"}, "4.0");
+  });
+
+  it("translate-map-target-scope" + 'R5', async () => {
+    await runTest({"suite":"translate","test":"translate-map-target-scope"}, "5.0");
+  });
+
+  it("translate-map-target-scope" + 'R4', async () => {
+    await runTest({"suite":"translate","test":"translate-map-target-scope"}, "4.0");
+  });
+
+  it("translate-map-no-mapping" + 'R5', async () => {
+    await runTest({"suite":"translate","test":"translate-map-no-mapping"}, "5.0");
+  });
+
+  it("translate-map-no-mapping" + 'R4', async () => {
+    await runTest({"suite":"translate","test":"translate-map-no-mapping"}, "4.0");
   });
 
   it("translate-scope-1" + 'R5', async () => {
@@ -18786,6 +18919,10 @@ describe('designation-display', () => {
     await runTest({"suite":"designation-display","test":"designation-display-only-wrong"}, "5.0");
   });
 
+  it("designation-display-expand-custom" + 'R5-cached', async () => {
+    await runTest({"suite":"designation-display","test":"designation-display-expand-custom"}, "5.0");
+  });
+
 });
 
 describe('hierarchy-meaning', () => {
@@ -20885,6 +21022,43 @@ describe('modifiers', () => {
 
 });
 
+describe('implicit-rules', () => {
+  // Implicit rules: a resource with implicit rules (Resource.implicitRules) the server doesn't understand can't be used: the rules may change the meaning of anything in it, so they are treated like an unknown modifier extension on the resource. Each test presents the resources in the request with made-up implicit rules on one of them - a value set, a code system, a code system a value set includes, a supplement, a concept map, or the request's Parameters resource - to one operation, and the request is refused as an error in the request (4xx), with an issue that says where the implicit rules are. The same requests without the implicit rules succeed. Servers do accept the implicit rules https://hl7.org/fhir/implicit-rules/omitted-mandatory-interversion-code (content converted between FHIR versions that left out a code the other version requires); these tests don't cover that
+
+  it("implicit-rules-vs-expand" + 'R5-cached', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-vs-expand"}, "5.0");
+  });
+
+  it("implicit-rules-vs-validate" + 'R5-cached', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-vs-validate"}, "5.0");
+  });
+
+  it("implicit-rules-cs-lookup" + 'R5-cached', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-cs-lookup"}, "5.0");
+  });
+
+  it("implicit-rules-cs-expand" + 'R5-cached', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-cs-expand"}, "5.0");
+  });
+
+  it("implicit-rules-cs-validate" + 'R5-cached', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-cs-validate"}, "5.0");
+  });
+
+  it("implicit-rules-cs-supplement" + 'R5-cached', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-cs-supplement"}, "5.0");
+  });
+
+  it("implicit-rules-cm-translate" + 'R5-cached', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-cm-translate"}, "5.0");
+  });
+
+  it("implicit-rules-params-lookup" + 'R5-cached', async () => {
+    await runTest({"suite":"implicit-rules","test":"implicit-rules-params-lookup"}, "5.0");
+  });
+
+});
+
 describe('stored-expansion', () => {
   // Stored expansions: a value set that has an expansion of its own (ValueSet.expansion) - here, sent in the request - is used only when its compose can't be (there isn't one, or a code system it includes isn't available), and then as an expansion made with the parameters it records (expansion.parameter; one that isn't there was the default). The request's count, offset, filter, activeOnly, excludeNotForUI and excludeNested are applied to it; the rest must match what it was made with - the display language (the value set's language, or the default, en, when it doesn't say), designations, properties, the code system versions it was made from (a version parameter for a code system it has nothing from doesn't apply), the supplements used - and one that is only part of an expansion, or was made with a filter, isn't the value set. When it can't answer the request, the request is refused (4xx): a stored expansion made some other way is not the answer. The same goes for a value set with a stored expansion that is imported, and for $validate-code, where only what decides membership must match (displays are checked against the code system)
 
@@ -21758,6 +21932,18 @@ describe('translate', () => {
     await runTest({"suite":"translate","test":"translate-1-codeableconcept"}, "5.0");
   });
 
+  it("translate-cc-second-coding" + 'R5-cached', async () => {
+    await runTest({"suite":"translate","test":"translate-cc-second-coding"}, "5.0");
+  });
+
+  it("translate-cc-both-codings" + 'R5-cached', async () => {
+    await runTest({"suite":"translate","test":"translate-cc-both-codings"}, "5.0");
+  });
+
+  it("translate-cc-no-coding" + 'R5-cached', async () => {
+    await runTest({"suite":"translate","test":"translate-cc-no-coding"}, "5.0");
+  });
+
   it("translate-1-r4-code" + 'R4-cached', async () => {
     await runTest({"suite":"translate","test":"translate-1-r4-code"}, "4.0");
   });
@@ -21784,6 +21970,22 @@ describe('translate', () => {
 
   it("translate-4" + 'R5-cached', async () => {
     await runTest({"suite":"translate","test":"translate-4"}, "5.0");
+  });
+
+  it("translate-map-unknown" + 'R5-cached', async () => {
+    await runTest({"suite":"translate","test":"translate-map-unknown"}, "5.0");
+  });
+
+  it("translate-map-no-group" + 'R5-cached', async () => {
+    await runTest({"suite":"translate","test":"translate-map-no-group"}, "5.0");
+  });
+
+  it("translate-map-target-scope" + 'R5-cached', async () => {
+    await runTest({"suite":"translate","test":"translate-map-target-scope"}, "5.0");
+  });
+
+  it("translate-map-no-mapping" + 'R5-cached', async () => {
+    await runTest({"suite":"translate","test":"translate-map-no-mapping"}, "5.0");
   });
 
   it("translate-scope-1" + 'R5-cached', async () => {

@@ -14,7 +14,7 @@
  * (BundleValidator) and the IG publisher (PublisherSigner) make and check them: a Provenance
  * entry whose target is "#/" (the document), with a Signature whose data is the base64 of a
  * compact JWS with its payload left out (detached). The payload is the document in canonical
- * JSON (RFC 8785) as #document has it - no Bundle.id, Bundle.meta or Bundle.signature - and
+ * JSON (RFC 8785) as #document has it - no Bundle.id or Bundle.meta - and
  * without the entries that hold signing Provenances. Only that form is checked: other
  * canonicalizations are invalid here (the server replaces the document's id and meta when it
  * stores it), and XML signatures are not supported. A counter-signature is a signing Provenance
@@ -195,6 +195,14 @@ function canonicalJson(value) {
   throw new Error(`A ${typeof value} can't be in JSON`);
 }
 
+// the sigFormats of digital signatures (what a '#' target leaves out); any other Signature - an
+// image, text - is a representation of the signature, and is signed
+const DIGITAL_SIG_FORMATS = ['application/jose', 'application/jose+json', 'application/pkcs7-signature', 'application/xmldsig+xml'];
+
+function isDigitalSignature(sig) {
+  return !!sig && typeof sig.sigFormat === 'string' && DIGITAL_SIG_FORMATS.includes(sig.sigFormat.split(';')[0].trim().toLowerCase());
+}
+
 /** Is this a Provenance that signs the document (a target of "#/")? */
 function isSigningProvenance(resource) {
   return !!resource && resource.resourceType === 'Provenance' && Array.isArray(resource.target) &&
@@ -202,16 +210,17 @@ function isSigningProvenance(resource) {
 }
 
 /**
- * The document as it is signed (#document): without Bundle.id, Bundle.meta and Bundle.signature,
- * and without the entries that hold signing Provenances - the whole entry, so that adding a
- * signature doesn't change what the others signed. (Core's validator and the publisher leave the
- * entry, without its resource: that's to be fixed there.)
+ * The document as it is signed (#document): without Bundle.id and Bundle.meta, and without the
+ * entries that hold signing Provenances - the whole entry, so that adding a signature doesn't
+ * change what the others signed. (Core's validator and the publisher leave the entry, without its
+ * resource: that's to be fixed there.) An R4 Bundle.signature (an image of the author's signature,
+ * say) is part of the document, and is signed. (Core leaves it out, as it does when it checks
+ * Bundle.signature itself, which can't sign itself.)
  */
 function documentToSign(bundle) {
   const doc = { ...bundle };
   delete doc.id;
   delete doc.meta;
-  delete doc.signature;
   if (Array.isArray(bundle.entry)) {
     doc.entry = bundle.entry.filter(e => !isSigningProvenance(e && e.resource));
     if (doc.entry.length === 0) {
@@ -235,8 +244,15 @@ function payloadOf(bundle, provenance) {
     if (ref === '#/') {
       items.push(documentToSign(bundle));
     } else if (ref === '#') {
+      // the Provenance without its digital signatures: any others (an image of a handwritten
+      // signature, say) are signed
       const p = { ...provenance };
-      delete p.signature;
+      const kept = (Array.isArray(provenance.signature) ? provenance.signature : []).filter(s => !isDigitalSignature(s));
+      if (kept.length > 0) {
+        p.signature = kept;
+      } else {
+        delete p.signature;
+      }
       items.push(p);
     } else {
       const entry = typeof ref === 'string' ? (bundle.entry || []).find(e => e && e.fullUrl === ref && e.resource) : null;
@@ -341,6 +357,51 @@ function sameWho(a, b) {
   return a.display === b.display;
 }
 
+/** A purpose (an ASTM coding) as srCms has it: urn:oid:{code}; anything else as system#code */
+function purposeOf(coding) {
+  const code = coding?.code || '';
+  return /^[0-2](\.\d+)+$/.test(code) ? `urn:oid:${code}` : `${coding?.system}#${code}`;
+}
+
+function sameSet(a, b) {
+  const sa = new Set(a);
+  const sb = new Set(b);
+  return sa.size === sb.size && [...sa].every(x => sb.has(x));
+}
+
+/** A distinguished name's attributes (CN=x, O=y...) as a set of TYPE=value, in no order */
+function dnAttributes(parts) {
+  const set = new Set();
+  for (const p of parts) {
+    const eq = p.indexOf('=');
+    if (eq <= 0) {
+      return null;
+    }
+    set.add(`${p.substring(0, eq).trim().toUpperCase()}=${p.substring(eq + 1).trim()}`);
+  }
+  return set.size > 0 ? set : null;
+}
+
+/**
+ * Does a Reference name the subject of a certificate: its reference or identifier is one of the
+ * certificate's subject alternative names, or its subject (as a DN, the attributes in any order)
+ */
+function whoInCertificate(who, cert) {
+  const values = [who.reference, who.identifier?.value].filter(v => typeof v === 'string' && v);
+  if (values.length === 0) {
+    return false;
+  }
+  const alt = (cert.subjectAltName || '').split(', ').map(s => s.substring(s.indexOf(':') + 1)).filter(Boolean);
+  const subject = dnAttributes(cert.subject.split('\n'));
+  return values.some(v => {
+    if (alt.includes(v)) {
+      return true;
+    }
+    const dn = subject !== null ? dnAttributes(v.split(',')) : null;
+    return dn !== null && sameSet(dn, subject);
+  });
+}
+
 // ---- verify ----
 
 /**
@@ -357,7 +418,7 @@ async function verify(bundle, keys, options = {}) {
     return [{ status: 'error', keyId: null, description: 'This is not a Bundle' }];
   }
   if (bundle.signature) {
-    outcomes.push({ status: 'information', keyId: null, description: 'The document has a Bundle.signature (the R4 form of a signature): it is not checked' });
+    outcomes.push({ status: 'information', keyId: null, description: 'The document has a Bundle.signature (the R4 form of a signature): it is not checked, but it is part of what any signatures in Provenances sign' });
   }
   const signing = (bundle.entry || []).filter(e => e && isSigningProvenance(e.resource));
   if (signing.length === 0) {
@@ -520,27 +581,58 @@ async function verifySignature(bundle, entry, provenance, sig, keys, options, wh
   if (sigT && sigTime === null) {
     say('warning', `the time in its header (sigT: ${sigT}) is not a time`);
   }
+  // the header's time agrees with the Provenance's (what the signature's properties are checked
+  // against), and with Signature.when if there is one (R6 says not to repeat it there; R4 needs it)
+  const occurred = parseTime(provenance.occurredDateTime);
+  if (sigTime !== null && occurred !== null && Math.abs(sigTime - occurred) > TIME_TOLERANCE_MS) {
+    say('error', `the time in its header (${sigT}) and the Provenance's occurredDateTime (${provenance.occurredDateTime}) differ`);
+  }
   if (sigTime !== null && when !== null && Math.abs(sigTime - when) > TIME_TOLERANCE_MS) {
     say('error', `the time in its header (${sigT}) and Signature.when (${sig.when}) differ`);
   }
   if (!sigT) {
     say('warning', 'its header has no signing time (sigT)');
   }
-  const occurred = parseTime(provenance.occurredDateTime);
   if (when !== null && occurred !== null && Math.abs(occurred - when) > TIME_TOLERANCE_MS) {
     say('warning', `Signature.when (${sig.when}) and the Provenance's occurredDateTime (${provenance.occurredDateTime}) differ`);
   }
-  const commId = Array.isArray(header.srCms) ? header.srCms[0]?.commId : null;
-  const purpose = commId && typeof commId.id === 'string' ? commId.id : null;
-  const types = (Array.isArray(sig.type) ? sig.type : []).map(t => (/^[0-2](\.\d+)+$/.test(t?.code || '') ? `urn:oid:${t.code}` : `${t?.system}#${t?.code}`));
-  if (!purpose) {
+  // what it was signed for: every srCms, against the ASTM codings of the Provenance's agent.type
+  // (which may have other codings too: R4's binding wants a role there), and Signature.type if present
+  const commIds = (Array.isArray(header.srCms) ? header.srCms : []).map(s => s && s.commId).filter(c => c && typeof c.id === 'string');
+  const purposes = commIds.map(c => c.id);
+  const commId = commIds[0];
+  const agentTypes = (Array.isArray(provenance.agent) ? provenance.agent : [])
+    .flatMap(a => (Array.isArray(a?.type?.coding) ? a.type.coding : []))
+    .filter(c => c && c.system === ASTM_SYSTEM && typeof c.code === 'string')
+    .map(c => purposeOf(c));
+  const types = (Array.isArray(sig.type) ? sig.type : []).map(purposeOf);
+  if (purposes.length === 0) {
     say('warning', 'its header does not say what it was signed for (srCms)');
-  } else if (types.length > 0 && !types.includes(purpose)) {
-    say('error', `its header says it was signed for ${purpose}${commId.desc ? ` (${commId.desc})` : ''}, but Signature.type says ${types.join(', ')}`);
+  } else {
+    const said = `its header says it was signed for ${commIds.map(c => c.id + (c.desc ? ` (${c.desc})` : '')).join(', ')}`;
+    if (agentTypes.length === 0) {
+      say('warning', `${said}, but the Provenance's agent.type has no ASTM E1762-95(2013) purpose`);
+    } else if (!sameSet(purposes, agentTypes)) {
+      say('error', `${said}, but the Provenance's agent.type says ${[...new Set(agentTypes)].join(', ')}`);
+    }
+    if (types.length > 0 && !sameSet(purposes, types)) {
+      say('error', `${said}, but Signature.type says ${types.join(', ')}`);
+    }
   }
   const agents = (Array.isArray(provenance.agent) ? provenance.agent : []).map(a => a && a.who).filter(Boolean);
   if (sig.who && agents.length > 0 && !agents.some(a => sameWho(a, sig.who))) {
     say('warning', `Signature.who (${whoText(sig.who)}) is not one of the Provenance's agents`);
+  }
+  // a certificate: was it in force when the signature says it was made, and is the signer one it names?
+  if (cert) {
+    const at = sigTime !== null ? sigTime : occurred;
+    if (at !== null && (at < cert.validFromDate.getTime() || at > cert.validToDate.getTime())) {
+      say('warning', `its certificate was not in force when it says it was made (${new Date(at).toISOString()}): it is valid from ${cert.validFromDate.toISOString()} to ${cert.validToDate.toISOString()}`);
+    }
+    const whos = [sig.who, ...agents].filter(Boolean);
+    if (whos.length > 0 && !whos.some(w => whoInCertificate(w, cert))) {
+      say('warning', `the signer (${[...new Set(whos.map(whoText).filter(Boolean))].join(', ')}) is not named in its certificate (subject ${cert.subject.replace(/\n/g, ', ')}${cert.subjectAltName ? `; ${cert.subjectAltName}` : ''})`);
+    }
   }
 
   // the key's standing, from the provider

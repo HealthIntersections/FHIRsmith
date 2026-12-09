@@ -297,9 +297,11 @@ not checked); XML canonicalizations are not supported (a warning), and any JSON 
 here (the server replaced the document's id and meta when it stored it - an error). The key comes from the signature's
 certificate (`x5c`: its public key, still looked up in the KeyProvider; the certificate's chain is not checked), else
 from the KeyProvider by `kid` (an unknown key is a warning: not checked). It checks the algorithm against the key,
-`crit`, the signature, `sigT` against `when`, `srCms` against `type`, `who` against the agents, and the key's
+`crit`, the signature, `sigT` against the Provenance's `occurredDateTime` (and `Signature.when`, if there is one), every
+`srCms` against the ASTM codings in the Provenance's `agent.type` (and `Signature.type`, if there is one), `who` against
+the agents, a certificate's validity at the signing time and whether it names the signer (its subject or a SAN), and the key's
 standing: revoked is an error, unless the document was received before the key's revocation took effect (a
-warning). An R4 `Bundle.signature` is noted, not checked. (Core differs, to be fixed there: it keeps the signing
+warning). An R4 `Bundle.signature` is noted, not checked; it is part of what the Provenances' signatures sign (`#document` leaves out only `Bundle.id` and `Bundle.meta`). (Core differs, to be fixed there: it keeps the signing
 Provenances' entries, without their resources, in what is signed, and doesn't do counter-signatures or Ed25519
 keys.)
 
