@@ -1,0 +1,158 @@
+{
+  "title": "Allergy Codes",
+  "description": "A list of all the allergy and intolerance codes in the documents: one row per coding of AllergyIntolerance.code, with its status, type, category, criticality and first reaction",
+  "source": "uploaded",
+  "view": {
+    "resourceType": "ViewDefinition",
+    "name": "allergy_codings",
+    "title": "Allergy and intolerance codings",
+    "status": "active",
+    "fhirVersion": [
+      "4.0.1"
+    ],
+    "resource": "Bundle",
+    "select": [
+      {
+        "forEach": "entry.resource.ofType(AllergyIntolerance)",
+        "select": [
+          {
+            "column": [
+              {
+                "name": "resource_key",
+                "path": "getResourceKey()",
+                "type": "string"
+              }
+            ]
+          },
+          {
+            "column": [
+              {
+                "name": "text",
+                "path": "code.text",
+                "type": "string",
+                "description": "The allergy or intolerance's text, so that a allergy or intolerance with no codings still shows what it was"
+              }
+            ]
+          },
+          {
+            "forEachOrNull": "code.coding",
+            "column": [
+              {
+                "name": "system",
+                "path": "system",
+                "type": "uri"
+              },
+              {
+                "name": "code",
+                "path": "code",
+                "type": "code"
+              },
+              {
+                "name": "display",
+                "path": "display",
+                "type": "string"
+              }
+            ]
+          },
+          {
+            "column": [
+              {
+                "name": "clinical_status_system",
+                "path": "clinicalStatus.coding.first().system",
+                "type": "uri"
+              },
+              {
+                "name": "clinical_status_code",
+                "path": "clinicalStatus.coding.first().code",
+                "type": "code"
+              },
+              {
+                "name": "verification_status_system",
+                "path": "verificationStatus.coding.first().system",
+                "type": "uri"
+              },
+              {
+                "name": "verification_status_code",
+                "path": "verificationStatus.coding.first().code",
+                "type": "code"
+              },
+              {
+                "name": "type",
+                "path": "type",
+                "type": "code"
+              },
+              {
+                "name": "category",
+                "path": "category.join(',')",
+                "type": "string",
+                "description": "The categories (a list of codes), comma separated"
+              },
+              {
+                "name": "criticality",
+                "path": "criticality",
+                "type": "code"
+              },
+              {
+                "name": "reaction_substance_system",
+                "path": "reaction.first().substance.coding.first().system",
+                "type": "uri"
+              },
+              {
+                "name": "reaction_substance_code",
+                "path": "reaction.first().substance.coding.first().code",
+                "type": "code"
+              },
+              {
+                "name": "reaction_manifestation_system",
+                "path": "reaction.first().manifestation.coding.first().system",
+                "type": "uri"
+              },
+              {
+                "name": "reaction_manifestation_code",
+                "path": "reaction.first().manifestation.coding.first().code",
+                "type": "code"
+              },
+              {
+                "name": "reaction_severity",
+                "path": "reaction.first().severity",
+                "type": "code"
+              },
+              {
+                "name": "reaction_exposure_route_system",
+                "path": "reaction.first().exposureRoute.coding.first().system",
+                "type": "uri"
+              },
+              {
+                "name": "reaction_exposure_route_code",
+                "path": "reaction.first().exposureRoute.coding.first().code",
+                "type": "code"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "statements": [
+    {
+      "name": "Frequency of Systems",
+      "sql": "SELECT COALESCE(system, '(no system)') AS system,\n       COUNT(*) AS codings,\n       COUNT(DISTINCT resource_key) AS allergies,\n       COUNT(DISTINCT _document) AS documents,\n       ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 1) AS percent\nFROM allergy_codings\nGROUP BY system\nORDER BY codings DESC, system"
+    },
+    {
+      "name": "Most Common Codes",
+      "sql": "SELECT system AS concept_system,\n       code AS concept_code,\n       MAX(display) AS concept_display,\n       COUNT(DISTINCT display) AS displays,\n       COUNT(DISTINCT resource_key) AS allergies,\n       COUNT(DISTINCT _document) AS documents\nFROM allergy_codings\nWHERE code IS NOT NULL\nGROUP BY system, code\nORDER BY allergies DESC, system, code\nLIMIT 200"
+    },
+    {
+      "name": "Not Coded",
+      "sql": "SELECT resource_key, text\nFROM allergy_codings\nWHERE code IS NULL\nORDER BY _document, resource_key"
+    },
+    {
+      "name": "Codings per Concept",
+      "sql": "SELECT codings, COUNT(*) AS allergies\nFROM (SELECT resource_key, COUNT(code) AS codings FROM allergy_codings GROUP BY resource_key)\nGROUP BY codings\nORDER BY codings"
+    },
+    {
+      "name": "Reaction Manifestations",
+      "sql": "SELECT reaction_manifestation_system, reaction_manifestation_code,\n       COUNT(DISTINCT resource_key) AS allergies\nFROM allergy_codings\nWHERE reaction_manifestation_code IS NOT NULL\nGROUP BY reaction_manifestation_system, reaction_manifestation_code\nORDER BY allergies DESC"
+    }
+  ]
+}

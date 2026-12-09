@@ -1,0 +1,138 @@
+{
+  "title": "Procedure Codes",
+  "description": "A list of all the procedure codes in the documents: one row per coding of Procedure.code, with its status, category, body site, outcome and reason",
+  "source": "uploaded",
+  "view": {
+    "resourceType": "ViewDefinition",
+    "name": "procedure_codings",
+    "title": "Procedure codings",
+    "status": "active",
+    "fhirVersion": [
+      "4.0.1"
+    ],
+    "resource": "Bundle",
+    "select": [
+      {
+        "forEach": "entry.resource.ofType(Procedure)",
+        "select": [
+          {
+            "column": [
+              {
+                "name": "resource_key",
+                "path": "getResourceKey()",
+                "type": "string"
+              }
+            ]
+          },
+          {
+            "column": [
+              {
+                "name": "text",
+                "path": "code.text",
+                "type": "string",
+                "description": "The procedure's text, so that a procedure with no codings still shows what it was"
+              }
+            ]
+          },
+          {
+            "forEachOrNull": "code.coding",
+            "column": [
+              {
+                "name": "system",
+                "path": "system",
+                "type": "uri"
+              },
+              {
+                "name": "code",
+                "path": "code",
+                "type": "code"
+              },
+              {
+                "name": "display",
+                "path": "display",
+                "type": "string"
+              }
+            ]
+          },
+          {
+            "column": [
+              {
+                "name": "status",
+                "path": "status",
+                "type": "code"
+              },
+              {
+                "name": "status_reason_system",
+                "path": "statusReason.coding.first().system",
+                "type": "uri"
+              },
+              {
+                "name": "status_reason_code",
+                "path": "statusReason.coding.first().code",
+                "type": "code"
+              },
+              {
+                "name": "category_system",
+                "path": "category.coding.first().system",
+                "type": "uri"
+              },
+              {
+                "name": "category_code",
+                "path": "category.coding.first().code",
+                "type": "code"
+              },
+              {
+                "name": "body_site_system",
+                "path": "bodySite.first().coding.first().system",
+                "type": "uri"
+              },
+              {
+                "name": "body_site_code",
+                "path": "bodySite.first().coding.first().code",
+                "type": "code"
+              },
+              {
+                "name": "outcome_system",
+                "path": "outcome.coding.first().system",
+                "type": "uri"
+              },
+              {
+                "name": "outcome_code",
+                "path": "outcome.coding.first().code",
+                "type": "code"
+              },
+              {
+                "name": "reason_system",
+                "path": "reasonCode.first().coding.first().system",
+                "type": "uri"
+              },
+              {
+                "name": "reason_code",
+                "path": "reasonCode.first().coding.first().code",
+                "type": "code"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "statements": [
+    {
+      "name": "Frequency of Systems",
+      "sql": "SELECT COALESCE(system, '(no system)') AS system,\n       COUNT(*) AS codings,\n       COUNT(DISTINCT resource_key) AS procedures,\n       COUNT(DISTINCT _document) AS documents,\n       ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 1) AS percent\nFROM procedure_codings\nGROUP BY system\nORDER BY codings DESC, system"
+    },
+    {
+      "name": "Most Common Codes",
+      "sql": "SELECT system AS concept_system,\n       code AS concept_code,\n       MAX(display) AS concept_display,\n       COUNT(DISTINCT display) AS displays,\n       COUNT(DISTINCT resource_key) AS procedures,\n       COUNT(DISTINCT _document) AS documents\nFROM procedure_codings\nWHERE code IS NOT NULL\nGROUP BY system, code\nORDER BY procedures DESC, system, code\nLIMIT 200"
+    },
+    {
+      "name": "Not Coded",
+      "sql": "SELECT resource_key, text\nFROM procedure_codings\nWHERE code IS NULL\nORDER BY _document, resource_key"
+    },
+    {
+      "name": "Codings per Concept",
+      "sql": "SELECT codings, COUNT(*) AS procedures\nFROM (SELECT resource_key, COUNT(code) AS codings FROM procedure_codings GROUP BY resource_key)\nGROUP BY codings\nORDER BY codings"
+    }
+  ]
+}

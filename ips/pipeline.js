@@ -64,6 +64,9 @@ const OUR_EXTENSIONS = new Set([CHECK_EXTENSION, TRANSLATION_EXTENSION]);
 const MAX_CHECKS_PER_DOCUMENT = 2000;
 // answers remembered across documents
 const MAX_CACHED_ANSWERS = 20000;
+// the most notes kept from one $translate answer (its issues: why each map gave no translation), and how long each can be
+const MAX_TRANSLATE_NOTES = 20;
+const MAX_NOTE_LENGTH = 1000;
 
 /** The counts of an OperationOutcome's issues, by severity. */
 function issueCounts(outcome) {
@@ -620,7 +623,30 @@ async function translateConcept(tx, valueSets, concept, valueSetUrl) {
     const conceptMap = mapPart?.valueCanonical || mapPart?.valueUri || mapPart?.valueString || null;
     matches.push({ coding: plainCoding(coding), relationship: typeof rel === 'string' ? rel : null, conceptMap: typeof conceptMap === 'string' ? conceptMap : null });
   }
-  return { matches, message: answer.message, failed: false };
+  return { matches, message: answer.message, notes: translateNotes(r.resource), failed: false };
+}
+
+/**
+ * What a $translate answer's issues say - why the map the client named, or each candidate map,
+ * gave no translation (FHIRsmith's TRANSLATE_CONCEPTMAP_* messages) - as notes: [{severity,
+ * text, id}], each said once.
+ */
+function translateNotes(parameters) {
+  const notes = [];
+  for (const p of (Array.isArray(parameters?.parameter) ? parameters.parameter : []).filter(x => x?.name === 'issues')) {
+    for (const i of Array.isArray(p.resource?.issue) ? p.resource.issue : []) {
+      const text = typeof i?.details?.text === 'string' ? i.details.text : (typeof i?.diagnostics === 'string' ? i.diagnostics : '');
+      if (!text || notes.some(n => n.text === text.substring(0, MAX_NOTE_LENGTH))) {
+        continue;
+      }
+      const id = (Array.isArray(i.extension) ? i.extension : []).find(e => e?.url === 'http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id')?.valueString;
+      notes.push({ severity: typeof i.severity === 'string' ? i.severity : 'information', text: text.substring(0, MAX_NOTE_LENGTH), ...(typeof id === 'string' ? { id } : {}) });
+      if (notes.length >= MAX_TRANSLATE_NOTES) {
+        return notes;
+      }
+    }
+  }
+  return notes;
 }
 
 /** The translation's extension on a Coding in the analysed copy, if there is one. */
@@ -823,6 +849,10 @@ const translate = {
         const why = `No coding is in '${target}'`;
         entry.message = translation.matches.length > 0 ? `${why}, and the translation gave only codings the concept already has` :
           `${why}, and the terminology server has no translation into it: ${translation.message || 'it gave no reason'}`;
+        // and why each map gave none, as the server tells it
+        if (Array.isArray(translation.notes) && translation.notes.length > 0) {
+          entry.notes = translation.notes;
+        }
       }
     }
     module.store.saveResult(row.id, 'translate', { ms: Date.now() - started, server: module.tx.url, counts, entries, ...(defaultEdition ? { defaultEdition } : {}) });

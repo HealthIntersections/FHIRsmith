@@ -179,6 +179,9 @@ class TranslateWorker extends TerminologyWorker {
     // dependency - additional dependencies for translation
 
     let coding = null;
+    // a CodeableConcept: every coding is translated (the specification lets the server choose
+    // which; the client gave them all), and the answers are combined - see combineAnswers
+    let codings = null;
     let conceptMaps = [];
     let targetScope = null;
     let sourceScope = null;
@@ -194,21 +197,9 @@ class TranslateWorker extends TerminologyWorker {
     } else if (params.has('coding')) {
       coding = params.get('coding');
     } else if (params.has('sourceCodeableConcept')) {
-      const cc = params.get('sourceCodeableConcept');
-      if (cc.coding && cc.coding.length > 0) {
-        coding = cc.coding[0]; // Use first coding
-      } else {
-        throw new Issue('error', 'invalid', null, null,
-          'sourceCodeableConcept must contain at least one coding', null, 400);
-      }
+      codings = this.codingsOf(params.get('sourceCodeableConcept'), 'sourceCodeableConcept');
     } else if (params.has('codeableConcept')) {
-      const cc = params.get('codeableConcept');
-      if (cc.coding && cc.coding.length > 0) {
-        coding = cc.coding[0];
-      } else {
-        throw new Issue('error', 'invalid', null, null,
-          'codeableConcept must contain at least one coding', null, 400);
-      }
+      codings = this.codingsOf(params.get('codeableConcept'), 'codeableConcept');
     } else if (params.has('sourceCode') || params.has('code')) {
       const code = params.has('sourceCode') ? params.get('sourceCode') : params.get('code');
       const system = params.has('sourceSystem') ? params.get('sourceSystem') : params.get('system');
@@ -225,13 +216,7 @@ class TranslateWorker extends TerminologyWorker {
     } else if (params.has('targetCodeableConcept')) {
       reverse = true;
       reverseFromTargetConcept = true;
-      const cc = params.get('targetCodeableConcept');
-      if (cc.coding && cc.coding.length > 0) {
-        coding = cc.coding[0]; // Use first coding
-      } else {
-        throw new Issue('error', 'invalid', null, null,
-          'sourceCodeableConcept must contain at least one coding', null, 400);
-      }
+      codings = this.codingsOf(params.get('targetCodeableConcept'), 'targetCodeableConcept');
     } else if (params.has('targetCode') || params.has('targetcode')) {
       // targetcode is accepted alongside targetCode, as targetsystem is alongside targetSystem
       reverse = true;
@@ -255,10 +240,11 @@ class TranslateWorker extends TerminologyWorker {
       const cmVersion = params.get('conceptMapVersion');
       let conceptMap = await this.findConceptMapByUrl(url, cmVersion);
       if (!conceptMap) {
-        const msg = cmVersion
-          ? `ConceptMap not found: ${url} version ${cmVersion}`
-          : `ConceptMap not found: ${url}`;
-        throw new Issue('error', 'not-found', null, null, msg, null, 404);
+        // the map the client named isn't known: there is no translation, and the issue says
+        // why, as it does for a named map that doesn't apply (tx-ecosystem translate-map-unknown)
+        const name = cmVersion ? `${url}|${cmVersion}` : url;
+        const issue = this.mapIssue('TRANSLATE_CONCEPTMAP_UNKNOWN', 'not-found', 'not-found', [name, (codings || [coding]).map(c => `${c.system}#${c.code}`).join(', ')]);
+        return res.status(200).json(this.noMapsResponse(codings ? codings[0] : coding, null, null, null, reverse, issue.details.text, false, [issue]));
       } else {
         conceptMaps.push(conceptMap);
       }
@@ -321,6 +307,20 @@ class TranslateWorker extends TerminologyWorker {
         targetSystem = params.get('system');
       }
     }
+    const answers = [];
+    for (const c of codings || [coding]) {
+      answers.push(await this.translateOne(c, conceptMaps, sourceScope, targetScope, targetSystem, reverse, txp));
+    }
+    return res.status(200).json(this.combineAnswers(answers));
+  }
+
+  /**
+   * Translate one coding (one of a CodeableConcept's, or the only one): the sourceScope
+   * parameter, then the maps - the one named, or the candidates - and the translation.
+   * @param {Object[]} namedMaps - the map the client named (by url, or by id), or none
+   * @returns {Promise<Object>} a Parameters resource: the answer for this coding
+   */
+  async translateOne(coding, namedMaps, sourceScope, targetScope, targetSystem, reverse, txp) {
     // The sourceScope parameter is a precondition on the whole operation, not a way of picking
     // maps: the client is saying which codes it is asking about. So it is evaluated once, before
     // any map is considered, and if the code is not in it then no map applies under any
@@ -332,8 +332,8 @@ class TranslateWorker extends TerminologyWorker {
       const inScope = await this.codeInScope(sourceScope, coding, txp,
         `${reverse ? 'targetScope' : 'sourceScope'} parameter`);
       if (!inScope) {
-        return res.status(200).json(this.noMapsResponse(coding, sourceScope, targetScope, targetSystem, reverse,
-          `'${coding.system}#${coding.code}' is not in the value set '${sourceScope}', so no ConceptMap can translate it`));
+        return this.noMapsResponse(coding, sourceScope, targetScope, targetSystem, reverse,
+          `'${coding.system}#${coding.code}' is not in the value set '${sourceScope}', so no ConceptMap can translate it`);
       }
     }
 
@@ -341,6 +341,7 @@ class TranslateWorker extends TerminologyWorker {
     this.sourceDescription = reverse ? null : await this.describeSourceSystem(coding, txp);
 
     // If no explicit concept map, we need to find one based on source/target
+    let conceptMaps = [...namedMaps];
     if (conceptMaps.length == 0) {
       if (reverse) {
         await this.findConceptMapsInAdditionalResources(conceptMaps,targetSystem, targetScope, sourceScope, coding.system);
@@ -373,17 +374,17 @@ class TranslateWorker extends TerminologyWorker {
     // map never passes through selection at all.
     const scoped = await this.filterMapsByScope(conceptMaps, coding, txp, reverse);
     conceptMaps = scoped.maps;
+    // why each candidate map (or the named one) gave no translation, when none did
+    const scopeIssues = reverse ? [] : scoped.dropped.map(d => this.mapIssue('TRANSLATE_CONCEPTMAP_SOURCE_SCOPE', 'business-rule', 'not-in-vs',
+      [d.cm.vurl || d.cm.url || '(inline)', `${coding.system}#${coding.code}`, d.canonical]));
 
     if (conceptMaps.length == 0) {
-      // No map covers this code. That is an answer - there is no translation - not an error;
-      // a nominated map that cannot be *found* is the error case, and is reported when the url
-      // parameter is resolved above.
-      return res.status(200).json(this.noMapsResponse(coding, sourceScope, targetScope, targetSystem, reverse, null, scoped.anyScoped));
+      // No map covers this code. That is an answer - there is no translation - not an error
+      return this.noMapsResponse(coding, sourceScope, targetScope, targetSystem, reverse, null, scoped.anyScoped, scopeIssues);
     }
 
     // Perform the translation
-    const result = await this.doTranslate(conceptMaps, coding, targetScope, targetSystem, txp, reverse);
-    return res.status(200).json(result);
+    return await this.doTranslate(conceptMaps, coding, targetScope, targetSystem, txp, reverse, scopeIssues);
   }
 
   /**
@@ -417,27 +418,16 @@ class TranslateWorker extends TerminologyWorker {
     // Accept both R5 names (sourceCoding, sourceCodeableConcept, sourceCode)
     // and R4 names (coding, codeableConcept, code) as aliases
     let coding = null;
+    let codings = null;
 
     if (params.has('sourceCoding')) {
       coding = params.get('sourceCoding');
     } else if (params.has('coding')) {
       coding = params.get('coding');
     } else if (params.has('sourceCodeableConcept')) {
-      const cc = params.get('sourceCodeableConcept');
-      if (cc.coding && cc.coding.length > 0) {
-        coding = cc.coding[0];
-      } else {
-        throw new Issue('error', 'invalid', null, null,
-          'sourceCodeableConcept must contain at least one coding', null, 400);
-      }
+      codings = this.codingsOf(params.get('sourceCodeableConcept'), 'sourceCodeableConcept');
     } else if (params.has('codeableConcept')) {
-      const cc = params.get('codeableConcept');
-      if (cc.coding && cc.coding.length > 0) {
-        coding = cc.coding[0];
-      } else {
-        throw new Issue('error', 'invalid', null, null,
-          'codeableConcept must contain at least one coding', null, 400);
-      }
+      codings = this.codingsOf(params.get('codeableConcept'), 'codeableConcept');
     } else if (params.has('sourceCode') || params.has('code')) {
       const code = params.has('sourceCode') ? params.get('sourceCode') : params.get('code');
       const system = params.has('system') ? params.get('system') : null;
@@ -459,20 +449,76 @@ class TranslateWorker extends TerminologyWorker {
     const targetScope = params.has('targetScope') ? params.get('targetScope') : null;
     const targetSystem = params.has('targetSystem') ? params.get('targetSystem') : null;
 
-    let conceptMaps = [];
-    conceptMaps.push(conceptMap);
-    this.sourceDescription = await this.describeSourceSystem(coding, txp);
-
     // Naming the map by id does not put an out-of-scope code into its scope, any more than
-    // naming it by url does: the map either covers this code or it does not.
-    const scoped = await this.filterMapsByScope(conceptMaps, coding, txp, false);
-    if (scoped.maps.length === 0) {
-      return res.status(200).json(this.noMapsResponse(coding, null, targetScope, targetSystem, false, null, scoped.anyScoped));
+    // naming it by url does: the map either covers this code or it does not (translateOne)
+    const answers = [];
+    for (const c of codings || [coding]) {
+      answers.push(await this.translateOne(c, [conceptMap], null, targetScope, targetSystem, false, txp));
     }
+    return res.status(200).json(this.combineAnswers(answers));
+  }
 
-    // Perform the translation
-    const result = await this.doTranslate(scoped.maps, coding, targetScope, targetSystem, txp);
-    return res.status(200).json(result);
+  /**
+   * The codings of a CodeableConcept parameter - all of them are translated.
+   * @throws an Issue (400) when it has none
+   */
+  codingsOf(cc, name) {
+    const codings = (Array.isArray(cc?.coding) ? cc.coding : []).filter(c => c && typeof c === 'object');
+    if (codings.length === 0) {
+      throw new Issue('error', 'invalid', null, null, `${name} must contain at least one coding`, null, 400);
+    }
+    return codings;
+  }
+
+  /**
+   * One answer from the answers for each coding of a CodeableConcept: the matches from all of
+   * them (each says its sourceConcept), in the order of the codings; result true if any coding
+   * was translated. With a translation, the messages are those of the codings that were
+   * translated; without one, every coding's message, and every coding's issues (why each map
+   * gave no translation). The other parameters (used-codesystem, used-conceptmap, error...) are
+   * each kept once.
+   * @param {Object[]} answers - Parameters resources, one per coding
+   */
+  combineAnswers(answers) {
+    if (answers.length === 1) {
+      return answers[0];
+    }
+    const resultOf = (a) => a.parameter.find(p => p.name === 'result')?.valueBoolean === true;
+    const translated = answers.some(resultOf);
+    const parameter = [];
+    const seen = new Set();
+    const messages = [];
+    const issues = [];
+    for (const a of answers) {
+      const counts = !translated || resultOf(a);
+      for (const p of a.parameter) {
+        if (p.name === 'result') {
+          continue;
+        } else if (p.name === 'message') {
+          if (counts && p.valueString && !messages.includes(p.valueString)) {
+            messages.push(p.valueString);
+          }
+        } else if (p.name === 'issues') {
+          for (const i of !translated && Array.isArray(p.resource?.issue) ? p.resource.issue : []) {
+            if (!issues.some(x => x.details?.text === i.details?.text)) {
+              issues.push(i);
+            }
+          }
+        } else {
+          const key = JSON.stringify(p);
+          if (!seen.has(key)) {
+            seen.add(key);
+            parameter.push(p);
+          }
+        }
+      }
+    }
+    if (messages.length > 0) {
+      parameter.push({ name: 'message', valueString: messages.join('; ') });
+    }
+    this.addMapIssues(parameter, issues);
+    parameter.push({ name: 'result', valueBoolean: translated });
+    return { resourceType: 'Parameters', parameter };
   }
 
 
@@ -1265,6 +1311,8 @@ class TranslateWorker extends TerminologyWorker {
    */
   async holdToTargetScope(result, targetScope, params) {
     const dropped = [];
+    // what was left out, with the map it came from: [{map, concept}]
+    const left = [];
     for (let i = result.length - 1; i >= 0; i--) {
       const match = result[i];
       if (match.name !== 'match' || !Array.isArray(match.part)) {
@@ -1297,12 +1345,43 @@ class TranslateWorker extends TerminologyWorker {
         if (!dropped.includes(key)) {
           dropped.unshift(key);
         }
+        left.unshift({ map: match.part.find(p => p.name === 'originMap')?.valueCanonical, concept: key });
         result.splice(i, 1);
       }
     }
     if (dropped.length > 0) {
       result.push({ name: 'message', valueString: `${dropped.length === 1 ? 'A translation was' : `${dropped.length} translations were`} left out because ${dropped.length === 1 ? 'it is' : 'they are'} not in the target scope '${targetScope}': ${dropped.join(', ')}` });
     }
+    return left;
+  }
+
+  /**
+   * Why each map (the one the client named, or each candidate) gave no translation: it has no
+   * group from the code's system to the target; what it translated the code to is outside the
+   * targetScope; or its groups have no mapping for the code (no element and no unmapped, noMap,
+   * or only not-related-to). The implicit maps code systems provide aren't ConceptMaps, and
+   * aren't reported.
+   * @param {Set} translatedBy - the maps (originMap) that gave a translation before the target scope was applied
+   * @param {Array<{map: string, concept: string}>} droppedByScope - what the target scope left out
+   */
+  whyNoTranslation(maps, coding, targetScope, targetSystem, translatedBy, droppedByScope) {
+    const issues = [];
+    const code = `${coding.system}#${coding.code}`;
+    for (const cm of maps) {
+      if (cm.jsonObj.internalSource) {
+        continue;
+      }
+      const name = cm.vurl || cm.url || '(inline)';
+      if (cm.listGroupsInScope(coding, targetScope, targetSystem).length === 0) {
+        issues.push(this.mapIssue('TRANSLATE_CONCEPTMAP_NO_GROUP', 'business-rule', 'code-rule', [name, coding.system, targetSystem || targetScope || '(any)']));
+      } else if (translatedBy.has(name)) {
+        const left = droppedByScope.filter(d => d.map === name).map(d => d.concept);
+        issues.push(this.mapIssue('TRANSLATE_CONCEPTMAP_TARGET_SCOPE', 'business-rule', 'not-in-vs', [name, code, [...new Set(left)].join(', '), targetScope]));
+      } else {
+        issues.push(this.mapIssue('TRANSLATE_CONCEPTMAP_NO_MAPPING', 'business-rule', 'code-rule', [name, code]));
+      }
+    }
+    return issues;
   }
 
   /**
@@ -1311,7 +1390,7 @@ class TranslateWorker extends TerminologyWorker {
    * because the code is then the reason - saying only that no map goes from this system to that
    * one would be wrong, since such maps exist and simply do not cover this code.
    */
-  noMapsResponse(coding, sourceScope, targetScope, targetSystem, reverse, message, anyScoped) {
+  noMapsResponse(coding, sourceScope, targetScope, targetSystem, reverse, message, anyScoped, issues = []) {
     let text = message;
     if (!text) {
       const from = reverse ? (targetSystem || sourceScope) : (this.sourceDescription || coding.system);
@@ -1320,17 +1399,35 @@ class TranslateWorker extends TerminologyWorker {
         ? `No ConceptMap that translates from ${quoteFrom(from)} to '${to || '(unspecified)'}' has '${coding.system}#${coding.code}' in scope`
         : `No ConceptMap is available to translate from ${quoteFrom(from)} to '${to || '(unspecified)'}'`;
     }
-    return {
-      resourceType: 'Parameters',
-      parameter: [{
-        name: 'message',
-        valueString: text
-      },
-      {
-        name: 'result',
-        valueBoolean: false
-      }]
-    };
+    const parameter = [{
+      name: 'message',
+      valueString: text
+    },
+    {
+      name: 'result',
+      valueBoolean: false
+    }];
+    this.addMapIssues(parameter, issues);
+    return { resourceType: 'Parameters', parameter };
+  }
+
+  /**
+   * An issue saying why a ConceptMap - the one the client named, or a candidate - gave no
+   * translation. The message names the map by url|version.
+   * @param {string} msgId - TRANSLATE_CONCEPTMAP_*
+   * @param {string} code - the issue type
+   * @param {string} txIssueType
+   * @param {Array} args - the message's parameters; the map first
+   */
+  mapIssue(msgId, code, txIssueType, args) {
+    return new Issue('error', code, null, msgId, this.i18n.translate(msgId, this.opContext.langs, args), txIssueType).asIssue();
+  }
+
+  /** The issues parameter, when there are any. */
+  addMapIssues(parameter, issues) {
+    if (issues.length > 0) {
+      parameter.push({ name: 'issues', resource: { resourceType: 'OperationOutcome', issue: issues } });
+    }
   }
 
   /**
@@ -1338,11 +1435,13 @@ class TranslateWorker extends TerminologyWorker {
    * relevant side is not filtered - it applies on the strength of its group source/target
    * systems alone. Under reverse the concept named is the target concept, so it is
    * ConceptMap.targetScope that governs.
-   * @returns {Promise<{maps: Object[], anyScoped: boolean}>} anyScoped says whether any candidate
-   *   declared a scope, which decides whether the "no map" message names the code
+   * @returns {Promise<{maps: Object[], anyScoped: boolean, dropped: Array<{cm: Object, canonical: string}>}>}
+   *   anyScoped says whether any candidate declared a scope, which decides whether the "no map"
+   *   message names the code; dropped, the maps the code isn't in the scope of
    */
   async filterMapsByScope(conceptMaps, coding, params, reverse) {
     const maps = [];
+    const dropped = [];
     let anyScoped = false;
     const side = reverse ? 'target' : 'source';
     for (const cm of conceptMaps) {
@@ -1356,9 +1455,10 @@ class TranslateWorker extends TerminologyWorker {
         maps.push(cm);
       } else {
         this.opContext.addNote(null, `ConceptMap '${cm.url}' does not apply: '${coding.code}' is not in its ${side} scope '${canonical}'`, 0);
+        dropped.push({ cm, canonical });
       }
     }
-    return { maps, anyScoped };
+    return { maps, anyScoped, dropped };
   }
 
   /**
@@ -1371,7 +1471,7 @@ class TranslateWorker extends TerminologyWorker {
    * @param {boolean} reverse - Full parameters object*
    * @returns {Object} Parameters resource with translate result
    */
-  async doTranslate(conceptMaps, coding, targetScope, targetSystem, params, reverse) {
+  async doTranslate(conceptMaps, coding, targetScope, targetSystem, params, reverse, scopeIssues = []) {
     this.deadCheck('doTranslate');
 
     const result = [];
@@ -1401,10 +1501,16 @@ class TranslateWorker extends TerminologyWorker {
       // says - but it is not a translation: "The value can only be true if at least one
       // returned match has a relationship other than 'not-related-to'" (tx-ecosystem translate-2b)
       await this.checkTargetConcepts(result, params);
+      // the maps that gave a translation, before the target scope is applied
+      const translatedBy = new Set(result.filter(p => p.name === 'match' && this.isPositiveMatch(p)).map(p => p.part.find(x => x.name === 'originMap')?.valueCanonical));
+      let droppedByScope = [];
       if (targetScope && !reverse) {
-        await this.holdToTargetScope(result, targetScope, params);
+        droppedByScope = await this.holdToTargetScope(result, targetScope, params);
       }
       const translated = added && result.some(p => p.name === 'match' && this.isPositiveMatch(p));
+      if (!translated && !reverse) {
+        this.addMapIssues(result, [...scopeIssues, ...this.whyNoTranslation(maps, coding, targetScope, targetSystem, translatedBy, droppedByScope)]);
+      }
       result.push({
         name: 'result',
         valueBoolean: translated

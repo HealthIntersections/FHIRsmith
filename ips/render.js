@@ -1309,6 +1309,10 @@ function translationDetailHtml(tr, canonicals = null) {
     return '';
   }
   let detail = tr.message ? linkCanonicals(tr.message, canonicals) : '';
+  // why each map gave no translation, as the terminology server said
+  if (Array.isArray(tr.notes) && tr.notes.length > 0) {
+    detail += '<ul class="ips-tr-notes">' + tr.notes.map(n => `<li>${linkCanonicals(String(n.text || ''), canonicals)}</li>`).join('') + '</ul>';
+  }
   if (Array.isArray(tr.added) && tr.added.length > 0) {
     detail += '<ul>' + tr.added.map(m => `<li>${briefCoding(m.coding)}` + (m.relationship ? ` <i>${escape(m.relationship)}</i>` : '') +
       (m.conceptMap ? ` from ${canonicals && canonicals.has(m.conceptMap) ? linkCanonicals(m.conceptMap, canonicals) : `<code>${escape(m.conceptMap)}</code>`}` : '') + (m.present ? ' (already in the concept)' : '') + '</li>').join('') + '</ul>';
@@ -1532,7 +1536,7 @@ function canonicalTextsFor(row, view, np) {
   } else if (view === 'terminology') {
     for (const e of Array.isArray(row.results?.translate?.result?.entries) ? row.results.translate.result.entries : []) {
       if (isObject(e)) {
-        out.push(text(e.message), ...(Array.isArray(e.added) ? e.added : []).map(m => text(m?.conceptMap)));
+        out.push(text(e.message), ...(Array.isArray(e.added) ? e.added : []).map(m => text(m?.conceptMap)), ...(Array.isArray(e.notes) ? e.notes : []).map(n => text(n?.text)));
       }
     }
   }

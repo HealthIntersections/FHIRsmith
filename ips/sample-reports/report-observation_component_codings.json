@@ -1,0 +1,132 @@
+{
+  "title": "Observation Component Codes",
+  "description": "A list of all the codes of observation components in the documents (systolic and diastolic blood pressure, say): one row per coding of Observation.component.code, with the observation's own code and the component's value code or units",
+  "source": "uploaded",
+  "view": {
+    "resourceType": "ViewDefinition",
+    "name": "observation_component_codings",
+    "title": "Observation component codings",
+    "status": "active",
+    "fhirVersion": [
+      "4.0.1"
+    ],
+    "resource": "Bundle",
+    "select": [
+      {
+        "forEach": "entry.resource.ofType(Observation)",
+        "select": [
+          {
+            "column": [
+              {
+                "name": "resource_key",
+                "path": "getResourceKey()",
+                "type": "string"
+              },
+              {
+                "name": "observation_system",
+                "path": "code.coding.first().system",
+                "type": "uri"
+              },
+              {
+                "name": "observation_code",
+                "path": "code.coding.first().code",
+                "type": "code"
+              }
+            ]
+          },
+          {
+            "forEach": "component",
+            "select": [
+              {
+                "column": [
+                  {
+                    "name": "text",
+                    "path": "code.text",
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "forEachOrNull": "code.coding",
+                "column": [
+                  {
+                    "name": "system",
+                    "path": "system",
+                    "type": "uri"
+                  },
+                  {
+                    "name": "code",
+                    "path": "code",
+                    "type": "code"
+                  },
+                  {
+                    "name": "display",
+                    "path": "display",
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "column": [
+                  {
+                    "name": "value_system",
+                    "path": "value.ofType(CodeableConcept).coding.first().system",
+                    "type": "uri"
+                  },
+                  {
+                    "name": "value_code",
+                    "path": "value.ofType(CodeableConcept).coding.first().code",
+                    "type": "code"
+                  },
+                  {
+                    "name": "unit",
+                    "path": "value.ofType(Quantity).unit",
+                    "type": "string"
+                  },
+                  {
+                    "name": "unit_system",
+                    "path": "value.ofType(Quantity).system",
+                    "type": "uri"
+                  },
+                  {
+                    "name": "unit_code",
+                    "path": "value.ofType(Quantity).code",
+                    "type": "code"
+                  },
+                  {
+                    "name": "data_absent_reason_system",
+                    "path": "dataAbsentReason.coding.first().system",
+                    "type": "uri"
+                  },
+                  {
+                    "name": "data_absent_reason_code",
+                    "path": "dataAbsentReason.coding.first().code",
+                    "type": "code"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "statements": [
+    {
+      "name": "Frequency of Systems",
+      "sql": "SELECT COALESCE(system, '(no system)') AS system,\n       COUNT(*) AS codings,\n       COUNT(DISTINCT resource_key) AS observations,\n       COUNT(DISTINCT _document) AS documents,\n       ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 1) AS percent\nFROM observation_component_codings\nGROUP BY system\nORDER BY codings DESC, system"
+    },
+    {
+      "name": "Most Common Codes",
+      "sql": "SELECT system AS concept_system,\n       code AS concept_code,\n       MAX(display) AS concept_display,\n       COUNT(DISTINCT display) AS displays,\n       COUNT(DISTINCT resource_key) AS observations,\n       COUNT(DISTINCT _document) AS documents\nFROM observation_component_codings\nWHERE code IS NOT NULL\nGROUP BY system, code\nORDER BY observations DESC, system, code\nLIMIT 200"
+    },
+    {
+      "name": "Not Coded",
+      "sql": "SELECT resource_key, text\nFROM observation_component_codings\nWHERE code IS NULL\nORDER BY _document, resource_key"
+    },
+    {
+      "name": "Units",
+      "sql": "SELECT unit_system, unit_code, unit,\n       COUNT(DISTINCT resource_key) AS observations\nFROM observation_component_codings\nWHERE unit IS NOT NULL OR unit_code IS NOT NULL\nGROUP BY unit_system, unit_code, unit\nORDER BY observations DESC"
+    }
+  ]
+}
