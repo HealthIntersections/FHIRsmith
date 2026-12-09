@@ -1397,6 +1397,14 @@ class OperationContext {
     newContext.cacheId = this.cacheId;
     newContext.usageTracker = this.usageTracker;
     newContext.ecosystemForwarded = this.ecosystemForwarded;
+    newContext.specialCodeSystems = this.specialCodeSystems;
+    newContext.administratorEmail = this.administratorEmail;
+    newContext.mayUploadSpecialCheck = this.mayUploadSpecialCheck;
+    newContext.mayUploadSpecial = this.mayUploadSpecial;
+    newContext.loggedIn = this.loggedIn;
+    newContext.cacheMaxConcepts = this.cacheMaxConcepts;
+    newContext.cacheMaxConceptsLoggedIn = this.cacheMaxConceptsLoggedIn;
+    newContext.anonymousMaxRows = this.anonymousMaxRows;
     newContext._external = this._external;
     newContext.batch = this.batch;
     // Share the same provider-cleanup list so providers opened by the copy

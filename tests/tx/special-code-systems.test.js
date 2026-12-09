@@ -106,6 +106,81 @@ describe('tx: sending a code system the server supports itself', () => {
     refused(res, 'http://unitsofmeasure.org');
   });
 
+  test('in $batch-validate-code (sessionless and sealed cache): preserves administratorEmail, specialCodeSystems, and role check', async () => {
+    const batchValidate = (csList, token, cacheId) => {
+      const r = request(app).post('/tx/r5/ValueSet/$batch-validate-code')
+        .set('Accept', 'application/json').set('Content-Type', 'application/json');
+      if (token) {
+        r.set('Authorization', `Bearer ${token}`);
+      }
+      if (cacheId) {
+        r.set('X-Cache-Id', cacheId);
+      }
+      return r.send({
+        resourceType: 'Parameters',
+        parameter: csList.map(cs => ({
+          name: 'validation',
+          resource: {
+            resourceType: 'Parameters',
+            parameter: [
+              { name: 'tx-resource', resource: cs },
+              { name: 'coding', valueCoding: { system: cs.url, code: cs.concept[0].code } }
+            ]
+          }
+        }))
+      });
+    };
+
+    const expectEntryRefused = (entry, what) => {
+      expect(entry.resource.resourceType).toBe('OperationOutcome');
+      const issue = entry.resource.issue[0];
+      expect(issue.code).toBe('forbidden');
+      expect(issue.extension).toEqual([{ url: 'http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id', valueString: 'TX_SPECIAL_CODE_SYSTEM_SENT' }]);
+      expect(issue.details.text).toContain(what);
+      expect(issue.details.text).toContain(`'${ROLE}'`);
+      expect(issue.details.text).toContain(ADMIN);
+      expect(issue.details.text).not.toContain('the administrator of this server');
+    };
+
+    // Sessionless batch: anonymous and plain user are refused with configured administratorEmail
+    // for both provider-backed (UCUM) and config-listed (specialCodeSystems) code systems.
+    for (const tok of [null, plain]) {
+      const res = await batchValidate([ucum, listed], tok);
+      expect(res.status).toBe(200);
+      expect(res.body.parameter).toHaveLength(2);
+      expectEntryRefused(res.body.parameter[0], 'http://unitsofmeasure.org|2.2');
+      expectEntryRefused(res.body.parameter[1], 'http://example.org/listed|1');
+    }
+
+    // Sessionless batch: uploader and admin roles are allowed through per-entry contexts.
+    for (const tok of [uploader, admin]) {
+      const res = await batchValidate([ucum, listed], tok);
+      expect(res.status).toBe(200);
+      expect(res.body.parameter).toHaveLength(2);
+      expect(res.body.parameter[0].resource.resourceType).toBe('Parameters');
+      expect(res.body.parameter[1].resource.resourceType).toBe('Parameters');
+    }
+
+    // Sealed-cache batch (bypasses Pass 1 frontLoadBatch and evaluates per-entry via copy()):
+    const start = await request(app).post('/tx/r5/$cache-control?mode=start')
+      .set('Accept', 'application/json').set('Content-Type', 'application/json')
+      .send({ resourceType: 'Parameters', parameter: [{ name: 'sealed', valueBoolean: true }] });
+    expect(start.status).toBe(200);
+    expect(start.body.parameter.find(p => p.name === 'sealed')?.valueBoolean).toBe(true);
+    const cacheId = start.headers['x-cache-id'];
+    expect(cacheId).toBeTruthy();
+
+    const anonSealed = await batchValidate([ucum, listed], null, cacheId);
+    expect(anonSealed.status).toBe(200);
+    expectEntryRefused(anonSealed.body.parameter[0], 'http://unitsofmeasure.org|2.2');
+    expectEntryRefused(anonSealed.body.parameter[1], 'http://example.org/listed|1');
+
+    const uploaderSealed = await batchValidate([ucum, listed], uploader, cacheId);
+    expect(uploaderSealed.status).toBe(200);
+    expect(uploaderSealed.body.parameter[0].resource.resourceType).toBe('Parameters');
+    expect(uploaderSealed.body.parameter[1].resource.resourceType).toBe('Parameters');
+  });
+
   test('specialCodeSystems must be a list of urls', () => {
     expect(TXModule.specialCodeSystems({})).toEqual(new Set());
     expect(TXModule.specialCodeSystems({ specialCodeSystems: ['http://a.org/cs|2', ' http://b.org/cs '] })).toEqual(new Set(['http://a.org/cs', 'http://b.org/cs']));
