@@ -3982,6 +3982,25 @@ class SnomedProvider extends BaseCSServices {
    */
   async _addRefinementProperty(params, refinement) {
     const codeA = refinement.name.code;
+    const services = this.sct.expressionServices;
+    const cv = services && services.concreteValueOf ? services.concreteValueOf(refinement.value) : null;
+    if (cv) {
+      const concrete = cv.string !== null
+        ? { kind: 'string', value: cv.string }
+        : { kind: 'number', value: cv.number, decimal: String(refinement.value.concepts[0].decimal).includes('.') };
+      const valuePart = this.#concreteLookupValue({ relType: refinement.name.reference, concrete });
+      if (valuePart) {
+        params.push({
+          name: 'property',
+          part: [
+            { name: 'code', valueCode: codeA },
+            { name: 'value', ...valuePart },
+            { name: 'code-display', valueString: await this.display(codeA) }
+          ]
+        });
+        return;
+      }
+    }
     const value = SnomedExpressionContext.fromExpression('', refinement.value);
     const codeB = await this.code(value);
     const description = await this.display(value);
