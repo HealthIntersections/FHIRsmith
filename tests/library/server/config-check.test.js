@@ -66,6 +66,15 @@ describe('config-check', () => {
     expect(report.warnings.filter(w => !w.where.startsWith('modules.publisher.sessionSecret'))).toEqual([]);
   });
 
+  test('ips: Fetch Summary\'s servers need a URL', () => {
+    const ips = (summary) => check({ server: { administratorEmail: 'admin@example.org' }, modules: { ips: { enabled: true, summary } } });
+    const good = ips({ servers: [{ name: 'HAPI', url: 'https://hapi.fhir.org/baseR4' }], allowPrivateAddresses: false, timeout: 30, maxMB: 10 });
+    expect(good.errors).toEqual([]);
+    expect(good.warnings.filter(w => w.where.startsWith('modules.ips.summary'))).toEqual([]);
+    expect(where(ips({ servers: [{ name: 'no url' }, { url: 'ftp://x' }] }).errors)).toEqual(expect.arrayContaining(['modules.ips.summary.servers[0].url', 'modules.ips.summary.servers[1].url']));
+    expect(where(ips({ serverz: [] }).warnings)).toContain('modules.ips.summary.serverz');
+  });
+
   test('an unknown setting is a warning, with the setting it may have meant', () => {
     const report = check({ servr: {}, ...txConfig({ cacheTimout: 30 }), server: { port: 3000, prot: 1, administratorEmail: 'admin@example.org' } });
     expect(report.ok).toBe(true);

@@ -818,7 +818,11 @@ const translate = {
         entry.message = `${added} coding${added === 1 ? '' : 's'} added`;
       } else {
         entry.outcome = 'no-translation';
-        entry.message = translation.matches.length > 0 ? 'The translation gave only codings the concept already has' : (translation.message || 'The terminology server has no translation');
+        // why it was translated at all: no coding is in the value set (the check said so); and
+        // then what the server said about the translation
+        const why = `No coding is in '${target}'`;
+        entry.message = translation.matches.length > 0 ? `${why}, and the translation gave only codings the concept already has` :
+          `${why}, and the terminology server has no translation into it: ${translation.message || 'it gave no reason'}`;
       }
     }
     module.store.saveResult(row.id, 'translate', { ms: Date.now() - started, server: module.tx.url, counts, entries, ...(defaultEdition ? { defaultEdition } : {}) });

@@ -95,6 +95,7 @@ const { canonicalsInAll } = require('./canonicals');
 const aiClient = require('./ai-client');
 const { ShlClient, qrPng } = require('./share');
 const { ShlViewer, Trace } = require('./viewer');
+const { SummaryFetcher } = require('./summary-fetch');
 const composer = require('./composer');
 const editorSchema = require('./editor-schema');
 const profiles = require('./profiles');
@@ -269,6 +270,9 @@ const { SNOMED_LINKABLE_EDITIONS } = require('../tx/sct/editions');
 const RESERVED = new Set(['login', 'logout', 'admin', 'metadata', 'openapi', 'static', 'assets', 'lookup', 'national-profiles', 'queue', 'view', 'compose', 'reports']);
 // how long the SHL viewer keeps what it retrieved (modules.ips.viewer.keepMinutes)
 const DEFAULT_VIEW_KEEP_MINUTES = 60;
+// Fetch Summary: the cookie that ties a connection (a server and the user's token) to the
+// browser that made it
+const FETCH_COOKIE = 'ips_fetch';
 // a viewer page's address
 const VIEW_TOKEN_RE = /^[A-Za-z0-9_-]{16,64}$/;
 // the most a link given to the viewer can be (a VHL is about 300 characters, an SHL less)
@@ -528,6 +532,8 @@ class IpsModule {
       const minutes = this.config.viewer?.keepMinutes;
       this.viewKeepMinutes = typeof minutes === 'number' && minutes > 0 ? minutes : DEFAULT_VIEW_KEEP_MINUTES;
     }
+    // Fetch Summary: a patient's IPS from another server, with $summary (ips/summary-fetch.js)
+    this.summaryFetcher = new SummaryFetcher(this.config.summary || {}, { log: this.log });
 
     this.setupSession();
     this.setupRootRoutes();
@@ -874,6 +880,26 @@ class IpsModule {
     r.get('/:code/lookup', project, ...this.lookups, h('lookup', (req, res) => this.lookup(req, res)));
     r.post('/:code/compose', project, this.sameOrigin, ...posting, this.session, express.json({ limit: '2mb', reviver: fhirJson.reviver }), auth.csrfIfLoggedIn, h('compose', (req, res) => this.compose(req, res)));
     r.post('/:code/submit', project, this.sameOrigin, ...posting, this.session, this.bigForm, auth.csrfIfLoggedIn, h('submit', (req, res) => this.submitForm(req, res)));
+    // Fetch Summary: choose a server, search it for the patient, get their summary ($summary),
+    // and add it to the project. The requests to the other server are made here; reading its
+    // CapabilityStatement and searching share the lookups' rate limit, fetching and adding the
+    // submissions'. Like the submission form, the posts start no session and carry no CSRF
+    // token unless the user is logged in
+    const fetched = (req, res, next) => {
+      const v = VIEW_TOKEN_RE.test(req.params.token) ? this.store.readView(req.params.token) : null;
+      if (!v || v.result.kind !== 'summary' || v.result.project !== req.project.code) {
+        return htmlServer.sendErrorResponse(res, TEMPLATE, new Error('There is no such page: it has expired (they are kept for ' +
+          `${this.summaryKeepMinutes()} minutes), or never existed. Fetch the summary again`), 404);
+      }
+      req.view = v;
+      next();
+    };
+    r.get('/:code/fetch', project, ...this.web, h('fetch', (req, res) => this.sendFetchStart(req, res)));
+    r.post('/:code/fetch', project, this.sameOrigin, ...this.lookups, this.form, h('fetch', (req, res) => this.fetchConnect(req, res)));
+    r.get('/:code/fetch/search', project, ...this.web, ...this.lookups, h('fetch', (req, res) => this.sendFetchSearch(req, res)));
+    r.post('/:code/fetch/summary', project, this.sameOrigin, ...posting, this.form, h('fetch', (req, res) => this.fetchSummary(req, res)));
+    r.get('/:code/fetch/:token', project, fetched, ...this.web, h('fetch', (req, res) => this.sendFetched(req, res)));
+    r.post('/:code/fetch/:token/add', project, fetched, this.sameOrigin, ...posting, this.session, this.form, auth.csrfIfLoggedIn, h('fetch', (req, res) => this.fetchedAdd(req, res)));
     r.get('/:code/settings', project, this.session, this.csrf, manager, h('settings', (req, res) => this.sendSettings(req, res)));
     // the reports (reports.js), for this project's documents
     r.get('/:code/reports', project, ...this.web, h('reports', (req, res) => this.sendProjectReports(req, res)));
@@ -1794,6 +1820,178 @@ class IpsModule {
     const added = [...(v.result.added || []), { doc: index, project: project.code, name: project.name, id }];
     this.store.saveView(v.token, v.link, { ...v.result, added }, this.viewKeepMinutes * 60 * 1000);
     this.log.info(`IPS module: SHL viewer ${v.token}: document ${index + 1} added to '${project.code}' as document ${id}`);
+    res.redirect(303, `${req.baseUrl}/${encodeURIComponent(project.code)}/Bundle/${id}`);
+  }
+
+  // ---- Fetch Summary ----
+
+  /** How long a fetched summary's page is kept: as long as the viewer's. */
+  summaryKeepMinutes() {
+    return this.viewKeepMinutes || DEFAULT_VIEW_KEEP_MINUTES;
+  }
+
+  /**
+   * The secret a user's bearer token is kept encrypted with: the one projects' AI keys are,
+   * else one for this process (a token kept with it can't be read after a restart, or by
+   * another worker - the user gives it again).
+   */
+  summarySecret() {
+    if (!this.aiSecret && !this.summaryProcessSecret) {
+      this.summaryProcessSecret = crypto.randomBytes(32).toString('base64');
+    }
+    return this.aiSecret || this.summaryProcessSecret;
+  }
+
+  /**
+   * The server a Fetch Summary request is for, and the token to send it: from a connection
+   * (ctx - a server and the user's token, kept encrypted under a random id), or a server
+   * (server - with the token the configuration gives it, if any).
+   * @param {Object} src - the request's query or body
+   * @returns {{base?: string, bearer?: string|null, ctx?: string|null, error?: string}}
+   */
+  summaryConnection(req, src) {
+    const ctx = typeof src.ctx === 'string' ? src.ctx : '';
+    if (ctx) {
+      const v = VIEW_TOKEN_RE.test(ctx) ? this.store.readView(ctx) : null;
+      if (!v || v.result.kind !== 'summary-connection' || v.result.project !== req.project.code) {
+        return { error: `The connection has expired (they are kept for ${this.summaryKeepMinutes()} minutes): choose the server, and give the token, again` };
+      }
+      // only from the browser that made it: the id is in URLs (history, logs, links), the cookie isn't
+      const browser = auth.readCookie(req, FETCH_COOKIE);
+      const want = Buffer.from(String(v.result.browser || ''), 'utf8');
+      const got = Buffer.from(browser && VIEW_TOKEN_RE.test(browser) ? crypto.createHash('sha256').update(browser).digest('base64url') : '', 'utf8');
+      if (want.length === 0 || got.length !== want.length || !crypto.timingSafeEqual(got, want)) {
+        return { error: 'That connection was made in another browser: choose the server, and give the token, again' };
+      }
+      const bearer = aiClient.decryptKey(v.result.bearerEnc, this.summarySecret());
+      if (!bearer) {
+        return { error: 'The token can no longer be read (the server has restarted): choose the server, and give the token, again' };
+      }
+      return { base: v.result.server, bearer, ctx };
+    }
+    const { base, error } = this.summaryFetcher.baseOf(typeof src.server === 'string' ? src.server : '');
+    return error ? { error } : { base, bearer: this.summaryFetcher.tokenFor(base), ctx: null };
+  }
+
+  /**
+   * The server chosen, from the start page: on to the search, by the server's address - or,
+   * with a token, by a connection that keeps the token (never in a URL).
+   */
+  fetchConnect(req, res) {
+    const given = typeof req.body.server === 'string' && req.body.server ? req.body.server : (typeof req.body.url === 'string' ? req.body.url : '');
+    const { base, error } = this.summaryFetcher.baseOf(given);
+    if (error) {
+      return this.sendFetchStart(req, res, error, 400);
+    }
+    const b = SummaryFetcher.bearerOf(req.body.bearer);
+    if (b.error) {
+      return this.sendFetchStart(req, res, b.error, 400);
+    }
+    const searchUrl = `${req.baseUrl}/${encodeURIComponent(req.project.code)}/fetch/search`;
+    if (!b.bearer) {
+      return res.redirect(303, `${searchUrl}?server=${encodeURIComponent(base)}`);
+    }
+    const ctx = crypto.randomBytes(18).toString('base64url');
+    const existing = auth.readCookie(req, FETCH_COOKIE);
+    const browser = existing && VIEW_TOKEN_RE.test(existing) ? existing : crypto.randomBytes(24).toString('base64url');
+    const keepMs = this.summaryKeepMinutes() * 60 * 1000;
+    auth.setCookie(res, FETCH_COOKIE, browser, keepMs);
+    this.store.saveView(ctx, base, {
+      kind: 'summary-connection', project: req.project.code, server: base,
+      browser: crypto.createHash('sha256').update(browser).digest('base64url'),
+      bearerEnc: aiClient.encryptKey(b.bearer, this.summarySecret())
+    }, keepMs);
+    res.redirect(303, `${searchUrl}?ctx=${ctx}`);
+  }
+
+  /** Choose the server to fetch a summary from. */
+  sendFetchStart(req, res, message = null, status = 200) {
+    res.status(status);
+    this.sendHtml(res, `Fetch a summary - ${req.project.name}`, render.renderFetchStart(req.project, { ...this.ctx(req, res), servers: this.summaryFetcher.servers(), keepMinutes: this.summaryKeepMinutes() }, message), Date.now(), req);
+  }
+
+  /**
+   * The server chosen: its CapabilityStatement, the search form it makes, and - when the
+   * form has values - the patients found.
+   */
+  async sendFetchSearch(req, res) {
+    const start = Date.now();
+    const f = this.summaryFetcher;
+    const { base, bearer, ctx, error } = this.summaryConnection(req, req.query);
+    if (error) {
+      return this.sendFetchStart(req, res, error, 400);
+    }
+    const trace = new Trace();
+    const state = { base, ctx, token: !!bearer, trace, capability: null, search: [], result: null, error: null, profile: typeof req.query.profile === 'string' ? req.query.profile : '' };
+    try {
+      state.capability = await f.capability(base, trace, bearer);
+      state.search = SummaryFetcher.searchOf(state.capability, req.query);
+      if (state.search.length > 0) {
+        state.result = await f.searchPatients(base, state.search, trace, bearer);
+      }
+    } catch (e) {
+      state.error = e.message;
+    }
+    this.sendHtml(res, `Fetch a summary - ${req.project.name}`, render.renderFetchSearch(req.project, { ...this.ctx(req, res), query: req.query }, state), start, req);
+  }
+
+  /** Get the patient's summary, keep it under a token, and show it. */
+  async fetchSummary(req, res) {
+    const f = this.summaryFetcher;
+    const { base, bearer, ctx, error } = this.summaryConnection(req, req.body);
+    if (error) {
+      return this.sendFetchStart(req, res, error, 400);
+    }
+    const str = (v) => (typeof v === 'string' ? v.trim() : '');
+    const who = { id: str(req.body.id), identifier: str(req.body.identifier), profile: str(req.body.profile) };
+    if (!who.id && !who.identifier) {
+      return this.sendFetchStart(req, res, 'Which patient? Search for them, or give an identifier', 400);
+    }
+    const result = await f.summary(base, who, new Trace(), bearer);
+    const token = crypto.randomBytes(18).toString('base64url');
+    this.store.saveView(token, `${base} $summary ${who.id ? `Patient/${who.id}` : `identifier=${who.identifier}`}`, {
+      kind: 'summary', project: req.project.code, server: base, ctx, token: !!bearer, who, state: result.state, message: result.message,
+      documents: result.documents, trace: { started: result.trace.started, entries: result.trace.entries }, added: []
+    }, this.summaryKeepMinutes() * 60 * 1000);
+    this.log.info(`IPS module: Fetch Summary ${token}: ${result.state} - ${base} ${who.id ? `Patient/${who.id}` : who.identifier}${result.message ? `: ${result.message}` : ''}`);
+    res.redirect(303, `${req.baseUrl}/${encodeURIComponent(req.project.code)}/fetch/${token}`);
+  }
+
+  /** A fetched summary: the document, adding it to the project, and the requests made. */
+  sendFetched(req, res, message = null, status = 200) {
+    const v = req.view;
+    const id = v.result.documents?.[0]?.bundle?.identifier;
+    const duplicates = id && typeof id.value === 'string' ? this.store.findByIdentifier(id.system, id.value) : [];
+    res.status(status);
+    this.sendHtml(res, `Fetched summary - ${req.project.name}`, render.renderFetched(req.project, v, {
+      ...this.ctx(req, res), offer: this.submitOffer(req.project, auth.currentUser(req)), duplicates, keepMinutes: this.summaryKeepMinutes()
+    }, message), Date.now(), req);
+  }
+
+  /** Add a fetched summary to the project: the rules of the submission form. */
+  fetchedAdd(req, res) {
+    const v = req.view;
+    const doc = (v.result.documents || [])[0];
+    if (!doc || !doc.ips) {
+      return this.sendFetched(req, res, 'Only an IPS document can be added to the project', 400);
+    }
+    const project = req.project;
+    const supplied = typeof req.body.token === 'string' ? req.body.token.trim() : '';
+    const problem = this.submissionProblem(req, project, supplied, auth.currentUser(req), 'web');
+    if (problem) {
+      return this.sendFetched(req, res, problem.message, problem.status);
+    }
+    const bundle = fhirJson.clone(doc.bundle);
+    if (Buffer.byteLength(fhirJson.stringify(bundle), 'utf8') > this.maxSize) {
+      return this.sendFetched(req, res, `Documents can't be bigger than ${this.maxSize} bytes`, 413);
+    }
+    const problems = validateDocument(bundle);
+    if (problems.length > 0) {
+      return this.sendFetched(req, res, `The document can't be added: ${problems.join('. ')}`, 400);
+    }
+    const { id } = this.receive(req, bundle, 'summary');
+    this.store.saveView(v.token, v.link, { ...v.result, added: [...(v.result.added || []), { id }] }, this.summaryKeepMinutes() * 60 * 1000);
+    this.log.info(`IPS module: Fetch Summary ${v.token}: added to '${project.code}' as document ${id}`);
     res.redirect(303, `${req.baseUrl}/${encodeURIComponent(project.code)}/Bundle/${id}`);
   }
 

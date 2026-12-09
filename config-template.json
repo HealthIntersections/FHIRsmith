@@ -605,6 +605,12 @@
       // "name", "certFile" | "certificate" (PEM) }]; this server's own shl module's certificate is
       // trusted too, unless trustOwnShl is false
       // "viewer": { "keepMinutes": 60, "allowPrivateAddresses": false, "trust": [] },
+      // Fetch Summary (a project's "Fetch a summary"): a patient's IPS from another FHIR server, with the
+      // IPS $summary operation. servers: the servers to choose from ([{ "name", "url", "token" }]; any other
+      // public https server can be given too; token: a bearer token to send it, which anyone who can use
+      // the page then uses - users can give their own); allowPrivateAddresses: let it reach private and loopback
+      // addresses, and http (false); timeout: seconds per request (30); maxMB: the most a response can be (10)
+      // "summary": { "servers": [{ "name": "HAPI", "url": "https://hapi.fhir.org/baseR4" }] },
       // reports (ips/readme.md#reports): their tables are in a database of their own (relative paths
       // resolve under the databases directory; default ips-reports.db beside the IPS database).
       // package: the SQL on FHIR IG the validator checks ViewDefinitions with; queryTimeoutSeconds:

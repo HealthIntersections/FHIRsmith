@@ -519,7 +519,7 @@ function select(query, name, values, label, anyLabel) {
 /** The links under a project's title. */
 function projectNav(project, ctx) {
   const purl = projectUrl(ctx, project);
-  let h = `<div class="ips-actions-line"><a class="btn btn-primary" href="${purl}/submit">Submit a document</a> <a class="btn btn-default" href="${purl}/compose">Compose a document</a> <a class="btn btn-default" href="${purl}/Patient">Patients</a> <a class="btn btn-default" href="${purl}/reports">Reports</a>`;
+  let h = `<div class="ips-actions-line"><a class="btn btn-primary" href="${purl}/submit">Submit a document</a> <a class="btn btn-default" href="${purl}/compose">Compose a document</a> <a class="btn btn-default" href="${purl}/fetch">Fetch a summary</a> <a class="btn btn-default" href="${purl}/Patient">Patients</a> <a class="btn btn-default" href="${purl}/reports">Reports</a>`;
   if (ctx.canManage) {
     h += ` <a class="btn btn-default" href="${purl}/settings">Settings</a>`;
   }
@@ -2732,6 +2732,193 @@ function renderView(view, ctx, message) {
   return h;
 }
 
+// ---- Fetch Summary ------------------------------------------------------------------------
+
+const FETCH_STYLE = `<style>
+  .ips-fetch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 12px; margin: 6px 0 10px 0; }
+  .ips-fetch-grid label { display: block; font-size: 85%; margin: 0; color: #495057; }
+  .ips-fetch-grid input { width: 100%; padding: 2px 6px; font-size: 90%; }
+  .ips-fetch-servers li { margin: 2px 0; }
+  .ips-fetch-row form { display: inline; margin: 0; }
+</style>`;
+
+/** A search parameter's hint, by its type. */
+const SEARCH_HINTS = { date: 'e.g. 1970-05-06, ge1970', token: 'code, or system|code', reference: 'Type/id', quantity: 'e.g. gt5', number: 'e.g. 5' };
+
+/** The trace of the requests made, behind a disclosure. */
+function fetchTraceHtml(trace, open) {
+  return `<details${open ? ' open' : ''}><summary class="btn btn-default ips-btn">The requests made</summary>${traceHtml(trace?.entries)}</details>`;
+}
+
+/**
+ * Fetch Summary, the start: choose one of the servers the configuration lists, or give the
+ * base URL of another.
+ * @param {Object} project
+ * @param {{base: string, servers: Array<{name: string, url: string}>}} ctx
+ */
+function renderFetchStart(project, ctx, message) {
+  const purl = projectUrl(ctx, project);
+  let h = STYLE + FETCH_STYLE + userBar(ctx) + crumbs(ctx, project, 'Fetch a summary') + alert(message, 'danger');
+  h += '<p>Get a patient\'s International Patient Summary from another FHIR server, with the IPS <code>$summary</code> operation: ' +
+    'choose the server, search it for the patient, fetch their summary, and then add it to this project if you want to.</p>';
+  h += `<form method="post" action="${purl}/fetch" class="ips-form">`;
+  const servers = ctx.servers || [];
+  if (servers.length > 0) {
+    h += '<label>A server</label><ul class="ips-fetch-servers list-unstyled">' + servers.map((s, i) =>
+      `<li><input type="radio" name="server" id="srv-${i}" value="${escape(s.url)}"${i === 0 ? ' required' : ''}/> <label for="srv-${i}" style="display: inline"><b>${escape(s.name)}</b> <code>${escape(s.url)}</code>` +
+      `${s.hasToken ? ' <span class="ips-small">(this server has a token for it)</span>' : ''}</label></li>`).join('') + '</ul>';
+    h += '<label for="url">Or another server\'s base URL</label>';
+  } else {
+    h += '<label for="url">The server\'s base URL</label>';
+  }
+  h += `<input type="url" id="url" name="url" placeholder="https://example.org/fhir" style="width: 100%"/>`;
+  h += '<label for="bearer">Bearer token (if the server needs one)</label>' +
+    '<input type="password" id="bearer" name="bearer" autocomplete="off" style="width: 100%"/>' +
+    '<div class="ips-small">Sent to the server as <code>Authorization: Bearer ...</code> - only to that server, and in place of any token this server has for it. ' +
+    `It is kept, encrypted, for ${escape(String(ctx.keepMinutes || 60))} minutes, while you search and fetch, and is not shown in the requests made.</div>`;
+  h += '<p style="margin-top: 10px"><button type="submit" class="btn btn-primary">Next</button></p></form>';
+  if (servers.length > 0) {
+    // a server chosen from the list wins; the URL box is only for one that isn't there
+    h += `<script>
+(function () {
+  var url = document.getElementById('url');
+  var radios = document.querySelectorAll('input[name=server]');
+  url.addEventListener('input', function () {
+    for (var i = 0; i < radios.length; i++) { radios[i].required = !url.value; if (url.value) { radios[i].checked = false; } }
+  });
+})();
+</script>`;
+  }
+  h += '<div class="ips-explain"><p class="ips-small">The requests are made by this server, not your browser, so a server that doesn\'t allow cross-origin requests can be used. ' +
+    'A server not in the list must use https, and must not be on a private network.</p></div>';
+  return h;
+}
+
+/**
+ * Fetch Summary, a server chosen: what its CapabilityStatement says, the search form it
+ * makes (its Patient search parameters, the common ones first), the patients found, and
+ * fetching a summary - by a patient found, or by an identifier.
+ * @param {Object} project
+ * @param {Object} ctx - with query (the request's)
+ * @param {{base: string, capability: Object|null, search: Array, result: Object|null, error: string|null, trace: Object, profile: string}} state
+ */
+function renderFetchSearch(project, ctx, state) {
+  const purl = projectUrl(ctx, project);
+  const q = ctx.query || {};
+  const cap = state.capability;
+  let h = STYLE + FETCH_STYLE + VIEWER_STYLE + userBar(ctx) + crumbs(ctx, project, 'Fetch a summary');
+  h += `<p><a href="${purl}/fetch">Server</a>: <code>${escape(state.base)}</code>` + (state.token ? ' (with a token)' : '') +
+    (cap ? ` - ${escape(cap.software || 'software not named')}, FHIR ${escape(cap.fhirVersion || '(version not given)')}` : '') + '</p>';
+  if (!cap) {
+    h += `<div class="alert alert-danger">${escape(state.error || 'The server\'s CapabilityStatement could not be read')}</div>`;
+    return h + fetchTraceHtml(state.trace, true);
+  }
+  const notes = [];
+  if (!cap.patient) {
+    notes.push('The CapabilityStatement doesn\'t list Patient: the search may not work');
+  } else if (!cap.search) {
+    notes.push('The CapabilityStatement doesn\'t say the server can search for patients: the search may not work');
+  }
+  if (!cap.declaredParams) {
+    notes.push('It names no Patient search parameters: these are the usual ones');
+  }
+  if (!cap.summary.declared) {
+    notes.push('It doesn\'t declare $summary: fetching the summary may not work');
+  }
+  if (notes.length) {
+    h += `<div class="alert alert-warning">${notes.map(escape).join('. ')}.</div>`;
+  }
+  const hidden = state.ctx ? `<input type="hidden" name="ctx" value="${escape(state.ctx)}"/>` : `<input type="hidden" name="server" value="${escape(state.base)}"/>`;
+  h += `<form method="get" action="${purl}/fetch/search">${hidden}<div class="ips-fetch-grid">` + cap.params.map(p => {
+    const v = typeof q[`p.${p.name}`] === 'string' ? q[`p.${p.name}`] : '';
+    const id = `p-${p.name.replace(/[^A-Za-z0-9_-]/g, '_')}`;
+    return `<div><label for="${escape(id)}" title="${escape(p.documentation || p.type)}">${escape(p.name)}</label>` +
+      `<input type="text" id="${escape(id)}" name="p.${escape(p.name)}" value="${escape(v)}" placeholder="${escape(SEARCH_HINTS[p.type] || '')}"/></div>`;
+  }).join('') + '</div>' +
+    `<label for="profile" class="ips-small">Profile for the summary (optional: the server's default otherwise)</label> ` +
+    `<input type="text" id="profile" name="profile" value="${escape(state.profile)}" placeholder="http://hl7.org/fhir/uv/ips/StructureDefinition/Composition-uv-ips" style="width: 50%"/> ` +
+    '<button type="submit" class="btn btn-primary">Search</button></form>';
+  if (state.error) {
+    h += `<div class="alert alert-danger">${escape(state.error)}</div>`;
+  }
+  const fetchForm = (fields, label) => `<form method="post" action="${purl}/fetch/summary">${csrfField(ctx.csrf)}${hidden}` +
+    `<input type="hidden" name="profile" value="${escape(state.profile)}"/>${fields}<button type="submit" class="btn btn-default ips-btn">${label}</button></form>`;
+  if (state.result) {
+    const ps = state.result.patients;
+    h += `<p><b>${ps.length === 0 ? 'No patients found' : `${ps.length} patient${ps.length === 1 ? '' : 's'}`}</b>` +
+      (state.result.total !== null && state.result.total > ps.length ? ` of ${state.result.total}` : '') +
+      (state.result.more ? ' - there are more: narrow the search' : '') + '</p>';
+    if (ps.length) {
+      h += '<table class="table table-sm ips-table"><tr><th>Name</th><th>Gender</th><th>Born</th><th>Identifiers</th><th>Id</th><th></th></tr>' + ps.map(p =>
+        `<tr class="ips-fetch-row"><td>${escape(p.name || '(no name)')}</td><td>${escape(p.gender)}</td><td>${escape(p.birthDate)}</td>` +
+        `<td>${p.identifiers.map(i => `<code title="${escape(i.system)}">${escape(i.value)}</code>`).join(' ')}</td><td><code>${escape(p.id)}</code></td>` +
+        `<td>${fetchForm(`<input type="hidden" name="id" value="${escape(p.id)}"/>`, 'Fetch summary')}</td></tr>`).join('') + '</table>';
+    }
+  }
+  h += '<p class="ips-small" style="margin-top: 12px">Or fetch the summary of the patient with an identifier (<code>Patient/$summary?identifier=</code>, which servers may support):</p>' +
+    fetchForm('<input type="text" name="identifier" required placeholder="system|value" style="width: 40%; margin-right: 6px"/>', 'Fetch summary');
+  h += fetchTraceHtml(state.trace, !!state.error);
+  return h;
+}
+
+/**
+ * Fetch Summary, a summary fetched: the document (its narrative), adding it to the project,
+ * and the requests made.
+ * @param {Object} project
+ * @param {Object} view - from store.readView(): token, created, expires, link, result
+ * @param {{offer: Object, duplicates: Array, keepMinutes: number}} ctx
+ */
+function renderFetched(project, view, ctx, message) {
+  const purl = projectUrl(ctx, project);
+  const r = view.result;
+  let h = STYLE + VIEWER_STYLE + userBar(ctx) + crumbs(ctx, project, 'Fetched summary');
+  h += `<p>From <a href="${purl}/fetch/search?${r.ctx ? `ctx=${encodeURIComponent(r.ctx)}` : `server=${encodeURIComponent(r.server)}`}"><code>${escape(r.server)}</code></a>` +
+    `${r.token ? ' (with a token)' : ''}: ` +
+    `${escape(r.who?.id ? `Patient/${r.who.id}` : `identifier ${r.who?.identifier || ''}`)}` +
+    ` &nbsp;|&nbsp; fetched ${escape(view.created)}; this page is kept until ${escape(view.expires)}</p>`;
+  if (message) {
+    h += `<div class="alert alert-danger">${escape(message)}</div>`;
+  }
+  if (r.state === 'failed') {
+    h += `<div class="alert alert-danger">The summary could not be fetched: ${escape(r.message || 'see the requests below')}</div>`;
+  }
+  const d = (r.documents || [])[0];
+  if (d) {
+    const s = summaryOf(d.bundle);
+    h += '<div class="ips-view-doc">';
+    h += `<div class="ips-patient"><b>${escape(s.patient_name || '(no name)')}</b>` + (s.patient_gender ? `, ${escape(s.patient_gender)}` : '') +
+      (s.patient_birth ? `, born ${escape(s.patient_birth)}` : '') + '</div>';
+    h += '<div class="ips-facts">' + (s.comp_title ? `${escape(s.comp_title)} &nbsp;|&nbsp; ` : '') + (s.comp_date ? `Document date ${escape(s.comp_date)} &nbsp;|&nbsp; ` : '') +
+      `${(d.bundle.entry || []).length} entries</div>`;
+    for (const a of r.added || []) {
+      h += `<div class="alert alert-success">Added to this project as <a href="${purl}/Bundle/${a.id}">document ${a.id}</a>.</div>`;
+    }
+    if (d.ips) {
+      if ((ctx.duplicates || []).length > 0) {
+        h += '<div class="alert alert-warning">This document (the same Bundle.identifier) is already here: ' +
+          ctx.duplicates.map(x => `<a href="${escape(ctx.base)}/${encodeURIComponent(x.project_code)}/Bundle/${x.id}">${escape(x.project_name)}, document ${x.id}</a>`).join('; ') + '.</div>';
+      }
+      const offer = ctx.offer || {};
+      if (offer.blocked) {
+        h += `<div class="alert alert-warning">${escape(offer.blocked)}.</div>`;
+      } else {
+        h += `<form method="post" action="${purl}/fetch/${escape(view.token)}/add" class="ips-view-add">${csrfField(ctx.csrf)}` +
+          (offer.needsToken ? '<label for="ips-fetch-token">Submission token</label><input type="password" id="ips-fetch-token" name="token" required autocomplete="off"/>' : '') +
+          `<button type="submit" class="btn btn-primary">Add to ${escape(project.name)}</button>` +
+          '<div class="ips-small"><b>Adding the document to a project makes it visible to everyone</b>: anyone can list, search and read a project\'s documents. ' +
+          'It is processed like any other document.</div></form>';
+      }
+    } else {
+      h += '<p class="ips-small"><i>This is not an IPS document (a document Bundle whose Composition type is LOINC 60591-5), so it can\'t be added to a project.</i></p>';
+    }
+    h += assembledNarrative(d.bundle);
+    h += showHide('the document', `<pre class="ips-json">${escape(JSON.stringify(d.bundle, null, 2))}</pre>`);
+    h += '</div>';
+  }
+  h += '<h3>The requests made</h3>' + traceHtml(r.trace?.entries);
+  return h;
+}
+
 // ---- the processing queue ----------------------------------------------------------------
 
 /** A step's average time: "850 ms", "4.2 s", "1 min 12 s". */
@@ -3595,6 +3782,6 @@ function renderProjectReport(project, report, out, problem, errors, ctx, maxRows
 module.exports = {
   analysisOk,
   renderHome, renderProjects, renderProject, renderSubmit, renderSettings, renderDocument,
-  assembledNarrative, renderStructure, renderAnalysis, renderTerminology, canonicalTextsFor, renderOwnTerminologyResource, renderGenerated, renderAi, renderPatientComments, PATIENT_COMMENT_MAX, renderValidation, renderNational, renderShare, renderCompose, renderComposeChoice, renderPatientEditor, renderPatients, renderPatient, renderProfileChecks,
+  assembledNarrative, renderFetchStart, renderFetchSearch, renderFetched, renderStructure, renderAnalysis, renderTerminology, canonicalTextsFor, renderOwnTerminologyResource, renderGenerated, renderAi, renderPatientComments, PATIENT_COMMENT_MAX, renderValidation, renderNational, renderShare, renderCompose, renderComposeChoice, renderPatientEditor, renderPatients, renderPatient, renderProfileChecks,
   renderProfiles, renderProfile, profileCodings, renderNationalProfiles, renderReports, renderReportDefinition, renderReportEditor, renderProjectReports, renderProjectReport, renderQueue, renderViewerStart, renderView, VIEWS, viewOf
 };

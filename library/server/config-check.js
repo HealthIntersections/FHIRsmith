@@ -502,6 +502,12 @@ const MODULES = {
       trustOwnShl: bool(),
       trust: arr(obj({ kid: str({ nonEmpty: true }), name: str(), certFile: str({ nonEmpty: true }), certificate: str({ nonEmpty: true }) }))
     }),
+    summary: obj({
+      servers: arr(obj({ name: str(), url: url({ required: true }), token: str({ nonEmpty: true }) })),
+      allowPrivateAddresses: bool(),
+      timeout: positive(),
+      maxMB: positive()
+    }),
     validator: validatorSpec
   }),
   // rest/README.md: where each endpoint is and which database it uses; the rest of an

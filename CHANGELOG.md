@@ -13,12 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- ips: Fetch Summary - "Fetch a summary" on a project's page gets a patient's IPS from another FHIR server with the IPS `$summary` operation: choose a server (the ones `modules.ips.summary.servers` lists, or any public https server), search for the patient with the Patient search parameters its CapabilityStatement offers, fetch the summary (by the patient found, or by identifier, with an optional profile), see it and the requests made, and add it to the project (the submission rules apply). A server can need a bearer token: the user's, or one the configuration gives the server. The requests are made by the server, through the SSRF guard
 - ips: in the terminology, validation and jurisdictions views, a canonical URL in a message (and the profiles and concept maps) is shown as a link to its definition, with its title or name, when it can be found: an external code system (SNOMED CT with its edition, LOINC...), the module's own value sets (which now have pages, `/ips/ValueSet/[id]`), the terminology server, or the validator
 - ips: the analysis says, on the Composition, which entries nothing in the document refers to (not Provenances, as the validator does); and on a section whose emptyReason says it is empty, when such entries are of the kind that would go in it (vital-sign Observations and the Vital Signs section, for example)
 - auth: logging in with an HL7 account (HL7's member portal, OpenID Connect with PKCE), alongside GitHub and Google: configured by `auth.hl7` (`clientId`, `clientSecret`), with `hl7:{email}` and `hl7:#{id}` administrators
 
 ### Changed
 
+- ips: when the translate step finds no translation, its message starts with why it was looking for one - no coding is in the element's value set - and then gives what the terminology server said
 - ips: a document that uses more than one approach to negation (section emptyReason, and codes in entries) is a warning on the Composition, not a problem: the Composition can still be All OK, and the warning says consumers of the document need to pay attention to both
 - tx: in $expand, a display a value set gives for a code it lists is the display in the expansion (it was a designation, and only with includeDesignations), and the code system's display is returned with it as a designation (use SNOMED CT 900000000000003001), with or without includeDesignations, since that is the display for a Coding made from the expansion
 - tx: UCUM's displays are only advisory: a display for a UCUM code that isn't one of them is a hint (information), not a warning or error, and when a value set gives its own display for a UCUM code, the UCUM display isn't returned with it in an expansion

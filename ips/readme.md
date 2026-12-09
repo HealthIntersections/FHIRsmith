@@ -1094,6 +1094,52 @@ shared this way. The QR codes are made with `qrcode-generator`, error correction
 The QR code of an SHL opens this server's own viewer (`{server}/ips/view#shlink:/...`, below)
 unless `modules.ips.shl.viewer` names another.
 
+## Fetching a summary
+
+"Fetch a summary" (`/ips/{code}/fetch`, from a project's page) gets a patient's IPS from
+another FHIR server with the IPS `$summary` operation
+(`http://hl7.org/fhir/uv/ips/OperationDefinition/summary`; `ips/summary-fetch.js`):
+
+- **Choose the server**: one of the servers the configuration lists, or the base URL of another,
+  and a bearer token if it needs one (`POST /ips/{code}/fetch`). A token is sent as
+  `Authorization: Bearer ...`, in place of any the configuration gives the server. It never goes in
+  a URL: it is kept, encrypted (with `aiKeySecret`, else `sessionSecret`, else a key for the
+  process), under a random connection id (`ctx`) for the viewer's `keepMinutes`, and the search
+  and fetch pages carry that id. The connection works only in the browser that made it (an
+  HttpOnly cookie, `ips_fetch`, whose hash is kept with it), so the id - in URLs, and so in
+  history, logs and links - is no use to anyone else. The requests made show that a token was sent, not the token,
+  and a redirect to another origin is followed without it
+- **Search** (`/ips/{code}/fetch/search?server=...`): the server's CapabilityStatement
+  (`[base]/metadata`, remembered for 10 minutes) makes the search form - its Patient search
+  parameters, the common ones (name, family, given, identifier, birthdate, gender...) first,
+  or those when it names none - and says if the server doesn't list Patient, can't search,
+  or doesn't declare `$summary`. A search sends only the parameters the server offers that
+  have a value, with `_count=20`, and lists the patients found
+- **Fetch the summary** (`POST /ips/{code}/fetch/summary`): `[base]/Patient/[id]/$summary` for a
+  patient found, or `[base]/Patient/$summary?identifier=system|value`, with `profile` if one is
+  given. The answer can be the Bundle, or a Parameters with it as `return`. It is kept, with the
+  requests made (headers and bodies), for the viewer's `keepMinutes`, at
+  `/ips/{code}/fetch/{token}`, which shows the document's narrative and the document
+- **Add it to the project** (`POST /ips/{code}/fetch/{token}/add`): the submission form's rules
+  (who may submit, the project's token, the size limit and the document checks); source `summary`
+
+The requests are made by this server, not the browser, through the SSRF guard: no private or
+loopback addresses, and https only, except for the servers listed (which may be http). Reading the CapabilityStatement and searching
+share the lookups' rate limit; fetching and adding, the submissions'.
+
+```json
+"summary": {
+  "servers": [{ "name": "HAPI", "url": "https://hapi.fhir.org/baseR4" }, { "name": "Ours", "url": "https://fhir.example.org/r4", "token": "..." }],
+  "allowPrivateAddresses": false,
+  "timeout": 30,
+  "maxMB": 10
+}
+```
+
+A server's `token` is sent to it for anyone who can use the page (unless they give their own).
+`allowPrivateAddresses` lets it reach private and loopback addresses, and any http server (for
+testing a local server); `timeout` is seconds per request; `maxMB` the most a response can be.
+
 ## The SHL viewer
 
 `/ips/view` is a viewer for SMART Health Links and Verifiable Health Links that carry IPS
