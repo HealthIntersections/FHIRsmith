@@ -1319,7 +1319,10 @@ class ValueSetChecker {
             }
           }
         } else {
-          await this.checkCanonicalStatusCS(path, op, prov, this.valueSet);
+          const statusSource = this.valueSet.jsonObj.internallyDefined
+            ? this.worker.makeVsForCS(prov)
+            : this.valueSet;
+          await this.checkCanonicalStatusCS(path, op, prov, statusSource);
           let ctxt = await prov.locate(c.code, await this.batchPrefetched(prov));
           if (!ctxt.context) {
             // message can never be populated in pascal?
