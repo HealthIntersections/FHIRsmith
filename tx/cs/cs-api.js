@@ -497,6 +497,15 @@ class CodeSystemProvider {
   specialEnumeration() { return null; }
 
   /**
+   * Whether the code system's displays are only advisory (UCUM): they don't have the standing of
+   * other code systems' displays. A display that doesn't match one is only a hint (information),
+   * not a warning or error, and when a value set gives its own display for a code, the code
+   * system's display isn't returned alongside it in an expansion as the correct one
+   * @returns {boolean}
+   */
+  displaysAreOnlyAdvisory() { return false; }
+
+  /**
    * @param {string} url the supplement of interest
    * @returns {boolean} true if the nominated supplement is in scope
    */

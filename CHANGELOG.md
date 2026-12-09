@@ -13,12 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- ips: the analysis says, on the Composition, which entries nothing in the document refers to (not Provenances, as the validator does); and on a section whose emptyReason says it is empty, when such entries are of the kind that would go in it (vital-sign Observations and the Vital Signs section, for example)
 - auth: logging in with an HL7 account (HL7's member portal, OpenID Connect with PKCE), alongside GitHub and Google: configured by `auth.hl7` (`clientId`, `clientSecret`), with `hl7:{email}` and `hl7:#{id}` administrators
 
 ### Changed
 
 - ips: a document that uses more than one approach to negation (section emptyReason, and codes in entries) is a warning on the Composition, not a problem: the Composition can still be All OK, and the warning says consumers of the document need to pay attention to both
+- tx: in $expand, a display a value set gives for a code it lists is the display in the expansion (it was a designation, and only with includeDesignations), and the code system's display is returned with it as a designation (use SNOMED CT 900000000000003001), with or without includeDesignations, since that is the display for a Coding made from the expansion
+- tx: UCUM's displays are only advisory: a display for a UCUM code that isn't one of them is a hint (information), not a warning or error, and when a value set gives its own display for a UCUM code, the UCUM display isn't returned with it in an expansion
 - ips: in the structure and analysis views, a section with no entries says why it is empty when it has an emptyReason ("empty because Nil Known"); there, in the analysis's Empty finding and in how the document does negation, an emptyReason is the code's display, else the text, else the code
+- ips: the validator reports a wrong display name as a warning, not an error (it is asked for on each validation, with `displayWarnings`, from validator 7.0.10 and fhir-validator-wrapper 1.8.0; and the validator is started with `-display-issues-are-warnings` for earlier ones), for the IPS profile and the national profiles; documents already validated keep their errors until they are processed again
 
 ### Fixed
 

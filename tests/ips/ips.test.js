@@ -1110,7 +1110,7 @@ describe('the validation step', () => {
     expect(await mod.processQueue()).toBe(1);
     expect(mod.validator.calls).toHaveLength(1);
     expect(mod.validator.calls[0].resource.id).toBe('1');
-    expect(mod.validator.calls[0].options).toEqual({ profiles: ['http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips'], timeout: 120000 });
+    expect(mod.validator.calls[0].options).toEqual({ profiles: ['http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips'], displayWarnings: true, timeout: 120000 });
     expect(mod.store.read(1)).toMatchObject({ status: 'processed', status_message: 'validation: 1 error, 1 warning, 1 note' });
     const r = mod.store.readResult(1, 'validation');
     expect(r.result).toMatchObject({ profiles: ['http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips'], validatorVersion: '6.5.0', counts: { error: 1, warning: 1, information: 1, fatal: 0 } });
@@ -1169,7 +1169,7 @@ describe('the validation step', () => {
     mod.validator = fakeValidator();
     await post(app, 'demo', ips());
     await mod.processQueue();
-    expect(mod.validator.calls[0].options).toEqual({ profiles: ['http://example.org/p'], timeout: 120000 });
+    expect(mod.validator.calls[0].options).toEqual({ profiles: ['http://example.org/p'], displayWarnings: true, timeout: 120000 });
   });
 
   test('without a validator the document fails processing, and the page says so', async () => {
@@ -1251,8 +1251,8 @@ describe('the national profiles step', () => {
     // each package is loaded once; the one that won't load isn't validated against
     expect(mod.validator.loads).toEqual(['hl7.fhir.au.ips#1.0.0', 'hl7.fhir.nz.ips#2.0.0', 'hl7.fhir.xx.ips#0.1.0']);
     expect(mod.validator.calls).toEqual([
-      { profiles: [AU], timeout: 120000 }, { profiles: [NZ], timeout: 120000 },
-      { profiles: [AU], timeout: 120000 }, { profiles: [NZ], timeout: 120000 }]);
+      { profiles: [AU], displayWarnings: true, timeout: 120000 }, { profiles: [NZ], displayWarnings: true, timeout: 120000 },
+      { profiles: [AU], displayWarnings: true, timeout: 120000 }, { profiles: [NZ], displayWarnings: true, timeout: 120000 }]);
     expect(mod.store.read(1)).toMatchObject({ status: 'processed', status_message: 'national profiles: 1 passed, 1 failed, 1 not checked' });
     const r = mod.store.readResult(1, 'national').result;
     expect(r.validatorVersion).toBe('6.5.0');
@@ -1329,6 +1329,22 @@ describe('the national profiles step', () => {
       expect(seen).toHaveLength(1);
     } finally {
       await new Promise(r => server.close(r));
+    }
+  });
+
+  test('the validator is started with wrong displays as warnings, not errors', async () => {
+    const FhirValidator = require('fhir-validator-wrapper');
+    const start = jest.spyOn(FhirValidator.prototype, 'start').mockReturnValue(Promise.reject(new Error('not started in tests')));
+    const saved = { config: mod.config, validator: mod.validator };
+    try {
+      mod.config = { ...mod.config, validator: { enabled: true, jar: 'validator_cli.jar' } };
+      mod.setupValidator();
+      await mod.validatorStarting;
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(start.mock.calls[0][0].extraArgs).toEqual(['-display-issues-are-warnings']);
+    } finally {
+      start.mockRestore();
+      Object.assign(mod, saved, { validatorError: undefined });
     }
   });
 

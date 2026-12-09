@@ -186,8 +186,11 @@ const validation = {
     const started = Date.now();
     // fhir-validator-wrapper 1.5.0 or later: earlier versions sent the profiles in a form the
     // validator service refuses
+    // displayWarnings: a wrong display is a warning, not an error (validator 7.0.10 and later,
+    // fhir-validator-wrapper 1.8.0 and later; for earlier ones, the validator is started with
+    // -display-issues-are-warnings)
     // the analysed copy: the translations are in it, and the validator should see them
-    const outcome = await v.validate(JSON.stringify(row.analysed || row.bundle), { profiles, timeout: VALIDATE_TIMEOUT_MS });
+    const outcome = await v.validate(JSON.stringify(row.analysed || row.bundle), { profiles, displayWarnings: true, timeout: VALIDATE_TIMEOUT_MS });
     if (!outcome || outcome.resourceType !== 'OperationOutcome') {
       throw new Error('The validator did not return an OperationOutcome');
     }
@@ -235,7 +238,7 @@ const national = {
       const t0 = Date.now();
       try {
         await module.loadNationalPackage(np.packageId, np.version);
-        const outcome = await v.validate(doc, { profiles: [np.url], timeout: VALIDATE_TIMEOUT_MS });
+        const outcome = await v.validate(doc, { profiles: [np.url], displayWarnings: true, timeout: VALIDATE_TIMEOUT_MS });
         if (!outcome || outcome.resourceType !== 'OperationOutcome') {
           throw new Error('The validator did not return an OperationOutcome');
         }

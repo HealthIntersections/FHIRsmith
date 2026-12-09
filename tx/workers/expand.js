@@ -567,7 +567,8 @@ class ValueSetExpander {
     // A display the value set gives for the code is the display in the expansion, in place of the
     // code system's display in the same language. The code system's display is the correct display
     // for a Coding made from the expansion, so it is always returned too, as a designation
-    // (use: fully specified name, as in the spec's example)
+    // (use: fully specified name, as in the spec's example) - unless the code system's displays are
+    // only advisory (UCUM), when it isn't the correct display, and isn't returned
     let csDisplay = null;
     const vsDisplay = displays.designations.find(d => d.valueSetDisplay);
     if (vsDisplay && pref && pref !== vsDisplay && this.#sameDisplayLanguage(vsDisplay, pref, cs)) {
@@ -576,6 +577,9 @@ class ValueSetExpander {
     }
     if (pref && pref.value) {
       n.display = pref.value;
+    }
+    if (csDisplay && cs && cs.displaysAreOnlyAdvisory()) {
+      csDisplay = null; // only another designation, returned with includeDesignations like the rest
     }
     if (csDisplay && csDisplay.value && csDisplay.value !== n.display) {
       const d = { use: { ...DesignationUse.FSN }, value: csDisplay.value };

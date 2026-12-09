@@ -317,4 +317,45 @@ describe('the analysis', () => {
       expect(texts(none.items.e0)).toEqual(['All OK', 'Negation: none observed', 'Has narrative (generated)']);
     });
   });
+
+  describe('entries nothing in the document refers to', () => {
+    const LOINC = 'http://loinc.org';
+    const weight = (id, category) => entry({ resourceType: 'Observation', id, status: 'final', subject: { reference: 'urn:uuid:p' },
+      ...(category ? { category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: category }] }] } : {}),
+      code: { coding: [{ system: LOINC, code: '29463-7', display: 'Body weight' }] }, effectiveDateTime: '2023-03-14',
+      valueQuantity: { value: 7.9, unit: 'kg' }, text: { status: 'generated', div: '<div>w</div>' } });
+    const vitals = (more = {}) => ({ title: 'Vital Signs', code: { coding: [{ system: LOINC, code: '8716-3' }] }, ...more });
+    const nilKnown = { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/list-empty-reason', code: 'nilknown', display: 'Nil Known' }] };
+
+    test('are said on the Composition, and on an empty section they would belong in', async () => {
+      const out = await analyseDocument(doc({ section: [vitals({ emptyReason: nilKnown })] },
+        weight('w1', 'vital-signs'), weight('w2'), entry({ resourceType: 'Provenance', id: 'prov', target: [{ reference: 'urn:uuid:w1' }] })), { now: NOW });
+      const w1 = 'entry[3] Observation/w1 - Body weight: 7.9 kg (14-Mar 23)';
+      const w2 = 'entry[4] Observation/w2 - Body weight: 7.9 kg (14-Mar 23)';
+      // not the Provenance; and the Composition is not All OK
+      expect(kinds(out.items.e0)).toEqual(['attention', 'attention', 'negation', 'narrative']);
+      expect(texts(out.items.e0).slice(0, 2)).toEqual([`Not referenced from the Composition, or from anything it refers to: ${w1}`,
+        `Not referenced from the Composition, or from anything it refers to: ${w2}`]);
+      // a vital sign by its category, or by its code
+      const s = out.items['s:Composition.section[0]'];
+      expect(kinds(s)).toEqual(['empty', 'attention', 'narrative']);
+      expect(s[1].text).toBe(`The emptyReason says Nil Known, but the document has 2 entries that would belong in this section, and are not referenced from it (or from anything else in the document): ${w1}; ${w2}`);
+    });
+
+    test('a section of another kind, or one with entries, is not told', async () => {
+      const allergies = { title: 'Allergies', code: { coding: [{ system: LOINC, code: '48765-2' }] }, emptyReason: nilKnown };
+      const out = await analyseDocument(doc({ section: [allergies, vitals({ entry: [{ reference: 'urn:uuid:w2' }] })] },
+        weight('w1', 'vital-signs'), weight('w2', 'vital-signs')), { now: NOW });
+      expect(kinds(out.items['s:Composition.section[0]'])).toEqual(['empty', 'narrative']);
+      expect(out.items['s:Composition.section[1]'][0].kind).toBe('ok');
+      expect(texts(out.items.e0)[0]).toBe('Not referenced from the Composition, or from anything it refers to: entry[3] Observation/w1 - Body weight: 7.9 kg (14-Mar 23)');
+    });
+
+    test('an entry reached through something the Composition refers to is referenced', async () => {
+      const out = await analyseDocument(doc({ section: [vitals({ entry: [{ reference: 'urn:uuid:panel' }] })] },
+        entry({ resourceType: 'Observation', id: 'panel', status: 'final', subject: { reference: 'urn:uuid:p' }, code: { text: 'Panel' }, hasMember: [{ reference: 'urn:uuid:w1' }] }),
+        weight('w1', 'vital-signs')), { now: NOW });
+      expect(kinds(out.items.e0)).not.toContain('attention');
+    });
+  });
 });

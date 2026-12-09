@@ -66,6 +66,7 @@ class VirtualCodeSystemProvider extends CodeSystemProvider {
   status() { return {}; }
   versionNeeded() { return false; }
   versionAlgorithm() { return null; }
+  displaysAreOnlyAdvisory() { return false; } // the other server checks the displays
   hasSupplement() { return false; }
   valueSet() { return null; } // the code system's all-codes value set: not known here, and not needed
 

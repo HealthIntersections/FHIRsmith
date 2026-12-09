@@ -112,6 +112,19 @@ class ValueSetChecker {
     }
   }
 
+  /**
+   * The severity of an issue about a display that isn't right: only a hint (information) when the
+   * code system's displays are only advisory (UCUM)
+   * @param {CodeSystemProvider} cs - the code system the display is checked against
+   * @param {string} severity - the severity it would otherwise have
+   */
+  displaySeverity(cs, severity) {
+    if (cs && cs.displaysAreOnlyAdvisory() && (severity === 'warning' || severity === 'error')) {
+      return 'information';
+    }
+    return severity;
+  }
+
   async determineSystemFromExpansion(code, systems) {
     let result;
     try {
@@ -1398,7 +1411,7 @@ class ValueSetChecker {
                   [shown === 1 ? '' : shown.toString(), prov.system(), c.code, list.present(this.params.workingLanguages(), defLang.value, true), c.display, this.params.langSummary()]);
               }
               msg(m);
-              op.addIssue(new Issue(severity, 'invalid', addToPath(path, 'display'), baseMsg, m, 'invalid-display'));
+              op.addIssue(new Issue(this.displaySeverity(prov, severity), 'invalid', addToPath(path, 'display'), baseMsg, m, 'invalid-display'));
             }
             if (prov.version() && mode != 'codeableConcept') {
               result.addParamStr('version', prov.version());
@@ -1759,7 +1772,7 @@ class ValueSetChecker {
           [shown === 1 ? '' : shown.toString(), c.system, c.code, list.present(this.params.workingLanguages(), defLang.value, true), c.display, this.params.langSummary()]);
       }
       msg(m);
-      op.addIssue(new Issue(severity, 'invalid', addToPath(path, 'display'), mid, m, 'invalid-display'));
+      op.addIssue(new Issue(this.displaySeverity(list.source, severity), 'invalid', addToPath(path, 'display'), mid, m, 'invalid-display'));
     } else {
       let hd = list.hasDisplay(this.params.workingLanguages(), null, c.display, false, DisplayCheckingStyle.CASE_INSENSITIVE);
       if (!hd.found) {
@@ -1785,7 +1798,7 @@ class ValueSetChecker {
           // so lenient-display-validation decides whether that fails the code:
           // a warning (and result true) when lenient, an error when not - the
           // same rule the other display checks use.
-          op.addIssue(new Issue(this.dispWarning(), 'invalid', addToPath(path, 'display'), mid, m, 'display-comment'));
+          op.addIssue(new Issue(this.displaySeverity(list.source, this.dispWarning()), 'invalid', addToPath(path, 'display'), mid, m, 'display-comment'));
         }
       }
     }

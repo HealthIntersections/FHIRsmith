@@ -983,7 +983,12 @@ class IpsModule {
       // lookupExtension(): an extension the validator doesn't have is looked for the way the
       // validator does while validating - the package that defines it is found from the url,
       // downloaded and loaded (validator 7.0.5 and later; fhir-validator-wrapper 1.7.0 and later)
-      autoLoadPackages: cfg.autoLoadPackages !== false
+      autoLoadPackages: cfg.autoLoadPackages !== false,
+      // a wrong display is a warning, not an error: documents get displays wrong often, and it
+      // doesn't change what they say. The validation steps ask for it on each request
+      // (displayWarnings), but validators before 7.0.10 don't take that, so it is set for the
+      // whole validator as well. Drop this once 7.0.10 is the oldest validator in use
+      extraArgs: ['-display-issues-are-warnings']
     };
     this.log.info(`IPS module: starting the FHIR validator${localJar ? ` (${localJar})` : ''} on port ${settings.port} (tx ${settings.txServer}; ${settings.igs.join(', ')})`);
     this.validatorStarting = this.validator.start(settings).then(() => {
