@@ -2260,12 +2260,11 @@ class ValueSetChecker {
   }
 
   findVSVersionForSystem(system) {
-    let set = new Set();
-    for (let inc of this.valueSet.jsonObj.compose?.include || []) {
-      if (inc.system == system && inc.version) {
-        set.add(inc.version);
-      }
+    if (!system) {
+      return null;
     }
+    let set = new Set();
+    this.#collectVSVersionsForSystem(system, set, new Set());
     let v = null;
     for (let t of set) {
       if (!v || VersionUtilities.compareVersionsGeneral(t, v) > 0) {
@@ -2273,6 +2272,24 @@ class ValueSetChecker {
       }
     }
     return v;
+  }
+
+  #collectVSVersionsForSystem(system, set, visited) {
+    if (visited.has(this)) {
+      return;
+    }
+    visited.add(this);
+    for (let inc of this.valueSet.jsonObj.compose?.include || []) {
+      if (inc.system == system && inc.version) {
+        set.add(inc.version);
+      }
+      for (let u of inc.valueSet || []) {
+        let other = this.others.get(this.worker.pinValueSet(u));
+        if (other) {
+          other.#collectVSVersionsForSystem(system, set, visited);
+        }
+      }
+    }
   }
 
   async pickApplicableVersion(vset, system, code, display) {
