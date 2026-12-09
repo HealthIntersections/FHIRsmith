@@ -549,7 +549,7 @@ function projectDocs(project, ctx) {
     `<tr><td><code>POST ${purl}/Bundle</code></td><td>submit a document${submitNote(project)}; the response is the stored document, with its id</td></tr>` +
     `<tr><td><code>GET ${purl}/Bundle/{id}</code></td><td>read a document - JSON for a FHIR client, this web page for a browser (<code>?_format=json</code> forces JSON, <code>?download=1</code> downloads it)</td></tr>` +
     `<tr><td><code>GET ${purl}/Bundle/{id}/$document?...</code></td><td>the document as the source view gives it for download or sharing: parameters <code>source</code> (original | modified), <code>format-type</code> (json | pdf | zip | shl | vhl), ` +
-    '<code>user-sign</code> (as the owner of the API token in <code>Authorization: Bearer</code>), <code>system-sign</code>, <code>patient-notes</code>, <code>regenerate-narrative</code> (true | false); ' +
+    '<code>user-sign</code> (as the owner of the API token in <code>Authorization: Bearer</code>), <code>system-sign</code>, <code>jades</code> (sign as the JAdES proposal has it), <code>patient-notes</code>, <code>regenerate-narrative</code> (true | false); ' +
     'the JSON, a ZIP, a PDF, or the QR code (<code>image/png</code>) of an SHL or VHL: by <code>format-type</code>, else <code>Accept</code> (or <code>_format</code>) - <code>image/png</code> is a VHL\'s - ' +
     '<a href="https://github.com/HealthIntersections/FHIRsmith/blob/main/ips/OperationDefinition-ips-document.json">OperationDefinition</a></td></tr>' +
     `<tr><td><code>GET ${purl}/Bundle?...</code></td><td>search: Bundle's search parameters (<code>_id</code>, <code>identifier</code>, <code>_lastUpdated</code>, <code>composition</code>), chained to the Composition and Patient as ` +
@@ -3083,6 +3083,9 @@ function signChoices(ctx) {
     h += choice('sign-user', 'You', null, `<a href="${escape(`/auth/login?return=${encodeURIComponent(ctx.here || '/')}`)}">log in</a> to sign as yourself`);
   }
   h += ' ' + choice('sign-system', 'System', s.system.keyId, `the system has no ${escape(words)} key pair`);
+  // Josh Mandel's JAdES proposal (for discussion): signatures.js sign's jades
+  h += ' <label class="ips-sign-choice"><input type="checkbox" name="sign-jades"/> Sign with JAdES</label>' +
+    ' <span class="ips-small">(as proposed: JWS JSON serialization, iat, json-lexical; the system counter-signs with a cSig)</span>';
   return h + '</div>';
 }
 
@@ -3129,7 +3132,7 @@ function documentBanner(durl, modified, ctx) {
     // page asks for JSON and shows the code in a panel over the page
     const form = (kind, title, label) => `<form method="post" action="${durl}/share" class="ips-inline ips-share-form">` + csrfField(ctx.csrf) +
       `<input type="hidden" name="source" value="${which}"/><input type="hidden" name="kind" value="${kind}"/>` +
-      '<input type="hidden" name="signUser" value=""/><input type="hidden" name="signSystem" value=""/><input type="hidden" name="comments" value=""/><input type="hidden" name="narrative" value=""/>' +
+      '<input type="hidden" name="signUser" value=""/><input type="hidden" name="signSystem" value=""/><input type="hidden" name="jades" value=""/><input type="hidden" name="comments" value=""/><input type="hidden" name="narrative" value=""/>' +
       `<button type="submit" class="btn btn-default" title="${escape(title)}">${label}</button></form>`;
     h += '<div class="ips-doc-banner-group"><span class="ips-doc-banner-label">Share</span>' +
       form('shl', `A SMART Health Link to ${what}, as a QR code`, 'SHL') +
@@ -3148,13 +3151,14 @@ function documentBanner(durl, modified, ctx) {
   var sign = banner.querySelector('.ips-sign');
   var signUser = banner.querySelector('[name=sign-user]');
   var signSystem = banner.querySelector('[name=sign-system]');
+  var signJades = banner.querySelector('[name=sign-jades]');
   var comments = banner.querySelector('[name=include-comments]');
   var narrative = banner.querySelector('[name=regenerate-narrative]');
   if (sign) { sign.hidden = false; }
   if (narrative) { banner.querySelector('.ips-narrative-choice').hidden = false; }
   if (comments) { banner.querySelector('.ips-comments-choice').hidden = false; }
   function signing() {
-    return { user: !!(signUser && signUser.checked), system: !!(signSystem && signSystem.checked), comments: !!(comments && comments.checked), narrative: !!(narrative && narrative.checked) };
+    return { user: !!(signUser && signUser.checked), system: !!(signSystem && signSystem.checked), jades: !!(signJades && signJades.checked), comments: !!(comments && comments.checked), narrative: !!(narrative && narrative.checked) };
   }
   // the share forms send the choices too
   function syncShares() {
@@ -3162,11 +3166,12 @@ function documentBanner(durl, modified, ctx) {
     banner.querySelectorAll('.ips-share-form').forEach(function (f) {
       f.querySelector('[name=signUser]').value = s.user ? '1' : '';
       f.querySelector('[name=signSystem]').value = s.system ? '1' : '';
+      f.querySelector('[name=jades]').value = s.jades ? '1' : '';
       f.querySelector('[name=comments]').value = s.comments ? '1' : '';
       f.querySelector('[name=narrative]').value = s.narrative ? '1' : '';
     });
   }
-  [signUser, signSystem, comments, narrative].forEach(function (c) { if (c) { c.addEventListener('change', syncShares); } });
+  [signUser, signSystem, signJades, comments, narrative].forEach(function (c) { if (c) { c.addEventListener('change', syncShares); } });
   syncShares();
   // the document as JSON text: as stored, or a copy the server makes now (signed, with the patient's comments)
   function documentJson() {
@@ -3174,7 +3179,7 @@ function documentBanner(durl, modified, ctx) {
     var req = s.user || s.system || s.comments || s.narrative
       ? fetch(banner.getAttribute('data-signed'), { method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', Accept: 'application/fhir+json', 'X-CSRF-Token': banner.getAttribute('data-csrf') },
-        body: JSON.stringify({ source: banner.getAttribute('data-source'), user: s.user, system: s.system, comments: s.comments, narrative: s.narrative }) })
+        body: JSON.stringify({ source: banner.getAttribute('data-source'), user: s.user, system: s.system, jades: s.jades, comments: s.comments, narrative: s.narrative }) })
       : fetch(banner.getAttribute('data-json'), { headers: { Accept: 'application/fhir+json' }, credentials: 'same-origin' });
     return req.then(function (r) {
       return r.text().then(function (t) {

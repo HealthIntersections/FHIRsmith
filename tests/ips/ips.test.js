@@ -2335,7 +2335,7 @@ describe('sharing as SHL / VHL', () => {
     // the buttons are on the source view, under the original / modified switch
     expect((await request(app).get('/ips/demo/Bundle/1').set('Accept', 'text/html')).text).not.toContain('class="ips-inline ips-share-form"');
     const page = await request(app).get('/ips/demo/Bundle/1?view=source').set('Accept', 'text/html');
-    expect(page.text).toContain('<input type="hidden" name="source" value="original"/><input type="hidden" name="kind" value="shl"/><input type="hidden" name="signUser" value=""/><input type="hidden" name="signSystem" value=""/><input type="hidden" name="comments" value=""/><input type="hidden" name="narrative" value=""/><button type="submit" class="btn btn-default" title="A SMART Health Link to this document, as a QR code">SHL</button>');
+    expect(page.text).toContain('<input type="hidden" name="source" value="original"/><input type="hidden" name="kind" value="shl"/><input type="hidden" name="signUser" value=""/><input type="hidden" name="signSystem" value=""/><input type="hidden" name="jades" value=""/><input type="hidden" name="comments" value=""/><input type="hidden" name="narrative" value=""/><button type="submit" class="btn btn-default" title="A SMART Health Link to this document, as a QR code">SHL</button>');
     expect(page.text).toContain('as a QR code">VHL</button>');
     expect(page.text).toContain('id="ips-share"');
     const r = await request(app).post('/ips/demo/Bundle/1/share').set('Origin', 'http://example.org').set('Host', 'example.org').set('Accept', 'application/json').type('form').send({ kind: 'shl' });
@@ -2413,7 +2413,7 @@ describe('sharing as SHL / VHL', () => {
     mod.store.saveAnalysed(1, modified);
     const page = await request(app).get('/ips/demo/Bundle/1?view=source&source=modified').set('Accept', 'text/html');
     expect(page.text).toContain('<a href="/ips/demo/Bundle/1?view=source&amp;source=modified" class="active"');
-    expect(page.text).toContain('<input type="hidden" name="source" value="modified"/><input type="hidden" name="kind" value="shl"/><input type="hidden" name="signUser" value=""/><input type="hidden" name="signSystem" value=""/><input type="hidden" name="comments" value=""/><input type="hidden" name="narrative" value=""/><button type="submit" class="btn btn-default" title="A SMART Health Link to the modified copy of this document, as a QR code">SHL</button>');
+    expect(page.text).toContain('<input type="hidden" name="source" value="modified"/><input type="hidden" name="kind" value="shl"/><input type="hidden" name="signUser" value=""/><input type="hidden" name="signSystem" value=""/><input type="hidden" name="jades" value=""/><input type="hidden" name="comments" value=""/><input type="hidden" name="narrative" value=""/><button type="submit" class="btn btn-default" title="A SMART Health Link to the modified copy of this document, as a QR code">SHL</button>');
     expect(page.text).toContain('&quot;modified-copy&quot;');
     const r = await share();
     expect(r.status).toBe(200);
@@ -4823,6 +4823,20 @@ describe('signing a document for download', () => {
     return r.send(body);
   };
 
+  test('Sign with JAdES: the choice is on the page, and the copy is signed as the JAdES proposal has it', async () => {
+    const page = await request(app).get('/ips/demo/Bundle/1?view=source').set('Accept', 'text/html');
+    expect(page.text).toContain('<input type="checkbox" name="sign-jades"/> Sign with JAdES</label>');
+    const admin = auth.principalById(auth.store.userByLogin('admin').id);
+    await keystore.create(admin, 'EC-P256', { system: true });
+    const r = await request(app).post('/ips/demo/Bundle/1/signed').send({ source: 'original', system: true, jades: true });
+    expect(r.status).toBe(200);
+    const sig = r.body.entry[r.body.entry.length - 1].resource.signature[0];
+    expect(sig).toEqual({ targetFormat: signatures.TARGET_FORMAT_LEXICAL, sigFormat: 'application/jose+json', data: expect.any(String) });
+    // and without it, as the specification has it now
+    const plain = await request(app).post('/ips/demo/Bundle/1/signed').send({ source: 'original', system: true });
+    expect(plain.status).toBe(429);
+  });
+
   test('the Sign choices: you (logged in, with a key pair) and the system (with one); each disabled says why', async () => {
     let page = await request(app).get('/ips/demo/Bundle/1?view=source').set('Accept', 'text/html');
     expect(page.text).toContain('<span class="ips-doc-banner-label">Sign document</span>');
@@ -5022,7 +5036,7 @@ describe('the $document operation', () => {
     expect(cs.rest[0].resource[0].operation).toEqual([{ name: 'document', definition: 'https://github.com/HealthIntersections/FHIRsmith/blob/main/ips/OperationDefinition-ips-document.json' }]);
     const od = require('../../ips/OperationDefinition-ips-document.json');
     expect(od.url).toBe(cs.rest[0].resource[0].operation[0].definition);
-    expect(od.parameter.filter(p => p.use === 'in').map(p => p.name)).toEqual(['source', 'format-type', 'user-sign', 'system-sign', 'patient-notes', 'regenerate-narrative']);
+    expect(od.parameter.filter(p => p.use === 'in').map(p => p.name)).toEqual(['source', 'format-type', 'user-sign', 'system-sign', 'jades', 'patient-notes', 'regenerate-narrative']);
     // the source view says so, under its links
     const page = await request(app).get('/ips/demo/Bundle/1?view=source').set('Accept', 'text/html');
     expect(page.text).toContain('with the <a href="https://github.com/HealthIntersections/FHIRsmith/blob/main/ips/OperationDefinition-ips-document.json"><code>$document</code></a> operation: <code>/ips/demo/Bundle/1/$document</code>.</p>');
@@ -5038,7 +5052,7 @@ describe('the $document operation', () => {
     expect((await op('?user-sign=yes')).status).toBe(400);
     const r = await op('?colour=blue&source=both');
     expect(r.status).toBe(400);
-    expect(r.body.issue.map(i => i.details.text)).toEqual(['$document has no parameter \'colour\' (it takes source, format-type, user-sign, system-sign, patient-notes, regenerate-narrative)', 'source is original or modified, not \'both\'']);
+    expect(r.body.issue.map(i => i.details.text)).toEqual(['$document has no parameter \'colour\' (it takes source, format-type, user-sign, system-sign, jades, patient-notes, regenerate-narrative)', 'source is original or modified, not \'both\'']);
     expect((await op('', 'application/fhir+xml')).status).toBe(406);
     expect((await op('?_format=xml')).status).toBe(406);
     // the mime types that were once going to ask for a QR code don't

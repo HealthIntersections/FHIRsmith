@@ -28,7 +28,6 @@ sources:
   - snomed!:sct_intl_20260701-21.cache
   - snomed:sct_nl_20260930-21.cache
   - snomed:sct_uk_20261021-21.cache
-  - snomed:sct_us_20240301-21.cache
   - snomed:sct_us_20250901-21.cache
   - snomed:sct_us_20260901-21.cache
   - snomed:sct_loinc_20261021-21.cache
