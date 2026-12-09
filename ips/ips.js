@@ -81,7 +81,17 @@ const { Reports, SOURCES: REPORT_SOURCES } = require('./reports');
 
 // the extension definitions remembered from the validator (the analysis step)
 const MAX_CACHED_EXTENSIONS = 5000;
+// canonical URLs looked up for the views (resolveCanonicals): how many answers are kept, how
+// many a page looks up, and how long a page waits for them (lookups still going on after
+// that finish, and are there for the next page)
+const MAX_CACHED_CANONICALS = 5000;
+const MAX_CANONICALS_PER_PAGE = 100;
+const CANONICAL_PAGE_WAIT_MS = 3000;
+// the kinds of resource the terminology server is asked for a canonical
+const TX_CANONICAL_TYPES = ['CodeSystem', 'ValueSet', 'ConceptMap'];
 const { IpsValueSets } = require('./ips-valuesets');
+const { isExternalSystem, systemName, describeVersion, linkForSystem } = require('./terminology');
+const { canonicalsInAll } = require('./canonicals');
 const aiClient = require('./ai-client');
 const { ShlClient, qrPng } = require('./share');
 const { ShlViewer, Trace } = require('./viewer');
@@ -643,6 +653,9 @@ class IpsModule {
     r.get('/profile-editor.js', scripts.handler('profile-editor.js'));
     r.get('/lookup', this.session, adminJson, ...this.lookups, h('lookup', (req, res) => this.systemLookup(req, res)));
     r.get('/lookup-vs', this.session, adminJson, ...this.lookups, h('lookup', (req, res) => this.valueSetLookup(req, res)));
+    // the module's own value sets and code systems (ips/valuesets/), which the views link to
+    r.get('/ValueSet/:id', ...this.web, h('valueset', (req, res) => this.sendOwnTerminologyResource(req, res, 'ValueSet')));
+    r.get('/CodeSystem/:id', ...this.web, h('codesystem', (req, res) => this.sendOwnTerminologyResource(req, res, 'CodeSystem')));
     r.get('/StructureDefinition', ...this.web, h('profiles', (req, res) => this.profileList(req, res)));
     r.post('/StructureDefinition', this.sameOrigin, this.session, json, this.csrf, adminJson, h('profiles', (req, res) => this.profileSave(req, res, null)));
     r.get('/StructureDefinition/:id', profile, ...this.web, h('profile', (req, res) => this.profileRead(req, res)));
@@ -1161,6 +1174,179 @@ class IpsModule {
     }
     cache.set(url, answer);
     return answer;
+  }
+
+  /**
+   * The module's own value set or code system (ips/valuesets/) with this canonical, or with
+   * this id when type is given: {type, resource}, or null.
+   */
+  ownTerminologyResource({ url, version, type, id }) {
+    if (!this.valueSets) {
+      return null;
+    }
+    const kinds = [['ValueSet', this.valueSets.valueSets], ['CodeSystem', this.valueSets.codeSystems]];
+    for (const [kind, map] of kinds) {
+      if (type && type !== kind) {
+        continue;
+      }
+      for (const r of map.values()) {
+        if (id !== undefined ? r.id === id : (r.url === url && (!version || r.version === version))) {
+          return { type: kind, resource: r };
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * What a canonical is, when that can be said without asking anyone: an external code system
+   * (SNOMED CT with its edition, LOINC...), linked to its browser; or one of the module's own
+   * value sets and code systems, linked to its page here. Null otherwise.
+   * @param {string} url
+   * @param {string|null} version
+   * @param {string} base - the module's base path, for links to its own pages
+   * @returns {{title: string, href: string|null, hover?: string}|null}
+   */
+  canonicalNow(url, version, base) {
+    if (isExternalSystem(url)) {
+      const v = describeVersion(version);
+      const sct = url === 'http://snomed.info/sct';
+      return {
+        title: `${systemName(url)}${v.text ? (sct ? ` (${v.text})` : ` ${v.text}`) : ''}`,
+        href: linkForSystem(url),
+        hover: v.title || undefined
+      };
+    }
+    const own = this.ownTerminologyResource({ url, version });
+    if (own) {
+      const r = own.resource;
+      return { title: r.title || r.name || r.url, href: `${base}/${own.type}/${encodeURIComponent(r.id)}` };
+    }
+    return null;
+  }
+
+  /**
+   * What a canonical is, from the terminology server (a CodeSystem, ValueSet or ConceptMap,
+   * linked to it there) or else the validator (anything in its packages - and with
+   * autoLoadPackages, packages it finds; linked to the canonical URL itself). Answers are
+   * remembered - not found as well as found - but a lookup that failed isn't an answer.
+   * @param {string} url
+   * @param {string|null} version
+   * @returns {Promise<{title: string, href: string|null}|null>}
+   */
+  async lookupCanonicalDefinition(url, version) {
+    let failed = false;
+    const str = (x) => (typeof x === 'string' && x.trim() ? x : '');
+    if (this.tx) {
+      await this.checkTxServer();
+      if (this.txMissing) {
+        failed = true;
+      } else {
+        const answers = await Promise.all(TX_CANONICAL_TYPES.map(type =>
+          this.tx.get(`/${type}`, { url, version: version || undefined, _elements: 'url,version,title,name', _count: 1 }).then(r => ({ type, r }), e => ({ type, e }))));
+        for (const { type, r, e } of answers) {
+          if (e || r.status >= 500) {
+            failed = true;
+            continue;
+          }
+          const found = r.status === 200 && Array.isArray(r.resource?.entry) ? r.resource.entry.map(x => x?.resource).find(x => x?.resourceType === type && x.url === url) : null;
+          if (found) {
+            const title = str(found.title) || str(found.name);
+            if (title) {
+              return { title, href: `${this.tx.url}/${type}?url=${encodeURIComponent(url)}${version ? `&version=${encodeURIComponent(version)}` : ''}` };
+            }
+          }
+        }
+      }
+    }
+    const v = this.validator;
+    if (v && typeof v.lookupCanonical === 'function' && typeof v.isRunning === 'function' && v.isRunning()) {
+      try {
+        const r = await v.lookupCanonical(url, version || undefined);
+        const title = r ? str(r.title) || str(r.name) : '';
+        if (title) {
+          return { title, href: /^https?:\/\//.test(url) ? url : null };
+        }
+      } catch (e) {
+        this.log.warn(`IPS module: looking up ${url} failed: ${e.message}`);
+        failed = true;
+      }
+    } else {
+      failed = true;
+    }
+    if (failed) {
+      throw new Error(`${url} could not be looked up`);
+    }
+    return null;
+  }
+
+  /**
+   * The canonicals a page shows, looked up: raw (url|version, as written) -> {title, href,
+   * hover?}, for those that were found. The page waits CANONICAL_PAGE_WAIT_MS at most; what
+   * isn't found by then is shown as it is.
+   * @param {string[]} raws - from canonicals.canonicalsInAll()
+   * @param {string} base - the module's base path
+   * @returns {Promise<Map<string, Object>>}
+   */
+  async resolveCanonicals(raws, base) {
+    const found = new Map();
+    const cache = this.canonicalCache || (this.canonicalCache = new Map());
+    const inFlight = this.canonicalLookups || (this.canonicalLookups = new Map());
+    const pending = [];
+    for (const raw of raws.slice(0, MAX_CANONICALS_PER_PAGE)) {
+      const bar = raw.indexOf('|');
+      const url = bar < 0 ? raw : raw.substring(0, bar);
+      const version = bar < 0 ? null : raw.substring(bar + 1);
+      const now = this.canonicalNow(url, version, base);
+      if (now) {
+        found.set(raw, now);
+        continue;
+      }
+      if (cache.has(raw)) {
+        if (cache.get(raw)) {
+          found.set(raw, cache.get(raw));
+        }
+        continue;
+      }
+      let lookup = inFlight.get(raw);
+      if (!lookup) {
+        lookup = this.lookupCanonicalDefinition(url, version).then(answer => {
+          if (cache.size >= MAX_CACHED_CANONICALS) {
+            cache.delete(cache.keys().next().value);
+          }
+          cache.set(raw, answer);
+          return answer;
+        }).finally(() => inFlight.delete(raw));
+        inFlight.set(raw, lookup);
+      }
+      pending.push(lookup.then(answer => {
+        if (answer) {
+          found.set(raw, answer);
+        }
+      }, () => {}));
+    }
+    if (pending.length) {
+      let timer;
+      await Promise.race([Promise.all(pending), new Promise(resolve => {
+        timer = setTimeout(resolve, CANONICAL_PAGE_WAIT_MS);
+      })]).finally(() => clearTimeout(timer));
+    }
+    // a copy: lookups that finish later don't change the page being made
+    return new Map(found);
+  }
+
+  /** One of the module's own value sets or code systems (ips/valuesets/): a page, or the resource. */
+  sendOwnTerminologyResource(req, res, type) {
+    const start = Date.now();
+    const own = this.ownTerminologyResource({ type, id: req.params.id });
+    if (!wantsHtml(req)) {
+      return own ? this.sendJson(res, 200, own.resource) : this.sendOutcome(res, 404, 'not-found', `No ${type} with id '${req.params.id}'`);
+    }
+    if (!own) {
+      return htmlServer.sendErrorResponse(res, TEMPLATE, new Error(`No ${type} with id '${req.params.id}'`), 404);
+    }
+    const r = own.resource;
+    this.sendHtml(res, r.title || r.name || r.id, render.renderOwnTerminologyResource(type, r), start, req);
   }
 
   /**
@@ -3214,6 +3400,8 @@ class IpsModule {
         saved: req.query.saved === '1',
         signing: view === 'source' ? this.signingState(req) : null
       };
+      // the canonicals the view shows, as links to their definitions
+      ctx.canonicals = await this.resolveCanonicals(canonicalsInAll(render.canonicalTextsFor(row, view, ctx.np)), req.baseUrl);
       return this.sendHtml(res, documentPageTitle(row), render.renderDocument(req.project, row, view, ctx), start, req);
     }
     if (!row) {

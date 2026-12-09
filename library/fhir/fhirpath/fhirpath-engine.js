@@ -1405,10 +1405,10 @@ class FHIRPathEngine {
         this.checkParamTypes(exp, code, paramTypes, S(FP_Boolean));
         return S(FP_Boolean);
       case Function.SubsetOf:
-        this.checkParamTypes(exp, code, paramTypes, focus.toUnordered());
+        this.checkParamTypes(exp, code, paramTypes, this.comparableTypes(focus.toUnordered()));
         return S(FP_Boolean);
       case Function.SupersetOf:
-        this.checkParamTypes(exp, code, paramTypes, focus);
+        this.checkParamTypes(exp, code, paramTypes, this.comparableTypes(focus));
         return S(FP_Boolean);
       case Function.IsDistinct:
         return S(FP_Boolean);
@@ -1857,6 +1857,23 @@ class FHIRPathEngine {
   hasExpressionParameter(exp) {
     return [Function.Sort, Function.Iif, Function.Where, Function.Exists, Function.All, Function.Select, Function.Repeat,
       Function.Aggregate, Function.Trace, Function.DefineVariable].includes(exp.function);
+  }
+
+  /**
+   * The types the parameter of subsetOf() or supersetOf() can have: the types of the focus, and the System types they
+   * are (a code is a System.String). The items are compared with FHIRPath equality, which compares them as those, so
+   * Patient.gender.supersetOf('male') is as good as 'male'.subsetOf(Patient.gender)
+   */
+  comparableTypes(focus) {
+    const res = focus.copy();
+    for (const t of focus.getTypes()) {
+      for (const st of [FP_String, FP_Boolean, FP_Integer, FP_Decimal, FP_DateTime, FP_Time, FP_Quantity]) {
+        if (new TypeDetails(CollectionStatus.SINGLETON, st).hasType(this.worker, t)) {
+          res.addType(new ProfiledType(st));
+        }
+      }
+    }
+    return res;
   }
 
   checkParamTypes(expr, funcName, paramTypes, ...typeSet) {

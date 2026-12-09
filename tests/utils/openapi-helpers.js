@@ -4,16 +4,20 @@
 const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
 
 // "METHOD /path" for every route on the router, with express :params written as {params}.
+// A route registered for several paths (router.all([...])) gives one entry per path.
 function routerRoutes(router) {
   const routes = [];
   for (const layer of router.stack) {
     if (!layer.route) {
       continue;
     }
-    const p = layer.route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
+    const paths = Array.isArray(layer.route.path) ? layer.route.path : [layer.route.path];
     const methods = Object.keys(layer.route.methods).filter(m => layer.route.methods[m]);
-    for (const m of methods) {
-      routes.push(`${m === '_all' ? 'ALL' : m.toUpperCase()} ${p}`);
+    for (const path of paths) {
+      const p = path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
+      for (const m of methods) {
+        routes.push(`${m === '_all' ? 'ALL' : m.toUpperCase()} ${p}`);
+      }
     }
   }
   return routes;

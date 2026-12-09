@@ -28,6 +28,7 @@ const profiles = require('./profiles');
 const { terminologyOf, systemName, describeVersion, linkForSystem, linkForCode, isExternalSystem, SECTION_ORDER } = require('./terminology');
 const { issueSummary, checkOf, translationOf } = require('./pipeline');
 const { jurisdiction } = require('./jurisdictions');
+const { linkCanonicals } = require('./canonicals');
 const { summaryOf, STEP_TIMINGS_SAMPLE } = require('./store');
 const { SNOMED_LINKABLE_EDITIONS, editionName } = require('../tx/sct/editions');
 const { nationalityText } = require('./nationality');
@@ -1303,14 +1304,14 @@ function statusHtml(concept, analysed, tr) {
  * The details of what translation did with a concept: its message, and the codings that came
  * back with their relationships and concept maps. Nothing when it did nothing.
  */
-function translationDetailHtml(tr) {
+function translationDetailHtml(tr, canonicals = null) {
   if (!tr || !TRANSLATION_STATUS[tr.outcome]) {
     return '';
   }
-  let detail = tr.message ? escape(tr.message) : '';
+  let detail = tr.message ? linkCanonicals(tr.message, canonicals) : '';
   if (Array.isArray(tr.added) && tr.added.length > 0) {
     detail += '<ul>' + tr.added.map(m => `<li>${briefCoding(m.coding)}` + (m.relationship ? ` <i>${escape(m.relationship)}</i>` : '') +
-      (m.conceptMap ? ` from <code>${escape(m.conceptMap)}</code>` : '') + (m.present ? ' (already in the concept)' : '') + '</li>').join('') + '</ul>';
+      (m.conceptMap ? ` from ${canonicals && canonicals.has(m.conceptMap) ? linkCanonicals(m.conceptMap, canonicals) : `<code>${escape(m.conceptMap)}</code>`}` : '') + (m.present ? ' (already in the concept)' : '') + '</li>').join('') + '</ul>';
   }
   return detail;
 }
@@ -1320,9 +1321,9 @@ function pathHtml(path) {
   return escape(path).replace(/\./g, '.<wbr>');
 }
 
-function conceptRowFor(c, codeSystemLink, analysed, tr) {
+function conceptRowFor(c, codeSystemLink, analysed, tr, canonicals = null) {
   return `<tr><td><code>${pathHtml(c.path)}</code></td><td>${conceptHtml(c.concept, codeSystemLink)}</td><td>${statusHtml(c.concept, analysed, tr)}</td>` +
-    `<td>${translationDetailHtml(tr)}</td>` +
+    `<td>${translationDetailHtml(tr, canonicals)}</td>` +
     `<td><button type="button" class="btn btn-default ips-copy" data-json="${escape(JSON.stringify(c.concept))}">Copy</button></td></tr>`;
 }
 
@@ -1401,7 +1402,7 @@ function renderTerminology(bundle, ctx = {}) {
   const link = ctx.codeSystemLink || null;
   // the translate step's record belongs with the analysed copy it wrote to
   const translations = ctx.analysed ? translationEntries(t, ctx.row?.results?.translate?.result) : new Map();
-  const conceptRow = (c) => conceptRowFor(c, link, !!ctx.analysed, translations.get(c.concept) || null);
+  const conceptRow = (c) => conceptRowFor(c, link, !!ctx.analysed, translations.get(c.concept) || null, ctx.canonicals || null);
   // "problems only": just the concepts whose check found something wrong (not in a value
   // set, or undeterminable); the rest, and the section and resource headings left with
   // nothing under them, are hidden
@@ -1497,6 +1498,57 @@ function issueWhere(i) {
     return e;
   }
   return Array.isArray(i.location) ? i.location.filter(x => typeof x === 'string') : [];
+}
+
+/** A canonical on its own: a link to its definition when it was found, else as code. */
+function canonicalHtml(url, canonicals) {
+  return canonicals && canonicals.has(url) ? linkCanonicals(url, canonicals) : `<code>${escape(url)}</code>`;
+}
+
+/**
+ * The texts a view shows that can have canonicals in them, for the module to look up before
+ * the page is made (ips.js resolveCanonicals): the validation view's profiles and messages,
+ * the national profile's (np, the one shown), and the translate step's messages and concept
+ * maps for the terminology view.
+ * @param {Object} row - with .results
+ * @param {string} view
+ * @param {string} [np] - the national profile shown, by its index
+ * @returns {string[]}
+ */
+function canonicalTextsFor(row, view, np) {
+  const out = [];
+  const issues = (outcome) => (Array.isArray(outcome?.issue) ? outcome.issue : []).filter(isObject).map(issueMessage);
+  if (view === 'validation') {
+    const v = row.results?.validation?.result;
+    if (v) {
+      out.push(...(Array.isArray(v.profiles) ? v.profiles : []), ...issues(v.outcome));
+    }
+  } else if (view === 'national') {
+    const list = row.results?.national?.result?.profiles;
+    const p = Array.isArray(list) && typeof np === 'string' && /^\d{1,4}$/.test(np) ? list[parseInt(np, 10)] : null;
+    if (isObject(p)) {
+      out.push(text(p.url), ...issues(p.outcome));
+    }
+  } else if (view === 'terminology') {
+    for (const e of Array.isArray(row.results?.translate?.result?.entries) ? row.results.translate.result.entries : []) {
+      if (isObject(e)) {
+        out.push(text(e.message), ...(Array.isArray(e.added) ? e.added : []).map(m => text(m?.conceptMap)));
+      }
+    }
+  }
+  return out.filter(Boolean);
+}
+
+/**
+ * One of the module's own value sets or code systems (ips/valuesets/), for the links from
+ * the views: what it is, and the resource.
+ */
+function renderOwnTerminologyResource(type, r) {
+  const rows = [['URL', r.url], ['Version', r.version], ['Status', r.status], ['Description', r.description]].filter(([, v]) => text(v));
+  return `<h2>${escape(r.title || r.name || r.id)}</h2>` +
+    `<p class="ips-small">A ${escape(type)} this server's IPS module uses for its terminology checks.</p>` +
+    '<table class="table table-sm ips-table">' + rows.map(([k, v]) => `<tr><th>${k}</th><td>${escape(text(v))}</td></tr>`).join('') + '</table>' +
+    `<pre class="ips-json">${escape(JSON.stringify(r, null, 2))}</pre>`;
 }
 
 /** The validator's message for an issue: details.text, else diagnostics. */
@@ -1774,7 +1826,7 @@ function validationOutcome(made, v, options = {}) {
   const counts = v.counts || {};
   let h = `<p class="ips-small">Validated ${escape(made)}` +
     (v.validatorVersion ? ` with validator ${escape(String(v.validatorVersion))}` : '') +
-    (Array.isArray(v.profiles) && v.profiles.length ? ` against ${v.profiles.map(p => `<code>${escape(p)}</code>`).join(', ')}` : '') +
+    (Array.isArray(v.profiles) && v.profiles.length ? ` against ${v.profiles.map(p => canonicalHtml(p, options.canonicals)).join(', ')}` : '') +
     (typeof v.ms === 'number' ? ` in ${escape(String(v.ms))} ms` : '') + '</p>';
   h += `<p><b>${escape(issueSummary(counts))}</b></p>`;
   const all = Array.isArray(v.outcome?.issue) ? v.outcome.issue.filter(isObject) : [];
@@ -1803,7 +1855,7 @@ function validationOutcome(made, v, options = {}) {
     const sev = text(i.severity);
     h += `<tr><td><span class="ips-badge" style="background-color: ${SEVERITY_COLOURS[sev] || '#495057'}" title="${escape(sev)}">${escape(text(i.code) || sev)}</span></td>` +
       `<td class="ips-path">${issueWhere(i).map(w => `<code>${escape(w).replace(/([./-])/g, '$1<wbr/>')}</code>`).join('<br/>')}</td>` +
-      `<td>${escape(issueMessage(i))}</td></tr>`;
+      `<td>${linkCanonicals(issueMessage(i), options.canonicals || null)}</td></tr>`;
   }
   h += '</table>';
   // the raw OperationOutcome, behind a button
@@ -1860,7 +1912,7 @@ function renderNational(row, options = {}) {
   if (p) {
     const [label, colour] = outcome(p);
     let h = `<p class="ips-small"><a href="${docUrl}?view=national">National profiles</a> &raquo; ${escape(`${p.packageId}#${p.version}`)}</p>`;
-    h += `<p>${jurisdictionHtml(p.jurisdiction)}: <code>${escape(p.url)}</code> (${escape(`${p.packageId}#${p.version}`)}): <span class="ips-badge" style="background: ${colour}">${escape(label)}</span></p>`;
+    h += `<p>${jurisdictionHtml(p.jurisdiction)}: ${canonicalHtml(p.url, options.canonicals)} (${escape(`${p.packageId}#${p.version}`)}): <span class="ips-badge" style="background: ${colour}">${escape(label)}</span></p>`;
     if (p.pass === null || p.pass === undefined) {
       return h + `<p><i>The document could not be validated against this profile${options.canManage && p.error ? `: ${escape(p.error)}` : ' (the reason is shown to the project\'s managers)'}.</i></p>`;
     }
@@ -3235,9 +3287,9 @@ function renderDocument(project, row, view, ctx) {
   } else if (view === 'comments') {
     h += renderPatientComments(row, { ...ctx, docUrl: durl });
   } else if (view === 'validation') {
-    h += renderValidation(row, { level: ctx.level, docUrl: durl, canManage: ctx.canManage });
+    h += renderValidation(row, { level: ctx.level, docUrl: durl, canManage: ctx.canManage, canonicals: ctx.canonicals });
   } else if (view === 'national') {
-    h += renderNational(row, { np: ctx.np, level: ctx.level, docUrl: durl, base: ctx.base, canManage: ctx.canManage });
+    h += renderNational(row, { np: ctx.np, level: ctx.level, docUrl: durl, base: ctx.base, canManage: ctx.canManage, canonicals: ctx.canonicals });
   } else {
     // the narrative: as provided in the document, or as this server generates it
     const generated = ctx.narrative === 'generated';
@@ -3543,6 +3595,6 @@ function renderProjectReport(project, report, out, problem, errors, ctx, maxRows
 module.exports = {
   analysisOk,
   renderHome, renderProjects, renderProject, renderSubmit, renderSettings, renderDocument,
-  assembledNarrative, renderStructure, renderAnalysis, renderTerminology, renderGenerated, renderAi, renderPatientComments, PATIENT_COMMENT_MAX, renderValidation, renderNational, renderShare, renderCompose, renderComposeChoice, renderPatientEditor, renderPatients, renderPatient, renderProfileChecks,
+  assembledNarrative, renderStructure, renderAnalysis, renderTerminology, canonicalTextsFor, renderOwnTerminologyResource, renderGenerated, renderAi, renderPatientComments, PATIENT_COMMENT_MAX, renderValidation, renderNational, renderShare, renderCompose, renderComposeChoice, renderPatientEditor, renderPatients, renderPatient, renderProfileChecks,
   renderProfiles, renderProfile, profileCodings, renderNationalProfiles, renderReports, renderReportDefinition, renderReportEditor, renderProjectReports, renderProjectReport, renderQueue, renderViewerStart, renderView, VIEWS, viewOf
 };

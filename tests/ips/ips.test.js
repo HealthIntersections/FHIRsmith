@@ -3909,6 +3909,88 @@ describe('the analysis step', () => {
   });
 });
 
+describe('canonical URLs in the views', () => {
+  let app;
+  let mod;
+  const OWN = 'http://healthintersections.com.au/fhirsmith/ValueSet/ips-allergy-manifestation';
+  const AU = 'http://snomed.info/sct|http://snomed.info/sct/32506021000036107';
+  beforeEach(async () => {
+    ({ app, mod } = await makeApp());
+    mod.store.createProject('demo', 'Demo', null);
+  });
+
+  const fakes = () => {
+    const asked = [];
+    mod.tx = {
+      url: '/tx/r4',
+      async get(path, query) {
+        asked.push(`tx ${path} ${query.url}`);
+        const found = path === '/ConceptMap' && query.url === 'http://example.org/cm';
+        return { status: 200, resource: { resourceType: 'Bundle', entry: found ? [{ resource: { resourceType: 'ConceptMap', url: query.url, title: 'The map' } }] : [] } };
+      }
+    };
+    mod.validator = {
+      isRunning: () => true,
+      async lookupCanonical(url) {
+        asked.push(`validator ${url}`);
+        if (url === 'http://example.org/broken') {
+          throw new Error('HTTP 500');
+        }
+        return url === 'http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips' ? { resourceType: 'StructureDefinition', url, name: 'BundleUvIps', title: 'Bundle (IPS)' } : null;
+      }
+    };
+    return asked;
+  };
+
+  test('are found: external code systems and the module\'s own value sets at once, then the terminology server, then the validator', async () => {
+    const asked = fakes();
+    const raws = [AU, OWN, 'http://example.org/cm', 'http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips', 'http://example.org/none', 'http://example.org/broken'];
+    const found = await mod.resolveCanonicals(raws, '/ips');
+    expect(found.get(AU)).toEqual({ title: 'SNOMED CT (AU+)', href: 'https://browser.ihtsdotools.org/', hover: 'Australian Edition (with drug extension)' });
+    expect(found.get(OWN)).toEqual({ title: expect.any(String), href: '/ips/ValueSet/ips-allergy-manifestation' });
+    expect(found.get('http://example.org/cm')).toEqual({ title: 'The map', href: '/tx/r4/ConceptMap?url=http%3A%2F%2Fexample.org%2Fcm' });
+    expect(found.get('http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips')).toEqual({ title: 'Bundle (IPS)', href: 'http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips' });
+    expect(found.has('http://example.org/none')).toBe(false);
+    expect(found.has('http://example.org/broken')).toBe(false);
+    // neither the external system nor our own value set is asked about
+    expect(asked.some(a => a.includes('snomed') || a.includes('ips-allergy-manifestation'))).toBe(false);
+    // again: what was answered is remembered, found or not; what failed is asked again
+    asked.length = 0;
+    await mod.resolveCanonicals(raws, '/ips');
+    expect(asked).toEqual(['tx /CodeSystem http://example.org/broken', 'tx /ValueSet http://example.org/broken', 'tx /ConceptMap http://example.org/broken', 'validator http://example.org/broken']);
+  });
+
+  test('what each view shows is looked at: the translate step\'s messages and concept maps, the national profile shown', () => {
+    const render = require('../../ips/render');
+    const row = { results: {
+      translate: { result: { entries: [{ message: `No ConceptMap ... '${OWN}'`, added: [{ conceptMap: 'http://example.org/cm' }] }, { outcome: 'none' }] } },
+      national: { result: { profiles: [{ url: 'http://example.org/au', outcome: { issue: [{ details: { text: 'In http://example.org/x' } }] } }, { url: 'http://example.org/nz' }] } }
+    } };
+    expect(render.canonicalTextsFor(row, 'terminology')).toEqual([`No ConceptMap ... '${OWN}'`, 'http://example.org/cm']);
+    expect(render.canonicalTextsFor(row, 'national', '0')).toEqual(['http://example.org/au', 'In http://example.org/x']);
+    expect(render.canonicalTextsFor(row, 'national')).toEqual([]);
+    expect(render.canonicalTextsFor(row, 'validation')).toEqual([]);
+    expect(render.canonicalTextsFor(row, 'structure')).toEqual([]);
+  });
+
+  test('the validation view links them, and the module\'s own value sets have a page', async () => {
+    fakes();
+    await post(app, 'demo', ips());
+    mod.store.saveResult(1, 'validation', { ms: 1, profiles: ['http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips'], counts: { error: 1 },
+      outcome: { resourceType: 'OperationOutcome', issue: [{ severity: 'error', code: 'processing', details: { text: `No ConceptMap is available to translate from '${AU}' to '${OWN}'` } }] } });
+    const page = await request(app).get('/ips/demo/Bundle/1?view=validation').set('Accept', 'text/html');
+    expect(page.text).toContain('against <a href="http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips" title="http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips">Bundle (IPS)</a>');
+    expect(page.text).toMatch(/No ConceptMap is available to translate from &#39;<a href="https:\/\/browser.ihtsdotools.org\/" title="[^"]*\(http:\/\/snomed.info\/sct\|http:\/\/snomed.info\/sct\/32506021000036107\)">SNOMED CT \(AU\+\)<\/a>&#39; to &#39;<a href="\/ips\/ValueSet\/ips-allergy-manifestation" title="http:\/\/healthintersections.com.au\/fhirsmith\/ValueSet\/ips-allergy-manifestation">[^<]+<\/a>&#39;/);
+    const vs = await request(app).get('/ips/ValueSet/ips-allergy-manifestation').set('Accept', 'text/html');
+    expect(vs.status).toBe(200);
+    expect(vs.text).toContain(`<tr><th>URL</th><td>${OWN}</td></tr>`);
+    const json = await request(app).get('/ips/ValueSet/ips-allergy-manifestation').set('Accept', 'application/fhir+json');
+    expect(JSON.parse(json.text)).toMatchObject({ resourceType: 'ValueSet', url: OWN });
+    expect((await request(app).get('/ips/ValueSet/nothing').set('Accept', 'text/html')).status).toBe(404);
+    expect((await request(app).get('/ips/CodeSystem/ips-allergy-manifestation').set('Accept', 'application/fhir+json')).status).toBe(404);
+  });
+});
+
 describe('the SHL viewer', () => {
   const http = require('http');
   const crypto = require('crypto');

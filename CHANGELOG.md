@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- ips: in the terminology, validation and jurisdictions views, a canonical URL in a message (and the profiles and concept maps) is shown as a link to its definition, with its title or name, when it can be found: an external code system (SNOMED CT with its edition, LOINC...), the module's own value sets (which now have pages, `/ips/ValueSet/[id]`), the terminology server, or the validator
 - ips: the analysis says, on the Composition, which entries nothing in the document refers to (not Provenances, as the validator does); and on a section whose emptyReason says it is empty, when such entries are of the kind that would go in it (vital-sign Observations and the Vital Signs section, for example)
 - auth: logging in with an HL7 account (HL7's member portal, OpenID Connect with PKCE), alongside GitHub and Google: configured by `auth.hl7` (`clientId`, `clientSecret`), with `hl7:{email}` and `hl7:#{id}` administrators
 
