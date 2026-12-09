@@ -12,7 +12,7 @@ const crypto = require('crypto');
 const fhirJson = require('../../library/fhir/fhir-json');
 const {
   verify, sign, canonicalJson, documentToSign, payloadOf, isSigningProvenance,
-  CANON_DOCUMENT, TARGET_FORMAT, ASTM_SYSTEM
+  CANON_DOCUMENT, CANON_LEXICAL_DOCUMENT, TARGET_FORMAT, TARGET_FORMAT_LEXICAL, ASTM_SYSTEM
 } = require('../../ips/signatures');
 
 function doc() {
@@ -402,5 +402,114 @@ describe('signing and checking', () => {
     expect(out[0]).toMatchObject({ status: 'warning', description: expect.stringMatching(/the signer \(Someone Else\) is not named in its certificate \(subject C=us, O=HL7, CN=Test Signer; URI:urn:uuid:signer-1\)/) });
     out = await make({ reference: 'urn:uuid:signer-1' }, '2020-01-01T00:00:00Z');
     expect(out[0]).toMatchObject({ status: 'warning', description: expect.stringMatching(/its certificate was not in force when it says it was made \(2020-01-01T00:00:00.000Z\)/) });
+  });
+});
+
+// Josh Mandel's JAdES proposal (for discussion): sign({ jades: true })
+describe('signing and checking as the JAdES proposal has it', () => {
+  const jwsOf = (sig) => JSON.parse(Buffer.from(sig.data, 'base64').toString('utf8'));
+  const decode = (b64) => JSON.parse(Buffer.from(b64, 'base64url').toString('utf8'));
+  // the document as text, with the weight written another way (fhir-json keeps how it is written)
+  const rewritten = (signed, text) => fhirJson.parse(fhirJson.stringify(signed).replace('"value":70.50', `"value":${text}`));
+
+  test('json-lexical: numbers as they were written', () => {
+    const d = doc();
+    expect(canonicalJson(d, { lexical: true })).toContain('"value":70.50}');
+    expect(canonicalJson(d)).toContain('"value":70.5}');
+  });
+
+  test('a user signs: a JWS in JSON serialization, detached, with iat and canon, over json-lexical#document', async () => {
+    const jane = keyPair('EC-P256');
+    const signed = await sign(copy(doc()), { user: userSigner(jane), system: null }, { jades: true });
+    const [p] = provenances(signed);
+    const sig = p.resource.signature[0];
+    // the R6 form: who, why and when are the Provenance's
+    expect(sig).toEqual({ targetFormat: TARGET_FORMAT_LEXICAL, sigFormat: 'application/jose+json', data: expect.any(String) });
+    const jws = jwsOf(sig);
+    expect(Object.keys(jws).sort()).toEqual(['protected', 'signature']);
+    expect(decode(jws.protected)).toEqual({
+      alg: 'ES256', kid: jane.key.keyId, iat: Date.parse(p.resource.occurredDateTime) / 1000,
+      srCms: [{ commId: { id: 'urn:oid:1.2.840.10065.1.12.1.13', desc: 'Review Signature' } }], canon: CANON_LEXICAL_DOCUMENT
+    });
+    // what was signed keeps 70.50
+    const payload = canonicalJson(documentToSign(signed, true), { lexical: true });
+    expect(payload).toContain('"value":70.50}');
+    expect(crypto.verify('sha256', Buffer.from(`${jws.protected}.${Buffer.from(payload).toString('base64url')}`), { key: jane.key.key, dsaEncoding: 'ieee-p1363' }, Buffer.from(jws.signature, 'base64url'))).toBe(true);
+
+    const out = await verify(copy(signed), provider(jane));
+    expect(out).toEqual([{ status: 'information', keyId: jane.key.keyId, description: `The signature in ${p.fullUrl}: a valid signature (Review Signature) by Jane Doe <jane@example.org>, made ${p.resource.occurredDateTime}, with a key created by User: Jane` }]);
+  });
+
+  test('a change to a number\'s precision breaks a JAdES signature, but not one over RFC 8785', async () => {
+    const jane = keyPair('EC-P256');
+    const jades = await sign(copy(doc()), { user: userSigner(jane), system: null }, { jades: true });
+    const plain = await sign(copy(doc()), { user: userSigner(jane), system: null });
+    for (const text of ['70.5', '70.500', '7.050e1']) {
+      expect(statuses(await verify(rewritten(jades, text), provider(jane)))).toEqual(['error']);
+      expect(statuses(await verify(rewritten(plain, text), provider(jane)))).toEqual(['information']);
+    }
+    expect(statuses(await verify(rewritten(jades, '70.50'), provider(jane)))).toEqual(['information']);
+  });
+
+  test('a Provenance targeting the document without a digital signature is part of what is signed', async () => {
+    const jane = keyPair('EC-P256');
+    const imposter = { fullUrl: 'urn:uuid:imposter', resource: { resourceType: 'Provenance', id: 'imposter', target: [{ reference: '#/' }], agent: [{ who: { display: 'Mallory Imposter' } }] } };
+    const jades = await sign(copy(doc()), { user: userSigner(jane), system: null }, { jades: true });
+    jades.entry.push(imposter);
+    expect(statuses(await verify(copy(jades), provider(jane)))).toEqual(['error', 'warning']);
+    // the current rules leave any Provenance targeting '#/' out, signed or not
+    const plain = await sign(copy(doc()), { user: userSigner(jane), system: null });
+    plain.entry.push(imposter);
+    expect(statuses(await verify(copy(plain), provider(jane)))).toEqual(['information', 'warning']);
+  });
+
+  test('both: the system counter-signs the user\'s signature value with a cSig in its etsiU, with no Provenance of its own', async () => {
+    const jane = keyPair('RSA');
+    const sys = keyPair('Ed25519', { owner: 'created by System', ownerKind: 'system' });
+    const signed = await sign(copy(doc()), { user: userSigner(jane), system: systemSigner(sys) }, { jades: true });
+    const [p] = provenances(signed);
+    expect(provenances(signed)).toHaveLength(1);
+    const jws = jwsOf(p.resource.signature[0]);
+    expect(jws.header.etsiU).toHaveLength(1);
+    const cs = decode(jws.header.etsiU[0]).cSig;
+    expect(Object.keys(cs).sort()).toEqual(['protected', 'signature']);
+    expect(decode(cs.protected)).toEqual({
+      alg: 'Ed25519', kid: sys.key.keyId, iat: Date.parse(p.resource.occurredDateTime) / 1000,
+      srCms: [{ commId: { id: 'urn:oid:1.2.840.10065.1.12.1.14', desc: 'Source Signature' } }]
+    });
+    // it signs the user's signature value
+    expect(crypto.verify(null, Buffer.from(`${cs.protected}.${jws.signature}`), sys.key.key, Buffer.from(cs.signature, 'base64url'))).toBe(true);
+
+    let out = await verify(copy(signed), provider(jane, sys));
+    expect(statuses(out)).toEqual(['information', 'information']);
+    expect(out[0]).toMatchObject({ keyId: sys.key.keyId, description: `The signature in ${p.fullUrl}: its counter-signature: a valid counter-signature (Source Signature), made ${p.resource.occurredDateTime}, with a key created by System` });
+    // a counter-signature over another signature value doesn't check
+    const forged = copy(signed);
+    const other = jwsOf(p.resource.signature[0]);
+    other.header.etsiU = [Buffer.from(JSON.stringify({ cSig: { ...cs, signature: Buffer.alloc(64).toString('base64url') } })).toString('base64url'), Buffer.from(JSON.stringify({ sigTst: {} })).toString('base64url')];
+    forged.entry.find(e => e.fullUrl === p.fullUrl).resource.signature[0].data = Buffer.from(JSON.stringify(other)).toString('base64');
+    out = await verify(forged, provider(jane, sys));
+    expect(statuses(out)).toEqual(['error', 'information', 'information']);
+    expect(out[1].description).toMatch(/its unsigned properties include sigTst, which is not checked here$/);
+  });
+
+  test('forms of a JAdES signature that can\'t be checked', async () => {
+    const jane = keyPair('EC-P256');
+    const signed = await sign(copy(doc()), { user: userSigner(jane), system: null }, { jades: true });
+    const sig = provenances(signed)[0].resource.signature[0];
+    const jws = jwsOf(sig);
+    const withData = (o) => { const d = copy(signed); provenances(d)[0].resource.signature[0].data = Buffer.from(JSON.stringify(o)).toString('base64'); return d; };
+    const check = async (d) => (await verify(d, provider(jane)))[0];
+    expect(await check(withData({ signatures: [jws] }))).toMatchObject({ status: 'error', description: expect.stringMatching(/general JSON serialization, which is not supported/) });
+    expect(await check(withData({ protected: jws.protected }))).toMatchObject({ status: 'error', description: expect.stringMatching(/needs a protected header and a signature/) });
+    // no canon: re-signed without it
+    const head = decode(jws.protected);
+    delete head.canon;
+    const h = Buffer.from(JSON.stringify(head)).toString('base64url');
+    const d = withData({ protected: h, signature: jws.signature });
+    provenances(d)[0].resource.signature[0].targetFormat = TARGET_FORMAT;
+    expect(await check(d)).toMatchObject({ status: 'error', description: expect.stringMatching(/its header has no canonicalization \(canon\)/) });
+    // a compact JWS over json-lexical#document checks too
+    expect(CANON_DOCUMENT).not.toBe(CANON_LEXICAL_DOCUMENT);
   });
 });

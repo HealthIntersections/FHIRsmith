@@ -126,16 +126,17 @@ const DOCUMENT_MIME = {
   'application/zip': 'zip', 'application/pdf': 'pdf', 'image/png': 'vhl'
 };
 const DOCUMENT_ACCEPTS = 'application/fhir+json (or application/json), application/zip, application/pdf, or image/png';
-const DOCUMENT_BOOLEANS = { 'user-sign': 'userSign', 'system-sign': 'systemSign', 'patient-notes': 'patientNotes', 'regenerate-narrative': 'regenerateNarrative' };
+// jades: sign as Josh Mandel's JAdES proposal has it (for discussion: signatures.js sign)
+const DOCUMENT_BOOLEANS = { 'user-sign': 'userSign', 'system-sign': 'systemSign', jades: 'jades', 'patient-notes': 'patientNotes', 'regenerate-narrative': 'regenerateNarrative' };
 // the outcome code for each status a copy can fail with
 const OUTCOME_CODES = { 401: 'login', 404: 'not-supported', 409: 'conflict', 422: 'processing', 429: 'throttled', 503: 'transient' };
 
 /**
  * $document's parameters: from the query (GET), or a Parameters resource (POST).
- * @returns {{source: string, userSign: boolean, systemSign: boolean, patientNotes: boolean, regenerateNarrative: boolean, problems: string[]}}
+ * @returns {{source: string, userSign: boolean, systemSign: boolean, jades: boolean, patientNotes: boolean, regenerateNarrative: boolean, problems: string[]}}
  */
 function documentParameters(req) {
-  const out = { source: 'original', formatType: null, userSign: false, systemSign: false, patientNotes: false, regenerateNarrative: false, problems: [] };
+  const out = { source: 'original', formatType: null, userSign: false, systemSign: false, jades: false, patientNotes: false, regenerateNarrative: false, problems: [] };
   const given = [];
   if (req.method === 'POST') {
     let b = req.body;
@@ -2083,7 +2084,7 @@ class IpsModule {
       return fail(409, `Document ${id} has not been processed yet, so there is no modified copy to share`);
     }
     // signed, and with the patient's comments, if the user asked (the source view's choices)
-    const wanted = { user: isOn(req.body.signUser), system: isOn(req.body.signSystem), comments: isOn(req.body.comments), narrative: isOn(req.body.narrative) };
+    const wanted = { user: isOn(req.body.signUser), system: isOn(req.body.signSystem), jades: isOn(req.body.jades), comments: isOn(req.body.comments), narrative: isOn(req.body.narrative) };
     let shared = doc;
     if (wanted.user || wanted.system || wanted.comments || wanted.narrative) {
       try {
@@ -2154,7 +2155,7 @@ class IpsModule {
       const who = await auth.principal(req);
       principal = who && who.via === 'token' ? who : null;
     }
-    const wanted = { user: p.userSign, system: p.systemSign, comments: p.patientNotes, commentsIfAny: true, narrative: p.regenerateNarrative, principal };
+    const wanted = { user: p.userSign, system: p.systemSign, jades: p.jades, comments: p.patientNotes, commentsIfAny: true, narrative: p.regenerateNarrative, principal };
     let out = doc;
     if (wanted.user || wanted.system || wanted.comments || wanted.narrative) {
       try {
@@ -2199,7 +2200,7 @@ class IpsModule {
 
   /**
    * A copy of a document as the source view's choices ask: {source: 'original' | 'modified',
-   * user: bool, system: bool, comments: bool, narrative: bool} -> the document (JSON), with the
+   * user: bool, system: bool, jades: bool, comments: bool, narrative: bool} -> the document (JSON), with the
    * narrative regenerated, signed, and/or with the patient's comments (preparedCopy). Not kept.
    */
   async signed(req, res) {
@@ -2214,7 +2215,7 @@ class IpsModule {
     if (!doc) {
       return res.status(409).json({ error: `Document ${id} has not been processed yet, so there is no modified copy to sign` });
     }
-    const wanted = { user: b.user === true, system: b.system === true, comments: b.comments === true, narrative: b.narrative === true };
+    const wanted = { user: b.user === true, system: b.system === true, jades: b.jades === true, comments: b.comments === true, narrative: b.narrative === true };
     if (!wanted.user && !wanted.system && !wanted.comments && !wanted.narrative) {
       return res.status(400).json({ error: 'Say who signs (the user, the system, or both), or ask for the patient\'s comments, or the narrative regenerated' });
     }
@@ -2351,7 +2352,7 @@ class IpsModule {
     }
     let signed;
     try {
-      signed = await withTimeout(signatures.sign(fhirJson.clone(doc), { user, system }, { log: this.log }),
+      signed = await withTimeout(signatures.sign(fhirJson.clone(doc), { user, system }, { log: this.log, jades: !!wanted.jades }),
         this.signTimeoutMs || SIGN_TIMEOUT_MS, `it took more than ${(this.signTimeoutMs || SIGN_TIMEOUT_MS) / 1000} seconds`);
     } catch (e) {
       throw err(422, `The document could not be signed: ${e.message}`);
