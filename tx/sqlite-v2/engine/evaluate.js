@@ -10,7 +10,7 @@
 //   {t:'hier', dir, self, of}                     hierarchy operator applied to a set
 //   {t:'propIn', pids, values:node}               concepts with P -> a member of values
 //   {t:'propOf', pids, sources:node}              targets of P from sources (reverse / dotted)
-//   {t:'litIn', pid, values} {t:'litMatch', pid, re}  literal-valued property
+//   {t:'litMatch', pid, re}                       literal-valued property regex
 //   {t:'text', field:'code'|'display', re}        regex on code / display
 //   {t:'search', text, mode, lang}                full-text (FTS), in one language (lang) or all
 //   {t:'group', attrs:[{pids, values}]}           attributes satisfied inside one role group
@@ -76,7 +76,7 @@ function* spanG(trace, label, kind, system, g) {
   }
 }
 
-const FREE = new Set(['all', 'active', 'inactive', 'leaf', 'empty', 'ids', 'set']);
+const FREE = new Set(['listed', 'all', 'active', 'inactive', 'leaf', 'empty', 'ids', 'set']);
 
 class Unsupported extends Error {
   constructor(reason, detail) {
@@ -143,8 +143,15 @@ class Evaluator {
     if (node.t === 'self') return this.isFree(node.of);
     if (node.t === 'and' || node.t === 'or') return node.items.every((i) => this.isFree(i));
     if (node.t === 'minus') return this.isFree(node.a) && this.isFree(node.b);
-    if (node.t === 'propIn') return this.isFree(node.values);
+    if (node.t === 'propIn') return node.pids.length === 1 && this._isSmallValues(node.values);
     return this.memo.has(key(node));
+  }
+
+  _isSmallValues(v) {
+    if (v.t === 'empty') return true;
+    if (v.t === 'ids') return v.ids.length <= 64;
+    const m = this.memo.get(key(v));
+    return !!m && m.size <= 64;
   }
 
   /** load every stored-set leaf of a plan with one statement per (kind, property) */
@@ -199,6 +206,8 @@ class Evaluator {
       case 'all': return S.all(st, this.local);
       case 'active': return S.active(st, this.local);
       case 'inactive': return RoaringBitmap32.andNot(S.all(st, this.local), S.active(st, this.local));
+      // the listed concepts (README.md "Concept status": not unlisted)
+      case 'listed': return S.listed(st) || S.all(st, this.local);
       case 'leaf': return S.leaf(st, this.local);
       case 'ids': return new RoaringBitmap32(node.ids);
       case 'set': return S.getSet(node.kind, node.pid, node.value, st, this.local, node.vk || 0);
@@ -231,14 +240,11 @@ class Evaluator {
         }
         return out;
       }
-      case 'litIn': {
-        const sets = S.loadSets(KIND.prop, node.pid, node.values, st, this.local);
-        return RoaringBitmap32.orMany([...sets.values()]);
-      }
       case 'litMatch': {
         const re = wholeTerm(node.re);
-        this.spend(S.propValues(node.pid, st).length, 'regex over property values');
-        const keys = S.propValues(node.pid, st).filter((r) => re.test(String(r.value))).map((r) => r.value);
+        const vals = S.propValues(node.pid, st);
+        this.spend(vals.length, 'regex over property values');
+        const keys = vals.filter((r) => re.test(String(r.value))).map((r) => r.value);
         if (!keys.length) return new RoaringBitmap32();
         return RoaringBitmap32.orMany([...S.loadSets(KIND.prop, node.pid, keys, st, this.local).values()]);
       }
@@ -270,11 +276,10 @@ class Evaluator {
         }
         return RoaringBitmap32.or(base, add);
       }
-      case 'desigMatch': return yield* this._desigMatch(node, null);
       case 'desigRegex': return yield* this._desigRegex(node, null);
       case 'text': return yield* this._textScan(node, null);
-      case 'search': return (yield* S.searchTextG(node.text, st, node.mode, node.lang || null, node.defLang)) || new RoaringBitmap32();
-      case 'group': return yield* this.filterG(node, yield* this.matG({ t: 'and', items: node.attrs.map(attrNode) }));
+      case 'search': return (yield* S.searchTextG(node.text, st, node.lang || null)) || new RoaringBitmap32();
+      case 'group': return yield* this._group(node, yield* this.matG({ t: 'and', items: node.attrs.map(attrNode) }), true);
       case 'attrCard': {
         const has = yield* this.matG(node.base); // at least one occurrence
         const counted = yield* this._attrCard(node, has);
@@ -435,7 +440,6 @@ class Evaluator {
       case 'group': return yield* this._group(node, cand);
       case 'attrCard': return RoaringBitmap32.and(cand, yield* this.matG(node));
       case 'descFilter': return yield* this._descFilter(node, cand);
-      case 'desigMatch': return yield* this._desigMatch(node, cand);
       case 'desigRegex': return yield* this._desigRegex(node, cand);
       case 'text': return yield* this._textScan(node, cand);
       case 'litMatch': {
@@ -464,40 +468,6 @@ class Evaluator {
       for (const [id, list] of rows) {
         if (list.some((d) => (activeFilter || d.active) && node.filters.every((f) => descMatches(d, f)))) out.add(id);
       }
-    }
-    return out;
-  }
-
-  /** designation = / regex (R5 generic filter): the display or an active designation */
-  * _desigMatch(node, cand) {
-    const S = this.store;
-    const test = node.re != null ? ((re) => (t) => t != null && re.test(t))(wholeTerm(node.re)) : (t) => t === node.eq;
-    if (!cand && node.eq != null && node.eq.length >= 3 && S.hasFts) {
-      // full-text candidates, then the exact test
-      const q = '"' + node.eq.replace(/"/g, '""') + '"';
-      cand = S.ftsDisplayIds(q, this.stats);
-      cand.addMany(S.ftsDesignationConcepts(q, this.stats));
-    }
-    const out = new RoaringBitmap32();
-    if (!cand) {
-      this.spend(S.conceptCount * 4, 'designation scan');
-      for (const [a, b] of idRanges(S)) {
-        for (const [id, display] of S.conceptColumn('display', a, b)) if (test(display)) out.add(id);
-        yield;
-      }
-      for (const [a, b] of idRanges(S)) {
-        for (const [id, term] of S.designationRange(a, b)) if (test(term)) out.add(id);
-        yield;
-      }
-      return out;
-    }
-    this.spend(cand.size * 4, 'designation probe');
-    const ids = cand.toArray();
-    for (let i = 0; i < ids.length; i += ROW_CHUNK) {
-      if (i) yield;
-      const chunk = ids.slice(i, i + ROW_CHUNK);
-      for (const r of S.conceptRows(chunk, this.stats).values()) if (test(r.display)) out.add(r.concept_id);
-      for (const [id, list] of S.designationRows(chunk, this.stats)) if (!out.has(id) && list.some((d) => d.active && test(d.term))) out.add(id);
     }
     return out;
   }
@@ -559,13 +529,19 @@ class Evaluator {
     let m = this.history.get(refsetId);
     if (!m) {
       m = new Map();
-      const rows = S.refsetMemberRows(refsetId);
-      const targets = S.resolveCodes([...new Set(rows.map((r) => JSON.parse(r.fields)[0]).filter(Boolean).map(String))]);
-      for (const r of rows) {
-        const t = targets.get(String(JSON.parse(r.fields)[0]));
-        if (t == null) continue;
-        if (!m.has(t)) m.set(t, []);
-        m.get(t).push(r.concept_id);
+      // Concept-valued association reference sets only (as cs-snomed.js _historyIndex: concept
+      // subjects with a concept target). Description-level refsets such as 900000000000531004
+      // |REFERS TO| reference inactivated descriptions, not inactive concepts.
+      const def = S.refsetDef(refsetId);
+      if (def && def.types[0] === 'c') {
+        const rows = S.refsetMemberRows(refsetId, null, { raw: true, conceptsOnly: true });
+        for (const r of rows) {
+          const raw = r.f[0];
+          const t = typeof raw === 'number' ? raw : (raw ? S.idOf(String(raw)) : null);
+          if (t == null || t > S.hi) continue;
+          if (!m.has(t)) m.set(t, []);
+          m.get(t).push(r.concept_id);
+        }
       }
       this.history.set(refsetId, m);
     }
@@ -598,32 +574,39 @@ class Evaluator {
    * attributes that must hold together in one role group (group 0, ungrouped, is not a role
    * group); with min/max, the number of such groups must be in range
    */
-  * _group(node, cand) {
+  * _group(node, cand, preFiltered = false) {
     let pre = cand;
-    for (const a of node.attrs) pre = yield* this.filterG(attrNode(a), pre);
+    if (!preFiltered) {
+      for (const a of node.attrs) pre = yield* this.filterG(attrNode(a), pre);
+    }
     if (!pre.size) return pre;
     const allPids = new Set(node.attrs.flatMap((a) => a.pids));
-    const rows = this.store.linksFrom(pre.toArray(), allPids, true, this.stats);
     const valueSets = [];
     for (const a of node.attrs) valueSets.push(yield* this.matG(a.values));
-    const bySource = new Map();
-    for (const r of rows) {
-      if (r.g === 0) continue;
-      let m = bySource.get(r.s);
-      if (!m) bySource.set(r.s, m = new Map());
-      let g = m.get(r.g);
-      if (!g) m.set(r.g, g = []);
-      g.push(r);
-    }
     const min = node.min ?? 1;
     const max = node.max ?? Infinity;
     const out = new RoaringBitmap32();
-    for (const [s, groups] of bySource) {
-      let n = 0;
-      for (const g of groups.values()) {
-        if (node.attrs.every((a, i) => g.some((r) => a.pids.includes(r.p) && valueSets[i].has(r.t)))) n++;
+    this.spend(pre.size * 8, 'group count');
+    const ids = pre.toArray();
+    for (let i = 0; i < ids.length; i += 50000) {
+      if (i) yield;
+      const rows = this.store.linksFrom(ids.slice(i, i + 50000), allPids, true, this.stats);
+      const bySource = new Map();
+      for (const r of rows) {
+        if (r.g === 0) continue;
+        let m = bySource.get(r.s);
+        if (!m) bySource.set(r.s, m = new Map());
+        let g = m.get(r.g);
+        if (!g) m.set(r.g, g = []);
+        g.push(r);
       }
-      if (n >= min && n <= max) out.add(s);
+      for (const [s, groups] of bySource) {
+        let n = 0;
+        for (const g of groups.values()) {
+          if (node.attrs.every((a, j) => g.some((r) => a.pids.includes(r.p) && valueSets[j].has(r.t)))) n++;
+        }
+        if (n >= min && n <= max) out.add(s);
+      }
     }
     return out;
   }
@@ -736,7 +719,7 @@ function descMatches(d, f) {
     case 'active': r = d.active === f.value; break;
     case 'id': r = d.sctid != null && f.ids.includes(String(d.sctid)); break;
     case 'dialect': case 'dialectid': {
-      const acc = (d.acc || '').split(',').filter(Boolean).map((a) => a.split(':').map(Number));
+      const acc = d.acc || [];
       r = f.dialects.some((dl) => acc.some(([rs, av]) => (!dl.refsets || dl.refsets.includes(rs)) && (!dl.acceptability || dl.acceptability.includes(av))));
       break;
     }

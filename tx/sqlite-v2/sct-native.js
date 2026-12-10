@@ -52,6 +52,7 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
     this.nf = new Map();       // concept_id -> rendered normal form (building mode)
     this.ecl = new Map();      // constraint text -> bitmap | null
     this.compilerFor = opts.compilerFor || null;
+    this.opContext = opts.opContext || null;
     this.isAIndex = this.id(IS_A);
     this.eclConstraintMatcher = (constraint, value) => this.rangeSatisfied(constraint, value);
     this.conceptList = { findConcept: (code) => { const id = this.id(String(code)); return id == null ? { found: false, index: 0 } : { found: true, index: id }; } };
@@ -124,6 +125,13 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
       return r;
     }
     const nf = this.S.normalFormOf(ref);
+    if (!nf && this.isPrimitive(ref) && this.getDefiningRelationships(ref).length > 0) {
+      const exp = new E.SnomedExpression();
+      const c = new E.SnomedConcept(ref);
+      c.code = this.getConceptId(ref);
+      exp.concepts.push(c);
+      return this.normaliseExpression(exp);
+    }
     const r = new E.SnomedExpressionParser().parse(nf || this.getConceptId(ref));
     this.resolveExpressionReferences(r);
     return r;
@@ -159,23 +167,34 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
     }
   }
 
-  /** active FSNs and synonyms, in description order, the US English preferred synonym marked */
+  /** active FSNs and synonyms, in description order, the edition's preferred synonym marked */
   listDisplayNames(ref) {
     const S = this.S;
     const rows = S.designationRows([ref], null, { withAcc: true }).get(ref) || [];
+    const dcIds = (S.displayRefsets || []).map((c) => this.id(c)).filter((x) => x != null);
     const us = this.id(US_ENGLISH);
+    const prefRefsets = dcIds.length ? dcIds : (us != null ? [us] : []);
     const pref = this.id(PREFERRED);
     const out = [];
     for (const d of rows) {
       if (!d.active || !d.use || (d.use.code !== SYNONYM && d.use.code !== FSN)) continue;
-      const accs = d.acc ? String(d.acc).split(',').map((x) => x.split(':').map(Number)) : [];
-      const isPreferred = d.use.code === SYNONYM && accs.some(([r, a]) => r === us && a === pref);
-      out.push({ isPreferred, isActive: true, languageCode: String(d.language || 'en').split('-')[0], term: d.term.trim() });
+      const accs = d.acc || [];
+      let prefRank = Infinity;
+      if (d.use.code === SYNONYM) {
+        for (const [r, a] of accs) {
+          if (a === pref) {
+            const idx = prefRefsets.indexOf(r);
+            if (idx !== -1 && idx < prefRank) prefRank = idx;
+          }
+        }
+      }
+      const isPreferred = prefRank < Infinity;
+      out.push({ isPreferred, prefRank, isActive: true, languageCode: String(d.language || 'en').split('-')[0], term: d.term.trim() });
     }
     // (in description order, as main lists them: messages name a concept by the first)
     if (!out.length) {
       const f = this.fact(ref);
-      if (f.display) out.push({ isPreferred: true, isActive: true, languageCode: 'en', term: f.display });
+      if (f.display) out.push({ isPreferred: true, prefRank: 0, isActive: true, languageCode: 'en', term: f.display });
     }
     return out;
   }
@@ -184,8 +203,14 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
     const ref = typeof conceptIdOrReference === 'string' ? this.id(conceptIdOrReference) : conceptIdOrReference;
     if (ref == null) return '';
     const names = this.listDisplayNames(ref);
-    const p = names.find((d) => d.isPreferred);
-    return p ? p.term : (names[0] ? names[0].term : '');
+    let best = null;
+    for (const d of names) {
+      if (d.isPreferred && (!best || d.prefRank < best.prefRank)) best = d;
+    }
+    if (best) return best.term;
+    const f = this.fact(ref);
+    if (f.display) return f.display;
+    return names[0] ? names[0].term : '';
   }
 
   describeConceptForMessage(ref) {
@@ -254,7 +279,7 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
       } catch (e) {
         // ECL only main's (async) evaluator answers: evaluate it, then compile again
         if (e && e.needsMainEcl && tries < 16) {
-          await e.resolve();
+          await e.resolve(this.opContext);
           continue;
         }
         bm = null;
@@ -267,7 +292,47 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
 
   evalNode(node) {
     const c = this.compilerFor();
-    return c.engineFor().evaluate(c.eclNode(node));
+    try {
+      return c.engineFor().evaluate(c.eclNode(node));
+    } catch (e) {
+      if (e && e.unsupported) {
+        const M = require('./sct-main-ecl');
+        const key = 'ast:' + JSON.stringify(node);
+        const kept = M.mainEclResult(this.S, key);
+        if (kept === undefined) throw new M.NeedsMainEcl(this.S, key, node);
+        if (kept.err) throw kept.err;
+        return kept.bm;
+      }
+      throw e;
+    }
+  }
+
+  async evalNodeAsync(node) {
+    for (let tries = 0; ; tries++) {
+      try {
+        return this.evalNode(node);
+      } catch (e) {
+        if (e && e.needsMainEcl && tries < 16) {
+          await e.resolve(this.opContext);
+          continue;
+        }
+        throw e;
+      }
+    }
+  }
+
+  async exprSatisfiesAsync(expr, node) {
+    for (let tries = 0; ; tries++) {
+      try {
+        return this.exprSatisfies(expr, node);
+      } catch (e) {
+        if (e && e.needsMainEcl && tries < 16) {
+          await e.resolve(this.opContext);
+          continue;
+        }
+        throw e;
+      }
+    }
   }
 
   /** does a refinement value satisfy an MRCM range constraint? null: cannot say (a concrete range) */
@@ -282,7 +347,7 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
     }
     let ast;
     try { ast = new ECLParser(new ECLLexer(constraint).tokenize()).parse(); } catch (e) { return null; }
-    return this.exprSatisfies(value, ast);
+    return this.exprSatisfiesAsync(value, ast);
   }
 
   // ---- an expression against an ECL constraint ------------------------------------------
@@ -318,8 +383,14 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
     for (const r of rels) if (r.group > maxGroup) maxGroup = r.group;
     const toRel = (ref, g) => {
       const t = ref.name ? ref.name.reference : NO_REFERENCE;
+      if (t == null || t === NO_REFERENCE) return null;
+      const cv = this.concreteValueOf(ref.value);
+      if (cv) {
+        const concrete = cv.string !== null ? { kind: 'string', value: cv.string } : { kind: 'number', value: cv.number };
+        return { active: true, relType: t, target: -1, group: g, concrete };
+      }
       const v = ref.value && ref.value.concepts && ref.value.concepts.length ? ref.value.concepts[0].reference : NO_REFERENCE;
-      return t === NO_REFERENCE || v === NO_REFERENCE ? null : { active: true, relType: t, target: v, group: g };
+      return v == null || v === NO_REFERENCE ? null : { active: true, relType: t, target: v, group: g };
     };
     for (const ref of expression.refinements || []) { const r = toRel(ref, 0); if (r) rels.push(r); }
     let g = maxGroup;
@@ -340,8 +411,14 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
       case ECLNodeType.SUB_EXPRESSION_CONSTRAINT: {
         const f = node.focus;
         if (f.type === ECLNodeType.WILDCARD) return true;
-        if (f.type === ECLNodeType.MEMBER_OF) return false; // an expression is not a refset member
         if (f.type === ECLNodeType.CONCEPT_REFERENCE) return this.exprConcept(expr, f.conceptId, node.operator);
+        if (node.operator) {
+          if (node.operator === ECLTokenType.DESCENDANT_OR_SELF_OF || node.operator === ECLTokenType.DESCENDANT_OF) {
+            return this.exprBelowNode(expr, f, node.operator);
+          }
+          return false;
+        }
+        if (f.type === ECLNodeType.MEMBER_OF || f.type === ECLNodeType.ALT_IDENTIFIER) return false; // an expression is not a refset member
         return this.exprNode(expr, rels, f);
       }
       case ECLNodeType.COMPOUND_EXPRESSION_CONSTRAINT: {
@@ -354,15 +431,41 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
       }
       case ECLNodeType.REFINED_EXPRESSION_CONSTRAINT:
         return this.exprNode(expr, rels, node.base) && this.refinementMatches(rels, node.refinement);
+      case ECLNodeType.DOTTED_EXPRESSION_CONSTRAINT: {
+        // A dotted constraint (S).A evaluates to a set of pre-coordinated target concepts.
+        // A complex/refined expression is strictly below its focus, so it cannot equal any
+        // target concept (matching exprConcept without < / << and Rust ecl.rs); a simple
+        // equivalent expression matches iff its focus concept is in that target set.
+        if (!expr.isSimple() || expr.status === E.SnomedExpressionStatus.SubsumedBy) return false;
+        const ref = expr.concepts && expr.concepts[0] && expr.concepts[0].reference;
+        if (ref == null || ref === NO_REFERENCE) return false;
+        return this.evalNode(node).has(ref);
+      }
       case ECLNodeType.CONCEPT_REFERENCE:
         return this.exprConcept(expr, node.conceptId, null);
       case ECLNodeType.WILDCARD:
         return true;
       case ECLNodeType.MEMBER_OF:
+      case ECLNodeType.ALT_IDENTIFIER:
         return false;
       default:
         throw new Error(`Unsupported ECL node type for expression membership: ${node.type}`);
     }
+  }
+
+  /** whether every focus concept of expr is below focusNode (<< for refined/subsumed expressions) */
+  exprBelowNode(expr, focusNode, operator) {
+    const focus = (expr.concepts || []).map((c) => c.reference).filter((r) => r != null && r !== NO_REFERENCE);
+    if (!focus.length) return false;
+    const op = (expr.isSimple() && expr.status !== E.SnomedExpressionStatus.SubsumedBy)
+      ? operator
+      : ECLTokenType.DESCENDANT_OR_SELF_OF;
+    const below = this.evalNode({
+      type: ECLNodeType.SUB_EXPRESSION_CONSTRAINT,
+      operator: op,
+      focus: focusNode,
+    });
+    return focus.every((f) => below.has(f));
   }
 
   /** a refined expression is strictly below its focus: only < and << can hold */

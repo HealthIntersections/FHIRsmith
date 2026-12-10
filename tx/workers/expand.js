@@ -1361,7 +1361,14 @@ class ValueSetExpander {
     vsInfo.csDoOffset = true;
     this.paging = false;
     this.providerPaged = true;
-    this.canBeHierarchy = false;
+    // rows nest under their parent as on the usual path (includeCodes, excludeCodes): a code system
+    // with parents, each include and exclude with at most one filter (a whole-system include is
+    // walked there, not nested by parent: flat here)
+    const nests = cs.hasParents() && [...includes, ...excludes].every(cset => !cset.valueSet && (cset.filter || []).length === 1);
+    if (!nests) {
+      this.canBeHierarchy = false;
+    }
+    const parentOf = async (c) => (this.canBeHierarchy && !this.noDetails ? this.map.get(this.keyS(cs.system(), cs.version(), await cs.parent(c))) || null : null);
     const cds = new Designations(this.worker.i18n.languageDefinitions);
     for (const set of selection.sets || []) {
       while (await cs.filterMore(null, set)) {
@@ -1372,11 +1379,11 @@ class ValueSetExpander {
           await this.includeCode(cs, null, cs.system(), cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c),
             null, null, cds, null, null, expansion, null, null, null, null, null, excludeInactive, vsSrc.url);
         } else if (this.#defers(cs, await cs.code(c))) {
-          await this.includeCode(cs, null, cs.system(), cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c),
+          await this.includeCode(cs, await parentOf(c), cs.system(), cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c),
             null, null, cds, null, null, expansion, null, null, null, null, null, excludeInactive, vsSrc.url, () => this.#readDetails(cs, c));
         } else {
           await this.listDisplaysFromProvider(cds, cs, c);
-          await this.includeCode(cs, null, cs.system(), cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c),
+          await this.includeCode(cs, await parentOf(c), cs.system(), cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c),
             await cs.isDeprecated(c), await cs.getStatus(c), cds, await cs.definition(c), await cs.itemWeight(c),
             expansion, null, await cs.extensions(c), null, await this.#conceptProperties(cs, c), null, excludeInactive, vsSrc.url);
         }
@@ -2180,6 +2187,10 @@ class ValueSetExpander {
     const iter = await cs.iterator(context);
     if (iter) {
       let c = await cs.nextContext(iter);
+      if (c && !cs.hasParents()) {
+        // a code system without parents for an expansion (as the filter path above): the rows are flat
+        this.canBeHierarchy = false;
+      }
       while (c) {
         await this.worker.checkAndYield('processCodeAndDescendants#3');
         result += await this.includeCodeAndDescendants(cs, c, expansion, imports, n, excludeInactive, srcUrl, visited);

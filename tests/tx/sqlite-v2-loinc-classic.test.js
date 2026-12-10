@@ -62,15 +62,23 @@ test('every stored set agrees: descendants (path closure), properties, has-prope
 });
 
 test('the hierarchy order ($lookup parent and child) agrees: the classic Relationships rows against the release file', () => {
-  // each concept's entries as the reader gives them (stored arrays, or the parent links merged by seq)
+  // each concept's parent and child links merged by seq (the hierarchy-file order)
   const entries = (f) => {
     const S = openStore(f, { unregistered: true });
     try {
+      const h = S.hierarchy;
+      const up = S.stmt('SELECT target_id, seq FROM main.link WHERE subject_id = ? AND property_id = ? AND active = 1').raw();
+      const down = S.stmt('SELECT subject_id, seq FROM main.ix_in WHERE target_id = ? AND property_id = ? AND active = 1 AND group_id = 0').raw();
       const code = (id) => S.conceptRows([id]).get(id).code;
       const out = [];
       for (let id = 1; id <= S.conceptCount; id++) {
-        const e = S.hierarchyOrderOf(id);
-        if (e && e.length) out.push([code(id), [...e].map((x) => (x & 0x80000000 ? 'c' : 'p') + code(x & 0x7fffffff))]);
+        const e = [];
+        for (const [t, seq] of up.all(id, h.id)) e.push([seq ?? 0, 'p' + code(t)]);
+        for (const [c, seq] of down.all(id, h.id)) e.push([seq, 'c' + code(c)]);
+        if (e.length) {
+          e.sort((a, b) => a[0] - b[0]);
+          out.push([code(id), e.map((x) => x[1])]);
+        }
       }
       return out;
     } finally { S.close(); }

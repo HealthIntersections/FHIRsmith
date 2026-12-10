@@ -910,7 +910,8 @@ const RETIRED_SOURCE_TYPES = {
   rxnorm: 'is no longer a source type: RxNorm is served from a sqlite-v2 file - import the release with tx-import rxnorm-v2, and load it with rxnorm-v2:<file> (tx/importers/readme.md)'
 };
 const SOURCE_TYPES = ['internal', 'ucum', 'loinc', 'ndc', 'unii', 'snomed', 'cpt', 'omop', 'icd11',
-  'snomed-v2', 'loinc-v2', 'rxnorm-v2', 'npm', 'npm/cs', 'url', 'url/cs', 'ocl', 'folder', 'file'];
+  'sqlite-v2', 'snomed-v2', 'loinc-v2', 'rxnorm-v2', 'ndc-v2', 'unii-v2', 'cpt-v2',
+  'npm', 'npm/cs', 'url', 'url/cs', 'ocl', 'folder', 'file'];
 
 /**
  * The tx library yml: it parses, has a base url, and its sources are type[!]:details[=prefix]

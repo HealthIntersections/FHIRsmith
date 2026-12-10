@@ -22,6 +22,7 @@ const { importSnomedV2 } = require('../../tx/importers/import-sct-v2.module');
 const { importRxNormV2 } = require('../../tx/importers/import-rxnorm-v2.module');
 const { rxnormV1 } = require('../helpers/rxnorm-v1-answers');
 const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
+const { walk, mergeSnapshot, buildRrf, registerFactory } = require('../helpers/sqlite-v2-test-helpers');
 
 const SCT = 'http://snomed.info/sct';
 const RX = 'http://www.nlm.nih.gov/research/umls/rxnorm';
@@ -32,55 +33,7 @@ const DESCRIPTION = '3761854015'; // 329238006 |Halibut liver oil 4000 unit oral
 const REFSET = '723264001'; // a simple refset of the fixture (concept members)
 let app, tx, dir, sct, rx, rxAtoms;
 
-const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-function mergeSnapshot(src, dst) {
-  const groups = new Map();
-  for (const f of walk(src)) {
-    if (!f.endsWith('.txt') || /Readme|license/i.test(f)) continue;
-    const rel = path.relative(src, f);
-    const key = path.join(path.dirname(rel), path.basename(rel).replace(/_(INT|TEST1000003|LO1010000)_/, '_MERGED_'));
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(f);
-  }
-  for (const [k, files] of groups) {
-    const out = path.join(dst, k);
-    fs.mkdirSync(path.dirname(out), { recursive: true });
-    fs.writeFileSync(out, files.flatMap((f, i) => fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean).slice(i ? 1 : 0)).join('\n') + '\n');
-  }
-}
-
-// RxNorm fixture (as tests/tx/sqlite-v2-rxnorm-filters.test.js)
-const conso = (cui, aui, sab, tty, str, sup = 'N') => [cui, 'ENG', '', '', '', '', '', aui, '', '', '', sab, tty, cui, str, '', sup, ''].join('|') + '|';
-const cuiRel = (cui1, rel, cui2, rela, sab = 'RXNORM') => [cui1, '', 'CUI', rel, cui2, '', 'CUI', rela, '', '', sab, '', '', '', 'N', ''].join('|') + '|';
-const auiRel = (aui1, rel, aui2, rela, sab) => ['', aui1, 'AUI', rel, '', aui2, 'AUI', rela, '', '', sab, '', '', '', '', ''].join('|') + '|';
-function buildRrf(rrf) {
-  fs.mkdirSync(rrf, { recursive: true });
-  fs.writeFileSync(path.join(rrf, 'RXNCONSO.RRF'), [
-    conso('100', '1001', 'RXNORM', 'SCD', 'drug a 10 MG Oral Tablet'), conso('100', '1003', 'MMSL', 'BD', 'drug a tablet (MMSL)'),
-    conso('100', '1004', 'RXNORM', 'SY', 'drug a tablet'),
-    conso('200', '2001', 'RXNORM', 'IN', 'ingredient b'), conso('200', '2002', 'MMSL', 'IN', 'ingredient b (MMSL)'),
-    conso('300', '3001', 'RXNORM', 'SBD', 'brand c 10 MG Oral Tablet'), conso('300', '3002', 'MTHSPL', 'SU', 'brand c (SPL)'),
-    conso('400', '4001', 'RXNORM', 'IN', 'ingredient d'), conso('500', '5001', 'MMSL', 'BD', 'not an RxNorm concept'),
-    conso('90', '9001', 'RXNORM', 'SCD', 'drug e 5 MG Oral Tablet'), conso('600', '6001', 'RXNORM', 'SCD', 'obsolete drug f', 'O'),
-  ].join('\n') + '\n');
-  fs.writeFileSync(path.join(rrf, 'RXNREL.RRF'), [
-    cuiRel('200', 'RO', '100', 'has_ingredient'), cuiRel('400', 'RO', '100', 'has_ingredient'), cuiRel('100', 'RB', '300', 'tradename_of'),
-    auiRel('2002', 'RO', '1003', 'has_ingredient', 'MMSL'), // atom 1003 (concept 100) has_ingredient atom 2002 (of 200)
-    auiRel('3001', 'SY', '3002', '', 'RXNORM'), // an RxNorm atom-level SY row, no RELA
-    auiRel('1001', 'SY', '1004', '', 'RXNORM'), // between two RxNorm atoms of 100
-    auiRel('2002', 'RO', '3002', 'has_active_ingredient', 'MTHSPL'),
-    auiRel('2002', 'RO', '5001', 'has_active_ingredient', 'MTHSPL'), // to an atom of a concept RxNorm doesn't have
-  ].join('\n') + '\n');
-  fs.writeFileSync(path.join(rrf, 'RXNSTY.RRF'), ['100|T200|||A|', '200|T121|||A|', '300|T200|||A|', '400|T121|||A|', '90|T200|||A|', '600|T200|||A|'].join('\n') + '\n');
-}
-
-function use(system, f) {
-  const p = tx.endpoints[0].provider;
-  for (const key of [...p.codeSystemFactories.keys()]) if (key === system || key.startsWith(system + '|')) p.codeSystemFactories.delete(key);
-  p.codeSystemFactories.set(system, f);
-  p.codeSystemFactories.set(system + '|' + f.version(), f);
-  for (const e of tx.endpoints) e.expansionCache.clearAll();
-}
+const use = (system, f) => registerFactory(tx, system, f, { replace: true });
 
 async function expand(system, filters, count = 1000) {
   const include = { system, filter: filters.map(([property, op, value]) => ({ property, op, value })) };
@@ -109,7 +62,7 @@ beforeAll(async () => {
   sct = await loadSqliteV2Factory(tx.i18n, path.join(dir, 'sct.db'));
   // 4: RxNorm, the default build and one with the atom-level relationships
   const rrf = path.join(dir, 'rrf');
-  buildRrf(rrf);
+  buildRrf(rrf, { withRxSyAtom: true });
   await importRxNormV2({ source: rrf, dest: path.join(dir, 'rx.db'), version: '01012026', overwrite: true, log: () => {} });
   await importRxNormV2({ source: rrf, dest: path.join(dir, 'rx-atoms.db'), version: '01012026', overwrite: true, atomRelationships: true, log: () => {} });
   rx = await loadSqliteV2Factory(tx.i18n, path.join(dir, 'rx.db'));
@@ -157,15 +110,14 @@ describe('1. SNOMED CT description ids', () => {
 
 describe('2. a property with links and literals', () => {
   test('the catalog row is shape both', () => {
-    expect(sct.store.filterProp(COUNT_OF_BASE).shape).toBe('both');
+    expect(sct.store.catalog.get(COUNT_OF_BASE).shape).toBe('both');
   });
 
-  test(`${COUNT_OF_BASE} = 1: the concepts whose concrete value is 1 (main: 500 Invalid concept ID: 1)`, async () => {
-    const r = await expand(SCT, [[COUNT_OF_BASE, '=', '1']]);
-    expect(r.status).toBe(200);
-    expect(r.codes).toEqual(expect.arrayContaining([SOURCE, TARGET, '779430005', '1204474000']));
-    expect(await expand(SCT, [[COUNT_OF_BASE, '=', '#1']])).toEqual(r);
-    expect(await expand(SCT, [[COUNT_OF_BASE, '=', '7']])).toEqual({ status: 200, codes: [] });
+  test(`${COUNT_OF_BASE} = 1: Invalid concept ID, as main (an attribute filter's value is a concept id; concrete values through ECL)`, async () => {
+    for (const v of ['1', '#1', '7']) {
+      const r = await expand(SCT, [[COUNT_OF_BASE, '=', v]]);
+      expect([v, r.status, r.text]).toEqual([v, 500, `Invalid concept ID: ${v}`]);
+    }
   });
 
   test(`${COUNT_OF_BASE} = <a code>: the concepts linked to it`, async () => {
@@ -202,6 +154,7 @@ describe('4. RxNorm atom-level relationships (importer option atomRelationships)
   const run = async (f, filters) => { use(RX, f); try { return await expand(RX, filters); } finally { use(SCT, sct); } };
   const main = (filters) => rxnormV1('format-cases', JSON.stringify(filters)); // cs-rxnorm.js's answer, recorded
 
+  // AUI: values read the name's AUI: union by value (a second filter row, value prefix AUI:)
   test.each(AUI)('every source\'s atom rows: as main (cs-rxnorm.js) %j', async (...filters) => {
     const want = main(filters);
     expect(want.status).toBe(200);
@@ -212,8 +165,8 @@ describe('4. RxNorm atom-level relationships (importer option atomRelationships)
     const db = rxAtoms.store.db;
     const rows = db.prepare(`SELECT p.code, i.value, c.code FROM identifier i JOIN property p ON p.id = i.property_id JOIN concept c ON c.id = i.subject_id
       ORDER BY 1, 2, 3`).raw().all();
-    // 2002 -> 5001 (concept 500, no RxNorm atom) is left out; values are stored as integers
-    expect(rows).toEqual([['AUI:RO:has_active_ingredient', 2002, '300'], ['AUI:RO:has_ingredient', 2002, '100'], ['AUI:SY:', 1001, '100'], ['AUI:SY:', 3001, '300']]);
+    // 2002 -> 5001 (concept 500, no RxNorm atom) is left out; values are stored as text (identifier-text)
+    expect(rows).toEqual([['AUI:RO:has_active_ingredient', '2002', '300'], ['AUI:RO:has_ingredient', '2002', '100'], ['AUI:SY:', '1001', '100'], ['AUI:SY:', '3001', '300']]);
     const members = db.prepare(`SELECT u.code, group_concat(m.code, ',' ORDER BY m.code) FROM property_member x JOIN property u ON u.id = x.parent_id JOIN property m ON m.id = x.child_id
       WHERE u.code LIKE 'AUI:%' GROUP BY u.code ORDER BY u.code`).raw().all();
     expect(members).toEqual([['AUI:RO', 'AUI:RO:has_active_ingredient,AUI:RO:has_ingredient'], ['AUI:SY', 'AUI:SY:'],
@@ -221,8 +174,32 @@ describe('4. RxNorm atom-level relationships (importer option atomRelationships)
     expect(db.prepare("SELECT count(*) FROM item WHERE external_id IN ('1003', '2002', '3002')").pluck().get()).toBe(0);
   });
 
+  test('a relationship with no atom-level rows takes AUI: values and selects nothing; the default build refuses them', async () => {
+    // tradename_of has concept-level rows only; RB is its REL
+    for (const f of [[['tradename_of', '=', 'AUI:2002']], [['RB', 'in', 'AUI:3001,AUI:2002']]]) {
+      expect(await run(rxAtoms, f)).toEqual({ status: 200, codes: [] });
+      expect((await run(rx, f)).status).toBe(422);
+    }
+    // a value with neither prefix, or a list with one such value, is not understood
+    for (const f of [[['has_ingredient', '=', '2002']], [['has_ingredient', 'in', 'AUI:2002,2002']], [['has_ingredient', 'in', 'AUI:2002,XUI:1']]]) {
+      expect((await run(rxAtoms, f)).status).toBe(422);
+    }
+    expect(await run(rxAtoms, [['has_ingredient', 'in', 'AUI:9999,AUI:2002']])).toEqual({ status: 200, codes: ['100'] });
+    expect(await run(rxAtoms, [['has_active_ingredient', 'in', 'CUI:200,AUI:2002']])).toEqual({ status: 200, codes: ['300'] });
+  });
+
+  test('the filter rows: a relationship\'s CUI: row and its AUI: row, reading the name\'s atom-level rows', () => {
+    const rows = (f) => f.store.db.prepare("SELECT code, operators, reads, value_prefix FROM filter WHERE code IN ('has_ingredient', 'RB', 'tradename_of') ORDER BY id").raw().all();
+    expect(rows(rx).sort()).toEqual([['RB', '["=","in"]', '"RB"', 'CUI:'], ['has_ingredient', '["=","in"]', '"has_ingredient"', 'CUI:'],
+      ['tradename_of', '["=","in"]', '"tradename_of"', 'CUI:']]);
+    expect(rows(rxAtoms).filter((r) => r[3] === 'AUI:').sort()).toEqual([['RB', '["=","in"]', '"AUI:RB"', 'AUI:'],
+      ['has_ingredient', '["=","in"]', '"AUI:has_ingredient"', 'AUI:'], ['tradename_of', '["=","in"]', '"AUI:tradename_of"', 'AUI:']]);
+    const shape = (code) => rxAtoms.store.catalog.get(code);
+    expect([shape('AUI:has_ingredient').shape, shape('AUI:has_ingredient').kind, shape('AUI:tradename_of').shape]).toEqual(['union', 'identifier', 'identifier']);
+    expect(rxAtoms.store.filterRows('has_ingredient', '=').map((h) => h.row.prefix)).toEqual(['CUI:', 'AUI:']);
+  });
+
   test('the default build has no atom rows: AUI: values are refused (422), CUI: values answered as main', async () => {
-    expect(rx.store.hasAtomRelationships).toBe(false);
     const r = await run(rx, AUI[0]);
     expect(r.status).toBe(422);
     expect(await run(rx, [['has_ingredient', '=', 'CUI:200']])).toEqual(main([['has_ingredient', '=', 'CUI:200']]));

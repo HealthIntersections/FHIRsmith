@@ -9,28 +9,10 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { Library } = require('../../tx/library');
 const folders = require('../../library/server/folder-setup');
+const { mergeSnapshot } = require('../helpers/sqlite-v2-test-helpers');
 
 const SRC = path.resolve(__dirname, '../../tx/data/snomed');
 const NAME = 'library-sqlite-v2-tx1-test.db';
-
-const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-
-// one snapshot from the test RF2's modules (as tests/tx/sqlite-v2-sct-lookup.test.js)
-function mergeSnapshot(src, dst) {
-  const groups = new Map();
-  for (const f of walk(src)) {
-    if (!f.endsWith('.txt') || /Readme/i.test(f)) continue;
-    const rel = path.relative(src, f);
-    const key = path.join(path.dirname(rel), path.basename(rel).replace(/_(INT|TEST1000003|LO1010000)_/, '_MERGED_'));
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(f);
-  }
-  for (const [k, files] of groups) {
-    const out = path.join(dst, k);
-    fs.mkdirSync(path.dirname(out), { recursive: true });
-    fs.writeFileSync(out, files.flatMap((f, i) => fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean).slice(i ? 1 : 0)).join('\n') + '\n');
-  }
-}
 
 let tmpDir;
 
@@ -98,5 +80,14 @@ describe('Library: sqlite-v2 source lines', () => {
 
   test('a file that holds another code system than the type names stops the load', async () => {
     await expect(load([`loinc-v2:${NAME}`])).rejects.toThrow(/holds http:\/\/snomed.info\/sct, not http:\/\/loinc.org/);
+    await expect(load([`ndc-v2:${NAME}`])).rejects.toThrow(/holds http:\/\/snomed.info\/sct, not http:\/\/hl7.org\/fhir\/sid\/ndc/);
+    await expect(load([`unii-v2:${NAME}`])).rejects.toThrow(/holds http:\/\/snomed.info\/sct, not http:\/\/fdasis.nlm.nih.gov/);
+    await expect(load([`cpt-v2:${NAME}`])).rejects.toThrow(/holds http:\/\/snomed.info\/sct, not http:\/\/www.ama-assn.org\/go\/cpt/);
+  });
+
+  test('sqlite-v2 accepts any code system file', async () => {
+    const library = await load([`sqlite-v2!:${NAME}`]);
+    const factory = library.codeSystemFactories.get('http://snomed.info/sct');
+    expect(factory.constructor.name).toBe('SnomedV2Factory');
   });
 });

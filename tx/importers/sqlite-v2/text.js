@@ -72,6 +72,7 @@ async function* csvObjects(filePath) {
     for (let k = 0; k < header.length; k++) o[header[k]] = f[k] === undefined ? '' : f[k];
     yield o;
   }
+  if (pending !== null) throw new Error(`${filePath}: unbalanced CSV quote at EOF`);
 }
 
 /** First line of a file (for header sniffing). */

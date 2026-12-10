@@ -86,11 +86,14 @@ describe('codeLink', () => {
   });
 
   describe('sqlite-v2 files: the links main\'s providers give', () => {
-    // a factory with only what codeLink reads: the file's system and version
-    const v2 = (cls, system, version = '1') => factory(cls, { store: { system, version, cs: {} } });
+    // a factory with only what codeLink reads: the file's system, version and meta codeLink (the
+    // template the importer writes; the `snomed` grammar has its own links)
+    const v2 = (cls, system, version = '1', codeLink = null) => factory(cls, { store: { system, version, cs: {}, codeLink } });
+    const { LOINC_READING } = require('../../tx/importers/import-loinc-v2.module');
+    const { RXNORM_READING } = require('../../tx/importers/import-rxnorm-v2.module');
 
     test('LOINC: codes, parts and answers link to loinc.org', () => {
-      const f = v2(SqliteV2Factory, 'http://loinc.org', '2.83');
+      const f = v2(SqliteV2Factory, 'http://loinc.org', '2.83', LOINC_READING.meta.codeLink);
       expect(f.codeLink(new V2Concept(1, '2345-7'))).toBe('https://loinc.org/2345-7/');
       expect(f.codeLink(new V2Concept(2, 'LP14355-9'))).toBe('https://loinc.org/LP14355-9/');
       expect(f.codeLink(new V2Concept(3, 'LA6576-8'))).toBe('https://loinc.org/LA6576-8/');
@@ -98,7 +101,7 @@ describe('codeLink', () => {
     });
 
     test('RxNorm links to RxNav', () => {
-      const f = v2(SqliteV2Factory, 'http://www.nlm.nih.gov/research/umls/rxnorm', '11022026');
+      const f = v2(SqliteV2Factory, 'http://www.nlm.nih.gov/research/umls/rxnorm', '11022026', RXNORM_READING.meta.codeLink);
       expect(f.codeLink(new V2Concept(1, '161'))).toBe('https://mor.nlm.nih.gov/RxNav/search?searchBy=RXCUI&searchTerm=161');
       expect(f.codeLink(new V2Concept(1, null))).toBeUndefined();
       expect(f.codeLink(null)).toBeUndefined();
@@ -106,6 +109,10 @@ describe('codeLink', () => {
 
     test('any other system in a sqlite-v2 file: no link', () => {
       expect(v2(SqliteV2Factory, 'http://example.org/cs').codeLink(new V2Concept(1, 'x'))).toBeUndefined();
+      // the link is the file's, not the system's: a LOINC file without meta codeLink has none
+      expect(v2(SqliteV2Factory, 'http://loinc.org', '2.83').codeLink(new V2Concept(1, '2345-7'))).toBeUndefined();
+      expect(v2(SqliteV2Factory, 'http://example.org/cs', '1', 'https://example.org/c/{code}').codeLink(new V2Concept(1, 'a b/c')))
+        .toBe('https://example.org/c/a%20b%2Fc');
     });
 
     describe('SNOMED CT: as cs-snomed.js', () => {

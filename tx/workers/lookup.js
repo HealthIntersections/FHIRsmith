@@ -431,6 +431,7 @@ class LookupWorker extends TerminologyWorker {
     // response that isn't valid FHIR (and, in XML, isn't even parseable).
     const providerParamsFrom = responseParams.length;
     await csProvider.extendLookup(ctxt, params.properties || [], responseParams, params);
+    await this._enrichPropertyDetails(responseParams, providerParamsFrom, params);
     let providerName;
     try {
       providerName = csProvider.system();
@@ -484,6 +485,62 @@ class LookupWorker extends TerminologyWorker {
       resourceType: 'Parameters',
       parameter: responseParams
     };
+  }
+
+  /**
+   * Enrich `<property>.details` Coding properties emitted without embedded details (such as a
+   * sqlite-v2 mapping property like ICD-11 `source`) with the target concept's definition,
+   * parent subproperties, and designations (matching cs-icd11.js `#sourcePart`).
+   */
+  async _enrichPropertyDetails(responseParams, fromIndex, params) {
+    const detailProps = new Set((params.properties || [])
+      .filter(p => typeof p === 'string' && p.toLowerCase().endsWith('.details'))
+      .map(p => p.slice(0, -8).toLowerCase()));
+    if (detailProps.size === 0) return;
+    for (let i = fromIndex; i < responseParams.length; i++) {
+      const entry = responseParams[i];
+      if (entry.name !== 'property' || !Array.isArray(entry.part)) continue;
+      const codePart = entry.part.find(x => x.name === 'code');
+      const valPart = entry.part.find(x => x.name === 'value' && x.valueCoding);
+      if (!codePart || !valPart || !detailProps.has(String(codePart.valueCode || '').toLowerCase())) continue;
+      if (entry.part.some(x => x.name === 'subproperty' || x.name === 'designation')) continue;
+      const coding = valPart.valueCoding;
+      if (!coding.system || !coding.code) continue;
+      let targetProvider = null;
+      try {
+        targetProvider = await this.findCodeSystem(coding.system, coding.version || '', params, ['complete', 'fragment'], null, true);
+      } catch (e) {
+        if (e && e.type === 'not-found') targetProvider = null;
+        else throw e;
+      }
+      if (!targetProvider) continue;
+      const tLoc = await targetProvider.locate(coding.code);
+      if (!tLoc || !tLoc.context) continue;
+      const tDef = await targetProvider.definition(tLoc.context);
+      if (tDef) {
+        entry.part.push({ name: 'subproperty', part: [{ name: 'code', valueCode: 'definition' }, { name: 'value', valueString: tDef }] });
+      }
+      const parentParams = [];
+      await targetProvider.extendLookup(tLoc.context, ['parent'], parentParams, params);
+      for (const pp of parentParams) {
+        if (pp.name !== 'property' || !Array.isArray(pp.part)) continue;
+        const pc = pp.part.find(x => x.name === 'code');
+        const pv = pp.part.find(x => x.name === 'value' && x.valueCode);
+        if (pc && pc.valueCode === 'parent' && pv) {
+          entry.part.push({ name: 'subproperty', part: [{ name: 'code', valueCode: 'parent' }, { name: 'value', valueCode: pv.valueCode }] });
+        }
+      }
+      const tDesigs = new Designations(this.languages);
+      await targetProvider.designations(tLoc.context, tDesigs);
+      for (const d of tDesigs.designations || []) {
+        const dp = [];
+        if (d.language) dp.push({ name: 'language', valueCode: d.language.code });
+        if (d.use) dp.push({ name: 'use', valueCoding: d.use });
+        if (d.status && d.status !== 'active') dp.push({ name: 'status', valueCode: d.status });
+        dp.push({ name: 'value', valueString: d.value });
+        entry.part.push({ name: 'designation', part: dp });
+      }
+    }
   }
 
   /**

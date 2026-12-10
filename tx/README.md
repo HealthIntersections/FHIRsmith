@@ -389,7 +389,7 @@ from the IG). One store serves all the endpoints.
 |--------|-------|------|----------|
 | `npm:` / `url:` packages, and each endpoint's core package | the package | `https://npm.fhir.org/web/{id}-{version}.tgz` (a `url:` source: its url) | `FHIR_Package` |
 | `file:` / `folder:` | each resource that has a version | a copy in the store | `FHIR_CodeSystem` / `FHIR_ValueSet` / `FHIR_ConceptMap` |
-| `snomed`, `loinc`, `ndc`, `unii`, `omop`, `icd11`, `cpt` (fragment only), and the sqlite-v2 files (`snomed-v2`, `loinc-v2`, `rxnorm-v2`) | the file | `base.url` + file name | `SNOMED_CACHE`, `LOINC_DB` ... (`TX_TERMINOLOGY_DB` for a sqlite-v2 file) in `http://healthintersections.com.au/syndication/fhirsmith/1.0.0` |
+| `snomed`, `loinc`, `ndc`, `unii`, `omop`, `icd11`, `cpt` (fragment only), and the sqlite-v2 files (`sqlite-v2`, `snomed-v2`, `loinc-v2`, `rxnorm-v2`, `ndc-v2`, `unii-v2`, `cpt-v2` (fragment only)) | the file | `base.url` + file name | `SNOMED_CACHE`, `LOINC_DB` ... (`TX_TERMINOLOGY_DB` for a sqlite-v2 file) in `http://healthintersections.com.au/syndication/fhirsmith/1.0.0` |
 
 Not syndicated: `internal:` sources (including VSAC), OCL, `#current`/build packages, resources
 without a version, the full CPT database, and binaries that are not published at `base.url`
@@ -676,12 +676,15 @@ How the cache files are loaded is a deployment choice, so it is set in `config.j
 tx module's `snomed` block), not here - see [Loading SNOMED CT](#loading-snomed-ct).
 
 
-#### `snomed-v2`, `loinc-v2`, `rxnorm-v2` - SNOMED CT, LOINC and RxNorm from sqlite-v2 files
+#### `sqlite-v2`, `snomed-v2`, `loinc-v2`, `rxnorm-v2`, `ndc-v2`, `unii-v2`, `cpt-v2` - code systems from sqlite-v2 files
 
-Serve one release of SNOMED CT or LOINC from a sqlite-v2 terminology file instead of the `snomed`
-or `loinc` file of the same release; each line is chosen on its own, and `!` works as on the other
-types. RxNorm is only served this way: there is no `rxnorm` type any more (its provider and
-importer were removed once `rxnorm-v2` was live). The format, the importers that build the files
+Serve one release of a code system from a sqlite-v2 terminology file: `sqlite-v2:` takes a file
+of any code system (SNOMED CT, LOINC, RxNorm, UNII, NDC, OMOP, CPT, ICD-11: the file names its
+system); `snomed-v2:`, `loinc-v2:`, `rxnorm-v2:`, `ndc-v2:`, `unii-v2:` and `cpt-v2:` also check
+that the file holds that system, and serve it instead of the classic file of the same release.
+RxNorm is only served this way: there is no `rxnorm` type any more (its provider and importer were
+removed once `rxnorm-v2` was live). Each line is chosen on its own, and `!` works as on the other
+types. The format, the importers that build the files
 (from the release, or from the `.cache` / `.db` a server already has) and the known differences
 from the built-in providers are in [sqlite-v2/README.md](sqlite-v2/README.md).
 
@@ -689,6 +692,10 @@ from the built-in providers are in [sqlite-v2/README.md](sqlite-v2/README.md).
 - loinc-v2!:loinc-2.83.db
 - snomed-v2!:sct-intl-20260701.db
 - rxnorm-v2:rxnorm-03022026.db
+- ndc-v2:ndc-20261117.db
+- unii-v2:unii-2024-06-22.db
+- cpt-v2:cpt-2023-fragment.db
+- sqlite-v2:omop-20240716.db
 ```
 
 #### `cpt` - CPT (Current Procedural Terminology)

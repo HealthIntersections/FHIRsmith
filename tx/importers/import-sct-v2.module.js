@@ -12,16 +12,18 @@ const { addCommonOptions, resolveCommonOptions, importAction } = require('./sqli
 const { BaseTerminologyModule } = require('./tx-import-base');
 const { tsvRows, firstLine } = require('./sqlite-v2/text');
 const {
-  SnomedSink, discover, MODULE_DEPENDENCY, displayRefsetsFor, checkDisplayRefsets, isoDate, concrete, EDITION_NAMES, rf2DefaultLanguage,
+  SnomedSink, discover, MODULE_DEPENDENCY, displayRefsetsFor, checkDisplayRefsets, isoDate, concrete, rf2DefaultLanguage,
   SCT, US_ENGLISH, INFERRED,
 } = require('./sct-v2-common');
+const { editionName } = require('../sct/editions');
 
 /** @param {object} cfg { source, dest, edition, version (YYYYMMDD), versionUri, language, overwrite, log, normalForms } */
 async function importSnomedV2(cfg) {
   const log = cfg.log || console.log;
   const files = discover(cfg.source);
   const versionUri = cfg.versionUri || `${SCT}/${cfg.edition}/version/${cfg.version}`;
-  const name = EDITION_NAMES[cfg.edition] || `SNOMED CT edition ${cfg.edition}`;
+  const ed = editionName(cfg.edition);
+  const name = ed ? `SNOMED CT ${ed}` : `SNOMED CT edition ${cfg.edition}`;
   // the display refsets are known once the concepts are read: the sink gets them by reference
   const displayRefsets = [];
   const sink = new SnomedSink({

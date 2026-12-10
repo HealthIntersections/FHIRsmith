@@ -215,14 +215,50 @@ describe('LOINC v2 importer over the test fixture', () => {
     expect(status.all(id('LP7786-9'))).toEqual(['ACTIVE']);
   });
 
+  test('the FHIR reading: meta keys, the catalog\'s reading columns, item uses, filter rows, mappings by map key', () => {
+    const meta = Object.fromEntries(db.prepare("SELECT key, value FROM meta WHERE key NOT LIKE 'provenance.%'").raw().all());
+    expect(JSON.parse(meta.requires)).toEqual(['identifier-text', 'fhir-reading']);
+    expect(JSON.parse(meta.conceptStatus)).toEqual([{ property: 'STATUS', values: { DISCOURAGED: ['inactive'], DEPRECATED: ['inactive', 'deprecated'] } }]);
+    expect(JSON.parse(meta.order)).toEqual({ expansion: ['stored'], searchTies: ['display', 'stored'], links: ['stored', 'property-id', 'group', 'code'] });
+    expect(JSON.parse(meta.search)).toEqual({ names: { display: 'en', items: { designations: true, excludeUses: ['RELATEDNAMES2'] } } });
+    expect(JSON.parse(meta.compatibility).statusReadingsIgnored).toEqual([{ property: 'STATUS', values: { DEPRECATED: ['inactive'] } }]);
+    expect(JSON.parse(meta.codeLink)).toBe('https://loinc.org/{code}/');
+    expect(Object.keys(meta).filter((k) => k.startsWith('behaviour.') || ['linkOrder', 'searchTieBreak', 'ix.ix_word.names'].includes(k))).toEqual([]);
+    const col = (code) => db.prepare('SELECT shape, lookup, expansion, lookup_rank, internal, also_asked_as FROM property WHERE code = ?').get(code);
+    expect(col('CLASS')).toMatchObject({ lookup: 'default', lookup_rank: 0 });
+    expect(col('METHOD_TYP')).toMatchObject({ lookup_rank: 60 });
+    expect(col('Answer')).toMatchObject({ lookup_rank: 80, also_asked_as: '["answer-list"]' });
+    expect(col('answers-for')).toMatchObject({ lookup_rank: 85 });
+    expect(col('child')).toMatchObject({ lookup_rank: 90 });
+    expect(col('STATUS')).toMatchObject({ lookup_rank: 110 });
+    expect(col('CLASSTYPE')).toMatchObject({ lookup_rank: 100 });
+    expect(col('ancestor')).toMatchObject({ lookup: 'never', expansion: 'never', lookup_rank: null });
+    expect(col('Answer|answers-for')).toMatchObject({ shape: 'union', internal: 1, lookup: 'never' });
+    expect(col('RELATEDNAMES2')).toMatchObject({ shape: 'item-use', lookup_rank: 120 });
+    expect(col('sct')).toMatchObject({ shape: 'mapping', lookup_rank: 130 });
+    expect(db.prepare('SELECT code, role, as_property, language_display_rank FROM item_use WHERE role IS NOT NULL OR as_property IS NOT NULL OR language_display_rank IS NOT NULL ORDER BY code').raw().all())
+      .toEqual([['DisplayName', null, null, 3], ['LONG_COMMON_NAME', 'display', null, 1], ['LinguisticVariantDisplayName', 'display', null, null],
+        ['RELATEDNAMES2', null, 'RELATEDNAMES2', null], ['SHORTNAME', 'display', null, 2]]);
+    // 52 rows, one per link and literal, then LOINC's own nine
+    const filters = db.prepare('SELECT code, operators, reads, then_link FROM filter ORDER BY id').raw().all();
+    expect(filters).toHaveLength(61);
+    expect(filters.slice(52).map((f) => f[0])).toEqual(['answers-for', 'answers-for', 'STATUS', 'copyright', 'ancestor', 'concept', 'code', 'LIST', 'answer-list']);
+    expect(filters[52]).toEqual(['answers-for', '["=","in"]', '["concept","answers-for"]', 'Answer']);
+    // every mapping row of a mapped system belongs to its map key's row
+    expect(db.prepare(`SELECT count(*) FROM mapping m LEFT JOIN property p ON p.id = m.property_id
+      WHERE m.system = 'http://snomed.info/sct' AND (p.code IS NOT 'sct')`).pluck().get()).toBe(0);
+    expect(db.prepare("SELECT count(*) FROM mapping WHERE system = 'http://snomed.info/sct'").pluck().get()).toBeGreaterThan(0);
+  });
+
   test('properties: part links, literals, hierarchy and answer properties; the inverse and closure rows', () => {
     const defs = Object.fromEntries(db.prepare('SELECT code, shape, subsumption FROM property').all().map((r) => [r.code, [r.shape, r.subsumption]]));
     for (const p of ['COMPONENT', 'PROPERTY', 'TIME_ASPCT', 'SYSTEM', 'SCALE_TYP', 'METHOD_TYP', 'CLASS', 'Answer', 'answers-for']) expect(defs[p]).toEqual(['link', 0]);
     for (const p of ['CLASSTYPE', 'ORDER_OBS', 'EXAMPLE_UNITS', 'UNITSREQUIRED', 'Copyright', 'STATUS']) expect(defs[p]).toEqual(['literal', 0]);
     expect(defs.parent).toEqual(['link', 1]);
-    const row = (code) => db.prepare('SELECT p.code, i.code AS inverse_of, p.filterable, p.ordered, p.n_rows FROM property p LEFT JOIN property i ON i.id = p.inverse_of WHERE p.code = ?').get(code);
-    expect(row('child')).toEqual({ code: 'child', inverse_of: 'parent', filterable: 1, ordered: 0, n_rows: 0 });
-    expect(row('AnswerList')).toEqual({ code: 'AnswerList', inverse_of: 'Answer|answers-for', filterable: 1, ordered: 0, n_rows: 0 });
+    const row = (code) => db.prepare(`SELECT p.code, i.code AS inverse_of, (SELECT count(*) FROM filter f WHERE f.code = p.code) AS filters, p.ordered
+      FROM property p LEFT JOIN property i ON i.id = p.inverse_of WHERE p.code = ?`).get(code);
+    expect(row('child')).toEqual({ code: 'child', inverse_of: 'parent', filters: 1, ordered: 0 });
+    expect(row('AnswerList')).toEqual({ code: 'AnswerList', inverse_of: 'Answer|answers-for', filters: 1, ordered: 0 });
     expect(db.prepare("SELECT c.code FROM property_member m JOIN property p ON p.id = m.parent_id JOIN property c ON c.id = m.child_id WHERE p.code = 'Answer|answers-for' ORDER BY c.code").pluck().all()).toEqual(['Answer', 'answers-for']);
     expect(row('Answer').ordered).toBe(1);
     expect(db.prepare("SELECT a.code FROM property h JOIN property a ON a.id = h.closure_from WHERE h.code = 'parent'").pluck().get()).toBe('ancestor');
@@ -290,7 +326,7 @@ describe('LOINC v2 importer over the test fixture', () => {
     const arr = (k) => { const b = rows.get(k); return [...new Uint32Array(b.buffer, b.byteOffset, b.length / 4)]; };
     expect(arr('active')).toEqual(arr('walk').filter((id) => id <= 482));
     const o = v2.engine._order;
-    expect([o.stored, o.kind, o.selfFirst, o.hasWalk]).toEqual([true, 'stored', false, true]);
+    expect([o.stored, o.selfFirst, o.hasWalk]).toEqual([true, false, true]);
     expect([...o.rank]).toEqual(arr('rank'));
     expect([...o.ids]).toEqual(arr('ids'));
     expect([...o.walk]).toEqual(arr('walk'));
@@ -310,6 +346,13 @@ describe('LOINC v2 dialect against main\'s provider (same fixture)', () => {
       expect(calls).toEqual([['v2', 1], ['classic', 0]]);
       expect(codes(r.v2)).toEqual(codes(r.classic));
     } finally { sel.mockRestore(); }
+  });
+
+  test('a code\'s link: its page at loinc.org, as main\'s provider gives it', async () => {
+    const { V2Concept } = require('../../tx/sqlite-v2/provider');
+    for (const code of ['2345-7', 'LP14355-9', 'LA6576-8']) {
+      expect(v2.codeLink(new V2Concept(1, code))).toBe(classic.codeLink({ code }));
+    }
   });
 
   test('CodeSystem/x-loinc<version>: read and search give the same placeholder as main', async () => {
@@ -836,5 +879,19 @@ describe('LOINC v2 provider filter API against main\'s', () => {
     }
     const outside = (await p2.locate('LP432695-7')).context;
     expect(!!(await p2.filterCheck(a.prep, a.set, outside))).toBe(a.out.includes('LP432695-7'));
+  });
+
+  test('iterator(null) follows the stored walk order (matching classic LOINC whole-system order)', async () => {
+    const firstN = async (prov, n) => {
+      const it = await prov.iterator(null);
+      const out = [];
+      for (let i = 0; i < n; i++) {
+        const c = await prov.nextContext(it);
+        if (!c) break;
+        out.push(await prov.code(c));
+      }
+      return out;
+    };
+    expect(await firstN(p2, 10)).toEqual(await firstN(pc, 10));
   });
 });

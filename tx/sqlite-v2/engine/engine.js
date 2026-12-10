@@ -14,7 +14,7 @@
 
 const { RoaringBitmap32 } = require('roaring-js');
 const { Evaluator, runSync, runAsync } = require('./evaluate');
-const { KIND, registry } = require('../store');
+const { KIND } = require('../store');
 
 const LAZY_MIN_DRIVER = 50000; // a costly filter over at least this many candidates goes lazy when paged
 
@@ -61,10 +61,21 @@ class Result {
   }
 }
 
+/**
+ * The node whose own order a part lists its members in (compatibility.isAListsFocusFirst): an is-a
+ * or generalizes filter, alone or the first of an include's filters (the others only narrow it:
+ * cs-snomed.js walks the first filter's list)
+ */
+function orderedBy(node) {
+  if (node.t === 'self' || node.t === 'anc' || node.t === 'parents') return node;
+  if (node.t !== 'and') return null;
+  const first = node.items.find((n) => !(n.t === 'all' && !n.whole));
+  return first && (first.t === 'self' || first.t === 'anc' || first.t === 'parents') ? first : null;
+}
+
 class Engine {
   constructor(store, opts = {}) {
     this.store = store;
-    registry.engines.add(this);
     this.lazyMinDriver = opts.lazyMinDriver || LAZY_MIN_DRIVER;
     // optional system order (LOINC, SNOMED CT; orders.js): { rank[id], ids[rank], walk, selfFirst },
     // data the importer stored in the file, read on first use
@@ -149,13 +160,12 @@ class Engine {
       if (active) b = RoaringBitmap32.and(b, active);
       if (excl) b = RoaringBitmap32.andNot(b, excl);
       if (seen) b = RoaringBitmap32.andNot(b, seen);
-      if (p.order) {
+      const explicitOrder = p.order || (Array.isArray(p.node.order) ? p.node.order : null);
+      if (explicitOrder) {
         const list = [];
         const dup = new Set();
-        for (const id of p.order) if (b.has(id) && !dup.has(id)) { dup.add(id); list.push(id); }
+        for (const id of explicitOrder) if (b.has(id) && !dup.has(id)) { dup.add(id); list.push(id); }
         r.add({ list });
-      } else if (p.node.order === 'firstSeen') {
-        r.add({ list: this._firstSeen(ev, b, p.node.via) });
       } else if (p.node.order === 'lists') {
         r.add({ list: yield* this._listsInSequence(ev, p.node.of, b) });
       } else if (p.node.t === 'set' && p.node.kind === KIND.refset && this.store.sequenceOf(p.node.value)) {
@@ -169,8 +179,10 @@ class Engine {
         const ordered = [...new Set(this.store.linkSourcesInOrder(p.node.pid, p.node.value).filter((id) => b.has(id)))];
         const rest = RoaringBitmap32.andNot(b, new RoaringBitmap32(ordered));
         r.add({ list: [...ordered, ...this._ordered(rest)] });
-      } else if (p.node.t === 'all' && p.node.whole && this._order && this._order.hasWalk) {
-        // (an include of the whole code system: the built-in walk, see orders.js snomedWalk,
+      } else if (p.node.whole && this._order && this._order.hasWalk) {
+        // (an include of the whole code system, whatever node compile.js made of it (all, its listed
+        // concepts, or its active ones with compatibility.wholeSystemIncludeActiveOnly; b holds just
+        // those): the built-in walk, see orders.js snomedWalk,
         // loincOrder; SNOMED CT's leaves out the concepts it does not reach. wholeSystem: its
         // count=0 total is the code system's size, SqliteV2Provider.processSelection. Every code
         // otherwise, as ECL *: the system order, by id for SNOMED CT, as cs-snomed.js lists it)
@@ -186,10 +198,10 @@ class Engine {
       } else if (this._order && this._order.selfFirst && p.node.eclOrder) {
         // (SNOMED CT ECL: the order cs-snomed.js lists a compound, refined or filtered result in)
         r.add({ list: yield* this._eclOrdered(ev, p.node, b) });
-      } else if (this._order && this._order.selfFirst && p.node.t === 'self' && b.has(p.node.id)) {
+      } else if (this._order && this._order.selfFirst && orderedBy(p.node)) {
         // (SNOMED CT is-a, ECL <<: the concept, then its descendants in the system order; <<!: then
-        // its children in release order)
-        r.add({ list: yield* this._eclOrdered(ev, p.node, b) });
+        // its children in release order; generalizes, ECL >: the ancestors nearest first)
+        r.add({ list: yield* this._eclOrdered(ev, orderedBy(p.node), b) });
       } else if (this._order) {
         r.add({ list: this._ordered(b) });
       } else {
@@ -218,32 +230,6 @@ class Engine {
   /** a list's rank in the system order (LOINC: by code), else its id */
   _rank(id) {
     return this._order ? this._order.rank[id] : id;
-  }
-
-  /**
-   * LOINC answers in the order they first appear in the release's answer-list file, which lists
-   * the answer lists by code and each in its sequence: by (the first of its lists, its sequence
-   * there). That is upstream's key order (cs-loinc.js LIST ... ORDER BY TargetKey). Members in no
-   * list (via = the Answer property) come first, in the system order, as upstream's keys put
-   * terms before answers. Two statements: the members' lists, their places in them.
-   */
-  _firstSeen(ev, b, via) {
-    const S = this.store;
-    const ids = b.toArray();
-    const lists = S.loadSets(KIND.prop, via, ids, ev.stats, ev.local);
-    const firstList = new Map();
-    for (const id of ids) {
-      const l = lists.get(id);
-      if (!l || !l.size) continue;
-      let best = -1;
-      for (const x of l) if (best < 0 || this._rank(x) < this._rank(best)) best = x;
-      firstList.set(id, best);
-    }
-    const seq = S.sequenceIn([...firstList].map(([m, l]) => [l, m]));
-    const loose = ids.filter((id) => !firstList.has(id));
-    const answers = ids.filter((id) => firstList.has(id));
-    answers.sort((x, y) => (this._rank(firstList.get(x)) - this._rank(firstList.get(y))) || ((seq.get(x) ?? 0) - (seq.get(y) ?? 0)) || (x - y));
-    return [...(this._order ? this._ordered(new RoaringBitmap32(loose)) : loose), ...answers];
   }
 
   /**
@@ -288,7 +274,43 @@ class Engine {
         const right = yield* this._eclOrdered(ev, node.items[1], RoaringBitmap32.andNot(b, inLeft));
         return left.concat(right);
       }
+      case 'history': {
+        const inBase = RoaringBitmap32.and(b, yield* ev.matG(node.of));
+        const base = yield* this._eclOrdered(ev, node.of, inBase);
+        const added = this._ordered(RoaringBitmap32.andNot(b, inBase));
+        return base.concat(added);
+      }
       default: break;
+    }
+    if (node.t === 'anc') {
+      // level by level from the concept's parents, each concept's parents in release order; the
+      // concept itself (>>) last: as cs-snomed.js filterGeneralizes and ecl.js list them
+      const out = [];
+      const seen = new Set();
+      let level = this.store.parentsInOrder(node.id);
+      while (level.length) {
+        const next = [];
+        for (const id of level) {
+          if (seen.has(id)) continue;
+          seen.add(id);
+          if (b.has(id)) out.push(id);
+          next.push(...this.store.parentsInOrder(id));
+        }
+        level = next;
+      }
+      if (out.length < b.size) out.push(...this._ordered(RoaringBitmap32.andNot(b, new RoaringBitmap32(out))));
+      return out;
+    }
+    if (node.t === 'parents') {
+      // direct parents in release order; self (>>!) first, as cs-snomed.js lists them
+      const out = [];
+      const seen = new Set();
+      if (node.self && b.has(node.id)) { seen.add(node.id); out.push(node.id); }
+      for (const id of this.store.parentsInOrder(node.id)) {
+        if (!seen.has(id) && b.has(id)) { seen.add(id); out.push(id); }
+      }
+      if (out.length < b.size) out.push(...this._ordered(RoaringBitmap32.andNot(b, new RoaringBitmap32(out))));
+      return out;
     }
     if (node.t === 'self' && b.has(node.id)) {
       const rest = b.clone(); rest.remove(node.id);
@@ -316,7 +338,7 @@ class Engine {
   * _lazyPlan(ev, node, active, excl) {
     const items = node.t === 'and' ? node.items : [node];
     const free = items.filter((i) => ev.isFree(i));
-    const costly = items.filter((i) => !ev.isFree(i) && ((i.t === 'text' && !i.lits) || (i.t === 'desigRegex' && !i.lits) || i.t === 'litMatch' || i.t === 'descFilter' || (i.t === 'desigMatch' && i.re != null)));
+    const costly = items.filter((i) => !ev.isFree(i) && ((i.t === 'text' && !i.lits) || (i.t === 'desigRegex' && !i.lits) || i.t === 'litMatch' || i.t === 'descFilter'));
     if (!costly.length || free.length + costly.length !== items.length) return null; // (a prefiltered text node is neither: evaluated whole)
     let driver = free.length ? (free.length === 1 ? free[0] : { t: 'and', items: free }) : { t: 'all' };
     if (active) driver = { t: 'and', items: [driver, { t: 'active' }] };
@@ -331,13 +353,6 @@ class Engine {
     const ev = new Evaluator(this.store, { trace });
     ev.prefetch([node]);
     return ev.filter(node, new RoaringBitmap32([id])).has(id);
-  }
-
-  /** contains(), pausing (see runAsync) */
-  async containsAsync(node, id, trace, pause = null) {
-    const ev = new Evaluator(this.store, { trace });
-    ev.prefetch([node]);
-    return (await ev.filterAsync(node, new RoaringBitmap32([id]), pause)).has(id);
   }
 
   /** materialise one node (filter API) */

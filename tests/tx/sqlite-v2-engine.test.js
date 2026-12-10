@@ -11,7 +11,6 @@ const { TerminologyBuilder } = require('../../tx/importers/sqlite-v2/builder');
 const { openStore } = require('../../tx/sqlite-v2/store');
 const { Engine } = require('../../tx/sqlite-v2/engine/engine');
 const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
-const { dialectFor } = require('../../tx/sqlite-v2/dialects');
 const { countingTracer } = require('./sqlite-v2-counting-tracer');
 const { buildLayer, LayerSet } = require('../../tx/sqlite-v2/layers');
 
@@ -29,6 +28,15 @@ let rx;
 function buildFixture(dest) {
   const b = new TerminologyBuilder(dest, { overwrite: true, importer: 'test' });
   b.codeSystem({ uri: 'http://example.org/cs', version: '1' });
+  // the filters this system understands (a filter that is no row is not understood)
+  const all = ['=', 'is-a', 'descendent-of', 'is-not-a', 'in', 'not-in', 'generalizes', 'child-of', 'descendent-leaf', 'regex'];
+  const ops = ['=', 'in', 'not-in', 'exists', 'regex'];
+  // the display listed first among the designations (compatibility.displayDesignation once)
+  b.reading({ meta: { compatibility: { displayDesignation: 'once' } }, filters: [
+    { code: 'concept', operators: all, reads: 'concept' }, { code: 'code', operators: all, reads: 'concept' },
+    { code: 'colour', operators: ops, reads: 'colour' }, { code: 'site', operators: ops, reads: 'site' },
+    { code: 'laterality', operators: ops, reads: 'laterality' }, { code: 'display', operators: ['=', 'in', 'regex'], reads: 'display' },
+  ] });
   const isa = b.property({ code: 'parent', shape: 'link', subsumption: true });
   const colour = b.property({ code: 'colour', shape: 'literal', fhirType: 'string' });
   // attributes: ECL refinements name them
@@ -55,13 +63,25 @@ function buildRx(dest) {
   b.codeSystem({ uri: 'http://www.nlm.nih.gov/research/umls/rxnorm', version: '1' });
   const tty = b.property({ code: 'TTY', shape: 'literal', fhirType: 'code' });
   const hpi = b.property({ code: 'has_precise_ingredient', shape: 'link', wildcard: true });
-  const hpiRN = b.property({ code: 'has_precise_ingredient@RN', shape: 'link', filterable: false });
+  const hpiRN = b.property({ code: 'has_precise_ingredient@RN', shape: 'link', internal: true });
   const hi = b.property({ code: 'has_ingredient', shape: 'link', wildcard: true });
   const c = {};
   for (const code of ['1', '2', '3', '4', '5']) c[code] = b.concept(code, { active: code !== '5', display: 'drug ' + code });
   b.literal(c['2'], tty, 'SCD');
   b.literal(c['3'], tty, 'SCD');
   b.literal(c['5'], tty, 'SCD');
+  // the listed concepts: 1-4; 5 is archived (status archived: inactive and unlisted, in the file, never selected)
+  const status = b.property({ code: 'status', shape: 'literal', fhirType: 'code', role: 'status' });
+  b.literal(c['5'], status, 'archived');
+  const rels = ['has_precise_ingredient', 'has_ingredient', 'RN', 'RO'];
+  b.reading({
+    meta: { conceptStatus: [{ property: 'status', values: { archived: ['inactive', 'deprecated', 'unlisted'] } }] },
+    filters: [
+      { code: 'TTY', operators: ['=', 'in'], reads: 'TTY', codeAnyCase: true },
+      ...rels.map((r) => ({ code: r, operators: ['=', 'in'], reads: r, valuePrefix: 'CUI:' })),
+      { code: 'concept', operators: ['=', 'in'], reads: 'concept' }, { code: 'code', operators: ['=', 'in'], reads: 'concept' },
+    ],
+  });
   b.link(c['2'], hpi, c['1']);
   b.link(c['2'], hpiRN, c['1']);
   b.link(c['3'], hpi, c['1']); // the RO row: not RN
@@ -96,7 +116,7 @@ function codesOf(S, ids) {
 
 function expand(S, includes, { excludes = [], activeOnly = false, offset = 0, count = -1, engine, layers } = {}) {
   const e = engine || new Engine(S);
-  const c = new Compiler({ store: S, dialect: dialectFor(S.system), layers });
+  const c = new Compiler({ store: S, grammar: S.grammar === 'snomed' ? require('../../tx/sqlite-v2/snomed').SnomedV2Factory.grammarRules : {}, layers });
   const r = e.run(c.selection(includes, excludes, activeOnly), { offset, count });
   return { r, codes: codesOf(S, r.page(offset, count)) };
 }
@@ -125,12 +145,12 @@ describe('sqlite-v2 engine: filters as set algebra', () => {
     expect(expand(store, [inc([f('laterality', 'regex', 'display L')])]).codes).toEqual(['F']);
   });
 
-  test('R5 generic filters: designation = / regex (display counts), search prefixes', () => {
-    expect(expand(store, [inc([f('designation', '=', 'effervescent thing')])]).codes).toEqual(['F']);
-    expect(expand(store, [inc([f('designation', '=', 'display D')])]).codes).toEqual(['D']);
-    // regex matches the whole term (tx-ecosystem simple-expand-regex, expand-regex-bad)
-    expect(expand(store, [inc([f('designation', 'regex', 'efferv')])]).codes).toEqual([]);
-    expect(expand(store, [inc([f('designation', 'regex', 'efferv.*')])]).codes).toEqual(['F']);
+  test('a filter is a row of the file: designation (no row) is not understood; display and code regex match the whole text', () => {
+    expect(() => expand(store, [inc([f('designation', '=', 'effervescent thing')])])).toThrow('not understood or supported');
+    // regex matches the whole text (tx-ecosystem simple-expand-regex, expand-regex-bad)
+    expect(expand(store, [inc([f('display', 'regex', 'display')])]).codes).toEqual([]);
+    expect(expand(store, [inc([f('display', 'regex', 'display [DF]')])]).codes.sort()).toEqual(['D', 'F']);
+    expect(expand(store, [inc([f('display', '=', 'display D')])]).codes).toEqual(['D']);
     expect(expand(store, [inc([f('code', 'regex', '[A-Z]')])]).codes.sort()).toEqual(['B', 'C', 'D', 'E', 'F', 'G', 'H', 'L', 'R', 'X', 'Y', 'Z']);
     expect(expand(store, [inc([f('code', 'regex', 'roo')])]).codes).toEqual([]);
   });
@@ -140,7 +160,7 @@ describe('sqlite-v2 engine: filters as set algebra', () => {
     const saved = settings.maxScanRows;
     settings.maxScanRows = 3;
     try {
-      expect(() => expand(store, [inc([f('designation', 'regex', 'x')])])).toThrow(/estimated cost/);
+      expect(() => expand(store, [inc([f('display', 'regex', '.')])])).toThrow(/estimated cost/);
     } finally {
       settings.maxScanRows = saved;
     }
@@ -162,7 +182,7 @@ describe('sqlite-v2 engine: filters as set algebra', () => {
   });
 
   test('ECL hierarchy operators over the wildcard (tx-ecosystem sct/ecl/*-of-any)', () => {
-    const ev = (text) => codesOf(store, new Engine(store).evaluate(new Compiler({ store, dialect: {} }).ecl(text)).toArray()).sort();
+    const ev = (text) => codesOf(store, new Engine(store).evaluate(new Compiler({ store, grammar: {} }).ecl(text)).toArray()).sort();
     const all = ev('*');
     const hasParent = ev('< *'); // an active is-a link up
     const hasChild = ev('> *'); // an active concept that is not a leaf
@@ -177,12 +197,12 @@ describe('sqlite-v2 engine: filters as set algebra', () => {
 
   test('ECL: refinements, groups, cardinality, reverse, dotted', () => {
     const ecl = (text) => {
-      const c = new Compiler({ store, dialect: {} });
+      const c = new Compiler({ store, grammar: {} });
       return codesOf(store, new Engine(store).evaluate(c.ecl(text)).toArray()).sort();
     };
     // the fixture's codes are not SCTIDs; build the AST by hand through the compiler's ECL node API
     const n = (code) => ({ type: 'SubExpressionConstraint', operator: null, focus: { type: 'ConceptReference', conceptId: code } });
-    const c = new Compiler({ store, dialect: {} });
+    const c = new Compiler({ store, grammar: {} });
     const ev = (node) => codesOf(store, new Engine(store).evaluate(node).toArray()).sort();
     const desc = (code) => ({ type: 'SubExpressionConstraint', operator: 'DESCENDANT_OR_SELF_OF', focus: { type: 'ConceptReference', conceptId: code } });
     const attr = (name, value, extra = {}) => ({ type: 'Attribute', cardinality: null, reverse: false, name: { type: 'ConceptReference', conceptId: name }, comparison: { type: 'ExpressionComparison', operator: 'EQUALS', value }, ...extra });
@@ -204,7 +224,7 @@ describe('sqlite-v2 engine: filters as set algebra', () => {
 
   test('membership of one code is answered by probing, without materialising a text scan', () => {
     const e = new Engine(store);
-    const c = new Compiler({ store, dialect: {} });
+    const c = new Compiler({ store, grammar: {} });
     const node = { t: 'and', items: [c.filter('concept', 'is-a', 'root'), { t: 'text', field: 'display', re: 'display [FG]' }] };
     expect(e.contains(node, store.idOf('F'))).toBe(true);
     expect(e.contains(node, store.idOf('D'))).toBe(false);
@@ -213,7 +233,7 @@ describe('sqlite-v2 engine: filters as set algebra', () => {
   test('lazy first page: no total; a full request is complete', () => {
     const e = new Engine(store, { lazyMinDriver: 2 });
     const sel = [inc([f('concept', 'is-a', 'root'), f('concept', 'regex', '[A-Z]')])];
-    const c = new Compiler({ store, dialect: {} });
+    const c = new Compiler({ store, grammar: {} });
     const first = e.run(c.selection(sel, [], false), { offset: 0, count: 2 });
     expect(first.page(0, 2).length).toBe(2);
     const all = e.run(c.selection(sel, [], false), { offset: 0, count: -1 });
@@ -257,6 +277,17 @@ describe('sqlite-v2 supplement layers', () => {
     expect(expand(store, [inc([f('flavour', '=', 'sweet')])], { layers }).codes.sort()).toEqual(['F', 'G']);
     expect(expand(store, [inc([f('flavour', '=', 'sweet'), f('concept', 'child-of', 'E')])], { layers }).codes).toEqual(['G']);
     expect(expand(store, [inc([f('concept', 'is-a', 'D'), f('flavour', 'exists', 'false')])], { layers }).codes).toEqual([]);
+  });
+
+  test('non-enumerable supplement-only filters (not-in, exists=false alone) are refused as FILTER_NOT_UNDERSTOOD', () => {
+    const layers = new LayerSet([{ json: supp, build: () => ({ layer: buildLayer(store, supp), entry: null }) }]);
+    expect(() => expand(store, [inc([f('flavour', 'not-in', 'sweet')])], { layers }))
+      .toThrow('The filter "flavour not-in sweet" is not understood or supported');
+    expect(() => expand(store, [inc([f('flavour', 'exists', 'false')])], { layers }))
+      .toThrow('The filter "flavour exists false" is not understood or supported');
+    // combined with an enumerable supplement filter or a base filter: allowed
+    expect(expand(store, [inc([f('flavour', 'exists', 'true'), f('flavour', 'not-in', 'sweet')])], { layers }).codes).toEqual(['D']);
+    expect(expand(store, [inc([f('concept', 'is-a', 'D'), f('flavour', 'not-in', 'sweet')])], { layers }).codes).toEqual(['D']);
   });
 
   describe('the layer cache', () => {
@@ -339,7 +370,7 @@ describe('sqlite-v2 supplement layers', () => {
 
 describe('sqlite-v2 SNOMED concept in an unknown id', () => {
   test('is an error, not an empty set', () => {
-    const c = new Compiler({ store, dialect: { strictIn: true, unknownConcept: (cc, op, v) => { throw new Error(`The SNOMED CT Concept ${v} is not known`); } } });
+    const c = new Compiler({ store, grammar: { unknownConcept: (cc, op, v) => { throw new Error(`The SNOMED CT Concept ${v} is not known`); } } });
     expect(() => c.filter('concept', 'in', 'D,nope')).toThrow('The SNOMED CT Concept nope is not known');
   });
 });
@@ -350,14 +381,23 @@ describe('sqlite-v2 SNOMED concept in / code in', () => {
   beforeAll(() => {
     const b = new TerminologyBuilder(path.join(dir, 'sct.db'), { overwrite: true, importer: 'test' });
     b.codeSystem({ uri: 'http://snomed.info/sct', version: 'http://snomed.info/sct/900000000000207008/version/20250201', compositional: true });
+    const ops = ['=', 'is-a', 'descendent-of', 'child-of', 'generalizes', 'in', 'is-not-a', 'descendent-leaf'];
+    b.reading({ meta: { grammar: 'snomed' }, filters: [{ code: 'concept', operators: ops, reads: 'concept' }, { code: 'code', operators: ops, reads: 'concept' }] });
     const isa = b.property({ code: '116680003', shape: 'link', subsumption: true });
     const c = {};
-    for (const code of ['138875005', '1001001', '1002001', '1003001', '1004001', '9001001']) c[code] = b.concept(code, { active: true, display: 'c ' + code });
-    for (const k of ['1001001', '1002001', '1003001', '1004001', '9001001']) b.link(c[k], isa, c['138875005']);
+    for (const code of ['138875005', '1001001', '1002001', '1003001', '1004001', '9001001', '9002001', '9003001', '900000000000548007']) c[code] = b.concept(code, { active: true, display: 'c ' + code });
+    for (const k of ['1001001', '1002001', '1003001', '1004001', '9001001', '9002001', '9003001', '900000000000548007']) b.link(c[k], isa, c['138875005']);
     // a simple reference set: a record relation with no columns, defined by its concept
     const refset = b.property({ code: '9001001', shape: 'record', concept: c['9001001'], fields: [] });
     b.record(refset, c['1001001']);
     b.record(refset, c['1002001']);
+    // a reference set with no active members
+    const empty = b.property({ code: '9002001', shape: 'record', concept: c['9002001'], fields: [] });
+    b.record(empty, c['1003001'], { active: false });
+    // a language reference set: its members are descriptions (items)
+    const lang = b.property({ code: '9003001', shape: 'record', role: 'language', concept: c['9003001'], fields: [{ name: 'acceptabilityId', type: 'c', target: true }] });
+    b.record(lang, b.item(c['1004001'], { language: 'nl', text: 'term 1004001' }), { target: c['900000000000548007'] });
+    b.setMeta('displayContexts', { relations: [], preferred: '900000000000548007' });
     b.finish();
     sct = openStore(path.join(dir, 'sct.db'));
   });
@@ -375,14 +415,24 @@ describe('sqlite-v2 SNOMED concept in / code in', () => {
     }
     expect(() => expand(sct, [sinc([f('code', 'in', '1003001,41000147108')])])).toThrow('The SNOMED CT Concept 41000147108 is not known');
   });
+
+  test('a refset with no active members is none; a language refset (description members) is refused, as ECL ^ is', () => {
+    expect(expand(sct, [sinc([f('concept', 'in', '9002001')])]).codes).toEqual([]);
+    expect(expand(sct, [sinc([f('concept', 'in', '9002001,1004001')])]).codes).toEqual(['1004001']);
+    const refused = 'The members of reference set 9003001 are descriptions, not concepts, so concept in cannot be evaluated for it';
+    expect(() => expand(sct, [sinc([f('concept', 'in', '9003001')])])).toThrow(refused);
+    expect(() => expand(sct, [sinc([f('concept', 'in', '1001001,9003001')])])).toThrow(refused);
+    expect(() => new Compiler({ store: sct, grammar: {} }).ecl('^ 9003001')).toThrow('The members of reference set 9003001 are descriptions, not concepts, so ^ cannot be evaluated for it');
+  });
 });
 
 describe('sqlite-v2 LOINC CLASSTYPE by code or name', () => {
   test('a name maps to its code through the value labels (case-insensitive)', () => {
     const { Compiler: C } = require('../../tx/sqlite-v2/engine/compile');
-    const fake = { store: { ...store, valueLabels: (p) => (p.code === 'colour' ? { red: 'Clinical class' } : null), filterProp: (code) => store.props.get(code), propValues: store.propValues.bind(store), props: store.props, resolveCodes: store.resolveCodes.bind(store), idOf: store.idOf.bind(store), hierarchy: store.hierarchy, system: store.system }, dialect: {} };
+    const fake = { store: { ...store, valueLabels: (p) => (p.code === 'colour' ? { red: 'Clinical class' } : null), propValues: store.propValues.bind(store), props: store.props, compat: store.compat, resolveCodes: store.resolveCodes.bind(store), idOf: store.idOf.bind(store), hierarchy: store.hierarchy, system: store.system }, grammar: {} };
     const c = new C(fake);
-    const n = c.filter('colour', '=', 'clinical CLASS');
+    // a filter row with value_as_display: a value may be a value label
+    const n = c.propertyFilter(store.catalog.get('colour'), '=', 'clinical CLASS', { asDisplay: true, exactCase: false });
     expect(new Engine(store).evaluate(n).size).toBe(2); // 'red' (F) and 'Red' (G): literal values match without case, as upstream
   });
 });
@@ -565,7 +615,7 @@ describe('sqlite-v2 provider (cs-api contract)', () => {
   test('processSelection: a planner refusal is the too-costly Issue naming the value set it was told of', async () => {
     const { settings } = require('../../tx/sqlite-v2/settings');
     const p = await factory.build(op, []);
-    const inc = [{ system: 'http://example.org/cs', filter: [{ property: 'designation', op: 'regex', value: 'x' }] }];
+    const inc = [{ system: 'http://example.org/cs', filter: [{ property: 'display', op: 'regex', value: '.' }] }];
     const saved = settings.maxScanRows;
     settings.maxScanRows = 3;
     try {
@@ -593,7 +643,7 @@ describe('sqlite-v2 provider (cs-api contract)', () => {
     await p.filter(it, true, 'concept', 'is-a', 'D');
     const [s2] = await p.executeFilters(it);
     expect(await p.filterSize(it, s2)).toBe(3);
-    await expect(p.filter(it, true, 'nonsense', '=', 'x')).rejects.toThrow('not supported');
+    await expect(p.filter(it, true, 'nonsense', '=', 'x')).rejects.toThrow('not understood or supported');
   });
 
   test('filter API: a chunk\'s designations are read when one of its codes first needs them, in one statement', async () => {
@@ -633,10 +683,13 @@ describe('sqlite-v2 provider (cs-api contract)', () => {
 // LOINC-style ('display' mode) English searches the display and English designations, another
 // language its designations in that language, never RELATEDNAMES2 (#398); SNOMED-style ('designation' mode) designations in it only
 describe('text filter in one language (store.searchText)', () => {
-  let ts;
-  beforeAll(() => {
-    const b = new TerminologyBuilder(path.join(dir, 'text.db'), { overwrite: true, importer: 'test' });
+  // one file per selection of names (meta search.names): LOINC's (the display and the names but
+  // RELATEDNAMES2) and SNOMED CT's (active designations)
+  let ts, td;
+  const build = (name, names) => {
+    const b = new TerminologyBuilder(path.join(dir, name), { overwrite: true, importer: 'test' });
     b.codeSystem({ uri: 'http://example.org/text', version: '1' });
+    b.reading({ meta: { search: names } });
     const use = (code) => ({ system: 'http://loinc.org', code, display: code });
     const g = b.concept('G', { active: true, display: 'Glucose [Mass/volume] in Serum' });
     const h = b.concept('H', { active: true, display: 'Hemoglobin in Blood' });
@@ -644,24 +697,28 @@ describe('text filter in one language (store.searchText)', () => {
     b.item(h, { language: 'de-DE', use: use('RELATEDNAMES2'), text: 'Volumen; Blut', active: true });
     b.item(h, { language: 'en-US', use: use('SHORTNAME'), text: 'Hgb Bld', active: true });
     b.finish();
-    ts = openStore(path.join(dir, 'text.db'));
+    return openStore(path.join(dir, name));
+  };
+  beforeAll(() => {
+    td = build('text.db', { names: { display: 'en', items: { excludeUses: ['RELATEDNAMES2'] } } });
+    ts = build('text-desig.db', { names: { items: { active: true, designations: true } }, shortlist: 200 });
   });
-  afterAll(() => ts.close());
-  const ids = (bm) => bm.toArray().map((id) => ts.conceptRows([id]).get(id).code).sort();
+  afterAll(() => { ts.close(); td.close(); });
+  const ids = (bm, s = ts) => bm.toArray().map((id) => s.conceptRows([id]).get(id).code).sort();
 
-  test('display mode: English searches displays, German the German names but not RELATEDNAMES2', () => {
-    expect(ids(ts.searchText('volumen', null, 'display', 'en'))).toEqual([]);
-    expect(ids(ts.searchText('volumen', null, 'display', 'de'))).toEqual(['G']);
-    expect(ids(ts.searchText('glucose', null, 'display', 'en'))).toEqual(['G']);
+  test('the display and the names but RELATEDNAMES2: English searches displays, German the German names but not RELATEDNAMES2', () => {
+    expect(ids(td.searchText('volumen', null, 'en'), td)).toEqual([]);
+    expect(ids(td.searchText('volumen', null, 'de'), td)).toEqual(['G']);
+    expect(ids(td.searchText('glucose', null, 'en'), td)).toEqual(['G']);
     // #398: every English name (not RELATEDNAMES2), so the short name too
-    expect(ids(ts.searchText('hgb', null, 'display', 'en'))).toEqual(['H']);
-    expect(ids(ts.searchText('blut', null, 'display', 'de'))).toEqual([]);
+    expect(ids(td.searchText('hgb', null, 'en'), td)).toEqual(['H']);
+    expect(ids(td.searchText('blut', null, 'de'), td)).toEqual([]);
   });
 
-  test('designation mode: only designations in the language', () => {
-    expect(ids(ts.searchText('volumen', null, 'designation', 'de'))).toEqual(['G', 'H']);
-    expect(ids(ts.searchText('volumen', null, 'designation', 'en'))).toEqual([]);
-    expect(ids(ts.searchText('hgb', null, 'designation', 'en'))).toEqual(['H']);
-    expect(ids(ts.searchText('hgb', null, 'designation', null))).toEqual(['H']);
+  test('designations only: those in the language', () => {
+    expect(ids(ts.searchText('volumen', null, 'de'))).toEqual(['G', 'H']);
+    expect(ids(ts.searchText('volumen', null, 'en'))).toEqual([]);
+    expect(ids(ts.searchText('hgb', null, 'en'))).toEqual(['H']);
+    expect(ids(ts.searchText('hgb', null, null))).toEqual(['H']);
   });
 });

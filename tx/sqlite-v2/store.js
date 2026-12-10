@@ -1,25 +1,31 @@
 'use strict';
 // One terminology file (tx/importers/sqlite-v2/schema.sql, meta format tx-terminology/1), opened
 // read-only: every SQL statement the providers, engine and terminology adapters run. The FHIR-facing
-// code (provider.js, snomed.js, dialects.js, engine/) holds none.
+// code (provider.js, snomed.js, cpt.js, icd11.js, engine/) holds none.
 //
 // What a property is and how to read it comes from the catalog (`property`), never from probing:
-//   - its access path: shape (link / literal / both / union / record / identifier), subject_kind,
-//     inverse_of and property_member (inverse and union properties), closure_from (explicit
-//     ancestor pairs), ordered (a list whose order is part of the answer), role ('language': the
-//     relations that rank displays), by_target (which links ix_in holds), by_subject (which
-//     identifier rows ix_by_subject holds);
+//   - its access path: shape (link / literal / both / union / record / identifier, and the three
+//     shapes without rows of their own: item-use, mapping, reading), subject_kind, inverse_of and
+//     property_member (inverse and union properties), closure_from (explicit ancestor pairs),
+//     ordered (a list whose order is part of the answer), role ('language': the relations that
+//     rank displays; 'status': the status text), by_target (which links ix_in holds), by_subject
+//     (which identifier rows ix_by_subject holds);
+//   - how it is reported: fhir_code, also_asked_as, lookup, expansion, the ranks, true_value,
+//     presentation, internal;
 //   - release facts from code_system and meta (default language, compositional, display contexts,
 //     module dependencies, languages).
-// How a server presents the system (where both servers that read these files would do the same)
-// is in the file too: meta behaviour.* keys (BEHAVIOUR below; an unknown key or value is an error
-// at open) and the catalog columns filter_ops and report.
+// The FHIR reading is the rest of the file: item_use (designation kinds), filter (the filters the
+// system understands) and the meta keys of meta.js (conceptStatus, order, search, version, ...,
+// compatibility). Each has one meaning and a default; a malformed value is an error at open, and so
+// is a value this server does not implement.
 //
 // The stored sets (ix_set) are read in batches through loadSets, with the evaluation's working
 // set and counters; text search is text-index.js over the file's word index.
 
 const Database = require('../../library/sql/better-sqlite3');
 const { RoaringBitmap32 } = require('roaring-js');
+const { readMeta, orderOf } = require('./meta');
+const { validateCatalogRows, validateUsesTable, validateFiltersTable, validateStatusAndCompat } = require('./schema-contract');
 
 const FORMAT = 'tx-terminology/1';
 const USER_VERSION = 1;
@@ -27,9 +33,6 @@ const USER_VERSION = 1;
 const KIND = Object.freeze({ all: 1, active: 2, leaf: 3, descendants: 4, prop: 5, hasProp: 6, refset: 7 });
 
 let ownerSeq = 0;
-
-/** every open store and engine, for /<name>/stats */
-const registry = { stores: new Set(), engines: new Set() };
 
 const EMPTY = Object.freeze(new RoaringBitmap32());
 
@@ -60,8 +63,8 @@ function holdReadLock(db) {
 }
 
 /**
- * A source id or identifier value as the file stores it: a canonical decimal integer as an INTEGER
- * (bound as BigInt: better-sqlite3 binds a JS number as REAL), anything else as text
+ * A source id (item.external_id) as the file stores it: a canonical decimal integer as an INTEGER (bound as
+ * BigInt: better-sqlite3 binds a JS number as REAL), anything else as text
  */
 function idValue(v) {
   const s = String(v);
@@ -73,82 +76,6 @@ function setKey(kind, pid, value, vk = 0) {
   return kind + ':' + pid + ':' + (vk ? vk + ':' : '') + (typeof value === 'string' ? 's' + value : value);
 }
 
-
-/**
- * The behaviour settings a file may carry (meta 'behaviour.<key>', JSON values): key -> {values
- * (allowed values, or a check), default}. An importer writes those that differ from the default.
- *   grammar                  the code grammar the server applies: 'snomed' (SNOMED CT expressions
- *                            and ECL), 'icd11'; null: codes are plain codes
- *   lookupName               the name $lookup reports: the code system's 'name' or its 'title'
- *   description              the description a provider reports: 'name' or 'title'
- *   versionAlgorithm         CodeSystem.versionAlgorithm the provider reports ('natural', 'date', ...)
- *   expansionOrder           the order of an expansion: 'ids' (concept ids), 'stored' (ix_order
- *                            rank, walk for the whole system), 'stored-self-first' (as 'stored', and
- *                            an is-a / << filter lists its concept first)
- *   designationUses          'keep': a designation reports its use; 'drop': none does
- *   distinctDesignationTexts true: a concept's designations are its items' distinct texts (RxNorm:
- *                            cs-rxnorm.js lists each STR once; the file keeps every atom)
- *   lookupSkipsMixedLinks    true: the links of a property that also has literals (shape 'both')
- *                            are left out where no property is named ($lookup, main's ECL over the
- *                            store). SNOMED CT: cs-snomed.js keeps one value kind per attribute and
- *                            never reads them; a filter or ECL refinement naming the attribute does
- *   aliasProperty, aliasExtension  identifier aliases (resolves 1) echoed as a $validate-code output
- *                            parameter / checked in a Coding extension (ICD-11 files): the code or URL
- *                            that names them; read by no system this server serves from a file yet
- *   preferredForLanguage     true: a designation whose item has preferred = 1 and no use is reported
- *                            with the use preferredForLanguage in its own language (ICD-11, NDC files)
- *   aliasLiterals            property code -> value: the literal values a concept reports when read
- *                            through an identifier code (resolves 1 or 2) instead of its own values of
- *                            those properties; '{code}' is the concept's code (NDC files)
- *   filters                  null, or the only filters the system understands, as FHIR
- *                            CodeSystem.filter: [{code, operator: [...], values?: [...]}]; code is a
- *                            catalog property or 'inactive' (concept status) (NDC files)
- * The last three are read by no system this server serves from a file yet; they are checked so a file
- * means the same to every reader.
- */
-const BEHAVIOUR = {
-  grammar: { values: [null, 'snomed', 'icd11'], default: null },
-  lookupName: { values: ['name', 'title'], default: 'name' },
-  description: { values: ['name', 'title'], default: 'title' },
-  versionAlgorithm: { check: (v) => v === null || typeof v === 'string', default: null },
-  expansionOrder: { values: ['ids', 'stored', 'stored-self-first'], default: 'ids' },
-  designationUses: { values: ['keep', 'drop'], default: 'keep' },
-  distinctDesignationTexts: { values: [false, true], default: false },
-  lookupSkipsMixedLinks: { values: [false, true], default: false },
-  aliasProperty: { check: (v) => v === null || typeof v === 'string', default: null },
-  aliasExtension: { check: (v) => v === null || typeof v === 'string', default: null },
-  preferredForLanguage: { values: [false, true], default: false },
-  aliasLiterals: { check: (v) => isPlainObject(v) && Object.values(v).every((x) => typeof x === 'string'), default: {} },
-  filters: { check: (v) => v === null || (Array.isArray(v) && v.every(isFilterSpec)), default: null },
-};
-function isPlainObject(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
-const isStrings = (a) => Array.isArray(a) && a.every((x) => typeof x === 'string');
-/** one entry of behaviour.filters: {code, operator: [FHIR filter operators], values?: [strings]} */
-function isFilterSpec(f) {
-  if (!isPlainObject(f) || typeof f.code !== 'string' || !isStrings(f.operator) || !f.operator.length) return false;
-  if (!f.operator.every((o) => FILTER_OPS.has(o))) return false;
-  if (f.values !== undefined && !isStrings(f.values)) return false;
-  return Object.keys(f).every((k) => k === 'code' || k === 'operator' || k === 'values');
-}
-const FILTER_OPS = new Set(['=', 'is-a', 'descendent-of', 'is-not-a', 'regex', 'in', 'not-in', 'generalizes', 'child-of', 'descendent-leaf', 'exists']);
-const REPORT = new Set([null, 'named', 'always']);
-
-/** meta behaviour.* -> settings object (every key, defaults filled); throws on an unknown key or value */
-function readBehaviour(meta, file) {
-  const out = {};
-  for (const [k, d] of Object.entries(BEHAVIOUR)) out[k] = d.default;
-  for (const [key, raw] of meta) {
-    if (!key.startsWith('behaviour.')) continue;
-    const k = key.substring('behaviour.'.length);
-    const d = BEHAVIOUR[k];
-    if (!d) throw new Error(`${file}: unknown behaviour setting ${key} (this server knows ${Object.keys(BEHAVIOUR).join(', ')})`);
-    let v;
-    try { v = JSON.parse(raw); } catch (e) { throw new Error(`${file}: ${key} is not JSON: ${raw}`); }
-    if (d.values ? !d.values.includes(v) : !d.check(v)) throw new Error(`${file}: ${key} = ${raw} is not a value this server knows`);
-    out[k] = v;
-  }
-  return Object.freeze(out);
-}
 
 const NODE_SHAPES = new Set(['link', 'union']);
 const FILTER_SHAPES = new Set(['link', 'literal', 'both', 'union']);
@@ -201,16 +128,14 @@ class Store {
     this.uid = ++ownerSeq;
     try {
       checkFormat(this.db, file);
-      this._loadMeta();
+      this._loadMeta(!opts.db);
     } catch (e) {
       if (!opts.db) this.db.close();
       throw e;
     }
-    if (!opts.unregistered) registry.stores.add(this);
   }
 
   close() {
-    registry.stores.delete(this);
     try { this.db.close(); } catch (e) { /* already closed */ }
   }
 
@@ -331,17 +256,12 @@ class Store {
   // ---- text -------------------------------------------------------------------------------
 
   /**
-   * Text filter ($expand filter): the concepts a text filter matches, by the rules every built-in
-   * provider follows since #398 (tx/library/text-match.js), with each one's names (text-index.js):
-   *   mode 'designation' : SNOMED CT (sctTextSearch)
-   *   mode 'rxnorm'      : RxNorm (rxTextSearch)
-   *   mode 'display'     : LOINC (loincTextSearch)
-   *   default            : cs-cs.js's rules (genericTextSearch)
-   * `lang` (a primary language subtag) is the one language a text filter searches
-   * (CodeSystemProvider.searchLanguage). A designation with no language is in `defLang`.
+   * Text filter ($expand filter): the concepts a text filter matches (text-index.js search, with
+   * the parameters of meta search). `lang` (a primary language subtag) is the one language a text
+   * filter searches (the provider chooses it).
    */
-  searchText(text, stats, mode, lang = null, defLang = 'en') {
-    const g = this.searchTextG(text, stats, mode, lang, defLang);
+  searchText(text, stats, lang = null) {
+    const g = this.searchTextG(text, stats, lang);
     let r = g.next();
     while (!r.done) r = g.next();
     return r.value;
@@ -351,28 +271,27 @@ class Store {
    * searchText as an evaluation step (engine/evaluate.js): a generator with a bare yield at its
    * pause points, so a broad filter's ranking does not hold the event loop
    */
-  * searchTextG(text, stats, mode, lang = null, defLang = 'en') {
+  * searchTextG(text, stats, lang = null) {
     const t = String(text == null ? '' : text);
     if (!t.trim()) return null;
     const ti = require('./text-index');
-    const def = primaryLang(this.defaultLanguage);
-    if (mode === 'designation') return (yield* ti.sctTextSearchG(this, t, lang || def, this.ordinal || ((id) => id), stats)).bm;
-    if (mode === 'rxnorm') return (yield* ti.rxTextSearchG(this, t, ti.rxSearchable(this, stats), stats)).bm;
-    if (mode === 'display') return (yield* ti.loincTextSearchG(this, t, lang || 'en', this.ordinal || ((id) => id), stats)).bm;
-    return (yield* ti.genericTextSearchG(this, t, lang || primaryLang(defLang), defLang, stats)).bm;
+    return (yield* ti.searchG(this, t, lang || primaryLang(this.defaultLanguage), stats)).bm;
   }
 
 
   // ---- metadata and catalog -----------------------------------------------------------------
 
-  _loadMeta() {
+  _loadMeta(checkIds = true) {
     const db = this.db;
     const cs = db.prepare('SELECT * FROM main.code_system WHERE served = 1').get();
     if (!cs) throw new Error(`${this.file}: no served code_system row (not a terminology file?)`);
     this.meta = new Map(db.prepare("SELECT key, value FROM main.meta WHERE key NOT LIKE 'provenance.%'").raw().all());
     this.format = this.meta.get('format');
+    // the meta keys (meta.js): a file of an earlier revision, a malformed value, an unknown feature: refused
+    const m = readMeta(this.meta, this.file);
+    this.requires = m.requires;
     this.csId = cs.cs_id;
-    this.cs = { id: cs.cs_id, uri: cs.uri, version: cs.version, name: cs.name, title: cs.title, description: cs.description,
+    this.cs = { id: cs.cs_id, uri: cs.uri, version: cs.version, name: cs.name, title: cs.title, description: cs.description, resource: cs.resource ?? null,
       release_date: cs.release_date, content: cs.content, edition: this.meta.get('edition') ?? null,
       concept_count: cs.concept_count, active_count: cs.active_count, case_sensitive: cs.case_sensitive, hierarchy_meaning: cs.hierarchy_meaning };
     this.system = cs.uri;
@@ -381,7 +300,32 @@ class Store {
     this.activeCount = cs.active_count;
     this.lo = 1;
     this.hi = cs.concept_count;
-    this.behaviour = readBehaviour(this.meta, this.file);
+    // the id ranges every read relies on (an id <= concept_count is a concept, above it an item):
+    // concept ids 1..N and item ids above N; three probes of the rowid b-trees (min and max apart:
+    // SQLite reads one end of the b-tree for a lone min() or max())
+    // (not for a store over a connection a caller holds: a supplement layer, a file mid-build)
+    if (checkIds) this._checkIdRanges(cs.concept_count);
+    // the FHIR reading (README.md "Meta keys"), every key with its default
+    this.compat = m.compatibility;
+    this.conceptStatus = m.get('conceptStatus');
+    this.expansionLimits = m.get('expansionLimits');
+    this.order = m.get('order');
+    this.search = m.get('search');
+    this.versionRule = m.get('version');
+    this.implicitValueSets = m.get('implicitValueSets');
+    this.implicitMapsSpec = m.get('implicitMaps');
+    this.grammar = m.get('grammar');
+    this.codeLink = m.get('codeLink');
+    // (compatibility.expansionKeepsRepeatedDesignations: the server's expansion code lists every
+    // designation a provider gives, repeats included, so a file that sets it is served as it says)
+    // compatibility.lookupListsCopyright: the notice $lookup lists (code_system.resource.copyright)
+    this.copyright = null;
+    if (this.compat.lookupListsCopyright) {
+      let r = null;
+      try { r = cs.resource ? JSON.parse(cs.resource) : null; } catch (e) { r = null; }
+      if (!r || typeof r.copyright !== 'string' || !r.copyright) throw new Error(`${this.file}: compatibility.lookupListsCopyright without code_system.resource.copyright`);
+      this.copyright = r.copyright;
+    }
     // a compositional system's expansions are never closed (post-coordinated expressions are codes)
     this.notClosed = cs.compositional === 1;
     this.defaultLanguage = cs.default_language || null;
@@ -391,11 +335,12 @@ class Store {
     this.displayRefsets = dc && dc.relations ? dc.relations.map(String) : null;
     this.moduleDependencies = metaJson('moduleDependencies', []);
     this._loadCatalog();
-    this.uses = new Map();
-    for (const u of db.prepare('SELECT use_id, system, code, display FROM main.item_use').all()) this.uses.set(u.use_id, { system: u.system, code: u.code, display: u.display });
+    this._loadUses();
+    this._loadFilters();
+    this._loadStatus();
+    this._checkReading();
     this.hasFts = true;
     this.hasAcceptability = this.langRelations.size > 0;
-    this.hasRank = true;
     // a concept shows a definition (the kind 1 item with preferred = 1): one probe of a partial index
     this.hasDefinitions = !!db.prepare('SELECT 1 FROM main.item WHERE kind = 1 AND preferred = 1 LIMIT 1').get();
     // identifiers accepted as codes (ICD-11 short codes, NDC 11-digit forms): one probe at open
@@ -404,54 +349,221 @@ class Store {
     this.hasLinkOrder = !!(this.hierarchy && this.hierarchy.byTarget);
   }
 
+  /** an order member of meta order with its default (meta.js ORDER_WORDS) */
+  orderWords(member) { return orderOf(this.order, member); }
+
+  _fail(msg) { throw new Error(`${this.file}: ${msg}`); }
+
+  /**
+   * item_use: the kinds of designation (README.md "item_use"): role fsn / synonym / display, a use
+   * whose items are the values of an item-use property (as_property), the uses that give a display
+   * in a requested language (language_display_rank)
+   */
+  _loadUses() {
+    const { uses, asProperty } = validateUsesTable(this.db, this.catalog, (m) => this._fail(m));
+    this.uses = new Map();
+    for (const use of uses) this.uses.set(use.id, use);
+    for (const [code, use] of asProperty) this.catalog.get(code).use = use;
+    // item_use.role by the use's coding (a designation reports its use as a coding)
+    this.useRoles = new Map();
+    for (const u of this.uses.values()) if (u.role) this.useRoles.set(`${u.system || ''}|${u.code}`, u.role);
+    // the uses whose items are not designations (as_property)
+    this.propertyUseIds = [...this.uses.values()].filter((u) => u.asProperty != null).map((u) => u.id);
+    // the uses that give the display in a requested language, in their order
+    this.languageDisplayUses = [...this.uses.values()].filter((u) => u.languageDisplayRank != null)
+      .sort((a, b) => a.languageDisplayRank - b.languageDisplayRank || a.id - b.id);
+  }
+
+  /** the filter table (README.md "filter"): every filter the system understands, checked at open */
+  _loadFilters() {
+    this.filters = validateFiltersTable(this.db, this.catalog, this.grammar, (m) => this._fail(m));
+  }
+
+  /**
+   * The filter rows that understand a filter's name and operator (README.md "filter"), each with the
+   * capture of a code_pattern row: [{row, capture}], empty when none does. Several rows only when they
+   * are told apart by value_prefix: each value is read by the row whose prefix it has
+   */
+  filterRows(name, op) {
+    // `of` offers VCL `of` and set-valued `in` on a row; a filter with the operator `of` is no row's
+    if (op === 'of') return [];
+    const n = String(name);
+    const named = (f) => f.code === n || (f.anyCase && f.code.toLowerCase() === n.toLowerCase());
+    for (const f of this.filters) {
+      if (!f.operators.includes(op)) continue;
+      if (f.code != null) {
+        if (named(f)) return this.filters.filter((g) => g.code === f.code && g.operators.includes(op)).map((g) => ({ row: g, capture: null }));
+      } else {
+        const m = f.pattern.exec(n);
+        if (m) return [{ row: f, capture: m[1] ?? null }];
+      }
+    }
+    return [];
+  }
+
+  /**
+   * conceptStatus (README.md "conceptStatus"): for each entry, the property and the meanings of each
+   * value, without the readings compatibility.statusReadingsIgnored removes
+   */
+  _loadStatus() {
+    validateStatusAndCompat(this.catalog, this.conceptStatus, this.compat, (m) => this._fail(m));
+    const ignored = new Map(this.compat.statusReadingsIgnored.map((e) => [e.property, e.values]));
+    this.statusReadings = [];
+    for (const e of this.conceptStatus) {
+      const d = this.catalog.get(e.property);
+      const ign = ignored.get(e.property) || {};
+      const values = new Map();
+      for (const [v, ms] of Object.entries(e.values)) {
+        const left = ms.filter((x) => !(ign[v] || []).includes(x));
+        if (left.length) values.set(v, new Set(left));
+      }
+      this.statusReadings.push({ property: d, values });
+    }
+    this._statusSets = new Map();
+  }
+
+  /** the values (per property) that give a concept the meaning: [{property, values: [...]}] */
+  readingValues(meaning) {
+    const out = [];
+    for (const r of this.statusReadings) {
+      const vs = [...r.values].filter(([, ms]) => ms.has(meaning)).map(([v]) => v);
+      if (vs.length) out.push({ property: r.property, values: vs });
+    }
+    return out;
+  }
+
+  /**
+   * The concepts with a reading (README.md "Concept status": deprecated, notSelectable, unlisted),
+   * as the union of the property's stored sets of the values with that meaning; deprecated only
+   * for active concepts. null: no value has that meaning in this file
+   */
+  statusSet(meaning, stats) {
+    if (this._statusSets.has(meaning)) return this._statusSets.get(meaning);
+    const parts = [];
+    for (const { property, values } of this.readingValues(meaning)) {
+      for (const b of this.loadSets(KIND.prop, property.id, values, stats).values()) if (b.size) parts.push(b);
+    }
+    let bm = this.readingValues(meaning).length ? RoaringBitmap32.orMany(parts) : null;
+    if (bm && meaning === 'deprecated') bm = RoaringBitmap32.and(bm, this.active(stats));
+    this._statusSets.set(meaning, bm);
+    return bm;
+  }
+
+  /** the readings of one concept (README.md "Concept status"), from its status literals: a Set */
+  readingsOf(id, stats) {
+    const out = new Set();
+    if (!this.statusReadings.length) return out;
+    const lits = this.literalsOf([id], false, stats);
+    for (const { property, values } of this.statusReadings) {
+      for (const r of lits) {
+        if (r.p !== property.id) continue;
+        for (const x of values.get(String(r.v)) || []) out.add(x);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Server capability checks on the reading at open (the schema contract checks already ran in
+   * _loadCatalog / _loadUses / _loadFilters / _loadStatus)
+   */
+  _checkReading() {
+    // the output parameter $validate-code reports the alias under: the server's one such parameter
+    for (const d of this.aliasSchemes) {
+      if (d.aliasParameter != null && d.aliasParameter !== 'classificationCode') {
+        this._fail(`property ${d.code} has alias_parameter ${d.aliasParameter}; this server reports an alias as the parameter classificationCode only`);
+      }
+    }
+    this.aliasParameterScheme = this.aliasSchemes.find((d) => d.aliasParameter != null) || null;
+    this.aliasExtensionScheme = this.aliasSchemes.find((d) => d.aliasExtension != null) || null;
+  }
+
+  /**
+   * The identifiers of a scheme that are codes in their own right (resolves = 2), as
+   * [[concept id, value]] in concept id, then value order; within the listed concepts (subject <= hi)
+   */
+  codeIdentifiersOf(d, stats) {
+    const q = this.stmt('SELECT subject_id, value FROM main.identifier WHERE property_id = ? AND resolves = 2 AND subject_id <= ? ORDER BY subject_id, value').raw();
+    const rows = q.all(d.id, this.hi).map(([s, v]) => [s, String(v)]);
+    if (stats) count(stats, this, q, rows.length);
+    return rows;
+  }
+
+  /** a concept's identifiers of a scheme that resolve as an alias (resolves = 1), in value order */
+  aliasValuesOf(d, id) {
+    return this.stmt('SELECT value FROM main.identifier WHERE property_id = ? AND subject_id = ? AND resolves = 1 ORDER BY value').pluck().all(d.id, id).map(String);
+  }
+
+  _checkIdRanges(n) {
+    const one = (sql) => this.db.prepare(sql).pluck().get();
+    const lo = one('SELECT min(id) FROM main.concept'), hi = one('SELECT max(id) FROM main.concept');
+    if (n > 0 ? (lo !== 1 || hi !== n) : lo != null) throw new Error(`${this.file}: concept ids are not 1..${n} (concept_count): min ${lo}, max ${hi}; the file is damaged`);
+    const ilo = one('SELECT min(id) FROM main.item');
+    if (ilo != null && ilo <= n) throw new Error(`${this.file}: item id ${ilo} is not above every concept id (1..${n}); the file is damaged`);
+  }
+
   _loadCatalog() {
-    const rows = this.db.prepare('SELECT * FROM main.property WHERE cs_id = ? ORDER BY id').all(this.csId);
+    const { parsed, membersOf, aliasSchemes } = validateCatalogRows(this.db, this.csId, (m) => this._fail(m));
     this.catalog = new Map();   // code -> def (every catalog row)
     this.propsById = new Map(); // id -> def
-    for (const r of rows) {
+    const aliasSet = new Set(aliasSchemes.map((e) => e.id));
+    this.aliasSchemes = [];
+    for (const e of parsed) {
+      const r = e.raw;
       const def = {
-        id: r.id, code: r.code, uri: r.uri, display: r.display, type: r.fhir_type || 'code', shape: r.shape,
+        id: r.id, code: r.code, uri: r.uri, display: r.display, type: e.type, shape: r.shape,
         // the value kind: node-valued (link, union) or literal; a 'both' property is read as literal
         // unless a filter value names a node (compile.js)
         kind: NODE_SHAPES.has(r.shape) ? 'concept' : r.shape === 'record' || r.shape === 'identifier' ? r.shape : 'literal',
-        subjectKind: r.subject_kind, targetKind: r.target_kind, n: r.n_rows, conceptId: r.concept_id,
-        isHierarchy: !!r.subsumption, closureFrom: r.closure_from, filterable: !!r.filterable, refinable: !!r.refinable,
+        subjectKind: r.subject_kind, conceptId: r.concept_id,
+        isHierarchy: !!r.subsumption, closureFrom: r.closure_from, refinable: !!r.refinable,
         wildcard: !!r.wildcard, byTarget: !!r.by_target, bySubject: !!r.by_subject, ordered: !!r.ordered, role: r.role,
         attribute: !!r.refinable, // (the SNOMED CT adapters' "attribute": a row ECL refines by)
-        fields: r.fields ? JSON.parse(r.fields) : null, inverseOfId: r.inverse_of, members: null, reverses: null,
-        // the operators a filter on it accepts (null: the dialect's), and when $lookup reports it
-        filterOps: r.filter_ops ? JSON.parse(r.filter_ops) : null, report: r.report ?? null,
+        fields: e.fields, inverseOfId: r.inverse_of, members: null, reverses: null,
+        // how it is reported (README.md "property"): under fhir_code (else code), also asked for by
+        // also_asked_as; lookup / expansion; ranks; a boolean where true_value is set
+        fhirCode: r.fhir_code ?? null, alsoAskedAs: e.alsoAskedAs, trueValue: r.true_value ?? null,
+        lookup: r.lookup, expansion: r.expansion, lookupRank: r.lookup_rank ?? null, expansionRank: r.expansion_rank ?? null,
+        internal: e.internal, valueSystem: r.value_system ?? null, presentation: e.presentation,
+        aliasLiterals: e.aliasLiterals, aliasParameter: e.aliasParameter, aliasExtension: e.aliasExtension,
       };
-      if (def.filterOps && !(Array.isArray(def.filterOps) && def.filterOps.every((o) => FILTER_OPS.has(o)))) {
-        throw new Error(`${this.file}: property ${def.code} has filter_ops ${r.filter_ops}, not a list of FHIR filter operators`);
-      }
-      if (!REPORT.has(def.report)) throw new Error(`${this.file}: property ${def.code} has report ${def.report} (named, always or NULL)`);
+      def.name = def.fhirCode || def.code;
       this.catalog.set(def.code, def);
       this.propsById.set(def.id, def);
+      if (aliasSet.has(def.id)) this.aliasSchemes.push(def);
     }
-    for (const [a, c] of this.db.prepare('SELECT parent_id, child_id FROM main.property_member ORDER BY parent_id, child_id').raw().all()) {
-      const p = this.propsById.get(a), m = this.propsById.get(c);
-      if (p && m) (p.members || (p.members = [])).push(m);
+    for (const [a, children] of membersOf) {
+      const p = this.propsById.get(a);
+      if (!p) continue;
+      for (const c of children) {
+        const m = this.propsById.get(c);
+        if (m) (p.members || (p.members = [])).push(m);
+      }
     }
     const stored = (d) => (d.members ? d.members.flatMap(stored) : [d]);
     for (const d of this.catalog.values()) {
       if (d.inverseOfId != null) d.reverses = stored(this.propsById.get(d.inverseOfId));
+      // a union of identifier rows is read as they are, by value (RxNorm AUI:<name>); a union
+      // with no members has no statements
+      if (d.shape === 'union') {
+        const all = d.members ? stored(d) : [];
+        if (all.length && all.every((m) => m.shape === 'identifier')) d.kind = 'identifier';
+      }
     }
     const closureSources = new Set([...this.catalog.values()].map((d) => d.closureFrom).filter((x) => x != null));
-    // the properties a filter or a lookup reads by name: link, literal, both and filterable
-    // unions; not the inverse rows, nor a closure source (its pairs are the descendants sets)
+    // the statement-valued properties by code (ECL attributes and supplement-layer filters read
+    // them): link, literal, both and union rows; not the inverse rows, nor a closure source (its
+    // pairs are the descendants sets)
     this.props = new Map();
     for (const d of this.catalog.values()) {
-      if (!FILTER_SHAPES.has(d.shape) || d.reverses || closureSources.has(d.id)) continue;
-      if (d.shape === 'union' && !d.filterable) continue;
+      if (!FILTER_SHAPES.has(d.shape) || d.kind === 'identifier' || d.reverses || closureSources.has(d.id)) continue;
       this.props.set(d.code, d);
     }
     this.hierarchy = [...this.catalog.values()].find((d) => d.isHierarchy) || null;
     this.closure = this.hierarchy && this.hierarchy.closureFrom != null ? this.hierarchy.closureFrom : null;
     // link properties linksFrom reads when none is named: not a closure source (its pairs are the
-    // descendants sets), and not a 'both' one where the file says so (behaviour.lookupSkipsMixedLinks)
-    const skipBoth = this.behaviour.lookupSkipsMixedLinks;
-    this.hiddenLinks = [...this.catalog.values()].filter((d) => (skipBoth && d.shape === 'both') || closureSources.has(d.id)).map((d) => d.id);
+    // descendants sets)
+    this.hiddenLinks = [...closureSources];
     // the reference sets: record relations by their concept; the language ones rank displays
     this.relations = new Map();
     this.langRelations = new Map(); // relation id -> refset concept id
@@ -464,19 +576,10 @@ class Store {
     // identifier schemes by their concept
     this.schemes = new Map();
     for (const d of this.catalog.values()) if (d.shape === 'identifier' && d.conceptId != null) this.schemes.set(d.conceptId, d);
-    // RxNorm atom-level relationships (an optional build): identifier rows under AUI:<REL or RELA>
-    this.hasAtomRelationships = [...this.catalog.values()].some((d) => d.shape === 'identifier' && d.code.startsWith('AUI:'));
+    // the literal that holds the concept's status text (role 'status')
+    this.statusProp = [...this.catalog.values()].find((d) => d.role === 'status') || null;
     // an ordered list property (LOINC Answer): a list's members are its targets in seq order
     this.listProp = [...this.catalog.values()].find((d) => d.ordered && d.shape === 'link') || null;
-  }
-
-  /** the inverse rows: [{code, reverses (the stored properties reversed)}] */
-  inverses() { return [...this.catalog.values()].filter((d) => d.reverses); }
-
-  /** the catalog row a FHIR filter may name (filterable, statement-valued), or undefined */
-  filterProp(code) {
-    const d = this.catalog.get(code);
-    return d && d.filterable && FILTER_SHAPES.has(d.shape) ? d : undefined;
   }
 
   /** value -> display of a literal property's values (value_label) */
@@ -491,24 +594,46 @@ class Store {
     return this._labels.get(p.id) || null;
   }
 
+  /**
+   * The concepts answers list (README.md "Concept status": every concept but the unlisted ones),
+   * or null: every concept
+   */
+  listed(stats) {
+    if (this._listed === undefined) {
+      const u = this.statusSet('unlisted', stats);
+      this._listed = u ? RoaringBitmap32.andNot(this.all(stats), u) : null;
+    }
+    return this._listed;
+  }
+
+  /** the role (item_use.role) of a designation's use coding, or null */
+  useRoleOf(use) {
+    return use ? this.useRoles.get(`${use.system || ''}|${use.code}`) || null : null;
+  }
+
   /** the languages of the served system's items (meta, a release fact) */
   languages() { return JSON.parse(this.meta.get('languages') || '[]'); }
 
+  /**
+   * concept id -> its place in the stored system order (ix_order rank), for the order word
+   * `stored`; by concept id where the file stores no rank
+   */
+  rankOrdinal() {
+    if (this._rankOrdinal === undefined) {
+      if (this.ordinal) this._rankOrdinal = this.ordinal;
+      else if (this.db.prepare("SELECT 1 FROM main.ix_order WHERE name = 'rank' LIMIT 1").get()) {
+        const order = this.systemOrder();
+        this._rankOrdinal = (id) => order.rank[id];
+      } else this._rankOrdinal = (id) => id;
+    }
+    return this._rankOrdinal;
+  }
+
+  /** an identifier value to probe with: text (identifier-text) */
+  _idProbe(v) { return String(v); }
+
   /** the built-in answer order (ix_order rank / ids / walk), read array by array */
-  systemOrder(kind) { return require('./orders').storedOrder(this, kind); }
-
-  hierarchyOrderOf(id) {
-    if (this._hierOrder === undefined) this._hierOrder = require('./orders').hierarchyOrder(this);
-    return this._hierOrder ? this._hierOrder.of(id) : null;
-  }
-
-  /** the source order of a concept's active links ("property:group:target" -> seq) */
-  linkSeqFrom(id) {
-    if (!this.hasLinkOrder) return null;
-    const m = new Map();
-    for (const [p, g, t, seq] of this.stmt('SELECT property_id, group_id, target_id, seq FROM main.link WHERE subject_id = +? AND active = 1 AND seq IS NOT NULL').raw().all(id)) m.set(p + ':' + g + ':' + t, seq);
-    return m;
-  }
+  systemOrder() { return require('./orders').storedOrder(this); }
 
   /** the concepts with an active group-0 link of a by-target property to the concept, in source order */
   linkSourcesInOrder(propertyId, id) {
@@ -597,9 +722,20 @@ class Store {
     return ids.sort((a, b) => a - b);
   }
 
+  /** language reference sets (role 'language') with at least one record row, by concept id */
+  languageRefsetIds() {
+    const ids = [];
+    if (!this.langRelations.size) return ids;
+    const q = this.stmt('SELECT EXISTS(SELECT 1 FROM main.record WHERE relation_id = ?)').pluck();
+    for (const [relId, cid] of this.langRelations) {
+      if (cid != null && q.get(relId)) ids.push(cid);
+    }
+    return ids.sort((a, b) => a - b);
+  }
+
   // ---- codes ------------------------------------------------------------------------------
 
-  resolveCodes(codes, stats) {
+  resolveCodes(codes, stats, opts = {}) {
     const out = new Map();
     const want = [...new Set(codes.filter((c) => c != null).map(String))];
     if (!want.length) return out;
@@ -608,8 +744,17 @@ class Store {
       : this.stmt('SELECT id, code FROM main.concept WHERE cs_id = +? AND code IN (SELECT value FROM json_each(?))');
     const rows = q.raw().all(this.csId, want.length === 1 ? want[0] : JSON.stringify(want));
     for (const [id, code] of rows) out.set(code, id);
-    for (const c of want) if (!out.has(c)) out.set(c, null);
     if (stats) count(stats, this, q, rows.length);
+    // (opts.identifiers: a code that is no concept code may be an identifier accepted as a code,
+    // README.md "Alternate codes": its concept)
+    if (opts.identifiers && this.hasCodeIdentifiers) {
+      for (const c of want) {
+        if (out.has(c)) continue;
+        const hit = this.identifierAsCode(c, stats);
+        if (hit) out.set(c, hit.concept_id);
+      }
+    }
+    for (const c of want) if (!out.has(c)) out.set(c, null);
     return out;
   }
 
@@ -650,16 +795,11 @@ class Store {
    * and resolves, or null; the lowest resolves first, then the lowest property and subject id
    */
   identifierAsCode(value, stats) {
-    const q = this.stmt(`SELECT ${this._rowCols}, i.resolves FROM main.identifier i JOIN main.concept c ON c.id = i.subject_id AND c.cs_id = ${this.csId}
+    const q = this.stmt(`SELECT ${this._rowCols}, i.resolves, i.property_id AS scheme_id FROM main.identifier i JOIN main.concept c ON c.id = i.subject_id AND c.cs_id = ${this.csId}
       WHERE i.value = ? AND i.resolves > 0 ORDER BY i.resolves, i.property_id, i.subject_id LIMIT 1`);
-    const r = q.get(idValue(value)) || null;
+    const r = q.get(this._idProbe(value)) || null;
     if (stats) count(stats, this, q, r ? 1 : 0);
     return r;
-  }
-
-  idOfNoCase(code) {
-    const r = this.stmt('SELECT id FROM main.concept WHERE cs_id = +? AND code = ? COLLATE NOCASE LIMIT 1').pluck().get(this.csId, code);
-    return r ?? null;
   }
 
   codesInRange(low, high) {
@@ -668,6 +808,11 @@ class Store {
 
   codesUpToLength(n) {
     return this.stmt('SELECT id, code FROM main.concept WHERE cs_id = +? AND length(code) <= ?').raw().all(this.csId, n);
+  }
+
+  /** identifiers accepted as codes (resolves > 0) with a value in [low, high): [[concept id, value]] */
+  identifierCodesInRange(low, high) {
+    return this.stmt('SELECT subject_id, value FROM main.identifier WHERE resolves > 0 AND value >= ? AND value < ? AND subject_id <= ?').raw().all(low, high, this.hi);
   }
 
   displayIdsNoCase(v) {
@@ -743,28 +888,26 @@ class Store {
 
   /**
    * A concept's designations (the served system's items), in item order: Map(concept id ->
-   * [{id, language, use, term, active, preferred, rank, acc}]). opts: skipUse,
-   * onlyUse, withAcc: acc = "refset:acceptability,..." from the language relations), and
+   * [{id, language, use, term, active, preferred, rank, acc}]). opts: skipUses (use ids),
+   * onlyUse, withAcc: acc = [[refsetId, acceptabilityId], ...] from the language relations), and
    * withExternalId: sctid, the item's source id (a description SCTID) as text.
    */
   designationRows(ids, stats, opts = {}) {
     const out = new Map();
     if (!ids.length) return out;
-    const useCond = opts.onlyUse != null ? `AND use_id = ${Number(opts.onlyUse)}` : opts.skipUse != null ? `AND use_id IS NOT ${Number(opts.skipUse)}` : '';
+    const skip = (opts.skipUses || []).map(Number);
+    const useCond = opts.onlyUse != null ? `AND use_id = ${Number(opts.onlyUse)}` : skip.length ? `AND (use_id IS NULL OR use_id NOT IN (${skip.join(',')}))` : '';
     const one = ids.length === 1;
     const q = this.stmt(`SELECT id, concept_id, language, use_id, text, active, preferred, rank${opts.withExternalId ? ', CAST(external_id AS TEXT)' : ''} FROM main.item
       WHERE concept_id ${one ? '= +?' : 'IN (SELECT value FROM json_each(?))'} AND cs_id = ${this.csId} AND (kind = 0 OR use_id IS NOT NULL) ${useCond} ORDER BY id`).raw(true);
     const rows = q.all(one ? ids[0] : json(ids));
-    const distinct = this.behaviour.distinctDesignationTexts;
-    let l = null, lid = null, seen = null;
+    let l = null, lid = null;
     for (const r of rows) {
       if (r[1] !== lid) {
         lid = r[1];
         l = out.get(lid);
         if (!l) out.set(lid, l = []);
-        if (distinct) seen = new Set(l.map((d) => d.term));
       }
-      if (distinct) { if (seen.has(r[4])) continue; seen.add(r[4]); }
       l.push({ id: r[0], language: r[2], use: r[3] != null ? this.uses.get(r[3]) : null, term: r[4], active: !!r[5], preferred: !!r[6], acc: null, rank: r[7],
         ...(opts.withExternalId ? { sctid: r[8] } : {}) });
     }
@@ -773,7 +916,7 @@ class Store {
       const items = [];
       for (const list of out.values()) for (const d of list) items.push(d.id);
       const acc = this._acceptability(items, stats);
-      for (const list of out.values()) for (const d of list) { const a = acc.get(d.id); d.acc = a ? a.map(([r, v]) => r + ':' + v).join(',') : null; }
+      for (const list of out.values()) for (const d of list) d.acc = acc.get(d.id) || [];
     }
     return out;
   }
@@ -828,7 +971,7 @@ class Store {
   }
 
   /**
-   * Node-valued facts about concepts (one statement): rows {s, p, g, t, active}; pids (a Set) the
+   * Node-valued facts about concepts (one statement): rows {s, p, g, t, active, q (link.seq)}; pids (a Set) the
    * properties to read, else every link property but the closure sources and the 'both' ones (a
    * 'both' property's links are read when it is named: an ECL attribute with a concept value)
    */
@@ -839,11 +982,11 @@ class Store {
     if (pids) {
       const want = [...pids].filter((p) => p != null && p !== this.closure);
       if (!want.length) return [];
-      q = this.stmt(`SELECT subject_id AS s, property_id AS p, group_id AS g, target_id AS t, active FROM main.link
+      q = this.stmt(`SELECT subject_id AS s, property_id AS p, group_id AS g, target_id AS t, active, seq AS q FROM main.link
         WHERE subject_id IN (SELECT value FROM json_each(?)) AND property_id IN (SELECT value FROM json_each(?)) ${act} AND target_id <= ?`);
       rows = q.all(json(ids), JSON.stringify(want), this.hi);
     } else {
-      q = this.stmt(`SELECT subject_id AS s, property_id AS p, group_id AS g, target_id AS t, active FROM main.link
+      q = this.stmt(`SELECT subject_id AS s, property_id AS p, group_id AS g, target_id AS t, active, seq AS q FROM main.link
         WHERE subject_id IN (SELECT value FROM json_each(?)) AND property_id NOT IN (SELECT value FROM json_each(?)) ${act} AND target_id <= ?`);
       rows = q.all(json(ids), JSON.stringify(this.hiddenLinks), this.hi);
     }
@@ -851,14 +994,75 @@ class Store {
     return rows;
   }
 
+  /**
+   * The active links of some properties to a concept (an inverse row's values): rows {s, p, g, q
+   * (link.seq)}; from ix_in for a by-target property, else the property's stored sets (kind 5:
+   * its subjects) and their link rows
+   */
+  linksToOf(id, pids, stats) {
+    const out = [];
+    for (const pid of pids) {
+      const d = this.propsById.get(pid);
+      if (!d) continue;
+      if (d.byTarget) {
+        const q = this.stmt('SELECT subject_id AS s, property_id AS p, group_id AS g, seq AS q FROM main.ix_in WHERE target_id = +? AND property_id = +? AND active = 1');
+        const rows = q.all(id, pid);
+        if (stats) count(stats, this, q, rows.length);
+        out.push(...rows);
+        continue;
+      }
+      const subjects = this.getSet(KIND.prop, pid, id, stats).toArray();
+      if (!subjects.length) continue;
+      const q = this.stmt(`SELECT subject_id AS s, property_id AS p, group_id AS g, seq AS q FROM main.link
+        WHERE subject_id IN (SELECT value FROM json_each(?)) AND property_id = +? AND target_id = +? AND active = 1`);
+      const rows = q.all(json(subjects), pid, id);
+      if (stats) count(stats, this, q, rows.length);
+      out.push(...rows);
+    }
+    return out.filter((r) => r.s <= this.hi);
+  }
+
+  /** a concept's identifiers of some identifier rows: [{p, v}] (ix_by_subject for the by_subject ones) */
+  identifiersOf(id, rows) {
+    const out = [];
+    const by = rows.filter((d) => d.bySubject).map((d) => d.id);
+    if (by.length) for (const [p, v] of this.stmt('SELECT property_id, value FROM main.ix_by_subject WHERE subject_id = ? AND property_id IN (SELECT value FROM json_each(?))').raw().all(id, json(by))) out.push({ p, v: String(v) });
+    for (const d of rows.filter((x) => !x.bySubject)) {
+      for (const v of this.stmt('SELECT value FROM main.identifier WHERE property_id = ? AND subject_id = ?').pluck().all(d.id, id)) out.push({ p: d.id, v: String(v) });
+    }
+    return out;
+  }
+
+  /** a concept's mapping rows of some mapping-shape properties */
+  mappingsOf(id, pids) {
+    return this.stmt('SELECT property_id, system, version, code, display, relationship AS equivalence FROM main.mapping WHERE concept_id = ? AND property_id IN (SELECT value FROM json_each(?)) ORDER BY system, code')
+      .all(id, json(pids));
+  }
+
+  /** a subject's active rows of a record relation, in seq order: [{seq, target, fields}] (fields: the JSON array, parsed) */
+  recordRowsOf(relationId, subjectId) {
+    return this.stmt('SELECT seq, target_id, fields FROM main.record WHERE relation_id = ? AND subject_id = ? AND active = 1 ORDER BY seq').raw().all(relationId, subjectId)
+      .map(([seq, target, fields]) => ({ seq, target, fields: fields ? JSON.parse(fields) : [] }));
+  }
+
+  /** the targets of a concept's active rows of a record relation, in seq order */
+  recordTargets(relationId, subjectId) {
+    return this.stmt('SELECT target_id FROM main.record WHERE relation_id = ? AND subject_id = ? AND active = 1 AND target_id IS NOT NULL ORDER BY seq').pluck().all(relationId, subjectId);
+  }
+
   /** links to a concept of the by-target properties (ix_in): rows {s, p, g, active} */
   linksTo(id, activeOnly = true) {
     return this.stmt(`SELECT subject_id AS s, property_id AS p, group_id AS g, active FROM main.ix_in WHERE target_id = +? ${activeOnly ? 'AND active = 1' : ''}`).all(id);
   }
 
+  /**
+   * literal rows {c, p, g, v, active, q (literal.seq, read only when order.literals names stored: a
+   * file written before the column has none)}
+   */
   literalsOf(ids, activeOnly = true, stats) {
     if (!ids.length) return [];
-    const q = this.stmt(`SELECT subject_id AS c, property_id AS p, group_id AS g, value AS v, active FROM main.literal
+    const seq = this.orderWords('literals').includes('stored') ? ', seq AS q' : '';
+    const q = this.stmt(`SELECT subject_id AS c, property_id AS p, group_id AS g, value AS v, active${seq} FROM main.literal
        WHERE subject_id IN (SELECT value FROM json_each(?)) ${activeOnly ? 'AND active = 1' : ''}`);
     const rows = q.all(json(ids));
     if (stats) count(stats, this, q, rows.length);
@@ -871,6 +1075,12 @@ class Store {
     const r = q.pluck().all(id, this.hierarchy.id);
     if (stats) count(stats, this, q, r.length);
     return r;
+  }
+
+  /** the concept's parents in the release's row order (link seq), else as stored */
+  parentsInOrder(id) {
+    if (!this.hierarchy) return [];
+    return this.stmt('SELECT target_id FROM main.link WHERE subject_id = +? AND property_id = +? AND active = 1 ORDER BY seq').pluck().all(id, this.hierarchy.id);
   }
 
   /** all ancestors: the explicit pairs (catalog closure_from), else a walk up the hierarchy */
@@ -898,15 +1108,6 @@ class Store {
     return out;
   }
 
-  sequenceIn(pairs) {
-    const out = new Map();
-    if (!pairs.length || !this.listProp) return out;
-    const rows = this.stmt("SELECT l.target_id, l.seq FROM json_each(?) j JOIN main.link l ON l.subject_id = json_extract(j.value, '$[0]') AND l.property_id = ? AND l.group_id = 0 AND l.target_id = json_extract(j.value, '$[1]') AND l.active = 1")
-      .raw().all(JSON.stringify(pairs), this.listProp.id);
-    for (const [m, s] of rows) if (!out.has(m) || s < out.get(m)) out.set(m, s);
-    return out;
-  }
-
   // ---- reference sets (record relations) ------------------------------------------------------
 
   refsetRows(refsetId, conceptId) {
@@ -920,13 +1121,16 @@ class Store {
    * decoded by the relation's columns (property.fields; the target column from record.target_id).
    * opts.raw: no codes looked up; `f` is the own columns as an array, a node column's value its
    * node id (a number) where it is a node of this file (ECL member filters compare ids).
-   * opts.targetIn: only the rows whose target column is one of these node ids (in SQL)
+   * opts.targetIn: only the rows whose target column is one of these node ids (in SQL).
+   * opts.conceptsOnly: only rows whose subject is a concept (subject_id <= hi), not item rows
+   * projected onto their owning concept (e.g. ECL history supplements skip description refsets).
    */
   refsetMemberRows(refsetId, subjectId = null, opts = {}) {
     const rel = this.relations.get(refsetId);
     if (!rel) return [];
+    if (opts.conceptsOnly && rel.subjectKind === 'item') return [];
     // rows about items (a refset of descriptions) are projected to the items' concepts, in item order
-    const onItems = rel.role !== 'language' && (rel.subjectKind === 'item' || rel.subjectKind === 'both');
+    const onItems = !opts.conceptsOnly && rel.role !== 'language' && (rel.subjectKind === 'item' || rel.subjectKind === 'both');
     let rows;
     if (subjectId != null) {
       rows = this.stmt('SELECT subject_id, target_id, fields FROM main.record WHERE relation_id = ? AND subject_id = ? AND active = 1 ORDER BY seq').raw().all(rel.id, subjectId);
@@ -1028,8 +1232,8 @@ class Store {
   /** the concepts of identifier rows of a property (a union: of its members) with any of the values, sorted */
   subjectsOfIdentifiers(def, values, stats) {
     const pids = def.members ? def.members.map((m) => m.id) : [def.id];
-    // values as stored: a canonical integer is an INTEGER (json_each gives it as one), text otherwise
-    const vals = values.map((v) => (idValue(v) === String(v) ? String(v) : Number(v)));
+    // values as stored: text (identifier-text)
+    const vals = values.map((v) => String(v));
     const q = this.stmt(`SELECT DISTINCT subject_id FROM main.identifier WHERE property_id IN (SELECT value FROM json_each(?))
       AND value IN (SELECT value FROM json_each(?)) ORDER BY 1`).pluck();
     const r = q.all(JSON.stringify(pids), JSON.stringify(vals));
@@ -1046,12 +1250,11 @@ class Store {
   codesByAlternateId(schemeId, value) {
     const d = this.schemes.get(schemeId);
     if (!d) return [];
-    return this.stmt('SELECT c.code FROM main.identifier i JOIN main.concept c ON c.id = i.subject_id WHERE i.property_id = ? AND i.value = ?').pluck().all(d.id, idValue(value));
+    return this.stmt('SELECT c.code FROM main.identifier i JOIN main.concept c ON c.id = i.subject_id WHERE i.property_id = ? AND i.value = ?').pluck().all(d.id, this._idProbe(value));
   }
 
-  conceptsWithScheme(schemeId) {
-    const d = this.schemes.get(schemeId);
-    if (!d) return [];
+  /** the concepts with an identifier of a scheme (an identifier property row), sorted */
+  subjectsOfScheme(d) {
     return this.stmt('SELECT DISTINCT subject_id FROM main.identifier WHERE property_id = ? ORDER BY 1').pluck().all(d.id);
   }
 
@@ -1082,7 +1285,7 @@ class Store {
   }
 
   mapsTo(system, code) {
-    return this.stmt('SELECT c.code, c.display, m.relationship AS equivalence FROM main.mapping m JOIN main.concept c ON c.id = m.concept_id WHERE m.system = ? AND m.code = ? ORDER BY c.code').all(system, code);
+    return this.stmt('SELECT c.code, c.display, m.display AS source_display, m.relationship AS equivalence FROM main.mapping m JOIN main.concept c ON c.id = m.concept_id WHERE m.system = ? AND m.code = ? ORDER BY c.code').all(system, code);
   }
 
   hasMap(id, system, code) {
@@ -1101,28 +1304,15 @@ class Store {
   }
 
   /**
-   * fn(id, lang, term) for every name a system's text search reads, in concept order (the index
-   * builder's word index, or one built in memory): SNOMED CT every active description; LOINC the
-   * display and the designations but RELATEDNAMES2; RxNorm the atoms of concepts in RXNCONSO
+   * fn(id, lang, term) for every name the file's text search reads, in concept order (meta
+   * ix.ix_word.names, text-index.js searchNamesSelection)
    */
-  eachSearchName(dialect, fn) {
-    require('./text-index').eachSearchName(this, dialect, fn);
-  }
-
-  searchNames(dialect, ids, fn) {
-    return require('./text-index').searchNamesOf(this, dialect, ids, fn);
+  eachSearchName(fn) {
+    require('./text-index').eachSearchName(this, fn);
   }
 
   activeLanguages() {
     return this.db.prepare('SELECT DISTINCT language FROM main.item WHERE active = 1 AND cs_id = ?').pluck().all(this.csId);
-  }
-
-  blockDesignations() {
-    return this.stmt('SELECT concept_id, language, text FROM main.item WHERE cs_id = +? AND (kind = 0 OR use_id IS NOT NULL) ORDER BY concept_id, id').raw().all(this.csId);
-  }
-
-  blockConcepts(a, b) {
-    return this.stmt('SELECT id, code, display FROM main.concept WHERE id BETWEEN ? AND ? ORDER BY id').raw().all(a, b);
   }
 }
 
@@ -1131,4 +1321,4 @@ function openStore(file, opts = {}) {
   return new Store(file, opts);
 }
 
-module.exports = { Store, openStore, checkFormat, readBehaviour, BEHAVIOUR, FORMAT, KIND, EMPTY, VK, setKey, registry, count, holdReadLock, primaryLang };
+module.exports = { Store, openStore, checkFormat, FORMAT, KIND, EMPTY, VK, setKey, count, holdReadLock, primaryLang };

@@ -34,8 +34,8 @@ const fs = require('fs');
 const { addCommonOptions, resolveCommonOptions, importAction } = require('./sqlite-v2/cli-options');
 const Database = require('../../library/sql/better-sqlite3');
 const { BaseTerminologyModule } = require('./tx-import-base');
-const { TerminologyBuilder, vacuumFile } = require('./sqlite-v2/builder');
-const { loincCatalog, loincCodeSystem, loincWalk, writeOrders, hierarchyCheck, KIND, LOINC } = require('./import-loinc-v2.module');
+const { TerminologyBuilder } = require('./sqlite-v2/builder');
+const { loincCatalog, loincCodeSystem, loincWalk, writeOrdersToDb, hierarchyCheck, KIND, LOINC, loincItemRank } = require('./import-loinc-v2.module');
 
 // classic stores CLASSTYPE as its description; the terminology file the code (with a value_label)
 const CLASSTYPE_CODE = { 'Laboratory class': '1', 'Clinical class': '2', 'Claims attachment': '3', 'Surveys': '4' };
@@ -194,7 +194,7 @@ async function importLoincV2FromClassic(cfg) {
         const language = langCode.get(r.l) || null;
         const use = descName.get(r.t);
         b.item(i, { language, use: use ? { system: LOINC, code: use, display: use } : null, text: term, active: true,
-          preferred: use === 'LONG_COMMON_NAME' && language === 'en-US' });
+          preferred: use === 'LONG_COMMON_NAME' && language === 'en-US', rank: loincItemRank(use, language) });
         n++;
       }
       return n;
@@ -222,11 +222,8 @@ async function importLoincV2FromClassic(cfg) {
     if (storeHier) derived.push({ table: 'ix_order', name: 'hier_start' }, { table: 'ix_order', name: 'hier' });
     b.setMeta('derived-by-importer', derived);
     stats.hierarchyArraysStored = storeHier;
-    const summary = b.finish(stats, { vacuum: false });
-    writeOrders(cfg.dest, b, sourceOrder, walkPlace, storeHier ? hier : null);
-    vacuumFile(cfg.dest);
-    summary.fileBytes = fs.statSync(cfg.dest).size;
-    return summary;
+    b.deriveIndexes((db, { n, idOf }) => writeOrdersToDb(db, idOf, n, sourceOrder, walkPlace, storeHier ? hier : null));
+    return b.finish(stats);
   } finally {
     src.close();
   }

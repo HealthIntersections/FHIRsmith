@@ -71,6 +71,10 @@ class Handles {
 class V2View {
   constructor(store) {
     this.store = store;
+    if (store._mainEclOrder === undefined) {
+      store._mainEclOrder = store.db.prepare("SELECT 1 FROM main.ix_order WHERE name = 'rank' LIMIT 1").get() ? store.systemOrder() : null;
+    }
+    this.order = store._mainEclOrder;
     this.h = new Handles();
     this.rows = new Map();      // concept_id -> row (+ facts)
     this.idByCode = new Map();
@@ -99,8 +103,11 @@ class V2View {
     return this.refsetSets.filter(([, bm]) => bm.has(id)).map(([rid]) => this.idx(rid));
   }
 
-  idx(id) { return (id - 1) * CONCEPT_SIZE; }
-  idOf(index) { return index / CONCEPT_SIZE + 1; }
+  idx(id) { return (this.order ? this.order.rank[id] : id - 1) * CONCEPT_SIZE; }
+  idOf(index) {
+    const r = index / CONCEPT_SIZE;
+    return this.order ? this.order.ids[r] : r + 1;
+  }
 
   conceptId(code) {
     const c = String(code);
@@ -171,11 +178,7 @@ class V2View {
 
   effectiveTime(lits) {
     const t = this.timeProp && lits.find((l) => l.p === this.timeProp.id);
-    if (!t) return 0;
-    const s = String(t.v).replace(/-/g, '');
-    if (!/^\d{8}$/.test(s)) return 0;
-    const d = Date.UTC(+s.substring(0, 4), +s.substring(4, 6) - 1, +s.substring(6, 8));
-    return Math.round((d - Date.UTC(1899, 11, 30)) / 86400000);
+    return t ? (daysOf(t.v) ?? 0) : 0;
   }
 }
 
@@ -188,7 +191,22 @@ function strings(v) {
 function refs(v) {
   return {
     getReferences: (h) => (h === 0 || h === NO || h == null ? null : v.h.get(h)),
-    getLength: (h) => (h === 0 || h === NO || h == null ? 0 : (v.h.get(h) || []).length)
+    getLength: (h) => (h === 0 || h === NO || h == null ? 0 : (v.h.get(h) || []).length),
+    hasSortedReference: (h, value) => {
+      if (h === 0 || h === NO || h == null) return false;
+      const list = v.h.get(h);
+      if (!list || !list.length) return false;
+      let lo = 0;
+      let hi = list.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const x = list[mid];
+        if (x === value) return true;
+        if (x < value) lo = mid + 1;
+        else hi = mid - 1;
+      }
+      return false;
+    }
   };
 }
 
@@ -201,7 +219,7 @@ function concepts(v) {
     },
     count() { return S.conceptCount; },
     getConceptByCount(ord) { return self.getConcept(ord * CONCEPT_SIZE); },
-    conceptExists(index) { return index >= 0 && index % CONCEPT_SIZE === 0 && v.idOf(index) <= S.conceptCount; },
+    conceptExists(index) { return index >= 0 && index % CONCEPT_SIZE === 0 && index / CONCEPT_SIZE < S.conceptCount; },
     getConcept(index) {
       const id = v.idOf(index);
       const f = v.facts(id);
@@ -242,7 +260,10 @@ function concepts(v) {
       const id = v.idOf(index);
       return v.h.lazy(() => {
         const bm = S.loadSets(KIND.descendants, 0, [id]).get(id);
-        return bm ? bm.toArray().map((d) => v.idx(d)) : [];
+        if (!bm || !bm.size) return [];
+        const out = bm.toArray().map((d) => v.idx(d));
+        if (v.order) out.sort((a, b) => a - b);
+        return out;
       });
     },
     getDepth(index) {
@@ -343,23 +364,49 @@ function refSetIndexAndMembers(v) {
     }
     return list;
   };
+  const strHandles = new Map();
+  const strHandle = (s) => {
+    let h = strHandles.get(s);
+    if (h === undefined) {
+      h = v.h.value(s);
+      strHandles.set(s, h);
+    }
+    return h;
+  };
   const members = (rid, names, types) => {
     // v4 files keep each row's effectiveTime, module and RF2 order
-    let rows = S.refsetMemberRows(rid);
-    if (!rows.length) {
+    const rel = S.relations.get(rid);
+    let rows = S.refsetMemberRows(rid, null, { raw: true, conceptsOnly: true });
+    if (!rows.length && !(rel && rel.subjectKind === 'item')) {
       const bm = S.loadSets(KIND.refset, 0, [rid]).get(rid);
-      rows = bm ? bm.toArray().map((c) => ({ concept_id: c, fields: '[]' })) : [];
+      rows = bm ? bm.toArray().map((c) => ({ concept_id: c, f: [] })) : [];
     }
+    // Batch-resolve any node ids in non-concept, non-integer columns once
+    const nodeIds = new Set();
+    for (const r of rows) {
+      const fields = r.f || [];
+      for (let i = 0; i < fields.length; i++) {
+        if (types[i] !== 'c' && types[i] !== 'i' && typeof fields[i] === 'number') nodeIds.add(fields[i]);
+      }
+    }
+    const nodeCodes = nodeIds.size ? S.codesOfNodes([...nodeIds]) : null;
     const out = [];
     for (const r of rows) {
-      const fields = JSON.parse(r.fields || '[]');
+      const fields = r.f || [];
       const vals = [];
-      fields.forEach((x, i) => {
+      for (let i = 0; i < fields.length; i++) {
+        const x = fields[i];
         const t = types[i];
-        if (t === 'c') { const c = v.conceptId(x); vals.push(c ? v.idx(c) : 0, 1); }
-        else if (t === 'i') vals.push(Number(x), 4);
-        else vals.push(v.h.value(String(x)), 5);
-      });
+        if (t === 'c') {
+          const c = typeof x === 'number' ? (x <= S.hi ? x : null) : (x ? v.conceptId(x) : null);
+          vals.push(c ? v.idx(c) : 0, 1);
+        } else if (t === 'i') {
+          vals.push(Number(x), 4);
+        } else {
+          const s = typeof x === 'number' ? ((nodeCodes && nodeCodes.get(x)) ?? '') : String(x);
+          vals.push(strHandle(s), 5);
+        }
+      }
       const mod = r.module_id != null ? v.idx(r.module_id) : null;
       out.push({ id: null, module: mod, date: r.effective_time != null ? daysOf(String(r.effective_time)) : null, kind: 0, ref: v.idx(r.concept_id), values: vals.length ? v.h.value(vals) : 0 });
     }
@@ -374,7 +421,30 @@ function refSetIndexAndMembers(v) {
   };
   const mem = {
     getMembers: (h) => (h === NO || h === 0 || h == null ? null : v.h.get(h)),
-    getMemberCount: (h) => (h === NO || h === 0 || h == null ? 0 : (v.h.get(h) || []).length)
+    getMember: (h, pos) => {
+      if (h === NO || h === 0 || h == null) return null;
+      const ms = v.h.get(h);
+      return ms && pos >= 0 && pos < ms.length ? ms[pos] : null;
+    },
+    getMemberCount: (h) => (h === NO || h === 0 || h == null ? 0 : (v.h.get(h) || []).length),
+    getMemberRefs: (h) => {
+      if (h === NO || h === 0 || h == null) return new Uint32Array(0);
+      const ms = v.h.get(h) || [];
+      const out = new Uint32Array(ms.length);
+      for (let i = 0; i < ms.length; i++) out[i] = ms[i].ref;
+      return out;
+    },
+    getMemberKindsAndValues: (h) => {
+      if (h === NO || h === 0 || h == null) return { kinds: new Uint8Array(0), values: new Uint32Array(0) };
+      const ms = v.h.get(h) || [];
+      const kinds = new Uint8Array(ms.length);
+      const values = new Uint32Array(ms.length);
+      for (let i = 0; i < ms.length; i++) {
+        kinds[i] = ms[i].kind;
+        values[i] = ms[i].values;
+      }
+      return { kinds, values };
+    }
   };
   return { index, mem };
 }
@@ -435,7 +505,12 @@ function servicesFor(factory) {
     refSetMembers: sv.refSetMembers, refSetIndex: sv.refSetIndex
   }, sv.isAIndex);
   // whole-edition enumerations come from the stored sets, without reading each concept
-  sv._eclEnumerateAllConcepts = () => store.all().toArray().map((id) => v.idx(id));
+  sv._eclEnumerateAllConcepts = () => {
+    const out = store.all().toArray().map((id) => v.idx(id));
+    if (v.order) out.sort((a, b) => a - b);
+    return out;
+  };
+  sv._v2 = v;
   sv.activeConceptCount = () => store.active().size;
   // read when first used
   lazyField(sv, ['identifiersByConcept', 'conceptsByIdentifier', 'identifierModules'], () => loadIdentifiers(sv, v));
@@ -511,25 +586,50 @@ function noTextIndexes() {
   return NO_TEXT_INDEXES || (NO_TEXT_INDEXES = new SnomedTextIndexes([], new Map()).serialize());
 }
 
-async function evaluateEcl(store, text, opContext) {
-  const { ECLLexer, ECLParser } = require('../sct/ecl');
+/** description moduleId / effectiveTime are not stored in the file (description() has 0 for both) */
+function assertSupportedByFile(node) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) { for (const x of node) assertSupportedByFile(x); return; }
+  if (node.kind === 'D' && Array.isArray(node.filters)) {
+    for (const f of node.filters) {
+      const field = f && f.field ? String(f.field).toLowerCase() : '';
+      if (field === 'moduleid' || field === 'effectivetime') {
+        throw new Error(`Unsupported ECL description filter ${f.field}: the edition files hold no description ${field === 'moduleid' ? 'modules' : 'effective times'}`);
+      }
+    }
+  }
+  for (const v of Object.values(node)) assertSupportedByFile(v);
+}
+
+async function evaluateEclNodeOrdered(store, ast, opContext) {
   const sv = servicesFor({ store });
-  const ast = new ECLParser(new ECLLexer(text).tokenize()).parse();
+  assertSupportedByFile(ast);
   const ctx = await sv._evalECLNode(ast, opContext || null);
-  if (ctx.eclWildcard && !(ctx.descendants && ctx.descendants.length)) return store.all();
-  return new RoaringBitmap32(sv._eclToIndexArray(ctx).map((i) => i / CONCEPT_SIZE + 1));
+  if (ctx.eclWildcard && !(ctx.descendants && ctx.descendants.length)) return { bm: store.all(), order: null };
+  const order = sv._eclToIndexArray(ctx).map((i) => sv._v2.idOf(i));
+  return { bm: new RoaringBitmap32(order), order };
+}
+
+async function evaluateEclOrdered(store, text, opContext) {
+  const { ECLLexer, ECLParser } = require('../sct/ecl');
+  const ast = new ECLParser(new ECLLexer(text).tokenize()).parse();
+  return evaluateEclNodeOrdered(store, ast, opContext);
+}
+
+async function evaluateEcl(store, text, opContext) {
+  return (await evaluateEclOrdered(store, text, opContext)).bm;
 }
 
 // ---- results kept per file, for the synchronous compiler ------------------------------------
 
 const KEPT_RESULTS = 64; // per file; the oldest is let go first
 
-/** A compile needs main's ECL result for `text`, not evaluated yet: resolve() it and compile again */
+/** A compile needs main's ECL result for `text` (or `ast`), not evaluated yet: resolve(opContext) and try again */
 class NeedsMainEcl extends Error {
-  constructor(store, text) {
-    super(`main's ECL has not evaluated ${text.slice(0, 60)} yet`);
+  constructor(store, text, ast = null) {
+    super(`main's ECL has not evaluated ${String(text).slice(0, 60)} yet`);
     this.needsMainEcl = true;
-    this.resolve = () => resolveMainEcl(store, text);
+    this.resolve = (opContext = null) => resolveMainEcl(store, text, opContext, ast);
   }
 }
 
@@ -538,13 +638,13 @@ function mainEclResult(store, text) {
   return store._mainEcl ? store._mainEcl.get(text) : undefined;
 }
 
-/** evaluate `text` with main's ECL and keep the result (or the error it throws) */
-async function resolveMainEcl(store, text) {
+/** evaluate `text` (or pre-parsed `ast`) with main's ECL and keep the result (or the error it throws) */
+async function resolveMainEcl(store, text, opContext = null, ast = null) {
   const kept = store._mainEcl || (store._mainEcl = new Map());
   if (kept.has(text)) return;
   let entry;
   try {
-    entry = { bm: await evaluateEcl(store, text, null) };
+    entry = ast ? await evaluateEclNodeOrdered(store, ast, opContext) : await evaluateEclOrdered(store, text, opContext);
   } catch (err) {
     entry = { err };
   }

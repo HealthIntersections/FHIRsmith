@@ -8,24 +8,26 @@
 //
 //   ix_set           all, active, leaf, descendants (closure of the active subsumption links between
 //                    concepts, or the explicit pairs of the catalog's closure_from property),
-//                    property = value (for the properties a filter can name: filterable, or a member of
-//                    a filterable union) and has-property (every property), from the active link /
-//                    literal rows about concepts (not for a closure_from source: its sets are the
-//                    descendants),
+//                    property = value (for the properties a filter row, where_literal, refinement,
+//                    hierarchy, search.candidates.hasLiteral, or conceptStatus reads: setPropertyIds)
+//                    and has-property (every property), from the active link / literal rows about
+//                    concepts (not for a closure_from source: its sets are the descendants),
 //                    record members (active rows about concepts)
 //   ix_in            links by target, for the catalog rows with by_target = 1
 //   ix_by_subject    identifier rows by subject, for the catalog rows with by_subject = 1
 //   ix_text_display  concept.display, rowid = concept id
 //   ix_text_item     item.text, rowid = item id
-//   ix_order         the reader's system order (tx/sqlite-v2/orders.js computeOrder: rank and ids)
-//   ix_word          the reader's word index (tx/sqlite-v2/text-index.js rules over the names
-//                    tx/sqlite-v2/text-index.js eachName lists)
+//   ix_order         nothing computed here: the system order (rank, ids, walk) is written by the importer (derived-by-importer), kept across a rebuild
+//   ix_word          the word index (tx/sqlite-v2/text-index.js rules) over the names meta
+//                    search.names selects (of the listed concepts: not unlisted), with meta ix.ix_word.format and ix.ix_word.stemmers (each
+//                    language's stemmer, tx/library/text-match.js stemmerName); the counts row
+//                    (little-endian) exactly when search.shortlist is set. A file without meta
+//                    search gets no word index
 //   ix_key           nothing generic (SNOMED normal forms are derived-by-importer)
 
 const Database = require('../../../library/sql/better-sqlite3');
-const { serialize, rangeSet, descendantsFromEdges, descendantsFromPairs } = require('../sqlite-v2/sets');
-const sets = require('../sqlite-v2/sets');
-const dialectOf = (uri) => require('../../sqlite-v2/dialects').dialectFor(uri).name;
+const sets = require('./sets');
+const { serialize, rangeSet, intPairs, descendantsFromEdges, streamDescendantsFromPairs } = sets;
 
 const KIND = { all: 1, active: 2, leaf: 3, descendants: 4, prop: 5, hasProp: 6, record: 7 };
 const VK = { none: 0, node: 1, literal: 2 };
@@ -66,6 +68,8 @@ function dropIndexes(db) {
   for (const k of db.prepare("SELECT key FROM meta WHERE key LIKE 'ix.%'").pluck().all()) {
     if (!keepKeys.some((p) => k.startsWith(p))) db.prepare('DELETE FROM meta WHERE key = ?').run(k);
   }
+  // the integrity facts no longer hold: the step that finishes the file writes them again
+  db.prepare("DELETE FROM meta WHERE key = 'integrity'").run();
 }
 
 /**
@@ -74,6 +78,9 @@ function dropIndexes(db) {
  */
 function buildIndexes(db, opts = {}) {
   const time = opts.time || ((name, fn) => fn());
+  // the word index reads meta search (none: no word index)
+  const searchRaw = db.prepare("SELECT value FROM main.meta WHERE key = 'search'").pluck().get();
+  const search = searchRaw == null ? null : JSON.parse(searchRaw);
   dropIndexes(db);
   db.exec(ixDdl());
   const cs = db.prepare('SELECT cs_id, uri, concept_count AS n, active_count AS a, default_language FROM main.code_system WHERE served = 1').get();
@@ -91,21 +98,23 @@ function buildIndexes(db, opts = {}) {
   db.exec('COMMIT');
 
   // the reader's orders and word index, from the fact tables (tx/sqlite-v2/orders.js, text-index.js)
-  const dialect = dialectOf(cs.uri);
   const { Store } = require('../../sqlite-v2/store');
-  const { orderKind, computeOrder } = require('../../sqlite-v2/orders');
-  const { computeTextIndexFrom, indexed, FORMAT } = require('../../sqlite-v2/text-index');
-  const { stem } = require('../../library/text-match');
+  const { computeTextIndexFrom, eachSearchName, FORMAT } = require('../../sqlite-v2/text-index');
+  const { stem, stemmerName } = require('../../library/text-match');
   db.exec('BEGIN');
-  const kind = orderKind(dialect);
-  const derived = new Set(derivedByImporter(db).filter((d) => d.table === 'ix_order').map((d) => d.name));
-  if (kind && !['rank', 'ids'].every((x) => derived.has(x))) {
-    stats.order = time('ix_order', () => writeOrder(db, computeOrder(db, kind, n, { walk: false }), derived));
-  }
-  if (indexed(dialect)) {
+  // ix_order: only the rows an importer wrote (derived-by-importer, kept above): the order rule is
+  // the importer's, never computed here by system
+  if (search != null) {
+    const setMeta = db.prepare('INSERT OR REPLACE INTO main.meta VALUES (?, ?)');
     const store = new Store(db.name, { db, unregistered: true });
-    stats.words = time('ix_word', () => writeWords(db, computeTextIndexFrom((fn) => store.eachSearchName(dialect, fn), dialect, n), stem));
-    db.prepare("INSERT OR REPLACE INTO main.meta VALUES ('ix.ix_word.format', ?)").run(FORMAT);
+    // the names of the listed concepts (an unlisted concept is never a text-search candidate)
+    const unlisted = new Set(db.prepare(conceptsMeaningSql(db, 'unlisted')).pluck().all());
+    const each = unlisted.size ? (fn) => eachSearchName(store, (id, lang, term) => { if (!unlisted.has(id)) fn(id, lang, term); }) : (fn) => eachSearchName(store, fn);
+    const byLang = computeTextIndexFrom(each, search.shortlist != null, n);
+    stats.words = time('ix_word', () => writeWords(db, byLang, stem));
+    setMeta.run('ix.ix_word.format', FORMAT);
+    // the stemmer that made each language's stems
+    setMeta.run('ix.ix_word.stemmers', JSON.stringify(Object.fromEntries([...byLang.keys()].sort().map((l) => [l, stemmerName(l)]))));
   }
   // the 'active' order from a walk an importer kept (derived-by-importer); importers that write
   // the walk after this call it again
@@ -114,11 +123,80 @@ function buildIndexes(db, opts = {}) {
   return stats;
 }
 
+/**
+ * The properties with ix_set kind 5 sets (README.md "Contracts"): those a filter row reads by code
+ * (a `{1}` row: every link, literal, both, union or identifier row whose code its pattern's first
+ * group matches in full), the literals a where_literal names, the refinable properties, the
+ * hierarchy property (subsumption = 1), the literal of search.candidates.hasLiteral, and the
+ * properties meta conceptStatus names; with the members of every union among them. A Set of ids.
+ */
+function setPropertyIds(db) {
+  const { firstGroup } = require('../../sqlite-v2/schema-contract');
+  const props = db.prepare('SELECT id, code, shape, refinable FROM main.property WHERE cs_id = (SELECT cs_id FROM main.code_system WHERE served = 1)').all();
+  const byCode = new Map(props.map((p) => [p.code, p.id]));
+  const out = new Set();
+  const hasFilter = db.prepare("SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = 'filter'").get();
+  for (const f of hasFilter ? db.prepare('SELECT code_pattern, reads, where_literal FROM main.filter').all() : []) {
+    let reads = JSON.parse(f.reads);
+    if (typeof reads === 'string') reads = [reads];
+    for (const r of reads) {
+      if (r === '{1}') {
+        const g = f.code_pattern != null ? firstGroup(f.code_pattern) : null;
+        if (g == null) throw new Error(`filter ${f.code_pattern}: reads {1} without a capture group`);
+        const re = new RegExp(`^(?:${g})$`);
+        for (const p of props) if (['link', 'literal', 'both', 'union', 'identifier'].includes(p.shape) && re.test(p.code)) out.add(p.id);
+      } else if (byCode.has(r)) out.add(byCode.get(r));
+    }
+    if (f.where_literal != null) for (const k of Object.keys(JSON.parse(f.where_literal))) if (byCode.has(k)) out.add(byCode.get(k));
+  }
+  for (const p of props) if (p.refinable) out.add(p.id);
+  // the hierarchy property: its sets are each concept's children (child-of, the hierarchy walk)
+  for (const id of db.prepare('SELECT id FROM main.property WHERE subsumption = 1').pluck().all()) out.add(id);
+  // the literal text search's candidates are cut by (search.candidates.hasLiteral)
+  const search = db.prepare("SELECT value FROM main.meta WHERE key = 'search'").pluck().get();
+  const has = search ? ((JSON.parse(search).candidates || {}).hasLiteral || null) : null;
+  if (has && byCode.has(has.property)) out.add(byCode.get(has.property));
+  const cs = db.prepare("SELECT value FROM main.meta WHERE key = 'conceptStatus'").pluck().get();
+  for (const e of cs ? JSON.parse(cs) : []) if (byCode.has(e.property)) out.add(byCode.get(e.property));
+  // the members of a union a filter reads (a REL's RELAs)
+  const memberRows = db.prepare('SELECT parent_id, child_id FROM main.property_member').raw().all();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [a, c] of memberRows) if (out.has(a) && !out.has(c)) { out.add(c); grew = true; }
+  }
+  return out;
+}
+
+/**
+ * SQL selecting the ids of the concepts whose readings (README.md "Concept status": meta
+ * conceptStatus over the literal rows, less compatibility.statusReadingsIgnored) contain the
+ * meaning; 'SELECT NULL WHERE 0' when no value has it
+ */
+function conceptsMeaningSql(db, meaning) {
+  const metaJson = (k, d) => { const v = db.prepare('SELECT value FROM main.meta WHERE key = ?').pluck().get(k); return v == null ? d : JSON.parse(v); };
+  const ignored = new Map(((metaJson('compatibility', {}) || {}).statusReadingsIgnored || []).map((e) => [e.property, e.values || {}]));
+  const parts = [];
+  for (const e of metaJson('conceptStatus', [])) {
+    const ign = ignored.get(e.property) || {};
+    const values = Object.entries(e.values).filter(([v, ms]) => ms.includes(meaning) && !(ign[v] || []).includes(meaning)).map(([v]) => v);
+    const pid = db.prepare('SELECT id FROM main.property WHERE code = ? AND cs_id = (SELECT cs_id FROM main.code_system WHERE served = 1)').pluck().get(e.property);
+    if (!values.length || pid == null) continue;
+    parts.push(`SELECT subject_id FROM main.literal WHERE property_id = ${Number(pid)} AND CAST(value AS TEXT) IN (${values.map((v) => `'${v.replace(/'/g, "''")}'`).join(',')})`);
+  }
+  return parts.length ? parts.join(' UNION ') : 'SELECT NULL WHERE 0';
+}
+
 function buildSets(db, n, activeCount) {
   const ins = db.prepare('INSERT INTO ix_set VALUES (?, ?, ?, ?, ?, ?)');
   const stats = {};
-  // the sets by key, written after the reads (one connection); a key met twice (rows about
-  // concepts, then rows about items projected to their concepts) is the union
+  const emit = (kind, pid, vk, value, bm) => {
+    if (bm.size === 0) return;
+    const buf = serialize(bm);
+    ins.run(kind, pid, vk, value, bm.size, buf);
+    const st = stats[kind] || (stats[kind] = { sets: 0, members: 0, bytes: 0 });
+    st.sets++; st.members += bm.size; st.bytes += buf.length;
+  };
+  // buffer only keys that may receive both concept rows and projected item rows
   const out = new Map();
   const put = (kind, pid, vk, value, bm) => {
     if (bm.size === 0) return;
@@ -131,70 +209,79 @@ function buildSets(db, n, activeCount) {
   const hasItemRows = (table) => !!db.prepare(`SELECT 1 FROM main.${table} WHERE subject_id > ${n} LIMIT 1`).get();
   const projected = (table, cols, where) => `SELECT ${cols}, i.concept_id FROM main.${table} x JOIN main.item i ON i.id = x.subject_id
     WHERE x.active = 1 AND x.subject_id > ${n} ${where} ORDER BY 1, 2, 3`;
-  put(KIND.all, 0, VK.none, 0, rangeSet(1, n));
-  put(KIND.active, 0, VK.none, 0, rangeSet(1, activeCount));
 
-  // descendants: the explicit pairs of a closure_from property, else the closure of the active
-  // subsumption links between concepts
+  // kinds 1 and 2: serialize, insert, and drop immediately
+  emit(KIND.all, 0, VK.none, 0, rangeSet(1, n));
+  emit(KIND.active, 0, VK.none, 0, rangeSet(1, activeCount));
+
+  // kind 4 (descendants) and kind 3 (leaf): serialize/insert each set and free immediately
   const sub = db.prepare('SELECT id, closure_from FROM main.property WHERE subsumption = 1').all();
   const from = sub.map((p) => p.closure_from).filter((x) => x != null);
-  let res;
+  const leaf = new sets.RoaringBitmap32();
   if (from.length) {
-    // explicit (descendant -> ancestor) pairs as links of the closure_from property
-    const [d, a] = intPairs(db.prepare(`SELECT subject_id, target_id FROM main.link WHERE active = 1 AND property_id IN (${from.join(',')})
-      AND subject_id <= ${n} AND target_id <= ${n}`));
-    res = descendantsFromPairs(n, d, a);
+    // explicit (descendant -> ancestor) pairs streamed ORDER BY target_id one ancestor at a time
+    const hasDesc = new Uint8Array(n + 1);
+    const stmt = db.prepare(`SELECT target_id, subject_id FROM main.link WHERE active = 1 AND property_id IN (${from.join(',')})
+      AND subject_id <= ${n} AND target_id <= ${n} ORDER BY target_id, subject_id`);
+    streamDescendantsFromPairs(stmt, (anc, bm) => {
+      hasDesc[anc] = 1;
+      emit(KIND.descendants, 0, VK.node, anc, bm);
+    });
+    for (let id = 1; id <= activeCount; id++) if (!hasDesc[id]) leaf.add(id);
   } else {
     const [c, p] = sub.length
       ? intPairs(db.prepare(`SELECT subject_id, target_id FROM main.link WHERE active = 1 AND property_id IN (${sub.map((x) => x.id).join(',')})
         AND subject_id <= ${n} AND target_id <= ${n}`))
       : [new Int32Array(0), new Int32Array(0)];
-    res = descendantsFromEdges(n, c, p);
+    const res = descendantsFromEdges(n, c, p);
+    if (res.cyclic) throw new Error(`hierarchy has a cycle: ${res.cyclic} concepts could not be closed`);
+    for (let id = 1; id <= n; id++) {
+      const d = res.desc[id];
+      if (d) {
+        emit(KIND.descendants, 0, VK.node, id, d);
+        res.desc[id] = undefined;
+      } else if (id <= activeCount) {
+        leaf.add(id);
+      }
+    }
   }
-  if (res.cyclic) throw new Error(`hierarchy has a cycle: ${res.cyclic} concepts could not be closed`);
-  const leaf = new sets.RoaringBitmap32();
-  for (let id = 1; id <= n; id++) {
-    const d = res.desc[id];
-    if (d) put(KIND.descendants, 0, VK.node, id, d);
-    else if (id <= activeCount) leaf.add(id);
-  }
-  put(KIND.leaf, 0, VK.none, 0, leaf);
+  emit(KIND.leaf, 0, VK.none, 0, leaf);
 
   // property = value and has-property, from the active rows about concepts (not the closure
   // sources: their rows are the descendants sets above)
   const closureSources = from.length ? `AND property_id NOT IN (${from.join(',')})` : '';
   const has = new Map();
   const hasOf = (p) => { let b = has.get(p); if (!b) has.set(p, b = new sets.RoaringBitmap32()); return b; };
-  // kind 5 sets only for what a filter can name: filterable rows, and the members of a filterable
-  // union (a REL's RELAs); has-property sets for every property
-  const named = new Set(db.prepare('SELECT id FROM main.property WHERE filterable = 1').pluck().all());
-  const memberRows = db.prepare('SELECT parent_id, child_id FROM main.property_member').raw().all();
-  for (let grew = true; grew;) {
-    grew = false;
-    for (const [a, c] of memberRows) if (named.has(a) && !named.has(c)) { named.add(c); grew = true; }
-  }
-  const passes = [];
+  // kind 5 sets only for what a filter row, a refinement or conceptStatus reads (setPropertyIds);
+  // has-property sets for every property
+  const named = setPropertyIds(db);
   for (const [table, val, vk] of [['link', 'target_id', VK.node], ['literal', 'value', VK.literal]]) {
-    passes.push([vk, `SELECT property_id, ${val}, subject_id FROM main.${table} WHERE active = 1 AND subject_id <= ${n}
-      ${table === 'link' ? closureSources : ''} ORDER BY property_id, ${val}, subject_id`]);
-    if (hasItemRows(table)) passes.push([vk, projected(table, `x.property_id, x.${val}`, table === 'link' ? closureSources.replace('property_id', 'x.property_id') : '')]);
-  }
-  for (const [vk, sql] of passes) {
-    const it = db.prepare(sql).raw().iterate();
-    let curP = null, curV, members = [];
-    const flush = () => {
-      if (curP === null) return;
-      const bm = new sets.RoaringBitmap32(members);
-      if (named.has(curP)) put(KIND.prop, curP, vk, curV, bm);
-      hasOf(curP).orInPlace(bm);
-      members = [];
-    };
-    // rows arrive grouped by (property, value); !== keeps 1 and '1' apart
-    for (const [p, v, s] of it) {
-      if (p !== curP || v !== curV) { flush(); curP = p; curV = v; }
-      members.push(s);
+    const withItems = hasItemRows(table);
+    const tablePasses = [
+      `SELECT property_id, ${val}, subject_id FROM main.${table} WHERE active = 1 AND subject_id <= ${n}
+        ${table === 'link' ? closureSources : ''} ORDER BY property_id, ${val}, subject_id`
+    ];
+    if (withItems) {
+      tablePasses.push(projected(table, `x.property_id, x.${val}`, table === 'link' ? closureSources.replace('property_id', 'x.property_id') : ''));
     }
-    flush();
+    const writeProp = withItems ? put : emit;
+    for (const sql of tablePasses) {
+      const it = db.prepare(sql).raw().iterate();
+      let curP = null, curV, members = [];
+      const flush = () => {
+        if (curP === null) return;
+        const bm = new sets.RoaringBitmap32(members);
+        if (named.has(curP)) writeProp(KIND.prop, curP, vk, curV, bm);
+        hasOf(curP).orInPlace(bm);
+        members = [];
+      };
+      // rows arrive grouped by (property, value); !== keeps 1 and '1' apart
+      for (const [p, v, s] of it) {
+        if (p !== curP || v !== curV) { flush(); curP = p; curV = v; }
+        members.push(s);
+      }
+      flush();
+    }
   }
   // an inverse_of row's has-property set is the targets of the property it reverses (of
   // each member, for a union): `child exists`, `AnswerList exists` read one bitmap
@@ -211,15 +298,18 @@ function buildSets(db, n, activeCount) {
     if (ids.length) has.set(inv, new sets.RoaringBitmap32(ids));
   }
   // a property with both shapes has one has-property set (the union)
-  for (const [p, bm] of [...has].sort((a, b) => a[0] - b[0])) put(KIND.hasProp, p, VK.none, 0, bm);
+  for (const [p, bm] of [...has].sort((a, b) => a[0] - b[0])) emit(KIND.hasProp, p, VK.none, 0, bm);
+  has.clear();
 
   // record members (active rows about concepts, and about items projected), per relation
   const lang = db.prepare("SELECT id FROM main.property WHERE role = 'language'").pluck().all();
+  const recordWithItems = hasItemRows('record');
   const recordPasses = [`SELECT DISTINCT relation_id, subject_id FROM main.record WHERE active = 1 AND subject_id <= ${n} ORDER BY 1, 2`];
-  if (hasItemRows('record')) recordPasses.push(projected('record', 'x.relation_id, 0', lang.length ? `AND x.relation_id NOT IN (${lang.join(',')})` : '').replace('ORDER BY 1, 2, 3', 'ORDER BY 1, 3'));
+  if (recordWithItems) recordPasses.push(projected('record', 'x.relation_id, 0', lang.length ? `AND x.relation_id NOT IN (${lang.join(',')})` : '').replace('ORDER BY 1, 2, 3', 'ORDER BY 1, 3'));
+  const writeRec = recordWithItems ? put : emit;
   for (const sql of recordPasses) {
     let cur = null, members = [];
-    const flushR = () => { if (cur !== null) put(KIND.record, cur, VK.none, 0, new sets.RoaringBitmap32(members)); members = []; };
+    const flushR = () => { if (cur !== null) writeRec(KIND.record, cur, VK.none, 0, new sets.RoaringBitmap32(members)); members = []; };
     for (const row of db.prepare(sql).raw().iterate()) {
       const r = row[0], s = row[row.length - 1];
       if (r !== cur) { flushR(); cur = r; }
@@ -227,12 +317,8 @@ function buildSets(db, n, activeCount) {
     }
     flushR();
   }
-  for (const [kind, pid, vk, value, bm] of out.values()) {
-    const buf = serialize(bm);
-    ins.run(kind, pid, vk, value, bm.size, buf);
-    const st = stats[kind] || (stats[kind] = { sets: 0, members: 0, bytes: 0 });
-    st.sets++; st.members += bm.size; st.bytes += buf.length;
-  }
+  for (const [kind, pid, vk, value, bm] of out.values()) emit(kind, pid, vk, value, bm);
+  out.clear();
   const names = Object.fromEntries(Object.entries(KIND).map(([k, v]) => [v, k]));
   return Object.fromEntries(Object.entries(stats).map(([k, s]) => [names[k], s]));
 }
@@ -242,17 +328,6 @@ function buildSets(db, n, activeCount) {
  * as the importer wrote them). An array's `reached` (the SNOMED walk: how many concepts the walk
  * reaches) goes to meta 'ix.ix_order.<name>.reached'.
  */
-function writeOrder(db, order, skip = new Set()) {
-  const ins = db.prepare('INSERT INTO ix_order VALUES (?, ?, ?)');
-  let rows = 0;
-  for (const name of ['rank', 'ids', 'walk']) {
-    const a = order[name];
-    if (!a || skip.has(name)) continue;
-    rows += writeOrderArray(db, name, a, ins);
-  }
-  return rows;
-}
-
 function writeOrderArray(db, name, a, ins = db.prepare('INSERT INTO ix_order VALUES (?, ?, ?)')) {
   let rows = 0;
   for (let b = 0; b * ORDER_BLOCK < a.length; b++) {
@@ -290,30 +365,26 @@ function toLE(a) {
   return buf;
 }
 
-/** computeTextIndex's Map(lang -> {words, counts}) -> ix_word rows; the counts in the row with word '' */
+/** computeTextIndex's Map(lang -> {words, counts}) -> ix_word rows; the counts (little-endian) in the row with word '' */
 function writeWords(db, byLang, stem) {
+  const { countsToLE } = require('../../sqlite-v2/text-index');
   const ins = db.prepare('INSERT INTO ix_word VALUES (?, ?, ?, ?)');
   let words = 0;
   for (const [lang, x] of byLang) {
     for (const [w, ids] of x.words) {
       if (w === '') throw new Error("ix_word: an empty word (the row with word '' holds the counts)");
-      ins.run(lang, w, stem(w, lang), new sets.RoaringBitmap32(ids).serialize('portable'));
+      ins.run(lang, w, stem(w, lang), serialize(new sets.RoaringBitmap32(ids)));
       words++;
     }
-    if (x.counts) ins.run(lang, '', '', Buffer.from(x.counts.buffer, x.counts.byteOffset, x.counts.byteLength));
+    if (x.counts) ins.run(lang, '', '', countsToLE(x.counts));
   }
   return words;
 }
 
-function intPairs(stmt) {
-  const a = [], b = [];
-  for (const [x, y] of stmt.raw().iterate()) { a.push(x); b.push(y); }
-  return [Int32Array.from(a), Int32Array.from(b)];
-}
+module.exports = { buildIndexes, dropIndexes, ixTables, derivedByImporter, writeOrderArray, writeActiveOrder, setPropertyIds, conceptsMeaningSql, KIND, VK };
 
-module.exports = { buildIndexes, dropIndexes, ixTables, derivedByImporter, writeOrderArray, writeActiveOrder, KIND, VK };
-
-// node indexes.js <file> [--drop-only]: rebuild (or only drop) the ix_* tables of a built file
+// node indexes.js <file> [--drop-only]: rebuild (or only drop) the ix_* tables of a built file, then
+// finish it as the builder does (builder.js finishFile)
 if (require.main === module) {
   const [file, flag] = process.argv.slice(2);
   const db = new Database(file);
@@ -322,7 +393,10 @@ if (require.main === module) {
   const t0 = Date.now();
   if (flag === '--drop-only') { dropIndexes(db); db.exec('VACUUM'); console.log('dropped'); } else {
     const s = buildIndexes(db, { time: (name, fn) => { const t = Date.now(); const r = fn(); console.error(`${name}: ${((Date.now() - t) / 1000).toFixed(1)} s`); return r; } });
-    require('./builder').analyze(db);
+    const { analyze, finishFile } = require('./builder');
+    analyze(db);
+    // the contracts and the meta keys, as the builder checks a file it finishes
+    finishFile(db, file);
     console.log(JSON.stringify({ seconds: (Date.now() - t0) / 1000, ...s }));
   }
   db.close();

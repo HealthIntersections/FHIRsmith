@@ -530,7 +530,8 @@ Importer-specific options:
   `tx-import snomed-v2-from-cache inspect <file.cache ...>` checks caches for those defects
   without importing
 - `rxnorm-v2`: `--atom-relationships` also stores RXNREL's atom-level rows, for `REL` / `RELA` =
-  `AUI:<rxaui>` filters (refused otherwise)
+  `AUI:<rxaui>` filters (a file built without it refuses them; see the format's "Per-system
+  content")
 
 Each importer keeps its working tables in `<dest>.stage` beside the destination (so the disk needs
 room for both). An existing destination is deleted when the import starts, so an import that
