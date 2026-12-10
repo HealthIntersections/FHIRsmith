@@ -9,10 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- 
+- ips: trailing slashes are taken off URLs (a server to fetch a summary from, an AI account's base URL, a SMART Health Link) without a regex that slowed to seconds on a long run of slashes
 
 ### Added
 
+- ips: Fetch Summary can use Basic authentication (a user name and password) instead of a bearer token, given on the page or for a server listed in the configuration (`modules.ips.summary.servers[].username` / `password`)
+- tx: `modules.tx.packageServers` names the package servers the terminology library fetches packages from (in place of packages2.fhir.org), for a server that has to use an internal one - with no internet access, say. See AIRGAPPED.md, on running the terminology server with no internet access
+- tx: `modules.tx.packageServerTimeout`: how long, in seconds, a package server may take to say what versions of a package it has (default: no limit), so a server on a network that drops connections to the outside doesn't wait minutes for each package at startup
 - ips: Fetch Summary - "Fetch a summary" on a project's page gets a patient's IPS from another FHIR server with the IPS `$summary` operation: choose a server (the ones `modules.ips.summary.servers` lists, or any public https server), search for the patient with the Patient search parameters its CapabilityStatement offers, fetch the summary (by the patient found, or by identifier, with an optional profile), see it and the requests made, and add it to the project (the submission rules apply). A server can need a bearer token: the user's, or one the configuration gives the server. The requests are made by the server, through the SSRF guard
 - ips: in the terminology, validation and jurisdictions views, a canonical URL in a message (and the profiles and concept maps) is shown as a link to its definition, with its title or name, when it can be found: an external code system (SNOMED CT with its edition, LOINC...), the module's own value sets (which now have pages, `/ips/ValueSet/[id]`), the terminology server, or the validator
 - ips: the analysis says, on the Composition, which entries nothing in the document refers to (not Provenances, as the validator does); and on a section whose emptyReason says it is empty, when such entries are of the kind that would go in it (vital-sign Observations and the Vital Signs section, for example)
@@ -21,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- tx: a package loaded without a version (the endpoints' FHIR core packages, and an `npm:` source that gives none) is taken from the terminology cache, the newest version there, when no package server can say what the latest is - so a server with no internet access starts from a pre-filled cache. The rest and tester modules' package loading does the same
 - tx: when $translate finds no translation, it says why for each ConceptMap that could have given one - the one named by `url`, or each candidate (the code's system as a group source, and the requested targetSystem or targetScope as the target): an `issues` OperationOutcome with an error per map, naming it by url|version - the map isn't known, the code isn't in its sourceScope, it has no group from the code's system to the target, what it maps the code to is outside the requested targetScope, or it has no mapping for the code. A `url` naming a map that isn't known is now this answer (200, result false) rather than a 404
 - ips: when the translate step finds no translation, its message starts with why it was looking for one - no coding is in the element's value set - and then gives what the terminology server said
 - ips: when the translate step finds no translation, the terminology view lists why, as the terminology server says it (its $translate `issues`): for each ConceptMap that could have translated the concept, why it didn't (FHIRsmith's terminology server says this; others may not), each said once
@@ -29,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - tx: UCUM's displays are only advisory: a display for a UCUM code that isn't one of them is a hint (information), not a warning or error, and when a value set gives its own display for a UCUM code, the UCUM display isn't returned with it in an expansion
 - ips: in the structure and analysis views, a section with no entries says why it is empty when it has an emptyReason ("empty because Nil Known"); there, in the analysis's Empty finding and in how the document does negation, an emptyReason is the code's display, else the text, else the code
 - ips: the validator reports a wrong display name as a warning, not an error (it is asked for on each validation, with `displayWarnings`, from validator 7.0.10 and fhir-validator-wrapper 1.8.0; and the validator is started with `-display-issues-are-warnings` for earlier ones), for the IPS profile and the national profiles; documents already validated keep their errors until they are processed again
-
+- tx caches page: beside the entries, how much the caches hold - the expansion caches in codes, the client caches and the filter results in concepts, the XML cache and the recently read value sets in MB - in each process and in all of them, so it can be seen what the JS heap holds
 ### Fixed
 
 - tx: $translate with a CodeableConcept (sourceCodeableConcept, R4's codeableConcept, targetCodeableConcept, and at instance level) translates every coding, not just the first: the matches of all of them, result true if any was translated, and - when none was - why for each

@@ -137,6 +137,8 @@ function registerCaches(tx) {
     registry.add({
       name: 'Expansion cache', scope: e.path, kind: 'cache',
       count: () => ec.cache.size,
+      held: () => ec.codeCount(),
+      heldUnit: 'codes',
       detail: () => `${ec.codeCount()} codes` + (showBudget ? `; all endpoints together: ${ec.budget.total} of ${ec.budget.maxCodes} codes` : ''),
       limit: `${ec.maxSize} entries; a budget of codes shared by every endpoint (expansionCacheSize, expansionCacheMaxCodes)`,
       clear: () => { ec.clearAll(); return null; }
@@ -146,6 +148,8 @@ function registerCaches(tx) {
     registry.add({
       name: shared ? 'Client caches (cache-ids, shared, on disk)' : 'Client caches (cache-ids)', scope: e.path, kind: 'client',
       count: () => rc.size(),
+      held: () => rc.conceptCount(),
+      heldUnit: 'concepts',
       detail: () => `${rc.conceptCount()} concepts` + (shared ? '; in a SQLite file the processes share: not this process\'s memory' : ''),
       limit: `${rc.maxConceptsPerCache} concepts a cache, ${rc.maxTotalConcepts} in all; idle ones dropped after ${tx.config.cacheTimeout || 30} min`,
       // the shared cache is the other processes' too, and isn't held in memory
@@ -159,6 +163,8 @@ function registerCaches(tx) {
     registry.add({
       name: 'XML (and JSON) of large arrays', scope: 'process', kind: 'cache',
       count: () => xml.size,
+      held: () => Math.round(xml.bytes / 1024 / 1024 * 10) / 10,
+      heldUnit: 'MB',
       detail: () => `${mb(xml.bytes)} of text`,
       limit: `${mb(xml.budgetBytes)} (xmlCacheMB)`,
       clear: () => xml.clear()
@@ -170,6 +176,8 @@ function registerCaches(tx) {
       registry.add({
         name: `Recently read value sets (${label})`, scope: 'process', kind: 'cache',
         count: () => (vsp._recent ? vsp._recent.size : 0),
+        held: () => (vsp._recent ? Math.round(vsp._recent.bytes / 1024 / 1024 * 10) / 10 : 0),
+        heldUnit: 'MB',
         detail: () => (vsp._recent ? `${mb(vsp._recent.bytes)} of stored JSON (parsed, they take several times that)` : null),
         limit: `${vsp.valueSetCacheMB} MB of stored JSON (valueSetCacheMB)`,
         clear: () => {
@@ -252,6 +260,8 @@ function registerCaches(tx) {
   registry.add({
     name: 'Filter results on package value sets', scope: 'process', kind: 'cache',
     count: () => libraryFilterMemos.size,
+    held: () => libraryFilterMemos.total,
+    heldUnit: 'concepts',
     detail: () => `${libraryFilterMemos.total} concepts: one result for each filter, for each code system version (and, for SNOMED CT display regexes, language) it was resolved against`,
     limit: `${libraryFilterMemos.maxConcepts} concepts (filterMemoMaxConcepts); on client value sets, they count against the client cache`,
     clear: () => { libraryFilterMemos.clear(); return null; }
@@ -366,10 +376,11 @@ function processTables(report) {
       continue;
     }
     html += `<h4>${escape(KIND_NAMES[kind])}</h4>\n`;
-    html += '<table class="grid"><tr><th>Cache</th><th>Scope</th><th>Entries</th><th>Detail</th><th>Limit</th></tr>\n';
+    html += '<table class="grid"><tr><th>Cache</th><th>Scope</th><th>Entries</th><th>Holds</th><th>Detail</th><th>Limit</th></tr>\n';
     for (const r of rows) {
       html += `<tr><td>${cacheName(r)}${r.clearable ? '' : ' <i>(not emptied)</i>'}</td><td>${escape(r.scope)}</td>` +
-        `<td style="text-align: right">${num(r.entries)}</td><td>${escape(r.detail || '')}</td><td>${escape(r.limit || '')}</td></tr>\n`;
+        `<td style="text-align: right">${num(r.entries)}</td><td style="text-align: right">${r.heldUnit && r.held != null ? `${num(r.held)} ${escape(r.heldUnit)}` : ''}</td>` +
+        `<td>${escape(r.detail || '')}</td><td>${escape(r.limit || '')}</td></tr>\n`;
     }
     html += '</table>\n';
   }
@@ -422,9 +433,13 @@ function buildCachesPage({ answer, message, isAdmin, csrf = '', loginUrl = '/aut
       for (const r of p.result.report) {
         const key = `${r.kind}|${r.name}|${r.scope}`;
         if (!rows.has(key)) {
-          rows.set(key, { kind: r.kind, name: r.name, scope: r.scope, clearable: r.clearable, id: r.id, counts: new Map() });
+          rows.set(key, { kind: r.kind, name: r.name, scope: r.scope, clearable: r.clearable, id: r.id, counts: new Map(), held: new Map(), heldUnit: null });
         }
         rows.get(key).counts.set(i, r.entries);
+        if (r.held != null && r.heldUnit) {
+          rows.get(key).held.set(i, r.held);
+          rows.get(key).heldUnit = r.heldUnit;
+        }
       }
     });
     for (const kind of ['cache', 'content', 'client']) {
@@ -437,13 +452,17 @@ function buildCachesPage({ answer, message, isAdmin, csrf = '', loginUrl = '/aut
         answered.map(p => `<th>${escape(p.code || label(p))}</th>`).join('') + '<th>Total</th></tr>\n';
       for (const r of list) {
         let total = 0;
+        let totalHeld = 0;
+        // how much it holds (codes, concepts, MB), under the entries
+        const held = (v) => (r.heldUnit && v != null ? `<br/><small>${num(v)} ${escape(r.heldUnit)}</small>` : '');
         const cells = answered.map((p, i) => {
           const v = r.counts.get(i);
           total += v || 0;
-          return `<td style="text-align: right">${num(v)}</td>`;
+          totalHeld += r.held.get(i) || 0;
+          return `<td style="text-align: right">${num(v)}${held(r.held.get(i))}</td>`;
         }).join('');
         html += `<tr><td>${cacheName(r)}${r.clearable ? '' : ' <i>(not emptied)</i>'}</td><td>${escape(r.scope)}</td>${cells}` +
-          `<td style="text-align: right"><strong>${num(total)}</strong></td></tr>\n`;
+          `<td style="text-align: right"><strong>${num(total)}</strong>${held(r.heldUnit ? Math.round(totalHeld * 10) / 10 : null)}</td></tr>\n`;
       }
       html += '</table>\n';
     }

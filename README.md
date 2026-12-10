@@ -145,7 +145,9 @@ The server will be available at `http://localhost:{port}` using the port specifi
 In the production servers listed above, the server should always sit behind an NGINX server which manages
 SSL, security, rate limiting etc. See [nginx.md](nginx.md) for configuration advice, including
 running several servers behind one front door. To use more than one CPU core for terminology on
-one machine, see [cluster.md](cluster.md): a master and several tx workers, behind nginx.
+one machine, see [cluster.md](cluster.md): a master and several tx workers, behind nginx. To run
+the terminology server on a network with no internet access (with a FHIR package server inside
+the network, or the packages copied into its cache), see [AIRGAPPED.md](AIRGAPPED.md).
 
 ## Testing
 

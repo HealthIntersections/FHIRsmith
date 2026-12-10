@@ -52,6 +52,7 @@ const { minimalIpsProblems } = require('./minimal');
 const rateLimit = require('express-rate-limit');
 const escape = require('escape-html');
 const auth = require('../library/security/auth');
+const { withoutTrailingSlashes } = require('../library/utils/utilities');
 
 // the role of the users who can be made managers of projects
 const PROJECT_ADMIN = 'project-admin';
@@ -1832,7 +1833,7 @@ class IpsModule {
   }
 
   /**
-   * The secret a user's bearer token is kept encrypted with: the one projects' AI keys are,
+   * The secret a user's credentials (bearer token, or user name and password) are kept encrypted with: the one projects' AI keys are,
    * else one for this process (a token kept with it can't be read after a restart, or by
    * another worker - the user gives it again).
    */
@@ -1844,39 +1845,51 @@ class IpsModule {
   }
 
   /**
-   * The server a Fetch Summary request is for, and the token to send it: from a connection
-   * (ctx - a server and the user's token, kept encrypted under a random id), or a server
-   * (server - with the token the configuration gives it, if any).
+   * The server a Fetch Summary request is for, and the credentials to send it: from a connection
+   * (ctx - a server and the user's credentials, kept encrypted under a random id), or a server
+   * (server - with the credentials the configuration gives it, if any).
    * @param {Object} src - the request's query or body
-   * @returns {{base?: string, bearer?: string|null, ctx?: string|null, error?: string}}
+   * @returns {{base?: string, credentials?: Object|null, ctx?: string|null, error?: string}}
    */
   summaryConnection(req, src) {
     const ctx = typeof src.ctx === 'string' ? src.ctx : '';
     if (ctx) {
       const v = VIEW_TOKEN_RE.test(ctx) ? this.store.readView(ctx) : null;
       if (!v || v.result.kind !== 'summary-connection' || v.result.project !== req.project.code) {
-        return { error: `The connection has expired (they are kept for ${this.summaryKeepMinutes()} minutes): choose the server, and give the token, again` };
+        return { error: `The connection has expired (they are kept for ${this.summaryKeepMinutes()} minutes): choose the server, and give the credentials, again` };
       }
       // only from the browser that made it: the id is in URLs (history, logs, links), the cookie isn't
       const browser = auth.readCookie(req, FETCH_COOKIE);
       const want = Buffer.from(String(v.result.browser || ''), 'utf8');
       const got = Buffer.from(browser && VIEW_TOKEN_RE.test(browser) ? crypto.createHash('sha256').update(browser).digest('base64url') : '', 'utf8');
       if (want.length === 0 || got.length !== want.length || !crypto.timingSafeEqual(got, want)) {
-        return { error: 'That connection was made in another browser: choose the server, and give the token, again' };
+        return { error: 'That connection was made in another browser: choose the server, and give the credentials, again' };
       }
-      const bearer = aiClient.decryptKey(v.result.bearerEnc, this.summarySecret());
-      if (!bearer) {
-        return { error: 'The token can no longer be read (the server has restarted): choose the server, and give the token, again' };
+      let credentials = null;
+      if (v.result.credentialsEnc) {
+        const text = aiClient.decryptKey(v.result.credentialsEnc, this.summarySecret());
+        try {
+          credentials = text ? JSON.parse(text) : null;
+        } catch {
+          credentials = null;
+        }
+      } else if (v.result.bearerEnc) {
+        // a connection made before Basic authentication: a bearer token
+        credentials = aiClient.decryptKey(v.result.bearerEnc, this.summarySecret());
       }
-      return { base: v.result.server, bearer, ctx };
+      if (!credentials) {
+        return { error: 'The credentials can no longer be read (the server has restarted): choose the server, and give the credentials, again' };
+      }
+      return { base: v.result.server, credentials, ctx };
     }
     const { base, error } = this.summaryFetcher.baseOf(typeof src.server === 'string' ? src.server : '');
-    return error ? { error } : { base, bearer: this.summaryFetcher.tokenFor(base), ctx: null };
+    return error ? { error } : { base, credentials: this.summaryFetcher.credentialsFor(base), ctx: null };
   }
 
   /**
    * The server chosen, from the start page: on to the search, by the server's address - or,
-   * with a token, by a connection that keeps the token (never in a URL).
+   * with credentials (a token, or a user name and password), by a connection that keeps them
+   * (never in a URL).
    */
   fetchConnect(req, res) {
     const given = typeof req.body.server === 'string' && req.body.server ? req.body.server : (typeof req.body.url === 'string' ? req.body.url : '');
@@ -1884,12 +1897,12 @@ class IpsModule {
     if (error) {
       return this.sendFetchStart(req, res, error, 400);
     }
-    const b = SummaryFetcher.bearerOf(req.body.bearer);
-    if (b.error) {
-      return this.sendFetchStart(req, res, b.error, 400);
+    const c = SummaryFetcher.credentialsOf(req.body);
+    if (c.error) {
+      return this.sendFetchStart(req, res, c.error, 400);
     }
     const searchUrl = `${req.baseUrl}/${encodeURIComponent(req.project.code)}/fetch/search`;
-    if (!b.bearer) {
+    if (!c.credentials) {
       return res.redirect(303, `${searchUrl}?server=${encodeURIComponent(base)}`);
     }
     const ctx = crypto.randomBytes(18).toString('base64url');
@@ -1900,7 +1913,7 @@ class IpsModule {
     this.store.saveView(ctx, base, {
       kind: 'summary-connection', project: req.project.code, server: base,
       browser: crypto.createHash('sha256').update(browser).digest('base64url'),
-      bearerEnc: aiClient.encryptKey(b.bearer, this.summarySecret())
+      credentialsEnc: aiClient.encryptKey(JSON.stringify(c.credentials), this.summarySecret())
     }, keepMs);
     res.redirect(303, `${searchUrl}?ctx=${ctx}`);
   }
@@ -1918,17 +1931,17 @@ class IpsModule {
   async sendFetchSearch(req, res) {
     const start = Date.now();
     const f = this.summaryFetcher;
-    const { base, bearer, ctx, error } = this.summaryConnection(req, req.query);
+    const { base, credentials, ctx, error } = this.summaryConnection(req, req.query);
     if (error) {
       return this.sendFetchStart(req, res, error, 400);
     }
     const trace = new Trace();
-    const state = { base, ctx, token: !!bearer, trace, capability: null, search: [], result: null, error: null, profile: typeof req.query.profile === 'string' ? req.query.profile : '' };
+    const state = { base, ctx, credentials: SummaryFetcher.credentialsLabel(credentials), trace, capability: null, search: [], result: null, error: null, profile: typeof req.query.profile === 'string' ? req.query.profile : '' };
     try {
-      state.capability = await f.capability(base, trace, bearer);
+      state.capability = await f.capability(base, trace, credentials);
       state.search = SummaryFetcher.searchOf(state.capability, req.query);
       if (state.search.length > 0) {
-        state.result = await f.searchPatients(base, state.search, trace, bearer);
+        state.result = await f.searchPatients(base, state.search, trace, credentials);
       }
     } catch (e) {
       state.error = e.message;
@@ -1939,7 +1952,7 @@ class IpsModule {
   /** Get the patient's summary, keep it under a token, and show it. */
   async fetchSummary(req, res) {
     const f = this.summaryFetcher;
-    const { base, bearer, ctx, error } = this.summaryConnection(req, req.body);
+    const { base, credentials, ctx, error } = this.summaryConnection(req, req.body);
     if (error) {
       return this.sendFetchStart(req, res, error, 400);
     }
@@ -1948,10 +1961,10 @@ class IpsModule {
     if (!who.id && !who.identifier) {
       return this.sendFetchStart(req, res, 'Which patient? Search for them, or give an identifier', 400);
     }
-    const result = await f.summary(base, who, new Trace(), bearer);
+    const result = await f.summary(base, who, new Trace(), credentials);
     const token = crypto.randomBytes(18).toString('base64url');
     this.store.saveView(token, `${base} $summary ${who.id ? `Patient/${who.id}` : `identifier=${who.identifier}`}`, {
-      kind: 'summary', project: req.project.code, server: base, ctx, token: !!bearer, who, state: result.state, message: result.message,
+      kind: 'summary', project: req.project.code, server: base, ctx, credentials: SummaryFetcher.credentialsLabel(credentials), who, state: result.state, message: result.message,
       documents: result.documents, trace: { started: result.trace.started, entries: result.trace.entries }, added: []
     }, this.summaryKeepMinutes() * 60 * 1000);
     this.log.info(`IPS module: Fetch Summary ${token}: ${result.state} - ${base} ${who.id ? `Patient/${who.id}` : who.identifier}${result.message ? `: ${result.message}` : ''}`);
@@ -2562,7 +2575,7 @@ class IpsModule {
     // a key is for the service it was given for: pointing the account somewhere else (another
     // provider, another base URL) needs the key again, so a stored key can't be sent to a host
     // its owner didn't choose
-    const sameService = settings.provider === (current.provider || 'openai') && settings.baseUrl.replace(/\/+$/, '') === String(current.baseUrl || '').replace(/\/+$/, '');
+    const sameService = settings.provider === (current.provider || 'openai') && withoutTrailingSlashes(settings.baseUrl) === withoutTrailingSlashes(String(current.baseUrl || ''));
     let keyDropped = false;
     if (settings.keyEnc && !sameService) {
       settings.keyEnc = null;

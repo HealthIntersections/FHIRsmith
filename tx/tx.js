@@ -627,7 +627,8 @@ class TXModule {
 
     // Load the library from YAML
     this.log.info(`Loading library from: ${config.librarySource}`);
-    this.library = new Library(config.librarySource, config.vsacCfg, this.log, this.stats, config.snomed);
+    this.library = new Library(config.librarySource, config.vsacCfg, this.log, this.stats, config.snomed,
+      { servers: config.packageServers, timeout: config.packageServerTimeout });
     // the rest module's endpoints, for the library's rest: sources (tx/rest/rest-source.js)
     this.library.restEndpoints = Array.isArray(server.restEndpoints) ? server.restEndpoints : [];
     this.library.restDatabasesDir = server.databasesDir || require('../library/server/folder-setup').databasesDir();
