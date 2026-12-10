@@ -1,5 +1,5 @@
 // A code system the server supports itself - a provider of its own (UCUM here; LOINC, SNOMED CT...),
-// one from fhir.tx.support, or one listed in modules.tx.specialCodeSystems - may be sent (as a
+// or one listed in modules.tx.specialCodeSystems - may be sent (as a
 // tx-resource, or as the operation's codeSystem) only by someone logged in with the tx role
 // upload-special-code-systems; anyone else is refused (403), and told who to ask.
 
@@ -115,7 +115,7 @@ describe('tx: sending a code system the server supports itself', () => {
 });
 
 describe('Provider.specialCodeSystem', () => {
-  test('a provider of the server\'s own, or a code system from fhir.tx.support (not fhir.tx.support.tests)', () => {
+  test('a provider of the server\'s own; CodeSystem resources aren\'t, fhir.tx.support\'s included (other packages have copies)', () => {
     const p = new Provider();
     p.codeSystemFactories = new Map([['http://loinc.org', {}]]);
     p.codeSystems = new Map();
@@ -125,8 +125,8 @@ describe('Provider.specialCodeSystem', () => {
     p.addCodeSystem(cs('http://example.org/tests', 'fhir.tx.support.tests#0.1.0'));
     p.addCodeSystem(cs('http://terminology.hl7.org/CodeSystem/x', 'hl7.terminology.r4#6.0.0'));
     expect(p.specialCodeSystem('http://loinc.org|2.83')).toBe('provider');
-    expect(p.specialCodeSystem('urn:iso:std:iso:11073:10101')).toBe('fhir.tx.support');
-    expect(p.specialCodeSystem('http://example.org/r4-support')).toBe('fhir.tx.support');
+    expect(p.specialCodeSystem('urn:iso:std:iso:11073:10101')).toBeNull();
+    expect(p.specialCodeSystem('http://example.org/r4-support')).toBeNull();
     expect(p.specialCodeSystem('http://example.org/tests')).toBeNull();
     expect(p.specialCodeSystem('http://terminology.hl7.org/CodeSystem/x')).toBeNull();
     expect(p.specialCodeSystem('')).toBeNull();

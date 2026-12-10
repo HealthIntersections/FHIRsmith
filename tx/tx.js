@@ -44,6 +44,7 @@ const rateLimit = require('express-rate-limit');
 const { trimNativeMemory } = require('../library/monitor/native-memory');
 const { connectCaches } = require('../library/cluster/cluster-caches');
 const { LibraryFilterMemos, libraryFilterMemos } = require('./library/filter-memo');
+const { EclResultMemo, eclResultMemo } = require('./sct/ecl-memo');
 const { storedResourceETag } = require('../library/fhir/etags');
 const txHtml = require('./tx-html');
 const { Liquid } = require('liquidjs');
@@ -309,8 +310,9 @@ class TXModule {
 
   /**
    * modules.tx.specialCodeSystems: urls of code systems that, like those the server has providers
-   * for and those of fhir.tx.support, a client may send only with the upload-special-code-systems
-   * role (a version after | is ignored)
+   * for, a client may send only with the upload-special-code-systems role (a version after | is
+   * ignored: any version of one is refused). Typically the big ones in fhir.tx.support (tx/README.md,
+   * Code systems the server supports itself)
    * @param {Object} config - Module configuration
    * @returns {Set<string>}
    */
@@ -439,7 +441,8 @@ class TXModule {
       usageTrackerMaxCodes: limit('usageTrackerMaxCodes', ConceptUsageTracker.MAX_CODES),
       usageTrackerMaxCodeLength: limit('usageTrackerMaxCodeLength', ConceptUsageTracker.MAX_CODE_LENGTH),
       languageTagCacheSize: limit('languageTagCacheSize', LanguageDefinitions.MAX_PARSED),
-      filterMemoMaxConcepts: limit('filterMemoMaxConcepts', LibraryFilterMemos.DEFAULT_MAX_CONCEPTS)
+      filterMemoMaxConcepts: limit('filterMemoMaxConcepts', LibraryFilterMemos.DEFAULT_MAX_CONCEPTS),
+      eclCacheMaxConcepts: limit('eclCacheMaxConcepts', EclResultMemo.DEFAULT_MAX_CONCEPTS)
     };
   }
 
@@ -500,13 +503,13 @@ class TXModule {
     this.uncachedMaxBody = TXModule.uncachedMaxBodyBytes(config);
     // who to ask about sending a code system the server supports itself (server.administratorEmail,
     // which server.js requires to run this module), and the code systems, besides the server's own
-    // providers and fhir.tx.support, that are treated so (TerminologyWorker.refuseSpecialCodeSystem)
+    // providers, that are treated so (TerminologyWorker.refuseSpecialCodeSystem)
     this.administratorEmail = typeof server.administratorEmail === 'string' && server.administratorEmail ? server.administratorEmail : null;
     this.specialCodeSystems = TXModule.specialCodeSystems(config);
     auth.defineRoles('tx', [{
       role: SPECIAL_CODE_SYSTEM_ROLE, label: 'Send special code systems',
       description: 'Send, as a tx-resource, a code system that this server supports itself (LOINC, SNOMED CT, ' +
-        'the code systems of fhir.tx.support, modules.tx.specialCodeSystems): only for someone who has convinced the administrator they need to'
+        'those listed in modules.tx.specialCodeSystems): only for someone who has convinced the administrator they need to'
     }], { title: 'Terminology' });
     if (this.uncachedMaxBody < Infinity) {
       addPreBodyCheck((req, res) => this.refuseUncachedBody(req, res, Number(req.get('Content-Length'))));
@@ -518,6 +521,8 @@ class TXModule {
     this.usageTracker = new ConceptUsageTracker(this.limits.usageTrackerMaxCodes, this.limits.usageTrackerMaxCodeLength);
     // what providers remember on the filters of the packages' value sets (library/filter-memo.js)
     libraryFilterMemos.maxConcepts = this.limits.filterMemoMaxConcepts;
+    // what SNOMED CT ECL expressions evaluated to, for any request (sct/ecl-memo.js)
+    eclResultMemo.maxConcepts = this.limits.eclCacheMaxConcepts;
 
     this.log.info('Initializing TX module');
     if (config.adminPassword) {

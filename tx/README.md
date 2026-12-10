@@ -70,10 +70,11 @@ Add the `tx` section to your `config.json`:
 | `cacheResendMaxConcepts`        | integer | No       | Concepts a resource a client side cache holds may have for the client to send it again for that cache, as a `tx-resource` (the same type, url and version). Default: 20000. A request that sends again one with more is refused, 422 too-costly (message id `CACHE_RESOURCE_RESENT`), and the cache is kept: a client that keeps track of what it has sent (fhir-core does) has no need to, and one that doesn't was sending the same 12-40 MB with request after request. Only `tx-resource` is checked, unless `cacheResendPrimary` is set. 0 = no limit |
 | `cacheResendPrimary`            | boolean | No       | Whether `cacheResendMaxConcepts` applies to the operation's own `valueSet` or `codeSystem` too (the cache keeps those, as well as the `tx-resource`s). Default: false: fhir-core before 7.0.9 sends the value set of an `$expand` again every time; from 7.0.9 it sends it by url once the cache has it, as it always has for `$validate-code` |
 | `uncachedMaxBodyMB`             | number  | No       | The biggest body (in MB) a POST or PUT with no client side cache may send: one without an `X-Cache-Id` header (fhir-core has sent it since 6.9.11; older versions, which name their cache in the body, count as having none). Default: 10. A bigger one is refused, 413 too-costly (message id `UPLOAD_NEEDS_CACHE`), by its `Content-Length` before any of it is read (one sent without a length is measured once read, before it is parsed). `$cache-control`, which starts a cache, isn't limited. A client with a cache sends each resource once; one without was sending the same 12 MB value set every two seconds. 0 = no limit |
-| `specialCodeSystems`           | array   | No       | Urls of more code systems that, like those this server supports itself, a client may send only with the `upload-special-code-systems` role (see *Code systems the server supports itself*, below). A version after `\|` is ignored |
+| `specialCodeSystems`           | array   | No       | Urls of the code systems, besides those the server has providers of its own for, that a client may send only with the `upload-special-code-systems` role: any version of one is refused (a version after `\|` is ignored). Usually the big code systems the server loads from a package such as `fhir.tx.support`. Default: none. See *Code systems the server supports itself*, below |
 | `usageTrackerMaxCodes`          | integer | No       | Distinct codes the usage tracker (`usage-count` expansion property) keeps, when it is on (it is off for now: nothing uses the counts yet, and `usage-count` is 0). Default: 1000000, 2x the about 500,000 codes the value sets of a full library list. Codes beyond it aren't counted (no error); codes already tracked still are. 0 = no limit |
 | `usageTrackerMaxCodeLength`     | integer | No       | Longest code, in characters, the usage tracker keeps. Default: 100, 2.5x the longest code those value sets list (40). Longer codes aren't counted (no error). 0 = no limit |
 | `filterMemoMaxConcepts`         | integer | No       | Concepts the filter results remembered on package value sets may hold between them (one result for each filter, for each code system version, and language for a SNOMED CT display regex, it was resolved against: the ECL, or the concepts a full scan found). The least recently used are dropped to stay under it; one bigger than it isn't kept. About 8 bytes a concept. Default: 10000000 (about 80 MB). 0 = no limit. On the value sets a client cache holds, the results count as concepts the cache holds (`cacheMaxConcepts`, `cacheMaxTotalConcepts`), and go with it |
+| `eclCacheMaxConcepts`           | integer | No       | Concepts the SNOMED CT ECL results kept for the process may hold between them: what each ECL expression evaluated to, for each edition, so the next request with the same expression (for example a type-ahead client sending `fhir_vs=ecl/...` with a new text filter each time) doesn't evaluate it again. Only a plain list of concepts is kept (not `*`, a refset's members, or a text search). The least recently used are dropped to stay under it; one bigger than it isn't kept. About 8 bytes a concept, outside the JS heap. Default: 2000000 (about 16 MB). 0 = no limit |
 | `languageTagCacheSize`          | integer | No       | Parsed language tags kept (least recently used dropped). Default: 1000; an 8 KB private use tag takes about 46 KB parsed, so at most about 46 MB. Clients see nothing but a re-parse. 0 = no limit (unique tags in requests then grow the heap forever) |
 | `expansionCacheSize`            | integer | No       | Maximum number of expanded ValueSets to cache. Default: 1000                                            |
 | `expansionCacheMemoryThreshold` | integer | No       | Heap memory usage in MB that triggers evicting oldest half of expansion cache. 0 = disabled. Default: 0 |
@@ -193,8 +194,7 @@ side cache), a code system this server supports itself:
 * one it has a provider of its own for - LOINC, SNOMED CT, UCUM, NDC, CPT, ICD-11, OMOP, and the
   `internal:` ones (languages, countries, currencies...): any of `tx/cs/` but the ordinary
   CodeSystem resources
-* one from the `fhir.tx.support` package (ICD-10-CM, ISO 11073, CVX...)
-* one listed in `specialCodeSystems`
+* one listed in the tx module's `specialCodeSystems` setting, whatever version the client sends
 
 unless it is logged in (a session, or an API token) as a user with the tx role
 `upload-special-code-systems`, which an administrator gives on `/auth/admin/users` (an
@@ -208,6 +208,32 @@ seconds to read (tx.fhir.org, 2026-12).
 
 The IG Publisher sends a token for tx.fhir.org only when it is building an IG listed in the IG
 registry's `igs-with-special-codesystems.json`.
+
+Code systems loaded as CodeSystem resources (from the packages in the library, `fhir.tx.support`
+among them) aren't special unless they are listed in `specialCodeSystems`. Clients send other
+packages' copies of some of them, with other versions, and that's fine: US Core 3.1.1 has the CDC
+race and ethnicity code system (`urn:oid:2.16.840.1.113883.6.238`, which `fhir.tx.support` has as
+1.2 and 1.3) as version 3.1.1, and validating against an IG that depends on US Core 3.1.1 sends it.
+So list the ones it's worth refusing: the big ones, which cost seconds to read, and which
+`fhir.tx.support` provides so that clients needn't send them. tx.fhir.org lists the 7 biggest
+in `fhir.tx.support` (each 3.8 to 28 MB as JSON):
+
+```json
+"tx": {
+  "specialCodeSystems": [
+    "http://hl7.org/fhir/sid/icd-10-cm",
+    "urn:iso:std:iso:11073:10101",
+    "http://www.cms.gov/Medicare/Coding/ICD10",
+    "http://hl7.org/fhir/sid/icd-9-cm",
+    "http://hl7.org/fhir/sid/icd-10",
+    "https://terminology.dhp.uz/fhir/CodeSystem/loinc-supplement-uz",
+    "http://radlex.org"
+  ]
+}
+```
+
+(ICD-10-CM, ISO 11073 MDC, ICD-10-PCS, ICD-9-CM, ICD-10, the Uzbek LOINC supplement and RadLex.)
+`node server.js --check` reports a `specialCodeSystems` that isn't a list of urls.
 
 ### Endpoint Configuration
 

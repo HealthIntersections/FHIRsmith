@@ -15,6 +15,7 @@ const { CacheRegistry } = require('./cache-registry');
 const { TextIndexStore } = require('./library/text-index-store');
 const { SupplementTextIndex } = require('./library/supplement-text-index');
 const { libraryFilterMemos } = require('./library/filter-memo');
+const { eclResultMemo } = require('./sct/ecl-memo');
 const { hasMemoryTextIndex, dropMemoryTextIndex } = require('./cs/cs-cs');
 const { ResourceCache } = require('./operation-context');
 const regexUtilities = require('../library/utils/regex-utilities');
@@ -265,6 +266,15 @@ function registerCaches(tx) {
     detail: () => `${libraryFilterMemos.total} concepts: one result for each filter, for each code system version (and, for SNOMED CT display regexes, language) it was resolved against`,
     limit: `${libraryFilterMemos.maxConcepts} concepts (filterMemoMaxConcepts); on client value sets, they count against the client cache`,
     clear: () => { libraryFilterMemos.clear(); return null; }
+  });
+  registry.add({
+    name: 'ECL results (SNOMED CT)', scope: 'process', kind: 'cache',
+    count: () => eclResultMemo.size,
+    held: () => eclResultMemo.total,
+    heldUnit: 'concepts',
+    detail: () => `${eclResultMemo.total} concepts: what each ECL expression evaluated to, for each edition; used ${eclResultMemo.hits} times`,
+    limit: `${eclResultMemo.maxConcepts} concepts (eclCacheMaxConcepts)`,
+    clear: () => { eclResultMemo.clear(); return null; }
   });
   const editions = [];
   for (const f of factories(tx.library, endpoints)) {
