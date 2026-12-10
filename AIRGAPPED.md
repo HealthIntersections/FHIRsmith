@@ -16,6 +16,9 @@ In short, you need:
 
 To build IGs on the same network with the IG Publisher, using this server for terminology, see the
 IG Publisher's [AIRGAPPED.md](https://github.com/HL7/fhir-ig-publisher/blob/master/AIRGAPPED.md).
+
+At this time, FHIRsmith's own package server is not appropriate for use inside an airgapped network.
+
 The IG Publisher adds `/r3`, `/r4` or `/r5` to the server address it's given, so the tx module's
 endpoint paths must end that way: with the endpoint `/tx/r4` below, the publisher is given
 `-tx https://{host}/tx`.
