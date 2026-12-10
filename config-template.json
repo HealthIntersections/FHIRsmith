@@ -352,6 +352,13 @@
       // (and a "Library" item in the tx nav bar), anything else gets the YAML file itself.
       // Off by default - the file names every database, cache and package the server runs.
       "publishLibrarySource": false,
+      // Code systems a client may not send (as a tx-resource, the operation's codeSystem, or into
+      // a client side cache), whatever version it sends, unless it is logged in with the tx role
+      // upload-special-code-systems: usually the big ones the server loads itself, so clients
+      // needn't send them (tx/README.md, "Code systems the server supports itself"). Those the
+      // server has providers of its own for (LOINC, SNOMED CT, UCUM...) are refused anyway.
+      // Optional; default: none
+      // "specialCodeSystems": ["http://hl7.org/fhir/sid/icd-10-cm", "urn:iso:std:iso:11073:10101"],
       // The package servers the library's npm: sources and the endpoints' FHIR core packages are
       // fetched from, in order (npm-style FHIR package registries). Optional; this is the default.
       // A package already in the terminology cache is not fetched again. On a server with no

@@ -833,8 +833,7 @@ class TerminologyWorker {
 
   /**
    * A client may send a code system this server supports itself (Provider.specialCodeSystem: a
-   * provider of its own like LOINC or SNOMED CT, or one from fhir.tx.support; or one listed in
-   * modules.tx.specialCodeSystems) only when it is logged in with the tx role
+   * provider of its own like LOINC or SNOMED CT; or one listed in modules.tx.specialCodeSystems) only when it is logged in with the tx role
    * 'upload-special-code-systems', which an administrator gives: otherwise 403, saying to leave it
    * out (the server uses its own), or to ask the server's administrator. Clients sent their own
    * copies (all of LOINC from a national package, the 11073 code system), which then took the
