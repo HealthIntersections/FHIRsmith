@@ -48,6 +48,8 @@ const { checkIdPrefix } = require("./library/resource-ids");
 const LOCAL_SOURCE_CACHE_PREFIX = 'folder-source-';
 // how long an unused folder-source-* cache is kept, in case another Library is using it
 const LOCAL_SOURCE_CACHE_MAX_AGE = 24 * 60 * 60 * 1000;
+// where packages come from when modules.tx.packageServers isn't set
+const DEFAULT_PACKAGE_SERVERS = ['https://packages2.fhir.org/packages'];
 // an unused .db or .cache file or package folder changed more recently than this isn't pruned
 // (see pruneUnusedCaches)
 const PRUNE_MIN_AGE = 24 * 60 * 60 * 1000;
@@ -252,8 +254,11 @@ class Library {
    * @param {object} stats
    * @param {object} [snomedCfg] - the tx module's "snomed" block: how SNOMED CT cache files are
    *   loaded (see tx/sct/load-config.js)
+   * @param {object} [packageCfg] - where npm: sources and the endpoints' core packages come from:
+   *   {servers} - the tx module's "packageServers", in order (default packages2.fhir.org); and
+   *   {timeout} - its "packageServerTimeout", in seconds (default: no limit)
    */
-  constructor(configFile, vsacCfg, log, stats, snomedCfg = undefined) {
+  constructor(configFile, vsacCfg, log, stats, snomedCfg = undefined, packageCfg = {}) {
     this.configFile = configFile;
     this.vsacCfg = vsacCfg;
     this.log = log;
@@ -272,9 +277,41 @@ class Library {
     this.ignored = new Set();
 
     // Create package manager for FHIR packages
-    const packageServers = ['https://packages2.fhir.org/packages'];
     this.cacheFolder = folders.subDir('terminology-cache');  // <-- CHANGE
-    this.packageManager = new PackageManager(packageServers, this.cacheFolder);
+    this.packageManager = new PackageManager(Library.packageServersFrom(packageCfg.servers), this.cacheFolder,
+      { lookupTimeoutMs: Library.packageServerTimeoutFrom(packageCfg.timeout) });
+  }
+
+  /**
+   * The tx module's packageServerTimeout, in ms
+   * @param {number|undefined} timeout - seconds
+   * @returns {number|undefined} undefined: no limit
+   */
+  static packageServerTimeoutFrom(timeout) {
+    if (timeout === undefined || timeout === null) {
+      return undefined;
+    }
+    if (typeof timeout !== 'number' || !(timeout > 0)) {
+      throw new Error(`modules.tx.packageServerTimeout must be a number of seconds above 0, not '${timeout}'`);
+    }
+    return timeout * 1000;
+  }
+
+  /**
+   * The package servers to use: the tx module's packageServers, or packages2.fhir.org if it
+   * isn't set
+   * @param {string[]|undefined} packageServers
+   * @returns {string[]}
+   */
+  static packageServersFrom(packageServers) {
+    if (packageServers === undefined || packageServers === null) {
+      return DEFAULT_PACKAGE_SERVERS;
+    }
+    if (!Array.isArray(packageServers) || packageServers.length === 0 ||
+      packageServers.some(s => typeof s !== 'string' || !(s.startsWith('http://') || s.startsWith('https://')))) {
+      throw new Error('modules.tx.packageServers must be a list of one or more http:// or https:// urls');
+    }
+    return packageServers;
   }
 
   #logSystemHeader() {

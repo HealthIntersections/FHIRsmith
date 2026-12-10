@@ -337,6 +337,10 @@ const MODULES = {
     enabled: bool(),
     librarySource: str({ nonEmpty: true, required: true }),
     publishLibrarySource: bool(),
+    // where npm: sources and the core packages come from (default packages2.fhir.org)
+    packageServers: arr(url(), { nonEmpty: true }),
+    // seconds a package server may take to answer for a package's versions (default: no limit)
+    packageServerTimeout: positive(),
     snomed: obj({ load: str({ values: ['read', 'mmap'] }), prewarm: arr(str({ nonEmpty: true })), read: arr(str({ nonEmpty: true })) }),
     cacheTimeout: positive(),
     cacheMaxConcepts: count(),
@@ -503,7 +507,7 @@ const MODULES = {
       trust: arr(obj({ kid: str({ nonEmpty: true }), name: str(), certFile: str({ nonEmpty: true }), certificate: str({ nonEmpty: true }) }))
     }),
     summary: obj({
-      servers: arr(obj({ name: str(), url: url({ required: true }), token: str({ nonEmpty: true }) })),
+      servers: arr(obj({ name: str(), url: url({ required: true }), token: str({ nonEmpty: true }), username: str({ nonEmpty: true }), password: str() })),
       allowPrivateAddresses: bool(),
       timeout: positive(),
       maxMB: positive()
@@ -711,6 +715,10 @@ function check(value, spec, where, report) {
     case 'arr':
       if (!Array.isArray(value)) {
         report.error(where, `must be a list, not ${describe(value, where)}`);
+        return;
+      }
+      if (spec.nonEmpty && value.length === 0) {
+        report.error(where, 'must not be empty');
         return;
       }
       value.forEach((item, i) => check(item, spec.of, `${where}[${i}]`, report));

@@ -3968,6 +3968,14 @@ describe('Fetch Summary', () => {
         res.setHeader('Location', `http://localhost:${server.address().port}/fhir/${req.url.substring(5)}`);
         return res.end();
       }
+      // /basic/fhir needs Basic authentication: user "jane doé", password "pa:ss wörd"
+      if (req.url.startsWith('/basic/')) {
+        if (req.headers.authorization !== `Basic ${Buffer.from('jane doé:pa:ss wörd', 'utf8').toString('base64')}`) {
+          res.statusCode = 401;
+          return res.end(JSON.stringify({ resourceType: 'OperationOutcome', issue: [{ severity: 'error', code: 'login', details: { text: 'No entry' } }] }));
+        }
+        req.url = req.url.substring(6);
+      }
       if (req.url.startsWith('/secure/')) {
         if (req.headers.authorization !== 'Bearer s3cret') {
           res.statusCode = 401;
@@ -3994,7 +4002,8 @@ describe('Fetch Summary', () => {
     });
     await new Promise(r => server.listen(0, '127.0.0.1', r));
     base = `http://127.0.0.1:${server.address().port}/fhir`;
-    ({ app, mod } = await makeApp({ summary: { servers: [{ name: 'Local', url: base }, { name: 'Configured', url: base.replace('/fhir', '/secure/fhir'), token: 's3cret' }],
+    ({ app, mod } = await makeApp({ summary: { servers: [{ name: 'Local', url: base }, { name: 'Configured', url: base.replace('/fhir', '/secure/fhir'), token: 's3cret' },
+      { name: 'Basic', url: base.replace('/fhir', '/basic2/fhir'), username: 'jane doé', password: 'pa:ss wörd' }],
       allowPrivateAddresses: true } }));
     mod.store.createProject('demo', 'Demo', null);
     mod.store.createProject('other', 'Other', null);
@@ -4105,7 +4114,7 @@ describe('Fetch Summary', () => {
 
   test('a token the configuration gives a server is used for it; not sent on a redirect to another origin', async () => {
     const secure = base.replace('/fhir', '/secure/fhir');
-    expect((await page('/ips/demo/fetch')).text).toContain('(this server has a token for it)');
+    expect((await page('/ips/demo/fetch')).text).toContain('(this server has credentials for it)');
     const found = await page(`/ips/demo/fetch/search?server=${encodeURIComponent(secure)}&p.family=Smith`);
     expect(found.text).toContain('<td>Jane Smith</td>');
     expect(found.text).not.toContain('s3cret');
@@ -4118,6 +4127,54 @@ describe('Fetch Summary', () => {
     expect(r.state).toBe('ok');
     expect(auths).toEqual(['Bearer t0ken', null]);
     expect(r.trace.entries.map(e => e.text)).toContain('$summary: the redirect is to another origin (http://localhost:' + server.address().port + '): the token is not sent there');
+  });
+
+  test('Basic authentication: the user\'s, kept under a connection id, never in a URL or the log', async () => {
+    const secure = base.replace('/fhir', '/basic/fhir');
+    const go = await request(app).post('/ips/demo/fetch').type('form').send({ url: secure, username: ' jane doé ', password: 'pa:ss wörd' });
+    expect(go.status).toBe(303);
+    expect(go.headers.location).toMatch(/^\/ips\/demo\/fetch\/search\?ctx=[A-Za-z0-9_-]+$/);
+    const ctx = new URL(go.headers.location, 'http://x').searchParams.get('ctx');
+    const cookie = go.headers['set-cookie'].find(c => c.startsWith('ips_fetch=')).split(';')[0];
+    expect(JSON.stringify(mod.store.readView(ctx))).not.toContain('wörd');
+    expect(JSON.stringify(mod.store.readView(ctx))).not.toContain('jane');
+    const found = await page(`${go.headers.location}&p.family=Smith`).set('Cookie', cookie);
+    expect(found.text).toContain('(with a user name and password)');
+    expect(found.text).toContain('<td>Jane Smith</td>');
+    expect(found.text).toContain('Authorization: Basic (a user name and password, not shown)');
+    expect(found.text).not.toContain('wörd');
+    expect(found.text).not.toContain(Buffer.from('jane doé:pa:ss wörd', 'utf8').toString('base64'));
+    const fetched = await request(app).post('/ips/demo/fetch/summary').set('Cookie', cookie).type('form').send({ ctx, id: 'p1' });
+    const shown = await page(fetched.headers.location);
+    expect(shown.text).toContain('Add to Demo</button>');
+    expect(shown.text).not.toContain('wörd');
+    // what can't be used
+    const refused = async (body) => (await request(app).post('/ips/demo/fetch').type('form').send({ url: secure, ...body })).text;
+    expect(await refused({ bearer: 's3cret', username: 'jane', password: 'x' })).toContain('not both');
+    expect(await refused({ password: 'x' })).toContain('Give the user name as well as the password');
+    expect(await refused({ username: 'ja:ne', password: 'x' })).toContain('can&#39;t have a colon');
+    expect(await refused({ username: 'jane', password: 'a\nb' })).toContain('control characters');
+    // the wrong password: the server says no
+    const wrong = await request(app).post('/ips/demo/fetch').type('form').send({ url: secure, username: 'jane doé', password: 'nope' });
+    const c2 = wrong.headers['set-cookie'].find(c => c.startsWith('ips_fetch=')).split(';')[0];
+    expect((await page(wrong.headers.location).set('Cookie', c2)).text).toContain('HTTP 401 (No entry)');
+  });
+
+  test('a user name and password the configuration gives a server are used for it; not sent on a redirect to another origin', async () => {
+    const listed = base.replace('/fhir', '/basic2/fhir');
+    const { SummaryFetcher } = require('../../ips/summary-fetch');
+    expect(mod.summaryFetcher.credentialsFor(listed)).toEqual({ scheme: 'Basic', username: 'jane doé', password: 'pa:ss wörd' });
+    auths.length = 0;
+    // /basic2/ is /basic/ by another name: the configured credentials, sent to the listed server
+    const { Trace } = require('../../ips/viewer');
+    const f = new SummaryFetcher({ allowPrivateAddresses: true });
+    const r = await f.summary(base.replace('/fhir', '/basic/fhir'), { id: 'p1' }, new Trace(), mod.summaryFetcher.credentialsFor(listed));
+    expect(r.state).toBe('ok');
+    expect(auths[0]).toBe(`Basic ${Buffer.from('jane doé:pa:ss wörd', 'utf8').toString('base64')}`);
+    auths.length = 0;
+    const hop = await f.summary(base.replace('/fhir', '/hop'), { id: 'p1' }, new Trace(), { scheme: 'Basic', username: 'u', password: 'p' });
+    expect(auths).toEqual([`Basic ${Buffer.from('u:p').toString('base64')}`, null]);
+    expect(hop.trace.entries.map(e => e.text)).toContain('$summary: the redirect is to another origin (http://localhost:' + server.address().port + '): the user name and password are not sent there');
   });
 
   test('without allowPrivateAddresses: https only, except for the servers listed; and no private addresses', async () => {

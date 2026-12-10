@@ -413,13 +413,18 @@ class PackageManager {
     /**
      * @param {string[]} packageServers - Ordered list of package server URLs
      * @param {string} cacheFolder - Local folder for cached content
+     * @param {Object} [options]
+     * @param {number} [options.lookupTimeoutMs] - how long asking a server for a package's
+     *   versions may go without an answer (connecting included) before that server is given up
+     *   on. Unset: no limit
      */
-    constructor(packageServers, cacheFolder) {
+    constructor(packageServers, cacheFolder, options = {}) {
         if (!packageServers || packageServers.length === 0) {
             throw new Error('At least one package server must be provided');
         }
         this.packageServers = packageServers;
         this.cacheFolder = cacheFolder;
+        this.lookupTimeoutMs = options.lookupTimeoutMs;
     }
 
     /**
@@ -477,7 +482,41 @@ class PackageManager {
             }
         }
 
+        // No server could say (none reachable - a server with no internet access, say - or none
+        // has a version that matches): use the newest matching version already in the cache
+        const cachedVersion = this.selectBestVersion(await this.cachedVersions(packageId), version);
+        if (cachedVersion) {
+            console.warn(`No package server resolved ${packageId}${version ? '#' + version : ''}: using ${cachedVersion}, from the cache`);
+            return cachedVersion;
+        }
+
         throw new Error(`Could not resolve version ${version} for package ${packageId}`);
+    }
+
+    /**
+     * The versions of a package that are in the cache, complete (see checkCache). Not the CI
+     * builds (current, current$branch), which aren't versions
+     * @param {string} packageId - Package identifier
+     * @returns {Promise<string[]>}
+     */
+    async cachedVersions(packageId) {
+        const prefix = packageId + '#';
+        let entries;
+        try {
+            entries = await fs.readdir(this.cacheFolder, { withFileTypes: true });
+        } catch (error) {
+            return [];
+        }
+        const result = [];
+        for (const entry of entries) {
+            if (entry.isDirectory() && entry.name.startsWith(prefix)) {
+                const v = entry.name.substring(prefix.length);
+                if (v && !v.startsWith('current') && await this.checkCache(packageId, v)) {
+                    result.push(v);
+                }
+            }
+        }
+        return result;
     }
 
     /**
@@ -493,11 +532,11 @@ class PackageManager {
             const parsedUrl = new URL(url);
             const client = parsedUrl.protocol === 'https:' ? https : http;
 
-            const req = client.get(url, {
-                headers: {
-                    'Accept': 'application/json'
-                }
-            }, (res) => {
+            const options = { headers: { 'Accept': 'application/json' } };
+            if (this.lookupTimeoutMs) {
+                options.timeout = this.lookupTimeoutMs;
+            }
+            const req = client.get(url, options, (res) => {
                 if (res.statusCode === 404) {
                     reject(new Error(`Package ${packageId} not found on ${server}`));
                     return;
@@ -522,6 +561,9 @@ class PackageManager {
             });
 
             req.on('error', reject);
+            // the socket went lookupTimeoutMs without anything happening: connecting to a server
+            // whose packets are dropped (no internet access), or one that has stopped answering
+            req.on('timeout', () => req.destroy(new Error(`no answer from ${server} in ${this.lookupTimeoutMs / 1000} s`)));
             req.end();
         });
     }

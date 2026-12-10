@@ -352,6 +352,16 @@
       // (and a "Library" item in the tx nav bar), anything else gets the YAML file itself.
       // Off by default - the file names every database, cache and package the server runs.
       "publishLibrarySource": false,
+      // The package servers the library's npm: sources and the endpoints' FHIR core packages are
+      // fetched from, in order (npm-style FHIR package registries). Optional; this is the default.
+      // A package already in the terminology cache is not fetched again. On a server with no
+      // internet access, name an internal package server here
+      // "packageServers": ["https://packages2.fhir.org/packages"],
+      // How long, in seconds, asking a package server for a package's versions (done at every
+      // start, for the packages loaded without a version) may go without an answer, connecting
+      // included, before it's given up on and the newest version in the cache is used. Optional;
+      // without it, no limit. On a network that silently drops connections to the outside, set it
+      // "packageServerTimeout": 10,
       // How SNOMED CT cache files are loaded (see tx/README.md, "Loading SNOMED CT"). Optional;
       // without it every edition is read into the process, as before. "load": "read" or "mmap"
       // for every edition; "prewarm": editions to map, then read through once in the background at startup;
@@ -606,9 +616,10 @@
       // trusted too, unless trustOwnShl is false
       // "viewer": { "keepMinutes": 60, "allowPrivateAddresses": false, "trust": [] },
       // Fetch Summary (a project's "Fetch a summary"): a patient's IPS from another FHIR server, with the
-      // IPS $summary operation. servers: the servers to choose from ([{ "name", "url", "token" }]; any other
-      // public https server can be given too; token: a bearer token to send it, which anyone who can use
-      // the page then uses - users can give their own); allowPrivateAddresses: let it reach private and loopback
+      // IPS $summary operation. servers: the servers to choose from ([{ "name", "url", "token" } or
+      // [{ "name", "url", "username", "password" }]; any other public https server can be given too; token:
+      // a bearer token to send it, or username and password for Basic authentication (token wins if both
+      // are given), which anyone who can use the page then uses - users can give their own); allowPrivateAddresses: let it reach private and loopback
       // addresses, and http (false); timeout: seconds per request (30); maxMB: the most a response can be (10)
       // "summary": { "servers": [{ "name": "HAPI", "url": "https://hapi.fhir.org/baseR4" }] },
       // reports (ips/readme.md#reports): their tables are in a database of their own (relative paths
