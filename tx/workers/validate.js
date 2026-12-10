@@ -841,6 +841,7 @@ class ValueSetChecker {
         });
         for (let cc of includes) {
           this.worker.deadCheck('check#2');
+          const includeDisplays = displays ? new Designations(this.worker.i18n.languageDefinitions) : null;
           if (!cc.system) {
             result = true;
           } else if ((cc.system === system || system === '%%null%%') && (!determinedVersion || cc.version == determinedVersion) && this.useThisVersion(cc, version)) {
@@ -886,7 +887,7 @@ class ValueSetChecker {
             contentMode.value = cs.contentMode();
 
             let msg = '';
-            if ((system === '%%null%%' || cs.system() === system) && await this.checkConceptSet(path, 'in', cs, cc, code, displays, this.valueSet, msg, inactive, normalForm, vstatus, op, vcc, reasons)) {
+            if ((system === '%%null%%' || cs.system() === system) && await this.checkConceptSet(path, 'in', cs, cc, code, includeDisplays, this.valueSet, msg, inactive, normalForm, vstatus, op, vcc, reasons)) {
               ver.value = cs.version();
               result = true;
             } else {
@@ -909,16 +910,24 @@ class ValueSetChecker {
             }
             this.checkCanonicalStatus(path, op, checker.valueSet, this.valueSet);
             if (result === true) {
-              result = await checker.check(path, system, version, code, displays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, null, params, contentMode, impliedSystem, unkCodes, messages, defLang);
+              const vsDisplays = displays ? new Designations(this.worker.i18n.languageDefinitions) : null;
+              result = await checker.check(path, system, version, code, vsDisplays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, null, params, contentMode, impliedSystem, unkCodes, messages, defLang);
+              if (result === true && includeDisplays && vsDisplays) {
+                this.#mergeDesignations(includeDisplays, vsDisplays);
+              }
             }
           }
           if (result === true) {
+            if (displays && includeDisplays) {
+              this.#mergeDesignations(displays, includeDisplays);
+            }
             break;
           }
         }
         if (result === true) {
           for (let cc of this.valueSet.jsonObj.compose.exclude || []) {
             this.worker.deadCheck('check#4');
+            const excludeDisplays = new Designations(this.worker.i18n.languageDefinitions);
             let excluded;
             if (!cc.system) {
               excluded = true;
@@ -934,7 +943,6 @@ class ValueSetChecker {
               this.worker.checkSupplements(cs, cc, this.worker.requiredSupplements, this.worker.usedSupplements);
               contentMode.value = cs.contentMode();
               let msg = '';
-              const excludeDisplays = new Designations(this.worker.i18n.languageDefinitions);
               excluded = (system === '%%null%%' || cs.system() === system) && await this.checkConceptSet(path, 'not in', cs, cc, code, excludeDisplays, this.valueSet, msg, inactive, normalForm, vstatus, op, vcc);
               if (msg) {
                 messages.push(msg);
@@ -948,7 +956,7 @@ class ValueSetChecker {
                 throw new Issue('error', 'unknown', null, null, 'No Match for ' + cc.system + '|' + cc.version + ' in ' + Array.from(this.others.keys()).join(','));
               }
               this.checkCanonicalStatus(path, op, checker.valueSet, this.valueSet);
-              excluded = excluded && (await checker.check(path, system, version, code, displays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, null, params, contentMode, impliedSystem, unkCodes, messages, defLang) === true);
+              excluded = excluded && (await checker.check(path, system, version, code, excludeDisplays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, null, params, contentMode, impliedSystem, unkCodes, messages, defLang) === true);
             }
             if (excluded) {
               return false;
@@ -1042,6 +1050,48 @@ class ValueSetChecker {
     }
 
     return result;
+  }
+
+  #mergeDesignations(target, source) {
+    if (!target || !source) {
+      return;
+    }
+    if (!target.baseLang && source.baseLang) {
+      target.baseLang = source.baseLang;
+    }
+    if (!target.source && source.source) {
+      target.source = source.source;
+    }
+    if (source.userDefined) {
+      target.userDefined = true;
+    }
+    if (source.extensionCodeDisplay) {
+      target.extensionCodeDisplay = target.extensionCodeDisplay === 'global' || source.extensionCodeDisplay === 'global'
+        ? 'global'
+        : source.extensionCodeDisplay;
+    }
+    if (target.designations.length === 0) {
+      target.designations.push(...source.designations);
+      return;
+    }
+    for (const cd of source.designations) {
+      const langCode = cd.language ? cd.language.code : '';
+      const useSys = cd.use ? (cd.use.system || '') : '';
+      const useCode = cd.use ? (cd.use.code || '') : '';
+      const status = cd.status || '';
+      const existing = target.designations.find(d =>
+        d.value === cd.value &&
+        (d.language ? d.language.code : '') === langCode &&
+        (d.use ? (d.use.system || '') : '') === useSys &&
+        (d.use ? (d.use.code || '') : '') === useCode &&
+        (d.status || '') === status
+      );
+      if (!existing) {
+        target.designations.push(cd);
+      } else if (!existing.supplement && cd.supplement) {
+        existing.supplement = cd.supplement;
+      }
+    }
   }
 
   valueSetDependsOnCodeSystem(url, version) {
