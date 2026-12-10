@@ -15,9 +15,10 @@
  * modules.ips.summary.allowPrivateAddresses says so, and https, except for the servers the
  * configuration lists. Each request is logged in a Trace (ips/viewer.js), headers and bodies
  * too, as the SHL viewer logs its requests: the point is as much finding out what a server
- * does as getting the document. A server can need a bearer token - the user's, or one the
- * configuration gives the server - which is sent as Authorization, never logged, and not sent
- * on to another origin when a request is redirected.
+ * does as getting the document. A server can need credentials - a bearer token, or a user name
+ * and password for Basic authentication; the user's, or ones the configuration gives the server -
+ * which are sent as Authorization, never logged, and not sent on to another origin when a request
+ * is redirected.
  *
  * @module ips/summary-fetch
  */
@@ -52,9 +53,48 @@ const DEFAULT_PARAMS = [
 ];
 const PARAM_NAME_RE = /^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$/;
 const MAX_BEARER_LENGTH = 8192;
+const MAX_BASIC_LENGTH = 1024;
 
 const str = (v) => (typeof v === 'string' ? v : '');
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** Whether a string has only characters that can go in a credential: none of the controls. */
+function noControls(t) {
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    if (c < 0x20 || c === 0x7f) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Credentials for a server: {scheme: 'Bearer', token} or {scheme: 'Basic', username, password}.
+ * A string is a bearer token. Anything else is none.
+ */
+function credentialOf(c) {
+  if (typeof c === 'string') {
+    return c ? { scheme: 'Bearer', token: c } : null;
+  }
+  if (isObject(c) && c.scheme === 'Bearer' && str(c.token)) {
+    return c;
+  }
+  if (isObject(c) && c.scheme === 'Basic' && str(c.username)) {
+    return { scheme: 'Basic', username: c.username, password: str(c.password) };
+  }
+  return null;
+}
+
+/** The Authorization header for credentials (RFC 6750, RFC 7617 - UTF-8). */
+function authorizationOf(c) {
+  return c.scheme === 'Bearer' ? `Bearer ${c.token}` : `Basic ${Buffer.from(`${c.username}:${c.password}`, 'utf8').toString('base64')}`;
+}
+
+/** What the log says was sent: never the secret (nor, for Basic, the user name, which is in it). */
+function describeAuthorization(c) {
+  return c.scheme === 'Bearer' ? `Bearer (a token, ${c.token.length} characters, not shown)` : 'Basic (a user name and password, not shown)';
+}
 
 /** Stops a fetch: what went wrong is in the trace. */
 function failed(trace, message, detail) {
@@ -106,16 +146,30 @@ class SummaryFetcher {
     this.capabilities = new Map();
   }
 
-  /** The servers the configuration lists: [{name, url, hasToken}] (not the tokens). */
+  /** The servers the configuration lists: [{name, url, hasCredentials}] (not the credentials). */
   servers() {
     return (Array.isArray(this.config.servers) ? this.config.servers : []).filter(s => isObject(s) && str(s.url))
-      .map(s => ({ name: str(s.name) || s.url, url: s.url.replace(/\/+$/, ''), hasToken: !!str(s.token) }));
+      .map(s => ({ name: str(s.name) || s.url, url: s.url.replace(/\/+$/, ''), hasCredentials: !!SummaryFetcher.configuredCredentials(s) }));
   }
 
-  /** The token the configuration gives a server, if it lists the server with one. */
-  tokenFor(base) {
+  /** The credentials a configured server entry gives: its token, or its username and password. */
+  static configuredCredentials(s) {
+    if (str(s.token)) {
+      return { scheme: 'Bearer', token: s.token };
+    }
+    return str(s.username) ? { scheme: 'Basic', username: s.username, password: str(s.password) } : null;
+  }
+
+  /** The credentials the configuration gives a server, if it lists the server with some. */
+  credentialsFor(base) {
     const s = (Array.isArray(this.config.servers) ? this.config.servers : []).find(x => isObject(x) && str(x.url).replace(/\/+$/, '') === base);
-    return s && str(s.token) ? s.token : null;
+    return s ? SummaryFetcher.configuredCredentials(s) : null;
+  }
+
+  /** How the page says what a server is being used with: 'a token', 'a user name and password', or null. */
+  static credentialsLabel(c) {
+    const cred = credentialOf(c);
+    return !cred ? null : cred.scheme === 'Bearer' ? 'a token' : 'a user name and password';
   }
 
   /**
@@ -138,6 +192,52 @@ class SummaryFetcher {
       }
     }
     return { bearer: t };
+  }
+
+  /**
+   * A user name and password for Basic authentication, as given, or an error message. The
+   * user name is trimmed; the password is as given. Neither can have control characters, and the
+   * user name can't have a colon (RFC 7617: the colon is what separates them).
+   * @returns {{basic?: Object|null, error?: string}} basic is null when neither is given
+   */
+  static basicOf(username, password) {
+    const u = str(username).trim();
+    const p = str(password);
+    if (!u && !p) {
+      return { basic: null };
+    }
+    if (!u) {
+      return { error: 'Give the user name as well as the password' };
+    }
+    if (u.length > MAX_BASIC_LENGTH || p.length > MAX_BASIC_LENGTH) {
+      return { error: `The user name or password is too long (the limit is ${MAX_BASIC_LENGTH} characters)` };
+    }
+    if (u.includes(':')) {
+      return { error: 'A user name for Basic authentication can\'t have a colon (:) in it' };
+    }
+    if (!noControls(u) || !noControls(p)) {
+      return { error: 'The user name and password can\'t have control characters in them' };
+    }
+    return { basic: { scheme: 'Basic', username: u, password: p } };
+  }
+
+  /**
+   * The credentials a form gives (bearer, or username and password - not both), or an error.
+   * @returns {{credentials?: Object|null, error?: string}} credentials is null when none are given
+   */
+  static credentialsOf(body) {
+    const b = SummaryFetcher.bearerOf(body?.bearer);
+    if (b.error) {
+      return { error: b.error };
+    }
+    const basic = SummaryFetcher.basicOf(body?.username, body?.password);
+    if (basic.error) {
+      return { error: basic.error };
+    }
+    if (b.bearer && basic.basic) {
+      return { error: 'Give a bearer token, or a user name and password - not both' };
+    }
+    return { credentials: b.bearer ? { scheme: 'Bearer', token: b.bearer } : basic.basic };
   }
 
   /**
@@ -176,15 +276,15 @@ class SummaryFetcher {
    * logged), as long as they stay http(s), and https when the request was.
    * @returns {Promise<{status: number, headers: Object, text: string, json: Object|null}>}
    */
-  async get(url, trace, what, bearer = null) {
+  async get(url, trace, what, credentials = null) {
     let target = url;
-    let token = bearer;
+    let cred = credentialOf(credentials);
     for (let hop = 0; ; hop++) {
       const headers = { Accept: FHIR_JSON };
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
+      if (cred) {
+        headers.Authorization = authorizationOf(cred);
       }
-      trace.info(`${what}: GET ${target}`, `Accept: ${FHIR_JSON}` + (token ? `\nAuthorization: Bearer (a token, ${token.length} characters, not shown)` : ''));
+      trace.info(`${what}: GET ${target}`, `Accept: ${FHIR_JSON}` + (cred ? `\nAuthorization: ${describeAuthorization(cred)}` : ''));
       const deadline = requestDeadline(this.timeoutMs);
       const started = Date.now();
       let r;
@@ -211,9 +311,9 @@ class SummaryFetcher {
         if ((next.protocol !== 'https:' && next.protocol !== 'http:') || (next.protocol === 'http:' && new URL(target).protocol === 'https:' && !this.allowPrivate)) {
           throw failed(trace, `${what}: redirected to ${next} - not followed`);
         }
-        if (token && next.origin !== new URL(target).origin) {
-          token = null;
-          trace.warning(`${what}: the redirect is to another origin (${next.origin}): the token is not sent there`);
+        if (cred && next.origin !== new URL(target).origin) {
+          trace.warning(`${what}: the redirect is to another origin (${next.origin}): the ${cred.scheme === 'Bearer' ? 'token is' : 'user name and password are'} not sent there`);
+          cred = null;
         }
         target = next.toString();
         continue;
@@ -244,15 +344,16 @@ class SummaryFetcher {
    * CAPABILITY_KEEP_MS.
    * @returns {Promise<Object>} throws when there is no CapabilityStatement
    */
-  async capability(base, trace, bearer = null, nowMs = Date.now()) {
-    // kept per token: a server can say different things to different clients
-    const key = bearer ? `${base}#${crypto.createHash('sha256').update(bearer).digest('base64url')}` : base;
+  async capability(base, trace, credentials = null, nowMs = Date.now()) {
+    // kept per credentials: a server can say different things to different clients
+    const cred = credentialOf(credentials);
+    const key = cred ? `${base}#${crypto.createHash('sha256').update(authorizationOf(cred)).digest('base64url')}` : base;
     const kept = this.capabilities.get(key);
     if (kept && nowMs - kept.at < CAPABILITY_KEEP_MS) {
       trace.info(`The CapabilityStatement of ${base}, as read ${Math.round((nowMs - kept.at) / 1000)} s ago`);
       return kept.capability;
     }
-    const r = await this.get(`${base}/metadata`, trace, 'CapabilityStatement', bearer);
+    const r = await this.get(`${base}/metadata`, trace, 'CapabilityStatement', cred);
     if (r.status !== 200 || !isObject(r.json) || r.json.resourceType !== 'CapabilityStatement') {
       const why = r.status !== 200 ? `HTTP ${r.status}${SummaryFetcher.outcomeText(r.json) ? ` (${SummaryFetcher.outcomeText(r.json)})` : ''}` :
         isObject(r.json) ? `a ${str(r.json.resourceType) || 'resource with no resourceType'}` : 'not JSON';
@@ -311,9 +412,9 @@ class SummaryFetcher {
    * Search for patients: [base]/Patient?{search}&_count=20.
    * @returns {Promise<{patients: Array<Object>, total: number|null, more: boolean}>}
    */
-  async searchPatients(base, search, trace, bearer = null) {
+  async searchPatients(base, search, trace, credentials = null) {
     const q = new URLSearchParams([...search, ['_count', String(SEARCH_COUNT)]]);
-    const r = await this.get(`${base}/Patient?${q}`, trace, 'Patient search', bearer);
+    const r = await this.get(`${base}/Patient?${q}`, trace, 'Patient search', credentials);
     if (r.status !== 200 || !isObject(r.json) || r.json.resourceType !== 'Bundle') {
       throw failed(trace, `The search failed: ${r.status !== 200 ? `HTTP ${r.status}` : 'the answer is not a Bundle'}` +
         (SummaryFetcher.outcomeText(r.json) ? ` (${SummaryFetcher.outcomeText(r.json)})` : ''));
@@ -333,7 +434,7 @@ class SummaryFetcher {
    * @param {{id?: string, identifier?: string, profile?: string}} who
    * @returns {Promise<{state: 'ok'|'failed', message: string|null, documents: Array<{bundle: Object, ips: boolean}>, trace: Trace}>}
    */
-  async summary(base, who, trace = new Trace(), bearer = null) {
+  async summary(base, who, trace = new Trace(), credentials = null) {
     try {
       const q = new URLSearchParams();
       let url;
@@ -348,7 +449,7 @@ class SummaryFetcher {
       if (str(who.profile)) {
         q.set('profile', who.profile.substring(0, MAX_VALUE_LENGTH));
       }
-      const r = await this.get(q.toString() ? `${url}?${q}` : url, trace, '$summary', bearer);
+      const r = await this.get(q.toString() ? `${url}?${q}` : url, trace, '$summary', credentials);
       if (r.status !== 200) {
         throw failed(trace, `$summary failed: HTTP ${r.status}` + (SummaryFetcher.outcomeText(r.json) ? ` (${SummaryFetcher.outcomeText(r.json)})` : ''));
       }

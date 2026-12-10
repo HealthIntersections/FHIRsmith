@@ -2770,16 +2770,23 @@ function renderFetchStart(project, ctx, message) {
   if (servers.length > 0) {
     h += '<label>A server</label><ul class="ips-fetch-servers list-unstyled">' + servers.map((s, i) =>
       `<li><input type="radio" name="server" id="srv-${i}" value="${escape(s.url)}"${i === 0 ? ' required' : ''}/> <label for="srv-${i}" style="display: inline"><b>${escape(s.name)}</b> <code>${escape(s.url)}</code>` +
-      `${s.hasToken ? ' <span class="ips-small">(this server has a token for it)</span>' : ''}</label></li>`).join('') + '</ul>';
+      `${s.hasCredentials ? ' <span class="ips-small">(this server has credentials for it)</span>' : ''}</label></li>`).join('') + '</ul>';
     h += '<label for="url">Or another server\'s base URL</label>';
   } else {
     h += '<label for="url">The server\'s base URL</label>';
   }
   h += `<input type="url" id="url" name="url" placeholder="https://example.org/fhir" style="width: 100%"/>`;
-  h += '<label for="bearer">Bearer token (if the server needs one)</label>' +
+  h += '<fieldset style="margin-top: 10px"><legend style="font-size: 1em; font-weight: bold">Credentials (if the server needs them)</legend>' +
+    '<label for="bearer">A bearer token</label>' +
     '<input type="password" id="bearer" name="bearer" autocomplete="off" style="width: 100%"/>' +
-    '<div class="ips-small">Sent to the server as <code>Authorization: Bearer ...</code> - only to that server, and in place of any token this server has for it. ' +
-    `It is kept, encrypted, for ${escape(String(ctx.keepMinutes || 60))} minutes, while you search and fetch, and is not shown in the requests made.</div>`;
+    '<div class="ips-small">Sent as <code>Authorization: Bearer ...</code></div>' +
+    '<label for="username" style="margin-top: 8px">Or a user name and password (Basic authentication)</label>' +
+    '<div style="display: flex; gap: 8px">' +
+    '<input type="text" id="username" name="username" autocomplete="off" placeholder="user name" style="flex: 1"/>' +
+    '<input type="password" id="password" name="password" autocomplete="new-password" placeholder="password" style="flex: 1"/></div>' +
+    '<div class="ips-small">Sent as <code>Authorization: Basic ...</code></div>' +
+    '<div class="ips-small" style="margin-top: 6px">Either is sent only to that server, in place of any credentials this server has for it. ' +
+    `They are kept, encrypted, for ${escape(String(ctx.keepMinutes || 60))} minutes, while you search and fetch, and are not shown in the requests made.</div></fieldset>`;
   h += '<p style="margin-top: 10px"><button type="submit" class="btn btn-primary">Next</button></p></form>';
   if (servers.length > 0) {
     // a server chosen from the list wins; the URL box is only for one that isn't there
@@ -2811,7 +2818,7 @@ function renderFetchSearch(project, ctx, state) {
   const q = ctx.query || {};
   const cap = state.capability;
   let h = STYLE + FETCH_STYLE + VIEWER_STYLE + userBar(ctx) + crumbs(ctx, project, 'Fetch a summary');
-  h += `<p><a href="${purl}/fetch">Server</a>: <code>${escape(state.base)}</code>` + (state.token ? ' (with a token)' : '') +
+  h += `<p><a href="${purl}/fetch">Server</a>: <code>${escape(state.base)}</code>` + (state.credentials ? ` (with ${escape(state.credentials)})` : '') +
     (cap ? ` - ${escape(cap.software || 'software not named')}, FHIR ${escape(cap.fhirVersion || '(version not given)')}` : '') + '</p>';
   if (!cap) {
     h += `<div class="alert alert-danger">${escape(state.error || 'The server\'s CapabilityStatement could not be read')}</div>`;
