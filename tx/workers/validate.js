@@ -2255,7 +2255,13 @@ class ValueSetChecker {
       return null;
     }
     let set = new Set();
-    this.#collectVSVersionsForSystem(system, set, new Set());
+    const anyVersion = { value: false };
+    this.#collectVSVersionsForSystem(system, set, new Set(), anyVersion);
+    if (anyVersion.value) {
+      // an include of the code system with no version is any version of it, so a version named by
+      // another include (here or in an imported value set) doesn't imply the version
+      return null;
+    }
     let v = null;
     for (let t of set) {
       if (!v || VersionUtilities.compareVersionsGeneral(t, v) > 0) {
@@ -2265,7 +2271,7 @@ class ValueSetChecker {
     return v;
   }
 
-  #collectVSVersionsForSystem(system, set, visited) {
+  #collectVSVersionsForSystem(system, set, visited, anyVersion) {
     if (visited.has(this)) {
       return;
     }
@@ -2273,11 +2279,13 @@ class ValueSetChecker {
     for (let inc of this.valueSet.jsonObj.compose?.include || []) {
       if (inc.system == system && inc.version) {
         set.add(inc.version);
+      } else if (inc.system == system) {
+        anyVersion.value = true;
       }
       for (let u of inc.valueSet || []) {
         let other = this.others.get(this.worker.pinValueSet(u));
         if (other) {
-          other.#collectVSVersionsForSystem(system, set, visited);
+          other.#collectVSVersionsForSystem(system, set, visited, anyVersion);
         }
       }
     }
