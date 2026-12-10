@@ -465,15 +465,16 @@ class EcosystemResolver {
 
   /**
    * Whether an error from axios means the server didn't answer at all (so the other scheme is
-   * worth trying): not an answer it didn't like, not a response that was too big, and not an
-   * address the SSRF guard refused (which the other scheme would be refused too)
+   * worth trying): not an answer it didn't like, not a response that was too big, not an
+   * address the SSRF guard refused, and not a credentialed redirect that was refused (which
+   * must never fall back to plaintext http://)
    */
   static noAnswer(e) {
     if (!e || e.response) {
       return false;
     }
     const message = String(e.message || '');
-    if (/maxContentLength|Blocked request to non-public address/.test(message)) {
+    if (/maxContentLength|Blocked request to non-public address|not followed, since the request has credentials/.test(message)) {
       return false;
     }
     return true;
@@ -482,7 +483,23 @@ class EcosystemResolver {
   async #send(config, sameHost, headerTimeoutMs = this.timeoutMs) {
     // the deadline covers the whole request; axios's timeout only the wait for the headers
     const deadline = requestDeadline(this.timeoutMs);
-    const host = new URL(config.url).hostname;
+    const origin = new URL(config.url);
+    const normalizeHost = (h) => String(h || '').replace(/^\[|\]$/g, '').toLowerCase();
+    const effectivePort = (proto, port) => {
+      if (port !== undefined && port !== null && String(port) !== '') {
+        return String(port);
+      }
+      if (proto === 'https:') {
+        return '443';
+      }
+      if (proto === 'http:') {
+        return '80';
+      }
+      return '';
+    };
+    const originHost = normalizeHost(origin.hostname);
+    const originProtocol = origin.protocol.toLowerCase();
+    const originPort = effectivePort(originProtocol, origin.port);
     try {
       return await axios.request({
         ...config,
@@ -491,8 +508,22 @@ class EcosystemResolver {
         maxContentLength: MAX_RESPONSE_BYTES,
         maxRedirects: MAX_REDIRECTS,
         beforeRedirect: (options) => {
-          if (sameHost && options.hostname !== host) {
+          if (!sameHost) {
+            return;
+          }
+          const targetHost = normalizeHost(options.hostname);
+          const targetProtocol = String(options.protocol || originProtocol).toLowerCase();
+          const targetPort = effectivePort(targetProtocol, options.port);
+          if (targetHost !== originHost) {
             throw new Error(`${config.url} redirects to another host (${options.hostname}): not followed, since the request has credentials`);
+          }
+          if (originProtocol === 'https:' && targetProtocol !== 'https:') {
+            throw new Error(`${config.url} redirects to ${targetProtocol} (downgrade): not followed, since the request has credentials`);
+          }
+          const isDefaultHttpToHttpsUpgrade = originProtocol === 'http:' && originPort === '80'
+            && targetProtocol === 'https:' && targetPort === '443';
+          if (targetPort !== originPort && !isDefaultHttpToHttpsUpgrade) {
+            throw new Error(`${config.url} redirects to another port (${targetPort}): not followed, since the request has credentials`);
           }
         }
       });
