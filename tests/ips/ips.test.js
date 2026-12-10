@@ -4163,7 +4163,7 @@ describe('Fetch Summary', () => {
   test('a user name and password the configuration gives a server are used for it; not sent on a redirect to another origin', async () => {
     const listed = base.replace('/fhir', '/basic2/fhir');
     const { SummaryFetcher } = require('../../ips/summary-fetch');
-    expect(mod.summaryFetcher.credentialsFor(listed)).toEqual({ scheme: 'Basic', username: 'jane doé', password: 'pa:ss wörd' });
+    expect(mod.summaryFetcher.credentialsFor(listed)).toEqual({ scheme: 'Basic', username: 'jane doé', password: 'pa:ss wörd', id: 'configured-2' });
     auths.length = 0;
     // /basic2/ is /basic/ by another name: the configured credentials, sent to the listed server
     const { Trace } = require('../../ips/viewer');
@@ -4175,6 +4175,31 @@ describe('Fetch Summary', () => {
     const hop = await f.summary(base.replace('/fhir', '/hop'), { id: 'p1' }, new Trace(), { scheme: 'Basic', username: 'u', password: 'p' });
     expect(auths).toEqual([`Basic ${Buffer.from('u:p').toString('base64')}`, null]);
     expect(hop.trace.entries.map(e => e.text)).toContain('$summary: the redirect is to another origin (http://localhost:' + server.address().port + '): the user name and password are not sent there');
+  });
+
+  test('the CapabilityStatement is remembered per set of credentials, by their id, not anything derived from the secret', async () => {
+    const { SummaryFetcher } = require('../../ips/summary-fetch');
+    const { Trace } = require('../../ips/viewer');
+    const f = new SummaryFetcher({ allowPrivateAddresses: true });
+    const secure = base.replace('/fhir', '/basic/fhir');
+    const jane = { scheme: 'Basic', username: 'jane doé', password: 'pa:ss wörd' };
+    const reads = async (cred) => {
+      seen.length = 0;
+      await f.capability(secure, new Trace(), cred);
+      return seen.filter(u => u.endsWith('/metadata')).length;
+    };
+    expect(await reads({ ...jane, id: 'a' })).toBe(1);
+    expect(await reads({ ...jane, id: 'a' })).toBe(0);
+    // the same user name and password given again (another connection): read again
+    expect(await reads({ ...jane, id: 'b' })).toBe(1);
+    // no id: never kept
+    expect(await reads(jane)).toBe(1);
+    expect(await reads(jane)).toBe(1);
+    expect([...f.capabilities.keys()].join(' ')).not.toContain('wörd');
+    // ids are given when the credentials are
+    const given = SummaryFetcher.credentialsOf({ username: 'jane', password: 'x' }).credentials;
+    expect(given.id).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(SummaryFetcher.credentialsOf({ username: 'jane', password: 'x' }).credentials.id).not.toBe(given.id);
   });
 
   test('without allowPrivateAddresses: https only, except for the servers listed; and no private addresses', async () => {

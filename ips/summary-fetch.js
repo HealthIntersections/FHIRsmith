@@ -71,20 +71,29 @@ function noControls(t) {
 }
 
 /**
- * Credentials for a server: {scheme: 'Bearer', token} or {scheme: 'Basic', username, password}.
- * A string is a bearer token. Anything else is none.
+ * Credentials for a server: {scheme: 'Bearer', token} or {scheme: 'Basic', username, password},
+ * and an id - random, given when the credentials are - that the CapabilityStatement cache is kept
+ * by. Nothing is derived from the secret itself: a hash of a token or password, kept even in memory,
+ * is something to guess passwords against. A string is a bearer token (with no id: not cached).
+ * Anything else is none.
  */
 function credentialOf(c) {
   if (typeof c === 'string') {
     return c ? { scheme: 'Bearer', token: c } : null;
   }
+  const id = isObject(c) && str(c.id) ? c.id : undefined;
   if (isObject(c) && c.scheme === 'Bearer' && str(c.token)) {
-    return c;
+    return { scheme: 'Bearer', token: c.token, id };
   }
   if (isObject(c) && c.scheme === 'Basic' && str(c.username)) {
-    return { scheme: 'Basic', username: c.username, password: str(c.password) };
+    return { scheme: 'Basic', username: c.username, password: str(c.password), id };
   }
   return null;
+}
+
+/** A random id for credentials (see credentialOf). */
+function newCredentialsId() {
+  return crypto.randomBytes(16).toString('base64url');
 }
 
 /** The Authorization header for credentials (RFC 6750, RFC 7617 - UTF-8). */
@@ -145,7 +154,6 @@ class SummaryFetcher {
     this.agents = createGuardedAgents({ allowPrivate: this.allowPrivate });
     // base (and credentials) -> { at, capability }
     this.capabilities = new Map();
-    this.cacheKey = crypto.randomBytes(32);
   }
 
   /** The servers the configuration lists: [{name, url, hasCredentials}] (not the credentials). */
@@ -154,18 +162,22 @@ class SummaryFetcher {
       .map(s => ({ name: str(s.name) || s.url, url: withoutTrailingSlashes(s.url), hasCredentials: !!SummaryFetcher.configuredCredentials(s) }));
   }
 
-  /** The credentials a configured server entry gives: its token, or its username and password. */
-  static configuredCredentials(s) {
+  /**
+   * The credentials a configured server entry gives: its token, or its username and password. Their
+   * id is the entry's place in the list: the same for everyone using them.
+   */
+  static configuredCredentials(s, index = 0) {
     if (str(s.token)) {
-      return { scheme: 'Bearer', token: s.token };
+      return { scheme: 'Bearer', token: s.token, id: `configured-${index}` };
     }
-    return str(s.username) ? { scheme: 'Basic', username: s.username, password: str(s.password) } : null;
+    return str(s.username) ? { scheme: 'Basic', username: s.username, password: str(s.password), id: `configured-${index}` } : null;
   }
 
   /** The credentials the configuration gives a server, if it lists the server with some. */
   credentialsFor(base) {
-    const s = (Array.isArray(this.config.servers) ? this.config.servers : []).find(x => isObject(x) && withoutTrailingSlashes(str(x.url)) === base);
-    return s ? SummaryFetcher.configuredCredentials(s) : null;
+    const list = Array.isArray(this.config.servers) ? this.config.servers : [];
+    const i = list.findIndex(x => isObject(x) && withoutTrailingSlashes(str(x.url)) === base);
+    return i >= 0 ? SummaryFetcher.configuredCredentials(list[i], i) : null;
   }
 
   /** How the page says what a server is being used with: 'a token', 'a user name and password', or null. */
@@ -239,7 +251,8 @@ class SummaryFetcher {
     if (b.bearer && basic.basic) {
       return { error: 'Give a bearer token, or a user name and password - not both' };
     }
-    return { credentials: b.bearer ? { scheme: 'Bearer', token: b.bearer } : basic.basic };
+    const credentials = b.bearer ? { scheme: 'Bearer', token: b.bearer } : basic.basic;
+    return { credentials: credentials ? { ...credentials, id: newCredentialsId() } : null };
   }
 
   /**
@@ -351,11 +364,11 @@ class SummaryFetcher {
    * @returns {Promise<Object>} throws when there is no CapabilityStatement
    */
   async capability(base, trace, credentials = null, nowMs = Date.now()) {
-    // kept per credentials: a server can say different things to different clients
+    // kept per credentials (by their id - see credentialOf): a server can say different things to
+    // different clients. Credentials with no id aren't kept
     const cred = credentialOf(credentials);
-    // (an HMAC under a key of this process: the credentials can't be recovered from the key)
-    const key = cred ? `${base}#${crypto.createHmac('sha256', this.cacheKey).update(authorizationOf(cred)).digest('base64url')}` : base;
-    const kept = this.capabilities.get(key);
+    const key = !cred ? base : cred.id ? `${base}#${cred.id}` : null;
+    const kept = key ? this.capabilities.get(key) : null;
     if (kept && nowMs - kept.at < CAPABILITY_KEEP_MS) {
       trace.info(`The CapabilityStatement of ${base}, as read ${Math.round((nowMs - kept.at) / 1000)} s ago`);
       return kept.capability;
@@ -393,7 +406,9 @@ class SummaryFetcher {
     if (this.capabilities.size >= MAX_CAPABILITIES) {
       this.capabilities.delete(this.capabilities.keys().next().value);
     }
-    this.capabilities.set(key, { at: nowMs, capability });
+    if (key) {
+      this.capabilities.set(key, { at: nowMs, capability });
+    }
     return capability;
   }
 
