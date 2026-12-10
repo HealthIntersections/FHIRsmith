@@ -5,18 +5,19 @@
 // sct2_Description and sct2_TextDefinition (every language), sct2_Relationship (inferred; stated is
 // not read), sct2_RelationshipConcreteValues (active inferred rows), sct2_Identifier, the language
 // refsets and every der2_*Refset_* file under Refset/ (rows on concepts and on descriptions; the
-// module dependency refset as meta moduleDependencies).
+// module dependency refset as meta moduleDependencies). The license the edition is distributed under
+// (-k, --license, required) goes in meta provenance.license.
 
 const path = require('path');
 const { addCommonOptions, resolveCommonOptions, importAction } = require('./sqlite-v2/cli-options');
 const { BaseTerminologyModule } = require('./tx-import-base');
 const { tsvRows, firstLine } = require('./sqlite-v2/text');
 const {
-  SnomedSink, discover, MODULE_DEPENDENCY, displayRefsetsFor, checkDisplayRefsets, isoDate, concrete, EDITION_NAMES, rf2DefaultLanguage,
+  SnomedSink, readLicenseFile, discover, MODULE_DEPENDENCY, displayRefsetsFor, checkDisplayRefsets, isoDate, concrete, EDITION_NAMES, rf2DefaultLanguage,
   SCT, US_ENGLISH, INFERRED,
 } = require('./sct-v2-common');
 
-/** @param {object} cfg { source, dest, edition, version (YYYYMMDD), versionUri, language, overwrite, log, normalForms } */
+/** @param {object} cfg { source, dest, edition, version (YYYYMMDD), versionUri, language, license (text), overwrite, log, normalForms } */
 async function importSnomedV2(cfg) {
   const log = cfg.log || console.log;
   const files = discover(cfg.source);
@@ -28,7 +29,7 @@ async function importSnomedV2(cfg) {
     dest: cfg.dest, overwrite: cfg.overwrite, log, importer: 'sct-v2', edition: cfg.edition,
     codeSystem: { uri: SCT, version: versionUri, name, title: name, releaseDate: isoDate(cfg.version),
       description: `SNOMED CT RF2 Snapshot, module ${cfg.edition}, version ${cfg.version}`, defaultLanguage: 'en-US' },
-    displayRefsets, preferredRefset: US_ENGLISH, normalForms: cfg.normalForms,
+    displayRefsets, preferredRefset: US_ENGLISH, normalForms: cfg.normalForms, license: cfg.license,
   });
   const b = sink.b;
   for (const p of [files.concept, ...files.description, files.relationship, files.concrete, ...files.identifier,
@@ -160,12 +161,14 @@ class SnomedV2Module extends BaseTerminologyModule {
       .requiredOption('-s, --source <dir>', 'unzipped RF2 release (the Snapshot folder is used)')
       .requiredOption('-d, --dest <file>', 'destination .db')
       .requiredOption('-e, --edition <module>', 'edition module id')
+      .requiredOption('-k, --license <file>', 'the license the edition is distributed under (a text file), carried in the terminology file')
       .option('--version-uri <uri>', 'version URI to record')
       .option('-l, --language <code>', 'default language code'), version)
       .action(importAction(this, async (o) => {
+        const license = readLicenseFile(o.license);
         const c = await resolveCommonOptions(o, version);
         const s = await importSnomedV2({ source: o.source, dest: o.dest, edition: o.edition, version: c.version,
-          versionUri: o.versionUri, language: o.language, overwrite: c.overwrite, log: (m) => this.logInfo(m) });
+          versionUri: o.versionUri, language: o.language, license, overwrite: c.overwrite, log: (m) => this.logInfo(m) });
         this.logSuccess(`${s.concepts.toLocaleString()} concepts -> ${o.dest}`);
       }));
   }

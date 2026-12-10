@@ -502,7 +502,7 @@ providers use, for a release that isn't at hand any more.
 tx-import loinc-v2 import -s /path/to/loinc_release -d ./data/loinc-2.83.db -v 2.83
 tx-import loinc-v2-classic import -s ./data/loinc-2.77-a.db -d ./data/loinc-2.77.db
 tx-import snomed-v2 import -s /path/to/SnomedCT_InternationalRF2 -d ./data/sct-intl-20260701.db \
-  -e 900000000000207008 -v 20260701
+  -e 900000000000207008 -v 20260701 -k /path/to/license.txt
 tx-import snomed-v2-from-cache import -s ./data/sct_uk_20261021.cache -d ./data/sct-uk-20261021.db
 tx-import rxnorm-v2 import -s /path/to/RxNorm_full/rrf -d ./data/rxnorm-03022026.db -v 03022026
 ```
@@ -523,10 +523,14 @@ tx-import rxnorm-v2 import -s /path/to/RxNorm_full/rrf -d ./data/rxnorm-03022026
 - `loinc-v2` has no `--main-only` or `--languages`: every language variant is imported
 
 Importer-specific options:
-- `snomed-v2`: `-e, --edition <module>` (required) the edition's module id; `--version-uri <uri>`
-  the version URI to record; `-l, --language <code>` the default language
+- `snomed-v2`: `-e, --edition <module>` (required) the edition's module id; `-k, --license <file>`
+  (required) a text file with the license the edition is distributed under, which the file
+  carries (meta `provenance.license`; the server doesn't read it); `--version-uri <uri>` the
+  version URI to record; `-l, --language <code>` the default language
 - `snomed-v2-from-cache`: `--date-shift <days|auto>` days to add to every cache date (default
-  `auto`, which fixes caches built east of UTC); `--force` imports a cache with known defects.
+  `auto`, which fixes caches built east of UTC); `--force` imports a cache with known defects;
+  `-k, --license <file>` the license, as for `snomed-v2`: the file carries the cache's license
+  (format 21 on) unless this replaces it, and an older cache, which has none, needs it.
   `tx-import snomed-v2-from-cache inspect <file.cache ...>` checks caches for those defects
   without importing
 - `rxnorm-v2`: `--atom-relationships` also stores RXNREL's atom-level rows, for `REL` / `RELA` =

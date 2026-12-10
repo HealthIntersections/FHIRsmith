@@ -37,8 +37,11 @@
 //                    the acceptability that ranks, use: synonym}), moduleDependencies,
 //                    derived-by-importer: normal forms (ix_key 'normalForm') and the walk (ix_order
 //                    'walk', reached in meta 'ix.ix_order.walk.reached'), written after the build;
-//                    then the file is vacuumed.
+//                    then the file is vacuumed. provenance.license: the license the edition is
+//                    distributed under (the --license file, or the cache's), so the file carries
+//                    it wherever it goes (provenance.*, so a reader doesn't hold it in memory).
 
+const fs = require('fs');
 const path = require('path');
 const Database = require('../../library/sql/better-sqlite3');
 const { TerminologyBuilder, vacuumFile, analyze } = require('./sqlite-v2/builder');
@@ -158,6 +161,28 @@ function concrete(raw) {
   return { fhirType: 'string', value: raw };
 }
 
+/** the meta key the license the edition is distributed under goes in */
+const LICENSE_META = 'provenance.license';
+
+/**
+ * The text of a --license file: the license the edition is distributed under, which the
+ * terminology file carries (as the classic importer's cache does)
+ * @param {string} file
+ * @returns {string}
+ */
+function readLicenseFile(file) {
+  if (!file) {
+    throw new Error('A license file is required (-k, --license): the license the edition is distributed under, which the terminology file carries');
+  }
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    throw new Error(`License file not found: ${file}`);
+  }
+  const text = fs.readFileSync(file, 'utf8');
+  if (!text.trim()) {
+    throw new Error(`License file is empty: ${file}`);
+  }
+  return text;
+}
 
 const DERIVED = [{ table: 'ix_key', name: 'normalForm' }, { table: 'ix_order', name: 'walk' }];
 
@@ -165,7 +190,8 @@ class SnomedSink {
   /**
    * @param {object} cfg { dest, overwrite, log, importer, codeSystem: {uri, version, name, title,
    *   description, releaseDate, defaultLanguage}, edition, displayRefsets: [codes, in order],
-   *   preferredRefset: code (item.preferred), normalForms (default true) }
+   *   preferredRefset: code (item.preferred), normalForms (default true), license: the text of the
+   *   license the edition is distributed under (meta provenance.license) }
    */
   constructor(cfg) {
     this.cfg = cfg;
@@ -173,6 +199,7 @@ class SnomedSink {
     const b = this.b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log: this.log, importer: cfg.importer });
     b.codeSystem({ caseSensitive: true, hierarchyMeaning: 'is-a', compositional: true, ...cfg.codeSystem });
     b.setMeta('edition', cfg.edition);
+    if (cfg.license) b.setMeta(LICENSE_META, cfg.license);
     // how cs-snomed.js presents it: SNOMED CT expressions and ECL; results by concept id, an is-a
     // filter's concept first; $lookup reads no link of a concrete-value attribute
     b.setBehaviour('grammar', 'snomed');
@@ -462,5 +489,5 @@ function derivedIndexes(file, log = () => {}, normalForms = true) {
   return out;
 }
 
-module.exports = { SnomedSink, derivedIndexes, discover, isoDate, idLess, concrete, displayRefsetsFor, checkDisplayRefsets, rf2DefaultLanguage,
+module.exports = { SnomedSink, derivedIndexes, readLicenseFile, LICENSE_META, discover, isoDate, idLess, concrete, displayRefsetsFor, checkDisplayRefsets, rf2DefaultLanguage,
   DISPLAY_REFSETS, EDITION_NAMES, EDITION_LANGUAGES, MODULE_DEPENDENCY, SCT, IS_A, PREFERRED, US_ENGLISH, INFERRED };

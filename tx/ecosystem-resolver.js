@@ -51,6 +51,16 @@ const RETRY_MS = 5 * 60 * 1000; // a refresh that failed is tried again after th
 const MAX_ANSWERS = 10000; // the most answers (to $lookup and $validate-code) kept
 const MAX_KNOWN = 1000; // the most entries kept in each of the caches of what the registry and the servers say (#known)
 const MAX_REDIRECTS = 5;
+// the code of the error for a redirect not followed because the request has credentials: noAnswer
+// looks for it (in the chain of causes), not for the message's wording
+const CREDENTIAL_REDIRECT_REFUSED = 'ERR_CREDENTIAL_REDIRECT_REFUSED';
+
+/** A redirect not followed, since the request has credentials (see CREDENTIAL_REDIRECT_REFUSED) */
+function credentialRedirectRefused(message) {
+  const error = new Error(message);
+  error.code = CREDENTIAL_REDIRECT_REFUSED;
+  return error;
+}
 // how long an https:// try may wait for the answer to start, for a server given as http://
 // whose https:// hasn't been tried yet: one that doesn't answer on https at all isn't waited on
 // for the whole timeout before http:// is tried (never more than the timeout itself)
@@ -467,14 +477,20 @@ class EcosystemResolver {
    * Whether an error from axios means the server didn't answer at all (so the other scheme is
    * worth trying): not an answer it didn't like, not a response that was too big, not an
    * address the SSRF guard refused, and not a credentialed redirect that was refused (which
-   * must never fall back to plaintext http://)
+   * must never fall back to plaintext http://: see credentialRedirectRefused)
    */
   static noAnswer(e) {
     if (!e || e.response) {
       return false;
     }
+    // follow-redirects wraps what beforeRedirect throws (ERR_FR_REDIRECTION_FAILURE), and axios wraps that
+    for (let c = e; c; c = c.cause) {
+      if (c.code === CREDENTIAL_REDIRECT_REFUSED) {
+        return false;
+      }
+    }
     const message = String(e.message || '');
-    if (/maxContentLength|Blocked request to non-public address|not followed, since the request has credentials/.test(message)) {
+    if (/maxContentLength|Blocked request to non-public address/.test(message)) {
       return false;
     }
     return true;
@@ -515,15 +531,15 @@ class EcosystemResolver {
           const targetProtocol = String(options.protocol || originProtocol).toLowerCase();
           const targetPort = effectivePort(targetProtocol, options.port);
           if (targetHost !== originHost) {
-            throw new Error(`${config.url} redirects to another host (${options.hostname}): not followed, since the request has credentials`);
+            throw credentialRedirectRefused(`${config.url} redirects to another host (${options.hostname}): not followed, since the request has credentials`);
           }
           if (originProtocol === 'https:' && targetProtocol !== 'https:') {
-            throw new Error(`${config.url} redirects to ${targetProtocol} (downgrade): not followed, since the request has credentials`);
+            throw credentialRedirectRefused(`${config.url} redirects to ${targetProtocol} (downgrade): not followed, since the request has credentials`);
           }
           const isDefaultHttpToHttpsUpgrade = originProtocol === 'http:' && originPort === '80'
             && targetProtocol === 'https:' && targetPort === '443';
           if (targetPort !== originPort && !isDefaultHttpToHttpsUpgrade) {
-            throw new Error(`${config.url} redirects to another port (${targetPort}): not followed, since the request has credentials`);
+            throw credentialRedirectRefused(`${config.url} redirects to another port (${targetPort}): not followed, since the request has credentials`);
           }
         }
       });

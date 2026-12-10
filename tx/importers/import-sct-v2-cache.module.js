@@ -13,7 +13,9 @@
 //                   every other refset's members, on concepts or on descriptions
 // What the cache does not carry (inactive refset members, map refsets, concrete values before v19,
 // ...) is not in the file either. Dates: 'auto' adds a day to caches built east of UTC (upstream
-// b082f98); known defects of older cache vintages stop the import unless forced.
+// b082f98); known defects of older cache vintages stop the import unless forced. The license the
+// edition is distributed under goes in meta provenance.license: -k, --license if given, else the
+// cache's (format 21 on); the command refuses to import without one.
 
 const path = require('path');
 const { addCommonOptions, resolveCommonOptions, importAction } = require('./sqlite-v2/cli-options');
@@ -23,7 +25,7 @@ const {
   SnomedReferenceSetMembers, SnomedReferenceSetIndex,
 } = require('../sct/structures');
 const { SnomedFileReader, SNOMED_CACHE_VERSION } = require('../sct/structures');
-const { isoDate, displayRefsetsFor, checkDisplayRefsets, concrete, SnomedSink, SCT } = require('./sct-v2-common');
+const { isoDate, displayRefsetsFor, checkDisplayRefsets, concrete, SnomedSink, SCT, readLicenseFile } = require('./sct-v2-common');
 const { editionName } = require('../sct/editions');
 
 const LANGUAGE_TYPE_REFSET = '900000000000506000';
@@ -120,7 +122,10 @@ function sctDate(days) {
   return new Date(PASCAL_EPOCH + days * DAY).toISOString().slice(0, 10).replace(/-/g, '');
 }
 
-/** @param {object} cfg { source (.cache), dest, overwrite, dateShift ('auto' | days), force, log, normalForms } */
+/**
+ * @param {object} cfg { source (.cache), dest, overwrite, dateShift ('auto' | days), force, log, normalForms,
+ *   license (text: replaces the cache's), requireLicense (refuse when neither cfg.license nor the cache has one) }
+ */
 async function importSnomedV2FromCache(cfg) {
   const log = cfg.log || console.log;
   const t0 = Date.now();
@@ -201,6 +206,10 @@ async function importSnomedV2FromCache(cfg) {
       counts: { concepts: nC, descriptions: nD, relationships: nR, refsets: refsets.length } };
     if (fatal.length && !cfg.force) throw new Error(`${path.basename(cfg.source)}: defective cache (${fatal.join('; ')}); use --force to import anyway`);
   }
+  const license = cfg.license || (d.license && d.license.length ? d.license.toString('utf8') : null);
+  if (!license && cfg.requireLicense) {
+    throw new Error(`${path.basename(cfg.source)}: the cache (format ${d.cacheVersion}) carries no license; give the license the edition is distributed under with -k, --license <file>`);
+  }
 
   const displayRefsets = displayRefsetsFor(edition).filter((c) => known(c) !== undefined);
   const defByte = cacheDefaultLanguage(d);
@@ -212,7 +221,7 @@ async function importSnomedV2FromCache(cfg) {
       // the cache's default-language slot (cacheDefaultLanguage; en-US for English)
       defaultLanguage: defByte !== 1 && LANGUAGE[defByte] ? LANGUAGE[defByte] : 'en-US' },
     // the description flag `preferred` = Preferred in the first display refset
-    displayRefsets, preferredRefset: displayRefsets[0], normalForms: cfg.normalForms,
+    displayRefsets, preferredRefset: displayRefsets[0], normalForms: cfg.normalForms, license,
   });
   sink.b.addSource(cfg.source);
   sink.b.setMeta('provenance.sourceFormat', `fhirsmith-cache-v${d.cacheVersion}`);
@@ -373,10 +382,12 @@ class SnomedV2FromCacheModule extends BaseTerminologyModule {
       .requiredOption('-s, --source <file>', 'the .cache file')
       .requiredOption('-d, --dest <file>', 'destination .db')
       .option('--date-shift <days|auto>', 'days to add to every cache date (auto: fix caches built east of UTC)', 'auto')
-      .option('--force', 'import a cache with known defects (see the warnings)'))
+      .option('--force', 'import a cache with known defects (see the warnings)')
+      .option('-k, --license <file>', 'the license the edition is distributed under (a text file), carried in the terminology file; required when the cache carries none (before format 21), replaces the cache\'s otherwise'))
       .action(importAction(this, async (o) => {
+        const license = o.license ? readLicenseFile(o.license) : null;
         const c = await resolveCommonOptions(o);
-        const s = await importSnomedV2FromCache({ source: o.source, dest: o.dest, overwrite: c.overwrite,
+        const s = await importSnomedV2FromCache({ source: o.source, dest: o.dest, overwrite: c.overwrite, license, requireLicense: true,
           dateShift: o.dateShift, force: !!o.force, log: (msg) => this.logInfo(msg) });
         this.logSuccess(`${s.concepts.toLocaleString()} concepts -> ${o.dest}`);
       }));
