@@ -16,6 +16,7 @@ const { readCache } = require('../../tx/importers/import-sct-v2-cache.module');
 const { importSnomedV2FromCache } = require('../../tx/importers/import-sct-v2-cache.module');
 const { SnomedFileReader } = require('../../tx/sct/structures');
 const { diffFiles } = require('../../tx/importers/sqlite-v2/diff');
+const { readLicenseFile, LICENSE_META } = require('../../tx/importers/sct-v2-common');
 
 const SRC = path.resolve(__dirname, '../../tx/data/snomed');
 let dir, report, cacheSummary, olderSummary, olderReport;
@@ -52,7 +53,8 @@ beforeAll(async () => {
     await new SnomedImporter({ source: snap, dest: path.join(dir, 't.cache'), edition: '31000003106', version: '20250909',
       uri: 'http://snomed.info/sct/31000003106/version/20250909', language: 'en-US', license: SCT_LICENSE, verbose: false, overwrite: true }).run();
   } finally { quiet.mockRestore(); }
-  await importSnomedV2({ source: snap, dest: path.join(dir, 'rf2.db'), edition: '31000003106', version: '20250909', overwrite: true, log: () => {} });
+  await importSnomedV2({ source: snap, dest: path.join(dir, 'rf2.db'), edition: '31000003106', version: '20250909',
+    license: readLicenseFile(SCT_LICENSE), overwrite: true, log: () => {} });
   cacheSummary = await importSnomedV2FromCache({ source: path.join(dir, 't.cache'), dest: path.join(dir, 'rev.db'), overwrite: true, log: () => {} });
   report = diffFiles(path.join(dir, 'rf2.db'), path.join(dir, 'rev.db'), { examples: 50 });
   // the same edition in cache format 20 (main's server reads only 21; this importer reads both)
@@ -101,6 +103,30 @@ test('an older cache format (20, which main\'s server no longer reads) gives the
   expect(olderReport.sets.identicalNumbering).toBe(true);
   for (const [kind, x] of Object.entries(olderReport.sets.byKind)) expect([kind, x.differ, x.onlyA, x.onlyB]).toEqual([kind, 0, 0, 0]);
 });
+
+test('the license the edition is distributed under is carried in meta, and not loaded by a reader', async () => {
+  const Database = require('../../library/sql/better-sqlite3');
+  const { openStore } = require('../../tx/sqlite-v2/store');
+  const licenseOf = (f) => {
+    const db = new Database(path.join(dir, f), { readonly: true });
+    try { return db.prepare('SELECT value FROM meta WHERE key = ?').pluck().get(LICENSE_META) ?? null; } finally { db.close(); }
+  };
+  const text = fs.readFileSync(SCT_LICENSE, 'utf8');
+  expect(licenseOf('rf2.db')).toBe(text);
+  expect(licenseOf('rev.db')).toBe(text); // from the cache
+  expect(licenseOf('rev20.db')).toBeNull(); // format 20 has none
+  const store = openStore(path.join(dir, 'rev.db'));
+  try { expect(store.meta.has(LICENSE_META)).toBe(false); } finally { store.close(); }
+  // the command requires one: an older cache needs -k, --license
+  await expect(importSnomedV2FromCache({ source: path.join(dir, 't20.cache'), dest: path.join(dir, 'lic20.db'), overwrite: true,
+    requireLicense: true, log: () => {} })).rejects.toThrow(/carries no license/);
+  expect(fs.existsSync(path.join(dir, 'lic20.db'))).toBe(false);
+  await importSnomedV2FromCache({ source: path.join(dir, 't20.cache'), dest: path.join(dir, 'lic20.db'), overwrite: true,
+    requireLicense: true, license: 'Another license', normalForms: false, log: () => {} });
+  expect(licenseOf('lic20.db')).toBe('Another license');
+  expect(() => readLicenseFile(path.join(dir, 'no-such-license.txt'))).toThrow(/License file not found/);
+  expect(() => readLicenseFile(undefined)).toThrow(/A license file is required/);
+}, 60000);
 
 test('a cache format this importer does not know is refused', async () => {
   const bad = path.join(dir, 'bad.cache');

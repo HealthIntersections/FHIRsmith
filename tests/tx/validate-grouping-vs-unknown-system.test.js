@@ -101,3 +101,50 @@ describe('$validate-code: grouping ValueSet preserves indeterminate (null) inclu
     }
   });
 });
+
+describe('$validate-code: an include of an unknown code system version doesn\'t end the union', () => {
+  let app;
+
+  beforeAll(async () => {
+    app = await getTestApp();
+  }, 60000);
+
+  afterAll(async () => {
+    await shutdownTestApp();
+  });
+
+  // includes all of SYS_A 2.0.0 (which there isn't) and all of SYS_A, in the order given
+  const validate = (unknownFirst, code) => {
+    const includes = [{ system: SYS_A, version: '2.0.0' }, { system: SYS_A }];
+    return request(app)
+      .post('/tx/r5/ValueSet/$validate-code')
+      .set('Content-Type', 'application/json')
+      .send({ resourceType: 'Parameters', parameter: [
+        {
+          name: 'valueSet',
+          resource: {
+            resourceType: 'ValueSet', url: VS_GROUP, version: '1.0.0', status: 'active',
+            compose: { include: unknownFirst ? includes : [...includes].reverse() }
+          }
+        },
+        { name: 'coding', valueCoding: { system: SYS_A, code } },
+        { name: 'tx-resource', resource: CS_A_V1 }
+      ] });
+  };
+  const paramsByName = (body, name) => (body.parameter || []).filter(p => p.name === name);
+
+  test.each([true, false])('a code in the known version is in the value set (unknown version first: %s)', async (unknownFirst) => {
+    const res = await validate(unknownFirst, 'a1');
+    expect(res.status).toBe(200);
+    expect(paramsByName(res.body, 'result')[0].valueBoolean).toBe(true);
+    expect(paramsByName(res.body, 'issues')).toEqual([]);
+    expect(paramsByName(res.body, 'x-caused-by-unknown-system')).toEqual([]);
+  });
+
+  test.each([true, false])('a code that isn\'t there: false, caused by the unknown version (unknown version first: %s)', async (unknownFirst) => {
+    const res = await validate(unknownFirst, 'a9');
+    expect(res.status).toBe(200);
+    expect(paramsByName(res.body, 'result')[0].valueBoolean).toBe(false);
+    expect(paramsByName(res.body, 'x-caused-by-unknown-system').map(p => p.valueCanonical)).toEqual([`${SYS_A}|2.0.0`]);
+  });
+});

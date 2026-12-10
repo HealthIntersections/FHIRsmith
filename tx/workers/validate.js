@@ -832,6 +832,8 @@ class ValueSetChecker {
         // another server, say). Only worth reporting if the code turns out not to be in the value
         // set at all: if another include has it, they're beside the point
         const reasons = [];
+        // the versions (or none) of the code system asked about, named by includes, that this server doesn't have
+        const unknownIncludes = [];
         const includes = [...(this.valueSet.jsonObj.compose.include || [])];
         includes.sort((a, b) => {
           if (a.system === b.system && a.version && b.version) {
@@ -849,36 +851,15 @@ class ValueSetChecker {
             let cs = await this.worker.findCodeSystem(system, v, this.params, ["complete", "fragment"], op,true, true, false, this.worker.requiredSupplements);
             if (cs === null) {
               this.worker.opContext.addNote(this.valueSet, 'CodeSystem not found: ' + this.worker.renderer.displayCoded(cc.system, v), this.indentCount);
+              // whether the code is in this include can't be said, but another include may have it:
+              // the includes are a union, so go on to the rest (as core's inComponent does), and
+              // only say the code system is unknown if none of them has the code (below), so the
+              // answer doesn't depend on the order of the includes
               if (!this.params.membershipOnly) {
-                let bAdd = true;
-                let msg, mid, vn;
-                if (!v) {
-                  msg = this.worker.i18n.translate('UNKNOWN_CODESYSTEM', this.params.HTTPLanguages, [system]);
-                  unknownSystems.add(system);
-                  mid = 'UNKNOWN_CODESYSTEM';
-                } else {
-                  let vl = await this.worker.listVersions(system);
-                  if (vl.length == 0) {
-                    mid = 'UNKNOWN_CODESYSTEM_VERSION_NONE';
-                    vn = system;
-                  } else {
-                    mid = 'UNKNOWN_CODESYSTEM_VERSION';
-                    vn = system + '|' + v;
-                  }
-                  msg = this.worker.i18n.translate(mid, this.params.HTTPLanguages, [system, v,  this.worker.presentVersionList(vl)]);
-                  bAdd = !unknownSystems.has(vn);
-                  if (bAdd) {
-                    unknownSystems.add(vn);
-                  }
-                }
-                messages.push(msg);
-                if (bAdd) {
-                  op.addIssue(new Issue('error', 'not-found', addToPath(path, 'system'), mid, msg, 'not-found'));
-                }
-                return null;
-              } else {
-                return false;
+                unknownIncludes.push(v);
+                result = null;
               }
+              continue;
             }
             defLang.value = new Language(cs.defLang());
             this.worker.opContext.addNote(this.valueSet, 'CodeSystem found: ' + this.worker.renderer.displayCoded(cs) + ' for ' + this.worker.renderer.displayCoded(cc.system, v), this.indentCount);
@@ -960,6 +941,9 @@ class ValueSetChecker {
           }
         }
         if (result !== true) {
+          for (const v of unknownIncludes) {
+            await this.reportUnknownIncludeSystem(path, system, v, op, unknownSystems, messages);
+          }
           for (const r of reasons) {
             if (!messages.includes(r)) {
               messages.push(r);
@@ -2316,6 +2300,38 @@ class ValueSetChecker {
       }
     }
     return false;
+  }
+
+  /**
+   * Say that an include names a code system (version v, or none) that this server doesn't have, so
+   * whether the code is in the value set can't be said (unless it is in another include: see check)
+   */
+  async reportUnknownIncludeSystem(path, system, v, op, unknownSystems, messages) {
+    let bAdd = true;
+    let msg, mid, vn;
+    if (!v) {
+      msg = this.worker.i18n.translate('UNKNOWN_CODESYSTEM', this.params.HTTPLanguages, [system]);
+      unknownSystems.add(system);
+      mid = 'UNKNOWN_CODESYSTEM';
+    } else {
+      let vl = await this.worker.listVersions(system);
+      if (vl.length == 0) {
+        mid = 'UNKNOWN_CODESYSTEM_VERSION_NONE';
+        vn = system;
+      } else {
+        mid = 'UNKNOWN_CODESYSTEM_VERSION';
+        vn = system + '|' + v;
+      }
+      msg = this.worker.i18n.translate(mid, this.params.HTTPLanguages, [system, v, this.worker.presentVersionList(vl)]);
+      bAdd = !unknownSystems.has(vn);
+      if (bAdd) {
+        unknownSystems.add(vn);
+      }
+    }
+    messages.push(msg);
+    if (bAdd) {
+      op.addIssue(new Issue('error', 'not-found', addToPath(path, 'system'), mid, msg, 'not-found'));
+    }
   }
 
   /**
