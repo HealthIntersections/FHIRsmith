@@ -624,7 +624,15 @@ class CompareWorker extends TerminologyWorker {
         status.common = true;
         return true;
       } else if (tf.op == 'is-a') {
-        let rel = await cs.subsumesTest(tf.value, of.value)
+        if (!cs) {
+          return false;
+        }
+        let rel;
+        try {
+          rel = await cs.subsumesTest(tf.value, of.value);
+        } catch {
+          return false;
+        }
         switch (rel) {
           case 'equivalent':
             return true;

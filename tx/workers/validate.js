@@ -285,8 +285,7 @@ class ValueSetChecker {
           msg = this.worker.i18n.translate('VALUESET_VALUE_MISMATCH', this.params.HTTPLanguages, [system, versionVS, versionCoding]);
           mid = 'VALUESET_VALUE_MISMATCH';
         }
-        op.addIssue(new Issue(errLvl, 'invalid', addToPath(path, 'version'), mid, msg, 'vs-invalid'));
-        if (errLvl === 'error') {
+        if (op.addIssueIfNew(new Issue(errLvl, 'invalid', addToPath(path, 'version'), mid, msg, 'vs-invalid')) && errLvl === 'error' && !messages.includes(msg)) {
           messages.push(msg);
         }
         let cs2 = await this.worker.findCodeSystem(system, versionCoding, this.params, ['complete', 'fragment'], op, true, false, true, this.worker.requiredSupplements);
@@ -294,16 +293,22 @@ class ValueSetChecker {
           cs2 = null;
         } else {
           let vl = await this.worker.listVersions(system);
-          unknownSystems.add(system + '|' + versionCoding);
-          msg = this.worker.i18n.translate('UNKNOWN_CODESYSTEM_VERSION', this.params.HTTPLanguages, [system, versionCoding, this.worker.presentVersionList(vl)]);
-          op.addIssue(new Issue('error', 'not-found', addToPath(path, 'system'), 'UNKNOWN_CODESYSTEM_VERSION', msg, 'not-found'));
-          messages.push(msg);
+          const vn = system + '|' + versionCoding;
+          if (!unknownSystems.has(vn)) {
+            unknownSystems.add(vn);
+            msg = this.worker.i18n.translate('UNKNOWN_CODESYSTEM_VERSION', this.params.HTTPLanguages, [system, versionCoding, this.worker.presentVersionList(vl)]);
+            op.addIssue(new Issue('error', 'not-found', addToPath(path, 'system'), 'UNKNOWN_CODESYSTEM_VERSION', msg, 'not-found'));
+            if (!messages.includes(msg)) {
+              messages.push(msg);
+            }
+          }
         }
       } else if (cs === null && result && result !== versionCoding) {
         // (no version from the include or the parameters: nothing to compare the coding's version with)
         let msg = this.worker.i18n.translate('VALUESET_VALUE_MISMATCH', this.params.HTTPLanguages, [system, result, versionCoding]);
-        op.addIssue(new Issue('error', 'invalid', addToPath(path, 'version'), 'VALUESET_VALUE_MISMATCH', msg, 'vs-invalid'));
-        messages.push(msg);
+        if (op.addIssueIfNew(new Issue('error', 'invalid', addToPath(path, 'version'), 'VALUESET_VALUE_MISMATCH', msg, 'vs-invalid')) && !messages.includes(msg)) {
+          messages.push(msg);
+        }
       }
     }
     return result;
@@ -1302,7 +1307,10 @@ class ValueSetChecker {
             }
           }
         } else {
-          await this.checkCanonicalStatusCS(path, op, prov, this.valueSet);
+          const statusSource = this.valueSet.jsonObj.internallyDefined
+            ? this.worker.makeVsForCS(prov)
+            : this.valueSet;
+          await this.checkCanonicalStatusCS(path, op, prov, statusSource);
           let ctxt = await prov.locate(c.code, await this.batchPrefetched(prov));
           if (!ctxt.context) {
             // message can never be populated in pascal?
@@ -2243,12 +2251,11 @@ class ValueSetChecker {
   }
 
   findVSVersionForSystem(system) {
-    let set = new Set();
-    for (let inc of this.valueSet.jsonObj.compose?.include || []) {
-      if (inc.system == system && inc.version) {
-        set.add(inc.version);
-      }
+    if (!system) {
+      return null;
     }
+    let set = new Set();
+    this.#collectVSVersionsForSystem(system, set, new Set());
     let v = null;
     for (let t of set) {
       if (!v || VersionUtilities.compareVersionsGeneral(t, v) > 0) {
@@ -2256,6 +2263,24 @@ class ValueSetChecker {
       }
     }
     return v;
+  }
+
+  #collectVSVersionsForSystem(system, set, visited) {
+    if (visited.has(this)) {
+      return;
+    }
+    visited.add(this);
+    for (let inc of this.valueSet.jsonObj.compose?.include || []) {
+      if (inc.system == system && inc.version) {
+        set.add(inc.version);
+      }
+      for (let u of inc.valueSet || []) {
+        let other = this.others.get(this.worker.pinValueSet(u));
+        if (other) {
+          other.#collectVSVersionsForSystem(system, set, visited);
+        }
+      }
+    }
   }
 
   async pickApplicableVersion(vset, system, code, display) {
