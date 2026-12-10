@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - tx: UCUM's displays are only advisory: a display for a UCUM code that isn't one of them is a hint (information), not a warning or error, and when a value set gives its own display for a UCUM code, the UCUM display isn't returned with it in an expansion
 - ips: in the structure and analysis views, a section with no entries says why it is empty when it has an emptyReason ("empty because Nil Known"); there, in the analysis's Empty finding and in how the document does negation, an emptyReason is the code's display, else the text, else the code
 - ips: the validator reports a wrong display name as a warning, not an error (it is asked for on each validation, with `displayWarnings`, from validator 7.0.10 and fhir-validator-wrapper 1.8.0; and the validator is started with `-display-issues-are-warnings` for earlier ones), for the IPS profile and the national profiles; documents already validated keep their errors until they are processed again
-
+- tx caches page: beside the entries, how much the caches hold - the expansion caches in codes, the client caches and the filter results in concepts, the XML cache and the recently read value sets in MB - in each process and in all of them, so it can be seen what the JS heap holds
 ### Fixed
 
 - tx: $translate with a CodeableConcept (sourceCodeableConcept, R4's codeableConcept, targetCodeableConcept, and at instance level) translates every coding, not just the first: the matches of all of them, result true if any was translated, and - when none was - why for each
