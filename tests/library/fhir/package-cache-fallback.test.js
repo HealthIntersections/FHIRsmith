@@ -15,6 +15,10 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'package-fallback-'));
   warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
   info = jest.spyOn(console, 'info').mockImplementation(() => {});
+  // with SUPPRESS_LOGS, tests/setup.js has made console.warn a mock already: spyOn returns that
+  // one, and restoreAllMocks doesn't clear it, so the calls of earlier tests would still be there
+  warn.mockClear();
+  info.mockClear();
 });
 afterEach(() => {
   jest.restoreAllMocks();

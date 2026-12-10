@@ -28,6 +28,7 @@ const axios = require('axios');
 const { createGuardedAgents } = require('../library/security/ssrf-guard');
 const { requestDeadline, describeRequestFailure } = require('../library/server/http-limits');
 const { Trace, IPS_CODE } = require('./viewer');
+const { withoutTrailingSlashes } = require('../library/utils/utilities');
 
 const FHIR_JSON = 'application/fhir+json';
 const LOINC = 'http://loinc.org';
@@ -142,14 +143,15 @@ class SummaryFetcher {
     this.timeoutMs = (typeof this.config.timeout === 'number' && this.config.timeout > 0 ? this.config.timeout : DEFAULT_TIMEOUT_SECONDS) * 1000;
     this.maxBytes = Math.round((typeof this.config.maxMB === 'number' && this.config.maxMB > 0 ? this.config.maxMB : DEFAULT_MAX_MB) * 1024 * 1024);
     this.agents = createGuardedAgents({ allowPrivate: this.allowPrivate });
-    // base -> { at, capability }
+    // base (and credentials) -> { at, capability }
     this.capabilities = new Map();
+    this.cacheKey = crypto.randomBytes(32);
   }
 
   /** The servers the configuration lists: [{name, url, hasCredentials}] (not the credentials). */
   servers() {
     return (Array.isArray(this.config.servers) ? this.config.servers : []).filter(s => isObject(s) && str(s.url))
-      .map(s => ({ name: str(s.name) || s.url, url: s.url.replace(/\/+$/, ''), hasCredentials: !!SummaryFetcher.configuredCredentials(s) }));
+      .map(s => ({ name: str(s.name) || s.url, url: withoutTrailingSlashes(s.url), hasCredentials: !!SummaryFetcher.configuredCredentials(s) }));
   }
 
   /** The credentials a configured server entry gives: its token, or its username and password. */
@@ -162,7 +164,7 @@ class SummaryFetcher {
 
   /** The credentials the configuration gives a server, if it lists the server with some. */
   credentialsFor(base) {
-    const s = (Array.isArray(this.config.servers) ? this.config.servers : []).find(x => isObject(x) && str(x.url).replace(/\/+$/, '') === base);
+    const s = (Array.isArray(this.config.servers) ? this.config.servers : []).find(x => isObject(x) && withoutTrailingSlashes(str(x.url)) === base);
     return s ? SummaryFetcher.configuredCredentials(s) : null;
   }
 
@@ -246,7 +248,11 @@ class SummaryFetcher {
    * @returns {{base?: string, error?: string}}
    */
   baseOf(text) {
-    const t = str(text).trim().replace(/\/+$/, '');
+    // the length first: nothing else need look at a long string
+    if (str(text).length > MAX_URL_LENGTH * 2) {
+      return { error: 'The URL is too long' };
+    }
+    const t = withoutTrailingSlashes(str(text).trim());
     if (!t) {
       return { error: 'Choose a server, or give its base URL' };
     }
@@ -347,7 +353,8 @@ class SummaryFetcher {
   async capability(base, trace, credentials = null, nowMs = Date.now()) {
     // kept per credentials: a server can say different things to different clients
     const cred = credentialOf(credentials);
-    const key = cred ? `${base}#${crypto.createHash('sha256').update(authorizationOf(cred)).digest('base64url')}` : base;
+    // (an HMAC under a key of this process: the credentials can't be recovered from the key)
+    const key = cred ? `${base}#${crypto.createHmac('sha256', this.cacheKey).update(authorizationOf(cred)).digest('base64url')}` : base;
     const kept = this.capabilities.get(key);
     if (kept && nowMs - kept.at < CAPABILITY_KEEP_MS) {
       trace.info(`The CapabilityStatement of ${base}, as read ${Math.round((nowMs - kept.at) / 1000)} s ago`);

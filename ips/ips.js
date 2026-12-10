@@ -52,6 +52,7 @@ const { minimalIpsProblems } = require('./minimal');
 const rateLimit = require('express-rate-limit');
 const escape = require('escape-html');
 const auth = require('../library/security/auth');
+const { withoutTrailingSlashes } = require('../library/utils/utilities');
 
 // the role of the users who can be made managers of projects
 const PROJECT_ADMIN = 'project-admin';
@@ -2574,7 +2575,7 @@ class IpsModule {
     // a key is for the service it was given for: pointing the account somewhere else (another
     // provider, another base URL) needs the key again, so a stored key can't be sent to a host
     // its owner didn't choose
-    const sameService = settings.provider === (current.provider || 'openai') && settings.baseUrl.replace(/\/+$/, '') === String(current.baseUrl || '').replace(/\/+$/, '');
+    const sameService = settings.provider === (current.provider || 'openai') && withoutTrailingSlashes(settings.baseUrl) === withoutTrailingSlashes(String(current.baseUrl || ''));
     let keyDropped = false;
     if (settings.keyEnc && !sameService) {
       settings.keyEnc = null;

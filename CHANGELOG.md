@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- 
+- ips: trailing slashes are taken off URLs (a server to fetch a summary from, an AI account's base URL, a SMART Health Link) without a regex that slowed to seconds on a long run of slashes
 
 ### Added
 
