@@ -38,6 +38,7 @@ const regexUtilities = require("../../library/utils/regex-utilities");
 // _cacheEcl): a wildcard's materialised form depends on forIteration and is not
 // shared - it simply recomputes.
 const { SNOMED_FILTER_ANALYSIS, SNOMED_DISPLAY_REGEX, recall, remember } = require('../library/filter-memo');
+const { EclResultMemo, eclResultMemo, sortedHas } = require('../sct/ecl-memo');
 
 /**
  * Alternate identifier schemes (sct2_Identifier) that FHIRsmith knows how to present:
@@ -4075,6 +4076,9 @@ class SnomedProvider extends BaseCSServices {
     ctx.members = data.members;
     ctx.matches = data.matches;
     ctx.eclAst = data.eclAst;
+    if (data.sorted) {
+      ctx._descSorted = data.sorted;
+    }
     return ctx;
   }
 
@@ -4090,7 +4094,33 @@ class SnomedProvider extends BaseCSServices {
       members: resolved.members,
       matches: resolved.matches,
       eclAst: resolved.eclAst,
+      sorted: resolved._descSorted,
     });
+  }
+
+  // What this ECL expression evaluated to in this edition, kept for the process
+  // (ecl-memo.js): a fresh filter context over the kept concepts, or null
+  _getRememberedEcl(expression) {
+    const entry = eclResultMemo.get(EclResultMemo.key(this._snomedFilterCacheKey(), expression));
+    if (!entry) {
+      return null;
+    }
+    return this.#eclContext(entry);
+  }
+
+  // Keep what an ECL expression evaluated to for the process, if it is kept
+  // (a plain list of concepts, within the limit); the context to use either way
+  _rememberEcl(expression, resolved) {
+    const entry = eclResultMemo.offer(EclResultMemo.key(this._snomedFilterCacheKey(), expression), resolved);
+    return entry ? this.#eclContext(entry) : resolved;
+  }
+
+  #eclContext(entry) {
+    const ctx = new SnomedFilterContext();
+    ctx.descendants = entry.descendants;
+    ctx._descSorted = entry.sorted;
+    ctx.eclAst = entry.eclAst;
+    return ctx;
   }
 
   // Value sets in production say "code" where SNOMED defines "concept" (users don't tell
@@ -4261,7 +4291,13 @@ class SnomedProvider extends BaseCSServices {
         filterContext.filters.push(cached);
         return null;
       }
-      const resolved = await this.sct.filterECL(value, forIteration, this.opContext);
+      // The same expression may have been evaluated for another request (implicit
+      // fhir_vs=ecl/ value sets have no fc to memoise on: a type-ahead client sends
+      // the same ECL with a new text filter each time)
+      let resolved = this._getRememberedEcl(value);
+      if (!resolved) {
+        resolved = this._rememberEcl(value, await this.sct.filterECL(value, forIteration, this.opContext));
+      }
       this._cacheEcl(fc, resolved);
       filterContext.filters.push(resolved);
       return null;
@@ -4510,6 +4546,10 @@ class SnomedProvider extends BaseCSServices {
   // the descendants/members/matches array each time. The length guard rebuilds
   // the Set if the underlying array was mutated (e.g. by #ensurePopulated).
   #descendantsHas(set, reference) {
+    // a remembered ECL result (ecl-memo.js) comes with its concepts sorted
+    if (set._descSorted && set._descSorted.length === set.descendants.length) {
+      return sortedHas(set._descSorted, reference);
+    }
     if (!set._descSet || set._descSetLen !== set.descendants.length) {
       set._descSet = new Set(set.descendants);
       set._descSetLen = set.descendants.length;

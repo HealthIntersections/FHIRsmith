@@ -355,6 +355,7 @@ const MODULES = {
     usageTrackerMaxCodeLength: count(),
     languageTagCacheSize: count(),
     filterMemoMaxConcepts: count(),
+    eclCacheMaxConcepts: count(),
     instanceCode: str({ pattern: /^[A-Za-z0-9]{1,16}$/, patternText: '1-16 letters and digits' }),
     syndication: obj({ enabled: bool() }),
     closure: obj({

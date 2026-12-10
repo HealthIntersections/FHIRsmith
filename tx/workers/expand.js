@@ -582,7 +582,7 @@ class ValueSetExpander {
       csDisplay = null; // only another designation, returned with includeDesignations like the rest
     }
     if (csDisplay && csDisplay.value && csDisplay.value !== n.display) {
-      const d = { use: { ...DesignationUse.FSN }, value: csDisplay.value };
+      const d = { use: { ...DesignationUse.ACCEPTABLE }, value: csDisplay.value };
       if (csDisplay.language) {
         d.language = csDisplay.language.code;
       }

@@ -11,6 +11,7 @@ const { ResourceCache } = require('../../tx/operation-context');
 const ConceptUsageTracker = require('../../tx/usage-tracker');
 const { LanguageDefinitions } = require('../../library/i18n/languages');
 const { LibraryFilterMemos } = require('../../tx/library/filter-memo');
+const { EclResultMemo } = require('../../tx/sct/ecl-memo');
 
 const DEFAULTS = {
   cacheMaxConcepts: ResourceCache.MAX_CONCEPTS_PER_CACHE,
@@ -20,7 +21,8 @@ const DEFAULTS = {
   usageTrackerMaxCodes: ConceptUsageTracker.MAX_CODES,
   usageTrackerMaxCodeLength: ConceptUsageTracker.MAX_CODE_LENGTH,
   languageTagCacheSize: LanguageDefinitions.MAX_PARSED,
-  filterMemoMaxConcepts: LibraryFilterMemos.DEFAULT_MAX_CONCEPTS
+  filterMemoMaxConcepts: LibraryFilterMemos.DEFAULT_MAX_CONCEPTS,
+  eclCacheMaxConcepts: EclResultMemo.DEFAULT_MAX_CONCEPTS
 };
 
 describe('TXModule.resourceLimits', () => {
@@ -28,14 +30,15 @@ describe('TXModule.resourceLimits', () => {
     expect(TXModule.resourceLimits({})).toEqual(DEFAULTS);
     expect(TXModule.resourceLimits({ cacheMaxConcepts: null, languageTagCacheSize: undefined })).toEqual(DEFAULTS);
     expect(DEFAULTS).toEqual({ cacheMaxConcepts: 250000, cacheMaxConceptsLoggedIn: 250000, cacheMaxTotalConcepts: 1000000,
-      cacheResendMaxConcepts: 20000, usageTrackerMaxCodes: 1000000, usageTrackerMaxCodeLength: 100, languageTagCacheSize: 1000, filterMemoMaxConcepts: 10000000 });
+      cacheResendMaxConcepts: 20000, usageTrackerMaxCodes: 1000000, usageTrackerMaxCodeLength: 100, languageTagCacheSize: 1000, filterMemoMaxConcepts: 10000000,
+      eclCacheMaxConcepts: 2000000 });
   });
 
   test('set values are used; 0 = no limit; anything not a number = the default', () => {
     expect(TXModule.resourceLimits({ cacheMaxConcepts: 7, cacheMaxTotalConcepts: 0, usageTrackerMaxCodes: '3',
-      usageTrackerMaxCodeLength: 'lots', languageTagCacheSize: -1, filterMemoMaxConcepts: 0 })).toEqual({ cacheMaxConcepts: 7,
+      usageTrackerMaxCodeLength: 'lots', languageTagCacheSize: -1, filterMemoMaxConcepts: 0, eclCacheMaxConcepts: 5 })).toEqual({ cacheMaxConcepts: 7,
       cacheMaxConceptsLoggedIn: 7, cacheMaxTotalConcepts: Infinity, cacheResendMaxConcepts: 20000, usageTrackerMaxCodes: 3, usageTrackerMaxCodeLength: 100, languageTagCacheSize: 1000,
-      filterMemoMaxConcepts: Infinity });
+      filterMemoMaxConcepts: Infinity, eclCacheMaxConcepts: 5 });
   });
 
   test('a client logged in may have a bigger cache, never a smaller one', () => {
