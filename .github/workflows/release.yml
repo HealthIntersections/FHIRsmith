@@ -122,7 +122,9 @@ jobs:
         timeout-minutes: 20
 
       - name: Run tests
-        run: npm run test:ci -- ${{ matrix.args }}
+        # the test paths and shard options go before --reporters, which takes a list: after it, a path
+        # is read as another reporter
+        run: npx jest ${{ matrix.args }} --ci --watchAll=false --reporters=default --reporters=jest-junit
         timeout-minutes: 45
         env:
           SUPPRESS_LOGS: 'true'
