@@ -627,12 +627,13 @@ class CompareWorker extends TerminologyWorker {
         if (!cs) {
           return false;
         }
-        let rel;
-        try {
-          rel = await cs.subsumesTest(tf.value, of.value);
-        } catch {
+        // a filter on a code the code system doesn't have says nothing about how the two relate: the
+        // expansions are compared instead. Anything else that goes wrong (the time limit, the client
+        // going) isn't an answer, so it isn't caught
+        if (!(await cs.locate(tf.value)).context || !(await cs.locate(of.value)).context) {
           return false;
         }
+        const rel = await cs.subsumesTest(tf.value, of.value);
         switch (rel) {
           case 'equivalent':
             return true;

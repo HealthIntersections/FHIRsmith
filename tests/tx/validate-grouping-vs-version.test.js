@@ -191,4 +191,81 @@ describe('ValueSet/$validate-code findVSVersionForSystem grouping ValueSet recur
     expect(param(res, 'result').valueBoolean).toBe(false);
     expect(param(res, 'version').valueString).toBe('1.2');
   });
+
+  test('an include of the code system with no version means no version is implied by an imported one', async () => {
+    const sys = 'http://example.org/fhir/CodeSystem/race-anyversion-repro';
+    const childUrl = 'http://example.org/fhir/ValueSet/child-race-anyversion-v12';
+    const res = await postValidate([
+      {
+        name: 'coding',
+        valueCoding: { system: sys, code: 'X1' }
+      },
+      { name: 'default-to-latest-version', valueBoolean: true },
+      {
+        name: 'valueSet',
+        resource: {
+          resourceType: 'ValueSet',
+          url: 'http://example.org/fhir/ValueSet/grouping-race-anyversion',
+          version: '1.0.0',
+          status: 'active',
+          compose: {
+            include: [
+              { valueSet: [childUrl] },
+              { system: sys, concept: [{ code: 'B1' }] }
+            ]
+          }
+        }
+      },
+      {
+        name: 'tx-resource',
+        resource: {
+          resourceType: 'ValueSet',
+          url: childUrl,
+          version: '1.0.0',
+          status: 'active',
+          compose: {
+            include: [{
+              system: sys,
+              version: '1.2',
+              concept: [{ code: 'A1' }]
+            }]
+          }
+        }
+      },
+      {
+        name: 'tx-resource',
+        resource: {
+          resourceType: 'CodeSystem',
+          url: sys,
+          version: '1.2',
+          status: 'active',
+          content: 'complete',
+          concept: [
+            { code: 'A1', display: 'Alpha' },
+            { code: 'B1', display: 'Beta' },
+            { code: 'X1', display: 'Extra' }
+          ]
+        }
+      },
+      {
+        name: 'tx-resource',
+        resource: {
+          resourceType: 'CodeSystem',
+          url: sys,
+          version: '1.3',
+          status: 'active',
+          content: 'complete',
+          concept: [
+            { code: 'A1', display: 'Alpha' },
+            { code: 'B1', display: 'Beta' },
+            { code: 'X1', display: 'Extra' }
+          ]
+        }
+      }
+    ]);
+
+    expect(res.status).toBe(200);
+    expect(param(res, 'result').valueBoolean).toBe(false);
+    expect(param(res, 'version').valueString).toBe('1.3');
+  });
 });

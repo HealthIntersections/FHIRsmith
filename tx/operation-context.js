@@ -1281,6 +1281,22 @@ class OperationContext {
     // run: its prefetchCodes handles, by system|version (BatchPrefetch, batch-validate.js). An
     // entry passes its provider's to locate (tx/cs/cs-api.md, Batches)
     this.batchPrefetch = null;
+    // Set by tx.js for the request, and shared with the copies (a batch's entries are the same
+    // request, by the same client). undefined until set, and on a context that isn't a request's.
+    // Sending a code system the server supports itself (TerminologyWorker.refuseSpecialCodeSystem):
+    // the urls listed in modules.tx.specialCodeSystems, who to ask (server.administratorEmail), the
+    // check for the role that allows it, and its answer, once asked (asked once per request)
+    this.specialCodeSystems = undefined;
+    this.administratorEmail = undefined;
+    this.mayUploadSpecialCheck = undefined;
+    this.mayUploadSpecial = undefined;
+    // Logins (TXModule.checkLogin): whether the client is logged in, the client side cache limit
+    // that applies to it (none: the cache's own), the bigger limit a login would give it, and the
+    // rows an expansion may have without one
+    this.loggedIn = undefined;
+    this.cacheMaxConcepts = undefined;
+    this.cacheMaxConceptsLoggedIn = undefined;
+    this.anonymousMaxRows = undefined;
     this.debugging = isDebugging();
     // Providers opened during this operation that need their underlying
     // resources (sqlite connections, etc.) released when the operation ends.
