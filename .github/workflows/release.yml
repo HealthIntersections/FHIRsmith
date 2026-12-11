@@ -45,9 +45,30 @@ jobs:
           fi
           echo "OK: package.json and package-lock.json agree with the tag"
 
+  # The same tests as ci.yml, split the same way: the unit tests in two halves (jest --shard), and
+  # the HL7 tx-ecosystem test cases (tests/tx/test-cases.test.js) on their own, over the standard
+  # library and over the sqlite-v2 one. All of them in one jest process (maxWorkers 1) runs out of
+  # memory on a GitHub runner
   test:
-    name: Test
+    name: Test (${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: unit 1/2
+            args: --shard=1/2 --testPathIgnorePatterns=tests/tx/test-cases.test.js
+            artifact: unit-1
+          - part: unit 2/2
+            args: --shard=2/2 --testPathIgnorePatterns=tests/tx/test-cases.test.js
+            artifact: unit-2
+          - part: tx-ecosystem standard
+            args: tests/tx/test-cases.test.js
+            artifact: tx-standard
+          - part: tx-ecosystem sqlite-v2
+            args: tests/tx/test-cases.test.js
+            library: sqlite-v2
+            artifact: tx-sqlite-v2
 
     steps:
       - uses: actions/checkout@v4
@@ -89,26 +110,37 @@ jobs:
       # as in ci.yml: the conversion round trip cases (about 10,000 files) come from a sparse clone of
       # fhir-test-cases, not one by one from raw.githubusercontent.com
       - name: Get the fhir-test-cases conversion cases
+        if: startsWith(matrix.part, 'unit')
         run: |
           git clone --depth 1 --filter=blob:none --sparse https://github.com/FHIR/fhir-test-cases.git "$RUNNER_TEMP/fhir-test-cases"
           git -C "$RUNNER_TEMP/fhir-test-cases" sparse-checkout set conversion/roundtrip40_N
           echo "FHIR_TEST_CASES=$RUNNER_TEMP/fhir-test-cases" >> "$GITHUB_ENV"
 
+      - name: Import the sqlite-v2 files
+        if: matrix.library == 'sqlite-v2'
+        run: node tx/tests/prepare-v2-test-files.js
+        timeout-minutes: 20
+
       - name: Run tests
-        run: npm run test:ci
+        run: npm run test:ci -- ${{ matrix.args }}
         timeout-minutes: 45
         env:
           SUPPRESS_LOGS: 'true'
           # as in ci.yml: the suites run in one process (jest maxWorkers 1), which outgrows
           # Node's default heap
           NODE_OPTIONS: "--max-old-space-size=14000"
+          FHIRSMITH_TX_TESTS_LIBRARY: ${{ matrix.library == 'sqlite-v2' && 'tx/fixtures/test-cases-v2.yml' || '' }}
 
       - name: Upload test results
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: test-results
-          path: ./test-results/junit.xml
+          name: test-results-${{ matrix.artifact }}
+          path: |
+            ./test-results/junit.xml
+            ./test-cases-summary.txt
+            ./test-cases-report.json
+          if-no-files-found: ignore
 
   release:
     name: Create Release
