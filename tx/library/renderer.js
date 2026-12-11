@@ -1587,7 +1587,13 @@ class Renderer {
     if (columnInfo.hasVersion) {
       headerRow.th().tx(this.translate('GENERAL_VER'));
     }
-    headerRow.th().tx(this.translate('TX_DISPLAY'));
+    if (columnInfo.hasCSDisplay) {
+      // the value set gives its own displays, and the expansion says what the code system's are
+      headerRow.th().tx(this.translate('VALUE_SET_VS_DISPLAY'));
+      headerRow.th().tx(this.translate('VALUE_SET_CS_DISPLAY'));
+    } else {
+      headerRow.th().tx(this.translate('TX_DISPLAY'));
+    }
     if (columnInfo.hasAbstract) {
       headerRow.th().tx(this.translate('Abstract'));
     }
@@ -1620,6 +1626,7 @@ class Renderer {
       hasVersion: false,
       hasAbstract: false,
       hasInactive: false,
+      hasCSDisplay: false,
       properties: [],
       designations: []
     };
@@ -1662,6 +1669,10 @@ class Renderer {
         // Track used designations
         if (c.designation) {
           for (const desig of c.designation) {
+            if (this.isCodeSystemDisplay(desig)) {
+              info.hasCSDisplay = true; // it has its own column
+              continue;
+            }
             const key = this.getDesignationKey(desig);
             if (!usedDesignations.has(key)) {
               usedDesignations.set(key, {
@@ -1691,6 +1702,14 @@ class Renderer {
     });
 
     return info;
+  }
+
+  /**
+   * Whether a designation is the code system's display for a code whose display in the expansion
+   * is the value set's own (use SNOMED CT 900000000000549004, acceptable)
+   */
+  isCodeSystemDisplay(desig) {
+    return desig.use?.system === 'http://snomed.info/sct' && desig.use?.code === '900000000000549004';
   }
 
   /**
@@ -1805,6 +1824,10 @@ class Renderer {
 
     // Display column
     tr.td().tx(contains.display || '');
+    if (columnInfo.hasCSDisplay) {
+      const csDisplay = (contains.designation || []).find(d => this.isCodeSystemDisplay(d) && d.value);
+      tr.td().tx(csDisplay ? csDisplay.value : '');
+    }
 
     // Abstract column
     if (columnInfo.hasAbstract) {
