@@ -45,13 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - tx: a POST or PUT for a client side cache the process doesn't have (lost to a restart, closed, timed out) is answered (404 cache-id-unknown, saying which) before its body is read and parsed: after tx.fhir.org restarted, a client sent a 78,000 concept code system to a cache lost to the restart, and the server took 7 s reading it to say so
 - ips: checking a document's signatures: a signature that also signs its own Provenance (target `#`) covers that Provenance's non-digital signatures (an image of a handwritten signature), which were left out, so changing one went unnoticed; the header's signing time (sigT) and purposes (srCms, all of them, not just the first) are checked against the Provenance's occurredDateTime and agent.type, not only Signature.when and type, which R6 says to leave out; and for a signature with a certificate (x5c), a warning when the certificate wasn't in force at the signing time, or doesn't name the signer (its subject or a subject alternative name). An R4 Bundle.signature (an image of the author's signature, say) is no longer left out of what a document's signatures sign: `#document` leaves out only Bundle.id and Bundle.meta, so signatures made before this on a document with a Bundle.signature no longer verify
 
-### Removed
-
--
-
 ### Tx Conformance Statement
 
-(paste)
+FHIRsmith v1.1.3 passed all 6634 HL7 terminology service tests (modes tx.fhir.org+omop+general+snomed+mimetypes+icd-11+icf+closure+loinc, tests v1.12.1-SNAPSHOT, runner v7.0.10
 
 ## [1.1.2] - 2026-12-07
 
