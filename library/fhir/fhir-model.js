@@ -453,8 +453,49 @@ function readStructureDefinitions(folder) {
   return out;
 }
 
+// packages (id#version, joined with ,) -> Promise<StructureDefinitionContext>
+const loadedStructures = new Map();
+
+/**
+ * The StructureDefinitions of some packages (a core package, and the extensions package, say), as a
+ * StructureDefinitionContext (library/fhir/structure-definition-context.js), for the FHIRPath
+ * engine and the element model. The packages are fetched if need be; each set is loaded once in
+ * a process, and kept.
+ * @param {Object} options
+ * @param {string[]} options.packages - ['hl7.fhir.r4.core#4.0.1']
+ * @param {Object} options.packageManager - library/fhir/package-manager.js (fetch, cacheFolder)
+ * @param {Object} [options.convertor] - an R4 -> R6 convertor (library/fhir/convertors): R4
+ *   StructureDefinitions are converted to R6 as they are seen (and kept apart from unconverted ones)
+ * @param {Function} [options.snapshotGenerator] - makes the snapshots that aren't there
+ *   (library/fhir/snapshot)
+ * @returns {Promise<import('./structure-definition-context').StructureDefinitionContext>}
+ */
+function loadStructures(options) {
+  // a context with a convertor keeps R4 StructureDefinitions as R6: kept apart from one without
+  const key = options.packages.join(',') + (options.convertor ? '|r6' : '');
+  let p = loadedStructures.get(key);
+  if (!p) {
+    p = (async () => {
+      const { StructureDefinitionContext } = require('./structure-definition-context');
+      const structures = new StructureDefinitionContext({ convertor: options.convertor, snapshotGenerator: options.snapshotGenerator });
+      for (const pkg of options.packages) {
+        const [id, version] = pkg.split('#');
+        const name = await options.packageManager.fetch(id, version);
+        const folder = path.isAbsolute(name) ? name : path.join(options.packageManager.cacheFolder, name);
+        structures.seeAll(readStructureDefinitions(folder), { id, version });
+      }
+      return structures;
+    })();
+    // a failure (no network, say) isn't kept: the next call tries again
+    p.catch(() => loadedStructures.delete(key));
+    loadedStructures.set(key, p);
+  }
+  return p;
+}
+
 module.exports = {
   deriveModel,
+  loadStructures,
   FhirModel,
   loadModel,
   readStructureDefinitions,

@@ -10,8 +10,6 @@
  * (org.hl7.fhir.r5.utils.sql).
  */
 
-const { FP_Type, FP_Date, FP_DateTime, FP_Instant, FP_Time, FP_Quantity, ResourceNode } = require('fhirpath/src/types.js');
-
 /**
  * The storage family of a column or value. A storage decides how to hold a value by its kind;
  * the FHIR type is kept too, for storages that care about the difference between (say) a date
@@ -162,75 +160,46 @@ class Cell {
 }
 
 /**
- * Converts one item of a FHIRPath result (evaluated with resolveInternalTypes: false) to a Value,
+ * Converts one item of a FHIRPath result (an Element: library/fhir/element-model.js) to a Value,
  * or returns null when there is no value (a primitive that has only extensions).
  */
 function toValue(item) {
   if (item === null || item === undefined) {
     return null;
   }
-  if (item instanceof ResourceNode) {
-    const type = typeName(fhirTypeOf(item));
-    const data = item.data;
-    if (data === null || data === undefined) {
-      return null;
+  const type = item.fhirType();
+  if (item.isSystem() && item.systemType() === 'Quantity') {
+    const q = item.value;
+    const json = {};
+    if (q.value != null) {
+      json.value = Number(q.value.toString());
     }
-    const kind = kindForType(type);
-    if (kind === ColumnKind.Complex) {
-      return new Value(kind, type, data);
+    if (q.unit != null || q.code != null) {
+      json.unit = q.unit != null ? q.unit : q.code;
     }
-    if (data instanceof FP_Type) {
-      return toValue(data);
+    return new Value(ColumnKind.Complex, 'Quantity', json);
+  }
+  if (!item.isPrimitive()) {
+    return new Value(ColumnKind.Complex, type, item.isSystem() ? item.value : item.json);
+  }
+  if (!item.hasValue()) {
+    return null;
+  }
+  const kind = kindForType(type);
+  const text = item.primitiveValue();
+  switch (kind) {
+    case ColumnKind.Boolean:
+      return new Value(kind, type, text === 'true');
+    case ColumnKind.Integer: {
+      const n = Number(text);
+      return new Value(kind, type, Number.isSafeInteger(n) ? n : BigInt(text));
     }
-    return new Value(kind, type, data);
-  }
-  if (item instanceof FP_Instant) {
-    return new Value(ColumnKind.DateTime, 'instant', item.toString());
-  }
-  if (item instanceof FP_Date) {
-    return new Value(ColumnKind.DateTime, 'date', item.toString());
-  }
-  if (item instanceof FP_DateTime) {
-    return new Value(ColumnKind.DateTime, 'dateTime', item.toString());
-  }
-  if (item instanceof FP_Time) {
-    return new Value(ColumnKind.Time, 'time', item.toString());
-  }
-  if (item instanceof FP_Quantity) {
-    const q = { value: Number(item.value.toString()) };
-    if (item.unit) {
-      q.unit = item.unit.replace(/^'|'$/g, '');
-    }
-    return new Value(ColumnKind.Complex, 'Quantity', q);
-  }
-  if (item instanceof FP_Type && typeof item.toNumber === 'function') {
-    // FP_Decimal_Native / FP_Decimal_Precise
-    return new Value(ColumnKind.Decimal, 'decimal', item.toNumber());
-  }
-  switch (typeof item) {
-    case 'string':
-      return new Value(ColumnKind.String, 'string', item);
-    case 'boolean':
-      return new Value(ColumnKind.Boolean, 'boolean', item);
-    case 'number':
-      return Number.isInteger(item)
-        ? new Value(ColumnKind.Integer, 'integer', item)
-        : new Value(ColumnKind.Decimal, 'decimal', item);
-    case 'bigint':
-      return new Value(ColumnKind.Integer, 'integer64', item);
-    case 'object':
-      return new Value(ColumnKind.Complex, item.resourceType || 'Element', item);
+    case ColumnKind.Decimal:
+      return new Value(kind, type, Number(text));
     default:
-      return new Value(ColumnKind.String, 'string', String(item));
+      // a primitive the kinds don't know (xhtml, say) is held as its text
+      return new Value(kind === ColumnKind.Complex ? ColumnKind.String : kind, type, text);
   }
-}
-
-function fhirTypeOf(node) {
-  if (node.fhirNodeDataType) {
-    return node.fhirNodeDataType;
-  }
-  const ti = node.getTypeInfo();
-  return ti ? (ti.namespace ? ti.namespace + '.' + ti.name : ti.name) : null;
 }
 
 /**
