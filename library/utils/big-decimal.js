@@ -180,6 +180,20 @@ class BigDecimal {
 
   /** -1, 0 or 1, by value (1.50 and 1.5 are the same) */
   compareTo(other) {
+    const ls = this.signum();
+    const rs = other.signum();
+    if (ls !== rs) {
+      return ls < rs ? -1 : 1;
+    }
+    if (ls === 0) {
+      return 0;
+    }
+    // by the power of 10 of the leading digit first, so that 1E+999999999 is never written out in full
+    const le = this.precision() - this.scaleValue;
+    const re = other.precision() - other.scaleValue;
+    if (le !== re) {
+      return (le < re ? -1 : 1) * ls;
+    }
     const [a, b] = BigDecimal.align(this, other);
     return a < b ? -1 : a > b ? 1 : 0;
   }
