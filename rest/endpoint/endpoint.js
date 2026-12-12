@@ -32,6 +32,7 @@ const { openDatabase } = require('../database');
 const settingsStore = require('./settings');
 const { Definitions, loadDerived, corePackage, majorMinor } = require('../indexing/definitions');
 const { Indexer } = require('../indexing/indexer');
+const { loadStructures } = require('../../library/fhir/fhir-model');
 const { Lookups } = require('../database/lookups');
 const { Store } = require('../store');
 const { Searcher } = require('../search/search');
@@ -97,6 +98,8 @@ class Endpoint {
    * @param {Object} [options.packageManager] - library/fhir/package-manager PackageManager
    * @param {string} [options.cacheFolder] - where derived definitions are cached
    * @param {Object} [options.derived] - definitions already derived (tests)
+   * @param {function(): Promise<Object>} [options.structures] - the core package's StructureDefinitions
+   *   (tests; otherwise loaded with the package manager)
    * @param {Function} [options.app] - the express app, for a terminology server on this server
    * @param {function(Object): Promise<Object|null>} [options.principal] - who a request is
    * @param {string} [options.hostName]
@@ -262,7 +265,11 @@ class Endpoint {
     if (endpointSettings.customSearchParameters) {
       custom = await this.storedSearchParameters();
     }
-    const defs = new Definitions(derived, custom, (level, msg) => this.log[level === 'warn' ? 'warn' : 'debug'](`Rest ${this.path}: ${msg}`));
+    // the core package's StructureDefinitions, for the FHIRPath engine (shared with anything
+    // else in the process that loads the same package)
+    const structures = this.options.structures ? await this.options.structures()
+      : await loadStructures({ packages: [corePackage(fhirVersion)], packageManager: this.options.packageManager });
+    const defs = new Definitions(derived, custom, (level, msg) => this.log[level === 'warn' ? 'warn' : 'debug'](`Rest ${this.path}: ${msg}`), structures);
     const hasResources = await this.db.read(async (q) => !!(await q.get('SELECT ResourceKey FROM Ids WHERE MostRecent IS NOT NULL LIMIT 1')));
     const reload = !!this.definitions;
     // who records the definitions in SearchParams: the master as it starts (before anything

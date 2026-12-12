@@ -103,6 +103,7 @@ class RestModule {
         packageManager,
         cacheFolder: options.derived ? null : folders.subDir('rest'),
         derived: options.derived ? options.derived(e) : null,
+        structures: options.structures ? () => options.structures(e) : null,
         app,
         hostName: options.hostName,
         maxBody: options.maxBody,

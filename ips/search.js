@@ -8,7 +8,8 @@
  * Indexing and searching IPS documents.
  *
  * Indexing: when a document arrives, every search parameter in search-params.js is
- * evaluated (with fhirpath.js) against the Bundle, its Composition (the first entry) and
+ * evaluated (by the FHIRPath engine, library/fhir/fhirpath, on the R4 definitions) against
+ * the Bundle, its Composition (the first entry) and
  * its Patient (the Composition's subject), and the values go into one index table as
  * rows of (resource, parameter, value). The value columns depend on the type:
  *
@@ -29,8 +30,9 @@
  * @module ips/search
  */
 
-const fhirpath = require('fhirpath');
-const r4Model = require('fhirpath/fhir-context/r4');
+const { FHIRPathEngine } = require('../library/fhir/fhirpath/fhirpath-engine');
+const { parse } = require('../library/fhir/fhirpath/parser');
+const { Element } = require('../library/fhir/element-model');
 const { dateRange, splitPrefix, escapeLike, splitValues, dateClause } = require('../library/fhir/fhir-search-values');
 const { BY_RESOURCE, CHAINS } = require('./search-params');
 
@@ -229,9 +231,29 @@ function referenceParts(v) {
   return [];
 }
 
-function evaluate(resource, expression) {
+// the parameters' expressions, parsed once
+const parsed = new Map();
+
+function parsedExpression(expression) {
+  let node = parsed.get(expression);
+  if (!node) {
+    node = parse(expression);
+    parsed.set(expression, node);
+  }
+  return node;
+}
+
+/** A FHIRPath result item as the JSON value the parts functions take */
+function jsonValue(e) {
+  if (e.isSystem()) {
+    return e.systemType() === 'Boolean' ? e.value : e.primitiveValue();
+  }
+  return e.isPrimitive() ? e.value : e.json;
+}
+
+async function evaluate(engine, root, expression) {
   try {
-    return fhirpath.evaluate(resource, expression, null, r4Model);
+    return (await engine.evaluate(root, parsedExpression(expression))).map(jsonValue).filter(v => v !== undefined && v !== null);
   } catch {
     // an expression that fails on this resource indexes nothing; the document is still stored
     return [];
@@ -240,16 +262,17 @@ function evaluate(resource, expression) {
 
 /**
  * Index rows for one resource against one table of parameters.
- * @returns {Array<{res, param, type, str, str_lc, sys, code, lo, hi, ref}>}
+ * @returns {Promise<Array<{res, param, type, str, str_lc, sys, code, lo, hi, ref}>>}
  */
-function indexResource(res, resource, params) {
+async function indexResource(engine, res, resource, params) {
+  const root = Element.fromResource(resource, engine.worker);
   const rows = [];
   const row = (param, type, v) => rows.push({
     res, param, type,
     str: null, str_lc: null, sys: null, code: null, lo: null, hi: null, ref: null, ...v
   });
   for (const [param, def] of Object.entries(params)) {
-    const values = evaluate(resource, def.expression).slice(0, MAX_VALUES_PER_PARAM);
+    const values = (await evaluate(engine, root, def.expression)).slice(0, MAX_VALUES_PER_PARAM);
     const before = rows.length;
     for (const v of values) {
       if (rows.length - before >= MAX_VALUES_PER_PARAM) {
@@ -284,16 +307,19 @@ function indexResource(res, resource, params) {
 }
 
 /**
- * All the index rows for a document.
+ * All the index rows for a document. (None of the Bundle's parameters is its id or meta, so
+ * it can be indexed before it is stored.)
  *
- * @param {Object} bundle - the document, as it will be stored (with its server id)
- * @returns {Array} rows for the index table (without the doc_id)
+ * @param {Object} structures - the R4 StructureDefinitions (library/fhir/fhir-model.js loadStructures)
+ * @param {Object} bundle - the document
+ * @returns {Promise<Array>} rows for the index table (without the doc_id)
  */
-function indexDocument(bundle) {
+async function indexDocument(structures, bundle) {
+  const engine = new FHIRPathEngine(structures);
   const rows = [];
   // Bundle.composition: the expression yields the resource itself, so it is done by hand
   const { composition: compDef, ...bundleParams } = BY_RESOURCE.Bundle;
-  rows.push(...indexResource('Bundle', bundle, bundleParams));
+  rows.push(...await indexResource(engine, 'Bundle', bundle, bundleParams));
   const comp = compositionOf(bundle);
   if (comp) {
     const refs = [];
@@ -306,10 +332,10 @@ function indexDocument(bundle) {
     for (const ref of refs) {
       rows.push({ res: 'Bundle', param: 'composition', type: compDef.type, str: null, str_lc: null, sys: null, code: null, lo: null, hi: null, ref });
     }
-    rows.push(...indexResource('Composition', comp, BY_RESOURCE.Composition));
+    rows.push(...await indexResource(engine, 'Composition', comp, BY_RESOURCE.Composition));
     const patient = patientOf(bundle, comp);
     if (patient) {
-      rows.push(...indexResource('Patient', patient, BY_RESOURCE.Patient));
+      rows.push(...await indexResource(engine, 'Patient', patient, BY_RESOURCE.Patient));
     }
   }
   return rows;
