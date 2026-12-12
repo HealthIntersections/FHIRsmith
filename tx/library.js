@@ -162,6 +162,14 @@ class Library {
   restDatabasesDir = null;
   restDatabases = null;
   /**
+   * {Object|null} modules.mappings (set by tx.js, when the module is enabled): the tx endpoint
+   * that is its txServer publishes the code systems it loaded (mappingsSetFor);
+   * mappingsDatabase: an open database to use instead (tests)
+   */
+  mappingsConfig = null;
+  mappingsDatabase = null;
+  mappingsProviderSet = null;
+  /**
    * {string|null} with several processes on one data directory (cluster.md), a name every
    * process in the cluster shares (the master's role): the folder-source-* caches are the
    * master's, named folder-source-<tag>-<hash>. The master builds each in a temporary sibling
@@ -760,6 +768,33 @@ class Library {
       sets.push(set);
     }
     return sets;
+  }
+
+  /**
+   * The mappings module's code systems (tx/mappings/mappings-source.js), if this tx endpoint is
+   * the module's txServer: they take precedence over those from anywhere else, on that tx
+   * endpoint only, in the id space 'mappings'
+   * @param {string} txPath - the tx endpoint's path (/tx/r5)
+   * @returns {Object|null} the provider set, made once
+   */
+  mappingsSetFor(txPath) {
+    const cfg = this.mappingsConfig;
+    const txServer = cfg && typeof cfg.txServer === 'string' ? cfg.txServer.trim() : '';
+    if (!txServer.startsWith('/') || restPathKey(txServer) !== restPathKey(txPath) || !cfg.database) {
+      return null;
+    }
+    if (!this.mappingsProviderSet) {
+      const { mappingsProviders, SPACE_ID } = require('./mappings/mappings-source');
+      const set = mappingsProviders(cfg, { log: this.log, db: this.mappingsDatabase });
+      let spaceId = SPACE_ID;
+      while (this.#givenPrefixes.has(spaceId)) {
+        spaceId += '.mappings';
+      }
+      set.codeSystems.assignIds(spaceId);
+      this.mappingsProviderSet = set;
+      this.log.info(`${txPath} publishes the mappings module's code systems (its txServer), as ${spaceId}-*`);
+    }
+    return this.mappingsProviderSet;
   }
 
   async loadInternal(details, isDefault, mode) {
@@ -1629,7 +1664,10 @@ class Library {
 
     // the rest endpoints whose txServer this endpoint is: their terminology, here only
     const rest = path ? this.restSetsFor(path) : [];
-    provider.codeSystemProviders = rest.length ? [...this.codeSystemProviders, ...rest.map(r => r.codeSystems)] : this.codeSystemProviders;
+    // and the mappings module's, if this is its txServer
+    const mappings = path ? this.mappingsSetFor(path) : null;
+    const extra = [...rest.map(r => r.codeSystems), ...(mappings ? [mappings.codeSystems] : [])];
+    provider.codeSystemProviders = extra.length ? [...this.codeSystemProviders, ...extra] : this.codeSystemProviders;
     provider.context = context;
     for (const cp of provider.codeSystemProviders) {
       const csList = await cp.listCodeSystems(fhirVersion, context);
@@ -1733,6 +1771,9 @@ class Library {
       for (const p of [set.codeSystems, set.valueSets, set.conceptMaps]) {
         p.close();
       }
+    }
+    if (this.mappingsProviderSet) {
+      void this.mappingsProviderSet.codeSystems.close();
     }
   }
 
