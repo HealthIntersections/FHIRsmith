@@ -126,6 +126,8 @@ const SERVER = obj({
   cors: any(), // handed to the cors package as is
   maxBodyMB: positive(),
   webBase: str(),
+  staticMaxAge: count(), // seconds browsers keep static files
+  unavailablePages: str(), // the folder nginx shows its 502 pages from (unavailable-pages.js)
   trustProxy: any(), // Express's "trust proxy": true, a number, an address list...
   memory: obj({
     rejectFraction: num({ above: 0, max: 1 }),
@@ -169,7 +171,7 @@ const SERVER = obj({
 
 // the modules' panels on the home page (server.js, modulePanels): homePage.order and
 // homePage.modules name them so
-const HOME_MODULES = ['packages', 'keys', 'xig', 'shl', 'vcl', 'registry', 'publisher', 'ext-tracker', 'testing', 'tester', 'ips', 'rest', 'tracker', 'folder', 'tx'];
+const HOME_MODULES = ['packages', 'keys', 'xig', 'shl', 'vcl', 'registry', 'publisher', 'ext-tracker', 'mappings', 'testing', 'tester', 'ips', 'rest', 'tracker', 'folder', 'tx'];
 const HOME_PANEL = obj({ title: str({ nonEmpty: true }), description: str({ nonEmpty: true }), hide: bool() });
 
 const TOP = obj({
@@ -425,6 +427,26 @@ const MODULES = {
   // the server tracker's receiving end (tracker/readme.md)
   tracker: obj({ enabled: bool(), file: str({ nonEmpty: true }), keepHours: positive(), maxServers: int({ min: 1 }), postsPerHour: count() }),
   'ext-tracker': obj({ enabled: bool(), database: str({ nonEmpty: true }), url: str({ nonEmpty: true }), token: str(), connections: int({ min: 1 }) }),
+  // mappings/readme.md: MySQL only
+  mappings: obj({
+    enabled: bool(),
+    database: obj({
+      // optional: the rest module's database settings have it, and these are written the same way
+      type: str({ values: ['mysql'] }),
+      host: str({ nonEmpty: true }),
+      port: port(),
+      socketPath: str({ nonEmpty: true }),
+      database: str({ nonEmpty: true, required: true }),
+      user: str({ nonEmpty: true, required: true }),
+      password: retired('MySQL passwords don\'t go in config.json: use passwordEnv (an environment variable) or passwordFile'),
+      passwordEnv: str({ nonEmpty: true }),
+      passwordFile: str({ nonEmpty: true }),
+      serverPublicKeyFile: str({ nonEmpty: true }),
+      allowPublicKeyRetrieval: bool(),
+      connections: int({ min: 1 })
+    }),
+    tasks: obj({ pollSeconds: positive(), staleSeconds: positive(), concurrency: int({ min: 1 }) })
+  }),
   testing: obj({
     enabled: bool(),
     database: str({ nonEmpty: true }),
@@ -534,6 +556,9 @@ const MODULES = {
         password: retired('MySQL passwords don\'t go in config.json: use passwordEnv (an environment variable) or passwordFile'),
         passwordEnv: str({ nonEmpty: true }),
         passwordFile: str({ nonEmpty: true }),
+        socketPath: str({ nonEmpty: true }),
+        serverPublicKeyFile: str({ nonEmpty: true }),
+        allowPublicKeyRetrieval: bool(),
         connections: int({ min: 1 })
       }, { required: true }),
       initialSettings: any(),
