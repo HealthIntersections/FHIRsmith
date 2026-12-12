@@ -1070,6 +1070,11 @@ class SnomedServices {
   // records of every one of its members to show 3) is read as refs only (getMemberRefs), and
   // what it comes to is kept (refSetInCache) for the next request. The members array is shared
   // between the filters that use it: not to be changed
+  isDescriptionRefSet(conceptIndex) {
+    const refSetIndex = this.getConceptRefSet(conceptIndex, false);
+    return refSetIndex !== 0 && this.refSetMembers.hasOnlyNonConceptMembers(refSetIndex);
+  }
+
   filterIn(idList) {
     const result = new SnomedFilterContext();
     const cached = this.#refSetInCache.get(idList);
@@ -1103,7 +1108,13 @@ class SnomedServices {
       if (refSetIndex === 0) {
         add(conceptResult.index);
       } else {
-        for (const ref of this.refSetMembers.getMemberRefs(refSetIndex)) {
+        const { refs, totalCount } = this.refSetMembers.getConceptMemberRefs(refSetIndex);
+        if (totalCount > 0 && refs.length === 0) {
+          const err = new Error(`The members of reference set ${id} are descriptions, not concepts, so concept in cannot be evaluated for it`);
+          err.descriptionRefset = id;
+          throw err;
+        }
+        for (const ref of refs) {
           add(ref);
         }
       }
@@ -2856,17 +2867,25 @@ class SnomedServices {
   };
 
   // Turn one parsed expression refinement (name = attribute concept, value =
-  // sub-expression) into a relationship record in the given group, or null if it
-  // is not a plain concept = concept pair.
+  // sub-expression or concrete value) into a relationship record in the given
+  // group, or null if the attribute or value cannot be resolved.
   _refinementToRel = function (refinement, group) {
     const relType = (refinement.name && refinement.name.reference != null)
       ? refinement.name.reference : NO_REFERENCE;
+    if (relType === NO_REFERENCE) return null;
+    const cv = this.expressionServices.concreteValueOf(refinement.value);
+    if (cv) {
+      const concrete = cv.string !== null
+        ? { kind: 'string', value: cv.string }
+        : { kind: 'number', value: cv.number, decimal: cv.text.includes('.') };
+      return { active: true, relType, target: -1, group, concrete };
+    }
     let target = NO_REFERENCE;
     const val = refinement.value;
     if (val && val.concepts && val.concepts.length > 0) {
       target = val.concepts[0].reference;
     }
-    if (relType === NO_REFERENCE || target === NO_REFERENCE) return null;
+    if (target === NO_REFERENCE) return null;
     return { active: true, relType, target, group };
   };
 
@@ -2919,9 +2938,17 @@ class SnomedServices {
       case ECLNodeType.SUB_EXPRESSION_CONSTRAINT: {
         const focus = node.focus;
         if (focus.type === ECLNodeType.WILDCARD) return true;
-        if (focus.type === ECLNodeType.MEMBER_OF) return false; // an expression is not a refset member
         if (focus.type === ECLNodeType.CONCEPT_REFERENCE) {
           return this._complexExprSatisfiesConcept(expr, focus.conceptId, node.operator);
+        }
+        if (node.operator) {
+          if (node.operator === ECLTokenType.DESCENDANT_OR_SELF_OF || node.operator === ECLTokenType.DESCENDANT_OF) {
+            return await this._complexExprBelowNode(expr, focus, node.operator, opContext);
+          }
+          return false;
+        }
+        if (focus.type === ECLNodeType.MEMBER_OF || focus.type === ECLNodeType.ALT_IDENTIFIER) {
+          return false; // an expression is not a refset member or alternate identifier
         }
         return await this._eclExprNode(expr, rels, focus, opContext); // parenthesised
       }
@@ -2941,15 +2968,50 @@ class SnomedServices {
         }
         await this._eclPrepareRefinement(node.refinement, opContext);
         return this._refinementMatches(rels, node.refinement, opContext);
+      case ECLNodeType.DOTTED_EXPRESSION_CONSTRAINT: {
+        // A dotted constraint (S).A evaluates to a set of pre-coordinated target concepts.
+        // A complex/refined expression is strictly below its focus, so it cannot equal any
+        // target concept (matching _complexExprSatisfiesConcept without < / <<); a simple
+        // equivalent expression matches iff its focus concept is in that target set.
+        if (!expr.isSimple() || expr.status === SnomedExpressionStatus.SubsumedBy) {
+          return false;
+        }
+        const ref = expr.concepts && expr.concepts[0] && expr.concepts[0].reference;
+        if (ref == null || ref === NO_REFERENCE || ref < 0) {
+          return false;
+        }
+        const evaluated = await this._evalECLNode(node, opContext);
+        return new Set(this._eclResolveSet(evaluated, opContext)).has(ref);
+      }
       case ECLNodeType.CONCEPT_REFERENCE:
         return this._complexExprSatisfiesConcept(expr, node.conceptId, null);
       case ECLNodeType.WILDCARD:
         return true;
       case ECLNodeType.MEMBER_OF:
+      case ECLNodeType.ALT_IDENTIFIER:
         return false;
       default:
         throw new Error(`Unsupported ECL node type for expression membership: ${node.type}`);
     }
+  };
+
+  // Whether every focus concept of expr stands below focusNode (using << for
+  // refined or subsumed-by expressions, since they are strictly below their focus).
+  _complexExprBelowNode = async function (expr, focusNode, operator, opContext) {
+    const focusRefs = (expr.concepts || [])
+      .map(c => c.reference)
+      .filter(r => r != null && r !== NO_REFERENCE && r >= 0);
+    if (focusRefs.length === 0) return false;
+    const op = (expr.isSimple() && expr.status !== SnomedExpressionStatus.SubsumedBy)
+      ? operator
+      : ECLTokenType.DESCENDANT_OR_SELF_OF;
+    const evaluated = await this._evalECLNode({
+      type: ECLNodeType.SUB_EXPRESSION_CONSTRAINT,
+      operator: op,
+      focus: focusNode,
+    }, opContext);
+    const below = new Set(this._eclResolveSet(evaluated, opContext));
+    return focusRefs.every(f => below.has(f));
   };
 
   // Whether a post-coordinated expression's focus stands in the given hierarchy
@@ -3153,6 +3215,7 @@ class SnomedServices {
     const size = this.concepts.constructor.CONCEPT_SIZE;
     const count = this.concepts.count();
     const found = [];
+    const have = new Set();
     // identifiers are sorted as numbers: the ones that start with the digits are a range for
     // each length an identifier can have
     for (let length = query.code.length; length <= 18; length++) {
@@ -3160,19 +3223,20 @@ class SnomedServices {
       const low = prefix * scale;
       const high = (prefix + 1n) * scale;
       for (let ordinal = this.concepts.findConcept(low).index / size; ordinal < count; ordinal++) {
-        const id = this.concepts.getConceptId(ordinal * size);
+        const index = ordinal * size;
+        const id = this.concepts.getConceptId(index);
         if (id >= high) {
           break;
         }
-        if (includeInactive || this.isActive(ordinal * size)) {
-          found.push({ index: ordinal * size, term: id, priority: query.codeRank(id.toString()) });
+        if (!have.has(index) && (includeInactive || this.isActive(index))) {
+          have.add(index);
+          found.push({ index, term: id, priority: query.codeRank(id.toString()) });
         }
       }
     }
     if (found.length === 0) {
       return;
     }
-    const have = new Set(found.map(m => m.index));
     result.matches = found.sort((a, b) => b.priority - a.priority).concat(result.matches.filter(m => !have.has(m.index)));
   }
 
@@ -4015,13 +4079,25 @@ class SnomedProvider extends BaseCSServices {
     if (prop === 'concept') {
       const id = this.sct.stringToIdOrZero(value);
       if (id !== 0n && ['=', 'is-a', 'descendent-of', 'in', 'generalizes', 'child-of', 'descendent-leaf', 'is-not-a'].includes(op)) {
-        return this.sct.conceptExists(value);
+        const cr = this.sct.concepts.findConcept(id);
+        if (!cr.found) {
+          return false;
+        }
+        if (op === 'in' && this.sct.isDescriptionRefSet(cr.index)) {
+          return false;
+        }
+        return true;
       }
       if (op === 'in' && value.includes(',')) {
         let ok = true;
         for (const idStr of value.split(',')) {
           const id = this.sct.stringToIdOrZero(idStr.trim());
           if (id === 0n) {
+            ok = false;
+            break;
+          }
+          const cr = this.sct.concepts.findConcept(id);
+          if (cr.found && this.sct.isDescriptionRefSet(cr.index)) {
             ok = false;
             break;
           }
@@ -4218,6 +4294,18 @@ class SnomedProvider extends BaseCSServices {
     }
   }
 
+  #badFilterConceptId(prop, value) {
+    return new Issue('error', 'invalid', null, 'VALUESET_BAD_FILTER_VALUE_CODE',
+      this.opContext.i18n.translate('VALUESET_BAD_FILTER_VALUE_CODE', this.opContext.langs, [prop, value]),
+      'vs-invalid').handleAsOO(400);
+  }
+
+  #unknownFilterConcept(value) {
+    return new Issue('error', 'invalid', null, 'FILTER_VALUE_UNKNOWN_CODE',
+      this.opContext.i18n.translate('FILTER_VALUE_UNKNOWN_CODE', this.opContext.langs, [value, this.system()]),
+      'vs-invalid').handleAsOO(400);
+  }
+
   async filter(filterContext, forIteration, prop, op, value, fc) {
     prop = SnomedProvider.#filterProperty(prop);
 
@@ -4227,8 +4315,13 @@ class SnomedProvider extends BaseCSServices {
           this.opContext.i18n.translate('FILTER_NOT_UNDERSTOOD', this.opContext.langs, [prop, op, value]), 'vs-invalid', 422);
       }
       const id = this.sct.stringToIdOrZero(value);
-      if (id === 0n && op !== 'in') {
-        throw new Error(`Invalid concept ID: ${value}`);
+      if (op !== 'in') {
+        if (id === 0n) {
+          throw this.#badFilterConceptId(prop, value);
+        }
+        if (!this.sct.concepts.findConcept(id).found) {
+          throw this.#unknownFilterConcept(value);
+        }
       }
 
       switch (op) {
@@ -4261,7 +4354,29 @@ class SnomedProvider extends BaseCSServices {
           return null;
         }
         case 'in': {
-          filterContext.filters.push(this.sct.filterIn(value));
+          for (const raw of String(value).split(',')) {
+            const token = raw.trim();
+            if (!token) {
+              continue;
+            }
+            const tid = this.sct.stringToIdOrZero(token);
+            if (tid === 0n) {
+              throw this.#badFilterConceptId(prop, token);
+            }
+            if (!this.sct.concepts.findConcept(tid).found) {
+              throw this.#unknownFilterConcept(token);
+            }
+          }
+          try {
+            filterContext.filters.push(this.sct.filterIn(value));
+          } catch (err) {
+            if (err && err.descriptionRefset) {
+              throw new Issue('error', 'invalid', null, 'SNOMED_REFSET_NOT_CONCEPTS',
+                this.opContext.i18n.translate('SNOMED_REFSET_NOT_CONCEPTS', this.opContext.langs, [err.descriptionRefset, 'concept in']),
+                'vs-invalid').handleAsOO(400);
+            }
+            throw err;
+          }
           return null;
         }
       }
@@ -4329,15 +4444,26 @@ class SnomedProvider extends BaseCSServices {
       }
       const id = this.sct.stringToIdOrZero(value);
       if (id === 0n) {
-        throw new Error(`Invalid concept ID: ${value}`);
+        throw this.#badFilterConceptId(prop, value);
+      }
+      if (!this.sct.concepts.findConcept(id).found) {
+        throw this.#unknownFilterConcept(value);
       }
       filterContext.filters.push(this.sct.filterModuleId(id));
       return null;
     }
 
-    if (prop == 'expressions' && op == '=') {
+    if (prop === 'expressions') {
+      if (op !== '=') {
+        throw new Issue('error', 'not-supported', null, 'FILTER_NOT_UNDERSTOOD',
+          this.opContext.i18n.translate('FILTER_NOT_UNDERSTOOD', this.opContext.langs, [prop, op, value]), 'vs-invalid', 422);
+      }
+      if (value !== 'true' && value !== 'false') {
+        throw new Issue('error', 'invalid', null, 'VALUESET_BAD_FILTER_VALUE_BOOLEAN',
+          this.opContext.i18n.translate('VALUESET_BAD_FILTER_VALUE_BOOLEAN', this.opContext.langs, [prop, value]), 'vs-invalid', 422);
+      }
       const filter = new SnomedFilterContext();
-      filter.expressions = value == 'true';
+      filter.expressions = value === 'true';
       filterContext.filters.push(filter);
       return null;
     }
@@ -4374,7 +4500,13 @@ class SnomedProvider extends BaseCSServices {
       }
       const id = this.sct.stringToIdOrZero(value);
       if (id === 0n) {
-        throw new Error(`Invalid concept ID: ${value}`);
+        throw this.#badFilterConceptId(prop, value);
+      }
+      if (!this.sct.concepts.findConcept(cid).found) {
+        throw this.#unknownFilterConcept(prop);
+      }
+      if (!this.sct.concepts.findConcept(id).found) {
+        throw this.#unknownFilterConcept(value);
       }
       filterContext.filters.push(this.sct.filterByProperty(cid, id));
       return null;
@@ -4402,6 +4534,9 @@ class SnomedProvider extends BaseCSServices {
   async filterSize(filterContext, set) {
     if (set.displayRegex) {
       await this.#populateDisplayRegex(set);
+    }
+    if (set.expressions !== undefined) {
+      return this.sct.concepts.count();
     }
     // A wildcard (`*`) set is lazy - it carries the eclWildcard flag rather than a
     // materialised descendant list - so count the active concepts it denotes.
@@ -4436,7 +4571,9 @@ class SnomedProvider extends BaseCSServices {
     }
 
     let key;
-    if (set.matches && set.matches.length > 0) {
+    if (set.expressions !== undefined) {
+      key = this.sct.concepts.getConceptByCount(set.cursor).index;
+    } else if (set.matches && set.matches.length > 0) {
       key = set.matches[set.cursor].index;
     } else if (set.members && set.members.length > 0) {
       key = set.members[set.cursor].ref;
@@ -4459,6 +4596,10 @@ class SnomedProvider extends BaseCSServices {
 
     const ctxt = conceptResult.context;
     const reference = ctxt.getReference();
+
+    if (set.expressions !== undefined) {
+      return (set.expressions || !ctxt.isComplex()) ? ctxt : null;
+    }
 
     if (set.eclWildcard) {
       return ctxt; // `*` is every concept; inactive ones included
