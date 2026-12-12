@@ -8,7 +8,8 @@
  * The FHIRPath operators other than the boolean ones (which are in fhirpath-execute.js): a port of
  * the Java FHIRPathEngine's op* methods and what they use (the R6 engine,
  * org.hl7.fhir.services.fhirpath.FHIRPathEngine, core commit 51c48e6c9c), as methods on the
- * engine's class. So far: equality (=, !=), equivalence (~, !~) and comparison (<, >, <=, >=).
+ * engine's class. So far: arithmetic (+, -, *, /, div, mod, &), is and as, the collection operators (|, in, contains), equality (=, !=),
+ * equivalence (~, !~) and comparison (<, >, <=, >=).
  *
  * Each operator is op<Name>(left, right, expr, context), as fhirpath-execute.js's operate calls it.
  *
@@ -16,7 +17,8 @@
  */
 
 const { BigDecimal, RoundingMode } = require('../../utils/big-decimal');
-const { DateTimeType, TimeType, TemporalPrecision } = require('./date-time');
+const { DateType, DateTimeType, TimeType, TemporalPrecision, CalendarField } = require('./date-time');
+const { Element } = require('../element-model');
 const { Decimal, Pair } = require('../../../tx/library/ucum-types');
 // (fhirpath-execute.js has finished loading by the time it installs this)
 const { FHIR_TYPES_STRING } = require('./fhirpath-execute');
@@ -34,19 +36,142 @@ const DATE_TYPES = ['date', 'dateTime', 'instant'];
 
 const hasType = (item, ...types) => types.includes(item.fhirType());
 
+const capitalize = (s) => (s ? s.charAt(0).toUpperCase() + s.substring(1) : s);
+
+const INT_MIN = -2147483648;
+const INT_MAX = 2147483647;
+const inIntRange = (v) => v >= INT_MIN && v <= INT_MAX;
+
+/** more than any date or time can be moved by, in any unit (9999 years is about 3.2E14 milliseconds) */
+const MAX_DATE_ARITHMETIC = BigDecimal.parse('1E15');
+
+const QUANTITY_TYPES = ['Quantity', 'Age', 'Duration', 'Distance', 'Count', 'SimpleQuantity', 'MoneyQuantity'];
+
+const isQuantityValue = (b) => b.type === 'System.Quantity' || hasType(b, ...QUANTITY_TYPES);
+
+/**
+ * + or - with a Quantity on one side, and a Quantity or a plain number on the other. A number is a
+ * Quantity with a unit of '1' (which is how a sign works on a Quantity too: -x is 0 - x)
+ */
+const isQuantityArithmetic = (l, r) => (isQuantityValue(l) || isQuantityValue(r))
+  && (isQuantityValue(l) || hasType(l, 'integer', 'decimal')) && (isQuantityValue(r) || hasType(r, 'integer', 'decimal'));
+
+/** a unit of '1', or none at all: in + and -, that many of the other side's unit */
+const isPlastic = (q) => (!hasCode(q) && !hasUnit(q)) || (q.code === '1' && (!hasSystem(q) || q.system === UCUM));
+
+/** The unit of a System.Quantity: the UCUM code ('mg', and 'd' for days), or the unit it has */
+const systemUnit = (q) => (hasCode(q) && (!hasSystem(q) || q.system === UCUM) ? q.code : q.unit);
+
+/** a new System.Quantity value: the value, in the unit of the template */
+const systemQuantity = (value, unitOf) => ({ value, unit: systemUnit(unitOf), system: unitOf.system, code: unitOf.code });
+
+const toQuantityElement = (q) => (q == null ? null : Element.system('Quantity', q));
+
+/**
+ * The calendar duration keyword the Quantity was written with, plural (3 days, 1 year: 'days',
+ * 'years'), or null. When there's a code, the code decides (as Java's calendarKeyword)
+ */
+function calendarKeyword(q) {
+  if (!hasUnit(q) || !['year', 'years', 'month', 'months', 'week', 'weeks', 'day', 'days', 'hour', 'hours', 'minute', 'minutes',
+    'second', 'seconds', 'millisecond', 'milliseconds'].includes(q.unit)) {
+    return null;
+  }
+  const keyword = q.unit.endsWith('s') ? q.unit : q.unit + 's';
+  if (hasCode(q)) {
+    if (hasSystem(q) && q.system !== UCUM) {
+      return null;
+    }
+    const ucum = { weeks: 'wk', days: 'd', hours: 'h', minutes: 'min', seconds: 's', milliseconds: 'ms' }[keyword] || null;
+    if (q.code !== ucum) {
+      return null;
+    }
+  }
+  return keyword;
+}
+
+/** "year" or "month" for a calendar year or month (which isn't a UCUM unit), or null */
+function calendarYearOrMonth(q) {
+  if (hasCode(q) || !hasUnit(q)) {
+    return null;
+  }
+  if (['year', 'years'].includes(q.unit)) {
+    return 'year';
+  }
+  return ['month', 'months'].includes(q.unit) ? 'month' : null;
+}
+
+/** a converted value without the trailing zeros the conversion adds (1 'wk' is 7 'd', not 7.0 'd') */
+function tidyConversion(value) {
+  const t = value.stripTrailingZeros();
+  return t.scale() < 0 ? t.setScale(0) : t;
+}
+
+/** A UCUM pair as a System Quantity (Java's pairToQty) */
+function pairToQty(p) {
+  const code = noString(p.getCode()) ? '1' : p.getCode();
+  return { value: BigDecimal.parse(p.getValue().toString()), unit: code, system: UCUM, code };
+}
+
+/** Java's Integer.parseInt: an int, or an error */
+function parseInt32(s) {
+  if (s == null || !/^[+-]?\d+$/.test(s) || !inIntRange(Number(s))) {
+    throw new Error(`For input string: "${s}"`);
+  }
+  return Number(s);
+}
+
 /** As Java's Base.equals(String, String) */
 const sameString = (l, r) => (l == null ? r == null : l === r);
 
 /** As Java's Utilities.noString */
 const noString = (s) => s == null || s === '';
 
-/** As Java's Utilities.isDecimal(s, true): a decimal, an exponent allowed, no leading zeros */
-function isDecimal(s) {
-  if (noString(s) || !/^[+-]?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(s)) {
+/**
+ * As Java's Utilities.isDecimal(value, allowExponent): digits with an optional sign, point and
+ * exponent, and no leading zeros (Java's limits on how long it can be only change the status it
+ * reports, not whether it's a decimal)
+ */
+function isDecimal(value, allowExponent = true) {
+  if (value == null || value.trim() === '') {
     return false;
   }
-  const digits = s.replace(/^[+-]/, '');
-  return !(digits.startsWith('0') && digits !== '0' && !digits.startsWith('0.') && !/^0[eE]/.test(digits));
+  for (const sign of ['', '-', '+']) {
+    if (value.startsWith(sign + '0') && value !== sign + '0' && !value.startsWith(sign + '0.')) {
+      return false;
+    }
+  }
+  if (value.endsWith('.')) {
+    return false;
+  }
+  let havePeriod = false;
+  let haveExponent = false;
+  let haveSign = false;
+  let haveDigits = false;
+  for (const next of value) {
+    if (next === '.') {
+      if (!haveDigits || havePeriod || haveExponent) {
+        return false;
+      }
+      havePeriod = true;
+    } else if (next === '-' || next === '+') {
+      if (haveDigits || haveSign) {
+        return false;
+      }
+      haveSign = true;
+    } else if (next === 'e' || next === 'E') {
+      if (!haveDigits || haveExponent || !allowExponent) {
+        return false;
+      }
+      haveExponent = true;
+      haveSign = false;
+      haveDigits = false;
+    } else if (next < '0' || next > '9') {
+      return false;
+    } else {
+      haveDigits = true;
+    }
+  }
+  return !(haveExponent && !haveDigits);
 }
 
 /** As Java's Utilities.equivalent: the same, ignoring case (both empty is the same) */
@@ -273,10 +398,16 @@ function samePrimitiveValue(l, r) {
   return sameString(l.primitiveValue(), r.primitiveValue());
 }
 
-/** As Java's elementmodel Element.equalsDeep */
+/** As Java's elementmodel Element.equalsDeep (and Quantity's, for System quantities) */
 function equalsDeep(l, r) {
   if (r == null) {
     return false;
+  }
+  if (l.type === 'System.Quantity' || r.type === 'System.Quantity') {
+    const lq = makeQuantity(l);
+    const rq = makeQuantity(r);
+    return lq != null && rq != null && sameString(lq.unit, rq.unit) && sameString(lq.system, rq.system) && sameString(lq.code, rq.code)
+      && (lq.value == null ? rq.value == null : rq.value != null && lq.value.equals(rq.value));
   }
   if (l.isPrimitive() || r.isPrimitive()) {
     if (!l.isPrimitive() || !r.isPrimitive() || !samePrimitiveType(l, r) || !samePrimitiveValue(l, r)) {
@@ -321,6 +452,581 @@ function compareDeep(e1, e2, allowNull) {
 }
 
 const methods = {
+
+  // ---- arithmetic -----------------------------------------------------------------------------
+
+  /** The size checks of + and -: one item each side, of types that can go together */
+  checkAddOperands(left, right, expr, op, leftOk) {
+    if (left.length > 1) {
+      throw this.makeExceptionPlural(left.length, expr, 'FHIRPATH_LEFT_VALUE', op, this.convertToString(left));
+    }
+    if (!left[0].isPrimitive() && !leftOk(left[0])) {
+      throw this.makeException(expr, 'FHIRPATH_LEFT_VALUE_WRONG_TYPE', op, left[0].fhirType());
+    }
+    if (right.length > 1) {
+      throw this.makeExceptionPlural(right.length, expr, 'FHIRPATH_RIGHT_VALUE', op);
+    }
+    const l = left[0];
+    if (!right[0].isPrimitive() && !((l.isPrimitive() && hasType(l, 'date', 'dateTime', 'instant', 'time', 'integer', 'decimal')
+      || hasType(l, 'Quantity')) && hasType(right[0], 'Quantity'))) {
+      throw this.makeException(expr, 'FHIRPATH_RIGHT_VALUE_WRONG_TYPE', op, right[0].fhirType());
+    }
+  },
+
+  opPlus(left, right, expr, context) {
+    if (left.length === 0 || right.length === 0) {
+      return [];
+    }
+    this.checkAddOperands(left, right, expr, '+', isQuantityValue);
+    const l = left[0];
+    const r = right[0];
+    if (isQuantityArithmetic(l, r)) {
+      const lq = this.asArithmeticQuantity(l);
+      const rq = this.asArithmeticQuantity(r);
+      return lq != null && rq != null ? listOf(toQuantityElement(this.addQuantities(lq, rq, false))) : [];
+    } else if (hasType(l, ...FHIR_TYPES_STRING) && hasType(r, ...FHIR_TYPES_STRING)) {
+      this.checkLength(context, expr, l.primitiveValue().length + r.primitiveValue().length);
+      return [Element.system('String', l.primitiveValue() + r.primitiveValue())];
+    }
+    return this.addOther(l, r, expr, '+', false);
+  },
+
+  opMinus(left, right, expr) {
+    if (left.length === 0 || right.length === 0) {
+      return [];
+    }
+    this.checkAddOperands(left, right, expr, '-', (b) => hasType(b, 'Quantity'));
+    const l = left[0];
+    const r = right[0];
+    if (isQuantityArithmetic(l, r)) {
+      const lq = this.asArithmeticQuantity(l);
+      const rq = this.asArithmeticQuantity(r);
+      return lq != null && rq != null ? listOf(toQuantityElement(this.addQuantities(lq, rq, true))) : [];
+    }
+    return this.addOther(l, r, expr, '-', true);
+  },
+
+  /** The rest of + and -: numbers, and dates and times moved by a quantity */
+  addOther(l, r, expr, op, subtract) {
+    if (hasType(l, 'integer') && hasType(r, 'integer')) {
+      const a = parseInt32(l.primitiveValue());
+      const b = parseInt32(r.primitiveValue());
+      const v = subtract ? a - b : a + b;
+      // (if it overflowed - FHIRPath integers are 32 bit - the result is empty)
+      return inIntRange(v) ? [Element.system('Integer', v)] : [];
+    } else if (hasType(l, 'decimal', 'integer') && hasType(r, 'decimal', 'integer')) {
+      if (!isNormalSizeDecimal(l.primitiveValue()) || !isNormalSizeDecimal(r.primitiveValue())) {
+        return [];
+      }
+      const a = BigDecimal.parse(l.primitiveValue());
+      const b = BigDecimal.parse(r.primitiveValue());
+      return [Element.system('Decimal', subtract ? a.subtract(b) : a.add(b))];
+    } else if (hasType(l, 'date') && hasType(r, 'Quantity')) {
+      const dl = l.isSystem() && l.value instanceof DateType ? l.value : new DateType(l.primitiveValue());
+      return this.moveDate(dl, makeQuantity(r), subtract, expr, 'Date');
+    } else if (hasType(l, 'dateTime', 'instant') && hasType(r, 'Quantity')) {
+      return this.moveDate(asDateTime(l), makeQuantity(r), subtract, expr, 'DateTime');
+    } else if (hasType(l, 'time') && hasType(r, 'Quantity')) {
+      const rq = makeQuantity(r);
+      if (!isNormalSizeBigDecimal(rq.value)) {
+        return [];
+      }
+      const t = this.timeAdd(asTime(l), rq, subtract, expr);
+      return t == null ? [] : [Element.system('Time', t)];
+    }
+    throw this.makeException(expr, 'FHIRPATH_OP_INCOMPATIBLE', op, l.fhirType(), r.fhirType());
+  },
+
+  moveDate(d, q, negate, expr, type) {
+    if (!isNormalSizeBigDecimal(q.value)) {
+      return [];
+    }
+    const res = this.dateAdd(d, q, negate, expr);
+    return res == null ? [] : [Element.system(type, res)];
+  },
+
+  /** a Quantity, or a number as a Quantity with a unit of '1' (null for a number too big to work with) */
+  asArithmeticQuantity(b) {
+    if (isQuantityValue(b)) {
+      return makeQuantity(b);
+    }
+    if (!isNormalSizeDecimal(b.primitiveValue())) {
+      return null;
+    }
+    return { value: BigDecimal.parse(b.primitiveValue()), unit: null, system: UCUM, code: '1' };
+  },
+
+  /** a UCUM unit with no dimension: '%', '10*3', an annotation ('{tablets}') */
+  hasNoDimension(q) {
+    if (!this.services.ucum || !hasCode(q) || q.system !== UCUM) {
+      return false;
+    }
+    try {
+      const units = this.services.ucum.getCanonicalUnits(q.code);
+      return noString(units) || units === '1';
+    } catch (e) {
+      return false;
+    }
+  },
+
+  /**
+   * left + right, or left - right (subtract). FHIRPath 6.6: the dimensions have to be the same, not
+   * the units, and the result is in the more granular unit of the two (3 'm' + 3 'cm' is 303 'cm').
+   * Calendar years and months only go with each other. Null (empty) for quantities that can't be added
+   */
+  addQuantities(left, right, subtract) {
+    if (!hasValue(left) || !hasValue(right) || !isNormalSizeBigDecimal(left.value) || !isNormalSizeBigDecimal(right.value)) {
+      return null;
+    }
+    const rv = subtract ? right.value.negate() : right.value;
+    if (isPlastic(left)) {
+      left = { value: left.value, unit: null, system: UCUM, code: '1' };
+    }
+    if (isPlastic(right)) {
+      right = { value: right.value, unit: null, system: UCUM, code: '1' };
+    }
+    if (isPlastic(left) !== isPlastic(right) && !this.hasNoDimension(isPlastic(left) ? right : left)) {
+      return systemQuantity(left.value.add(rv), isPlastic(left) ? right : left);
+    }
+    if (sameUnit(left, right)) {
+      // both written with the same calendar keyword (4 days + 1 day): the result keeps it
+      const lk = calendarKeyword(left);
+      const res = systemQuantity(left.value.add(rv), left);
+      if (lk != null && lk === calendarKeyword(right)) {
+        res.unit = lk;
+      }
+      return res;
+    }
+    const lc = calendarYearOrMonth(left);
+    const rc = calendarYearOrMonth(right);
+    if (lc != null || rc != null) {
+      if (lc == null || rc == null) {
+        return null;
+      }
+      // one is years, the other months: in months
+      const twelve = BigDecimal.valueOfLong(12);
+      return lc === 'month' ? systemQuantity(left.value.add(rv.multiply(twelve)), left) : systemQuantity(left.value.multiply(twelve).add(rv), right);
+    }
+    const ucum = this.services.ucum;
+    if (!ucum || !hasCode(left) || !hasCode(right) || left.system !== UCUM || right.system !== UCUM) {
+      return null;
+    }
+    try {
+      const lu = ucum.getCanonicalForm(new Pair(new Decimal('1'), left.code));
+      const ru = ucum.getCanonicalForm(new Pair(new Decimal('1'), right.code));
+      if (lu == null || ru == null || lu.getCode() !== ru.getCode()) {
+        return null; // different dimensions
+      }
+      const c = lu.getValue().comparesTo(ru.getValue());
+      if (c === 0) {
+        return systemQuantity(left.value.add(rv), isPlastic(left) ? right : left);
+      }
+      // the more granular unit is the one with the smaller canonical value (1 cm is less than 1 m)
+      if (c < 0) {
+        const r = tidyConversion(BigDecimal.parse(ucum.convert(new Decimal(rv.toPlainString()), right.code, left.code).asDecimal()));
+        return systemQuantity(left.value.add(r), left);
+      }
+      const l = tidyConversion(BigDecimal.parse(ucum.convert(new Decimal(left.value.toPlainString()), left.code, right.code).asDecimal()));
+      return systemQuantity(l.add(rv), right);
+    } catch (e) {
+      return null; // a unit that isn't valid
+    }
+  },
+
+  /** a date or date-time moved by a calendar duration (null: empty) */
+  dateAdd(d, q, negate, holder) {
+    const result = d.copy();
+    if (q.value.abs().compareTo(MAX_DATE_ARITHMETIC) > 0) {
+      return null;
+    }
+    const value = Number(q.value.longValue()) * (negate ? -1 : 1);
+    const unit = hasCode(q) ? q.code : q.unit;
+    const add = (field, v) => {
+      if (!inIntRange(v)) {
+        return false;
+      }
+      result.add(field, v);
+      return true;
+    };
+    let ok;
+    switch (unit) {
+      case 'years': case 'year':
+        ok = add(CalendarField.YEAR, value);
+        break;
+      case 'months': case 'month':
+        ok = add(CalendarField.MONTH, value);
+        break;
+      case 'a': case 'mo':
+        throw this.makeException(holder, 'FHIRPATH_ARITHMETIC_QTY', q.code);
+      case 'weeks': case 'week': case 'wk':
+        ok = add(CalendarField.DATE, value * 7);
+        break;
+      case 'days': case 'day': case 'd':
+        ok = add(CalendarField.DATE, value);
+        break;
+      default:
+        ok = this.addTimeUnit(result, unit, q, negate, value, holder, add);
+    }
+    if (!ok) {
+      return null;
+    }
+    const year = result.getYear();
+    return year == null || year < 1 || year > 9999 ? null : result;
+  },
+
+  /** a time moved by a duration (null: empty) */
+  timeAdd(d, q, negate, holder) {
+    const result = d.copy();
+    if (q.value.abs().compareTo(MAX_DATE_ARITHMETIC) > 0) {
+      return null;
+    }
+    const value = Number(q.value.longValue()) * (negate ? -1 : 1);
+    const add = (field, v) => {
+      if (!inIntRange(v)) {
+        return false;
+      }
+      result.add(field, v);
+      return true;
+    };
+    return this.addTimeUnit(result, hasCode(q) ? q.code : q.unit, q, negate, value, holder, add) ? result : null;
+  },
+
+  /** hours, minutes, seconds (with any fraction, in milliseconds) and milliseconds */
+  addTimeUnit(result, unit, q, negate, value, holder, add) {
+    switch (unit) {
+      case 'hours': case 'hour': case 'h':
+        return add(CalendarField.HOUR, value);
+      case 'minutes': case 'minute': case 'min':
+        return add(CalendarField.MINUTE, value);
+      case 'seconds': case 'second': case 's': {
+        if (!add(CalendarField.SECOND, value)) {
+          return false;
+        }
+        const dec = (negate ? -1 : 1) * q.value.doubleValue() - value;
+        const ms = Math.trunc(dec * 1000);
+        if (ms !== 0) {
+          result.add(CalendarField.MILLISECOND, ms);
+        }
+        return true;
+      }
+      case 'milliseconds': case 'millisecond': case 'ms':
+        return add(CalendarField.MILLISECOND, value);
+      default:
+        throw this.makeException(holder, 'FHIRPATH_ARITHMETIC_UNIT', q.code);
+    }
+  },
+
+  /** The size checks of *, /, div and mod */
+  checkMultiplyOperands(left, right, expr, op, quantities) {
+    if (left.length > 1) {
+      throw this.makeExceptionPlural(left.length, expr, 'FHIRPATH_LEFT_VALUE', op, this.convertToString(left));
+    }
+    if (!left[0].isPrimitive() && !(quantities && makeQuantity(left[0]) != null)) {
+      throw this.makeException(expr, 'FHIRPATH_LEFT_VALUE_WRONG_TYPE', op, left[0].fhirType());
+    }
+    if (right.length > 1) {
+      throw this.makeExceptionPlural(right.length, expr, 'FHIRPATH_RIGHT_VALUE', op);
+    }
+    if (!right[0].isPrimitive() && !(quantities && makeQuantity(right[0]) != null)) {
+      throw this.makeException(expr, 'FHIRPATH_RIGHT_VALUE_WRONG_TYPE', op, right[0].fhirType());
+    }
+  },
+
+  opTimes(left, right, expr) {
+    if (left.length === 0 || right.length === 0) {
+      return [];
+    }
+    this.checkMultiplyOperands(left, right, expr, '*', true);
+    const l = left[0];
+    const r = right[0];
+    if (hasType(l, 'integer') && hasType(r, 'integer')) {
+      const v = parseInt32(l.primitiveValue()) * parseInt32(r.primitiveValue());
+      return inIntRange(v) ? [Element.system('Integer', v)] : [];
+    } else if (hasType(l, 'decimal', 'integer') && hasType(r, 'decimal', 'integer')) {
+      if (!isNormalSizeDecimal(l.primitiveValue()) || !isNormalSizeDecimal(r.primitiveValue())) {
+        return [];
+      }
+      return [Element.system('Decimal', BigDecimal.parse(l.primitiveValue()).multiply(BigDecimal.parse(r.primitiveValue())))];
+    }
+    const lq = isQuantityArithmetic(l, r) ? this.asArithmeticQuantity(l) : null;
+    const rq = isQuantityArithmetic(l, r) ? this.asArithmeticQuantity(r) : null;
+    if (lq != null && rq != null && this.services.ucum) {
+      if (!isNormalSizeBigDecimal(lq.value) || !isNormalSizeBigDecimal(rq.value)) {
+        return [];
+      }
+      if (isPlastic(lq) || isPlastic(rq)) {
+        // n * q: scaled, in q's unit
+        const lp = isPlastic(lq);
+        return listOf(toQuantityElement(this.scaleQuantity(lp ? rq : lq, (lp ? lq : rq).value, false)));
+      }
+      try {
+        return [toQuantityElement(pairToQty(this.services.ucum.multiply(this.qtyToPair(lq), this.qtyToPair(rq))))];
+      } catch (e) {
+        throw this.makeException(expr, 'FHIRPATH_OP_INCOMPATIBLE', '*', l.fhirType(), r.fhirType());
+      }
+    }
+    throw this.makeException(expr, 'FHIRPATH_OP_INCOMPATIBLE', '*', l.fhirType(), r.fhirType());
+  },
+
+  opDivideBy(left, right, expr) {
+    if (left.length === 0 || right.length === 0) {
+      return [];
+    }
+    this.checkMultiplyOperands(left, right, expr, '/', true);
+    const l = left[0];
+    const r = right[0];
+    if (hasType(l, ...NUMBER_TYPES) && hasType(r, ...NUMBER_TYPES)) {
+      if (!isNormalSizeDecimal(l.primitiveValue()) || !isNormalSizeDecimal(r.primitiveValue())) {
+        return [];
+      }
+      try {
+        const d1 = new Decimal(l.primitiveValue());
+        const d2 = new Decimal(r.primitiveValue());
+        return d2.isZero() ? [] : [Element.system('Decimal', BigDecimal.parse(d1.divide(d2).asDecimal()))];
+      } catch (e) {
+        return [];
+      }
+    }
+    const lq = isQuantityArithmetic(l, r) ? this.asArithmeticQuantity(l) : null;
+    const rq = isQuantityArithmetic(l, r) ? this.asArithmeticQuantity(r) : null;
+    if (lq != null && rq != null && this.services.ucum) {
+      if (!isNormalSizeBigDecimal(lq.value) || !isNormalSizeBigDecimal(rq.value)) {
+        return [];
+      }
+      if (isPlastic(rq)) {
+        // q / n: scaled, in q's unit
+        return listOf(toQuantityElement(this.scaleQuantity(lq, rq.value, true)));
+      }
+      try {
+        return [toQuantityElement(pairToQty(this.services.ucum.divideBy(this.qtyToPair(lq), this.qtyToPair(rq))))];
+      } catch (e) {
+        return [];
+      }
+    }
+    throw this.makeException(expr, 'FHIRPATH_OP_INCOMPATIBLE', '/', l.fhirType(), r.fhirType());
+  },
+
+  opDiv(left, right, expr) {
+    if (left.length === 0 || right.length === 0) {
+      return [];
+    }
+    this.checkMultiplyOperands(left, right, expr, 'div', false);
+    const l = left[0];
+    const r = right[0];
+    if (hasType(l, 'integer') && hasType(r, 'integer')) {
+      const divisor = parseInt32(r.primitiveValue());
+      const dividend = parseInt32(l.primitiveValue());
+      // -2147483648 div -1 is the one quotient that doesn't fit
+      return divisor !== 0 && !(dividend === INT_MIN && divisor === -1) ? [Element.system('Integer', Math.trunc(dividend / divisor))] : [];
+    } else if (hasType(l, 'decimal', 'integer') && hasType(r, 'decimal', 'integer')) {
+      if (!isNormalSizeDecimal(l.primitiveValue()) || !isNormalSizeDecimal(r.primitiveValue())) {
+        return [];
+      }
+      try {
+        const d1 = BigDecimal.parse(l.primitiveValue());
+        const d2 = BigDecimal.parse(r.primitiveValue());
+        // truncated division: the quotient is truncated toward zero (5.5 div 0.7 is 7)
+        return d2.signum() === 0 ? [] : [Element.system('Integer', d1.divideToIntegralValue(d2).intValueExact())];
+      } catch (e) {
+        return []; // not a number, or a quotient too big for an Integer
+      }
+    }
+    throw this.makeException(expr, 'FHIRPATH_OP_INCOMPATIBLE', 'div', l.fhirType(), r.fhirType());
+  },
+
+  opMod(left, right, expr) {
+    if (left.length === 0 || right.length === 0) {
+      return [];
+    }
+    this.checkMultiplyOperands(left, right, expr, 'mod', false);
+    const l = left[0];
+    const r = right[0];
+    if (hasType(l, 'integer') && hasType(r, 'integer')) {
+      const modulus = parseInt32(r.primitiveValue());
+      return modulus === 0 ? [] : [Element.system('Integer', parseInt32(l.primitiveValue()) % modulus || 0)];
+    } else if (hasType(l, 'decimal', 'integer') && hasType(r, 'decimal', 'integer')) {
+      if (!isNormalSizeDecimal(l.primitiveValue()) || !isNormalSizeDecimal(r.primitiveValue())) {
+        return [];
+      }
+      try {
+        const d1 = BigDecimal.parse(l.primitiveValue());
+        const d2 = BigDecimal.parse(r.primitiveValue());
+        // the remainder of truncated division, so it has the sign of the dividend
+        return d2.signum() === 0 ? [] : [Element.system('Decimal', d1.remainder(d2))];
+      } catch (e) {
+        return [];
+      }
+    }
+    throw this.makeException(expr, 'FHIRPATH_OP_INCOMPATIBLE', 'mod', l.fhirType(), r.fhirType());
+  },
+
+  opConcatenate(left, right, expr, context) {
+    if (left.length > 1) {
+      throw this.makeExceptionPlural(left.length, expr, 'FHIRPATH_LEFT_VALUE', '&', this.convertToString(left));
+    }
+    if (left.length > 0 && !hasType(left[0], ...FHIR_TYPES_STRING)) {
+      throw this.makeException(expr, 'FHIRPATH_LEFT_VALUE_WRONG_TYPE', '&', left[0].fhirType());
+    }
+    if (right.length > 1) {
+      throw this.makeExceptionPlural(right.length, expr, 'FHIRPATH_RIGHT_VALUE', '&');
+    }
+    if (right.length > 0 && !hasType(right[0], ...FHIR_TYPES_STRING)) {
+      throw this.makeException(expr, 'FHIRPATH_RIGHT_VALUE_WRONG_TYPE', '&', right[0].fhirType());
+    }
+    const l = left.length === 0 ? '' : left[0].primitiveValue() || '';
+    const r = right.length === 0 ? '' : right[0].primitiveValue() || '';
+    this.checkLength(context, expr, l.length + r.length);
+    return [Element.system('String', l + r)];
+  },
+
+  /** q * n or q / n: the value scaled, in q's own unit (2 * 3 'mg' is 6 'mg'). Null for a divisor of 0 */
+  scaleQuantity(q, by, divide) {
+    try {
+      const v = new Decimal(q.value.toPlainString());
+      const b = new Decimal(by.toPlainString());
+      if (divide && b.isZero()) {
+        return null;
+      }
+      const res = systemQuantity(BigDecimal.parse((divide ? v.divide(b) : v.multiply(b)).asDecimal()), q);
+      const k = calendarKeyword(q);
+      if (k != null) {
+        res.unit = k; // in its own unit: 2 * 3 days is 6 days
+      }
+      return res;
+    } catch (e) {
+      return null;
+    }
+  },
+
+  /** A UCUM quantity as a UCUM pair (null if it isn't UCUM) */
+  qtyToPair(q) {
+    if (q.system !== UCUM) {
+      return null;
+    }
+    return new Pair(new Decimal(q.value.toPlainString()), q.code);
+  },
+
+  // ---- types ----------------------------------------------------------------------------------
+
+  opIs(left, right) {
+    if (left.length === 0 || right.length === 0) {
+      return [];
+    }
+    if (left.length !== 1 || right.length !== 1) {
+      return this.makeBoolean(false);
+    }
+    const rtn = this.resolveTypeName(this.convertToString(right));
+    const b = left[0];
+    let is;
+    if (rtn == null) {
+      is = false;
+    } else if (rtn.startsWith('System.')) {
+      is = b.isSystem() && capitalize(b.fhirType()) === rtn.substring(7);
+    } else {
+      is = !b.isSystem() && this.isOfResolvedType(b, rtn, true);
+    }
+    return this.makeBoolean(is);
+  },
+
+  opAs(left, right, expr) {
+    if (right.length !== 1) {
+      return [];
+    }
+    const tn = this.convertToString(right);
+    const rtn = this.resolveTypeName(tn);
+    if (rtn == null) {
+      throw this.makeException(null, 'FHIRPATH_INVALID_TYPE', tn);
+    }
+    if (!this.doNotEnforceAsSingletonRule && left.length > 1) {
+      throw this.makeException(null, 'FHIRPATH_AS_COLLECTION', left.length, String(expr));
+    }
+    return left.filter(b => this.isOfResolvedType(b, rtn, false));
+  },
+
+  /**
+   * Whether an item is of a type resolveTypeName gave: a System type is a System value of that type;
+   * a FHIR type is content of that type, or of a type derived from it (not going through primitive
+   * types, unless throughPrimitives, as is does)
+   */
+  isOfResolvedType(b, rtn, throughPrimitives) {
+    if (rtn.startsWith('System.')) {
+      return b.isSystem() && b.fhirType().toLowerCase() === rtn.substring(7).toLowerCase();
+    }
+    let tnp;
+    if (rtn.startsWith('FHIR.')) {
+      tnp = rtn.substring(5);
+    } else if (rtn.startsWith('CDA.')) {
+      tnp = 'http://hl7.org/cda/stds/core/StructureDefinition/' + rtn.substring(4);
+    } else {
+      return false;
+    }
+    if (b.isSystem()) {
+      return false; // a System value isn't of a FHIR type
+    }
+    return this.isTypeOrDerived(b.fhirType(), tnp, throughPrimitives);
+  },
+
+  /** Whether type is tnp, or derives from it (not going through primitive types unless throughPrimitives) */
+  isTypeOrDerived(type, tnp, throughPrimitives) {
+    if (type === tnp) {
+      return true;
+    }
+    let sd = this.worker.fetchTypeDefinition(type);
+    while (sd != null) {
+      if (tnp === sd.type) {
+        return true;
+      }
+      sd = (!throughPrimitives && sd.kind === 'primitive-type') || !sd.baseDefinition ? null : this.worker.findProfile(sd.baseDefinition);
+    }
+    return false;
+  },
+
+  // ---- collections ----------------------------------------------------------------------------
+
+  opUnion(left, right, expr, context) {
+    return this.union(context, expr, left, right);
+  },
+
+  /** The items of both, without duplicates (by FHIRPath equality) */
+  union(context, expr, left, right) {
+    const result = [];
+    for (const item of [...left, ...right]) {
+      this.checkLimits(context, expr, result, result.length);
+      if (!result.some(t => this.doEquals(t, item) === true)) {
+        result.push(item);
+      }
+    }
+    return result;
+  },
+
+  opIn(left, right, expr) {
+    if (left.length === 0) {
+      return [];
+    }
+    if (right.length === 0) {
+      return this.makeBoolean(false);
+    }
+    if (left.length > 1) {
+      throw this.makeExceptionPlural(left.length, expr, 'FHIRPATH_LEFT_VALUE', 'in', this.convertToString(left));
+    }
+    return this.makeBoolean(left.every(l => right.some(r => this.doEquals(l, r) === true)));
+  },
+
+  opContains(left, right, expr, context) {
+    if (right.length === 0) {
+      return [];
+    }
+    if (left.length === 0) {
+      return this.makeBoolean(false);
+    }
+    for (const r of right) {
+      this.checkLimits(context, expr, null, left.length);
+      if (!left.some(l => this.doEquals(l, r) === true)) {
+        return this.makeBoolean(false);
+      }
+    }
+    return this.makeBoolean(true);
+  },
 
   // ---- equality -------------------------------------------------------------------------------
 
@@ -594,6 +1300,8 @@ function hasPrimitiveValue(item) {
   return item.isPrimitive() || (!item.isSystem() && item.hasValue());
 }
 
+const listOf = (item) => (item == null ? [] : [item]);
+
 /** A single primitive with no value (only extensions): it has no value in FHIRPath */
 function hasNoPrimitiveValue(list) {
   return list.length === 1 && list[0].isPrimitive() && list[0].primitiveValue() == null;
@@ -648,6 +1356,6 @@ function install(FHIRPathEngine) {
 }
 
 module.exports = {
-  install, makeQuantity, decEqual, equivalentNumber, equivalentString, isDecimal, compareDeep, calendarUnit,
+  install, capitalize, makeQuantity, decEqual, equivalentNumber, equivalentString, isDecimal, compareDeep, equalsDeep, calendarUnit,
   isNormalSizeDecimal, isNormalSizeBigDecimal, MAX_DECIMAL_SIZE, UCUM
 };
