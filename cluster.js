@@ -864,7 +864,10 @@ function createLauncher(settings) {
     if (!owner || owner.ready || w.req.method === 'OPTIONS') {
       return false;
     }
-    countEvent(KINDS.lostToRestart, owner);
+    // starting: a cache-id from before the server (re)started, its process not ready yet; restarting:
+    // the process was ready once in this launcher's life, and is coming back (the daily report
+    // tells them apart)
+    countEvent(KINDS.lostToRestart, owner, owner.everReady ? 'restarting' : 'starting');
     const id = String(w.req.headers['x-cache-id']);
     const messageId = 'CACHE_ID_LOST_TO_RESTART';
     const text = englishMessage(messageId, [id, formatDuration(Date.now() - (owner.exitedAt || Date.now()))]);

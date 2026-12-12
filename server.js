@@ -441,7 +441,11 @@ async function initializeModules() {
     try {
       serverLog.info('Initializing module: mappings...');
       modules.mappings = new MappingsModule(stats.forModule('mappings'));
-      await modules.mappings.initialize(config.modules.mappings);
+      await modules.mappings.initialize(config.modules.mappings, {
+        txLibrarySource: config.modules?.tx?.enabled ? config.modules.tx.librarySource || null : null,
+        txEndpoints: config.modules?.tx?.enabled ? config.modules.tx.endpoints || [] : null,
+        packageServers: config.modules?.tx?.packageServers
+      });
       app.use('/mappings', modules.mappings.router);
     } catch (error) {
       serverLog.error('Failed to initialize mappings module:', error);
@@ -521,7 +525,9 @@ async function initializeModules() {
       serverLog.info('Initializing module: tx...');
       modules.tx = new TXModule(stats.forModule('tx'));
       // (the rest module's endpoints, for a tx library source that publishes one's terminology)
-      await modules.tx.initialize(config.modules.tx, app, { hostName: config.hostName, restEndpoints: config.modules?.rest?.endpoints, administratorEmail });
+      await modules.tx.initialize(config.modules.tx, app, { hostName: config.hostName, restEndpoints: config.modules?.rest?.endpoints, administratorEmail,
+        // (a worker publishes the mappings module's code systems too, though the master runs it)
+        mappings: config.modules?.mappings?.enabled || config.modules?.mappings?.enabledInMaster ? config.modules.mappings : null });
     } catch (error) {
       serverLog.error('Failed to initialize TX module:', error);
       throw error;
