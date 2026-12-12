@@ -324,6 +324,7 @@ A token is sent as:
 | registry | member | | the API, when it is secured (`security.required`); the documents that aren't public |
 | shl | create | | `POST /shl/create` |
 | folder | upload | a folder | uploading into it (`PUT`) |
+| mappings | manager | a code system (URL) | uploading its versions; its title, visibility and current version; deleting versions. Unscoped: every code system, and uploading new ones |
 
 A role for one thing (a project, a website, a folder) can also be given for every one of them.
 The users page shows the roles of the modules that are running; a role of a module that isn't is
@@ -354,7 +355,7 @@ none of them log in. Everything else stays open.
 
 | Where | Needs a login | Stays open |
 |---|---|---|
-| Terminology API | An answer in XML, or sending XML | Everything in JSON |
+| Terminology API | An answer in XML, or sending XML. A client that prefers XML but also accepts JSON (its `Accept` header lists both, as HAPI and the Firely SDK send) is answered in JSON instead; only XML it asks for alone (`_format=xml`, or an `Accept` with no JSON) needs a login | Everything in JSON |
 | Terminology web pages | Search results past the first page (or a page of more than 20); *Show all* (`?_showAll=true`); an `$expand` past `anonymousMaxRows` rows (`count`, or `offset` + `count`, more than it; an `$expand` page that names no count shows that many) | Every resource page, the first page of every search, expansions up to `anonymousMaxRows` rows |
 | XIG | A filtered list (any of `ver`, `auth`, `realm`, `type`, `rt`, `text`, `pkg`, `onlyUsed`) past its first page, as a page, JSON or CSV | Resource pages, the sitemap, the first page of every list, the unfiltered list's pages |
 | Packages | Nothing | Everything |

@@ -36,6 +36,8 @@
  */
 
 const { writtenAs } = require('./fhir-json');
+const { BigDecimal } = require('../utils/big-decimal');
+const { DateType, DateTimeType, TimeType } = require('./fhirpath/date-time');
 
 const FHIR_TYPE_EXT = 'http://hl7.org/fhir/StructureDefinition/structuredefinition-fhir-type';
 const DEFAULT_TYPE_EXT = 'http://hl7.org/fhir/StructureDefinition/elementdefinition-defaulttype';
@@ -46,6 +48,19 @@ const FHIRPATH_SYSTEM = 'http://hl7.org/fhirpath/System.';
 const SYSTEM_TYPES = {
   Boolean: 'boolean', String: 'string', Integer: 'integer', Long: 'integer64', Decimal: 'decimal',
   Date: 'date', DateTime: 'dateTime', Time: 'time', Quantity: 'Quantity'
+};
+
+// what each System type's value is
+const SYSTEM_VALUE_CHECKS = {
+  Boolean: (v) => typeof v === 'boolean',
+  String: (v) => typeof v === 'string',
+  Integer: (v) => Number.isInteger(v) && v >= -2147483648 && v <= 2147483647,
+  Long: (v) => typeof v === 'bigint',
+  Decimal: (v) => v instanceof BigDecimal,
+  Date: (v) => v instanceof DateType,
+  DateTime: (v) => v instanceof DateTimeType,
+  Time: (v) => v instanceof TimeType,
+  Quantity: (v) => v != null && typeof v === 'object' && (v.value == null || v.value instanceof BigDecimal)
 };
 
 const lowFirst = (s) => s.charAt(0).toLowerCase() + s.substring(1);
@@ -318,18 +333,29 @@ class Element {
   }
 
   /**
-   * A System value
+   * A System value: what the FHIRPath engine makes (Java's BooleanType, IntegerType, DecimalType...
+   * with noExtensions()). The value, by type:
+   *  - Boolean: a boolean; String: a string; Integer: a number (Java's int); Long: a BigInt
+   *  - Decimal: a BigDecimal (library/utils/big-decimal.js)
+   *  - Date: a DateType; DateTime: a DateTimeType; Time: a TimeType (library/fhir/fhirpath/date-time.js)
+   *  - Quantity: { value: BigDecimal, unit, system, code } (any of them can be null)
    * @param {string} type - Boolean, String, Integer, Long, Decimal, Date, DateTime, Time, Quantity
    * @param {*} value
+   * @param {string} [text] - the text it was made from, kept as its primitive value (as Java's
+   *   DecimalType(String) keeps it: 1e3 isn't written as 1E+3)
    * @returns {Element}
    */
-  static system(type, value) {
+  static system(type, value, text = undefined) {
     if (!SYSTEM_TYPES[type]) {
       throw new Error(`Unknown System type ${type}`);
+    }
+    if (!SYSTEM_VALUE_CHECKS[type](value)) {
+      throw new Error(`Not a System.${type} value: ${value}`);
     }
     const e = new Element();
     e.type = 'System.' + type;
     e.value = value;
+    e.valueText = text;
     return e;
   }
 
@@ -368,12 +394,45 @@ class Element {
     return this.value !== undefined && this.value !== null;
   }
 
-  /** The value, as text (Java's primitiveValue): a number as it was written */
+  /**
+   * The value, as text (Java's primitiveValue): a number as it was written; a System value as
+   * Java writes it (a decimal by BigDecimal.toString(), a date or time as it was read or last
+   * written); null for a Quantity
+   */
   primitiveValue() {
     if (!this.hasValue()) {
       return null;
     }
-    return this.valueText !== undefined ? this.valueText : String(this.value);
+    if (this.valueText !== undefined) {
+      return this.valueText;
+    }
+    if (this.isSystem()) {
+      switch (this.type) {
+        case 'System.Quantity':
+          return null;
+        case 'System.Date':
+        case 'System.DateTime':
+        case 'System.Time':
+        case 'System.Decimal':
+          return this.value.primitiveValue ? this.value.primitiveValue() : this.value.toString();
+        default:
+          return String(this.value);
+      }
+    }
+    return String(this.value);
+  }
+
+  /** The value as FHIRPath writes it: @ before a date or date-time, @T before a time */
+  fpValue() {
+    const v = this.primitiveValue();
+    if (v == null) {
+      return null;
+    }
+    const t = this.fhirType();
+    if (t === 'date' || t === 'dateTime' || t === 'instant') {
+      return '@' + v;
+    }
+    return t === 'time' ? '@T' + v : v;
   }
 
   structures() {

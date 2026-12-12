@@ -337,14 +337,26 @@ class FHIRPathEngine {
    * @param {{formatMessage: function(string, ...*): string, formatMessagePlural: function(number, string, ...*): string}} [options.messages]
    *   - the messages (default: English, from translations/Messages.properties)
    */
-  constructor(worker, options = {}) {
+  /**
+   * @param {Object} host - the StructureDefinition context (library/fhir/structure-definition-context.js),
+   *   or the host object: { structures (required), constants, functions, resources, conformance,
+   *   terminology, ucum, logger, clock } (see setServices)
+   * @param {Object} [options]
+   */
+  constructor(host, options = {}) {
+    const worker = host && host.structures ? host.structures : host;
     this.worker = worker;
+    this.services = {};
+    this.maxExecutionMillis = options.maxExecutionMillis || 60000;
     this.version = options.version || '5.0.0';
     this.messages = options.messages || {
       formatMessage: (id, ...args) => englishMessage(id, args.map(a => String(a))),
       formatMessagePlural: (n, id, ...args) => englishMessage(id + (n === 1 ? '_one' : '_other'), [n, ...args].map(a => String(a)))
     };
     this.hostServices = null;
+    if (host && host.structures) {
+      this.setServices(host);
+    }
     this.location = null; // for error messages
     this.allowPolymorphicNames = false;
     this.allowUnknownFunctions = false;
@@ -386,8 +398,48 @@ class FHIRPathEngine {
     return this.hostServices;
   }
 
-  setHostServices(hostServices) {
-    this.hostServices = hostServices;
+  /**
+   * The host's services (design: claude/js-validator-design.md 3.6.1), each optional:
+   *  - constants: { resolveType(engine, appContext, name, mode) (sync), resolve(engine, appContext, name, mode) (async) }
+   *  - functions: { details(engine, name), check(engine, appContext, name, focus, parameterTypes),
+   *    paramIsType(name, index) (sync), execute(engine, appContext, focus, name, parameters) (async) }
+   *  - resources: { resolveReference(engine, appContext, url, identifier, refContext) (async),
+   *    findContainingResource(appContext, item) }
+   *  - conformance: { conformsTo(engine, appContext, item, url) (async) }
+   *  - terminology: { resolveValueSet(engine, appContext, url), validateCode(...), ... (async) }
+   *  - ucum (the UCUM service), logger: { log(name, items) }, clock: () => ms
+   * @param {Object} services
+   */
+  setServices(services) {
+    this.services = { ...services };
+    delete this.services.structures;
+    this.hostServices = services.constants || services.functions ? services : null;
+  }
+
+  /**
+   * Java's host services (IHostApplicationServices): an object with any of resolveConstantType,
+   * resolveConstant, resolveFunction, checkFunction, executeFunction, paramIsType, resolveReference,
+   * findContainingResource, conformsToProfile, resolveValueSet, log - taken as the services
+   * setServices describes
+   */
+  setHostServices(hs) {
+    const fn = (name) => (hs && typeof hs[name] === 'function' ? hs[name].bind(hs) : undefined);
+    this.services = {
+      ...this.services,
+      constants: { resolveType: fn('resolveConstantType'), resolve: fn('resolveConstant') },
+      functions: { details: fn('resolveFunction'), check: fn('checkFunction'), execute: fn('executeFunction'), paramIsType: fn('paramIsType') },
+      resources: { resolveReference: fn('resolveReference'), findContainingResource: fn('findContainingResource') },
+      conformance: { conformsTo: fn('conformsToProfile') },
+      terminology: { ...(this.services.terminology || {}), resolveValueSet: fn('resolveValueSet') },
+      logger: { log: fn('log') }
+    };
+    this.hostServices = hs;
+  }
+
+  /** a service's method, or undefined */
+  service(name, method) {
+    const s = this.services[name];
+    return s && typeof s[method] === 'function' ? s[method].bind(s) : undefined;
   }
 
   getLocation() {
@@ -428,9 +480,9 @@ class FHIRPathEngine {
    * @returns {import('./expression-node').ExpressionNode}
    */
   parse(path) {
-    const hs = this.hostServices;
+    const details = this.service('functions', 'details');
     return parse(path, {
-      resolveFunction: hs && hs.resolveFunction ? (name) => hs.resolveFunction(this, name) : null,
+      resolveFunction: details ? (name) => details(this, name) : null,
       allowUnknownFunctions: this.allowUnknownFunctions
     });
   }
@@ -1272,7 +1324,8 @@ class FHIRPathEngine {
   }
 
   hostResolveConstantType(appInfo, name, mode) {
-    return this.hostServices.resolveConstantType ? this.hostServices.resolveConstantType(this, appInfo, name, mode) : null;
+    const resolveType = this.service('constants', 'resolveType');
+    return resolveType ? resolveType(this, appInfo, name, mode) : null;
   }
 
   executeContextType(context, name, expr, mode) {
@@ -1368,7 +1421,7 @@ class FHIRPathEngine {
     const code = toCode(fn);
     const paramTypes = [];
     if (fn === Function.Is || fn === Function.As || fn === Function.OfType ||
-      (fn === Function.Custom && this.hostServices.paramIsType && this.hostServices.paramIsType(exp.name, 0))) {
+      (fn === Function.Custom && this.service('functions', 'paramIsType') && this.service('functions', 'paramIsType')(exp.name, 0))) {
       paramTypes.push(S(FP_String));
     } else if (fn === Function.Repeat && exp.parameters.length === 1) {
       const base = TypeDetails.empty();
@@ -1780,7 +1833,7 @@ class FHIRPathEngine {
         }
         return S(FP_Boolean);
       case Function.Custom:
-        return this.hostServices.checkFunction(this, context.appInfo, exp.name, focus, paramTypes);
+        return this.service('functions', 'check')(this, context.appInfo, exp.name, focus, paramTypes);
       default:
         break;
     }
@@ -2318,6 +2371,9 @@ class FHIRPathEngine {
     return null;
   }
 }
+
+// evaluation (Java's execute and its operators) and the functions: their own files, on the same class
+require('./fhirpath-execute').install(FHIRPathEngine);
 
 module.exports = {
   FHIRPathEngine,
