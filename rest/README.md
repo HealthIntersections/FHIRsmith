@@ -19,6 +19,9 @@ run it.
 - `:below` and `:above` on tokens through a closure table, kept up to date with the endpoint's
   terminology server's `$closure`; `:in` and `:not-in` through its `$expand`
 - full-text search: `_text` (the narrative) and `_content` (the whole resource)
+- search parameters' expressions evaluated by FHIRsmith's FHIRPath engine (library/fhir/fhirpath, a
+  port of the Java engine) on the core package's StructureDefinitions, loaded when the endpoint
+  starts (`resolve()` gives a stub of the target's type, for `where(resolve() is X)`)
 - contained resources indexed with their own search parameters, so chains reach into them
   and `_contained` / `_containedType` search them; a reference to a contained resource that
   isn't there is a 422
@@ -267,7 +270,8 @@ it), except that `delete` does nothing when there's nothing there; `add` appends
 won't overwrite an element that doesn't repeat. A value's type must be one the element can
 have (a narrative's `div` is a `valueString`); for a choice element the type picks the JSON
 name, so `replace` can change it. Elements left empty by a delete are taken out. What an
-element is comes from the same model as XML (the core StructureDefinitions). `resolve()` can
+element is comes from the same model as XML (the core StructureDefinitions). Paths are evaluated
+by the FHIRPath engine, which takes a choice element by its JSON name too (`Observation.valueQuantity`). `resolve()` can
 only find the resource's own contained resources. Making a patch (a diff of two versions) isn't
 supported.
 

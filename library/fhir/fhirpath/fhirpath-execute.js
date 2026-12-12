@@ -8,8 +8,11 @@
  * The evaluation half of the FHIRPath engine: a port of the Java FHIRPathEngine's execute, its
  * execution context, constants and operators (org.hl7.fhir.services.fhirpath.FHIRPathEngine, the R6
  * engine, core commit 51c48e6c9c), as methods on the same class as the type checking
- * (fhirpath-engine.js installs them). The other operators are in fhirpath-operators.js, and the
- * functions in fhirpath-functions.js.
+ * (fhirpath-engine.js installs them on the class from fhirpath-checker.js). The other operators are in fhirpath-operators.js, and the
+ * functions in fhirpath-functions.js (collections, existence, types, utility), fhirpath-strings.js
+ * fhirpath-conversions.js (conversions, maths, boundaries, dates) and fhirpath-documents.js (the
+ * host services' functions - resolve(), conformsTo(), memberOf() - htmlChecks() and the document
+ * functions).
  *
  * As Java, with these differences:
  *  - evaluation is async (the host's services can be), and gives the event loop a turn now and
@@ -214,12 +217,16 @@ const methods = {
     if (item == null) {
       return '';
     }
+    if (item.fhirType() === 'id' && item.isPrimitive() && item.primitiveValue() != null) {
+      // Java's IIdType.getIdPart: the id of a reference-like id (Patient/123/_history/2 is 123)
+      return idPart(item.primitiveValue());
+    }
     if (item.isPrimitive()) {
       return item.primitiveValue();
     }
-    if (item.fhirType() === 'Quantity' && item.isSystem()) {
-      const q = item.value;
-      const v = q.value != null ? q.value.toPlainString() : '';
+    if (item.fhirType() === 'Quantity') {
+      const q = require('./fhirpath-operators').makeQuantity(item);
+      const v = q.value == null ? '' : decimalToString(q.value);
       if (q.unit && ['year', 'years', 'month', 'months', 'week', 'weeks', 'day', 'days', 'hour', 'hours', 'minute', 'minutes',
         'second', 'seconds', 'millisecond', 'milliseconds'].includes(q.unit) && (!q.system || q.system === 'http://unitsofmeasure.org')) {
         return `${v} ${q.unit}`;
@@ -452,6 +459,25 @@ const methods = {
 
   /** The children of an item with a name ("*": all of them) */
   getChildrenByName(item, name, result) {
+    if (item.type === 'System.ClassInfo') {
+      // what type() gives: its name and namespace (Java's ClassTypeInfo.getNamedValue)
+      if (name === 'name' || name === 'namespace') {
+        result.push(Element.system('String', item.value[name]));
+      }
+      return;
+    }
+    if (item.type === 'System.Quantity') {
+      // a System.Quantity has a value (a Decimal) and a unit (a String: the UCUM code, or a calendar
+      // duration keyword) - nothing else (a code is a type error, which the checker finds)
+      const q = item.value;
+      if ((name === 'value' || name === '*') && q.value != null) {
+        result.push(Element.system('Decimal', q.value));
+      }
+      if ((name === 'unit' || name === '*') && q.unit != null) {
+        result.push(Element.system('String', q.unit));
+      }
+      return;
+    }
     if (item.isSystem()) {
       return;
     }
@@ -659,8 +685,17 @@ const methods = {
         throw this.makeException(exp, 'FHIRPATH_HO_HOST_SERVICES', 'Custom function ' + exp.name);
       }
       const params = [];
-      for (const p of exp.parameters) {
-        params.push(await this.execute(context, focus, p, true));
+      const paramIsType = this.service('functions', 'paramIsType');
+      if (paramIsType && paramIsType(exp.name, 0)) {
+        // the parameter is a type name, given as its text (Java gives a CodeType)
+        if (exp.parameters.length > 0) {
+          const p = exp.parameters[0];
+          params.push([Element.system('String', p.inner != null ? p.name + '.' + p.inner.name : 'FHIR.' + p.name)]);
+        }
+      } else {
+        for (const p of exp.parameters) {
+          params.push(await this.execute(context, this.thisList(context), p, true));
+        }
       }
       return (await execute(this, context.appInfo, focus, exp.name, params)) || [];
     }
@@ -701,6 +736,19 @@ const OPERATORS = {
   [Operation.As]: 'opAs'
 };
 
+/** A decimal written out, unless it's too big to (then with an exponent), as Java's decimalToString */
+const decimalToString = (value) => (value.precision() < 1000 && Math.abs(value.scale()) < 1000 ? value.toPlainString() : value.toString());
+
+/** As Java's IdType.getIdPart */
+function idPart(v) {
+  let s = v;
+  const h = s.indexOf('/_history/');
+  if (h >= 0) {
+    s = s.substring(0, h);
+  }
+  return s.includes('/') ? s.substring(s.lastIndexOf('/') + 1) : s;
+}
+
 const typeTail = (t) => (t && t.includes('/') ? t.substring(t.lastIndexOf('/') + 1) : t);
 
 /**
@@ -718,6 +766,9 @@ function install(FHIRPathEngine) {
   }
   require('./fhirpath-operators').install(FHIRPathEngine);
   require('./fhirpath-functions').install(FHIRPathEngine);
+  require('./fhirpath-strings').install(FHIRPathEngine);
+  require('./fhirpath-conversions').install(FHIRPathEngine);
+  require('./fhirpath-documents').install(FHIRPathEngine);
 }
 
 module.exports = { install, ExecutionContext, Equality, NotImplementedError, FHIR_TYPES_STRING };

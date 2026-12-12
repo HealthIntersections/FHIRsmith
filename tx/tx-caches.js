@@ -16,6 +16,8 @@ const { TextIndexStore } = require('./library/text-index-store');
 const { SupplementTextIndex } = require('./library/supplement-text-index');
 const { libraryFilterMemos } = require('./library/filter-memo');
 const { eclResultMemo } = require('./sct/ecl-memo');
+const { setCache: sqliteV2Sets } = require('./sqlite-v2/set-cache');
+const sqliteV2Settings = require('./sqlite-v2/settings').settings;
 const { hasMemoryTextIndex, dropMemoryTextIndex } = require('./cs/cs-cs');
 const { ResourceCache } = require('./operation-context');
 const regexUtilities = require('../library/utils/regex-utilities');
@@ -171,6 +173,18 @@ function registerCaches(tx) {
       clear: () => xml.clear()
     });
   }
+  registry.add({
+    name: 'Stored sets read (sqlite-v2 code systems)', scope: 'process', kind: 'cache',
+    count: () => sqliteV2Sets.size,
+    held: () => Math.round(sqliteV2Sets.bytes / 1024 / 1024 * 10) / 10,
+    heldUnit: 'MB',
+    detail: () => `${mb(sqliteV2Sets.bytes)} (as stored); used ${sqliteV2Sets.stats.hits} times, read ${sqliteV2Sets.stats.misses}`,
+    limit: `${sqliteV2Settings.setCacheMB} MB (tx/sqlite-v2/settings.js)`,
+    clear: () => {
+      sqliteV2Sets.clear();
+      return null;
+    }
+  });
   for (const vsp of valueSetProviders(tx.library, endpoints)) {
     if (typeof vsp._recentValueSets === 'function') {
       const label = typeof vsp.sourcePackage === 'function' ? vsp.sourcePackage() : 'VSAC';

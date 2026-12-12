@@ -284,10 +284,13 @@ const PARSER_OPTIONS = {
  * A resource from FHIR XML.
  * @param {string} text
  * @param {XmlModel} model
+ * @param {Object} [options]
+ * @param {boolean} [options.allowUnknownContent] - elements and attributes the model doesn't
+ *   have are skipped (as Java's parsers do), rather than refused
  * @returns {Object}
  * @throws XmlProblem when it isn't FHIR XML the model can read
  */
-function fromXml(text, model) {
+function fromXml(text, model, options = {}) {
   if (/<!DOCTYPE/i.test(text)) {
     throw new XmlProblem('XML with a DOCTYPE is not accepted');
   }
@@ -309,7 +312,7 @@ function fromXml(text, model) {
   if (roots.length !== 1) {
     throw new XmlProblem('The XML should have one root element, a resource');
   }
-  const r = new Reader(model);
+  const r = new Reader(model, !!options.allowUnknownContent);
   const root = roots[0];
   const attrs = root[':@'] || {};
   if (attrs.xmlns !== FHIR_NS) {
@@ -359,8 +362,9 @@ function elementName(node) {
 }
 
 class Reader {
-  constructor(model) {
+  constructor(model, allowUnknownContent = false) {
     this.model = model;
+    this.allowUnknownContent = allowUnknownContent;
   }
 
   resource(node, where) {
@@ -390,6 +394,9 @@ class Reader {
       }
       const m = t.byJson.get(a);
       if (!m || !m.el.attr) {
+        if (this.allowUnknownContent) {
+          continue;
+        }
         throw new XmlProblem(`${where}: unknown attribute '${a}'`);
       }
       out[a] = this.primitive(decodeEntities(String(v), `${where}/@${a}`), this.model.kindOf(m.el, m.type), `${where}/@${a}`);
@@ -406,6 +413,9 @@ class Reader {
       }
       const m = t.byJson.get(cn);
       if (!m || m.el.attr) {
+        if (this.allowUnknownContent) {
+          continue;
+        }
         throw new XmlProblem(`${where}: unknown element '${cn}'`);
       }
       const k = this.model.kindOf(m.el, m.type);
@@ -470,6 +480,9 @@ class Reader {
     let ext = null;
     for (const a of Object.keys(attrs)) {
       if (a !== 'value' && a !== 'id' && !notContent(a)) {
+        if (this.allowUnknownContent) {
+          continue;
+        }
         throw new XmlProblem(`${where}: unknown attribute '${a}'`);
       }
     }
@@ -486,6 +499,9 @@ class Reader {
         continue;
       }
       if (cn !== 'extension') {
+        if (this.allowUnknownContent) {
+          continue;
+        }
         throw new XmlProblem(`${where}: unknown element '${cn}'`);
       }
       exts.push(this.object(child, 'Extension', `${where}/extension`));

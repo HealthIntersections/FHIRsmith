@@ -15,9 +15,15 @@ const fs = require('fs');
 const folders = require('../../library/server/folder-setup');
 const { PackageManager } = require('../../library/fhir/package-manager');
 const { deriveDefinitions, Definitions } = require('../../rest/indexing/definitions');
+const { loadStructures } = require('../../library/fhir/fhir-model');
 const { Indexer } = require('../../rest/indexing/indexer');
 
 const SERVERS = ['https://packages2.fhir.org/packages', 'https://packages.fhir.org'];
+
+/** The package's StructureDefinitions (it is fetched already: packageFolder) */
+function structuresOf(id, version) {
+  return loadStructures({ packages: [`${id}#${version}`], packageManager: new PackageManager(SERVERS, folders.subDir('terminology-cache')) });
+}
 
 async function packageFolder(id, version) {
   const cache = folders.subDir('terminology-cache');
@@ -46,7 +52,7 @@ describe('core search parameters', () => {
     if (!folder) {
       return;
     }
-    const defs = new Definitions(deriveDefinitions([folder], version));
+    const defs = new Definitions(deriveDefinitions([folder], version), [], undefined, await structuresOf(id, version));
     expect(defs.problems).toEqual([]);
     expect(defs.byUrl.size).toBeGreaterThan(atLeast);
     expect(defs.compartments.get('Patient').size).toBeGreaterThan(50);
@@ -58,7 +64,7 @@ describe('core search parameters', () => {
     if (!examples) {
       return;
     }
-    const defs = keyed(new Definitions(deriveDefinitions([core], '4.0.1')));
+    const defs = keyed(new Definitions(deriveDefinitions([core], '4.0.1'), [], undefined, await structuresOf('hl7.fhir.r4.core', '4.0.1')));
     const ix = new Indexer({ definitions: defs, lookups: null, typeKeys: new Map() });
     const dir = fs.existsSync(path.join(examples, 'package')) ? path.join(examples, 'package') : examples;
     const problems = [];
@@ -75,7 +81,7 @@ describe('core search parameters', () => {
         continue;
       }
       n++;
-      const out = ix.extract(r);
+      const out = await ix.extract(r);
       rows += out.rows.length;
       for (const p of out.problems) {
         // the cap on values per parameter isn't a failure

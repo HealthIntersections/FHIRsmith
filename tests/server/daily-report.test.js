@@ -76,6 +76,34 @@ describe('daily report', () => {
     expect(text).toContain('upgraded from v0.17.0 to v0.17.1');
   });
 
+  test('stability: an upgrade before the period is not in it', () => {
+    // tx.fhir.org, 2026-12-12: v1.1.1 ran until an upgrade 4 days before the period; v1.1.2 ran
+    // into the period, and was upgraded to v1.1.3 during it
+    const since = Date.UTC(2026, 11, 11, 0, 0, 0);
+    const now = since + 24 * HOUR;
+    const runs = [
+      { started: since - 10 * 24 * HOUR, lastSeen: since - 4 * 24 * HOUR, version: '1.1.1', current: false },
+      { started: since - 4 * 24 * HOUR, lastSeen: since + 4 * HOUR, version: '1.1.2', current: false },
+      { started: since + 4 * HOUR + 60000, lastSeen: now, version: '1.1.3', current: true }
+    ];
+    const text = newReport({}, { stats: statsWith(runs, since + 4 * HOUR) }).stabilityParagraph(since, now);
+    expect(text).toContain('upgraded from v1.1.2 to v1.1.3');
+    expect(text).not.toContain('v1.1.1');
+    expect(text.match(/was upgraded/g)).toHaveLength(1);
+  });
+
+  test('stability: an upgrade before the period, and none in it', () => {
+    const since = Date.UTC(2026, 11, 11, 0, 0, 0);
+    const now = since + 24 * HOUR;
+    const runs = [
+      { started: since - 10 * 24 * HOUR, lastSeen: since - 4 * 24 * HOUR, version: '1.1.1', current: false },
+      { started: since - 4 * 24 * HOUR, lastSeen: now, version: '0.17.1', current: true }
+    ];
+    const text = newReport({}, { stats: statsWith(runs, since - 4 * 24 * HOUR) }).stabilityParagraph(since, now);
+    expect(text).toContain('It was not upgraded (v0.17.1).');
+    expect(text).toContain('It ran without interruption.');
+  });
+
   test('stability: a quiet day', () => {
     const since = 1000;
     const now = since + 24 * HOUR;

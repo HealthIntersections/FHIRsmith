@@ -8,7 +8,7 @@
  * The search parameters the /ips module indexes, by resource: the standard R4
  * parameters for Bundle, Composition and Patient (IPS is an R4 specification), with
  * their FHIRPath expressions as the specification defines them, simplified where
- * fhirpath.js has no resolve().
+ * they use resolve() (the documents are indexed resource by resource, with nothing to resolve).
  *
  * A search on a project's documents is a search on Bundle, and the Composition and
  * Patient parameters are reached by chaining: composition.date, composition.patient.name,

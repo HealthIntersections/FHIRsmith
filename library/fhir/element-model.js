@@ -47,7 +47,8 @@ const FHIRPATH_SYSTEM = 'http://hl7.org/fhirpath/System.';
 /** the System types, and the FHIR primitive type Java's engine uses for each (fhirType()) */
 const SYSTEM_TYPES = {
   Boolean: 'boolean', String: 'string', Integer: 'integer', Long: 'integer64', Decimal: 'decimal',
-  Date: 'date', DateTime: 'dateTime', Time: 'time', Quantity: 'Quantity'
+  Date: 'date', DateTime: 'dateTime', Time: 'time', Quantity: 'Quantity', ClassInfo: 'ClassInfo',
+  TerminologyServices: 'TerminologyServices'
 };
 
 // what each System type's value is
@@ -60,7 +61,11 @@ const SYSTEM_VALUE_CHECKS = {
   Date: (v) => v instanceof DateType,
   DateTime: (v) => v instanceof DateTimeType,
   Time: (v) => v instanceof TimeType,
-  Quantity: (v) => v != null && typeof v === 'object' && (v.value == null || v.value instanceof BigDecimal)
+  Quantity: (v) => v != null && typeof v === 'object' && (v.value == null || v.value instanceof BigDecimal),
+  // what type() gives (Java's ClassTypeInfo): { namespace, name }
+  ClassInfo: (v) => v != null && typeof v === 'object' && typeof v.namespace === 'string' && typeof v.name === 'string',
+  // what %terminologies is (Java's TerminologiesObject): the focus of the terminology functions
+  TerminologyServices: (v) => v != null && typeof v === 'object'
 };
 
 const lowFirst = (s) => s.charAt(0).toLowerCase() + s.substring(1);
@@ -339,7 +344,7 @@ class Element {
    *  - Decimal: a BigDecimal (library/utils/big-decimal.js)
    *  - Date: a DateType; DateTime: a DateTimeType; Time: a TimeType (library/fhir/fhirpath/date-time.js)
    *  - Quantity: { value: BigDecimal, unit, system, code } (any of them can be null)
-   * @param {string} type - Boolean, String, Integer, Long, Decimal, Date, DateTime, Time, Quantity
+   * @param {string} type - Boolean, String, Integer, Long, Decimal, Date, DateTime, Time, Quantity, ClassInfo ({ namespace, name }: what type() gives), TerminologyServices (what %terminologies is)
    * @param {*} value
    * @param {string} [text] - the text it was made from, kept as its primitive value (as Java's
    *   DecimalType(String) keeps it: 1e3 isn't written as 1E+3)
@@ -377,7 +382,7 @@ class Element {
 
   isPrimitive() {
     if (this.isSystem()) {
-      return this.type !== 'System.Quantity';
+      return !['System.Quantity', 'System.ClassInfo', 'System.TerminologyServices'].includes(this.type);
     }
     return this.structures().isPrimitiveType(this.type);
   }
@@ -409,6 +414,8 @@ class Element {
     if (this.isSystem()) {
       switch (this.type) {
         case 'System.Quantity':
+        case 'System.ClassInfo':
+        case 'System.TerminologyServices':
           return null;
         case 'System.Date':
         case 'System.DateTime':

@@ -25,6 +25,7 @@ const { HIER_CHILD } = require('./orders');
 const { RoaringBitmap32 } = require('roaring-js');
 const { sctTextSearchG, sctTextLanguages, rxTextSearchG, loincTextSearchG, genericTextSearchG, rxSearchable } = require('./text-index');
 const { runAsync: runPausing } = require('./engine/evaluate');
+const { settings } = require('./settings');
 const { SupplementTextIndex } = require('../library/supplement-text-index');
 const { languageByte, languageCode, languageBytesFor } = require('../sct/languages');
 
@@ -365,10 +366,21 @@ class SqliteV2Provider extends BaseCSServices {
     if (!norm.length) return null;
     const ids = new Map();
     const read = new Map();
-    const run = () => {
+    const all = [...new Set(norm)];
+    // settings.prefetchChunk at a time, with a pause between (the request's checkAndYield): a
+    // SNOMED CT value set listing thousands of codes was read, rows and designations, in one step
+    // of 2.7 s (tx.fhir.org, 2026-12)
+    const chunk = Math.max(1, settings.prefetchChunk);
+    const pause = this._pause();
+    const run = async () => {
+      for (let i = 0; i < all.length; i += chunk) {
+        if (i > 0 && pause) await pause();
+        runChunk(all.slice(i, i + chunk));
+      }
+    };
+    const runChunk = (uniq) => {
       const concepts = [];
       // codes and their rows in one statement
-      const uniq = [...new Set(norm)];
       const rows = this.store.rowsForCodes(uniq, this._stats());
       for (const n of uniq) {
         const r = rows.get(n);
@@ -380,8 +392,14 @@ class SqliteV2Provider extends BaseCSServices {
       if (displayOnly) for (const c of concepts) if (!c.desigs) c.displayOnly = true;
       this._loadRows(concepts, withDesignations && !displayOnly);
     };
-    if (this._trace) this._trace.span('prefetch enumerated codes (' + norm.length + ')', 'rows', this.system(), run);
-    else run();
+    if (this._trace) {
+      // (the trace's span is synchronous: the chunks, without pauses)
+      this._trace.span('prefetch enumerated codes (' + norm.length + ')', 'rows', this.system(), () => {
+        for (let i = 0; i < all.length; i += chunk) runChunk(all.slice(i, i + chunk));
+      });
+    } else {
+      await run();
+    }
     return { store: this.store, ids, concepts: read };
   }
 

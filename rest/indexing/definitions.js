@@ -9,12 +9,14 @@
  * and resource types of its FHIR version, from the core package and any others it lists,
  * plus custom SearchParameters stored on the endpoint.
  *
- * Search parameter expressions are compiled once, with fhirpath.js and the model for the
- * endpoint's version. fhirpath.js's resolve() only runs asynchronously (it fetches); the
- * core search parameters only use it as `where(resolve() is X)`, which needs just the target's
- * type, so a resolve() is supplied that returns a stub of the right type: from the reference
- * (Patient/123, or the type in an absolute URL), from Reference.type, or the contained
- * resource itself for #id.
+ * Search parameter expressions are parsed once, and evaluated by FHIRsmith's FHIRPath engine
+ * (library/fhir/fhirpath) over the element model, on the StructureDefinitions of the endpoint's
+ * core package (given to Definitions: library/fhir/fhir-model.js loadStructures). The core
+ * search parameters only use resolve() as `where(resolve() is X)`, which needs just the target's
+ * type, so resolve() gives a stub of the right type: from Reference.type, or the reference
+ * (Patient/123, or the type in an absolute URL); the engine finds a contained resource itself
+ * for #id. hasExtension(url), which the engine doesn't have, is a host function
+ * (QuestionnaireResponse's item-subject).
  *
  * Loading a core package's StructureDefinitions takes time, so what is derived from the
  * packages is kept in the cache folder, by package list (deriveDefinitions / cache).
@@ -25,8 +27,12 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const fhirpath = require('fhirpath');
 const { deriveXmlModel, XmlModel } = require('../xml');
+const { FHIRPathEngine } = require('../../library/fhir/fhirpath/fhirpath-engine');
+const { parse } = require('../../library/fhir/fhirpath/parser');
+const { CollectionStatus } = require('../../library/fhir/fhirpath/expression-node');
+const { TypeDetails } = require('../../library/fhir/fhirpath/type-details');
+const { Element } = require('../../library/fhir/element-model');
 
 // the parameters the search handles itself, not through the index tables
 const SPECIAL_PARAMS = new Set(['_id', '_lastUpdated', '_tag', '_profile', '_security', '_text', '_content', '_list',
@@ -49,17 +55,6 @@ const CORE_PACKAGES = {
 function majorMinor(v) {
   const m = /^(\d+)\.(\d+)/.exec(String(v || ''));
   return m ? `${m[1]}.${m[2]}` : null;
-}
-
-function modelFor(fhirVersion) {
-  const mm = majorMinor(fhirVersion);
-  if (mm === '3.0') {
-    return require('fhirpath/fhir-context/stu3');
-  }
-  if (mm === '4.0' || mm === '4.3') {
-    return require('fhirpath/fhir-context/r4');
-  }
-  return require('fhirpath/fhir-context/r5');
 }
 
 function corePackage(fhirVersion) {
@@ -94,70 +89,60 @@ function referenceType(ref) {
   return null;
 }
 
-/**
- * The fhirpath.js options for indexing: typed results, and resolve().
- * @param {Object} model
- */
-function fhirpathOptions(model) {
-  // fhirpath.js doesn't export ResourceNode, but every typed result is one
-  const ResourceNode = fhirpath.evaluate({ resourceType: 'Patient' }, 'Patient', null, model, { resolveInternalTypes: false })[0].constructor;
-  // internalStructures: fhirpath.js gives the function the ResourceNodes, not just their values,
-  // so a '#id' reference can be followed up to the resource that holds it (without it, the
-  // inputs are bare values, and a contained resource is never found)
-  const resolve = {
-    internalStructures: true,
-    fn: function (inputs) {
-      const out = [];
-      for (const input of inputs) {
-        const d = input instanceof ResourceNode ? input.data : input;
-        let target = null;
-        if (typeof d === 'string') {
-          const t = referenceType(d);
-          target = t ? { resourceType: t } : null;
-        } else if (d && typeof d === 'object') {
-          if (typeof d.reference === 'string' && d.reference.startsWith('#')) {
-            // a contained resource: the resource itself; '#' alone is the container
-            const root = rootOf(input);
-            const id = d.reference.substring(1);
-            if (!id) {
-              target = (root && CONTAINERS.get(root)) || root;
-            } else {
-              target = (root && Array.isArray(root.contained) && root.contained.find(c => c && c.id === id)) || null;
-            }
-          } else {
-            const t = d.type || referenceType(d.reference);
-            target = t ? { resourceType: t } : null;
-          }
-        }
-        if (target && target.resourceType) {
-          out.push(ResourceNode.makeResNode(this, target, null, target.resourceType, null, target.resourceType));
-        }
-      }
-      return out;
-    }
-  };
-  // hasExtension(url), which fhirpath.js doesn't have (QuestionnaireResponse's item-subject)
-  const hasExtension = {
-    fn: function (inputs, url) {
-      const want = Array.isArray(url) ? url[0] : url;
-      return inputs.map(input => {
-        const d = input instanceof ResourceNode ? input.data : input;
-        return !!(d && typeof d === 'object' && Array.isArray(d.extension) && d.extension.some(e => e && e.url === want));
-      });
-    },
-    arity: { 1: ['String'] }
-  };
-  return { ResourceNode, options: { resolveInternalTypes: false, userInvocationTable: { resolve, hasExtension } } };
-}
+/** hasExtension(url): the engine's host function (Java's FHIRPath doesn't have it) */
+const HOST_FUNCTIONS = {
+  hasExtension: { description: 'Whether the item has an extension with the url', minParameters: 1, maxParameters: 1 }
+};
 
 /**
- * An expression as fhirpath.js evaluates it. The specification's search parameters use
- * "x as T" on paths that can repeat (Observation.component.value as Quantity), which
- * fhirpath.js refuses when there is more than one value: x.ofType(T) means the same there.
- * @param {string} expression
+ * The FHIRPath engine's host services for indexing: resolve() gives a stub of the target's
+ * type, and hasExtension(url).
  */
-function forEvaluation(expression) {
-  return String(expression).replace(/([A-Za-z%][A-Za-z0-9_.]*)\s+as\s+([A-Za-z][A-Za-z0-9]*)/g, '$1.ofType($2)');
+class IndexingHost {
+  constructor(structures) {
+    this.structures = structures;
+  }
+
+  resolveFunction(engine, name) {
+    return HOST_FUNCTIONS[name] || null;
+  }
+
+  checkFunction(engine, appContext, name) {
+    if (name === 'hasExtension') {
+      return new TypeDetails(CollectionStatus.SINGLETON, 'boolean');
+    }
+    throw new Error('Unknown function ' + name);
+  }
+
+  async executeFunction(engine, appContext, focus, name, parameters) {
+    if (name !== 'hasExtension') {
+      throw new Error('Unknown function ' + name);
+    }
+    const url = parameters[0] && parameters[0].length === 1 ? parameters[0][0].primitiveValue() : null;
+    return focus.map(e => Element.system('Boolean', !e.isSystem() &&
+      e.getChildrenByName('extension').some(x => x.getChildrenByName('url').some(u => u.primitiveValue() === url))));
+  }
+
+  paramIsType() {
+    return false;
+  }
+
+  /** a stub of the target's type: from Reference.type, else from the reference */
+  async resolveReference(engine, appContext, url, identifier, refContext) {
+    const typeEl = refContext && !refContext.isSystem() && !refContext.isPrimitive() ? refContext.getChildrenByName('type')[0] : null;
+    const t = (typeEl && typeEl.primitiveValue()) || referenceType(url);
+    const sd = t ? this.structures.fetchTypeDefinition(t) : null;
+    return sd && sd.kind === 'resource' ? Element.fromResource({ resourceType: t }, this.structures) : null;
+  }
+
+  /** for #id: the resource the reference is in, or, in a contained resource, its container */
+  findContainingResource(appContext, item) {
+    let res = item ? item.getResource() : null;
+    if (res && res.name === 'contained' && res.parent) {
+      res = res.parent.getResource();
+    }
+    return res;
+  }
 }
 
 /**
@@ -197,21 +182,6 @@ function splitUnion(expression) {
   }
   out.push(cur.trim());
   return out.filter(x => x);
-}
-
-/**
- * A contained resource being indexed is evaluated as a copy that carries its container's
- * contained list (so its own '#id' references find its siblings); this maps that copy to its
- * container (so '#' alone finds the container).
- */
-const CONTAINERS = new WeakMap();
-
-function rootOf(node) {
-  let n = node;
-  while (n && n.parentResNode) {
-    n = n.parentResNode;
-  }
-  return n ? n.data : null;
 }
 
 /**
@@ -354,13 +324,21 @@ class Definitions {
    * @param {Object} derived - from deriveDefinitions / loadDerived (or a test fixture)
    * @param {Object[]} [custom] - custom SearchParameter resources stored on the endpoint
    * @param {function(string, string)} [log] - (level, message)
+   * @param {Object} [structures] - the StructureDefinitions of the endpoint's core package
+   *   (library/fhir/fhir-model.js loadStructures): without them, the expressions are parsed, but
+   *   can't be evaluated
    */
-  constructor(derived, custom = [], log = () => {}) {
+  constructor(derived, custom = [], log = () => {}, structures = null) {
     this.fhirVersion = derived.fhirVersion;
-    this.model = modelFor(derived.fhirVersion);
-    const fp = fhirpathOptions(this.model);
-    this.ResourceNode = fp.ResourceNode;
-    this.fhirpathOptions = fp.options;
+    this.structures = structures;
+    this.engine = null;
+    if (structures) {
+      this.engine = new FHIRPathEngine(structures, { version: derived.fhirVersion });
+      this.engine.setHostServices(new IndexingHost(structures));
+      // the specification's search parameters use "x as T" on paths that can repeat
+      // (Observation.component.value as Quantity): as ofType(T) there
+      this.engine.doNotEnforceAsSingletonRule = true;
+    }
     this.resourceTypes = new Set(derived.resourceTypes);
     // converting to and from XML (null: definitions derived before XML was supported)
     this.xml = derived.xml ? new XmlModel(derived.xml) : null;
@@ -414,11 +392,10 @@ class Definitions {
       component: sp.component || [], hash: hashOf(sp), key: null, fn: null
     };
     try {
-      // each branch of a top-level union on its own: fhirpath.js's union compares the values
-      // (to drop duplicates), which fails on some (a Quantity with a comparator); the indexer
-      // drops duplicate rows itself
-      const parts = splitUnion(forEvaluation(sp.expression)).map(x => fhirpath.compile(x, this.model, this.fhirpathOptions));
-      def.fn = parts.length === 1 ? parts[0] : (r, env) => parts.flatMap(f => f(r, env));
+      // each branch of a top-level union on its own: a union compares the values (to drop
+      // duplicates), which is work the indexer does anyway (it drops duplicate rows)
+      const parts = splitUnion(sp.expression).map(x => this.parse(x));
+      def.fn = (resource) => this.evaluateParts(parts, resource);
     } catch (e) {
       const msg = `Search parameter ${sp.url}: the expression doesn't compile (${e.message.split('\n')[0]}): not used`;
       this.problems.push(msg);
@@ -458,21 +435,50 @@ class Definitions {
     return this.forType(type).get(code) || null;
   }
 
-  /**
-   * Evaluate an expression relative to a node (a composite's components).
-   * @param {Object} node - a ResourceNode from an earlier evaluation
-   * @param {string} expression
-   */
-  evaluateRelative(node, expression, resource) {
-    const base = node.path || (node.getTypeInfo && node.getTypeInfo().name);
-    const key = base + '|' + expression;
-    let fn = this.compiled.get(key);
-    if (!fn) {
-      fn = fhirpath.compile({ base, expression: forEvaluation(expression) }, this.model, this.fhirpathOptions);
-      this.compiled.set(key, fn);
+  /** An expression, parsed (with hasExtension()) */
+  parse(expression) {
+    return parse(expression, { resolveFunction: (name) => HOST_FUNCTIONS[name] || null });
+  }
+
+  /** The engine, or an error if there are no StructureDefinitions to evaluate with */
+  evaluator() {
+    if (!this.engine) {
+      throw new Error('The search parameters can\'t be evaluated: no StructureDefinitions were given');
     }
-    // a component's expression can refer to the whole resource (%resource)
-    return fn(node.data, resource ? { resource } : {});
+    return this.engine;
+  }
+
+  /**
+   * The results of a search parameter's expression (its top-level union's branches) on a resource
+   * @param {Object[]} parts - the parsed branches
+   * @param {Object|Element} resource - the resource, as JSON (or as an element)
+   * @returns {Promise<Element[]>}
+   */
+  async evaluateParts(parts, resource) {
+    const engine = this.evaluator();
+    const root = resource instanceof Element ? resource : Element.fromResource(resource, this.structures);
+    const out = [];
+    for (const part of parts) {
+      out.push(...await engine.evaluate(root, part, { focusResource: root, rootResource: root }));
+    }
+    return out;
+  }
+
+  /**
+   * Evaluate an expression relative to an element from an earlier evaluation (a composite's
+   * components). %resource is the element's resource.
+   * @param {Element} node
+   * @param {string} expression
+   * @returns {Promise<Element[]>}
+   */
+  async evaluateRelative(node, expression) {
+    let parsed = this.compiled.get(expression);
+    if (!parsed) {
+      parsed = this.parse(expression);
+      this.compiled.set(expression, parsed);
+    }
+    const root = node.isSystem() ? null : node.getRoot();
+    return this.evaluator().evaluate(node, parsed, { focusResource: root, rootResource: root });
   }
 
   /**
@@ -519,4 +525,4 @@ class Definitions {
   }
 }
 
-module.exports = { CONTAINERS, forEvaluation, splitUnion, Definitions, deriveDefinitions, loadDerived, corePackage, majorMinor, referenceType, SPECIAL_PARAMS, modelFor, fhirpathOptions };
+module.exports = { splitUnion, Definitions, deriveDefinitions, loadDerived, corePackage, majorMinor, referenceType, SPECIAL_PARAMS, IndexingHost };

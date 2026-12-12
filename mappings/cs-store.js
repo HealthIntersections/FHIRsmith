@@ -11,22 +11,21 @@
  * version ready at the end (the "complete" marker: readers only see ready versions). If the load
  * fails, or its task is abandoned, discardVersion takes the rows away again.
  *
- * The current version of a line is the highest version by the CodeSystem's version algorithm
- * when the versions declare one, else the one loaded last; a manager can fix it instead. Only the
- * current version, and versions something is pinned to, keep their relationships and closure
- * ("structure"): the others' are dropped, to save space. A version that won't be current when
- * it is loaded is loaded without them.
+ * Every version keeps its relationships and closure. The current version of a line is the
+ * highest version (releaseOrder); a manager can fix it instead.
  *
  * @module mappings/cs-store
  */
 
 const { VersionUtilities } = require('../library/fhir/version-utilities');
+const { closureOf } = require('./cs-content');
 
-const BATCH = 5000;
 const DELETE_BATCH = 50000;
 const STATE = Object.freeze({ LOADING: 'loading', READY: 'ready' });
 const VISIBILITY = Object.freeze(['public', 'login', 'managers']);
 const DISPLAY_MAX = 2048;
+const SEARCH_LIMIT = 200;
+const CLOSURE_BATCH = 20000;
 
 /** % _ and \ written so LIKE takes them literally */
 function likeEscape(s) {
@@ -34,16 +33,33 @@ function likeEscape(s) {
 }
 
 /**
- * Versions in release order, oldest first: by version algorithm when every version declares one,
- * else in the order they were loaded
+ * What to compare of a version: a SNOMED CT version URI's date
+ * (http://snomed.info/sct/{module}/version/{yyyymmdd}, or xsct for an experimental edition), else the version
+ * @param {string} version
+ */
+function versionKey(version) {
+  const i = version.lastIndexOf('/version/');
+  return (version.startsWith('http://snomed.info/sct/') || version.startsWith('http://snomed.info/xsct/')) && i > 0 ? version.substring(i + '/version/'.length) : version;
+}
+
+/**
+ * Versions in release order, oldest first: compared by version (as compareVersionsGeneral does)
+ * when every version declares a version algorithm, or when the versions all look the same kind
+ * of version (semver, date or integer); else in the order they were loaded
  * @param {Array<{version_id: number, version: string, version_algorithm: string|null}>} versions
  */
 function releaseOrder(versions) {
   const list = [...versions];
-  if (list.length && list.every(v => v.version_algorithm)) {
-    return list.sort((a, b) => VersionUtilities.compareVersionsGeneral(a.version, b.version) || a.version_id - b.version_id);
+  if (list.length && (list.every(v => v.version_algorithm) || comparable(list.map(v => versionKey(v.version))))) {
+    return list.sort((a, b) => VersionUtilities.compareVersionsGeneral(versionKey(a.version), versionKey(b.version)) || a.version_id - b.version_id);
   }
   return list.sort((a, b) => a.version_id - b.version_id);
+}
+
+/** whether the versions are all semver, all dates or all integers */
+function comparable(versions) {
+  const kinds = new Set(versions.map(v => VersionUtilities.guessVersionAlgorithmFromVersion(v)));
+  return kinds.size === 1 && !kinds.has('alpha');
 }
 
 class CodeSystemStore {
@@ -61,7 +77,7 @@ class CodeSystemStore {
     return this.db.read(q => q.all(`SELECT l.*, v.version AS current_version, v.title AS current_title, v.concept_count,
         (SELECT COUNT(*) FROM cs_version x WHERE x.line_id = l.line_id AND x.state = ?) AS version_count
       FROM cs_line l LEFT JOIN cs_version v ON v.version_id = l.current_version_id
-      ORDER BY COALESCE(l.title, l.uri)`, [STATE.READY]));
+      ORDER BY LOWER(COALESCE(NULLIF(l.title, ''), l.uri)), l.uri, l.edition`, [STATE.READY]));
   }
 
   async line(lineId) {
@@ -72,9 +88,15 @@ class CodeSystemStore {
   /** The line's ready versions, in release order (oldest first) */
   async versions(lineId) {
     const rows = await this.db.read(q => q.all(`SELECT version_id, line_id, version, version_algorithm, name, title, status, release_date,
-        hierarchy_meaning, is_a, concept_count, structure, pin_count, user_login, loaded
+        hierarchy_meaning, is_a, concept_count, pin_count, source, user_id, user_login, loaded
       FROM cs_version WHERE line_id = ? AND state = ?`, [lineId, STATE.READY]));
     return releaseOrder(rows);
+  }
+
+  /** The ready versions loaded from sqlite-v2 terminology files (cs_version.source), with their lines */
+  async versionsFromFiles() {
+    return this.db.read(q => q.all(`SELECT v.version_id, v.version, v.source, l.uri, l.edition FROM cs_version v
+      JOIN cs_line l ON l.line_id = v.line_id WHERE v.source IS NOT NULL AND v.state = ? ORDER BY l.uri, l.edition, v.version`, [STATE.READY]));
   }
 
   async version(versionId) {
@@ -83,18 +105,19 @@ class CodeSystemStore {
 
   /**
    * Codes whose code starts with the text, or whose latest display contains it: exact codes
-   * first, then codes that start with it, then displays
+   * first, then codes that start with it, then displays. With no text, the first codes, in code order.
    * @param {number} lineId
    * @param {string} text
    * @param {{all?: boolean, limit?: number}} [options] - all: codes not in the current version too
    */
   async search(lineId, text, options = {}) {
     const t = String(text || '').trim();
-    if (!t) {
-      return [];
-    }
-    const limit = Math.min(Math.max(Number(options.limit) || 50, 1), 200);
+    const limit = Math.min(Math.max(Number(options.limit) || SEARCH_LIMIT, 1), SEARCH_LIMIT);
     const current = options.all ? '' : ' AND in_current = 1';
+    if (!t) {
+      return this.db.read(q => q.all(`SELECT code_id, code, display, in_current FROM code
+        WHERE line_id = ?${current} ORDER BY code LIMIT ?`, [lineId, limit]));
+    }
     const like = likeEscape(t);
     return this.db.read(async (q) => {
       const byCode = await q.all(`SELECT code_id, code, display, in_current FROM code
@@ -108,6 +131,52 @@ class CodeSystemStore {
         WHERE line_id = ? AND display LIKE ?${current} ORDER BY CHAR_LENGTH(display), display LIMIT ?`,
       [lineId, '%' + like + '%', limit]);
       return byCode.concat(byDisplay.filter(r => !seen.has(r.code_id))).slice(0, limit);
+    });
+  }
+
+  /**
+   * A search within a code's descendants or ancestors (not the code itself), in one version
+   * (default: the current one), from that version's closure. Same order as search.
+   * @param {number} lineId
+   * @param {string} text
+   * @param {{focus: string, axis?: 'descendants'|'ancestors', versionId?: number|null, limit?: number}} options
+   * @returns {Promise<{focus: Object, results: Object[]}>} focus: {code, display, versionId,
+   *   version, isA, present, count}; results are empty when the version has no is-a hierarchy, or
+   *   doesn't have the code
+   */
+  async searchWithin(lineId, text, options) {
+    const line = await this.line(lineId);
+    const limit = Math.min(Math.max(Number(options.limit) || SEARCH_LIMIT, 1), SEARCH_LIMIT);
+    const axis = options.axis === 'ancestors' ? 'ancestors' : 'descendants';
+    const vid = Number(options.versionId) || (line && line.current_version_id) || 0;
+    return this.db.read(async (q) => {
+      const v = await q.get('SELECT version_id, version, is_a FROM cs_version WHERE version_id = ? AND line_id = ? AND state = ?', [vid, lineId, STATE.READY]);
+      const c = await q.get(`SELECT c.code_id, c.code, COALESCE(cv.display, c.display) AS display, cv.code_id AS present FROM code c
+        LEFT JOIN code_version cv ON cv.version_id = ? AND cv.code_id = c.code_id
+        WHERE c.line_id = ? AND c.code = ?`, [vid, lineId, String(options.focus)]);
+      const focus = { code: String(options.focus), display: c ? c.display : null, axis, versionId: v ? v.version_id : null,
+        version: v ? v.version : null, isA: !!(v && v.is_a), present: !!(c && c.present), count: 0 };
+      if (!v || !v.is_a || !c || !c.present) {
+        return { focus, results: [] };
+      }
+      // descendants: the rows where the focus is the ancestor; ancestors: where it is the descendant
+      const [self, other] = axis === 'descendants' ? ['ancestor_id', 'descendant_id'] : ['descendant_id', 'ancestor_id'];
+      focus.count = Number((await q.get(`SELECT COUNT(*) AS n FROM cs_closure WHERE version_id = ? AND ${self} = ?`, [vid, c.code_id])).n);
+      const from = `SELECT c.code_id, c.code, c.display, c.in_current FROM cs_closure x JOIN code c ON c.code_id = x.${other}
+        WHERE x.version_id = ? AND x.${self} = ?`;
+      const args = [vid, c.code_id];
+      const t = String(text || '').trim();
+      if (!t) {
+        return { focus, results: await q.all(`${from} ORDER BY c.code LIMIT ?`, [...args, limit]) };
+      }
+      const like = likeEscape(t);
+      const byCode = await q.all(`${from} AND c.code LIKE ? ORDER BY (c.code = ?) DESC, CHAR_LENGTH(c.code), c.code LIMIT ?`, [...args, like + '%', t, limit]);
+      if (byCode.length >= limit) {
+        return { focus, results: byCode };
+      }
+      const seen = new Set(byCode.map(r => r.code_id));
+      const byDisplay = await q.all(`${from} AND c.display LIKE ? ORDER BY CHAR_LENGTH(c.display), c.display LIMIT ?`, [...args, '%' + like + '%', limit]);
+      return { focus, results: byCode.concat(byDisplay.filter(r => !seen.has(r.code_id))).slice(0, limit) };
     });
   }
 
@@ -128,27 +197,38 @@ class CodeSystemStore {
       if (!c) {
         return null;
       }
-      const versions = releaseOrder(await q.all(`SELECT v.version_id, v.version, v.version_algorithm, v.structure, v.is_a,
+      const versions = releaseOrder(await q.all(`SELECT v.version_id, v.version, v.version_algorithm, v.is_a,
           cv.code_id AS present, cv.display, cv.inactive, cv.deprecated, cv.not_selectable, cv.status
         FROM cs_version v LEFT JOIN code_version cv ON cv.version_id = v.version_id AND cv.code_id = ?
         WHERE v.line_id = ? AND v.state = ?`, [c.code_id, lineId, STATE.READY]));
       const vid = Number(versionId) || line.current_version_id;
       const version = versions.find(v => v.version_id === vid) || null;
-      const detail = { line, code: c, versions, version, facts: null, designations: [], properties: [], parents: null, children: null, childCount: 0 };
+      const detail = { line, code: c, versions, version, facts: null, designations: [], properties: [], parents: null, children: null, childCount: 0, descendantCount: null, ancestorCount: null };
       if (!version || !version.present) {
         return detail;
       }
       detail.facts = await q.get('SELECT * FROM code_version WHERE version_id = ? AND code_id = ?', [vid, c.code_id]);
       detail.designations = await q.all('SELECT * FROM code_designation WHERE version_id = ? AND code_id = ? ORDER BY seq', [vid, c.code_id]);
-      detail.properties = await q.all('SELECT * FROM code_property WHERE version_id = ? AND code_id = ? ORDER BY seq', [vid, c.code_id]);
-      if (version.structure === 'present') {
-        const related = (join, where) => `SELECT c.code, COALESCE(cv.display, c.display) AS display FROM cs_rel r
-          JOIN code c ON c.code_id = r.${join}
-          LEFT JOIN code_version cv ON cv.version_id = r.version_id AND cv.code_id = c.code_id
-          WHERE r.version_id = ? AND r.${where} = ? ORDER BY c.code LIMIT 500`;
-        detail.parents = await q.all(related('parent_id', 'child_id'), [vid, c.code_id]);
-        detail.children = await q.all(related('child_id', 'parent_id'), [vid, c.code_id]);
-        detail.childCount = Number((await q.get('SELECT COUNT(*) AS n FROM cs_rel WHERE version_id = ? AND parent_id = ?', [vid, c.code_id])).n);
+      // with the property's name (cs_property), and for a code of this system, its display
+      detail.properties = await q.all(`SELECT cp.*, p.description AS property_display,
+          CASE WHEN t.code_id IS NULL THEN NULL ELSE COALESCE(tv.display, t.display, '') END AS target_display
+        FROM code_property cp
+        LEFT JOIN cs_property p ON p.version_id = cp.version_id AND p.code = cp.property
+        LEFT JOIN code t ON cp.value_type = 'code' AND t.line_id = ? AND t.code = (cp.value COLLATE utf8mb4_bin)
+        LEFT JOIN code_version tv ON tv.version_id = cp.version_id AND tv.code_id = t.code_id
+        WHERE cp.version_id = ? AND cp.code_id = ? ORDER BY cp.seq`, [lineId, vid, c.code_id]);
+      // target_display: null when the value isn't a code of this system (shown as a plain code)
+      const related = (join, where) => `SELECT c.code, COALESCE(cv.display, c.display) AS display FROM cs_rel r
+        JOIN code c ON c.code_id = r.${join}
+        LEFT JOIN code_version cv ON cv.version_id = r.version_id AND cv.code_id = c.code_id
+        WHERE r.version_id = ? AND r.${where} = ? ORDER BY c.code LIMIT 500`;
+      detail.parents = await q.all(related('parent_id', 'child_id'), [vid, c.code_id]);
+      detail.children = await q.all(related('child_id', 'parent_id'), [vid, c.code_id]);
+      detail.childCount = Number((await q.get('SELECT COUNT(*) AS n FROM cs_rel WHERE version_id = ? AND parent_id = ?', [vid, c.code_id])).n);
+      if (version.is_a) {
+        // for searching within them (searchWithin)
+        detail.descendantCount = Number((await q.get('SELECT COUNT(*) AS n FROM cs_closure WHERE version_id = ? AND ancestor_id = ?', [vid, c.code_id])).n);
+        detail.ancestorCount = Number((await q.get('SELECT COUNT(*) AS n FROM cs_closure WHERE version_id = ? AND descendant_id = ?', [vid, c.code_id])).n);
       }
       return detail;
     });
@@ -181,9 +261,6 @@ class CodeSystemStore {
         if (!v || v.line_id !== lineId) {
           throw new Error('That version is not a version of this code system');
         }
-        if (v.structure !== 'present') {
-          throw new Error(`Version ${v.version}'s relationships were not kept, so it can't be made current: load it again`);
-        }
         await this.db.write(q => q.run('UPDATE cs_line SET current_fixed = 1, current_version_id = ? WHERE line_id = ?', [v.version_id, lineId]));
       }
       await this.refreshCurrent(lineId);
@@ -197,8 +274,8 @@ class CodeSystemStore {
   }
 
   /**
-   * Make the line's current version the right one, bring the codes' latest displays and
-   * in_current up to date, and drop the structure of versions that no longer need it
+   * Make the line's current version the right one, and bring the codes' latest displays and
+   * in_current up to date
    * @param {number} lineId
    */
   async refreshCurrent(lineId) {
@@ -217,18 +294,6 @@ class CodeSystemStore {
         SET c.in_current = 1, c.display = LEFT(cv.display, ${DISPLAY_MAX}), c.display_version_id = cv.version_id
         WHERE c.line_id = ?`, [current, lineId]);
     });
-    const drop = await this.db.read(q => q.all(`SELECT version_id FROM cs_version
-      WHERE line_id = ? AND version_id <> ? AND pin_count = 0 AND structure = 'present' AND state = ?`, [lineId, current, STATE.READY]));
-    for (const v of drop) {
-      await this.dropStructure(v.version_id);
-    }
-  }
-
-  async dropStructure(versionId) {
-    await this.db.write(q => q.run('UPDATE cs_version SET structure = ? WHERE version_id = ?', ['dropped', versionId]));
-    for (const table of ['cs_closure', 'cs_rel']) {
-      await this.deleteAll(table, versionId);
-    }
   }
 
   async deleteAll(table, versionId) {
@@ -249,7 +314,7 @@ class CodeSystemStore {
     if (!v) {
       return;
     }
-    for (const table of ['cs_closure', 'cs_rel', 'code_property', 'code_designation', 'cs_property', 'code_version']) {
+    for (const table of ['cs_closure', 'cs_rel', 'code_property', 'code_designation', 'cs_property', 'code_version', 'cs_version_source']) {
       await this.deleteAll(table, versionId);
     }
     await this.db.write(async (q) => {
@@ -259,6 +324,8 @@ class CodeSystemStore {
         WHERE c.line_id = ? AND cv.code_id IS NULL`, [v.line_id]);
       const left = await q.get('SELECT COUNT(*) AS n FROM cs_version WHERE line_id = ?', [v.line_id]);
       if (Number(left.n) === 0) {
+        // the maps' groups that applied to it no longer apply to anything held here
+        await q.run('DELETE FROM cm_group_scope WHERE line_id = ?', [v.line_id]);
         await q.run('DELETE FROM cs_line WHERE line_id = ?', [v.line_id]);
       }
     });
@@ -271,111 +338,164 @@ class CodeSystemStore {
   // ---- loading ----
 
   /**
-   * Make (or find) the line for a URL, and the version's row, state loading
-   * @param {Object} header - extractVersion's header
+   * Make (or find) the line for a URL (and edition), and the version's row, state loading
+   * @param {Object} header - extractVersion's header, or a v2 file's (cs-v2.js), with edition and source
    * @param {{taskId?: number, user?: {id: number, login: string}, visibility?: string}} info
-   * @returns {Promise<{lineId: number, versionId: number, keepStructure: boolean}>}
+   * @returns {Promise<{lineId: number, versionId: number}>}
    */
   async startVersion(header, info) {
     const visibility = VISIBILITY.includes(info.visibility) ? info.visibility : 'public';
-    const ids = await this.db.write(async (q) => {
-      await q.run('INSERT IGNORE INTO cs_line (uri, title, visibility, created) VALUES (?, ?, ?, NOW(3))',
-        [header.url, header.title || header.name, visibility]);
-      const line = await q.get('SELECT * FROM cs_line WHERE uri = ? FOR UPDATE', [header.url]);
+    const edition = header.edition || '';
+    return this.db.write(async (q) => {
+      await q.run('INSERT IGNORE INTO cs_line (uri, edition, title, visibility, created) VALUES (?, ?, ?, ?, NOW(3))',
+        [header.url, edition, header.title || header.name, visibility]);
+      const line = await q.get('SELECT * FROM cs_line WHERE uri = ? AND edition = ? FOR UPDATE', [header.url, edition]);
       const existing = await q.get('SELECT state FROM cs_version WHERE line_id = ? AND version = ?', [line.line_id, header.version]);
       if (existing) {
         throw new Error(existing.state === STATE.READY ? `Version ${header.version} of ${header.url} is already loaded`
           : `Version ${header.version} of ${header.url} is being loaded already`);
       }
       const r = await q.run(`INSERT INTO cs_version (line_id, version, version_algorithm, name, title, status, release_date, hierarchy_meaning,
-          is_a, state, structure, resource, task_id, user_id, user_login, loaded)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'present', ?, ?, ?, ?, NOW(3))`,
+          is_a, state, resource, source, task_id, user_id, user_login, loaded)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(3))`,
       [line.line_id, header.version, header.versionAlgorithm, header.name, header.title, header.status, header.releaseDate,
-        header.hierarchyMeaning, header.isA ? 1 : 0, STATE.LOADING, header.resource, info.taskId || null,
+        header.hierarchyMeaning, header.isA ? 1 : 0, STATE.LOADING, header.resource, header.source || null, info.taskId || null,
         info.user ? info.user.id : null, info.user ? info.user.login : null]);
-      return { lineId: line.line_id, versionId: r.lastId, fixed: !!line.current_fixed };
+      return { lineId: line.line_id, versionId: r.lastId };
     });
-    // will it be current? (if not, and nothing is pinned to it, its structure isn't kept)
-    let keepStructure = !ids.fixed;
-    if (keepStructure) {
-      const versions = await this.db.read(q => q.all('SELECT version_id, version, version_algorithm FROM cs_version WHERE line_id = ? AND (state = ? OR version_id = ?)',
-        [ids.lineId, STATE.READY, ids.versionId]));
-      const order = releaseOrder(versions);
-      keepStructure = order[order.length - 1].version_id === ids.versionId;
-    }
-    return { lineId: ids.lineId, versionId: ids.versionId, keepStructure };
   }
 
   /**
-   * Load a version's rows (extractVersion's output) and mark it ready
-   * @param {{header: Object, properties: Object[], concepts: Object[], edges: Array}} content
-   * @param {{taskId?: number, user?: Object, visibility?: string, progress?: function(string): Promise<void>, closure: function(Array): Array}} info
+   * Load a version's rows and mark it ready. The source gives the header and properties, then the
+   * concepts and the hierarchy's edges in batches (contentSource for a CodeSystem; cs-v2.js for a
+   * terminology file), and, if the source has it, the closure ([ancestor, descendant] codes);
+   * else the closure is worked out from the edges (for an is-a hierarchy).
+   * @param {{header: Object, properties: Object[], conceptCount?: number, concepts: function(): Iterable<Object[]>,
+   *   edges: function(): Iterable<Array>, closure: (function(): Iterable<Array>)|null}} source
+   * @param {{taskId?: number, user?: Object, visibility?: string, progress?: function(string): Promise<void>,
+   *   resource?: {fhirVersion: string, size: number, content: Buffer}}} info - resource: the CodeSystem it was read from
+   *   (gzipped JSON), kept for the tx server
    * @returns {Promise<{lineId: number, versionId: number, concepts: number, edges: number, closure: number, current: boolean}>}
    */
-  async loadVersion(content, info) {
+  async loadVersion(source, info) {
     const progress = info.progress || (async () => {});
-    const { lineId, versionId, keepStructure } = await this.startVersion(content.header, info);
+    const { lineId, versionId } = await this.startVersion(source.header, info);
     try {
+      if (info.resource) {
+        // the resource itself, for the tx server (cs_version_source)
+        await this.db.write(q => q.run('INSERT INTO cs_version_source (version_id, fhir_version, size, content) VALUES (?, ?, ?, ?)',
+          [versionId, info.resource.fhirVersion, info.resource.size, info.resource.content]));
+      }
       await this.db.write(q => q.insertMany('cs_property', ['version_id', 'seq', 'code', 'uri', 'type', 'description'],
-        content.properties.map((p, i) => [versionId, i, p.code, p.uri, p.type, p.description])));
+        source.properties.map((p, i) => [versionId, i, p.code, p.uri, p.type, p.description])));
 
       const ids = new Map(); // code -> code_id
-      const concepts = content.concepts;
-      for (let i = 0; i < concepts.length; i += BATCH) {
-        const batch = concepts.slice(i, i + BATCH);
-        await this.db.write(async (q) => {
-          await q.insertMany('code', ['line_id', 'code', 'display', 'display_version_id'],
-            batch.map(c => [lineId, c.code, c.display ? c.display.slice(0, DISPLAY_MAX) : null, versionId]), 'INSERT IGNORE');
-          const rows = await q.all(`SELECT code_id, code FROM code WHERE line_id = ? AND code IN (${batch.map(() => '?').join(', ')})`,
-            [lineId, ...batch.map(c => c.code)]);
-          for (const r of rows) {
-            ids.set(r.code, r.code_id);
+      const of = source.conceptCount ? ` of ${source.conceptCount.toLocaleString()}` : '';
+      let count = 0;
+      let rows = 0;
+      for await (const batch of source.concepts()) {
+        rows += await this.writeConcepts(lineId, versionId, batch, ids);
+        count += batch.length;
+        await progress(`Concepts: ${count.toLocaleString()}${of} (${rows.toLocaleString()} rows)`);
+      }
+
+      const edges = [];
+      for await (const batch of source.edges()) {
+        const pairs = [];
+        for (const [child, parent] of batch) {
+          const c = ids.get(child);
+          const p = ids.get(parent);
+          if (c !== undefined && p !== undefined) {
+            pairs.push([c, p]);
+            edges.push([c, p]);
           }
-          await q.insertMany('code_version', ['version_id', 'code_id', 'display', 'definition', 'inactive', 'deprecated', 'not_selectable', 'status'],
-            batch.map(c => [versionId, ids.get(c.code), c.display, c.definition, c.inactive ? 1 : 0, c.deprecated ? 1 : 0, c.notSelectable ? 1 : 0, c.status]));
-          const designations = [];
-          const properties = [];
-          for (const c of batch) {
-            c.designations.forEach((d, n) => designations.push([versionId, ids.get(c.code), n, d.language, d.useSystem, d.useCode, d.useDisplay, d.value]));
-            c.properties.forEach((p, n) => properties.push([versionId, ids.get(c.code), n, p.code, p.type, p.value, p.system, p.display]));
-          }
-          await q.insertMany('code_designation', ['version_id', 'code_id', 'seq', 'language', 'use_system', 'use_code', 'use_display', 'value'], designations);
-          await q.insertMany('code_property', ['version_id', 'code_id', 'seq', 'property', 'value_type', 'value', 'value_system', 'value_display'], properties);
-        });
-        await progress(`Concepts: ${Math.min(i + BATCH, concepts.length).toLocaleString()} of ${concepts.length.toLocaleString()}`);
+        }
+        await this.db.write(q => q.insertMany('cs_rel', ['version_id', 'child_id', 'parent_id'], pairs.map(([c, p]) => [versionId, c, p]), 'INSERT IGNORE'));
+        await progress(`Relationships: ${edges.length.toLocaleString()}`);
       }
 
       let closureCount = 0;
-      if (keepStructure) {
-        const edges = content.edges.map(([child, parent]) => [ids.get(child), ids.get(parent)]);
-        for (let i = 0; i < edges.length; i += BATCH * 4) {
-          await this.db.write(q => q.insertMany('cs_rel', ['version_id', 'child_id', 'parent_id'],
-            edges.slice(i, i + BATCH * 4).map(([c, p]) => [versionId, c, p])));
-        }
-        await progress(`Relationships: ${edges.length.toLocaleString()}`);
-        if (content.header.isA) {
-          const pairs = info.closure(edges);
-          closureCount = pairs.length;
-          for (let i = 0; i < pairs.length; i += BATCH * 4) {
-            await this.db.write(q => q.insertMany('cs_closure', ['version_id', 'ancestor_id', 'descendant_id'],
-              pairs.slice(i, i + BATCH * 4).map(([a, d]) => [versionId, a, d])));
-            await progress(`Closure: ${Math.min(i + BATCH * 4, pairs.length).toLocaleString()} of ${pairs.length.toLocaleString()}`);
+      if (source.header.isA) {
+        const write = async (pairs) => {
+          await this.db.write(q => q.insertMany('cs_closure', ['version_id', 'ancestor_id', 'descendant_id'],
+            pairs.map(([a, d]) => [versionId, a, d]), 'INSERT IGNORE'));
+          closureCount += pairs.length;
+          await progress(`Closure: ${closureCount.toLocaleString()}`);
+        };
+        let pairs = [];
+        if (source.closure) {
+          for await (const batch of source.closure()) {
+            for (const [ancestor, descendant] of batch) {
+              const a = ids.get(ancestor);
+              const d = ids.get(descendant);
+              if (a !== undefined && d !== undefined && a !== d) {
+                pairs.push([a, d]);
+              }
+            }
+            if (pairs.length >= CLOSURE_BATCH) {
+              await write(pairs);
+              pairs = [];
+            }
           }
+        } else {
+          for (const pair of closureOf(edges)) {
+            pairs.push(pair);
+            if (pairs.length >= CLOSURE_BATCH) {
+              await write(pairs);
+              pairs = [];
+            }
+          }
+        }
+        if (pairs.length) {
+          await write(pairs);
         }
       }
 
       // the complete marker
-      await this.db.write(q => q.run('UPDATE cs_version SET state = ?, structure = ?, concept_count = ? WHERE version_id = ?',
-        [STATE.READY, keepStructure ? 'present' : 'dropped', concepts.length, versionId]));
+      await this.db.write(q => q.run('UPDATE cs_version SET state = ?, concept_count = ? WHERE version_id = ?',
+        [STATE.READY, count, versionId]));
       await progress('Updating the current version');
       await this.refreshCurrent(lineId);
       const line = await this.line(lineId);
-      return { lineId, versionId, concepts: concepts.length, edges: keepStructure ? content.edges.length : 0, closure: closureCount,
-        current: line.current_version_id === versionId };
+      return { lineId, versionId, concepts: count, edges: edges.length, closure: closureCount, current: line.current_version_id === versionId };
     } catch (e) {
       await this.discardVersion(versionId);
       throw e;
     }
+  }
+
+  /**
+   * One batch of concepts: the codes (new ones added to the line), their facts, designations and
+   * properties, in one transaction
+   * @returns {Promise<number>} the rows written
+   */
+  async writeConcepts(lineId, versionId, batch, ids) {
+    return this.db.write(async (q) => {
+      await q.insertMany('code', ['line_id', 'code', 'display', 'display_version_id'],
+        batch.map(c => [lineId, c.code, c.display ? c.display.slice(0, DISPLAY_MAX) : null, versionId]), 'INSERT IGNORE');
+      const rows = await q.all(`SELECT code_id, code FROM code WHERE line_id = ? AND code IN (${batch.map(() => '?').join(', ')})`,
+        [lineId, ...batch.map(c => c.code)]);
+      for (const r of rows) {
+        ids.set(r.code, r.code_id);
+      }
+      await q.insertMany('code_version', ['version_id', 'code_id', 'display', 'definition', 'inactive', 'deprecated', 'not_selectable', 'status'],
+        batch.map(c => [versionId, ids.get(c.code), c.display, c.definition, c.inactive ? 1 : 0, c.deprecated ? 1 : 0, c.notSelectable ? 1 : 0, c.status]));
+      const designations = [];
+      const properties = [];
+      for (const c of batch) {
+        c.designations.forEach((d, n) => designations.push([versionId, ids.get(c.code), n, d.language, d.useSystem, d.useCode, d.useDisplay, d.value]));
+        c.properties.forEach((p, n) => properties.push([versionId, ids.get(c.code), n, p.group || null, p.code, p.type, p.value, p.system, p.display]));
+      }
+      await q.insertMany('code_designation', ['version_id', 'code_id', 'seq', 'language', 'use_system', 'use_code', 'use_display', 'value'], designations);
+      await q.insertMany('code_property', ['version_id', 'code_id', 'seq', 'group_no', 'property', 'value_type', 'value', 'value_system', 'value_display'], properties);
+      return batch.length * 2 + designations.length + properties.length;
+    });
+  }
+
+  /** Every version (loading or ready), with its line's URL and edition */
+  async allVersions() {
+    return this.db.read(q => q.all(`SELECT l.uri, l.edition, l.line_id, v.version_id, v.version, v.state, v.source
+      FROM cs_version v JOIN cs_line l ON l.line_id = v.line_id`));
   }
 
   /** The versions left in state loading by a task that never finished */
@@ -384,4 +504,4 @@ class CodeSystemStore {
   }
 }
 
-module.exports = { CodeSystemStore, releaseOrder, likeEscape, VISIBILITY, STATE };
+module.exports = { CodeSystemStore, releaseOrder, versionKey, likeEscape, VISIBILITY, STATE, SEARCH_LIMIT };

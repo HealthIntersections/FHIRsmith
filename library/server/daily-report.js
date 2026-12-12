@@ -327,7 +327,9 @@ class DailyReport {
       if (run.started >= since) {
         restarts.push(run);
       }
-      if (previous && run.version && previous.version && run.version !== previous.version) {
+      // (the runs include the one before the period, and any still running when it began: an
+      // upgrade is in the period only if the new version started in it)
+      if (previous && run.started >= since && run.version && previous.version && run.version !== previous.version) {
         upgrades.push({from: previous.version, to: run.version, at: run.started});
       }
       previous = run;
@@ -451,9 +453,15 @@ class DailyReport {
       if (gone > 0) {
         said.push(`had ${plural(gone, 'request')} whose client went before the answer began (not counted as failures)`);
       }
-      const lost = sum(of('lost-to-restart', name));
-      if (lost > 0) {
-        said.push(`was restarting when ${plural(lost, 'request')} came for a cache-id it had issued`);
+      // (rows from before starting and restarting were told apart have no detail: restarting)
+      const lostRows = of('lost-to-restart', name);
+      const starting = sum(lostRows.filter(r => r.detail === 'starting'));
+      const restarting = sum(lostRows.filter(r => r.detail !== 'starting'));
+      if (starting > 0) {
+        said.push(`was still starting when ${plural(starting, 'request')} came for a cache-id it had issued before the server restarted`);
+      }
+      if (restarting > 0) {
+        said.push(`was restarting when ${plural(restarting, 'request')} came for a cache-id it had issued`);
       }
       if (said.length > 0) {
         lines.push(`- ${name}: ${said.join('; ')}`);

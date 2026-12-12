@@ -41,7 +41,9 @@ const { removePatientNotes, patientNotesMarkdown, PATIENT_COMMENT_MAX } = requir
 // who wrote a patient comment read from the document's own patient notes section
 const PATIENT_NOTES_SOURCE = 'the document\'s patient notes section';
 const ai = require('./ai-client');
-const { evaluateAsync } = require('./fhirpath-ips');
+const { FHIRPathEngine } = require('../library/fhir/fhirpath/fhirpath-engine');
+const { Element } = require('../library/fhir/element-model');
+const { sharedUcumService } = require('../tx/library/ucum-service');
 const { checkNarrative } = require('../library/fhir/narrative-check');
 const { analysisStep } = require('./analysis');
 const { nationalityStep } = require('./nationality');
@@ -555,7 +557,8 @@ const terminology = {
     if (!row.analysed) {
       throw new Error('No analysed copy of the document to write to');
     }
-    const t = terminologyOf(row.analysed);
+    // (without the R4 definitions, anything that looks like a CodeableConcept is one)
+    const t = terminologyOf(row.analysed, await module.structures().catch(() => null));
     const concepts = [...t.composition];
     for (const s of t.sections) {
       for (const e of s.entries) {
@@ -742,7 +745,8 @@ const translate = {
     if (!row.analysed) {
       throw new Error('No analysed copy of the document to write to');
     }
-    const t = terminologyOf(row.analysed);
+    // (without the R4 definitions, anything that looks like a CodeableConcept is one)
+    const t = terminologyOf(row.analysed, await module.structures().catch(() => null));
     const concepts = [...t.composition];
     for (const s of t.sections) {
       for (const e of s.entries) {
@@ -1189,34 +1193,60 @@ function valueSetsIn(expression) {
 }
 
 /**
+ * A rule (a FHIRPath expression) evaluated on a document, with the engine's document functions
+ * (section(), entryIn()... as Java's DocumentFunctions) and UCUM.
+ * @param {Object} structures - the R4 StructureDefinitions (library/fhir/fhir-model.js loadStructures)
+ * @param {Object} doc - the document (a Bundle)
+ * @param {string} expression
+ * @param {Object} [options]
+ * @param {Object} [options.terminology] - the engine's terminology service (a MembershipSession's terminology())
+ * @param {number} [options.maxExecutionMillis]
+ * @returns {Promise<Element[]>}
+ */
+async function evaluateRule(structures, doc, expression, options = {}) {
+  const engine = new FHIRPathEngine(structures, { maxExecutionMillis: options.maxExecutionMillis });
+  engine.services.ucum = sharedUcumService();
+  if (options.terminology) {
+    engine.services.terminology = options.terminology;
+  }
+  return engine.evaluate(Element.fromResource(doc, structures), expression);
+}
+
+/**
  * One constraint on the document: passed, failed, or not checked - an error in the
  * expression, or a value set the terminology server couldn't answer for (a failure for
  * that reason isn't the document's).
+ * @param {Object} structures - the R4 StructureDefinitions
  * @returns {Promise<{passed: boolean, reason?: 'failed'|'unresolved'|'error', message?: string}>}
  */
-async function checkConstraint(doc, constraint, session) {
-  let result;
+async function checkConstraint(structures, doc, constraint, session) {
+  let result = null;
+  let error = null;
   let timer;
   try {
     result = await Promise.race([
-      evaluateAsync(doc, constraint.expression, { membership: session.membership }),
+      evaluateRule(structures, doc, constraint.expression, { terminology: session.terminology(), maxExecutionMillis: CONSTRAINT_TIMEOUT_MS }),
       new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error(`took longer than ${CONSTRAINT_TIMEOUT_MS / 1000} seconds`)), CONSTRAINT_TIMEOUT_MS);
       })
     ]);
   } catch (e) {
-    return { passed: false, reason: 'error', message: String(e.message || e).split('\n')[0].substring(0, 300) };
+    error = e;
   } finally {
     clearTimeout(timer);
   }
-  // a value set the server couldn't answer for makes the result meaningless either way (an
-  // unanswered question counts as "not a member", which can make .empty() true)
+  // a value set the server couldn't answer for makes the result meaningless either way (and
+  // the engine stops with an error when it can't tell whether a code is in one)
   const unresolved = valueSetsIn(constraint.expression).filter(url => session.problems.has(url));
   if (unresolved.length) {
     return { passed: false, reason: 'unresolved', message: unresolved.map(url => `${url}: ${session.problems.get(url)}`).join('; ') };
   }
+  if (error) {
+    const message = String(error.message || error).replace(/^Error evaluating FHIRPath expression: /, '');
+    return { passed: false, reason: 'error', message: message.split('\n')[0].substring(0, 300) };
+  }
   // true, and only true, passes (as a FHIR invariant must evaluate to true)
-  if (Array.isArray(result) && result.length === 1 && result[0] === true) {
+  if (result.length === 1 && result[0].fhirType() === 'boolean' && result[0].primitiveValue() === 'true') {
     return { passed: true };
   }
   return { passed: false, reason: 'failed' };
@@ -1238,6 +1268,16 @@ const profilesStep = {
     const doc = row.analysed || row.bundle;
     const list = module.store.profiles();
     const session = module.membershipSession();
+    // the rules run on the R4 definitions; if they can't be had, every rule is an error
+    let structures = null;
+    let noStructures = null;
+    if (list.length > 0) {
+      try {
+        structures = await module.structures();
+      } catch (e) {
+        noStructures = `The FHIR R4 definitions could not be loaded: ${e.message}`;
+      }
+    }
     const results = [];
     for (const p of list) {
       // read now, not with the list: one deleted meanwhile is passed over
@@ -1251,7 +1291,7 @@ const profilesStep = {
         if (typeof c?.expression !== 'string') {
           continue;
         }
-        const r = await checkConstraint(doc, c, session);
+        const r = noStructures ? { passed: false, reason: 'error', message: noStructures } : await checkConstraint(structures, doc, c, session);
         if (!r.passed) {
           failed.push({ key: c.key, human: c.human || c.key, reason: r.reason, ...(r.message ? { message: r.message } : {}) });
         }
@@ -1365,7 +1405,7 @@ const reportsStep = {
 const STEPS = [signaturesStep, nationalityStep, analysisStep, translate, narrative, validation, national, terminology, profilesStep, aiStep, reportsStep];
 
 module.exports = {
-  STEPS, generateNarrative, signatures: signaturesStep, signatureOutcome, withTimeout, VERIFY_TIMEOUT_MS, analysis: analysisStep, reports: reportsStep, translate, narrative, validation, national, terminology, profiles: profilesStep, ai: aiStep, checkConstraint, valueSetsIn, lookupDisplay, lookupDisplays, checkConcept, documentForAi, stripAttachments, ATTACHMENT_PLACEHOLDER, assessmentOf, aiSystemPrompt, AI_SYSTEM_PROMPT, checkOf, addCheck, stripChecks, translateConcept, translationOf, defaultSnomedEdition, withSnomedEdition, hasCoding,
+  STEPS, generateNarrative, signatures: signaturesStep, signatureOutcome, withTimeout, VERIFY_TIMEOUT_MS, analysis: analysisStep, reports: reportsStep, translate, narrative, validation, national, terminology, profiles: profilesStep, ai: aiStep, checkConstraint, evaluateRule, valueSetsIn, lookupDisplay, lookupDisplays, checkConcept, documentForAi, stripAttachments, ATTACHMENT_PLACEHOLDER, assessmentOf, aiSystemPrompt, AI_SYSTEM_PROMPT, checkOf, addCheck, stripChecks, translateConcept, translationOf, defaultSnomedEdition, withSnomedEdition, hasCoding,
   validateCodeInValueSet, validateCodeInSystem, issueCounts, issueSummary,
   IPS_BUNDLE_PROFILE, CHECK_EXTENSION, TRANSLATION_EXTENSION, MAX_CHECKS_PER_DOCUMENT, MAX_CACHED_ANSWERS
 };

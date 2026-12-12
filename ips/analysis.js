@@ -304,8 +304,9 @@ function afterRecorded(r, prefix) {
  * @param {string} prefix - the path shown for node
  * @param {string[]} skip - keys of node not to look in (a Composition's sections)
  * @param {number} now - in ms
+ * @param {Object|null} structures - the R4 StructureDefinitions (none: no dates are found)
  */
-function futureDates(node, modelPath, prefix, skip, now) {
+function futureDates(node, modelPath, prefix, skip, now, structures) {
   const out = [];
   const go = (obj, model, shown, top) => {
     for (const [k, v] of Object.entries(obj)) {
@@ -313,7 +314,7 @@ function futureDates(node, modelPath, prefix, skip, now) {
         k.startsWith('_') || (top && skip.includes(k)) || FUTURE_ELEMENTS.has(k)) {
         continue;
       }
-      const resolved = typeOf(`${model}.${k}`);
+      const resolved = typeOf(structures, `${model}.${k}`);
       if (!resolved || FUTURE_TYPES.has(resolved.type)) {
         continue;
       }
@@ -398,7 +399,7 @@ async function common(findings, thing, modelPath, prefix, skip, options, cache) 
     findings.push({ kind: 'subject', text: `Has a focus: ${focus.map(referenceWords).join(', ')}` });
   }
   if (!mayBeFuture(thing)) {
-    for (const [path, v] of futureDates(thing, modelPath, prefix, skip, options.now)) {
+    for (const [path, v] of futureDates(thing, modelPath, prefix, skip, options.now, options.structures || null)) {
       findings.push({ kind: 'attention', text: `A date in the future: ${path} = ${v}` });
     }
   }
@@ -714,11 +715,12 @@ function finish(findings, narrative) {
 /**
  * Analyse a document.
  * @param {Object} bundle - the document
- * @param {{lookupExtension?: Function, now?: number, jurisdiction?: string|null}} options -
+ * @param {{lookupExtension?: Function, now?: number, jurisdiction?: string|null, structures?: Object}} options -
  *   lookupExtension(url) -> a definition ({title, name, description}) or null, perhaps async;
  *   now in ms; jurisdiction: the nation the document is from (the nationality step) - null when
  *   it isn't known, and then SNOMED CT codes with no edition are an error. Left out, they aren't
- *   looked at
+ *   looked at. structures: the R4 StructureDefinitions, for the types of elements (dates in the
+ *   future); without them, dates aren't looked at
  * @returns {Promise<{items: Object, counts: Object}|null>} the findings by node key, or
  *   null when the document has no Composition
  */
@@ -783,7 +785,8 @@ const analysisStep = {
     const lookupExtension = typeof module.lookupExtension === 'function' ? (url) => module.lookupExtension(url) : null;
     // the nation the document is from: the nationality step runs first (null when it isn't known)
     const jurisdiction = module.store.readResult(row.id, 'nationality')?.result?.jurisdiction || null;
-    const out = await analyseDocument(row.bundle, { lookupExtension, jurisdiction });
+    const structures = await module.structures().catch(() => null);
+    const out = await analyseDocument(row.bundle, { lookupExtension, jurisdiction, structures });
     if (!out) {
       throw new Error('The document has no Composition');
     }

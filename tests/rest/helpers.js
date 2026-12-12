@@ -19,6 +19,7 @@ const path = require('path');
 const express = require('express');
 const RestModule = require('../../rest/rest');
 const { TABLES } = require('../../rest/database/schema');
+const { testStructures } = require('../helpers/fhir-structures');
 
 const DEFINITIONS = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'rest', 'r4-definitions.json'), 'utf8'));
 const FHIR_JSON = 'application/fhir+json';
@@ -110,6 +111,8 @@ async function makeApp(engine, options = {}) {
     endpoints: [{ path: '/r4', fhirVersion: '4.0.1', database, baseUrl: 'http://test.example/r4', initialSettings: { audit: 'off', ...(options.settings || {}) }, types: options.types }]
   }, app, {
     derived: () => DEFINITIONS,
+    // the R4 core package's StructureDefinitions, for the FHIRPath engine
+    structures: () => testStructures('r4'),
     packageManager: options.packageManager,
     master: options.master !== false,
     jobs: options.jobs,

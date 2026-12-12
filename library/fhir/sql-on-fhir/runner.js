@@ -7,16 +7,17 @@
 /**
  * Runs SQL on FHIR ViewDefinitions (https://sql-on-fhir.org) over FHIR resources, producing rows
  * in a storage (JSON, SQLite, CSV, or one of your own). A port of the Runner in org.hl7.fhir.core
- * (org.hl7.fhir.r5.utils.sql.Runner), built on fhirpath.js.
+ * (org.hl7.fhir.services.sql.Runner), on the port of its FHIRPath engine (library/fhir/fhirpath)
+ * over the element model (library/fhir/element-model.js).
  *
  * The runner is given:
- *   - a model: the fhirpath.js model for the FHIR version of the resources
- *     (require('fhirpath/fhir-context/r4'), .../r5...)
+ *   - structures: the StructureDefinitions of the FHIR version of the resources
+ *     (library/fhir/structure-definition-context.js; see loadCoreStructures there)
  *   - a provider: where the resources come from, and how references are resolved
  *       fetch(resourceType) -> array | iterable | async iterable (or a promise of one)
- *       resolveReference(rootResource, reference, resourceType) -> resource | null (or a promise,
- *         when the runner is async). rootResource is the resource being processed, so contained
- *         (#id) and Bundle-local references can be resolved.
+ *       resolveReference(rootResource, reference, resourceType) -> resource | null (or a promise
+ *         of one). rootResource is the resource being processed, so contained (#id) and
+ *         Bundle-local references can be resolved.
  *   - a storage: where the rows go (see storage-json.js for the interface)
  *
  * Then either run a view as a batch:
@@ -26,46 +27,82 @@
  *     for (...) await runner.processResource(wc, resource);
  *     await runner.finish(wc);
  *
- * Resources are plain FHIR JSON. The ViewDefinition is checked for structure, not types (see
- * view-definition.js). Every evaluation is awaited, so FHIRPath functions that answer
- * asynchronously (the IPS module's value set functions, say) can be used by passing them in
- * userInvocationTable with async: true.
+ * Resources are plain FHIR JSON (read with library/fhir/fhir-json.js, decimals keep their
+ * precision). The ViewDefinition is checked for structure, not types (see view-definition.js).
+ *
+ * The engine's host services are the runner, as in Java: %rowIndex and the view's constants,
+ * getResourceKey() and getReferenceKey(), and the functions passed in (which may be asynchronous:
+ * the IPS module's value set functions, say). Beyond Java's runner:
+ *   - resolve() resolves through the provider (in a Bundle, contained resources...), with no
+ *     stub targets
+ *   - with a terminology service (options.terminology: the engine's, e.g.
+ *     library/fhir/fhirpath/tx-server-terminology.js over a server), memberOf() and the
+ *     %terminologies functions; without one, memberOf() is an error, and %terminologies unknown
+ *   - with a UCUM service (options.ucum: tx/library/ucum-service.js), quantities in different
+ *     units compare and convert
+ *   - trace() writes to the console (or options.logger)
+ * conformsTo() is an error, as in Java.
  */
 
-const { ResourceNode, FP_DateTime, FP_Date, FP_Instant } = require('fhirpath/src/types.js');
-const fhirpathMath = require('fhirpath/src/math.js');
-const { prepareView } = require('./view-definition');
+const { FHIRPathEngine, FHIRPathConstantEvaluationMode } = require('../fhirpath/fhirpath-engine');
+const { BaseHostServices, TERMINOLOGY_FUNCTIONS } = require('../fhirpath/base-host-services');
+const { CollectionStatus } = require('../fhirpath/expression-node');
+const { TypeDetails } = require('../fhirpath/type-details');
+const { Element } = require('../element-model');
+const { prepareView, SOF_FUNCTIONS } = require('./view-definition');
 const { Cell, toValue, valueForColumn } = require('./model');
 
 class Runner {
   /**
    * @param {Object} options
-   * @param {Object} options.model - the fhirpath.js model
+   * @param {Object} options.structures - the StructureDefinitions (library/fhir/structure-definition-context.js)
    * @param {Object} options.provider - see above
    * @param {Object} options.storage - see storage-json.js
-   * @param {Object} [options.userInvocationTable] - more FHIRPath functions, as for fhirpath.js
-   * @param {boolean|string} [options.async] - passed to fhirpath.js: true when any function may answer with a promise
+   * @param {Object[]} [options.functions] - more FHIRPath functions, as the engine's host functions
+   *   (library/fhir/fhirpath/base-host-services.js): { name, details: {minParameters, maxParameters},
+   *   check(engine, appContext, focus, parameters) (optional), execute(engine, appContext, focus, parameters) (async) }
+   * @param {Object} [options.terminology] - the engine's terminology service (claude/js-validator-design.md 3.6.1)
+   * @param {Object} [options.ucum] - the UCUM service (tx/library/ucum-service.js)
+   * @param {{log: function(string, Element[])}} [options.logger] - where trace() goes (default: the console)
+   * @param {number} [options.maxExecutionMillis] - how long one evaluation may take (default 60 seconds)
    * @param {number} [options.maxRepeatDepth=100] - how deep a repeat may go (guards against cyclical repeat paths such as $this)
    * @param {number} [options.maxRepeatNodes=100000] - how many nodes a repeat may collect (guards against paths such as descendants())
    * @param {function} [options.observer] - called with (resource, total, cursor) as each resource is processed
    */
   constructor(options) {
-    if (!options || !options.model) {
-      throw new Error('No model provided');
+    if (!options || !options.structures) {
+      throw new Error('No structures provided');
     }
-    this.model = options.model;
+    this.structures = options.structures;
     this.provider = options.provider || null;
     this.storage = options.storage || null;
-    this.extraFunctions = options.userInvocationTable || {};
-    this.async = options.async || false;
+    this.functions = new Map((options.functions || []).map(f => [f.name, f]));
     this.observer = options.observer || null;
     this.setMaxRepeatDepth(options.maxRepeatDepth || 100);
     this.setMaxRepeatNodes(options.maxRepeatNodes || 100000);
 
-    // Per-evaluation state. The FHIRPath functions below receive the environment variables of
-    // the evaluation that calls them (this.vars); each ExecutionContext makes its own, and this
-    // maps them back to it.
-    this.contexts = new WeakMap();
+    this.logger = options.logger || null;
+    // %terminologies and its functions, when there's a terminology service
+    this.terminologyHost = null;
+    if (options.terminology) {
+      this.terminologyHost = new BaseHostServices();
+      for (const f of TERMINOLOGY_FUNCTIONS) {
+        this.terminologyHost.registerFunction(f);
+      }
+    }
+
+    this.engine = new FHIRPathEngine(this.structures, { maxExecutionMillis: options.maxExecutionMillis });
+    this.engine.setHostServices(this);
+    this.engine.setEmitSQLonFHIRWarning(true);
+    if (options.terminology) {
+      this.engine.services.terminology = options.terminology;
+    }
+    if (options.ucum) {
+      this.engine.services.ucum = options.ucum;
+    }
+    // the resources resolve() has made elements of, so the same one is the same element
+    this.resolved = new WeakMap();
+
     // getReferenceKey() keys, per reference and type specifier: the same Reference can be asked
     // for getReferenceKey(), getReferenceKey(Patient) and getReferenceKey(Observation) in one
     // view, and those need not resolve to the same target - or to a target at all.
@@ -88,34 +125,8 @@ class Runner {
     this.maxRepeatNodes = value;
   }
 
-  fhirpathOptions() {
-    const runner = this;
-    const table = { ...this.extraFunctions };
-    table.getResourceKey = {
-      fn: function (inputs) {
-        return runner.executeResourceKey(runner.contexts.get(this.vars), inputs);
-      },
-      arity: { 0: [] },
-      internalStructures: true
-    };
-    table.getReferenceKey = {
-      fn: function (inputs, type) {
-        return runner.executeReferenceKey(runner.contexts.get(this.vars), inputs, type);
-      },
-      arity: { 0: [], 1: ['TypeSpecifier'] },
-      internalStructures: true
-    };
-    table.lowBoundary = boundaryFunction('lowBoundary', '+14:00');
-    table.highBoundary = boundaryFunction('highBoundary', '-12:00');
-    const options = { userInvocationTable: table };
-    if (this.async) {
-      options.async = this.async;
-    }
-    return options;
-  }
-
   /**
-   * Checks and compiles a view and creates its store. Throws a ViewDefinitionError if the view
+   * Checks and parses a view and creates its store. Throws a ViewDefinitionError if the view
    * cannot run.
    * @returns {Object} the work context, for processResource and finish
    */
@@ -127,8 +138,9 @@ class Runner {
       throw new Error('No viewDefinition provided');
     }
     const view = prepareView(viewDefinition, {
-      model: this.model,
-      fhirpathOptions: this.fhirpathOptions(),
+      structures: this.structures,
+      resolveFunction: (name) => this.resolveFunction(this.engine, name),
+      hostConstants: this.terminologyHost ? ['terminologies'] : [],
       needsName: !!this.storage.needsName,
       path: path || 'ViewDefinition'
     });
@@ -191,16 +203,18 @@ class Runner {
     if (!resource || resource.resourceType !== view.resourceName) {
       return;
     }
+    const root = Element.fromResource(resource, this.structures);
     // The resource is row 0 of its own scope: %rowIndex is 0 until a select starts iterating.
-    const ctx = this.newContext(view, resource, 0);
+    const ctx = this.newContext(view, root, 0);
     for (const w of view.where) {
-      if (!this.asBoolean(w, await this.evaluate(ctx, resource, w.fn))) {
+      const result = await this.engine.evaluate(root, w.fn, { appContext: ctx, focusResource: root, rootResource: root });
+      if (!this.asBoolean(w, result)) {
         return;
       }
     }
     let rows = [new Map()];
     for (const select of view.selects) {
-      rows = await this.executeSelect(ctx, select, resource, rows);
+      rows = await this.executeSelect(ctx, select, root, rows);
     }
     for (const row of rows) {
       await this.storage.addRow(wc.store, view.columns.map(c => row.get(c.name.toLowerCase()) || new Cell(c)));
@@ -211,21 +225,16 @@ class Runner {
     if (result.length === 0) {
       return false;
     }
-    if (result.length > 1 || typeof result[0] !== 'boolean') {
-      const v = toValue(result[0]);
-      if (result.length === 1 && v && v.kind === 'boolean') {
-        return v.value;
-      }
-      throw new Error(`A where path must return a boolean, but the expression ${where.path} returned ${describe(result)}`);
+    const v = result.length === 1 ? toValue(result[0]) : null;
+    if (v && v.kind === 'boolean') {
+      return v.value;
     }
-    return result[0];
+    throw new Error(`A where path must return a boolean, but the expression ${where.path} returned ${describe(result)}`);
   }
 
+  /** The appContext of an evaluation (Java's Runner.ExecutionContext) */
   newContext(view, root, rowIndex) {
-    const vars = { ...view.constants, rowIndex };
-    const ctx = { view, root, rowIndex, vars };
-    this.contexts.set(vars, ctx);
-    return ctx;
+    return { view, root, rowIndex };
   }
 
   withRowIndex(ctx, rowIndex) {
@@ -233,10 +242,9 @@ class Runner {
   }
 
   async evaluate(ctx, focus, fn) {
-    // focus is a resource, a node from an earlier evaluation, or null for the synthetic row of an
+    // focus is the resource, a node from an earlier evaluation, or null for the synthetic row of an
     // empty forEachOrNull - which still evaluates, so %rowIndex resolves and paths give nothing
-    const result = await fn(focus === null ? [] : focus, ctx.vars);
-    return Array.isArray(result) ? result : [result];
+    return this.engine.evaluate(focus, fn, { appContext: ctx });
   }
 
   /**
@@ -365,64 +373,189 @@ class Runner {
     }
   }
 
+  // --- the engine's host services (Java's Runner implements IHostApplicationServices) --------
+
+  resolveConstantType(engine, appContext, name, mode) {
+    if (mode === FHIRPathConstantEvaluationMode.EXPLICIT) {
+      if (name === 'rowIndex') {
+        return new TypeDetails(CollectionStatus.SINGLETON, 'integer');
+      }
+      const c = appContext && appContext.view ? appContext.view.constants[name] : undefined;
+      if (c) {
+        return new TypeDetails(CollectionStatus.SINGLETON, c.fhirType());
+      }
+    }
+    return null;
+  }
+
+  async resolveConstant(engine, appContext, name, mode) {
+    if (mode === FHIRPathConstantEvaluationMode.EXPLICIT) {
+      if (name === 'rowIndex') {
+        return [Element.system('Integer', appContext ? appContext.rowIndex : 0)];
+      }
+      const c = appContext && appContext.view ? appContext.view.constants[name] : undefined;
+      if (c) {
+        return [c];
+      }
+      if (name === 'terminologies' && this.terminologyHost) {
+        return this.terminologyHost.resolveConstant(engine, appContext, name, mode);
+      }
+    }
+    return [];
+  }
+
+  /** a function the host has: SQL on FHIR's, the caller's, or (with a terminology service) %terminologies' */
+  hostFunction(functionName) {
+    if (this.functions.has(functionName)) {
+      return this.functions.get(functionName);
+    }
+    return this.terminologyHost ? this.terminologyHost.functions.get(functionName) || null : null;
+  }
+
+  resolveFunction(engine, functionName) {
+    if (SOF_FUNCTIONS[functionName]) {
+      return SOF_FUNCTIONS[functionName];
+    }
+    const f = this.hostFunction(functionName);
+    return f ? f.details : null;
+  }
+
+  checkFunction(engine, appContext, functionName, focus, parameters) {
+    if (SOF_FUNCTIONS[functionName]) {
+      return new TypeDetails(CollectionStatus.SINGLETON, 'string');
+    }
+    const f = this.hostFunction(functionName);
+    if (f && f.check) {
+      return f.check(engine, appContext, focus, parameters);
+    }
+    throw new Error('Unknown function ' + functionName);
+  }
+
+  async executeFunction(engine, appContext, focus, functionName, parameters) {
+    switch (functionName) {
+      case 'getResourceKey':
+        return this.executeResourceKey(appContext, focus);
+      case 'getReferenceKey':
+        return this.executeReferenceKey(appContext, focus, parameters);
+      default: {
+        const f = this.hostFunction(functionName);
+        if (f && f.execute) {
+          return f.execute(engine, appContext, focus, parameters);
+        }
+        throw new Error('Unknown function ' + functionName);
+      }
+    }
+  }
+
+  paramIsType(name, index) {
+    return name === 'getReferenceKey' && index === 0;
+  }
+
+  /**
+   * resolve(): the provider's target for the reference, looked for from the resource the
+   * reference is in (so a relative reference in a Bundle entry resolves against the entry's
+   * fullUrl), with no stub targets. Nothing when there's no provider, or no target.
+   */
+  async resolveReference(engine, appContext, url, identifier, refContext) {
+    if (!url || !this.provider) {
+      return null;
+    }
+    const from = (refContext && refContext.getResource()) || (appContext ? appContext.root : null);
+    const target = await this.provider.resolveReference(from ? from.json : null, url, null, { stubs: false });
+    if (!target || typeof target !== 'object' || typeof target.resourceType !== 'string') {
+      return null;
+    }
+    let e = this.resolved.get(target);
+    if (!e) {
+      e = Element.fromResource(target, this.structures);
+      this.resolved.set(target, e);
+    }
+    return e;
+  }
+
+  /** The resource whose contained resources a #id reference is to: the one it's in, or that one's container */
+  findContainingResource(appContext, item) {
+    let res = item ? item.getResource() : null;
+    if (res && res.name === 'contained' && res.parent) {
+      res = res.parent.getResource();
+    }
+    return res;
+  }
+
+  conformsToProfile() {
+    throw new Error('The SQL on FHIR runner does not support the FHIRPath function conformsTo()');
+  }
+
+  /** (only used with no terminology service: one given takes the engine's terminology place) */
+  resolveValueSet() {
+    throw new Error('The SQL on FHIR runner has no terminology service, for the FHIRPath function memberOf()');
+  }
+
+  /** trace(): to the logger, or the console */
+  log(name, items) {
+    const text = items.map(b => this.engine.convertItemToString(b)).join(',');
+    if (this.logger) {
+      this.logger.log(name, items, text);
+    } else {
+      console.log(`SQL on FHIR trace: ${name}: ${text}`); // eslint-disable-line no-console -- reviewed: trace() is asked to write to the console
+    }
+    return true;
+  }
+
   // --- getResourceKey() and getReferenceKey() ----------------------------------------------
 
-  executeResourceKey(ctx, inputs) {
+  executeResourceKey(ctx, focus) {
     const result = [];
-    for (const node of inputs) {
-      const res = dataOf(node);
+    const root = ctx && ctx.root ? ctx.root.json : null;
+    for (const node of focus) {
+      const res = node.isSystem() ? null : node.json;
       if (res && typeof res === 'object') {
         let key = this.resourceKeys.get(res);
         if (key === undefined) {
-          key = this.storage.getKeyForSourceResource(res, ctx ? ctx.root : null);
+          key = this.storage.getKeyForSourceResource(res, root);
           if (key === null || key === undefined) {
             throw new Error(`Unidentified resource: ${res.resourceType}/${res.id}`);
           }
           this.resourceKeys.set(res, key);
         }
-        result.push(key);
+        result.push(Element.system('String', key));
       }
     }
     return result;
   }
 
-  executeReferenceKey(ctx, inputs, type) {
-    let rt = type ? (type.name || String(type)) : null;
+  async executeReferenceKey(ctx, focus, parameters) {
+    let rt = parameters.length > 0 && parameters[0].length > 0 ? parameters[0][0].primitiveValue() : null;
     if (rt && rt.startsWith('FHIR.')) {
       rt = rt.substring(5);
     }
-    const root = ctx ? ctx.root : null;
-    const keys = [];
-    let pending = false;
-    for (const node of inputs) {
-      const data = dataOf(node);
+    const root = ctx && ctx.root ? ctx.root.json : null;
+    const result = [];
+    for (const node of focus) {
       let ref;
       let cacheOn = null;
-      if (data && typeof data === 'object' && !Array.isArray(data)) {
-        ref = typeof data.reference === 'string' ? data.reference : null;
-        cacheOn = data;
-      } else if (typeof data === 'string') {
-        ref = data;
+      if (node.fhirType() === 'Reference') {
+        const r = node.getChildrenByName('reference')[0];
+        ref = r ? r.primitiveValue() : null;
+        cacheOn = node.json;
+      } else if (node.isPrimitive()) {
+        ref = node.primitiveValue();
       } else {
-        throw new Error('Unable to generate a reference key based on a ' + describe([node]));
+        throw new Error('Unable to generate a reference key based on a ' + node.fhirType());
       }
       if (!ref) {
         continue;
       }
       const slot = rt || '';
       const cache = cacheOn ? this.referenceKeys.get(cacheOn) : null;
+      let key;
       if (cache && cache.has(slot)) {
-        const k = cache.get(slot);
-        if (k !== null) {
-          keys.push(k);
-        }
-        continue;
-      }
-      const target = this.provider ? this.provider.resolveReference(root, ref, rt) : null;
-      const finish = (t) => {
-        const k = t ? this.storage.getKeyForTargetResource(t, root) : null;
-        if (t && (k === null || k === undefined)) {
-          throw new Error(`Unidentified resource: ${t.resourceType}/${t.id}`);
+        key = cache.get(slot);
+      } else {
+        const target = this.provider ? await this.provider.resolveReference(root, ref, rt) : null;
+        key = target ? this.storage.getKeyForTargetResource(target, root) : null;
+        if (target && (key === null || key === undefined)) {
+          throw new Error(`Unidentified resource: ${target.resourceType}/${target.id}`);
         }
         if (cacheOn) {
           let c = this.referenceKeys.get(cacheOn);
@@ -430,55 +563,15 @@ class Runner {
             c = new Map();
             this.referenceKeys.set(cacheOn, c);
           }
-          c.set(slot, k);
-        }
-        return k;
-      };
-      if (target && typeof target.then === 'function') {
-        pending = true;
-        keys.push(target.then(finish));
-      } else {
-        const k = finish(target);
-        if (k !== null) {
-          keys.push(k);
+          c.set(slot, key);
         }
       }
+      if (key !== null && key !== undefined) {
+        result.push(Element.system('String', key));
+      }
     }
-    if (pending) {
-      return Promise.all(keys).then(list => list.filter(k => k !== null && k !== undefined));
-    }
-    return keys;
+    return result;
   }
-}
-
-/**
- * lowBoundary() and highBoundary(), as fhirpath.js does them, except that the boundary of a
- * dateTime with no timezone gets the widest offset (+14:00 for the low boundary, -12:00 for the
- * high one), as the shared SQL on FHIR tests and the Java runner have it. fhirpath.js leaves the
- * offset off.
- */
-function boundaryFunction(name, offset) {
-  return {
-    fn: function (inputs, precision) {
-      const result = fhirpathMath[name].call(this, inputs, precision);
-      const values = Array.isArray(result) ? result : [result];
-      return values.map(v => {
-        if (v instanceof FP_DateTime && !(v instanceof FP_Date) && !(v instanceof FP_Instant)) {
-          const s = v.toString();
-          if (s.includes('T') && !/(Z|[+-]\d\d:\d\d)$/.test(s)) {
-            return new FP_DateTime(this, s + offset);
-          }
-        }
-        return v;
-      });
-    },
-    arity: { 0: [], 1: ['Integer'] },
-    internalStructures: true
-  };
-}
-
-function dataOf(node) {
-  return node instanceof ResourceNode ? node.data : node;
 }
 
 function cloneRow(row) {
@@ -492,7 +585,7 @@ function cloneRow(row) {
 function describe(result) {
   return result.map(r => {
     const v = toValue(r);
-    return v ? `${v.type} ${typeof v.value === 'object' ? JSON.stringify(v.value) : v.value}` : String(r);
+    return v ? `${v.type} ${typeof v.value === 'object' ? JSON.stringify(v.value) : String(v.value)}` : String(r);
   }).join(', ') || 'nothing';
 }
 

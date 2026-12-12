@@ -19,7 +19,8 @@
  *   replace  path, value                replaces the element at path
  *   move     path, source, destination  moves an item of the list at path
  *
- * Each path is FHIRPath, evaluated (by fhirpath.js) on the resource, and must find one element
+ * Each path is FHIRPath, evaluated by FHIRsmith's FHIRPath engine (library/fhir/fhirpath) over the
+ * element model, on the resource, and must find one element
  * (or, for insert and move, the whole of one list). A value is a value[x] (whose type must be
  * one the element can have: for a choice element, the type picks the JSON name), a resource,
  * or parts, one per element, for anonymous (backbone) elements and other types Parameters
@@ -31,13 +32,16 @@
  * list, "_name" is a list as long as the values, with null where there is nothing). Elements
  * left empty by a delete are taken out.
  *
+ * resolve() can only find the resource's own contained resources ('#id').
+ *
  * Only applying a patch is supported, not making one.
  *
  * @module rest/library/fhirpath-patch
  */
 
-const fhirpath = require('fhirpath');
 const fhirJson = require('../../library/fhir/fhir-json');
+const { FHIRPathEngine } = require('../../library/fhir/fhirpath/fhirpath-engine');
+const { Element } = require('../../library/fhir/element-model');
 const { PatchError } = require('./json-patch');
 
 const OPERATIONS = new Set(['add', 'insert', 'delete', 'replace', 'move']);
@@ -118,106 +122,69 @@ function readOperation(p, n) {
   return out;
 }
 
-// FHIRPath's keywords that are also the names of elements (Narrative.div): after a '.', they can
-// only be names, but fhirpath.js wants them quoted (`div`)
-const KEYWORDS = new Set(['div', 'mod', 'and', 'or', 'xor', 'implies', 'is', 'as', 'in', 'contains']);
+const NOT_LOCAL = 'In a patch, resolve() can only refer to the resource being patched, and the resources it contains';
 
-/** A path, with element names that are keywords quoted (strings and quoted names left alone) */
-function quoteNames(path) {
-  let out = '';
-  let i = 0;
-  while (i < path.length) {
-    const c = path.charAt(i);
-    if (c === '\'' || c === '`' || c === '"') {
-      let j = i + 1;
-      while (j < path.length && path.charAt(j) !== c) {
-        j += path.charAt(j) === '\\' ? 2 : 1;
-      }
-      out += path.substring(i, j + 1);
-      i = j + 1;
-    } else if (c === '.') {
-      const m = /^\.\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(path.substring(i));
-      if (m && KEYWORDS.has(m[1]) && !/^\s*\(/.test(path.substring(i + m[0].length))) {
-        out += '.`' + m[1] + '`';
-      } else {
-        out += m ? m[0] : c;
-      }
-      i += m ? m[0].length : 1;
-    } else {
-      out += c;
-      i++;
+/**
+ * The FHIRPath engine's host services for a patch: resolve() finds the resource's own contained
+ * resources (the engine does that itself, for '#id'); a reference to anything else is refused.
+ * The engine takes a refusal as nothing found, so the patcher is told (refused), and says why.
+ */
+class PatchHost {
+  constructor() {
+    this.refused = false;
+  }
+
+  async resolveReference() {
+    this.refused = true;
+    return null;
+  }
+
+  findContainingResource(appContext, item) {
+    let res = item ? item.getResource() : null;
+    if (res && res.name === 'contained' && res.parent) {
+      res = res.parent.getResource();
     }
+    return res;
   }
-  return out;
-}
-
-// fhirpath.js doesn't export ResourceNode, but every typed result is one
-const RESOURCE_NODES = new WeakMap();
-function resourceNodeClass(model) {
-  let c = RESOURCE_NODES.get(model);
-  if (!c) {
-    c = fhirpath.evaluate({ resourceType: 'Patient' }, 'Patient', null, model, { resolveInternalTypes: false })[0].constructor;
-    RESOURCE_NODES.set(model, c);
-  }
-  return c;
 }
 
 class Patcher {
   /**
    * @param {Object} resource - the copy being patched
-   * @param {Object} context - { model (fhirpath.js), options (fhirpath.js), xml (XmlModel) }
+   * @param {Object} context - { structures (the FHIR version's StructureDefinitions), fhirVersion, xml (XmlModel) }
    */
   constructor(resource, context) {
     this.resource = resource;
-    this.fpModel = context.model;
-    const options = context.options || {};
-    this.fpOptions = { ...options, resolveInternalTypes: false, userInvocationTable: { ...(options.userInvocationTable || {}), resolve: this.resolver() } };
+    this.structures = context.structures;
+    this.host = new PatchHost();
+    this.engine = new FHIRPathEngine(this.structures, context.fhirVersion ? { version: context.fhirVersion } : {});
+    this.engine.setHostServices(this.host);
+    // a choice element by its JSON name too (Observation.valueQuantity), as clients write paths
+    this.engine.setAllowPolymorphicNames(true);
     this.xml = context.xml;
     this.places = new Map();
   }
 
-  /**
-   * resolve(), which in a patch can only find the resource's own contained resources ('#id'),
-   * or the resource itself ('#')
-   */
-  resolver() {
-    const patcher = this;
-    const ResourceNode = resourceNodeClass(this.fpModel);
-    return {
-      internalStructures: true,
-      fn: function (inputs) {
-        const out = [];
-        for (const input of inputs) {
-          const d = input instanceof ResourceNode ? input.data : input;
-          const ref = typeof d === 'string' ? d : (d && typeof d === 'object' ? d.reference : undefined);
-          if (typeof ref !== 'string' || !ref.startsWith('#')) {
-            throw new PatchError('In a patch, resolve() can only refer to the resource being patched, and the resources it contains');
-          }
-          const id = ref.substring(1);
-          const r = patcher.resource;
-          const target = !id ? r : (Array.isArray(r.contained) ? r.contained.find(c => c && c.id === id) : null);
-          if (target) {
-            out.push(ResourceNode.makeResNode(this, target, null, target.resourceType, null, target.resourceType));
-          }
-        }
-        return out;
-      }
-    };
-  }
-
-  evaluate(path) {
+  /** The elements a path finds (as the resource is now) */
+  async evaluate(path) {
     this.places = new Map();
+    this.host.refused = false;
     let nodes;
+    let root;
     try {
-      nodes = fhirpath.evaluate(this.resource, quoteNames(path), null, this.fpModel, this.fpOptions);
+      root = Element.fromResource(this.resource, this.structures);
+      nodes = await this.engine.evaluate(root, path, { focusResource: root, rootResource: root });
     } catch (e) {
       if (e instanceof PatchError) {
         throw e;
       }
       throw new PatchError(`The path '${path}' can't be evaluated: ${e.message}`);
     }
+    if (this.host.refused && nodes.length === 0) {
+      throw new PatchError(NOT_LOCAL);
+    }
     for (const node of nodes) {
-      if (!node || typeof node !== 'object' || !('parentResNode' in node)) {
+      if (node.isSystem() || node.getRoot() !== root) {
         throw new PatchError(`The path '${path}' finds a value that isn't part of the resource`);
       }
     }
@@ -256,19 +223,9 @@ class Patcher {
   }
 
   placeUncached(node) {
-    const data = node.data;
-    const parent = node.parentResNode;
+    const parent = node.parent;
     if (!parent) {
-      if (data === this.resource) {
-        return { root: true, resource: true, modelKey: data.resourceType };
-      }
-      // resolve() to a contained resource
-      const i = Array.isArray(this.resource.contained) ? this.resource.contained.indexOf(data) : -1;
-      if (i < 0) {
-        throw new PatchError('In a patch, a path can only refer to the resource being patched, and the resources it contains');
-      }
-      const el = this.element(this.resource.resourceType, 'contained', 'contained');
-      return { container: this.resource, key: 'contained', index: i, el, resource: true, modelKey: data.resourceType };
+      return { root: true, resource: true, modelKey: this.resource.resourceType };
     }
     const pp = this.place(parent);
     let container;
@@ -278,15 +235,14 @@ class Patcher {
       container = this.primitiveObject(pp, false);
       containerKey = 'Element';
     } else {
-      container = parent.data;
+      container = parent.json;
       containerKey = pp.modelKey;
     }
     if (!isObject(container)) {
-      throw new PatchError(`Can't find where ${node.path || 'a value'} is in the resource`);
+      throw new PatchError(`Can't find where ${node.getPath()} is in the resource`);
     }
-    const name = node.propName;
-    const key = this.jsonKey(container, name);
-    const index = Number.isInteger(node.index) ? node.index : null;
+    const key = node.jsonName;
+    const index = node.index >= 0 && (Array.isArray(container[key]) || Array.isArray(container['_' + key])) ? node.index : null;
     const found = this.elements(containerKey).byJson.get(key);
     if (!found) {
       throw new PatchError(`${containerKey} has no element '${key}'`);
@@ -297,25 +253,11 @@ class Patcher {
       out.primitive = true;
     } else if (kind.kind === 'resource') {
       out.resource = true;
-      out.modelKey = data && data.resourceType;
+      out.modelKey = node.json && node.json.resourceType;
     } else {
       out.modelKey = kind.key;
     }
     return out;
-  }
-
-  /** The JSON name of an element in an object (for a choice, with its type) */
-  jsonKey(container, name) {
-    if (name in container || ('_' + name) in container) {
-      return name;
-    }
-    for (const k of Object.keys(container)) {
-      const b = k.startsWith('_') ? k.substring(1) : k;
-      if (b.length > name.length && b.startsWith(name) && /[A-Z]/.test(b.charAt(name.length))) {
-        return b;
-      }
-    }
-    return name;
   }
 
   /** A primitive's "_name" object (made, if create) */
@@ -461,8 +403,8 @@ class Patcher {
   }
 
   /** One element, found at a path (null: none, when allowed) */
-  single(path, what, noneOk) {
-    const nodes = this.evaluate(path);
+  async single(path, what, noneOk) {
+    const nodes = await this.evaluate(path);
     if (nodes.length === 0) {
       if (noneOk) {
         return null;
@@ -476,16 +418,16 @@ class Patcher {
   }
 
   /** The whole of a list, found at a path: { container, key, el, length } */
-  list(path, what, emptyOk) {
-    const nodes = this.evaluate(path);
+  async list(path, what, emptyOk) {
+    const nodes = await this.evaluate(path);
     if (nodes.length === 0) {
       // an empty list: found by the element that holds it, and its name
       const m = emptyOk && /^(.+)\.([A-Za-z][A-Za-z0-9]*)$/.exec(path);
       if (m) {
-        const owner = this.single(m[1], what, true);
+        const owner = await this.single(m[1], what, true);
         if (owner) {
           const op = this.place(owner);
-          const obj = op.primitive ? this.primitiveObject(op, true) : owner.data;
+          const obj = op.primitive ? this.primitiveObject(op, true) : owner.json;
           const key = op.primitive ? 'Element' : op.modelKey;
           if (isObject(obj) && key) {
             const el = this.element(key, m[2], path);
@@ -514,10 +456,10 @@ class Patcher {
     return { container: first.container, key: first.key, el: first.el, length: all.length };
   }
 
-  add(op) {
-    const node = this.single(op.path, 'adding');
+  async add(op) {
+    const node = await this.single(op.path, 'adding');
     const p = this.place(node);
-    const obj = p.primitive ? this.primitiveObject(p, true) : node.data;
+    const obj = p.primitive ? this.primitiveObject(p, true) : node.json;
     const key = p.primitive ? 'Element' : p.modelKey;
     if (!isObject(obj) || !key) {
       throw new PatchError(`Nothing can be added to ${op.path}`);
@@ -534,8 +476,8 @@ class Patcher {
     }
   }
 
-  insert(op) {
-    const l = this.list(op.path, 'inserting', true);
+  async insert(op) {
+    const l = await this.list(op.path, 'inserting', true);
     if (op.index > l.length) {
       throw new PatchError(`Can't insert at ${op.index} in ${op.path}: it has ${l.length} item${l.length === 1 ? '' : 's'}`);
     }
@@ -546,8 +488,8 @@ class Patcher {
     this.insertInto(l.container, v, op.index);
   }
 
-  delete(op) {
-    const node = this.single(op.path, 'deleting', true);
+  async delete(op) {
+    const node = await this.single(op.path, 'deleting', true);
     if (!node) {
       return;
     }
@@ -558,8 +500,8 @@ class Patcher {
     this.removeFrom(p.container, p.key, p.index);
   }
 
-  replace(op) {
-    const node = this.single(op.path, 'replacing');
+  async replace(op) {
+    const node = await this.single(op.path, 'replacing');
     const p = this.place(node);
     if (p.root) {
       throw new PatchError('The resource itself can\'t be replaced by a patch: use update');
@@ -580,8 +522,8 @@ class Patcher {
     }
   }
 
-  move(op) {
-    const l = this.list(op.path, 'moving', false);
+  async move(op) {
+    const l = await this.list(op.path, 'moving', false);
     for (const [name, i] of [['source', op.source], ['destination', op.destination]]) {
       if (i >= l.length) {
         throw new PatchError(`The ${name} (${i}) isn't in ${op.path}: it has ${l.length} item${l.length === 1 ? '' : 's'}`);
@@ -642,16 +584,16 @@ function dropEmpty(v) {
  * Applies a FHIRPath Patch to a copy of a resource.
  * @param {Object} resource
  * @param {Object} patch - a Parameters resource
- * @param {Object} context - { model: the fhirpath.js model, options: fhirpath.js options (e.g.
- *   functions), xml: the XmlModel for the FHIR version }
- * @returns {Object} the patched copy
+ * @param {Object} context - { structures: the FHIR version's StructureDefinitions (library/fhir/fhir-model.js
+ *   loadStructures), fhirVersion, xml: the XmlModel for the FHIR version }
+ * @returns {Promise<Object>} the patched copy
  * @throws PatchError when the patch can't be applied
  */
-function applyFhirPathPatch(resource, patch, context) {
+async function applyFhirPathPatch(resource, patch, context) {
   if (!isObject(patch) || patch.resourceType !== 'Parameters') {
     throw new PatchError('A FHIRPath Patch is a Parameters resource');
   }
-  if (!context || !context.xml) {
+  if (!context || !context.xml || !context.structures) {
     throw new PatchError('FHIRPath Patch needs the definitions of the FHIR version');
   }
   const ops = (patch.parameter || []).map(readOperation);
@@ -659,7 +601,7 @@ function applyFhirPathPatch(resource, patch, context) {
   let deleted = false;
   for (const op of ops) {
     try {
-      patcher[op.type](op);
+      await patcher[op.type](op);
     } catch (e) {
       if (e instanceof PatchError && ops.length > 1) {
         e.message = `Operation ${op.n} (${op.type} at ${op.path}): ${e.message}`;

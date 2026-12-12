@@ -213,7 +213,8 @@ gives the total alone. Unknown parameters are ignored, with a warning OperationO
 result - unless `Prefer: handling=strict`, when they are a 400.
 
 Each document is indexed once, when it arrives: every parameter's expression is evaluated
-with fhirpath.js against the Bundle, the Composition and the Patient, and the values go into
+by FHIRsmith's FHIRPath engine (on the R4 core package's definitions) against the Bundle, the
+Composition and the Patient, and the values go into
 one index table (`ips_index`). Adding a parameter to `search-params.js` indexes new documents
 only; the index for existing ones would need rebuilding.
 
@@ -878,7 +879,7 @@ The administrator edits only the title, the constraints and the guided input (be
 - each constraint's key (`cp-1`, `cp-2`...). A key is kept for as long as its constraint is, and never reused;
 - severity `error`, status `active` and the date.
 
-Most expectations take one of two shapes, using the module's own [FHIRPath functions](#fhirpath-functions):
+Most expectations take one of two shapes, using the [document FHIRPath functions](#fhirpath-functions):
 
 ```
 Bundle.section(system, code).exists()
@@ -896,7 +897,7 @@ nil known one (`list-empty-reason#nilknown`) - any other emptyReason is not know
 the section has an emptyReason, or else entries. `sameSubject()` on a section: it has no focus,
 or its focus is the Composition's subject. On no section they give nothing (so the rule fails),
 and on anything that isn't a section, false. They are the Java `DocumentFunctions`' (the
-validator's) as well as `ips/fhirpath-ips.js`'s.
+validator's), which FHIRsmith's FHIRPath engine has too.
 
 Rules about the resources in the document, whatever section they are in, take a third shape:
 
@@ -1033,7 +1034,12 @@ IPS database), so that rebuilding one, or a statement gone wrong, can't touch an
 added, or its view or what it runs over changes, its table is rebuilt in the background: the processing queue, after
 the documents waiting, builds a new table (`_build_{name}`) from every document the pipeline has finished with, a few at
 a time (`buildBudgetMs`, 2000 ms a turn), then swaps it in for the old one - which is shown meanwhile, with a note.
-Changing only the title, description or statements rebuilds nothing. Where a build is up to is kept (`_builds`), so it
+Changing only the title, description or statements rebuilds nothing. The views run on the FHIR R4 core package's
+StructureDefinitions (`hl7.fhir.r4.core#4.0.1`), fetched into the terminology cache the first time a report is checked
+or run, from `modules.ips.packageServers` (by default packages2.fhir.org, then packages.fhir.org). In the views,
+`resolve()` finds resources in the document (and contained ones), `memberOf()` and `%terminologies` ask the module's
+terminology server (`txServer`; the module's own value sets go with the question), quantities compare by UCUM, and
+`trace()` writes to the console. Where a build is up to is kept (`_builds`), so it
 carries on after a restart; a report whose table isn't built for its definition when the server starts (the reports
 database was deleted, say) is built again, and tables of reports that no longer exist are dropped. Deleting a document
 or a project deletes its rows; deleting a report drops its table.
@@ -1044,29 +1050,34 @@ runaway statement would otherwise hold the server.
 
 ## FHIRPath functions
 
-`ips/fhirpath-ips.js` adds these functions to fhirpath.js, for expressions on IPS documents (the Java `DocumentFunctions` in org.hl7.fhir.core, which the validator runs, has the same):
+The clinical profiles' rules are evaluated on the document (the analysed copy) by FHIRsmith's FHIRPath engine
+(`library/fhir/fhirpath`, a port of the Java engine), on the R4 core package's StructureDefinitions
+(`evaluateRule` in `ips/pipeline.js`), with UCUM. As in Java, a choice element is named without its type
+(`medication`, not `medicationCodeableConcept`), and `resourceType` isn't an element (use `ofType()` or `is`). The
+engine has the Java `DocumentFunctions` (`library/fhir/fhirpath/fhirpath-documents.js`), which the validator runs too:
 
 - `section(system, code [, min, max])`: the input is documents (Bundles) or Compositions. On a document it moves into the document's Composition by itself, which is why a clinical profile's rules, evaluated on the document, can say `Bundle.section(...)`. For each input, it returns the Composition's sections, nested ones included, whose `code` has a coding with that system and code.
 - `resources(system, code [, type])`: the input is documents, or anything in one (a Composition, say). It returns every resource in the document whose `code`, `medicationCodeableConcept` or `vaccineCode` has a coding with that system and code, and that is of the given type when a type is given.
-- `entryIn(valueSet [, min, max])` and `resourcesIn(valueSet [, type])`: as `entry()` and `resources()`, but they match a code in a value set (a canonical, with or without `|version`) rather than one given code. A resource is in when any coding of its code is. These two ask a terminology server, so the evaluation must be asynchronous (`evaluateAsync`), with a `membership` function in the options. A `MembershipSession` (`ips/membership.js`, made by the module's `membershipSession()`) provides one: it asks `ValueSet/$validate-code` with the CodeableConcept, only for what a rule actually reaches. Within a session, each question is asked once, and there's a budget of 500 per document. Definite answers are also kept in the module's cache, so the next document doesn't ask again. When the server can't answer (it doesn't know the value set, say), the answer is "not a member" for that run, and the session's `unresolved()` lists the value set and the server's message, so a rule that failed for that reason can be told apart from one that plainly failed. The module's own value sets (`ips/valuesets/`) are sent with the question, so any server can answer for them; any other value set must be one the server knows.
+- `entryIn(valueSet [, min, max])` and `resourcesIn(valueSet [, type])`: as `entry()` and `resources()`, but they match a code in a value set (a canonical, with or without `|version`) rather than one given code. A resource is in when any coding of its code is. These ask the terminology server through a `MembershipSession` (`ips/membership.js`, made by the module's `membershipSession()`; its `terminology()` is the engine's terminology service): it asks `ValueSet/$validate-code` with the CodeableConcept, only for what a rule actually reaches. Within a session, each question is asked once, and there's a budget of 500 per document. Definite answers are also kept in the module's cache, so the next document doesn't ask again. When the server can't answer (it doesn't know the value set, say), the rule stops with an error, and the session's `unresolved()` lists the value set and the server's message: the rule is reported as not checked, not as failed. The module's own value sets (`ips/valuesets/`) are sent with the question, so any server can answer for them; any other value set must be one the server knows.
 - `entry(system, code [, min, max])`: the input is sections, usually from `section()`. For each one, it returns its resolved entries whose `code`, `medicationCodeableConcept` or `vaccineCode` has a coding with that system and code. `medicationReference` is not followed.
 - `isKnown()` and `hasData()`: the input is sections. `isKnown()` is true when each has no `emptyReason`, or a nil known one (`list-empty-reason#nilknown`); `hasData()` when each has an `emptyReason`, or else entries. Empty on no input; false for anything that isn't a section of a Composition.
-- `sameSubject([other])`: on a section, true when it has no `focus`, else whether the focus is the subject of `other` (or, without it, of the section's Composition); on a resource, whether its `subject` (or `patient`) is `other`'s (or, without it, the document's Composition's). References are the same when their reference strings are, else when their identifiers' system and value are. Empty when the input or `other` isn't one item, or a subject is missing.
+- `sameSubject([other])`: on a section, true when it has no `focus`, else whether the focus is the subject of `other` (or, without it, of the section's Composition); on a resource, whether its `subject` (or `patient`) is `other`'s (or, without it, the document's Composition's). References are the same when their reference strings are, else when their identifiers' system and value are. Empty when the input or `other` isn't one item, or a subject is missing. `other` is evaluated on `$this`: use `%resource` for the document.
 
-`min` and `max` are optional (both or neither), and `max` may be `'*'`. Without them, `section()` is `1..1` - a document with two of the same section has none, for a rule - and `entry()` and `entryIn()` are `0..*` (no bounds), as in the Java `DocumentFunctions`. The bounds apply to each input item: when the number found is outside them, that item adds nothing. That isn't an error. References are resolved in the Bundle the section is in, or failing that the Bundle the expression was evaluated on:
+`min` and `max` are optional (both or neither), and `max` may be `'*'`. Without them, `section()` is `1..1` - a document with two of the same section has none, for a rule - and `entry()` and `entryIn()` are `0..*` (no bounds), as in the Java `DocumentFunctions`. The bounds apply to each input item: when the number found is outside them, that item adds nothing. That isn't an error. References are resolved in the Bundle the section is in:
 
 - absolute `fullUrl`s (`urn:uuid:`, `http…`) match as they are;
-- a relative `Type/id` is resolved against the base of the Composition's `fullUrl`, or matched by type and id when there's no usable base;
+- a relative `Type/id` is resolved against the base of the Composition's `fullUrl` (a versioned one against an entry whose `meta.versionId` matches);
 - `#id` is a resource contained in the Composition.
 
-Anything still unresolved goes to the caller's `resolve(reference, composition)`, if there is one.
-
 ```js
-const { evaluate, ipsFunctions } = require('./fhirpath-ips');
-evaluate(bundle, "section('http://loinc.org', '11450-4', 1, 1).entry('http://snomed.info/sct', '38341003', 1, '*').exists()");
-// or, with fhirpath.js directly:
-fhirpath.evaluate(bundle, expr, null, r4Model, { userInvocationTable: ipsFunctions({ resolve }) });
+const { evaluateRule } = require('./pipeline');
+const result = await evaluateRule(structures, bundle,
+  "section('http://loinc.org', '11450-4', 1, 1).entry('http://snomed.info/sct', '38341003', 1, '*').exists()",
+  { terminology: module.membershipSession().terminology() });
 ```
+
+When a rule is saved, it is parsed (unknown functions and the wrong number of parameters are refused), and the
+document functions' literal parameters are checked as the engine will check them.
 
 ## Sharing as SHL / VHL
 

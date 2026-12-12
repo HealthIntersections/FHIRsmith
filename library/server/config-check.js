@@ -445,7 +445,9 @@ const MODULES = {
       allowPublicKeyRetrieval: bool(),
       connections: int({ min: 1 })
     }),
-    tasks: obj({ pollSeconds: positive(), staleSeconds: positive(), concurrency: int({ min: 1 }) })
+    tasks: obj({ pollSeconds: positive(), staleSeconds: positive(), concurrency: int({ min: 1 }) }),
+    // the tx endpoint (an R5 one on this server) that publishes its code systems
+    txServer: str({ nonEmpty: true })
   }),
   testing: obj({
     enabled: bool(),
@@ -491,6 +493,8 @@ const MODULES = {
   ips: obj({
     enabled: bool(),
     database: str({ nonEmpty: true }),
+    // where the R4 core package the reports run on comes from (default packages2.fhir.org)
+    packageServers: arr(url()),
     adminUsername: obsolete(NO_LOGIN),
     adminPassword: obsolete(NO_LOGIN),
     // only for the projects' AI keys, if there is no aiKeySecret: they were encrypted with it

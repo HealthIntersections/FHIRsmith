@@ -6,9 +6,8 @@
 
 /**
  * The FHIRPath test sling: runs the fhir-test-cases FHIRPath suite (R6, ./suite.js) as the Java
- * FHIRPathTests (org.hl7.fhir.standalone) does, against an evaluator that can be swapped: fhirpath.js
- * now (./fhirpathjs-evaluator.js, the baseline), the port of the Java engine when it runs
- * expressions.
+ * FHIRPathTests (org.hl7.fhir.standalone) does, against FHIRsmith's FHIRPath engine
+ * (library/fhir/fhirpath, the port of the Java engine).
  *
  * Each test, as Java:
  *  1. parse, with library/fhir/fhirpath/parser.js (the port): invalid="syntax" must fail here, and
@@ -17,7 +16,7 @@
  *     on the contextType, the context, or the input's type. invalid="semantic" must fail here, and
  *     nothing else may; the type warnings must be those tests-fhir-r6-warnings.xml lists (not for
  *     the hacker group)
- *  3. evaluate, with the evaluator: on the input, or, when the test has a context, on the one item
+ *  3. evaluate (./port-evaluator.js): on the input, or, when the test has a context, on the one item
  *     the context selects. invalid="execution" must fail here, and nothing else may
  *  4. compare the outputs: as many as expected, and each one's type and value (in order, unless
  *     ordered="false"); predicate="true" makes the outcome a boolean first
@@ -27,22 +26,18 @@
  * hacker group runs with a one second time limit and a hard timeout, and a test that stops at the
  * time limit passes (as Java). The time zone is UTC while the tests run.
  *
- * An evaluator:
- *   {
- *     name: string,
- *     prepare({ structures, model }) - the sling's context, before any test (optional)
- *     skip(test): string|null - why the evaluator can't run a test (optional)
- *     async evaluate(focus, expression, node, settings): items - focus is the input (the resource's
- *       JSON) or an item an earlier evaluation gave; node is the port's parse of the expression;
- *       settings: { resource (the input: %resource), allowPolymorphicNames, maxExecutionMillis }. Throws
- *       when the expression fails (an error with notImplemented set is something not ported yet, which
- *       fails a test that expects an error too)
- *     outcomes(items): [{ type, primitive, value, fpValue, quantity }] - each item as the tests
- *       compare it: its FHIR type (System types as Java's fhirType(): boolean, string, integer,
- *       decimal, date, dateTime, time, Quantity), its value (asStringValue / primitiveValue), its
- *       value as FHIRPath writes it (fpValue: @ before dates and times), and for a quantity
- *       { value, unit, code, system }
- *   }
+ * ./port-evaluator.js runs the expressions, with the host services Java's FHIRPathTests has:
+ *   prepare({ structures, packageFolders }) - the sling's context, before any test
+ *   async evaluate(focus, expression, node, settings): items - focus is the input (the resource's
+ *     JSON) or an item an earlier evaluation gave; node is the parse of the expression;
+ *     settings: { resource (the input: %resource), allowPolymorphicNames, maxExecutionMillis }. Throws
+ *     when the expression fails (an error with notImplemented set is something not ported, which
+ *     fails a test that expects an error too)
+ *   outcomes(items): [{ type, primitive, value, fpValue, quantity }] - each item as the tests
+ *     compare it: its FHIR type (System types as Java's fhirType(): boolean, string, integer,
+ *     decimal, date, dateTime, time, Quantity), its value (asStringValue / primitiveValue), its
+ *     value as FHIRPath writes it (fpValue: @ before dates and times), and for a quantity
+ *     { value, unit, code, system }
  *
  * @module tests/helpers/fhirpath-sling/sling
  */
@@ -57,6 +52,7 @@ const { FHIRPathEngine } = require('../../../library/fhir/fhirpath/fhirpath-engi
 const { BaseHostServices, TERMINOLOGY_FUNCTIONS } = require('../../../library/fhir/fhirpath/base-host-services');
 const { setDefaultTimeZone } = require('../../../library/fhir/fhirpath/date-time');
 const { readSuite, readTypeWarnings, readInput } = require('./suite');
+const { PortEvaluator } = require('./port-evaluator');
 
 const PACKAGE_SERVERS = ['https://packages2.fhir.org/packages', 'https://packages.fhir.org'];
 /** as the Java tests' shared context (standalone TestingUtilities): R6 core, and the extensions */
@@ -85,13 +81,16 @@ const CALENDAR_UCUM = {
 async function loadContext(cacheFolder) {
   const pm = new PackageManager(PACKAGE_SERVERS, cacheFolder);
   const structures = new StructureDefinitionContext();
+  const packageFolders = [];
   for (const p of [CORE_PACKAGE, EXTENSIONS_PACKAGE]) {
     const [id, version] = p.split('#');
     const name = await pm.fetch(id, version);
-    structures.seeAll(readStructureDefinitions(path.isAbsolute(name) ? name : path.join(cacheFolder, name)), { id, version });
+    const folder = path.isAbsolute(name) ? name : path.join(cacheFolder, name);
+    packageFolders.push(folder);
+    structures.seeAll(readStructureDefinitions(folder), { id, version });
   }
   const model = await loadModel({ corePackage: CORE_PACKAGE, packageManager: pm, cacheFolder });
-  return { structures, model };
+  return { structures, model, packageFolders };
 }
 
 /** As Java's FHIRPathTestEvaluationServices, for parsing and checking: the terminology functions */
@@ -199,15 +198,13 @@ class FhirPathSling {
    * @param {Object} options
    * @param {StructureDefinitionContext} options.structures - the R6 StructureDefinitions
    * @param {Object} options.model - the R6 type model (to read XML inputs)
-   * @param {Object} options.evaluator - what runs the expressions (see above)
+   * @param {string[]} [options.packageFolders] - the packages' folders (loadContext gives them)
    */
   constructor(options) {
     this.structures = options.structures;
     this.model = options.model;
-    this.evaluator = options.evaluator;
-    if (this.evaluator.prepare) {
-      this.evaluator.prepare({ structures: this.structures, model: this.model });
-    }
+    this.evaluator = new PortEvaluator();
+    this.evaluator.prepare({ structures: this.structures, packageFolders: options.packageFolders || [] });
     this.inputs = new Map();
     this.typeWarnings = readTypeWarnings();
   }
@@ -233,11 +230,8 @@ class FhirPathSling {
    */
   async run(tests = readSuite()) {
     // the time zone is fixed, so the results are the same wherever they're run. (Java's
-    // FHIRPathTests sets "UTC+1100", which Java doesn't know, so it runs in GMT.) The port's dates
-    // take the default time zone from setDefaultTimeZone; process.env.TZ is for fhirpath.js, and
-    // only works outside jest (in jest, process.env is a copy, and doesn't reach the clock)
-    const tz = process.env.TZ;
-    process.env.TZ = 'UTC';
+    // FHIRPathTests sets "UTC+1100", which Java doesn't know, so it runs in GMT.) The engine's
+    // dates take the default time zone from setDefaultTimeZone
     const zone = setDefaultTimeZone('UTC');
     try {
       const results = [];
@@ -247,21 +241,12 @@ class FhirPathSling {
       return results;
     } finally {
       setDefaultTimeZone(zone);
-      if (tz === undefined) {
-        delete process.env.TZ;
-      } else {
-        process.env.TZ = tz;
-      }
     }
   }
 
   async runTest(t) {
     if (SKIPPED_MODES[t.mode]) {
       return skip(t, SKIPPED_MODES[t.mode]);
-    }
-    const why = this.evaluator.skip ? this.evaluator.skip(t) : null;
-    if (why) {
-      return skip(t, why);
     }
     const engine = makeCheckEngine(this.structures);
     const allowPolymorphicNames = t.mode === 'lenient/polymorphics';
@@ -337,7 +322,7 @@ class FhirPathSling {
       if (t.invalid === 'execution') {
         return pass(t);
       }
-      if (t.hacker && /time|too long|too costly/i.test(e.message)) {
+      if (t.hacker && (e.id === 'FHIRPATH_TIMEOUT' || /didn't finish within/.test(e.message))) {
         return pass(t); // stopped at its time limit: as Java, that passes
       }
       return fail(t, 'evaluate', `Unexpected exception executing: ${e.message}`);

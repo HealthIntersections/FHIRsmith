@@ -20,6 +20,7 @@
 
 const Database = require('../../library/sql/better-sqlite3');
 const { RoaringBitmap32 } = require('roaring-js');
+const { setCache } = require('./set-cache');
 
 const FORMAT = 'tx-terminology/1';
 const USER_VERSION = 1;
@@ -211,6 +212,7 @@ class Store {
 
   close() {
     registry.stores.delete(this);
+    setCache.dropStore(this.uid);
     try { this.db.close(); } catch (e) { /* already closed */ }
   }
 
@@ -241,9 +243,10 @@ class Store {
 
   /**
    * Load sets for many keys of one (kind, property): one statement whatever the number of keys
-   * (the format's _readSets). Missing rows are empty sets. Returns Map(value -> bitmap). Nothing is
-   * kept between requests: `local` is the caller's working set for one evaluation (each set read
-   * once per evaluation).
+   * (the format's _readSets). Missing rows are empty sets. Returns Map(value -> bitmap). `local` is
+   * the caller's working set for one evaluation (each set read once per evaluation); the sets read
+   * are kept between requests too, in the process's set cache (set-cache.js: frozen, so a caller
+   * mustn't change one, any more than one from `local`).
    * @param {object} [stats] counters to add to (statements, rows, bytes, loaded, us)
    * @param {Map} [local] key -> bitmap already read in this evaluation
    * @param {number} [vk] the value kind (1 node, 2 literal) for a property that has both
@@ -252,7 +255,12 @@ class Store {
     const out = new Map();
     const miss = [];
     for (const v of values) {
-      const b = local && local.get(setKey(kind, pid, v, vk));
+      const k = setKey(kind, pid, v, vk);
+      let b = local && local.get(k);
+      if (!b) {
+        b = setCache.get(this.uid + ':' + k);
+        if (b && local) local.set(k, b);
+      }
       if (b) out.set(v, b);
       else miss.push(v);
     }
@@ -262,8 +270,9 @@ class Store {
       let bytes = 0;
       const named = stats && stats.sets ? [] : null;
       for (const r of rows) {
-        const b = r.bm || RoaringBitmap32.deserialize(r.data, 'portable');
         const len = r.data ? r.data.length : 0;
+        const read = r.bm || RoaringBitmap32.deserialize(r.data, 'portable');
+        const b = setCache.put(this.uid + ':' + setKey(kind, pid, r.value, vk), read, len || read.getSerializationSizeInBytes('portable'));
         bytes += len;
         out.set(r.value, b);
         if (local) local.set(setKey(kind, pid, r.value, vk), b);
@@ -271,6 +280,7 @@ class Store {
       }
       for (const v of miss) {
         if (!out.has(v)) {
+          setCache.put(this.uid + ':' + setKey(kind, pid, v, vk), EMPTY, 16);
           out.set(v, EMPTY);
           if (local) local.set(setKey(kind, pid, v, vk), EMPTY);
         }

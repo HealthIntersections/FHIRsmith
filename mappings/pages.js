@@ -13,8 +13,20 @@
  */
 
 const escape = require('escape-html');
+const { versionKey } = require('./cs-store');
 
 const BASE = '/mappings';
+// on the asset links, so a browser fetches them again after an upgrade (they are cached for an hour)
+const ASSET_VERSION = encodeURIComponent(require('../package.json').version);
+
+/**
+ * What a code system (a line) is called: its title. The edition (a SNOMED CT module id) only
+ * when there is no title, with the URL: the titles say which edition it is
+ */
+function lineLabel(l) {
+  const title = l.line_title || l.title;
+  return title || `${l.uri}${l.edition ? ' edition ' + l.edition : ''}`;
+}
 
 function csUrl(lineId, params = {}) {
   const qs = Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
@@ -53,41 +65,191 @@ function badges(f) {
 
 const VISIBILITY_LABELS = { public: 'Anyone', login: 'Logged in users', managers: 'Managers only' };
 
-/** The list of code systems */
+/** The code systems */
 function homePage(lines, { canUpload, isManagerOf }) {
   let h = '<p>Code systems held across their versions: choose one to search and browse its codes.</p>';
   if (canUpload) {
-    h += `<p><a class="btn btn-primary" href="${BASE}/upload">Upload a code system</a> <a class="btn btn-default" href="${BASE}/tasks">Tasks</a></p>`;
+    h += `<p><a class="btn btn-primary" href="${BASE}/upload">Upload a code system</a> <a class="btn btn-primary" href="${BASE}/files">Load a terminology file from the server</a> <a class="btn btn-default" href="${BASE}/tasks">Tasks</a></p>`;
   }
   if (!lines.length) {
-    return h + '<p><i>No code systems have been loaded yet.</i></p>';
+    h += '<p><i>No code systems have been loaded yet.</i></p>';
+  } else {
+    h += '<table class="grid mappings-sortable" data-filter="code-systems"><tr><th>Code System</th><th>URL</th><th>Current version</th><th>Versions</th><th>Codes</th><th>Visible to</th><th data-nosort></th></tr>';
+    for (const l of lines) {
+      h += `<tr><td><a href="${csUrl(l.line_id)}">${escape(l.title || l.uri)}</a></td><td><code>${escape(l.uri)}</code></td>` +
+        `<td>${escape(versionKey(l.current_version || ''))}</td><td data-sort="${Number(l.version_count)}">${Number(l.version_count)}</td>` +
+        (l.concept_count === null || l.concept_count === undefined ? '<td data-sort=""></td>' : `<td data-sort="${Number(l.concept_count)}">${Number(l.concept_count).toLocaleString()}</td>`) +
+        `<td>${escape(VISIBILITY_LABELS[l.visibility] || l.visibility)}</td>` +
+        `<td>${isManagerOf(l.uri) ? `<a href="${BASE}/cs/${l.line_id}/settings">Manage</a>` : ''}</td></tr>`;
+    }
+    h += '</table>';
   }
-  h += '<table class="grid"><tr><th>Code System</th><th>URL</th><th>Current version</th><th>Versions</th><th>Codes</th><th>Visible to</th><th></th></tr>';
-  for (const l of lines) {
-    h += `<tr><td><a href="${csUrl(l.line_id)}">${escape(l.title || l.uri)}</a></td><td><code>${escape(l.uri)}</code></td>` +
-      `<td>${escape(l.current_version || '')}</td><td>${Number(l.version_count)}</td>` +
-      `<td>${l.concept_count === null || l.concept_count === undefined ? '' : Number(l.concept_count).toLocaleString()}</td>` +
-      `<td>${escape(VISIBILITY_LABELS[l.visibility] || l.visibility)}</td>` +
-      `<td>${isManagerOf(l.uri) ? `<a href="${BASE}/cs/${l.line_id}/settings">Manage</a>` : ''}</td></tr>`;
+  return h;
+}
+
+/** The concept maps */
+function mapsPage(maps, { canUpload }) {
+  let h = '<p>Concept maps between the code systems: choose one to see its groups and elements.</p>';
+  if (canUpload) {
+    h += `<p><a class="btn btn-primary" href="${BASE}/upload">Upload a concept map</a> <a class="btn btn-default" href="${BASE}/tasks">Tasks</a></p>`;
+  }
+  if (!maps.length) {
+    return h + '<p><i>No concept maps have been loaded yet.</i></p>';
+  }
+  h += '<table class="grid mappings-sortable" data-filter="concept-maps"><tr><th>Concept Map</th><th>URL</th><th>Version</th><th>Status</th><th>Groups</th><th>Elements</th><th>Visible to</th></tr>';
+  for (const m of maps) {
+    h += `<tr><td><a href="${BASE}/maps/${m.map_id}">${escape(m.title || m.name || m.url)}</a></td><td><code>${escape(m.url)}</code></td>` +
+      `<td>${escape(m.version || '')}</td><td>${escape(m.status || '')}</td><td data-sort="${Number(m.group_count)}">${Number(m.group_count)}</td>` +
+      `<td data-sort="${Number(m.element_count)}">${Number(m.element_count).toLocaleString()}</td><td>${escape(MAP_VISIBILITY_LABELS[m.visibility] || m.visibility)}</td></tr>`;
   }
   return h + '</table>';
 }
 
-/** The search results (left) */
-function resultsFragment(lineId, results, { q, version, all }) {
-  if (!q) {
-    return '<p class="mappings-hint">Search by code or display.</p>';
+const MAP_VISIBILITY_LABELS = { public: 'Anyone', login: 'Logged in users', managers: 'Owners and mappers' };
+
+/** One side of a group's scope: each line, and the range of its versions */
+function scopeText(uri, version, scope) {
+  let h = `<code>${escape(uri || '')}</code>${version ? ` <span class="mappings-hint">${escape(versionKey(version))}</span>` : ''}`;
+  if (!uri) {
+    return '<i>none</i>';
+  }
+  if (!scope.length) {
+    return h + ' <span class="label label-warning" title="Its codes are not checked">not held here</span>';
+  }
+  for (const s of scope) {
+    const range = s.from_version && s.to_version ? `${versionKey(s.from_version)} to ${versionKey(s.to_version)}`
+      : s.from_version ? `${versionKey(s.from_version)} onwards` : s.to_version ? `up to ${versionKey(s.to_version)}` : 'every version';
+    h += `<br><a href="${csUrl(s.line_id)}">${escape(lineLabel(s))}</a>: ${escape(range)}`;
+  }
+  return h;
+}
+
+const RELATIONSHIP_LABELS = {
+  'related-to': 'related to', equivalent: 'equivalent', 'source-is-narrower-than-target': 'narrower than',
+  'source-is-broader-than-target': 'broader than', 'not-related-to': 'not related to'
+};
+
+/** A concept map: its groups (with their scopes), and a page of one group's elements */
+function mapPage(map, groups, { group, elements, q, owners, canDelete, csrf, canPropose = false }) {
+  let h = `<p><code>${escape(map.url)}</code>${map.version ? ` version ${escape(map.version)}` : ''}${map.status ? ` <span class="label label-default">${escape(map.status)}</span>` : ''}` +
+    `${owners.length ? ` &nbsp; owned by ${owners.map(o => escape(o.userName)).join(', ')}` : ''}</p>`;
+  if (map.description) {
+    h += `<p class="mappings-definition">${escape(map.description)}</p>`;
+  }
+  h += '<table class="grid"><tr><th>Group</th><th>Source</th><th>Target</th><th>Elements</th><th>Unmapped</th></tr>';
+  for (const g of groups) {
+    const active = group && g.group_id === group.group_id;
+    h += `<tr${active ? ' class="mappings-active"' : ''}><td><a href="${BASE}/maps/${map.map_id}?group=${g.group_id}">${Number(g.seq) + 1}</a></td>` +
+      `<td>${scopeText(g.source_uri, g.source_version, g.scope.source)}</td><td>${scopeText(g.target_uri, g.target_version, g.scope.target)}</td>` +
+      `<td>${Number(g.element_count).toLocaleString()}</td>` +
+      `<td>${g.unmapped_mode ? escape(g.unmapped_mode + (g.unmapped_code ? ' ' + g.unmapped_code : '') + (g.unmapped_other_map ? ' ' + g.unmapped_other_map : '')) : ''}</td></tr>`;
+  }
+  h += '</table>';
+  if (group && elements) {
+    h += `<h3>Group ${Number(group.seq) + 1}` +
+      (canPropose ? ` <button type="button" class="btn btn-xs mappings-btn mappings-propose" data-group="${group.group_id}">Propose a new mapping</button>` : '') +
+      ` <a class="btn btn-xs mappings-btn" href="${BASE}/proposals?group=${group.group_id}">Proposals</a></h3>` +
+      `<form class="form-inline mappings-map-search" method="get" action="${BASE}/maps/${map.map_id}"><input type="hidden" name="group" value="${group.group_id}">` +
+      `<input type="search" name="q" class="form-control input-sm" placeholder="Source code or display" value="${escape(q || '')}"> ` +
+      '<button class="btn btn-default btn-sm" type="submit">Search</button></form>';
+    const { total, offset, limit, rows } = elements;
+    if (!rows.length) {
+      h += `<p class="mappings-hint">${q ? `Nothing matches <b>${escape(q)}</b>.` : 'No elements.'}</p>`;
+    } else {
+      // the same cards as a code's maps (elementCard), without the map's name: this is the map
+      const at = { lineId: null, code: null, version: null, versions: [], versionParam: '', canPropose };
+      h += '<div class="mappings-map-cards">' + rows.map(e => elementCard(e, 'source', at, { head: false })).join('') + '</div>';
+      const link = (o) => `${BASE}/maps/${map.map_id}?group=${group.group_id}${q ? '&q=' + encodeURIComponent(q) : ''}&offset=${o}`;
+      h += `<p class="mappings-hint">${(offset + 1).toLocaleString()} to ${(offset + rows.length).toLocaleString()} of ${total.toLocaleString()}` +
+        (offset > 0 ? ` &nbsp; <a href="${escape(link(Math.max(0, offset - limit)))}">previous</a>` : '') +
+        (offset + rows.length < total ? ` &nbsp; <a href="${escape(link(offset + limit))}">next</a>` : '') + '</p>';
+    }
+  }
+  if (canDelete) {
+    h += `<form method="post" action="${BASE}/maps/${map.map_id}/delete" onsubmit="return confirm('Delete this concept map?')">${csrfField(csrf)}` +
+      '<p><button class="btn btn-danger btn-sm" type="submit">Delete this map</button></p></form>';
+  }
+  return h;
+}
+
+/** How long a task took (or has been running) */
+function took(t, now = Date.now()) {
+  if (!t.started) {
+    return '';
+  }
+  const ms = (t.finished ? new Date(t.finished).getTime() : now) - new Date(t.started).getTime();
+  if (isNaN(ms) || ms < 0) {
+    return '';
+  }
+  const s = ms / 1000;
+  let text;
+  if (s < 1) {
+    text = `${s.toFixed(2)} s`;
+  } else if (s < 10) {
+    text = `${s.toFixed(1)} s`;
+  } else if (s < 60) {
+    text = `${Math.round(s)} s`;
+  } else if (s < 3600) {
+    text = `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+  } else {
+    text = `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
+  }
+  return t.finished ? text : `${text} so far`;
+}
+
+/**
+ * The search results (left): the first codes, with no search text
+ * @param {number} limit - the most results the search returns (to say when there are more)
+ */
+function resultsFragment(lineId, results, { q, version, all, code, focus, axis, focusInfo }, limit) {
+  let h = focusInfo ? focusBar(lineId, focusInfo, { version, current: code }) : '';
+  if (focusInfo && (!focusInfo.isA || !focusInfo.present)) {
+    return h;
   }
   if (!results.length) {
-    return `<p class="mappings-hint">Nothing matches <b>${escape(q)}</b>.</p>`;
+    return h + (q ? `<p class="mappings-hint">Nothing matches <b>${escape(q)}</b>.</p>` : `<p class="mappings-hint">No ${focusInfo ? 'codes there' : 'codes'}.</p>`);
   }
-  let h = '<ul class="mappings-results">';
+  if (results.length >= limit) {
+    h += `<p class="mappings-hint">${q ? `The first ${limit} matches: type more to narrow the search.` : `The first ${limit} codes: search to find others.`}</p>`;
+  }
+  h += '<ul class="mappings-results">';
   for (const r of results) {
-    const href = csUrl(lineId, { q, all: all ? '1' : '', version, code: r.code });
-    h += `<li${r.in_current ? '' : ' class="mappings-old"'}><a class="cs-code-link" data-code="${escape(r.code)}" href="${escape(href)}">` +
+    const href = csUrl(lineId, { q, all: all ? '1' : '', version, focus, axis: focus && axis === 'ancestors' ? axis : '', code: r.code });
+    h += `<li${r.in_current ? '' : ' class="mappings-old"'} title="${escape(r.code + (r.display ? ' ' + r.display : ''))}">` +
+      `<a class="cs-code-link" data-code="${escape(r.code)}" href="${escape(href)}">` +
       `<code>${escape(r.code)}</code> ${escape(r.display || '')}</a>${r.in_current ? '' : ' <span class="label label-default">not current</span>'}</li>`;
   }
   return h + '</ul>';
+}
+
+/** A link that sets (or, with no code, clears) the search's focus; browser.js follows it in place */
+function focusLink(lineId, code, axis, { version, current }, text, title, cls) {
+  const href = csUrl(lineId, { version, focus: code, axis: code && axis === 'ancestors' ? axis : '', code: current });
+  return `<a class="cs-focus-link${cls ? ' ' + cls : ''}" data-focus="${escape(code || '')}" data-axis="${escape(code ? axis : '')}" href="${escape(href)}"` +
+    `${title ? ` title="${escape(title)}"` : ''}>${text}</a>`;
+}
+
+/** Above the results when the search is within a code's descendants or ancestors */
+function focusBar(lineId, f, at) {
+  const version = at.version;
+  const other = f.axis === 'ancestors' ? 'descendants' : 'ancestors';
+  let h = '<div class="mappings-focus"><span class="mappings-focus-label">' +
+    `<span class="mappings-focus-what">${f.axis === 'ancestors' ? 'Ancestors' : 'Descendants'} of</span> ` +
+    `<a class="cs-code-link" data-code="${escape(f.code)}" href="${escape(csUrl(lineId, { version, code: f.code, focus: f.code, axis: f.axis === 'ancestors' ? f.axis : '' }))}">` +
+    `<code>${escape(f.code)}</code></a> ${escape(f.display || '')}`;
+  if (f.isA && f.present) {
+    h += ` <span class="mappings-hint">(${f.count.toLocaleString('en-US')})</span>`;
+  }
+  h += '</span> <span class="mappings-focus-actions">' + focusLink(lineId, f.code, other, at, other, `Search the ${other} instead`) +
+    ' ' + focusLink(lineId, '', '', at, '&times;', 'Search the whole code system') + '</span></div>';
+  if (!f.versionId) {
+    h += '<p class="mappings-hint">That version is not loaded.</p>';
+  } else if (!f.isA) {
+    h += `<p class="mappings-hint">Version ${escape(versionKey(f.version))} has no is-a hierarchy.</p>`;
+  } else if (!f.present) {
+    h += `<p class="mappings-hint">That code is not in version ${escape(versionKey(f.version))}.</p>`;
+  }
+  return h;
 }
 
 function codeLink(lineId, code, display, version) {
@@ -95,115 +257,390 @@ function codeLink(lineId, code, display, version) {
   return `<a class="cs-code-link" data-code="${escape(code)}" href="${escape(href)}"><code>${escape(code)}</code></a> ${escape(display || '')}`;
 }
 
-/** A code's details in one version, and its history (right) */
-function detailFragment(d, { version }) {
+const TABS = [['definition', 'Definition'], ['relationships', 'Relationships'], ['properties', 'Properties'], ['designations', 'Designations'], ['history', 'History']];
+
+/**
+ * A code's details in one version, and its history (right): a line about the code, then the
+ * details in tabs, to leave room below. browser.js switches the tabs (and remembers the last one
+ * chosen); without it, every tab's content shows.
+ */
+function detailFragment(d, { version, canPropose = false }) {
   if (!d) {
     return '<p class="mappings-hint">That code is not in any version of this code system.</p>';
   }
   const lineId = d.line.line_id;
   const v = d.version;
   const versionParam = version || '';
-  let h = `<h3><code>${escape(d.code.code)}</code> ${escape((d.facts && d.facts.display) || d.code.display || '')}</h3>`;
+  let h = `<div class="mappings-code-head"><code class="mappings-code">${escape(d.code.code)}</code> ` +
+    `<b>${escape((d.facts && d.facts.display) || d.code.display || '')}</b>`;
   if (!v) {
-    h += '<p class="mappings-hint">That version is not loaded.</p>';
+    h += ' <span class="mappings-hint">that version is not loaded</span>';
   } else if (!d.facts) {
-    h += `<p><span class="label label-danger">not in version ${escape(v.version)}</span></p>`;
+    h += ` <span class="label label-danger">not in version ${escape(versionKey(v.version))}</span>`;
   } else {
-    h += `<p>Version ${escape(v.version)}${v.version_id === d.line.current_version_id ? ' (current)' : ''} ${badges(d.facts)}</p>`;
-    if (d.facts.definition) {
-      h += `<p class="mappings-definition">${escape(d.facts.definition)}</p>`;
+    h += ` <span class="mappings-hint">${escape(versionKey(v.version))}${v.version_id === d.line.current_version_id ? ' (current)' : ''}</span> ${badges(d.facts)}`;
+    if (v.is_a) {
+      // buttons, with how many there are; none: disabled
+      const button = (axis, label, n) => {
+        const text = `${label} <span class="badge">${Number(n || 0).toLocaleString('en-US')}</span>`;
+        return n ? focusLink(lineId, d.code.code, axis, { version: versionParam, current: d.code.code }, text,
+          `Search within the ${axis} of this code`, 'btn btn-default btn-xs')
+          : `<span class="btn btn-default btn-xs disabled" aria-disabled="true" title="This code has no ${axis}">${text}</span>`;
+      };
+      h += ' <span class="mappings-focus-buttons">' + button('descendants', 'Descendants', d.descendantCount) + ' ' +
+        button('ancestors', 'Ancestors', d.ancestorCount) + '</span>';
     }
-    if (d.parents === null) {
-      h += '<p class="mappings-hint">The relationships of this version were not kept (only the current version, and versions maps are pinned to, keep them).</p>';
-    } else {
-      h += '<h4>Parents</h4>' + (d.parents.length ? '<ul>' + d.parents.map(p => `<li>${codeLink(lineId, p.code, p.display, versionParam)}</li>`).join('') + '</ul>' : '<p><i>none</i></p>');
-      h += `<h4>Children${d.childCount > d.children.length ? ` (the first ${d.children.length} of ${d.childCount.toLocaleString()})` : ''}</h4>` +
-        (d.children.length ? '<ul>' + d.children.map(c => `<li>${codeLink(lineId, c.code, c.display, versionParam)}</li>`).join('') + '</ul>' : '<p><i>none</i></p>');
-    }
-    if (d.designations.length) {
-      h += '<h4>Designations</h4><table class="grid"><tr><th>Language</th><th>Use</th><th>Value</th></tr>';
-      for (const x of d.designations) {
-        const use = x.use_code ? `${escape(x.use_display || x.use_code)}${x.use_system ? ` <span class="mappings-system">${escape(x.use_system)}</span>` : ''}` : '';
-        h += `<tr><td>${escape(x.language || '')}</td><td>${use}</td><td>${escape(x.value)}</td></tr>`;
-      }
-      h += '</table>';
-    }
+  }
+  h += '</div>';
+
+  const panels = {};
+  const counts = {};
+  if (d.facts) {
+    panels.definition = d.facts.definition ? `<p class="mappings-definition">${escape(d.facts.definition)}</p>` : '<p><i>No definition</i></p>';
+    const list = (items) => items.length ? '<ul>' + items.map(x => `<li>${codeLink(lineId, x.code, x.display, versionParam)}</li>`).join('') + '</ul>' : '<p><i>none</i></p>';
+    panels.relationships = '<div class="mappings-rels"><div><h4>Parents</h4>' + list(d.parents) + '</div>' +
+      `<div><h4>Children${d.childCount > d.children.length ? ` (the first ${d.children.length} of ${d.childCount.toLocaleString()})` : ''}</h4>` + list(d.children) + '</div></div>';
+    counts.relationships = d.parents.length + d.childCount;
+
     if (d.properties.length) {
-      h += '<h4>Properties</h4><table class="grid"><tr><th>Property</th><th>Value</th></tr>';
+      const grouped = d.properties.some(p => p.group_no);
+      let t = `<table class="grid"><tr>${grouped ? '<th>Group</th>' : ''}<th>Property</th><th>Value</th></tr>`;
       for (const p of d.properties) {
         let value = escape(p.value === null ? '' : p.value);
         if (p.value_type === 'Coding') {
           value = `${p.value_system ? `<span class="mappings-system">${escape(p.value_system)}</span> ` : ''}<code>${value}</code>${p.value_display ? ' ' + escape(p.value_display) : ''}`;
+        } else if (p.value_type === 'code' && p.target_display !== undefined && p.target_display !== null) {
+          // a code of this system: a link to it
+          value = codeLink(lineId, p.value, p.target_display, versionParam);
         } else if (p.value_type === 'code') {
-          value = `<code>${value}</code>`;
+          value = `<code>${value}</code>${p.value_display ? ' ' + escape(p.value_display) : ''}`;
+        } else if (p.value_display) {
+          value += ` <span class="mappings-hint">${escape(p.value_display)}</span>`;
         }
-        h += `<tr><td>${escape(p.property)}</td><td>${value}</td></tr>`;
+        const name = p.property_display ? `<span title="${escape(p.property)}">${escape(p.property_display)}</span>` : escape(p.property);
+        t += `<tr>${grouped ? `<td>${p.group_no ? Number(p.group_no) : ''}</td>` : ''}<td>${name}</td><td>${value}</td></tr>`;
       }
-      h += '</table>';
+      panels.properties = t + '</table>';
+    } else {
+      panels.properties = '<p><i>none</i></p>';
     }
+    counts.properties = d.properties.length;
+
+    if (d.designations.length) {
+      let t = '<table class="grid"><tr><th>Language</th><th>Use</th><th>Value</th></tr>';
+      for (const x of d.designations) {
+        const use = x.use_code ? `${escape(x.use_display || x.use_code)}${x.use_system ? ` <span class="mappings-system">${escape(x.use_system)}</span>` : ''}` : '';
+        t += `<tr><td>${escape(x.language || '')}</td><td>${use}</td><td>${escape(x.value)}</td></tr>`;
+      }
+      panels.designations = t + '</table>';
+    } else {
+      panels.designations = '<p><i>none</i></p>';
+    }
+    counts.designations = d.designations.length;
   }
-  h += '<h4>History</h4><table class="grid"><tr><th>Version</th><th>Display</th><th>Status</th></tr>';
+
+  let hist = '<table class="grid"><tr><th>Version</th><th>Display</th><th>Status</th></tr>';
   let previous;
   for (const x of d.versions) {
     const href = csUrl(lineId, { version: x.version_id, code: d.code.code });
-    const label = `<a class="cs-version-link" data-version="${x.version_id}" href="${escape(href)}">${escape(x.version)}</a>` +
+    const label = `<a class="cs-version-link" data-version="${x.version_id}" href="${escape(href)}" title="${escape(x.version)}">${escape(versionKey(x.version))}</a>` +
       (x.version_id === d.line.current_version_id ? ' (current)' : '');
     if (!x.present) {
-      h += `<tr class="mappings-old"><td>${label}</td><td colspan="2"><i>not in this version</i></td></tr>`;
+      hist += `<tr class="mappings-old"><td>${label}</td><td colspan="2"><i>not in this version</i></td></tr>`;
     } else {
       const changed = previous !== undefined && previous !== x.display;
-      h += `<tr${v && x.version_id === v.version_id ? ' class="mappings-selected"' : ''}><td>${label}</td>` +
+      hist += `<tr${v && x.version_id === v.version_id ? ' class="mappings-selected"' : ''}><td>${label}</td>` +
         `<td${changed ? ' class="mappings-changed" title="changed from the version before"' : ''}>${escape(x.display || '')}</td><td>${badges(x)}</td></tr>`;
       previous = x.display;
+    }
+  }
+  panels.history = hist + '</table>';
+  counts.history = d.versions.filter(x => x.present).length;
+
+  // not in this version: there's only the history
+  const tabs = TABS.filter(([key]) => panels[key] !== undefined);
+  h += '<div class="mappings-code-box"><div class="mappings-tabs" role="tablist">';
+  for (const [key, label] of tabs) {
+    const n = counts[key];
+    h += `<button type="button" class="mappings-tab${n === 0 ? ' mappings-tab-empty' : ''}" role="tab" data-tab="${key}">` +
+      `${label}${n === undefined ? '' : ` <span class="mappings-count">${n.toLocaleString()}</span>`}</button>`;
+  }
+  h += '</div>';
+  for (const [key, label] of tabs) {
+    h += `<div class="mappings-panel" role="tabpanel" data-panel="${key}"><h4 class="mappings-panel-title">${label}</h4>${panels[key]}</div>`;
+  }
+  h += '</div>';
+  if (d.mappings) {
+    h += mappingsSection(d, versionParam, canPropose);
+  }
+  return h;
+}
+
+/**
+ * The map elements that use the code: from it (it is their source), then to it (it is one of
+ * their targets). Each is a card with the whole element: the element is the unit of editing
+ */
+function mappingsSection(d, versionParam, canPropose) {
+  const m = d.mappings;
+  const at = { lineId: d.line.line_id, code: d.code.code, version: d.version, versions: d.versions, versionParam, canPropose };
+  let h = '<div class="mappings-maps">';
+  if (canPropose) {
+    h += `<p class="mappings-propose-new"><button type="button" class="btn btn-xs mappings-btn mappings-propose" data-line="${d.line.line_id}" data-code="${escape(d.code.code)}">` +
+      'Propose a new mapping from this code</button></p>';
+  }
+  for (const [key, title, none] of [['asSource', 'Maps from this code', 'No map has this code as a source.'],
+    ['asTarget', 'Maps to this code', 'No map has this code as a target.']]) {
+    const { total, elements } = m[key];
+    h += `<h4 class="mappings-maps-title">${title} <span class="mappings-count">${total.toLocaleString()}</span></h4>`;
+    if (!elements.length) {
+      h += `<p class="mappings-hint">${none}</p>`;
+      continue;
+    }
+    h += elements.map(e => elementCard(e, key === 'asSource' ? 'source' : 'target', at)).join('');
+    if (total > elements.length) {
+      h += `<p class="mappings-hint">The first ${elements.length.toLocaleString()} of ${total.toLocaleString()}.</p>`;
+    }
+  }
+  const np = m.newProposals || { asSource: 0, asTarget: 0 };
+  if (np.asSource || np.asTarget) {
+    // proposals for mappings that don't exist yet: where they are
+    const link = (n, what) => `<a class="label label-info" href="${escape(`${BASE}/proposals?line=${at.lineId}&code=${encodeURIComponent(at.code)}`)}">` +
+      `${n.toLocaleString()} proposed new mapping${n === 1 ? '' : 's'} ${what} this code</a>`;
+    h += `<p class="mappings-new-proposals">${[np.asSource ? link(np.asSource, 'from') : null, np.asTarget ? link(np.asTarget, 'to') : null].filter(Boolean).join(' ')}</p>`;
+  }
+  if (m.ancestors && m.ancestors.length) {
+    // not the maps themselves: where they are
+    h += `<h4 class="mappings-maps-title">Ancestors with maps <span class="mappings-count">${m.ancestors.length.toLocaleString()}</span></h4><ul class="mappings-ancestors">`;
+    for (const a of m.ancestors) {
+      const ways = [a.asSource ? `${a.asSource.toLocaleString()} from` : null, a.asTarget ? `${a.asTarget.toLocaleString()} to` : null].filter(Boolean).join(', ');
+      h += `<li><a class="cs-code-link" data-code="${escape(a.code)}" href="${escape(csUrl(at.lineId, { version: versionParam, code: a.code }))}"><code>${escape(a.code)}</code></a> ` +
+        `${escape(a.display || '')} <span class="mappings-hint">(${ways})</span></li>`;
+    }
+    h += '</ul>';
+  }
+  return h + '</div>';
+}
+
+/** A code on a card: a link to it (in place, when it's in the code system shown), its display, or flagged */
+function cardCode(code, mapDisplay, line, scope, at, isThis) {
+  const display = (line && line.display) || mapDisplay || '';
+  let link;
+  if (line && line.line_id === at.lineId) {
+    link = `<a class="cs-code-link" data-code="${escape(code)}" href="${escape(csUrl(at.lineId, { version: at.versionParam, code }))}"><code>${escape(code)}</code></a>`;
+  } else if (line) {
+    link = `<a href="${escape(csUrl(line.line_id, { code }))}"><code>${escape(code)}</code></a>`;
+  } else {
+    link = `<code>${escape(code)}</code>`;
+  }
+  let h = `<span class="${isThis ? 'mappings-this' : ''}">${link} ${escape(display)}</span>`;
+  if (scope.length && !line) {
+    h += ' <span class="label label-danger" title="No code system in the scope has this code">not found</span>';
+  } else if (line && line.display && mapDisplay && line.display !== mapDisplay) {
+    h += ` <span class="mappings-hint" title="The display the map gives">(map: ${escape(mapDisplay)})</span>`;
+  }
+  return h;
+}
+
+/** Whether a group's scope (for this code system) covers the version shown */
+function inScopeRange(scope, at) {
+  const s = scope.find(x => x.line_id === at.lineId);
+  if (!s || !at.version) {
+    return true;
+  }
+  const index = (id) => at.versions.findIndex(v => v.version_id === id);
+  const here = index(at.version.version_id);
+  const from = s.from_version_id ? index(s.from_version_id) : 0;
+  const to = s.to_version_id ? index(s.to_version_id) : at.versions.length - 1;
+  return here < 0 || from < 0 || to < 0 || (here >= from && here <= to);
+}
+
+/**
+ * One element as a card: a head (the map and group: not on the map's own page), then the source
+ * and each of its targets with their relationships
+ * @param {{head?: boolean}} [options]
+ */
+function elementCard(e, side, at, { head = true } = {}) {
+  const mapName = e.map_title || e.map_name || e.map_url;
+  const href = `${BASE}/maps/${e.map_id}?group=${e.group_id}${e.code !== null ? '&q=' + encodeURIComponent(e.code) : ''}`;
+  let h = `<div class="mappings-card${inScopeRange(e.scope[side], at) ? '' : ' mappings-card-out'}">`;
+  if (head) {
+    h += `<div class="mappings-card-head"><a href="${escape(href)}" title="${escape(e.map_url + (e.map_version ? '|' + e.map_version : ''))}">${escape(mapName)}</a>` +
+      `${e.map_version ? ` <span class="mappings-hint">${escape(e.map_version)}</span>` : ''}` +
+      `${e.map_status ? ` <span class="label label-default">${escape(e.map_status)}</span>` : ''}` +
+      ` <span class="mappings-card-group" title="group ${Number(e.group_seq) + 1}"><code>${escape(e.source_uri || '')}</code> &rarr; <code>${escape(e.target_uri || '')}</code></span>`;
+    if (!inScopeRange(e.scope[side], at)) {
+      h += ` <span class="label label-warning" title="The group's range of versions doesn't include this version">not for ${escape(versionKey(at.version.version))}</span>`;
+    }
+    h += cardActions(e, at) + '</div>';
+  }
+  h += '<table class="mappings-card-element">';
+  const source = e.code !== null ? cardCode(e.code, e.display, e.line, e.scope.source, at, side === 'source' && at.code !== null)
+    : `value set <code>${escape(e.value_set || '')}</code>`;
+  // (no head, on the map's page: its proposals and the button go under the source)
+  const comment = (e.comment ? `<div class="mappings-hint">${escape(e.comment)}</div>` : '') +
+    (!head && (e.proposals || (at.canPropose && e.element_id)) ? `<div class="mappings-card-foot">${cardActions(e, at)}</div>` : '');
+  if (!e.targets.length) {
+    h += `<tr><td class="mappings-card-source">${source}${comment}</td><td colspan="2">${e.no_map ? '<span class="label label-default">no map</span>' : '<i>no targets</i>'}</td></tr>`;
+  }
+  e.targets.forEach((t, i) => {
+    const isThis = side === 'target' && t.code === at.code && !!t.line && t.line.line_id === at.lineId;
+    const target = (t.code !== null ? cardCode(t.code, t.display, t.line, e.scope.target, at, isThis) : '') +
+      (t.value_set ? ` value set <code>${escape(t.value_set)}</code>` : '') +
+      (t.attrs.length ? '<div class="mappings-hint">' + t.attrs.map(a => `${escape(a.kind)} ${escape(a.attribute || '')} = ${escape(a.value || '')}`).join('<br>') + '</div>' : '') +
+      (t.comment ? `<div class="mappings-hint">${escape(t.comment)}</div>` : '');
+    h += '<tr>' + (i === 0 ? `<td class="mappings-card-source" rowspan="${e.targets.length}">${source}${comment}</td>` : '') +
+      `<td class="mappings-card-rel" title="${escape(t.relationship)}">${escape(RELATIONSHIP_LABELS[t.relationship] || t.relationship)}</td><td>${target}</td></tr>`;
+  });
+  return h + '</table></div>';
+}
+
+/** On a card's head: its open proposals, and proposing a change to it */
+function cardActions(e, at) {
+  let h = '<span class="mappings-card-actions">';
+  if (e.proposals) {
+    h += `<a class="label label-info mappings-proposal-flag" href="${escape(`${BASE}/proposals?group=${e.group_id}&code=${encodeURIComponent(e.code)}`)}" title="Open proposals about this mapping">` +
+      `${e.proposals.toLocaleString()} proposal${e.proposals === 1 ? '' : 's'}</a> `;
+  }
+  if (at.canPropose && e.element_id) {
+    h += `<button type="button" class="btn btn-xs mappings-btn mappings-propose" data-element="${e.element_id}">Propose a change</button>`;
+  }
+  return h + '</span>';
+}
+
+/** What goes beside the browser's title: the URL, Manage, and the version picker */
+function browserHeading(line, versions, { q, all, version, code, focus, axis, canManage }) {
+  let h = `<span class="mappings-heading-item"><code>${escape(line.uri)}</code>`;
+  if (canManage) {
+    h += ` &nbsp; <a href="${BASE}/cs/${line.line_id}/settings">Manage</a>`;
+  }
+  h += '</span>';
+  h += `<form class="form-inline mappings-version" method="get" action="${BASE}/cs/${line.line_id}">` +
+    `<input type="hidden" name="q" value="${escape(q || '')}">${all ? '<input type="hidden" name="all" value="1">' : ''}` +
+    `<input type="hidden" name="code" value="${escape(code || '')}">` + focusFields(focus, axis) +
+    '<label>Version: <select name="version" id="cs-version">';
+  for (const v of [...versions].reverse()) {
+    const selected = String(v.version_id) === String(version || line.current_version_id) ? ' selected' : '';
+    h += `<option value="${v.version_id}"${selected} title="${escape(v.version)}">${escape(versionKey(v.version))}${v.version_id === line.current_version_id ? ' (current)' : ''}</option>`;
+  }
+  h += '</select></label> <noscript><button class="btn btn-default btn-sm" type="submit">Show</button></noscript></form>';
+  return h;
+}
+
+/** The browser: search on the left, a code on the right (browserHeading goes beside the title) */
+function focusFields(focus, axis) {
+  return focus ? `<input type="hidden" name="focus" value="${escape(focus)}">` +
+    (axis === 'ancestors' ? '<input type="hidden" name="axis" value="ancestors">' : '') : '';
+}
+
+function browserPage(line, { q, all, version, focus, axis, resultsHtml, detailHtml }) {
+  let h = `<div class="mappings-browser" data-line="${line.line_id}">` +
+    '<div class="mappings-left">' +
+    `<form id="cs-search" method="get" action="${BASE}/cs/${line.line_id}">` +
+    `<input type="search" name="q" id="cs-q" class="form-control" placeholder="Code or display" value="${escape(q || '')}" autocomplete="off" autofocus>` +
+    `<label class="mappings-all"><input type="checkbox" name="all" id="cs-all" value="1"${all ? ' checked' : ''}> include codes not in the current version</label>` +
+    `<input type="hidden" name="version" value="${escape(version || '')}">` + focusFields(focus, axis) +
+    '</form>' +
+    `<div id="cs-results">${resultsHtml}</div></div>` +
+    '<div class="mappings-splitter" role="separator" aria-orientation="vertical" aria-label="Drag to resize" aria-valuemin="15" aria-valuemax="75" tabindex="0"></div>' +
+    `<div class="mappings-right" id="cs-detail">${detailHtml}</div></div>` +
+    `<script src="${BASE}/assets/browser.js?v=${ASSET_VERSION}"></script>`;
+  return h;
+}
+
+/** What loading a package did: each CodeSystem and ConceptMap, loaded or skipped (and why) */
+function packageResult(r) {
+  let h = `${escape(r.package)} (${escape(r.fhirVersion)}): ${Number(r.loaded)} loaded, ${Number(r.skipped)} skipped` +
+    '<table class="grid mappings-package-result"><tr><th>Resource</th><th>Version</th><th>Loaded</th></tr>';
+  for (const [kind, list] of [['CodeSystem', r.codeSystems || []], ['ConceptMap', r.conceptMaps || []]]) {
+    for (const e of list) {
+      const link = !e.skipped && e.lineId ? `<a href="${csUrl(e.lineId, { version: e.versionId })}">${escape(e.url)}</a>`
+        : !e.skipped && e.mapId ? `<a href="${BASE}/maps/${Number(e.mapId)}">${escape(e.url)}</a>` : escape(e.url || e.file);
+      h += `<tr><td><span class="mappings-system">${kind}</span> ${link}</td><td>${escape(e.version || '')}</td>` +
+        `<td>${e.skipped ? `<span class="mappings-hint">skipped: ${escape(e.skipped)}</span>` : e.concepts !== undefined ? `${Number(e.concepts).toLocaleString()} concepts` :
+          `${Number(e.elements).toLocaleString()} elements`}</td></tr>`;
     }
   }
   return h + '</table>';
 }
 
-/** The browser: search on the left, a code on the right */
-function browserPage(line, versions, { q, all, version, code, resultsHtml, detailHtml, canManage }) {
-  let h = `<p><code>${escape(line.uri)}</code>`;
-  if (canManage) {
-    h += ` &nbsp; <a href="${BASE}/cs/${line.line_id}/settings">Manage</a>`;
+/** Uploading a CodeSystem */
+function uploadPage({ csrf, fhirVersions, editions = [], canCodeSystems = true, canMaps = false }) {
+  const what = [canCodeSystems ? 'a CodeSystem' : null, canMaps ? 'a ConceptMap' : null].filter(Boolean).join(' or ');
+  let h = `<p>Upload ${what} resource (JSON or XML; R3, R4 or R5), or a FHIR package (a .tgz) with them in it. ` +
+    'Loading runs as a task: the page shows it once the file is uploaded.</p><ul>';
+  if (canCodeSystems) {
+    h += '<li>A CodeSystem must be complete (not a fragment, an example or a supplement) and say its version; a version that is already loaded is refused.</li>';
   }
-  h += '</p>';
-  h += `<form class="form-inline mappings-version" method="get" action="${BASE}/cs/${line.line_id}">` +
-    `<input type="hidden" name="q" value="${escape(q || '')}">${all ? '<input type="hidden" name="all" value="1">' : ''}` +
-    `<input type="hidden" name="code" value="${escape(code || '')}">` +
-    '<label>Version: <select name="version" id="cs-version">';
-  for (const v of [...versions].reverse()) {
-    const selected = String(v.version_id) === String(version || line.current_version_id) ? ' selected' : '';
-    h += `<option value="${v.version_id}"${selected}>${escape(v.version)}${v.version_id === line.current_version_id ? ' (current)' : ''}</option>`;
+  if (canMaps) {
+    h += '<li>A ConceptMap must be new (its url and version). R4 equivalences become R5 relationships (equivalence itself is not kept). ' +
+      'Each group applies to the code systems it names, from the version it names onwards (every version, if it names none); ' +
+      'codes the code systems don\'t have are kept, and flagged.</li>';
   }
-  h += '</select></label> <noscript><button class="btn btn-default btn-sm" type="submit">Show</button></noscript></form>';
-  h += `<div class="mappings-browser" data-line="${line.line_id}">` +
-    '<div class="mappings-left">' +
-    `<form id="cs-search" method="get" action="${BASE}/cs/${line.line_id}">` +
-    `<input type="search" name="q" id="cs-q" class="form-control" placeholder="Code or display" value="${escape(q || '')}" autocomplete="off" autofocus>` +
-    `<label class="mappings-all"><input type="checkbox" name="all" id="cs-all" value="1"${all ? ' checked' : ''}> include codes not in the current version</label>` +
-    `<input type="hidden" name="version" value="${escape(version || '')}">` +
-    '</form>' +
-    `<div id="cs-results">${resultsHtml}</div></div>` +
-    `<div class="mappings-right" id="cs-detail">${detailHtml}</div></div>` +
-    `<script src="${BASE}/assets/browser.js"></script>`;
+  h += '<li>A package: its CodeSystems' + (canMaps ? ', then its ConceptMaps,' : '') + ' are each loaded as above, or skipped with the reason ' +
+    '(already loaded, not complete, ' + (canMaps ? 'not a code system you manage...' : 'not a code system you manage, a ConceptMap...') +
+    '); its ValueSets aren\'t. The package says its FHIR version.</li>';
+  h += '</ul>' +
+    `<form id="mappings-upload" data-csrf="${escape(csrf || '')}">` +
+    '<p><label>File: <input type="file" id="upload-file" required></label></p>' +
+    '<p><label>FHIR version of the resource (not for a package): <select id="upload-fhir-version">' +
+    fhirVersions.map(v => `<option value="${v}"${v === 'R4' ? ' selected' : ''}>${v}</option>`).join('') + '</select></label></p>' +
+    '<p><label>Visible to (for a code system not loaded before, or a map): <select id="upload-visibility">' +
+    Object.entries(VISIBILITY_LABELS).map(([k, label]) => `<option value="${k}">${escape(label)}</option>`).join('') + '</select></label></p>';
+  if (canMaps && editions.length) {
+    h += '<p><label>SNOMED CT edition, for a map that names SNOMED CT without a version: <select id="upload-snomed-edition">' +
+      editions.map(e => `<option value="${escape(e.edition)}"${e.edition === '900000000000207008' ? ' selected' : ''}>${escape(e.title || 'SNOMED CT edition ' + e.edition)}</option>`).join('') +
+      '</select></label></p>';
+  }
+  h += '<p><button class="btn btn-primary" type="submit">Upload</button></p>' +
+    '<p id="upload-status"></p></form>' +
+    `<h3>A package from the package servers</h3><form method="post" action="${BASE}/packages" class="form-inline">${csrfField(csrf)}` +
+    '<p><label>Package: <input class="form-control input-sm" name="package" required maxlength="270" placeholder="id, or id#version" size="40"></label> ' +
+    '<label>Visible to: <select name="visibility" class="form-control input-sm">' +
+    Object.entries(VISIBILITY_LABELS).map(([k, label]) => `<option value="${k}">${escape(label)}</option>`).join('') + '</select></label> ' +
+    (canMaps && editions.length ? '<label>SNOMED CT edition: <select name="snomedEdition" class="form-control input-sm">' +
+      editions.map(e => `<option value="${escape(e.edition)}"${e.edition === '900000000000207008' ? ' selected' : ''}>${escape(e.title || 'SNOMED CT edition ' + e.edition)}</option>`).join('') +
+      '</select></label> ' : '') +
+    '<button class="btn btn-primary btn-sm" type="submit">Load</button></p>' +
+    '<p class="mappings-hint">With no version, the latest. The same as uploading it: only what is in it that you can load is loaded.</p></form>' +
+    '<p>With an API token (from your account page):</p>' +
+    `<pre>curl -u {login}:{token} --data-binary @resource.json -H "Content-Type: application/octet-stream" \\\n  "{server}${BASE}/upload?fhirVersion=R4&amp;visibility=public"</pre>` +
+    (canMaps ? '<p class="mappings-hint">For a map: <code>&amp;snomedEdition={module id}</code> says which SNOMED CT edition a group with no version means (default: the International Edition).</p>' : '') +
+    `<script src="${BASE}/assets/upload.js?v=${ASSET_VERSION}"></script>`;
   return h;
 }
 
-/** Uploading a CodeSystem */
-function uploadPage({ csrf, fhirVersions }) {
-  return '<p>Upload a CodeSystem resource (JSON or XML; R3, R4 or R5). It must be complete (not a fragment, an example or a supplement) and say its version; ' +
-    'a version that is already loaded is refused. Loading runs as a task: the page shows it once the file is uploaded.</p>' +
-    `<form id="mappings-upload" data-csrf="${escape(csrf || '')}">` +
-    '<p><label>File: <input type="file" id="upload-file" required></label></p>' +
-    '<p><label>FHIR version of the resource: <select id="upload-fhir-version">' +
-    fhirVersions.map(v => `<option value="${v}"${v === 'R4' ? ' selected' : ''}>${v}</option>`).join('') + '</select></label></p>' +
-    '<p><label>Visible to (for a code system not loaded before): <select id="upload-visibility">' +
-    Object.entries(VISIBILITY_LABELS).map(([k, label]) => `<option value="${k}">${escape(label)}</option>`).join('') + '</select></label></p>' +
-    '<p><button class="btn btn-primary" type="submit">Upload</button></p>' +
-    '<p id="upload-status"></p></form>' +
-    '<p>With an API token (from your account page):</p>' +
-    `<pre>curl -u {login}:{token} --data-binary @codesystem.json -H "Content-Type: application/octet-stream" \\\n  "{server}${BASE}/upload?fhirVersion=R4&amp;visibility=public"</pre>` +
-    `<script src="${BASE}/assets/upload.js"></script>`;
+function size(n) {
+  if (n === null || n === undefined) {
+    return '';
+  }
+  return n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6)).toLocaleString()} MB`;
+}
+
+/** The sqlite-v2 terminology files a manager can load from the server */
+function filesPage(files, { csrf, canDownload }) {
+  let h = '<p>Terminology files (sqlite-v2) on this server, in the terminology cache' +
+    (canDownload ? ', and those the terminology server\'s library names that aren\'t here yet (these are downloaded first, then removed once loaded)' : '') +
+    '. Loading one runs as a task; a version that is already loaded is refused.</p>';
+  if (!files.length) {
+    return h + '<p><i>No terminology files.</i></p>';
+  }
+  h += '<table class="grid"><tr><th>File</th><th>Code system</th><th>Version</th><th>Concepts</th><th>Size</th><th></th></tr>';
+  for (const f of files) {
+    const x = f.header;
+    let action;
+    if (f.loaded) {
+      action = f.loaded.state === 'ready' ? `<a href="${csUrl(f.loaded.line_id, { version: f.loaded.version_id })}">Loaded</a>` : '<i>loading</i>';
+    } else {
+      action = `<form method="post" action="${BASE}/files/load" class="mappings-delete">${csrfField(csrf)}` +
+        `<input type="hidden" name="name" value="${escape(f.name)}">` +
+        `<button class="btn btn-primary btn-xs" type="submit">${f.present ? 'Load' : 'Download and load'}</button></form>`;
+    }
+    h += `<tr><td><code>${escape(f.name)}</code></td>` +
+      `<td>${x ? `${escape(x.title || '')}<br><span class="mappings-system">${escape(x.url)}</span>` : `<span class="mappings-system">${escape(f.uri)}</span>`}</td>` +
+      `<td${x ? ` title="${escape(x.version)}"` : ''}>${x ? escape(versionKey(x.version)) : '<i>not downloaded</i>'}</td>` +
+      `<td>${x ? Number(x.conceptCount).toLocaleString() : ''}</td><td>${size(f.size)}</td><td>${action}</td></tr>`;
+  }
+  return h + '</table>';
 }
 
 const STATE_LABELS = { queued: 'label-default', running: 'label-info', done: 'label-success', failed: 'label-danger' };
@@ -212,12 +649,12 @@ function tasksPage(tasks) {
   if (!tasks.length) {
     return '<p><i>No tasks.</i></p>';
   }
-  let h = '<table class="grid"><tr><th>#</th><th>Task</th><th>State</th><th>Progress</th><th>By</th><th>Queued</th><th>Finished</th></tr>';
+  let h = '<table class="grid"><tr><th>#</th><th>Task</th><th>State</th><th>Progress</th><th>By</th><th>Queued</th><th>Finished</th><th>Took</th></tr>';
   for (const t of tasks) {
     h += `<tr><td><a href="${BASE}/tasks/${t.task_id}">${t.task_id}</a></td><td>${escape(t.title)}</td>` +
       `<td><span class="label ${STATE_LABELS[t.state] || 'label-default'}">${escape(t.state)}</span></td>` +
-      `<td>${escape(t.state === 'failed' ? t.message || '' : t.progress || '')}</td><td>${escape(t.user_login || '')}</td>` +
-      `<td>${when(t.created)}</td><td>${when(t.finished)}</td></tr>`;
+      `<td>${escape(t.state === 'failed' ? t.message || '' : t.progress || '')}</td><td>${escape(t.userName || '')}</td>` +
+      `<td>${when(t.created)}</td><td>${when(t.finished)}</td><td>${escape(took(t))}</td></tr>`;
   }
   return h + '</table>';
 }
@@ -233,9 +670,10 @@ function taskPage(t) {
   if (t.message) {
     row('Message', escape(t.message));
   }
-  row('Queued', `${when(t.created)} by ${escape(t.user_login || '')}`);
+  row('Queued', `${when(t.created)} by ${escape(t.userName || '')}`);
   row('Started', when(t.started));
   row('Finished', when(t.finished));
+  row('Took', escape(took(t)));
   if (t.result) {
     let result;
     try {
@@ -243,7 +681,9 @@ function taskPage(t) {
     } catch (e) {
       result = null;
     }
-    if (result && result.lineId) {
+    if (result && result.package) {
+      row('Result', packageResult(result));
+    } else if (result && result.lineId) {
       row('Result', `${Number(result.concepts).toLocaleString()} concepts, ${Number(result.edges).toLocaleString()} relationships, ` +
         `${Number(result.closure).toLocaleString()} closure rows${result.current ? '; now the current version' : ''}. ` +
         `<a href="${csUrl(result.lineId, { version: result.versionId })}">Browse it</a>`);
@@ -265,21 +705,23 @@ function settingsPage(line, versions, { csrf }) {
   h += '<tr><th>Visible to</th><td><select name="visibility">' + Object.entries(VISIBILITY_LABELS)
     .map(([k, label]) => `<option value="${k}"${line.visibility === k ? ' selected' : ''}>${escape(label)}</option>`).join('') + '</select></td></tr>';
   h += '<tr><th>Current version</th><td><select name="current">' +
-    `<option value=""${line.current_fixed ? '' : ' selected'}>Choose by version (now ${escape(line.current_version || 'none')})</option>`;
+    `<option value=""${line.current_fixed ? '' : ' selected'}>Choose by version (now ${escape(line.current_version ? versionKey(line.current_version) : 'none')})</option>`;
   for (const v of [...versions].reverse()) {
-    h += `<option value="${v.version_id}"${line.current_fixed && line.current_version_id === v.version_id ? ' selected' : ''}` +
-      `${v.structure === 'present' ? '' : ' disabled'}>${escape(v.version)}${v.structure === 'present' ? '' : ' (relationships not kept)'}</option>`;
+    h += `<option value="${v.version_id}"${line.current_fixed && line.current_version_id === v.version_id ? ' selected' : ''}>${escape(versionKey(v.version))}</option>`;
   }
   h += '</select></td></tr></table><p><button class="btn btn-primary" type="submit">Save</button></p></form>';
-  h += '<h3>Versions</h3><table class="grid"><tr><th>Version</th><th>Status</th><th>Codes</th><th>Relationships</th><th>Pins</th><th>Loaded</th><th></th></tr>';
+  h += '<h3>Versions</h3><table class="grid"><tr><th>Version</th><th>Status</th><th>Codes</th><th>Pins</th><th>Loaded</th><th></th></tr>';
   for (const v of [...versions].reverse()) {
-    h += `<tr><td>${escape(v.version)}${v.version_id === line.current_version_id ? ' (current)' : ''}</td><td>${escape(v.status || '')}</td>` +
-      `<td>${Number(v.concept_count).toLocaleString()}</td><td>${v.structure === 'present' ? 'kept' : 'not kept'}</td><td>${Number(v.pin_count)}</td>` +
-      `<td>${when(v.loaded)} ${escape(v.user_login || '')}</td>` +
+    h += `<tr><td title="${escape(v.version)}">${escape(versionKey(v.version))}${v.version_id === line.current_version_id ? ' (current)' : ''}</td><td>${escape(v.status || '')}</td>` +
+      `<td>${Number(v.concept_count).toLocaleString()}</td><td>${Number(v.pin_count)}</td>` +
+      `<td>${when(v.loaded)} ${escape(v.userName || '')}</td>` +
       `<td><form method="post" action="${BASE}/cs/${line.line_id}/versions/${v.version_id}/delete" class="mappings-delete">${csrfField(csrf)}` +
       `<button class="btn btn-danger btn-xs" type="submit"${v.pin_count > 0 ? ' disabled title="maps are pinned to it"' : ''}>Delete</button></form></td></tr>`;
   }
-  return h + `</table><script src="${BASE}/assets/settings.js"></script>`;
+  return h + `</table><script src="${BASE}/assets/settings.js?v=${ASSET_VERSION}"></script>`;
 }
 
-module.exports = { homePage, browserPage, resultsFragment, detailFragment, uploadPage, tasksPage, taskPage, settingsPage, csUrl, BASE };
+module.exports = {
+  elementCard, RELATIONSHIP_LABELS, took, homePage, mapsPage, mapPage, filesPage, browserHeading, browserPage, resultsFragment, detailFragment,
+  uploadPage, tasksPage, taskPage, settingsPage, csUrl, lineLabel, BASE
+};

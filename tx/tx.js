@@ -649,6 +649,9 @@ class TXModule {
     this.library.restEndpoints = Array.isArray(server.restEndpoints) ? server.restEndpoints : [];
     this.library.restDatabasesDir = server.databasesDir || require('../library/server/folder-setup').databasesDir();
     this.library.restDatabases = server.restDatabases || null;
+    // the mappings module (when enabled): its txServer publishes its code systems (tx/mappings/mappings-source.js)
+    this.library.mappingsConfig = server.mappings || null;
+    this.library.mappingsDatabase = server.mappingsDatabase || null;
     if (config.pruneTerminologyCache !== undefined && typeof config.pruneTerminologyCache !== 'boolean') {
       throw new Error(`modules.tx.pruneTerminologyCache must be true or false, not '${config.pruneTerminologyCache}'`);
     }

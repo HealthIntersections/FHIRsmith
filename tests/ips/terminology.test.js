@@ -4,6 +4,13 @@ const {
 const { renderTerminology } = require('../../ips/render');
 const { issueCounts, issueSummary } = require('../../ips/pipeline');
 const { IpsValueSets, isHl7System } = require('../../ips/ips-valuesets');
+const { testStructures } = require('../helpers/fhir-structures');
+
+// the R4 StructureDefinitions, which say which elements are CodeableConcepts
+let structures = null;
+beforeAll(async () => {
+  structures = await testStructures('r4');
+}, 120000);
 
 const sct = (code, display) => ({ system: 'http://snomed.info/sct', code, display });
 const loinc = (code) => ({ coding: [{ system: 'http://loinc.org', code }] });
@@ -69,14 +76,14 @@ function doc() {
 describe('conceptsOf', () => {
   test('finds CodeableConcepts by the type model, including choice types, datatypes and extensions', () => {
     const med = doc().entry.find(e => e.resource.id === 'med').resource;
-    expect(conceptsOf(med).map(c => c.path)).toEqual([
+    expect(conceptsOf(med, { structures }).map(c => c.path)).toEqual([
       'MedicationStatement.medicationCodeableConcept',
       'MedicationStatement.dosage[0].route',
       'MedicationStatement.dosage[0].doseAndRate[0].type',
       'MedicationStatement.extension[0].valueCodeableConcept'
     ]);
     const bp = doc().entry.find(e => e.resource.id === 'bp').resource;
-    expect(conceptsOf(bp).map(c => c.path)).toEqual([
+    expect(conceptsOf(bp, { structures }).map(c => c.path)).toEqual([
       'Observation.code', 'Observation.component[0].code', 'Observation.component[1].code',
       'Observation.component[1].valueCodeableConcept', 'Observation.interpretation[0]'
     ]);
@@ -84,9 +91,9 @@ describe('conceptsOf', () => {
 
   test('leaves out the ignored elements, and only those', () => {
     const allergy = doc().entry.find(e => e.resource.id === 'allergy').resource;
-    expect(conceptsOf(allergy).map(c => c.element)).toEqual(['AllergyIntolerance.code', 'AllergyIntolerance.reaction.manifestation']);
+    expect(conceptsOf(allergy, { structures }).map(c => c.element)).toEqual(['AllergyIntolerance.code', 'AllergyIntolerance.reaction.manifestation']);
     const cond = doc().entry.find(e => e.resource.id === 'cond').resource;
-    expect(conceptsOf(cond).map(c => c.element)).toEqual(['Condition.code']);
+    expect(conceptsOf(cond, { structures }).map(c => c.element)).toEqual(['Condition.code']);
     expect(isIgnored('Observation.category')).toBe(true);
     expect(isIgnored('MedicationRequest.dosageInstruction.category')).toBe(true);
     expect(isIgnored('Condition.verificationStatus')).toBe(true);
@@ -102,12 +109,16 @@ describe('conceptsOf', () => {
       text: { status: 'generated', div: '<div/>' }, note: [{ text: 'a note' }], valueQuantity: { value: 1, code: 'mg' },
       subject: { reference: 'Patient/1', display: 'x' }
     };
-    expect(conceptsOf(r).map(c => c.path)).toEqual(['Observation.code']);
+    expect(conceptsOf(r, { structures }).map(c => c.path)).toEqual(['Observation.code']);
   });
 
   test('falls back to shape for resources the model does not know', () => {
     const r = { resourceType: 'Mystery', thing: { coding: [{ code: 'a' }] }, other: { text: 'not one' }, deep: { inner: { coding: [], text: 'y' } } };
+    expect(conceptsOf(r, { structures }).map(c => c.path)).toEqual(['Mystery.thing', 'Mystery.deep.inner']);
+    // and for everything, without the definitions
     expect(conceptsOf(r).map(c => c.path)).toEqual(['Mystery.thing', 'Mystery.deep.inner']);
+    const cond = { resourceType: 'Condition', code: { coding: [{ system: 'http://snomed.info/sct', code: '1' }] }, subject: { reference: 'Patient/1' } };
+    expect(conceptsOf(cond).map(c => c.path)).toEqual(['Condition.code']);
   });
 });
 
@@ -161,7 +172,7 @@ describe('sectionRank and systemName', () => {
 
 describe('terminologyOf', () => {
   test('puts the Composition first, then the sections in IPS order, then the rest in document order', () => {
-    const t = terminologyOf(doc());
+    const t = terminologyOf(doc(), structures);
     expect(t.composition.map(c => c.path)).toEqual([]);
     expect(t.sections.map(s => s.title)).toEqual([
       'Problems', 'Allergies and Intolerances', 'Medication Summary', 'Vital Signs', 'Something Else', 'Another Odd One'
@@ -176,13 +187,13 @@ describe('terminologyOf', () => {
   });
 
   test('copes with a document that has no Composition', () => {
-    expect(terminologyOf({ resourceType: 'Bundle', entry: [] })).toEqual({ composition: [], sections: [] });
+    expect(terminologyOf({ resourceType: 'Bundle', entry: [] }, structures)).toEqual({ composition: [], sections: [] });
   });
 });
 
 describe('renderTerminology', () => {
   test('renders the table with a copy button per concept', () => {
-    const h = renderTerminology(doc());
+    const h = renderTerminology(doc(), { structures });
     expect(h).toContain('<th colspan="5" class="ips-section">Composition</th>');
     expect(h).not.toContain('<code>Composition.<wbr>type</code>');
     expect(h.indexOf('>Problems<')).toBeLessThan(h.indexOf('>Allergies and Intolerances<'));
@@ -205,13 +216,13 @@ describe('renderTerminology', () => {
   test('names the SNOMED CT edition and release from the version', () => {
     const d = doc();
     d.entry[3].resource.code.coding[0].version = 'http://snomed.info/sct/32506021000036107/version/20250131';
-    const h = renderTerminology(d);
+    const h = renderTerminology(d, { structures });
     expect(h).toContain('SNOMED CT</a> <small>[<span title="Australian Edition (with drug extension) (http://snomed.info/sct/32506021000036107/version/20250131)">AU+ rel. Jan 2025</span>]</small> ' +
       '<code><a href="http://snomed.info/sct/32506021000036107/id/38341003">38341003</a></code>');
   });
 
   test('links code systems to the terminology server, except the external ones', () => {
-    const h = renderTerminology(doc(), { codeSystemLink: (s) => `/tx/r4/CodeSystem?url=${encodeURIComponent(s)}` });
+    const h = renderTerminology(doc(), { structures, codeSystemLink: (s) => `/tx/r4/CodeSystem?url=${encodeURIComponent(s)}` });
     expect(h).toContain('<a href="/tx/r4/CodeSystem?url=http%3A%2F%2Fterminology.hl7.org%2FCodeSystem%2Fv3-ObservationInterpretation" title="http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation">v3-ObservationInterpretation</a>');
     expect(h).toContain('<a href="https://browser.ihtsdotools.org/" title="http://snomed.info/sct">SNOMED CT</a>');
     expect(h).not.toContain('CodeSystem?url=http%3A%2F%2Fsnomed');
@@ -223,14 +234,14 @@ describe('renderTerminology', () => {
     const d = doc();
     addCheck(d.entry[3].resource.code, { result: 'not-in', message: 'no' }, 'http://x');
     addCheck(d.entry[2].resource.code, { result: 'in', valueSet: 'http://x', coding: d.entry[2].resource.code.coding[0], message: 'yes' }, 'http://x');
-    const all = renderTerminology(d, { analysed: true });
+    const all = renderTerminology(d, { structures, analysed: true });
     expect(all).toContain('ips-status-not-in" style=');
     // the same document, not analysed: the verdicts are not believed
-    expect(renderTerminology(d, { analysed: false })).not.toContain('ips-status-not-in" style=');
+    expect(renderTerminology(d, { structures, analysed: false })).not.toContain('ips-status-not-in" style=');
     expect(all).toContain('<code>AllergyIntolerance.<wbr>code</code>');
     expect(all).toContain('<code>Condition.<wbr>code</code>');
     expect(all).not.toContain('Showing');
-    const h = renderTerminology(d, { analysed: true, problemsOnly: true });
+    const h = renderTerminology(d, { structures, analysed: true, problemsOnly: true });
     expect(h).toContain('Showing 1 of 12 concepts');
     expect(h).toContain('<code>Condition.<wbr>code</code>');
     expect(h).not.toContain('<code>AllergyIntolerance.<wbr>code</code>');
@@ -239,16 +250,16 @@ describe('renderTerminology', () => {
     expect(h).not.toContain('not an IPS section');
     expect(h).toContain('>Problems</th>');
     // nothing wrong at all
-    const clean = renderTerminology(doc(), { analysed: true, problemsOnly: true });
+    const clean = renderTerminology(doc(), { structures, analysed: true, problemsOnly: true });
     expect(clean).toContain('No problems');
     // not analysed yet: no checkbox
-    expect(renderTerminology(doc(), {})).not.toContain('name="problems"');
+    expect(renderTerminology(doc(), { structures })).not.toContain('name="problems"');
   });
 
   test('pairs the translate step\'s record with the concepts, and drops it when it doesn\'t match the document', () => {
     const d = doc();
     const paths = [];
-    const t = terminologyOf(d);
+    const t = terminologyOf(d, structures);
     const seen = new Set();
     for (const c of [...t.composition, ...t.sections.flatMap(s => s.entries.flatMap(e => e.concepts))]) {
       if (!seen.has(c.concept)) {
@@ -258,22 +269,22 @@ describe('renderTerminology', () => {
     }
     const entries = paths.map(path => ({ path, outcome: 'no-translation', message: `nothing for ${path}`, added: [] }));
     const row = { results: { translate: { made: 'then', result: { status: 'done', counts: { tried: entries.length }, entries } } } };
-    const h = renderTerminology(d, { analysed: true, row });
+    const h = renderTerminology(d, { structures, analysed: true, row });
     expect((h.match(/ips-status-no-translation/g) || []).length).toBe(entries.length);
     expect(h).toContain(`<td>nothing for ${paths[0]}</td>`);
     expect(h).toContain(`0 of ${entries.length} concepts translated`);
     // a record for some other copy of the document: from the first mismatch, nothing is claimed
     entries[1] = { ...entries[1], path: 'Other.path' };
-    const h2 = renderTerminology(d, { analysed: true, row });
+    const h2 = renderTerminology(d, { structures, analysed: true, row });
     expect((h2.match(/ips-status-no-translation/g) || []).length).toBe(1);
     // not analysed: the record isn't shown at all
-    expect(renderTerminology(d, { analysed: false, row })).not.toContain('ips-status-no-translation');
+    expect(renderTerminology(d, { structures, analysed: false, row })).not.toContain('ips-status-no-translation');
   });
 
   test('escapes content from the document', () => {
     const d = doc();
     d.entry[3].resource.code = { text: '<script>alert(1)</script>', coding: [{ system: 'x', code: '"><b>', display: '</td>' }] };
-    const h = renderTerminology(d);
+    const h = renderTerminology(d, { structures });
     expect(h).not.toContain('<script>alert');
     expect(h).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(h).toContain('<code><span>&quot;&gt;&lt;b&gt;</span></code>');

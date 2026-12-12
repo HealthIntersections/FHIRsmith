@@ -23,7 +23,47 @@
 
 const escape = require('escape-html');
 const { dateText, describeResource, codeText, quantityText } = require('./presenter');
-const { inBundle } = require('./fhirpath-ips');
+
+/** The base of an absolute RESTful fullUrl ([base]/Type/id), or null. */
+function baseOf(fullUrl) {
+  const m = typeof fullUrl === 'string' ? /^(https?:\/\/.+?\/)[A-Z][A-Za-z]+\/[A-Za-z0-9\-.]{1,64}(\/_history\/[A-Za-z0-9\-.]{1,64})?$/.exec(fullUrl) : null;
+  return m ? m[1] : null;
+}
+
+/**
+ * A reference resolved in a Bundle: the entry index and resource, or null. Absolute
+ * references (urn:uuid:, http...) match a fullUrl; relative ones (Type/id) the fullUrl made
+ * from the base of the referring entry's, or, with no usable base, an entry with that type
+ * and id.
+ * @param {Object} bundle
+ * @param {string} reference
+ * @param {string|undefined} fromFullUrl - the fullUrl of the referring resource's entry
+ */
+function inBundle(bundle, reference, fromFullUrl) {
+  const entries = Array.isArray(bundle?.entry) ? bundle.entry : [];
+  const ref = reference.replace(/\/_history\/[^/]+$/, '');
+  const at = (pred) => {
+    const i = entries.findIndex(e => isObject(e) && isObject(e.resource) && pred(e));
+    return i < 0 ? null : { index: i, resource: entries[i].resource };
+  };
+  if (/^[a-z][a-z0-9+.-]*:/i.test(ref)) {
+    return at(e => e.fullUrl === ref);
+  }
+  const m = /^([A-Z][A-Za-z]+)\/([A-Za-z0-9\-.]{1,64})$/.exec(ref);
+  if (!m) {
+    return null;
+  }
+  const base = baseOf(fromFullUrl);
+  if (base) {
+    const found = at(e => e.fullUrl === base + ref);
+    if (found) {
+      return found;
+    }
+  }
+  // no usable base: an entry with that type and id, whose fullUrl (if any) ends with it
+  return at(e => e.resource.resourceType === m[1] && e.resource.id === m[2] &&
+    (typeof e.fullUrl !== 'string' || e.fullUrl.endsWith('/' + ref) || !baseOf(e.fullUrl)));
+}
 
 function text(v) {
   return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
@@ -282,4 +322,4 @@ function flatten(node, depth = 0, parent = null, out = []) {
   return out;
 }
 
-module.exports = { structureTree, flatten, referencesIn, whatOf, whenOf, whenValue, recordedOf, RECORD_PATHS, iconOf, isObject, text, conceptWords };
+module.exports = { structureTree, flatten, referencesIn, inBundle, whatOf, whenOf, whenValue, recordedOf, RECORD_PATHS, iconOf, isObject, text, conceptWords };

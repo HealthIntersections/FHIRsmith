@@ -1,4 +1,4 @@
-// Uploading a CodeSystem (mappings/pages.js uploadPage): the file is sent as the request body,
+// Uploading a CodeSystem or ConceptMap (mappings/pages.js uploadPage): the file is sent as the request body,
 // with the session's CSRF token in a header, and the page goes to the task that loads it.
 (function () {
   'use strict';
@@ -18,6 +18,8 @@
     params.set('fhirVersion', document.getElementById('upload-fhir-version').value);
     params.set('visibility', document.getElementById('upload-visibility').value);
     params.set('name', file.name);
+    var edition = document.getElementById('upload-snomed-edition');
+    if (edition) { params.set('snomedEdition', edition.value); }
     status.textContent = 'Uploading ' + file.name + '...';
     fetch('/mappings/upload?' + params.toString(), {
       method: 'POST',

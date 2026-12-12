@@ -145,7 +145,7 @@ class TaskManager {
           [String(text).slice(0, 512), task.task_id, this.owner]));
       },
       setUri: async (uri) => {
-        await this.db.write(q => q.run('UPDATE task SET uri = ? WHERE task_id = ? AND owner = ?', [String(uri).slice(0, 512), task.task_id, this.owner]));
+        await this.db.write(q => q.run('UPDATE task SET uri = ? WHERE task_id = ? AND owner = ?', [uri === null || uri === undefined ? null : String(uri).slice(0, 512), task.task_id, this.owner]));
       },
       params: JSON.parse(task.params || '{}')
     };

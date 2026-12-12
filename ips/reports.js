@@ -47,7 +47,6 @@
 const path = require('path');
 const { fork } = require('child_process');
 const Database = require('../library/sql/better-sqlite3');
-const r4 = require('fhirpath/fhir-context/r4');
 const { Runner, MemoryProvider, SqliteStorage, prepareView, ViewDefinitionError, defaultResourceKey } = require('../library/fhir/sql-on-fhir');
 const { runRequest, quote } = require('./reports-query');
 
@@ -93,9 +92,22 @@ class Reports {
    * @param {string} options.dbPath - the reports database (file, or ':memory:')
    * @param {Object} options.log
    * @param {Object} [options.config] - modules.ips.reports
+   * @param {function(): Promise<Object>} [options.structures] - the R4 StructureDefinitions
+   *   (library/fhir/fhir-model.js loadStructures), for the runner: asked for when a view is first
+   *   checked or run
+   * @param {function(): Object|null} [options.terminology] - the FHIRPath engine's terminology
+   *   service, for memberOf() and %terminologies (the module's terminology server), or null
+   * @param {function(): Object} [options.ucum] - the UCUM service (tx/library/ucum-service.js), for quantities
    */
-  constructor({ store, dbPath, log, config = {} }) {
+  constructor({ store, dbPath, log, config = {}, structures = null, terminology = null, ucum = null }) {
     this.store = store;
+    this.loadStructures = structures;
+    this.terminology = terminology;
+    this.ucum = ucum;
+    // whether a document is being run through the views, in a transaction (inTransaction()); writes from
+    // anything else wait for it (afterRun())
+    this.running = false;
+    this.waiting = [];
     this.log = log;
     this.dbPath = dbPath;
     this.db = new Database(dbPath);
@@ -112,6 +124,59 @@ class Reports {
     // the document being run through the views, for the keys (keyFor)
     this.current = null;
     this.syncBuilds();
+  }
+
+  /** The R4 StructureDefinitions the views run on (an error if they can't be had) */
+  async structures() {
+    if (!this.loadStructures) {
+      throw new Error('The reports have no FHIR R4 definitions to run on');
+    }
+    return this.loadStructures();
+  }
+
+  /**
+   * Runs a document through the views (inTransaction), in a transaction. The views wait on things (the
+   * terminology server, and the FHIRPath engine gives the event loop a turn in a long
+   * evaluation), so other requests run meanwhile; what they write to the reports database
+   * (afterRun) waits until the transaction is over, so it is neither part of it nor rolled back
+   * with it.
+   */
+  async inTransaction(fn) {
+    if (this.running) {
+      throw new Error('Reports: a run is already in progress');
+    }
+    this.running = true;
+    this.db.exec('BEGIN');
+    try {
+      const result = await fn();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (e) {
+      if (this.db.inTransaction) {
+        this.db.exec('ROLLBACK');
+      }
+      throw e;
+    } finally {
+      this.running = false;
+      const waiting = this.waiting;
+      this.waiting = [];
+      for (const w of waiting) {
+        try {
+          w();
+        } catch (e) {
+          this.log.error(`IPS module: a change to the reports database failed: ${e.message}`);
+        }
+      }
+    }
+  }
+
+  /** Does a write to the reports database now, or once the run in progress is over */
+  afterRun(fn) {
+    if (this.running) {
+      this.waiting.push(fn);
+    } else {
+      fn();
+    }
   }
 
   close() {
@@ -198,7 +263,7 @@ class Reports {
     }
     let prepared = null;
     try {
-      prepared = prepareView(view, { model: r4, needsName: true });
+      prepared = prepareView(view, { structures: await this.structures(), needsName: true });
     } catch (e) {
       if (e instanceof ViewDefinitionError) {
         issues.push(...e.issues.map(i => `${i.path}: ${i.message}`));
@@ -253,7 +318,7 @@ class Reports {
     try {
       const tables = this.store.reports().filter(r => !self || r.id !== self.id).map(r => {
         try {
-          return { id: r.id, columns: prepareView(r.view, { model: r4 }).columns };
+          return { id: r.id, columns: prepareView(r.view, {}).columns };
         } catch (e) {
           return null;
         }
@@ -302,17 +367,19 @@ class Reports {
     const generation = existing ? existing.generation + (changed ? 1 : 0) : 1;
     this.store.saveReport({ id, title: def.title.trim(), description: (def.description || '').trim() || null, source: def.source, view: def.view, statements: def.statements || [], generation });
     if (changed) {
-      this.scheduleBuild(id, generation);
+      this.afterRun(() => this.scheduleBuild(id, generation));
     }
     return changed;
   }
 
   delete(id) {
-    this.forget(id);
-    this.db.exec(`DROP TABLE IF EXISTS ${quote(id)}`);
-    this.db.exec(`DROP TABLE IF EXISTS ${quote(buildTable(id))}`);
-    this.db.prepare('DELETE FROM _builds WHERE report_id = ?').run(id);
-    this.db.prepare('DELETE FROM _errors WHERE report_id = ?').run(id);
+    this.afterRun(() => {
+      this.forget(id);
+      this.db.exec(`DROP TABLE IF EXISTS ${quote(id)}`);
+      this.db.exec(`DROP TABLE IF EXISTS ${quote(buildTable(id))}`);
+      this.db.prepare('DELETE FROM _builds WHERE report_id = ?').run(id);
+      this.db.prepare('DELETE FROM _errors WHERE report_id = ?').run(id);
+    });
     return this.store.deleteReport(id);
   }
 
@@ -394,7 +461,7 @@ class Reports {
   }
 
   /** The runner, and its work context, that write a report's rows into a table. */
-  target(report, table) {
+  target(report, table, structures) {
     const key = `${report.id}|${report.generation}|${table}`;
     let t = this.targets.get(key);
     if (!t) {
@@ -402,7 +469,9 @@ class Reports {
         table, fixedColumns: FIXED_COLUMNS, create: false, transaction: false,
         keyFor: (res, root) => this.keyFor(res, root)
       });
-      const runner = new Runner({ model: r4, storage });
+      const runner = new Runner({
+        structures, storage, ucum: this.ucum ? this.ucum() : null, terminology: this.terminology ? this.terminology() : null
+      });
       t = { storage, runner, wc: runner.prepare(report.view) };
       this.targets.set(key, t);
     }
@@ -429,7 +498,7 @@ class Reports {
     if (!source) {
       return 0;
     }
-    const t = this.target(report, table);
+    const t = this.target(report, table, await this.structures());
     t.storage.fixedValues = { _project: doc.projectId, _document: doc.id };
     t.runner.provider = source.provider;
     this.current = { docId: doc.id, provider: source.provider };
@@ -465,9 +534,8 @@ class Reports {
    * The pipeline's last step: the document's rows go from every report table, and it is run
    * through every report again.
    *
-   * The work is one transaction. Nothing else can write to the reports database in between: the
-   * runner's awaits are all on values (no FHIRPath function here answers asynchronously), so
-   * no other request runs until it is done.
+   * The work is one transaction (inTransaction()): what other requests write to the reports database
+   * meanwhile waits until it is over.
    *
    * @param {{id, projectId, bundle, analysed, outcome}} doc
    * @returns {Promise<{reports: number, rows: number, errors: Array}>}
@@ -475,8 +543,7 @@ class Reports {
   async processDocument(doc) {
     const reports = this.store.reports();
     const result = { reports: 0, rows: 0, errors: [] };
-    this.db.exec('BEGIN');
-    try {
+    await this.inTransaction(async () => {
       this.deleteRows('_document', doc.id);
       this.db.prepare('DELETE FROM _errors WHERE doc_id = ?').run(doc.id);
       for (const report of reports) {
@@ -488,26 +555,24 @@ class Reports {
           result.reports++;
         }
       }
-      this.db.exec('COMMIT');
-    } catch (e) {
-      if (this.db.inTransaction) {
-        this.db.exec('ROLLBACK');
-      }
-      throw e;
-    }
+    });
     return result;
   }
 
   /** A document has been deleted: its rows go. */
   deleteDocument(docId) {
-    this.deleteRows('_document', docId);
-    this.db.prepare('DELETE FROM _errors WHERE doc_id = ?').run(docId);
+    this.afterRun(() => {
+      this.deleteRows('_document', docId);
+      this.db.prepare('DELETE FROM _errors WHERE doc_id = ?').run(docId);
+    });
   }
 
   /** A project has been deleted: its rows go. */
   deleteProject(projectId) {
-    this.deleteRows('_project', projectId);
-    this.db.prepare('DELETE FROM _errors WHERE project_id = ?').run(projectId);
+    this.afterRun(() => {
+      this.deleteRows('_project', projectId);
+      this.db.prepare('DELETE FROM _errors WHERE project_id = ?').run(projectId);
+    });
   }
 
   deleteRows(column, value) {
@@ -572,7 +637,7 @@ class Reports {
 
   startBuild(report) {
     const table = buildTable(report.id);
-    const columns = prepareView(report.view, { model: r4 }).columns;
+    const columns = prepareView(report.view, {}).columns;
     this.db.exec(`DROP TABLE IF EXISTS ${quote(table)}`);
     this.db.exec(SqliteStorage.createTableSql(table, columns, FIXED_COLUMNS));
     // named for the generation: the old table's indexes keep their names until it is dropped
@@ -592,17 +657,10 @@ class Reports {
       outcome: report.source === 'outcomes' ? (this.store.readResult(row.id, 'validation')?.result?.outcome || null) : null
     };
     const result = { rows: 0, errors: [] };
-    this.db.exec('BEGIN');
-    try {
+    await this.inTransaction(async () => {
       await this.runReport(report, buildTable(report.id), doc, result);
       this.db.prepare('UPDATE _builds SET cursor = ?, docs = docs + 1 WHERE report_id = ?').run(row.id, report.id);
-      this.db.exec('COMMIT');
-    } catch (e) {
-      if (this.db.inTransaction) {
-        this.db.exec('ROLLBACK');
-      }
-      throw e;
-    }
+    });
   }
 
   finishBuild(report) {

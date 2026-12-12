@@ -8,8 +8,9 @@
  * SQL on FHIR: runs ViewDefinitions over FHIR resources into JSON, SQLite or CSV.
  *
  *   const { Runner, MemoryProvider, JsonStorage } = require('./library/fhir/sql-on-fhir');
+ *   const { loadStructures } = require('./library/fhir/fhir-model');
  *   const runner = new Runner({
- *     model: require('fhirpath/fhir-context/r4'),
+ *     structures: await loadStructures({ packages: ['hl7.fhir.r4.core#4.0.1'], packageManager }),
  *     provider: new MemoryProvider().addBundle(ipsDocument),
  *     storage: new JsonStorage()
  *   });

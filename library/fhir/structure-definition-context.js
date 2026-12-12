@@ -30,6 +30,17 @@
  * resources, pinned versions, supplements, content), proxies (the resources are kept loaded),
  * and enforcing unique ids.
  *
+ * Versions: the StructureDefinitions are kept as R6 (the snapshot generator is a port of the R6 one).
+ * With a convertor (options.convertor, library/fhir/convertors), an R4 StructureDefinition from a
+ * package is converted to R6 when it is seen, as Java's R4 package loader does; R5 ones are taken as
+ * R6 with no conversion. One seen with no package information is taken as it is (it is the caller's
+ * object, as Java's cacheResource). With no convertor, R4 StructureDefinitions are kept as they are.
+ *
+ * Package hacks: a StructureDefinition seen from a package has the fixes for problems in published
+ * packages applied (./package-hacker.js, Java's PackageHackerRN), after conversion (as Java's
+ * PackageResourceLoader), to a copy: the one observed is never changed. One seen with no package
+ * information is taken as it is, as in Java.
+ *
  * Snapshots: a StructureDefinition without one gets one when it is first asked for, from the
  * snapshotGenerator option, as Java's context does. The one observed is not changed: the
  * generated one is kept instead. With no generator (there is no JS snapshot generator yet), or
@@ -40,6 +51,7 @@
  */
 
 const { VersionUtilities } = require('./version-utilities');
+const { fixPackageResource } = require('./package-hacker');
 
 const SD_PREFIX = 'http://hl7.org/fhir/StructureDefinition/';
 
@@ -114,6 +126,15 @@ function compareEntries(e1, e2) {
   return res;
 }
 
+/** whether a FHIR version is R4 (a version that isn't one, isn't) */
+function isR4(v) {
+  try {
+    return typeof v === 'string' && VersionUtilities.isR4Ver(v);
+  } catch (e) {
+    return false;
+  }
+}
+
 const last = (list) => (list.length ? list[list.length - 1] : null);
 
 /**
@@ -122,6 +143,7 @@ const last = (list) => (list.length ? list[list.length - 1] : null);
  * @property {string} id - the package id
  * @property {string} [version] - the package version
  * @property {string} [date] - the package's date
+ * @property {string} [fhirVersion] - the package's FHIR version (else the StructureDefinition's fhirVersion says)
  * @property {boolean} [examples] - an examples package: its StructureDefinitions don't define types,
  *   and don't replace one with the same url
  * @property {boolean} [master] - a master package (an incubator, overriding the base specification):
@@ -133,9 +155,12 @@ class StructureDefinitionContext {
    * @param {Object} [options]
    * @param {function(Object, StructureDefinitionContext): Object} [options.snapshotGenerator] - given a
    *   StructureDefinition without a snapshot, returns it with one (a new object), or throws
+   * @param {{convertResourceToR6: function(Object): Object}} [options.convertor] - an R4 <-> R6
+   *   VersionConvertor_40_N: R4 StructureDefinitions are converted to R6 when seen
    */
   constructor(options = {}) {
     this.snapshotGenerator = options.snapshotGenerator || null;
+    this.convertor = options.convertor || null;
     // all the entries ({sd, url, version, derivation, packageInfo, order}), and by url, in order
     this.entries = [];
     this.byUrl = new Map();
@@ -154,7 +179,8 @@ class StructureDefinitionContext {
   }
 
   /**
-   * Observe a StructureDefinition (Java: CanonicalResourceManager.see and TypeManager.see).
+   * Observe a StructureDefinition (Java: CanonicalResourceManager.see and TypeManager.see), with
+   * the package hacks applied if it's from a package.
    * The same url and version seen again from the same package (or again with no package)
    * replaces the one seen before.
    * @param {Object} sd - a StructureDefinition
@@ -165,6 +191,14 @@ class StructureDefinitionContext {
   see(sd, packageInfo = null) {
     if (!sd || typeof sd !== 'object' || sd.resourceType !== 'StructureDefinition' || typeof sd.url !== 'string') {
       throw new Error('Not a StructureDefinition with a url');
+    }
+    if (this.convertor && packageInfo && isR4(packageInfo.fhirVersion || sd.fhirVersion)) {
+      // as Java's R4 loader: converted to R6 (a new object), then hacked
+      sd = this.convertor.convertResourceToR6(sd);
+    }
+    if (packageInfo) {
+      // the package hacks (as Java's context applies to what it loads from a package): a fixed copy, if any apply
+      sd = fixPackageResource(sd, packageInfo);
     }
     const version = typeof sd.version === 'string' ? sd.version : null;
     const vid = packageInfo ? `${packageInfo.id}#${packageInfo.version ?? ''}` : null;
@@ -306,6 +340,22 @@ class StructureDefinitionContext {
     return entry ? this.withSnapshot(entry.sd) : null;
   }
 
+  /**
+   * A StructureDefinition by url, as it was seen: no snapshot is generated for it (Java:
+   * fetchResourceRaw).
+   * @param {string} url - may have |version
+   * @param {string} [version]
+   * @returns {Object|null}
+   */
+  fetchStructureDefinitionRaw(url, version = null) {
+    if (typeof url !== 'string' || !url) {
+      return null;
+    }
+    const bar = url.indexOf('|');
+    const entry = bar >= 0 ? this.resolve(url.substring(0, bar), version ?? (url.substring(bar + 1) || null)) : this.resolve(url, version);
+    return entry ? entry.sd : null;
+  }
+
   /** Whether there is a StructureDefinition for the url (and version), as fetchStructureDefinition. */
   hasStructureDefinition(url, version = null) {
     if (typeof url !== 'string' || !url) {
@@ -359,6 +409,18 @@ class StructureDefinitionContext {
     }
     const entry = this.typeEntry(typeName);
     return entry ? this.withSnapshot(entry.sd) : null;
+  }
+
+  /** The definition of a type, as fetchTypeDefinition, as it was seen (no snapshot is generated: Java fetchTypeDefinitionRaw) */
+  fetchTypeDefinitionRaw(typeName) {
+    if (isAbsoluteUrl(typeName)) {
+      const sd = this.fetchStructureDefinitionRaw(typeName);
+      if (sd) {
+        return sd;
+      }
+    }
+    const entry = this.typeEntry(typeName);
+    return entry ? entry.sd : null;
   }
 
   // TypeManager.fetchTypeDefinition

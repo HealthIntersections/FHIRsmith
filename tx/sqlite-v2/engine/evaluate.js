@@ -339,13 +339,25 @@ class Evaluator {
     if (V.size === 0) return new RoaringBitmap32();
     this.spend(V.size * node.pids.length, 'value sets');
     const vals = V.toArray();
-    const parts = [];
+    // the stored prop sets keyed by target concept_id, settings.propInChunk values to a statement,
+    // with a pause between: a SNOMED CT attribute's values (<<17621005 OR <<281301001: thousands)
+    // were read, deserialized and merged in one step of 2 s (tx.fhir.org, 2026-12)
+    const chunk = Math.max(1, settings.propInChunk);
+    let out = null;
     for (const pid of node.pids) {
-      // one statement for all the values: stored prop sets keyed by target concept_id
-      const sets = this.store.loadSets(KIND.prop, pid, vals, this.stats, this.local, node.vk || 0);
-      for (const b of sets.values()) if (b.size) parts.push(b);
+      for (let i = 0; i < vals.length; i += chunk) {
+        if (out) yield;
+        const sets = this.store.loadSets(KIND.prop, pid, vals.slice(i, i + chunk), this.stats, this.local, node.vk || 0);
+        const parts = [];
+        for (const b of sets.values()) if (b.size) parts.push(b);
+        if (parts.length) {
+          out = RoaringBitmap32.orMany(out ? [out, ...parts] : parts);
+        } else if (!out) {
+          out = new RoaringBitmap32();
+        }
+      }
     }
-    return parts.length ? RoaringBitmap32.orMany(parts) : new RoaringBitmap32();
+    return out || new RoaringBitmap32();
   }
 
   /**

@@ -1399,10 +1399,11 @@ function translationSummary(row, canManage) {
  * with its status - the terminology check's verdict, and what translation did - and the
  * details of any translation.
  * @param {Object} bundle - the analysed copy, if there is one
- * @param {{codeSystemLink?: Function|null, analysed?: boolean, row?: Object, problemsOnly?: boolean, docUrl?: string, canManage?: boolean}} [ctx]
+ * @param {{codeSystemLink?: Function|null, analysed?: boolean, row?: Object, problemsOnly?: boolean, docUrl?: string, canManage?: boolean, structures?: Object}} [ctx]
+ *   structures: the R4 StructureDefinitions, which say which elements are CodeableConcepts
  */
 function renderTerminology(bundle, ctx = {}) {
-  const t = terminologyOf(bundle);
+  const t = terminologyOf(bundle, ctx.structures || null);
   const link = ctx.codeSystemLink || null;
   // the translate step's record belongs with the analysed copy it wrote to
   const translations = ctx.analysed ? translationEntries(t, ctx.row?.results?.translate?.result) : new Map();

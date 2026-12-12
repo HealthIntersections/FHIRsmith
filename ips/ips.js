@@ -67,7 +67,7 @@ const { checkNarrative, checkResourceNarratives } = require('../library/fhir/nar
 const packageJson = require('../package.json');
 const { IpsStore } = require('./store');
 const patients = require('./patients');
-const { parseSearch, listQueryToSearch, capabilitySearchParams, compositionOf, patientOf } = require('./search');
+const { parseSearch, listQueryToSearch, capabilitySearchParams, compositionOf, patientOf, indexDocument } = require('./search');
 const render = require('./render');
 const patientComments = require('./patient-comments');
 const exporter = require('./export');
@@ -79,6 +79,12 @@ const signatures = require('./signatures');
 const { KeyStoreKeyProvider } = require('./signature-keys');
 const keystore = require('../library/security/keystore');
 const { Reports, SOURCES: REPORT_SOURCES } = require('./reports');
+const { PackageManager } = require('../library/fhir/package-manager');
+const { loadStructures } = require('../library/fhir/fhir-model');
+const { TxServerTerminology } = require('../library/fhir/fhirpath/tx-server-terminology');
+const { sharedUcumService } = require('../tx/library/ucum-service');
+const PACKAGE_SERVERS = ['https://packages2.fhir.org/packages', 'https://packages.fhir.org'];
+const R4_CORE_PACKAGE = 'hl7.fhir.r4.core#4.0.1';
 
 // the extension definitions remembered from the validator (the analysis step)
 const MAX_CACHED_EXTENSIONS = 5000;
@@ -450,7 +456,32 @@ class IpsModule {
     const rcfg = this.config.reports || {};
     const rdb = rcfg.database || (dbPath === ':memory:' ? ':memory:' : path.join(path.dirname(dbPath), 'ips-reports.db'));
     const reportsPath = rdb === ':memory:' || path.isAbsolute(rdb) ? rdb : path.join(folders.databasesDir(), rdb);
-    this.reports = new Reports({ store: this.store, dbPath: reportsPath, log: this.log, config: rcfg });
+    // the R4 StructureDefinitions (the documents are R4), for FHIRPath - the clinical profiles'
+    // rules and the reports' views - loaded when first needed
+    const packageManager = new PackageManager(this.config.packageServers || PACKAGE_SERVERS, folders.subDir('terminology-cache'));
+    // (once loaded, they are this.r4, for what can't wait for them: the terminology view)
+    this.r4 = null;
+    const structures = () => loadStructures({ packages: [R4_CORE_PACKAGE], packageManager }).then(s => {
+      this.r4 = s;
+      return s;
+    });
+    this.structures = structures;
+    structures().catch(e => this.log.warn(`IPS module: the FHIR R4 definitions could not be loaded (yet): ${e.message}`));
+    // memberOf() and %terminologies in the views go to the module's terminology server (this.tx,
+    // made later in initialize), with the module's own value sets sent along
+    let reportTerminology = null;
+    const terminology = () => {
+      if (!this.tx) {
+        return null;
+      }
+      if (!reportTerminology || reportTerminology.client !== this.tx || reportTerminology.valueSets !== this.valueSets) {
+        reportTerminology = new TxServerTerminology(this.tx, { valueSets: this.valueSets, log: this.log });
+      }
+      return reportTerminology;
+    };
+    this.reports = new Reports({
+      store: this.store, dbPath: reportsPath, log: this.log, config: rcfg, structures, terminology, ucum: sharedUcumService
+    });
     // clinical profiles were once on Composition: they are on Bundle now
     for (const p of this.store.profiles()) {
       const moved = profiles.migrate(this.store.profile(p.id));
@@ -1696,7 +1727,9 @@ class IpsModule {
       csrf: res.locals._csrf,
       canManage: req.project ? this.canManage(user, req.project) : false,
       canShare: !!this.shl,
-      codeSystemLink: this.tx ? (system) => this.tx.codeSystemLink(system) : null
+      codeSystemLink: this.tx ? (system) => this.tx.codeSystemLink(system) : null,
+      // the R4 definitions, once loaded (the terminology view)
+      structures: this.r4
     };
   }
 
@@ -1792,7 +1825,7 @@ class IpsModule {
   }
 
   /** Add a document the viewer retrieved to a project: the rules of the submission form. */
-  viewerAdd(req, res) {
+  async viewerAdd(req, res) {
     const v = req.view;
     const index = parseInt(req.body.doc, 10);
     const doc = Number.isInteger(index) ? (v.result.documents || [])[index] : null;
@@ -1818,7 +1851,7 @@ class IpsModule {
       return this.sendView(req, res, `The document can't be added: ${problems.join('. ')}`, 400);
     }
     req.project = project;
-    const { id } = this.receive(req, bundle, 'shl');
+    const { id } = await this.receive(req, bundle, 'shl');
     const added = [...(v.result.added || []), { doc: index, project: project.code, name: project.name, id }];
     this.store.saveView(v.token, v.link, { ...v.result, added }, this.viewKeepMinutes * 60 * 1000);
     this.log.info(`IPS module: SHL viewer ${v.token}: document ${index + 1} added to '${project.code}' as document ${id}`);
@@ -1983,7 +2016,7 @@ class IpsModule {
   }
 
   /** Add a fetched summary to the project: the rules of the submission form. */
-  fetchedAdd(req, res) {
+  async fetchedAdd(req, res) {
     const v = req.view;
     const doc = (v.result.documents || [])[0];
     if (!doc || !doc.ips) {
@@ -2003,7 +2036,7 @@ class IpsModule {
     if (problems.length > 0) {
       return this.sendFetched(req, res, `The document can't be added: ${problems.join('. ')}`, 400);
     }
-    const { id } = this.receive(req, bundle, 'summary');
+    const { id } = await this.receive(req, bundle, 'summary');
     this.store.saveView(v.token, v.link, { ...v.result, added: [...(v.result.added || []), { id }] }, this.summaryKeepMinutes() * 60 * 1000);
     this.log.info(`IPS module: Fetch Summary ${v.token}: added to '${project.code}' as document ${id}`);
     res.redirect(303, `${req.baseUrl}/${encodeURIComponent(project.code)}/Bundle/${id}`);
@@ -2620,12 +2653,19 @@ class IpsModule {
   // ---- receiving documents ----
 
   /**
-   * Store a document, once it has passed validation and the token check.
-   * @returns {{id: number, bundle: Object}}
+   * Store a document, once it has passed validation and the token check, with its search index.
+   * @returns {Promise<{id: number, bundle: Object}>}
    */
-  receive(req, bundle, source) {
+  async receive(req, bundle, source) {
     const now = Date.now();
-    const id = this.store.insert(req.project.id, bundle, { ip: req.ip, source, receivedMs: now });
+    let indexRows = [];
+    try {
+      indexRows = await indexDocument(await this.structures(), bundle);
+    } catch (e) {
+      // (the R4 definitions couldn't be loaded): the document is kept, but can't be found by search
+      this.log.error(`IPS module: a document received in '${req.project.code}' could not be indexed for search: ${e.message}`);
+    }
+    const id = this.store.insert(req.project.id, bundle, { ip: req.ip, source, receivedMs: now }, indexRows);
     // the user it came from, when a user was what let it in (submissionProblem)
     const who = req.submitter ? `${req.submitter.name} (${req.submitter.login})` : null;
     if (who) {
@@ -2770,7 +2810,7 @@ class IpsModule {
     if (problems.length > 0) {
       return this.sendOutcome(res, 400, 'invalid', problems);
     }
-    const { id, bundle: stored } = this.receive(req, bundle, 'api');
+    const { id, bundle: stored } = await this.receive(req, bundle, 'api');
 
     const location = `${this.projectUrl(req)}/Bundle/${id}`;
     res.set('Location', location);
@@ -3368,7 +3408,7 @@ class IpsModule {
   }
 
   /** Submit a document from an editor to a project (the project's page names it; otherwise the user picked it). */
-  composeSubmit(req, res) {
+  async composeSubmit(req, res) {
     const code = typeof req.body?.project === 'string' ? req.body.project : '';
     const p = CODE_RE.test(code) && !RESERVED.has(code) ? this.store.projectByCode(code) : null;
     if (!p) {
@@ -3385,7 +3425,7 @@ class IpsModule {
       return res.status(400).json({ error: 'The document could not be submitted', problems });
     }
     req.project = p;
-    const { id } = this.receive(req, bundle, req.body.editor === 'patient' ? 'patient-editor' : 'editor');
+    const { id } = await this.receive(req, bundle, req.body.editor === 'patient' ? 'patient-editor' : 'editor');
     res.status(201).json({ id, url: `${req.baseUrl}/${encodeURIComponent(p.code)}/Bundle/${id}` });
   }
 
@@ -3550,7 +3590,7 @@ class IpsModule {
       res.set('Content-Disposition', 'attachment; filename="ips.json"');
       return res.send(text);
     }
-    const { id } = this.receive(req, built.bundle, 'editor');
+    const { id } = await this.receive(req, built.bundle, 'editor');
     res.status(201).json({ id, url: `${req.baseUrl}/${encodeURIComponent(p.code)}/Bundle/${id}` });
   }
 
@@ -3580,7 +3620,7 @@ class IpsModule {
     if (problems.length > 0) {
       return this.sendSubmit(req, res, { error: problems.join('. '), bundle: text }, 400);
     }
-    const { id } = this.receive(req, bundle, 'form');
+    const { id } = await this.receive(req, bundle, 'form');
     res.redirect(`${req.baseUrl}/${encodeURIComponent(p.code)}/Bundle/${id}`);
   }
 
