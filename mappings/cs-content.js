@@ -194,37 +194,97 @@ function extractVersion(cs) {
 }
 
 /**
- * The transitive closure of child -> parent edges: [ancestor, descendant] pairs, a concept not
- * its own ancestor. Safe with cycles.
+ * The transitive closure of child -> parent edges, one descendant at a time: [ancestor,
+ * descendant] pairs, a concept not its own ancestor. Safe with cycles. Holds only the edges (as
+ * integers) and one walk's worth of state, so a large hierarchy (SNOMED CT: millions of pairs)
+ * can be written out as it goes.
  * @param {Array<[*, *]>} edges - [child, parent]
- * @returns {Array<[*, *]>}
+ * @returns {Generator<[*, *]>}
  */
-function closure(edges) {
-  const parents = new Map();
-  for (const [child, parent] of edges) {
-    if (!parents.has(child)) {
-      parents.set(child, []);
+function* closureOf(edges) {
+  const index = new Map();
+  const keys = [];
+  const idx = (k) => {
+    let i = index.get(k);
+    if (i === undefined) {
+      i = keys.length;
+      index.set(k, i);
+      keys.push(k);
     }
-    parents.get(child).push(parent);
+    return i;
+  };
+  const child = new Int32Array(edges.length);
+  const parent = new Int32Array(edges.length);
+  edges.forEach(([c, p], n) => {
+    child[n] = idx(c);
+    parent[n] = idx(p);
+  });
+  // the parents of each node, as one array (start[i] .. start[i + 1])
+  const n = keys.length;
+  const start = new Int32Array(n + 1);
+  for (let e = 0; e < edges.length; e++) {
+    start[child[e] + 1]++;
   }
-  const pairs = [];
-  for (const [node, direct] of parents) {
-    const seen = new Set();
-    const stack = [...direct];
-    while (stack.length) {
-      const a = stack.pop();
-      if (a === node || seen.has(a)) {
-        continue;
+  for (let i = 0; i < n; i++) {
+    start[i + 1] += start[i];
+  }
+  const fill = start.slice(0, n);
+  const parents = new Int32Array(edges.length);
+  for (let e = 0; e < edges.length; e++) {
+    parents[fill[child[e]]++] = parent[e];
+  }
+  const seen = new Int32Array(n).fill(-1);
+  const stack = new Int32Array(n);
+  for (let d = 0; d < n; d++) {
+    if (start[d] === start[d + 1]) {
+      continue;
+    }
+    seen[d] = d;
+    let top = 0;
+    for (let k = start[d]; k < start[d + 1]; k++) {
+      if (seen[parents[k]] !== d) {
+        seen[parents[k]] = d;
+        stack[top++] = parents[k];
       }
-      seen.add(a);
-      pairs.push([a, node]);
-      const up = parents.get(a);
-      if (up) {
-        stack.push(...up);
+    }
+    while (top > 0) {
+      const a = stack[--top];
+      yield [keys[a], keys[d]];
+      for (let k = start[a]; k < start[a + 1]; k++) {
+        if (seen[parents[k]] !== d) {
+          seen[parents[k]] = d;
+          stack[top++] = parents[k];
+        }
       }
     }
   }
-  return pairs;
 }
 
-module.exports = { parseResource, readCodeSystem, extractVersion, closure, FHIR_VERSIONS, MAX_CODE_LENGTH };
+/** closureOf, as an array */
+function closure(edges) {
+  return [...closureOf(edges)];
+}
+
+/**
+ * What CodeSystemStore.loadVersion reads, from extractVersion's output: the header and
+ * properties, then the concepts, then the edges, in batches
+ * @param {{header: Object, properties: Object[], concepts: Object[], edges: Array}} content
+ * @param {number} [batch]
+ */
+function contentSource(content, batch = 5000) {
+  const inBatches = function* (list, size) {
+    for (let i = 0; i < list.length; i += size) {
+      yield list.slice(i, i + size);
+    }
+  };
+  return {
+    header: content.header,
+    properties: content.properties,
+    conceptCount: content.concepts.length,
+    concepts: () => inBatches(content.concepts, batch),
+    edges: () => inBatches(content.edges, batch * 4),
+    closure: null
+  };
+}
+
+module.exports = { parseResource, readCodeSystem, extractVersion, closure, closureOf, contentSource, FHIR_VERSIONS, MAX_CODE_LENGTH };

@@ -38,7 +38,9 @@
 <script type="text/javascript" src="/assets/js/jquery-ui.min.js"></script>
 <link rel="stylesheet" href="/assets/css/jquery.ui.all.css">
 <script type="text/javascript" src="/assets/js/jcookie.js"></script>
-<link rel="stylesheet" href="/mappings/assets/mappings.css"/>
+<link rel="stylesheet" href="/mappings/assets/mappings.css?v=[%ver%]"/>
+<script defer src="/mappings/assets/propose.js?v=[%ver%]"></script>
+<script defer src="/mappings/assets/tables.js?v=[%ver%]"></script>
 </head>
 
 <body>
@@ -49,7 +51,9 @@
 		<div style="background-color: #ad1f2f; padding: 6px; color: white;">  <!-- container -->
   <span style="float: right">[%account%]</span>
   <a href="/" style="color: gold"> Server Home</a> &nbsp;|&nbsp;
-  <a href="/mappings" style="color: gold">Code Systems</a>[%context-link%]
+  <a href="/mappings" style="color: gold">Code Systems</a> &nbsp;|&nbsp;
+  <a href="/mappings/maps" style="color: gold">Concept Maps</a> &nbsp;|&nbsp;
+  <a href="/mappings/proposals" style="color: gold">Proposals</a>[%context-link%]
 		</div>  <!-- /container -->
 		</div>  <!-- /container -->
 </div>
@@ -62,7 +66,7 @@
             	<div class="inner-wrapper">
  <div class="col-12">
 
-  <h2><a href="https://github.com/HealthIntersections/FHIRsmith/blob/main/README.md" title="FHIRsmith [%ver%]"><img border="0" src="/FHIRsmith32.png" alt="FHIRsmith Logo" style="vertical-align: text-bottom"/></a> [%title%] </h2>
+  <div class="mappings-heading"><h2><a href="https://github.com/HealthIntersections/FHIRsmith/blob/main/README.md" title="FHIRsmith [%ver%]"><img border="0" src="/FHIRsmith32.png" alt="FHIRsmith Logo" style="vertical-align: text-bottom"/></a> [%title%] </h2>[%mappings-heading%]</div>
 
 [%content%]
 
