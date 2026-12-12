@@ -247,6 +247,7 @@ class ValueSetExpander {
   excluded = new Set();
   hasExclusions = false;
   requiredSupplements = new Set();
+  inheritedSupplements = new Set();
   usedSupplements = new Set();
   reportedSupplements = new Set();
   internalLimit = INTERNAL_DEFAULT_LIMIT;
@@ -1080,14 +1081,21 @@ class ValueSetExpander {
     worker.errorsForInvalidCodes = this.worker.errorsForInvalidCodes;
     // we're going to let this one do more expansion for technical reasons
     let paramsInner = this.params.clone();
+    paramsInner.supplements = new Set();
     paramsInner.limit = this.internalLimit;
     let expander = new ValueSetExpander(worker, paramsInner);
+    for (const s of this.#allSupplements()) {
+      expander.inheritedSupplements.add(s);
+    }
     expander.internalLimit = this.internalLimit;
     expander.externalLimit = this.internalLimit; // it's deliberate that this is the internal limit
     expander.deferDetails = deferDetails;
     let result = await expander.expand(vs, filter, false);
     if (result == null) {
       throw new Issue('error', 'not-found', null, 'VS_EXP_IMPORT_UNK', this.worker.i18n.translate('VS_EXP_IMPORT_UNK', this.params.httpLanguages, [uri]), 'unknown');
+    }
+    for (const s of expander.usedSupplements) {
+      this.usedSupplements.add(s);
     }
     if (Extensions.has(result.expansion, 'http://hl7.org/fhir/params/questionnaire-extensions#closed')) {
       notClosed.value = true;
@@ -1196,6 +1204,13 @@ class ValueSetExpander {
     walk(vs.expansion.contains);
   }
 
+  #allSupplements() {
+    if (this.inheritedSupplements.size === 0) {
+      return this.requiredSupplements;
+    }
+    return new Set([...this.requiredSupplements, ...this.inheritedSupplements]);
+  }
+
   async checkSource(cset, exp, filter, srcURL, ts, vsInfo , source, path = 'ValueSet.compose.include') {
     await this.worker.checkAndYield('checkSource');
     Extensions.checkNoModifiers(cset, 'ValueSetExpander.checkSource', path, source && source.vurl ? source.vurl : srcURL);
@@ -1218,7 +1233,7 @@ class ValueSetExpander {
 
     if (cset.system) {
       const cs = await this.worker.findCodeSystem(cset.system, cset.version, this.params, ['complete', 'fragment'],
-        false, true, true, null, this.requiredSupplements);
+        false, true, true, null, this.#allSupplements());
       this.worker.seeSourceProvider(cs, cset.system);
       if (cs == null) {
         // nothing
@@ -1302,7 +1317,7 @@ class ValueSetExpander {
       return false;
     }
     const cs = await this.worker.findCodeSystem(vsInfo.system, vsInfo.version, this.params, ['complete', 'fragment'],
-      false, false, true, null, this.requiredSupplements);
+      false, false, true, null, this.#allSupplements());
     if (cs == null || cs.contentMode() !== 'complete') {
       return false;
     }
@@ -1342,7 +1357,7 @@ class ValueSetExpander {
     }
 
     for (const cset of [...includes, ...excludes]) {
-      this.worker.checkSupplements(cs, cset, this.requiredSupplements, this.usedSupplements);
+      this.worker.checkSupplements(cs, cset, this.#allSupplements(), this.usedSupplements);
     }
     this.checkProviderCanonicalStatus(expansion, cs, this.valueSet);
     this.addParamUri(expansion, 'used-codesystem', this.canonical(cs.system(), cs.version()));
@@ -1455,12 +1470,12 @@ class ValueSetExpander {
       const filters = [];
       const prep = null;
       const cs = await this.worker.findCodeSystem(cset.system, cset.version, this.params, ['complete', 'fragment'],
-        false, false, true, null, this.requiredSupplements);
+        false, false, true, null, this.#allSupplements());
 
       if (cs == null) {
         // nothing
       } else {
-        this.worker.checkSupplements(cs, cset, this.requiredSupplements, this.usedSupplements);
+        this.worker.checkSupplements(cs, cset, this.#allSupplements(), this.usedSupplements);
         this.checkProviderCanonicalStatus(expansion, cs, this.valueSet);
         const sv = this.canonical(await cs.system(), await cs.version());
         this.addParamUri(expansion, 'used-codesystem', sv);
@@ -1962,12 +1977,12 @@ class ValueSetExpander {
       const filters = [];
       const prep = null;
       const cs = await this.worker.findCodeSystem(cset.system, cset.version, this.params, ['complete', 'fragment'], false,
-        true, true, null, this.requiredSupplements);
+        true, true, null, this.#allSupplements());
 
       if (cs == null) {
         // nothing?
       } else {
-        this.worker.checkSupplements(cs, cset, this.requiredSupplements, this.usedSupplements);
+        this.worker.checkSupplements(cs, cset, this.#allSupplements(), this.usedSupplements);
         this.checkResourceCanonicalStatus(expansion, cs, this.valueSet);
         const sv = this.canonical(await cs.system(), await cs.version());
         this.addParamUri(expansion, 'used-codesystem', sv);
@@ -2354,7 +2369,7 @@ class ValueSetExpander {
     // the supplements it was made with are used: a required one is (storedExpansionIssue checked
     // it was), though no code system is read here
     const madeWith = (stored.parameter || []).filter(p => p.name === 'used-supplement').map(p => String(getValuePrimitive(p)));
-    for (const s of this.requiredSupplements) {
+    for (const s of this.#allSupplements()) {
       if (madeWith.some(u => u === s || u.split('|')[0] === s.split('|')[0])) {
         this.usedSupplements.add(s);
       }
@@ -2984,7 +2999,8 @@ class ValueSetExpander {
       pd.uri = url;
     }
     if (url && pd.uri != url) {
-      throw new Error('URL mismatch on expansion: ' + pd.uri + ' vs ' + url + ' for code ' + code);
+      throw new Issue('error', 'invalid', null, null,
+        'URL mismatch on expansion: ' + pd.uri + ' vs ' + url + ' for code ' + code, 'invalid-data', 400).handleAsOO(400);
     }
     return pd.code;
   }

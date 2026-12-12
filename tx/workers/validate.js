@@ -328,6 +328,12 @@ class ValueSetChecker {
         }
       }
     }
+    for (const s of this.params.supplements) {
+      this.worker.requiredSupplements.add(s);
+    }
+    for (const ext of Extensions.list(this.valueSet.jsonObj, 'http://hl7.org/fhir/StructureDefinition/valueset-supplement')) {
+      this.worker.requiredSupplements.add(getValuePrimitive(ext));
+    }
     // R6's ValueSet.compose.property
     this.params.seeCompose(this.valueSet.jsonObj.compose);
     if (!this.params.HTTPLanguages && this.valueSet.jsonObj.language) {
@@ -397,9 +403,11 @@ class ValueSetChecker {
       }
     }
 
-    const unused = new Set([...this.worker.requiredSupplements].filter(s => !this.worker.usedSupplements.has(s)));
-    if (unused.size > 0) {
-     throw new Issue('error', 'not-found', null, 'VALUESET_SUPPLEMENT_MISSING', this.worker.i18n.translatePlural(unused.size, 'VALUESET_SUPPLEMENT_MISSING', this.params.HTTPLanguages, [[...unused].join(',')]), 'not-found').handleAsOO(422);
+    if (this.indentCount === 0) {
+      const unused = new Set([...this.worker.requiredSupplements].filter(s => !this.worker.usedSupplements.has(s)));
+      if (unused.size > 0) {
+        throw new Issue('error', 'not-found', null, 'VALUESET_SUPPLEMENT_MISSING', this.worker.i18n.translatePlural(unused.size, 'VALUESET_SUPPLEMENT_MISSING', this.params.HTTPLanguages, [[...unused].join(',')]), 'not-found').handleAsOO(422);
+      }
     }
   }
 
@@ -1048,7 +1056,7 @@ class ValueSetChecker {
   }
 
   async checkSupplementsExist(vs) {
-    for (let inc of vs.jsonObj.compose.include) {
+    for (let inc of (vs.jsonObj.compose && vs.jsonObj.compose.include) || []) {
       if (inc.system) {
         let cs = await this.worker.findCodeSystem(inc.system, inc.version, this.params, ['complete', 'fragment'], null,true, false, false, this.worker.requiredSupplements);
         if (cs !== null) {
