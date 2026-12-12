@@ -1,0 +1,21 @@
+/* the mappings module's pages */
+.mappings-browser { display: flex; gap: 16px; align-items: flex-start; margin-top: 8px; }
+.mappings-left { flex: 0 0 38%; max-width: 38%; }
+.mappings-right { flex: 1 1 auto; min-width: 0; border-left: 1px solid #ddd; padding-left: 16px; }
+.mappings-left .mappings-all { display: block; font-weight: normal; margin: 4px 0 8px 0; }
+.mappings-results { list-style: none; padding: 0; margin: 0; max-height: 70vh; overflow-y: auto; }
+.mappings-results li { padding: 3px 4px; border-bottom: 1px solid #f0f0f0; }
+.mappings-results li.mappings-active { background-color: #eef4fb; }
+.mappings-old, .mappings-old a { color: #888; }
+.mappings-hint { color: #777; font-style: italic; }
+.mappings-system { color: #888; font-size: smaller; }
+.mappings-definition { background-color: #f9f9f9; padding: 6px; border-left: 3px solid #ccc; }
+.mappings-changed { background-color: #fff6d8; }
+tr.mappings-selected td { font-weight: bold; }
+.mappings-version { margin-bottom: 4px; }
+.mappings-delete { margin: 0; }
+@media (max-width: 800px) {
+  .mappings-browser { flex-direction: column; }
+  .mappings-left { max-width: 100%; flex-basis: auto; width: 100%; }
+  .mappings-right { border-left: none; padding-left: 0; }
+}
