@@ -689,12 +689,16 @@ class TxParameters {
     return result;
   }
 
-  hashSource() {
+  /**
+   * @param {boolean} [anyPage] - the same for every page (count and offset left out): the key
+   *   of a whole expansion that pages are sliced from (ExpansionCache, pages)
+   */
+  hashSource(anyPage = false) {
     const b = (v) => {
       return v ? '1|' : '0|';
     };
 
-    let s = '|'+this.count+'|'+this.limit+'|'+this.offset+
+    let s = (anyPage ? '|page|' + this.limit + '|page' : '|'+this.count+'|'+this.limit+'|'+this.offset)+
       this.FUid + '|' + b(this.FMembershipOnly) + '|' + b(this.FVersionsMatch)+'|' + this.FProperties.join(',') + '|' +
       b(this.FActiveOnly) + b(this.FDisplayWarning) + b(this.FExcludeNested) + b(this.FGenerateNarrative) + b(this.FExcludeNotForUI) + b(this.FExcludePostCoordinated) +
       b(this.FIncludeDesignations) + b(this.FIncludeDefinition) + b(this.hasActiveOnly) + b(this.hasExcludeNested) + b(this.hasGenerateNarrative) +

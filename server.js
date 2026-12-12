@@ -56,11 +56,11 @@ const fs = require('fs');
 const os = require('os');
 const { statSync, readdirSync } = require('fs');
 const escape = require('escape-html');
-const { resolveWithin } = require('./library/security/path-safety');
 const { readProcessMemory } = require('./library/monitor/cgroup-memory');
 const memoryGuard = require('./library/monitor/memory-guard');
 const { applyKeepAliveTimeouts } = require('./library/server/keep-alive');
 const { countStaticResponses } = require('./library/server/static-response-stats');
+const { staticFiles: staticFilesRouter, staticMaxAge } = require('./library/server/static-files');
 const { trimNativeMemory } = require('./library/monitor/native-memory');
 const { NpmAudit } = require('./library/security/npm-audit');
 const Mailer = require('./library/utils/mailer');
@@ -115,6 +115,16 @@ const serverLog = Logger.getInstance().child({ module: 'server' });
 if (require('./library/security/auth/cli').wantsPasswordLink(process.argv.slice(2))) {
   process.exit(require('./library/security/auth/cli').runPasswordLink(process.argv.slice(2), config, { databasesDir: folders.databasesDir() }));
 }
+// node server.js --unavailable={down|restarting|upgrading}: write the pages nginx shows while the
+// server isn't answering (server.unavailablePages), and exit. An upgrade script runs
+// --unavailable=upgrading once it has stopped the server (library/server/unavailable-pages.js)
+const unavailablePages = require('./library/server/unavailable-pages');
+if (unavailablePages.wantsUnavailable(process.argv.slice(2))) {
+  process.exit(unavailablePages.runUnavailable(process.argv.slice(2), config, require('./package.json').version));
+}
+// only the process the server is down without: the master, or the server with no role (a tx
+// worker restarting is covered by the others)
+const writesUnavailablePages = !role || role.role === 'master';
 if (configReport) {
   for (const e of configReport.errors) {
     serverLog.error(`Configuration: ${e.where}: ${e.message}`);
@@ -175,6 +185,7 @@ const {Liquid} = require("liquidjs");
 const FolderModule = require("./folder/folder");
 const ExtensionTrackerModule = require("./extension-tracker/extension-tracker");
 const TrackerModule = require('./tracker/tracker.js');
+const MappingsModule = require('./mappings/mappings.js');
 const { TrackerPoster } = require('./library/server/tracker-post');
 
 htmlServer.useLog(serverLog);
@@ -229,8 +240,9 @@ app.use(memoryGuard.middleware({ log: serverLog, exempt: ['/dashboard'],
 app.use(require('./library/server/pre-body').preBodyMiddleware());
 // The body parsers, for every module but those that read their own bodies with their own
 // limits and checks (the ips module: a document is read only once its submitter's token has
-// been checked, and no bigger than the module's maxSize; the tracker module: 8 KB)
-const OWN_BODIES = ['/ips', '/tracker'];
+// been checked, and no bigger than the module's maxSize; the tracker module: 8 KB; the mappings
+// module: an upload is streamed to a file once the uploader's permissions have been checked)
+const OWN_BODIES = ['/ips', '/tracker', '/mappings'];
 const ownsBody = (req) => OWN_BODIES.some(p => req.path === p || req.path.startsWith(p + '/'));
 const unlessOwnBody = (parser) => (req, res, next) => (ownsBody(req) ? next() : parser(req, res, next));
 // Bodies up to server.maxBodyMB (default 50); a bigger one gets a 413
@@ -422,6 +434,17 @@ async function initializeModules() {
       await modules.extTracker.initialize(config.modules['ext-tracker'], app);
     } catch (error) {
       serverLog.error('Failed to initialize extension tracker module:', error);
+      throw error;
+    }
+  }
+  if (config.modules?.mappings?.enabled) {
+    try {
+      serverLog.info('Initializing module: mappings...');
+      modules.mappings = new MappingsModule(stats.forModule('mappings'));
+      await modules.mappings.initialize(config.modules.mappings);
+      app.use('/mappings', modules.mappings.router);
+    } catch (error) {
+      serverLog.error('Failed to initialize mappings module:', error);
       throw error;
     }
   }
@@ -780,6 +803,8 @@ function modulePanels() {
     [link('/publisher', 'Publisher')]);
   add('ext-tracker', config.modules?.['ext-tracker']?.enabled, 'extension-tracker', 'Extension Tracker', 'View of Extension Usage',
     [link('/ext-tracker', 'Extension Tracker')]);
+  add('mappings', config.modules?.mappings?.enabled, 'search', 'Mappings', 'Code systems across their versions, and the mappings between them',
+    [link('/mappings', 'Code Systems')]);
   add('testing', config.modules?.testing?.enabled, 'testing', 'Test Reports', 'TestReports submitted by TxTester and other test tools',
     [link('/testing', 'Test Reports'), link('/testing/openapi', 'API')]);
   if (config.modules?.tester?.enabled) {
@@ -948,29 +973,9 @@ app.get('/fhirsmith', (req, res) => serveFhirsmithHome(req, res));
 // Serve static files
 // Count static file hits separately from API/page requests: only responses the static
 // handlers below send themselves, not a later route's response to a request that fell through
-const staticFiles = express.Router();
-if (config.server?.webBase) {
-  const overrideDir = path.resolve(config.server.webBase);
-  // Anything under overrideDir may be served; nothing outside it may - see
-  // library/security/path-safety.js for why path.join is not enough on its own.
-  staticFiles.use((req, res, next) => {
-    const filePath = resolveWithin(overrideDir, req.path);
-    if (filePath === null) {
-      return next();
-    }
-    // stat rather than access: a directory passes an existence check and then makes
-    // sendFile fail with EISDIR, where falling through to express.static serves its
-    // index.html instead.
-    fs.stat(filePath, (err, stat) => {
-      if (!err && stat.isFile()) {
-        res.sendFile(filePath);
-      } else {
-        next();
-      }
-    });
-  });
-}
-staticFiles.use(express.static(path.join(__dirname, 'static')));
+// (server.webBase's folder first; browsers keep them server.staticMaxAge seconds)
+const staticFiles = staticFilesRouter(path.join(__dirname, 'static'),
+  config.server?.webBase ? path.resolve(config.server.webBase) : null, staticMaxAge(config.server));
 app.use(countStaticResponses(staticFiles, () => { stats.staticRequestCount++; }));
 
 // The status panel's figures, machine-readable (cluster.md, "Status"). Under /dashboard, so the
@@ -1172,6 +1177,10 @@ async function startServer() {
       serverLog.info(HOST ? `=== Server running on http://${HOST.includes(':') ? `[${HOST}]` : HOST}:${PORT} (server.cluster.bindAddress) ===`
         : `=== Server running on http://localhost:${PORT} ===`);
       startupComplete();
+      // from now on, if nginx can't reach the server, it stopped without meaning to
+      if (writesUnavailablePages) {
+        unavailablePages.updatePages(config, 'down', packageJson.version, serverLog);
+      }
       if (role && process.send) {
         // to the launcher (cluster.js): ready, from this process itself
         try {
@@ -1246,6 +1255,10 @@ async function shutdown() {
   }
   shuttingDown = true;
   serverLog.info('\nShutting down server...');
+  // (an upgrade script then says it is upgrading: node server.js --unavailable=upgrading)
+  if (writesUnavailablePages) {
+    unavailablePages.updatePages(config, 'restarting', packageJson.version, serverLog);
+  }
   if (disconnectCounts) {
     // a worker's last request counts, while the launcher still listens
     await disconnectCounts.flush();

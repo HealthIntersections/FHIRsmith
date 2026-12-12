@@ -53,7 +53,7 @@ function objectJson(obj, cache, depth) {
 function arrayJson(array, cache) {
   const kept = cache.get(array, KEY);
   if (kept !== null) {
-    return kept;
+    return Array.isArray(kept) ? kept.join('') : kept;
   }
   const start = performance.now();
   const text = JSON.stringify(array);
@@ -63,66 +63,195 @@ function arrayJson(array, cache) {
   return text;
 }
 
+// An array with at least this many items, or holding one, is written an item at a time, letting
+// other work run between them; one with fewer is written in one go
+const SPLIT = 16;
+// the text is joined into parts of about this many characters
+const PART_CHARS = 1 << 20;
+
+function plainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && typeof value.toJSON !== 'function';
+}
+
+// Whether a value is worth writing in parts: an array of at least SPLIT items, or something
+// that holds one (within `levels` levels of arrays and objects)
+const LEVELS = 3;
+
+function big(value, levels = LEVELS) {
+  if (Array.isArray(value)) {
+    if (value.length >= SPLIT) {
+      return true;
+    }
+    return levels > 0 && value.some(e => big(e, levels - 1));
+  }
+  if (levels > 0 && plainObject(value)) {
+    for (const key in value) {
+      if (Object.prototype.hasOwnProperty.call(value, key) && big(value[key], levels - 1)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
- * resourceToJson, for a Bundle, in parts, letting other work run between its entries: each entry
- * is serialised on its own (its resource's large arrays from the cache, as resourceToJson does),
- * so no single step is more than one entry. A search for CodeSystems, 200 a page, made a page of
- * 89 MB and held the event loop for 3 seconds (tx.fhir.org, 2026-12). The parts, joined, are
- * what resourceToJson gives. Anything but a Bundle with entries is one part.
+ * Writes JSON in parts, letting other work run once it has been busy for a while. The parts,
+ * joined, are what JSON.stringify gives.
+ */
+class JsonParts {
+  constructor(cache, pause, wanted) {
+    this.cache = cache;
+    this.pause = pause;
+    this.wanted = wanted;
+    this.parts = [];
+    this.pieces = [];
+    this.chars = 0;
+    this.started = performance.now();
+    this.busy = 0; // time spent working before this.started, not counting pauses
+  }
+
+  add(text) {
+    this.pieces.push(text);
+    this.chars += text.length;
+    if (this.chars >= PART_CHARS) {
+      this.flush();
+    }
+  }
+
+  flush() {
+    if (this.pieces.length > 0) {
+      this.parts.push(this.pieces.length === 1 ? this.pieces[0] : this.pieces.join(''));
+      this.pieces = [];
+      this.chars = 0;
+    }
+  }
+
+  busyNow() {
+    return this.busy + performance.now() - this.started;
+  }
+
+  async tick() {
+    const now = performance.now();
+    if (now - this.started > 20) {
+      this.busy += now - this.started;
+      await this.pause();
+      if (!this.wanted()) {
+        const err = new Error('the client has gone');
+        err.abandoned = true;
+        throw err;
+      }
+      this.started = performance.now();
+    }
+  }
+
+  // An object's members. At depth 0 and 1 (the resource, and an object in it, such as
+  // expansion), the JSON of its arrays is kept in the cache, as resourceToJson does; a
+  // Bundle's entries are each depth 0
+  async object(obj, depth) {
+    this.add('{');
+    let first = true;
+    for (const [key, value] of Object.entries(obj)) {
+      const name = (first ? '' : ',') + JSON.stringify(key) + ':';
+      if (Array.isArray(value)) {
+        this.add(name);
+        await this.array(value, depth <= 1, key === 'entry' && obj.resourceType === 'Bundle');
+      } else if (plainObject(value) && (depth < 1 || big(value))) {
+        this.add(name);
+        await this.object(value, depth + 1);
+      } else {
+        const text = JSON.stringify(value);
+        if (text === undefined) { // undefined, functions, symbols: left out, as JSON.stringify does
+          continue;
+        }
+        this.add(name + text);
+      }
+      first = false;
+    }
+    this.add('}');
+  }
+
+  async array(array, cacheable, entries) {
+    cacheable = cacheable && !entries && this.cache !== null;
+    if (cacheable) {
+      const kept = this.cache.get(array, KEY);
+      if (kept !== null) {
+        if (Array.isArray(kept)) {
+          this.flush();
+          this.parts.push(...kept);
+        } else {
+          this.add(kept);
+        }
+        return;
+      }
+    }
+    if (!entries && !big(array)) {
+      const start = performance.now();
+      const text = JSON.stringify(array);
+      if (cacheable && this.cache.wants(array, KEY, performance.now() - start)) {
+        this.cache.put(array, KEY, text);
+      }
+      this.add(text);
+      return;
+    }
+    // the array starts a part, so the parts that are its JSON can be kept
+    if (cacheable) {
+      this.flush();
+    }
+    const first = this.parts.length;
+    const busy = this.busyNow();
+    this.add('[');
+    for (let i = 0; i < array.length; i++) {
+      if (i > 0) {
+        this.add(',');
+      }
+      const e = array[i];
+      if (Array.isArray(e) ? big(e) : plainObject(e) && (entries || big(e))) {
+        if (Array.isArray(e)) {
+          await this.array(e, false, false);
+        } else {
+          await this.object(e, entries ? 0 : 2);
+        }
+      } else {
+        const text = JSON.stringify(e);
+        // (an undefined, function or symbol item is null in an array, as JSON.stringify writes it)
+        this.add(text === undefined ? 'null' : text);
+      }
+      await this.tick();
+    }
+    this.add(']');
+    if (cacheable) {
+      this.flush();
+      if (this.cache.wants(array, KEY, this.busyNow() - busy)) {
+        this.cache.put(array, KEY, this.parts.slice(first));
+      }
+    }
+  }
+}
+
+/**
+ * resourceToJson, in parts, letting other work run between them: the items of a large array
+ * (a CodeSystem's concepts, an expansion's contains, a Bundle's entries) are written one at a
+ * time, and an item that holds a large array itself (an ICD-10-CM chapter, its blocks) the same
+ * way, so no single step is much more than one small item. A search for CodeSystems, 200 a page,
+ * made a page of 89 MB and held the event loop for 3 seconds; the whole of ICD-10-CM, 28.7 MB,
+ * held it for 2.4-2.8 s (tx.fhir.org, 2026-12). The JSON of the resource's arrays is kept and
+ * taken from the cache, as for resourceToJson, as the parts it was written in (never joined).
+ * The parts are about 1 MB each.
  *
  * @param {Object} resource
  * @param {XmlFragmentCache|null} cache
- * @param {function(): Promise} [pause] - awaited between entries, once they've taken a while
+ * @param {function(): Promise} [pause] - awaited between items, once they've taken a while
  * @param {function(): boolean} [wanted] - false when no one is waiting for it any more: stops (err.abandoned)
  * @returns {Promise<string[]>}
  */
 async function resourceToJsonParts(resource, cache, pause = defaultPause, wanted = () => true) {
-  if (resource === null || typeof resource !== 'object' || resource.resourceType !== 'Bundle'
-      || !Array.isArray(resource.entry) || resource.entry.length < 2 || typeof resource.toJSON === 'function') {
+  if (!plainObject(resource)) {
     return [resourceToJson(resource, cache)];
   }
-  const parts = [];
-  let head = '{';
-  let first = true;
-  for (const [key, value] of Object.entries(resource)) {
-    if (key === 'entry') {
-      parts.push(head + (first ? '' : ',') + '"entry":[');
-      head = '';
-      let started = performance.now();
-      for (let i = 0; i < value.length; i++) {
-        const e = value[i];
-        const text = e !== null && typeof e === 'object' && !Array.isArray(e) && cache ? objectJson(e, cache, 0) : JSON.stringify(e);
-        // (an undefined, function or symbol entry is null in an array, as JSON.stringify writes it)
-        parts.push((i > 0 ? ',' : '') + (text === undefined ? 'null' : text));
-        if (performance.now() - started > 20) {
-          await pause();
-          if (!wanted()) {
-            const err = new Error('the client has gone');
-            err.abandoned = true;
-            throw err;
-          }
-          started = performance.now();
-        }
-      }
-      head = ']';
-      first = false;
-      continue;
-    }
-    let text;
-    if (Array.isArray(value)) {
-      text = cache ? arrayJson(value, cache) : JSON.stringify(value);
-    } else if (cache && value !== null && typeof value === 'object') {
-      text = objectJson(value, cache, 1);
-    } else {
-      text = JSON.stringify(value);
-    }
-    if (text !== undefined) {
-      head += (first ? '' : ',') + JSON.stringify(key) + ':' + text;
-      first = false;
-    }
-  }
-  parts.push(head + '}');
-  return parts;
+  const writer = new JsonParts(cache || null, pause, wanted);
+  await writer.object(resource, 0);
+  writer.flush();
+  return writer.parts;
 }
 
 function defaultPause() {

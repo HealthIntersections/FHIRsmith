@@ -49,6 +49,40 @@ describe('tx: login for expensive operations', () => {
     expect(post.status).toBe(401);
   });
 
+  // tx.fhir.org, 2026-12: HAPI and the Firely SDK list XML first and JSON after it, and were all
+  // refused. A client that takes JSON too gets JSON
+  test.each([
+    ['application/fhir+xml, application/fhir+json', 'application/fhir+json'],
+    ['application/fhir+xml;q=1.0, application/fhir+json;q=1.0, application/xml+fhir;q=0.9, application/json+fhir;q=0.9', 'application/fhir+json'],
+    ['application/xml, application/json;q=0.5', 'application/json'],
+    ['application/fhir+xml, */*;q=0.1', 'application/fhir+json']
+  ])('XML first, JSON too (%s): answered in JSON without a login', async (accept, type) => {
+    const res = await request(app).get('/tx/r5/metadata').set('Accept', accept);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain(type);
+    expect(() => JSON.parse(res.text)).not.toThrow();
+    // with a token, the XML it prefers
+    const xml = await bearer(request(app).get('/tx/r5/metadata').set('Accept', accept));
+    expect(xml.status).toBe(200);
+    expect(xml.headers['content-type']).toContain('xml');
+  });
+
+  test.each([
+    ['_format=xml, whatever the Accept header says', '/tx/r5/metadata?_format=xml', 'application/fhir+xml, application/fhir+json'],
+    ['an Accept with no JSON in it', '/tx/r5/metadata', 'application/fhir+xml, text/plain'],
+    ['JSON refused (q=0)', '/tx/r5/metadata', 'application/fhir+xml, application/fhir+json;q=0, application/json;q=0, application/json+fhir;q=0, */*;q=0.1']
+  ])('XML asked for alone still needs a login: %s', async (_, url, accept) => {
+    const res = await request(app).get(url).set('Accept', accept);
+    expect(res.status).toBe(401);
+    expect(res.text).toContain('<code value="login"/>');
+  });
+
+  test('sending XML needs a login, whatever the Accept header takes', async () => {
+    const post = await request(app).post('/tx/r5/ValueSet/$expand').set('Accept', 'application/fhir+xml, application/fhir+json')
+      .set('Content-Type', 'application/fhir+xml').send('<Parameters xmlns="http://hl7.org/fhir"/>');
+    expect(post.status).toBe(401);
+  });
+
   test('XML with a token, and JSON without one, are answered', async () => {
     const xml = await bearer(request(app).get('/tx/r5/metadata?_format=xml'));
     expect(xml.status).toBe(200);

@@ -205,4 +205,38 @@ function negotiateFormat(req) {
   return { kind: best.kind, mime: best.mime };
 }
 
-module.exports = { parseAcceptHeader, negotiateFormat };
+/**
+ * The JSON media type the request's Accept header allows (q > 0), the one it prefers if it allows
+ * several, or null: when the request names its format (_format / format), when it has no Accept
+ * header, or when the header allows no JSON. For a client that prefers XML but would take JSON:
+ * HAPI and the Firely SDK list both, XML first. A wildcard (*\/* or application/*) counts.
+ * @param {Object} req - Express request
+ * @returns {string|null}
+ */
+function jsonAcceptable(req) {
+  const fmt = req?.query?._format || req?.query?.format || req?.body?._format;
+  if (fmt) {
+    return null;
+  }
+  const ranges = parseAcceptHeader(req?.headers?.accept || '');
+  let best = null;
+  for (let priority = 0; priority < CANDIDATES.length; priority++) {
+    const candidate = CANDIDATES[priority];
+    if (candidate.kind !== 'json') {
+      continue;
+    }
+    let matched = null;
+    for (const range of ranges) {
+      if (rangeMatches(range, candidate) && (!matched || range.specificity > matched.specificity ||
+          (range.specificity === matched.specificity && range.q > matched.q))) {
+        matched = range;
+      }
+    }
+    if (matched && matched.q > 0 && (!best || matched.q > best.q)) {
+      best = { mime: candidate.mime, q: matched.q };
+    }
+  }
+  return best ? best.mime : null;
+}
+
+module.exports = { parseAcceptHeader, negotiateFormat, jsonAcceptable };

@@ -12,6 +12,8 @@ const { Element, Property, getChildMap, workingCode } = require('../../../librar
 const { loadContext, CORE_PACKAGE } = require('../../helpers/fhirpath-sling/sling');
 const { readInput } = require('../../helpers/fhirpath-sling/suite');
 const { fromXml } = require('../../../library/fhir/fhir-xml');
+const { BigDecimal } = require('../../../library/utils/big-decimal');
+const { DateType, DateTimeType, TimeType } = require('../../../library/fhir/fhirpath/date-time');
 
 let structures = null;
 let model = null;
@@ -356,7 +358,31 @@ describe('System values', () => {
     expect(b.primitiveValue()).toBe('true');
     expect(b.getChildren()).toEqual([]);
     expect(b.getDefinition()).toBeNull();
-    expect(Element.system('Quantity', { value: '1', code: 'mg' }).isPrimitive()).toBe(false);
+    expect(Element.system('Quantity', { value: BigDecimal.parse('1'), code: 'mg' }).isPrimitive()).toBe(false);
     expect(() => Element.system('Patient', 1)).toThrow('Unknown System type');
+  });
+
+  test('each type\'s value, and its text', () => {
+    expect(Element.system('Integer', 5).primitiveValue()).toBe('5');
+    expect(Element.system('Long', 5n).primitiveValue()).toBe('5');
+    expect(Element.system('String', 'a b').primitiveValue()).toBe('a b');
+    expect(Element.system('Decimal', BigDecimal.parse('1.50')).primitiveValue()).toBe('1.50');
+    expect(Element.system('Decimal', BigDecimal.parse('1e3')).primitiveValue()).toBe('1E+3');
+    expect(Element.system('Decimal', BigDecimal.parse('1e3'), '1e3').primitiveValue()).toBe('1e3');
+    const d = Element.system('Date', new DateType('2015-02'));
+    expect([d.fhirType(), d.primitiveValue(), d.fpValue()]).toEqual(['date', '2015-02', '@2015-02']);
+    const dt = Element.system('DateTime', new DateTimeType('2015-02-04T10:00:00Z'));
+    expect([dt.fhirType(), dt.fpValue()]).toEqual(['dateTime', '@2015-02-04T10:00:00Z']);
+    const t = Element.system('Time', new TimeType('10:00'));
+    expect([t.fhirType(), t.fpValue()]).toEqual(['time', '@T10:00']);
+    expect(Element.system('Quantity', { value: BigDecimal.parse('1'), code: 'mg' }).primitiveValue()).toBeNull();
+  });
+
+  test('a value that isn\'t its type\'s', () => {
+    expect(() => Element.system('Integer', 1.5)).toThrow('Not a System.Integer value');
+    expect(() => Element.system('Integer', 2147483648)).toThrow('Not a System.Integer value');
+    expect(() => Element.system('Decimal', 1.5)).toThrow('Not a System.Decimal value');
+    expect(() => Element.system('Date', '2015')).toThrow('Not a System.Date value');
+    expect(() => Element.system('Quantity', { value: 1 })).toThrow('Not a System.Quantity value');
   });
 });

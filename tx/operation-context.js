@@ -4,6 +4,7 @@ const crypto = require("crypto");
 const {Languages} = require("../library/i18n/languages");
 const {Issue} = require("./library/operation-outcome");
 const {CanonicalResource} = require("./library/canonical-resource");
+const { sameAnswers } = require('./library/scope-log');
 const Logger = require("../library/server/logger");
 const memoryGuard = require('../library/monitor/memory-guard');
 const { englishMessage } = require('../library/i18n/i18nsupport');
@@ -983,6 +984,75 @@ class ExpansionCache {
     // (bypasses MIN_CACHE_TIME_MS). Used by the test runner to force the cache
     // path so cache correctness (e.g. language in the key) is exercised.
     this.forceCaching = false;
+    // the expansions kept by what they used (setScoped): for each key of a value set and its
+    // parameters, the entries, with what each found in the request's resources
+    this.scoped = new Map();
+  }
+
+  /**
+   * Most expansions kept by what they used, for one value set and its parameters (different
+   * resources behind the same value set: a client's own version of a code system, say)
+   */
+  static MAX_SCOPED_PER_KEY = 8;
+
+  /**
+   * An expansion kept by what it used (setScoped): one for this value set and parameters
+   * (baseKey: computeKey with no additional resources) whose queries find the same in these
+   * resources. A client's cache grows through an IG build, and each build starts another: keyed
+   * on all of it, as computeKey is, the same value set was never found twice
+   * @param {string} baseKey
+   * @param {Object[]} resources - the request's additional resources
+   * @returns {Object|null}
+   */
+  getScoped(baseKey, resources) {
+    const entries = this.scoped.get(baseKey);
+    if (!entries) {
+      return null;
+    }
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      if (!this.cache.has(e.key)) {
+        // dropped from the cache since
+        entries.splice(i--, 1);
+        continue;
+      }
+      if (sameAnswers(e.dependencies, resources)) {
+        return this.get(e.key);
+      }
+    }
+    if (entries.length === 0) {
+      this.scoped.delete(baseKey);
+    }
+    return null;
+  }
+
+  /**
+   * Keep an expansion by what it used (as set: only if it took long enough)
+   * @param {string} baseKey - computeKey with no additional resources
+   * @param {{kind: string, args: Array, answer: string}[]} dependencies - ScopeLog.dependencies()
+   * @param {Object} expansion
+   * @param {number} durationMs
+   * @returns {boolean} whether it was kept
+   */
+  setScoped(baseKey, dependencies, expansion, durationMs) {
+    const key = crypto.createHash('sha256').update(baseKey + '||scoped:' + JSON.stringify(dependencies)).digest('hex');
+    if (!this.set(key, expansion, durationMs)) {
+      return false;
+    }
+    let entries = this.scoped.get(baseKey);
+    if (!entries) {
+      entries = [];
+      this.scoped.set(baseKey, entries);
+    }
+    const i = entries.findIndex(e => e.key === key);
+    if (i >= 0) {
+      entries.splice(i, 1);
+    }
+    entries.unshift({ key, dependencies });
+    if (entries.length > ExpansionCache.MAX_SCOPED_PER_KEY) {
+      entries.length = ExpansionCache.MAX_SCOPED_PER_KEY;
+    }
+    return true;
   }
 
   /**
@@ -996,10 +1066,15 @@ class ExpansionCache {
    * @param {number} [limit] - the most codes the response may hold (the request's
    *   x-too-costly-threshold, else the configured externalLimit): the same request under a lower
    *   limit can be a 422, or lose its total, so it is a different answer
+   * @param {boolean} [anyPage] - the key of the expansion pages are sliced from: count and
+   *   offset left out (ExpandWorker, pages past the first)
    * @returns {string} Hash key
    */
-  computeKey(valueSet, params, additionalResources, limit = null) {
+  computeKey(valueSet, params, additionalResources, limit = null, anyPage = false) {
     const keyParts = [];
+    if (anyPage) {
+      keyParts.push('pages');
+    }
 
     // ValueSet content - always hash the full JSON content
     // The ValueSet might be a wrapper class or raw JSON
@@ -1008,7 +1083,7 @@ class ExpansionCache {
 
     // Parameters - filter out tx-resource and valueSet params, sort for consistency
     if (params) {
-      keyParts.push(`params:`+params.hashSource());
+      keyParts.push(`params:`+params.hashSource(anyPage));
     }
     if (limit != null) {
       keyParts.push(`limit:${limit}`);
@@ -1184,6 +1259,7 @@ class ExpansionCache {
     for (const entry of [...this.cache.values()]) {
       this.evictEntry(entry);
     }
+    this.scoped.clear();
   }
 
   /**

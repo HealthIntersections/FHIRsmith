@@ -2,6 +2,7 @@ const { isStringParameter } = require('../library/parameter-types');
 const { TerminologyError} = require('../library/errors');
 const { parseVCL, vclFromImplicitUrl, VCL_URI } = require('../../vcl/vcl-parser');
 const { CodeSystem } = require('../library/codesystem');
+const { ScopeLog, findIn, supplementsIn, versionsIn, sameUrlSupplementsIn, resourceHash } = require('../library/scope-log');
 const ValueSet = require('../library/valueset');
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const {getValuePrimitive} = require("../../library/utils/utilities");
@@ -125,46 +126,23 @@ class TerminologyWorker {
    * @returns {CodeSystem|ValueSet|null} Found resource or null
    */
   findInAdditionalResources(url, version = '', resourceType, error = true) {
-    if (!this.additionalResources || this.additionalResources.length === 0) {
-      return null;
+    const { resources, log } = this.#scope();
+    const found = findIn(resources, url, version, resourceType, error, () => this.deadCheck('findInAdditionalResources'));
+    if (log) {
+      log.record('find', [url || '', version || '', resourceType, !!error], found ? resourceHash(found) : '');
     }
+    return found;
+  }
 
-    const matches = [];
-
-    for (const resource of this.additionalResources) {
-      this.deadCheck('findInAdditionalResources');
-
-      if (url && ((resource.url === url) || (resource.vurl === url)) &&
-        (!version || VersionUtilities.versionMatchesByAlgorithm(version, resource.version, resource.versionAlgorithm()))) {
-
-        if (resource.resourceType !== resourceType) {
-          if (error) {
-            throw new Error(`Attempt to reference ${url} as a ${resourceType} when it's a ${resource.resourceType}`);
-          } else {
-            return null;
-          }
-        }
-        matches.push(resource);
-      }
-    }
-
-    if (matches.length === 0) {
-      return null;
-    } else {
-      // Find the latest version
-      let latest = 0;
-      for (let i = 1; i < matches.length; i++) {
-        if (VersionUtilities.isSemVer(matches[latest].version) && VersionUtilities.isSemVer(matches[i].version) &&  VersionUtilities.isThisOrLater(matches[latest].version, matches[i].version)) {
-          latest = i;
-        }
-      }
-      const found = matches[latest];
-      // enable for logging
-      // if (this.additionalResourcesCacheId && this.log) {
-      //   this.log.info(`cache-id '${this.additionalResourcesCacheId}': using cached ${found.resourceType} ${found.url}${found.version ? '|' + found.version : ''} for lookup of ${url}${version ? '|' + version : ''}`);
-      // }
-      return found;
-    }
+  /**
+   * The resources the request brought (tx-resource, or its client cache), and, while an expansion
+   * that may be cached is running, the log of what it looks for in them (tx/library/scope-log.js):
+   * the queries here read the list itself, and log what they find
+   * @returns {{resources: Object[], log: ScopeLog|null}}
+   */
+  #scope() {
+    const log = ScopeLog.of(this.additionalResources);
+    return log ? { resources: log.raw, log } : { resources: this.additionalResources || [], log: null };
   }
 
   /**
@@ -276,17 +254,17 @@ class TerminologyWorker {
 
     // Check additional resources (a supplement can have the url of the code system it supplements,
     // but its version is not a version of that code system)
-    if (this.additionalResources) {
-      for (const resource of this.additionalResources) {
-        this.deadCheck('listVersions-additional');
-        if (resource.resourceType === 'CodeSystem' && resource.content !== 'supplement' && resource.url === url && resource.version) {
-          versions.add(resource.version);
-          if (['example', 'not-present'].includes(resource.content)) {
-            unusable.set(resource.version, resource.content);
-          } else {
-            unusable.delete(resource.version);
-          }
-        }
+    const { resources, log } = this.#scope();
+    const additional = versionsIn(resources, url, () => this.deadCheck('listVersions-additional'));
+    if (log) {
+      log.record('versions', [url], additional.map(v => `${v.version}|${v.content}`).join(','));
+    }
+    for (const { version, content } of additional) {
+      versions.add(version);
+      if (['example', 'not-present'].includes(content)) {
+        unusable.set(version, content);
+      } else {
+        unusable.delete(version);
       }
     }
 
@@ -368,7 +346,8 @@ class TerminologyWorker {
       }
       let chosen = statedSupplements ? list.find(cs => cs.version && statedSupplements.has(cs.vurl)) : null;
       if (!chosen) {
-        chosen = list.find(cs => (this.additionalResources || []).includes(cs));
+        const { resources } = this.#scope(); // (which were the request's: the supplements query logged them)
+        chosen = list.find(cs => resources.includes(cs));
       }
       if (!chosen) {
         chosen = list.reduce((a, b) => (VersionUtilities.compareVersionsGeneral(b.version, a.version) > 0 ? b : a));
@@ -383,53 +362,15 @@ class TerminologyWorker {
 
     supplements.push(...this.provider.loadSupplements(url, version, statedSupplements));
 
-    if (!this.additionalResources) {
-      return supplements;
+    const { resources, log } = this.#scope();
+    const additional = supplementsIn(resources, url, version, statedSupplements, () => this.deadCheck('loadSupplements'));
+    if (log) {
+      log.record('supplements', [url || '', version || '', statedSupplements ? [...statedSupplements].sort() : null],
+        additional.map(resourceHash).join(','));
     }
-
-    for (const resource of this.additionalResources) {
-      this.deadCheck('loadSupplements');
-      if (resource.resourceType === 'CodeSystem' && resource instanceof CodeSystem) {
-        const cs = resource;
-        // Check if this code system supplements the target URL
-        // (supplementsUrl rather than jsonObj.supplements: a resource from the shared
-        // resource cache answers it without being loaded - see resource-cache-sqlite.js)
-        const supplementsUrl = cs.supplementsUrl;
-
-        if (!supplementsUrl) {
-          continue;
-        }
-
-        // we consider either global supplements or specified supplements
-        if (!(cs.isGlobalSupplement() || (statedSupplements && (statedSupplements.has(cs.url) || statedSupplements.has(cs.vurl))))) {
-          continue;
-        }
-        if (this.hasSupplement(cs, supplements)) {
-          continue;
-        }
-        // Handle exact URL match (no version specified in supplements field)
-        if (supplementsUrl === url) {
-          supplements.push(cs);
-          continue;
-        }
-
-        // Handle versioned URL (format: url|version)
-        if (supplementsUrl.startsWith(`${url}|`)) {
-          if (!version) {
-            // No version specified in search, include all supplements for this URL
-            supplements.push(cs);
-          } else {
-            // Version specified, check if it matches the tail of supplements URL
-            const supplementsVersion = supplementsUrl.substring(`${url}|`.length);
-            // not every code system's versions are semver (SNOMED CT's are URIs, ICF's are dates):
-            // versionMatches throws on those, so match by the version's own algorithm, as
-            // CodeSystem.isSupplementFor does for the server's own supplements
-            if (supplementsVersion === version || VersionUtilities.versionMatchesByAlgorithm(supplementsVersion, version,
-                VersionUtilities.guessVersionAlgorithmFromVersion(version))) {
-              supplements.push(cs);
-            }
-          }
-        }
+    for (const cs of additional) {
+      if (!this.hasSupplement(cs, supplements)) {
+        supplements.push(cs);
       }
     }
 
@@ -1396,12 +1337,13 @@ class TerminologyWorker {
    * @param {string} url - the code system the operation is looking up
    */
   noteSupplementsWithCodeSystemUrl(url) {
-    for (const resource of this.additionalResources || []) {
-      // supplementsUrl first: it's read from a cached resource's index, without loading it
-      const supplements = resource.supplementsUrl;
-      if (supplements && resource.resourceType === 'CodeSystem' && resource.url === url && supplements.split('|')[0] === url) {
-        this.opContext.noteSameUrlSupplement(resource.vurl || url);
-      }
+    const { resources, log } = this.#scope();
+    const found = sameUrlSupplementsIn(resources, url);
+    if (log) {
+      log.record('same-url-supplements', [url], found.join(','));
+    }
+    for (const vurl of found) {
+      this.opContext.noteSameUrlSupplement(vurl);
     }
   }
 

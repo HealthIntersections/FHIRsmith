@@ -133,6 +133,108 @@ server {
 }
 ```
 
+### While FHIRsmith is starting
+
+From when FHIRsmith stops until it is listening again (a minute or more on a large terminology
+server: under the cluster launcher, until the master has loaded), nginx can't connect to it and
+answers 502 itself. Don't send that to an error page that isn't there: the common
+`error_page 500 502 503 504 /50x.html;` with no `50x.html` turns every request into a 404, and
+clients take a 404 as an answer (tx.fhir.org, 2026-12: every request for 70 s after a restart).
+Tell them to try again instead: a 503, with a `Retry-After`, and a page that says why.
+
+FHIRsmith writes those pages itself, into the folder `server.unavailablePages` names
+(CONFIGURATION.md): `unavailable.html` for people (it reloads itself every 30 s) and
+`unavailable.json`, an OperationOutcome, for software. What they say depends on why the server
+isn't answering:
+
+| | Written | Says |
+|---|---|---|
+| down | once the server is listening | *{hostName} isn't working at the moment*: seen only if it stops without meaning to |
+| restarting | as it shuts down | *{hostName} is restarting*: back in a minute or two |
+| upgrading | by `node server.js --unavailable=upgrading` | *{hostName} is being upgraded*: back soon |
+
+An upgrade script runs `--unavailable=upgrading` once it has stopped the server, before it
+installs the new version (it reads config.json, as the server does, so give it the same data
+directory). The page stays until the new version is listening, however long that takes, or
+says so if it doesn't start. Under the cluster launcher the master writes them.
+
+```nginx
+# in the http block
+map $http_accept $fhirsmith_unavailable_page {
+    default        /unavailable.json;
+    ~*text/html    /unavailable.html;
+}
+
+# in each server block, in place of any error_page for 502
+error_page 502 =503 /fhirsmith-unavailable;
+location = /fhirsmith-unavailable {
+    internal;
+    root /var/www/fhirsmith-unavailable;      # server.unavailablePages
+    types { application/fhir+json json; text/html html; }
+    add_header Retry-After 30 always;
+    add_header Cache-Control no-store always;
+    try_files $fhirsmith_unavailable_page @fhirsmith_unavailable;
+}
+# when the folder has no pages (server.unavailablePages not set yet)
+location @fhirsmith_unavailable {
+    default_type application/fhir+json;
+    add_header Retry-After 30 always;
+    add_header Cache-Control no-store always;
+    return 503 '{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"transient","diagnostics":"The server is starting or restarting; try again shortly"}]}';
+}
+```
+
+- The error page is a URI, not a named location, on purpose: nginx makes an internal redirect to
+  a URI a GET, and serves a file for a GET, so a POST (most terminology requests) gets the page
+  too. To a named location it would stay a POST, and get 405.
+- Only 502 is mapped: it is what nginx answers when nothing is listening. FHIRsmith's own errors
+  (500, its 503s and 504s, with their OperationOutcomes) pass through unchanged, since nginx
+  doesn't replace a response the upstream sent (`proxy_intercept_errors` is off by default).
+  nginx's own 504 (no answer within `proxy_read_timeout`) gets nginx's default page: a request
+  that took too long, not a server that is away, and retrying it in 30 s won't help.
+- nginx must be able to read the folder (`www-data`), and FHIRsmith write it.
+
+### Static files
+
+FHIRsmith serves its own CSS, scripts and images (its `static` folder), with a `Cache-Control`
+max-age of `server.staticMaxAge` seconds (default an hour). Served by node, each one waits
+behind anything that holds the event loop of the process it reaches: on tx.fhir.org (2026-12)
+they were 15% of the requests and half the bytes sent, and a 3 ms file sometimes took 7 s.
+nginx can serve them itself, from where FHIRsmith is installed, so they never reach FHIRsmith.
+Put this in the `server` block, before `location /` (in each server block, for http and https):
+
+```nginx
+# /etc/nginx/fhirsmith-static.conf
+# FHIRsmith's static files, served by nginx (FHIRsmith nginx.md, "Static files"). A file that
+# isn't there goes to FHIRsmith, as before. root is the static folder of the FHIRsmith that
+# runs (npm install -g puts it under /usr/lib/node_modules/fhirsmith).
+location ~ ^/(assets|js|dist|images|a11y|modules)/ {
+    root /usr/lib/node_modules/fhirsmith/static;
+    try_files $uri @fhirsmith;
+    expires 1h;                 # as server.staticMaxAge
+}
+location ~ ^/(fhir\.css|favicon\.png|icon-fhir-16\.png|FHIRsmith(16|32|64|128)\.png)$ {
+    root /usr/lib/node_modules/fhirsmith/static;
+    try_files $uri @fhirsmith;
+    expires 1h;
+}
+location @fhirsmith {
+    include fhirsmith-proxy.conf;
+}
+```
+
+- `expires 1h` sends `Cache-Control: max-age=3600` (and `Expires`), as FHIRsmith does; keep the
+  two the same, so a page looks the same whichever serves it. The URLs carry no version, so a
+  file changed by an upgrade takes up to that long to reach a browser that has the old one.
+- With `server.webBase`, a file in its folder is served in place of FHIRsmith's own. Have
+  nginx look there first: `root /;` and
+  `try_files /path/to/webBase$uri /usr/lib/node_modules/fhirsmith/static$uri @fhirsmith;`.
+- An upgrade replaces the static folder; nginx needs no reload for that.
+- Requests nginx answers itself aren't counted on FHIRsmith's dashboard (static requests),
+  and don't pass the `location /` rules: add the `$blocked_agent` check, or `limit_req`, to
+  these locations if they should apply.
+- The access log, and the capture, still record them: they're in the `server` block.
+
 ## Rate limiting
 
 nginx offers two kinds of limit, and they suit different traffic:

@@ -82,7 +82,7 @@ const {terminologyCapabilitiesFromR5} = require("./xversion/xv-terminologyCapabi
 const {capabilityStatementFromR5} = require("./xversion/xv-capabiliityStatement");
 const {bundleFromR5} = require("./xversion/xv-bundle");
 const { parameterTypeIssue } = require('./library/parameter-types');
-const { negotiateFormat } = require('./library/accept');
+const { negotiateFormat, jsonAcceptable } = require('./library/accept');
 const {convertResourceToR5} = require("./xversion/xv-resource");
 const ClosureWorker = require("./workers/closure");
 const { ClosureStore } = require("./closure/closure-store");
@@ -175,7 +175,12 @@ class TXModule {
       return true;
     }
     req.txLoginFor = true;
-    if (!html && (this.acceptsXml(req) || TXModule.sendsXml(req))) {
+    if (!html && !TXModule.sendsXml(req) && this.acceptsXml(req) && jsonAcceptable(req)) {
+      // it prefers XML, but takes JSON too (HAPI, the Firely SDK): answered in JSON, as anyone
+      // not logged in is. Only XML it asks for alone (_format=xml, or an Accept with no JSON), or
+      // sends, needs a login
+      req.txXmlDeclined = true;
+    } else if (!html && (this.acceptsXml(req) || TXModule.sendsXml(req))) {
       this.log.info(`[${opContext ? opContext.id : '-'}] ${req.method} xml 401 0ms 0: ${req.originalUrl} (needs a login))`);
       auth.refuseAnonymous(req, res, 'xml', { as: 'fhir-xml', hint: 'The same request in JSON needs no login' });
       return false;
@@ -283,11 +288,17 @@ class TXModule {
   }
 
   acceptsXml(req) {
+    if (req.txXmlDeclined) {
+      return null; // (checkLogin: someone not logged in who takes JSON too gets JSON)
+    }
     const negotiated = negotiateFormat(req);
     return negotiated.kind === 'xml' ? negotiated.mime : null;
   }
 
   acceptsJson(req) {
+    if (req.txXmlDeclined) {
+      return jsonAcceptable(req) || 'application/fhir+json';
+    }
     const negotiated = negotiateFormat(req);
     return negotiated.kind === 'json' ? negotiated.mime : 'application/fhir+json';
   }

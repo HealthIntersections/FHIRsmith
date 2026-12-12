@@ -256,6 +256,8 @@ These are constants in the code, not settings; they are listed so their effects 
 | Memory per code, for the default of `expansionCacheMaxCodes` | 1 KB | only the derived default (`operation-context.js`) |
 | Share of the heap, for the default of `expansionCacheMaxCodes` | 0.25 | a quarter of the V8 heap limit, per process |
 | Shortest expansion that is cached | 250 ms | expansions that took less are not kept in the expansion cache |
+| Expansions kept for one value set and its parameters | 8 | an expansion is kept by what it used of the request's resources (the code systems, value sets and supplements it looked for, and what it found), not by all of them; the same value set over different resources (a client's own version of a code system) is kept up to 8 times |
+| Rows a page is sliced from | 10,000 (or the response limit, if lower) | a page past the first (offset > 0) of an expansion with fewer rows expands the whole expansion once, and it and later pages are slices of it; a bigger one, or one that is a hierarchy or says something about itself, is expanded a page at a time, as before (`tx/library/expansion-pages.js`) |
 | Longest compute before yielding the event loop | 10 ms | how long one operation can hold up the others (`operation-context.js`, `YIELD_INTERVAL`) |
 | ECL nesting depth | 100 | bracketed expressions and refinements; deeper is a parse error |
 | ECL sub-expressions | 500 | focus concepts, refinement values, ... (a long `A OR B OR ...` reaches it first); more is a parse error |

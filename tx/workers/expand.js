@@ -22,6 +22,8 @@ const ValueSet = require("../library/valueset");
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const {debugLog} = require("../operation-context");
 const { splitFilters, supplementFilter } = require('./supplement-filters');
+const { pageSettings, sliceable, whole, slicePage, noteUnsliced, isUnsliced } = require('../library/expansion-pages');
+const { ScopeLog } = require('../library/scope-log');
 
 // Expansion limits, when the configuration doesn't set them (modules.tx.externalLimit and
 // internalLimit; see TXModule.expansionLimits): the most codes an $expand returns, and the most
@@ -3650,35 +3652,99 @@ class ExpandWorker extends TerminologyWorker {
     }
 
     const expansionCache = this.opContext.expansionCache;
-    // Compute cache key (only if caching is available and not debugging)
-    let cacheKey = null;
-    if (expansionCache && (CACHE_WHEN_DEBUGGING || !this.opContext.debugging)) {
-      // (the response limit is in the key: a request with a lower x-too-costly-threshold mustn't
-      // be answered with an expansion made under a higher one)
-      cacheKey = expansionCache.computeKey(valueSet, params, this.additionalResources, this.externalLimit);
-
-      // Check for cached expansion
-      const cached = expansionCache.get(cacheKey);
-      if (cached) {
-        this.log.debug('Using cached expansion');
-        return cached;
-      }
+    if (!expansionCache || (!CACHE_WHEN_DEBUGGING && this.opContext.debugging)) {
+      return await this.performExpansion(valueSet, params, logExtraOutput);
+    }
+    // Kept by what the expansion used of the request's resources (tx-resource, or its client
+    // cache: getScoped). The response limit is in the key: a request with a lower
+    // x-too-costly-threshold mustn't be answered with an expansion made under a higher one
+    const baseKey = expansionCache.computeKey(valueSet, params, [], this.externalLimit);
+    const resources = this.additionalResources || [];
+    const cached = expansionCache.getScoped(baseKey, resources);
+    if (cached) {
+      this.log.debug('Using cached expansion');
+      return cached;
+    }
+    const page = await this.pageOfRows(expansionCache, valueSet, params, logExtraOutput);
+    if (page) {
+      return page;
     }
 
-    // Perform the actual expansion
-    const startTime = performance.now();
-    const result = await this.performExpansion(valueSet, params, logExtraOutput);
-    const durationMs = performance.now() - startTime;
-
-    // Cache if it took long enough (and not debugging)
-    if (cacheKey && expansionCache && (CACHE_WHEN_DEBUGGING || !this.opContext.debugging)) {
-      const wasCached = expansionCache.set(cacheKey, result, durationMs);
-      if (wasCached) {
-        this.log.debug(`Cached expansion (took ${Math.round(durationMs)}ms)`);
-      }
+    const { result, dependencies, durationMs } = await this.expandLogged(valueSet, params, logExtraOutput);
+    if (expansionCache.setScoped(baseKey, dependencies, result, durationMs)) {
+      this.log.debug(`Cached expansion (took ${Math.round(durationMs)}ms)`);
     }
-
     return result;
+  }
+
+  /**
+   * performExpansion, logging what it looks for in the request's resources (tx/library/scope-log.js):
+   * the workers it makes (for imported value sets) are handed the same view, so what they look
+   * for is logged too
+   * @returns {Promise<{result: Object, dependencies: Object[], durationMs: number}>}
+   */
+  async expandLogged(valueSet, params, logExtraOutput) {
+    const raw = this.additionalResources;
+    const log = new ScopeLog(raw);
+    this.additionalResources = log.view;
+    const startTime = performance.now();
+    try {
+      const result = await this.performExpansion(valueSet, params, logExtraOutput);
+      return { result, dependencies: log.dependencies(), durationMs: performance.now() - startTime };
+    } finally {
+      this.additionalResources = raw;
+    }
+  }
+
+  /**
+   * A page past the first (offset > 0, count > 0): a slice of the whole expansion, from the
+   * expansion cache, or expanded now (and kept, if that took long enough) when it has fewer than
+   * PAGE_ROWS rows. Null when it is bigger, or can't be sliced (a hierarchy, something said about
+   * it), or expanding it failed: the page is then expanded on its own, as before
+   * (tx/library/expansion-pages.js)
+   */
+  async pageOfRows(expansionCache, valueSet, params, logExtraOutput) {
+    const offset = params ? params.offset : -1;
+    const count = params ? params.count : -1;
+    const rows = this.externalLimit > 0 ? Math.min(pageSettings.rows, this.externalLimit) : pageSettings.rows;
+    if (!pageSettings.enabled || !(offset > 0 && count > 0) || offset + count > rows) {
+      return null;
+    }
+    const key = expansionCache.computeKey(valueSet, params, [], this.externalLimit, true);
+    let first = expansionCache.getScoped(key, this.additionalResources || []);
+    if (!first && isUnsliced(key)) {
+      return null;
+    }
+    if (!first) {
+      let dependencies = null;
+      let durationMs = 0;
+      try {
+        params.offset = 0;
+        params.count = rows;
+        ({ result: first, dependencies, durationMs } = await this.expandLogged(valueSet, params, logExtraOutput));
+      } catch (e) {
+        if (e && e.abandoned) {
+          throw e;
+        }
+        // (too costly as a whole, say): the page on its own, as before
+        first = null;
+      } finally {
+        params.offset = offset;
+        params.count = count;
+      }
+      if (!first || !sliceable(first) || !whole(first, rows)) {
+        noteUnsliced(key);
+        return null;
+      }
+      expansionCache.setScoped(key, dependencies, first, durationMs);
+    }
+    if (offset >= (first.expansion.contains || []).length) {
+      // past the end: an empty page says nothing about the codes it doesn't have (the properties
+      // they use), so it is expanded on its own, as before
+      return null;
+    }
+    this.log.debug(`Page ${offset}+${count} from the whole expansion`);
+    return slicePage(first, offset, count);
   }
 
   /**

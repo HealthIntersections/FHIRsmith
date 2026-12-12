@@ -5,6 +5,39 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.4] - 2026-mm-dd
+
+### Security
+
+- 
+
+### Added
+
+- server: the pages nginx shows while the server isn't answering, when `server.unavailablePages` names a folder for them: the server writes *isn't working at the moment* once it is listening, and *is restarting* as it shuts down; `node server.js --unavailable=upgrading`, for an upgrade script to run once it has stopped the server, writes *is being upgraded*, which stays until the new version is listening. An HTML page for people and an OperationOutcome for software, naming the server and its administrator; nginx.md, *While FHIRsmith is starting*, has the nginx configuration that shows them, with a 503 and Retry-After
+- mappings: a new module (`modules.mappings`, MySQL only) for maintaining mappings between code systems. This first part holds code systems across their versions: managers (the module's `manager` role) upload CodeSystem resources (JSON or XML, R3, R4 or R5) as background tasks, and anyone a code system's visibility allows can search its codes and see each code's details in any version, with its history across versions (mappings/readme.md)
+- rest: MySQL databases take socketPath, serverPublicKeyFile and allowPublicKeyRetrieval. mysql2 3.26 no longer fetches the server's RSA key over plain TCP, so a caching_sha2_password login whose fast path missed (e.g. after a MySQL restart) failed with PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED
+
+### Changed
+
+- tx: an expansion is kept in the expansion cache by what it used of the request's resources (tx-resource, or its client cache): the code systems, value sets and supplements it looked for, imports of imports included, and what it found. It was kept by all of them, and an IG build's client cache grows all through the build, with each build starting another, so the same value set was expanded again every time (on tx.fhir.org, the Taiwanese laboratory value sets took 11 s, each build). A resource it used that is different, or one that now stands in front of the server's own, or a supplement that now applies, means it is expanded again. Up to 8 expansions of the same value set are kept, for different resources
+- tx: a page past the first of an expansion (offset > 0) is a slice of the whole expansion, which is expanded once and kept in the expansion cache, when it has fewer than 10,000 rows (or the response limit): each page was expanded from scratch, filter and all, so a client paging through an expansion paid for all of it on every page. Page 1 on its own (a type-ahead search) keeps nothing. A larger expansion, a hierarchy, or one that says something about itself (a cap on the codes listed) is expanded a page at a time, as before
+- tx: with `auth.loginForExpensive`, a client not logged in that prefers XML but also accepts JSON (an `Accept` header listing both, as HAPI and the Firely SDK send) is answered in JSON, rather than refused with a 401 saying XML needs a login. Only XML asked for alone (`_format=xml`, or an `Accept` header with no JSON in it), or sent, needs a login.
+- nginx.md: *While FHIRsmith is starting*: map nginx's 502 to a 503 with `Retry-After` and an OperationOutcome. With the common `error_page 500 502 503 504 /50x.html` and no such file, every request got a 404 while FHIRsmith restarted (70 s on tx.fhir.org)
+- server: browsers keep the static files (CSS, scripts, images) for an hour (`server.staticMaxAge`, in seconds) rather than asking for each of them again on every page: on tx.fhir.org they were 15% of the requests and half the bytes sent, and each one waited behind any event-loop block. Behind nginx, nginx can serve them itself (nginx.md, *Static files*)
+
+### Fixed
+
+- tx: the OCL module's patch of the expansion cache key (TxParameters.hashSource) dropped its arguments
+- tx: a large resource's JSON is written in parts, letting other requests run between them, as a Bundle's entries were: the items of a large array (a CodeSystem's concepts, an expansion's contains), and of the arrays inside them (ICD-10-CM's chapters, blocks and codes), are written a few at a time. A read of the whole of ICD-10-CM (28.7 MB) held the event loop for 2.4-2.8 s on tx.fhir.org; it now takes longer in all, but never more than about 20 ms at a time. The JSON of the resource's arrays is kept in the cache as the parts it was written in, so it isn't joined into one string
+
+### Removed
+
+-
+
+### Tx Conformance Statement
+
+(paste)
+
 ## [1.1.3] - 2026-12-11
 
 ### Security

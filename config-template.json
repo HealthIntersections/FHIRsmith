@@ -17,6 +17,9 @@
     // The email address of the server's administrator: required to run the tx module, which
     // names it to a client refused for sending a code system the server supports itself
     "administratorEmail": "admin@example.org",
+    // Optional: a folder the server writes the pages nginx shows while it isn't answering
+    // (down, restarting, or upgrading: node server.js --unavailable=upgrading). See nginx.md
+    // "unavailablePages": "/var/www/fhirsmith-unavailable",
     // Any site's scripts may call the APIs. Not "credentials": true - that lets other sites'
     // scripts read what a logged in user sees; API clients send tokens in a header instead
     "cors": {
@@ -508,6 +511,23 @@
       // secret, but it keeps out submissions that aren't from the publisher. Omit it and
       // submissions need no token
       "token": "9D1C23C0-3915-4542-882E-2BCC55645DF8"
+    },
+    // Code systems across their versions, and (to come) the mappings between them, at /mappings.
+    // MySQL only. See mappings/readme.md
+    "mappings": {
+      "enabled": false,
+      "database": {
+        "type": "mysql",
+        "host": "localhost",
+        "port": 3306,
+        "database": "mappings",
+        "user": "fhirsmith",
+        // the password: from this environment variable (or "passwordFile": a file holding it)
+        "passwordEnv": "FHIRSMITH_MAPPINGS_PASSWORD"
+      },
+      // the background tasks (loading code system versions): how often to look for one, when a
+      // task whose process stopped is given up, and how many this server runs at once
+      "tasks": { "pollSeconds": 2, "staleSeconds": 120, "concurrency": 1 }
     },
     // The server tracker's receiving end, at /tracker: the list of FHIRsmith servers that have
     // posted (see the top-level "tracker" block). Only one server needs to run this - www.healthintersections.com.au

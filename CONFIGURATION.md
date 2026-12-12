@@ -95,6 +95,8 @@ cookie on a request whose `Origin` is another site.) `node server.js --check` wa
 |---|---|---|
 | `server.administratorEmail` | (none) | The email address of the server's administrator. **Required to run the tx module**, which names it to a client it refuses for sending a code system the server supports itself (tx/README.md, *Code systems the server supports itself*). `node server.js --check` says if it is missing. It is also sent to the server tracker, solely so the FHIRsmith team can contact the administrator about operational or security problems (see [Server tracker](#server-tracker)) |
 | `server.maxBodyMB` | `50` | Largest request body accepted, in MB. A body is read whole into memory before it is parsed, so this bounds what one request can take. A bigger body gets a 413: an OperationOutcome (too-costly) on a tx endpoint, and the module's own handling elsewhere. The largest IG Publisher request seen on build.fhir.org was 1.39 MB, so 50 leaves plenty of room. The ips module reads its own bodies, with its own limit |
+| `server.staticMaxAge` | `3600` | How long, in seconds, a browser may keep the server's static files (CSS, scripts, images) before asking for them again. Their URLs carry no version, so after an upgrade a changed file takes up to this long to reach a browser that has the old one. 0 = browsers ask each time whether the file has changed. Behind nginx, nginx can serve them itself (nginx.md, *Static files*) |
+| `server.unavailablePages` | (none) | A folder for the pages nginx shows while the server isn't answering: `unavailable.html` for people and `unavailable.json` (an OperationOutcome) for software. The server writes them: *isn't working at the moment* once it is listening (seen only if it stops without meaning to), *is restarting* as it shuts down. `node server.js --unavailable=upgrading` writes *is being upgraded*, for an upgrade script to run once it has stopped the server; they stay until the new version is listening. Under the cluster launcher the master writes them. They name `hostName` and `server.administratorEmail`. nginx must be set up to show them: nginx.md, *While FHIRsmith is starting* |
 
 Behind nginx, nginx's `client_max_body_size` is checked first. If it is lower than `maxBodyMB`, nginx refuses a bigger body with its own 413 HTML page before FHIRsmith sees it, so set it at or above `maxBodyMB` to get FHIRsmith's OperationOutcome; if it is higher, `maxBodyMB` applies. Requests of over 100 MB have been seen, caused by client-side issues: choose `maxBodyMB` (default 50) and the nginx limit with that in mind. See [nginx.md](nginx.md).
 
@@ -122,7 +124,7 @@ panels, and a module's title and description:
 | `homePage.modules.[module].hide` | `false` | `true`: no panel for the module. It still runs, and its pages and end points are still there for anyone who has the address |
 
 The modules, in the default order: `packages`, `keys` (the keystore), `xig`, `shl`, `vcl`,
-`registry`, `publisher`, `ext-tracker`, `testing`, `tester`, `ips`, `rest`, `folder`, `tx`. A
+`registry`, `publisher`, `ext-tracker`, `mappings`, `testing`, `tester`, `ips`, `rest`, `folder`, `tx`. A
 module's picture is `static/assets/images/[name].png` (64x64), where the name is the module's,
 except `extension-tracker` for `ext-tracker`; a module without one has a blank space instead.
 
@@ -378,6 +380,7 @@ Each module has its own entry under `modules`, documented with the module:
 | `vcl` | [vcl/readme.md](vcl/readme.md) |
 | `publisher` | [publisher/readme.md](publisher/readme.md) |
 | `tracker` - the server tracker | [tracker/readme.md](tracker/readme.md) |
+| `mappings` - code systems across versions, and mappings | [mappings/readme.md](mappings/readme.md) |
 
 ## Upgrading to the single login
 

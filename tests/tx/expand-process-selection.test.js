@@ -10,6 +10,17 @@
  */
 const request = require('supertest');
 const { getTestApp, shutdownTestApp } = require('./setup');
+const { pageSettings } = require('../../tx/library/expansion-pages');
+
+// A page past the first is expanded on its own here, as it is when the expansion is too big to
+// slice pages from: what that does is what is tested. (Otherwise page 2 builds the whole expansion
+// once, and later pages are slices of it: tests/tx/expansion-pages.test.js)
+beforeAll(() => {
+  pageSettings.enabled = false;
+});
+afterAll(() => {
+  pageSettings.enabled = true;
+});
 const { FhirCodeSystemProvider, FhirCodeSystemProviderFilterContext } = require('../../tx/cs/cs-cs');
 const { Issue } = require('../../tx/library/operation-outcome');
 

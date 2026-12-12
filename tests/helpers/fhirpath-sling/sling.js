@@ -30,11 +30,13 @@
  * An evaluator:
  *   {
  *     name: string,
+ *     prepare({ structures, model }) - the sling's context, before any test (optional)
  *     skip(test): string|null - why the evaluator can't run a test (optional)
  *     async evaluate(focus, expression, node, settings): items - focus is the input (the resource's
  *       JSON) or an item an earlier evaluation gave; node is the port's parse of the expression;
  *       settings: { resource (the input: %resource), allowPolymorphicNames, maxExecutionMillis }. Throws
- *       when the expression fails
+ *       when the expression fails (an error with notImplemented set is something not ported yet, which
+ *       fails a test that expects an error too)
  *     outcomes(items): [{ type, primitive, value, fpValue, quantity }] - each item as the tests
  *       compare it: its FHIR type (System types as Java's fhirType(): boolean, string, integer,
  *       decimal, date, dateTime, time, Quantity), its value (asStringValue / primitiveValue), its
@@ -53,6 +55,7 @@ const { PackageManager } = require('../../../library/fhir/package-manager');
 const { StructureDefinitionContext } = require('../../../library/fhir/structure-definition-context');
 const { FHIRPathEngine } = require('../../../library/fhir/fhirpath/fhirpath-engine');
 const { BaseHostServices, TERMINOLOGY_FUNCTIONS } = require('../../../library/fhir/fhirpath/base-host-services');
+const { setDefaultTimeZone } = require('../../../library/fhir/fhirpath/date-time');
 const { readSuite, readTypeWarnings, readInput } = require('./suite');
 
 const PACKAGE_SERVERS = ['https://packages2.fhir.org/packages', 'https://packages.fhir.org'];
@@ -202,6 +205,9 @@ class FhirPathSling {
     this.structures = options.structures;
     this.model = options.model;
     this.evaluator = options.evaluator;
+    if (this.evaluator.prepare) {
+      this.evaluator.prepare({ structures: this.structures, model: this.model });
+    }
     this.inputs = new Map();
     this.typeWarnings = readTypeWarnings();
   }
@@ -227,9 +233,12 @@ class FhirPathSling {
    */
   async run(tests = readSuite()) {
     // the time zone is fixed, so the results are the same wherever they're run. (Java's
-    // FHIRPathTests sets "UTC+1100", which Java doesn't know, so it runs in GMT)
+    // FHIRPathTests sets "UTC+1100", which Java doesn't know, so it runs in GMT.) The port's dates
+    // take the default time zone from setDefaultTimeZone; process.env.TZ is for fhirpath.js, and
+    // only works outside jest (in jest, process.env is a copy, and doesn't reach the clock)
     const tz = process.env.TZ;
     process.env.TZ = 'UTC';
+    const zone = setDefaultTimeZone('UTC');
     try {
       const results = [];
       for (const t of tests) {
@@ -237,6 +246,7 @@ class FhirPathSling {
       }
       return results;
     } finally {
+      setDefaultTimeZone(zone);
       if (tz === undefined) {
         delete process.env.TZ;
       } else {
@@ -320,6 +330,10 @@ class FhirPathSling {
         items = await run;
       }
     } catch (e) {
+      if (e && e.notImplemented) {
+        // not ported yet: not the error an invalid="execution" test expects
+        return fail(t, 'evaluate', e.message);
+      }
       if (t.invalid === 'execution') {
         return pass(t);
       }
