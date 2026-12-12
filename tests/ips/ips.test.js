@@ -4,6 +4,7 @@ const request = require('supertest');
 const IpsModule = require('../../ips/ips');
 const { validateDocument } = require('../../ips/ips');
 const { parseSearch, indexDocument, listQueryToSearch, resolveParam } = require('../../ips/search');
+const { testStructures } = require('../helpers/fhir-structures');
 const { STEPS, CHECK_EXTENSION, TRANSLATION_EXTENSION } = require('../../ips/pipeline');
 const { fakeService } = require('./fake-ai');
 const render = require('../../ips/render');
@@ -150,8 +151,13 @@ describe('validateDocument', () => {
 });
 
 describe('indexing', () => {
-  test('indexes the bundle, the composition and the patient', () => {
-    const rows = indexDocument(ips());
+  let structures = null;
+  beforeAll(async () => {
+    structures = await testStructures('r4');
+  }, 120000);
+
+  test('indexes the bundle, the composition and the patient', async () => {
+    const rows = await indexDocument(structures, ips());
     const of = (res, param) => rows.filter(r => r.res === res && r.param === param);
     expect(of('Bundle', 'identifier')).toMatchObject([{ sys: 'urn:oid:2.16.840.1.113883.19.5', code: 'doc-1' }]);
     expect(of('Bundle', 'composition').map(r => r.ref).sort()).toEqual(['Composition/comp-1', 'urn:uuid:comp-1']);
@@ -169,11 +175,11 @@ describe('indexing', () => {
     expect(of('Patient', 'active')).toMatchObject([{ code: 'true' }]);
   });
 
-  test('finds the patient by Type/id references too, and falls back to the first Patient', () => {
+  test('finds the patient by Type/id references too, and falls back to the first Patient', async () => {
     const b = ips({ composition: { subject: { reference: 'Patient/pat-1' } } });
-    expect(indexDocument(b).some(r => r.res === 'Patient' && r.param === 'family')).toBe(true);
+    expect((await indexDocument(structures, b)).some(r => r.res === 'Patient' && r.param === 'family')).toBe(true);
     const c = ips({ composition: { subject: { reference: 'Patient/nobody' } } });
-    expect(indexDocument(c).some(r => r.res === 'Patient' && r.param === 'family')).toBe(true);
+    expect((await indexDocument(structures, c)).some(r => r.res === 'Patient' && r.param === 'family')).toBe(true);
   });
 });
 

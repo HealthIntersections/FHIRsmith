@@ -108,13 +108,13 @@ describe('checking and building', () => {
     expect(profiles.expressionProblem('Bundle.entry.count() > 2')).toBeNull();
     expect(profiles.expressionProblem('')).toBe('has no FHIRPath expression');
     expect(profiles.expressionProblem('Bundle.section(')).toMatch(/can't be used/);
-    expect(profiles.expressionProblem('Bundle.nonsense()')).toMatch(/Not implemented: nonsense/);
+    expect(profiles.expressionProblem('Bundle.nonsense()')).toMatch(/nonsense is not a known function name/);
     expect(profiles.expressionProblem('x'.repeat(3000))).toMatch(/longer than/);
     expect(profiles.expressionProblem(`Bundle.resources('${S}', '1', 'Condition').exists()`)).toBeNull();
-    // fhirpath.js only warns about the wrong number of arguments: that is caught
-    expect(profiles.expressionProblem(`Bundle.resources('${S}').exists()`)).toMatch(/resources\(\) has the wrong number of arguments \(1\)/);
-    expect(profiles.expressionProblem(`Bundle.section('${L}', '1', 1).exists()`)).toMatch(/section\(\) has the wrong number of arguments \(3\)/);
-    expect(profiles.expressionProblem(`Bundle.resources('${S}', '1', 'not a type').exists()`)).toMatch(/type must be a resource type/);
+    expect(profiles.expressionProblem(`Bundle.resources('${S}').exists()`)).toMatch(/The function "resources" requires between 2 and 3 parameters/);
+    expect(profiles.expressionProblem(`Bundle.section('${L}', '1', 1).exists()`)).toMatch(/The function "section" requires 2 or 4 parameters/);
+    expect(profiles.expressionProblem(`Bundle.resources('${S}', '1', 'not a type').exists()`)).toMatch(/must be a resource type name/);
+    expect(profiles.expressionProblem(`Bundle.section('${L}', '1', 2, 1).exists()`)).toMatch(/section\(\) needs a min that is a non-negative integer/);
   });
 
   test('names come from titles', () => {
@@ -254,7 +254,13 @@ describe('profiles that were on Composition', () => {
 });
 
 describe('the rules mean what they say on a document', () => {
-  const { evaluate } = require('../../ips/fhirpath-ips');
+  const { evaluateRule } = require('../../ips/pipeline');
+  const { testStructures } = require('../helpers/fhir-structures');
+  let structures = null;
+  beforeAll(async () => {
+    structures = await testStructures('r4');
+  }, 120000);
+  const evaluate = async (doc, expression) => (await evaluateRule(structures, doc, expression)).map(e => e.value);
   const doc = { resourceType: 'Bundle', type: 'document', entry: [
     { fullUrl: 'urn:uuid:c', resource: { resourceType: 'Composition', section: [{ code: { coding: [{ system: L, code: '11450-4' }] }, entry: [{ reference: 'urn:uuid:p' }] }] } },
     { fullUrl: 'urn:uuid:p', resource: { resourceType: 'Condition', code: { coding: [{ system: S, code: '38341003' }] } } }] };
@@ -264,8 +270,8 @@ describe('the rules mean what they say on a document', () => {
     [`Bundle.section('${L}', '10160-0').exists()`, false],
     [`Bundle.resources('${S}', '38341003', 'Condition').exists()`, true],
     ['Bundle.entry.resource.ofType(Composition).section.count() >= 1', true]
-  ])('%s', (expression, expected) => {
-    expect(evaluate(doc, expression)).toEqual([expected]);
+  ])('%s', async (expression, expected) => {
+    expect(await evaluate(doc, expression)).toEqual([expected]);
   });
 });
 

@@ -321,7 +321,9 @@ describe('definitions', () => {
     if (!structures) {
       return;
     }
-    expect(workingCode(edOf(sdOf('Patient'), 'Patient.id').type[0])).toBe('string');
+    // (Resource.id is an id: the package hacks make it so - see package-hacker.js; Element.id is a string)
+    expect(workingCode(edOf(sdOf('Patient'), 'Patient.id').type[0])).toBe('id');
+    expect(workingCode(edOf(sdOf('Patient'), 'Patient.contact.id').type[0])).toBe('string');
     expect(workingCode({ code: 'HumanName' })).toBe('HumanName');
   });
 

@@ -90,14 +90,33 @@ describe('mappings: closure', () => {
 });
 
 describe('mappings: version order and search text', () => {
-  test('by version algorithm when every version has one, else as loaded', () => {
+  test('by version when every version has an algorithm, or all look the same kind of version, else as loaded', () => {
     const v = (id, version, alg = 'semver') => ({ version_id: id, version, version_algorithm: alg });
     expect(releaseOrder([v(1, '1.10.0'), v(2, '1.2.0'), v(3, '1.9.1')]).map(x => x.version)).toEqual(['1.2.0', '1.9.1', '1.10.0']);
-    expect(releaseOrder([v(1, '1.10.0'), v(2, '1.2.0', null)]).map(x => x.version)).toEqual(['1.10.0', '1.2.0']);
+    // no algorithm, but all semver: newer loaded first, then older
+    expect(releaseOrder([v(1, '1.10.0', null), v(2, '1.2.0', null)]).map(x => x.version)).toEqual(['1.2.0', '1.10.0']);
+    // all dates
+    expect(releaseOrder([v(1, '2025-09-01', null), v(2, '2024-03-01', null)]).map(x => x.version)).toEqual(['2024-03-01', '2025-09-01']);
+    // different kinds, or not recognisable: as loaded
+    expect(releaseOrder([v(1, '1.10.0', null), v(2, '2024-03-01', null)]).map(x => x.version)).toEqual(['1.10.0', '2024-03-01']);
+    expect(releaseOrder([v(1, 'beta', null), v(2, 'alpha', null)]).map(x => x.version)).toEqual(['beta', 'alpha']);
   });
 
   test('LIKE wildcards are taken literally', () => {
     expect(likeEscape('50%_a\\b')).toBe('50\\%\\_a\\\\b');
+  });
+});
+
+describe('mappings: how long a task took', () => {
+  test('finished, running, not started', () => {
+    const at = (s) => new Date(Date.UTC(2026, 0, 1) + s * 1000);
+    expect(pages.took({ started: at(0), finished: at(0.15) })).toBe('0.15 s');
+    expect(pages.took({ started: at(0), finished: at(2.5) })).toBe('2.5 s');
+    expect(pages.took({ started: at(0), finished: at(42) })).toBe('42 s');
+    expect(pages.took({ started: at(0), finished: at(200) })).toBe('3 min 20 s');
+    expect(pages.took({ started: at(0), finished: at(3900) })).toBe('1 h 5 min');
+    expect(pages.took({ started: at(0), finished: null }, at(5).getTime())).toBe('5.0 s so far');
+    expect(pages.took({ started: null, finished: null })).toBe('');
   });
 });
 
@@ -107,6 +126,11 @@ describe('mappings: pages escape what they show', () => {
     expect(html).toContain('&lt;x&gt;');
     expect(html).not.toContain('<x>');
     expect(html).toContain('not current');
+    expect(html).not.toContain('The first');
+    // at the limit: say so
+    const rows = [1, 2].map(n => ({ code_id: n, code: 'C' + n, display: '', in_current: 1 }));
+    expect(pages.resultsFragment(1, rows, { q: '', version: '', all: false }, 2)).toContain('The first 2 codes');
+    expect(pages.resultsFragment(1, rows, { q: 'C', version: '', all: false }, 2)).toContain('The first 2 matches');
     const detail = pages.detailFragment({
       line: { line_id: 1, current_version_id: 2 },
       code: { code: '<c>', display: 'old' },
@@ -120,5 +144,53 @@ describe('mappings: pages escape what they show', () => {
     expect(detail).toContain('inactive');
     // the display changed between the versions
     expect(detail).toContain('mappings-changed');
+    const tabs = (html) => [...html.matchAll(/data-tab="([a-z]+)"/g)].map(m => m[1]);
+    expect(tabs(detail)).toEqual(['definition', 'relationships', 'properties', 'designations', 'history']);
+    // not in the version shown: only the history
+    const missing = pages.detailFragment({
+      line: { line_id: 1, current_version_id: 2 },
+      code: { code: 'c', display: 'old' },
+      versions: [{ version_id: 1, version: '1', present: 1, display: 'one' }, { version_id: 2, version: '2', present: null }],
+      version: { version_id: 2, version: '2' },
+      facts: null, designations: [], properties: [], parents: null, children: null, childCount: 0
+    }, { version: '' });
+    expect(tabs(missing)).toEqual(['history']);
+    expect(missing).toContain('not in version 2');
+
+    // a version with an is-a hierarchy: search within the code's descendants or ancestors
+    expect(detail).not.toContain('cs-focus-link');
+    const isA = pages.detailFragment({
+      line: { line_id: 1, current_version_id: 2 },
+      code: { code: 'c&', display: 'old' },
+      versions: [{ version_id: 2, version: '2', present: 1, display: 'two', is_a: 1 }],
+      version: { version_id: 2, version: '2', is_a: 1 },
+      facts: { display: 'two' }, designations: [], properties: [], parents: [], children: [], childCount: 0,
+      descendantCount: 1234, ancestorCount: 0
+    }, { version: '' });
+    // buttons with their counts: none, disabled (not a link)
+    expect(isA).toContain('data-focus="c&amp;" data-axis="descendants" href="/mappings/cs/1?focus=c%26&amp;code=c%26"');
+    expect(isA).toContain('Descendants <span class="badge">1,234</span>');
+    expect(isA).not.toContain('data-axis="ancestors"');
+    expect(isA).toContain('<span class="btn btn-default btn-xs disabled" aria-disabled="true" title="This code has no ancestors">Ancestors <span class="badge">0</span></span>');
+    // the tabs are in a box
+    expect(isA).toContain('<div class="mappings-code-box"><div class="mappings-tabs"');
+  });
+
+  test('search results within a focus', () => {
+    const focusInfo = { code: '<f>', display: 'Eff', axis: 'descendants', versionId: 2, version: '2', isA: true, present: true, count: 1234 };
+    const rows = [{ code_id: 1, code: 'C1', display: 'one', in_current: 1 }];
+    const html = pages.resultsFragment(1, rows, { q: '', version: '', all: false, code: 'C1', focus: '<f>', axis: 'descendants', focusInfo });
+    expect(html).toContain('Descendants of');
+    expect(html).toContain('&lt;f&gt;');
+    expect(html).not.toContain('<f>');
+    expect(html).toContain('(1,234)');
+    // the results keep the focus; the bar switches to the ancestors, or clears it
+    expect(html).toContain('href="/mappings/cs/1?focus=%3Cf%3E&amp;code=C1"');
+    expect(html).toContain('data-axis="ancestors"');
+    expect(html).toContain('data-focus="" data-axis=""');
+    const none = pages.resultsFragment(1, [], { q: '', version: '', focus: 'f', axis: 'ancestors', focusInfo: { ...focusInfo, axis: 'ancestors', isA: false } });
+    expect(none).toContain('Ancestors of');
+    expect(none).toContain('has no is-a hierarchy');
+    expect(pages.resultsFragment(1, [], { q: '', version: '', focus: 'f', focusInfo: { ...focusInfo, present: false } })).toContain('not in version 2');
   });
 });

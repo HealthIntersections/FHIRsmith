@@ -7,6 +7,7 @@
 const { applyPatch, PatchError } = require('../../rest/library/json-patch');
 const { splitUrl, classify, parseQuery, ifMatchVersion, etagVersion } = require('../../rest/request');
 const { referenceType } = require('../../rest/indexing/definitions');
+const { testStructures } = require('../helpers/fhir-structures');
 const { rewriteNarrative } = require('../../rest/interactions/bundle');
 const { tokenise } = require('../../rest/search/filter');
 const { Definitions } = require('../../rest/indexing/definitions');
@@ -135,7 +136,11 @@ describe('_filter tokens', () => {
 });
 
 describe('definitions and values', () => {
-  const defs = new Definitions(DEFINITIONS);
+  let defs = null;
+  beforeAll(async () => {
+    defs = new Definitions(DEFINITIONS, [], undefined, await testStructures('r4'));
+  }, 120000);
+
   test('every definition in the fixture compiles', () => {
     expect(defs.problems).toEqual([]);
     expect(defs.param('Observation', 'subject').type).toBe('reference');
@@ -145,34 +150,37 @@ describe('definitions and values', () => {
     expect(defs.compartments.get('Patient').get('Observation')).toContain('subject');
   });
 
-  test('resolve() is X picks references by type', () => {
+  test('resolve() is X picks references by type', async () => {
     const sp = defs.param('Observation', 'patient');
     expect(sp.expression).toMatch(/resolve\(\) is Patient/);
-    const nodes = sp.fn({ resourceType: 'Observation', subject: { reference: 'Patient/1' } });
+    const nodes = await sp.fn({ resourceType: 'Observation', subject: { reference: 'Patient/1' } });
     expect(nodes.length).toBe(1);
-    expect(sp.fn({ resourceType: 'Observation', subject: { reference: 'Group/1' } }).length).toBe(0);
-    expect(sp.fn({ resourceType: 'Observation', subject: { reference: 'http://x.org/fhir/Patient/1' } }).length).toBe(1);
-    expect(sp.fn({ resourceType: 'Observation', subject: { type: 'Patient', identifier: { value: '1' } } }).length).toBe(1);
+    expect((await sp.fn({ resourceType: 'Observation', subject: { reference: 'Group/1' } })).length).toBe(0);
+    expect((await sp.fn({ resourceType: 'Observation', subject: { reference: 'http://x.org/fhir/Patient/1' } })).length).toBe(1);
+    expect((await sp.fn({ resourceType: 'Observation', subject: { type: 'Patient', identifier: { value: '1' } } })).length).toBe(1);
+    // a contained resource is itself
+    expect((await sp.fn({ resourceType: 'Observation', contained: [{ resourceType: 'Patient', id: 'p' }], subject: { reference: '#p' } })).length).toBe(1);
+    expect((await sp.fn({ resourceType: 'Observation', contained: [{ resourceType: 'Group', id: 'g' }], subject: { reference: '#g' } })).length).toBe(0);
   });
 
-  test('values by type', () => {
+  test('values by type', async () => {
     const ctx = { timeZone: 'UTC', baseUrls: ['http://me/fhir'] };
     const def = defs.param('Patient', 'name');
-    const rows = extractValues('string', def.fn({ resourceType: 'Patient', name: [{ family: 'Zoë', given: ['A', 'B'], text: 'Zoë A B' }] }), ctx);
+    const rows = extractValues('string', await def.fn({ resourceType: 'Patient', name: [{ family: 'Zoë', given: ['A', 'B'], text: 'Zoë A B' }] }), ctx);
     expect(rows.map(r => r.Norm).sort()).toEqual(['a', 'b', 'zoe', 'zoe a b']);
     const ident = defs.param('Patient', 'identifier');
-    const t = extractValues('token', ident.fn({ resourceType: 'Patient', identifier: [{ system: 'urn:x', value: '1', type: { coding: [{ system: 's', code: 'MR' }] } }] }), ctx);
+    const t = extractValues('token', await ident.fn({ resourceType: 'Patient', identifier: [{ system: 'urn:x', value: '1', type: { coding: [{ system: 's', code: 'MR' }] } }] }), ctx);
     expect(t[0]).toMatchObject({ system: 'urn:x', Code: '1', typeSystem: 's', TypeCode: 'MR', concept: false });
     const code = defs.param('Observation', 'code');
-    const c = extractValues('token', code.fn({ resourceType: 'Observation', code: { coding: [{ system: 'http://loinc.org', code: '1-8' }], text: 'Thing' } }), ctx);
+    const c = extractValues('token', await code.fn({ resourceType: 'Observation', code: { coding: [{ system: 'http://loinc.org', code: '1-8' }], text: 'Thing' } }), ctx);
     expect(c[0]).toMatchObject({ system: 'http://loinc.org', Code: '1-8', TextNorm: 'thing', concept: true });
     const birth = defs.param('Patient', 'birthdate');
-    const d = extractValues('date', birth.fn({ resourceType: 'Patient', birthDate: '2000-02' }), ctx);
+    const d = extractValues('date', await birth.fn({ resourceType: 'Patient', birthDate: '2000-02' }), ctx);
     expect(d[0]).toEqual({ table: 'IndexDates', Lo: Date.parse('2000-02-01T00:00:00Z'), Hi: Date.parse('2000-03-01T00:00:00Z') });
-    const q = extractValues('quantity', defs.param('Observation', 'value-quantity').fn({ resourceType: 'Observation',
+    const q = extractValues('quantity', await defs.param('Observation', 'value-quantity').fn({ resourceType: 'Observation',
       valueQuantity: { value: 1.5, system: 'http://unitsofmeasure.org', code: 'g' } }), ctx);
     expect(q[0]).toMatchObject({ Value: 1.5, Unit: 'g', CanonUnit: 'g' });
-    const ref = extractValues('reference', defs.param('Observation', 'subject').fn({ resourceType: 'Observation', subject: { reference: 'http://me/fhir/Patient/9' } }), ctx);
+    const ref = extractValues('reference', await defs.param('Observation', 'subject').fn({ resourceType: 'Observation', subject: { reference: 'http://me/fhir/Patient/9' } }), ctx);
     expect(ref[0]).toMatchObject({ local: true, targetType: 'Patient', targetId: '9' });
   });
 
@@ -190,12 +198,12 @@ describe('definitions and values', () => {
     expect(normalise('Ångström')).toBe('angstrom');
   });
 
-  test('composite rows share a group', () => {
+  test('composite rows share a group', async () => {
     const ix = new Indexer({ definitions: defs, lookups: null, typeKeys: new Map() });
     for (const d of defs.byUrl.values()) {
       d.key = d.key || 1;
     }
-    const { rows } = ix.extract({ resourceType: 'Observation', status: 'final', code: { text: 'x' }, component: [
+    const { rows } = await ix.extract({ resourceType: 'Observation', status: 'final', code: { text: 'x' }, component: [
       { code: { coding: [{ system: 'http://loinc.org', code: 'a' }] }, valueQuantity: { value: 1 } },
       { code: { coding: [{ system: 'http://loinc.org', code: 'b' }] }, valueQuantity: { value: 2 } }] });
     const comp = rows.filter(r => r.code === 'component-code-value-quantity');

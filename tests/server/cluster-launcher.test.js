@@ -468,6 +468,8 @@ describe('the launcher, with fake processes', () => {
     expect(kinds).toEqual(expect.arrayContaining(['launcher-started null', 'exited worker tx1', 'ready worker tx1',
       'lost-to-restart worker tx1', 'refused-busy null']));
     expect(rows.find(r => r.kind === 'exited').detail).toBe('SIGKILL');
+    // tx1 had been ready: restarting, not starting
+    expect(rows.find(r => r.kind === 'lost-to-restart').detail).toBe('restarting');
     expect(rows.find(r => r.kind === 'ready').ms).toBeGreaterThan(0);
     expect(rows.find(r => r.kind === 'refused-busy').count).toBe(1);
     // the first start of each process is not an outage

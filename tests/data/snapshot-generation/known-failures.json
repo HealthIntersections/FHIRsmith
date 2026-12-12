@@ -1,0 +1,4 @@
+{
+  "pat-xver-extension": "Cross-version extensions: the port has the package-based (New) xver manager, which needs hl7.fhir.uv.xver-r3.r6; no r6 xver packages are published yet. Java's runner passes it with the Old (xver-paths) manager.",
+  "es-xver": "Cross-version extensions: the port has the package-based (New) xver manager, which needs hl7.fhir.uv.xver-r4.r6; no r6 xver packages are published yet. Java's runner passes it with the Old (xver-paths) manager."
+}

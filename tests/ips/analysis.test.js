@@ -1,7 +1,14 @@
 const { analyseDocument, earliest } = require('../../ips/analysis');
 const { structureTree } = require('../../ips/structure');
+const { testStructures } = require('../helpers/fhir-structures');
 
 const NOW = Date.UTC(2026, 10, 1, 0, 0, 0);
+
+// the R4 StructureDefinitions, which say which elements are dates
+let structures = null;
+beforeAll(async () => {
+  structures = await testStructures('r4');
+}, 120000);
 
 const doc = (comp, ...rest) => ({ resourceType: 'Bundle', type: 'document', entry: [
   { fullUrl: 'urn:uuid:comp', resource: { resourceType: 'Composition', id: 'comp', status: 'final', title: 'IPS', subject: { reference: 'urn:uuid:p' },
@@ -34,7 +41,7 @@ describe('the analysis', () => {
   });
 
   test('nothing to say is All OK, with the narrative noted', async () => {
-    const out = await analyseDocument(doc(), { now: NOW });
+    const out = await analyseDocument(doc(), { structures, now: NOW });
     expect(out.items.e0).toEqual([{ kind: 'ok', text: 'All OK' }, { kind: 'negation', text: 'Negation: none observed' }, { kind: 'narrative', text: 'Has narrative (generated)' }]);
     expect(out.items.e1).toEqual([{ kind: 'ok', text: 'All OK' }, { kind: 'narrative', text: 'Has narrative (generated)' }]);
     expect(out.items.e2).toEqual([{ kind: 'ok', text: 'All OK' }, { kind: 'narrative', text: 'No narrative' }]);
@@ -47,7 +54,7 @@ describe('the analysis', () => {
       asked.push(url);
       return url === 'http://x.org/known' ? { title: 'Known', description: 'A known extension' } : null;
     };
-    const out = await analyseDocument(doc({}, entry({ resourceType: 'Patient', id: 'q' })), { now: NOW, lookupExtension });
+    const out = await analyseDocument(doc({}, entry({ resourceType: 'Patient', id: 'q' })), { structures, now: NOW, lookupExtension });
     expect(out.items.e1.length).toBe(2);
     const d = doc({ subject: { reference: 'urn:uuid:p' } });
     d.entry[1].resource = {
@@ -58,7 +65,7 @@ describe('the analysis', () => {
       name: [{ family: 'X', extension: [{ url: 'http://x.org/other' }] }],
       text: { status: 'generated', div: '<div>p</div>', extension: [{ url: 'http://hl7.org/fhir/StructureDefinition/textLink' }] }
     };
-    const out2 = await analyseDocument(d, { now: NOW, lookupExtension });
+    const out2 = await analyseDocument(d, { structures, now: NOW, lookupExtension });
     expect(out2.items.e1.filter(f => f.url).map(f => [f.kind, f.url, f.path, f.found])).toEqual([
       ['extension', 'http://x.org/known', 'Patient', true],
       ['extension', 'http://x.org/complex', 'Patient', false],
@@ -80,7 +87,7 @@ describe('the analysis', () => {
       // only an id: not an extension
       _status: { id: 's1' } }));
     d.entry[1].resource.name = [{ given: ['Jo', null], _given: [null, { extension: [{ url: DAR, valueCode: 'masked' }] }] }];
-    const out = await analyseDocument(d, { now: NOW });
+    const out = await analyseDocument(d, { structures, now: NOW });
     const missing = (fs) => fs.filter(f => /^There is no value/.test(f.text || '')).map(f => f.text);
     expect(missing(out.items.e1)).toEqual([`There is no value at "Patient.name[0].given[1]" - instead, the extension ${DAR} is found. Check that this is truly necessary - such values are often misinterpreted`]);
     expect(missing(out.items.e3)).toEqual([`There is no value at "Observation.effectiveDateTime" - instead, the extension ${DAR} is found. Check that this is truly necessary - such values are often misinterpreted`]);
@@ -93,7 +100,7 @@ describe('the analysis', () => {
       entry({ resourceType: 'Condition', id: 'b', verificationStatus: { coding: [{ code: 'entered-in-error' }] }, subject: { reference: 'urn:uuid:p' } }),
       entry({ resourceType: 'Immunization', id: 'c', status: 'entered-in-error', patient: { reference: 'urn:uuid:p' } }),
       entry({ resourceType: 'Procedure', id: 'd', status: 'unknown', subject: { reference: 'urn:uuid:p' } }),
-      entry({ resourceType: 'MedicationStatement', id: 'e', subject: { reference: 'urn:uuid:p' } })), { now: NOW });
+      entry({ resourceType: 'MedicationStatement', id: 'e', subject: { reference: 'urn:uuid:p' } })), { structures, now: NOW });
     expect(texts(out.items.e3)).toEqual(['implicitRules: http://x.org/rules', 'No narrative']);
     expect(kinds(out.items.e3)).toEqual(['modifier', 'narrative']);
     expect(texts(out.items.e4)).toEqual(['Entered in error (verificationStatus = entered-in-error)', 'No narrative']);
@@ -101,11 +108,11 @@ describe('the analysis', () => {
     expect(texts(out.items.e6)).toEqual(['Status unknown (status = unknown)', 'No narrative']);
     expect(texts(out.items.e7)).toEqual(['No status (a MedicationStatement should have one)', 'No narrative']);
     expect(kinds(out.items.e7)).toEqual(['status', 'narrative']);
-    const inactive = await analyseDocument(doc({}), { now: NOW });
+    const inactive = await analyseDocument(doc({}), { structures, now: NOW });
     expect(inactive.items.e1[0].kind).toBe('ok');
     const d = doc();
     d.entry[2].resource.active = false;
-    expect(texts((await analyseDocument(d, { now: NOW })).items.e2)).toEqual(['Not active (active = false)', 'No narrative']);
+    expect(texts((await analyseDocument(d, { structures, now: NOW })).items.e2)).toEqual(['Not active (active = false)', 'No narrative']);
   });
 
   test('a subject other than the document\'s, and a focus', async () => {
@@ -114,7 +121,7 @@ describe('the analysis', () => {
       entry({ resourceType: 'Condition', id: 'a', subject: { reference: 'Patient/p' } }),
       entry({ resourceType: 'Condition', id: 'b', subject: { reference: 'urn:uuid:other' } }),
       entry({ resourceType: 'AllergyIntolerance', id: 'c', patient: { reference: 'urn:uuid:p' } }),
-      entry({ resourceType: 'Observation', id: 'd', status: 'final', subject: { reference: 'urn:uuid:p' }, focus: [{ reference: 'urn:uuid:other', display: 'Mum' }] })), { now: NOW });
+      entry({ resourceType: 'Observation', id: 'd', status: 'final', subject: { reference: 'urn:uuid:p' }, focus: [{ reference: 'urn:uuid:other', display: 'Mum' }] })), { structures, now: NOW });
     expect(kinds(out.items.e3)).toEqual(['ok', 'narrative']);
     expect(texts(out.items.e4)).toEqual(['The subject (urn:uuid:other) is not the document\'s subject (urn:uuid:p)', 'No narrative']);
     expect(kinds(out.items.e4)).toEqual(['subject', 'narrative']);
@@ -126,7 +133,7 @@ describe('the analysis', () => {
     const out = await analyseDocument(doc(section(['a', 'b', 'c']),
       entry({ resourceType: 'Condition', id: 'a', subject: { reference: 'urn:uuid:p' }, onsetDateTime: '2027-01', recordedDate: '2026-10-31', note: [{ text: '2030-01-01' }] }),
       entry({ resourceType: 'Appointment', id: 'b', start: '2027-02-01T10:00:00Z' }),
-      entry({ resourceType: 'Immunization', id: 'c', status: 'completed', patient: { reference: 'urn:uuid:p' }, occurrenceDateTime: '2026-11-01T09:00:00+10:00', protocolApplied: [{ doseNumberString: '2028' }] })), { now: NOW });
+      entry({ resourceType: 'Immunization', id: 'c', status: 'completed', patient: { reference: 'urn:uuid:p' }, occurrenceDateTime: '2026-11-01T09:00:00+10:00', protocolApplied: [{ doseNumberString: '2028' }] })), { structures, now: NOW });
     // a note's text is not a date, whatever it looks like
     expect(texts(out.items.e3)).toEqual(['A date in the future: Condition.onsetDateTime = 2027-01',
       'Condition.onsetDateTime (2027-01) is after the date it was recorded (Condition.recordedDate = 2026-10-31)', 'No narrative']);
@@ -150,7 +157,7 @@ describe('the analysis', () => {
       entry({ resourceType: 'MedicationStatement', id: 'e', status: 'active', subject: { reference: 'urn:uuid:p' }, effectivePeriod: { start: '2026-01-01', end: '2026-12-01' }, dateAsserted: '2026-02-01' }),
       entry({ resourceType: 'MedicationStatement', id: 'f', status: 'intended', subject: { reference: 'urn:uuid:p' }, effectivePeriod: { start: '2026-03-01' }, dateAsserted: '2026-02-01' }),
       // no record date: nothing to compare
-      entry({ resourceType: 'Condition', id: 'g', subject: { reference: 'urn:uuid:p' }, onsetDateTime: '2026-05-02' })), { now: NOW });
+      entry({ resourceType: 'Condition', id: 'g', subject: { reference: 'urn:uuid:p' }, onsetDateTime: '2026-05-02' })), { structures, now: NOW });
     const after = (k) => out.items[k].filter(f => f.kind === 'attention').map(f => f.text);
     expect(after('e3')).toEqual(['AllergyIntolerance.onsetDateTime (2026-05-02) is after the date it was recorded (AllergyIntolerance.recordedDate = 2026-05-01)',
       'AllergyIntolerance.reaction[1].onset (2026-06-01) is after the date it was recorded (AllergyIntolerance.recordedDate = 2026-05-01)']);
@@ -169,7 +176,7 @@ describe('the analysis', () => {
         effectivePeriod: { start: '2026-01-01', end: '2027-12-31' }, dosage: [{ timing: { event: ['2027-01-01'], repeat: { boundsPeriod: { start: '2027-01-01' } } } }] }),
       entry({ resourceType: 'Goal', id: 'c', lifecycleStatus: 'completed', subject: { reference: 'urn:uuid:p' }, startDate: '2027-02-01', target: [{ dueDate: '2027-03-01' }] }));
     d.entry[1].resource.name = [{ family: 'X', period: { end: '2030-01-01' } }];
-    const out = await analyseDocument(d, { now: NOW });
+    const out = await analyseDocument(d, { structures, now: NOW });
     expect(kinds(out.items.e1)[0]).toBe('ok');
     expect(kinds(out.items.e3)).toEqual(['extension', 'narrative']);
     expect(kinds(out.items.e4)).toEqual(['ok', 'narrative']);
@@ -187,7 +194,7 @@ describe('the analysis', () => {
       entry({ resourceType: 'Goal', id: 'f', lifecycleStatus: 'active', subject: { reference: 'urn:uuid:p' }, startDate: '2027-01-01' }),
       entry({ resourceType: 'ImmunizationRecommendation', id: 'g', patient: { reference: 'urn:uuid:p' }, date: '2027-01-01' }),
       entry({ resourceType: 'Encounter', id: 'h', status: 'planned', subject: { reference: 'urn:uuid:p' }, period: { start: '2027-01-01' } }),
-      entry({ resourceType: 'MedicationStatement', id: 'i', status: 'intended', subject: { reference: 'urn:uuid:p' }, effectiveDateTime: '2027-01-01' })), { now: NOW });
+      entry({ resourceType: 'MedicationStatement', id: 'i', status: 'intended', subject: { reference: 'urn:uuid:p' }, effectiveDateTime: '2027-01-01' })), { structures, now: NOW });
     const future = (k) => out.items[k].filter(f => f.kind === 'attention').map(f => f.text);
     expect(future('e3')).toEqual([]);
     expect(future('e4')).toEqual(['A date in the future: ServiceRequest.occurrenceDateTime = 2027-01-01']);
@@ -207,7 +214,7 @@ describe('the analysis', () => {
   test('a Patient\'s links, and a Composition that is not final', async () => {
     const d = doc({ status: 'preliminary' }, entry({ resourceType: 'Patient', id: 'q' }));
     d.entry[1].resource.link = [{ other: { reference: 'urn:uuid:q' }, type: 'replaced-by' }, { other: { reference: 'Patient/zz' }, type: 'seealso' }];
-    const out = await analyseDocument(d, { now: NOW });
+    const out = await analyseDocument(d, { structures, now: NOW });
     expect(texts(out.items.e0)).toEqual(['The Composition\'s status is preliminary, not final', 'Negation: none observed', 'Has narrative (generated)']);
     expect(kinds(out.items.e0)[0]).toBe('attention');
     expect(texts(out.items.e1)).toEqual(['Linked (replaced-by) to urn:uuid:q', 'Linked (seealso) to Patient/zz - not in the document', 'Has narrative (generated)']);
@@ -220,7 +227,7 @@ describe('the analysis', () => {
         section: [{ title: 'B1', author: [{ reference: 'urn:uuid:other' }], focus: { reference: 'urn:uuid:p' } }] },
       { title: 'C', author: [{ reference: 'urn:uuid:other' }] }
     ] });
-    const out = await analyseDocument(d, { now: NOW });
+    const out = await analyseDocument(d, { structures, now: NOW });
     const s = (p) => out.items[`s:Composition.${p}`];
     // the display for the code, before the text
     expect(texts(s('section[0]'))).toEqual(['Empty: Nil Known', 'extension:http://x.org/s@section:false', 'No narrative']);
@@ -235,7 +242,7 @@ describe('the analysis', () => {
   test('each resource is analysed once, where it is first met; contained resources too', async () => {
     const out = await analyseDocument(doc(section(['m', 'p']),
       entry({ resourceType: 'MedicationStatement', id: 'm', status: 'active', subject: { reference: 'urn:uuid:p' }, medicationReference: { reference: '#med' },
-        contained: [{ resourceType: 'Medication', id: 'med', implicitRules: 'http://x.org/r' }] })), { now: NOW });
+        contained: [{ resourceType: 'Medication', id: 'med', implicitRules: 'http://x.org/r' }] })), { structures, now: NOW });
     expect(Object.keys(out.items).sort()).toEqual(['e0', 'e1', 'e2', 'e3', 'e3#med', 's:Composition.section[0]']);
     expect(texts(out.items['e3#med'])).toEqual(['implicitRules: http://x.org/r', 'No narrative']);
   });
@@ -250,7 +257,7 @@ describe('the analysis', () => {
       condition('c3', { system: SCT, version: '20250131', code: '73211009', display: 'Diabetes mellitus' }));
 
     test('an error on the Composition, with the International Edition assumed', async () => {
-      const out = await analyseDocument(d(), { now: NOW, jurisdiction: null });
+      const out = await analyseDocument(d(), { structures, now: NOW, jurisdiction: null });
       expect(kinds(out.items.e0)).toEqual(['error', 'negation', 'narrative']);
       // a version that isn't an edition (a date) doesn't say which edition
       expect(texts(out.items.e0)[0]).toBe('2 SNOMED CT codes do not say which edition they are from (38341003 Hypertension, 73211009 Diabetes mellitus), ' +
@@ -259,15 +266,15 @@ describe('the analysis', () => {
     });
 
     test('not when the nationality is known, or not given, or every code names its edition', async () => {
-      expect(kinds((await analyseDocument(d(), { now: NOW, jurisdiction: 'AU' })).items.e0)).toEqual(['ok', 'negation', 'narrative']);
-      expect(kinds((await analyseDocument(d(), { now: NOW })).items.e0)).toEqual(['ok', 'negation', 'narrative']);
+      expect(kinds((await analyseDocument(d(), { structures, now: NOW, jurisdiction: 'AU' })).items.e0)).toEqual(['ok', 'negation', 'narrative']);
+      expect(kinds((await analyseDocument(d(), { structures, now: NOW })).items.e0)).toEqual(['ok', 'negation', 'narrative']);
       const versioned = doc(section(['c1']), condition('c1', { system: SCT, version: 'http://snomed.info/sct/900000000000207008/version/20250201', code: '38341003' }));
-      expect(kinds((await analyseDocument(versioned, { now: NOW, jurisdiction: null })).items.e0)).toEqual(['ok', 'negation', 'narrative']);
+      expect(kinds((await analyseDocument(versioned, { structures, now: NOW, jurisdiction: null })).items.e0)).toEqual(['ok', 'negation', 'narrative']);
     });
 
     test('named up to three, then counted', async () => {
       const codes = ['1', '2', '3', '4', '5'].map(n => condition(`c${n}`, { system: SCT, code: `10000${n}` }));
-      const out = await analyseDocument(doc(section(codes.map(c => c.resource.id)), ...codes), { now: NOW, jurisdiction: null });
+      const out = await analyseDocument(doc(section(codes.map(c => c.resource.id)), ...codes), { structures, now: NOW, jurisdiction: null });
       expect(texts(out.items.e0)[0]).toMatch(/^5 SNOMED CT codes do not say which edition they are from \(100001, 100002, 100003, and 2 more\)/);
     });
   });
@@ -283,7 +290,7 @@ describe('the analysis', () => {
       const out = await analyseDocument(doc({ section: [
         { title: 'Allergies', entry: [{ reference: 'urn:uuid:a' }] },
         { title: 'Problems', emptyReason: nilKnown }
-      ] }, allergy('a', SCT, '716186003', 'No known allergy')), { now: NOW });
+      ] }, allergy('a', SCT, '716186003', 'No known allergy')), { structures, now: NOW });
       // a warning, not a problem: the Composition is still All OK
       expect(kinds(out.items.e0)).toEqual(['ok', 'negation', 'narrative']);
       expect(out.items.e0[1]).toEqual({ kind: 'negation', warning: true, text: 'Negation: more than one approach - section emptyReason (Problems: Nil Known), and codes in entries (Allergies: No known allergy). Consumers of this document need to pay attention to both' });
@@ -298,7 +305,7 @@ describe('the analysis', () => {
         { title: 'Procedures', emptyReason: { coding: [{ code: 'withheld', display: 'Information Withheld' }] } }
       ] }, allergy('a', IPS, 'no-known-allergies', 'No known allergies'),
       entry({ resourceType: 'MedicationStatement', id: 'm', status: 'active', subject: { reference: 'urn:uuid:p' }, medicationReference: { reference: 'urn:uuid:med' } }),
-      entry({ resourceType: 'Medication', id: 'med', code: { coding: [{ system: IPS, code: 'no-medication-info' }] } })), { now: NOW });
+      entry({ resourceType: 'Medication', id: 'med', code: { coding: [{ system: IPS, code: 'no-medication-info' }] } })), { structures, now: NOW });
       expect(texts(out.items.e0)[1]).toBe('Negation: more than one approach - section emptyReason (Problems: Not Asked), and codes in entries (Allergies: No known allergies; Medications: no-medication-info). Consumers of this document need to pay attention to both');
     });
 
@@ -306,14 +313,14 @@ describe('the analysis', () => {
       const codes = await analyseDocument(doc({ section: [
         { title: 'Allergies', entry: [{ reference: 'urn:uuid:a' }] },
         { title: 'Problems', emptyReason: { coding: [{ code: 'withheld' }] } }
-      ] }, allergy('a', SCT, '409137002', 'No known drug allergy')), { now: NOW });
+      ] }, allergy('a', SCT, '409137002', 'No known drug allergy')), { structures, now: NOW });
       expect(codes.items.e0).toEqual([{ kind: 'ok', text: 'All OK' }, { kind: 'negation', text: 'Negation: codes in entries (Allergies: No known drug allergy)' }, { kind: 'narrative', text: 'Has narrative (generated)' }]);
       const reasons = await analyseDocument(doc({ section: [
         { title: 'Allergies', entry: [{ reference: 'urn:uuid:a' }] },
         { title: 'Problems', emptyReason: nilKnown }
-      ] }, allergy('a', SCT, '91936005', 'Allergy to penicillin')), { now: NOW });
+      ] }, allergy('a', SCT, '91936005', 'Allergy to penicillin')), { structures, now: NOW });
       expect(texts(reasons.items.e0)).toEqual(['All OK', 'Negation: section emptyReason (Problems: Nil Known)', 'Has narrative (generated)']);
-      const none = await analyseDocument(doc(section(['a']), allergy('a', SCT, '91936005', 'Allergy to penicillin')), { now: NOW });
+      const none = await analyseDocument(doc(section(['a']), allergy('a', SCT, '91936005', 'Allergy to penicillin')), { structures, now: NOW });
       expect(texts(none.items.e0)).toEqual(['All OK', 'Negation: none observed', 'Has narrative (generated)']);
     });
   });
@@ -329,7 +336,7 @@ describe('the analysis', () => {
 
     test('are said on the Composition, and on an empty section they would belong in', async () => {
       const out = await analyseDocument(doc({ section: [vitals({ emptyReason: nilKnown })] },
-        weight('w1', 'vital-signs'), weight('w2'), entry({ resourceType: 'Provenance', id: 'prov', target: [{ reference: 'urn:uuid:w1' }] })), { now: NOW });
+        weight('w1', 'vital-signs'), weight('w2'), entry({ resourceType: 'Provenance', id: 'prov', target: [{ reference: 'urn:uuid:w1' }] })), { structures, now: NOW });
       const w1 = 'entry[3] Observation/w1 - Body weight: 7.9 kg (14-Mar 23)';
       const w2 = 'entry[4] Observation/w2 - Body weight: 7.9 kg (14-Mar 23)';
       // not the Provenance; and the Composition is not All OK
@@ -345,7 +352,7 @@ describe('the analysis', () => {
     test('a section of another kind, or one with entries, is not told', async () => {
       const allergies = { title: 'Allergies', code: { coding: [{ system: LOINC, code: '48765-2' }] }, emptyReason: nilKnown };
       const out = await analyseDocument(doc({ section: [allergies, vitals({ entry: [{ reference: 'urn:uuid:w2' }] })] },
-        weight('w1', 'vital-signs'), weight('w2', 'vital-signs')), { now: NOW });
+        weight('w1', 'vital-signs'), weight('w2', 'vital-signs')), { structures, now: NOW });
       expect(kinds(out.items['s:Composition.section[0]'])).toEqual(['empty', 'narrative']);
       expect(out.items['s:Composition.section[1]'][0].kind).toBe('ok');
       expect(texts(out.items.e0)[0]).toBe('Not referenced from the Composition, or from anything it refers to: entry[3] Observation/w1 - Body weight: 7.9 kg (14-Mar 23)');
@@ -354,7 +361,7 @@ describe('the analysis', () => {
     test('an entry reached through something the Composition refers to is referenced', async () => {
       const out = await analyseDocument(doc({ section: [vitals({ entry: [{ reference: 'urn:uuid:panel' }] })] },
         entry({ resourceType: 'Observation', id: 'panel', status: 'final', subject: { reference: 'urn:uuid:p' }, code: { text: 'Panel' }, hasMember: [{ reference: 'urn:uuid:w1' }] }),
-        weight('w1', 'vital-signs')), { now: NOW });
+        weight('w1', 'vital-signs')), { structures, now: NOW });
       expect(kinds(out.items.e0)).not.toContain('attention');
     });
   });

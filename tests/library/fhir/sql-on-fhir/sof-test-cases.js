@@ -13,6 +13,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const fhirJson = require('../../../../library/fhir/fhir-json');
 const { testCaseFolder } = require('../../../helpers/fhir-test-cases');
 
 function findFolder() {
@@ -27,7 +28,8 @@ function loadTestCases() {
   const manifest = JSON.parse(fs.readFileSync(path.join(folder, 'manifest.json'), 'utf8'));
   const files = manifest.map(name => ({
     name,
-    content: JSON.parse(fs.readFileSync(path.join(folder, name), 'utf8'))
+    // keeping the decimals as written (1.0 is not 1: lowBoundary() works from the precision)
+    content: fhirJson.parse(fs.readFileSync(path.join(folder, name), 'utf8'))
   }));
   return { folder, files };
 }
