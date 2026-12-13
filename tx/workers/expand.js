@@ -52,11 +52,13 @@ const TotalStatus = {
 // include filters that select by concept: one that names a code the code system doesn't have is
 // reported (see ValueSetExpander.#filterNamesUnknownCode)
 const UNKNOWN_CONCEPT_FILTER_PROPS = new Set(['concept', 'code']);
-const UNKNOWN_CONCEPT_FILTER_OPS = new Set(['=', 'is-a', 'descendent-of', 'child-of', 'descendent-leaf', 'generalizes', 'in']);
+const UNKNOWN_CONCEPT_FILTER_OPS = new Set(['=', 'is-a', 'is-not-a', 'descendent-of', 'child-of', 'descendent-leaf', 'generalizes', 'in']);
 
 /**
  * The codes an include filter that selects by concept names: its value, or for `in`, each code
- * of its comma separated list. [] for any other filter
+ * of its comma separated list. [] for any other filter. This is what the default
+ * CodeSystemProvider.filterConceptCodes says; a provider whose other filter properties take codes
+ * as values (SNOMED CT: moduleId, attributes) says more
  * @param {Object} fc - the filter (property, op, value)
  * @returns {string[]}
  */
@@ -717,20 +719,21 @@ class ValueSetExpander {
   }
 
   /**
-   * An include filter that selects by concept (is-a, descendent-of, child-of, descendent-leaf,
-   * generalizes, =, and in - any code of its list) names a code that isn't in its code system:
-   * like a listed code that isn't
+   * An include filter names a code that isn't in its code system (cs.filterConceptCodes: a filter
+   * that selects by concept - is-a, is-not-a, descendent-of, child-of, descendent-leaf,
+   * generalizes, =, and in, any code of its list - and whatever else the provider says names
+   * codes): like a listed code that isn't
    * (see #unknownListedCode), the value set can't be expanded (errorsForInvalidCodes), or the
    * include contributes no codes, and the expansion says so. Checked here, before the provider is
    * asked, so every code system behaves the same way (left to themselves, some return nothing,
-   * some fail). is-not-a, not-in and regex are not checked
+   * some fail). not-in and regex are not checked
    * @returns {Promise<boolean>} true if a filter names an unknown code (the include is skipped)
    */
   async #filterNamesUnknownCode(cs, filters) {
     let unknown = false;
     for (const fc of filters) {
       let missing = false;
-      for (const code of filterConceptCodes(fc)) {
+      for (const code of (fc && fc.value ? cs.filterConceptCodes(fc.property, fc.op, fc.value) : [])) {
         let loc = null;
         try {
           loc = await cs.locate(code);

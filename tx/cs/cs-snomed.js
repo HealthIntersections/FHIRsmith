@@ -4294,16 +4294,31 @@ class SnomedProvider extends BaseCSServices {
     }
   }
 
+  // A filter value that should be a concept id and isn't one (not an SCTID at all). A concept id
+  // that isn't in the edition is the workers' to report (filterConceptCodes)
   #badFilterConceptId(prop, value) {
     return new Issue('error', 'invalid', null, 'VALUESET_BAD_FILTER_VALUE_CODE',
       this.opContext.i18n.translate('VALUESET_BAD_FILTER_VALUE_CODE', this.opContext.langs, [prop, value]),
-      'vs-invalid').handleAsOO(400);
+      'vs-invalid').handleAsOO(422);
   }
 
-  #unknownFilterConcept(value) {
-    return new Issue('error', 'invalid', null, 'FILTER_VALUE_UNKNOWN_CODE',
-      this.opContext.i18n.translate('FILTER_VALUE_UNKNOWN_CODE', this.opContext.langs, [value, this.system()]),
-      'vs-invalid').handleAsOO(400);
+  /**
+   * cs-api filterConceptCodes: as for any code system, the concept a concept filter selects by
+   * (each of an `in` list); and the concept a moduleId filter names, and the attribute and the
+   * value concept of an attribute filter (<attribute> = <concept>). A value that isn't an SCTID
+   * names no code: the filter fails on it (VALUESET_BAD_FILTER_VALUE_CODE)
+   */
+  filterConceptCodes(prop, op, value) {
+    const p = SnomedProvider.#filterProperty(prop);
+    if (op === '=' && p !== 'concept' && this.sct.stringToIdOrZero(value) !== 0n) {
+      if (p === 'moduleId') {
+        return [value];
+      }
+      if (this.sct.stringToIdOrZero(p) !== 0n) {
+        return [p, value];
+      }
+    }
+    return super.filterConceptCodes(prop, op, value);
   }
 
   async filter(filterContext, forIteration, prop, op, value, fc) {
@@ -4315,13 +4330,8 @@ class SnomedProvider extends BaseCSServices {
           this.opContext.i18n.translate('FILTER_NOT_UNDERSTOOD', this.opContext.langs, [prop, op, value]), 'vs-invalid', 422);
       }
       const id = this.sct.stringToIdOrZero(value);
-      if (op !== 'in') {
-        if (id === 0n) {
-          throw this.#badFilterConceptId(prop, value);
-        }
-        if (!this.sct.concepts.findConcept(id).found) {
-          throw this.#unknownFilterConcept(value);
-        }
+      if (id === 0n && op !== 'in') {
+        throw this.#badFilterConceptId(prop, value);
       }
 
       switch (op) {
@@ -4359,12 +4369,8 @@ class SnomedProvider extends BaseCSServices {
             if (!token) {
               continue;
             }
-            const tid = this.sct.stringToIdOrZero(token);
-            if (tid === 0n) {
+            if (this.sct.stringToIdOrZero(token) === 0n) {
               throw this.#badFilterConceptId(prop, token);
-            }
-            if (!this.sct.concepts.findConcept(tid).found) {
-              throw this.#unknownFilterConcept(token);
             }
           }
           try {
@@ -4446,9 +4452,6 @@ class SnomedProvider extends BaseCSServices {
       if (id === 0n) {
         throw this.#badFilterConceptId(prop, value);
       }
-      if (!this.sct.concepts.findConcept(id).found) {
-        throw this.#unknownFilterConcept(value);
-      }
       filterContext.filters.push(this.sct.filterModuleId(id));
       return null;
     }
@@ -4501,12 +4504,6 @@ class SnomedProvider extends BaseCSServices {
       const id = this.sct.stringToIdOrZero(value);
       if (id === 0n) {
         throw this.#badFilterConceptId(prop, value);
-      }
-      if (!this.sct.concepts.findConcept(cid).found) {
-        throw this.#unknownFilterConcept(prop);
-      }
-      if (!this.sct.concepts.findConcept(id).found) {
-        throw this.#unknownFilterConcept(value);
       }
       filterContext.filters.push(this.sct.filterByProperty(cid, id));
       return null;

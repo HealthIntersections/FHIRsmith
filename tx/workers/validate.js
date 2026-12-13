@@ -23,7 +23,7 @@ const { OperationOutcome, Issue, buildOperationOutcome } = require('../library/o
 const {Parameters} = require("../library/parameters");
 const {Designations, DisplayCheckingStyle, DisplayDifference, SearchFilterText} = require("../library/designations");
 const ValueSet = require("../library/valueset");
-const {ValueSetExpander, filterConceptCodes} = require("./expand");
+const {ValueSetExpander} = require("./expand");
 const {FhirCodeSystemProvider} = require("../cs/cs-cs");
 const {CodeSystem} = require("../library/codesystem");
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
@@ -429,8 +429,9 @@ class ValueSetChecker {
    * matches nothing (the value set is invalid - see invalidContentMessages)
    */
   async filterNamesUnknownCode(cs, fc) {
-    // the value, or for `in`, any code of its list
-    for (const code of filterConceptCodes(fc)) {
+    // the value, or for `in`, any code of its list (and whatever else the provider says the
+    // filter names: cs.filterConceptCodes)
+    for (const code of (fc && fc.value ? cs.filterConceptCodes(fc.property, fc.op, fc.value) : [])) {
       if (!(await this.codeKnown(cs, code))) {
         return true;
       }
