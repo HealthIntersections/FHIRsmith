@@ -923,6 +923,7 @@ class ValueSetChecker {
         for (let cc of includes) {
           this.worker.deadCheck('check#2');
           let incResult = false;
+          const includeDisplays = displays ? new Designations(this.worker.i18n.languageDefinitions) : null;
           if (!cc.system) {
             incResult = true;
           } else if ((cc.system === system || system === '%%null%%') && (!determinedVersion || cc.version == determinedVersion) && this.useThisVersion(cc, version)) {
@@ -947,7 +948,7 @@ class ValueSetChecker {
             contentMode.value = cs.contentMode();
 
             let msg = '';
-            if ((system === '%%null%%' || cs.system() === system) && await this.checkConceptSet(path, 'in', cs, cc, code, displays, this.valueSet, msg, inactive, normalForm, vstatus, op, vcc, reasons)) {
+            if ((system === '%%null%%' || cs.system() === system) && await this.checkConceptSet(path, 'in', cs, cc, code, includeDisplays, this.valueSet, msg, inactive, normalForm, vstatus, op, vcc, reasons)) {
               ver.value = cs.version();
               incResult = true;
             } else {
@@ -970,11 +971,18 @@ class ValueSetChecker {
             }
             this.checkCanonicalStatus(path, op, checker.valueSet, this.valueSet);
             if (incResult === true) {
-              incResult = await checker.check(path, system, version, code, displays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, null, params, contentMode, impliedSystem, unkCodes, messages, defLang);
+              const vsDisplays = displays ? new Designations(this.worker.i18n.languageDefinitions) : null;
+              incResult = await checker.check(path, system, version, code, vsDisplays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, null, params, contentMode, impliedSystem, unkCodes, messages, defLang);
+              if (incResult === true && includeDisplays && vsDisplays) {
+                includeDisplays.merge(vsDisplays);
+              }
             }
           }
           if (incResult === true) {
             result = true;
+            if (displays && includeDisplays) {
+              displays.merge(includeDisplays);
+            }
             break;
           } else if (incResult === null) {
             result = null;
@@ -983,6 +991,7 @@ class ValueSetChecker {
         if (result === true) {
           for (let cc of this.valueSet.jsonObj.compose.exclude || []) {
             this.worker.deadCheck('check#4');
+            const excludeDisplays = new Designations(this.worker.i18n.languageDefinitions);
             let excluded;
             if (!cc.system) {
               excluded = true;
@@ -998,7 +1007,6 @@ class ValueSetChecker {
               this.worker.checkSupplements(cs, cc, this.supplements(), this.usedSupplements);
               contentMode.value = cs.contentMode();
               let msg = '';
-              const excludeDisplays = new Designations(this.worker.i18n.languageDefinitions);
               excluded = (system === '%%null%%' || cs.system() === system) && await this.checkConceptSet(path, 'not in', cs, cc, code, excludeDisplays, this.valueSet, msg, inactive, normalForm, vstatus, op, vcc);
               if (msg) {
                 messages.push(msg);
@@ -1012,7 +1020,7 @@ class ValueSetChecker {
                 throw new Issue('error', 'unknown', null, null, 'No Match for ' + cc.system + '|' + cc.version + ' in ' + Array.from(this.others.keys()).join(','));
               }
               this.checkCanonicalStatus(path, op, checker.valueSet, this.valueSet);
-              excluded = excluded && (await checker.check(path, system, version, code, displays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, null, params, contentMode, impliedSystem, unkCodes, messages, defLang) === true);
+              excluded = excluded && (await checker.check(path, system, version, code, excludeDisplays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, null, params, contentMode, impliedSystem, unkCodes, messages, defLang) === true);
             }
             if (excluded) {
               return false;

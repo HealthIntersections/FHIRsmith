@@ -314,6 +314,11 @@ class Designations {
     this.baseLang = null;
     this.designations = [];
     this.source = null; // Reference to CodeSystemProvider
+    // the code is one users define (in a code system's reserved code space), set by the providers
+    this.userDefined = false;
+    // where an extension-codes supplement's display for a user-defined code came from: 'global' if a
+    // global supplement gave it, 'referenced' if only a supplement that is not global did, else null
+    this.extensionCodeDisplay = null;
   }
 
   /**
@@ -323,6 +328,58 @@ class Designations {
     this.baseLang = null;
     this.designations = [];
     this.source = null; // Reference to CodeSystemProvider
+    this.userDefined = false;
+    this.extensionCodeDisplay = null;
+  }
+
+  /**
+   * Add another set of designations for the same code to this one: its designations that this one
+   * doesn't have (same value, language, use and status), and its flags. A designation both have
+   * keeps the supplement it came from if only the other one knows it.
+   *
+   * @param {Designations} other - the designations to add
+   */
+  merge(other) {
+    if (!other) {
+      return;
+    }
+    if (!this.baseLang && other.baseLang) {
+      this.baseLang = other.baseLang;
+    }
+    if (!this.source && other.source) {
+      this.source = other.source;
+    }
+    if (other.userDefined) {
+      this.userDefined = true;
+    }
+    if (other.extensionCodeDisplay) {
+      this.extensionCodeDisplay = this.extensionCodeDisplay === 'global' || other.extensionCodeDisplay === 'global'
+        ? 'global'
+        : other.extensionCodeDisplay;
+    }
+    if (this.designations.length === 0) {
+      // nothing to match against: take the other's list as it is
+      this.designations.push(...other.designations);
+      return;
+    }
+    const key = (cd) => [
+      cd.value,
+      cd.language ? cd.language.code : '',
+      cd.use ? (cd.use.system || '') : '',
+      cd.use ? (cd.use.code || '') : '',
+      cd.status || ''
+    ].join('\u0000');
+    const existing = new Map(this.designations.map(cd => [key(cd), cd]));
+    for (const cd of other.designations) {
+      const k = key(cd);
+      const match = existing.get(k);
+      if (!match) {
+        this.designations.push(cd);
+        existing.set(k, cd);
+      } else if (!match.supplement && cd.supplement) {
+        match.supplement = cd.supplement;
+      }
+    }
   }
 
   /**
