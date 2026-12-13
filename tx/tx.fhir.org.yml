@@ -19,7 +19,7 @@ sources:
   - internal:urls
   - internal:hgvs
   - ucum:tx/data/ucum-essence.xml
-  - loinc-v2:loinc_2.77-v2.db
+  - loinc-v2:Loinc_2.77-v2.db
   - loinc-v2!:Loinc_2.83c-v2.db
   - rxnorm-v2:rxnorm-11022026-v2.db
   - ndc:ndc-20261117.db
