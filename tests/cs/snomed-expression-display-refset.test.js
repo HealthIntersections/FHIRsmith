@@ -35,6 +35,7 @@ const cacheFile = fs.existsSync(testCachePath) && SnomedFileReader.isCurrent(tes
     provider = await factory.build(opContext, []);
   }, 60000);
 
+  // the test edition displays from US English (cs-snomed.js _displayRefsetOrder)
   test('expressionServices.getDisplayName picks US English over GB English even when GB is stored first', async () => {
     const singleDisplay = await provider.display(HEMATOMA_CODE);
     const exprDisplay = provider.sct.expressionServices.getDisplayName(HEMATOMA_CODE);
@@ -67,5 +68,38 @@ const cacheFile = fs.existsSync(testCachePath) && SnomedFileReader.isCurrent(tes
     const names = provider.sct.expressionServices.listDisplayNames(cr.index, 0);
     const preferred = names.filter(d => d.isPreferred).map(d => d.term);
     expect(preferred).toEqual(['Subcapsular liver hematoma']);
+  });
+
+  // An edition that displays from GB English (UK, 83821000000107): the expression's display uses
+  // GB spelling, as the concept's own display does
+  test('on an edition that displays from GB English, expression displays use GB English too', async () => {
+    const gb = provider.sct.concepts.findConcept(900000000000508004n);
+    expect(gb.found).toBe(true);
+    const spy = jest.spyOn(provider.sct, '_displayRefsetOrder').mockReturnValue([gb.index]);
+    try {
+      expect(await provider.display(HEMATOMA_CODE)).toBe('Subcapsular liver haematoma');
+      expect(provider.sct.expressionServices.getDisplayName(HEMATOMA_CODE)).toBe('Subcapsular liver haematoma');
+      const cr = provider.sct.concepts.findConcept(BigInt(HEMATOMA_CODE));
+      const names = provider.sct.expressionServices.listDisplayNames(cr.index, 0);
+      expect(names.filter(d => d.isPreferred).map(d => d.term)).toEqual(['Subcapsular liver haematoma']);
+      const located = await provider.locate(`64572001+${HEMATOMA_CODE}`);
+      const rendered = provider.sct.expressionServices.renderExpression(located.context.expression, SnomedServicesRenderOption.FillMissing);
+      expect(rendered).toContain('Subcapsular liver haematoma');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('with no display order (an importer\'s expression services), a preferred synonym in any language reference set', () => {
+    const services = provider.sct.expressionServices;
+    const saved = services.displayRefsetOrder;
+    services.displayRefsetOrder = null;
+    try {
+      const cr = provider.sct.concepts.findConcept(BigInt(HEMATOMA_CODE));
+      const preferred = services.listDisplayNames(cr.index, 0).filter(d => d.isPreferred).map(d => d.term);
+      expect(preferred).toEqual(expect.arrayContaining(['Subcapsular liver haematoma', 'Subcapsular liver hematoma']));
+    } finally {
+      services.displayRefsetOrder = saved;
+    }
   });
 });

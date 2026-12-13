@@ -219,6 +219,8 @@ class SnomedServices {
     // and the ECL engine lives here, so hand them an evaluator. Returning null
     // means "could not decide", and leaves the value unchecked.
     this.expressionServices.eclConstraintMatcher = (constraint, value) => this.mrcmRangeSatisfied(constraint, value);
+    // and their displays come from the edition's display language reference sets, as the concepts' own
+    this.expressionServices.displayRefsetOrder = () => this._displayRefsetOrder();
     this._mrcmRangeCache = new Map();
 
     this.#loadIdentifiers(sharedData.identifiers || []);

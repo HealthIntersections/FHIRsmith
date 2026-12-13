@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- tx: SNOMED CT post-coordinated expressions are displayed from the edition's display language reference sets, as concepts are (UK: GB English; Australia, New Zealand, Ireland: their own, then GB English), rather than from whichever language reference set's preferred term came first.
 - tx: SNOMED CT `concept in` a language reference set (whose members are descriptions) is a 422 (`SNOMED_REFSET_NOT_CONCEPTS`, in `$expand` and `$validate-code`), rather than an expansion of description offsets read as concepts. Only the reference set's first member is read to tell.
 - tx (sqlite-v2): an attribute's value sets in ECL (a SNOMED CT refinement) are read and merged in pieces of 500 values, and the codes a value set lists are read (rows, designations) 500 at a time, with a pause between, letting other requests run: on tx.fhir.org a refinement over thousands of values held the event loop for 1.5-2.3 s, and a value set listing thousands of codes for 2.7 s
 - server: the daily report listed upgrades from before the period (the upgrade that started a run still going when the period began), as well as those in it
