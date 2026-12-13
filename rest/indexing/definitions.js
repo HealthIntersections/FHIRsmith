@@ -33,6 +33,7 @@ const { parse } = require('../../library/fhir/fhirpath/parser');
 const { CollectionStatus } = require('../../library/fhir/fhirpath/expression-node');
 const { TypeDetails } = require('../../library/fhir/fhirpath/type-details');
 const { Element } = require('../../library/fhir/element-model');
+const { addAll } = require('../../library/utils/utilities');
 
 // the parameters the search handles itself, not through the index tables
 const SPECIAL_PARAMS = new Set(['_id', '_lastUpdated', '_tag', '_profile', '_security', '_text', '_content', '_list',
@@ -440,6 +441,16 @@ class Definitions {
     return parse(expression, { resolveFunction: (name) => HOST_FUNCTIONS[name] || null });
   }
 
+  /**
+   * A resource as the element its expressions are evaluated on. Make it once for all of a
+   * resource's search parameters: its children are made as they are first asked for, and kept.
+   * @param {Object|Element} resource - the resource, as JSON (or already an element)
+   * @returns {Element}
+   */
+  elementOf(resource) {
+    return resource instanceof Element ? resource : Element.fromResource(resource, this.structures);
+  }
+
   /** The engine, or an error if there are no StructureDefinitions to evaluate with */
   evaluator() {
     if (!this.engine) {
@@ -456,10 +467,10 @@ class Definitions {
    */
   async evaluateParts(parts, resource) {
     const engine = this.evaluator();
-    const root = resource instanceof Element ? resource : Element.fromResource(resource, this.structures);
+    const root = this.elementOf(resource);
     const out = [];
     for (const part of parts) {
-      out.push(...await engine.evaluate(root, part, { focusResource: root, rootResource: root }));
+      addAll(out, await engine.evaluate(root, part, { focusResource: root, rootResource: root }));
     }
     return out;
   }

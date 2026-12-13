@@ -18,7 +18,11 @@ const cacheFile = fs.existsSync(testCachePath) && SnomedFileReader.isCurrent(tes
   ? testCachePath
   : (fs.existsSync(committedCachePath) ? committedCachePath : null);
 
-(cacheFile ? describe : describe.skip)('ISS-23: SNOMED concrete SCG refinements are preserved during ECL membership checks', () => {
+describe('ISS-23: SNOMED concrete SCG refinements are preserved during ECL membership checks', () => {
+  if (!cacheFile) {
+    test.skip('needs the SNOMED CT test cache', () => {});
+    return;
+  }
   let factory;
   let provider;
   let opContext;

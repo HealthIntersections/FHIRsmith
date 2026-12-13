@@ -16,7 +16,11 @@ const cacheFile = fs.existsSync(testCachePath) && SnomedFileReader.isCurrent(tes
   ? testCachePath
   : (fs.existsSync(committedCachePath) ? committedCachePath : null);
 
-(cacheFile ? describe : describe.skip)('ISS-24: SNOMED sole expressions = true|false filter iterates all concepts', () => {
+describe('ISS-24: SNOMED sole expressions = true|false filter iterates all concepts', () => {
+  if (!cacheFile) {
+    test.skip('needs the SNOMED CT test cache', () => {});
+    return;
+  }
   let factory;
   let provider;
 

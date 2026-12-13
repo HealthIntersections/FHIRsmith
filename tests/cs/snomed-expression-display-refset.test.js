@@ -17,7 +17,11 @@ const cacheFile = fs.existsSync(testCachePath) && SnomedFileReader.isCurrent(tes
   ? testCachePath
   : (fs.existsSync(committedCachePath) ? committedCachePath : null);
 
-(cacheFile ? describe : describe.skip)('ISS-36: expressions.js _isPreferredSynonym respects K.usRefset', () => {
+describe('ISS-36: expressions.js _isPreferredSynonym respects K.usRefset', () => {
+  if (!cacheFile) {
+    test.skip('needs the SNOMED CT test cache', () => {});
+    return;
+  }
   // 262797004 has two preferred synonyms in the test edition:
   // "Subcapsular liver haematoma" (GB English refset 900000000000508004, stored first)
   // "Subcapsular liver hematoma" (US English refset 900000000000509007, stored second)

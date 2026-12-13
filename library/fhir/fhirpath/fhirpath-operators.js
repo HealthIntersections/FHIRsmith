@@ -254,6 +254,22 @@ function removeTrailingZeros(s) {
   return s.substring(0, i + 1);
 }
 
+/**
+ * The number written canonically (no exponent, no trailing zeros, no negative zero), or null if it
+ * isn't a number of a normal size (Java's canonicalNumber)
+ */
+function canonicalNumber(v) {
+  if (!isNormalSizeDecimal(v)) {
+    return null;
+  }
+  try {
+    const d = BigDecimal.parse(v);
+    return d.signum() === 0 ? '0' : d.stripTrailingZeros().toPlainString();
+  } catch (e) {
+    return null;
+  }
+}
+
 /** Decimals compared as numbers (1.0 = 1, -0.0 = 0); a huge exponent is compared as text */
 function decEqual(left, right) {
   if (left != null && right != null && isNormalSizeDecimal(left) && isNormalSizeDecimal(right)) {
@@ -987,10 +1003,24 @@ const methods = {
     return this.union(context, expr, left, right);
   },
 
-  /** The items of both, without duplicates (by FHIRPath equality) */
+  /** The items of both, without duplicates (by FHIRPath equality): the first of a set of equal items */
   union(context, expr, left, right) {
+    const all = left.concat(right);
+    const keys = this.equalityKeys(all);
+    if (keys != null) {
+      const seen = new Set();
+      const result = [];
+      for (let i = 0; i < all.length; i++) {
+        this.checkLimits(context, expr, result);
+        if (!seen.has(keys[i])) {
+          seen.add(keys[i]);
+          result.push(all[i]);
+        }
+      }
+      return result;
+    }
     const result = [];
-    for (const item of [...left, ...right]) {
+    for (const item of all) {
       this.checkLimits(context, expr, result, result.length);
       if (!result.some(t => this.doEquals(t, item) === true)) {
         result.push(item);
@@ -1085,6 +1115,55 @@ const methods = {
       return sameString(left.primitiveValue(), right.primitiveValue());
     }
     return compareDeep(left, right, false);
+  },
+
+  /**
+   * isDistinct() and distinct() compare every pair of items with doEquals(), which is slow for big
+   * collections (Java's equalityKeys). When every item is a primitive with a value that isn't a date
+   * or a quantity, doEquals() compares the primitive values as they are, or, if either is a decimal,
+   * as numbers (decEqual()). Then two items are equal exactly when the keys returned here are equal
+   * (and never empty): a decimal's key is its number written canonically (1e2, 100.0 and 100 are
+   * all 100), and the collection has to go pair by pair if it has a decimal and any other item whose
+   * text isn't already its canonical number (e.g. the string '1.0', which equals the decimal 1 but
+   * not the string '1'), or a decimal too big to compare as a number.
+   * (FHIRsmith uses it for union, intersect(), exclude(), subsetOf() and supersetOf() too: they
+   * are pairwise doEquals() in Java)
+   * @param {Element[]} focus
+   * @returns {string[]|null} a key for each item, or null if the items have to be compared pair by pair
+   */
+  equalityKeys(focus) {
+    const keys = new Array(focus.length);
+    let hasDecimal = false;
+    for (let i = 0; i < focus.length; i++) {
+      const b = focus[i];
+      if (b == null || !b.isPrimitive() || makeQuantity(b) != null || hasType(b, ...DATE_TYPES)) {
+        return null;
+      }
+      let v = b.primitiveValue();
+      if (v == null) {
+        return null;
+      }
+      if (hasType(b, 'decimal')) {
+        hasDecimal = true;
+        v = canonicalNumber(v);
+        if (v == null) {
+          return null;
+        }
+      }
+      keys[i] = v;
+    }
+    if (hasDecimal) {
+      for (let i = 0; i < focus.length; i++) {
+        const v = keys[i];
+        if (!hasType(focus[i], 'decimal')) {
+          const n = canonicalNumber(v);
+          if ((n != null && n !== v) || removeTrailingZeros(v) !== v) {
+            return null;
+          }
+        }
+      }
+    }
+    return keys;
   },
 
   qtyEqual(left, right) {

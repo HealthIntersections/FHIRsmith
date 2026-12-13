@@ -4317,7 +4317,9 @@ class SnomedProvider extends BaseCSServices {
   /**
    * cs-api filterConceptCodes: as for any code system, the concept a concept filter selects by
    * (each of an `in` list); and the concept a moduleId filter names, and the attribute and the
-   * value concept of an attribute filter (<attribute> = <concept>). A value that isn't an SCTID
+   * value concept of an attribute filter (<attribute> = <concept>). An attribute whose values are
+   * concrete (its MRCM range is dec(), int() or str()) names only itself: its value is a number or
+   * a string, even one that looks like an SCTID (as sqlite-v2's). A value that isn't an SCTID
    * names no code: the filter fails on it (VALUESET_BAD_FILTER_VALUE_CODE)
    */
   filterConceptCodes(prop, op, value) {
@@ -4327,10 +4329,22 @@ class SnomedProvider extends BaseCSServices {
         return [value];
       }
       if (this.sct.stringToIdOrZero(p) !== 0n) {
-        return [p, value];
+        return this.#isConcreteAttribute(p) ? [p] : [p, value];
       }
     }
     return super.filterConceptCodes(prop, op, value);
+  }
+
+  // whether an attribute (a concept id) takes concrete values: its MRCM range, as
+  // #concreteLookupValue reads it
+  #isConcreteAttribute(id) {
+    const cr = this.sct.concepts.findConcept(this.sct.stringToIdOrZero(id));
+    const services = this.sct.expressionServices;
+    if (!cr.found || !services || !services.mrcmAttributeRanges) {
+      return false;
+    }
+    const constraint = services.mrcmAttributeRanges().get(cr.index);
+    return !!(constraint && services.parseConcreteRange(constraint));
   }
 
   async filter(filterContext, forIteration, prop, op, value, fc) {

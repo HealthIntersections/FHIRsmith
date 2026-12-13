@@ -18,7 +18,11 @@ const cacheFile = fs.existsSync(testCachePath) && SnomedFileReader.isCurrent(tes
   ? testCachePath
   : (fs.existsSync(committedCachePath) ? committedCachePath : null);
 
-(cacheFile ? describe : describe.skip)('ISS-06: SNOMED _eclExprNode handles DottedExpressionConstraint', () => {
+describe('ISS-06: SNOMED _eclExprNode handles DottedExpressionConstraint', () => {
+  if (!cacheFile) {
+    test.skip('needs the SNOMED CT test cache', () => {});
+    return;
+  }
   let factory;
   let provider;
   let opContext;

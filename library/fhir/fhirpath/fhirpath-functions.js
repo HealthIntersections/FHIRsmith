@@ -17,6 +17,7 @@
 
 const { Element } = require('../element-model');
 const { equalsDeep, capitalize } = require('./fhirpath-operators');
+const { addAll } = require('../../utils/utilities');
 
 /** As Java's MAX_REPEAT_ROUNDS: repeat() stops with an error after this many */
 const MAX_REPEAT_ROUNDS = 1000;
@@ -37,6 +38,18 @@ const methods = {
   /** $this as a collection (Java's baseToList(context.thisItem)): what most parameters are evaluated on */
   thisList(context) {
     return context.thisItem == null ? [] : [context.thisItem];
+  },
+
+  /**
+   * Keys for the items of two lists (equalityKeys, of both together), as two sets of keys and
+   * the first list's keys in order, or null if they have to be compared pair by pair
+   */
+  keysOfBoth(a, b) {
+    const keys = this.equalityKeys(a.concat(b));
+    if (keys == null) {
+      return null;
+    }
+    return { a: keys.slice(0, a.length), aSet: new Set(keys.slice(0, a.length)), bSet: new Set(keys.slice(a.length)) };
   },
 
   /** Whether the item is in the list, by FHIRPath equality (Java's doContains) */
@@ -127,6 +140,11 @@ const methods = {
 
   async funcSubsetOf(context, focus, exp) {
     const target = await this.execute(context, this.thisList(context), exp.parameters[0], true);
+    const keys = this.keysOfBoth(focus, target);
+    if (keys != null) {
+      this.checkLimits(context, exp, null, focus.length + target.length);
+      return this.makeBoolean(keys.a.every(k => keys.bSet.has(k)));
+    }
     for (const item of focus) {
       this.checkLimits(context, exp, null, target.length);
       if (!this.doContains(target, item)) {
@@ -138,6 +156,11 @@ const methods = {
 
   async funcSupersetOf(context, focus, exp) {
     const target = await this.execute(context, this.thisList(context), exp.parameters[0], true);
+    const keys = this.keysOfBoth(focus, target);
+    if (keys != null) {
+      this.checkLimits(context, exp, null, focus.length + target.length);
+      return this.makeBoolean([...keys.bSet].every(k => keys.aSet.has(k)));
+    }
     for (const item of target) {
       this.checkLimits(context, exp, null, focus.length);
       if (!this.doContains(focus, item)) {
@@ -147,14 +170,17 @@ const methods = {
     return this.makeBoolean(true);
   },
 
-  /**
-   * Whether no two items are equal (empty if any comparison is). Java uses a set of keys for
-   * primitives, which gives the same answer faster
-   */
+  /** Whether no two items are equal (empty if any comparison is) */
   funcIsDistinct(context, focus, exp) {
     if (focus.length <= 1) {
       return this.makeBoolean(true);
     }
+    const keys = this.equalityKeys(focus);
+    if (keys != null) {
+      this.checkLimits(context, exp, null, focus.length);
+      return this.makeBoolean(new Set(keys).size === keys.length);
+    }
+    let distinct = true;
     for (let i = 0; i < focus.length; i++) {
       this.checkLimits(context, exp, null, focus.length - i);
       for (let j = i + 1; j < focus.length; j++) {
@@ -162,11 +188,12 @@ const methods = {
         if (eq == null) {
           return [];
         } else if (eq === true) {
-          return this.makeBoolean(false);
+          distinct = false;
+          break;
         }
       }
     }
-    return this.makeBoolean(true);
+    return this.makeBoolean(distinct);
   },
 
   // ---- filtering and projection ---------------------------------------------------------------
@@ -186,7 +213,7 @@ const methods = {
     const result = [];
     let i = 0;
     for (const item of focus) {
-      result.push(...await this.execute(this.changeThis(context, item).setIndex(i), [item], exp.parameters[0], true));
+      addAll(result, await this.execute(this.changeThis(context, item).setIndex(i), [item], exp.parameters[0], true));
       this.checkLimits(context, exp, result);
       i++;
     }
@@ -205,7 +232,7 @@ const methods = {
       }
       const added = [];
       for (const item of current) {
-        added.push(...await this.execute(this.changeThis(context, item), [item], exp.parameters[0], true));
+        addAll(added, await this.execute(this.changeThis(context, item), [item], exp.parameters[0], true));
         this.checkLimits(context, exp, added);
       }
       more = false;
@@ -317,6 +344,20 @@ const methods = {
   async funcIntersect(context, focus, exp) {
     const result = [];
     const other = await this.execute(context, this.thisList(context), exp.parameters[0], true);
+    const keys = this.keysOfBoth(focus, other);
+    if (keys != null) {
+      // the first of a set of equal items in focus, if other has one too
+      const seen = new Set();
+      for (let i = 0; i < focus.length; i++) {
+        this.checkLimits(context, exp, result);
+        const k = keys.a[i];
+        if (!seen.has(k) && keys.bSet.has(k)) {
+          seen.add(k);
+          result.push(focus[i]);
+        }
+      }
+      return result;
+    }
     for (const item of focus) {
       this.checkLimits(context, exp, result, result.length + other.length);
       if (!this.doContains(result, item) && this.doContains(other, item)) {
@@ -329,6 +370,16 @@ const methods = {
   async funcExclude(context, focus, exp) {
     const result = [];
     const other = await this.execute(context, this.thisList(context), exp.parameters[0], true);
+    const keys = this.keysOfBoth(focus, other);
+    if (keys != null) {
+      for (let i = 0; i < focus.length; i++) {
+        this.checkLimits(context, exp, result);
+        if (!keys.bSet.has(keys.a[i])) {
+          result.push(focus[i]);
+        }
+      }
+      return result;
+    }
     for (const item of focus) {
       this.checkLimits(context, exp, result, other.length);
       if (!this.doContains(other, item)) {
@@ -342,6 +393,20 @@ const methods = {
   funcDistinct(context, focus, exp) {
     if (focus.length <= 1) {
       return focus;
+    }
+    const keys = this.equalityKeys(focus);
+    if (keys != null) {
+      // the loop below keeps the last of a set of equal items, so walk backwards to keep the same ones, in the same order
+      this.checkLimits(context, exp, null, focus.length);
+      const seen = new Set();
+      const kept = [];
+      for (let i = focus.length - 1; i >= 0; i--) {
+        if (!seen.has(keys[i])) {
+          seen.add(keys[i]);
+          kept.push(focus[i]);
+        }
+      }
+      return kept.reverse();
     }
     const result = [];
     for (let i = 0; i < focus.length; i++) {
@@ -460,7 +525,7 @@ const methods = {
         this.getChildrenByName(item, '*', added);
         this.checkLimits(context, exp, added);
       }
-      result.push(...added);
+      addAll(result, added);
       this.checkLimits(context, exp, result);
       current = added;
     }

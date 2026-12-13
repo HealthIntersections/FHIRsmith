@@ -26,7 +26,7 @@
  * @module mappings/cm-store
  */
 
-const { releaseOrder, versionKey, likeEscape, VISIBILITY, STATE } = require('./cs-store');
+const { releaseOrder, versionKey, likeEscape, VISIBILITY, STATE, DISPLAY_SEARCH_MIN } = require('./cs-store');
 const { CLOSED_STATUSES } = require('./proposal-content');
 
 const SNOMED = 'http://snomed.info/sct';
@@ -457,7 +457,8 @@ class ConceptMapStore {
    * A page of a group's current elements, filled in as cards show them (fillElements)
    * @param {Object} group - from groups()
    * @param {{q?: string, offset?: number, limit?: number, canView?: function}} options - q: codes that start with it, or
-   *   displays (the map's, or the code systems') that contain it; canView(line): the code systems the viewer may see
+   *   (with at least DISPLAY_SEARCH_MIN characters) displays (the map's, or the code systems') that contain it;
+   *   canView(line): the code systems the viewer may see
    */
   async elements(group, options = {}) {
     const limit = Math.min(Math.max(Number(options.limit) || ELEMENT_PAGE, 1), 500);
@@ -468,9 +469,13 @@ class ConceptMapStore {
     const args = [group.group_id];
     if (text) {
       const like = likeEscape(text);
-      where += ' AND (e.code LIKE ? OR e.display LIKE ?';
-      args.push(like + '%', '%' + like + '%');
-      if (sourceLines.length) {
+      where += ' AND (e.code LIKE ?';
+      args.push(like + '%');
+      if (text.length >= DISPLAY_SEARCH_MIN) {
+        where += ' OR e.display LIKE ?';
+        args.push('%' + like + '%');
+      }
+      if (sourceLines.length && text.length >= DISPLAY_SEARCH_MIN) {
         where += ` OR EXISTS (SELECT 1 FROM code c WHERE c.line_id IN (${sourceLines.map(() => '?').join(',')}) AND c.code = e.code AND c.display LIKE ?)`;
         args.push(...sourceLines, '%' + like + '%');
       }
@@ -714,7 +719,7 @@ class ConceptMapStore {
 
   /** The SNOMED CT editions held (for the upload page) */
   async snomedEditions() {
-    return this.db.read(q => q.all('SELECT line_id, edition, title FROM cs_line WHERE uri = ? ORDER BY edition', [SNOMED]));
+    return this.db.read(q => q.all('SELECT line_id, uri, edition, title, visibility FROM cs_line WHERE uri = ? ORDER BY edition', [SNOMED]));
   }
 }
 

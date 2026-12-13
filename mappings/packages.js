@@ -87,12 +87,26 @@ async function fetchPackage(servers, ref, folder) {
  * What a package has for the module: its id, version and FHIR version, and the files of its
  * CodeSystems and ConceptMaps (from its .index.json, or, without one, by reading each file)
  * @param {string} folder - the unpacked package (with package/package.json)
+ * @param {{maxFile?: number}} [options] - maxFile: the largest file read (bytes; each is read
+ *   whole, then parsed), as the module's upload limit; none: no limit
  */
-async function readPackage(folder) {
+async function readPackage(folder, { maxFile = 0 } = {}) {
   const dir = path.join(folder, 'package');
+  // a file's bytes, or null when it is bigger than maxFile
+  const read = async (name) => {
+    const file = path.join(dir, name);
+    if (maxFile && (await fs.promises.stat(file)).size > maxFile) {
+      return null;
+    }
+    return fs.promises.readFile(file);
+  };
   let manifest;
   try {
-    manifest = JSON.parse(await fs.promises.readFile(path.join(dir, 'package.json'), 'utf8'));
+    const bytes = await read('package.json');
+    if (!bytes) {
+      throw new Error('it is too big');
+    }
+    manifest = JSON.parse(bytes.toString('utf8'));
   } catch (e) {
     throw new Error(`Not a FHIR package (no package/package.json): ${e.message}`);
   }
@@ -102,7 +116,8 @@ async function readPackage(folder) {
   const files = { CodeSystem: [], ConceptMap: [] };
   let index = null;
   try {
-    index = JSON.parse(await fs.promises.readFile(path.join(dir, '.index.json'), 'utf8'));
+    const bytes = await read('.index.json');
+    index = bytes ? JSON.parse(bytes.toString('utf8')) : null;
   } catch (e) {
     index = null;
   }
@@ -118,7 +133,8 @@ async function readPackage(folder) {
         continue;
       }
       try {
-        const type = JSON.parse(await fs.promises.readFile(path.join(dir, name), 'utf8')).resourceType;
+        const bytes = await read(name);
+        const type = bytes ? JSON.parse(bytes.toString('utf8')).resourceType : null;
         if (TYPES.includes(type)) {
           files[type].push(name);
         }
@@ -138,7 +154,11 @@ async function readPackage(folder) {
       if (!safeFile(name)) {
         throw new Error(`Not a file in the package: ${name}`);
       }
-      return fs.promises.readFile(path.join(dir, name));
+      const bytes = await read(name);
+      if (!bytes) {
+        throw new Error(`${name} is too big (at most ${Math.round(maxFile / 1048576)} MB)`);
+      }
+      return bytes;
     }
   };
 }

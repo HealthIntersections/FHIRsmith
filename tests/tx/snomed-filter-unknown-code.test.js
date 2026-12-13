@@ -23,6 +23,7 @@ const DISEASE = '64572001';
 const FINDING_SITE = '363698007';
 const PORTA_HEPATIS = '11204002';
 const CORE_MODULE = '900000000000207008';
+const STRENGTH_NUMERATOR = '1142135004'; // |Has presentation strength numerator value|: dec() in the MRCM
 
 let app, tx, dir, factories;
 
@@ -156,6 +157,16 @@ describe.each(['classic', 'v2'])('SNOMED CT (%s): a filter that names an unknown
       expect(r.status).toBe(200);
       expect(r.warnings).toEqual([]);
       expect(r.codes).toContain(DISEASE);
+    }
+  });
+
+  test('<concrete attribute> = a number that looks like an SCTID: names only the attribute, so nothing is reported', async () => {
+    for (const on of [false, true]) {
+      setErrors(on);
+      const r = await expand({ property: STRENGTH_NUMERATOR, op: '=', value: UNKNOWN });
+      expect(r.status).toBe(200);
+      expect(r.warnings).toEqual([]);
+      expect(r.codes).toEqual([DISEASE]);
     }
   });
 

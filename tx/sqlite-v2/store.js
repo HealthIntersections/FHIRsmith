@@ -296,6 +296,61 @@ class Store {
     return out;
   }
 
+  /**
+   * A historical association refset ({{ + HISTORY }}) as an index: target concept -> the
+   * (inactive) concepts associated with it. Built once per file, in ranges of concepts with a pause
+   * between (a generator: yield at each), and kept: an evaluation read the whole refset, turned its
+   * targets into codes and back again, and built a Map, every time (tx.fhir.org, 2026-12: 2.4-6.3 s
+   * on the US and UK editions). The index is a bitmap of the targets, and for each target in order
+   * the range of its sources: typed arrays, outside the JS heap.
+   * @returns {{targets: RoaringBitmap32, keys: Uint32Array, starts: Uint32Array, sources: Uint32Array}}
+   */
+  * historyIndexG(refsetId) {
+    if (!this._historyIndexes) this._historyIndexes = new Map();
+    const kept = this._historyIndexes.get(refsetId);
+    if (kept) return kept;
+    const byTarget = new Map();
+    const unresolved = []; // [code, source]: a target that isn't a node (as refsetMemberRows gives it)
+    const add = (t, s) => {
+      let list = byTarget.get(t);
+      if (!list) byTarget.set(t, list = []);
+      list.push(s);
+    };
+    const STEP = 50000;
+    for (let lo = this.lo; lo <= this.hi; lo += STEP) {
+      const rows = this.refsetMemberRows(refsetId, null, { raw: true, concepts: [lo, lo + STEP - 1] });
+      for (const r of rows) {
+        const t = r.f[0];
+        if (typeof t === 'number') add(t, r.concept_id);
+        else if (t) unresolved.push([String(t), r.concept_id]);
+      }
+      yield;
+    }
+    if (unresolved.length) {
+      const ids = this.resolveCodes(unresolved.map(([c]) => c));
+      for (const [c, s] of unresolved) {
+        const t = ids.get(c);
+        if (t != null) add(t, s);
+      }
+    }
+    const keys = Uint32Array.from([...byTarget.keys()].sort((a, b) => a - b));
+    const starts = new Uint32Array(keys.length + 1);
+    let n = 0;
+    for (const list of byTarget.values()) n += list.length;
+    const sources = new Uint32Array(n);
+    let at = 0;
+    for (let i = 0; i < keys.length; i++) {
+      starts[i] = at;
+      for (const s of byTarget.get(keys[i])) sources[at++] = s;
+    }
+    starts[keys.length] = at;
+    const targets = new RoaringBitmap32(keys);
+    targets.freeze();
+    const index = { targets, keys, starts, sources };
+    this._historyIndexes.set(refsetId, index);
+    return index;
+  }
+
   getSet(kind, pid, value, stats, local, vk = 0) {
     return this.loadSets(kind, pid, [value], stats, local, vk).get(value);
   }
@@ -931,6 +986,8 @@ class Store {
    * opts.raw: no codes looked up; `f` is the own columns as an array, a node column's value its
    * node id (a number) where it is a node of this file (ECL member filters compare ids).
    * opts.targetIn: only the rows whose target column is one of these node ids (in SQL)
+   * opts.concepts: [lo, hi], only the rows about concepts with ids in it (historyIndexG reads a
+   * long refset in ranges, with a pause between)
    */
   refsetMemberRows(refsetId, subjectId = null, opts = {}) {
     const rel = this.relations.get(refsetId);
@@ -952,6 +1009,15 @@ class Store {
         rows = rows.concat(this.stmt(`SELECT i.concept_id, r.target_id, r.fields FROM main.record r JOIN main.item i ON i.id = r.subject_id
           WHERE r.relation_id = ? AND r.active = 1 AND r.subject_id > ? AND r.target_id IN (SELECT value FROM json_each(?))
           ORDER BY i.concept_id, r.subject_id, r.seq`).raw().all(rel.id, this.hi, t));
+      }
+    } else if (opts.concepts) {
+      // the rows about concepts [lo, hi] (and about their items): a long refset in bounded statements
+      const [lo, hi] = opts.concepts;
+      rows = this.stmt('SELECT subject_id, target_id, fields FROM main.record WHERE relation_id = ? AND active = 1 AND subject_id BETWEEN ? AND ? ORDER BY subject_id, seq')
+        .raw().all(rel.id, lo, Math.min(hi, this.hi));
+      if (onItems) {
+        rows = rows.concat(this.stmt(`SELECT i.concept_id, r.target_id, r.fields FROM main.record r JOIN main.item i ON i.id = r.subject_id
+          WHERE r.relation_id = ? AND r.active = 1 AND r.subject_id > ? AND i.concept_id BETWEEN ? AND ? ORDER BY i.concept_id, r.subject_id, r.seq`).raw().all(rel.id, this.hi, lo, hi));
       }
     } else {
       rows = this.stmt('SELECT subject_id, target_id, fields FROM main.record WHERE relation_id = ? AND active = 1 AND subject_id <= ? ORDER BY subject_id, seq').raw().all(rel.id, this.hi);

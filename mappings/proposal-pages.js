@@ -191,8 +191,8 @@ function listPage({ total, offset, limit, rows }, f, { lines, categories, propos
     lines.map(l => opt(l.line_id, lineLabel(l), l.line_id === f.lineId)).join('') + '</select></label> ' +
     '<label>Category <select name="category" class="form-control input-sm">' + opt('', '(any)', !f.categoryId) +
     categories.map(c => opt(c.category_id, c.name + (c.retired ? ' (retired)' : ''), c.category_id === f.categoryId)).join('') + '</select></label> ' +
-    '<label>By <select name="user" class="form-control input-sm">' + opt('', '(anyone)', !f.userLogin) +
-    proposers.map(u => opt(u.login, u.login, u.login === f.userLogin)).join('') + '</select></label> ';
+    '<label>By <select name="user" class="form-control input-sm">' + opt('', '(anyone)', !f.userId) +
+    proposers.map(u => opt(u.user_id, u.userName, u.user_id === f.userId)).join('') + '</select></label> ';
   for (const key of ['code', 'map', 'group']) {
     const v = key === 'code' ? f.code : key === 'map' ? f.mapId : f.groupId;
     if (v) {
@@ -219,7 +219,7 @@ function listPage({ total, offset, limit, rows }, f, { lines, categories, propos
   h += '</table>';
   const link = (o) => {
     const params = new URLSearchParams();
-    for (const [k, v] of [['status', f.status], ['user', f.userLogin], ['line', f.lineId], ['code', f.code], ['category', f.categoryId], ['map', f.mapId], ['group', f.groupId]]) {
+    for (const [k, v] of [['status', f.status], ['user', f.userId], ['line', f.lineId], ['code', f.code], ['category', f.categoryId], ['map', f.mapId], ['group', f.groupId]]) {
       if (v) {
         params.set(k, String(v));
       }

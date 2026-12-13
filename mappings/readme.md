@@ -10,8 +10,11 @@ the code systems do. It is at `/mappings`.
 ## What it does now
 
 - **Browsing.** `/mappings` lists the code systems. A code system's page has a search on the left
-  (codes that start with the text, or whose latest display contains it; codes that are not in the
-  current version only when asked for; at most 200, and the first 200 codes before a search) and
+  (codes that start with the text, or, with 3 characters or more, whose latest display contains
+  it; codes that are not in the current version only when asked for; at most 200, and the first
+  200 codes before a search. Searching is open to anyone, so no search reads a whole code system:
+  of more than 2,000 codes or displays that match, the 200 shown, shortest first, are from the
+  first 2,000 found) and
   a code's details on the right: in a chosen version
   (default: the current one), its display, definition, status, parents and children, designations
   and properties, and its history across the versions loaded. Every state is a link
@@ -91,8 +94,10 @@ curl -u {login}:{token} --data-binary @codesystem.json -H "Content-Type: applica
 ```
 
 The answer (202) gives the task: `/mappings/tasks/{id}`, and `/mappings/tasks/{id}/status` as JSON.
-There is no size limit on an upload: it is streamed to a file in the data directory
-(`mappings/uploads`), after the permission checks, and removed once the task has read it.
+An upload is streamed to a file in the data directory (`mappings/uploads`), after the permission
+checks, and removed once the task has read it. The task reads it whole, so it can be no bigger than
+`maxUploadMB` (default 256): a bigger one gets a 413. The same limit applies to each file read from
+a package (a bigger one is skipped, with the reason).
 
 - **The terminology server.** The module relies on a tx endpoint (`txServer`: an R5 one on this
   server) having every code system version it has, to search them with `$expand` (for proposals,
@@ -211,6 +216,11 @@ whose heartbeat is older than `tasks.staleSeconds` belonged to a process that st
 and cleaned up after. Today the module runs on the master only (it is not one of the cluster's
 worker modules).
 
+A task is seen by who asked for it. A task about a map (loading or deleting one) is also seen by
+mappers (who may see every map); any other by the managers of the code system it is about, once
+it is known to be about one (only after the uploader is found to manage it), and by managers of
+every code system.
+
 ## Configuration
 
 ```jsonc
@@ -227,9 +237,20 @@ worker modules).
     // "serverPublicKeyFile" / "allowPublicKeyRetrieval": as for the rest module's MySQL databases
   },
   "tasks": { "pollSeconds": 2, "staleSeconds": 120, "concurrency": 1 },
+  "maxUploadMB": 256,
+  "maxClosurePerConcept": 100,
   "txServer": "/tx/r5"
 }
 ```
+
+`maxClosurePerConcept` (default 100) bounds an is-a hierarchy's closure (`cs_closure`): a version
+whose closure has more rows than this many a concept (and more than a million) isn't loaded. It
+is the average number of ancestors a concept has. A hierarchy that is one long chain has n²/2 rows, so without it a small upload could fill the database.
+
+`maxUploadMB` (default 256) is the largest upload, and the largest file read from a package. A
+load reads the file whole and parses it in the server process, so this bounds the memory one
+upload can take (several times the file's size). Behind nginx, `client_max_body_size` for
+`/mappings/upload` must be at least this.
 
 `txServer` is the path of one of the tx module's endpoints, an R5 one; the tx module must be
 enabled, in the same server. Left out, the uploaded code systems aren't published (a warning at

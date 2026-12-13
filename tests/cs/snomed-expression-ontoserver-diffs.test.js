@@ -14,14 +14,17 @@ const { SnomedExpressionParser } = require('../../tx/sct/expressions');
 const folders = require('../../library/server/folder-setup');
 
 const cachePath = folders.ensureFilePath('sct_intl_20250201.cache');
-const describeIfCache = fs.existsSync(cachePath) ? describe : describe.skip;
 
 if (!fs.existsSync(cachePath)) {
   // eslint-disable-next-line no-console
   console.warn('sct_intl_20250201.cache not present - Ontoserver expression comparison tests skipped');
 }
 
-describeIfCache('expressions where Ontoserver disagreed with us', () => {
+describe('expressions where Ontoserver disagreed with us', () => {
+  if (!fs.existsSync(cachePath)) {
+    test.skip('needs the SNOMED CT test cache', () => {});
+    return;
+  }
   let services;
 
   beforeAll(async () => {

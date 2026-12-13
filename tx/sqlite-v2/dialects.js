@@ -273,6 +273,9 @@ const snomed = {
   /**
    * concept in X,Y,…: a refset contributes its active members, any other concept itself (owner and
    * THO, 2026-11-02; tx-ecosystem sct/*-concept-in). An unknown concept is an error (strictIn).
+   * A reference set whose members aren't concepts - a language reference set's are descriptions -
+   * can't be used: an error, as main reports it (cs-snomed.js filterIn: SNOMED_REFSET_NOT_CONCEPTS,
+   * tx-ecosystem snomed-*-concept-in-language-refset), not the reference set concept itself
    */
   conceptIn(c, ids) {
     const S = c.store;
@@ -281,7 +284,10 @@ const snomed = {
     const plain = [];
     for (const id of ids) {
       if (sets.get(id) && sets.get(id).size) items.push({ t: 'set', kind: KIND.refset, pid: 0, value: id });
-      else plain.push(id);
+      else if (S.isLanguageRefset(id)) {
+        const code = S.codesOf([id], c.stats)[0] || String(id);
+        throw new FilterError(`The members of reference set ${code} aren't concepts, so concept in can't be evaluated for it`, { nonConceptRefSet: code });
+      } else plain.push(id);
     }
     if (plain.length) items.push({ t: 'ids', ids: plain });
     return items.length === 1 ? items[0] : { t: 'or', items };

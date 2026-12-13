@@ -2332,11 +2332,9 @@ class FHIRPathEngine {
         if (m == null) {
           throw new Error('Unable to find path ' + path + ' with a content reference of ' + ed.contentReference);
         }
-        const res = this.getElementDefinition(sd, m.definition.path + path.substring(ed.path.length), allowTypedName, expr);
-        for (const item of res) {
-          item.sourceDefinition = ed;
-        }
-        return res;
+        // the path continues past the element that holds the content reference, so the match is a child of the
+        // referenced element and keeps its own cardinality; sourceDefinition is only for the referring element itself
+        return this.getElementDefinition(sd, m.definition.path + path.substring(ed.path.length), allowTypedName, expr);
       }
     }
     return [];

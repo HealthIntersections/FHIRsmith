@@ -16,9 +16,12 @@ const { OperationContext } = require('../../tx/operation-context');
 const { TestUtilities } = require('../test-utilities');
 
 const committedCachePath = path.resolve(__dirname, '../../tx/data/snomed-testing.cache');
-const describeIfCache = fs.existsSync(committedCachePath) ? describe : describe.skip;
 
-describeIfCache('SNOMED SCG concrete refinement values in extendLookup', () => {
+describe('SNOMED SCG concrete refinement values in extendLookup', () => {
+  if (!fs.existsSync(committedCachePath)) {
+    test.skip('needs the SNOMED CT test cache', () => {});
+    return;
+  }
   let provider;
 
   beforeAll(async () => {

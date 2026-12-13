@@ -42,7 +42,11 @@ async function markTestsAsRun() {
 const runTests = shouldRunSlowTests();
 
 // Conditional describe - only run if enough time has passed
-(runTests ? describe : describe.skip)('Package Management', () => {
+describe('Package Management', () => {
+  if (!runTests) {
+    test.skip('slow tests: not run here', () => {});
+    return;
+  }
     const CACHE_FOLDER = path.join(process.cwd(), 'package-cache');
     const SERVERS = [
         'http://npm.fhir.org/packages',

@@ -446,6 +446,10 @@ const MODULES = {
       connections: int({ min: 1 })
     }),
     tasks: obj({ pollSeconds: positive(), staleSeconds: positive(), concurrency: int({ min: 1 }) }),
+    // the largest upload, and file read from a package (MB)
+    maxUploadMB: positive(),
+    // the largest closure a version may have, in rows a concept
+    maxClosurePerConcept: positive(),
     // the tx endpoint (an R5 one on this server) that publishes its code systems
     txServer: str({ nonEmpty: true })
   }),

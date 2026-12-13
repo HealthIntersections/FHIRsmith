@@ -45,33 +45,14 @@ const TotalStatus = {
   Off: 'off'
 };
 
+// include filters that select by concept, and the codes they name: cs-api.js, the default of
+// CodeSystemProvider.filterConceptCodes (re-exported here, where they were)
+const { filterConceptCodes, UNKNOWN_CONCEPT_FILTER_PROPS, UNKNOWN_CONCEPT_FILTER_OPS } = require('../cs/cs-api');
+
 /**
  * Wraps an already-expanded ValueSet for fast code lookups
  * Used when importing ValueSets during expansion
  */
-// include filters that select by concept: one that names a code the code system doesn't have is
-// reported (see ValueSetExpander.#filterNamesUnknownCode)
-const UNKNOWN_CONCEPT_FILTER_PROPS = new Set(['concept', 'code']);
-const UNKNOWN_CONCEPT_FILTER_OPS = new Set(['=', 'is-a', 'is-not-a', 'descendent-of', 'child-of', 'descendent-leaf', 'generalizes', 'in']);
-
-/**
- * The codes an include filter that selects by concept names: its value, or for `in`, each code
- * of its comma separated list. [] for any other filter. This is what the default
- * CodeSystemProvider.filterConceptCodes says; a provider whose other filter properties take codes
- * as values (SNOMED CT: moduleId, attributes) says more
- * @param {Object} fc - the filter (property, op, value)
- * @returns {string[]}
- */
-function filterConceptCodes(fc) {
-  if (!fc || !fc.value || !UNKNOWN_CONCEPT_FILTER_PROPS.has(fc.property) || !UNKNOWN_CONCEPT_FILTER_OPS.has(fc.op)) {
-    return [];
-  }
-  if (fc.op === 'in') {
-    return String(fc.value).split(',').map(c => c.trim()).filter(c => c.length > 0);
-  }
-  return [fc.value];
-}
-
 class ImportedValueSet {
   /**
    * @param {Object} valueSet - Expanded ValueSet resource

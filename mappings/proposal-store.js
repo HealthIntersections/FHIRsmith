@@ -17,6 +17,24 @@ const { elementJson, targetCodes, CLOSED_STATUSES, STATUSES } = require('./propo
 
 const PAGE = 50;
 
+
+/**
+ * Limit a query on cm_proposal p to the proposals someone may see: on the maps they may see
+ * (mapIds), and the hidden ones only on the maps they edit (hiddenFor)
+ * @returns {boolean} false: they may see none
+ */
+function visibleOnly(f, where, args) {
+  if (!f || !Array.isArray(f.mapIds) || !f.mapIds.length) {
+    return false;
+  }
+  const ids = (xs) => xs.map(() => '?').join(',');
+  where.push(`p.map_id IN (${ids(f.mapIds)})`);
+  args.push(...f.mapIds);
+  const hiddenFor = f.hiddenFor || [];
+  where.push(hiddenFor.length ? `(p.hidden = 0 OR p.map_id IN (${ids(hiddenFor)}))` : 'p.hidden = 0');
+  args.push(...hiddenFor);
+  return true;
+}
 class ProposalStore {
   /**
    * @param {import('./db').MappingsDatabase} db
@@ -214,7 +232,7 @@ class ProposalStore {
 
   /**
    * Proposals, newest change first
-   * @param {Object} f - status ('open', 'all', or one), userLogin, lineId (proposals on groups with
+   * @param {Object} f - status ('open', 'all', or one), userId (the proposer), lineId (proposals on groups with
    *   the line in their scope, either side), code (with lineId: the proposals using it as their
    *   source or a target), categoryId, mapId, groupId; mapIds: the maps the viewer may see;
    *   hiddenFor: the maps whose hidden proposals the viewer may see (an editor's)
@@ -225,14 +243,9 @@ class ProposalStore {
     const where = [];
     const args = [];
     const ids = (xs) => xs.map(() => '?').join(',');
-    if (!f.mapIds || !f.mapIds.length) {
+    if (!visibleOnly(f, where, args)) {
       return { total: 0, offset, limit, rows: [] };
     }
-    where.push(`p.map_id IN (${ids(f.mapIds)})`);
-    args.push(...f.mapIds);
-    const hiddenFor = f.hiddenFor || [];
-    where.push(hiddenFor.length ? `(p.hidden = 0 OR p.map_id IN (${ids(hiddenFor)}))` : 'p.hidden = 0');
-    args.push(...hiddenFor);
     if (f.status === 'open') {
       where.push(`p.status NOT IN (${ids(CLOSED_STATUSES)})`);
       args.push(...CLOSED_STATUSES);
@@ -240,9 +253,9 @@ class ProposalStore {
       where.push('p.status = ?');
       args.push(f.status);
     }
-    if (f.userLogin) {
-      where.push('u.login = ?');
-      args.push(f.userLogin);
+    if (f.userId) {
+      where.push('p.user_id = ?');
+      args.push(f.userId);
     }
     if (f.categoryId) {
       where.push('p.category_id = ?');
@@ -286,9 +299,19 @@ class ProposalStore {
     });
   }
 
-  /** The users who have made proposals (for the filter) */
-  async proposers() {
-    return this.db.read(q => q.all('SELECT DISTINCT u.user_id, u.login FROM cm_proposal p JOIN app_user u ON u.user_id = p.user_id ORDER BY u.login'));
+  /**
+   * The users who have made the proposals someone may see (for the filter)
+   * @param {{mapIds: number[], hiddenFor?: number[]}} f - as list()'s
+   * @returns {Promise<{user_id: number, user_login: string}[]>}
+   */
+  async proposers(f) {
+    const where = [];
+    const args = [];
+    if (!visibleOnly(f, where, args)) {
+      return [];
+    }
+    return this.db.read(q => q.all(`SELECT DISTINCT u.user_id, u.login AS user_login FROM cm_proposal p JOIN app_user u ON u.user_id = p.user_id
+      WHERE ${where.join(' AND ')}`, args));
   }
 
   // ---- categories ----

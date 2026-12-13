@@ -103,7 +103,7 @@ class Proposals {
     const api = auth.requireApi(p => !!p);
     r.get('/proposals', auth.csrfIfLoggedIn, h(this.listPage.bind(this)));
     // the panel (a fragment): its form posts JSON, with the CSRF token in a header
-    r.get('/proposals/form', auth.csrf, h(this.formFragment.bind(this)));
+    r.get('/proposals/form', auth.csrfIfLoggedIn, h(this.formFragment.bind(this)));
     r.post('/proposals', auth.sameOrigin, api, json, auth.csrf, h(this.create.bind(this)));
     r.get('/proposals/:id', auth.csrfIfLoggedIn, h(this.proposalPage.bind(this)));
     r.post('/proposals/:id', auth.sameOrigin, api, json, auth.csrf, h(this.revise.bind(this)));
@@ -112,7 +112,7 @@ class Proposals {
     r.post('/proposals/:id/withdraw', auth.sameOrigin, form, auth.csrf, loggedIn, h(this.withdraw.bind(this)));
     r.post('/proposals/:id/hide', auth.sameOrigin, form, auth.csrf, loggedIn, h(this.hide.bind(this)));
     r.post('/proposals/:id/events/:event/hide', auth.sameOrigin, form, auth.csrf, loggedIn, h(this.hideComment.bind(this)));
-    r.get('/categories', auth.csrf, loggedIn, h(this.categoriesPage.bind(this)));
+    r.get('/categories', auth.csrfIfLoggedIn, loggedIn, h(this.categoriesPage.bind(this)));
     r.post('/categories', auth.sameOrigin, form, auth.csrf, loggedIn, h(this.saveCategory.bind(this)));
   }
 
@@ -421,9 +421,15 @@ class Proposals {
     const status = s(req.query.status, 32) || 'open';
     return {
       status: status === 'all' || status === 'open' || STATUSES.includes(status) ? status : 'open',
-      userLogin: s(req.query.user, 255), lineId: n(req.query.line), code: s(req.query.code), categoryId: n(req.query.category),
+      userId: n(req.query.user), lineId: n(req.query.line), code: s(req.query.code), categoryId: n(req.query.category),
       mapId: n(req.query.map), groupId: n(req.query.group), offset: n(req.query.offset) || 0
     };
+  }
+
+  /** The proposers of the proposals someone may see, by the name shown (never a whole email address) */
+  async proposers(visible, editing) {
+    const rows = this.m.withUserNames(await this.store.proposers({ mapIds: visible, hiddenFor: editing }));
+    return rows.sort((a, b) => a.userName.localeCompare(b.userName) || a.user_id - b.user_id);
   }
 
   async listPage(req, res) {
@@ -434,7 +440,7 @@ class Proposals {
     this.m.withUserNames(result.rows);
     const lines = (await this.m.store.lines()).filter(l => this.m.canView(user, l));
     this.m.render(res, 'Proposals', pp.listPage(result, f, {
-      lines, categories: await this.store.categories({ all: true }), proposers: await this.store.proposers()
+      lines, categories: await this.store.categories({ all: true }), proposers: await this.proposers(visible, editing)
     }), { contextLink: this.m.navFor(user) });
   }
 

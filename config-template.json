@@ -528,6 +528,10 @@
       // the background tasks (loading code system versions): how often to look for one, when a
       // task whose process stopped is given up, and how many this server runs at once
       "tasks": { "pollSeconds": 2, "staleSeconds": 120, "concurrency": 1 },
+      // the largest upload (MB), and the largest file read from a package: a load reads it whole
+      "maxUploadMB": 256,
+      // the largest hierarchy closure a version may have, in rows a concept (the average number of ancestors)
+      "maxClosurePerConcept": 100,
       // the tx endpoint (the path of an R5 one in modules.tx.endpoints) the module relies on: it
       // publishes the code systems uploaded here (the public ones), and the module searches them
       // with its $expand. Every code system version loaded from a terminology file must be one the
