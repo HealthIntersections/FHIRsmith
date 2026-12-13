@@ -47,7 +47,11 @@ describe('SNOMED text search', () => {
     });
   });
 
-  (cacheFile ? describe : describe.skip)('against the test edition', () => {
+  describe('against the test edition', () => {
+    if (!cacheFile) {
+      test.skip('needs the SNOMED CT test cache', () => {});
+      return;
+    }
     let factory;
     let sct;
     let i18n;

@@ -26,14 +26,17 @@ const cacheFolder = path.resolve(__dirname, '../../data/terminology-cache');
 const cachePath = ['sct_test_20250909.cache', 'sct_test_20250909b.cache']
   .map(name => path.join(cacheFolder, name))
   .find(file => fs.existsSync(file));
-const describeIfCache = cachePath ? describe : describe.skip;
 
 if (!cachePath) {
   // eslint-disable-next-line no-console
   console.warn('sct_test_20250909 cache not present - MRCM domain tests skipped');
 }
 
-describeIfCache('MRCM attribute domains', () => {
+describe('MRCM attribute domains', () => {
+  if (!cachePath) {
+    test.skip('needs the SNOMED CT test cache', () => {});
+    return;
+  }
   let services;
 
   beforeAll(async () => {

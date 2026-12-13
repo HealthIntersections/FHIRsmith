@@ -163,14 +163,17 @@ describe('SCG refinement syntax', () => {
 // full international cache is the fallback for a working tree that has one.
 const committedCachePath = path.resolve(__dirname, '../../tx/data/snomed-testing.cache');
 const haveCache = fs.existsSync(committedCachePath);
-const describeIfCache = haveCache ? describe : describe.skip;
 
 if (!haveCache) {
   // eslint-disable-next-line no-console
   console.warn('tx/data/snomed-testing.cache not present - expression round-trip tests skipped');
 }
 
-describeIfCache('rendered expressions re-parse', () => {
+describe('rendered expressions re-parse', () => {
+  if (!haveCache) {
+    test.skip('needs the SNOMED CT test cache', () => {});
+    return;
+  }
   let services;
 
   beforeAll(async () => {
