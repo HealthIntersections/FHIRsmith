@@ -235,6 +235,25 @@ describe('SNOMED CT closedness of unions and excludes, as main', () => {
   });
 });
 
+describe('SNOMED CT a compose with many ECL filters only main\'s ECL evaluates (sct-main-ecl.js), as main', () => {
+  // each include's ECL is one the engine hands to main's evaluator: the compose is compiled again
+  // after each is evaluated, so 20 distinct ones need 20 passes (a limit of 16 threw NeedsMainEcl)
+  test('20 includes, each a different fallback ECL: the same expansion as main', async () => {
+    const texts = Array.from({ length: 20 }, (_, k) => `< 404684003 : { [1..${k + 1}] 363698007 = << 123037004 }`);
+    const vs = { resourceType: 'ValueSet', status: 'active', compose: { include: texts.map((t) => ({ system: SCT, filter: [{ property: 'constraint', op: '=', value: t }] })) } };
+    const r = await both(async () => {
+      const res = await call('post', '/tx/r5/ValueSet/$expand', { resourceType: 'Parameters', parameter: [{ name: 'valueSet', resource: vs }, { name: 'count', valueInteger: 1000 }] });
+      const e = res.body.expansion || {};
+      return { status: res.status, total: e.total, codes: (e.contains || []).map((c) => c.code).sort(), issues: issuesOf(res.body) };
+    });
+    expect(r.v2).toEqual(r.main);
+    expect(r.v2.status).toBe(200);
+    expect(r.v2.codes.length).toBeGreaterThan(0);
+    // main's evaluator answered each (none was the engine's own)
+    for (const t of texts) expect([t, v2.store._mainEcl.has(t)]).toEqual([t, true]);
+  });
+});
+
 describe('SNOMED CT row order of ancestor and is-a filters, as main', () => {
   // main lists ancestors level by level from the concept's parents (cs-snomed.js filterGeneralizes;
   // ECL >> adds the concept last), and walks an include's first filter, the others narrowing it

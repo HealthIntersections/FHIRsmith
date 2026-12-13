@@ -90,7 +90,8 @@ class SnomedV2Provider extends SqliteV2Provider {
     if (!this._nativeSvc) {
       this._nativeSvc = new native.NativeExpressionServices(this.store, {
         compilerFor: () => { const c = this._compiler(); c.engineFor = () => this.engine; return c; },
-        opContext: this.opContext
+        opContext: this.opContext,
+        mainEclPins: this._mainEclPins()
       });
     }
     return this._nativeSvc;
@@ -676,7 +677,7 @@ const SNOMED_RULES = Object.freeze({
   /** ECL the engine refuses: evaluated by main's ECL (cs-snomed.js) over this file, as ids */
   eclFallback(c, text) {
     const M = require('./sct-main-ecl');
-    const kept = M.mainEclResult(c.store, text);
+    const kept = M.mainEclResult(c.store, text, c.term && c.term.mainEcl);
     if (kept === undefined) throw new M.NeedsMainEcl(c.store, text);
     if (kept.err) {
       const err = kept.err;
