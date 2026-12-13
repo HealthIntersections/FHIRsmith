@@ -30,8 +30,6 @@ function mysqlConfig() {
 }
 
 const cfg = mysqlConfig();
-// skipped without a MySQL database to run on (see above)
-const maybe = cfg ? describe : describe.skip;
 
 function codeSystem(version, concepts, extra = {}) {
   return { resourceType: 'CodeSystem', url: 'http://example.org/cs', version, status: 'active', content: 'complete',
@@ -51,7 +49,13 @@ async function content(json) {
   return contentSource(extractVersion(await readCodeSystem(JSON.parse(JSON.stringify(json)), 'R4')));
 }
 
-maybe('mappings: the database', () => {
+// a literal describe (not cfg ? describe : describe.skip), so that IDEs find the tests in it
+describe('mappings: the database', () => {
+  if (!cfg) {
+    // skipped without a MySQL database to run on (see above)
+    test.skip('needs FHIRSMITH_TEST_MAPPINGS_MYSQL', () => {});
+    return;
+  }
   let db;
   let store;
 

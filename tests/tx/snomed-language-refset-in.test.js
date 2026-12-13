@@ -2,15 +2,21 @@
 
 // SNOMED CT concept in <language reference set>, through $expand and $validate-code: a language
 // reference set's members are descriptions, not concepts, so the filter can't be evaluated
-// (422), rather than reading description offsets as concepts. A concept reference set, or a
-// plain concept, still works. Main's provider (tx/cs/cs-snomed.js), over the test edition.
+// (422), rather than reading description offsets as concepts (main's provider) or selecting the
+// reference set concept itself (sqlite-v2). A concept reference set, or a plain concept, still
+// works. Main's provider (tx/cs/cs-snomed.js) and sqlite-v2 (tx/sqlite-v2/snomed.js), over the test
+// edition.
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const request = require('supertest');
 const { getTestApp, getTxModule, shutdownTestApp } = require('./setup');
 const { SnomedServicesFactory } = require('../../tx/cs/cs-snomed');
 const { SnomedFileReader } = require('../../tx/sct/structures');
+const { importSnomedV2FromCache } = require('../../tx/importers/import-sct-v2-cache.module');
+const { SnomedV2Factory } = require('../../tx/sqlite-v2/snomed');
+const { importSnomedTestCache } = require('./sqlite-v2-sct-test-cache');
 const folders = require('../../library/server/folder-setup');
 
 const SCT = 'http://snomed.info/sct';
@@ -25,27 +31,41 @@ const cacheFile = fs.existsSync(testCachePath) && SnomedFileReader.isCurrent(tes
   ? testCachePath
   : committedCachePath;
 
-let app, tx;
+let app, tx, dir, factories;
 
 const msgIdOf = (issue) => ((issue.extension || []).find((x) => /operationoutcome-message-id$/.test(x.url)) || {}).valueString;
 const inFilter = (value) => ({ resourceType: 'ValueSet', status: 'active', compose: { include: [{ system: SCT, filter: [{ property: 'concept', op: 'in', value }] }] } });
 
-beforeAll(async () => {
-  app = await getTestApp();
-  tx = getTxModule();
-  const f = new SnomedServicesFactory(tx.i18n, cacheFile);
-  await f.load();
+function use(f) {
   const p = tx.endpoints[0].provider;
   for (const key of [...p.codeSystemFactories.keys()]) if (key === SCT || key.startsWith(SCT + '|')) p.codeSystemFactories.delete(key);
   p.codeSystemFactories.set(SCT, f);
   p.codeSystemFactories.set(SCT + '|' + f.version(), f);
-}, 120000);
+  for (const e of tx.endpoints) e.expansionCache.clearAll();
+}
+
+beforeAll(async () => {
+  app = await getTestApp();
+  tx = getTxModule();
+  const classic = new SnomedServicesFactory(tx.i18n, cacheFile);
+  await classic.load();
+  dir = fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), 'sct-language-refset-in-'));
+  const cache = await importSnomedTestCache(path.join(dir, 'sct.cache'));
+  await importSnomedV2FromCache({ source: cache, dest: path.join(dir, 'sct.db'), overwrite: true, force: true, normalForms: false, log: () => {} });
+  const v2 = new SnomedV2Factory(tx.i18n, path.join(dir, 'sct.db'));
+  await v2.load();
+  factories = { classic, v2 };
+}, 180000);
 
 afterAll(async () => {
   await shutdownTestApp();
+  if (factories && factories.v2.store) factories.v2.store.close();
+  if (dir) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe('SNOMED CT concept in <language reference set>', () => {
+describe.each(['classic', 'v2'])('SNOMED CT (%s): concept in <language reference set>', (which) => {
+  beforeAll(() => use(factories[which]));
+
   test.each([US_ENGLISH, GB_ENGLISH, `${DISEASE},${US_ENGLISH}`])('$expand concept in %s: 422', async (value) => {
     const res = await request(app).post('/tx/r5/ValueSet/$expand').send({ resourceType: 'Parameters', parameter: [
       { name: 'valueSet', resource: inFilter(value) }, { name: 'count', valueInteger: 10 }] });

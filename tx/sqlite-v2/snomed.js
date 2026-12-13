@@ -648,6 +648,12 @@ class SnomedV2Provider extends SqliteV2Provider {
     // concept is-a / in / ... naming a concept the edition does not have: the request is invalid
     // (400, as an unknown concept in ECL is: tx-ecosystem snomed-expand-ecl-unknown-concept), not a 500
     if (e.unknownConcept) return new Issue('error', 'invalid', null, null, e.message, 'vs-invalid').handleAsOO(400);
+    // concept in a reference set whose members aren't concepts (a language reference set): as
+    // cs-snomed.js, 422
+    if (e.nonConceptRefSet) {
+      return new Issue('error', 'invalid', null, 'SNOMED_REFSET_NOT_CONCEPTS',
+        this.opContext.i18n.translate('SNOMED_REFSET_NOT_CONCEPTS', this.opContext.langs, [e.nonConceptRefSet, 'concept in']), 'vs-invalid').handleAsOO(422);
+    }
     // a value that should be a concept id and isn't an SCTID at all: as cs-snomed.js
     if (e.badConceptId) {
       return new Issue('error', 'invalid', null, 'VALUESET_BAD_FILTER_VALUE_CODE',

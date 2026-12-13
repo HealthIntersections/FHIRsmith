@@ -127,9 +127,14 @@ function mysqlConfig() {
   return { host: m[1], port: m[2] ? Number(m[2]) : 3306, database: m[3], user: m[4], passwordEnv: 'FHIRSMITH_TEST_MAPPINGS_MYSQL_PASSWORD' };
 }
 const cfg = mysqlConfig();
-const maybe = cfg ? describe : describe.skip;
 
-maybe('mappings: proposals in the database', () => {
+// a literal describe (not cfg ? describe : describe.skip), so that IDEs find the tests in it
+describe('mappings: proposals in the database', () => {
+  if (!cfg) {
+    // skipped without a MySQL database to run on (see above)
+    test.skip('needs FHIRSMITH_TEST_MAPPINGS_MYSQL', () => {});
+    return;
+  }
   let db;
   let store;
   let maps;

@@ -17,9 +17,23 @@ describe('SNOMED CT expression parser: hostile input', () => {
     ['an unterminated value term', '64572001:363698007=10200004 |Liver', /Unterminated term/],
     ['a term over 1024 characters', '64572001 |' + 'x'.repeat(1025) + '|', /Term too long/]
   ])('%s fails at once', (_name, source, message) => {
+    // what failed on 2026-11-11 was reading past the end of the input: the parser has to stop
+    // within it (its error names where; one past the last character is the end). The time is
+    // a backstop only - the runaway took minutes, and a garbage collection or a busy machine
+    // can take a second on its own
     const t0 = Date.now();
-    expect(() => parse(source)).toThrow(message);
-    expect(Date.now() - t0).toBeLessThan(1000);
+    let error = null;
+    try {
+      parse(source);
+    } catch (e) {
+      error = e;
+    }
+    expect(Date.now() - t0).toBeLessThan(10000);
+    expect(error).not.toBeNull();
+    expect(error.message).toMatch(message);
+    const at = /at character (\d+)/.exec(error.message);
+    expect(at).not.toBeNull();
+    expect(Number(at[1])).toBeLessThanOrEqual(source.length + 1);
   });
 
   test('a term of 1024 characters is fine', () => {

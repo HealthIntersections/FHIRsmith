@@ -28,6 +28,30 @@ class FilterExecutionContext {
   }
 }
 
+// include filters that select by concept: one that names a code the code system doesn't have is
+// reported by the workers (expand.js ValueSetExpander.#filterNamesUnknownCode, validate.js
+// filterNamesUnknownCode)
+const UNKNOWN_CONCEPT_FILTER_PROPS = new Set(['concept', 'code']);
+const UNKNOWN_CONCEPT_FILTER_OPS = new Set(['=', 'is-a', 'is-not-a', 'descendent-of', 'child-of', 'descendent-leaf', 'generalizes', 'in']);
+
+/**
+ * The codes an include filter that selects by concept names: its value, or for `in`, each code
+ * of its comma separated list. [] for any other filter. This is the default of
+ * CodeSystemProvider.filterConceptCodes; a provider whose other filter properties take codes
+ * as values (SNOMED CT: moduleId, attributes) says more
+ * @param {Object} fc - the filter (property, op, value)
+ * @returns {string[]}
+ */
+function filterConceptCodes(fc) {
+  if (!fc || !fc.value || !UNKNOWN_CONCEPT_FILTER_PROPS.has(fc.property) || !UNKNOWN_CONCEPT_FILTER_OPS.has(fc.op)) {
+    return [];
+  }
+  if (fc.op === 'in') {
+    return String(fc.value).split(',').map(c => c.trim()).filter(c => c.length > 0);
+  }
+  return [fc.value];
+}
+
 class CodeSystemProvider {
 
   /**
@@ -1011,7 +1035,6 @@ class CodeSystemProvider {
    * @returns {String[]} the codes ([] for a filter that names none)
    */
   filterConceptCodes(prop, op, value) {
-    const { filterConceptCodes } = require('../workers/expand');
     return filterConceptCodes({ property: prop, op, value });
   }
 
@@ -1587,5 +1610,8 @@ module.exports = {
   CodeSystemProvider,
   CodeSystemContentMode,
   CodeSystemFactoryProvider,
-  cannotDetermineSubsumption
+  cannotDetermineSubsumption,
+  filterConceptCodes,
+  UNKNOWN_CONCEPT_FILTER_PROPS,
+  UNKNOWN_CONCEPT_FILTER_OPS
 };

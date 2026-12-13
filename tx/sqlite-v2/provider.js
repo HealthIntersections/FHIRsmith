@@ -926,6 +926,12 @@ class SqliteV2Provider extends BaseCSServices {
       await this._compiled(() => this._compiler().filter(prop, op, value));
       return true;
     } catch (e) {
+      // a filter that is understood but can't be evaluated says why, as main's providers do (SNOMED
+      // CT concept in a language reference set): with false, $validate-code would say the filter
+      // isn't understood, where $expand gives the reason
+      if (e.nonConceptRefSet) {
+        throw this.filterError(e, prop, op, value);
+      }
       return false;
     }
   }
