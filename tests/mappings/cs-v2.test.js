@@ -84,6 +84,14 @@ describe('mappings: reading a terminology file', () => {
     db.exec('CREATE TABLE x (y INTEGER)');
     db.close();
     expect(readV2Header(file)).toBeNull();
+    // a terminology file whose import did not finish (no meta complete)
+    const part = path.join(dir, 'part-v2.db');
+    makeV2File(part);
+    const w = new Database(part);
+    w.prepare("DELETE FROM meta WHERE key = 'complete'").run();
+    w.close();
+    expect(readV2Header(part)).toBeNull();
+    expect(() => v2Source(part)).toThrow(/incomplete terminology file/);
     fs.writeFileSync(path.join(dir, 'junk.cache'), 'not sqlite at all');
     expect(readV2Header(path.join(dir, 'junk.cache'))).toBeNull();
   });

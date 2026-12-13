@@ -99,6 +99,7 @@ async function importIcd11V2FromClassic(cfg) {
   if (!SYSTEMS.includes(cfg.system)) throw new Error(`--system is one of ${SYSTEMS.join(', ')}, not ${cfg.system}`);
   if (!fs.existsSync(cfg.source)) throw new Error(`classic ICD-11 db not found: ${cfg.source}`);
   const src = new Database(cfg.source, { readonly: true, fileMustExist: true });
+  let b = null;
   try {
     const tables = new Set(src.prepare("SELECT name FROM sqlite_master WHERE type='table'").pluck().all());
     for (const t of ['system', 'concept', 'concept_parent', 'designation', 'pc_scale', 'pc_scale_entity']) {
@@ -114,7 +115,7 @@ async function importIcd11V2FromClassic(cfg) {
     }
     const title = sys.title || NAMES[cfg.system];
 
-    const b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log, importer: 'icd11-v2-classic' });
+    b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log, importer: 'icd11-v2-classic' });
     b.addSource(cfg.source);
     b.codeSystem({ uri: sys.url, version: sys.version, name: `ICD11${cfg.system.toUpperCase()}`, title, description: title,
       caseSensitive: true, hierarchyMeaning: 'is-a', defaultLanguage: DEFAULT_LANGUAGE, compositional: !foundation,
@@ -270,6 +271,10 @@ async function importIcd11V2FromClassic(cfg) {
       db.exec('COMMIT');
     });
     return b.finish(stats);
+  } catch (e) {
+    // the stage and build files go; an existing destination is left as it was
+    if (b) b.abort();
+    throw e;
   } finally {
     src.close();
   }

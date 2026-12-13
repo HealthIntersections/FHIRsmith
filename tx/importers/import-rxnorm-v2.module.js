@@ -111,253 +111,259 @@ async function importRxNormV2(cfg) {
   const f = (n) => path.join(cfg.source, n);
   for (const n of ['RXNCONSO.RRF', 'RXNREL.RRF', 'RXNSTY.RRF']) if (!fs.existsSync(f(n))) throw new Error(`missing ${f(n)}`);
   const b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log, importer: 'rxnorm-v2' });
-  for (const n of ['RXNCONSO.RRF', 'RXNREL.RRF', 'RXNSTY.RRF', 'RXNATOMARCHIVE.RRF']) if (fs.existsSync(f(n))) b.addSource(f(n));
-  const v = cfg.version;
-  b.codeSystem({ uri: RXNORM, version: v, name: 'RxNorm', title: 'RxNorm',
-    releaseDate: /^\d{8}$/.test(v) ? `${v.slice(4)}-${v.slice(0, 2)}-${v.slice(2, 4)}` : null,
-    description: 'RxNorm normalized drug nomenclature (U.S. National Library of Medicine)',
-    caseSensitive: true, defaultLanguage: 'en-US',
-    // the catalog id, as cs-rxnorm.js forms it (CodeSystem/x-RxNorm-<version>)
-    resource: { resourceType: 'CodeSystem', id: 'x-' + rxnormCatalogId(v) } });
-  b.reading(rxnormReading(!!cfg.atomRelationships));
+  try {
+    for (const n of ['RXNCONSO.RRF', 'RXNREL.RRF', 'RXNSTY.RRF', 'RXNATOMARCHIVE.RRF']) if (fs.existsSync(f(n))) b.addSource(f(n));
+    const v = cfg.version;
+    b.codeSystem({ uri: RXNORM, version: v, name: 'RxNorm', title: 'RxNorm',
+      releaseDate: /^\d{8}$/.test(v) ? `${v.slice(4)}-${v.slice(0, 2)}-${v.slice(2, 4)}` : null,
+      description: 'RxNorm normalized drug nomenclature (U.S. National Library of Medicine)',
+      caseSensitive: true, defaultLanguage: 'en-US',
+      // the catalog id, as cs-rxnorm.js forms it (CodeSystem/x-RxNorm-<version>)
+      resource: { resourceType: 'CodeSystem', id: 'x-' + rxnormCatalogId(v) } });
+    b.reading(rxnormReading(!!cfg.atomRelationships));
 
-  const lit = (code, display) => b.property({ code, uri: `${RXNORM}/${code}`, shape: 'literal', fhirType: 'code', display });
-  // SUPPRESS: source material, never reported and no filter (cs-rxnorm.js filters TTY, STY, SAB)
-  const TTY = lit('TTY', 'Term Type'), SAB = lit('SAB', 'Source'), SUPPRESS = lit('SUPPRESS', 'Suppress flag'), STY = lit('STY', 'Semantic Type (TUI)');
-  const useOf = new Map();
-  const use = (tty) => { let u = useOf.get(tty); if (u === undefined) useOf.set(tty, u = b.use({ system: RXNORM, code: tty || 'unknown', display: tty || null })); return u; };
-  const rank = new Map();
-  const stats = { archivedConcepts: 0, relSkipped: 0, atomStatements: 0, atomRowsSkipped: 0 };
-  const atomCui = cfg.atomRelationships ? new Map() : null; // RXAUI -> RXCUI, every source's atom
+    const lit = (code, display) => b.property({ code, uri: `${RXNORM}/${code}`, shape: 'literal', fhirType: 'code', display });
+    // SUPPRESS: source material, never reported and no filter (cs-rxnorm.js filters TTY, STY, SAB)
+    const TTY = lit('TTY', 'Term Type'), SAB = lit('SAB', 'Source'), SUPPRESS = lit('SUPPRESS', 'Suppress flag'), STY = lit('STY', 'Semantic Type (TUI)');
+    const useOf = new Map();
+    const use = (tty) => { let u = useOf.get(tty); if (u === undefined) useOf.set(tty, u = b.use({ system: RXNORM, code: tty || 'unknown', display: tty || null })); return u; };
+    const rank = new Map();
+    const stats = { archivedConcepts: 0, relSkipped: 0, atomStatements: 0, atomRowsSkipped: 0 };
+    const atomCui = cfg.atomRelationships ? new Map() : null; // RXAUI -> RXCUI, every source's atom
 
-  // RXNCONSO: RXCUI|LAT|TS|LUI|STT|SUI|ISPREF|RXAUI|SAUI|SCUI|SDUI|SAB|TTY|CODE|STR|SRL|SUPPRESS|CVF
-  const sabs = [];
-  await b.stage('parse RXNCONSO', async () => {
-    let n = 0;
-    const shown = new Map(); // concept -> [rank, SUPPRESS] of its display atom so far
-    for await (const c of rrf(f('RXNCONSO.RRF'))) {
-      const cui = c[0], aui = c[7], sab = c[11], tty = c[12], str = c[14].trim(), sup = c[16];
-      if (atomCui) atomCui.set(aui, cui);
-      if (sab !== 'RXNORM') {
-        sabs.push(cui, sab);
-        continue;
-      }
-      const i = b.concept(cui);
-      if (tty !== 'SY') {
-        const cur = shown.get(i), dr = DISPLAY_RANK[tty] || 0;
-        if (!cur || dr < cur[0]) { b.setDisplay(i, str); shown.set(i, [dr, sup]); }
-      }
-      b.item(i, { externalId: aui, language: 'en-US', use: use(tty), text: str, active: true });
-      b.literal(i, TTY, tty);
-      b.literal(i, SUPPRESS, sup);
-      const r = TTY_RANK.indexOf(tty);
-      const rr = r < 0 ? TTY_RANK.length : r;
-      if (!rank.has(i) || rr < rank.get(i)) rank.set(i, rr);
-      n++;
-    }
-    stats.obsoleteConcepts = 0;
-    for (const [i, [, sup]] of shown) if (sup === 'O') { b.setActive(i, false); stats.obsoleteConcepts++; }
-    shown.clear();
-    const sabSeen = new Set();
-    for (let i = 0; i < b.codes.length; i++) { b.literal(i, SAB, 'RXNORM'); if (b.display[i] === null) b.setDisplay(i, b.codes[i]); }
-    for (let k = 0; k < sabs.length; k += 2) {
-      const i = b.idx(sabs[k]);
-      if (i === undefined || sabs[k + 1] === 'RXNORM') continue;
-      const key = `${i}|${sabs[k + 1]}`;
-      if (!sabSeen.has(key)) { sabSeen.add(key); b.literal(i, SAB, sabs[k + 1]); }
-    }
-    sabs.length = 0;
-    return n;
-  });
-
-  // RXNATOMARCHIVE: RXAUI|AUI|STR|ARCHIVE_TIMESTAMP|CREATED_TIMESTAMP|UPDATED_TIMESTAMP|CODE|IS_BRAND|LAT|
-  //                 LAST_RELEASED|SAUI|VSAB|RXCUI|SAB|TTY|MERGED_TO_RXCUI
-  // (the concepts after the first `live` are the archived ones)
-  const live = b.codes.length;
-  if (fs.existsSync(f('RXNATOMARCHIVE.RRF'))) {
-    await b.stage('parse RXNATOMARCHIVE', async () => {
-      const archShown = new Map();
+    // RXNCONSO: RXCUI|LAT|TS|LUI|STT|SUI|ISPREF|RXAUI|SAUI|SCUI|SDUI|SAB|TTY|CODE|STR|SRL|SUPPRESS|CVF
+    const sabs = [];
+    await b.stage('parse RXNCONSO', async () => {
       let n = 0;
-      for await (const c of rrf(f('RXNATOMARCHIVE.RRF'))) {
-        const cui = c[12], sab = c[13], tty = c[14], str = c[2].trim();
-        if (sab !== 'RXNORM' || !cui) continue;
-        const known = b.idx(cui);
-        if (known !== undefined && known < live) continue; // still live: archive atoms are history (not imported)
-        const i = b.concept(cui, { active: false });
-        if (tty !== 'SY') {
-          const dr = DISPLAY_RANK[tty] || 0, cur = archShown.get(i);
-          if (cur === undefined || dr < cur) { archShown.set(i, dr); b.setDisplay(i, str); }
+      const shown = new Map(); // concept -> [rank, SUPPRESS] of its display atom so far
+      for await (const c of rrf(f('RXNCONSO.RRF'))) {
+        const cui = c[0], aui = c[7], sab = c[11], tty = c[12], str = c[14].trim(), sup = c[16];
+        if (atomCui) atomCui.set(aui, cui);
+        if (sab !== 'RXNORM') {
+          sabs.push(cui, sab);
+          continue;
         }
-        // (stored active: the concept is archived, its atoms are listed like any other)
-        b.item(i, { externalId: c[0], language: 'en-US', use: use(tty), text: str, active: true });
+        const i = b.concept(cui);
+        if (tty !== 'SY') {
+          const cur = shown.get(i), dr = DISPLAY_RANK[tty] || 0;
+          if (!cur || dr < cur[0]) { b.setDisplay(i, str); shown.set(i, [dr, sup]); }
+        }
+        b.item(i, { externalId: aui, language: 'en-US', use: use(tty), text: str, active: true });
+        b.literal(i, TTY, tty);
+        b.literal(i, SUPPRESS, sup);
+        const r = TTY_RANK.indexOf(tty);
+        const rr = r < 0 ? TTY_RANK.length : r;
+        if (!rank.has(i) || rr < rank.get(i)) rank.set(i, rr);
         n++;
       }
-      for (let i = live; i < b.codes.length; i++) if (b.display[i] === null) b.setDisplay(i, b.codes[i]);
-      stats.archivedConcepts = b.codes.length - live;
+      stats.obsoleteConcepts = 0;
+      for (const [i, [, sup]] of shown) if (sup === 'O') { b.setActive(i, false); stats.obsoleteConcepts++; }
+      shown.clear();
+      const sabSeen = new Set();
+      for (let i = 0; i < b.codes.length; i++) { b.literal(i, SAB, 'RXNORM'); if (b.display[i] === null) b.setDisplay(i, b.codes[i]); }
+      for (let k = 0; k < sabs.length; k += 2) {
+        const i = b.idx(sabs[k]);
+        if (i === undefined || sabs[k + 1] === 'RXNORM') continue;
+        const key = `${i}|${sabs[k + 1]}`;
+        if (!sabSeen.has(key)) { sabSeen.add(key); b.literal(i, SAB, sabs[k + 1]); }
+      }
+      sabs.length = 0;
       return n;
     });
-  }
 
-  // RXNSTY: RXCUI|TUI|STN|STY|ATUI|CVF
-  await b.stage('parse RXNSTY', async () => {
-    let n = 0;
-    for await (const c of rrf(f('RXNSTY.RRF'))) {
-      const i = b.idx(c[0]);
-      if (i !== undefined && c[1]) { b.literal(i, STY, c[1]); n++; }
-    }
-    return n;
-  });
-
-  // RXNREL: RXCUI1|RXAUI1|STYPE1|REL|RXCUI2|RXAUI2|STYPE2|RELA|RUI|SRUI|SAB|SL|DIR|RG|SUPPRESS|CVF
-  const relProp = (rel) => b.property({ code: rel, uri: `${RXNORM}/${rel}`, shape: 'link', display: rel, wildcard: false });
-  const relaProp = (rela) => b.property({ code: rela, uri: `${RXNORM}/${rela}`, shape: 'link', display: rela, wildcard: true });
-  // a REL's rows with no RELA (atom-level SY rows): their own property `@REL`, one of the REL's
-  // members, so that a REL is a union whether or not its other rows carry RELAs
-  const noRelaOf = new Map();
-  const noRela = (rel) => {
-    let p = noRelaOf.get(rel);
-    if (p === undefined) {
-      // (storage for the REL's union: never reported under its own code)
-      p = b.property({ code: `@${rel}`, uri: `${RXNORM}/${rel}`, shape: 'link', display: `${rel} (no RELA)`, wildcard: false });
-      b.propertyMember(relProp(rel), p);
-      noRelaOf.set(rel, p);
-    }
-    return p;
-  };
-  // atom-level rows: value RXAUI1 -> the concept of RXAUI2, one statement per row under its
-  // (REL, RELA) pair; AUI:<REL> and AUI:<RELA> are the unions a filter reads
-  const atomUnion = new Map();
-  const atomUnionOf = (name) => {
-    let u = atomUnion.get(name);
-    if (u === undefined) {
-      u = b.property({ code: `AUI:${name}`, uri: `${RXNORM}/${name}`, shape: 'union', display: `${name}, atom-level rows` });
-      atomUnion.set(name, u);
-    }
-    return u;
-  };
-  const atomPair = new Map();
-  const atomProp = (rel, rela) => {
-    const code = `AUI:${rel}:${rela}`;
-    let p = atomPair.get(code);
-    if (p === undefined) {
-      // read by value only (a filter's RXAUI): no by-subject index
-      p = b.property({ code, uri: `${RXNORM}/${rela || rel}`, shape: 'identifier', bySubject: false,
-        display: `${rel} ${rela}, atom-level rows (RXAUI1 -> the concept of RXAUI2)` });
-      if (rel) b.propertyMember(atomUnionOf(rel), p);
-      if (rela) b.propertyMember(atomUnionOf(rela), p);
-      atomPair.set(code, p);
-    }
-    return p;
-  };
-  const towards = [];
-  const names = { rel: new Set(), rela: new Set() };
-  const relsOf = new Map();  // RELA -> the RELs its concept-level RXNORM rows carry
-  const relRows = [];        // (subject, target, RELA property, REL) per link, for the RELA@REL split
-  await b.stage('parse RXNREL', async () => {
-    let n = 0;
-    for await (const c of rrf(f('RXNREL.RRF'))) {
-      const rel = c[3], rela = c[7];
-      if (rel) names.rel.add(rel);
-      if (rela) names.rela.add(rela);
-      if (c[2] === 'AUI' || c[6] === 'AUI') {
-        // an atom-level row (any source): with atomRelationships, value RXAUI1 -> RXAUI2's concept
-        if (!atomCui || !c[1] || !c[5]) continue;
-        const subject = b.idx(atomCui.get(c[5]));
-        if (subject === undefined) { stats.atomRowsSkipped++; continue; }
-        b.identifier(atomProp(rel, rela), c[1], subject);
-        stats.atomStatements++;
-        continue;
-      }
-      if (c[10] !== 'RXNORM' || !c[0] || !c[4]) continue;
-      const t = b.idx(c[0]), s = b.idx(c[4]);
-      if (s === undefined || t === undefined) { stats.relSkipped++; continue; }
-      if (rela) {
-        const p = relaProp(rela);
-        b.link(s, p, t);
-        if (rel) {
-          let r = relsOf.get(rela);
-          if (!r) relsOf.set(rela, r = new Set());
-          r.add(rel);
-          relRows.push(s, t, p, rel);
+    // RXNATOMARCHIVE: RXAUI|AUI|STR|ARCHIVE_TIMESTAMP|CREATED_TIMESTAMP|UPDATED_TIMESTAMP|CODE|IS_BRAND|LAT|
+    //                 LAST_RELEASED|SAUI|VSAB|RXCUI|SAB|TTY|MERGED_TO_RXCUI
+    // (the concepts after the first `live` are the archived ones)
+    const live = b.codes.length;
+    if (fs.existsSync(f('RXNATOMARCHIVE.RRF'))) {
+      await b.stage('parse RXNATOMARCHIVE', async () => {
+        const archShown = new Map();
+        let n = 0;
+        for await (const c of rrf(f('RXNATOMARCHIVE.RRF'))) {
+          const cui = c[12], sab = c[13], tty = c[14], str = c[2].trim();
+          if (sab !== 'RXNORM' || !cui) continue;
+          const known = b.idx(cui);
+          if (known !== undefined && known < live) continue; // still live: archive atoms are history (not imported)
+          const i = b.concept(cui, { active: false });
+          if (tty !== 'SY') {
+            const dr = DISPLAY_RANK[tty] || 0, cur = archShown.get(i);
+            if (cur === undefined || dr < cur) { archShown.set(i, dr); b.setDisplay(i, str); }
+          }
+          // (stored active: the concept is archived, its atoms are listed like any other)
+          b.item(i, { externalId: c[0], language: 'en-US', use: use(tty), text: str, active: true });
+          n++;
         }
-      } else if (rel) b.link(s, noRela(rel), t); // a row with no RELA: under `@REL`, a member of the REL
-      if (TOWARDS_INGREDIENT.has(rela) && s >= 0 && t >= 0) towards.push(s, t);
-      n++;
+        for (let i = live; i < b.codes.length; i++) if (b.display[i] === null) b.setDisplay(i, b.codes[i]);
+        stats.archivedConcepts = b.codes.length - live;
+        return n;
+      });
     }
-    // a RELA under several RELs: its rows again under RELA@REL, the REL's member instead of the RELA
-    const split = new Map();
-    for (const [rela, rels] of relsOf) if (rels.size > 1) split.set(relaProp(rela), rela);
-    const qualified = new Map();
-    for (let k = 0; k < relRows.length; k += 4) {
-      const rela = split.get(relRows[k + 2]);
-      if (rela === undefined) continue;
-      const rel = relRows[k + 3], code = `${rela}@${rel}`;
-      let q = qualified.get(code);
-      if (q === undefined) {
-        // (a member of one REL's union only: no filter names it, cs-rxnorm.js knows no such name)
-        q = b.property({ code, uri: `${RXNORM}/${rela}`, shape: 'link', display: `${rela} (REL ${rel})`, wildcard: false });
-        qualified.set(code, q);
-      }
-      b.link(relRows[k], q, relRows[k + 1]);
-      stats.relQualifiedLinks = (stats.relQualifiedLinks || 0) + 1;
-    }
-    relRows.length = 0;
-    for (const [rela, rels] of relsOf) {
-      for (const rel of rels) b.propertyMember(relProp(rel), rels.size > 1 ? b.propertyId(`${rela}@${rel}`) : relaProp(rela));
-    }
-    stats.relQualifiedProperties = [...qualified.keys()].sort();
-    // the names RXNREL has without concept-level RXNORM rows: catalog rows with no rows
-    for (const rela of names.rela) relaProp(rela);
-    for (const rel of names.rel) relProp(rel);
-    // with the atom-level rows, an AUI: value on any relationship is understood (cs-rxnorm.js): a
-    // name with no atom-level rows has an AUI:<name> scheme with no statements (selects nothing)
-    if (atomCui) {
-      for (const name of [...names.rel, ...names.rela]) {
-        if (!atomUnion.has(name)) b.property({ code: `AUI:${name}`, uri: `${RXNORM}/${name}`, shape: 'identifier', bySubject: false, display: `${name}, atom-level rows (none)` });
-      }
-    }
-    return n;
-  });
 
-  // the status of every concept (role 'status', never reported; meta conceptStatus reads it):
-  // active, obsolete (inactive, still in RXNCONSO) or archived (RXNATOMARCHIVE only)
-  const STATUS = b.property({ code: 'status', uri: `${RXNORM}/status`, shape: 'literal', fhirType: 'code', display: 'Status', role: 'status' });
-  for (let i = 0; i < b.codes.length; i++) b.literal(i, STATUS, i >= live ? 'archived' : b.active[i] ? 'active' : 'obsolete');
-
-  await b.stage('ordering keys', async () => {
-    const n = b.codes.length;
-    const stride = Math.max(n + 1, 1);
-    const group = new Float64Array(n).fill(stride);
-    const ings = [];
-    for (const [i, r] of rank) if (r <= 2) ings.push(i);
-    ings.sort((x, y) => (b.codes[x].length - b.codes[y].length) || (b.codes[x] < b.codes[y] ? -1 : 1));
-    ings.forEach((i, k) => { group[i] = k; });
-    for (let round = 0; round < 20; round++) {
-      let changed = 0;
-      for (let k = 0; k < towards.length; k += 2) {
-        const s = towards[k], t = towards[k + 1];
-        if ((rank.get(s) ?? 99) <= 2) continue;
-        if (group[t] < group[s]) { group[s] = group[t]; changed++; }
+    // RXNSTY: RXCUI|TUI|STN|STY|ATUI|CVF
+    await b.stage('parse RXNSTY', async () => {
+      let n = 0;
+      for await (const c of rrf(f('RXNSTY.RRF'))) {
+        const i = b.idx(c[0]);
+        if (i !== undefined && c[1]) { b.literal(i, STY, c[1]); n++; }
       }
-      if (!changed) break;
-    }
-    for (let i = 0; i < n; i++) b.setSortKey(i, (rank.get(i) ?? TTY_RANK.length) * (stride + 1) + group[i]);
-    towards.length = 0;
-    return n;
-  });
+      return n;
+    });
 
-  // the system order (ix_order rank and ids): by RXCUI as text (cs-rxnorm.js), written here
-  b.setMeta('derived-by-importer', [{ table: 'ix_order', name: 'rank' }, { table: 'ix_order', name: 'ids' }]);
-  b.deriveIndexes((db, { n }) => {
-    const { computeOrder } = require('../sqlite-v2/orders');
-    const { writeOrderArray } = require('./sqlite-v2/indexes');
-    const order = computeOrder(db, 'rxnorm', n);
-    db.exec('BEGIN');
-    writeOrderArray(db, 'rank', order.rank);
-    writeOrderArray(db, 'ids', order.ids);
-    db.exec('COMMIT');
-  });
-  return b.finish(stats);
+    // RXNREL: RXCUI1|RXAUI1|STYPE1|REL|RXCUI2|RXAUI2|STYPE2|RELA|RUI|SRUI|SAB|SL|DIR|RG|SUPPRESS|CVF
+    const relProp = (rel) => b.property({ code: rel, uri: `${RXNORM}/${rel}`, shape: 'link', display: rel, wildcard: false });
+    const relaProp = (rela) => b.property({ code: rela, uri: `${RXNORM}/${rela}`, shape: 'link', display: rela, wildcard: true });
+    // a REL's rows with no RELA (atom-level SY rows): their own property `@REL`, one of the REL's
+    // members, so that a REL is a union whether or not its other rows carry RELAs
+    const noRelaOf = new Map();
+    const noRela = (rel) => {
+      let p = noRelaOf.get(rel);
+      if (p === undefined) {
+        // (storage for the REL's union: never reported under its own code)
+        p = b.property({ code: `@${rel}`, uri: `${RXNORM}/${rel}`, shape: 'link', display: `${rel} (no RELA)`, wildcard: false });
+        b.propertyMember(relProp(rel), p);
+        noRelaOf.set(rel, p);
+      }
+      return p;
+    };
+    // atom-level rows: value RXAUI1 -> the concept of RXAUI2, one statement per row under its
+    // (REL, RELA) pair; AUI:<REL> and AUI:<RELA> are the unions a filter reads
+    const atomUnion = new Map();
+    const atomUnionOf = (name) => {
+      let u = atomUnion.get(name);
+      if (u === undefined) {
+        u = b.property({ code: `AUI:${name}`, uri: `${RXNORM}/${name}`, shape: 'union', display: `${name}, atom-level rows` });
+        atomUnion.set(name, u);
+      }
+      return u;
+    };
+    const atomPair = new Map();
+    const atomProp = (rel, rela) => {
+      const code = `AUI:${rel}:${rela}`;
+      let p = atomPair.get(code);
+      if (p === undefined) {
+        // read by value only (a filter's RXAUI): no by-subject index
+        p = b.property({ code, uri: `${RXNORM}/${rela || rel}`, shape: 'identifier', bySubject: false,
+          display: `${rel} ${rela}, atom-level rows (RXAUI1 -> the concept of RXAUI2)` });
+        if (rel) b.propertyMember(atomUnionOf(rel), p);
+        if (rela) b.propertyMember(atomUnionOf(rela), p);
+        atomPair.set(code, p);
+      }
+      return p;
+    };
+    const towards = [];
+    const names = { rel: new Set(), rela: new Set() };
+    const relsOf = new Map();  // RELA -> the RELs its concept-level RXNORM rows carry
+    const relRows = [];        // (subject, target, RELA property, REL) per link, for the RELA@REL split
+    await b.stage('parse RXNREL', async () => {
+      let n = 0;
+      for await (const c of rrf(f('RXNREL.RRF'))) {
+        const rel = c[3], rela = c[7];
+        if (rel) names.rel.add(rel);
+        if (rela) names.rela.add(rela);
+        if (c[2] === 'AUI' || c[6] === 'AUI') {
+          // an atom-level row (any source): with atomRelationships, value RXAUI1 -> RXAUI2's concept
+          if (!atomCui || !c[1] || !c[5]) continue;
+          const subject = b.idx(atomCui.get(c[5]));
+          if (subject === undefined) { stats.atomRowsSkipped++; continue; }
+          b.identifier(atomProp(rel, rela), c[1], subject);
+          stats.atomStatements++;
+          continue;
+        }
+        if (c[10] !== 'RXNORM' || !c[0] || !c[4]) continue;
+        const t = b.idx(c[0]), s = b.idx(c[4]);
+        if (s === undefined || t === undefined) { stats.relSkipped++; continue; }
+        if (rela) {
+          const p = relaProp(rela);
+          b.link(s, p, t);
+          if (rel) {
+            let r = relsOf.get(rela);
+            if (!r) relsOf.set(rela, r = new Set());
+            r.add(rel);
+            relRows.push(s, t, p, rel);
+          }
+        } else if (rel) b.link(s, noRela(rel), t); // a row with no RELA: under `@REL`, a member of the REL
+        if (TOWARDS_INGREDIENT.has(rela) && s >= 0 && t >= 0) towards.push(s, t);
+        n++;
+      }
+      // a RELA under several RELs: its rows again under RELA@REL, the REL's member instead of the RELA
+      const split = new Map();
+      for (const [rela, rels] of relsOf) if (rels.size > 1) split.set(relaProp(rela), rela);
+      const qualified = new Map();
+      for (let k = 0; k < relRows.length; k += 4) {
+        const rela = split.get(relRows[k + 2]);
+        if (rela === undefined) continue;
+        const rel = relRows[k + 3], code = `${rela}@${rel}`;
+        let q = qualified.get(code);
+        if (q === undefined) {
+          // (a member of one REL's union only: no filter names it, cs-rxnorm.js knows no such name)
+          q = b.property({ code, uri: `${RXNORM}/${rela}`, shape: 'link', display: `${rela} (REL ${rel})`, wildcard: false });
+          qualified.set(code, q);
+        }
+        b.link(relRows[k], q, relRows[k + 1]);
+        stats.relQualifiedLinks = (stats.relQualifiedLinks || 0) + 1;
+      }
+      relRows.length = 0;
+      for (const [rela, rels] of relsOf) {
+        for (const rel of rels) b.propertyMember(relProp(rel), rels.size > 1 ? b.propertyId(`${rela}@${rel}`) : relaProp(rela));
+      }
+      stats.relQualifiedProperties = [...qualified.keys()].sort();
+      // the names RXNREL has without concept-level RXNORM rows: catalog rows with no rows
+      for (const rela of names.rela) relaProp(rela);
+      for (const rel of names.rel) relProp(rel);
+      // with the atom-level rows, an AUI: value on any relationship is understood (cs-rxnorm.js): a
+      // name with no atom-level rows has an AUI:<name> scheme with no statements (selects nothing)
+      if (atomCui) {
+        for (const name of [...names.rel, ...names.rela]) {
+          if (!atomUnion.has(name)) b.property({ code: `AUI:${name}`, uri: `${RXNORM}/${name}`, shape: 'identifier', bySubject: false, display: `${name}, atom-level rows (none)` });
+        }
+      }
+      return n;
+    });
+
+    // the status of every concept (role 'status', never reported; meta conceptStatus reads it):
+    // active, obsolete (inactive, still in RXNCONSO) or archived (RXNATOMARCHIVE only)
+    const STATUS = b.property({ code: 'status', uri: `${RXNORM}/status`, shape: 'literal', fhirType: 'code', display: 'Status', role: 'status' });
+    for (let i = 0; i < b.codes.length; i++) b.literal(i, STATUS, i >= live ? 'archived' : b.active[i] ? 'active' : 'obsolete');
+
+    await b.stage('ordering keys', async () => {
+      const n = b.codes.length;
+      const stride = Math.max(n + 1, 1);
+      const group = new Float64Array(n).fill(stride);
+      const ings = [];
+      for (const [i, r] of rank) if (r <= 2) ings.push(i);
+      ings.sort((x, y) => (b.codes[x].length - b.codes[y].length) || (b.codes[x] < b.codes[y] ? -1 : 1));
+      ings.forEach((i, k) => { group[i] = k; });
+      for (let round = 0; round < 20; round++) {
+        let changed = 0;
+        for (let k = 0; k < towards.length; k += 2) {
+          const s = towards[k], t = towards[k + 1];
+          if ((rank.get(s) ?? 99) <= 2) continue;
+          if (group[t] < group[s]) { group[s] = group[t]; changed++; }
+        }
+        if (!changed) break;
+      }
+      for (let i = 0; i < n; i++) b.setSortKey(i, (rank.get(i) ?? TTY_RANK.length) * (stride + 1) + group[i]);
+      towards.length = 0;
+      return n;
+    });
+
+    // the system order (ix_order rank and ids): by RXCUI as text (cs-rxnorm.js), written here
+    b.setMeta('derived-by-importer', [{ table: 'ix_order', name: 'rank' }, { table: 'ix_order', name: 'ids' }]);
+    b.deriveIndexes((db, { n }) => {
+      const { computeOrder } = require('../sqlite-v2/orders');
+      const { writeOrderArray } = require('./sqlite-v2/indexes');
+      const order = computeOrder(db, 'rxnorm', n);
+      db.exec('BEGIN');
+      writeOrderArray(db, 'rank', order.rank);
+      writeOrderArray(db, 'ids', order.ids);
+      db.exec('COMMIT');
+    });
+    return b.finish(stats);
+  } catch (e) {
+    // the stage and build files go; an existing destination is left as it was
+    b.abort();
+    throw e;
+  }
 }
 
 class RxNormV2Module extends BaseTerminologyModule {

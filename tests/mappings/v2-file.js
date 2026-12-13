@@ -49,6 +49,8 @@ function makeV2File(file, { url = 'http://example.org/v2', version = '1.0', edit
   link(3, 6, 0, 1, 1);
   run("INSERT INTO literal (subject_id, property_id, group_id, value, active) VALUES (1, 3, 0, 'ACTIVE', 1)");
   run("INSERT INTO value_label (property_id, value, display) VALUES (3, 'ACTIVE', 'Active')");
+  // the last write of a finished file
+  run('INSERT INTO meta (key, value) VALUES (?, ?)', 'complete', 'true');
   db.close();
 }
 

@@ -131,3 +131,18 @@ test('a version that does not match the classic UniiVersion is refused', async (
   await expect(importUniiV2FromClassic({ source: path.join(dir, 'named.db'), dest: path.join(dir, 'x.db'), version: '2023', overwrite: true, log: () => {} }))
     .rejects.toThrow(/classic db says 20250702/);
 });
+
+test('an import that fails part way leaves the existing file as it was, and no stage or build file', async () => {
+  // a classic db whose last Unii row has no code: the importer stops in its first stage
+  const broken = path.join(dir, 'broken.db');
+  fs.copyFileSync(path.join(dir, 'named.db'), broken);
+  const db = new Database(broken);
+  db.prepare("UPDATE Unii SET Code = '' WHERE UniiKey = (SELECT max(UniiKey) FROM Unii)").run();
+  db.close();
+  const dest = path.join(dir, 'kept-v2.db');
+  fs.copyFileSync(path.join(dir, 'named-v2.db'), dest);
+  const before = fs.readFileSync(dest);
+  await expect(importUniiV2FromClassic({ source: broken, dest, overwrite: true, log: () => {} })).rejects.toThrow(/has no code/);
+  expect(fs.readFileSync(dest).equals(before)).toBe(true);
+  expect(fs.readdirSync(dir).filter((f) => f.startsWith('kept-v2.db.'))).toEqual([]);
+});

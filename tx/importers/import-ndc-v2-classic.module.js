@@ -112,6 +112,7 @@ async function importNdcV2FromClassic(cfg) {
   const log = cfg.log || console.log;
   if (!fs.existsSync(cfg.source)) throw new Error(`classic NDC db not found: ${cfg.source}`);
   const src = new Database(cfg.source, { readonly: true, fileMustExist: true });
+  let b = null;
   try {
     const tables = new Set(src.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r => r.name));
     for (const t of ['NDCProducts', 'NDCPackages', 'NDCProductTypes', 'NDCOrganizations', 'NDCDoseForms', 'NDCRoutes', 'NDCVersion']) {
@@ -129,7 +130,7 @@ async function importNdcV2FromClassic(cfg) {
     const lookup = (table) => new Map(src.prepare(`SELECT NDCKey k, Name v FROM ${table}`).raw().all());
     const names = { type: lookup('NDCProductTypes'), company: lookup('NDCOrganizations'), doseForm: lookup('NDCDoseForms'), route: lookup('NDCRoutes') };
 
-    const b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log, importer: 'ndc-v2-classic' });
+    b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log, importer: 'ndc-v2-classic' });
     b.addSource(cfg.source);
     b.codeSystem({
       uri: NDC, version, name: 'NDC Codes', title: 'National Drug Code (NDC) Directory',
@@ -285,6 +286,10 @@ async function importNdcV2FromClassic(cfg) {
     b.setMeta('derived-by-importer', [{ table: 'ix_order', name: 'walk' }, { table: 'ix_order', name: 'rank' }, { table: 'ix_order', name: 'ids' }]);
     b.deriveIndexes((db, { n, idOf }) => writeStoredOrder(db, n, idOf));
     return b.finish(stats);
+  } catch (e) {
+    // the stage and build files go; an existing destination is left as it was
+    if (b) b.abort();
+    throw e;
   } finally {
     src.close();
   }

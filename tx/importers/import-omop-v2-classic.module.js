@@ -105,6 +105,7 @@ async function importOmopV2FromClassic(cfg) {
   const log = cfg.log || console.log;
   if (!fs.existsSync(cfg.source)) throw new Error(`classic OMOP db not found: ${cfg.source}`);
   const src = new Database(cfg.source, { readonly: true, fileMustExist: true });
+  let b = null;
   try {
     const tables = new Set(src.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r => r.name));
     for (const t of ['Concepts', 'Domains', 'ConceptClasses', 'Vocabularies', 'ConceptSynonyms', 'ConceptRelationships', 'Relationships']) {
@@ -119,7 +120,7 @@ async function importOmopV2FromClassic(cfg) {
     }
     const invalidReasons = src.prepare("SELECT DISTINCT invalid_reason FROM Concepts WHERE invalid_reason IS NOT NULL AND invalid_reason <> '' ORDER BY 1").pluck().all().map(String);
 
-    const b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log, importer: 'omop-v2-classic' });
+    b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log, importer: 'omop-v2-classic' });
     b.addSource(cfg.source);
     const title = 'OMOP Unified Vocabularies';
     b.codeSystem({
@@ -234,6 +235,10 @@ async function importOmopV2FromClassic(cfg) {
       db.exec('COMMIT');
     });
     return b.finish(stats);
+  } catch (e) {
+    // the stage and build files go; an existing destination is left as it was
+    if (b) b.abort();
+    throw e;
   } finally {
     src.close();
   }

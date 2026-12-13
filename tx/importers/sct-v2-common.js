@@ -538,6 +538,9 @@ class SnomedSink {
 
   stage(name, fn) { return this.b.stage(name, fn); }
 
+  /** give up the build (TerminologyBuilder.abort: the stage and build files go) */
+  abort() { this.b.abort(); }
+
   /** build the file, then the derived-by-importer indexes (normal forms, the walk) */
   async finish(extra = {}) {
     const b = this.b;

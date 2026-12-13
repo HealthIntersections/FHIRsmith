@@ -90,12 +90,19 @@ const json = (a) => JSON.stringify(Array.from(a));
  * The file's format, checked before anything else is read: a terminology file of this format, or
  * an error that says what the file is and what to do (an operator re-imports older files).
  */
-function checkFormat(db, file) {
+function checkFormat(db, file, opts = {}) {
   const name = typeof file === 'string' ? file : 'the file';
   const uv = db.pragma('user_version', { simple: true });
   const has = (t) => !!db.prepare("SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = ?").get(t);
   const f = uv === USER_VERSION && has('meta') ? db.prepare("SELECT value FROM main.meta WHERE key = 'format'").pluck().get() : null;
-  if (f === FORMAT) return;
+  if (f === FORMAT) {
+    // meta complete is the last write of the step that finishes a file (README.md "Identification")
+    if (opts.complete !== false && db.prepare("SELECT value FROM main.meta WHERE key = 'complete'").pluck().get() !== 'true') {
+      throw new Error(`${name} is an incomplete terminology file (meta complete is missing: its import or index build did not finish): `
+        + 're-import it with tx-import');
+    }
+    return;
+  }
   if (uv === 5 || (has('cs_config') && has('concept_set'))) {
     throw new Error(`${name} was built by an earlier version of the sqlite-v2 importers (the v5 schema), which this server no longer reads: `
       + 're-import it from the release with tx-import (snomed-v2, snomed-v2-from-cache, loinc-v2, loinc-v2-classic or rxnorm-v2)');
@@ -128,7 +135,9 @@ class Store {
     this._stmts = opts.stmts || new Map();
     this.uid = ++ownerSeq;
     try {
-      checkFormat(this.db, file);
+      // a store over a connection the caller opened (a builder's, a supplement layer) reads a file
+      // that is still being written: not yet complete
+      checkFormat(this.db, file, { complete: !opts.db });
       this._loadMeta(!opts.db);
     } catch (e) {
       if (!opts.db) this.db.close();

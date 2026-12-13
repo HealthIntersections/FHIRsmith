@@ -68,8 +68,9 @@ function dropIndexes(db) {
   for (const k of db.prepare("SELECT key FROM meta WHERE key LIKE 'ix.%'").pluck().all()) {
     if (!keepKeys.some((p) => k.startsWith(p))) db.prepare('DELETE FROM meta WHERE key = ?').run(k);
   }
-  // the integrity facts no longer hold: the step that finishes the file writes them again
-  db.prepare("DELETE FROM meta WHERE key = 'integrity'").run();
+  // the integrity facts no longer hold, and the file is not complete: the step that finishes the
+  // file (builder.js finishFile) writes both again
+  db.prepare("DELETE FROM meta WHERE key IN ('integrity', 'complete')").run();
 }
 
 /**

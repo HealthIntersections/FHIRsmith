@@ -66,6 +66,9 @@ function headerOf(db, file) {
   if (meta.get('format') !== FORMAT) {
     throw new Error(`${path.basename(file)} is not a terminology file (format ${meta.get('format') || 'none'}, not ${FORMAT})`);
   }
+  if (meta.get('complete') !== 'true') {
+    throw new Error(`${path.basename(file)} is an incomplete terminology file (its import did not finish): re-import it`);
+  }
   const cs = db.prepare('SELECT * FROM code_system WHERE served = 1').get();
   if (!cs) {
     throw new Error(`${path.basename(file)} has no served code system`);

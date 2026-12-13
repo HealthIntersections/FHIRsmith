@@ -183,6 +183,9 @@ const text = (check, dflt) => ({ json: false, check, default: dflt });
 const KEYS = Object.freeze({
   format: text((v) => v === FORMAT),
   requires: json((v) => isStrings(v) && isDistinct(v), []),
+  // the last write of the step that finishes a file (builder.js finishFile): a file without it is
+  // refused (store.js checkFormat: an import that stopped part way)
+  complete: text((v) => v === 'true', null),
   // optional facts a tool checks on request (integrity.js, verify.js); readers do not
   integrity: json((v) => isPlainObject(v) && onlyKeys(v, ['items', 'schema', 'catalog']) && isCount(v.items) && isHex64(v.schema) && isHex64(v.catalog), null),
   // release facts with no column

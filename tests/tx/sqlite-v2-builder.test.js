@@ -364,6 +364,72 @@ describe('sqlite-v2 identifiers accepted as codes; definitions; the format check
     expect(() => openStore(older)).toThrow(/format tx-terminology\/0\.3; this server reads tx-terminology\/1: re-import/);
   });
 
+  test('an import that fails leaves the destination as it was, and no stage or build file', async () => {
+    const dest = path.join(dir, 'replace-me.db');
+    const make = (code, { failIn } = {}) => {
+      const b = new TerminologyBuilder(dest, { overwrite: true, importer: 'test' });
+      b.codeSystem({ uri: 'http://example.org/replace', version: '1' });
+      b.concept(code, { display: code });
+      if (failIn === 'indexes') b.deriveIndexes(() => { throw new Error('killed while indexing'); });
+      return b;
+    };
+    make('first').finish();
+    const codes = () => {
+      const S = openStore(dest, { unregistered: true });
+      try { return S.db.prepare('SELECT code FROM concept').pluck().all(); } finally { S.close(); }
+    };
+    expect(codes()).toEqual(['first']);
+    const leftovers = () => fs.readdirSync(dir).filter((f) => f.startsWith('replace-me.db.'));
+    // fails inside finish (after the facts are written, while the indexes are built)
+    expect(() => make('second', { failIn: 'indexes' }).finish()).toThrow(/killed while indexing/);
+    expect(codes()).toEqual(['first']);
+    expect(leftovers()).toEqual([]);
+    // fails before finish (an importer's own error): it aborts the builder (as every importer does)
+    const b = make('third');
+    expect(fs.existsSync(`${dest}.stage`)).toBe(true);
+    b.abort();
+    expect(codes()).toEqual(['first']);
+    expect(leftovers()).toEqual([]);
+    // a run that was killed leaves its stage and build files: the next run removes them first
+    fs.writeFileSync(`${dest}.stage`, 'left by a killed run');
+    fs.writeFileSync(`${dest}.build`, 'left by a killed run');
+    make('fourth').finish();
+    expect(codes()).toEqual(['fourth']);
+    expect(leftovers()).toEqual([]);
+    // without overwrite an existing destination is refused, and left alone
+    expect(() => new TerminologyBuilder(dest, { importer: 'test' })).toThrow(/Destination exists/);
+    expect(codes()).toEqual(['fourth']);
+  });
+
+  test('a file without meta complete (an import or index build that stopped part way) is refused at open', () => {
+    const f = path.join(dir, 'incomplete.db');
+    fs.copyFileSync(file, f);
+    const w = new Database(f);
+    expect(w.prepare("SELECT value FROM meta WHERE key = 'complete'").pluck().get()).toBe('true');
+    // dropping the indexes (indexes.js --drop-only) takes it away, with the integrity facts
+    const { dropIndexes } = require('../../tx/importers/sqlite-v2/indexes');
+    dropIndexes(w);
+    expect(w.prepare("SELECT count(*) FROM meta WHERE key IN ('complete', 'integrity')").pluck().get()).toBe(0);
+    w.close();
+    const msg = /incomplete terminology file \(meta complete is missing: its import or index build did not finish\): re-import it/;
+    expect(() => openStore(f)).toThrow(msg);
+    const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
+    return expect(loadSqliteV2Factory({}, f)).rejects.toThrow(msg).then(() => {
+      // verify.js names it too
+      const { verifyFile } = require('../../tx/importers/sqlite-v2/verify');
+      expect(verifyFile(f).find((r) => r.check === 'format')).toMatchObject({ ok: false, detail: expect.stringMatching(/incomplete/) });
+      // rebuilding the indexes finishes the file again
+      const r = new Database(f);
+      buildIndexes(r);
+      const { analyze, finishFile } = require('../../tx/importers/sqlite-v2/builder');
+      analyze(r);
+      finishFile(r, f);
+      r.close();
+      const S = openStore(f, { unregistered: true });
+      S.close();
+    });
+  });
+
   test('meta keys: defaults, the ones a file sets, a malformed value or a key of an earlier revision refused at open, an unknown key ignored', () => {
     const S = openStore(file, { unregistered: true });
     try {

@@ -73,6 +73,11 @@ The FHIR reading maps these FHIR notions:
 ## Identification
 
 - meta `format` = `tx-terminology/1`, `PRAGMA user_version = 1`.
+- meta `complete` = `true`: the last row written to a file, by the step that finishes it (`builder.js`
+  `finishFile`, after every table, meta row, index and ANALYZE, after `integrity`). A reader refuses
+  a file without it: `<file> is an incomplete terminology file (meta complete is missing: its import or
+  index build did not finish): re-import it with tx-import`. Dropping the indexes
+  (`indexes.js --drop-only`) removes it, and rebuilding them writes it again.
 - meta `requires` (JSON list) names the features a reader must understand. A reader refuses a file
   that requires a feature it does not know, and says which. This revision's files require exactly
   two:
@@ -284,6 +289,7 @@ Release facts and facts about indexes:
 | `titles` | JSON object, language -> title | the system's title per language |
 | `derived-by-importer` | JSON list of `{table, name}` | index rows the importer writes (`ix_order` arrays, `ix_key` normal forms) |
 | `integrity` | JSON `{items, schema, catalog}` | facts a tool checks on request (below) |
+| `complete` | `true` (text) | the file is finished (see "Identification"); written last |
 | `ix.ix_word.format` | text | the word index's rules (`text-match/1`) |
 | `ix.ix_word.stemmers` | JSON object, language -> stemmer name | the stemmer that made each language's `stem` column |
 | `ix.ix_order.<name>.reached` | decimal integer | how many concepts a stored walk reaches |
@@ -766,15 +772,15 @@ them on request.
 | `ix_word` rows exist exactly when `search` does; the counts row (`2 * (N + 1)` bytes) exactly when `search.shortlist` does; every language has an `ix.ix_word.stemmers` entry | yes |
 | the secondary indexes of `schema.sql` exist; `sqlite_stat1` exists and `sqlite_stat4` does not | yes |
 
-At open the JS reader checks the id ranges it relies on (three rowid probes), the meta values, and
+At open the JS reader checks meta `complete`, the id ranges it relies on (three rowid probes), the meta values, and
 the `property`, `item_use` and `filter` columns and values listed above; nothing else.
 
 ## Integrity facts
 
 meta `integrity` (optional) = `{"items": M, "schema": "<sha256 hex>", "catalog": "<sha256 hex>"}`,
 written by the step that finishes a file (`builder.js` `finishFile`, also after `node indexes.js
-<file>`), after every other table, meta row and ANALYZE; a tool that rewrites a finished file writes
-it again (the index builder removes it when it drops the indexes).
+<file>`), after every other table, meta row and ANALYZE and just before `complete`; a tool that
+rewrites a finished file writes both again (the index builder removes both when it drops the indexes).
 
 - `items`: the number of `item` rows.
 - `schema`: SHA-256 (lower-case hex) of the UTF-8 text made from `SELECT type, name, tbl_name, sql
@@ -782,7 +788,7 @@ it again (the index builder removes it when it drops the indexes).
   sql as the empty string), rows joined by LF, no trailing LF.
 - `catalog`: SHA-256 (lower-case hex) of the UTF-8 text made from these tables in this order:
   `code_system` (ORDER BY cs_id), `meta` (ORDER BY key; leaving out keys that start with
-  `provenance.` and the key `integrity`), `property` (ORDER BY id), `property_member` (ORDER BY
+  `provenance.` and the keys `integrity` and `complete`), `property` (ORDER BY id), `property_member` (ORDER BY
   parent_id, child_id), `item_use` (ORDER BY use_id), `filter` (ORDER BY id), `value_label` (ORDER BY
   property_id, value).
   Each row is the table name, TAB, then every column in `PRAGMA table_info` order as SQLite's
@@ -816,7 +822,10 @@ reads it from the cache) and `-y, --yes` to replace an existing destination; see
 `snomed-v2-from-cache` and the `-classic` importers reverse-load the files main's providers use:
 for SNOMED CT and LOINC, releases that are not at hand; for NDC, UNII, CPT, OMOP and ICD-11, the
 only importers (the classic databases are what upstream builds or distributes for them). Every importer stages into `<dest>.stage` beside the destination,
-then numbers the concepts, writes the fact tables in key order, builds the indexes, and VACUUMs.
+then numbers the concepts, writes the fact tables in key order into `<dest>.build`, builds the indexes,
+finishes the file (meta `complete` last) and VACUUMs; only then is `<dest>.build` renamed over the
+destination, so an import that fails or is killed leaves an existing destination as it was. A
+failure removes `<dest>.stage` and `<dest>.build`; the next import removes ones a killed run left.
 `tx/importers/sqlite-v2/diff.js A.db B.db` compares two files by codes (the reverse loaders are
 checked against release builds with it); `verify-indexes.js <copy>` drops and rebuilds every index
 table and compares.

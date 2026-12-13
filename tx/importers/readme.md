@@ -561,11 +561,16 @@ Importer-specific options:
   (the one package it means, where several share it)
 - `cpt-v2-classic`, `omop-v2-classic`: none
 
-Each importer keeps its working tables in `<dest>.stage` beside the destination (so the disk needs
-room for both). An existing destination is deleted when the import starts, so an import that
-fails leaves none: import to a new name if the old file is still in use. A file of the earlier
-sqlite-v2 schema is refused at start-up with a message to import it again: there is no in-place
-upgrade.
+Each importer keeps its working tables in `<dest>.stage` and writes the new file as `<dest>.build`,
+both beside the destination (so the disk needs room for them and the existing file). Only once the
+new file is complete is it renamed over the destination, in one step: an import that fails or is
+killed (out of memory while SNOMED CT is indexed, say) leaves an existing destination as it was. A
+failure removes the stage and build files; a killed run leaves them, and the next import to the
+same destination removes them first. The last thing written into a finished file is meta
+`complete`: a file without it (an import or index rebuild that stopped part way, or `node
+tx/importers/sqlite-v2/indexes.js <file> --drop-only`) is refused at start-up with a message to
+import it again. A file of the earlier sqlite-v2 schema is refused at start-up with a message to
+import it again: there is no in-place upgrade.
 
 ## Advanced Features
 

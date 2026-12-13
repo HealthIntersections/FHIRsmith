@@ -48,6 +48,7 @@ async function importLoincV2FromClassic(cfg) {
   const log = cfg.log || console.log;
   if (!fs.existsSync(cfg.source)) throw new Error(`classic LOINC db not found: ${cfg.source}`);
   const src = new Database(cfg.source, { readonly: true, fileMustExist: true });
+  let b = null;
   try {
     const tables = new Set(src.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r => r.name));
     for (const t of ['Codes', 'Relationships', 'RelationshipTypes', 'Properties', 'PropertyTypes', 'PropertyValues',
@@ -67,7 +68,7 @@ async function importLoincV2FromClassic(cfg) {
     const descName = lookup('SELECT DescriptionTypeKey k, Description v FROM DescriptionTypes');
     const langCode = lookup('SELECT LanguageKey k, Code v FROM Languages');
 
-    const b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log, importer: 'loinc-v2-classic' });
+    b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log, importer: 'loinc-v2-classic' });
     b.addSource(cfg.source);
     loincCodeSystem(b, version, `LOINC ${version} (FHIRsmith classic db)`);
     const { link, parent, partProp, lit, answer, answersFor, ancestor } = loincCatalog(b);
@@ -224,6 +225,10 @@ async function importLoincV2FromClassic(cfg) {
     stats.hierarchyArraysStored = storeHier;
     b.deriveIndexes((db, { n, idOf }) => writeOrdersToDb(db, idOf, n, sourceOrder, walkPlace, storeHier ? hier : null));
     return b.finish(stats);
+  } catch (e) {
+    // the stage and build files go; an existing destination is left as it was
+    if (b) b.abort();
+    throw e;
   } finally {
     src.close();
   }

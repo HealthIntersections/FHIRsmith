@@ -8,7 +8,7 @@
 //            sqlite_master ORDER BY type, name (NULL sql as ''), rows joined by LF
 //   catalog  SHA-256 of the catalog tables' rows, in CATALOG order: each row is the table name, TAB,
 //            then every column (PRAGMA table_info order) as SQLite's quote(), joined by ','; rows of
-//            all tables joined by LF. meta leaves out provenance.* and integrity
+//            all tables joined by LF. meta leaves out provenance.*, integrity and complete (written after it)
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -38,7 +38,7 @@ function catalogText(db) {
   for (const [table, order] of CATALOG) {
     const cols = db.prepare(`PRAGMA main.table_info("${table}")`).all().sort((a, b) => a.cid - b.cid).map((c) => c.name);
     const expr = cols.map((c) => `quote("${c.replace(/"/g, '""')}")`).join(" || ',' || ");
-    const where = table === 'meta' ? " WHERE substr(key, 1, 11) <> 'provenance.' AND key <> 'integrity'" : '';
+    const where = table === 'meta' ? " WHERE substr(key, 1, 11) <> 'provenance.' AND key NOT IN ('integrity', 'complete')" : '';
     for (const row of db.prepare(`SELECT ${expr} FROM main."${table}"${where} ORDER BY ${order}`).pluck().iterate()) lines.push(`${table}\t${row}`);
   }
   return lines.join('\n');

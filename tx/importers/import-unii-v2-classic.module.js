@@ -33,6 +33,7 @@ async function importUniiV2FromClassic(cfg) {
   const log = cfg.log || console.log;
   if (!fs.existsSync(cfg.source)) throw new Error(`classic UNII db not found: ${cfg.source}`);
   const src = new Database(cfg.source, { readonly: true, fileMustExist: true });
+  let b = null;
   try {
     const tables = new Set(src.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r => r.name));
     for (const t of ['Unii', 'UniiDesc', 'UniiVersion']) {
@@ -45,7 +46,7 @@ async function importUniiV2FromClassic(cfg) {
       throw new Error(`version ${cfg.version} given, but the classic db says ${stored}`);
     }
 
-    const b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log, importer: 'unii-v2-classic' });
+    b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log, importer: 'unii-v2-classic' });
     b.addSource(cfg.source);
     b.codeSystem({
       uri: UNII, version, name: 'UNII Codes', description: 'UNII Codes', releaseDate: version,
@@ -94,6 +95,10 @@ async function importUniiV2FromClassic(cfg) {
     if (stats.withDisplay > 0) compatibility.displayDesignation = 'always';
     b.reading({ meta: { version: { match: 'prefix' }, compatibility }, filters: [] });
     return b.finish(stats);
+  } catch (e) {
+    // the stage and build files go; an existing destination is left as it was
+    if (b) b.abort();
+    throw e;
   } finally {
     src.close();
   }

@@ -21,9 +21,11 @@
 //      reading columns, its item_use rows and its filter rows;
 //   4. builds the ix_* tables (indexes.js, which reads fact tables only);
 //   5. writes meta (format, provenance), ANALYZE (sqlite_stat1 only: analyze()), finishes the file
-//      (finishFile: checks every meta key against the list this builder knows) and VACUUMs (unless
-//      the importer still writes derived-by-importer rows: then it calls vacuumFile() after them,
-//      which finishes the file).
+//      (finishFile: checks the contracts and every meta key against the list this builder knows,
+//      then writes meta `complete`, last) and VACUUMs.
+// The file is built as `<dest>.build` beside the destination and renamed over it only once it is
+// complete, so an import that fails or is killed never replaces a good file; a failure removes the
+// stage and build files (abort()).
 //
 // Handles: a concept is its 0-based arrival index (>= 0); an item is -(its staging row id) (< 0).
 
@@ -94,13 +96,15 @@ class TerminologyBuilder {
     this.importer = options.importer || 'unknown';
     this.t0 = Date.now();
     this.timings = {};
-    if (fs.existsSync(this.dest)) {
-      if (!options.overwrite) throw new Error(`Destination exists: ${this.dest} (use overwrite)`);
-      fs.rmSync(this.dest, { force: true });
-    }
+    // an existing destination is replaced only once the new file is complete (finish renames the
+    // build file over it), so an import that fails or is killed leaves it as it was
+    if (fs.existsSync(this.dest) && !options.overwrite) throw new Error(`Destination exists: ${this.dest} (use overwrite)`);
     fs.mkdirSync(path.dirname(this.dest), { recursive: true });
     this.stagePath = `${this.dest}.stage`;
+    this.buildPath = `${this.dest}.build`;
+    // (left behind by a run that was killed)
     fs.rmSync(this.stagePath, { force: true });
+    fs.rmSync(this.buildPath, { force: true });
     this.st = new Database(this.stagePath);
     this.st.pragma('journal_mode = OFF');
     this.st.pragma('synchronous = OFF');
@@ -142,6 +146,19 @@ class TerminologyBuilder {
     this.meta = new Map();
     this.sources = [];
     this.counts = {};
+  }
+
+  /**
+   * Give up the build: close the scratch files and remove them (the stage file and the build file);
+   * the destination is left as it was. finish() does this itself when it fails; an importer calls it
+   * when it fails before finish(). Safe to call more than once.
+   */
+  abort() {
+    for (const db of [this.db, this.st]) {
+      try { if (db && db.open) db.close(); } catch (e) { /* closing a failed connection */ }
+    }
+    fs.rmSync(this.stagePath, { force: true });
+    fs.rmSync(this.buildPath, { force: true });
   }
 
   _tick() { if (++this.pending >= COMMIT_EVERY) { this.st.exec('COMMIT; BEGIN'); this.pending = 0; } }
@@ -524,11 +541,20 @@ class TerminologyBuilder {
   }
 
   /**
+   * Build the file into `<dest>.build`, finish it, then rename it over the destination; on an error,
+   * abort() (no stage or build file is left; the destination is as it was)
    * @param {object} [extra] importer stats, kept in meta 'provenance.importer'
-   * @param {object} [opts] { vacuum: false when the importer writes derived-by-importer rows after
-   *   this (it then calls vacuumFile) }
    */
-  finish(extra = {}, opts = {}) {
+  finish(extra = {}) {
+    try {
+      return this._finish(extra);
+    } catch (e) {
+      this.abort();
+      throw e;
+    }
+  }
+
+  _finish(extra) {
     if (!this.systems.length) throw new Error('codeSystem() was not called');
     this.st.exec('COMMIT');
     this.timings.parse = { s: (Date.now() - this.t0) / 1000, peakRssMiB: Math.round(process.resourceUsage().maxRSS / 1024) };
@@ -559,7 +585,8 @@ class TerminologyBuilder {
     }));
     const { idOf, order, activeCount } = num;
 
-    const db = new Database(this.dest);
+    // built beside the destination, renamed over it once complete
+    const db = new Database(this.buildPath);
     this.db = db;
     db.pragma('page_size = 4096');
     db.pragma('journal_mode = OFF');
@@ -715,10 +742,8 @@ class TerminologyBuilder {
     this.timings.total = (Date.now() - this.t0) / 1000;
     insMeta.run('provenance.timings', JSON.stringify(this.timings));
     db.pragma('journal_mode = DELETE');
-    if (opts.vacuum !== false) {
-      this._time('finish', () => finishFile(db, this.dest));
-      this._time('vacuum', () => { db.exec('VACUUM'); });
-    }
+    this._time('finish', () => finishFile(db, this.dest));
+    this._time('vacuum', () => { db.exec('VACUUM'); });
 
     const tables = {};
     for (const t of ['concept', 'item', 'property', 'link', 'literal', 'identifier', 'record', 'mapping', 'ix_set', 'ix_in', 'ix_order', 'ix_word']) {
@@ -726,6 +751,8 @@ class TerminologyBuilder {
     }
     db.close();
     fs.rmSync(this.stagePath, { force: true });
+    // the complete file takes the destination's place in one step (an existing one is replaced)
+    fs.renameSync(this.buildPath, this.dest);
     const summary = { concepts: n, activeConcepts: activeCount, items: this.counts.items || 0, tables, indexes: ixStats,
       staged: this.counts, importer: extra, fileBytes: fs.statSync(this.dest).size, timings: this.timings };
     this.log(`Done: ${this.dest} (${(summary.fileBytes / 1048576).toFixed(1)} MiB, ${this.timings.total.toFixed(0)} s)`);
@@ -869,31 +896,22 @@ function analyze(db, what = null) {
 }
 
 /**
- * Finish a built file (after the importer's derived-by-importer rows) and VACUUM it, without
- * sqlite_stat4
- */
-function vacuumFile(file) {
-  const db = new Database(file);
-  try {
-    db.exec('DROP TABLE IF EXISTS sqlite_stat4');
-    finishFile(db, file);
-    db.exec('VACUUM');
-  } finally { db.close(); }
-}
-
-/**
  * The step that finishes a file, after every other table, meta row and ANALYZE: the contracts of the
  * format hold (checkContracts), meta integrity states the file's facts (tx/sqlite-v2/integrity.js),
  * and every meta key is one this builder knows, with a value a reader accepts (tx/sqlite-v2/meta.js; a typo in a key is
- * caught here, not by the readers, which ignore a key they do not know). Run again whenever a tool
+ * caught here, not by the readers, which ignore a key they do not know); then, as its very last write,
+ * meta `complete` (a reader refuses a file without it: an import that stopped part way). Run again whenever a tool
  * rewrites a finished file.
  */
 function finishFile(db, file = db.name) {
   db.exec('DROP TABLE IF EXISTS sqlite_stat4');
+  db.prepare("DELETE FROM main.meta WHERE key = 'complete'").run();
   checkContracts(db);
-  // the integrity facts (optional in the format; verify.js checks them on request), written last
+  // the integrity facts (optional in the format; verify.js checks them on request)
   db.prepare("INSERT OR REPLACE INTO main.meta VALUES ('integrity', ?)").run(integrityValue(computeIntegrity(db)));
   readMeta(db.prepare('SELECT key, value FROM main.meta').raw().all(), file, { writer: true });
+  // the very last write: the file is complete (README.md "Identification"; a reader refuses a file without it)
+  db.prepare("INSERT INTO main.meta VALUES ('complete', 'true')").run();
 }
 
 /** the secondary indexes of schema.sql (fact indexes and ix), by name -> unique */
@@ -1049,4 +1067,4 @@ function checkContracts(db) {
 }
 
 
-module.exports = { TerminologyBuilder, FORMAT, USER_VERSION, schemaSections, vacuumFile, finishFile, checkContracts, analyze, externalIdValue, firstGroup };
+module.exports = { TerminologyBuilder, FORMAT, USER_VERSION, schemaSections, finishFile, checkContracts, analyze, externalIdValue, firstGroup };

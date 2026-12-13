@@ -316,253 +316,259 @@ async function importLoincV2(cfg) {
   const log = cfg.log || console.log;
   const f = files(cfg.source);
   const b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log, importer: 'loinc-v2' });
-  for (const p of [f.loinc, f.part, f.partLink, f.hierarchy, f.answerList, f.answerLink, f.consumer, f.partMap, f.ieee, ...f.variants]) {
-    if (fs.existsSync(p)) b.addSource(p);
-  }
-  loincCodeSystem(b, cfg.version, `LOINC ${cfg.version} (CSV release)`);
-  const { parent, partProp, lit, answer, answersFor, ancestor } = loincCatalog(b);
-
-  const use = (code) => ({ system: LOINC, code, display: code });
-  // Designations stay active when the term is DISCOURAGED (as tx.fhir.org reports them).
-  const desig = (i, language, code, term, preferred = false) =>
-    term && b.item(i, { language, use: use(code), text: term.trim(), active: true, preferred, rank: loincItemRank(code, language) });
-  const stats = { classLinksMissing: 0, partLinksSkipped: 0, hierarchyNodes: 0, ancestorPairs: 0 };
-
-  // upstream's code key order and walk, by concept handle
-  const sourceOrder = new Map();
-  const setOrder = (i, type, seq) => sourceOrder.set(i, [type, seq]);
-
-  const axisParts = new Map();
-  const noteAxisPart = (term, axis, part) => {
-    let a = axisParts.get(term);
-    if (!a) axisParts.set(term, a = {});
-    a[axis] = part;
-  };
-
-  const terms = [];
-  let termRow = 0;
-  await b.stage('parse Loinc.csv', async () => {
-    for await (const r of csvObjects(f.loinc)) {
-      const code = r.LOINC_NUM.trim();
-      if (!code) continue;
-      const st = status(r.STATUS, 'ACTIVE');
-      const i = b.concept(code, { active: st !== 'DISCOURAGED', display: r.LONG_COMMON_NAME.trim() || code, sortKey: KIND.term });
-      setOrder(i, ORDER_TYPE.term, ORDER.terms * ORDER_STAGE + (++termRow));
-      for (const [p, col] of LITERALS) b.literal(i, lit[p], p === 'STATUS' ? st : r[col].trim());
-      desig(i, 'en-US', 'LONG_COMMON_NAME', r.LONG_COMMON_NAME, true);
-      desig(i, 'en-US', 'SHORTNAME', r.SHORTNAME);
-      desig(i, 'en-US', 'RELATEDNAMES2', r.RELATEDNAMES2);
-      if (r.CLASS.trim()) terms.push(i, r.CLASS.trim().toUpperCase(), termRow);
+  try {
+    for (const p of [f.loinc, f.part, f.partLink, f.hierarchy, f.answerList, f.answerLink, f.consumer, f.partMap, f.ieee, ...f.variants]) {
+      if (fs.existsSync(p)) b.addSource(p);
     }
-    return termRow;
-  });
+    loincCodeSystem(b, cfg.version, `LOINC ${cfg.version} (CSV release)`);
+    const { parent, partProp, lit, answer, answersFor, ancestor } = loincCatalog(b);
 
-  const classPart = new Map();
-  await b.stage('parse Part.csv', async () => {
-    let n = 0;
-    for await (const r of csvObjects(f.part)) {
-      const code = r.PartNumber.trim();
-      if (!code) continue;
-      const st = status(r.Status, null);
-      const i = b.concept(code, { active: st !== 'DISCOURAGED', display: r.PartName.trim() || code, sortKey: KIND.part });
-      setOrder(i, ORDER_TYPE.part, ORDER.parts * ORDER_STAGE + n + 1);
-      if (r.PartTypeName.trim() === 'CLASS' && r.PartName.trim()) classPart.set(r.PartName.trim().toUpperCase(), i);
-      desig(i, 'en-US', 'DisplayName', r.PartDisplayName);
-      if (st) b.literal(i, lit.STATUS, st);
-      n++;
-    }
-    for (let k = 0; k < terms.length; k += 3) {
-      const c = classPart.get(terms[k + 1]);
-      if (c === undefined) stats.classLinksMissing++;
-      else { b.link(terms[k], partProp.CLASS, c, { seq: terms[k + 2] }); noteAxisPart(terms[k], 'CLASS', c); }
-    }
-    terms.length = 0;
-    return n;
-  });
+    const use = (code) => ({ system: LOINC, code, display: code });
+    // Designations stay active when the term is DISCOURAGED (as tx.fhir.org reports them).
+    const desig = (i, language, code, term, preferred = false) =>
+      term && b.item(i, { language, use: use(code), text: term.trim(), active: true, preferred, rank: loincItemRank(code, language) });
+    const stats = { classLinksMissing: 0, partLinksSkipped: 0, hierarchyNodes: 0, ancestorPairs: 0 };
 
-  await b.stage('parse AnswerList.csv', async () => {
-    let n = 0, row = 0, currentList = '';
-    // an answer's external code is on the row of the list that names it, not always its first:
-    // each (answer, system, code) once
-    const mapped = new Set();
-    for await (const r of csvObjects(f.answerList)) {
-      const listCode = r.AnswerListId.trim(), answerCode = r.AnswerStringId.trim();
-      const newRun = listCode !== currentList;
-      currentList = listCode;
-      if (!listCode) continue;
-      const list = b.concept(listCode, { display: r.AnswerListName.trim() || listCode, sortKey: KIND.list });
-      if (newRun) setOrder(list, ORDER_TYPE.list, ORDER.answers * ORDER_STAGE + (++row));
-      if (!answerCode) continue;
-      const a = b.concept(answerCode, { display: r.DisplayText.trim() || answerCode, sortKey: KIND.answer });
-      if (!sourceOrder.has(a)) setOrder(a, ORDER_TYPE.answer, ORDER.answers * ORDER_STAGE + (++row));
-      // the answer's position in the list (lists are ordered: ordinal scales, questionnaires)
-      const seq = Number.parseInt(r.SequenceNumber, 10);
-      b.link(list, answer, a, { seq: Number.isFinite(seq) ? seq : null });
-      const extSystem = EXTERNAL_SYSTEMS[r.ExtCodeSystem.trim()] || r.ExtCodeSystem.trim(), extCode = r.ExtCodeId.trim();
-      if (extCode && extSystem && !mapped.has(`${a}|${extSystem}|${extCode}`)) {
-        mapped.add(`${a}|${extSystem}|${extCode}`);
-        b.mapping(a, { system: extSystem, version: r.ExtCodeSystemVersion.trim() || null,
-          code: extCode, display: r.ExtCodeDisplayName.trim() || null, relationship: 'equivalent' });
+    // upstream's code key order and walk, by concept handle
+    const sourceOrder = new Map();
+    const setOrder = (i, type, seq) => sourceOrder.set(i, [type, seq]);
+
+    const axisParts = new Map();
+    const noteAxisPart = (term, axis, part) => {
+      let a = axisParts.get(term);
+      if (!a) axisParts.set(term, a = {});
+      a[axis] = part;
+    };
+
+    const terms = [];
+    let termRow = 0;
+    await b.stage('parse Loinc.csv', async () => {
+      for await (const r of csvObjects(f.loinc)) {
+        const code = r.LOINC_NUM.trim();
+        if (!code) continue;
+        const st = status(r.STATUS, 'ACTIVE');
+        const i = b.concept(code, { active: st !== 'DISCOURAGED', display: r.LONG_COMMON_NAME.trim() || code, sortKey: KIND.term });
+        setOrder(i, ORDER_TYPE.term, ORDER.terms * ORDER_STAGE + (++termRow));
+        for (const [p, col] of LITERALS) b.literal(i, lit[p], p === 'STATUS' ? st : r[col].trim());
+        desig(i, 'en-US', 'LONG_COMMON_NAME', r.LONG_COMMON_NAME, true);
+        desig(i, 'en-US', 'SHORTNAME', r.SHORTNAME);
+        desig(i, 'en-US', 'RELATEDNAMES2', r.RELATEDNAMES2);
+        if (r.CLASS.trim()) terms.push(i, r.CLASS.trim().toUpperCase(), termRow);
       }
-      n++;
-    }
-    return n;
-  });
+      return termRow;
+    });
 
-  await b.stage('parse LoincAnswerListLink.csv', async () => {
-    let n = 0, row = 0;
-    for await (const r of csvObjects(f.answerLink)) {
-      row++;
-      const t = b.idx(r.LoincNumber.trim()), l = b.idx(r.AnswerListId.trim());
-      if (t === undefined || l === undefined) continue;
-      b.link(l, answersFor, t, { seq: row });
-      n++;
-    }
-    return n;
-  });
+    const classPart = new Map();
+    await b.stage('parse Part.csv', async () => {
+      let n = 0;
+      for await (const r of csvObjects(f.part)) {
+        const code = r.PartNumber.trim();
+        if (!code) continue;
+        const st = status(r.Status, null);
+        const i = b.concept(code, { active: st !== 'DISCOURAGED', display: r.PartName.trim() || code, sortKey: KIND.part });
+        setOrder(i, ORDER_TYPE.part, ORDER.parts * ORDER_STAGE + n + 1);
+        if (r.PartTypeName.trim() === 'CLASS' && r.PartName.trim()) classPart.set(r.PartName.trim().toUpperCase(), i);
+        desig(i, 'en-US', 'DisplayName', r.PartDisplayName);
+        if (st) b.literal(i, lit.STATUS, st);
+        n++;
+      }
+      for (let k = 0; k < terms.length; k += 3) {
+        const c = classPart.get(terms[k + 1]);
+        if (c === undefined) stats.classLinksMissing++;
+        else { b.link(terms[k], partProp.CLASS, c, { seq: terms[k + 2] }); noteAxisPart(terms[k], 'CLASS', c); }
+      }
+      terms.length = 0;
+      return n;
+    });
 
-  await b.stage('parse LoincPartLink_Primary.csv', async () => {
-    let n = 0, row = 0;
-    for await (const r of csvObjects(f.partLink)) {
-      row++;
-      const p = PART_LINK[r.PartTypeName.trim()];
-      const s = b.idx(r.LoincNumber.trim()), t = b.idx(r.PartNumber.trim());
-      if (!p || s === undefined || t === undefined) { stats.partLinksSkipped++; continue; }
-      b.link(s, partProp[p], t, { seq: row });
-      if (VARIANT_AXES.includes(p)) noteAxisPart(s, p, t);
-      n++;
-    }
-    return n;
-  });
-
-  const placeholder = new Set();
-  const childLinks = new Map();   // upstream's child links (for the walk)
-  const hierPairs = new Set();
-  const hier = { xs: [], others: [], child: [] };   // upstream's entries, in order (v2 hierarchyEntry)
-  const node = (code) => {
-    const before = b.codes.length;
-    const i = b.concept(code, { display: code, sortKey: KIND.node });
-    if (b.codes.length > before) { placeholder.add(i); stats.hierarchyNodes++; }
-    return i;
-  };
-  const parentLinks = [];         // [child, parent, first row] of each parent link, for the order check
-  const parentSeen = new Set();
-  await b.stage('parse ComponentHierarchyBySystem.csv', async () => {
-    let n = 0;
-    for await (const r of csvObjects(f.hierarchy)) {
-      const code = r.CODE.trim();
-      if (!code) continue;
-      const before = b.codes.length;
-      const c = b.concept(code, { display: r.CODE_TEXT.trim() || code, sortKey: KIND.node });
-      if (!sourceOrder.has(c)) setOrder(c, ORDER_TYPE.part, ORDER.hierarchy * ORDER_STAGE + n + 1);
-      if (b.codes.length > before) stats.hierarchyNodes++;
-      else if (placeholder.delete(c)) b.setDisplay(c, r.CODE_TEXT.trim() || code);
-      const parentCode = r.IMMEDIATE_PARENT.trim();
-      if (parentCode && b.idx(parentCode) !== undefined && sourceOrder.has(b.idx(parentCode))) {
-        const p = b.idx(parentCode);
-        let kids = childLinks.get(p);
-        if (!kids) childLinks.set(p, kids = []);
-        if (!kids.includes(c)) kids.push(c);
-        const pair = c + ':' + p;
-        if (!hierPairs.has(pair)) {
-          hierPairs.add(pair);
-          hier.xs.push(c, p); hier.others.push(p, c); hier.child.push(0, 1);
+    await b.stage('parse AnswerList.csv', async () => {
+      let n = 0, row = 0, currentList = '';
+      // an answer's external code is on the row of the list that names it, not always its first:
+      // each (answer, system, code) once
+      const mapped = new Set();
+      for await (const r of csvObjects(f.answerList)) {
+        const listCode = r.AnswerListId.trim(), answerCode = r.AnswerStringId.trim();
+        const newRun = listCode !== currentList;
+        currentList = listCode;
+        if (!listCode) continue;
+        const list = b.concept(listCode, { display: r.AnswerListName.trim() || listCode, sortKey: KIND.list });
+        if (newRun) setOrder(list, ORDER_TYPE.list, ORDER.answers * ORDER_STAGE + (++row));
+        if (!answerCode) continue;
+        const a = b.concept(answerCode, { display: r.DisplayText.trim() || answerCode, sortKey: KIND.answer });
+        if (!sourceOrder.has(a)) setOrder(a, ORDER_TYPE.answer, ORDER.answers * ORDER_STAGE + (++row));
+        // the answer's position in the list (lists are ordered: ordinal scales, questionnaires)
+        const seq = Number.parseInt(r.SequenceNumber, 10);
+        b.link(list, answer, a, { seq: Number.isFinite(seq) ? seq : null });
+        const extSystem = EXTERNAL_SYSTEMS[r.ExtCodeSystem.trim()] || r.ExtCodeSystem.trim(), extCode = r.ExtCodeId.trim();
+        if (extCode && extSystem && !mapped.has(`${a}|${extSystem}|${extCode}`)) {
+          mapped.add(`${a}|${extSystem}|${extCode}`);
+          b.mapping(a, { system: extSystem, version: r.ExtCodeSystemVersion.trim() || null,
+            code: extCode, display: r.ExtCodeDisplayName.trim() || null, relationship: 'equivalent' });
         }
+        n++;
       }
-      if (parentCode && parentCode !== code) {
-        const p = node(parentCode);
-        // seq: the hierarchy row (the builder keeps a pair's first)
-        b.link(c, parent, p, { seq: n + 1 });
-        const k = c + ':' + p;
-        if (!parentSeen.has(k)) { parentSeen.add(k); parentLinks.push(c, p, n + 1); }
-      }
-      for (const a of r.PATH_TO_ROOT.split('.')) {
-        const ac = a.trim();
-        if (!ac || ac === code) continue;
-        b.link(c, ancestor, node(ac));
-        stats.ancestorPairs++;
-      }
-      n++;
-    }
-    return n;
-  });
+      return n;
+    });
 
-  await b.stage('parse designations', async () => {
-    let n = 0;
-    const partNamesSeen = new Set();
-    for await (const r of csvObjects(f.consumer)) {
-      const i = b.idx(r.LoincNumber.trim());
-      if (i !== undefined && r.ConsumerName.trim()) { desig(i, 'en-US', 'ConsumerName', r.ConsumerName); n++; }
-    }
-    for (const file of f.variants) {
-      const m = /^([a-z]{2})([A-Z]{2})/.exec(path.basename(file));
-      const lang = `${m[1]}-${m[2]}`;
-      for await (const r of csvObjects(file)) {
-        const i = b.idx(r.LOINC_NUM.trim());
-        if (i === undefined) continue;
-        desig(i, lang, 'LONG_COMMON_NAME', r.LONG_COMMON_NAME);
-        desig(i, lang, 'SHORTNAME', r.SHORTNAME);
-        desig(i, lang, 'LinguisticVariantDisplayName', r.LinguisticVariantDisplayName);
-        desig(i, lang, 'RELATEDNAMES2', r.RELATEDNAMES2);
-        const axes = axisParts.get(i);
-        if (axes) {
-          for (const axis of VARIANT_AXES) {
-            const value = r[axis] ? r[axis].trim() : '';
-            const part = axes[axis];
-            if (!value || part === undefined) continue;
-            const key = part + '|' + lang + '|' + value;
-            if (partNamesSeen.has(key)) continue;
-            partNamesSeen.add(key);
-            desig(part, lang, 'PartName', value);
+    await b.stage('parse LoincAnswerListLink.csv', async () => {
+      let n = 0, row = 0;
+      for await (const r of csvObjects(f.answerLink)) {
+        row++;
+        const t = b.idx(r.LoincNumber.trim()), l = b.idx(r.AnswerListId.trim());
+        if (t === undefined || l === undefined) continue;
+        b.link(l, answersFor, t, { seq: row });
+        n++;
+      }
+      return n;
+    });
+
+    await b.stage('parse LoincPartLink_Primary.csv', async () => {
+      let n = 0, row = 0;
+      for await (const r of csvObjects(f.partLink)) {
+        row++;
+        const p = PART_LINK[r.PartTypeName.trim()];
+        const s = b.idx(r.LoincNumber.trim()), t = b.idx(r.PartNumber.trim());
+        if (!p || s === undefined || t === undefined) { stats.partLinksSkipped++; continue; }
+        b.link(s, partProp[p], t, { seq: row });
+        if (VARIANT_AXES.includes(p)) noteAxisPart(s, p, t);
+        n++;
+      }
+      return n;
+    });
+
+    const placeholder = new Set();
+    const childLinks = new Map();   // upstream's child links (for the walk)
+    const hierPairs = new Set();
+    const hier = { xs: [], others: [], child: [] };   // upstream's entries, in order (v2 hierarchyEntry)
+    const node = (code) => {
+      const before = b.codes.length;
+      const i = b.concept(code, { display: code, sortKey: KIND.node });
+      if (b.codes.length > before) { placeholder.add(i); stats.hierarchyNodes++; }
+      return i;
+    };
+    const parentLinks = [];         // [child, parent, first row] of each parent link, for the order check
+    const parentSeen = new Set();
+    await b.stage('parse ComponentHierarchyBySystem.csv', async () => {
+      let n = 0;
+      for await (const r of csvObjects(f.hierarchy)) {
+        const code = r.CODE.trim();
+        if (!code) continue;
+        const before = b.codes.length;
+        const c = b.concept(code, { display: r.CODE_TEXT.trim() || code, sortKey: KIND.node });
+        if (!sourceOrder.has(c)) setOrder(c, ORDER_TYPE.part, ORDER.hierarchy * ORDER_STAGE + n + 1);
+        if (b.codes.length > before) stats.hierarchyNodes++;
+        else if (placeholder.delete(c)) b.setDisplay(c, r.CODE_TEXT.trim() || code);
+        const parentCode = r.IMMEDIATE_PARENT.trim();
+        if (parentCode && b.idx(parentCode) !== undefined && sourceOrder.has(b.idx(parentCode))) {
+          const p = b.idx(parentCode);
+          let kids = childLinks.get(p);
+          if (!kids) childLinks.set(p, kids = []);
+          if (!kids.includes(c)) kids.push(c);
+          const pair = c + ':' + p;
+          if (!hierPairs.has(pair)) {
+            hierPairs.add(pair);
+            hier.xs.push(c, p); hier.others.push(p, c); hier.child.push(0, 1);
           }
         }
+        if (parentCode && parentCode !== code) {
+          const p = node(parentCode);
+          // seq: the hierarchy row (the builder keeps a pair's first)
+          b.link(c, parent, p, { seq: n + 1 });
+          const k = c + ':' + p;
+          if (!parentSeen.has(k)) { parentSeen.add(k); parentLinks.push(c, p, n + 1); }
+        }
+        for (const a of r.PATH_TO_ROOT.split('.')) {
+          const ac = a.trim();
+          if (!ac || ac === code) continue;
+          b.link(c, ancestor, node(ac));
+          stats.ancestorPairs++;
+        }
         n++;
       }
-    }
-    return n;
-  });
+      return n;
+    });
 
-  await b.stage('parse external maps', async () => {
-    let n = 0;
-    if (fs.existsSync(f.partMap)) {
-      for await (const r of csvObjects(f.partMap)) {
-        const i = b.idx(r.PartNumber.trim());
-        const system = r.ExtCodeSystem.trim();
-        if (i === undefined || !r.ExtCodeId.trim() || !system || system === 'http://www.radlex.org') continue;
-        b.mapping(i, { system: EXTERNAL_SYSTEMS[system] || system, version: r.ExtCodeSystemVersion.trim() || null,
-          code: r.ExtCodeId.trim(), display: r.ExtCodeDisplayName.trim() || null, relationship: r.Equivalence.trim() || 'equivalent' });
-        n++;
+    await b.stage('parse designations', async () => {
+      let n = 0;
+      const partNamesSeen = new Set();
+      for await (const r of csvObjects(f.consumer)) {
+        const i = b.idx(r.LoincNumber.trim());
+        if (i !== undefined && r.ConsumerName.trim()) { desig(i, 'en-US', 'ConsumerName', r.ConsumerName); n++; }
       }
-    }
-    if (fs.existsSync(f.ieee)) {
-      for await (const r of csvObjects(f.ieee)) {
-        const i = b.idx(r.LOINC_NUM.trim());
-        if (i === undefined || !r.IEEE_CF_CODE10.trim()) continue;
-        const eq = r.EQUIVALENCE.trim();
-        b.mapping(i, { system: 'urn:iso:std:iso:11073:10101', code: r.IEEE_CF_CODE10.trim(),
-          display: r.IEEE_REFID.trim() || null, relationship: IEEE_EQUIVALENCE[eq] || eq });
-        n++;
+      for (const file of f.variants) {
+        const m = /^([a-z]{2})([A-Z]{2})/.exec(path.basename(file));
+        const lang = `${m[1]}-${m[2]}`;
+        for await (const r of csvObjects(file)) {
+          const i = b.idx(r.LOINC_NUM.trim());
+          if (i === undefined) continue;
+          desig(i, lang, 'LONG_COMMON_NAME', r.LONG_COMMON_NAME);
+          desig(i, lang, 'SHORTNAME', r.SHORTNAME);
+          desig(i, lang, 'LinguisticVariantDisplayName', r.LinguisticVariantDisplayName);
+          desig(i, lang, 'RELATEDNAMES2', r.RELATEDNAMES2);
+          const axes = axisParts.get(i);
+          if (axes) {
+            for (const axis of VARIANT_AXES) {
+              const value = r[axis] ? r[axis].trim() : '';
+              const part = axes[axis];
+              if (!value || part === undefined) continue;
+              const key = part + '|' + lang + '|' + value;
+              if (partNamesSeen.has(key)) continue;
+              partNamesSeen.add(key);
+              desig(part, lang, 'PartName', value);
+            }
+          }
+          n++;
+        }
       }
-    }
-    return n;
-  });
+      return n;
+    });
 
-  stats.unkeyed = 0;
-  for (let i = 0; i < b.codes.length; i++) if (!sourceOrder.has(i)) setOrder(i, ORDER_TYPE.part, ORDER.unkeyed * ORDER_STAGE + (++stats.unkeyed));
-  const walkPlace = await b.stage('whole-system walk', async () => loincWalk(sourceOrder, childLinks));
+    await b.stage('parse external maps', async () => {
+      let n = 0;
+      if (fs.existsSync(f.partMap)) {
+        for await (const r of csvObjects(f.partMap)) {
+          const i = b.idx(r.PartNumber.trim());
+          const system = r.ExtCodeSystem.trim();
+          if (i === undefined || !r.ExtCodeId.trim() || !system || system === 'http://www.radlex.org') continue;
+          b.mapping(i, { system: EXTERNAL_SYSTEMS[system] || system, version: r.ExtCodeSystemVersion.trim() || null,
+            code: r.ExtCodeId.trim(), display: r.ExtCodeDisplayName.trim() || null, relationship: r.Equivalence.trim() || 'equivalent' });
+          n++;
+        }
+      }
+      if (fs.existsSync(f.ieee)) {
+        for await (const r of csvObjects(f.ieee)) {
+          const i = b.idx(r.LOINC_NUM.trim());
+          if (i === undefined || !r.IEEE_CF_CODE10.trim()) continue;
+          const eq = r.EQUIVALENCE.trim();
+          b.mapping(i, { system: 'urn:iso:std:iso:11073:10101', code: r.IEEE_CF_CODE10.trim(),
+            display: r.IEEE_REFID.trim() || null, relationship: IEEE_EQUIVALENCE[eq] || eq });
+          n++;
+        }
+      }
+      return n;
+    });
 
-  // does the parent links' seq give upstream's entry order? (then the reader merges a concept's
-  // parent links and its children's links by seq, and no array is stored)
-  const order = await b.stage('hierarchy order check', async () => hierarchyCheck(b.codes.length, hier, parentLinks));
-  stats.hierarchyOrder = order.stats;
-  const storeHier = cfg.hierarchyArrays === 'always' || (cfg.hierarchyArrays !== 'never' && order.stats.conceptsDiffering > 0);
-  const derived = [{ table: 'ix_order', name: 'rank' }, { table: 'ix_order', name: 'ids' }, { table: 'ix_order', name: 'walk' }];
-  if (storeHier) derived.push({ table: 'ix_order', name: 'hier_start' }, { table: 'ix_order', name: 'hier' });
-  b.setMeta('derived-by-importer', derived);
-  stats.hierarchyArraysStored = storeHier;
+    stats.unkeyed = 0;
+    for (let i = 0; i < b.codes.length; i++) if (!sourceOrder.has(i)) setOrder(i, ORDER_TYPE.part, ORDER.unkeyed * ORDER_STAGE + (++stats.unkeyed));
+    const walkPlace = await b.stage('whole-system walk', async () => loincWalk(sourceOrder, childLinks));
 
-  b.deriveIndexes((db, { n, idOf }) => writeOrdersToDb(db, idOf, n, sourceOrder, walkPlace, storeHier ? hier : null));
-  return b.finish(stats);
+    // does the parent links' seq give upstream's entry order? (then the reader merges a concept's
+    // parent links and its children's links by seq, and no array is stored)
+    const order = await b.stage('hierarchy order check', async () => hierarchyCheck(b.codes.length, hier, parentLinks));
+    stats.hierarchyOrder = order.stats;
+    const storeHier = cfg.hierarchyArrays === 'always' || (cfg.hierarchyArrays !== 'never' && order.stats.conceptsDiffering > 0);
+    const derived = [{ table: 'ix_order', name: 'rank' }, { table: 'ix_order', name: 'ids' }, { table: 'ix_order', name: 'walk' }];
+    if (storeHier) derived.push({ table: 'ix_order', name: 'hier_start' }, { table: 'ix_order', name: 'hier' });
+    b.setMeta('derived-by-importer', derived);
+    stats.hierarchyArraysStored = storeHier;
+
+    b.deriveIndexes((db, { n, idOf }) => writeOrdersToDb(db, idOf, n, sourceOrder, walkPlace, storeHier ? hier : null));
+    return b.finish(stats);
+  } catch (e) {
+    // the stage and build files go; an existing destination is left as it was
+    b.abort();
+    throw e;
+  }
 }
 
 /**

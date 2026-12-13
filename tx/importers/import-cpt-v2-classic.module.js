@@ -39,6 +39,7 @@ async function importCptV2FromClassic(cfg) {
   const log = cfg.log || console.log;
   if (!fs.existsSync(cfg.source)) throw new Error(`classic CPT db not found: ${cfg.source}`);
   const src = new Database(cfg.source, { readonly: true, fileMustExist: true });
+  let b = null;
   try {
     const tables = new Set(src.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r => r.name));
     for (const t of ['Information', 'Concepts', 'Properties', 'Designations']) {
@@ -49,7 +50,7 @@ async function importCptV2FromClassic(cfg) {
     if (!version) throw new Error('no version: pass one (the classic Information has no version)');
     if (cfg.version && info && cfg.version !== info) throw new Error(`version ${cfg.version} given, but the classic db says ${info}`);
 
-    const b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log, importer: 'cpt-v2-classic' });
+    b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log, importer: 'cpt-v2-classic' });
     b.addSource(cfg.source);
     b.codeSystem({ uri: CPT, version, name: 'CPT', defaultLanguage: 'en', caseSensitive: true, compositional: true,
       resource: { resourceType: 'CodeSystem', id: 'x-cpt' + version, url: CPT, version, name: 'CPT', status: 'active',
@@ -119,6 +120,10 @@ async function importCptV2FromClassic(cfg) {
       ],
     });
     return b.finish(stats);
+  } catch (e) {
+    // the stage and build files go; an existing destination is left as it was
+    if (b) b.abort();
+    throw e;
   } finally {
     src.close();
   }
