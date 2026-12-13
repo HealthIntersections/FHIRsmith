@@ -23,7 +23,6 @@ const { chunks } = require('../database/lookups');
 const { unprocessable } = require('../library/errors');
 const fulltext = require('./fulltext');
 const observations = require('./observations');
-const { CONTAINERS } = require('./definitions');
 
 // the most contained resources indexed for one container
 const MAX_CONTAINED = 100;
@@ -70,9 +69,9 @@ class Indexer {
   /**
    * The rows for a resource, without keys (no database).
    * @param {Object} resource
-   * @returns {{rows: Object[], problems: string[]}}
+   * @returns {Promise<{rows: Object[], problems: string[]}>}
    */
-  extract(resource) {
+  async extract(resource) {
     const rows = [];
     const problems = [];
     const type = resource.resourceType;
@@ -82,7 +81,7 @@ class Indexer {
       }
       let nodes;
       try {
-        nodes = def.fn(resource);
+        nodes = await def.fn(resource);
       } catch (e) {
         problems.push(`${def.code}: ${e.message}`);
         continue;
@@ -92,7 +91,7 @@ class Indexer {
       }
       let out = [];
       if (def.type === 'composite') {
-        out = this.compositeRows(def, nodes, problems, resource);
+        out = await this.compositeRows(def, nodes, problems);
       } else {
         out = extractValues(def.type, nodes, this.ctx);
       }
@@ -120,7 +119,7 @@ class Indexer {
     return { rows, problems };
   }
 
-  compositeRows(def, nodes, problems, resource) {
+  async compositeRows(def, nodes, problems) {
     const out = [];
     let g = 0;
     for (const node of nodes) {
@@ -134,7 +133,7 @@ class Indexer {
         }
         let cnodes;
         try {
-          cnodes = this.definitions.evaluateRelative(node, comp.expression, resource);
+          cnodes = await this.definitions.evaluateRelative(node, comp.expression);
         } catch (e) {
           problems.push(`${def.code}: component ${comp.expression}: ${e.message}`);
           break;
@@ -200,7 +199,7 @@ class Indexer {
    * @returns {Promise<{rows: Object[], unresolved: string[]}>}
    */
   async indexOne(q, resourceKey, resource, entry, state) {
-    const { rows, problems } = this.extract(resource);
+    const { rows, problems } = await this.extract(resource);
     for (const p of problems) {
       this.log('debug', `Indexing ${resource.resourceType}/${resource.id}: ${p}`);
     }
@@ -283,8 +282,8 @@ class Indexer {
    * References to contained resources ('#id'): each contained resource referred to gets a row
    * in Contained, and its key, -ContainedKey, is the reference's target. It is then indexed
    * (state.queue) with its own type's search parameters, as a copy that carries the
-   * container's contained list, so its own '#id' references find its siblings, and '#' finds
-   * the container (CONTAINERS). '#' alone is the container itself.
+   * container's contained list, so its own '#id' references find its siblings. '#' alone is
+   * the container itself.
    *
    * A reference to a contained resource that isn't there makes the resource invalid: 422,
    * except when reindexing what is already stored (entry.lenient).
@@ -322,7 +321,6 @@ class Indexer {
             [state.containerKey, typeKey === undefined ? null : typeKey, String(r.contained).substring(0, 64)]);
           key = -Number(ins.lastId);
           const view = { ...c, contained: container.contained };
-          CONTAINERS.set(view, container);
           state.queue.push({ key, view });
         }
         state.keys.set(r.contained, key);

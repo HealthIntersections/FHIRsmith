@@ -29,6 +29,7 @@ const jose = require('jose');
 const qrcode = require('qrcode-generator');
 const zlib = require('zlib');
 const { dispatch } = require('./tx-client');
+const { withoutTrailingSlashes } = require('../library/utils/utilities');
 
 const DEFAULT_VIEWER = 'https://viewer.tcpdev.org/#';
 const DEFAULT_DAYS = 100;
@@ -56,7 +57,7 @@ class ShlClient {
     if (!config || typeof config.server !== 'string' || !config.server.trim()) {
       throw new Error('modules.ips.shl.server is required (a URL, or a path on this server)');
     }
-    this.base = config.server.trim().replace(/\/+$/, '');
+    this.base = withoutTrailingSlashes(config.server.trim());
     this.internal = this.base.startsWith('/');
     if (!this.internal && !/^https?:\/\//.test(this.base)) {
       throw new Error('modules.ips.shl.server must be an http(s) URL or a path on this server');
@@ -254,7 +255,7 @@ function isOwnShlServer(server, { hostName, publicUrl } = {}) {
   } catch {
     // not a URL: config-check says so
   }
-  return hosts.has(u.host.toLowerCase()) && u.pathname.replace(/\/+$/, '') === '/shl';
+  return hosts.has(u.host.toLowerCase()) && withoutTrailingSlashes(u.pathname) === '/shl';
 }
 
 module.exports = { ShlClient, qrSvg, qrPng, isOwnShlServer, DEFAULT_VIEWER, DEFAULT_DAYS, MAX_SHARE_BYTES };

@@ -24,6 +24,7 @@
  */
 
 const crypto = require('crypto');
+const { withoutTrailingSlashes } = require('../library/utils/utilities');
 
 const PROVIDERS = {
   openai: { name: 'OpenAI-compatible (chat completions)', defaultBaseUrl: 'https://api.openai.com/v1' },
@@ -63,7 +64,7 @@ function checkAccount(account) {
   if (u.protocol !== 'https:' && u.protocol !== 'http:') {
     throw new Error('The AI account\'s base URL must be http(s)');
   }
-  return { ...account, baseUrl: base.replace(/\/+$/, '') };
+  return { ...account, baseUrl: withoutTrailingSlashes(base) };
 }
 
 /** Read a response body, up to a limit. */

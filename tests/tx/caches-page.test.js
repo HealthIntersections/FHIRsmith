@@ -75,6 +75,11 @@ describe('the caches page', () => {
       expect(names).toContain(name);
     }
     expect(report.find(r => r.name === 'Client caches (cache-ids)').entries).toBe(1);
+    // and how much: the client caches in concepts, the expansion caches in codes
+    expect(report.find(r => r.name === 'Client caches (cache-ids)')).toMatchObject({ heldUnit: 'concepts', held: expect.any(Number) });
+    expect(report.find(r => r.name === 'Client caches (cache-ids)').held).toBeGreaterThan(0);
+    expect(report.find(r => r.name === 'Expansion cache')).toMatchObject({ heldUnit: 'codes', held: expect.any(Number) });
+    expect(report.find(r => r.name === 'Parsed language tags').heldUnit).toBeNull();
     // anyone sees what they hold; only an administrator the buttons
     const res = await request(app).get(`${R5}/caches`);
     expect(res.status).toBe(200);

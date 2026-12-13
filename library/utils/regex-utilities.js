@@ -14,9 +14,9 @@ function toRE2JSFlags(flags) {
   return bits;
 }
 
-// Thin wrapper that exposes the only method the rest of the codebase uses
-// against compiled regexes: a JS-RegExp-style `.test(input)` that returns
-// true if the pattern is found anywhere in `input`.
+// Thin wrapper over a compiled regex: a JS-RegExp-style `.test(input)` that
+// returns true if the pattern is found anywhere in `input`, and the Java-style
+// `matches` (the whole input) and `replaceAll` the FHIRPath engine uses.
 class CompiledRegex {
   constructor(pattern, flags) {
     this._pattern = RE2JS.compile(pattern, toRE2JSFlags(flags));
@@ -25,6 +25,17 @@ class CompiledRegex {
   test(input) {
     if (input == null) return false;
     return this._pattern.matcher(String(input)).find();
+  }
+
+  // Whether the pattern matches the whole of input (Java's Matcher.matches)
+  matches(input) {
+    if (input == null) return false;
+    return this._pattern.matcher(String(input)).matches();
+  }
+
+  // Every match in input replaced (Java's String.replaceAll: $1 is a group, \$ a literal $)
+  replaceAll(input, replacement) {
+    return this._pattern.matcher(String(input)).replaceAll(replacement, true);
   }
 }
 

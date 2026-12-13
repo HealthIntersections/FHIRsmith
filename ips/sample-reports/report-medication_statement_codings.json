@@ -1,0 +1,146 @@
+{
+  "title": "Medication Statement Codes",
+  "description": "A list of all the medication codes in the documents' MedicationStatements: one row per coding of medicationCodeableConcept, or one row with the key of the Medication for medicationReference (its codes are in the Medication Codes report, which the statements join to), with status, category, reason, route and dose units. Needs the Medication Codes report",
+  "source": "uploaded",
+  "view": {
+    "resourceType": "ViewDefinition",
+    "name": "medication_statement_codings",
+    "title": "MedicationStatement medication codings",
+    "status": "active",
+    "fhirVersion": [
+      "4.0.1"
+    ],
+    "resource": "Bundle",
+    "select": [
+      {
+        "forEach": "entry.resource.ofType(MedicationStatement)",
+        "select": [
+          {
+            "column": [
+              {
+                "name": "resource_key",
+                "path": "getResourceKey()",
+                "type": "string"
+              },
+              {
+                "name": "medication_key",
+                "path": "medication.ofType(Reference).getReferenceKey(Medication)",
+                "type": "string",
+                "description": "The key of the Medication the medication refers to (a row in the medication_codings table), when it's given as a reference"
+              }
+            ]
+          },
+          {
+            "column": [
+              {
+                "name": "text",
+                "path": "medication.ofType(CodeableConcept).text",
+                "type": "string",
+                "description": "The medication's text, so that a medication with no codings still shows what it was"
+              }
+            ]
+          },
+          {
+            "forEachOrNull": "medication.ofType(CodeableConcept).coding",
+            "column": [
+              {
+                "name": "system",
+                "path": "system",
+                "type": "uri"
+              },
+              {
+                "name": "code",
+                "path": "code",
+                "type": "code"
+              },
+              {
+                "name": "display",
+                "path": "display",
+                "type": "string"
+              }
+            ]
+          },
+          {
+            "column": [
+              {
+                "name": "status",
+                "path": "status",
+                "type": "code"
+              },
+              {
+                "name": "category_system",
+                "path": "category.coding.first().system",
+                "type": "uri"
+              },
+              {
+                "name": "category_code",
+                "path": "category.coding.first().code",
+                "type": "code"
+              },
+              {
+                "name": "reason_system",
+                "path": "reasonCode.first().coding.first().system",
+                "type": "uri"
+              },
+              {
+                "name": "reason_code",
+                "path": "reasonCode.first().coding.first().code",
+                "type": "code"
+              },
+              {
+                "name": "route_system",
+                "path": "dosage.first().route.coding.first().system",
+                "type": "uri"
+              },
+              {
+                "name": "route_code",
+                "path": "dosage.first().route.coding.first().code",
+                "type": "code"
+              },
+              {
+                "name": "dose_unit_system",
+                "path": "dosage.first().doseAndRate.first().dose.ofType(Quantity).system",
+                "type": "uri"
+              },
+              {
+                "name": "dose_unit_code",
+                "path": "dosage.first().doseAndRate.first().dose.ofType(Quantity).code",
+                "type": "code"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "statements": [
+    {
+      "name": "Frequency of Systems",
+      "sql": "WITH codings AS (\n  SELECT r.resource_key, r._document, r.system, r.code, r.display, r.text, 'code' AS given_as\n  FROM medication_statement_codings r WHERE r.medication_key IS NULL\n  UNION ALL\n  SELECT r.resource_key, r._document, m.system, m.code, m.display, m.text, 'reference'\n  FROM medication_statement_codings r LEFT JOIN medication_codings m ON m.resource_key = r.medication_key\n  WHERE r.medication_key IS NOT NULL\n)\nSELECT COALESCE(system, '(no system)') AS system,\n       COUNT(*) AS codings,\n       COUNT(DISTINCT resource_key) AS statements,\n       COUNT(DISTINCT _document) AS documents,\n       ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 1) AS percent\nFROM codings\nGROUP BY system\nORDER BY codings DESC, system"
+    },
+    {
+      "name": "Most Common Codes",
+      "sql": "WITH codings AS (\n  SELECT r.resource_key, r._document, r.system, r.code, r.display, r.text, 'code' AS given_as\n  FROM medication_statement_codings r WHERE r.medication_key IS NULL\n  UNION ALL\n  SELECT r.resource_key, r._document, m.system, m.code, m.display, m.text, 'reference'\n  FROM medication_statement_codings r LEFT JOIN medication_codings m ON m.resource_key = r.medication_key\n  WHERE r.medication_key IS NOT NULL\n)\nSELECT system AS concept_system,\n       code AS concept_code,\n       MAX(display) AS concept_display,\n       COUNT(DISTINCT display) AS displays,\n       COUNT(DISTINCT resource_key) AS statements,\n       COUNT(DISTINCT _document) AS documents\nFROM codings\nWHERE code IS NOT NULL\nGROUP BY system, code\nORDER BY statements DESC, system, code\nLIMIT 200"
+    },
+    {
+      "name": "Not Coded",
+      "sql": "WITH codings AS (\n  SELECT r.resource_key, r._document, r.system, r.code, r.display, r.text, 'code' AS given_as\n  FROM medication_statement_codings r WHERE r.medication_key IS NULL\n  UNION ALL\n  SELECT r.resource_key, r._document, m.system, m.code, m.display, m.text, 'reference'\n  FROM medication_statement_codings r LEFT JOIN medication_codings m ON m.resource_key = r.medication_key\n  WHERE r.medication_key IS NOT NULL\n)\nSELECT resource_key, text\nFROM codings\nWHERE code IS NULL\nORDER BY _document, resource_key"
+    },
+    {
+      "name": "Codings per Concept",
+      "sql": "WITH codings AS (\n  SELECT r.resource_key, r._document, r.system, r.code, r.display, r.text, 'code' AS given_as\n  FROM medication_statement_codings r WHERE r.medication_key IS NULL\n  UNION ALL\n  SELECT r.resource_key, r._document, m.system, m.code, m.display, m.text, 'reference'\n  FROM medication_statement_codings r LEFT JOIN medication_codings m ON m.resource_key = r.medication_key\n  WHERE r.medication_key IS NOT NULL\n)\nSELECT codings, COUNT(*) AS statements\nFROM (SELECT resource_key, COUNT(code) AS codings FROM codings GROUP BY resource_key)\nGROUP BY codings\nORDER BY codings"
+    },
+    {
+      "name": "Code or Reference",
+      "sql": "WITH codings AS (\n  SELECT r.resource_key, r._document, r.system, r.code, r.display, r.text, 'code' AS given_as\n  FROM medication_statement_codings r WHERE r.medication_key IS NULL\n  UNION ALL\n  SELECT r.resource_key, r._document, m.system, m.code, m.display, m.text, 'reference'\n  FROM medication_statement_codings r LEFT JOIN medication_codings m ON m.resource_key = r.medication_key\n  WHERE r.medication_key IS NOT NULL\n)\nSELECT given_as, COUNT(DISTINCT resource_key) AS statements\nFROM codings\nGROUP BY given_as\nORDER BY statements DESC"
+    },
+    {
+      "name": "Unresolved Medication References",
+      "sql": "SELECT r.resource_key, r.medication_key\nFROM medication_statement_codings r\nWHERE r.medication_key IS NOT NULL\n  AND NOT EXISTS (SELECT 1 FROM medication_codings m WHERE m.resource_key = r.medication_key)\nORDER BY r._document, r.resource_key"
+    },
+    {
+      "name": "Routes",
+      "sql": "SELECT route_system, route_code, COUNT(DISTINCT resource_key) AS statements\nFROM medication_statement_codings\nGROUP BY route_system, route_code\nORDER BY statements DESC"
+    }
+  ]
+}

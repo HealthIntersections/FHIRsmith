@@ -6,7 +6,7 @@
 
 /**
  * The types a FHIRPath expression (or part of one) can have, for the type checking in
- * library/fhir/fhirpath/fhirpath-engine.js: a port of the Java TypeDetails
+ * library/fhir/fhirpath/fhirpath-checker.js: a port of the Java TypeDetails
  * (org.hl7.fhir.r5.fhirpath.TypeDetails, core commit 43f1b8066d).
  *
  * A type is a url: a FHIR type is http://hl7.org/fhir/StructureDefinition/{name}, a FHIRPath

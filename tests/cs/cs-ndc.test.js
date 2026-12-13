@@ -760,4 +760,65 @@ describe('NDC Provider', () => {
       }
     });
   });
+
+  describe('Legacy BLOB Generics column', () => {
+    const os = require('os');
+    let blobDbPath;
+    let blobFactory;
+
+    beforeAll(async () => {
+      blobDbPath = path.join(os.tmpdir(), `ndc-blob-generics-${process.pid}-${Date.now()}.db`);
+      const db = new SqliteDatabase(blobDbPath);
+      db.exec(`
+        CREATE TABLE NDCVersion (Version TEXT NOT NULL);
+        INSERT INTO NDCVersion VALUES ('20211101');
+        CREATE TABLE NDCProductTypes (NDCKey INT PRIMARY KEY, Name TEXT);
+        CREATE TABLE NDCOrganizations (NDCKey INT PRIMARY KEY, Name TEXT);
+        CREATE TABLE NDCDoseForms (NDCKey INT PRIMARY KEY, Name TEXT);
+        CREATE TABLE NDCRoutes (NDCKey INT PRIMARY KEY, Name TEXT);
+        CREATE TABLE NDCProducts (
+          NDCKey INT PRIMARY KEY, Code TEXT NOT NULL, LastSeen TEXT, Active INT NOT NULL,
+          Type INT, TradeName TEXT, Suffix TEXT, DoseForm INT, Route INT,
+          StartDate TEXT, EndDate TEXT, Category TEXT, Company INT, Generics BLOB
+        );
+        CREATE TABLE NDCPackages (
+          NDCKey INT PRIMARY KEY, ProductKey INT NOT NULL, Code TEXT NOT NULL,
+          Code11 TEXT NOT NULL, LastSeen TEXT, Active INT NOT NULL, Description TEXT
+        );
+        INSERT INTO NDCProducts VALUES (1, '0002-4462', NULL, 1, 0, 'TestDrug', '', 0, 0, NULL, NULL, '', 0, X'4761626170656E74696E');
+        INSERT INTO NDCPackages VALUES (10, 1, '0002-4462-01', '00002446201', NULL, 1, '30 TABLET');
+      `);
+      db.close();
+
+      const i18n = await TestUtilities.loadTranslations();
+      blobFactory = new NdcServicesFactory(i18n, blobDbPath);
+      await blobFactory.load();
+    });
+
+    afterAll(async () => {
+      if (blobFactory && blobFactory.close) {
+        await blobFactory.close();
+      }
+      if (blobDbPath && fs.existsSync(blobDbPath)) {
+        fs.unlinkSync(blobDbPath);
+      }
+    });
+
+    test('decodes BLOB Generics as UTF-8 string in extendLookup', async () => {
+      const i18n = await TestUtilities.loadTranslations();
+      const opContext = new OperationContext('en', i18n);
+      const blobProvider = await blobFactory.build(opContext, []);
+      for (const code of ['0002-4462', '0002-4462-01']) {
+        const { context } = await blobProvider.locate(code);
+        expect(context).toBeTruthy();
+        const params = [];
+        await blobProvider.extendLookup(context, [], params);
+        const genericProp = params.find(p => p.name === 'property'
+          && p.part.some(part => part.name === 'code' && part.valueCode === 'generic'));
+        expect(genericProp).toBeDefined();
+        const valuePart = genericProp.part.find(part => part.name === 'value');
+        expect(valuePart.valueString).toBe('Gabapentin');
+      }
+    });
+  });
 });

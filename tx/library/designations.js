@@ -206,6 +206,10 @@ const DesignationUse = {
     system: 'http://snomed.info/sct',
     code: '900000000000548007'  // Preferred term
   },
+  ACCEPTABLE: {
+    system: 'http://snomed.info/sct',
+    code: '900000000000549004'  // Acceptable
+  },
   SYNONYM: {
     system: 'http://snomed.info/sct',
     code: '900000000000013009'  // Synonym

@@ -16,8 +16,9 @@
  *   Bundle.resources(system, code [, type]).{the rest of the rule}
  *   Bundle.resourcesIn(valueSet [, type]).{the rest of the rule}
  *
- * (section(), entry() and resources() are the module's own functions: fhirpath-ips.js;
- * section() on a document looks in its Composition). An expression in one of the first two
+ * (section(), entry(), resources() and the rest are the FHIRPath engine's document functions,
+ * Java's DocumentFunctions: library/fhir/fhirpath/fhirpath-documents.js; section() on a document
+ * looks in its Composition). An expression in one of the first two
  * shapes is edited as a row of a table - the section's code and cardinality, the entry's
  * code and cardinality; one in the third as a row of another - the type, system and code,
  * and the rest of the rule; anything else as FHIRPath.
@@ -34,9 +35,10 @@
  */
 
 const crypto = require('crypto');
-const fhirpath = require('fhirpath');
-const r4Model = require('fhirpath/fhir-context/r4');
-const { ipsFunctions } = require('./fhirpath-ips');
+const { parse } = require('../library/fhir/fhirpath/parser');
+const { Function: Fn } = require('../library/fhir/fhirpath/expression-node');
+const { isCanonical, isTypeName } = require('../library/fhir/fhirpath/fhirpath-documents');
+const { englishMessage } = require('../library/i18n/i18nsupport');
 const { SECTIONS, LOINC } = require('./editor-schema');
 const { markdownHtmlParts } = require('./patient-comments');
 
@@ -260,7 +262,59 @@ function parseCard(text) {
 
 // ---- checking ----
 
-/** A problem with an expression (it doesn't parse, or fails on an empty document), or null. */
+// the document functions' parameters that are checked when they're given as literals, as the
+// engine checks them when it runs (fhirpath-documents.js): [function, name, bounds at, value set at, type at]
+const DOCUMENT_FUNCTIONS = [
+  [Fn.Section, 'section', 2, -1, -1],
+  [Fn.Entry, 'entry', 2, -1, -1],
+  [Fn.EntryIn, 'entryIn', 1, 0, -1],
+  [Fn.Resources, 'resources', -1, -1, 2],
+  [Fn.ResourcesIn, 'resourcesIn', -1, 0, 1]
+];
+
+/** A literal parameter's value as text, or undefined if the parameter isn't a literal */
+function literal(node) {
+  return node && node.kind === 'Constant' && node.constant && ['string', 'integer'].includes(node.constant.type) && !node.inner && !node.opNext
+    ? String(node.constant.value) : undefined;
+}
+
+/** What the engine would say about the document functions' literal parameters, or null */
+function documentFunctionProblem(node) {
+  if (!node) {
+    return null;
+  }
+  const df = node.kind === 'Function' ? DOCUMENT_FUNCTIONS.find(d => d[0] === node.function) : null;
+  if (df) {
+    const [, name, boundsAt, vsAt, typeAt] = df;
+    const p = node.parameters || [];
+    if (boundsAt >= 0 && p.length > boundsAt + 1) {
+      const min = literal(p[boundsAt]);
+      const max = literal(p[boundsAt + 1]);
+      if (min !== undefined && max !== undefined &&
+        (!/^\d+$/.test(min) || (max !== '*' && (!/^\d+$/.test(max) || parseInt(max, 10) < parseInt(min, 10))))) {
+        return englishMessage('FHIRPATH_DOC_BOUNDS', [name, min, max]);
+      }
+    }
+    if (vsAt >= 0 && literal(p[vsAt]) !== undefined && !isCanonical(literal(p[vsAt]))) {
+      return englishMessage('FHIRPATH_DOC_VALUESET', [name, literal(p[vsAt])]);
+    }
+    if (typeAt >= 0 && literal(p[typeAt]) !== undefined && !isTypeName(literal(p[typeAt]))) {
+      return englishMessage('FHIRPATH_DOC_TYPE', [name, literal(p[typeAt])]);
+    }
+  }
+  for (const c of [...(node.parameters || []), node.inner, node.group, node.opNext]) {
+    const problem = documentFunctionProblem(c);
+    if (problem) {
+      return problem;
+    }
+  }
+  return null;
+}
+
+/**
+ * A problem with an expression (it doesn't parse - which includes unknown functions and the
+ * wrong number of parameters - or a document function has a literal parameter it would refuse), or null.
+ */
 function expressionProblem(expression) {
   if (typeof expression !== 'string' || !expression.trim()) {
     return 'has no FHIRPath expression';
@@ -268,23 +322,13 @@ function expressionProblem(expression) {
   if (expression.length > MAX_EXPRESSION) {
     return `has a FHIRPath expression longer than ${MAX_EXPRESSION} characters`;
   }
-  const userInvocationTable = ipsFunctions();
-  // fhirpath.js only warns (and returns nothing) when a function has the wrong number of
-  // arguments: the trial run is synchronous, so its warnings are caught here
-  const warnings = [];
-  const warn = console.warn;
-  console.warn = (...a) => warnings.push(a.join(' '));
+  let problem;
   try {
-    const compiled = fhirpath.compile(expression, r4Model, { userInvocationTable });
-    // a trial run on a document with nothing in it finds unknown functions and the like
-    void compiled({ resourceType: 'Bundle', type: 'document', entry: [{ fullUrl: 'urn:uuid:c', resource: { resourceType: 'Composition', status: 'final', section: [] } }] });
+    problem = documentFunctionProblem(parse(expression));
   } catch (e) {
-    return `has a FHIRPath expression that can't be used: ${String(e.message || e).split('\n')[0].substring(0, 200)}`;
-  } finally {
-    console.warn = warn;
+    problem = String(e.message || e);
   }
-  const arity = warnings.find(w => /wrong arity/.test(w));
-  return arity ? `has a FHIRPath expression that can't be used: ${arity.replace(/ wrong arity: got (\d+)/, '() has the wrong number of arguments ($1)')}` : null;
+  return problem ? `has a FHIRPath expression that can't be used: ${problem.replace(/^Error evaluating FHIRPath expression: /, '').split('\n')[0].substring(0, 200)}` : null;
 }
 
 /** A name (an identifier, as FHIR wants StructureDefinition.name) from a title. */

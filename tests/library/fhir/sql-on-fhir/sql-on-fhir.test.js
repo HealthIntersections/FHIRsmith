@@ -8,10 +8,11 @@
  * The shared SQL on FHIR test suite (fhir-test-cases/sql-on-fhir), run against library/fhir/sql-on-fhir the
  * way org.hl7.fhir.core's SqlOnFhirRunnerTests runs it against the Java runner: rows compared as
  * a multiset (order does not matter, duplicates do), numbers by value, column order checked when
- * the test gives it, and an error expected where the test says so.
+ * the test gives it, and an error expected where the test says so. As Java's, it runs on the R6
+ * StructureDefinitions.
  */
 
-const r5 = require('fhirpath/fhir-context/r5');
+const { testStructures } = require('../../../helpers/fhir-structures');
 const { Runner, MemoryProvider, JsonStorage } = require('../../../../library/fhir/sql-on-fhir');
 const { loadTestCases } = require('./sof-test-cases');
 
@@ -19,13 +20,13 @@ const { files } = loadTestCases();
 
 // Cases that fail for reasons outside the runner. They run as it.failing, so they are reported if
 // they start to pass, and the entry can come out.
-const KNOWN_GAPS = {
-  // JSON.parse turns 1.0 into 1, so the precision lowBoundary()/highBoundary() work from is gone
-  // before fhirpath.js sees the value (it gives 0.5 and 1.5 where the test wants 0.95 and 1.05).
-  // fhirpath.js does not take a decimal as its source text either.
-  'fn_boundary.json/decimal lowBoundary': 'decimal precision is lost by JSON.parse',
-  'fn_boundary.json/decimal highBoundary': 'decimal precision is lost by JSON.parse'
-};
+const KNOWN_GAPS = {};
+
+let structures = null;
+
+beforeAll(async () => {
+  structures = await testStructures();
+}, 120000);
 
 async function run(file, test) {
   const provider = new MemoryProvider();
@@ -33,7 +34,7 @@ async function run(file, test) {
     provider.add(resource);
   }
   const storage = new JsonStorage();
-  const runner = new Runner({ model: r5, provider, storage });
+  const runner = new Runner({ structures, provider, storage });
   await runner.execute(test.view);
   return storage.rows;
 }

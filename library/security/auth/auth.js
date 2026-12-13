@@ -2,8 +2,8 @@
 // One login for the whole server. Every module asks this who a request is - a person logged
 // in with a session cookie, or software presenting an API token - and what they may do.
 //
-//  - Users log in with a password, or with GitHub or Google. Anyone can make an account with
-//    GitHub or Google; it has no roles until the administrator gives it some. The administrator makes password
+//  - Users log in with a password, or with GitHub, Google or HL7. Anyone can make an account with
+//    GitHub, Google or HL7; it has no roles until the administrator gives it some. The administrator makes password
 //    accounts, and the password is set from a link that is emailed (and the same for a
 //    forgotten password). Passwords are at least 15 characters.
 //  - Roles: "administrator" is server wide, and passes every check. Modules define their own
@@ -13,7 +13,7 @@
 //  - Software uses API tokens, which a user issues (or the administrator issues for them) and
 //    which carry that user's roles.
 //  - Who is an administrator is said by the configuration (auth.administrators: email addresses
-//    github:{name} or google:{email}), and by the role granted on the users page.
+//    github:{name}, google:{email} or hl7:{email}), and by the role granted on the users page.
 //
 // It is a singleton (like html-server): require('library/security/auth') anywhere, and server.js
 // initializes it before any module. See library/security/auth/README.md.
@@ -43,7 +43,7 @@ const FLUSH_MS = 60 * 1000;
 const PRINCIPALS = new WeakMap();
 const SESSION_COOKIE = 'fhirsmith.sid';
 // the CSRF token of the forms used before logging in (login, forgotten password, password
-// links), and the state of a GitHub/Google login, are kept in signed cookies, not the session:
+// links), and the state of a GitHub/Google/HL7 login, are kept in signed cookies, not the session:
 // web crawlers following the login links made a session row for every page they fetched
 // (npm.fhir.org, 2026-12: 30,000 a day). A session is saved only once someone logs in
 const PRE_LOGIN_COOKIE = 'fhirsmith.pre';
@@ -269,9 +269,9 @@ class Auth {
     this.dbPath = dbPath;
     this.store = new AuthStore(dbPath, { bcryptCost: this.config.bcryptCost });
     this.linkMinutes = Number.isInteger(this.config.linkMinutes) && this.config.linkMinutes > 0 ? this.config.linkMinutes : DEFAULT_LINK_MINUTES;
-    // the login providers configured (library/security/auth/oauth.js): auth.github, auth.google
+    // the login providers configured (library/security/auth/oauth.js): auth.github, auth.google, auth.hl7
     this.providers = {};
-    for (const key of ['github', 'google']) {
+    for (const key of ['github', 'google', 'hl7']) {
       const c = this.config[key];
       if (c && typeof c.clientId === 'string' && c.clientId && typeof c.clientSecret === 'string' && c.clientSecret) {
         this.providers[key] = c;
@@ -279,6 +279,7 @@ class Auth {
     }
     this.github = this.providers.github || null;
     this.google = this.providers.google || null;
+    this.hl7 = this.providers.hl7 || null;
     this.applyConfiguredAdministrators();
     this.setupMiddleware();
     this.flushTimer = setInterval(() => {
@@ -291,7 +292,7 @@ class Auth {
     this.flushTimer.unref();
     this.initialized = true;
     const on = Object.keys(this.providers);
-    this.log.info(`Auth: users in ${dbPath}; ${on.length ? `logging in with ${on.join(' and ')}` : 'no GitHub or Google login (auth.github, auth.google)'}; ` +
+    this.log.info(`Auth: users in ${dbPath}; ${on.length ? `logging in with ${on.join(' and ')}` : 'no GitHub, Google or HL7 login (auth.github, auth.google, auth.hl7)'}; ` +
       `${this.mailer && this.mailer.configured() ? 'password links are emailed' : 'no email: password links are shown to the administrator'}`);
   }
 
@@ -322,14 +323,14 @@ class Auth {
   // ---- administrators from the configuration ----
 
   /**
-   * The configured administrators: {emails, github, google, githubIds, googleIds} (lower case).
-   * Only emails, GitHub names or ids (github:#{id}) and Google email addresses or ids
-   * (google:#{sub}): a bare login could be taken by anyone who makes an account with GitHub or
-   * Google first
+   * The configured administrators: {emails, github, google, hl7, githubIds, googleIds, hl7Ids}
+   * (lower case, but for the ids). Only emails, GitHub names or ids (github:#{id}), Google email
+   * addresses or ids (google:#{sub}) and HL7 email addresses (or usernames) or ids (hl7:#{id}):
+   * a bare login could be taken by anyone who makes an account with a provider first
    */
   configuredAdministrators() {
     const list = Array.isArray(this.config.administrators) ? this.config.administrators : [];
-    const out = { emails: new Set(), github: new Set(), google: new Set(), githubIds: new Set(), googleIds: new Set(), invalid: [] };
+    const out = { emails: new Set(), github: new Set(), google: new Set(), hl7: new Set(), githubIds: new Set(), googleIds: new Set(), hl7Ids: new Set(), invalid: [] };
     for (const raw of list) {
       if (typeof raw !== 'string' || !raw.trim()) {
         continue;
@@ -339,10 +340,14 @@ class Auth {
         out.githubIds.add(v.substring(8));
       } else if (/^google:#\S+$/.test(v)) {
         out.googleIds.add(raw.trim().substring(8)); // Google's ids are case sensitive
+      } else if (/^hl7:#[A-Za-z0-9]+$/.test(v)) {
+        out.hl7Ids.add(raw.trim().substring(5)); // so are Salesforce's
       } else if (v.startsWith('github:') && v.length > 7 && !v.includes('#')) {
         out.github.add(v.substring(7));
       } else if (v.startsWith('google:') && /^[^\s@]+@[^\s@]+$/.test(v.substring(7))) {
         out.google.add(v.substring(7));
+      } else if (v.startsWith('hl7:') && /^[^\s@]+@[^\s@]+$/.test(v.substring(4))) {
+        out.hl7.add(v.substring(4));
       } else if (/^[^\s@]+@[^\s@]+$/.test(v)) {
         out.emails.add(v);
       } else {
@@ -360,14 +365,15 @@ class Auth {
     if (user.email && admins.emails.has(user.email.toLowerCase())) {
       return true;
     }
-    // only an account GitHub or Google has vouched for (a github_id, a google_id) matches
+    // only an account GitHub, Google or HL7 has vouched for (a github_id, google_id, hl7_id) matches
     return this.matchesProvider(user, 'github', user.github_id, admins.githubIds, admins.github) ||
-      this.matchesProvider(user, 'google', user.google_id, admins.googleIds, admins.google);
+      this.matchesProvider(user, 'google', user.google_id, admins.googleIds, admins.google) ||
+      this.matchesProvider(user, 'hl7', user.hl7_id, admins.hl7Ids, admins.hl7);
   }
 
   /**
    * Does a user's identity with a provider match an entry of auth.administrators? An id entry
-   * ({provider}:#{id}) matches that id. A name entry (github:{name}, google:{email}) is tied to
+   * ({provider}:#{id}) matches that id. A name entry (github:{name}, google:{email}, hl7:{email}) is tied to
    * the provider id of the first account that matches it (store.adminPin), and from then on
    * matches that id, whatever the account is called now: a GitHub user who renames keeps it,
    * and whoever takes the old name doesn't get it
@@ -417,15 +423,15 @@ class Auth {
       }
     }
     for (const bad of admins.invalid) {
-      this.log.warn(`Auth: auth.administrators entry '${bad}' is neither an email address, github:{name}, github:#{id}, google:{email} nor google:#{id} - ignored`);
+      this.log.warn(`Auth: auth.administrators entry '${bad}' is neither an email address, github:{name}, github:#{id}, google:{email}, google:#{id}, hl7:{email} nor hl7:#{id} - ignored`);
     }
     // an entry taken out of the configuration lets go of the account it was tied to
-    const entries = [...[...admins.github].map(h => `github:${h}`), ...[...admins.google].map(h => `google:${h}`)];
+    const entries = [...[...admins.github].map(h => `github:${h}`), ...[...admins.google].map(h => `google:${h}`), ...[...admins.hl7].map(h => `hl7:${h}`)];
     const dropped = this.store.dropAdminPinsExcept(entries);
     if (dropped > 0) {
       this.log.info(`Auth: forgot the accounts of ${dropped} auth.administrators entr${dropped === 1 ? 'y' : 'ies'} no longer configured`);
     }
-    if (admins.emails.size + admins.github.size + admins.google.size + admins.githubIds.size + admins.googleIds.size === 0) {
+    if (admins.emails.size + admins.github.size + admins.google.size + admins.hl7.size + admins.githubIds.size + admins.googleIds.size + admins.hl7Ids.size === 0) {
       this.log.warn('Auth: no administrators are configured (auth.administrators) - nobody can manage users unless one has been given the role');
     }
   }
@@ -866,15 +872,15 @@ class Auth {
     if (s.users === 0) {
       return '';
     }
-    const how = c => [[c.password, 'with a password'], [c.github, 'with GitHub'], [c.google, 'with Google']].filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`);
-    const total = c => c.password + c.github + c.google;
+    const how = c => [[c.password, 'with a password'], [c.github, 'with GitHub'], [c.google, 'with Google'], [c.hl7, 'with HL7']].filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`);
+    const total = c => c.password + c.github + c.google + c.hl7;
     const logins = total(s.logins);
     const known = total(s.failed);
     const failed = known + s.failedUnknown;
     const sentences = [];
     const first = `${plural(logins, 'login')}${logins > 0 && how(s.logins).length > 1 ? ` (${how(s.logins).join(', ')})` : ''}.`;
     sentences.push(first.charAt(0).toUpperCase() + first.slice(1));
-    // failed logins altogether, and by account. (A GitHub or Google login that was cancelled or
+    // failed logins altogether, and by account. (A GitHub, Google or HL7 login that was cancelled or
     // abandoned isn't one: only a wrong password, or a disabled account, is)
     if (failed === 0) {
       sentences.push('No failed logins.');

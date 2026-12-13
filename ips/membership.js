@@ -5,7 +5,8 @@
 //
 
 /**
- * Value set membership for entryIn() and resourcesIn() (fhirpath-ips.js): is a
+ * Value set membership for entryIn() and resourcesIn() (the FHIRPath engine's document
+ * functions, library/fhir/fhirpath/fhirpath-documents.js), and memberOf(): is a
  * CodeableConcept in a value set? Asked of the terminology server ($validate-code, with
  * the concept), as the rules are evaluated - only what a rule actually reaches is asked.
  *
@@ -89,8 +90,37 @@ class MembershipSession {
     this.answers = new Map();
     // what couldn't be found out: value set -> message
     this.problems = new Map();
-    // what fhirpath-ips.js's membership option wants
-    this.membership = (url, concept) => this.check(url, concept);
+  }
+
+  /**
+   * The session as the FHIRPath engine's terminology service (claude/js-validator-design.md
+   * 3.6.1): a value set is its canonical (with |version or not), asked about as check() does;
+   * an answer the session couldn't get is one the engine can't tell (NOSERVICE), so a rule
+   * that depends on it is an error, not a failure.
+   */
+  terminology() {
+    return {
+      resolveValueSet: (engine, appContext, url) => ({ resourceType: 'ValueSet', url }),
+      validateCode: async (engine, appContext, coded, vs) => {
+        let concept;
+        if (coded.fhirType() === 'CodeableConcept') {
+          concept = coded.json;
+        } else if (coded.fhirType() === 'Coding') {
+          concept = { coding: [coded.json] };
+        } else {
+          // a bare code has no system: it can't be asked about
+          return { ok: false, errorClass: 'NOSERVICE', message: 'A code with no system can\'t be checked' };
+        }
+        const answer = await this.check(vs.url, concept);
+        if (answer === true) {
+          return { ok: true };
+        }
+        if (answer === false) {
+          return { ok: false, message: 'Not in the value set' };
+        }
+        return { ok: false, errorClass: 'NOSERVICE', message: this.problems.get(vs.url) || 'No answer' };
+      }
+    };
   }
 
   /**

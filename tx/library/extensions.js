@@ -5,6 +5,10 @@ const { STORED_CONCEPTS } = require("./stored-concepts");
 // the resources checkNoModifiersAnywhere has found none in
 const checkedAnywhere = new WeakSet();
 
+// the only implicit rules the server understands: a resource converted from another FHIR version
+// that left out a code the other version requires
+const IMPLICIT_RULES_UNDERSTOOD = 'https://hl7.org/fhir/implicit-rules/omitted-mandatory-interversion-code';
+
 const Extensions = {
 
   list(object, url) {
@@ -21,15 +25,43 @@ const Extensions = {
     }
   },
 
-  checkNoImplicitRules(resource, place, name) {
+  /**
+   * A resource with implicit rules: the rules may change what everything in it means, and the
+   * server understands only one set of them (IMPLICIT_RULES_UNDERSTOOD), so a resource with any
+   * other can't be used: refused (422), like a resource with a modifier extension the server
+   * doesn't understand. Contained resources aren't checked here: each is checked when it's used.
+   * @param {Object} resource - the resource (or its wrapper, with jsonObj)
+   * @param {string} msgId - the message id (e.g. VALUESET_IMPLICIT_RULES_UNKNOWN)
+   * @param {string} kind - for the message: e.g. 'value set'
+   * @param {string} id - for the message: the resource's url|version
+   */
+  checkNoImplicitRules(resource, msgId, kind, id) {
     if (!resource) {
       return;
     }
-    if (resource.jsonObj) {
-      resource = resource.jsonObj
+    const obj = resource.jsonObj || resource;
+    if (obj.implicitRules && obj.implicitRules !== IMPLICIT_RULES_UNDERSTOOD) {
+      const type = obj.resourceType || 'Resource';
+      throw new Issue('error', 'business-rule', type + '.implicitRules', msgId,
+        `The ${kind} ${id || ''} can't be processed: it has implicit rules that aren't understood (${obj.implicitRules})`,
+        'vs-invalid', 422).handleAsOO(422);
     }
-    if (resource.implicitRules && 'https://hl7.org/fhir/implicit-rules/omitted-mandatory-interversion-code' != resource.implicitRules) {
-      throw new Issue("error", "business-rule", null, null, 'Cannot process resource "'+name+'" due to the presence of implicit rules \''+resource.implicitRules+'\' @'+place, null, 422);
+  },
+
+  /**
+   * The request's Parameters resource, checked for implicit rules: the server understands only
+   * IMPLICIT_RULES_UNDERSTOOD, and implicit rules may change what the parameters mean, so the
+   * request can't be done as asked (400)
+   * @param {Object} params - the Parameters resource
+   */
+  checkNoParameterImplicitRules(params) {
+    if (!params || params.resourceType !== 'Parameters') {
+      return;
+    }
+    if (params.implicitRules && params.implicitRules !== IMPLICIT_RULES_UNDERSTOOD) {
+      throw new Issue('error', 'business-rule', 'Parameters.implicitRules', 'PARAMETERS_IMPLICIT_RULES_UNKNOWN',
+        `The request can't be processed: the Parameters resource has implicit rules that aren't understood (${params.implicitRules})`,
+        null, 400).handleAsOO(400);
     }
   },
 

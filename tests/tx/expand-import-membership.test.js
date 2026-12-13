@@ -7,6 +7,17 @@
  */
 const request = require('supertest');
 const { getTestApp, shutdownTestApp } = require('./setup');
+const { pageSettings } = require('../../tx/library/expansion-pages');
+
+// A page past the first is expanded on its own here, as it is when the expansion is too big to
+// slice pages from: what that does is what is tested. (Otherwise page 2 builds the whole expansion
+// once, and later pages are slices of it: tests/tx/expansion-pages.test.js)
+beforeAll(() => {
+  pageSettings.enabled = false;
+});
+afterAll(() => {
+  pageSettings.enabled = true;
+});
 const { FhirCodeSystemProvider } = require('../../tx/cs/cs-cs');
 const { ValueSetExpander, ExpandWorker, DEFERRED_DETAILS } = require('../../tx/workers/expand');
 
@@ -141,7 +152,9 @@ describe('$expand of a value set that imports another: only the codes returned a
       expect(c).toEqual(want.get(c.code));
     }
     const byCode = new Map(res.body.expansion.contains.map(c => [c.code, c]));
-    expect((byCode.get('m099').designation || []).map(d => d.value)).toEqual(expect.arrayContaining(['VS display m099', 'Affichage m099']));
+    // the import's display is the display, and the code system's display is a designation
+    expect(byCode.get('m099').display).toBe('VS display m099');
+    expect((byCode.get('m099').designation || []).map(d => d.value)).toEqual(expect.arrayContaining(['Display m099', 'Affichage m099']));
     expect(byCode.get('m095').property.find(p => p.code === 'label').valueString).toBe('L24');
   });
 

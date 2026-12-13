@@ -5,10 +5,11 @@
 //
 
 /**
- * Prepares a ViewDefinition for the runner: checks its structure, compiles its FHIRPath
- * expressions, turns its constants into FHIRPath values and works out its columns.
+ * Prepares a ViewDefinition for the runner: checks its structure, parses its FHIRPath
+ * expressions (library/fhir/fhirpath), turns its constants into FHIRPath values and works out its
+ * columns.
  *
- * This is the structural part of core's Validator (org.hl7.fhir.r5.utils.sql.Validator) and no
+ * This is the structural part of core's Validator (org.hl7.fhir.services.sql.Validator) and no
  * more. The Java validator also type-checks every path against the FHIR definitions; that is not
  * done here - use the FHIR validator for it. So a column's type is the declared one, or none, and
  * mistakes that only type analysis finds show up (if at all) when the view runs.
@@ -16,8 +17,10 @@
  * A view that cannot run throws a ViewDefinitionError listing every problem found.
  */
 
-const fhirpath = require('fhirpath');
-const { FP_Date, FP_DateTime, FP_Instant, FP_Time, FP_Decimal_Native } = require('fhirpath/src/types.js');
+const { parse } = require('../fhirpath/parser');
+const { DateType, DateTimeType } = require('../fhirpath/date-time');
+const { BigDecimal } = require('../../utils/big-decimal');
+const { Element } = require('../element-model');
 const { Column } = require('./model');
 
 const SQL_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -32,44 +35,102 @@ const SELECT_PROPERTIES = ['id', 'extension', 'modifierExtension', 'column', 'se
 const COLUMN_PROPERTIES = ['id', 'extension', 'modifierExtension', 'path', 'name', 'description', 'collection', 'type', 'tag'];
 const WHERE_PROPERTIES = ['id', 'extension', 'modifierExtension', 'path', 'description'];
 
-// The JSON type each constant value[x] must have, and how it becomes a FHIRPath value.
-// FHIRPath date/time types need a context object; only getDecimal is ever used from it.
-const FP_CONTEXT = { getDecimal: FP_Decimal_Native.getDecimal };
-const CONSTANT_TYPES = {
-  valueBase64Binary: ['string', v => v],
-  valueBoolean: ['boolean', v => v],
-  valueCanonical: ['string', v => v],
-  valueCode: ['string', v => v],
-  valueDate: ['string', v => checkedTime(FP_Date, v, 'date')],
-  valueDateTime: ['string', v => checkedTime(FP_DateTime, v, 'dateTime')],
-  valueDecimal: ['number', v => v],
-  valueId: ['string', v => v],
-  valueInstant: ['string', v => checkedTime(FP_Instant, v, 'instant')],
-  valueInteger: ['number', v => checkedInteger(v)],
-  valueInteger64: ['number', v => checkedInteger(v)],
-  valueOid: ['string', v => v],
-  valueString: ['string', v => v],
-  valuePositiveInt: ['number', v => checkedInteger(v)],
-  valueTime: ['string', v => checkedTime(FP_Time, v, 'time')],
-  valueUnsignedInt: ['number', v => checkedInteger(v)],
-  valueUri: ['string', v => v],
-  valueUrl: ['string', v => v],
-  valueUuid: ['string', v => v]
+/** The functions SQL on FHIR adds to FHIRPath (Java's Runner.resolveFunction) */
+const SOF_FUNCTIONS = {
+  getResourceKey: { description: 'Unique Key for resource', minParameters: 0, maxParameters: 0 },
+  getReferenceKey: { description: 'Unique Key for resource that is the target of the reference', minParameters: 0, maxParameters: 1 }
 };
 
-function checkedTime(cls, v, type) {
-  const t = cls.checkString(FP_CONTEXT, v);
-  if (!t) {
+// the %constants FHIRPath (and the engine) has, and %rowIndex: any other is one of the view's
+const BUILT_IN_CONSTANTS = ['resource', 'rootResource', 'context', 'sct', 'loinc', 'ucum', 'us-zip', 'rowIndex'];
+
+/** The %names (not the %`...` ones) an expression uses */
+function constantsIn(node, out = new Set()) {
+  if (!node) {
+    return out;
+  }
+  if (node.kind === 'Constant' && node.constant && node.constant.type === 'constant' && typeof node.constant.value === 'string') {
+    const v = node.constant.value;
+    if (v.startsWith('%') && !v.startsWith('%`')) {
+      out.add(v.substring(1));
+    }
+  }
+  for (const p of node.parameters || []) {
+    constantsIn(p, out);
+  }
+  constantsIn(node.inner, out);
+  constantsIn(node.group, out);
+  constantsIn(node.opNext, out);
+  return out;
+}
+
+const INSTANT = /^([0-9]{4})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\.[0-9]+)?(Z|(\+|-)((0[0-9]|1[0-3]):[0-5][0-9]|14:00))$/;
+const TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\.[0-9]+)?$/;
+
+// The JSON type each constant value[x] must have, the check of its value (as Java's
+// setValueAsString), and the System type it is when the structures don't have it.
+const CONSTANT_TYPES = {
+  valueBase64Binary: ['string', null, 'String'],
+  valueBoolean: ['boolean', null, 'Boolean'],
+  valueCanonical: ['string', null, 'String'],
+  valueCode: ['string', null, 'String'],
+  valueDate: ['string', v => new DateType(v), 'Date'],
+  valueDateTime: ['string', v => new DateTimeType(v), 'DateTime'],
+  valueDecimal: ['number', null, 'Decimal'],
+  valueId: ['string', null, 'String'],
+  valueInstant: ['string', v => checked(INSTANT, v, 'instant'), 'DateTime'],
+  valueInteger: ['number', v => checkedInteger(v), 'Integer'],
+  valueInteger64: ['number', v => checkedInteger(v), 'Long'],
+  valueOid: ['string', null, 'String'],
+  valueString: ['string', null, 'String'],
+  valuePositiveInt: ['number', v => checkedInteger(v), 'Integer'],
+  valueTime: ['string', v => checked(TIME, v, 'time'), 'Time'],
+  valueUnsignedInt: ['number', v => checkedInteger(v), 'Integer'],
+  valueUri: ['string', null, 'String'],
+  valueUrl: ['string', null, 'String'],
+  valueUuid: ['string', null, 'String']
+};
+
+function checked(regex, v, type) {
+  if (!regex.test(v)) {
     throw new Error(`'${v}' is not a valid ${type}`);
   }
-  return t;
 }
 
 function checkedInteger(v) {
   if (!Number.isInteger(v)) {
     throw new Error(`${v} is not an integer`);
   }
-  return v;
+}
+
+/**
+ * The FHIRPath value of a constant (Java keeps the typed primitive: a CodeType for valueCode, and
+ * so on): the value[x] of a Parameters.parameter that is the constant, so it has its FHIR type
+ * and keeps a decimal's text. A System value when the structures don't know the type.
+ */
+function constantValue(structures, constant, prop) {
+  const v = constant[prop];
+  if (structures) {
+    const p = Element.fromResource({ resourceType: 'Parameters', parameter: [constant] }, structures);
+    const param = p.getChildrenByName('parameter')[0];
+    const e = param ? param.getChildrenByName('value').find(c => c.jsonName === prop) : null;
+    if (e && e.hasValue()) {
+      return e;
+    }
+  }
+  const type = CONSTANT_TYPES[prop][2];
+  switch (type) {
+    case 'Date':
+      return Element.system(type, new DateType(v));
+    case 'DateTime':
+      return Element.system(type, new DateTimeType(v));
+    case 'Decimal':
+      return Element.system(type, new BigDecimal(String(v)));
+    case 'Long':
+      return Element.system(type, BigInt(v));
+    default:
+      return Element.system(type, v);
+  }
 }
 
 class ViewDefinitionError extends Error {
@@ -81,15 +142,15 @@ class ViewDefinitionError extends Error {
 }
 
 /**
- * The prepared form of a ViewDefinition. Expressions are compiled once, here.
+ * The prepared form of a ViewDefinition. Expressions are parsed once, here.
  */
 class PreparedView {
   constructor(source) {
     this.source = source;
     this.name = null;
     this.resourceName = null;
-    this.constants = {}; // name -> FHIRPath value, passed to every evaluation as environment variables
-    this.where = []; // { path, fn }
+    this.constants = {}; // name -> FHIRPath value (an Element), what %name is
+    this.where = []; // { path, fn } (fn: the parsed expression)
     this.selects = []; // PreparedSelect
     this.columns = []; // the view's columns, in output order
   }
@@ -98,9 +159,9 @@ class PreparedView {
 class PreparedSelect {
   constructor(source) {
     this.source = source;
-    this.forEach = null; // compiled expression
+    this.forEach = null; // parsed expression
     this.forEachOrNull = null;
-    this.repeat = null; // [compiled expression]
+    this.repeat = null; // [parsed expression]
     this.columns = []; // { column: Column, fn }
     this.selects = [];
     this.unionAll = []; // PreparedSelect
@@ -111,8 +172,13 @@ class PreparedSelect {
 /**
  * @param {Object} viewDefinition - the ViewDefinition, as JSON
  * @param {Object} options
- * @param {Object} options.model - the fhirpath.js model (e.g. require('fhirpath/fhir-context/r4'))
- * @param {Object} [options.fhirpathOptions] - options for fhirpath.compile (userInvocationTable, async...)
+ * @param {Object} [options.structures] - the StructureDefinitions of the FHIR version
+ *   (library/fhir/structure-definition-context.js): the resource types, and the types of the
+ *   constants. Without them, any capitalised name is a resource type, and constants are System values
+ * @param {function(string): Object} [options.resolveFunction] - the functions there are beyond
+ *   FHIRPath's and SQL on FHIR's: {minParameters, maxParameters}, or null
+ * @param {string[]} [options.hostConstants] - the %constants the host has, beyond FHIRPath's and
+ *   the view's (terminologies, when there is a terminology service)
  * @param {boolean} [options.needsName] - whether the storage needs the view to have a name
  * @param {string} [options.path] - the path of the view, for messages
  * @returns {PreparedView}
@@ -128,10 +194,12 @@ function prepareView(viewDefinition, options) {
 
 class Preparer {
   constructor(options) {
-    this.model = options.model;
-    this.fhirpathOptions = options.fhirpathOptions || {};
+    this.structures = options.structures || null;
+    this.resolveFunction = options.resolveFunction || null;
+    this.hostConstants = options.hostConstants || [];
     this.needsName = !!options.needsName;
     this.issues = [];
+    this.parsed = []; // { path, node }: every expression, for the constants they use
   }
 
   error(path, message) {
@@ -140,7 +208,11 @@ class Preparer {
 
   compile(path, expression) {
     try {
-      return fhirpath.compile(expression, this.model, { ...this.fhirpathOptions, resolveInternalTypes: false });
+      const node = parse(expression, {
+        resolveFunction: (name) => SOF_FUNCTIONS[name] || (this.resolveFunction ? this.resolveFunction(name) : null)
+      });
+      this.parsed.push({ path, node });
+      return node;
     } catch (e) {
       this.error(path, `Invalid FHIRPath expression '${expression}': ${e.message}`);
       return null;
@@ -240,23 +312,23 @@ class Preparer {
       });
       this.checkColumnNamesUnique(path, view.columns);
     }
+    // as Java's validator finds when it type checks: a %name that isn't a constant of the view
+    for (const { path: epath, node } of this.parsed) {
+      for (const name of constantsIn(node)) {
+        if (!BUILT_IN_CONSTANTS.includes(name) && !this.hostConstants.includes(name) && !(name in view.constants)) {
+          this.error(epath, `The constant %${name} is not defined`);
+        }
+      }
+    }
     return view;
   }
 
   isResourceType(name) {
-    const t2p = this.model && this.model.type2Parent;
-    if (!t2p) {
+    if (!this.structures) {
       return /^[A-Z][A-Za-z]+$/.test(name);
     }
-    // a resource type is one whose ancestry reaches Resource
-    let t = name;
-    for (let i = 0; i < 10 && t; i++) {
-      if (t === 'Resource') {
-        return true;
-      }
-      t = t2p[t];
-    }
-    return false;
+    const sd = this.structures.fetchTypeDefinition(name);
+    return sd != null && sd.kind === 'resource' && sd.derivation !== 'constraint';
   }
 
   prepareConstant(view, path, constant) {
@@ -291,7 +363,10 @@ class Preparer {
       return;
     }
     try {
-      const value = def[1](v);
+      if (def[1]) {
+        def[1](v);
+      }
+      const value = constantValue(this.structures, constant, prop);
       if (name) {
         view.constants[name] = value;
       }
@@ -487,4 +562,4 @@ function isObject(o) {
   return o !== null && typeof o === 'object' && !Array.isArray(o);
 }
 
-module.exports = { prepareView, ViewDefinitionError, PreparedView, PreparedSelect };
+module.exports = { prepareView, ViewDefinitionError, PreparedView, PreparedSelect, SOF_FUNCTIONS };

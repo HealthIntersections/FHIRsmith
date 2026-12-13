@@ -43,7 +43,7 @@ asynchronous).
 
 Nothing is validated on write (beyond being JSON or XML of a known type with an id that
 fits), and there's no `$validate`. FHIRsmith has no full validator. What it has: the
-structure (the XML model, from the StructureDefinitions), invariants (fhirpath.js), bindings
+structure (the XML model, from the StructureDefinitions), invariants (the FHIRPath engine, library/fhir/fhirpath), bindings
 (the tx module), and profiles (loaded packages). The choice is between building a validator
 in JavaScript from those - a big job - and calling the Java validator (validator-wrapper, or
 the validator run as a service).

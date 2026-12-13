@@ -295,6 +295,18 @@ class ArrayMatcher {
   }
 }
 
+/**
+ * A string without its trailing slashes. A loop, not /\/+$/: on a long run of slashes followed by
+ * something else, that regex backtracks quadratically (CodeQL js/polynomial-redos).
+ */
+function withoutTrailingSlashes(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 0x2f) {
+    end--;
+  }
+  return end === s.length ? s : s.substring(0, end);
+}
+
 const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
 function formatDateMMDDYYYY(s) {
@@ -304,4 +316,4 @@ function formatDateMMDDYYYY(s) {
   return dd + '-' + months[mm - 1] + ' ' + yyyy;
 }
 
-module.exports = { Utilities, ArrayMatcher, validateParameter, validateOptionalParameter, validateArrayParameter, validateResource, strToBool, getValuePrimitive, getValueDT, getValueName, isAbsoluteUrl, formatDateMMDDYYYY };
+module.exports = { Utilities, ArrayMatcher, validateParameter, validateOptionalParameter, validateArrayParameter, validateResource, strToBool, getValuePrimitive, getValueDT, getValueName, isAbsoluteUrl, formatDateMMDDYYYY, withoutTrailingSlashes };

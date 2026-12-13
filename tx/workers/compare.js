@@ -187,11 +187,13 @@ class CompareWorker extends TerminologyWorker {
     if (!thisC) {
       return this.makeOutcome("indeterminate", `The ValueSet ${thisVS.vurl} has no compose`);
     }
+    Extensions.checkNoImplicitRules(thisVS, 'VALUESET_IMPLICIT_RULES_UNKNOWN', 'value set', thisVS.vurl);
     Extensions.checkNoModifiersAnywhere(thisVS, 'VALUESET_MODIFIER_EXTENSION_UNKNOWN', 'value set', thisVS.vurl);
     this.checkNoLockedDate(thisVS.vurl, thisC);
     if (!otherC) {
       return this.makeOutcome("indeterminate", `The ValueSet ${otherVS.vurl} has no compose`);
     }
+    Extensions.checkNoImplicitRules(otherVS, 'VALUESET_IMPLICIT_RULES_UNKNOWN', 'value set', otherVS.vurl);
     Extensions.checkNoModifiersAnywhere(otherVS, 'VALUESET_MODIFIER_EXTENSION_UNKNOWN', 'value set', otherVS.vurl);
     this.checkNoLockedDate(otherVS.vurl, otherC);
 
@@ -622,7 +624,16 @@ class CompareWorker extends TerminologyWorker {
         status.common = true;
         return true;
       } else if (tf.op == 'is-a') {
-        let rel = await cs.subsumesTest(tf.value, of.value)
+        if (!cs) {
+          return false;
+        }
+        // a filter on a code the code system doesn't have says nothing about how the two relate: the
+        // expansions are compared instead. Anything else that goes wrong (the time limit, the client
+        // going) isn't an answer, so it isn't caught
+        if (!(await cs.locate(tf.value)).context || !(await cs.locate(of.value)).context) {
+          return false;
+        }
+        const rel = await cs.subsumesTest(tf.value, of.value);
         switch (rel) {
           case 'equivalent':
             return true;

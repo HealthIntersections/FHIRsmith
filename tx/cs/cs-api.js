@@ -98,8 +98,9 @@ class CodeSystemProvider {
       if (!(supplement instanceof CodeSystem)) {
         throw new Error(`Supplement ${index} must be a CodeSystem instance, got ${typeof supplement}`);
       }
-      // a supplement changes what the code system says, so one with a modifier extension the
-      // server doesn't understand can't be used (whatever provider it supplements)
+      // a supplement changes what the code system says, so one with implicit rules or a modifier
+      // extension the server doesn't understand can't be used (whatever provider it supplements)
+      Extensions.checkNoImplicitRules(supplement, 'CODESYSTEM_IMPLICIT_RULES_UNKNOWN', 'code system', supplement.vurl);
       Extensions.checkNoModifiersAnywhere(supplement, 'CODESYSTEM_MODIFIER_EXTENSION_UNKNOWN', 'code system', supplement.vurl);
     });
   }
@@ -494,6 +495,15 @@ class CodeSystemProvider {
    * @returns {string} true if the code system nominates an enumeration to use in place of iterating (UCUM)
    */
   specialEnumeration() { return null; }
+
+  /**
+   * Whether the code system's displays are only advisory (UCUM): they don't have the standing of
+   * other code systems' displays. A display that doesn't match one is only a hint (information),
+   * not a warning or error, and when a value set gives its own display for a code, the code
+   * system's display isn't returned alongside it in an expansion as the correct one
+   * @returns {boolean}
+   */
+  displaysAreOnlyAdvisory() { return false; }
 
   /**
    * @param {string} url the supplement of interest

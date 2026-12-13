@@ -1,5 +1,6 @@
 const { MembershipSession } = require('../../ips/membership');
 const { IpsValueSets } = require('../../ips/ips-valuesets');
+const { testStructures } = require('../helpers/fhir-structures');
 
 const S = 'http://snomed.info/sct';
 const cc = (...codes) => ({ coding: codes.map(code => ({ system: S, code, display: 'x' })) });
@@ -83,15 +84,20 @@ describe('value set membership', () => {
     expect(none.unresolved()).toEqual([{ valueSet: VS, message: 'No terminology server is configured' }]);
   });
 
-  test('with the FHIRPath functions', async () => {
-    const { evaluateAsync } = require('../../ips/fhirpath-ips');
+  test('as the FHIRPath engine\'s terminology service', async () => {
+    const { evaluateRule } = require('../../ips/pipeline');
+    const structures = await testStructures('r4');
     const tx = fakeTx();
     const s = new MembershipSession(tx, null);
     const bundle = { resourceType: 'Bundle', type: 'document', entry: [
       { resource: { resourceType: 'Composition' } },
       { resource: { resourceType: 'Condition', code: cc('123') } },
       { resource: { resourceType: 'Condition', code: cc('999') } }] };
-    expect(await evaluateAsync(bundle, `Bundle.resourcesIn('${VS}', 'Condition').count()`, { membership: s.membership })).toEqual([1]);
+    const count = await evaluateRule(structures, bundle, `Bundle.resourcesIn('${VS}', 'Condition').count()`, { terminology: s.terminology() });
+    expect(count.map(e => e.value)).toEqual([1]);
     expect(tx.calls).toHaveLength(2);
-  });
+    // what the server couldn't answer stops the rule
+    await expect(evaluateRule(structures, bundle, `Bundle.resourcesIn('http://unknown.org/vs', 'Condition').count()`, { terminology: s.terminology() }))
+      .rejects.toThrow(/could not determine whether a code is in the value set/);
+  }, 120000);
 });

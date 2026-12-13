@@ -12,10 +12,12 @@
  * it, a subject other than the document's or a focus, dates in the future, clinical dates after
  * the record date, and for a few
  * resources, things particular to them (a Patient's links, a Composition that isn't final,
- * a section's emptyReason or author). And for the document as a whole, on the Composition: how
+ * a section's emptyReason or author). And for the document as a whole, on the Composition: the
+ * entries nothing in the document refers to (they aren't in the structure); how
  * it says there's nothing to report (negation) - with a section's emptyReason (the IPS
  * pattern), with entries whose codes say so, like No known allergy (the US Core pattern), or
- * not at all - and a warning when it uses both; and an error when it has SNOMED CT codes that
+ * not at all - with a warning when it uses more than one (common enough, but a consumer of the
+ * document has to look for both); and an error when it has SNOMED CT codes that
  * don't say which edition they are from, and its nationality is unknown (so the edition can't
  * be worked out: the International Edition is assumed).
  *
@@ -35,16 +37,19 @@
  *   attention  a date in the future where one isn't expected, a clinical date after the
  *              date the resource was recorded, a primitive that has an
  *              extension instead of a value (a data-absent-reason, say), a Patient's link, a
- *              Composition that isn't final, a document that uses more than one approach
- *              to negation
+ *              Composition that isn't final, an entry nothing in the document refers to (on
+ *              the Composition, and on a section with an emptyReason when the entry is of
+ *              the kind that would go in it)
  *   negation   how the document does negation (on the Composition; like narrative, always
- *              there, and doesn't count against ok)
+ *              there, and doesn't count against ok); with warning: true when the document
+ *              uses more than one approach - that's common, and not a problem, but
+ *              consumers of the document need to pay attention to it
  *   note       anything else (a section's emptyReason, a section's author)
  *
  * @module ips/analysis
  */
 
-const { structureTree, flatten, isObject, text, recordedOf } = require('./structure');
+const { structureTree, flatten, isObject, text, recordedOf, conceptWords, whatOf, whenOf } = require('./structure');
 const { typeOf } = require('./terminology');
 
 // the resources whose status (or lifecycleStatus) is required, as the element that holds it
@@ -299,8 +304,9 @@ function afterRecorded(r, prefix) {
  * @param {string} prefix - the path shown for node
  * @param {string[]} skip - keys of node not to look in (a Composition's sections)
  * @param {number} now - in ms
+ * @param {Object|null} structures - the R4 StructureDefinitions (none: no dates are found)
  */
-function futureDates(node, modelPath, prefix, skip, now) {
+function futureDates(node, modelPath, prefix, skip, now, structures) {
   const out = [];
   const go = (obj, model, shown, top) => {
     for (const [k, v] of Object.entries(obj)) {
@@ -308,7 +314,7 @@ function futureDates(node, modelPath, prefix, skip, now) {
         k.startsWith('_') || (top && skip.includes(k)) || FUTURE_ELEMENTS.has(k)) {
         continue;
       }
-      const resolved = typeOf(`${model}.${k}`);
+      const resolved = typeOf(structures, `${model}.${k}`);
       if (!resolved || FUTURE_TYPES.has(resolved.type)) {
         continue;
       }
@@ -337,15 +343,6 @@ function futureDates(node, modelPath, prefix, skip, now) {
 
 /** A CodeableConcept or Coding's code is one of codes. */
 const hasCode = (cc, codes) => (Array.isArray(cc?.coding) ? cc.coding : []).some(c => isObject(c) && codes.includes(c.code));
-
-/** A CodeableConcept, as words. */
-function conceptWords(cc) {
-  if (!isObject(cc)) {
-    return '';
-  }
-  const codings = Array.isArray(cc.coding) ? cc.coding.filter(isObject) : [];
-  return text(cc.text) || text(codings.find(c => text(c.display))?.display) || text(codings[0]?.code) || '';
-}
 
 /** A Reference, as words. */
 function referenceWords(ref) {
@@ -402,7 +399,7 @@ async function common(findings, thing, modelPath, prefix, skip, options, cache) 
     findings.push({ kind: 'subject', text: `Has a focus: ${focus.map(referenceWords).join(', ')}` });
   }
   if (!mayBeFuture(thing)) {
-    for (const [path, v] of futureDates(thing, modelPath, prefix, skip, options.now)) {
+    for (const [path, v] of futureDates(thing, modelPath, prefix, skip, options.now, options.structures || null)) {
       findings.push({ kind: 'attention', text: `A date in the future: ${path} = ${v}` });
     }
   }
@@ -474,6 +471,13 @@ async function analyseSection(node, ctx) {
   if (isObject(sec.emptyReason)) {
     // why it is empty: worth saying, but not a problem
     findings.push({ kind: 'empty', text: `Empty: ${conceptWords(sec.emptyReason) || '(no reason given)'}` });
+    // but the document has what would go in it, in no section
+    const unplaced = node.children.length ? [] : (ctx.unreferenced || []).filter(u => belongsIn(sec, u.resource));
+    if (unplaced.length) {
+      findings.push({ kind: 'attention', text: `The emptyReason says ${conceptWords(sec.emptyReason) || '(no reason given)'}, but the document has ` +
+        `${unplaced.length === 1 ? 'an entry' : `${unplaced.length} entries`} that would belong in this section, and ${unplaced.length === 1 ? 'is' : 'are'} not referenced from it ` +
+        `(or from anything else in the document): ${unplaced.map(u => u.words).join('; ')}` });
+    }
   }
   const own = Array.isArray(sec.author) ? sec.author.filter(isObject) : [];
   if (own.length) {
@@ -525,8 +529,8 @@ const sectionTitle = (node) => text(node.section.title) ? node.section.title : t
   (Array.isArray(node.section.code?.coding) && node.section.code.coding.find(c => text(c?.display))?.display) || node.path;
 
 /**
- * How the document does negation: a finding - kind negation for none, or one approach, and
- * attention for more than one.
+ * How the document does negation: a finding of kind negation - for none, one approach, or more
+ * than one (with warning: true: consumers of the document need to look for each).
  * @param {Object} top - the structure tree
  */
 function negationOf(top) {
@@ -551,7 +555,7 @@ function negationOf(top) {
   const byReason = `section emptyReason (${reasons.join('; ')})`;
   const byCode = `codes in entries (${[...new Set(codes)].join('; ')})`;
   if (reasons.length && codes.length) {
-    return { kind: 'attention', text: `Negation: more than one approach - ${byReason}, and ${byCode}. A document should use one approach throughout` };
+    return { kind: 'negation', warning: true, text: `Negation: more than one approach - ${byReason}, and ${byCode}. Consumers of this document need to pay attention to both` };
   }
   if (reasons.length || codes.length) {
     return { kind: 'negation', text: `Negation: ${reasons.length ? byReason : byCode}` };
@@ -606,6 +610,103 @@ function unknownEdition(bundle) {
     'and the jurisdiction of the document is unknown, so the edition cannot be worked out. The International Edition of SNOMED CT is assumed' };
 }
 
+// ---- entries nothing refers to ----
+//
+// A document's entries should all be reached from the Composition, through the references in it
+// and in what it refers to; the validator says so too (BUNDLE_BUNDLE_ENTRY_ORPHAN_DOCUMENT, or a
+// warning that the entry is only reached by a link back from it). As there, a Provenance (which
+// refers to what it is about, and is expected not to be referred to) is left out. An entry
+// nothing refers to doesn't appear in the structure, so it's said on the Composition - and on a
+// section that says it's empty, when the entry is of the kind that would go in it.
+
+/** The entities escape-html makes, back to text (whatOf and whenOf give html). */
+function unescapeHtml(s) {
+  return s.split('&lt;').join('<').split('&gt;').join('>').split('&quot;').join('"').split('&#39;').join('\'').split('&amp;').join('&');
+}
+
+/**
+ * The entries the structure doesn't reach, as {index, resource, words}.
+ * @param {Object} bundle
+ * @param {Object} top - the structure tree
+ */
+function unreferencedOf(bundle, top) {
+  const reached = new Set();
+  for (const [node] of flatten(top)) {
+    if (typeof node.key === 'string' && node.key.startsWith('e')) {
+      reached.add(node.key.split('#')[0]);
+    }
+  }
+  const entries = Array.isArray(bundle.entry) ? bundle.entry : [];
+  const out = [];
+  entries.forEach((e, i) => {
+    const r = e?.resource;
+    if (i === 0 || !isObject(r) || reached.has(`e${i}`) || r.resourceType === 'Provenance') {
+      return;
+    }
+    const what = unescapeHtml(whatOf(r));
+    const when = unescapeHtml(whenOf(r));
+    const about = [what, when ? `(${when})` : ''].filter(Boolean).join(' ');
+    out.push({ index: i, resource: r, words: `entry[${i}] ${r.resourceType || '?'}${text(r.id) ? `/${r.id}` : ''}${about ? ` - ${about}` : ''}` });
+  });
+  return out;
+}
+
+const LOINC = 'http://loinc.org';
+const OBS_CATEGORY = 'http://terminology.hl7.org/CodeSystem/observation-category';
+// the vital signs (the FHIR vital signs profiles' codes), for an Observation that doesn't say
+// it's one with its category
+const VITAL_SIGNS = new Set(['85353-1', '9279-1', '8867-4', '2708-6', '59408-5', '8310-5', '8302-2', '9843-4', '29463-7', '39156-5', '85354-9', '8480-6', '8462-4']);
+
+/** An Observation's categories (codes in observation-category), and vital-signs if its code is one. */
+function observationCategories(r) {
+  const out = new Set();
+  for (const cc of Array.isArray(r.category) ? r.category : [r.category]) {
+    for (const c of Array.isArray(cc?.coding) ? cc.coding : []) {
+      if (isObject(c) && c.system === OBS_CATEGORY && text(c.code)) {
+        out.add(c.code);
+      }
+    }
+  }
+  if ((Array.isArray(r.code?.coding) ? r.code.coding : []).some(c => isObject(c) && c.system === LOINC && VITAL_SIGNS.has(c.code))) {
+    out.add('vital-signs');
+  }
+  return out;
+}
+
+// what goes in the IPS sections, by the section's LOINC code: resource types, or for
+// Observations, the categories
+const SECTION_CONTENT = {
+  '11450-4': { types: ['Condition'] },
+  '11348-0': { types: ['Condition'] },
+  '48765-2': { types: ['AllergyIntolerance'] },
+  '10160-0': { types: ['MedicationStatement', 'MedicationUsage', 'MedicationRequest', 'MedicationAdministration', 'MedicationDispense'] },
+  '11369-6': { types: ['Immunization', 'ImmunizationRecommendation'] },
+  '47519-4': { types: ['Procedure'] },
+  '46264-8': { types: ['DeviceUseStatement', 'DeviceUsage'] },
+  '30954-2': { types: ['DiagnosticReport'], categories: ['laboratory', 'imaging'] },
+  '8716-3': { categories: ['vital-signs'] },
+  '29762-2': { categories: ['social-history'] },
+  '18776-5': { types: ['CarePlan'] },
+  '42348-3': { types: ['Consent'] },
+  '104605-1': { types: ['Flag'] }
+};
+
+/** Whether a resource is of the kind that goes in a section (by the section's LOINC code). */
+function belongsIn(sec, r) {
+  const codes = (Array.isArray(sec.code?.coding) ? sec.code.coding : []).filter(c => isObject(c) && c.system === LOINC).map(c => c.code);
+  return codes.some(code => {
+    const content = SECTION_CONTENT[code];
+    if (!content) {
+      return false;
+    }
+    if (r.resourceType === 'Observation') {
+      const cats = observationCategories(r);
+      return (content.categories || []).some(c => cats.has(c));
+    }
+    return (content.types || []).includes(r.resourceType);
+  });
+}
+
 /** All OK when there's nothing but the narrative to say; the narrative last. */
 function finish(findings, narrative) {
   return findings.length === 0 ? [{ kind: 'ok', text: 'All OK' }, narrative] : [...findings, narrative];
@@ -614,11 +715,12 @@ function finish(findings, narrative) {
 /**
  * Analyse a document.
  * @param {Object} bundle - the document
- * @param {{lookupExtension?: Function, now?: number, jurisdiction?: string|null}} options -
+ * @param {{lookupExtension?: Function, now?: number, jurisdiction?: string|null, structures?: Object}} options -
  *   lookupExtension(url) -> a definition ({title, name, description}) or null, perhaps async;
  *   now in ms; jurisdiction: the nation the document is from (the nationality step) - null when
  *   it isn't known, and then SNOMED CT codes with no edition are an error. Left out, they aren't
- *   looked at
+ *   looked at. structures: the R4 StructureDefinitions, for the types of elements (dates in the
+ *   future); without them, dates aren't looked at
  * @returns {Promise<{items: Object, counts: Object}|null>} the findings by node key, or
  *   null when the document has no Composition
  */
@@ -629,7 +731,7 @@ async function analyseDocument(bundle, options = {}) {
   }
   const ctx = {
     options: { ...options, now: typeof options.now === 'number' ? options.now : Date.now() },
-    cache: new Map(), comp: top.resource, rootEntry: top.entry, resolve: top.resolve
+    cache: new Map(), comp: top.resource, rootEntry: top.entry, resolve: top.resolve, unreferenced: unreferencedOf(bundle, top)
   };
   const items = {};
   const counts = { nodes: 0, ok: 0, extensions: 0, notFound: 0 };
@@ -659,6 +761,9 @@ async function analyseDocument(bundle, options = {}) {
       whole.push(edition);
     }
   }
+  for (const u of ctx.unreferenced) {
+    whole.push({ kind: 'attention', text: `Not referenced from the Composition, or from anything it refers to: ${u.words}` });
+  }
   whole.push(negationOf(top));
   const findings = items[top.key];
   if (whole.some(f => f.kind !== 'negation') && findings[0].kind === 'ok') {
@@ -680,7 +785,8 @@ const analysisStep = {
     const lookupExtension = typeof module.lookupExtension === 'function' ? (url) => module.lookupExtension(url) : null;
     // the nation the document is from: the nationality step runs first (null when it isn't known)
     const jurisdiction = module.store.readResult(row.id, 'nationality')?.result?.jurisdiction || null;
-    const out = await analyseDocument(row.bundle, { lookupExtension, jurisdiction });
+    const structures = await module.structures().catch(() => null);
+    const out = await analyseDocument(row.bundle, { lookupExtension, jurisdiction, structures });
     if (!out) {
       throw new Error('The document has no Composition');
     }

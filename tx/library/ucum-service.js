@@ -425,6 +425,27 @@ class UcumService {
   }
 }
 
+// the UCUM service from the essence the tx module ships (tx/data/ucum-essence.xml), loaded once
+let sharedService = null;
+
+/**
+ * A UCUM service over the essence the tx module ships, loaded the first time it's asked for and
+ * then shared: for code outside the tx module that needs UCUM (FHIRPath quantities, search
+ * indexing). Loading it takes a moment.
+ * @returns {UcumService}
+ */
+function sharedUcumService() {
+  if (sharedService === null) {
+    const fs = require('fs');
+    const path = require('path');
+    const service = new UcumService();
+    service.init(fs.readFileSync(path.join(__dirname, '..', 'data', 'ucum-essence.xml'), 'utf8'));
+    sharedService = service;
+  }
+  return sharedService;
+}
+
 module.exports = {
-  UcumService
+  UcumService,
+  sharedUcumService
 };

@@ -1166,7 +1166,7 @@ class ECLParser {
       }
     } else if (this.match(ECLTokenType.HASH)) {
       this.advance();
-      if (!this.match(ECLTokenType.INTEGER, ECLTokenType.DECIMAL, ECLTokenType.SCTID)) {
+      if (!this.#isNumericToken()) {
         this.error('Expected a number after #');
       }
       node.valueType = 'numeric';
@@ -1187,6 +1187,11 @@ class ECLParser {
       }
     }
     return node;
+  }
+
+  #isNumericToken() {
+    return this.match(ECLTokenType.DECIMAL, ECLTokenType.INTEGER) ||
+      (this.match(ECLTokenType.SCTID) && /^\d+$/.test(this.current.value));
   }
 
   // Is the current token a string, or a bracketed list of strings (as opposed to
@@ -1451,7 +1456,7 @@ class ECLParser {
       if (this.match(ECLTokenType.HASH)) {
         // numeric concrete value: = #5, != #1.5
         this.advance();
-        if (!this.match(ECLTokenType.SCTID, ECLTokenType.DECIMAL, ECLTokenType.INTEGER)) {
+        if (!this.#isNumericToken()) {
           this.error('Expected numeric value after #');
         }
         comparison = { type: ECLNodeType.NUMERIC_COMPARISON, operator: operator.type, value: this.current.value };
@@ -1483,8 +1488,8 @@ class ECLParser {
       this.expect(ECLTokenType.HASH);
 
       let value;
-      if (this.match(ECLTokenType.SCTID, ECLTokenType.DECIMAL, ECLTokenType.INTEGER)) {
-        // In numeric comparison context, accept SCTID, DECIMAL, or INTEGER as numbers
+      if (this.#isNumericToken()) {
+        // In numeric comparison context, accept numeric SCTID, DECIMAL, or INTEGER as numbers
         value = this.current.value;
         this.advance();
       } else {

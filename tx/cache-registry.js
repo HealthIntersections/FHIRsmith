@@ -35,6 +35,9 @@ class CacheRegistry {
    * @param {string} cache.kind - 'cache', 'content' or 'client' (see above)
    * @param {Function} cache.count - () => how many entries it holds
    * @param {Function} [cache.detail] - () => more about what it holds, in words (or null)
+   * @param {Function} [cache.held] - () => how much it holds, as a number of heldUnit (codes,
+   *   concepts, MB): what the caches page sums across the processes, beside the entries
+   * @param {string} [cache.heldUnit] - what held counts
    * @param {Function} [cache.clear] - () => empties it; returns about how many bytes that let go,
    *   or null if that isn't known. No clear: it is listed, but never emptied
    * @param {string} [cache.limit] - its limit, in words
@@ -52,20 +55,22 @@ class CacheRegistry {
 
   /**
    * Each cache and what it holds now
-   * @returns {Object[]} {name, scope, kind, entries, detail, limit, clearable}
+   * @returns {Object[]} {name, scope, kind, entries, held, heldUnit, detail, limit, clearable}
    */
   report() {
     return this.caches.map(c => {
       let entries = null;
       let detail = null;
+      let held = null;
       try {
         entries = c.count();
         detail = c.detail ? c.detail() : null;
+        held = c.held ? c.held() : null;
       } catch (e) {
         detail = `unable to count: ${e.message}`;
       }
-      return { name: c.name, scope: c.scope, kind: c.kind, entries, detail, limit: c.limit || null, clearable: !!c.clear,
-        id: c.list && c.id ? c.id : null };
+      return { name: c.name, scope: c.scope, kind: c.kind, entries, held, heldUnit: c.held ? c.heldUnit || null : null,
+        detail, limit: c.limit || null, clearable: !!c.clear, id: c.list && c.id ? c.id : null };
     });
   }
 

@@ -126,6 +126,8 @@ const SERVER = obj({
   cors: any(), // handed to the cors package as is
   maxBodyMB: positive(),
   webBase: str(),
+  staticMaxAge: count(), // seconds browsers keep static files
+  unavailablePages: str(), // the folder nginx shows its 502 pages from (unavailable-pages.js)
   trustProxy: any(), // Express's "trust proxy": true, a number, an address list...
   memory: obj({
     rejectFraction: num({ above: 0, max: 1 }),
@@ -169,7 +171,7 @@ const SERVER = obj({
 
 // the modules' panels on the home page (server.js, modulePanels): homePage.order and
 // homePage.modules name them so
-const HOME_MODULES = ['packages', 'keys', 'xig', 'shl', 'vcl', 'registry', 'publisher', 'ext-tracker', 'testing', 'tester', 'ips', 'rest', 'tracker', 'folder', 'tx'];
+const HOME_MODULES = ['packages', 'keys', 'xig', 'shl', 'vcl', 'registry', 'publisher', 'ext-tracker', 'mappings', 'testing', 'tester', 'ips', 'rest', 'tracker', 'folder', 'tx'];
 const HOME_PANEL = obj({ title: str({ nonEmpty: true }), description: str({ nonEmpty: true }), hide: bool() });
 
 const TOP = obj({
@@ -195,10 +197,12 @@ const TOP = obj({
   auth: obj({
     database: str({ nonEmpty: true }),
     sessionSecret: str({ nonEmpty: true }),
-    administrators: arr(str({ pattern: /^(github:[A-Za-z0-9-]{1,39}|(google:)?[^\s@]+@[^\s@]+)$/, patternText: 'an email address, github:{name}, or google:{email}' })),
+    administrators: arr(str({ pattern: /^(github:[A-Za-z0-9-]{1,39}|github:#\d+|google:#\S+|hl7:#[A-Za-z0-9]+|((google|hl7):)?[^\s@]+@[^\s@]+)$/, patternText: 'an email address, github:{name}, google:{email}, hl7:{email}, or {provider}:#{id}' })),
     publicUrl: url(),
     github: obj({ clientId: str({ nonEmpty: true, required: true }), clientSecret: str({ nonEmpty: true, required: true }), callbackUrl: url() }),
     google: obj({ clientId: str({ nonEmpty: true, required: true }), clientSecret: str({ nonEmpty: true, required: true }), callbackUrl: url() }),
+    // HL7's member portal (Salesforce); issuer only to point at another site, e.g. a sandbox
+    hl7: obj({ clientId: str({ nonEmpty: true, required: true }), clientSecret: str({ nonEmpty: true, required: true }), callbackUrl: url(), issuer: url() }),
     cookieSecure: bool(),
     sessionHours: positive(),
     linkMinutes: int({ min: 1 }),
@@ -335,6 +339,10 @@ const MODULES = {
     enabled: bool(),
     librarySource: str({ nonEmpty: true, required: true }),
     publishLibrarySource: bool(),
+    // where npm: sources and the core packages come from (default packages2.fhir.org)
+    packageServers: arr(url(), { nonEmpty: true }),
+    // seconds a package server may take to answer for a package's versions (default: no limit)
+    packageServerTimeout: positive(),
     snomed: obj({ load: str({ values: ['read', 'mmap'] }), prewarm: arr(str({ nonEmpty: true })), read: arr(str({ nonEmpty: true })) }),
     cacheTimeout: positive(),
     cacheMaxConcepts: count(),
@@ -349,6 +357,7 @@ const MODULES = {
     usageTrackerMaxCodeLength: count(),
     languageTagCacheSize: count(),
     filterMemoMaxConcepts: count(),
+    eclCacheMaxConcepts: count(),
     instanceCode: str({ pattern: /^[A-Za-z0-9]{1,16}$/, patternText: '1-16 letters and digits' }),
     syndication: obj({ enabled: bool() }),
     closure: obj({
@@ -418,6 +427,28 @@ const MODULES = {
   // the server tracker's receiving end (tracker/readme.md)
   tracker: obj({ enabled: bool(), file: str({ nonEmpty: true }), keepHours: positive(), maxServers: int({ min: 1 }), postsPerHour: count() }),
   'ext-tracker': obj({ enabled: bool(), database: str({ nonEmpty: true }), url: str({ nonEmpty: true }), token: str(), connections: int({ min: 1 }) }),
+  // mappings/readme.md: MySQL only
+  mappings: obj({
+    enabled: bool(),
+    database: obj({
+      // optional: the rest module's database settings have it, and these are written the same way
+      type: str({ values: ['mysql'] }),
+      host: str({ nonEmpty: true }),
+      port: port(),
+      socketPath: str({ nonEmpty: true }),
+      database: str({ nonEmpty: true, required: true }),
+      user: str({ nonEmpty: true, required: true }),
+      password: retired('MySQL passwords don\'t go in config.json: use passwordEnv (an environment variable) or passwordFile'),
+      passwordEnv: str({ nonEmpty: true }),
+      passwordFile: str({ nonEmpty: true }),
+      serverPublicKeyFile: str({ nonEmpty: true }),
+      allowPublicKeyRetrieval: bool(),
+      connections: int({ min: 1 })
+    }),
+    tasks: obj({ pollSeconds: positive(), staleSeconds: positive(), concurrency: int({ min: 1 }) }),
+    // the tx endpoint (an R5 one on this server) that publishes its code systems
+    txServer: str({ nonEmpty: true })
+  }),
   testing: obj({
     enabled: bool(),
     database: str({ nonEmpty: true }),
@@ -462,6 +493,8 @@ const MODULES = {
   ips: obj({
     enabled: bool(),
     database: str({ nonEmpty: true }),
+    // where the R4 core package the reports run on comes from (default packages2.fhir.org)
+    packageServers: arr(url()),
     adminUsername: obsolete(NO_LOGIN),
     adminPassword: obsolete(NO_LOGIN),
     // only for the projects' AI keys, if there is no aiKeySecret: they were encrypted with it
@@ -500,6 +533,12 @@ const MODULES = {
       trustOwnShl: bool(),
       trust: arr(obj({ kid: str({ nonEmpty: true }), name: str(), certFile: str({ nonEmpty: true }), certificate: str({ nonEmpty: true }) }))
     }),
+    summary: obj({
+      servers: arr(obj({ name: str(), url: url({ required: true }), token: str({ nonEmpty: true }), username: str({ nonEmpty: true }), password: str() })),
+      allowPrivateAddresses: bool(),
+      timeout: positive(),
+      maxMB: positive()
+    }),
     validator: validatorSpec
   }),
   // rest/README.md: where each endpoint is and which database it uses; the rest of an
@@ -521,6 +560,9 @@ const MODULES = {
         password: retired('MySQL passwords don\'t go in config.json: use passwordEnv (an environment variable) or passwordFile'),
         passwordEnv: str({ nonEmpty: true }),
         passwordFile: str({ nonEmpty: true }),
+        socketPath: str({ nonEmpty: true }),
+        serverPublicKeyFile: str({ nonEmpty: true }),
+        allowPublicKeyRetrieval: bool(),
         connections: int({ min: 1 })
       }, { required: true }),
       initialSettings: any(),
@@ -703,6 +745,10 @@ function check(value, spec, where, report) {
     case 'arr':
       if (!Array.isArray(value)) {
         report.error(where, `must be a list, not ${describe(value, where)}`);
+        return;
+      }
+      if (spec.nonEmpty && value.length === 0) {
+        report.error(where, 'must not be empty');
         return;
       }
       value.forEach((item, i) => check(item, spec.of, `${where}[${i}]`, report));
@@ -1041,9 +1087,9 @@ function checkEnvironment(report) {
   if (m && major < Number(m[1])) {
     report.error('environment', `Node.js ${process.version} is too old: FHIRsmith needs ${want}`);
   }
-  for (const mod of ['node:sqlite', 'bcrypt']) {
+  for (const [mod, file] of [['node:sqlite', '../sql/sqlite'], ['bcrypt', 'bcrypt']]) {
     try {
-      require(mod);
+      require(file);
     } catch (error) {
       report.error('environment', `required module ${mod} doesn't load (${error.code || error.message}): check your Node.js version or reinstall dependencies`);
     }

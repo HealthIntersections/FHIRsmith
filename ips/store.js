@@ -18,7 +18,7 @@
  */
 
 const Database = require('../library/sql/better-sqlite3');
-const { indexDocument, parseSearch, compositionOf, patientOf, identifierClause } = require('./search');
+const { parseSearch, compositionOf, patientOf, identifierClause } = require('./search');
 const patients = require('./patients');
 const fhirJson = require('../library/fhir/fhir-json');
 
@@ -585,14 +585,16 @@ class IpsStore {
 
   /**
    * Store a document that has already been validated. The bundle gets its id (the
-   * serial the database assigns) and meta.lastUpdated here, and is indexed.
+   * serial the database assigns) and meta.lastUpdated here, and its index rows are stored.
    *
    * @param {number} projectId
    * @param {Object} bundle - the document; changed in place (id, meta.lastUpdated)
    * @param {{ip?: string, source: string, receivedMs: number}} info
+   * @param {Array} [indexRows] - the document's search index rows (search.js indexDocument):
+   *   worked out beforehand, as FHIRPath evaluation is asynchronous and this is one transaction
    * @returns {number} the document's id
    */
-  insert(projectId, bundle, info) {
+  insert(projectId, bundle, info, indexRows = []) {
     const received = new Date(info.receivedMs).toISOString();
     bundle.meta = { ...(bundle.meta || {}), lastUpdated: received };
     delete bundle.meta.versionId;
@@ -613,7 +615,7 @@ class IpsStore {
       fhirJson.copyNotes(bundle, stored);
       const json = fhirJson.stringify(stored);
       this.db.prepare('UPDATE documents SET json = ?, size = ? WHERE id = ?').run(json, Buffer.byteLength(json, 'utf8'), id);
-      for (const row of indexDocument(stored)) {
+      for (const row of indexRows) {
         this.stmts.insertIndex.run({ doc_id: id, ...row });
       }
       this.matchPatient(projectId, id, stored, info.receivedMs);

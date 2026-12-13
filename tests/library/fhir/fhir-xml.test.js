@@ -154,6 +154,14 @@ describe('fromXml', () => {
     expect(fromXml(xml, model)).toEqual({ resourceType: 'Patient', id: 'p', gender: 'male' });
     expect(() => fromXml('<Patient xmlns="http://hl7.org/fhir" colour="red"><id value="p"/></Patient>', model)).toThrow(/unknown attribute 'colour'/);
   });
+
+  test('unknown content is refused, or skipped with allowUnknownContent', () => {
+    const xml = '<Patient xmlns="http://hl7.org/fhir" colour="red"><id value="p"/><shoeSize value="9"/>' +
+      '<contact><wings value="2"/><gender value="female"/></contact><gender value="male"/></Patient>';
+    expect(() => fromXml(xml, model)).toThrow(XmlProblem);
+    expect(fromXml(xml, model, { allowUnknownContent: true }))
+      .toEqual({ resourceType: 'Patient', id: 'p', contact: [{ gender: 'female' }], gender: 'male' });
+  });
 });
 
 describe('loadXmlModel', () => {

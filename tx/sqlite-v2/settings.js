@@ -8,9 +8,10 @@
 //
 // Response sizes are upstream's (expand.js limitCount): a provider-selected page is added
 // through the same includeCode as every other code. Totals come from set cardinalities and
-// pages are by position (cs-api processSelection). The providers keep one cache, of built
-// supplement layers (supplementLayerCacheMB); otherwise every request plans and evaluates, reading
-// stored sets from SQLite (SQLite's page cache and the OS page cache under mmap).
+// pages are by position (cs-api processSelection). The providers keep two caches: of built
+// supplement layers (supplementLayerCacheMB), and of the stored sets read (setCacheMB); otherwise
+// every request plans and evaluates, reading from SQLite (SQLite's page cache and the OS page
+// cache under mmap).
 //
 //   supplementLayerCacheMB  memory for built supplement layers kept between requests (layers.js
 //                     LayerCache, one per process): their SQLite pages, about 120 bytes per
@@ -19,6 +20,16 @@
 //                     corpus's (99% have 1,001 concepts or fewer). Least recently used layers are
 //                     dropped to stay under it; a layer bigger than the whole bound is built per
 //                     request and not kept. 0 = keep none.
+//   setCacheMB        memory for the stored sets read from the files, kept between requests
+//                     (set-cache.js, one per process): their serialized size. 256. A request
+//                     that reads a set another has read (an attribute's values, a hierarchy's
+//                     descendants, the active concepts) takes it from there rather than SQLite.
+//                     Least recently used sets are dropped to stay under it. 0 = keep none.
+//   propInChunk       an attribute's value sets read and merged per statement, with a pause (the
+//                     request's checkAndYield) between: 500. A SNOMED CT refinement over thousands
+//                     of values was one step of 2 s.
+//   prefetchChunk     listed codes read (rows, designations) per statement by prefetchCodes, with
+//                     a pause between: 500. A value set listing thousands was one step of 2.7 s.
 //   sqliteCacheKB     SQLite page cache per connection. 2,048 (2 MiB): reads use mmap.
 //   mmapMB            SQLite mmap window per file. 2047: the whole file (SQLite maps no more
 //                     than the file, and at most 2 GiB). File-backed: the pages are the OS page cache,
@@ -26,7 +37,7 @@
 //                     sends reads beyond it through pread() into the 2 MiB page cache, which a
 //                     SNOMED CT file (700+ MiB) misses on most requests.
 
-const settings = { maxScanRows: 5000000, supplementLayerCacheMB: 64, sqliteCacheKB: 2048, mmapMB: 2047 };
+const settings = { maxScanRows: 5000000, supplementLayerCacheMB: 64, setCacheMB: 256, propInChunk: 500, prefetchChunk: 500, sqliteCacheKB: 2048, mmapMB: 2047 };
 
 class TooCostly extends Error {
   constructor(message) {

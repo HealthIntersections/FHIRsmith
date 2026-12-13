@@ -28,6 +28,7 @@ const profiles = require('./profiles');
 const { terminologyOf, systemName, describeVersion, linkForSystem, linkForCode, isExternalSystem, SECTION_ORDER } = require('./terminology');
 const { issueSummary, checkOf, translationOf } = require('./pipeline');
 const { jurisdiction } = require('./jurisdictions');
+const { linkCanonicals } = require('./canonicals');
 const { summaryOf, STEP_TIMINGS_SAMPLE } = require('./store');
 const { SNOMED_LINKABLE_EDITIONS, editionName } = require('../tx/sct/editions');
 const { nationalityText } = require('./nationality');
@@ -262,6 +263,7 @@ const STYLE = `
   .ips-an-ok { color: #1e7e34; }
   .ips-an-narrative { color: #3a4d5e; }
   .ips-an-negation { color: #3a4d5e; }
+  .ips-an-negation.ips-an-warning { color: #8a6100; font-weight: bold; }
   .ips-an-error { color: #c00000; font-weight: bold; }
   .ips-tree-tools .btn { font-size: 90%; padding: 2px 10px; }
   .ips-tt { font-size: 90%; width: auto; min-width: 60%; }
@@ -517,7 +519,7 @@ function select(query, name, values, label, anyLabel) {
 /** The links under a project's title. */
 function projectNav(project, ctx) {
   const purl = projectUrl(ctx, project);
-  let h = `<div class="ips-actions-line"><a class="btn btn-primary" href="${purl}/submit">Submit a document</a> <a class="btn btn-default" href="${purl}/compose">Compose a document</a> <a class="btn btn-default" href="${purl}/Patient">Patients</a> <a class="btn btn-default" href="${purl}/reports">Reports</a>`;
+  let h = `<div class="ips-actions-line"><a class="btn btn-primary" href="${purl}/submit">Submit a document</a> <a class="btn btn-default" href="${purl}/compose">Compose a document</a> <a class="btn btn-default" href="${purl}/fetch">Fetch a summary</a> <a class="btn btn-default" href="${purl}/Patient">Patients</a> <a class="btn btn-default" href="${purl}/reports">Reports</a>`;
   if (ctx.canManage) {
     h += ` <a class="btn btn-default" href="${purl}/settings">Settings</a>`;
   }
@@ -547,7 +549,7 @@ function projectDocs(project, ctx) {
     `<tr><td><code>POST ${purl}/Bundle</code></td><td>submit a document${submitNote(project)}; the response is the stored document, with its id</td></tr>` +
     `<tr><td><code>GET ${purl}/Bundle/{id}</code></td><td>read a document - JSON for a FHIR client, this web page for a browser (<code>?_format=json</code> forces JSON, <code>?download=1</code> downloads it)</td></tr>` +
     `<tr><td><code>GET ${purl}/Bundle/{id}/$document?...</code></td><td>the document as the source view gives it for download or sharing: parameters <code>source</code> (original | modified), <code>format-type</code> (json | pdf | zip | shl | vhl), ` +
-    '<code>user-sign</code> (as the owner of the API token in <code>Authorization: Bearer</code>), <code>system-sign</code>, <code>patient-notes</code>, <code>regenerate-narrative</code> (true | false); ' +
+    '<code>user-sign</code> (as the owner of the API token in <code>Authorization: Bearer</code>), <code>system-sign</code>, <code>jades</code> (sign as the JAdES proposal has it), <code>patient-notes</code>, <code>regenerate-narrative</code> (true | false); ' +
     'the JSON, a ZIP, a PDF, or the QR code (<code>image/png</code>) of an SHL or VHL: by <code>format-type</code>, else <code>Accept</code> (or <code>_format</code>) - <code>image/png</code> is a VHL\'s - ' +
     '<a href="https://github.com/HealthIntersections/FHIRsmith/blob/main/ips/OperationDefinition-ips-document.json">OperationDefinition</a></td></tr>' +
     `<tr><td><code>GET ${purl}/Bundle?...</code></td><td>search: Bundle's search parameters (<code>_id</code>, <code>identifier</code>, <code>_lastUpdated</code>, <code>composition</code>), chained to the Composition and Patient as ` +
@@ -1031,13 +1033,13 @@ function findingHtml(f) {
     const known = f.found ? `<span class="ips-an-known" title="${escape(def)}">known</span>` : '<i>not known</i>';
     return `<li class="ips-an-${escape(f.kind)}">${what} <code>${escape(f.url)}</code> on <code>${escape(f.path)}</code>: ${known}</li>`;
   }
-  return `<li class="ips-an-${escape(f.kind)}">${escape(f.text)}</li>`;
+  return `<li class="ips-an-${escape(f.kind)}${f.warning ? ' ips-an-warning' : ''}">${escape(f.text)}</li>`;
 }
 
 /**
  * Whether the analysis found nothing to say about a node: All OK, and nothing else but the
  * narrative - which doesn't matter for a resource, but a section without narrative is a problem -
- * the Composition's negation (unless there's more than one approach: that's attention), and why
+ * the Composition's negation (even a warning that it uses more than one approach), and why
  * a section is empty (its emptyReason).
  */
 function analysisOk(findings, isSection) {
@@ -1143,8 +1145,8 @@ function renderAnalysisTable(row, r) {
     'extensions (with their definitions, from the validator, where it knows them; textLink is left out), <span class="ips-an-modifier">modifier extensions and implicitRules</span>, ' +
     '<span class="ips-an-status">records that are inactive, entered in error, of unknown status, or missing a status they should have</span>, ' +
     '<span class="ips-an-subject">a subject that is not the document\'s, or a focus</span>, ' +
-    '<span class="ips-an-attention">dates in the future where none is expected (not period ends, expiry or due dates, schedules, nor appointments, requests and plans that are not over, or events still to come), values given as an extension instead (a data-absent-reason, say), a Patient\'s links, a Composition that is not final, and a document that uses more than one approach to negation</span>, ' +
-    'a section\'s emptyReason or an author other than its container\'s, whether there is narrative, and - on the Composition - how the document says there is nothing to report (negation): with a section\'s emptyReason (the IPS pattern), with entries whose code says so, like No known allergy (the US Core pattern), or not at all; and <span class="ips-an-error">SNOMED CT codes that do not say which edition they are from, when the jurisdiction of the document is unknown (the International Edition is assumed)</span>. A resource with nothing else to say is All OK. References to resources that are not in the document are left out. ' +
+    '<span class="ips-an-attention">dates in the future where none is expected (not period ends, expiry or due dates, schedules, nor appointments, requests and plans that are not over, or events still to come), values given as an extension instead (a data-absent-reason, say), a Patient\'s links, a Composition that is not final, entries that nothing in the document refers to (not Provenances), and a section whose emptyReason says it is empty when the document has entries of its kind that nothing refers to</span>, ' +
+    'a section\'s emptyReason or an author other than its container\'s, whether there is narrative, and - on the Composition - how the document says there is nothing to report (negation): with a section\'s emptyReason (the IPS pattern), with entries whose code says so, like No known allergy (the US Core pattern), or not at all - <span class="ips-an-negation ips-an-warning">a document that uses more than one is common, and not a problem, but consumers of it need to pay attention to that</span>; and <span class="ips-an-error">SNOMED CT codes that do not say which edition they are from, when the jurisdiction of the document is unknown (the International Edition is assumed)</span>. A resource with nothing else to say is All OK. References to resources that are not in the document are left out. ' +
     'An extension is known when the validator has its definition (hover over "known" to see it). Only show problems hides what is All OK, or has nothing more to say than known extensions - an unknown extension, or a modifier extension, is a problem; and, for a resource, whether it has narrative doesn\'t matter, but a section without narrative is a problem. Why a section is empty (its emptyReason) is not a problem.</p></div>';
   h += `<script>
 (function () {
@@ -1302,14 +1304,18 @@ function statusHtml(concept, analysed, tr) {
  * The details of what translation did with a concept: its message, and the codings that came
  * back with their relationships and concept maps. Nothing when it did nothing.
  */
-function translationDetailHtml(tr) {
+function translationDetailHtml(tr, canonicals = null) {
   if (!tr || !TRANSLATION_STATUS[tr.outcome]) {
     return '';
   }
-  let detail = tr.message ? escape(tr.message) : '';
+  let detail = tr.message ? linkCanonicals(tr.message, canonicals) : '';
+  // why each map gave no translation, as the terminology server said
+  if (Array.isArray(tr.notes) && tr.notes.length > 0) {
+    detail += '<ul class="ips-tr-notes">' + tr.notes.map(n => `<li>${linkCanonicals(String(n.text || ''), canonicals)}</li>`).join('') + '</ul>';
+  }
   if (Array.isArray(tr.added) && tr.added.length > 0) {
     detail += '<ul>' + tr.added.map(m => `<li>${briefCoding(m.coding)}` + (m.relationship ? ` <i>${escape(m.relationship)}</i>` : '') +
-      (m.conceptMap ? ` from <code>${escape(m.conceptMap)}</code>` : '') + (m.present ? ' (already in the concept)' : '') + '</li>').join('') + '</ul>';
+      (m.conceptMap ? ` from ${canonicals && canonicals.has(m.conceptMap) ? linkCanonicals(m.conceptMap, canonicals) : `<code>${escape(m.conceptMap)}</code>`}` : '') + (m.present ? ' (already in the concept)' : '') + '</li>').join('') + '</ul>';
   }
   return detail;
 }
@@ -1319,9 +1325,9 @@ function pathHtml(path) {
   return escape(path).replace(/\./g, '.<wbr>');
 }
 
-function conceptRowFor(c, codeSystemLink, analysed, tr) {
+function conceptRowFor(c, codeSystemLink, analysed, tr, canonicals = null) {
   return `<tr><td><code>${pathHtml(c.path)}</code></td><td>${conceptHtml(c.concept, codeSystemLink)}</td><td>${statusHtml(c.concept, analysed, tr)}</td>` +
-    `<td>${translationDetailHtml(tr)}</td>` +
+    `<td>${translationDetailHtml(tr, canonicals)}</td>` +
     `<td><button type="button" class="btn btn-default ips-copy" data-json="${escape(JSON.stringify(c.concept))}">Copy</button></td></tr>`;
 }
 
@@ -1393,14 +1399,15 @@ function translationSummary(row, canManage) {
  * with its status - the terminology check's verdict, and what translation did - and the
  * details of any translation.
  * @param {Object} bundle - the analysed copy, if there is one
- * @param {{codeSystemLink?: Function|null, analysed?: boolean, row?: Object, problemsOnly?: boolean, docUrl?: string, canManage?: boolean}} [ctx]
+ * @param {{codeSystemLink?: Function|null, analysed?: boolean, row?: Object, problemsOnly?: boolean, docUrl?: string, canManage?: boolean, structures?: Object}} [ctx]
+ *   structures: the R4 StructureDefinitions, which say which elements are CodeableConcepts
  */
 function renderTerminology(bundle, ctx = {}) {
-  const t = terminologyOf(bundle);
+  const t = terminologyOf(bundle, ctx.structures || null);
   const link = ctx.codeSystemLink || null;
   // the translate step's record belongs with the analysed copy it wrote to
   const translations = ctx.analysed ? translationEntries(t, ctx.row?.results?.translate?.result) : new Map();
-  const conceptRow = (c) => conceptRowFor(c, link, !!ctx.analysed, translations.get(c.concept) || null);
+  const conceptRow = (c) => conceptRowFor(c, link, !!ctx.analysed, translations.get(c.concept) || null, ctx.canonicals || null);
   // "problems only": just the concepts whose check found something wrong (not in a value
   // set, or undeterminable); the rest, and the section and resource headings left with
   // nothing under them, are hidden
@@ -1496,6 +1503,57 @@ function issueWhere(i) {
     return e;
   }
   return Array.isArray(i.location) ? i.location.filter(x => typeof x === 'string') : [];
+}
+
+/** A canonical on its own: a link to its definition when it was found, else as code. */
+function canonicalHtml(url, canonicals) {
+  return canonicals && canonicals.has(url) ? linkCanonicals(url, canonicals) : `<code>${escape(url)}</code>`;
+}
+
+/**
+ * The texts a view shows that can have canonicals in them, for the module to look up before
+ * the page is made (ips.js resolveCanonicals): the validation view's profiles and messages,
+ * the national profile's (np, the one shown), and the translate step's messages and concept
+ * maps for the terminology view.
+ * @param {Object} row - with .results
+ * @param {string} view
+ * @param {string} [np] - the national profile shown, by its index
+ * @returns {string[]}
+ */
+function canonicalTextsFor(row, view, np) {
+  const out = [];
+  const issues = (outcome) => (Array.isArray(outcome?.issue) ? outcome.issue : []).filter(isObject).map(issueMessage);
+  if (view === 'validation') {
+    const v = row.results?.validation?.result;
+    if (v) {
+      out.push(...(Array.isArray(v.profiles) ? v.profiles : []), ...issues(v.outcome));
+    }
+  } else if (view === 'national') {
+    const list = row.results?.national?.result?.profiles;
+    const p = Array.isArray(list) && typeof np === 'string' && /^\d{1,4}$/.test(np) ? list[parseInt(np, 10)] : null;
+    if (isObject(p)) {
+      out.push(text(p.url), ...issues(p.outcome));
+    }
+  } else if (view === 'terminology') {
+    for (const e of Array.isArray(row.results?.translate?.result?.entries) ? row.results.translate.result.entries : []) {
+      if (isObject(e)) {
+        out.push(text(e.message), ...(Array.isArray(e.added) ? e.added : []).map(m => text(m?.conceptMap)), ...(Array.isArray(e.notes) ? e.notes : []).map(n => text(n?.text)));
+      }
+    }
+  }
+  return out.filter(Boolean);
+}
+
+/**
+ * One of the module's own value sets or code systems (ips/valuesets/), for the links from
+ * the views: what it is, and the resource.
+ */
+function renderOwnTerminologyResource(type, r) {
+  const rows = [['URL', r.url], ['Version', r.version], ['Status', r.status], ['Description', r.description]].filter(([, v]) => text(v));
+  return `<h2>${escape(r.title || r.name || r.id)}</h2>` +
+    `<p class="ips-small">A ${escape(type)} this server's IPS module uses for its terminology checks.</p>` +
+    '<table class="table table-sm ips-table">' + rows.map(([k, v]) => `<tr><th>${k}</th><td>${escape(text(v))}</td></tr>`).join('') + '</table>' +
+    `<pre class="ips-json">${escape(JSON.stringify(r, null, 2))}</pre>`;
 }
 
 /** The validator's message for an issue: details.text, else diagnostics. */
@@ -1773,7 +1831,7 @@ function validationOutcome(made, v, options = {}) {
   const counts = v.counts || {};
   let h = `<p class="ips-small">Validated ${escape(made)}` +
     (v.validatorVersion ? ` with validator ${escape(String(v.validatorVersion))}` : '') +
-    (Array.isArray(v.profiles) && v.profiles.length ? ` against ${v.profiles.map(p => `<code>${escape(p)}</code>`).join(', ')}` : '') +
+    (Array.isArray(v.profiles) && v.profiles.length ? ` against ${v.profiles.map(p => canonicalHtml(p, options.canonicals)).join(', ')}` : '') +
     (typeof v.ms === 'number' ? ` in ${escape(String(v.ms))} ms` : '') + '</p>';
   h += `<p><b>${escape(issueSummary(counts))}</b></p>`;
   const all = Array.isArray(v.outcome?.issue) ? v.outcome.issue.filter(isObject) : [];
@@ -1802,7 +1860,7 @@ function validationOutcome(made, v, options = {}) {
     const sev = text(i.severity);
     h += `<tr><td><span class="ips-badge" style="background-color: ${SEVERITY_COLOURS[sev] || '#495057'}" title="${escape(sev)}">${escape(text(i.code) || sev)}</span></td>` +
       `<td class="ips-path">${issueWhere(i).map(w => `<code>${escape(w).replace(/([./-])/g, '$1<wbr/>')}</code>`).join('<br/>')}</td>` +
-      `<td>${escape(issueMessage(i))}</td></tr>`;
+      `<td>${linkCanonicals(issueMessage(i), options.canonicals || null)}</td></tr>`;
   }
   h += '</table>';
   // the raw OperationOutcome, behind a button
@@ -1859,7 +1917,7 @@ function renderNational(row, options = {}) {
   if (p) {
     const [label, colour] = outcome(p);
     let h = `<p class="ips-small"><a href="${docUrl}?view=national">National profiles</a> &raquo; ${escape(`${p.packageId}#${p.version}`)}</p>`;
-    h += `<p>${jurisdictionHtml(p.jurisdiction)}: <code>${escape(p.url)}</code> (${escape(`${p.packageId}#${p.version}`)}): <span class="ips-badge" style="background: ${colour}">${escape(label)}</span></p>`;
+    h += `<p>${jurisdictionHtml(p.jurisdiction)}: ${canonicalHtml(p.url, options.canonicals)} (${escape(`${p.packageId}#${p.version}`)}): <span class="ips-badge" style="background: ${colour}">${escape(label)}</span></p>`;
     if (p.pass === null || p.pass === undefined) {
       return h + `<p><i>The document could not be validated against this profile${options.canManage && p.error ? `: ${escape(p.error)}` : ' (the reason is shown to the project\'s managers)'}.</i></p>`;
     }
@@ -2679,6 +2737,200 @@ function renderView(view, ctx, message) {
   return h;
 }
 
+// ---- Fetch Summary ------------------------------------------------------------------------
+
+const FETCH_STYLE = `<style>
+  .ips-fetch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 12px; margin: 6px 0 10px 0; }
+  .ips-fetch-grid label { display: block; font-size: 85%; margin: 0; color: #495057; }
+  .ips-fetch-grid input { width: 100%; padding: 2px 6px; font-size: 90%; }
+  .ips-fetch-servers li { margin: 2px 0; }
+  .ips-fetch-row form { display: inline; margin: 0; }
+</style>`;
+
+/** A search parameter's hint, by its type. */
+const SEARCH_HINTS = { date: 'e.g. 1970-05-06, ge1970', token: 'code, or system|code', reference: 'Type/id', quantity: 'e.g. gt5', number: 'e.g. 5' };
+
+/** The trace of the requests made, behind a disclosure. */
+function fetchTraceHtml(trace, open) {
+  return `<details${open ? ' open' : ''}><summary class="btn btn-default ips-btn">The requests made</summary>${traceHtml(trace?.entries)}</details>`;
+}
+
+/**
+ * Fetch Summary, the start: choose one of the servers the configuration lists, or give the
+ * base URL of another.
+ * @param {Object} project
+ * @param {{base: string, servers: Array<{name: string, url: string}>}} ctx
+ */
+function renderFetchStart(project, ctx, message) {
+  const purl = projectUrl(ctx, project);
+  let h = STYLE + FETCH_STYLE + userBar(ctx) + crumbs(ctx, project, 'Fetch a summary') + alert(message, 'danger');
+  h += '<p>Get a patient\'s International Patient Summary from another FHIR server, with the IPS <code>$summary</code> operation: ' +
+    'choose the server, search it for the patient, fetch their summary, and then add it to this project if you want to.</p>';
+  h += `<form method="post" action="${purl}/fetch" class="ips-form">`;
+  const servers = ctx.servers || [];
+  if (servers.length > 0) {
+    h += '<label>A server</label><ul class="ips-fetch-servers list-unstyled">' + servers.map((s, i) =>
+      `<li><input type="radio" name="server" id="srv-${i}" value="${escape(s.url)}"${i === 0 ? ' required' : ''}/> <label for="srv-${i}" style="display: inline"><b>${escape(s.name)}</b> <code>${escape(s.url)}</code>` +
+      `${s.hasCredentials ? ' <span class="ips-small">(this server has credentials for it)</span>' : ''}</label></li>`).join('') + '</ul>';
+    h += '<label for="url">Or another server\'s base URL</label>';
+  } else {
+    h += '<label for="url">The server\'s base URL</label>';
+  }
+  h += `<input type="url" id="url" name="url" placeholder="https://example.org/fhir" style="width: 100%"/>`;
+  h += '<fieldset style="margin-top: 10px"><legend style="font-size: 1em; font-weight: bold">Credentials (if the server needs them)</legend>' +
+    '<label for="bearer">A bearer token</label>' +
+    '<input type="password" id="bearer" name="bearer" autocomplete="off" style="width: 100%"/>' +
+    '<div class="ips-small">Sent as <code>Authorization: Bearer ...</code></div>' +
+    '<label for="username" style="margin-top: 8px">Or a user name and password (Basic authentication)</label>' +
+    '<div style="display: flex; gap: 8px">' +
+    '<input type="text" id="username" name="username" autocomplete="off" placeholder="user name" style="flex: 1"/>' +
+    '<input type="password" id="password" name="password" autocomplete="new-password" placeholder="password" style="flex: 1"/></div>' +
+    '<div class="ips-small">Sent as <code>Authorization: Basic ...</code></div>' +
+    '<div class="ips-small" style="margin-top: 6px">Either is sent only to that server, in place of any credentials this server has for it. ' +
+    `They are kept, encrypted, for ${escape(String(ctx.keepMinutes || 60))} minutes, while you search and fetch, and are not shown in the requests made.</div></fieldset>`;
+  h += '<p style="margin-top: 10px"><button type="submit" class="btn btn-primary">Next</button></p></form>';
+  if (servers.length > 0) {
+    // a server chosen from the list wins; the URL box is only for one that isn't there
+    h += `<script>
+(function () {
+  var url = document.getElementById('url');
+  var radios = document.querySelectorAll('input[name=server]');
+  url.addEventListener('input', function () {
+    for (var i = 0; i < radios.length; i++) { radios[i].required = !url.value; if (url.value) { radios[i].checked = false; } }
+  });
+})();
+</script>`;
+  }
+  h += '<div class="ips-explain"><p class="ips-small">The requests are made by this server, not your browser, so a server that doesn\'t allow cross-origin requests can be used. ' +
+    'A server not in the list must use https, and must not be on a private network.</p></div>';
+  return h;
+}
+
+/**
+ * Fetch Summary, a server chosen: what its CapabilityStatement says, the search form it
+ * makes (its Patient search parameters, the common ones first), the patients found, and
+ * fetching a summary - by a patient found, or by an identifier.
+ * @param {Object} project
+ * @param {Object} ctx - with query (the request's)
+ * @param {{base: string, capability: Object|null, search: Array, result: Object|null, error: string|null, trace: Object, profile: string}} state
+ */
+function renderFetchSearch(project, ctx, state) {
+  const purl = projectUrl(ctx, project);
+  const q = ctx.query || {};
+  const cap = state.capability;
+  let h = STYLE + FETCH_STYLE + VIEWER_STYLE + userBar(ctx) + crumbs(ctx, project, 'Fetch a summary');
+  h += `<p><a href="${purl}/fetch">Server</a>: <code>${escape(state.base)}</code>` + (state.credentials ? ` (with ${escape(state.credentials)})` : '') +
+    (cap ? ` - ${escape(cap.software || 'software not named')}, FHIR ${escape(cap.fhirVersion || '(version not given)')}` : '') + '</p>';
+  if (!cap) {
+    h += `<div class="alert alert-danger">${escape(state.error || 'The server\'s CapabilityStatement could not be read')}</div>`;
+    return h + fetchTraceHtml(state.trace, true);
+  }
+  const notes = [];
+  if (!cap.patient) {
+    notes.push('The CapabilityStatement doesn\'t list Patient: the search may not work');
+  } else if (!cap.search) {
+    notes.push('The CapabilityStatement doesn\'t say the server can search for patients: the search may not work');
+  }
+  if (!cap.declaredParams) {
+    notes.push('It names no Patient search parameters: these are the usual ones');
+  }
+  if (!cap.summary.declared) {
+    notes.push('It doesn\'t declare $summary: fetching the summary may not work');
+  }
+  if (notes.length) {
+    h += `<div class="alert alert-warning">${notes.map(escape).join('. ')}.</div>`;
+  }
+  const hidden = state.ctx ? `<input type="hidden" name="ctx" value="${escape(state.ctx)}"/>` : `<input type="hidden" name="server" value="${escape(state.base)}"/>`;
+  h += `<form method="get" action="${purl}/fetch/search">${hidden}<div class="ips-fetch-grid">` + cap.params.map(p => {
+    const v = typeof q[`p.${p.name}`] === 'string' ? q[`p.${p.name}`] : '';
+    const id = `p-${p.name.replace(/[^A-Za-z0-9_-]/g, '_')}`;
+    return `<div><label for="${escape(id)}" title="${escape(p.documentation || p.type)}">${escape(p.name)}</label>` +
+      `<input type="text" id="${escape(id)}" name="p.${escape(p.name)}" value="${escape(v)}" placeholder="${escape(SEARCH_HINTS[p.type] || '')}"/></div>`;
+  }).join('') + '</div>' +
+    `<label for="profile" class="ips-small">Profile for the summary (optional: the server's default otherwise)</label> ` +
+    `<input type="text" id="profile" name="profile" value="${escape(state.profile)}" placeholder="http://hl7.org/fhir/uv/ips/StructureDefinition/Composition-uv-ips" style="width: 50%"/> ` +
+    '<button type="submit" class="btn btn-primary">Search</button></form>';
+  if (state.error) {
+    h += `<div class="alert alert-danger">${escape(state.error)}</div>`;
+  }
+  const fetchForm = (fields, label) => `<form method="post" action="${purl}/fetch/summary">${csrfField(ctx.csrf)}${hidden}` +
+    `<input type="hidden" name="profile" value="${escape(state.profile)}"/>${fields}<button type="submit" class="btn btn-default ips-btn">${label}</button></form>`;
+  if (state.result) {
+    const ps = state.result.patients;
+    h += `<p><b>${ps.length === 0 ? 'No patients found' : `${ps.length} patient${ps.length === 1 ? '' : 's'}`}</b>` +
+      (state.result.total !== null && state.result.total > ps.length ? ` of ${state.result.total}` : '') +
+      (state.result.more ? ' - there are more: narrow the search' : '') + '</p>';
+    if (ps.length) {
+      h += '<table class="table table-sm ips-table"><tr><th>Name</th><th>Gender</th><th>Born</th><th>Identifiers</th><th>Id</th><th></th></tr>' + ps.map(p =>
+        `<tr class="ips-fetch-row"><td>${escape(p.name || '(no name)')}</td><td>${escape(p.gender)}</td><td>${escape(p.birthDate)}</td>` +
+        `<td>${p.identifiers.map(i => `<code title="${escape(i.system)}">${escape(i.value)}</code>`).join(' ')}</td><td><code>${escape(p.id)}</code></td>` +
+        `<td>${fetchForm(`<input type="hidden" name="id" value="${escape(p.id)}"/>`, 'Fetch summary')}</td></tr>`).join('') + '</table>';
+    }
+  }
+  h += '<p class="ips-small" style="margin-top: 12px">Or fetch the summary of the patient with an identifier (<code>Patient/$summary?identifier=</code>, which servers may support):</p>' +
+    fetchForm('<input type="text" name="identifier" required placeholder="system|value" style="width: 40%; margin-right: 6px"/>', 'Fetch summary');
+  h += fetchTraceHtml(state.trace, !!state.error);
+  return h;
+}
+
+/**
+ * Fetch Summary, a summary fetched: the document (its narrative), adding it to the project,
+ * and the requests made.
+ * @param {Object} project
+ * @param {Object} view - from store.readView(): token, created, expires, link, result
+ * @param {{offer: Object, duplicates: Array, keepMinutes: number}} ctx
+ */
+function renderFetched(project, view, ctx, message) {
+  const purl = projectUrl(ctx, project);
+  const r = view.result;
+  let h = STYLE + VIEWER_STYLE + userBar(ctx) + crumbs(ctx, project, 'Fetched summary');
+  h += `<p>From <a href="${purl}/fetch/search?${r.ctx ? `ctx=${encodeURIComponent(r.ctx)}` : `server=${encodeURIComponent(r.server)}`}"><code>${escape(r.server)}</code></a>` +
+    `${r.token ? ' (with a token)' : ''}: ` +
+    `${escape(r.who?.id ? `Patient/${r.who.id}` : `identifier ${r.who?.identifier || ''}`)}` +
+    ` &nbsp;|&nbsp; fetched ${escape(view.created)}; this page is kept until ${escape(view.expires)}</p>`;
+  if (message) {
+    h += `<div class="alert alert-danger">${escape(message)}</div>`;
+  }
+  if (r.state === 'failed') {
+    h += `<div class="alert alert-danger">The summary could not be fetched: ${escape(r.message || 'see the requests below')}</div>`;
+  }
+  const d = (r.documents || [])[0];
+  if (d) {
+    const s = summaryOf(d.bundle);
+    h += '<div class="ips-view-doc">';
+    h += `<div class="ips-patient"><b>${escape(s.patient_name || '(no name)')}</b>` + (s.patient_gender ? `, ${escape(s.patient_gender)}` : '') +
+      (s.patient_birth ? `, born ${escape(s.patient_birth)}` : '') + '</div>';
+    h += '<div class="ips-facts">' + (s.comp_title ? `${escape(s.comp_title)} &nbsp;|&nbsp; ` : '') + (s.comp_date ? `Document date ${escape(s.comp_date)} &nbsp;|&nbsp; ` : '') +
+      `${(d.bundle.entry || []).length} entries</div>`;
+    for (const a of r.added || []) {
+      h += `<div class="alert alert-success">Added to this project as <a href="${purl}/Bundle/${a.id}">document ${a.id}</a>.</div>`;
+    }
+    if (d.ips) {
+      if ((ctx.duplicates || []).length > 0) {
+        h += '<div class="alert alert-warning">This document (the same Bundle.identifier) is already here: ' +
+          ctx.duplicates.map(x => `<a href="${escape(ctx.base)}/${encodeURIComponent(x.project_code)}/Bundle/${x.id}">${escape(x.project_name)}, document ${x.id}</a>`).join('; ') + '.</div>';
+      }
+      const offer = ctx.offer || {};
+      if (offer.blocked) {
+        h += `<div class="alert alert-warning">${escape(offer.blocked)}.</div>`;
+      } else {
+        h += `<form method="post" action="${purl}/fetch/${escape(view.token)}/add" class="ips-view-add">${csrfField(ctx.csrf)}` +
+          (offer.needsToken ? '<label for="ips-fetch-token">Submission token</label><input type="password" id="ips-fetch-token" name="token" required autocomplete="off"/>' : '') +
+          `<button type="submit" class="btn btn-primary">Add to ${escape(project.name)}</button>` +
+          '<div class="ips-small"><b>Adding the document to a project makes it visible to everyone</b>: anyone can list, search and read a project\'s documents. ' +
+          'It is processed like any other document.</div></form>';
+      }
+    } else {
+      h += '<p class="ips-small"><i>This is not an IPS document (a document Bundle whose Composition type is LOINC 60591-5), so it can\'t be added to a project.</i></p>';
+    }
+    h += assembledNarrative(d.bundle);
+    h += showHide('the document', `<pre class="ips-json">${escape(JSON.stringify(d.bundle, null, 2))}</pre>`);
+    h += '</div>';
+  }
+  h += '<h3>The requests made</h3>' + traceHtml(r.trace?.entries);
+  return h;
+}
+
 // ---- the processing queue ----------------------------------------------------------------
 
 /** A step's average time: "850 ms", "4.2 s", "1 min 12 s". */
@@ -2839,6 +3091,9 @@ function signChoices(ctx) {
     h += choice('sign-user', 'You', null, `<a href="${escape(`/auth/login?return=${encodeURIComponent(ctx.here || '/')}`)}">log in</a> to sign as yourself`);
   }
   h += ' ' + choice('sign-system', 'System', s.system.keyId, `the system has no ${escape(words)} key pair`);
+  // Josh Mandel's JAdES proposal (for discussion): signatures.js sign's jades
+  h += ' <label class="ips-sign-choice"><input type="checkbox" name="sign-jades"/> Sign with JAdES</label>' +
+    ' <span class="ips-small">(as proposed: JWS JSON serialization, iat, json-lexical; the system counter-signs with a cSig)</span>';
   return h + '</div>';
 }
 
@@ -2885,7 +3140,7 @@ function documentBanner(durl, modified, ctx) {
     // page asks for JSON and shows the code in a panel over the page
     const form = (kind, title, label) => `<form method="post" action="${durl}/share" class="ips-inline ips-share-form">` + csrfField(ctx.csrf) +
       `<input type="hidden" name="source" value="${which}"/><input type="hidden" name="kind" value="${kind}"/>` +
-      '<input type="hidden" name="signUser" value=""/><input type="hidden" name="signSystem" value=""/><input type="hidden" name="comments" value=""/><input type="hidden" name="narrative" value=""/>' +
+      '<input type="hidden" name="signUser" value=""/><input type="hidden" name="signSystem" value=""/><input type="hidden" name="jades" value=""/><input type="hidden" name="comments" value=""/><input type="hidden" name="narrative" value=""/>' +
       `<button type="submit" class="btn btn-default" title="${escape(title)}">${label}</button></form>`;
     h += '<div class="ips-doc-banner-group"><span class="ips-doc-banner-label">Share</span>' +
       form('shl', `A SMART Health Link to ${what}, as a QR code`, 'SHL') +
@@ -2904,13 +3159,14 @@ function documentBanner(durl, modified, ctx) {
   var sign = banner.querySelector('.ips-sign');
   var signUser = banner.querySelector('[name=sign-user]');
   var signSystem = banner.querySelector('[name=sign-system]');
+  var signJades = banner.querySelector('[name=sign-jades]');
   var comments = banner.querySelector('[name=include-comments]');
   var narrative = banner.querySelector('[name=regenerate-narrative]');
   if (sign) { sign.hidden = false; }
   if (narrative) { banner.querySelector('.ips-narrative-choice').hidden = false; }
   if (comments) { banner.querySelector('.ips-comments-choice').hidden = false; }
   function signing() {
-    return { user: !!(signUser && signUser.checked), system: !!(signSystem && signSystem.checked), comments: !!(comments && comments.checked), narrative: !!(narrative && narrative.checked) };
+    return { user: !!(signUser && signUser.checked), system: !!(signSystem && signSystem.checked), jades: !!(signJades && signJades.checked), comments: !!(comments && comments.checked), narrative: !!(narrative && narrative.checked) };
   }
   // the share forms send the choices too
   function syncShares() {
@@ -2918,11 +3174,12 @@ function documentBanner(durl, modified, ctx) {
     banner.querySelectorAll('.ips-share-form').forEach(function (f) {
       f.querySelector('[name=signUser]').value = s.user ? '1' : '';
       f.querySelector('[name=signSystem]').value = s.system ? '1' : '';
+      f.querySelector('[name=jades]').value = s.jades ? '1' : '';
       f.querySelector('[name=comments]').value = s.comments ? '1' : '';
       f.querySelector('[name=narrative]').value = s.narrative ? '1' : '';
     });
   }
-  [signUser, signSystem, comments, narrative].forEach(function (c) { if (c) { c.addEventListener('change', syncShares); } });
+  [signUser, signSystem, signJades, comments, narrative].forEach(function (c) { if (c) { c.addEventListener('change', syncShares); } });
   syncShares();
   // the document as JSON text: as stored, or a copy the server makes now (signed, with the patient's comments)
   function documentJson() {
@@ -2930,7 +3187,7 @@ function documentBanner(durl, modified, ctx) {
     var req = s.user || s.system || s.comments || s.narrative
       ? fetch(banner.getAttribute('data-signed'), { method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', Accept: 'application/fhir+json', 'X-CSRF-Token': banner.getAttribute('data-csrf') },
-        body: JSON.stringify({ source: banner.getAttribute('data-source'), user: s.user, system: s.system, comments: s.comments, narrative: s.narrative }) })
+        body: JSON.stringify({ source: banner.getAttribute('data-source'), user: s.user, system: s.system, jades: s.jades, comments: s.comments, narrative: s.narrative }) })
       : fetch(banner.getAttribute('data-json'), { headers: { Accept: 'application/fhir+json' }, credentials: 'same-origin' });
     return req.then(function (r) {
       return r.text().then(function (t) {
@@ -3234,9 +3491,9 @@ function renderDocument(project, row, view, ctx) {
   } else if (view === 'comments') {
     h += renderPatientComments(row, { ...ctx, docUrl: durl });
   } else if (view === 'validation') {
-    h += renderValidation(row, { level: ctx.level, docUrl: durl, canManage: ctx.canManage });
+    h += renderValidation(row, { level: ctx.level, docUrl: durl, canManage: ctx.canManage, canonicals: ctx.canonicals });
   } else if (view === 'national') {
-    h += renderNational(row, { np: ctx.np, level: ctx.level, docUrl: durl, base: ctx.base, canManage: ctx.canManage });
+    h += renderNational(row, { np: ctx.np, level: ctx.level, docUrl: durl, base: ctx.base, canManage: ctx.canManage, canonicals: ctx.canonicals });
   } else {
     // the narrative: as provided in the document, or as this server generates it
     const generated = ctx.narrative === 'generated';
@@ -3542,6 +3799,6 @@ function renderProjectReport(project, report, out, problem, errors, ctx, maxRows
 module.exports = {
   analysisOk,
   renderHome, renderProjects, renderProject, renderSubmit, renderSettings, renderDocument,
-  assembledNarrative, renderStructure, renderAnalysis, renderTerminology, renderGenerated, renderAi, renderPatientComments, PATIENT_COMMENT_MAX, renderValidation, renderNational, renderShare, renderCompose, renderComposeChoice, renderPatientEditor, renderPatients, renderPatient, renderProfileChecks,
+  assembledNarrative, renderFetchStart, renderFetchSearch, renderFetched, renderStructure, renderAnalysis, renderTerminology, canonicalTextsFor, renderOwnTerminologyResource, renderGenerated, renderAi, renderPatientComments, PATIENT_COMMENT_MAX, renderValidation, renderNational, renderShare, renderCompose, renderComposeChoice, renderPatientEditor, renderPatients, renderPatient, renderProfileChecks,
   renderProfiles, renderProfile, profileCodings, renderNationalProfiles, renderReports, renderReportDefinition, renderReportEditor, renderProjectReports, renderProjectReport, renderQueue, renderViewerStart, renderView, VIEWS, viewOf
 };

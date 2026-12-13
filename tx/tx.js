@@ -44,6 +44,7 @@ const rateLimit = require('express-rate-limit');
 const { trimNativeMemory } = require('../library/monitor/native-memory');
 const { connectCaches } = require('../library/cluster/cluster-caches');
 const { LibraryFilterMemos, libraryFilterMemos } = require('./library/filter-memo');
+const { EclResultMemo, eclResultMemo } = require('./sct/ecl-memo');
 const { storedResourceETag } = require('../library/fhir/etags');
 const txHtml = require('./tx-html');
 const { Liquid } = require('liquidjs');
@@ -81,6 +82,7 @@ const {terminologyCapabilitiesFromR5} = require("./xversion/xv-terminologyCapabi
 const {capabilityStatementFromR5} = require("./xversion/xv-capabiliityStatement");
 const {bundleFromR5} = require("./xversion/xv-bundle");
 const { parameterTypeIssue } = require('./library/parameter-types');
+const { negotiateFormat, jsonAcceptable } = require('./library/accept');
 const {convertResourceToR5} = require("./xversion/xv-resource");
 const ClosureWorker = require("./workers/closure");
 const { ClosureStore } = require("./closure/closure-store");
@@ -173,7 +175,12 @@ class TXModule {
       return true;
     }
     req.txLoginFor = true;
-    if (!html && (this.acceptsXml(req) || TXModule.sendsXml(req))) {
+    if (!html && !TXModule.sendsXml(req) && this.acceptsXml(req) && jsonAcceptable(req)) {
+      // it prefers XML, but takes JSON too (HAPI, the Firely SDK): answered in JSON, as anyone
+      // not logged in is. Only XML it asks for alone (_format=xml, or an Accept with no JSON), or
+      // sends, needs a login
+      req.txXmlDeclined = true;
+    } else if (!html && (this.acceptsXml(req) || TXModule.sendsXml(req))) {
       this.log.info(`[${opContext ? opContext.id : '-'}] ${req.method} xml 401 0ms 0: ${req.originalUrl} (needs a login))`);
       auth.refuseAnonymous(req, res, 'xml', { as: 'fhir-xml', hint: 'The same request in JSON needs no login' });
       return false;
@@ -281,47 +288,19 @@ class TXModule {
   }
 
   acceptsXml(req) {
-    let _fmt = req.query._format || req.query.format || req.body?._format;
-    if (_fmt && typeof _fmt !== 'string') {
-      _fmt = null;
+    if (req.txXmlDeclined) {
+      return null; // (checkLogin: someone not logged in who takes JSON too gets JSON)
     }
-    if (_fmt && _fmt == 'xml') {
-      return 'application/fhir+xml';
-    }
-    if (!_fmt) {
-      _fmt = req.headers.accept || '';
-    }
-    if (_fmt.includes('application/fhir+xml')) {
-      return 'application/fhir+xml';
-    } else if (_fmt.includes('application/xml+fhir')) {
-      return 'application/xml+fhir';
-    } else if (_fmt.includes('application/xml')) {
-      return 'application/xml';
-    } else {
-      return null;
-    }
+    const negotiated = negotiateFormat(req);
+    return negotiated.kind === 'xml' ? negotiated.mime : null;
   }
 
   acceptsJson(req) {
-    let _fmt = req.query._format || req.query.format || req.body?._format;
-    if (_fmt && typeof _fmt !== 'string') {
-      _fmt = null;
+    if (req.txXmlDeclined) {
+      return jsonAcceptable(req) || 'application/fhir+json';
     }
-    if (_fmt && _fmt == 'json') {
-      return 'application/fhir+json';
-    }
-    if (!_fmt) {
-      _fmt = req.headers.accept || '';
-    }
-    if (_fmt.includes('application/fhir+json')) {
-      return 'application/fhir+json';
-    } else if (_fmt.includes('application/json+fhir')) {
-      return 'application/json+fhir';
-    } else if (_fmt.includes('application/json')) {
-      return 'application/json';
-    } else {
-      return 'application/fhir+json';
-    }
+    const negotiated = negotiateFormat(req);
+    return negotiated.kind === 'json' ? negotiated.mime : 'application/fhir+json';
   }
 
   /**
@@ -342,8 +321,9 @@ class TXModule {
 
   /**
    * modules.tx.specialCodeSystems: urls of code systems that, like those the server has providers
-   * for and those of fhir.tx.support, a client may send only with the upload-special-code-systems
-   * role (a version after | is ignored)
+   * for, a client may send only with the upload-special-code-systems role (a version after | is
+   * ignored: any version of one is refused). Typically the big ones in fhir.tx.support (tx/README.md,
+   * Code systems the server supports itself)
    * @param {Object} config - Module configuration
    * @returns {Set<string>}
    */
@@ -472,7 +452,8 @@ class TXModule {
       usageTrackerMaxCodes: limit('usageTrackerMaxCodes', ConceptUsageTracker.MAX_CODES),
       usageTrackerMaxCodeLength: limit('usageTrackerMaxCodeLength', ConceptUsageTracker.MAX_CODE_LENGTH),
       languageTagCacheSize: limit('languageTagCacheSize', LanguageDefinitions.MAX_PARSED),
-      filterMemoMaxConcepts: limit('filterMemoMaxConcepts', LibraryFilterMemos.DEFAULT_MAX_CONCEPTS)
+      filterMemoMaxConcepts: limit('filterMemoMaxConcepts', LibraryFilterMemos.DEFAULT_MAX_CONCEPTS),
+      eclCacheMaxConcepts: limit('eclCacheMaxConcepts', EclResultMemo.DEFAULT_MAX_CONCEPTS)
     };
   }
 
@@ -533,13 +514,13 @@ class TXModule {
     this.uncachedMaxBody = TXModule.uncachedMaxBodyBytes(config);
     // who to ask about sending a code system the server supports itself (server.administratorEmail,
     // which server.js requires to run this module), and the code systems, besides the server's own
-    // providers and fhir.tx.support, that are treated so (TerminologyWorker.refuseSpecialCodeSystem)
+    // providers, that are treated so (TerminologyWorker.refuseSpecialCodeSystem)
     this.administratorEmail = typeof server.administratorEmail === 'string' && server.administratorEmail ? server.administratorEmail : null;
     this.specialCodeSystems = TXModule.specialCodeSystems(config);
     auth.defineRoles('tx', [{
       role: SPECIAL_CODE_SYSTEM_ROLE, label: 'Send special code systems',
       description: 'Send, as a tx-resource, a code system that this server supports itself (LOINC, SNOMED CT, ' +
-        'the code systems of fhir.tx.support, modules.tx.specialCodeSystems): only for someone who has convinced the administrator they need to'
+        'those listed in modules.tx.specialCodeSystems): only for someone who has convinced the administrator they need to'
     }], { title: 'Terminology' });
     if (this.uncachedMaxBody < Infinity) {
       addPreBodyCheck((req, res) => this.refuseUncachedBody(req, res, Number(req.get('Content-Length'))));
@@ -551,6 +532,8 @@ class TXModule {
     this.usageTracker = new ConceptUsageTracker(this.limits.usageTrackerMaxCodes, this.limits.usageTrackerMaxCodeLength);
     // what providers remember on the filters of the packages' value sets (library/filter-memo.js)
     libraryFilterMemos.maxConcepts = this.limits.filterMemoMaxConcepts;
+    // what SNOMED CT ECL expressions evaluated to, for any request (sct/ecl-memo.js)
+    eclResultMemo.maxConcepts = this.limits.eclCacheMaxConcepts;
 
     this.log.info('Initializing TX module');
     if (config.adminPassword) {
@@ -660,11 +643,15 @@ class TXModule {
 
     // Load the library from YAML
     this.log.info(`Loading library from: ${config.librarySource}`);
-    this.library = new Library(config.librarySource, config.vsacCfg, this.log, this.stats, config.snomed);
+    this.library = new Library(config.librarySource, config.vsacCfg, this.log, this.stats, config.snomed,
+      { servers: config.packageServers, timeout: config.packageServerTimeout });
     // the rest module's endpoints, for the library's rest: sources (tx/rest/rest-source.js)
     this.library.restEndpoints = Array.isArray(server.restEndpoints) ? server.restEndpoints : [];
     this.library.restDatabasesDir = server.databasesDir || require('../library/server/folder-setup').databasesDir();
     this.library.restDatabases = server.restDatabases || null;
+    // the mappings module (when enabled): its txServer publishes its code systems (tx/mappings/mappings-source.js)
+    this.library.mappingsConfig = server.mappings || null;
+    this.library.mappingsDatabase = server.mappingsDatabase || null;
     if (config.pruneTerminologyCache !== undefined && typeof config.pruneTerminologyCache !== 'boolean') {
       throw new Error(`modules.tx.pruneTerminologyCache must be true or false, not '${config.pruneTerminologyCache}'`);
     }
@@ -1127,10 +1114,11 @@ class TXModule {
       next();
     });
 
-    // JSON body parsing - accept both application/json and application/fhir+json
+    // JSON/XML body parsing - accept FHIR JSON and XML media types
     // Handle body that may already be read as a Buffer by app-level middleware
     router.use((req, res, next) => {
       const contentType = req.get('Content-Type') || '';
+      const contentTypeLower = contentType.toLowerCase();
       // the body as R5, then on
       const finish = () => {
         try {
@@ -1140,9 +1128,11 @@ class TXModule {
         } catch (e) {
           return next(e);
         }
-        // a parameter with a modifier extension the server doesn't understand: every operation
-        // refuses it (the resources in the parameters are checked where they're used)
+        // implicit rules on the Parameters, or a parameter with a modifier extension, that the server
+        // doesn't understand: every operation refuses it (the resources in the parameters are
+        // checked where they're used)
         try {
+          Extensions.checkNoParameterImplicitRules(req.body);
           Extensions.checkNoParameterModifiers(req.body);
         } catch (e) {
           return res.status(e.statusCode || 400).json(outcomeFromError(e));
@@ -1184,9 +1174,9 @@ class TXModule {
         return;
       }
 
-      if (contentType.includes('application/json') ||
-        contentType.includes('application/fhir+json') ||
-        contentType.includes('application/json+fhir')) {
+      if (contentTypeLower.includes('application/json') ||
+        contentTypeLower.includes('application/fhir+json') ||
+        contentTypeLower.includes('application/json+fhir')) {
 
         // the text as it came: application/fhir+json is still a Buffer; application/json
         // arrives parsed, with its text alongside (server.js)
@@ -1219,10 +1209,11 @@ class TXModule {
           return;
         }
 
-      } else if (contentType.includes('application/xml') ||
+      } else if (contentTypeLower.includes('application/xml') ||
         // Handle XML
-        contentType.includes('application/fhir+xml') ||
-        contentType.includes('application/xml+fhir')) {
+        contentTypeLower.includes('application/fhir+xml') ||
+        contentTypeLower.includes('application/xml+fhir') ||
+        contentTypeLower.includes('text/xml')) {
 
         let xmlStr;
         if (Buffer.isBuffer(req.body)) {
@@ -1415,12 +1406,7 @@ class TXModule {
       }
     });
 
-    // CodeSystem/$batch-validate-code (POST only; GET returns 405)
-    router.get('/CodeSystem/\\$batch-validate-code', (req, res) => {
-      res.setHeader('Allow', 'POST');
-      return res.status(405).json(this.operationOutcome('error', 'not-supported',
-        `Method ${req.method} is not supported`, 'not-supported'));
-    });
+    // CodeSystem/$batch-validate-code (POST only: other methods get 405, below)
     router.post('/CodeSystem/\\$batch-validate-code', async (req, res) => {
       const start = Date.now();
       try {
@@ -1473,12 +1459,7 @@ class TXModule {
       }
     });
 
-    // ValueSet/$batch-validate-code (POST only; GET returns 405)
-    router.get('/ValueSet/\\$batch-validate-code', (req, res) => {
-      res.setHeader('Allow', 'POST');
-      return res.status(405).json(this.operationOutcome('error', 'not-supported',
-        `Method ${req.method} is not supported`, 'not-supported'));
-    });
+    // ValueSet/$batch-validate-code (POST only: other methods get 405, below)
     router.post('/ValueSet/\\$batch-validate-code', async (req, res) => {
       const start = Date.now();
       try {
@@ -1488,6 +1469,14 @@ class TXModule {
       } finally {
         this.countRequest(endpointPath, 'validate', Date.now() - start, req);
       }
+    });
+
+    // $batch-validate-code is POST only. This has to come before the read route
+    // (/:id), which would otherwise take a GET as a read of a resource with that id
+    router.all(['/CodeSystem/\\$batch-validate-code', '/ValueSet/\\$batch-validate-code'], (req, res) => {
+      res.setHeader('Allow', 'POST');
+      return res.status(405).json(this.operationOutcome('error', 'not-supported',
+        `Method ${req.method} is not supported`, 'not-supported'));
     });
 
     // ValueSet/$expand (GET and POST)
@@ -1777,15 +1766,6 @@ class TXModule {
       router.all(`/${resourceType}/:id`, (req, res, next) => {
         const start = Date.now();
         try {
-          if (req.params.id === '$batch-validate-code' && (resourceType === 'CodeSystem' || resourceType === 'ValueSet')) {
-            res.setHeader('Allow', 'POST');
-            return res.status(405).json(this.operationOutcome(
-              'error',
-              'not-supported',
-              `Method ${req.method} is not supported`,
-              'not-supported'
-            ));
-          }
           // /ConceptMap/$closure etc: an operation this server doesn't have at this
           // level, not a resource that refuses the method
           if (req.params.id.startsWith('$')) {

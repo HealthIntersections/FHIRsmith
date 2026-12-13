@@ -4,6 +4,7 @@ const request = require('supertest');
 const IpsModule = require('../../ips/ips');
 const { validateDocument } = require('../../ips/ips');
 const { parseSearch, indexDocument, listQueryToSearch, resolveParam } = require('../../ips/search');
+const { testStructures } = require('../helpers/fhir-structures');
 const { STEPS, CHECK_EXTENSION, TRANSLATION_EXTENSION } = require('../../ips/pipeline');
 const { fakeService } = require('./fake-ai');
 const render = require('../../ips/render');
@@ -150,8 +151,13 @@ describe('validateDocument', () => {
 });
 
 describe('indexing', () => {
-  test('indexes the bundle, the composition and the patient', () => {
-    const rows = indexDocument(ips());
+  let structures = null;
+  beforeAll(async () => {
+    structures = await testStructures('r4');
+  }, 120000);
+
+  test('indexes the bundle, the composition and the patient', async () => {
+    const rows = await indexDocument(structures, ips());
     const of = (res, param) => rows.filter(r => r.res === res && r.param === param);
     expect(of('Bundle', 'identifier')).toMatchObject([{ sys: 'urn:oid:2.16.840.1.113883.19.5', code: 'doc-1' }]);
     expect(of('Bundle', 'composition').map(r => r.ref).sort()).toEqual(['Composition/comp-1', 'urn:uuid:comp-1']);
@@ -169,11 +175,11 @@ describe('indexing', () => {
     expect(of('Patient', 'active')).toMatchObject([{ code: 'true' }]);
   });
 
-  test('finds the patient by Type/id references too, and falls back to the first Patient', () => {
+  test('finds the patient by Type/id references too, and falls back to the first Patient', async () => {
     const b = ips({ composition: { subject: { reference: 'Patient/pat-1' } } });
-    expect(indexDocument(b).some(r => r.res === 'Patient' && r.param === 'family')).toBe(true);
+    expect((await indexDocument(structures, b)).some(r => r.res === 'Patient' && r.param === 'family')).toBe(true);
     const c = ips({ composition: { subject: { reference: 'Patient/nobody' } } });
-    expect(indexDocument(c).some(r => r.res === 'Patient' && r.param === 'family')).toBe(true);
+    expect((await indexDocument(structures, c)).some(r => r.res === 'Patient' && r.param === 'family')).toBe(true);
   });
 });
 
@@ -1110,7 +1116,7 @@ describe('the validation step', () => {
     expect(await mod.processQueue()).toBe(1);
     expect(mod.validator.calls).toHaveLength(1);
     expect(mod.validator.calls[0].resource.id).toBe('1');
-    expect(mod.validator.calls[0].options).toEqual({ profiles: ['http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips'], timeout: 120000 });
+    expect(mod.validator.calls[0].options).toEqual({ profiles: ['http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips'], displayWarnings: true, timeout: 120000 });
     expect(mod.store.read(1)).toMatchObject({ status: 'processed', status_message: 'validation: 1 error, 1 warning, 1 note' });
     const r = mod.store.readResult(1, 'validation');
     expect(r.result).toMatchObject({ profiles: ['http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips'], validatorVersion: '6.5.0', counts: { error: 1, warning: 1, information: 1, fatal: 0 } });
@@ -1169,7 +1175,7 @@ describe('the validation step', () => {
     mod.validator = fakeValidator();
     await post(app, 'demo', ips());
     await mod.processQueue();
-    expect(mod.validator.calls[0].options).toEqual({ profiles: ['http://example.org/p'], timeout: 120000 });
+    expect(mod.validator.calls[0].options).toEqual({ profiles: ['http://example.org/p'], displayWarnings: true, timeout: 120000 });
   });
 
   test('without a validator the document fails processing, and the page says so', async () => {
@@ -1251,8 +1257,8 @@ describe('the national profiles step', () => {
     // each package is loaded once; the one that won't load isn't validated against
     expect(mod.validator.loads).toEqual(['hl7.fhir.au.ips#1.0.0', 'hl7.fhir.nz.ips#2.0.0', 'hl7.fhir.xx.ips#0.1.0']);
     expect(mod.validator.calls).toEqual([
-      { profiles: [AU], timeout: 120000 }, { profiles: [NZ], timeout: 120000 },
-      { profiles: [AU], timeout: 120000 }, { profiles: [NZ], timeout: 120000 }]);
+      { profiles: [AU], displayWarnings: true, timeout: 120000 }, { profiles: [NZ], displayWarnings: true, timeout: 120000 },
+      { profiles: [AU], displayWarnings: true, timeout: 120000 }, { profiles: [NZ], displayWarnings: true, timeout: 120000 }]);
     expect(mod.store.read(1)).toMatchObject({ status: 'processed', status_message: 'national profiles: 1 passed, 1 failed, 1 not checked' });
     const r = mod.store.readResult(1, 'national').result;
     expect(r.validatorVersion).toBe('6.5.0');
@@ -1329,6 +1335,22 @@ describe('the national profiles step', () => {
       expect(seen).toHaveLength(1);
     } finally {
       await new Promise(r => server.close(r));
+    }
+  });
+
+  test('the validator is started with wrong displays as warnings, not errors', async () => {
+    const FhirValidator = require('fhir-validator-wrapper');
+    const start = jest.spyOn(FhirValidator.prototype, 'start').mockReturnValue(Promise.reject(new Error('not started in tests')));
+    const saved = { config: mod.config, validator: mod.validator };
+    try {
+      mod.config = { ...mod.config, validator: { enabled: true, jar: 'validator_cli.jar' } };
+      mod.setupValidator();
+      await mod.validatorStarting;
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(start.mock.calls[0][0].extraArgs).toEqual(['-display-issues-are-warnings']);
+    } finally {
+      start.mockRestore();
+      Object.assign(mod, saved, { validatorError: undefined });
     }
   });
 
@@ -1416,6 +1438,15 @@ describe('the terminology step', () => {
           { name: 'match', part: [{ name: 'relationship', valueCode: 'equivalent' }, { name: 'concept', valueCoding: { system: SCT, code: '6736007', display: 'Moderate' } }, { name: 'originMap', valueCanonical: 'http://example.org/ConceptMap/loinc-sct' }] },
           { name: 'match', part: [{ name: 'equivalence', valueCode: 'wider' }, { name: 'concept', valueCoding: { system: SCT, code: '6736007' } }, { name: 'source', valueUri: 'http://example.org/ConceptMap/other' }] },
           { name: 'match', part: [{ name: 'relationship', valueCode: 'source-is-narrower-than-target' }, { name: 'concept', valueCoding: { system: SCT, code: '272141005', display: 'Severities' } }] }] }));
+      }
+      // 'why': no translation, and why each candidate map gave none (one of them said twice)
+      if (cc.coding.some(c => c.code === 'why')) {
+        const why = (id, text) => ({ severity: 'error', code: 'business-rule', details: { text }, extension: [{ url: 'http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id', valueString: id }] });
+        return res.send(JSON.stringify({ resourceType: 'Parameters', parameter: [{ name: 'result', valueBoolean: false }, { name: 'message', valueString: 'No translations found' },
+          { name: 'issues', resource: { resourceType: 'OperationOutcome', issue: [
+            why('TRANSLATE_CONCEPTMAP_NO_MAPPING', `The ConceptMap http://example.org/ConceptMap/a|1.0 has no mapping for ${SCT}#why`),
+            why('TRANSLATE_CONCEPTMAP_SOURCE_SCOPE', `The ConceptMap http://example.org/ConceptMap/b|2.0 doesn't apply: ${SCT}#why is not in its source scope <scope>`),
+            why('TRANSLATE_CONCEPTMAP_NO_MAPPING', `The ConceptMap http://example.org/ConceptMap/a|1.0 has no mapping for ${SCT}#why`)] } }] }));
       }
       res.send(JSON.stringify({ resourceType: 'Parameters', parameter: [{ name: 'result', valueBoolean: false }, { name: 'message', valueString: 'No ConceptMap is available' }] }));
     });
@@ -1710,7 +1741,8 @@ describe('the terminology step', () => {
       ['Condition.code', 'no-translation', 'ips-condition-code', true],
       ['Condition.severity', 'translated', 'ips-condition-severity', true]
     ]);
-    expect(rec.entries[1]).toMatchObject({ check: { result: 'international' }, message: 'No ConceptMap is available', added: [] });
+    // why there's no translation: not in the value set, and then what the server said
+    expect(rec.entries[1]).toMatchObject({ check: { result: 'international' }, message: `No coding is in '${VS}ips-condition-code', and the terminology server has no translation into it: No ConceptMap is available`, added: [] });
     expect(rec.entries[2].added).toEqual([
       { coding: { system: SCT, code: '6736007', display: 'Moderate' }, relationship: 'equivalent', conceptMap: 'http://example.org/ConceptMap/loinc-sct' },
       { coding: { system: SCT, code: '6736007' }, relationship: 'wider', conceptMap: 'http://example.org/ConceptMap/other', present: true },
@@ -1726,7 +1758,8 @@ describe('the terminology step', () => {
     // not needed: the check's verdict alone, no details
     expect(view.text).toContain('Value set: http://healthintersections.com.au/fhirsmith/ValueSet/ips-allergy-code">ok</span></td><td></td>');
     // no translation: the verdict, without a 'before', and the server's word
-    expect(view.text).toContain(`(the code is inactive)\nValue set: ${FALLBACK}">warning</span> <span class="ips-badge ips-status-no-translation" style="background-color: #c82333" title="Translating into ${VS}ips-condition-code">no translation</span></td><td>No ConceptMap is available</td>`);
+    expect(view.text).toContain(`(the code is inactive)\nValue set: ${FALLBACK}">warning</span> <span class="ips-badge ips-status-no-translation" style="background-color: #c82333" title="Translating into ${VS}ips-condition-code">no translation</span></td><td>No coding is in &#39;<a href="/ips/ValueSet/ips-condition-code" title="${VS}ips-condition-code">`);
+    expect(view.text).toContain('</a>&#39;, and the terminology server has no translation into it: No ConceptMap is available</td>');
     // the old translation tab lands here
     expect((await request(app).get('/ips/demo/Bundle/1?view=translation').set('Accept', 'text/html')).text).toContain('<b>1 of 2 concepts translated (2 codings added)</b>');
     // the translations are cached: the same document again asks nothing
@@ -1735,6 +1768,26 @@ describe('the terminology step', () => {
     await mod.processQueue();
     expect(calls.length).toBe(n);
     expect(mod.store.read(2).analysed.entry[4].resource.severity.coding).toHaveLength(3);
+  });
+
+  test('no translation: why each map gave none, as the server said, is kept and shown (once each)', async () => {
+    mod.steps = STEPS.filter(s => s.name === 'translate');
+    const d = withCondition(undefined);
+    d.entry[4].resource.code.coding[0].code = 'why';
+    await post(app, 'demo', d);
+    await mod.processQueue();
+    const entry = mod.store.readResult(1, 'translate').result.entries.find(e => e.path === 'Condition.code');
+    expect(entry).toMatchObject({ outcome: 'no-translation', message: `No coding is in '${VS}ips-condition-code', and the terminology server has no translation into it: No translations found` });
+    expect(entry.notes).toEqual([
+      { severity: 'error', id: 'TRANSLATE_CONCEPTMAP_NO_MAPPING', text: `The ConceptMap http://example.org/ConceptMap/a|1.0 has no mapping for ${SCT}#why` },
+      { severity: 'error', id: 'TRANSLATE_CONCEPTMAP_SOURCE_SCOPE', text: `The ConceptMap http://example.org/ConceptMap/b|2.0 doesn't apply: ${SCT}#why is not in its source scope <scope>` }
+    ]);
+    // under the message, escaped
+    const view = await request(app).get('/ips/demo/Bundle/1?view=terminology').set('Accept', 'text/html');
+    expect(view.text).toContain(`No translations found<ul class="ips-tr-notes"><li>The ConceptMap http://example.org/ConceptMap/a|1.0 has no mapping for ${SCT}#why</li>` +
+      `<li>The ConceptMap http://example.org/ConceptMap/b|2.0 doesn&#39;t apply: ${SCT}#why is not in its source scope &lt;scope&gt;</li></ul></td>`);
+    // a concept that is translated has none
+    expect(mod.store.readResult(1, 'translate').result.entries.every(e => e.path === 'Condition.code' || e.notes === undefined)).toBe(true);
   });
 
   test('SNOMED CT codes with no version are translated as the edition of the document\'s nation - but checked as they are', async () => {
@@ -2288,7 +2341,7 @@ describe('sharing as SHL / VHL', () => {
     // the buttons are on the source view, under the original / modified switch
     expect((await request(app).get('/ips/demo/Bundle/1').set('Accept', 'text/html')).text).not.toContain('class="ips-inline ips-share-form"');
     const page = await request(app).get('/ips/demo/Bundle/1?view=source').set('Accept', 'text/html');
-    expect(page.text).toContain('<input type="hidden" name="source" value="original"/><input type="hidden" name="kind" value="shl"/><input type="hidden" name="signUser" value=""/><input type="hidden" name="signSystem" value=""/><input type="hidden" name="comments" value=""/><input type="hidden" name="narrative" value=""/><button type="submit" class="btn btn-default" title="A SMART Health Link to this document, as a QR code">SHL</button>');
+    expect(page.text).toContain('<input type="hidden" name="source" value="original"/><input type="hidden" name="kind" value="shl"/><input type="hidden" name="signUser" value=""/><input type="hidden" name="signSystem" value=""/><input type="hidden" name="jades" value=""/><input type="hidden" name="comments" value=""/><input type="hidden" name="narrative" value=""/><button type="submit" class="btn btn-default" title="A SMART Health Link to this document, as a QR code">SHL</button>');
     expect(page.text).toContain('as a QR code">VHL</button>');
     expect(page.text).toContain('id="ips-share"');
     const r = await request(app).post('/ips/demo/Bundle/1/share').set('Origin', 'http://example.org').set('Host', 'example.org').set('Accept', 'application/json').type('form').send({ kind: 'shl' });
@@ -2366,7 +2419,7 @@ describe('sharing as SHL / VHL', () => {
     mod.store.saveAnalysed(1, modified);
     const page = await request(app).get('/ips/demo/Bundle/1?view=source&source=modified').set('Accept', 'text/html');
     expect(page.text).toContain('<a href="/ips/demo/Bundle/1?view=source&amp;source=modified" class="active"');
-    expect(page.text).toContain('<input type="hidden" name="source" value="modified"/><input type="hidden" name="kind" value="shl"/><input type="hidden" name="signUser" value=""/><input type="hidden" name="signSystem" value=""/><input type="hidden" name="comments" value=""/><input type="hidden" name="narrative" value=""/><button type="submit" class="btn btn-default" title="A SMART Health Link to the modified copy of this document, as a QR code">SHL</button>');
+    expect(page.text).toContain('<input type="hidden" name="source" value="modified"/><input type="hidden" name="kind" value="shl"/><input type="hidden" name="signUser" value=""/><input type="hidden" name="signSystem" value=""/><input type="hidden" name="jades" value=""/><input type="hidden" name="comments" value=""/><input type="hidden" name="narrative" value=""/><button type="submit" class="btn btn-default" title="A SMART Health Link to the modified copy of this document, as a QR code">SHL</button>');
     expect(page.text).toContain('&quot;modified-copy&quot;');
     const r = await share();
     expect(r.status).toBe(200);
@@ -3829,8 +3882,9 @@ describe('the analysis step', () => {
     expect(analysisOk([ok, none], false)).toBe(true);
     expect(analysisOk([ok, has], true)).toBe(true);
     expect(analysisOk([ok, none], true)).toBe(false);
-    // the Composition's negation is a note, unless there's more than one approach (attention)
+    // the Composition's negation is a note, and more than one approach is a warning, not a problem
     expect(analysisOk([ok, { kind: 'negation', text: 'Negation: none observed' }, has], false)).toBe(true);
+    expect(analysisOk([ok, { kind: 'negation', warning: true, text: 'Negation: more than one approach - ...' }, has], false)).toBe(true);
     expect(analysisOk([{ kind: 'extension', url: 'http://example.org/x' }, has], false)).toBe(false);
     // a known extension is nothing to look at; an unknown one, or a modifier extension, is
     expect(analysisOk([{ kind: 'extension', url: 'http://example.org/x', found: true }, has], false)).toBe(true);
@@ -3889,6 +3943,364 @@ describe('the analysis step', () => {
     expect(await mod.lookupExtension('http://example.org/zz')).toBeNull();
     mod.validator = { isRunning: () => true };
     expect(await mod.lookupExtension('http://example.org/zz')).toBeNull();
+  });
+});
+
+describe('Fetch Summary', () => {
+  const http = require('http');
+  let app;
+  let mod;
+  let server;
+  let base;
+  let seen;
+  let capability;
+  let auths;
+  beforeEach(async () => {
+    seen = [];
+    auths = [];
+    capability = {
+      resourceType: 'CapabilityStatement', fhirVersion: '4.0.1', software: { name: 'Test server', version: '1.0' },
+      rest: [{ mode: 'server', resource: [{ type: 'Patient', interaction: [{ code: 'search-type' }, { code: 'read' }],
+        searchParam: [{ name: 'telecom', type: 'token' }, { name: 'family', type: 'string', documentation: 'A family name' }, { name: 'birthdate', type: 'date' }],
+        operation: [{ name: 'summary', definition: 'http://hl7.org/fhir/uv/ips/OperationDefinition/summary' }] }] }]
+    };
+    server = http.createServer((req, res) => {
+      seen.push(req.url);
+      auths.push(req.headers.authorization || null);
+      res.setHeader('Content-Type', 'application/fhir+json');
+      // /secure/fhir is the same server, needing a token; /hop redirects to another origin
+      if (req.url.startsWith('/hop/')) {
+        res.statusCode = 302;
+        res.setHeader('Location', `http://localhost:${server.address().port}/fhir/${req.url.substring(5)}`);
+        return res.end();
+      }
+      // /basic/fhir needs Basic authentication: user "jane doé", password "pa:ss wörd"
+      if (req.url.startsWith('/basic/')) {
+        if (req.headers.authorization !== `Basic ${Buffer.from('jane doé:pa:ss wörd', 'utf8').toString('base64')}`) {
+          res.statusCode = 401;
+          return res.end(JSON.stringify({ resourceType: 'OperationOutcome', issue: [{ severity: 'error', code: 'login', details: { text: 'No entry' } }] }));
+        }
+        req.url = req.url.substring(6);
+      }
+      if (req.url.startsWith('/secure/')) {
+        if (req.headers.authorization !== 'Bearer s3cret') {
+          res.statusCode = 401;
+          return res.end(JSON.stringify({ resourceType: 'OperationOutcome', issue: [{ severity: 'error', code: 'login', details: { text: 'No entry' } }] }));
+        }
+        req.url = req.url.substring(7);
+      }
+      const u = new URL(req.url, 'http://x');
+      if (u.pathname === '/fhir/metadata') {
+        return res.end(JSON.stringify(capability));
+      }
+      if (u.pathname === '/fhir/Patient') {
+        return res.end(JSON.stringify({ resourceType: 'Bundle', type: 'searchset', total: 1, entry: [{ resource: { resourceType: 'Patient', id: 'p1',
+          name: [{ family: 'Smith', given: ['Jane'] }], gender: 'female', birthDate: '1970-05-06', identifier: [{ system: 'urn:x', value: 'MRN1' }] } }] }));
+      }
+      if (u.pathname === '/fhir/Patient/p1/$summary') {
+        return res.end(JSON.stringify(ips()));
+      }
+      if (u.pathname === '/fhir/Patient/$summary') {
+        return res.end(JSON.stringify({ resourceType: 'Parameters', parameter: [{ name: 'return', resource: ips() }] }));
+      }
+      res.statusCode = 404;
+      res.end(JSON.stringify({ resourceType: 'OperationOutcome', issue: [{ severity: 'error', code: 'not-found', details: { text: 'Nothing here' } }] }));
+    });
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    base = `http://127.0.0.1:${server.address().port}/fhir`;
+    ({ app, mod } = await makeApp({ summary: { servers: [{ name: 'Local', url: base }, { name: 'Configured', url: base.replace('/fhir', '/secure/fhir'), token: 's3cret' },
+      { name: 'Basic', url: base.replace('/fhir', '/basic2/fhir'), username: 'jane doé', password: 'pa:ss wörd' }],
+      allowPrivateAddresses: true } }));
+    mod.store.createProject('demo', 'Demo', null);
+    mod.store.createProject('other', 'Other', null);
+  });
+  afterEach(async () => {
+    await new Promise(r => server.close(r));
+  });
+  const page = (url) => request(app).get(url).set('Accept', 'text/html');
+
+  test('choose the server, search it, fetch the summary, and add it to the project', async () => {
+    expect((await page('/ips/demo')).text).toContain('<a class="btn btn-default" href="/ips/demo/fetch">Fetch a summary</a>');
+    const start = await page('/ips/demo/fetch');
+    expect(start.text).toContain(`<b>Local</b> <code>${base}</code>`);
+    // the form, from the CapabilityStatement: the common parameters first
+    const form = await page(`/ips/demo/fetch/search?server=${encodeURIComponent(base)}`);
+    expect(form.status).toBe(200);
+    expect(form.text).toContain('Test server 1.0, FHIR 4.0.1');
+    expect([...form.text.matchAll(/name="p\.([a-z]+)"/g)].map(m => m[1])).toEqual(['family', 'birthdate', 'telecom']);
+    expect(form.text).toContain('title="A family name">family</label>');
+    expect(form.text).not.toContain('alert-warning');
+    // a search: only the parameters the server offers are sent
+    const found = await page(`/ips/demo/fetch/search?server=${encodeURIComponent(base)}&p.family=Smith&p.bogus=1`);
+    expect(seen.filter(u => u.startsWith('/fhir/Patient?'))).toEqual(['/fhir/Patient?family=Smith&_count=20']);
+    expect(found.text).toContain('<b>1 patient</b>');
+    expect(found.text).toContain('<td>Jane Smith</td><td>female</td><td>1970-05-06</td><td><code title="urn:x">MRN1</code></td><td><code>p1</code></td>');
+    // the CapabilityStatement is remembered
+    expect(seen.filter(u => u === '/fhir/metadata')).toHaveLength(1);
+    // fetch the summary
+    const fetched = await request(app).post('/ips/demo/fetch/summary').type('form').send({ server: base, id: 'p1', profile: '' });
+    expect(fetched.status).toBe(303);
+    expect(seen).toContain('/fhir/Patient/p1/$summary');
+    const shown = await page(fetched.headers.location);
+    expect(shown.text).toContain('Add to Demo</button>');
+    expect(shown.text).toContain('The answer is an IPS document');
+    // not from another project's page
+    expect((await page(fetched.headers.location.replace('/demo/', '/other/'))).status).toBe(404);
+    // add it
+    const added = await request(app).post(`${fetched.headers.location}/add`).type('form').send({});
+    expect(added.status).toBe(303);
+    expect(added.headers.location).toBe('/ips/demo/Bundle/1');
+    expect(mod.store.read(1)).toMatchObject({ source: 'summary' });
+    expect((await page(fetched.headers.location)).text).toContain('Added to this project as <a href="/ips/demo/Bundle/1">document 1</a>');
+  });
+
+  test('by identifier, with a profile; and the answer as a Parameters', async () => {
+    const fetched = await request(app).post('/ips/demo/fetch/summary').type('form').send({ server: base, identifier: 'urn:x|MRN1', profile: 'http://example.org/p' });
+    expect(seen).toContain('/fhir/Patient/$summary?identifier=urn%3Ax%7CMRN1&profile=http%3A%2F%2Fexample.org%2Fp');
+    const shown = await page(fetched.headers.location);
+    expect(shown.text).toContain('The answer is a Parameters: its return is the document');
+    expect(shown.text).toContain('Add to Demo</button>');
+  });
+
+  test('what goes wrong is said, with the requests made', async () => {
+    const failed = await request(app).post('/ips/demo/fetch/summary').type('form').send({ server: base, id: 'nobody' });
+    const shown = await page(failed.headers.location);
+    expect(shown.text).toContain('The summary could not be fetched: $summary failed: HTTP 404 (Nothing here)');
+    expect(shown.text).not.toContain('Add to Demo');
+    // a server with no CapabilityStatement
+    const none = await page(`/ips/demo/fetch/search?server=${encodeURIComponent(base + '/nothing')}`);
+    expect(none.text).toContain('is not a CapabilityStatement: HTTP 404 (Nothing here)');
+    // a server that says little: the usual parameters, and warnings
+    capability = { resourceType: 'CapabilityStatement', rest: [{ mode: 'server', resource: [] }] };
+    mod.summaryFetcher.capabilities.clear();
+    const little = await page(`/ips/demo/fetch/search?server=${encodeURIComponent(base)}`);
+    expect(little.text).toContain('The CapabilityStatement doesn&#39;t list Patient');
+    expect(little.text).toContain('It doesn&#39;t declare $summary');
+    expect([...little.text.matchAll(/name="p\.([a-z_]+)"/g)].map(m => m[1])).toEqual(['name', 'family', 'given', 'identifier', 'birthdate', 'gender', '_id']);
+    // no server, or one that isn't a URL
+    expect((await page('/ips/demo/fetch/search?server=nonsense')).text).toContain('Not a URL: nonsense');
+    expect((await request(app).post('/ips/demo/fetch/summary').type('form').send({ server: base })).status).toBe(400);
+  });
+
+  test('a bearer token: the user\'s, kept under a connection id, never in a URL or the log', async () => {
+    const secure = base.replace('/fhir', '/secure/fhir');
+    // without one
+    const none = await request(app).post('/ips/demo/fetch').type('form').send({ url: `${secure}x` });
+    expect(none.headers.location).toBe(`/ips/demo/fetch/search?server=${encodeURIComponent(secure + 'x')}`);
+    expect((await page(none.headers.location)).text).toContain('HTTP 401 (No entry)');
+    // with one
+    const go = await request(app).post('/ips/demo/fetch').type('form').send({ url: `${secure}x`.replace(/x$/, ''), bearer: 'Bearer s3cret' });
+    expect(go.status).toBe(303);
+    expect(go.headers.location).toMatch(/^\/ips\/demo\/fetch\/search\?ctx=[A-Za-z0-9_-]+$/);
+    expect(go.headers.location).not.toContain('s3cret');
+    const ctx = new URL(go.headers.location, 'http://x').searchParams.get('ctx');
+    const cookie = go.headers['set-cookie'].find(c => c.startsWith('ips_fetch=')).split(';')[0];
+    expect(go.headers['set-cookie'].find(c => c.startsWith('ips_fetch='))).toMatch(/HttpOnly/);
+    // only in the browser that made it
+    expect((await page(`${go.headers.location}&p.family=Smith`)).text).toContain('That connection was made in another browser');
+    expect((await page(`${go.headers.location}&p.family=Smith`).set('Cookie', 'ips_fetch=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')).text).toContain('another browser');
+    expect((await request(app).post('/ips/demo/fetch/summary').type('form').send({ ctx, id: 'p1' })).status).toBe(400);
+    const found = await page(`${go.headers.location}&p.family=Smith`).set('Cookie', cookie);
+    expect(found.text).toContain('(with a token)');
+    expect(found.text).toContain('<td>Jane Smith</td>');
+    expect(found.text).toContain(`name="ctx" value="${ctx}"`);
+    expect(found.text).toContain('Authorization: Bearer (a token, 6 characters, not shown)');
+    expect(found.text).not.toContain('s3cret');
+    expect(JSON.stringify(mod.store.readView(ctx))).not.toContain('s3cret');
+    const fetched = await request(app).post('/ips/demo/fetch/summary').set('Cookie', cookie).type('form').send({ ctx, id: 'p1' });
+    const shown = await page(fetched.headers.location);
+    expect(shown.text).toContain('Add to Demo</button>');
+    expect(shown.text).not.toContain('s3cret');
+    expect(auths.filter(a => a === 'Bearer s3cret')).toHaveLength(3);
+    // a connection is the project's own
+    expect((await page(go.headers.location.replace('/demo/', '/other/')).set('Cookie', cookie)).text).toContain('The connection has expired');
+    // a bad token
+    expect((await request(app).post('/ips/demo/fetch').type('form').send({ url: secure, bearer: 'a b' })).text).toContain('no spaces');
+  });
+
+  test('a token the configuration gives a server is used for it; not sent on a redirect to another origin', async () => {
+    const secure = base.replace('/fhir', '/secure/fhir');
+    expect((await page('/ips/demo/fetch')).text).toContain('(this server has credentials for it)');
+    const found = await page(`/ips/demo/fetch/search?server=${encodeURIComponent(secure)}&p.family=Smith`);
+    expect(found.text).toContain('<td>Jane Smith</td>');
+    expect(found.text).not.toContain('s3cret');
+    // the same server by another name: 127.0.0.1 redirects to localhost
+    const { SummaryFetcher } = require('../../ips/summary-fetch');
+    const { Trace } = require('../../ips/viewer');
+    const f = new SummaryFetcher({ allowPrivateAddresses: true });
+    auths.length = 0;
+    const r = await f.summary(base.replace('/fhir', '/hop'), { id: 'p1' }, new Trace(), 't0ken');
+    expect(r.state).toBe('ok');
+    expect(auths).toEqual(['Bearer t0ken', null]);
+    expect(r.trace.entries.map(e => e.text)).toContain('$summary: the redirect is to another origin (http://localhost:' + server.address().port + '): the token is not sent there');
+  });
+
+  test('Basic authentication: the user\'s, kept under a connection id, never in a URL or the log', async () => {
+    const secure = base.replace('/fhir', '/basic/fhir');
+    const go = await request(app).post('/ips/demo/fetch').type('form').send({ url: secure, username: ' jane doé ', password: 'pa:ss wörd' });
+    expect(go.status).toBe(303);
+    expect(go.headers.location).toMatch(/^\/ips\/demo\/fetch\/search\?ctx=[A-Za-z0-9_-]+$/);
+    const ctx = new URL(go.headers.location, 'http://x').searchParams.get('ctx');
+    const cookie = go.headers['set-cookie'].find(c => c.startsWith('ips_fetch=')).split(';')[0];
+    expect(JSON.stringify(mod.store.readView(ctx))).not.toContain('wörd');
+    expect(JSON.stringify(mod.store.readView(ctx))).not.toContain('jane');
+    const found = await page(`${go.headers.location}&p.family=Smith`).set('Cookie', cookie);
+    expect(found.text).toContain('(with a user name and password)');
+    expect(found.text).toContain('<td>Jane Smith</td>');
+    expect(found.text).toContain('Authorization: Basic (a user name and password, not shown)');
+    expect(found.text).not.toContain('wörd');
+    expect(found.text).not.toContain(Buffer.from('jane doé:pa:ss wörd', 'utf8').toString('base64'));
+    const fetched = await request(app).post('/ips/demo/fetch/summary').set('Cookie', cookie).type('form').send({ ctx, id: 'p1' });
+    const shown = await page(fetched.headers.location);
+    expect(shown.text).toContain('Add to Demo</button>');
+    expect(shown.text).not.toContain('wörd');
+    // what can't be used
+    const refused = async (body) => (await request(app).post('/ips/demo/fetch').type('form').send({ url: secure, ...body })).text;
+    expect(await refused({ bearer: 's3cret', username: 'jane', password: 'x' })).toContain('not both');
+    expect(await refused({ password: 'x' })).toContain('Give the user name as well as the password');
+    expect(await refused({ username: 'ja:ne', password: 'x' })).toContain('can&#39;t have a colon');
+    expect(await refused({ username: 'jane', password: 'a\nb' })).toContain('control characters');
+    // the wrong password: the server says no
+    const wrong = await request(app).post('/ips/demo/fetch').type('form').send({ url: secure, username: 'jane doé', password: 'nope' });
+    const c2 = wrong.headers['set-cookie'].find(c => c.startsWith('ips_fetch=')).split(';')[0];
+    expect((await page(wrong.headers.location).set('Cookie', c2)).text).toContain('HTTP 401 (No entry)');
+  });
+
+  test('a user name and password the configuration gives a server are used for it; not sent on a redirect to another origin', async () => {
+    const listed = base.replace('/fhir', '/basic2/fhir');
+    const { SummaryFetcher } = require('../../ips/summary-fetch');
+    expect(mod.summaryFetcher.credentialsFor(listed)).toEqual({ scheme: 'Basic', username: 'jane doé', password: 'pa:ss wörd', id: 'configured-2' });
+    auths.length = 0;
+    // /basic2/ is /basic/ by another name: the configured credentials, sent to the listed server
+    const { Trace } = require('../../ips/viewer');
+    const f = new SummaryFetcher({ allowPrivateAddresses: true });
+    const r = await f.summary(base.replace('/fhir', '/basic/fhir'), { id: 'p1' }, new Trace(), mod.summaryFetcher.credentialsFor(listed));
+    expect(r.state).toBe('ok');
+    expect(auths[0]).toBe(`Basic ${Buffer.from('jane doé:pa:ss wörd', 'utf8').toString('base64')}`);
+    auths.length = 0;
+    const hop = await f.summary(base.replace('/fhir', '/hop'), { id: 'p1' }, new Trace(), { scheme: 'Basic', username: 'u', password: 'p' });
+    expect(auths).toEqual([`Basic ${Buffer.from('u:p').toString('base64')}`, null]);
+    expect(hop.trace.entries.map(e => e.text)).toContain('$summary: the redirect is to another origin (http://localhost:' + server.address().port + '): the user name and password are not sent there');
+  });
+
+  test('the CapabilityStatement is remembered per set of credentials, by their id, not anything derived from the secret', async () => {
+    const { SummaryFetcher } = require('../../ips/summary-fetch');
+    const { Trace } = require('../../ips/viewer');
+    const f = new SummaryFetcher({ allowPrivateAddresses: true });
+    const secure = base.replace('/fhir', '/basic/fhir');
+    const jane = { scheme: 'Basic', username: 'jane doé', password: 'pa:ss wörd' };
+    const reads = async (cred) => {
+      seen.length = 0;
+      await f.capability(secure, new Trace(), cred);
+      return seen.filter(u => u.endsWith('/metadata')).length;
+    };
+    expect(await reads({ ...jane, id: 'a' })).toBe(1);
+    expect(await reads({ ...jane, id: 'a' })).toBe(0);
+    // the same user name and password given again (another connection): read again
+    expect(await reads({ ...jane, id: 'b' })).toBe(1);
+    // no id: never kept
+    expect(await reads(jane)).toBe(1);
+    expect(await reads(jane)).toBe(1);
+    expect([...f.capabilities.keys()].join(' ')).not.toContain('wörd');
+    // ids are given when the credentials are
+    const given = SummaryFetcher.credentialsOf({ username: 'jane', password: 'x' }).credentials;
+    expect(given.id).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(SummaryFetcher.credentialsOf({ username: 'jane', password: 'x' }).credentials.id).not.toBe(given.id);
+  });
+
+  test('without allowPrivateAddresses: https only, except for the servers listed; and no private addresses', async () => {
+    const { SummaryFetcher } = require('../../ips/summary-fetch');
+    const f = new SummaryFetcher({ servers: [{ name: 'Listed', url: 'http://listed.example.org/fhir/' }] });
+    expect(f.baseOf('http://other.example.org/fhir').error).toContain('is not https');
+    expect(f.baseOf('http://listed.example.org/fhir')).toEqual({ base: 'http://listed.example.org/fhir' });
+    expect(f.baseOf('https://x.example.org/fhir?a=b').error).toContain('query');
+    expect(f.baseOf('https://u:p@x.example.org/fhir').error).toContain('user name');
+    const { Trace } = require('../../ips/viewer');
+    const r = await f.summary(base.replace('http:', 'https:'), { id: 'p1' }, new Trace());
+    expect(r.state).toBe('failed');
+    expect(r.message).toMatch(/non-public address/);
+  });
+});
+
+describe('canonical URLs in the views', () => {
+  let app;
+  let mod;
+  const OWN = 'http://healthintersections.com.au/fhirsmith/ValueSet/ips-allergy-manifestation';
+  const AU = 'http://snomed.info/sct|http://snomed.info/sct/32506021000036107';
+  beforeEach(async () => {
+    ({ app, mod } = await makeApp());
+    mod.store.createProject('demo', 'Demo', null);
+  });
+
+  const fakes = () => {
+    const asked = [];
+    mod.tx = {
+      url: '/tx/r4',
+      async get(path, query) {
+        asked.push(`tx ${path} ${query.url}`);
+        const found = path === '/ConceptMap' && query.url === 'http://example.org/cm';
+        return { status: 200, resource: { resourceType: 'Bundle', entry: found ? [{ resource: { resourceType: 'ConceptMap', url: query.url, title: 'The map' } }] : [] } };
+      }
+    };
+    mod.validator = {
+      isRunning: () => true,
+      async lookupCanonical(url) {
+        asked.push(`validator ${url}`);
+        if (url === 'http://example.org/broken') {
+          throw new Error('HTTP 500');
+        }
+        return url === 'http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips' ? { resourceType: 'StructureDefinition', url, name: 'BundleUvIps', title: 'Bundle (IPS)' } : null;
+      }
+    };
+    return asked;
+  };
+
+  test('are found: external code systems and the module\'s own value sets at once, then the terminology server, then the validator', async () => {
+    const asked = fakes();
+    const raws = [AU, OWN, 'http://example.org/cm', 'http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips', 'http://example.org/none', 'http://example.org/broken'];
+    const found = await mod.resolveCanonicals(raws, '/ips');
+    expect(found.get(AU)).toEqual({ title: 'SNOMED CT (AU+)', href: 'https://browser.ihtsdotools.org/', hover: 'Australian Edition (with drug extension)' });
+    expect(found.get(OWN)).toEqual({ title: expect.any(String), href: '/ips/ValueSet/ips-allergy-manifestation' });
+    expect(found.get('http://example.org/cm')).toEqual({ title: 'The map', href: '/tx/r4/ConceptMap?url=http%3A%2F%2Fexample.org%2Fcm' });
+    expect(found.get('http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips')).toEqual({ title: 'Bundle (IPS)', href: 'http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips' });
+    expect(found.has('http://example.org/none')).toBe(false);
+    expect(found.has('http://example.org/broken')).toBe(false);
+    // neither the external system nor our own value set is asked about
+    expect(asked.some(a => a.includes('snomed') || a.includes('ips-allergy-manifestation'))).toBe(false);
+    // again: what was answered is remembered, found or not; what failed is asked again
+    asked.length = 0;
+    await mod.resolveCanonicals(raws, '/ips');
+    expect(asked).toEqual(['tx /CodeSystem http://example.org/broken', 'tx /ValueSet http://example.org/broken', 'tx /ConceptMap http://example.org/broken', 'validator http://example.org/broken']);
+  });
+
+  test('what each view shows is looked at: the translate step\'s messages and concept maps, the national profile shown', () => {
+    const render = require('../../ips/render');
+    const row = { results: {
+      translate: { result: { entries: [{ message: `No ConceptMap ... '${OWN}'`, added: [{ conceptMap: 'http://example.org/cm' }] }, { outcome: 'none' }] } },
+      national: { result: { profiles: [{ url: 'http://example.org/au', outcome: { issue: [{ details: { text: 'In http://example.org/x' } }] } }, { url: 'http://example.org/nz' }] } }
+    } };
+    expect(render.canonicalTextsFor(row, 'terminology')).toEqual([`No ConceptMap ... '${OWN}'`, 'http://example.org/cm']);
+    expect(render.canonicalTextsFor(row, 'national', '0')).toEqual(['http://example.org/au', 'In http://example.org/x']);
+    expect(render.canonicalTextsFor(row, 'national')).toEqual([]);
+    expect(render.canonicalTextsFor(row, 'validation')).toEqual([]);
+    expect(render.canonicalTextsFor(row, 'structure')).toEqual([]);
+  });
+
+  test('the validation view links them, and the module\'s own value sets have a page', async () => {
+    fakes();
+    await post(app, 'demo', ips());
+    mod.store.saveResult(1, 'validation', { ms: 1, profiles: ['http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips'], counts: { error: 1 },
+      outcome: { resourceType: 'OperationOutcome', issue: [{ severity: 'error', code: 'processing', details: { text: `No ConceptMap is available to translate from '${AU}' to '${OWN}'` } }] } });
+    const page = await request(app).get('/ips/demo/Bundle/1?view=validation').set('Accept', 'text/html');
+    expect(page.text).toContain('against <a href="http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips" title="http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips">Bundle (IPS)</a>');
+    expect(page.text).toMatch(/No ConceptMap is available to translate from &#39;<a href="https:\/\/browser.ihtsdotools.org\/" title="[^"]*\(http:\/\/snomed.info\/sct\|http:\/\/snomed.info\/sct\/32506021000036107\)">SNOMED CT \(AU\+\)<\/a>&#39; to &#39;<a href="\/ips\/ValueSet\/ips-allergy-manifestation" title="http:\/\/healthintersections.com.au\/fhirsmith\/ValueSet\/ips-allergy-manifestation">[^<]+<\/a>&#39;/);
+    const vs = await request(app).get('/ips/ValueSet/ips-allergy-manifestation').set('Accept', 'text/html');
+    expect(vs.status).toBe(200);
+    expect(vs.text).toContain(`<tr><th>URL</th><td>${OWN}</td></tr>`);
+    const json = await request(app).get('/ips/ValueSet/ips-allergy-manifestation').set('Accept', 'application/fhir+json');
+    expect(JSON.parse(json.text)).toMatchObject({ resourceType: 'ValueSet', url: OWN });
+    expect((await request(app).get('/ips/ValueSet/nothing').set('Accept', 'text/html')).status).toBe(404);
+    expect((await request(app).get('/ips/CodeSystem/ips-allergy-manifestation').set('Accept', 'application/fhir+json')).status).toBe(404);
   });
 });
 
@@ -4499,6 +4911,20 @@ describe('signing a document for download', () => {
     return r.send(body);
   };
 
+  test('Sign with JAdES: the choice is on the page, and the copy is signed as the JAdES proposal has it', async () => {
+    const page = await request(app).get('/ips/demo/Bundle/1?view=source').set('Accept', 'text/html');
+    expect(page.text).toContain('<input type="checkbox" name="sign-jades"/> Sign with JAdES</label>');
+    const admin = auth.principalById(auth.store.userByLogin('admin').id);
+    await keystore.create(admin, 'EC-P256', { system: true });
+    const r = await request(app).post('/ips/demo/Bundle/1/signed').send({ source: 'original', system: true, jades: true });
+    expect(r.status).toBe(200);
+    const sig = r.body.entry[r.body.entry.length - 1].resource.signature[0];
+    expect(sig).toEqual({ targetFormat: signatures.TARGET_FORMAT_LEXICAL, sigFormat: 'application/jose+json', data: expect.any(String) });
+    // and without it, as the specification has it now
+    const plain = await request(app).post('/ips/demo/Bundle/1/signed').send({ source: 'original', system: true });
+    expect(plain.status).toBe(429);
+  });
+
   test('the Sign choices: you (logged in, with a key pair) and the system (with one); each disabled says why', async () => {
     let page = await request(app).get('/ips/demo/Bundle/1?view=source').set('Accept', 'text/html');
     expect(page.text).toContain('<span class="ips-doc-banner-label">Sign document</span>');
@@ -4698,7 +5124,7 @@ describe('the $document operation', () => {
     expect(cs.rest[0].resource[0].operation).toEqual([{ name: 'document', definition: 'https://github.com/HealthIntersections/FHIRsmith/blob/main/ips/OperationDefinition-ips-document.json' }]);
     const od = require('../../ips/OperationDefinition-ips-document.json');
     expect(od.url).toBe(cs.rest[0].resource[0].operation[0].definition);
-    expect(od.parameter.filter(p => p.use === 'in').map(p => p.name)).toEqual(['source', 'format-type', 'user-sign', 'system-sign', 'patient-notes', 'regenerate-narrative']);
+    expect(od.parameter.filter(p => p.use === 'in').map(p => p.name)).toEqual(['source', 'format-type', 'user-sign', 'system-sign', 'jades', 'patient-notes', 'regenerate-narrative']);
     // the source view says so, under its links
     const page = await request(app).get('/ips/demo/Bundle/1?view=source').set('Accept', 'text/html');
     expect(page.text).toContain('with the <a href="https://github.com/HealthIntersections/FHIRsmith/blob/main/ips/OperationDefinition-ips-document.json"><code>$document</code></a> operation: <code>/ips/demo/Bundle/1/$document</code>.</p>');
@@ -4714,7 +5140,7 @@ describe('the $document operation', () => {
     expect((await op('?user-sign=yes')).status).toBe(400);
     const r = await op('?colour=blue&source=both');
     expect(r.status).toBe(400);
-    expect(r.body.issue.map(i => i.details.text)).toEqual(['$document has no parameter \'colour\' (it takes source, format-type, user-sign, system-sign, patient-notes, regenerate-narrative)', 'source is original or modified, not \'both\'']);
+    expect(r.body.issue.map(i => i.details.text)).toEqual(['$document has no parameter \'colour\' (it takes source, format-type, user-sign, system-sign, jades, patient-notes, regenerate-narrative)', 'source is original or modified, not \'both\'']);
     expect((await op('', 'application/fhir+xml')).status).toBe(406);
     expect((await op('?_format=xml')).status).toBe(406);
     // the mime types that were once going to ask for a QR code don't

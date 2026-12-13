@@ -943,18 +943,15 @@ class Provider {
     return pid != null && pid.startsWith("hl7.terminology");
   }
 
-  /** fhir.tx.support (or a version specific fhir.tx.support.rN), not fhir.tx.support.tests */
-  static isTxSupportPackage(pid) {
-    return pid != null && /^fhir\.tx\.support(\.r[0-9]+)?#/.test(pid);
-  }
-
   /**
-   * Does this server support the code system itself - a provider of its own (cs-loinc,
-   * cs-snomed...: not an ordinary CodeSystem resource), or a CodeSystem from fhir.tx.support?
-   * (A client sends such a code system as a tx-resource only with a role: see
-   * TerminologyWorker.refuseSpecialCodeSystems. modules.tx.specialCodeSystems adds others.)
+   * Does this server support the code system itself with a provider of its own (cs-loinc,
+   * cs-snomed...: not an ordinary CodeSystem resource)? (A client sends such a code system as a
+   * tx-resource only with a role: see TerminologyWorker.refuseSpecialCodeSystem.
+   * modules.tx.specialCodeSystems adds others. CodeSystem resources, fhir.tx.support's included,
+   * aren't special unless listed there: other packages have copies of some of them, with other
+   * versions - US Core 3.1.1 has CDC race and ethnicity as 3.1.1 - and clients send those.)
    * @param {string} url - with or without |version
-   * @returns {string|null} why: 'provider' or 'fhir.tx.support', or null if it isn't
+   * @returns {string|null} why: 'provider', or null if it isn't
    */
   specialCodeSystem(url) {
     const u = String(url || '').split('|')[0];
@@ -963,9 +960,6 @@ class Provider {
     }
     if (this.codeSystemFactories && this.codeSystemFactories.has(u)) {
       return 'provider';
-    }
-    if (this.txSupportUrls && this.txSupportUrls.has(u)) {
-      return 'fhir.tx.support';
     }
     return null;
   }
@@ -986,9 +980,6 @@ class Provider {
    * deleteCodeSystem).
    */
   addCodeSystem(cs) {
-    if (Provider.isTxSupportPackage(cs.sourcePackage)) {
-      (this.txSupportUrls ||= new Set()).add(cs.url);
-    }
     // one that takes precedence (a rest: source's, tx/rest/rest-source.js) is the default for
     // its url, and its url|version, whatever else provides them; the others only fill gaps
     const current = this.codeSystems.get(cs.url);

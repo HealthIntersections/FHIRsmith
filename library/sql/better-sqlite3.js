@@ -26,7 +26,7 @@
  */
 
 const fs = require('node:fs');
-const sqlite = require('node:sqlite');
+const sqlite = require('./sqlite');
 
 // Node 26.11 renamed DatabaseSync to Database and keeps DatabaseSync as an alias
 const NodeDatabase = sqlite.Database || sqlite.DatabaseSync;

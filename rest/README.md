@@ -19,6 +19,9 @@ run it.
 - `:below` and `:above` on tokens through a closure table, kept up to date with the endpoint's
   terminology server's `$closure`; `:in` and `:not-in` through its `$expand`
 - full-text search: `_text` (the narrative) and `_content` (the whole resource)
+- search parameters' expressions evaluated by FHIRsmith's FHIRPath engine (library/fhir/fhirpath, a
+  port of the Java engine) on the core package's StructureDefinitions, loaded when the endpoint
+  starts (`resolve()` gives a stub of the target's type, for `where(resolve() is X)`)
 - contained resources indexed with their own search parameters, so chains reach into them
   and `_contained` / `_containedType` search them; a reference to a contained resource that
   isn't there is a 422
@@ -56,7 +59,7 @@ config.json says only where each endpoint is and which database it uses:
 |---|---|
 | `path` | Where the endpoint is on this server. |
 | `fhirVersion` | The FHIR version (3.0, 4.0, 4.3 or 5.0). Fixed when the database is made; a different one later is an error. |
-| `database` | `{ "type": "sqlite", "file" }` (relative to the databases folder), or `{ "type": "mysql", "host", "port", "database", "user", "passwordEnv" or "passwordFile", "connections" }`. Never a password in config.json: `passwordEnv` names an environment variable, `passwordFile` a file only the server can read. Two endpoints can't share a database. |
+| `database` | `{ "type": "sqlite", "file" }` (relative to the databases folder), or `{ "type": "mysql", "host", "port", "database", "user", "passwordEnv" or "passwordFile", "connections" }`. Never a password in config.json: `passwordEnv` names an environment variable, `passwordFile` a file only the server can read. For MySQL 8's `caching_sha2_password`, the client needs a secure channel or the server's RSA key: give `socketPath` (e.g. `/var/run/mysqld/mysqld.sock`, instead of host/port; a Unix socket counts as secure), or `serverPublicKeyFile` (the server's public key, e.g. `public_key.pem` from its data directory), or set `allowPublicKeyRetrieval` to `true` to fetch the key over the connection (only safe when the path to the server can't be tampered with). Two endpoints can't share a database. |
 | `baseUrl` | The endpoint's public URL, if it isn't `https://{hostName}{path}`: references to it are local references. |
 | `initialSettings` | Settings (below) written into a new database. A setting already in the database is never changed from here: the log warns at start-up when the two differ. |
 | `initialSettings.loadPackages` | Packages to load into a new database (see Loading packages): `"id#version"`, `"id"` (the latest), or `{ "package", "version", "examples": true }`. Only when the database is made: never again after. |
@@ -267,7 +270,8 @@ it), except that `delete` does nothing when there's nothing there; `add` appends
 won't overwrite an element that doesn't repeat. A value's type must be one the element can
 have (a narrative's `div` is a `valueString`); for a choice element the type picks the JSON
 name, so `replace` can change it. Elements left empty by a delete are taken out. What an
-element is comes from the same model as XML (the core StructureDefinitions). `resolve()` can
+element is comes from the same model as XML (the core StructureDefinitions). Paths are evaluated
+by the FHIRPath engine, which takes a choice element by its JSON name too (`Observation.valueQuantity`). `resolve()` can
 only find the resource's own contained resources. Making a patch (a diff of two versions) isn't
 supported.
 

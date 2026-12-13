@@ -106,15 +106,22 @@ class MemoryProvider {
     return this.byType.get(resourceType) || [];
   }
 
-  resolveReference(root, reference, resourceType) {
-    const target = this.find(root, reference);
+  /**
+   * @param {Object} root - the resource the reference is in (or the one being processed)
+   * @param {string} reference
+   * @param {string|null} resourceType - the type the target must be, or null
+   * @param {Object} [options]
+   * @param {boolean} [options.stubs=true] - false: no stub target (resolve() wants the resource itself)
+   */
+  resolveReference(root, reference, resourceType, options = {}) {
+    const target = this.find(root, reference, options.stubs !== false);
     if (target && resourceType && target.resourceType !== resourceType) {
       return null;
     }
     return target;
   }
 
-  find(root, reference) {
+  find(root, reference, stubs = true) {
     if (!reference) {
       return null;
     }
@@ -165,7 +172,7 @@ class MemoryProvider {
     if (found) {
       return found;
     }
-    return this.synthesizeMissing ? { resourceType: type, id } : null;
+    return this.synthesizeMissing && stubs ? { resourceType: type, id } : null;
   }
 }
 

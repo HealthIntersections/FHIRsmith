@@ -51,7 +51,8 @@ function mysqlPassword(cfg) {
 
 /**
  * Open an endpoint's database.
- * @param {Object} cfg - { type: 'sqlite', file } or { type: 'mysql', host, port, database, user, passwordEnv | passwordFile, connections }
+ * @param {Object} cfg - { type: 'sqlite', file } or { type: 'mysql', host, port | socketPath, database, user, passwordEnv | passwordFile,
+ *   serverPublicKeyFile, allowPublicKeyRetrieval, connections }
  * @param {Object} options
  * @param {string} options.databasesDir - where a relative SQLite file goes
  * @param {boolean} [options.master] - bring the schema up to date (else wait for it)

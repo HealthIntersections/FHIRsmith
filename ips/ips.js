@@ -52,6 +52,7 @@ const { minimalIpsProblems } = require('./minimal');
 const rateLimit = require('express-rate-limit');
 const escape = require('escape-html');
 const auth = require('../library/security/auth');
+const { withoutTrailingSlashes } = require('../library/utils/utilities');
 
 // the role of the users who can be made managers of projects
 const PROJECT_ADMIN = 'project-admin';
@@ -66,7 +67,7 @@ const { checkNarrative, checkResourceNarratives } = require('../library/fhir/nar
 const packageJson = require('../package.json');
 const { IpsStore } = require('./store');
 const patients = require('./patients');
-const { parseSearch, listQueryToSearch, capabilitySearchParams, compositionOf, patientOf } = require('./search');
+const { parseSearch, listQueryToSearch, capabilitySearchParams, compositionOf, patientOf, indexDocument } = require('./search');
 const render = require('./render');
 const patientComments = require('./patient-comments');
 const exporter = require('./export');
@@ -78,13 +79,30 @@ const signatures = require('./signatures');
 const { KeyStoreKeyProvider } = require('./signature-keys');
 const keystore = require('../library/security/keystore');
 const { Reports, SOURCES: REPORT_SOURCES } = require('./reports');
+const { PackageManager } = require('../library/fhir/package-manager');
+const { loadStructures } = require('../library/fhir/fhir-model');
+const { TxServerTerminology } = require('../library/fhir/fhirpath/tx-server-terminology');
+const { sharedUcumService } = require('../tx/library/ucum-service');
+const PACKAGE_SERVERS = ['https://packages2.fhir.org/packages', 'https://packages.fhir.org'];
+const R4_CORE_PACKAGE = 'hl7.fhir.r4.core#4.0.1';
 
 // the extension definitions remembered from the validator (the analysis step)
 const MAX_CACHED_EXTENSIONS = 5000;
+// canonical URLs looked up for the views (resolveCanonicals): how many answers are kept, how
+// many a page looks up, and how long a page waits for them (lookups still going on after
+// that finish, and are there for the next page)
+const MAX_CACHED_CANONICALS = 5000;
+const MAX_CANONICALS_PER_PAGE = 100;
+const CANONICAL_PAGE_WAIT_MS = 3000;
+// the kinds of resource the terminology server is asked for a canonical
+const TX_CANONICAL_TYPES = ['CodeSystem', 'ValueSet', 'ConceptMap'];
 const { IpsValueSets } = require('./ips-valuesets');
+const { isExternalSystem, systemName, describeVersion, linkForSystem } = require('./terminology');
+const { canonicalsInAll } = require('./canonicals');
 const aiClient = require('./ai-client');
 const { ShlClient, qrPng } = require('./share');
 const { ShlViewer, Trace } = require('./viewer');
+const { SummaryFetcher } = require('./summary-fetch');
 const composer = require('./composer');
 const editorSchema = require('./editor-schema');
 const profiles = require('./profiles');
@@ -115,16 +133,17 @@ const DOCUMENT_MIME = {
   'application/zip': 'zip', 'application/pdf': 'pdf', 'image/png': 'vhl'
 };
 const DOCUMENT_ACCEPTS = 'application/fhir+json (or application/json), application/zip, application/pdf, or image/png';
-const DOCUMENT_BOOLEANS = { 'user-sign': 'userSign', 'system-sign': 'systemSign', 'patient-notes': 'patientNotes', 'regenerate-narrative': 'regenerateNarrative' };
+// jades: sign as Josh Mandel's JAdES proposal has it (for discussion: signatures.js sign)
+const DOCUMENT_BOOLEANS = { 'user-sign': 'userSign', 'system-sign': 'systemSign', jades: 'jades', 'patient-notes': 'patientNotes', 'regenerate-narrative': 'regenerateNarrative' };
 // the outcome code for each status a copy can fail with
 const OUTCOME_CODES = { 401: 'login', 404: 'not-supported', 409: 'conflict', 422: 'processing', 429: 'throttled', 503: 'transient' };
 
 /**
  * $document's parameters: from the query (GET), or a Parameters resource (POST).
- * @returns {{source: string, userSign: boolean, systemSign: boolean, patientNotes: boolean, regenerateNarrative: boolean, problems: string[]}}
+ * @returns {{source: string, userSign: boolean, systemSign: boolean, jades: boolean, patientNotes: boolean, regenerateNarrative: boolean, problems: string[]}}
  */
 function documentParameters(req) {
-  const out = { source: 'original', formatType: null, userSign: false, systemSign: false, patientNotes: false, regenerateNarrative: false, problems: [] };
+  const out = { source: 'original', formatType: null, userSign: false, systemSign: false, jades: false, patientNotes: false, regenerateNarrative: false, problems: [] };
   const given = [];
   if (req.method === 'POST') {
     let b = req.body;
@@ -259,6 +278,9 @@ const { SNOMED_LINKABLE_EDITIONS } = require('../tx/sct/editions');
 const RESERVED = new Set(['login', 'logout', 'admin', 'metadata', 'openapi', 'static', 'assets', 'lookup', 'national-profiles', 'queue', 'view', 'compose', 'reports']);
 // how long the SHL viewer keeps what it retrieved (modules.ips.viewer.keepMinutes)
 const DEFAULT_VIEW_KEEP_MINUTES = 60;
+// Fetch Summary: the cookie that ties a connection (a server and the user's token) to the
+// browser that made it
+const FETCH_COOKIE = 'ips_fetch';
 // a viewer page's address
 const VIEW_TOKEN_RE = /^[A-Za-z0-9_-]{16,64}$/;
 // the most a link given to the viewer can be (a VHL is about 300 characters, an SHL less)
@@ -434,7 +456,32 @@ class IpsModule {
     const rcfg = this.config.reports || {};
     const rdb = rcfg.database || (dbPath === ':memory:' ? ':memory:' : path.join(path.dirname(dbPath), 'ips-reports.db'));
     const reportsPath = rdb === ':memory:' || path.isAbsolute(rdb) ? rdb : path.join(folders.databasesDir(), rdb);
-    this.reports = new Reports({ store: this.store, dbPath: reportsPath, log: this.log, config: rcfg });
+    // the R4 StructureDefinitions (the documents are R4), for FHIRPath - the clinical profiles'
+    // rules and the reports' views - loaded when first needed
+    const packageManager = new PackageManager(this.config.packageServers || PACKAGE_SERVERS, folders.subDir('terminology-cache'));
+    // (once loaded, they are this.r4, for what can't wait for them: the terminology view)
+    this.r4 = null;
+    const structures = () => loadStructures({ packages: [R4_CORE_PACKAGE], packageManager }).then(s => {
+      this.r4 = s;
+      return s;
+    });
+    this.structures = structures;
+    structures().catch(e => this.log.warn(`IPS module: the FHIR R4 definitions could not be loaded (yet): ${e.message}`));
+    // memberOf() and %terminologies in the views go to the module's terminology server (this.tx,
+    // made later in initialize), with the module's own value sets sent along
+    let reportTerminology = null;
+    const terminology = () => {
+      if (!this.tx) {
+        return null;
+      }
+      if (!reportTerminology || reportTerminology.client !== this.tx || reportTerminology.valueSets !== this.valueSets) {
+        reportTerminology = new TxServerTerminology(this.tx, { valueSets: this.valueSets, log: this.log });
+      }
+      return reportTerminology;
+    };
+    this.reports = new Reports({
+      store: this.store, dbPath: reportsPath, log: this.log, config: rcfg, structures, terminology, ucum: sharedUcumService
+    });
     // clinical profiles were once on Composition: they are on Bundle now
     for (const p of this.store.profiles()) {
       const moved = profiles.migrate(this.store.profile(p.id));
@@ -518,6 +565,8 @@ class IpsModule {
       const minutes = this.config.viewer?.keepMinutes;
       this.viewKeepMinutes = typeof minutes === 'number' && minutes > 0 ? minutes : DEFAULT_VIEW_KEEP_MINUTES;
     }
+    // Fetch Summary: a patient's IPS from another server, with $summary (ips/summary-fetch.js)
+    this.summaryFetcher = new SummaryFetcher(this.config.summary || {}, { log: this.log });
 
     this.setupSession();
     this.setupRootRoutes();
@@ -643,6 +692,9 @@ class IpsModule {
     r.get('/profile-editor.js', scripts.handler('profile-editor.js'));
     r.get('/lookup', this.session, adminJson, ...this.lookups, h('lookup', (req, res) => this.systemLookup(req, res)));
     r.get('/lookup-vs', this.session, adminJson, ...this.lookups, h('lookup', (req, res) => this.valueSetLookup(req, res)));
+    // the module's own value sets and code systems (ips/valuesets/), which the views link to
+    r.get('/ValueSet/:id', ...this.web, h('valueset', (req, res) => this.sendOwnTerminologyResource(req, res, 'ValueSet')));
+    r.get('/CodeSystem/:id', ...this.web, h('codesystem', (req, res) => this.sendOwnTerminologyResource(req, res, 'CodeSystem')));
     r.get('/StructureDefinition', ...this.web, h('profiles', (req, res) => this.profileList(req, res)));
     r.post('/StructureDefinition', this.sameOrigin, this.session, json, this.csrf, adminJson, h('profiles', (req, res) => this.profileSave(req, res, null)));
     r.get('/StructureDefinition/:id', profile, ...this.web, h('profile', (req, res) => this.profileRead(req, res)));
@@ -861,6 +913,26 @@ class IpsModule {
     r.get('/:code/lookup', project, ...this.lookups, h('lookup', (req, res) => this.lookup(req, res)));
     r.post('/:code/compose', project, this.sameOrigin, ...posting, this.session, express.json({ limit: '2mb', reviver: fhirJson.reviver }), auth.csrfIfLoggedIn, h('compose', (req, res) => this.compose(req, res)));
     r.post('/:code/submit', project, this.sameOrigin, ...posting, this.session, this.bigForm, auth.csrfIfLoggedIn, h('submit', (req, res) => this.submitForm(req, res)));
+    // Fetch Summary: choose a server, search it for the patient, get their summary ($summary),
+    // and add it to the project. The requests to the other server are made here; reading its
+    // CapabilityStatement and searching share the lookups' rate limit, fetching and adding the
+    // submissions'. Like the submission form, the posts start no session and carry no CSRF
+    // token unless the user is logged in
+    const fetched = (req, res, next) => {
+      const v = VIEW_TOKEN_RE.test(req.params.token) ? this.store.readView(req.params.token) : null;
+      if (!v || v.result.kind !== 'summary' || v.result.project !== req.project.code) {
+        return htmlServer.sendErrorResponse(res, TEMPLATE, new Error('There is no such page: it has expired (they are kept for ' +
+          `${this.summaryKeepMinutes()} minutes), or never existed. Fetch the summary again`), 404);
+      }
+      req.view = v;
+      next();
+    };
+    r.get('/:code/fetch', project, ...this.web, h('fetch', (req, res) => this.sendFetchStart(req, res)));
+    r.post('/:code/fetch', project, this.sameOrigin, ...this.lookups, this.form, h('fetch', (req, res) => this.fetchConnect(req, res)));
+    r.get('/:code/fetch/search', project, ...this.web, ...this.lookups, h('fetch', (req, res) => this.sendFetchSearch(req, res)));
+    r.post('/:code/fetch/summary', project, this.sameOrigin, ...posting, this.form, h('fetch', (req, res) => this.fetchSummary(req, res)));
+    r.get('/:code/fetch/:token', project, fetched, ...this.web, h('fetch', (req, res) => this.sendFetched(req, res)));
+    r.post('/:code/fetch/:token/add', project, fetched, this.sameOrigin, ...posting, this.session, this.form, auth.csrfIfLoggedIn, h('fetch', (req, res) => this.fetchedAdd(req, res)));
     r.get('/:code/settings', project, this.session, this.csrf, manager, h('settings', (req, res) => this.sendSettings(req, res)));
     // the reports (reports.js), for this project's documents
     r.get('/:code/reports', project, ...this.web, h('reports', (req, res) => this.sendProjectReports(req, res)));
@@ -983,7 +1055,12 @@ class IpsModule {
       // lookupExtension(): an extension the validator doesn't have is looked for the way the
       // validator does while validating - the package that defines it is found from the url,
       // downloaded and loaded (validator 7.0.5 and later; fhir-validator-wrapper 1.7.0 and later)
-      autoLoadPackages: cfg.autoLoadPackages !== false
+      autoLoadPackages: cfg.autoLoadPackages !== false,
+      // a wrong display is a warning, not an error: documents get displays wrong often, and it
+      // doesn't change what they say. The validation steps ask for it on each request
+      // (displayWarnings), but validators before 7.0.10 don't take that, so it is set for the
+      // whole validator as well. Drop this once 7.0.10 is the oldest validator in use
+      extraArgs: ['-display-issues-are-warnings']
     };
     this.log.info(`IPS module: starting the FHIR validator${localJar ? ` (${localJar})` : ''} on port ${settings.port} (tx ${settings.txServer}; ${settings.igs.join(', ')})`);
     this.validatorStarting = this.validator.start(settings).then(() => {
@@ -1156,6 +1233,179 @@ class IpsModule {
     }
     cache.set(url, answer);
     return answer;
+  }
+
+  /**
+   * The module's own value set or code system (ips/valuesets/) with this canonical, or with
+   * this id when type is given: {type, resource}, or null.
+   */
+  ownTerminologyResource({ url, version, type, id }) {
+    if (!this.valueSets) {
+      return null;
+    }
+    const kinds = [['ValueSet', this.valueSets.valueSets], ['CodeSystem', this.valueSets.codeSystems]];
+    for (const [kind, map] of kinds) {
+      if (type && type !== kind) {
+        continue;
+      }
+      for (const r of map.values()) {
+        if (id !== undefined ? r.id === id : (r.url === url && (!version || r.version === version))) {
+          return { type: kind, resource: r };
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * What a canonical is, when that can be said without asking anyone: an external code system
+   * (SNOMED CT with its edition, LOINC...), linked to its browser; or one of the module's own
+   * value sets and code systems, linked to its page here. Null otherwise.
+   * @param {string} url
+   * @param {string|null} version
+   * @param {string} base - the module's base path, for links to its own pages
+   * @returns {{title: string, href: string|null, hover?: string}|null}
+   */
+  canonicalNow(url, version, base) {
+    if (isExternalSystem(url)) {
+      const v = describeVersion(version);
+      const sct = url === 'http://snomed.info/sct';
+      return {
+        title: `${systemName(url)}${v.text ? (sct ? ` (${v.text})` : ` ${v.text}`) : ''}`,
+        href: linkForSystem(url),
+        hover: v.title || undefined
+      };
+    }
+    const own = this.ownTerminologyResource({ url, version });
+    if (own) {
+      const r = own.resource;
+      return { title: r.title || r.name || r.url, href: `${base}/${own.type}/${encodeURIComponent(r.id)}` };
+    }
+    return null;
+  }
+
+  /**
+   * What a canonical is, from the terminology server (a CodeSystem, ValueSet or ConceptMap,
+   * linked to it there) or else the validator (anything in its packages - and with
+   * autoLoadPackages, packages it finds; linked to the canonical URL itself). Answers are
+   * remembered - not found as well as found - but a lookup that failed isn't an answer.
+   * @param {string} url
+   * @param {string|null} version
+   * @returns {Promise<{title: string, href: string|null}|null>}
+   */
+  async lookupCanonicalDefinition(url, version) {
+    let failed = false;
+    const str = (x) => (typeof x === 'string' && x.trim() ? x : '');
+    if (this.tx) {
+      await this.checkTxServer();
+      if (this.txMissing) {
+        failed = true;
+      } else {
+        const answers = await Promise.all(TX_CANONICAL_TYPES.map(type =>
+          this.tx.get(`/${type}`, { url, version: version || undefined, _elements: 'url,version,title,name', _count: 1 }).then(r => ({ type, r }), e => ({ type, e }))));
+        for (const { type, r, e } of answers) {
+          if (e || r.status >= 500) {
+            failed = true;
+            continue;
+          }
+          const found = r.status === 200 && Array.isArray(r.resource?.entry) ? r.resource.entry.map(x => x?.resource).find(x => x?.resourceType === type && x.url === url) : null;
+          if (found) {
+            const title = str(found.title) || str(found.name);
+            if (title) {
+              return { title, href: `${this.tx.url}/${type}?url=${encodeURIComponent(url)}${version ? `&version=${encodeURIComponent(version)}` : ''}` };
+            }
+          }
+        }
+      }
+    }
+    const v = this.validator;
+    if (v && typeof v.lookupCanonical === 'function' && typeof v.isRunning === 'function' && v.isRunning()) {
+      try {
+        const r = await v.lookupCanonical(url, version || undefined);
+        const title = r ? str(r.title) || str(r.name) : '';
+        if (title) {
+          return { title, href: /^https?:\/\//.test(url) ? url : null };
+        }
+      } catch (e) {
+        this.log.warn(`IPS module: looking up ${url} failed: ${e.message}`);
+        failed = true;
+      }
+    } else {
+      failed = true;
+    }
+    if (failed) {
+      throw new Error(`${url} could not be looked up`);
+    }
+    return null;
+  }
+
+  /**
+   * The canonicals a page shows, looked up: raw (url|version, as written) -> {title, href,
+   * hover?}, for those that were found. The page waits CANONICAL_PAGE_WAIT_MS at most; what
+   * isn't found by then is shown as it is.
+   * @param {string[]} raws - from canonicals.canonicalsInAll()
+   * @param {string} base - the module's base path
+   * @returns {Promise<Map<string, Object>>}
+   */
+  async resolveCanonicals(raws, base) {
+    const found = new Map();
+    const cache = this.canonicalCache || (this.canonicalCache = new Map());
+    const inFlight = this.canonicalLookups || (this.canonicalLookups = new Map());
+    const pending = [];
+    for (const raw of raws.slice(0, MAX_CANONICALS_PER_PAGE)) {
+      const bar = raw.indexOf('|');
+      const url = bar < 0 ? raw : raw.substring(0, bar);
+      const version = bar < 0 ? null : raw.substring(bar + 1);
+      const now = this.canonicalNow(url, version, base);
+      if (now) {
+        found.set(raw, now);
+        continue;
+      }
+      if (cache.has(raw)) {
+        if (cache.get(raw)) {
+          found.set(raw, cache.get(raw));
+        }
+        continue;
+      }
+      let lookup = inFlight.get(raw);
+      if (!lookup) {
+        lookup = this.lookupCanonicalDefinition(url, version).then(answer => {
+          if (cache.size >= MAX_CACHED_CANONICALS) {
+            cache.delete(cache.keys().next().value);
+          }
+          cache.set(raw, answer);
+          return answer;
+        }).finally(() => inFlight.delete(raw));
+        inFlight.set(raw, lookup);
+      }
+      pending.push(lookup.then(answer => {
+        if (answer) {
+          found.set(raw, answer);
+        }
+      }, () => {}));
+    }
+    if (pending.length) {
+      let timer;
+      await Promise.race([Promise.all(pending), new Promise(resolve => {
+        timer = setTimeout(resolve, CANONICAL_PAGE_WAIT_MS);
+      })]).finally(() => clearTimeout(timer));
+    }
+    // a copy: lookups that finish later don't change the page being made
+    return new Map(found);
+  }
+
+  /** One of the module's own value sets or code systems (ips/valuesets/): a page, or the resource. */
+  sendOwnTerminologyResource(req, res, type) {
+    const start = Date.now();
+    const own = this.ownTerminologyResource({ type, id: req.params.id });
+    if (!wantsHtml(req)) {
+      return own ? this.sendJson(res, 200, own.resource) : this.sendOutcome(res, 404, 'not-found', `No ${type} with id '${req.params.id}'`);
+    }
+    if (!own) {
+      return htmlServer.sendErrorResponse(res, TEMPLATE, new Error(`No ${type} with id '${req.params.id}'`), 404);
+    }
+    const r = own.resource;
+    this.sendHtml(res, r.title || r.name || r.id, render.renderOwnTerminologyResource(type, r), start, req);
   }
 
   /**
@@ -1477,7 +1727,9 @@ class IpsModule {
       csrf: res.locals._csrf,
       canManage: req.project ? this.canManage(user, req.project) : false,
       canShare: !!this.shl,
-      codeSystemLink: this.tx ? (system) => this.tx.codeSystemLink(system) : null
+      codeSystemLink: this.tx ? (system) => this.tx.codeSystemLink(system) : null,
+      // the R4 definitions, once loaded (the terminology view)
+      structures: this.r4
     };
   }
 
@@ -1573,7 +1825,7 @@ class IpsModule {
   }
 
   /** Add a document the viewer retrieved to a project: the rules of the submission form. */
-  viewerAdd(req, res) {
+  async viewerAdd(req, res) {
     const v = req.view;
     const index = parseInt(req.body.doc, 10);
     const doc = Number.isInteger(index) ? (v.result.documents || [])[index] : null;
@@ -1599,10 +1851,194 @@ class IpsModule {
       return this.sendView(req, res, `The document can't be added: ${problems.join('. ')}`, 400);
     }
     req.project = project;
-    const { id } = this.receive(req, bundle, 'shl');
+    const { id } = await this.receive(req, bundle, 'shl');
     const added = [...(v.result.added || []), { doc: index, project: project.code, name: project.name, id }];
     this.store.saveView(v.token, v.link, { ...v.result, added }, this.viewKeepMinutes * 60 * 1000);
     this.log.info(`IPS module: SHL viewer ${v.token}: document ${index + 1} added to '${project.code}' as document ${id}`);
+    res.redirect(303, `${req.baseUrl}/${encodeURIComponent(project.code)}/Bundle/${id}`);
+  }
+
+  // ---- Fetch Summary ----
+
+  /** How long a fetched summary's page is kept: as long as the viewer's. */
+  summaryKeepMinutes() {
+    return this.viewKeepMinutes || DEFAULT_VIEW_KEEP_MINUTES;
+  }
+
+  /**
+   * The secret a user's credentials (bearer token, or user name and password) are kept encrypted with: the one projects' AI keys are,
+   * else one for this process (a token kept with it can't be read after a restart, or by
+   * another worker - the user gives it again).
+   */
+  summarySecret() {
+    if (!this.aiSecret && !this.summaryProcessSecret) {
+      this.summaryProcessSecret = crypto.randomBytes(32).toString('base64');
+    }
+    return this.aiSecret || this.summaryProcessSecret;
+  }
+
+  /**
+   * The server a Fetch Summary request is for, and the credentials to send it: from a connection
+   * (ctx - a server and the user's credentials, kept encrypted under a random id), or a server
+   * (server - with the credentials the configuration gives it, if any).
+   * @param {Object} src - the request's query or body
+   * @returns {{base?: string, credentials?: Object|null, ctx?: string|null, error?: string}}
+   */
+  summaryConnection(req, src) {
+    const ctx = typeof src.ctx === 'string' ? src.ctx : '';
+    if (ctx) {
+      const v = VIEW_TOKEN_RE.test(ctx) ? this.store.readView(ctx) : null;
+      if (!v || v.result.kind !== 'summary-connection' || v.result.project !== req.project.code) {
+        return { error: `The connection has expired (they are kept for ${this.summaryKeepMinutes()} minutes): choose the server, and give the credentials, again` };
+      }
+      // only from the browser that made it: the id is in URLs (history, logs, links), the cookie isn't
+      const browser = auth.readCookie(req, FETCH_COOKIE);
+      const want = Buffer.from(String(v.result.browser || ''), 'utf8');
+      const got = Buffer.from(browser && VIEW_TOKEN_RE.test(browser) ? crypto.createHash('sha256').update(browser).digest('base64url') : '', 'utf8');
+      if (want.length === 0 || got.length !== want.length || !crypto.timingSafeEqual(got, want)) {
+        return { error: 'That connection was made in another browser: choose the server, and give the credentials, again' };
+      }
+      let credentials = null;
+      if (v.result.credentialsEnc) {
+        const text = aiClient.decryptKey(v.result.credentialsEnc, this.summarySecret());
+        try {
+          credentials = text ? JSON.parse(text) : null;
+        } catch {
+          credentials = null;
+        }
+      } else if (v.result.bearerEnc) {
+        // a connection made before Basic authentication: a bearer token
+        credentials = aiClient.decryptKey(v.result.bearerEnc, this.summarySecret());
+      }
+      if (!credentials) {
+        return { error: 'The credentials can no longer be read (the server has restarted): choose the server, and give the credentials, again' };
+      }
+      return { base: v.result.server, credentials, ctx };
+    }
+    const { base, error } = this.summaryFetcher.baseOf(typeof src.server === 'string' ? src.server : '');
+    return error ? { error } : { base, credentials: this.summaryFetcher.credentialsFor(base), ctx: null };
+  }
+
+  /**
+   * The server chosen, from the start page: on to the search, by the server's address - or,
+   * with credentials (a token, or a user name and password), by a connection that keeps them
+   * (never in a URL).
+   */
+  fetchConnect(req, res) {
+    const given = typeof req.body.server === 'string' && req.body.server ? req.body.server : (typeof req.body.url === 'string' ? req.body.url : '');
+    const { base, error } = this.summaryFetcher.baseOf(given);
+    if (error) {
+      return this.sendFetchStart(req, res, error, 400);
+    }
+    const c = SummaryFetcher.credentialsOf(req.body);
+    if (c.error) {
+      return this.sendFetchStart(req, res, c.error, 400);
+    }
+    const searchUrl = `${req.baseUrl}/${encodeURIComponent(req.project.code)}/fetch/search`;
+    if (!c.credentials) {
+      return res.redirect(303, `${searchUrl}?server=${encodeURIComponent(base)}`);
+    }
+    const ctx = crypto.randomBytes(18).toString('base64url');
+    const existing = auth.readCookie(req, FETCH_COOKIE);
+    const browser = existing && VIEW_TOKEN_RE.test(existing) ? existing : crypto.randomBytes(24).toString('base64url');
+    const keepMs = this.summaryKeepMinutes() * 60 * 1000;
+    auth.setCookie(res, FETCH_COOKIE, browser, keepMs);
+    this.store.saveView(ctx, base, {
+      kind: 'summary-connection', project: req.project.code, server: base,
+      browser: crypto.createHash('sha256').update(browser).digest('base64url'),
+      credentialsEnc: aiClient.encryptKey(JSON.stringify(c.credentials), this.summarySecret())
+    }, keepMs);
+    res.redirect(303, `${searchUrl}?ctx=${ctx}`);
+  }
+
+  /** Choose the server to fetch a summary from. */
+  sendFetchStart(req, res, message = null, status = 200) {
+    res.status(status);
+    this.sendHtml(res, `Fetch a summary - ${req.project.name}`, render.renderFetchStart(req.project, { ...this.ctx(req, res), servers: this.summaryFetcher.servers(), keepMinutes: this.summaryKeepMinutes() }, message), Date.now(), req);
+  }
+
+  /**
+   * The server chosen: its CapabilityStatement, the search form it makes, and - when the
+   * form has values - the patients found.
+   */
+  async sendFetchSearch(req, res) {
+    const start = Date.now();
+    const f = this.summaryFetcher;
+    const { base, credentials, ctx, error } = this.summaryConnection(req, req.query);
+    if (error) {
+      return this.sendFetchStart(req, res, error, 400);
+    }
+    const trace = new Trace();
+    const state = { base, ctx, credentials: SummaryFetcher.credentialsLabel(credentials), trace, capability: null, search: [], result: null, error: null, profile: typeof req.query.profile === 'string' ? req.query.profile : '' };
+    try {
+      state.capability = await f.capability(base, trace, credentials);
+      state.search = SummaryFetcher.searchOf(state.capability, req.query);
+      if (state.search.length > 0) {
+        state.result = await f.searchPatients(base, state.search, trace, credentials);
+      }
+    } catch (e) {
+      state.error = e.message;
+    }
+    this.sendHtml(res, `Fetch a summary - ${req.project.name}`, render.renderFetchSearch(req.project, { ...this.ctx(req, res), query: req.query }, state), start, req);
+  }
+
+  /** Get the patient's summary, keep it under a token, and show it. */
+  async fetchSummary(req, res) {
+    const f = this.summaryFetcher;
+    const { base, credentials, ctx, error } = this.summaryConnection(req, req.body);
+    if (error) {
+      return this.sendFetchStart(req, res, error, 400);
+    }
+    const str = (v) => (typeof v === 'string' ? v.trim() : '');
+    const who = { id: str(req.body.id), identifier: str(req.body.identifier), profile: str(req.body.profile) };
+    if (!who.id && !who.identifier) {
+      return this.sendFetchStart(req, res, 'Which patient? Search for them, or give an identifier', 400);
+    }
+    const result = await f.summary(base, who, new Trace(), credentials);
+    const token = crypto.randomBytes(18).toString('base64url');
+    this.store.saveView(token, `${base} $summary ${who.id ? `Patient/${who.id}` : `identifier=${who.identifier}`}`, {
+      kind: 'summary', project: req.project.code, server: base, ctx, credentials: SummaryFetcher.credentialsLabel(credentials), who, state: result.state, message: result.message,
+      documents: result.documents, trace: { started: result.trace.started, entries: result.trace.entries }, added: []
+    }, this.summaryKeepMinutes() * 60 * 1000);
+    this.log.info(`IPS module: Fetch Summary ${token}: ${result.state} - ${base} ${who.id ? `Patient/${who.id}` : who.identifier}${result.message ? `: ${result.message}` : ''}`);
+    res.redirect(303, `${req.baseUrl}/${encodeURIComponent(req.project.code)}/fetch/${token}`);
+  }
+
+  /** A fetched summary: the document, adding it to the project, and the requests made. */
+  sendFetched(req, res, message = null, status = 200) {
+    const v = req.view;
+    const id = v.result.documents?.[0]?.bundle?.identifier;
+    const duplicates = id && typeof id.value === 'string' ? this.store.findByIdentifier(id.system, id.value) : [];
+    res.status(status);
+    this.sendHtml(res, `Fetched summary - ${req.project.name}`, render.renderFetched(req.project, v, {
+      ...this.ctx(req, res), offer: this.submitOffer(req.project, auth.currentUser(req)), duplicates, keepMinutes: this.summaryKeepMinutes()
+    }, message), Date.now(), req);
+  }
+
+  /** Add a fetched summary to the project: the rules of the submission form. */
+  async fetchedAdd(req, res) {
+    const v = req.view;
+    const doc = (v.result.documents || [])[0];
+    if (!doc || !doc.ips) {
+      return this.sendFetched(req, res, 'Only an IPS document can be added to the project', 400);
+    }
+    const project = req.project;
+    const supplied = typeof req.body.token === 'string' ? req.body.token.trim() : '';
+    const problem = this.submissionProblem(req, project, supplied, auth.currentUser(req), 'web');
+    if (problem) {
+      return this.sendFetched(req, res, problem.message, problem.status);
+    }
+    const bundle = fhirJson.clone(doc.bundle);
+    if (Buffer.byteLength(fhirJson.stringify(bundle), 'utf8') > this.maxSize) {
+      return this.sendFetched(req, res, `Documents can't be bigger than ${this.maxSize} bytes`, 413);
+    }
+    const problems = validateDocument(bundle);
+    if (problems.length > 0) {
+      return this.sendFetched(req, res, `The document can't be added: ${problems.join('. ')}`, 400);
+    }
+    const { id } = await this.receive(req, bundle, 'summary');
+    this.store.saveView(v.token, v.link, { ...v.result, added: [...(v.result.added || []), { id }] }, this.summaryKeepMinutes() * 60 * 1000);
+    this.log.info(`IPS module: Fetch Summary ${v.token}: added to '${project.code}' as document ${id}`);
     res.redirect(303, `${req.baseUrl}/${encodeURIComponent(project.code)}/Bundle/${id}`);
   }
 
@@ -1694,7 +2130,7 @@ class IpsModule {
       return fail(409, `Document ${id} has not been processed yet, so there is no modified copy to share`);
     }
     // signed, and with the patient's comments, if the user asked (the source view's choices)
-    const wanted = { user: isOn(req.body.signUser), system: isOn(req.body.signSystem), comments: isOn(req.body.comments), narrative: isOn(req.body.narrative) };
+    const wanted = { user: isOn(req.body.signUser), system: isOn(req.body.signSystem), jades: isOn(req.body.jades), comments: isOn(req.body.comments), narrative: isOn(req.body.narrative) };
     let shared = doc;
     if (wanted.user || wanted.system || wanted.comments || wanted.narrative) {
       try {
@@ -1765,7 +2201,7 @@ class IpsModule {
       const who = await auth.principal(req);
       principal = who && who.via === 'token' ? who : null;
     }
-    const wanted = { user: p.userSign, system: p.systemSign, comments: p.patientNotes, commentsIfAny: true, narrative: p.regenerateNarrative, principal };
+    const wanted = { user: p.userSign, system: p.systemSign, jades: p.jades, comments: p.patientNotes, commentsIfAny: true, narrative: p.regenerateNarrative, principal };
     let out = doc;
     if (wanted.user || wanted.system || wanted.comments || wanted.narrative) {
       try {
@@ -1810,7 +2246,7 @@ class IpsModule {
 
   /**
    * A copy of a document as the source view's choices ask: {source: 'original' | 'modified',
-   * user: bool, system: bool, comments: bool, narrative: bool} -> the document (JSON), with the
+   * user: bool, system: bool, jades: bool, comments: bool, narrative: bool} -> the document (JSON), with the
    * narrative regenerated, signed, and/or with the patient's comments (preparedCopy). Not kept.
    */
   async signed(req, res) {
@@ -1825,7 +2261,7 @@ class IpsModule {
     if (!doc) {
       return res.status(409).json({ error: `Document ${id} has not been processed yet, so there is no modified copy to sign` });
     }
-    const wanted = { user: b.user === true, system: b.system === true, comments: b.comments === true, narrative: b.narrative === true };
+    const wanted = { user: b.user === true, system: b.system === true, jades: b.jades === true, comments: b.comments === true, narrative: b.narrative === true };
     if (!wanted.user && !wanted.system && !wanted.comments && !wanted.narrative) {
       return res.status(400).json({ error: 'Say who signs (the user, the system, or both), or ask for the patient\'s comments, or the narrative regenerated' });
     }
@@ -1962,7 +2398,7 @@ class IpsModule {
     }
     let signed;
     try {
-      signed = await withTimeout(signatures.sign(fhirJson.clone(doc), { user, system }, { log: this.log }),
+      signed = await withTimeout(signatures.sign(fhirJson.clone(doc), { user, system }, { log: this.log, jades: !!wanted.jades }),
         this.signTimeoutMs || SIGN_TIMEOUT_MS, `it took more than ${(this.signTimeoutMs || SIGN_TIMEOUT_MS) / 1000} seconds`);
     } catch (e) {
       throw err(422, `The document could not be signed: ${e.message}`);
@@ -2172,7 +2608,7 @@ class IpsModule {
     // a key is for the service it was given for: pointing the account somewhere else (another
     // provider, another base URL) needs the key again, so a stored key can't be sent to a host
     // its owner didn't choose
-    const sameService = settings.provider === (current.provider || 'openai') && settings.baseUrl.replace(/\/+$/, '') === String(current.baseUrl || '').replace(/\/+$/, '');
+    const sameService = settings.provider === (current.provider || 'openai') && withoutTrailingSlashes(settings.baseUrl) === withoutTrailingSlashes(String(current.baseUrl || ''));
     let keyDropped = false;
     if (settings.keyEnc && !sameService) {
       settings.keyEnc = null;
@@ -2217,12 +2653,19 @@ class IpsModule {
   // ---- receiving documents ----
 
   /**
-   * Store a document, once it has passed validation and the token check.
-   * @returns {{id: number, bundle: Object}}
+   * Store a document, once it has passed validation and the token check, with its search index.
+   * @returns {Promise<{id: number, bundle: Object}>}
    */
-  receive(req, bundle, source) {
+  async receive(req, bundle, source) {
     const now = Date.now();
-    const id = this.store.insert(req.project.id, bundle, { ip: req.ip, source, receivedMs: now });
+    let indexRows = [];
+    try {
+      indexRows = await indexDocument(await this.structures(), bundle);
+    } catch (e) {
+      // (the R4 definitions couldn't be loaded): the document is kept, but can't be found by search
+      this.log.error(`IPS module: a document received in '${req.project.code}' could not be indexed for search: ${e.message}`);
+    }
+    const id = this.store.insert(req.project.id, bundle, { ip: req.ip, source, receivedMs: now }, indexRows);
     // the user it came from, when a user was what let it in (submissionProblem)
     const who = req.submitter ? `${req.submitter.name} (${req.submitter.login})` : null;
     if (who) {
@@ -2367,7 +2810,7 @@ class IpsModule {
     if (problems.length > 0) {
       return this.sendOutcome(res, 400, 'invalid', problems);
     }
-    const { id, bundle: stored } = this.receive(req, bundle, 'api');
+    const { id, bundle: stored } = await this.receive(req, bundle, 'api');
 
     const location = `${this.projectUrl(req)}/Bundle/${id}`;
     res.set('Location', location);
@@ -2965,7 +3408,7 @@ class IpsModule {
   }
 
   /** Submit a document from an editor to a project (the project's page names it; otherwise the user picked it). */
-  composeSubmit(req, res) {
+  async composeSubmit(req, res) {
     const code = typeof req.body?.project === 'string' ? req.body.project : '';
     const p = CODE_RE.test(code) && !RESERVED.has(code) ? this.store.projectByCode(code) : null;
     if (!p) {
@@ -2982,7 +3425,7 @@ class IpsModule {
       return res.status(400).json({ error: 'The document could not be submitted', problems });
     }
     req.project = p;
-    const { id } = this.receive(req, bundle, req.body.editor === 'patient' ? 'patient-editor' : 'editor');
+    const { id } = await this.receive(req, bundle, req.body.editor === 'patient' ? 'patient-editor' : 'editor');
     res.status(201).json({ id, url: `${req.baseUrl}/${encodeURIComponent(p.code)}/Bundle/${id}` });
   }
 
@@ -3147,7 +3590,7 @@ class IpsModule {
       res.set('Content-Disposition', 'attachment; filename="ips.json"');
       return res.send(text);
     }
-    const { id } = this.receive(req, built.bundle, 'editor');
+    const { id } = await this.receive(req, built.bundle, 'editor');
     res.status(201).json({ id, url: `${req.baseUrl}/${encodeURIComponent(p.code)}/Bundle/${id}` });
   }
 
@@ -3177,7 +3620,7 @@ class IpsModule {
     if (problems.length > 0) {
       return this.sendSubmit(req, res, { error: problems.join('. '), bundle: text }, 400);
     }
-    const { id } = this.receive(req, bundle, 'form');
+    const { id } = await this.receive(req, bundle, 'form');
     res.redirect(`${req.baseUrl}/${encodeURIComponent(p.code)}/Bundle/${id}`);
   }
 
@@ -3209,6 +3652,8 @@ class IpsModule {
         saved: req.query.saved === '1',
         signing: view === 'source' ? this.signingState(req) : null
       };
+      // the canonicals the view shows, as links to their definitions
+      ctx.canonicals = await this.resolveCanonicals(canonicalsInAll(render.canonicalTextsFor(row, view, ctx.np)), req.baseUrl);
       return this.sendHtml(res, documentPageTitle(row), render.renderDocument(req.project, row, view, ctx), start, req);
     }
     if (!row) {

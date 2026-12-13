@@ -48,6 +48,10 @@ const FHIR_NS = 'http://hl7.org/fhir';
 // indentation strings, by level
 const INDENTS = Array.from({ length: 32 }, (_, i) => '  '.repeat(i));
 const XHTML_NS = 'http://www.w3.org/1999/xhtml';
+// FHIR integer is a signed 32-bit integer (-2147483648..2147483647)
+const FHIR_INT32_MIN = -2147483648;
+const FHIR_INT32_MAX = 2147483647;
+const FHIR_INTEGER_RE = /^(?:0|-?[1-9][0-9]*)$/;
 
 // ---- JSON to XML ----
 
@@ -280,10 +284,13 @@ const PARSER_OPTIONS = {
  * A resource from FHIR XML.
  * @param {string} text
  * @param {XmlModel} model
+ * @param {Object} [options]
+ * @param {boolean} [options.allowUnknownContent] - elements and attributes the model doesn't
+ *   have are skipped (as Java's parsers do), rather than refused
  * @returns {Object}
  * @throws XmlProblem when it isn't FHIR XML the model can read
  */
-function fromXml(text, model) {
+function fromXml(text, model, options = {}) {
   if (/<!DOCTYPE/i.test(text)) {
     throw new XmlProblem('XML with a DOCTYPE is not accepted');
   }
@@ -305,7 +312,7 @@ function fromXml(text, model) {
   if (roots.length !== 1) {
     throw new XmlProblem('The XML should have one root element, a resource');
   }
-  const r = new Reader(model);
+  const r = new Reader(model, !!options.allowUnknownContent);
   const root = roots[0];
   const attrs = root[':@'] || {};
   if (attrs.xmlns !== FHIR_NS) {
@@ -355,8 +362,9 @@ function elementName(node) {
 }
 
 class Reader {
-  constructor(model) {
+  constructor(model, allowUnknownContent = false) {
     this.model = model;
+    this.allowUnknownContent = allowUnknownContent;
   }
 
   resource(node, where) {
@@ -386,6 +394,9 @@ class Reader {
       }
       const m = t.byJson.get(a);
       if (!m || !m.el.attr) {
+        if (this.allowUnknownContent) {
+          continue;
+        }
         throw new XmlProblem(`${where}: unknown attribute '${a}'`);
       }
       out[a] = this.primitive(decodeEntities(String(v), `${where}/@${a}`), this.model.kindOf(m.el, m.type), `${where}/@${a}`);
@@ -402,6 +413,9 @@ class Reader {
       }
       const m = t.byJson.get(cn);
       if (!m || m.el.attr) {
+        if (this.allowUnknownContent) {
+          continue;
+        }
         throw new XmlProblem(`${where}: unknown element '${cn}'`);
       }
       const k = this.model.kindOf(m.el, m.type);
@@ -466,6 +480,9 @@ class Reader {
     let ext = null;
     for (const a of Object.keys(attrs)) {
       if (a !== 'value' && a !== 'id' && !notContent(a)) {
+        if (this.allowUnknownContent) {
+          continue;
+        }
         throw new XmlProblem(`${where}: unknown attribute '${a}'`);
       }
     }
@@ -482,6 +499,9 @@ class Reader {
         continue;
       }
       if (cn !== 'extension') {
+        if (this.allowUnknownContent) {
+          continue;
+        }
         throw new XmlProblem(`${where}: unknown element '${cn}'`);
       }
       exts.push(this.object(child, 'Extension', `${where}/extension`));
@@ -509,7 +529,19 @@ class Reader {
       if (!/^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(s)) {
         throw new XmlProblem(`${where}: '${s}' is not a number`);
       }
-      return Number(s);
+      const n = Number(s);
+      if (k.type === 'integer' || k.type === 'positiveInt' || k.type === 'unsignedInt') {
+        if (!FHIR_INTEGER_RE.test(s) || !Number.isSafeInteger(n) || n < FHIR_INT32_MIN || n > FHIR_INT32_MAX) {
+          throw new XmlProblem(`${where}: '${s}' is not a valid 32-bit signed integer`);
+        }
+        if (k.type === 'positiveInt' && n < 1) {
+          throw new XmlProblem(`${where}: '${s}' is not a valid positiveInt`);
+        }
+        if (k.type === 'unsignedInt' && n < 0) {
+          throw new XmlProblem(`${where}: '${s}' is not a valid unsignedInt`);
+        }
+      }
+      return n;
     }
     return s;
   }

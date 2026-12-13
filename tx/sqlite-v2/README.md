@@ -105,7 +105,7 @@ Fact tables:
 | table | holds |
 |---|---|
 | `code_system` | the served system (`served = 1`; other rows only for sources that contribute items): uri, version, name, title, description, `release_date`, content, `case_sensitive`, `hierarchy_meaning` (CodeSystem.hierarchyMeaning; a value other than `is-a` makes `$subsumes` refuse, as upstream does), `default_language`, `compositional` (codes may be expressions: no expansion is closed), counts, `resource` (a CodeSystem resource without concepts: the id a server serves the system under is `resource.id` as it is, its catalog name `resource.name`, else `name`; `resource.copyright` is what `compatibility.lookupListsCopyright` lists) |
-| `meta` | key -> text: the format, `requires`, release facts with no column, the FHIR reading's keys, facts about indexes (`ix.*`), `provenance.*` |
+| `meta` | key -> text: the format, `requires`, release facts with no column, the FHIR reading's keys, facts about indexes (`ix.*`), `provenance.*` (importer, sources with sha256, timings; for SNOMED CT, `provenance.license`, the license the edition is distributed under; a reader doesn't load `provenance.*`) |
 | `concept` | id, code, active (see "Concept status"), display (derived by the importer) |
 | `item` | id (> N), concept, kind (0 term, 1 definition), external id (description SCTID, RXAUI: INTEGER when a canonical decimal integer, else TEXT), language, use (`item_use`), text, active, preferred (the source's own flag), rank (derived display order). A definition is a designation too only when it has a use |
 | `item_use` | the kinds of name (below) |

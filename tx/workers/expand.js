@@ -22,6 +22,8 @@ const ValueSet = require("../library/valueset");
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const {debugLog} = require("../operation-context");
 const { splitFilters, supplementFilter } = require('./supplement-filters');
+const { pageSettings, sliceable, whole, slicePage, noteUnsliced, isUnsliced } = require('../library/expansion-pages');
+const { ScopeLog } = require('../library/scope-log');
 
 // Expansion limits, when the configuration doesn't set them (modules.tx.externalLimit and
 // internalLimit; see TXModule.expansionLimits): the most codes an $expand returns, and the most
@@ -313,7 +315,8 @@ class ValueSetExpander {
       let lang = vs.language ? this.worker.languages.parse(vs.language) : null;
       const langCode = lang ? lang.code : '';
       if (!hasSame(langCode, DesignationUse.DISPLAY, concept.display)) {
-        displays.addDesignation(true, "active", lang, null, concept.display);
+        // the value set's own display for the code: the display in the expansion (see includeCode)
+        displays.addDesignation(true, "active", lang, null, concept.display).valueSetDisplay = true;
       }
     }
     for (const cd of concept.designation || []) {
@@ -379,6 +382,18 @@ class ValueSetExpander {
 
   opName() {
     return 'expansion';
+  }
+
+  /**
+   * Whether the value set's display for a code is in the same language as the display chosen from
+   * the code system, so that it takes that display's place. A display with no language is in the
+   * code system's language
+   */
+  #sameDisplayLanguage(vsDisplay, csDisplay, cs) {
+    const def = cs ? cs.defLang() : null;
+    const a = vsDisplay.language ? vsDisplay.language.code : def;
+    const b = csDisplay.language ? csDisplay.language.code : def;
+    return (a || '') === (b || '');
   }
 
   redundantDisplay(n, lang, use, value) {
@@ -550,14 +565,35 @@ class ValueSetExpander {
     }
 
     // display and designations
-    const pref = displays.preferredDesignation(this.params.workingLanguages(), this.reportedSupplements);
+    let pref = displays.preferredDesignation(this.params.workingLanguages(), this.reportedSupplements);
+    // A display the value set gives for the code is the display in the expansion, in place of the
+    // code system's display in the same language. The code system's display is the correct display
+    // for a Coding made from the expansion, so it is always returned too, as a designation
+    // (use: fully specified name, as in the spec's example) - unless the code system's displays are
+    // only advisory (UCUM), when it isn't the correct display, and isn't returned
+    let csDisplay = null;
+    const vsDisplay = displays.designations.find(d => d.valueSetDisplay);
+    if (vsDisplay && pref && pref !== vsDisplay && this.#sameDisplayLanguage(vsDisplay, pref, cs)) {
+      csDisplay = pref;
+      pref = vsDisplay;
+    }
     if (pref && pref.value) {
       n.display = pref.value;
+    }
+    if (csDisplay && cs && cs.displaysAreOnlyAdvisory()) {
+      csDisplay = null; // only another designation, returned with includeDesignations like the rest
+    }
+    if (csDisplay && csDisplay.value && csDisplay.value !== n.display) {
+      const d = { use: { ...DesignationUse.ACCEPTABLE }, value: csDisplay.value };
+      if (csDisplay.language) {
+        d.language = csDisplay.language.code;
+      }
+      n.designation = [d];
     }
 
     if (this.params.includeDesignations) {
       for (const t of displays.designations) {
-        if (t !== pref && this.useDesignation(t) && t.value != null && !this.redundantDisplay(n, t.language, t.use, t.value)) {
+        if (t !== pref && t !== csDisplay && this.useDesignation(t) && t.value != null && !this.redundantDisplay(n, t.language, t.use, t.value)) {
           if (!n.designation) {
             n.designation = [];
           }
@@ -1205,7 +1241,7 @@ class ValueSetExpander {
           } else {
             this.addParamUri(exp, 'used-codesystem', cs.system() + (cs.version() ? '|' + cs.version() : ''));
             Extensions.addBoolean(exp, "http://hl7.org/fhir/StructureDefinition/valueset-unclosed", true);
-            Extensions.addString(exp, "http://hl7.org/fhir/StructureDefinition/valueset-unclosed-reason", "This extension is based on a " + cs.contentMode() + " of the code system " + cset.system);
+            Extensions.addString(exp, "http://hl7.org/fhir/StructureDefinition/valueset-unclosed-reason", "This extension is based on the " + cs.contentMode() + " content of the code system " + cset.system);
           }
         }
 
@@ -2442,7 +2478,7 @@ class ValueSetExpander {
   }
 
   async expand(source, filter, noCacheThisOne) {
-    Extensions.checkNoImplicitRules(source,'ValueSetExpander.Expand', 'ValueSet', source.vurl);
+    Extensions.checkNoImplicitRules(source, 'VALUESET_IMPLICIT_RULES_UNKNOWN', 'value set', source.vurl);
     // the whole value set: there's nowhere in it a modifier extension doesn't matter
     Extensions.checkNoModifiersAnywhere(source, 'VALUESET_MODIFIER_EXTENSION_UNKNOWN', 'value set', source.vurl);
     // circular reference detection: this value set is in the chain being processed until
@@ -3627,35 +3663,99 @@ class ExpandWorker extends TerminologyWorker {
     }
 
     const expansionCache = this.opContext.expansionCache;
-    // Compute cache key (only if caching is available and not debugging)
-    let cacheKey = null;
-    if (expansionCache && (CACHE_WHEN_DEBUGGING || !this.opContext.debugging)) {
-      // (the response limit is in the key: a request with a lower x-too-costly-threshold mustn't
-      // be answered with an expansion made under a higher one)
-      cacheKey = expansionCache.computeKey(valueSet, params, this.additionalResources, this.externalLimit);
-
-      // Check for cached expansion
-      const cached = expansionCache.get(cacheKey);
-      if (cached) {
-        this.log.debug('Using cached expansion');
-        return cached;
-      }
+    if (!expansionCache || (!CACHE_WHEN_DEBUGGING && this.opContext.debugging)) {
+      return await this.performExpansion(valueSet, params, logExtraOutput);
+    }
+    // Kept by what the expansion used of the request's resources (tx-resource, or its client
+    // cache: getScoped). The response limit is in the key: a request with a lower
+    // x-too-costly-threshold mustn't be answered with an expansion made under a higher one
+    const baseKey = expansionCache.computeKey(valueSet, params, [], this.externalLimit);
+    const resources = this.additionalResources || [];
+    const cached = expansionCache.getScoped(baseKey, resources);
+    if (cached) {
+      this.log.debug('Using cached expansion');
+      return cached;
+    }
+    const page = await this.pageOfRows(expansionCache, valueSet, params, logExtraOutput);
+    if (page) {
+      return page;
     }
 
-    // Perform the actual expansion
-    const startTime = performance.now();
-    const result = await this.performExpansion(valueSet, params, logExtraOutput);
-    const durationMs = performance.now() - startTime;
-
-    // Cache if it took long enough (and not debugging)
-    if (cacheKey && expansionCache && (CACHE_WHEN_DEBUGGING || !this.opContext.debugging)) {
-      const wasCached = expansionCache.set(cacheKey, result, durationMs);
-      if (wasCached) {
-        this.log.debug(`Cached expansion (took ${Math.round(durationMs)}ms)`);
-      }
+    const { result, dependencies, durationMs } = await this.expandLogged(valueSet, params, logExtraOutput);
+    if (expansionCache.setScoped(baseKey, dependencies, result, durationMs)) {
+      this.log.debug(`Cached expansion (took ${Math.round(durationMs)}ms)`);
     }
-
     return result;
+  }
+
+  /**
+   * performExpansion, logging what it looks for in the request's resources (tx/library/scope-log.js):
+   * the workers it makes (for imported value sets) are handed the same view, so what they look
+   * for is logged too
+   * @returns {Promise<{result: Object, dependencies: Object[], durationMs: number}>}
+   */
+  async expandLogged(valueSet, params, logExtraOutput) {
+    const raw = this.additionalResources;
+    const log = new ScopeLog(raw);
+    this.additionalResources = log.view;
+    const startTime = performance.now();
+    try {
+      const result = await this.performExpansion(valueSet, params, logExtraOutput);
+      return { result, dependencies: log.dependencies(), durationMs: performance.now() - startTime };
+    } finally {
+      this.additionalResources = raw;
+    }
+  }
+
+  /**
+   * A page past the first (offset > 0, count > 0): a slice of the whole expansion, from the
+   * expansion cache, or expanded now (and kept, if that took long enough) when it has fewer than
+   * PAGE_ROWS rows. Null when it is bigger, or can't be sliced (a hierarchy, something said about
+   * it), or expanding it failed: the page is then expanded on its own, as before
+   * (tx/library/expansion-pages.js)
+   */
+  async pageOfRows(expansionCache, valueSet, params, logExtraOutput) {
+    const offset = params ? params.offset : -1;
+    const count = params ? params.count : -1;
+    const rows = this.externalLimit > 0 ? Math.min(pageSettings.rows, this.externalLimit) : pageSettings.rows;
+    if (!pageSettings.enabled || !(offset > 0 && count > 0) || offset + count > rows) {
+      return null;
+    }
+    const key = expansionCache.computeKey(valueSet, params, [], this.externalLimit, true);
+    let first = expansionCache.getScoped(key, this.additionalResources || []);
+    if (!first && isUnsliced(key)) {
+      return null;
+    }
+    if (!first) {
+      let dependencies = null;
+      let durationMs = 0;
+      try {
+        params.offset = 0;
+        params.count = rows;
+        ({ result: first, dependencies, durationMs } = await this.expandLogged(valueSet, params, logExtraOutput));
+      } catch (e) {
+        if (e && e.abandoned) {
+          throw e;
+        }
+        // (too costly as a whole, say): the page on its own, as before
+        first = null;
+      } finally {
+        params.offset = offset;
+        params.count = count;
+      }
+      if (!first || !sliceable(first) || !whole(first, rows)) {
+        noteUnsliced(key);
+        return null;
+      }
+      expansionCache.setScoped(key, dependencies, first, durationMs);
+    }
+    if (offset >= (first.expansion.contains || []).length) {
+      // past the end: an empty page says nothing about the codes it doesn't have (the properties
+      // they use), so it is expanded on its own, as before
+      return null;
+    }
+    this.log.debug(`Page ${offset}+${count} from the whole expansion`);
+    return slicePage(first, offset, count);
   }
 
   /**

@@ -33,7 +33,7 @@
  *
  * Double-quoted string literals stay refused (node:sqlite's default): write 'now', not "now".
  */
-const sqlite = require('node:sqlite');
+const sqlite = require('./sqlite');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 
 // Node 26.11 renamed DatabaseSync to Database, and keeps the old name as a deprecated alias

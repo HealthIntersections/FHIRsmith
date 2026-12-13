@@ -10,17 +10,17 @@
  * sections come in), then any other sections in document order - and, within a section,
  * entry by entry, element by element.
  *
- * CodeableConcepts are found by walking each resource with the R4 type model fhirpath.js
- * ships (path -> type), so that an element is reported as a CodeableConcept because the
- * specification says it is one, not because it happens to look like one; for a resource
- * or element the model doesn't know, an object with a `coding` array is taken to be one.
+ * CodeableConcepts are found by walking each resource with the R4 StructureDefinitions
+ * (library/fhir/structure-definition-context.js: typeOf), so that an element is reported as a
+ * CodeableConcept because the specification says it is one, not because it happens to look like
+ * one; for a resource or element the definitions don't know (or with no definitions), an object
+ * with a `coding` array is taken to be one.
  * Section codes are not reported (the section itself says what they are), nor are the
  * elements in IGNORED below.
  *
  * @module ips/terminology
  */
 
-const r4Model = require('fhirpath/fhir-context/r4');
 const { compositionOf, resolveInBundle, bundleIndex } = require('./search');
 const { editionCode, editionName } = require('../tx/sct/editions');
 
@@ -225,22 +225,67 @@ function looksLikeCodeableConcept(v) {
     Object.keys(v).every(k => ['coding', 'text', 'id', 'extension'].includes(k));
 }
 
+// structures -> Map(modelPath -> { type, path } or null)
+const typeCache = new WeakMap();
+
 /**
- * The type of an element, from the model. `modelPath` is the path the model knows
- * (Type.element.element, with datatypes starting their own path); null if the model
- * doesn't know it.
+ * The type of an element, from the StructureDefinitions, and the path its own elements are
+ * defined at. `modelPath` is the parent's path - a type name (with datatypes starting their own
+ * path) or a backbone element's path (Composition.section) - and the JSON name of the element
+ * (Observation.valueQuantity is a Quantity). A BackboneElement's path is its own; one defined
+ * elsewhere is the path it is defined at (Composition.section.section is defined at
+ * Composition.section). Null if the definitions don't know it, or there are none.
+ * @param {Object|null} structures - the R4 StructureDefinitions (library/fhir/fhir-model.js loadStructures)
+ * @param {string} modelPath
+ * @returns {{type: string, path: string}|null}
  */
-function typeOf(modelPath) {
-  let p = modelPath;
-  for (let i = 0; i < 5 && p; i++) {
-    const t = r4Model.path2Type[p];
-    if (t) {
-      return { type: t, path: p };
-    }
-    // e.g. Composition.section.section is defined at Composition.section
-    p = r4Model.pathsDefinedElsewhere[p];
+function typeOf(structures, modelPath) {
+  if (!structures) {
+    return null;
   }
-  return null;
+  let cache = typeCache.get(structures);
+  if (!cache) {
+    cache = new Map();
+    typeCache.set(structures, cache);
+  }
+  if (!cache.has(modelPath)) {
+    cache.set(modelPath, findType(structures, modelPath));
+  }
+  return cache.get(modelPath);
+}
+
+function findType(structures, modelPath) {
+  const dot = modelPath.lastIndexOf('.');
+  if (dot < 0) {
+    return null;
+  }
+  const parent = modelPath.substring(0, dot);
+  const name = modelPath.substring(dot + 1);
+  const sd = structures.fetchTypeDefinition(parent.split('.')[0]);
+  const elements = sd && sd.snapshot && Array.isArray(sd.snapshot.element) ? sd.snapshot.element : [];
+  let type = null;
+  let ed = elements.find(e => e.path === `${parent}.${name}`);
+  if (ed) {
+    type = Array.isArray(ed.type) && ed.type.length === 1 ? ed.type[0].code : null;
+  } else {
+    // a choice element, by its JSON name: value[x] as valueQuantity
+    ed = elements.find(e => e.path.endsWith('[x]') && e.path.startsWith(parent + '.') &&
+      name.startsWith(e.path.substring(parent.length + 1, e.path.length - 3)) &&
+      e.path.substring(parent.length + 1).indexOf('.') < 0);
+    if (ed) {
+      const suffix = name.substring(ed.path.length - parent.length - 4);
+      const t = (ed.type || []).find(x => x.code.toLowerCase() === suffix.toLowerCase());
+      type = t ? t.code : null;
+    }
+  }
+  if (!ed || (!type && !ed.contentReference)) {
+    return null;
+  }
+  if (ed.contentReference) {
+    // defined elsewhere: its elements are at that path
+    return { type: 'BackboneElement', path: ed.contentReference.substring(ed.contentReference.indexOf('#') + 1) };
+  }
+  return { type, path: ed.path };
 }
 
 /**
@@ -253,7 +298,7 @@ function typeOf(modelPath) {
  * @param {Array} out
  * @param {Set} skip - element names not to descend into, at this level
  */
-function walk(node, modelPath, shownPath, resourceType, out, skip = null) {
+function walk(structures, node, modelPath, shownPath, resourceType, out, skip = null) {
   if (!isObject(node)) {
     return;
   }
@@ -261,7 +306,7 @@ function walk(node, modelPath, shownPath, resourceType, out, skip = null) {
     if (key === 'resourceType' || (skip && skip.has(key)) || value === null || typeof value !== 'object') {
       continue;
     }
-    const resolved = typeOf(`${modelPath}.${key}`);
+    const resolved = typeOf(structures, `${modelPath}.${key}`);
     const type = resolved ? resolved.type : null;
     const items = Array.isArray(value) ? value : [value];
     items.forEach((item, i) => {
@@ -279,12 +324,12 @@ function walk(node, modelPath, shownPath, resourceType, out, skip = null) {
       }
       if (type === null) {
         // unknown to the model: keep looking inside, in case
-        walk(item, `${modelPath}.${key}`, shown, resourceType, out);
+        walk(structures, item, `${modelPath}.${key}`, shown, resourceType, out);
       } else if (type === 'BackboneElement' || type === 'Element') {
-        walk(item, resolved.path, shown, resourceType, out);
+        walk(structures, item, resolved.path, shown, resourceType, out);
       } else if (/^[A-Z]/.test(type) && type !== 'Resource' && type !== 'Reference' && type !== 'Narrative') {
         // a datatype: its own elements are defined on the type
-        walk(item, type, shown, resourceType, out);
+        walk(structures, item, type, shown, resourceType, out);
       }
       // primitives, references and narratives have no CodeableConcepts in them
     });
@@ -294,13 +339,14 @@ function walk(node, modelPath, shownPath, resourceType, out, skip = null) {
 /**
  * The CodeableConcepts in one resource.
  * @param {Object} resource
- * @param {{skip?: string[]}} [options] - top-level elements to leave out
+ * @param {{skip?: string[], structures?: Object}} [options] - top-level elements to leave out;
+ *   the R4 StructureDefinitions (without them, anything that looks like a CodeableConcept is one)
  * @returns {Array<{path: string, element: string, concept: Object}>}
  */
 function conceptsOf(resource, options = {}) {
   const out = [];
   if (isObject(resource) && typeof resource.resourceType === 'string') {
-    walk(resource, resource.resourceType, resource.resourceType, resource.resourceType, out, options.skip ? new Set(options.skip) : null);
+    walk(options.structures || null, resource, resource.resourceType, resource.resourceType, resource.resourceType, out, options.skip ? new Set(options.skip) : null);
   }
   return out;
 }
@@ -341,16 +387,17 @@ function resourceLabel(resource, fullUrl) {
  * The terminology of a document.
  *
  * @param {Object} bundle
+ * @param {Object|null} structures - the R4 StructureDefinitions (see conceptsOf)
  * @returns {{composition: Array, sections: Array<{title: string, known: boolean, entries: Array<{
  *   reference: string, label: string, resolved: boolean, concepts: Array}>}>}}
  */
-function terminologyOf(bundle) {
+function terminologyOf(bundle, structures) {
   const comp = compositionOf(bundle);
   if (!comp) {
     return { composition: [], sections: [] };
   }
   const result = {
-    composition: conceptsOf(comp, { skip: ['section'] }),
+    composition: conceptsOf(comp, { skip: ['section'], structures }),
     sections: []
   };
   // sections, flattened (a nested section is its own entry in the list, after its parent)
@@ -382,7 +429,7 @@ function terminologyOf(bundle) {
         entries.push({ reference, label: reference || '(no reference)', resolved: false, concepts: [] });
         continue;
       }
-      entries.push({ reference, label: resourceLabel(resource, fullUrlOf(resource)), resolved: true, concepts: conceptsOf(resource) });
+      entries.push({ reference, label: resourceLabel(resource, fullUrlOf(resource)), resolved: true, concepts: conceptsOf(resource, { structures }) });
     }
     result.sections.push({ title, known: rank >= 0, code: section.code, entries });
   }

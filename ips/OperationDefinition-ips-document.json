@@ -52,6 +52,14 @@
       "type": "boolean"
     },
     {
+      "name": "jades",
+      "use": "in",
+      "min": 0,
+      "max": "1",
+      "documentation": "Sign as Josh Mandel's JAdES proposal has it (for discussion, not yet in the FHIR specification): the signature is a JWS in JSON serialization (application/jose+json) with iat and the json-lexical canonicalization, and with both user-sign and system-sign, the system counter-signs with a cSig in the user's signature rather than a Provenance of its own",
+      "type": "boolean"
+    },
+    {
       "name": "patient-notes",
       "use": "in",
       "min": 0,

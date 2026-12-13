@@ -205,6 +205,49 @@ describe('reports', () => {
     expect(mod.reports.db.prepare('SELECT count(*) AS n FROM conditions').get().n).toBe(0);
   });
 
+  test('views can ask the terminology server, and what is deleted meanwhile waits for the document being run', async () => {
+    // the module's terminology server: 111 is in the value set; answers wait while the gate is shut
+    let gate = Promise.resolve();
+    let asked = null;
+    mod.tx = {
+      async post(path, body) {
+        if (asked) {
+          asked();
+        }
+        await gate;
+        const coding = body.parameter.find(p => p.name === 'codeableConcept').valueCodeableConcept.coding[0];
+        return { status: 200, resource: { resourceType: 'Parameters', parameter: [{ name: 'result', valueBoolean: coding.code === '111' }] } };
+      }
+    };
+    const view = structuredClone(CONDITIONS_VIEW);
+    view.select[0].column.push({ name: 'listed', path: "code.memberOf('http://example.org/vs')", type: 'boolean' });
+    const agent = await admin(app);
+    await saveReport(agent, view);
+    await submit(app, 'demo', doc('p1', ['111']));
+    await settle(mod);
+    const count = (d) => mod.reports.db.prepare('SELECT count(*) AS n FROM conditions WHERE _document = ?').get(d).n;
+    expect(mod.reports.db.prepare('SELECT listed FROM conditions').all()).toEqual([{ listed: 1 }]);
+
+    // document 2 waits on the server; document 1 is deleted meanwhile
+    let open;
+    gate = new Promise(resolve => {
+      open = resolve;
+    });
+    const waiting = new Promise(resolve => {
+      asked = resolve;
+    });
+    await submit(app, 'demo', doc('p2', ['222']));
+    const processing = mod.processQueue();
+    await waiting;
+    expect((await form(agent, '/ips/demo/Bundle/1/delete')).status).toBe(302);
+    expect(count(1)).toBe(1);
+    open();
+    await processing;
+    await settle(mod);
+    expect(count(1)).toBe(0);
+    expect(mod.reports.db.prepare('SELECT _document, listed FROM conditions').all()).toEqual([{ _document: 2, listed: 0 }]);
+  });
+
   test('changing the view rebuilds the table, and the old one is shown until the new one is ready', async () => {
     await submit(app, 'demo', doc('p1', ['111']));
     await settle(mod);

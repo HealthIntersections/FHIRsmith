@@ -251,6 +251,11 @@ function applyRole(config, role) {
   if (role.role === 'tx-worker' || role.role === 'jobs') {
     for (const [name, mod] of Object.entries(config.modules)) {
       if (!keep.includes(name) && mod) {
+        // (enabled in the cluster, run by the master: what the tx module publishes of one, such
+        // as the mappings module's code systems, still depends on it)
+        if (mod.enabled) {
+          mod.enabledInMaster = true;
+        }
         mod.enabled = false;
       }
     }

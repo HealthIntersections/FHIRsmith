@@ -112,6 +112,19 @@ class ValueSetChecker {
     }
   }
 
+  /**
+   * The severity of an issue about a display that isn't right: only a hint (information) when the
+   * code system's displays are only advisory (UCUM)
+   * @param {CodeSystemProvider} cs - the code system the display is checked against
+   * @param {string} severity - the severity it would otherwise have
+   */
+  displaySeverity(cs, severity) {
+    if (cs && cs.displaysAreOnlyAdvisory() && (severity === 'warning' || severity === 'error')) {
+      return 'information';
+    }
+    return severity;
+  }
+
   async determineSystemFromExpansion(code, systems) {
     let result;
     try {
@@ -272,8 +285,7 @@ class ValueSetChecker {
           msg = this.worker.i18n.translate('VALUESET_VALUE_MISMATCH', this.params.HTTPLanguages, [system, versionVS, versionCoding]);
           mid = 'VALUESET_VALUE_MISMATCH';
         }
-        op.addIssue(new Issue(errLvl, 'invalid', addToPath(path, 'version'), mid, msg, 'vs-invalid'));
-        if (errLvl === 'error') {
+        if (op.addIssueIfNew(new Issue(errLvl, 'invalid', addToPath(path, 'version'), mid, msg, 'vs-invalid')) && errLvl === 'error' && !messages.includes(msg)) {
           messages.push(msg);
         }
         let cs2 = await this.worker.findCodeSystem(system, versionCoding, this.params, ['complete', 'fragment'], op, true, false, true, this.worker.requiredSupplements);
@@ -281,16 +293,22 @@ class ValueSetChecker {
           cs2 = null;
         } else {
           let vl = await this.worker.listVersions(system);
-          unknownSystems.add(system + '|' + versionCoding);
-          msg = this.worker.i18n.translate('UNKNOWN_CODESYSTEM_VERSION', this.params.HTTPLanguages, [system, versionCoding, this.worker.presentVersionList(vl)]);
-          op.addIssue(new Issue('error', 'not-found', addToPath(path, 'system'), 'UNKNOWN_CODESYSTEM_VERSION', msg, 'not-found'));
-          messages.push(msg);
+          const vn = system + '|' + versionCoding;
+          if (!unknownSystems.has(vn)) {
+            unknownSystems.add(vn);
+            msg = this.worker.i18n.translate('UNKNOWN_CODESYSTEM_VERSION', this.params.HTTPLanguages, [system, versionCoding, this.worker.presentVersionList(vl)]);
+            op.addIssue(new Issue('error', 'not-found', addToPath(path, 'system'), 'UNKNOWN_CODESYSTEM_VERSION', msg, 'not-found'));
+            if (!messages.includes(msg)) {
+              messages.push(msg);
+            }
+          }
         }
       } else if (cs === null && result && result !== versionCoding) {
         // (no version from the include or the parameters: nothing to compare the coding's version with)
         let msg = this.worker.i18n.translate('VALUESET_VALUE_MISMATCH', this.params.HTTPLanguages, [system, result, versionCoding]);
-        op.addIssue(new Issue('error', 'invalid', addToPath(path, 'version'), 'VALUESET_VALUE_MISMATCH', msg, 'vs-invalid'));
-        messages.push(msg);
+        if (op.addIssueIfNew(new Issue('error', 'invalid', addToPath(path, 'version'), 'VALUESET_VALUE_MISMATCH', msg, 'vs-invalid')) && !messages.includes(msg)) {
+          messages.push(msg);
+        }
       }
     }
     return result;
@@ -348,7 +366,7 @@ class ValueSetChecker {
         await this.checkSupplementsExist(this.valueSet);
       }
 
-      Extensions.checkNoImplicitRules(this.valueSet, 'ValueSetChecker.prepare', 'ValueSet');
+      Extensions.checkNoImplicitRules(this.valueSet, 'VALUESET_IMPLICIT_RULES_UNKNOWN', 'value set', this.valueSet.vurl);
       // the whole value set: there's nowhere in it a modifier extension doesn't matter
       Extensions.checkNoModifiersAnywhere(this.valueSet, 'VALUESET_MODIFIER_EXTENSION_UNKNOWN', 'value set', this.valueSet.vurl);
       // with no compose, membership is the stored expansion's: only if it was made the way this
@@ -819,6 +837,8 @@ class ValueSetChecker {
         // another server, say). Only worth reporting if the code turns out not to be in the value
         // set at all: if another include has it, they're beside the point
         const reasons = [];
+        // the versions (or none) of the code system asked about, named by includes, that this server doesn't have
+        const unknownIncludes = [];
         const includes = [...(this.valueSet.jsonObj.compose.include || [])];
         includes.sort((a, b) => {
           if (a.system === b.system && a.version && b.version) {
@@ -828,43 +848,23 @@ class ValueSetChecker {
         });
         for (let cc of includes) {
           this.worker.deadCheck('check#2');
+          let incResult = false;
           if (!cc.system) {
-            result = true;
+            incResult = true;
           } else if ((cc.system === system || system === '%%null%%') && (!determinedVersion || cc.version == determinedVersion) && this.useThisVersion(cc, version)) {
             let v = await this.determineVersion(path, cc.system, cc.version, version, op, unknownSystems, messages);
             let cs = await this.worker.findCodeSystem(system, v, this.params, ["complete", "fragment"], op,true, true, false, this.worker.requiredSupplements);
             if (cs === null) {
               this.worker.opContext.addNote(this.valueSet, 'CodeSystem not found: ' + this.worker.renderer.displayCoded(cc.system, v), this.indentCount);
+              // whether the code is in this include can't be said, but another include may have it:
+              // the includes are a union, so go on to the rest (as core's inComponent does), and
+              // only say the code system is unknown if none of them has the code (below), so the
+              // answer doesn't depend on the order of the includes
               if (!this.params.membershipOnly) {
-                let bAdd = true;
-                let msg, mid, vn;
-                if (!v) {
-                  msg = this.worker.i18n.translate('UNKNOWN_CODESYSTEM', this.params.HTTPLanguages, [system]);
-                  unknownSystems.add(system);
-                  mid = 'UNKNOWN_CODESYSTEM';
-                } else {
-                  let vl = await this.worker.listVersions(system);
-                  if (vl.length == 0) {
-                    mid = 'UNKNOWN_CODESYSTEM_VERSION_NONE';
-                    vn = system;
-                  } else {
-                    mid = 'UNKNOWN_CODESYSTEM_VERSION';
-                    vn = system + '|' + v;
-                  }
-                  msg = this.worker.i18n.translate(mid, this.params.HTTPLanguages, [system, v,  this.worker.presentVersionList(vl)]);
-                  bAdd = !unknownSystems.has(vn);
-                  if (bAdd) {
-                    unknownSystems.add(vn);
-                  }
-                }
-                messages.push(msg);
-                if (bAdd) {
-                  op.addIssue(new Issue('error', 'not-found', addToPath(path, 'system'), mid, msg, 'not-found'));
-                }
-                return null;
-              } else {
-                return false;
+                unknownIncludes.push(v);
+                result = null;
               }
+              continue;
             }
             defLang.value = new Language(cs.defLang());
             this.worker.opContext.addNote(this.valueSet, 'CodeSystem found: ' + this.worker.renderer.displayCoded(cs) + ' for ' + this.worker.renderer.displayCoded(cc.system, v), this.indentCount);
@@ -875,16 +875,16 @@ class ValueSetChecker {
             let msg = '';
             if ((system === '%%null%%' || cs.system() === system) && await this.checkConceptSet(path, 'in', cs, cc, code, displays, this.valueSet, msg, inactive, normalForm, vstatus, op, vcc, reasons)) {
               ver.value = cs.version();
-              result = true;
+              incResult = true;
             } else {
-              result = false;
+              incResult = false;
             }
             if (msg) {
               messages.push(msg);
             }
           } else {
             this.worker.opContext.addNote(this.valueSet, 'Include for ' + this.worker.renderer.displayCoded(cc.system, cc.version) + ' not considered for "' + this.worker.renderer.displayCoded(system, version) + '"', this.indentCount);
-            result = false;
+            incResult = false;
           }
           for (let u of cc.valueSet || []) {
             this.worker.deadCheck('check#3');
@@ -895,12 +895,15 @@ class ValueSetChecker {
               throw new Issue('error', 'unknown', null, null, 'No Match for ' + s + ' in ' + Array.from(this.others.keys()).join(','));
             }
             this.checkCanonicalStatus(path, op, checker.valueSet, this.valueSet);
-            if (result === true) {
-              result = await checker.check(path, system, version, code, displays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, null, params, contentMode, impliedSystem, unkCodes, messages, defLang);
+            if (incResult === true) {
+              incResult = await checker.check(path, system, version, code, displays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, null, params, contentMode, impliedSystem, unkCodes, messages, defLang);
             }
           }
-          if (result === true) {
+          if (incResult === true) {
+            result = true;
             break;
+          } else if (incResult === null) {
+            result = null;
           }
         }
         if (result === true) {
@@ -943,6 +946,9 @@ class ValueSetChecker {
           }
         }
         if (result !== true) {
+          for (const v of unknownIncludes) {
+            await this.reportUnknownIncludeSystem(path, system, v, op, unknownSystems, messages);
+          }
           for (const r of reasons) {
             if (!messages.includes(r)) {
               messages.push(r);
@@ -1301,7 +1307,10 @@ class ValueSetChecker {
             }
           }
         } else {
-          await this.checkCanonicalStatusCS(path, op, prov, this.valueSet);
+          const statusSource = this.valueSet.jsonObj.internallyDefined
+            ? this.worker.makeVsForCS(prov)
+            : this.valueSet;
+          await this.checkCanonicalStatusCS(path, op, prov, statusSource);
           let ctxt = await prov.locate(c.code, await this.batchPrefetched(prov));
           if (!ctxt.context) {
             // message can never be populated in pascal?
@@ -1398,7 +1407,7 @@ class ValueSetChecker {
                   [shown === 1 ? '' : shown.toString(), prov.system(), c.code, list.present(this.params.workingLanguages(), defLang.value, true), c.display, this.params.langSummary()]);
               }
               msg(m);
-              op.addIssue(new Issue(severity, 'invalid', addToPath(path, 'display'), baseMsg, m, 'invalid-display'));
+              op.addIssue(new Issue(this.displaySeverity(prov, severity), 'invalid', addToPath(path, 'display'), baseMsg, m, 'invalid-display'));
             }
             if (prov.version() && mode != 'codeableConcept') {
               result.addParamStr('version', prov.version());
@@ -1759,7 +1768,7 @@ class ValueSetChecker {
           [shown === 1 ? '' : shown.toString(), c.system, c.code, list.present(this.params.workingLanguages(), defLang.value, true), c.display, this.params.langSummary()]);
       }
       msg(m);
-      op.addIssue(new Issue(severity, 'invalid', addToPath(path, 'display'), mid, m, 'invalid-display'));
+      op.addIssue(new Issue(this.displaySeverity(list.source, severity), 'invalid', addToPath(path, 'display'), mid, m, 'invalid-display'));
     } else {
       let hd = list.hasDisplay(this.params.workingLanguages(), null, c.display, false, DisplayCheckingStyle.CASE_INSENSITIVE);
       if (!hd.found) {
@@ -1785,7 +1794,7 @@ class ValueSetChecker {
           // so lenient-display-validation decides whether that fails the code:
           // a warning (and result true) when lenient, an error when not - the
           // same rule the other display checks use.
-          op.addIssue(new Issue(this.dispWarning(), 'invalid', addToPath(path, 'display'), mid, m, 'display-comment'));
+          op.addIssue(new Issue(this.displaySeverity(list.source, this.dispWarning()), 'invalid', addToPath(path, 'display'), mid, m, 'display-comment'));
         }
       }
     }
@@ -2242,11 +2251,16 @@ class ValueSetChecker {
   }
 
   findVSVersionForSystem(system) {
+    if (!system) {
+      return null;
+    }
     let set = new Set();
-    for (let inc of this.valueSet.jsonObj.compose?.include || []) {
-      if (inc.system == system && inc.version) {
-        set.add(inc.version);
-      }
+    const anyVersion = { value: false };
+    this.#collectVSVersionsForSystem(system, set, new Set(), anyVersion);
+    if (anyVersion.value) {
+      // an include of the code system with no version is any version of it, so a version named by
+      // another include (here or in an imported value set) doesn't imply the version
+      return null;
     }
     let v = null;
     for (let t of set) {
@@ -2255,6 +2269,26 @@ class ValueSetChecker {
       }
     }
     return v;
+  }
+
+  #collectVSVersionsForSystem(system, set, visited, anyVersion) {
+    if (visited.has(this)) {
+      return;
+    }
+    visited.add(this);
+    for (let inc of this.valueSet.jsonObj.compose?.include || []) {
+      if (inc.system == system && inc.version) {
+        set.add(inc.version);
+      } else if (inc.system == system) {
+        anyVersion.value = true;
+      }
+      for (let u of inc.valueSet || []) {
+        let other = this.others.get(this.worker.pinValueSet(u));
+        if (other) {
+          other.#collectVSVersionsForSystem(system, set, visited, anyVersion);
+        }
+      }
+    }
   }
 
   async pickApplicableVersion(vset, system, code, display) {
@@ -2299,6 +2333,38 @@ class ValueSetChecker {
       }
     }
     return false;
+  }
+
+  /**
+   * Say that an include names a code system (version v, or none) that this server doesn't have, so
+   * whether the code is in the value set can't be said (unless it is in another include: see check)
+   */
+  async reportUnknownIncludeSystem(path, system, v, op, unknownSystems, messages) {
+    let bAdd = true;
+    let msg, mid, vn;
+    if (!v) {
+      msg = this.worker.i18n.translate('UNKNOWN_CODESYSTEM', this.params.HTTPLanguages, [system]);
+      unknownSystems.add(system);
+      mid = 'UNKNOWN_CODESYSTEM';
+    } else {
+      let vl = await this.worker.listVersions(system);
+      if (vl.length == 0) {
+        mid = 'UNKNOWN_CODESYSTEM_VERSION_NONE';
+        vn = system;
+      } else {
+        mid = 'UNKNOWN_CODESYSTEM_VERSION';
+        vn = system + '|' + v;
+      }
+      msg = this.worker.i18n.translate(mid, this.params.HTTPLanguages, [system, v, this.worker.presentVersionList(vl)]);
+      bAdd = !unknownSystems.has(vn);
+      if (bAdd) {
+        unknownSystems.add(vn);
+      }
+    }
+    messages.push(msg);
+    if (bAdd) {
+      op.addIssue(new Issue('error', 'not-found', addToPath(path, 'system'), mid, msg, 'not-found'));
+    }
   }
 
   /**

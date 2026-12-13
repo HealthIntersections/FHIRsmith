@@ -8,8 +8,7 @@
  * A parsed FHIRPath expression: a port of the Java ExpressionNode
  * (org.hl7.fhir.r5.fhirpath.ExpressionNode), so that the type checking in the Java
  * FHIRPathEngine can be ported over the same tree. The tree is made by
- * library/fhir/fhirpath/parser.js (a port of the Java parser); fhirpath.js still does the
- * evaluation.
+ * library/fhir/fhirpath/parser.js (a port of the Java parser).
  *
  * The shape is the Java one:
  *

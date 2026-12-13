@@ -150,10 +150,13 @@ describe('ISS-10: R5 equivalence stripping and missing-relationship error', () =
     expect(revMatch.part.find(p => p.name === 'equivalence')).toBeUndefined();
   });
 
-  test('R4-shaped ConceptMap (missing target.relationship) sent to /r5 $translate returns 400 error', async () => {
+  test.each([
+    ['R4-shaped (equivalence, no relationship)', 'cm-r4-inline-iss10', { code: 'T1', equivalence: 'wider' }],
+    ['neither equivalence nor relationship', 'cm-no-rel-inline-iss10', { code: 'T1' }]
+  ])('ConceptMap target with %s sent to /r5 $translate returns 400 error', async (_label, id, target) => {
     const r4ShapedOnR5 = {
       resourceType: 'ConceptMap',
-      url: 'http://example.org/cm-r4-inline-iss10',
+      url: 'http://example.org/' + id,
       version: '1.0',
       status: 'active',
       group: [{
@@ -161,7 +164,7 @@ describe('ISS-10: R5 equivalence stripping and missing-relationship error', () =
         target: 'http://example.org/tgt',
         element: [{
           code: 'S1',
-          target: [{ code: 'T1', equivalence: 'wider' }]
+          target: [target]
         }]
       }]
     };

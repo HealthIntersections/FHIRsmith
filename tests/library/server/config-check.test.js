@@ -45,6 +45,19 @@ function txConfig(extra = {}) {
 }
 
 describe('config-check', () => {
+  test('modules.tx.packageServers: a non-empty list of urls', () => {
+    expect(check(txConfig({ packageServers: ['https://packages.example.org/packages'] })).errors).toEqual([]);
+    expect(where(check(txConfig({ packageServers: [] })).errors)).toEqual(['modules.tx.packageServers']);
+    expect(where(check(txConfig({ packageServers: ['ftp://x'] })).errors)).toEqual(['modules.tx.packageServers[0]']);
+    expect(where(check(txConfig({ packageServers: 'https://x' })).errors)).toEqual(['modules.tx.packageServers']);
+  });
+
+  test('modules.tx.packageServerTimeout: seconds, above 0', () => {
+    expect(check(txConfig({ packageServerTimeout: 10 })).errors).toEqual([]);
+    expect(where(check(txConfig({ packageServerTimeout: 0 })).errors)).toEqual(['modules.tx.packageServerTimeout']);
+    expect(where(check(txConfig({ packageServerTimeout: 'soon' })).errors)).toEqual(['modules.tx.packageServerTimeout']);
+  });
+
   test('the command line flags', () => {
     expect(wantsCheck(['--check'])).toBe(true);
     expect(wantsCheck(['-t'])).toBe(true);
@@ -64,6 +77,15 @@ describe('config-check', () => {
     const report = check(config);
     expect(report.errors).toEqual([]);
     expect(report.warnings.filter(w => !w.where.startsWith('modules.publisher.sessionSecret'))).toEqual([]);
+  });
+
+  test('ips: Fetch Summary\'s servers need a URL', () => {
+    const ips = (summary) => check({ server: { administratorEmail: 'admin@example.org' }, modules: { ips: { enabled: true, summary } } });
+    const good = ips({ servers: [{ name: 'HAPI', url: 'https://hapi.fhir.org/baseR4' }, { url: 'https://x.example.org/fhir', username: 'u', password: 'p' }], allowPrivateAddresses: false, timeout: 30, maxMB: 10 });
+    expect(good.errors).toEqual([]);
+    expect(good.warnings.filter(w => w.where.startsWith('modules.ips.summary'))).toEqual([]);
+    expect(where(ips({ servers: [{ name: 'no url' }, { url: 'ftp://x' }] }).errors)).toEqual(expect.arrayContaining(['modules.ips.summary.servers[0].url', 'modules.ips.summary.servers[1].url']));
+    expect(where(ips({ serverz: [] }).warnings)).toContain('modules.ips.summary.serverz');
   });
 
   test('an unknown setting is a warning, with the setting it may have meant', () => {
@@ -105,6 +127,17 @@ describe('config-check', () => {
     expect(where(report.errors)).toEqual(['auth.administrators[2]']);
     // without the auth block: said, once
     expect(check({}).notes.some(n => n.where === 'auth')).toBe(true);
+  });
+
+  test('auth.hl7, and hl7: and id administrators, are known', () => {
+    const report = check({
+      auth: {
+        sessionSecret: 'x', publicUrl: 'https://tx.example.org', administrators: ['hl7:boss@example.org', 'hl7:#005ABC', 'github:#77', 'google:#1001', 'hl7:no-at-sign'],
+        hl7: { clientId: 'id', clientSecret: 's', issuer: 'https://test.my.site.com/portal' }
+      }
+    });
+    expect(where(report.warnings)).toEqual([]);
+    expect(where(report.errors)).toEqual(['auth.administrators[4]']);
   });
 
   test('an unknown module is a warning', () => {

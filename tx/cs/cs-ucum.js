@@ -97,6 +97,11 @@ class UcumCodeSystemProvider extends BaseCSServices {
     return this.commonUnits ? this.commonUnits.url || null : null;
   }
 
+  // UCUM's displays (the unit's analysis) are only advisory: see cs-api
+  displaysAreOnlyAdvisory() {
+    return true;
+  }
+
   hasAnyDisplays(languages) {
     const langs = this._ensureLanguages(languages);
     if (this._hasAnySupplementDisplays(langs)) {

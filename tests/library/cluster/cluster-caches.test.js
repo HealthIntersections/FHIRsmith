@@ -38,7 +38,7 @@ function cluster(locals, { readyMask = null, timeoutMs = 1000 } = {}) {
   return { procs, sides };
 }
 
-const report = (n) => async (action) => ({ process: `p${n}`, action, report: [{ kind: 'cache', name: 'Expansion cache', scope: '/r4', entries: n, clearable: true }],
+const report = (n) => async (action) => ({ process: `p${n}`, action, report: [{ kind: 'cache', name: 'Expansion cache', scope: '/r4', entries: n, held: n * 1500, heldUnit: 'codes', clearable: true }],
   cleared: action === 'report' ? null : [{ name: 'Expansion cache', scope: '/r4', kind: 'cache', entries: n }], memory: { rss: 1, heapUsed: 1, heapTotal: 1, external: 1, before: action === 'report' ? null : 2 } });
 
 describe('cluster caches', () => {
@@ -118,7 +118,9 @@ describe('cluster caches', () => {
     const html = buildCachesPage({ answer: await sides[0].ask('report'), message: null, isAdmin: true, csrf: 'tok' });
     expect(html).toContain('in each of its 2 processes');
     expect(html).toMatch(/<th>m0<\/th><th>tx1<\/th><th>Total<\/th>/);
-    expect(html).toMatch(/Expansion cache<\/td><td>\/r4<\/td><td style="text-align: right">1<\/td><td style="text-align: right">2<\/td><td style="text-align: right"><strong>3<\/strong>/);
+    // with what each holds under the entries, and the total of that too
+    expect(html).toContain('Expansion cache</td><td>/r4</td><td style="text-align: right">1<br/><small>1,500 codes</small></td>' +
+      '<td style="text-align: right">2<br/><small>3,000 codes</small></td><td style="text-align: right"><strong>3</strong><br/><small>4,500 codes</small></td>');
     expect(html).toContain('Every process empties its caches');
   });
 });

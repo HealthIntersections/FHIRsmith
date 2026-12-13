@@ -1,0 +1,214 @@
+//
+// Copyright 2026, Health Intersections Pty Ltd (http://www.healthintersections.com.au)
+//
+// Licensed under BSD-3: https://opensource.org/license/bsd-3-clause
+//
+
+/**
+ * The sqlite-v2 terminology files a manager can load from the server, instead of uploading them
+ * (they are up to a few GB): only the files the tx library (the tx module's librarySource YAML)
+ * names as snomed-v2, loinc-v2 or rxnorm-v2 sources, since the tx server must have every version
+ * the module has (it serves them: mappings/readme.md). Each is
+ *   - in the terminology cache (the tx module's: <data>/terminology-cache), and a terminology
+ *     file (cs-v2.js reads its header to tell); or
+ *   - not there yet: it is downloaded from the library's base URL, into this module's own folder
+ *     (never the tx module's cache, which a half-finished download would break), for the load
+ *     task that needs it, and removed after it.
+ * A request names a file; only a name on this list is ever opened or downloaded.
+ *
+ * @module mappings/server-files
+ */
+
+const fs = require('fs');
+const path = require('path');
+const { pipeline } = require('stream/promises');
+const { Readable, Transform } = require('stream');
+const yaml = require('yaml');
+const { readV2Header } = require('./cs-v2');
+
+// the code systems of the library's sqlite-v2 source types (tx/library.js)
+const TYPE_URIS = Object.freeze({
+  'snomed-v2': 'http://snomed.info/sct',
+  'loinc-v2': 'http://loinc.org',
+  'rxnorm-v2': 'http://www.nlm.nih.gov/research/umls/rxnorm'
+});
+// a file changed this recently may still be being written (a tx download)
+const SETTLE_MS = 60 * 1000;
+// a download that receives nothing for this long is given up
+const STALL_MS = 120 * 1000;
+
+/** a plain file name: no folders, nothing hidden */
+function safeName(name) {
+  return typeof name === 'string' && name.length > 0 && name.length <= 255 && path.basename(name) === name &&
+    !name.startsWith('.') && !name.includes('\\') && !name.includes('\0');
+}
+
+class ServerFiles {
+  /**
+   * @param {{cacheDir: string, librarySource?: string|null, log?: Object}} options
+   */
+  constructor({ cacheDir, librarySource = null, log = null }) {
+    this.cacheDir = cacheDir;
+    this.librarySource = librarySource;
+    this.log = log;
+    this.headers = new Map(); // name -> {key, header}: the header of a file as it was
+  }
+
+  /**
+   * The library's base URL and its sqlite-v2 sources ({name, type, uri})
+   * @returns {Promise<{baseUrl: string|null, sources: Array<{name: string, type: string, uri: string}>}>}
+   */
+  async library({ strict = false } = {}) {
+    if (!this.librarySource) {
+      return { baseUrl: null, sources: [] };
+    }
+    let config;
+    try {
+      config = yaml.parse(await fs.promises.readFile(this.librarySource, 'utf8'));
+    } catch (e) {
+      if (strict) {
+        throw new Error(`Can't read the tx library ${this.librarySource}: ${e.message}`);
+      }
+      if (this.log) {
+        this.log.warn(`mappings: can't read the tx library ${this.librarySource}: ${e.message}`);
+      }
+      return { baseUrl: null, sources: [] };
+    }
+    const sources = [];
+    for (const source of Array.isArray(config && config.sources) ? config.sources : []) {
+      if (typeof source !== 'string' || !source.includes(':')) {
+        continue;
+      }
+      let type = source.substring(0, source.indexOf(':'));
+      let details = source.substring(source.indexOf(':') + 1);
+      if (type.endsWith('!')) {
+        type = type.slice(0, -1);
+      }
+      if (!TYPE_URIS[type]) {
+        continue;
+      }
+      if (details.lastIndexOf('=') > -1) {
+        details = details.substring(0, details.lastIndexOf('='));
+      }
+      // first|second: tx uses the first if it's there, else downloads the second
+      for (const name of details.split('|')) {
+        if (safeName(name)) {
+          sources.push({ name, type, uri: TYPE_URIS[type] });
+        }
+      }
+    }
+    const baseUrl = config && config.base && typeof config.base.url === 'string' ? config.base.url : null;
+    return { baseUrl, sources };
+  }
+
+  /** The header of a file in the cache (null: not a terminology file), read again only if the file changed */
+  headerOf(name, stat) {
+    const key = `${stat.size}|${stat.mtimeMs}`;
+    const known = this.headers.get(name);
+    if (known && known.key === key) {
+      return known.header;
+    }
+    const header = readV2Header(path.join(this.cacheDir, name));
+    this.headers.set(name, { key, header });
+    return header;
+  }
+
+  /**
+   * The files that can be loaded
+   * @returns {Promise<Array<{name: string, present: boolean, size: number|null, uri: string, header: Object|null}>>}
+   */
+  async list() {
+    const out = [];
+    const seen = new Set();
+    const { baseUrl, sources } = await this.library();
+    const now = Date.now();
+    for (const s of sources) {
+      if (seen.has(s.name)) {
+        continue;
+      }
+      seen.add(s.name);
+      let stat = null;
+      try {
+        stat = await fs.promises.stat(path.join(this.cacheDir, s.name));
+      } catch (e) {
+        stat = null;
+      }
+      if (stat && stat.isFile()) {
+        // (one changed this recently may still be being written: a tx download)
+        const header = now - stat.mtimeMs < SETTLE_MS ? null : this.headerOf(s.name, stat);
+        if (header) {
+          out.push({ name: s.name, present: true, size: stat.size, uri: header.url, header });
+        }
+      } else if (baseUrl) {
+        out.push({ name: s.name, present: false, size: null, uri: s.uri, header: null });
+      }
+    }
+    return out.sort((a, b) => a.uri.localeCompare(b.uri) || a.name.localeCompare(b.name));
+  }
+
+  /** The entry for a name, if it is on the list */
+  async find(name) {
+    if (!safeName(name)) {
+      return null;
+    }
+    return (await this.list()).find(f => f.name === name) || null;
+  }
+
+  /** Where a file in the cache is */
+  pathOf(name) {
+    if (!safeName(name)) {
+      throw new Error('Not a file name');
+    }
+    return path.join(this.cacheDir, name);
+  }
+
+  /**
+   * Download a file the library names from its base URL
+   * @param {string} name - on the list, not present
+   * @param {string} target - where to write it
+   * @param {function(string): Promise<void>} progress
+   */
+  async download(name, target, progress) {
+    const { baseUrl, sources } = await this.library();
+    if (!baseUrl || !sources.some(s => s.name === name)) {
+      throw new Error(`${name} is not a file the tx library names`);
+    }
+    const url = (baseUrl.endsWith('/') ? baseUrl : baseUrl + '/') + encodeURIComponent(name);
+    const controller = new AbortController();
+    let stall = setTimeout(() => controller.abort(), STALL_MS);
+    try {
+      const response = await fetch(url, { signal: controller.signal, redirect: 'follow' });
+      if (!response.ok || !response.body) {
+        throw new Error(`Downloading ${url}: HTTP ${response.status}`);
+      }
+      const total = Number(response.headers.get('content-length')) || 0;
+      let received = 0;
+      let reported = 0;
+      const mb = (n) => `${Math.round(n / 1e6).toLocaleString()} MB`;
+      const counter = new Transform({
+        transform(chunk, encoding, done) {
+          received += chunk.length;
+          clearTimeout(stall);
+          stall = setTimeout(() => controller.abort(), STALL_MS);
+          if (received - reported >= 50e6) {
+            reported = received;
+            progress(`Downloading ${name}: ${mb(received)}${total ? ` of ${mb(total)}` : ''}`).then(() => done(null, chunk), done);
+          } else {
+            done(null, chunk);
+          }
+        }
+      });
+      await pipeline(Readable.fromWeb(response.body), counter, fs.createWriteStream(target, { flags: 'wx' }));
+      if (total && received !== total) {
+        throw new Error(`Downloading ${url}: got ${received} bytes of ${total}`);
+      }
+    } catch (e) {
+      await fs.promises.rm(target, { force: true });
+      throw controller.signal.aborted ? new Error(`Downloading ${url}: nothing received for ${STALL_MS / 1000} seconds`) : e;
+    } finally {
+      clearTimeout(stall);
+    }
+  }
+}
+
+module.exports = { ServerFiles, safeName, TYPE_URIS };

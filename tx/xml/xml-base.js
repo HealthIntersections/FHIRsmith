@@ -220,6 +220,26 @@ class FhirXmlBase {
   ]);
 
   /**
+   * Element names that represent positiveInt (>= 1) types in FHIR.
+   * @type {Set<string>}
+   */
+  static _positiveIntElements = new Set([
+    'valuePositiveInt',
+  ]);
+
+  /**
+   * Element names that represent unsignedInt (>= 0) types in FHIR.
+   * @type {Set<string>}
+   */
+  static _unsignedIntElements = new Set([
+    'valueUnsignedInt',
+    'count',          // CodeSystem.count
+    'offset',         // ValueSet.expansion.offset
+    'total',          // ValueSet.expansion.total, Bundle.total
+    'reliableCache',  // CS.messaging.reliableCache
+  ]);
+
+  /**
    * Element names that represent decimal types in FHIR.
    * These are converted from XML string to JSON number (parseFloat).
    * @type {Set<string>}
@@ -534,7 +554,21 @@ class FhirXmlBase {
       return value === 'true';
     }
     if (this._integerElements.has(elementName)) {
-      return parseInt(value, 10);
+      const s = String(value);
+      if (!/^(?:0|-?[1-9][0-9]*)$/.test(s)) {
+        throw new Error(`${elementName}: '${s}' is not a valid 32-bit signed integer`);
+      }
+      const n = Number(s);
+      if (!Number.isSafeInteger(n) || n < -2147483648 || n > 2147483647) {
+        throw new Error(`${elementName}: '${s}' is not a valid 32-bit signed integer`);
+      }
+      if (this._positiveIntElements.has(elementName) && n < 1) {
+        throw new Error(`${elementName}: '${s}' is not a valid positiveInt`);
+      }
+      if (this._unsignedIntElements.has(elementName) && n < 0) {
+        throw new Error(`${elementName}: '${s}' is not a valid unsignedInt`);
+      }
+      return n;
     }
     if (this._decimalElements.has(elementName)) {
       return parseFloat(value);

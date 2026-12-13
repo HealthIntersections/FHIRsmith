@@ -70,10 +70,11 @@ Add the `tx` section to your `config.json`:
 | `cacheResendMaxConcepts`        | integer | No       | Concepts a resource a client side cache holds may have for the client to send it again for that cache, as a `tx-resource` (the same type, url and version). Default: 20000. A request that sends again one with more is refused, 422 too-costly (message id `CACHE_RESOURCE_RESENT`), and the cache is kept: a client that keeps track of what it has sent (fhir-core does) has no need to, and one that doesn't was sending the same 12-40 MB with request after request. Only `tx-resource` is checked, unless `cacheResendPrimary` is set. 0 = no limit |
 | `cacheResendPrimary`            | boolean | No       | Whether `cacheResendMaxConcepts` applies to the operation's own `valueSet` or `codeSystem` too (the cache keeps those, as well as the `tx-resource`s). Default: false: fhir-core before 7.0.9 sends the value set of an `$expand` again every time; from 7.0.9 it sends it by url once the cache has it, as it always has for `$validate-code` |
 | `uncachedMaxBodyMB`             | number  | No       | The biggest body (in MB) a POST or PUT with no client side cache may send: one without an `X-Cache-Id` header (fhir-core has sent it since 6.9.11; older versions, which name their cache in the body, count as having none). Default: 10. A bigger one is refused, 413 too-costly (message id `UPLOAD_NEEDS_CACHE`), by its `Content-Length` before any of it is read (one sent without a length is measured once read, before it is parsed). `$cache-control`, which starts a cache, isn't limited. A client with a cache sends each resource once; one without was sending the same 12 MB value set every two seconds. 0 = no limit |
-| `specialCodeSystems`           | array   | No       | Urls of more code systems that, like those this server supports itself, a client may send only with the `upload-special-code-systems` role (see *Code systems the server supports itself*, below). A version after `\|` is ignored |
+| `specialCodeSystems`           | array   | No       | Urls of the code systems, besides those the server has providers of its own for, that a client may send only with the `upload-special-code-systems` role: any version of one is refused (a version after `\|` is ignored). Usually the big code systems the server loads from a package such as `fhir.tx.support`. Default: none. See *Code systems the server supports itself*, below |
 | `usageTrackerMaxCodes`          | integer | No       | Distinct codes the usage tracker (`usage-count` expansion property) keeps, when it is on (it is off for now: nothing uses the counts yet, and `usage-count` is 0). Default: 1000000, 2x the about 500,000 codes the value sets of a full library list. Codes beyond it aren't counted (no error); codes already tracked still are. 0 = no limit |
 | `usageTrackerMaxCodeLength`     | integer | No       | Longest code, in characters, the usage tracker keeps. Default: 100, 2.5x the longest code those value sets list (40). Longer codes aren't counted (no error). 0 = no limit |
 | `filterMemoMaxConcepts`         | integer | No       | Concepts the filter results remembered on package value sets may hold between them (one result for each filter, for each code system version, and language for a SNOMED CT display regex, it was resolved against: the ECL, or the concepts a full scan found). The least recently used are dropped to stay under it; one bigger than it isn't kept. About 8 bytes a concept. Default: 10000000 (about 80 MB). 0 = no limit. On the value sets a client cache holds, the results count as concepts the cache holds (`cacheMaxConcepts`, `cacheMaxTotalConcepts`), and go with it |
+| `eclCacheMaxConcepts`           | integer | No       | Concepts the SNOMED CT ECL results kept for the process may hold between them: what each ECL expression evaluated to, for each edition, so the next request with the same expression (for example a type-ahead client sending `fhir_vs=ecl/...` with a new text filter each time) doesn't evaluate it again. Only a plain list of concepts is kept (not `*`, a refset's members, or a text search). The least recently used are dropped to stay under it; one bigger than it isn't kept. About 8 bytes a concept, outside the JS heap. Default: 2000000 (about 16 MB). 0 = no limit |
 | `languageTagCacheSize`          | integer | No       | Parsed language tags kept (least recently used dropped). Default: 1000; an 8 KB private use tag takes about 46 KB parsed, so at most about 46 MB. Clients see nothing but a re-parse. 0 = no limit (unique tags in requests then grow the heap forever) |
 | `expansionCacheSize`            | integer | No       | Maximum number of expanded ValueSets to cache. Default: 1000                                            |
 | `expansionCacheMemoryThreshold` | integer | No       | Heap memory usage in MB that triggers evicting oldest half of expansion cache. 0 = disabled. Default: 0 |
@@ -84,6 +85,8 @@ Add the `tx` section to your `config.json`:
 | `loincConnections`              | integer | No       | How many connections to the LOINC database the requests share. A connection runs one query at a time, so there are several; a connection is given one query at a time, and the others wait for the first that is free. 0: each request opens a connection of its own and closes it at the end, as it used to (if the shared ones can't be opened, that is what happens too). In a cluster, each process has its own. Default: 4 |
 | `librarySource`                 | string  | Yes      | Path to the YAML file that defines the terminology sources to load                                      |
 | `publishLibrarySource`          | boolean | No       | Publish that YAML file at `/{path}/library`. Default: false                                             |
+| `packageServers`                | array   | No       | The package servers (npm-style FHIR package registries) the `npm:` sources and the endpoints' FHIR core packages are fetched from, tried in order. Default: `["https://packages2.fhir.org/packages"]`. A package already in the terminology cache isn't fetched again, but for a package loaded without a version (the core packages, and an `npm:` source that doesn't give one) the servers are asked for the latest one, and if none answers the newest in the cache is used. See [AIRGAPPED.md](../AIRGAPPED.md) |
+| `packageServerTimeout`          | number  | No       | How long, in seconds, asking a package server for a package's versions may go without an answer (connecting included) before that server is given up on. Default: no limit. Set it on a network that silently drops connections to the outside (see [AIRGAPPED.md](../AIRGAPPED.md)) |
 | `pruneTerminologyCache`        | boolean | No       | Once the library and every endpoint's core packages have loaded, delete what in `terminology-cache` wasn't used: the `.db` and `.cache` files (the downloaded databases and SNOMED CT caches of sources no longer in the library, and the fallback of an `a\|b` source whose first file is there), with their SQLite side files; and the package folders (`id#version`: packages no longer in the library, older versions of ones that are, the core packages of FHIR versions no endpoint has, and what failed downloads left), with the value set and concept map caches in them. Other files and folders (`vsac`, `ocl`, `syndication`, `folder-source-*`) are left alone, and so is anything changed in the last day (it may be being copied in for a library that doesn't name it yet). In a cluster, only the master deletes. Default: false: everything run from the same data directory (a development server and the tests, say) shares `terminology-cache`, and what one doesn't use another may |
 | `internalLimit`                 | integer | No       | Most codes in the expansion of a value set that an `$expand` imports (`compose.include.valueSet`). Default: 100000. Over it, the `$expand` fails with 422 too-costly. Also the most the `x-too-costly-threshold` header can ask for. Other internal expansions (in `$validate-code`, for one) use 10000 and don't read the setting |
 | `externalLimit`                 | integer | No       | Most codes an `$expand` returns. Default: 10000 (or `internalLimit`, if that is less). Over it, an expansion asked for without `count` fails with 422 too-costly (`VALUESET_TOO_COSTLY`, "... has too many codes to produce (>10000)"); a `count` bigger than it is cut down to it. A request can change it with the `x-too-costly-threshold` header (see below): the tx-ecosystem tests that depend on a limit set it |
@@ -191,8 +194,7 @@ side cache), a code system this server supports itself:
 * one it has a provider of its own for - LOINC, SNOMED CT, UCUM, NDC, CPT, ICD-11, OMOP, and the
   `internal:` ones (languages, countries, currencies...): any of `tx/cs/` but the ordinary
   CodeSystem resources
-* one from the `fhir.tx.support` package (ICD-10-CM, ISO 11073, CVX...)
-* one listed in `specialCodeSystems`
+* one listed in the tx module's `specialCodeSystems` setting, whatever version the client sends
 
 unless it is logged in (a session, or an API token) as a user with the tx role
 `upload-special-code-systems`, which an administrator gives on `/auth/admin/users` (an
@@ -206,6 +208,32 @@ seconds to read (tx.fhir.org, 2026-12).
 
 The IG Publisher sends a token for tx.fhir.org only when it is building an IG listed in the IG
 registry's `igs-with-special-codesystems.json`.
+
+Code systems loaded as CodeSystem resources (from the packages in the library, `fhir.tx.support`
+among them) aren't special unless they are listed in `specialCodeSystems`. Clients send other
+packages' copies of some of them, with other versions, and that's fine: US Core 3.1.1 has the CDC
+race and ethnicity code system (`urn:oid:2.16.840.1.113883.6.238`, which `fhir.tx.support` has as
+1.2 and 1.3) as version 3.1.1, and validating against an IG that depends on US Core 3.1.1 sends it.
+So list the ones it's worth refusing: the big ones, which cost seconds to read, and which
+`fhir.tx.support` provides so that clients needn't send them. tx.fhir.org lists the 7 biggest
+in `fhir.tx.support` (each 3.8 to 28 MB as JSON):
+
+```json
+"tx": {
+  "specialCodeSystems": [
+    "http://hl7.org/fhir/sid/icd-10-cm",
+    "urn:iso:std:iso:11073:10101",
+    "http://www.cms.gov/Medicare/Coding/ICD10",
+    "http://hl7.org/fhir/sid/icd-9-cm",
+    "http://hl7.org/fhir/sid/icd-10",
+    "https://terminology.dhp.uz/fhir/CodeSystem/loinc-supplement-uz",
+    "http://radlex.org"
+  ]
+}
+```
+
+(ICD-10-CM, ISO 11073 MDC, ICD-10-PCS, ICD-9-CM, ICD-10, the Uzbek LOINC supplement and RadLex.)
+`node server.js --check` reports a `specialCodeSystems` that isn't a list of urls.
 
 ### Endpoint Configuration
 
@@ -228,6 +256,8 @@ These are constants in the code, not settings; they are listed so their effects 
 | Memory per code, for the default of `expansionCacheMaxCodes` | 1 KB | only the derived default (`operation-context.js`) |
 | Share of the heap, for the default of `expansionCacheMaxCodes` | 0.25 | a quarter of the V8 heap limit, per process |
 | Shortest expansion that is cached | 250 ms | expansions that took less are not kept in the expansion cache |
+| Expansions kept for one value set and its parameters | 8 | an expansion is kept by what it used of the request's resources (the code systems, value sets and supplements it looked for, and what it found), not by all of them; the same value set over different resources (a client's own version of a code system) is kept up to 8 times |
+| Rows a page is sliced from | 10,000 (or the response limit, if lower) | a page past the first (offset > 0) of an expansion with fewer rows expands the whole expansion once, and it and later pages are slices of it; a bigger one, or one that is a hierarchy or says something about itself, is expanded a page at a time, as before (`tx/library/expansion-pages.js`) |
 | Longest compute before yielding the event loop | 10 ms | how long one operation can hold up the others (`operation-context.js`, `YIELD_INTERVAL`) |
 | ECL nesting depth | 100 | bracketed expressions and refinements; deeper is a parse error |
 | ECL sub-expressions | 500 | focus concepts, refinement values, ... (a long `A OR B OR ...` reaches it first); more is a parse error |

@@ -114,8 +114,14 @@ class CodingsChecker {
   async findMaps(source, dest) {
     const translator = this.getTranslator();
     const maps = [];
-    await translator.findConceptMapsInAdditionalResources(maps, source.system, null, null, dest);
-    await this.worker.provider.findConceptMapForTranslation(this.worker.opContext, maps, source.system, source.version || null, null, null, dest, source.code);
+    // Query both dest as written (system|version, needed by implicit maps into a specific edition)
+    // and the bare system when dest is versioned (what explicit ConceptMap group.target usually
+    // specifies; whatMapSays/listGroupsInScope still enforces any version pinned on group.target).
+    const targets = dest.includes('|') ? [dest, dest.substring(0, dest.indexOf('|'))] : [dest];
+    for (const target of targets) {
+      await translator.findConceptMapsInAdditionalResources(maps, source.system, null, null, target);
+      await this.worker.provider.findConceptMapForTranslation(this.worker.opContext, maps, source.system, source.version || null, null, null, target, source.code);
+    }
     return translator.uniqueConceptMaps(maps);
   }
 

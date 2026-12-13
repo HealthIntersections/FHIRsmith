@@ -127,6 +127,8 @@ describe('what the launcher saw, in the master\'s statistics and daily report', 
       { time: at + 6, kind: 'ready', process: 'worker d', count: 1, ms: 2 * 60000 },
       { time: at + 7, kind: 'upstream-timeout', process: 'worker b', count: 4 },
       { time: at + 8, kind: 'lost-to-restart', process: 'worker b', count: 2 },
+      { time: at + 8, kind: 'lost-to-restart', process: 'worker b', detail: 'restarting', count: 1 },
+      { time: at + 8, kind: 'lost-to-restart', process: 'worker g', detail: 'starting', count: 5 },
       { time: at + 9, kind: 'refused-busy', process: null, count: 10 },
       { time: at + 9, kind: 'refused-not-ready', process: null, count: 1 },
       { time: at + 9, kind: 'write-timeout', process: null, count: 3 },
@@ -141,11 +143,13 @@ describe('what the launcher saw, in the master\'s statistics and daily report', 
     const lines = text.split('\n').filter(l => l.startsWith('- '));
     expect(lines).toEqual([
       '- master: exited once (exit code 1)',
-      '- worker b: exited twice (2 × SIGKILL); was unavailable for 3m in all; did not begin 4 responses in time (504); was restarting when 2 requests came for a cache-id it had issued',
+      '- worker b: exited twice (2 × SIGKILL); was unavailable for 3m in all; did not begin 4 responses in time (504); was restarting when 3 requests came for a cache-id it had issued',
       '- worker d: was recycled once (the last because its memory (4.0 GB) has been over the threshold for 30 s with no request at work); was unavailable for 2m in all',
       '- worker e: failed to answer 5 requests (502: 4 ECONNRESET, 1 EPIPE); had 7 requests whose client went before the answer began (not counted as failures)',
       // from before how it failed was kept
-      '- worker f: failed to answer 3 requests (502)'
+      '- worker f: failed to answer 3 requests (502)',
+      // a cache-id from before the server restarted, its process not ready yet: it didn't restart
+      '- worker g: was still starting when 5 requests came for a cache-id it had issued before the server restarted'
     ]);
     // and in the report, after the stability paragraph
     stats.markStarted('0.17.1');

@@ -116,8 +116,9 @@ function ensureTxParametersHashIncludesFilter(TxParameters) {
   }
 
   const originalHashSource = proto.hashSource;
-  proto.hashSource = function hashSourceWithFilter() {
-    const base = originalHashSource.call(this);
+  // (its arguments passed on: hashSource(anyPage) is the key of the expansion pages are sliced from)
+  proto.hashSource = function hashSourceWithFilter(...args) {
+    const base = originalHashSource.apply(this, args);
     const normalizedFilter = normalizeFilterForCacheKey(this.filter);
     return `${base}|filter=${normalizedFilter}`;
   };

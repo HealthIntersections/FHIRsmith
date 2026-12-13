@@ -76,7 +76,7 @@ describe('Translate Worker', () => {
       expect(response.body.issue[0].code).toBe('invalid');
     });
 
-    test('should return 404 when ConceptMap not found', async () => {
+    test('a named ConceptMap that is not known: no translation, and an issue saying why', async () => {
       const response = await request(app)
         .get('/tx/r5/ConceptMap/$translate')
         .query({
@@ -86,9 +86,14 @@ describe('Translate Worker', () => {
         })
         .set('Accept', 'application/json');
 
-      expect(response.status).toBe(404);
-      expect(response.body.resourceType).toBe('OperationOutcome');
-      expect(response.body.issue[0].code).toBe('not-found');
+      // an answer (tx-ecosystem translate-map-unknown), not a 404
+      expect(response.status).toBe(200);
+      expect(response.body.resourceType).toBe('Parameters');
+      expect(response.body.parameter.find(p => p.name === 'result').valueBoolean).toBe(false);
+      const issue = response.body.parameter.find(p => p.name === 'issues').resource.issue[0];
+      expect(issue.code).toBe('not-found');
+      expect(issue.extension[0].valueString).toBe('TRANSLATE_CONCEPTMAP_UNKNOWN');
+      expect(issue.details.text).toContain('http://nonexistent.org/ConceptMap/test');
     });
 
     test('should not return 404 when no suitable ConceptMap found for source/target', async () => {

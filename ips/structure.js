@@ -23,10 +23,61 @@
 
 const escape = require('escape-html');
 const { dateText, describeResource, codeText, quantityText } = require('./presenter');
-const { inBundle } = require('./fhirpath-ips');
+
+/** The base of an absolute RESTful fullUrl ([base]/Type/id), or null. */
+function baseOf(fullUrl) {
+  const m = typeof fullUrl === 'string' ? /^(https?:\/\/.+?\/)[A-Z][A-Za-z]+\/[A-Za-z0-9\-.]{1,64}(\/_history\/[A-Za-z0-9\-.]{1,64})?$/.exec(fullUrl) : null;
+  return m ? m[1] : null;
+}
+
+/**
+ * A reference resolved in a Bundle: the entry index and resource, or null. Absolute
+ * references (urn:uuid:, http...) match a fullUrl; relative ones (Type/id) the fullUrl made
+ * from the base of the referring entry's, or, with no usable base, an entry with that type
+ * and id.
+ * @param {Object} bundle
+ * @param {string} reference
+ * @param {string|undefined} fromFullUrl - the fullUrl of the referring resource's entry
+ */
+function inBundle(bundle, reference, fromFullUrl) {
+  const entries = Array.isArray(bundle?.entry) ? bundle.entry : [];
+  const ref = reference.replace(/\/_history\/[^/]+$/, '');
+  const at = (pred) => {
+    const i = entries.findIndex(e => isObject(e) && isObject(e.resource) && pred(e));
+    return i < 0 ? null : { index: i, resource: entries[i].resource };
+  };
+  if (/^[a-z][a-z0-9+.-]*:/i.test(ref)) {
+    return at(e => e.fullUrl === ref);
+  }
+  const m = /^([A-Z][A-Za-z]+)\/([A-Za-z0-9\-.]{1,64})$/.exec(ref);
+  if (!m) {
+    return null;
+  }
+  const base = baseOf(fromFullUrl);
+  if (base) {
+    const found = at(e => e.fullUrl === base + ref);
+    if (found) {
+      return found;
+    }
+  }
+  // no usable base: an entry with that type and id, whose fullUrl (if any) ends with it
+  return at(e => e.resource.resourceType === m[1] && e.resource.id === m[2] &&
+    (typeof e.fullUrl !== 'string' || e.fullUrl.endsWith('/' + ref) || !baseOf(e.fullUrl)));
+}
 
 function text(v) {
   return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
+}
+
+/**
+ * A CodeableConcept, as words: the display for a code, else its text, else a code.
+ */
+function conceptWords(cc) {
+  if (!isObject(cc)) {
+    return '';
+  }
+  const codings = Array.isArray(cc.coding) ? cc.coding.filter(isObject) : [];
+  return text(codings.find(c => text(c.display))?.display) || text(cc.text) || text(codings.find(c => text(c.code))?.code) || '';
 }
 
 function isObject(v) {
@@ -228,6 +279,12 @@ function structureTree(bundle) {
     }
   }
 
+  // a section with no entries: empty, and why, if its emptyReason says
+  function emptyNote(sec) {
+    const why = conceptWords(sec.emptyReason);
+    return why ? `empty because ${why}` : 'empty';
+  }
+
   const rootEntry = { key: 'e0', resource: comp, fullUrl: entries[0].fullUrl };
   const authorsOf = (x) => (Array.isArray(x?.author) ? x.author.filter(isObject) : []);
   function sectionNodes(list, base, prefix, parentAuthors, depth) {
@@ -242,7 +299,7 @@ function structureTree(bundle) {
       children.push(...sectionNodes(sec.section, fullPath, `${path}.`, authors, depth + 1));
       return {
         kind: 'section', key: `s:${fullPath}`, path, fullPath, icon: 'section', type: 'Section', id: '', what: `<b>${escape(title)}</b>`, when: '',
-        note: children.length ? '' : 'empty', open: true, children, section: sec, entry: rootEntry, authors, parentAuthors, nested: base !== 'Composition'
+        note: children.length ? '' : emptyNote(sec), open: true, children, section: sec, entry: rootEntry, authors, parentAuthors, nested: base !== 'Composition'
       };
     });
   }
@@ -265,4 +322,4 @@ function flatten(node, depth = 0, parent = null, out = []) {
   return out;
 }
 
-module.exports = { structureTree, flatten, referencesIn, whatOf, whenOf, whenValue, recordedOf, RECORD_PATHS, iconOf, isObject, text };
+module.exports = { structureTree, flatten, referencesIn, inBundle, whatOf, whenOf, whenValue, recordedOf, RECORD_PATHS, iconOf, isObject, text, conceptWords };

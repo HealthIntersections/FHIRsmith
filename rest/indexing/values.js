@@ -24,9 +24,8 @@
  * @module rest/indexing/values
  */
 
-const fs = require('fs');
-const path = require('path');
 const { dateRange, periodRange, numberRange } = require('../../library/fhir/fhir-search-values');
+const { Element } = require('../../library/fhir/element-model');
 
 const MAX_NORM = 255;
 const MAX_EXACT = 1024;
@@ -38,10 +37,7 @@ let ucum = null;
 function ucumService() {
   if (ucum === null) {
     try {
-      const { UcumService } = require('../../tx/library/ucum-service');
-      const service = new UcumService();
-      service.init(fs.readFileSync(path.join(__dirname, '..', '..', 'tx', 'data', 'ucum-essence.xml'), 'utf8'));
-      ucum = service;
+      ucum = require('../../tx/library/ucum-service').sharedUcumService();
     } catch (e) {
       ucum = false;
     }
@@ -115,16 +111,27 @@ function parseReference(ref, baseUrls = []) {
   return { local: false, url: ref, urlVersion: null };
 }
 
+/** An item's FHIR type (a System value's as the FHIR primitive: string, boolean...) */
 function typeName(node) {
-  if (node && typeof node.getTypeInfo === 'function') {
-    const n = node.getTypeInfo().name;
-    return n.startsWith('System.') ? n.substring(7) : n;
-  }
-  return typeof node;
+  return node instanceof Element ? node.fhirType() : typeof node;
 }
 
+/** An item's value as JSON: a primitive's value, a complex type's object */
 function dataOf(node) {
-  return node && typeof node === 'object' && 'data' in node ? node.data : node;
+  if (!(node instanceof Element)) {
+    return node;
+  }
+  if (node.isSystem()) {
+    const t = node.systemType();
+    if (t === 'Boolean' || t === 'Integer') {
+      return node.value;
+    }
+    if (t === 'Decimal') {
+      return Number(node.primitiveValue());
+    }
+    return node.isPrimitive() ? node.primitiveValue() : node.value;
+  }
+  return node.isPrimitive() ? node.value : node.json;
 }
 
 function stringValues(type, d, out) {
@@ -307,7 +314,7 @@ function uriValues(type, d, out) {
 /**
  * The index values for what an expression returned.
  * @param {string} spType - the search parameter's type
- * @param {Object[]} nodes - fhirpath.js results (ResourceNodes)
+ * @param {Element[]} nodes - what the expression gave (library/fhir/element-model.js)
  * @param {Object} ctx - { timeZone, baseUrls }
  * @returns {Object[]}
  */

@@ -235,7 +235,7 @@ async function conditionalUpdate(ep, freq, ctx) {
  * Applies the request's patch to a resource: a JSON Patch (an array of operations), or a
  * FHIRPath Patch (a Parameters resource, in JSON or XML)
  */
-function applyRequestPatch(ep, freq, resource) {
+async function applyRequestPatch(ep, freq, resource) {
   const p = freq.body;
   if (Array.isArray(p)) {
     // (no bigger than the biggest body the server takes: a patch can't make what a PUT couldn't)
@@ -243,7 +243,7 @@ function applyRequestPatch(ep, freq, resource) {
   }
   if (p && p.resourceType === 'Parameters') {
     const d = ep.definitions;
-    return applyFhirPathPatch(resource, p, { model: d.model, options: d.fhirpathOptions, xml: ep.xmlModel() });
+    return applyFhirPathPatch(resource, p, { structures: d.structures, fhirVersion: d.fhirVersion, xml: ep.xmlModel() });
   }
   throw badRequest('The body must be a JSON Patch (an array of operations) or a FHIRPath Patch (a Parameters resource)');
 }
@@ -259,7 +259,7 @@ async function patchOne(ep, q, freq, ctx, type, id, settings) {
   await ep.checkCompartments(q, ctx.access, cur.resourceKey);
   let patched;
   try {
-    patched = applyRequestPatch(ep, freq, cur.resource);
+    patched = await applyRequestPatch(ep, freq, cur.resource);
   } catch (e) {
     if (e instanceof PatchError) {
       throw unprocessable(`The patch can't be applied: ${e.message}`);

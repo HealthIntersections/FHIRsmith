@@ -180,6 +180,10 @@ class CanonicalResource {
     return this.jsonObj.version;
   }
 
+  get date() {
+    return this.jsonObj.date;
+  }
+
   get name() {
     return this.jsonObj.name;
   }
@@ -246,7 +250,9 @@ class CanonicalResource {
   /**
    * returns true if this is more recent than other.
    *
-   * Uses version if possible, otherwise uses date
+   * Uses version if possible, otherwise uses date. When the two versions can't be compared
+   * by the algorithm (e.g. a core package's DICOM DCM '01' against the DICOM package's
+   * '2025.3.20250714'), the dates decide
    *
    * @param other
    * @returns {boolean}
@@ -259,13 +265,19 @@ class CanonicalResource {
           try {
             return VersionUtilities.isThisOrLater(other.version, this.version, VersionPrecision.PATCH);
           } catch (error) {
-            // other is not semver. Not much we can do
-            return false;
+            // one of them is not semver: use the dates
           }
+          break;
         case 'date':
-          return this.dateIsMoreRecent(this.version, other.version);
+          if (this.appearsToBeDate(this.version) && this.appearsToBeDate(other.version)) {
+            return this.dateIsMoreRecent(this.version, other.version);
+          }
+          break;
         case 'integer':
-          return parseInt(this.version, 10) > parseInt(other.version, 10);
+          if (this.isAnInteger(this.version) && this.isAnInteger(other.version)) {
+            return parseInt(this.version, 10) > parseInt(other.version, 10);
+          }
+          break;
         case 'alpha':
         default:
           // Return a boolean: true only when this.version sorts after other.version.

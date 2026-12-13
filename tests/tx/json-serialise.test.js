@@ -82,17 +82,74 @@ describe('resourceToJsonParts', () => {
       const b = bundle(n);
       const parts = await resourceToJsonParts(b, cache);
       expect(parts.join('')).toBe(JSON.stringify(b));
-      expect(parts.length).toBe(n < 2 ? 1 : n + 2);
     }
     // an entry first, and one that is null
     const odd = { entry: [{ a: 1 }, null, { b: [1, 2] }], resourceType: 'Bundle' };
     expect((await resourceToJsonParts(odd, cache)).join('')).toBe(JSON.stringify(odd));
   });
 
-  test('anything else is one part, as resourceToJson gives', async () => {
+  test('something small is one part; something not a resource is as resourceToJson gives', async () => {
     const r = resource();
     expect(await resourceToJsonParts(r, null)).toEqual([JSON.stringify(r)]);
     expect(await resourceToJsonParts([1, 2], null)).toEqual(['[1,2]']);
+    expect(await resourceToJsonParts('x', null)).toEqual(['"x"']);
+    const withToJson = { resourceType: 'X', toJSON: () => ({ replaced: true }) };
+    expect(await resourceToJsonParts(withToJson, null)).toEqual(['{"replaced":true}']);
+  });
+
+  // tx.fhir.org, 2026-12: the whole of ICD-10-CM (28.7 MB of JSON, chapters, blocks and codes,
+  // nested) held the event loop for 2.4-2.8 s
+  const hierarchy = (chapters, blocks, codes) => ({
+    resourceType: 'CodeSystem', id: 'icd', url: 'http://example.org/icd', count: chapters * blocks * codes,
+    property: [{ code: 'p', type: 'string' }], skipped: undefined, fn: () => 1,
+    concept: Array.from({ length: chapters }, (_, c) => ({
+      code: 'C' + c, display: 'Chapter ' + c + ' "quoted" \u00e9',
+      concept: Array.from({ length: blocks }, (_, b) => ({
+        code: `C${c}B${b}`, property: [{ code: 'p', valueString: 'v' }], gone: undefined,
+        concept: Array.from({ length: codes }, (_, i) => ({ code: `C${c}B${b}.${i}`, display: 'Code ' + i, designation: [] }))
+      }))
+    })),
+    odd: [1, null, undefined, 'x', [2, 3], () => 1, { deep: Array.from({ length: 20 }, (_, i) => ({ i, a: Array(20).fill(i) })) }]
+  });
+
+  test.each([null, 'cache'])('a large resource with a hierarchy: parts that join to what JSON.stringify gives (%s)', async (withCache) => {
+    const cache = withCache ? new XmlFragmentCache({ budgetBytes: 1e9, minMs: 0 }) : null;
+    const r = hierarchy(20, 40, 50);
+    const json = JSON.stringify(r);
+    expect(json.length).toBeGreaterThan(2 * (1 << 20));
+    for (let i = 0; i < 3; i++) {
+      const parts = await resourceToJsonParts(r, cache);
+      expect(parts.length).toBeGreaterThan(1);
+      expect(parts.every(p => p.length <= 2 * (1 << 20))).toBe(true);
+      expect(parts.join('')).toBe(json);
+    }
+    if (cache) {
+      // kept after twice, as the parts it was written in, and used after that, and by resourceToJson
+      expect(Array.isArray(cache.get(r.concept, 'json'))).toBe(true);
+      expect(cache.get(r.concept, 'json').join('')).toBe(JSON.stringify(r.concept));
+      expect(resourceToJson(r, cache)).toBe(json);
+      cache.put(r.concept, 'json', ['["kept",', '"parts"]']);
+      expect((await resourceToJsonParts(r, cache)).join('')).toContain('"concept":["kept","parts"]');
+    }
+  });
+
+  test('other work runs within a large resource, between its items, and it stops when no one wants it', async () => {
+    const r = hierarchy(3, 4, 20);
+    const now = jest.spyOn(performance, 'now');
+    let t = 0;
+    now.mockImplementation(() => (t += 30));
+    try {
+      let pauses = 0;
+      const parts = await resourceToJsonParts(r, null, async () => {
+        pauses++;
+      });
+      expect(parts.join('')).toBe(JSON.stringify(r));
+      // at least once for each code
+      expect(pauses).toBeGreaterThanOrEqual(3 * 4 * 20);
+      await expect(resourceToJsonParts(r, null, async () => {}, () => false)).rejects.toMatchObject({ abandoned: true });
+    } finally {
+      now.mockRestore();
+    }
   });
 
   test('other work runs between the entries, and it stops when no one wants it', async () => {
@@ -107,7 +164,7 @@ describe('resourceToJsonParts', () => {
         pauses++;
       });
       expect(parts.join('')).toBe(JSON.stringify(b));
-      expect(pauses).toBe(5);
+      expect(pauses).toBeGreaterThanOrEqual(5);
       await expect(resourceToJsonParts(b, null, async () => {}, () => false)).rejects.toMatchObject({ abandoned: true });
     } finally {
       now.mockRestore();

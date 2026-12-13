@@ -112,6 +112,42 @@ describe('EcosystemResolver transport', () => {
       expect((await r.send('https://keyed.example/fhir', 'https://keyed.example/fhir/metadata')).status).toBe(200);
     });
 
+    test('with credentials, refuses https -> http downgrade on the same host', async () => {
+      mockListing([{ url: 'https://keyed.example/fhir', 'server-code': 'keyed' }]);
+      const r = resolver({ apiKeys: { keyed: 'secret' } });
+      nock('https://keyed.example').get('/fhir/metadata').reply(302, '', { Location: 'http://keyed.example/fhir/metadata' });
+      const plain = nock('http://keyed.example').get('/fhir/metadata').reply(200, {});
+      await expect(r.send('https://keyed.example/fhir', 'https://keyed.example/fhir/metadata'))
+        .rejects.toThrow(/downgrade.*not followed, since the request has credentials/);
+      expect(plain.isDone()).toBe(false);
+    });
+
+    test('with credentials, refuses redirect to another port on the same host (but allows explicit default port)', async () => {
+      mockListing([{ url: 'https://keyed.example/fhir', 'server-code': 'keyed' }]);
+      const r = resolver({ apiKeys: { keyed: 'secret' } });
+      nock('https://keyed.example').get('/fhir/metadata').reply(302, '', { Location: 'https://keyed.example:8443/fhir/metadata' });
+      const otherPort = nock('https://keyed.example:8443').get('/fhir/metadata').reply(200, {});
+      await expect(r.send('https://keyed.example/fhir', 'https://keyed.example/fhir/metadata'))
+        .rejects.toThrow(/redirects to another port \(8443\): not followed, since the request has credentials/);
+      expect(otherPort.isDone()).toBe(false);
+      // explicit default port 443 is the same origin
+      nock('https://keyed.example').get('/fhir/metadata').reply(302, '', { Location: 'https://keyed.example:443/fhir/r4/metadata' });
+      nock('https://keyed.example').get('/fhir/r4/metadata').reply(200, { resourceType: 'CapabilityStatement' });
+      expect((await r.send('https://keyed.example/fhir', 'https://keyed.example/fhir/metadata')).status).toBe(200);
+    });
+
+    test('with credentials, a refused redirect during https-first probe does not fall back to plaintext http', async () => {
+      mockListing([{ url: 'http://keyed.example/fhir', 'server-code': 'keyed' }]);
+      const r = resolver({ apiKeys: { keyed: 'secret' } });
+      nock('https://keyed.example').get('/fhir/metadata').reply(302, '', { Location: 'https://elsewhere.example/fhir/metadata' });
+      const elsewhere = nock('https://elsewhere.example').get('/fhir/metadata').reply(200, {});
+      const plain = nock('http://keyed.example').get('/fhir/metadata').reply(200, {});
+      await expect(r.send('http://keyed.example/fhir', 'http://keyed.example/fhir/metadata'))
+        .rejects.toThrow(/not followed, since the request has credentials/);
+      expect(elsewhere.isDone()).toBe(false);
+      expect(plain.isDone()).toBe(false);
+    });
+
     test('not endlessly', async () => {
       mockListing();
       nock('https://loop.example').get('/a').times(10).reply(302, '', { Location: 'https://loop.example/a' });

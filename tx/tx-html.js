@@ -23,6 +23,7 @@ const {OperationOutcomeXML} = require("./xml/operationoutcome-xml");
 const {debugLog} = require("./operation-context");
 const {InvalidError} = require("./library/errors");
 const {VALID_FILTER_OPS, MAX_RENDERED_INCLUDE_CODES, MAX_RENDERED_CONCEPTS} = require("./library/renderer");
+const { negotiateFormat } = require("./library/accept");
 const txOpenApi = require("./openapi");
 
 const txHtmlLog = Logger.getInstance().child({ module: 'tx-html' });
@@ -131,20 +132,7 @@ function loadTemplate() {
  * page size) can make the same call the response renderer will make.
  */
 function acceptsHtml(req) {
-  let _fmt = req.query._format || req.query.format || req.body?._format;
-  if (_fmt && typeof _fmt !== 'string') {
-    _fmt = null;
-  }
-  if (_fmt && (_fmt == 'html' || _fmt.startsWith('html/'))) {
-    return true;
-  }
-  if (!_fmt) {
-    _fmt = req.headers.accept || '';
-  }
-  if (typeof _fmt !== 'string') {
-    return false;
-  }
-  return _fmt.includes('text/html');
+  return negotiateFormat(req).kind === 'html';
 }
 
 /** Whether this resource is one of the throwaway value sets described at TRANSIENT_VALUESET. */
