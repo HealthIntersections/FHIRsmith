@@ -65,7 +65,7 @@ additional terminologies.
 | **RxNorm Subset** | `rxnorm-subset` | Create RxNorm subsets for testing | 10-30 min |
 | **UNII** | `unii` | Unique Ingredient Identifier (FDA) | 15-45 min |
 | **NDC** | `ndc` | National Drug Code Directory | 30-90 min |
-| **sqlite-v2 files** | `loinc-v2`, `loinc-v2-classic`, `snomed-v2`, `snomed-v2-from-cache`, `rxnorm-v2`, `cpt-v2-classic`, `icd11-v2-classic`, `omop-v2-classic`, `unii-v2-classic` | LOINC, SNOMED CT, RxNorm, CPT, ICD-11, OMOP and UNII as sqlite-v2 terminology files - see [sqlite-v2 Terminology Files](#sqlite-v2-terminology-files) | varies |
+| **sqlite-v2 files** | `loinc-v2`, `loinc-v2-classic`, `snomed-v2`, `snomed-v2-from-cache`, `rxnorm-v2`, `cpt-v2-classic`, `icd11-v2-classic`, `ndc-v2-classic`, `omop-v2-classic`, `unii-v2-classic` | LOINC, SNOMED CT, RxNorm, CPT, ICD-11, NDC, OMOP and UNII as sqlite-v2 terminology files - see [sqlite-v2 Terminology Files](#sqlite-v2-terminology-files) | varies |
 
 ## Common Commands
 
@@ -498,6 +498,7 @@ separate from the importers above, whose files the other providers read.
 | `omop-v2-classic` | a classic OMOP `.db` (the vocabulary tables the `omop:` provider reads; FHIRsmith has no importer for it) | `sqlite-v2:` file |
 | `unii-v2-classic` | a classic UNII `.db` (made by `unii` above) | `unii-v2:` file |
 | `icd11-v2-classic` | a classic ICD-11 `.db` (made by `import-icd11.js`), one of its code systems | `sqlite-v2:` file |
+| `ndc-v2-classic` | a classic NDC `.db` (made by `ndc` above) | `ndc-v2:` file |
 
 The `-classic` and `-from-cache` importers rebuild a sqlite-v2 file from a file the other
 providers use, for a release that isn't at hand any more. CPT and OMOP are distributed only as
@@ -514,6 +515,7 @@ tx-import cpt-v2-classic import -s ./data/CodeSystem-cpt-2023.db -d ./data/cpt-2
 tx-import omop-v2-classic import -s ./data/omop_v20240716.db -d ./data/omop-20240716.db
 tx-import unii-v2-classic import -s ./data/unii_20240622.db -d ./data/unii-2024-06-22.db
 tx-import icd11-v2-classic import -s ./data/icd11-2026-01.db -d ./data/icd11-mms-2026-01.db --system mms
+tx-import ndc-v2-classic import -s ./data/ndc-20261117.db -d ./data/ndc-v2-20261117.db
 ```
 
 **Options:** `-s, --source`, `-d, --dest`, `-v, --version` and `-y, --yes` as in
@@ -523,8 +525,9 @@ tx-import icd11-v2-classic import -s ./data/icd11-2026-01.db -d ./data/icd11-mms
 - `-v, --version` is the release's version: the LOINC version (`2.83`), the RxNorm release
   (`MMDDYYYY`), the SNOMED CT release date (`YYYYMMDD`), the OMOP release (`YYYYMMDD`), the ICD-11
   release (`2026-01`). The `-classic` importers check it against the classic file (it defaults to
-  the file's version: for OMOP the last word of the `OMOP Extension` vocabulary's version, for UNII
-  its UniiVersion, for CPT its `Information` version); `snomed-v2-from-cache` takes it from the cache
+  the file's version: for NDC its NDCVersion as `YYYYMMDD`, for OMOP the last word of the `OMOP
+  Extension` vocabulary's version, for UNII its UniiVersion, for CPT its `Information` version);
+  `snomed-v2-from-cache` takes it from the cache
 - `-y, --yes` replaces an existing destination without asking. Without it, an existing
   destination is asked about, or refused when there is no one to ask
 - the earlier names `--loinc-version`, `--rxnorm-version`, `--snomed-version` and `--overwrite`
@@ -554,6 +557,9 @@ Importer-specific options:
 - `icd11-v2-classic`: `--system <mms|icf|foundation>` (required) the code system of the classic
   database to write: the MMS, the ICF or the Foundation, one file each. The classic database may
   have its text index or not (it is not read)
+- `ndc-v2-classic`: no options of its own. It reads the products, packages and their properties
+  (`NDCProperties`) as cs-ndc.js reports them; a package's 11-digit code is accepted as a code
+  (the one package it means, where several share it)
 
 Each importer keeps its working tables in `<dest>.stage` beside the destination (so the disk needs
 room for both). An existing destination is deleted when the import starts, so an import that
