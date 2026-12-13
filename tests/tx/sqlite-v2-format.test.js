@@ -195,6 +195,33 @@ describe('identification and the meta rule', () => {
     expect(() => openStore(withSql(base, "UPDATE property SET alias_literals = '{}' WHERE code = 'colour'"))).toThrow(/property colour has alias_literals, which only an identifier row may have/);
   });
 
+  test('messages are named by id: a member with a message\'s text (an earlier file) is refused as one to re-import; an id the translations do not have, or a malformed reference, is refused', () => {
+    for (const m of ['unknownCodeMessage', 'filterUnknownCodeMessage', 'filterRejectMessage', 'wholeSystemRefusalMessage']) {
+      expect(() => openStore(withMeta(base, { compatibility: JSON.stringify({ [m]: 'Not a valid code: {code}' }) }))).toThrow(/written before the fhir-reading revision; re-import it/);
+    }
+    expect(() => openStore(withMeta(base, { compatibility: '{"unknownCodeMessageId": {"id": "NO_SUCH_MESSAGE_ID"}}' })))
+      .toThrow(/compatibility unknownCodeMessageId names the message NO_SUCH_MESSAGE_ID, which this server's translations do not have/);
+    for (const bad of ['"UNII_CODE_NOT_FOUND"', '{"id": "UNII_CODE_NOT_FOUND", "params": ["display"]}', '{"id": "UNII_CODE_NOT_FOUND", "text": "x"}']) {
+      expect(() => openStore(withMeta(base, { compatibility: `{"filterRejectMessageId": ${bad}}` }))).toThrow(/meta compatibility = .* is not a value/);
+    }
+    withStore(withMeta(base, { compatibility: '{"filterRejectMessageId": {"id": "FILTER_CODE_NOT_IN_VALUE_SET", "params": ["code"]}}' }),
+      (S) => expect(S.compat.filterRejectMessageId).toEqual({ id: 'FILTER_CODE_NOT_IN_VALUE_SET', params: ['code'] }));
+    // the builder checks the same when it finishes a file
+    const b = new TerminologyBuilder(path.join(dir, 'msg.db'), { overwrite: true, importer: 'test' });
+    b.codeSystem({ uri: 'http://example.org/x', version: '1' });
+    b.concept('a');
+    b.reading({ meta: { compatibility: { unknownCodeMessageId: { id: 'NO_SUCH_MESSAGE_ID', params: ['code'] } } } });
+    expect(() => b.finish()).toThrow(/names the message NO_SUCH_MESSAGE_ID/);
+  });
+
+  test('a message the file names is in the request\'s language where the translations have it', async () => {
+    const { OperationContext } = require('../../tx/operation-context');
+    const f = withMeta(base, { compatibility: '{"unknownCodeMessageId": {"id": "Unknown_Code_in_Version", "params": ["code", "system", "version"]}}' });
+    const { p } = await provider(f);
+    p.opContext = new OperationContext('nl', op.i18n);
+    expect((await p.locate('nope')).message).toBe("Onbekende code 'nope' in codesysteem 'http://example.org/cs' versie '1'");
+  });
+
   test('the builder refuses to finish a file with a key it does not know; provenance.* is free-form', () => {
     const b = new TerminologyBuilder(path.join(dir, 'never.db'), { overwrite: true, importer: 'test' });
     b.codeSystem({ uri: 'http://example.org/x', version: '1' });
@@ -842,7 +869,7 @@ describe('versions, implicit value sets and maps, expansion limits, lookup name'
     const limited = (await provider(fixture(null, { reading: { meta: { expansionLimits: { maxCodes: 2 } } } }))).p;
     expect(limited.expandLimitation()).toBe(2);
     expect(limited.handlesSelecting()).toBe(false);
-    const refusing = (await provider(fixture(null, { reading: { meta: { expansionLimits: { wholeSystem: 'refuse' }, compatibility: { wholeSystemRefusalMessage: 'not {system} as a whole' } } } }))).p;
+    const refusing = (await provider(fixture(null, { reading: { meta: { expansionLimits: { wholeSystem: 'refuse' } } } }))).p;
     const expected = {
       statusCode: 422,
       cause: 'too-costly',
@@ -858,13 +885,14 @@ describe('versions, implicit value sets and maps, expansion limits, lookup name'
     expect(await refusing.processSelection({}, [{ system: 'http://example.org/cs' }], [], false, 0, 0)).toBeNull();
   });
 
-  test('lookupNameIsTitle; unknownCodeMessage; lookupOmitsTextDefinitions; generalizesLeavesOutFocus', async () => {
+  test('lookupNameIsTitle; unknownCodeMessageId; lookupOmitsTextDefinitions; generalizesLeavesOutFocus', async () => {
     const f = fixture((b, c) => b.item(c.A, { kind: 1, language: 'en', text: 'a definition', preferred: true }), { reading: {
-      meta: { compatibility: { lookupNameIsTitle: true, unknownCodeMessage: "No code '{code}'" } },
+      meta: { compatibility: { lookupNameIsTitle: true, unknownCodeMessageId: { id: 'Unknown_Code_in_Version', params: ['code', 'system', 'version'] } } },
       filters: [{ code: 'concept', operators: ALL_OPS, reads: 'concept' }] } });
     const { p } = await provider(f);
     expect(p.lookupName()).toBe('The Example System');
-    expect((await p.locate('nope')).message).toBe("No code 'nope'");
+    // the message the file names, from the server's translations, its params in order
+    expect((await p.locate('nope')).message).toBe("Unknown code 'nope' in the CodeSystem 'http://example.org/cs' version '1'");
     expect(await p.definition((await p.locate('A')).context)).toBe('a definition');
     const g = withMeta(f, { compatibility: '{"lookupOmitsTextDefinitions": true, "generalizesLeavesOutFocus": true}' });
     const q = (await provider(g)).p;

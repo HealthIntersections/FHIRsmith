@@ -2,7 +2,7 @@
 
 // UNII-shaped sqlite-v2 file (http://fdasis.nlm.nih.gov): flat case-sensitive code system with
 // preferred display + multiple synonyms (UniiDesc), no filters, whole-system $expand (#487),
-// $lookup, $validate-code (display & synonym matching, case sensitivity, unknownCodeMessage), and
+// $lookup, $validate-code (display & synonym matching, case sensitivity, the unknown-code message), and
 // supplement displays.
 
 const fs = require('fs');
@@ -43,7 +43,7 @@ function build(file) {
   b.reading({
     meta: {
       version: { match: 'prefix' },
-      compatibility: { unknownCodeMessage: "UNII Code '{code}' not found" },
+      compatibility: { unknownCodeMessageId: { id: 'UNII_CODE_NOT_FOUND', params: ['code'] } },
     },
     filters: [],
   });
@@ -107,7 +107,7 @@ describe('sqlite-v2 UNII (#487)', () => {
     expect((aspirin.designation || []).map((d) => d.value)).toEqual(expect.arrayContaining(['ACETYLSALICYLIC ACID', 'ASA']));
   });
 
-  test('$lookup returns display and synonyms; unknown code returns UNII unknownCodeMessage', async () => {
+  test('$lookup returns display and synonyms; unknown code returns the UNII message (unknownCodeMessageId)', async () => {
     const r = await post('CodeSystem/$lookup', [{ name: 'system', valueUri: URI }, { name: 'code', valueCode: 'R16CO5Y76E' }]);
     expect(r.status).toBe(200);
     expect(r.body.parameter.find((p) => p.name === 'display').valueString).toBe('ASPIRIN');

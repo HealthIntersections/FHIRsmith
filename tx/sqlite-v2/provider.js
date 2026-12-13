@@ -15,6 +15,7 @@ const { Issue } = require('../library/operation-outcome');
 const { CodeSystemFactoryProvider, CodeSystemProvider } = require('../cs/cs-api');
 const { BaseCSServices } = require('../cs/cs-base');
 const { Language } = require('../../library/i18n/languages');
+const { englishMessage } = require('../../library/i18n/i18nsupport');
 const { openStore, KIND, primaryLang } = require('./store');
 const { Engine } = require('./engine/engine');
 const { Compiler, FilterError, notUnderstood, isEnumerableLayer } = require('./engine/compile');
@@ -359,8 +360,8 @@ class SqliteV2Provider extends BaseCSServices {
         this.byCode.set(n, c);
       }
     }
-    // compatibility.unknownCodeMessage: the reason for a code the system does not have
-    if (!c) return { context: null, message: this._message(this.store.compat.unknownCodeMessage, code) };
+    // compatibility.unknownCodeMessageId: the reason for a code the system does not have
+    if (!c) return { context: null, message: this._message(this.store.compat.unknownCodeMessageId, code) };
     if (!c.row) this._loadRows([c], false);
     return { context: c, message: null };
   }
@@ -378,9 +379,16 @@ class SqliteV2Provider extends BaseCSServices {
     return new Issue('error', 'too-costly', null, 'CODESYSTEM_TOO_LARGE_TO_ITERATE', msg, 'too-costly', 422);
   }
 
-  /** the text of a compatibility message with {code} filled in, or undefined */
-  _message(template, code) {
-    return template ? template.split('{code}').join(String(code)) : undefined;
+  /**
+   * A message a compatibility member names ({id, params}), in the request's languages: the
+   * server's translations, each param (code, system, version) filling {0}, {1}, ... in order; undefined
+   * for none
+   */
+  _message(ref, code) {
+    if (!ref) return undefined;
+    const value = { code: String(code), system: this.system(), version: this.version() };
+    const params = (ref.params || []).map((p) => value[p]);
+    return this.opContext && this.opContext.i18n ? this.opContext.i18n.translate(ref.id, this.opContext.langs, params) : englishMessage(ref.id, params);
   }
 
 
@@ -1211,11 +1219,11 @@ class SqliteV2Provider extends BaseCSServices {
   async _filterLocate(prep, set, code) {
     const r = await this.locate(code);
     const compat = this.store.compat;
-    // compatibility.filterUnknownCodeMessage: the reason for a code a value-set filter check cannot locate
-    if (!r.context) return compat.filterUnknownCodeMessage ? this._message(compat.filterUnknownCodeMessage, code) : r.message;
+    // compatibility.filterUnknownCodeMessageId: the reason for a code a value-set filter check cannot locate
+    if (!r.context) return compat.filterUnknownCodeMessageId ? this._message(compat.filterUnknownCodeMessageId, code) : r.message;
     if (r.context.alias ? this._aliasMember(set, r.context) : this._member(set, r.context.id)) return r.context;
-    // compatibility.filterRejectMessage: the reason for a located code the clause does not select
-    return compat.filterRejectMessage ? this._message(compat.filterRejectMessage, code) : null;
+    // compatibility.filterRejectMessageId: the reason for a located code the clause does not select
+    return compat.filterRejectMessageId ? this._message(compat.filterRejectMessageId, code) : null;
   }
 
   async filterCheck(prep, set, concept) {

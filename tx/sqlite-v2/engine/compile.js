@@ -145,8 +145,8 @@ class Compiler {
       // (compatibility.wholeSystemIncludeActiveOnly)
       const S = this.store;
       if (S.expansionLimits.wholeSystem === 'refuse') {
-        const msg = (S.compat.wholeSystemRefusalMessage || 'The code system {system} cannot be expanded as a whole').split('{system}').join(S.system);
-        throw new FilterError(msg, { wholeSystemRefused: true });
+        // (the provider answers with its typed too-costly issue: CODESYSTEM_TOO_LARGE_TO_ITERATE)
+        throw new FilterError(`the code system ${S.system} is not expanded as a whole`, { wholeSystemRefused: true });
       }
       if (S.compat.wholeSystemIncludeEmpty) parts.push({ node: { t: 'empty' }, order: null });
       else {

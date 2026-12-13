@@ -640,7 +640,6 @@ refuses a file with a member it does not implement, and refuses an unknown membe
 | `wholeSystemIncludeActiveOnly` | bool | false | SNOMED CT | an include of the whole system holds active concepts only, listed in the same order (the stored `walk` where there is one); `count=0` still counts every concept (the active ones with `activeOnly`) |
 | `isAListsFocusFirst` | bool | false | SNOMED CT | with `order.expansion` `stored`: `is-a` lists its focus first; `child-of` in `ix_in` seq order; `generalizes` nearest ancestors first |
 | `wholeSystemIncludeEmpty` | bool | false | (optional) | an `$expand` include of the whole system has no codes |
-| `wholeSystemRefusalMessage` | text, `{system}` substituted | none | OMOP (legacy) | accepted for backwards compatibility with older files; whole-system refusals now emit typed 422 `too-costly` (`CODESYSTEM_TOO_LARGE_TO_ITERATE`) |
 | `lookupOmitsTextDefinitions` | bool | false | SNOMED CT | `$lookup` lists no `definition` |
 | `displayDesignation` | `none`, `once`, `always` | `none` | RxNorm, UNII `once`; LOINC `always` | see "Designations and display" |
 | `designationUse` | `source`, `none` | `source` | RxNorm, CPT `none` | designations report no use from the item's kind |
@@ -650,12 +649,23 @@ refuses a file with a member it does not implement, and refuses an unknown membe
 | `expansionDeclaresProperties` | bool | true | SNOMED CT, LOINC, RxNorm false | no `expansion.property` declarations |
 | `expansionKeepsRepeatedDesignations` | bool | false | ICD-11 | an expansion row keeps a designation that repeats another exactly. (The JS server's expansion code lists every designation a provider gives, repeats included, for every system: a file that sets it is served as it says; the default, dropping repeats, is not what this server's expansions do for any system) |
 | `expansionNeverNests` | bool | false | SNOMED CT, LOINC | an expansion never nests a row under its parent, whatever `excludeNested` says (the rows are listed flat, as for a system without a hierarchy); the JS provider then says it has no parents (`hasParents()`), which the expansion code reads |
-| `unknownCodeMessage` | text with `{code}` | none | UNII `UNII Code '{code}' not found` | the reason for a code the system does not have |
-| `filterUnknownCodeMessage` | text with `{code}` | none | LOINC `Not a valid code: {code}`; OMOP | the reason for a code a value-set filter check cannot locate |
-| `filterRejectMessage` | text with `{code}` | none | OMOP | the reason for a located code a filter does not select |
+| `unknownCodeMessageId` | a message (below) | none | UNII `UNII_CODE_NOT_FOUND` (code) | the reason for a code the system does not have |
+| `filterUnknownCodeMessageId` | a message (below) | none | LOINC `FILTER_CODE_NOT_VALID` (code); OMOP `FILTER_CODE_NOT_IN_VALUE_SET` (code) | the reason for a code a value-set filter check cannot locate |
+| `filterRejectMessageId` | a message (below) | none | OMOP `FILTER_CODE_NOT_IN_VALUE_SET` (code) | the reason for a located code a filter does not select |
 | `missingValueFiltersAs` | `{property: value}` | `{}` | LOINC `{"STATUS": "NotStated"}` | a filter `= value` on that property also selects the concepts with no row of it |
 | `translationDisplayIsSourceDisplay` | bool | false | OMOP | a translation by `implicitMaps` gives each target Coding the display of the concept translated, not the target's own |
 | `lookupRankWhenConceptHas` | list of `{property, rank, when}` | `[]` | NDC | for a concept with a value of `when`, the row `property` takes `rank` |
+
+A message is named, never written out: `{"id": <message id>, "params": [...]}`, the id one of the
+server's translations (`translations/Messages.properties`, the message ids the Java core library
+uses), so the reader answers in the request's language like every other message. `params` fill
+`{0}`, `{1}`, ... in order, each one of `code` (the code asked about), `system` (the code system's
+URI) and `version` (the file's version). A reader refuses a file that names a message its
+translations do not have, and so does the builder. Files written before messages were named carried
+the text instead (`unknownCodeMessage`, `filterUnknownCodeMessage`, `filterRejectMessage`,
+`wholeSystemRefusalMessage`); a reader refuses them as written before this revision (re-import).
+A whole-system refusal (`expansionLimits.wholeSystem`) needs no member: it is the 422 `too-costly`
+issue `CODESYSTEM_TOO_LARGE_TO_ITERATE`, as upstream's OMOP provider answers.
 
 ## Per-system content
 
@@ -671,7 +681,7 @@ What each importer writes (the reader knows none of it):
 | `implicitMaps` | the association relations the file has | the twelve map keys | none | none |
 | `grammar` | `snomed` | none | none | none |
 | `codeLink` | none (the grammar's) | `https://loinc.org/{code}/` | RxNav | none |
-| `compatibility` | generalizesLeavesOutFocus, wholeSystemIncludeActiveOnly, isAListsFocusFirst, lookupOmitsTextDefinitions, expansionDeclaresProperties false, expansionNeverNests | statusReadingsIgnored, displayDesignation always, lookupNameIsTitle, expansionDeclaresProperties false, expansionNeverNests, filterUnknownCodeMessage, missingValueFiltersAs | displayDesignation once, designationUse none, expansionDeclaresProperties false | displayDesignation once, unknownCodeMessage |
+| `compatibility` | generalizesLeavesOutFocus, wholeSystemIncludeActiveOnly, isAListsFocusFirst, lookupOmitsTextDefinitions, expansionDeclaresProperties false, expansionNeverNests | statusReadingsIgnored, displayDesignation always, lookupNameIsTitle, expansionDeclaresProperties false, expansionNeverNests, filterUnknownCodeMessageId, missingValueFiltersAs | displayDesignation once, designationUse none, expansionDeclaresProperties false | displayDesignation once, unknownCodeMessageId |
 | `filter` rows | 13 (concept, code, inactive, display, moduleId `=` `of`, definitionStatusId, effectiveTime, constraint, expressions, attribute pattern `=` `of`, `mapped:` pattern, parent `of`, child `of`) | 61 | 61 (TTY, STY, SAB any case; relationships with `CUI:`; concept, code); built with `--atom-relationships`, each relationship also with `AUI:`, reading `AUI:<name>` (below) | none |
 | `item_use` | synonym, fsn roles | display roles, `language_display_rank`, `RELATEDNAMES2` as property | the term types | none |
 | `presentation` | `116680003`, `child`, `moduleId`: description; other SCTID links: description, code-display; concrete values: code-display | the twelve map rows: equivalence, version | | |

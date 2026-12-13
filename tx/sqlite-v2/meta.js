@@ -12,9 +12,14 @@
 //   - A builder checks every key it writes against KEYS / KEY_PATTERNS and refuses to finish a
 //     file with a key it does not know, so a typo is caught when it is made.
 //     `provenance.*` is free-form.
+//   - The messages a file gives (compatibility *MessageId) are named by message id, translated by the
+//     server (translations/Messages.properties); a message id the server does not have is refused,
+//     and so are the members of earlier files that carried a message's text.
 //
 // readMeta is the one check; the reader (store.js) and the builder (tx/importers/sqlite-v2/builder.js)
 // both run it.
+
+const { englishMessage } = require('../../library/i18n/i18nsupport');
 
 const FORMAT = 'tx-terminology/1';
 
@@ -50,6 +55,15 @@ const ORDER_WORDS = Object.freeze({
 /** meta keys of the earlier revisions: a file of this revision that has one is refused */
 const REMOVED_KEYS = Object.freeze(['linkOrder', 'searchTieBreak', 'propertyUris', 'ix.ix_word.names']);
 
+/**
+ * compatibility members of earlier files, which carried a message's text rather than its id: a
+ * file that has one is refused as written before this revision (re-import it)
+ */
+const REMOVED_COMPATIBILITY = Object.freeze(['unknownCodeMessage', 'filterUnknownCodeMessage', 'filterRejectMessage', 'wholeSystemRefusalMessage']);
+
+/** the values a message reference's params may name (README.md "Compatibility") */
+const MESSAGE_PARAMS = Object.freeze(['code', 'system', 'version']);
+
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isString = (v) => typeof v === 'string';
 const isText = (v) => typeof v === 'string' && v !== '';
@@ -63,6 +77,13 @@ const isCount = (v) => Number.isSafeInteger(v) && v >= 0;
 const isPositive = (v) => Number.isSafeInteger(v) && v >= 1;
 const opt = (v, check) => v === undefined || check(v);
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
+
+/**
+ * a message reference: {id, params?}: id a message id of the server's translations
+ * (translations/Messages.properties), params what fills its {0}, {1}, ... in order (MESSAGE_PARAMS)
+ */
+const isMessageRef = (v) => isPlainObject(v) && onlyKeys(v, ['id', 'params']) && typeof v.id === 'string' && /^[A-Za-z][A-Za-z0-9_.]*$/.test(v.id)
+  && opt(v.params, (p) => Array.isArray(p) && p.every((x) => MESSAGE_PARAMS.includes(x)));
 
 /** conceptStatus (and compatibility.statusReadingsIgnored): [{property, values: {value: [meaning, ...]}}], one entry per property */
 const isStatusReadings = (v) => Array.isArray(v) && isDistinct(v.map((e) => e && e.property))
@@ -125,7 +146,6 @@ const COMPATIBILITY = Object.freeze({
   wholeSystemIncludeActiveOnly: isBool,
   isAListsFocusFirst: isBool,
   wholeSystemIncludeEmpty: isBool,
-  wholeSystemRefusalMessage: isText,
   lookupOmitsTextDefinitions: isBool,
   displayDesignation: (x) => ['none', 'once', 'always'].includes(x),
   designationUse: (x) => x === 'source' || x === 'none',
@@ -135,9 +155,9 @@ const COMPATIBILITY = Object.freeze({
   expansionDeclaresProperties: isBool,
   expansionKeepsRepeatedDesignations: isBool,
   expansionNeverNests: isBool,
-  unknownCodeMessage: (x) => isString(x) && x.includes('{code}'),
-  filterUnknownCodeMessage: (x) => isString(x) && x.includes('{code}'),
-  filterRejectMessage: (x) => isString(x) && x.includes('{code}'),
+  unknownCodeMessageId: isMessageRef,
+  filterUnknownCodeMessageId: isMessageRef,
+  filterRejectMessageId: isMessageRef,
   missingValueFiltersAs: (x) => isPlainObject(x) && Object.values(x).every(isString),
   translationDisplayIsSourceDisplay: isBool,
   lookupRankWhenConceptHas: (x) => Array.isArray(x) && x.every((e) => isPlainObject(e) && onlyKeys(e, ['property', 'rank', 'when'])
@@ -145,12 +165,14 @@ const COMPATIBILITY = Object.freeze({
 });
 const COMPATIBILITY_DEFAULTS = Object.freeze({
   statusReadingsIgnored: [], generalizesLeavesOutFocus: false, wholeSystemIncludeActiveOnly: false, isAListsFocusFirst: false,
-  wholeSystemIncludeEmpty: false, wholeSystemRefusalMessage: null, lookupOmitsTextDefinitions: false, displayDesignation: 'none',
+  wholeSystemIncludeEmpty: false, lookupOmitsTextDefinitions: false, displayDesignation: 'none',
   designationUse: 'source', typedDesignationsInLookup: false, lookupListsCopyright: false, lookupNameIsTitle: false,
-  expansionDeclaresProperties: true, expansionKeepsRepeatedDesignations: false, expansionNeverNests: false, unknownCodeMessage: null,
-  filterUnknownCodeMessage: null, filterRejectMessage: null, missingValueFiltersAs: {}, translationDisplayIsSourceDisplay: false,
+  expansionDeclaresProperties: true, expansionKeepsRepeatedDesignations: false, expansionNeverNests: false, unknownCodeMessageId: null,
+  filterUnknownCodeMessageId: null, filterRejectMessageId: null, missingValueFiltersAs: {}, translationDisplayIsSourceDisplay: false,
   lookupRankWhenConceptHas: [],
 });
+/** the compatibility members that name a message (their ids are checked against the translations) */
+const MESSAGE_REFS = Object.freeze(['unknownCodeMessageId', 'filterUnknownCodeMessageId', 'filterRejectMessageId']);
 const isCompatibility = (v) => isPlainObject(v) && Object.entries(v).every(([k, x]) => Object.prototype.hasOwnProperty.call(COMPATIBILITY, k) && COMPATIBILITY[k](x));
 
 /** a JSON value: the text parses and the value passes; text: the text itself passes */
@@ -205,7 +227,7 @@ function specOf(key) {
   return null;
 }
 
-/** the message for a file written before this revision */
+/** the message for a file written before this revision (or before a change within it that a reader refuses) */
 function beforeRevision(name) {
   return `${name}: a terminology file written before the fhir-reading revision; re-import it with the importers (tx-import), or upgrade it`;
 }
@@ -252,6 +274,10 @@ function readMeta(meta, file, opts = {}) {
     if (spec.json) {
       try { v = JSON.parse(raw); } catch (e) { throw new Error(`${name}: meta ${key} = ${raw.slice(0, 200)} is not JSON`); }
     }
+    // a message's text where this revision has its id: written before it
+    if (key === 'compatibility' && isPlainObject(v) && REMOVED_COMPATIBILITY.some((m) => Object.prototype.hasOwnProperty.call(v, m))) {
+      throw new Error(beforeRevision(name));
+    }
     if (!spec.check(v)) throw new Error(`${name}: meta ${key} = ${raw.slice(0, 200)} is not a value this server knows`);
     values.set(key, v);
   }
@@ -261,6 +287,13 @@ function readMeta(meta, file, opts = {}) {
     throw new Error(`${name}: meta implicitValueSets has a grammar template, but the file has no grammar`);
   }
   const compatibility = Object.freeze({ ...COMPATIBILITY_DEFAULTS, ...get('compatibility') });
+  // a message the file names is one of this server's (translations/Messages.properties)
+  for (const m of MESSAGE_REFS) {
+    const ref = compatibility[m];
+    if (ref && englishMessage(ref.id) === ref.id) {
+      throw new Error(`${name}: meta compatibility ${m} names the message ${ref.id}, which this server's translations do not have`);
+    }
+  }
   return { values, requires, ignored, get, compatibility };
 }
 
@@ -271,5 +304,5 @@ function orderOf(order, member) {
 
 module.exports = {
   readMeta, orderOf, KEYS, KNOWN_FEATURES, WRITTEN_FEATURES, FILTER_OPERATORS, FILTER_ROW_OPERATORS, STATUS_MEANINGS, ORDER_WORDS,
-  COMPATIBILITY, COMPATIBILITY_DEFAULTS, REMOVED_KEYS, FORMAT, REVISION,
+  COMPATIBILITY, COMPATIBILITY_DEFAULTS, REMOVED_KEYS, REMOVED_COMPATIBILITY, MESSAGE_PARAMS, MESSAGE_REFS, FORMAT, REVISION,
 };

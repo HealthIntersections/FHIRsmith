@@ -250,7 +250,7 @@ const LOINC_READING = {
     compatibility: {
       statusReadingsIgnored: [{ property: 'STATUS', values: { DEPRECATED: ['inactive'] } }],
       displayDesignation: 'always', lookupNameIsTitle: true, expansionDeclaresProperties: false, expansionNeverNests: true,
-      filterUnknownCodeMessage: 'Not a valid code: {code}', missingValueFiltersAs: { STATUS: 'NotStated' },
+      filterUnknownCodeMessageId: { id: 'FILTER_CODE_NOT_VALID', params: ['code'] }, missingValueFiltersAs: { STATUS: 'NotStated' },
     },
   },
   rows: [

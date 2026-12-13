@@ -654,13 +654,7 @@ describe('meta expansionLimits.wholeSystem refuse', () => {
     b.codeSystem({ uri: URI, version: '20250227', name: 'OmopLike' });
     b.concept('1', { display: 'One' });
     b.concept('2', { display: 'Two' });
-    // Include legacy wholeSystemRefusalMessage to verify existing .db files open and still return typed 422
-    b.reading({
-      meta: {
-        expansionLimits: { wholeSystem: 'refuse' },
-        compatibility: { wholeSystemRefusalMessage: 'getNextContext not supported by OMOP - too large to iterate' },
-      },
-    });
+    b.reading({ meta: { expansionLimits: { wholeSystem: 'refuse' } } });
     b.finish();
     await loadAndRegister(URI, file, '20250227');
   });
