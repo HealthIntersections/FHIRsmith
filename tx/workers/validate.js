@@ -900,14 +900,14 @@ class ValueSetChecker {
               const vsDisplays = displays ? new Designations(this.worker.i18n.languageDefinitions) : null;
               incResult = await checker.check(path, system, version, code, vsDisplays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, null, params, contentMode, impliedSystem, unkCodes, messages, defLang);
               if (incResult === true && includeDisplays && vsDisplays) {
-                this.#mergeDesignations(includeDisplays, vsDisplays);
+                includeDisplays.merge(vsDisplays);
               }
             }
           }
           if (incResult === true) {
             result = true;
             if (displays && includeDisplays) {
-              this.#mergeDesignations(displays, includeDisplays);
+              displays.merge(includeDisplays);
             }
             break;
           } else if (incResult === null) {
@@ -1043,48 +1043,6 @@ class ValueSetChecker {
     }
 
     return result;
-  }
-
-  #mergeDesignations(target, source) {
-    if (!target || !source) {
-      return;
-    }
-    if (!target.baseLang && source.baseLang) {
-      target.baseLang = source.baseLang;
-    }
-    if (!target.source && source.source) {
-      target.source = source.source;
-    }
-    if (source.userDefined) {
-      target.userDefined = true;
-    }
-    if (source.extensionCodeDisplay) {
-      target.extensionCodeDisplay = target.extensionCodeDisplay === 'global' || source.extensionCodeDisplay === 'global'
-        ? 'global'
-        : source.extensionCodeDisplay;
-    }
-    if (target.designations.length === 0) {
-      target.designations.push(...source.designations);
-      return;
-    }
-    for (const cd of source.designations) {
-      const langCode = cd.language ? cd.language.code : '';
-      const useSys = cd.use ? (cd.use.system || '') : '';
-      const useCode = cd.use ? (cd.use.code || '') : '';
-      const status = cd.status || '';
-      const existing = target.designations.find(d =>
-        d.value === cd.value &&
-        (d.language ? d.language.code : '') === langCode &&
-        (d.use ? (d.use.system || '') : '') === useSys &&
-        (d.use ? (d.use.code || '') : '') === useCode &&
-        (d.status || '') === status
-      );
-      if (!existing) {
-        target.designations.push(cd);
-      } else if (!existing.supplement && cd.supplement) {
-        existing.supplement = cd.supplement;
-      }
-    }
   }
 
   valueSetDependsOnCodeSystem(url, version) {
