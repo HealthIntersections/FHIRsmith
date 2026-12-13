@@ -773,4 +773,55 @@ describe('Designations', () => {
     });
 
   });
+
+  describe('Flags and merge', () => {
+    test('userDefined and extensionCodeDisplay start unset and clear() resets them', () => {
+      expect(designations.userDefined).toBe(false);
+      expect(designations.extensionCodeDisplay).toBeNull();
+      designations.userDefined = true;
+      designations.extensionCodeDisplay = 'referenced';
+      designations.clear();
+      expect(designations.userDefined).toBe(false);
+      expect(designations.extensionCodeDisplay).toBeNull();
+    });
+
+    test('merge adds only designations not already present', () => {
+      designations.addDesignation(true, 'active', 'en', null, 'Shared');
+      const other = new Designations(languageDefinitions);
+      other.addDesignation(true, 'active', 'en', null, 'Shared');
+      other.addDesignation(false, 'active', 'de', null, 'Geteilt');
+      other.addDesignation(false, 'active', 'de', null, 'Geteilt');
+      designations.merge(other);
+      expect(designations.designations.map(d => d.value)).toEqual(['Shared', 'Geteilt']);
+    });
+
+    test('merge takes base language, source, flags and supplement from the other', () => {
+      designations.addDesignation(true, 'active', 'en', null, 'Shared');
+      const other = new Designations(languageDefinitions);
+      const supplement = { id: 'supp' };
+      other.addDesignation(true, 'active', 'en', null, 'Shared').supplement = supplement;
+      other.baseLang = languageDefinitions.parse('en-US');
+      other.source = { name: 'provider' };
+      other.userDefined = true;
+      other.extensionCodeDisplay = 'referenced';
+      designations.merge(other);
+      expect(designations.designations).toHaveLength(1);
+      expect(designations.designations[0].supplement).toBe(supplement);
+      expect(designations.baseLang).toBe(other.baseLang);
+      expect(designations.source).toBe(other.source);
+      expect(designations.userDefined).toBe(true);
+      expect(designations.extensionCodeDisplay).toBe('referenced');
+    });
+
+    test('merge keeps a global extension-code display over a referenced one', () => {
+      designations.extensionCodeDisplay = 'global';
+      const other = new Designations(languageDefinitions);
+      other.extensionCodeDisplay = 'referenced';
+      designations.merge(other);
+      expect(designations.extensionCodeDisplay).toBe('global');
+      designations.merge(new Designations(languageDefinitions));
+      expect(designations.extensionCodeDisplay).toBe('global');
+      expect(designations.userDefined).toBe(false);
+    });
+  });
 });
