@@ -646,11 +646,22 @@ const SNOMED_RULES = Object.freeze({
     const rows = c.store.filters.filter((f) => f.code === name);
     return rows.length && rows.every((f) => f.reads.length === 1 && f.reads[0] === 'concept') ? 'concept' : name;
   },
-  checkValues(c, row, op, vals) {
+  checkValues(c, row, op, vals, capture) {
     if (op === 'in' || op === 'not-in' || op === 'regex' || op === 'exists') return;
-    const nodeValued = row.reads.some((x) => x === 'concept' || x === '{1}' || (c.store.catalog.get(x) || {}).kind === 'concept');
-    if (!nodeValued) return;
-    for (const v of vals) if (!sctId(v)) throw new FilterError(`Invalid concept ID: ${v}`, { badConceptId: true });
+    // a read's values are concepts when it reads the concept, or a property the file gives as
+    // node-valued (catalog kind 'concept'); `{1}` reads the property the filter name captured (an
+    // attribute id): one the file doesn't have is taken as concept-valued, as cs-snomed.js takes
+    // any attribute it can't show to be concrete. A concrete attribute (literal values, or links
+    // and literals) takes a number or a string, matched as a literal, written as ECL writes a
+    // number (#4000) or bare (4000)
+    const kindOf = (code) => (code != null ? (c.store.catalog.get(String(code).trim()) || {}).kind : undefined);
+    const concrete = row.reads.includes('{1}') && kindOf(capture) !== undefined && kindOf(capture) !== 'concept';
+    const nodeValued = row.reads.some((x) => (x === 'concept' || (x === '{1}' ? !concrete : kindOf(x) === 'concept')));
+    if (nodeValued) {
+      for (const v of vals) if (!sctId(v)) throw new FilterError(`Invalid concept ID: ${v}`, { badConceptId: true });
+      return;
+    }
+    if (concrete) return vals.map((v) => String(v).trim().replace(/^#/, ''));
   },
   unknownConcept(c, op, value) {
     throw new FilterError(`The SNOMED CT Concept ${value} is not known`, { unknownConcept: value });

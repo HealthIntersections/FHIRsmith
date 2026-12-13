@@ -113,11 +113,12 @@ describe('2. a property with links and literals', () => {
     expect(sct.store.catalog.get(COUNT_OF_BASE).shape).toBe('both');
   });
 
-  test(`${COUNT_OF_BASE} = 1: VALUESET_BAD_FILTER_VALUE_CODE, 422, as main (an attribute filter's value is a concept id; concrete values through ECL)`, async () => {
-    for (const v of ['1', '#1', '7']) {
-      const r = await expand(SCT, [[COUNT_OF_BASE, '=', v]]);
-      expect([v, r.status, r.text]).toEqual([v, 422, `The value for a filter based on property '${COUNT_OF_BASE}' must be a valid code, not '${v}'`]);
-    }
+  test(`${COUNT_OF_BASE} = 1: the concepts whose concrete value is 1 (the attribute is not concept-valued, so the value is not checked as a concept id)`, async () => {
+    const r = await expand(SCT, [[COUNT_OF_BASE, '=', '1']]);
+    expect(r.status).toBe(200);
+    expect(r.codes).toEqual(expect.arrayContaining([SOURCE, TARGET, '779430005', '1204474000']));
+    expect(await expand(SCT, [[COUNT_OF_BASE, '=', '#1']])).toEqual(r);
+    expect(await expand(SCT, [[COUNT_OF_BASE, '=', '7']])).toEqual({ status: 200, codes: [] });
   });
 
   test(`${COUNT_OF_BASE} = <a code>: the concepts linked to it`, async () => {
