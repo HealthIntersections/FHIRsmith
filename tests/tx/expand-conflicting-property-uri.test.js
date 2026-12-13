@@ -1,6 +1,6 @@
 /**
  * Regression test: conflicting property URIs between a base CodeSystem and a
- * supplement under `$expand` (`property=*`) return a typed 400 invalid
+ * supplement under `$expand` (`property=*`) return a typed 422 invalid
  * OperationOutcome Issue instead of crashing with an uncaught HTTP 500.
  */
 
@@ -46,7 +46,7 @@ function supplementWithUri(uri) {
   };
 }
 
-describe('$expand returns 400 invalid on conflicting base+supplement property URIs', () => {
+describe('$expand returns 422 invalid on conflicting base+supplement property URIs', () => {
   let app;
 
   beforeAll(async () => {
@@ -72,14 +72,18 @@ describe('$expand returns 400 invalid on conflicting base+supplement property UR
       ]
     });
 
-  test('conflicting property URI returns 400 invalid OperationOutcome instead of 500', async () => {
+  test('conflicting property URI returns 422 invalid OperationOutcome instead of 500', async () => {
     const res = await expand(supplementWithUri('urn:example:b'));
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(422);
     expect(res.body.resourceType).toBe('OperationOutcome');
     const issue = res.body.issue[0];
     expect(issue.severity).toBe('error');
     expect(issue.code).toBe('invalid');
-    expect(issue.details.text).toContain('URL mismatch on expansion');
+    expect(issue.details.text).toBe("The property 'category' can't be included in the expansion: it has the URI 'urn:example:a' in one source and 'urn:example:b' in another");
+    expect(issue.extension).toEqual([{
+      url: 'http://hl7.org/fhir/StructureDefinition/operationoutcome-message-id',
+      valueString: 'VS_EXP_PROPERTY_URI_MISMATCH'
+    }]);
     expect(issue.details.coding).toEqual([{
       system: 'http://hl7.org/fhir/tools/CodeSystem/tx-issue-type',
       code: 'invalid-data'

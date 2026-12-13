@@ -2999,8 +2999,10 @@ class ValueSetExpander {
       pd.uri = url;
     }
     if (url && pd.uri != url) {
-      throw new Issue('error', 'invalid', null, null,
-        'URL mismatch on expansion: ' + pd.uri + ' vs ' + url + ' for code ' + code, 'invalid-data', 400).handleAsOO(400);
+      // content on the server that can't be put together (a code system and a supplement, say,
+      // that give the property different URIs), not a problem with the request
+      throw new Issue('error', 'invalid', null, 'VS_EXP_PROPERTY_URI_MISMATCH',
+        this.worker.i18n.translate('VS_EXP_PROPERTY_URI_MISMATCH', this.params.HTTPLanguages, [code, pd.uri, url]), 'invalid-data').handleAsOO(422);
     }
     return pd.code;
   }
