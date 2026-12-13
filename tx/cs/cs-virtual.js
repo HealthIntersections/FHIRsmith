@@ -239,6 +239,10 @@ class VirtualCodeSystemProvider extends CodeSystemProvider {
 
   async doesFilter() { return true; } // the other server says, when the filter is used
 
+  // the codes a filter selects by (concept is-a etc.): checked by the workers with locate, as
+  // for any code system
+  filterConceptCodes(prop, op, value) { return super.filterConceptCodes(prop, op, value); }
+
   async getPrepContext(iterate) {
     return new FilterExecutionContext(iterate);
   }

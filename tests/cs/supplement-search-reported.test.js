@@ -34,7 +34,11 @@ function pack(designation) {
   });
 }
 
-(cacheFile ? describe : describe.skip)('a supplement that gives a text filter codes is noted as used', () => {
+describe('a supplement that gives a text filter codes is noted as used', () => {
+  if (!cacheFile) {
+    test.skip('needs the SNOMED CT test cache', () => {});
+    return;
+  }
   let factory;
   let i18n;
 

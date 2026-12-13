@@ -44,7 +44,11 @@ function targets() {
 
 const SKIP = (process.env.CI || process.env.GITHUB_ACTIONS) && !process.env.NPM_REGISTRY_TARGETS;
 
-(SKIP ? describe.skip : describe)('live npm registries', () => {
+describe('live npm registries', () => {
+  if (SKIP) {
+    test.skip('live registries: not run in CI', () => {});
+    return;
+  }
   for (const target of targets()) {
     defineNpmRegistryChecks(target);
   }

@@ -35,6 +35,7 @@ const { parse } = require('../library/fhir/fhirpath/parser');
 const { Element } = require('../library/fhir/element-model');
 const { dateRange, splitPrefix, escapeLike, splitValues, dateClause } = require('../library/fhir/fhir-search-values');
 const { BY_RESOURCE, CHAINS } = require('./search-params');
+const { addAll } = require('../library/utils/utilities');
 
 const DEFAULT_COUNT = 50;
 const MAX_COUNT = 500;
@@ -319,7 +320,7 @@ async function indexDocument(structures, bundle) {
   const rows = [];
   // Bundle.composition: the expression yields the resource itself, so it is done by hand
   const { composition: compDef, ...bundleParams } = BY_RESOURCE.Bundle;
-  rows.push(...await indexResource(engine, 'Bundle', bundle, bundleParams));
+  addAll(rows, await indexResource(engine, 'Bundle', bundle, bundleParams));
   const comp = compositionOf(bundle);
   if (comp) {
     const refs = [];
@@ -332,10 +333,10 @@ async function indexDocument(structures, bundle) {
     for (const ref of refs) {
       rows.push({ res: 'Bundle', param: 'composition', type: compDef.type, str: null, str_lc: null, sys: null, code: null, lo: null, hi: null, ref });
     }
-    rows.push(...await indexResource(engine, 'Composition', comp, BY_RESOURCE.Composition));
+    addAll(rows, await indexResource(engine, 'Composition', comp, BY_RESOURCE.Composition));
     const patient = patientOf(bundle, comp);
     if (patient) {
-      rows.push(...await indexResource(engine, 'Patient', patient, BY_RESOURCE.Patient));
+      addAll(rows, await indexResource(engine, 'Patient', patient, BY_RESOURCE.Patient));
     }
   }
   return rows;

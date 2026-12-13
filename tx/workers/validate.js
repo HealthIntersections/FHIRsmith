@@ -23,7 +23,7 @@ const { OperationOutcome, Issue, buildOperationOutcome } = require('../library/o
 const {Parameters} = require("../library/parameters");
 const {Designations, DisplayCheckingStyle, DisplayDifference, SearchFilterText} = require("../library/designations");
 const ValueSet = require("../library/valueset");
-const {ValueSetExpander, filterConceptCodes} = require("./expand");
+const {ValueSetExpander} = require("./expand");
 const {FhirCodeSystemProvider} = require("../cs/cs-cs");
 const {CodeSystem} = require("../library/codesystem");
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
@@ -52,6 +52,17 @@ class ValueSetChecker {
   params;
   others = new Map();
   indentCount = 0;
+  // the checker of the value set that imports this one (null for the value set asked about)
+  parent = null;
+  // the supplements this value set asks for itself (valueset-supplement, and useSupplement in a
+  // valueset-expansion-parameter on its compose): it is an error if none of its code systems use
+  // them. The value set asked about also has to use the request's (useSupplement), which the
+  // handler put on the worker
+  ownSupplements = new Set();
+  // the supplements used, by this value set or one it imports. The value set asked about keeps
+  // them on the worker (doValidationCS notes there the ones a code system has); an imported one
+  // keeps its own, and passes them up to the value set that imports it when it has been prepared
+  childUsedSupplements = null;
 
   constructor(worker, valueSet, params) {
     validateParameter(worker, "worker", TerminologyWorker);
@@ -201,7 +212,7 @@ class ValueSetChecker {
     const check = async (vsi, role) => {
       this.worker.deadCheck('determineSystem');
       const v = this.worker.determineVersionBase(vsi.system, vsi.version, this.params);
-      const cs = await this.worker.findCodeSystem(vsi.system, v, this.params, ['complete', 'fragment'], op, true, false, false, this.worker.requiredSupplements);
+      const cs = await this.worker.findCodeSystem(vsi.system, v, this.params, ['complete', 'fragment'], op, true, false, false, this.supplements());
       if (cs === null) {
         // The system can only be inferred from all of the value set: if an include names a code
         // system that isn't known, the code might be in it, so the request can't be answered (422)
@@ -249,7 +260,7 @@ class ValueSetChecker {
 
 
     let result;
-    let csa = await this.worker.findCodeSystem(system, '', this.params, "*",  op,true, false, true, this.worker.requiredSupplements);
+    let csa = await this.worker.findCodeSystem(system, '', this.params, "*",  op,true, false, true, this.supplements());
 
     result = this.worker.determineVersionBase(system, versionVS, this.params);
 
@@ -268,7 +279,7 @@ class ValueSetChecker {
         }
       }
 
-      let cs = await this.worker.findCodeSystem(system, result, this.params, ['complete', 'fragment'], op,true, false, false, this.worker.requiredSupplements);
+      let cs = await this.worker.findCodeSystem(system, result, this.params, ['complete', 'fragment'], op,true, false, false, this.supplements());
       if (cs !== null && cs.version() !== versionCoding && !cs.versionIsMoreDetailed(versionCoding, cs.version())) {
         let errLvl = 'error';
         let msg, mid;
@@ -288,7 +299,7 @@ class ValueSetChecker {
         if (op.addIssueIfNew(new Issue(errLvl, 'invalid', addToPath(path, 'version'), mid, msg, 'vs-invalid')) && errLvl === 'error' && !messages.includes(msg)) {
           messages.push(msg);
         }
-        let cs2 = await this.worker.findCodeSystem(system, versionCoding, this.params, ['complete', 'fragment'], op, true, false, true, this.worker.requiredSupplements);
+        let cs2 = await this.worker.findCodeSystem(system, versionCoding, this.params, ['complete', 'fragment'], op, true, false, true, this.supplements());
         if (cs2 !== null) {
           cs2 = null;
         } else {
@@ -314,6 +325,50 @@ class ValueSetChecker {
     return result;
   }
 
+  /**
+   * The supplements that apply to the code systems of this value set: its own, and those of the
+   * value sets that import it, down to the request's. A value set's supplements go down to the
+   * value sets it imports, never up or across: a supplement an imported value set asks for doesn't
+   * apply to the includes of the value set that imports it, or of the other value sets that one
+   * imports (as for $expand)
+   * @returns {Set<string>}
+   */
+  supplements() {
+    const inherited = this.parent ? this.parent.supplements() : this.worker.requiredSupplements;
+    if (this.ownSupplements.size === 0) {
+      return inherited;
+    }
+    return new Set([...inherited, ...this.ownSupplements]);
+  }
+
+  /**
+   * The supplements this value set has to use: its own, and for the value set asked about, the
+   * request's too
+   * @returns {Set<string>}
+   */
+  requiredSupplements() {
+    return this.parent ? this.ownSupplements : new Set([...this.worker.requiredSupplements, ...this.ownSupplements]);
+  }
+
+  get usedSupplements() {
+    if (this.parent) {
+      if (!this.childUsedSupplements) {
+        this.childUsedSupplements = new Set();
+      }
+      return this.childUsedSupplements;
+    }
+    return this.worker.usedSupplements;
+  }
+
+  unusedSupplementsIssue() {
+    const used = this.usedSupplements;
+    const unused = new Set([...this.requiredSupplements()].filter(s => !used.has(s)));
+    if (unused.size > 0) {
+      return new Issue('error', 'not-found', null, 'VALUESET_SUPPLEMENT_MISSING', this.worker.i18n.translatePlural(unused.size, 'VALUESET_SUPPLEMENT_MISSING', this.params.HTTPLanguages, [[...unused].join(',')]), 'not-found').handleAsOO(422);
+    }
+    return null;
+  }
+
   seeValueSet() {
     const key = this.valueSet.contextKey !== undefined ? this.valueSet.contextKey : this.valueSet.vurl;
     if (key) {
@@ -324,9 +379,21 @@ class ValueSetChecker {
         if (ext.url === 'http://hl7.org/fhir/StructureDefinition/valueset-expansion-parameter' || ext.url === 'http://hl7.org/fhir/tools/StructureDefinition/valueset-expansion-parameter') {
           let n = Extensions.readString(ext, 'name');
           let v = Extensions.readValue(ext, 'value');
-          this.params.seeParameter(n, v, false);
+          if (n === 'useSupplement') {
+            // this value set's, not the request's: the parameters are shared with the value sets
+            // this one imports, and the value set that imports it
+            const sv = getValuePrimitive(v);
+            if (sv) {
+              this.ownSupplements.add(sv);
+            }
+          } else {
+            this.params.seeParameter(n, v, false);
+          }
         }
       }
+    }
+    for (const ext of Extensions.list(this.valueSet.jsonObj, 'http://hl7.org/fhir/StructureDefinition/valueset-supplement')) {
+      this.ownSupplements.add(getValuePrimitive(ext));
     }
     // R6's ValueSet.compose.property
     this.params.seeCompose(this.valueSet.jsonObj.compose);
@@ -362,7 +429,7 @@ class ValueSetChecker {
           this.worker.opContext.addNote(this.valueSet, 'Version Rules: ' + vrs, this.indentCount);
         }
       }
-      if (this.worker.requiredSupplements.size > 0) {
+      if (this.supplements().size > 0) {
         await this.checkSupplementsExist(this.valueSet);
       }
 
@@ -397,9 +464,9 @@ class ValueSetChecker {
       }
     }
 
-    const unused = new Set([...this.worker.requiredSupplements].filter(s => !this.worker.usedSupplements.has(s)));
-    if (unused.size > 0) {
-     throw new Issue('error', 'not-found', null, 'VALUESET_SUPPLEMENT_MISSING', this.worker.i18n.translatePlural(unused.size, 'VALUESET_SUPPLEMENT_MISSING', this.params.HTTPLanguages, [[...unused].join(',')]), 'not-found').handleAsOO(422);
+    const unused = this.unusedSupplementsIssue();
+    if (unused) {
+      throw unused;
     }
   }
 
@@ -429,8 +496,9 @@ class ValueSetChecker {
    * matches nothing (the value set is invalid - see invalidContentMessages)
    */
   async filterNamesUnknownCode(cs, fc) {
-    // the value, or for `in`, any code of its list
-    for (const code of filterConceptCodes(fc)) {
+    // the value, or for `in`, any code of its list (and whatever else the provider says the
+    // filter names: cs.filterConceptCodes)
+    for (const code of (fc && fc.value ? cs.filterConceptCodes(fc.property, fc.op, fc.value) : [])) {
       if (!(await this.codeKnown(cs, code))) {
         return true;
       }
@@ -449,7 +517,7 @@ class ValueSetChecker {
       let cs = null;
       try {
         const v = this.worker.determineVersionBase(cc.system, cc.version, this.params);
-        cs = await this.worker.findCodeSystem(cc.system, v, this.params, ['complete', 'fragment'], null, true, false, false, this.worker.requiredSupplements);
+        cs = await this.worker.findCodeSystem(cc.system, v, this.params, ['complete', 'fragment'], null, true, false, false, this.supplements());
       } catch (e) {
         cs = null;
       }
@@ -493,18 +561,24 @@ class ValueSetChecker {
           }
           let checker = new ValueSetChecker(this.worker, other, this.params);
           checker.indentCount = this.indentCount + 1;
+          checker.parent = this;
           await checker.prepare(other, this.params, null);
+          // what the imported value set used counts as used here too (a supplement this value
+          // set, or the request, asks for may only be used by a value set it imports)
+          for (const su of checker.usedSupplements) {
+            this.usedSupplements.add(su);
+          }
           this.others.set(s, checker);
         }
       }
     }
     let v = this.worker.determineVersionBase(cc.system, cc.version, this.params);
-    let cs = await this.worker.findCodeSystem(cc.system, v, this.params, ['complete', 'fragment'], null, true, false, false, this.worker.requiredSupplements);
+    let cs = await this.worker.findCodeSystem(cc.system, v, this.params, ['complete', 'fragment'], null, true, false, false, this.supplements());
     if (cs !== null) {
       this.worker.opContext.addNote(this.valueSet, 'CodeSystem found: "' + this.worker.renderer.displayCoded(cs) + '"', this.indentCount);
-      for (const s of this.worker.requiredSupplements) {
+      for (const s of this.supplements()) {
         if (cs.hasSupplement(s)) {
-          this.worker.usedSupplements.add(s);
+          this.usedSupplements.add(s);
         }
       }
       let i = 0;
@@ -604,7 +678,7 @@ class ValueSetChecker {
         op.addIssue(new Issue('warning', 'invalid', path, 'Coding_has_no_system__cannot_validate_NO_INFER', msg, 'invalid-data'));
         return false;
       }
-      let cs = await this.worker.findCodeSystem(system, version, this.params, ['complete', 'fragment'], op,true, false, false, this.worker.requiredSupplements);
+      let cs = await this.worker.findCodeSystem(system, version, this.params, ['complete', 'fragment'], op,true, false, false, this.supplements());
       this.worker.seeSourceProvider(cs, system);
       if (cs === null) {
         this.worker.opContext.addNote(this.valueSet, 'Didn\'t find CodeSystem "' + this.worker.renderer.displayCoded(system, version) + '"', this.indentCount);
@@ -618,7 +692,7 @@ class ValueSetChecker {
           op.addIssue(new Issue('error', 'invalid', addToPath(path, 'system'), 'Terminology_TX_System_ValueSet2', msg, 'invalid-data'));
           unknownSystems.add(system);
         } else {
-          let css = await this.worker.findCodeSystem(system, version, this.params, ['supplement'], op,true, false, false, this.worker.requiredSupplements);
+          let css = await this.worker.findCodeSystem(system, version, this.params, ['supplement'], op,true, false, false, this.supplements());
           if (css !== null) {
             vss = null;
             let msg = this.worker.i18n.translate('CODESYSTEM_CS_NO_SUPPLEMENT', this.params.HTTPLanguages, [this.canonical(css.system(), css.version())]);
@@ -720,7 +794,7 @@ class ValueSetChecker {
       }
     } else if (DEV_IGNORE_VALUESET) {
       // anyhow, we ignore the value set (at least for now)
-      let cs = await this.worker.findCodeSystem(system, version, this.params, ['complete', 'fragment'], op, true, true, false, this.worker.requiredSupplements);
+      let cs = await this.worker.findCodeSystem(system, version, this.params, ['complete', 'fragment'], op, true, true, false, this.supplements());
       if (cs === null) {
         result = null;
         cause.value = 'not-found';
@@ -816,9 +890,9 @@ class ValueSetChecker {
         }
       }
 
-      const unused = new Set([...this.worker.requiredSupplements].filter(s => !this.worker.usedSupplements.has(s)));
-      if (unused.size > 0) {
-        throw new Issue('error', 'not-found', null, 'VALUESET_SUPPLEMENT_MISSING', this.worker.i18n.translatePlural(unused.size, 'VALUESET_SUPPLEMENT_MISSING', this.params.HTTPLanguages, [[...unused].join(',')]), 'not-found').handleAsOO(422);
+      const unused = this.unusedSupplementsIssue();
+      if (unused) {
+        throw unused;
       }
 
       if (Extensions.checkNoModifiers(this.valueSet.jsonObj.compose, 'ValueSetChecker.prepare', 'ValueSet.compose', this.valueSet.vurl)) {
@@ -849,11 +923,12 @@ class ValueSetChecker {
         for (let cc of includes) {
           this.worker.deadCheck('check#2');
           let incResult = false;
+          const includeDisplays = displays ? new Designations(this.worker.i18n.languageDefinitions) : null;
           if (!cc.system) {
             incResult = true;
           } else if ((cc.system === system || system === '%%null%%') && (!determinedVersion || cc.version == determinedVersion) && this.useThisVersion(cc, version)) {
             let v = await this.determineVersion(path, cc.system, cc.version, version, op, unknownSystems, messages);
-            let cs = await this.worker.findCodeSystem(system, v, this.params, ["complete", "fragment"], op,true, true, false, this.worker.requiredSupplements);
+            let cs = await this.worker.findCodeSystem(system, v, this.params, ["complete", "fragment"], op,true, true, false, this.supplements());
             if (cs === null) {
               this.worker.opContext.addNote(this.valueSet, 'CodeSystem not found: ' + this.worker.renderer.displayCoded(cc.system, v), this.indentCount);
               // whether the code is in this include can't be said, but another include may have it:
@@ -869,11 +944,11 @@ class ValueSetChecker {
             defLang.value = new Language(cs.defLang());
             this.worker.opContext.addNote(this.valueSet, 'CodeSystem found: ' + this.worker.renderer.displayCoded(cs) + ' for ' + this.worker.renderer.displayCoded(cc.system, v), this.indentCount);
             await this.checkCanonicalStatusCS(path, op, cs, this.valueSet);
-            this.worker.checkSupplements(cs, cc, this.worker.requiredSupplements, this.worker.usedSupplements);
+            this.worker.checkSupplements(cs, cc, this.supplements(), this.usedSupplements);
             contentMode.value = cs.contentMode();
 
             let msg = '';
-            if ((system === '%%null%%' || cs.system() === system) && await this.checkConceptSet(path, 'in', cs, cc, code, displays, this.valueSet, msg, inactive, normalForm, vstatus, op, vcc, reasons)) {
+            if ((system === '%%null%%' || cs.system() === system) && await this.checkConceptSet(path, 'in', cs, cc, code, includeDisplays, this.valueSet, msg, inactive, normalForm, vstatus, op, vcc, reasons)) {
               ver.value = cs.version();
               incResult = true;
             } else {
@@ -896,11 +971,18 @@ class ValueSetChecker {
             }
             this.checkCanonicalStatus(path, op, checker.valueSet, this.valueSet);
             if (incResult === true) {
-              incResult = await checker.check(path, system, version, code, displays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, null, params, contentMode, impliedSystem, unkCodes, messages, defLang);
+              const vsDisplays = displays ? new Designations(this.worker.i18n.languageDefinitions) : null;
+              incResult = await checker.check(path, system, version, code, vsDisplays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, null, params, contentMode, impliedSystem, unkCodes, messages, defLang);
+              if (incResult === true && includeDisplays && vsDisplays) {
+                includeDisplays.merge(vsDisplays);
+              }
             }
           }
           if (incResult === true) {
             result = true;
+            if (displays && includeDisplays) {
+              displays.merge(includeDisplays);
+            }
             break;
           } else if (incResult === null) {
             result = null;
@@ -909,11 +991,12 @@ class ValueSetChecker {
         if (result === true) {
           for (let cc of this.valueSet.jsonObj.compose.exclude || []) {
             this.worker.deadCheck('check#4');
+            const excludeDisplays = new Designations(this.worker.i18n.languageDefinitions);
             let excluded;
             if (!cc.system) {
               excluded = true;
             } else {
-              let cs = await this.worker.findCodeSystem(cc.system, cc.version, this.params, ['complete', 'fragment'], op,true, true, false, this.worker.requiredSupplements);
+              let cs = await this.worker.findCodeSystem(cc.system, cc.version, this.params, ['complete', 'fragment'], op,true, true, false, this.supplements());
               if (cs === null) {
                 // the exclude can't be checked, so whether the code is in the value set can't be
                 // said: a problem with the request (the value set names a code system or version
@@ -921,10 +1004,9 @@ class ValueSetChecker {
                 throw await this.unknownExcludeSystem(cc);
               }
               await this.checkCanonicalStatusCS(path, op, cs, this.valueSet);
-              this.worker.checkSupplements(cs, cc, this.worker.requiredSupplements, this.worker.usedSupplements);
+              this.worker.checkSupplements(cs, cc, this.supplements(), this.usedSupplements);
               contentMode.value = cs.contentMode();
               let msg = '';
-              const excludeDisplays = new Designations(this.worker.i18n.languageDefinitions);
               excluded = (system === '%%null%%' || cs.system() === system) && await this.checkConceptSet(path, 'not in', cs, cc, code, excludeDisplays, this.valueSet, msg, inactive, normalForm, vstatus, op, vcc);
               if (msg) {
                 messages.push(msg);
@@ -938,7 +1020,7 @@ class ValueSetChecker {
                 throw new Issue('error', 'unknown', null, null, 'No Match for ' + cc.system + '|' + cc.version + ' in ' + Array.from(this.others.keys()).join(','));
               }
               this.checkCanonicalStatus(path, op, checker.valueSet, this.valueSet);
-              excluded = excluded && (await checker.check(path, system, version, code, displays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, null, params, contentMode, impliedSystem, unkCodes, messages, defLang) === true);
+              excluded = excluded && (await checker.check(path, system, version, code, excludeDisplays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, null, params, contentMode, impliedSystem, unkCodes, messages, defLang) === true);
             }
             if (excluded) {
               return false;
@@ -975,7 +1057,7 @@ class ValueSetChecker {
             op.addIssue(new Issue('error', 'not-found', addToPath(path, 'version'), null, msg, 'vs-invalid'));
             return false;
           }
-          let cs = await this.worker.findCodeSystem(system, v, this.params, ['complete', 'fragment'], op, true, true, false, this.worker.requiredSupplements);
+          let cs = await this.worker.findCodeSystem(system, v, this.params, ['complete', 'fragment'], op, true, true, false, this.supplements());
           if (cs === null) {
             if (!this.params.membershipOnly) {
               let bAdd = true;
@@ -1048,11 +1130,11 @@ class ValueSetChecker {
   }
 
   async checkSupplementsExist(vs) {
-    for (let inc of vs.jsonObj.compose.include) {
+    for (let inc of (vs.jsonObj.compose && vs.jsonObj.compose.include) || []) {
       if (inc.system) {
-        let cs = await this.worker.findCodeSystem(inc.system, inc.version, this.params, ['complete', 'fragment'], null,true, false, false, this.worker.requiredSupplements);
+        let cs = await this.worker.findCodeSystem(inc.system, inc.version, this.params, ['complete', 'fragment'], null,true, false, false, this.supplements());
         if (cs !== null) {
-          await this.worker.checkSupplements(cs, null, this.worker.requiredSupplements, this.worker.usedSupplements);
+          await this.worker.checkSupplements(cs, null, this.supplements(), this.usedSupplements);
         }
       }
     }
@@ -1118,7 +1200,7 @@ class ValueSetChecker {
     let impliedSystem = { value: '' };
     for (let c of code.coding || []) {
       let vsImpliedVersion = this.findVSVersionForSystem(c.system);
-      const csd = await this.worker.findCodeSystem(c.system, vsImpliedVersion, this.params, ['complete', 'fragment'], false, true, false, false, this.worker.requiredSupplements);
+      const csd = await this.worker.findCodeSystem(c.system, vsImpliedVersion, this.params, ['complete', 'fragment'], false, true, false, false, this.supplements());
       this.worker.seeSourceProvider(csd, c.system);
       // a turn for the event loop now and then, so a client that has gone is seen
       await this.worker.checkAndYield('check-b#1');
@@ -1254,7 +1336,7 @@ class ValueSetChecker {
         // it - and that has to be the version the value set selects when the coding doesn't say,
         // not the server default (tx-ecosystem sct validate-code-pc-none)
         let lookupVersion = c.version || vsImpliedVersion;
-        let prov = await this.worker.findCodeSystem(ws, lookupVersion, this.params, ['complete', 'fragment'],  op,true, true, false, this.worker.requiredSupplements);
+        let prov = await this.worker.findCodeSystem(ws, lookupVersion, this.params, ['complete', 'fragment'],  op,true, true, false, this.supplements());
         if (prov === null) {
           let vss = await this.worker.findValueSet(ws, '', null);
           if (vss !== null) {
@@ -1264,7 +1346,7 @@ class ValueSetChecker {
             op.addIssue(new Issue('error', 'invalid', addToPath(path, 'system'), 'Terminology_TX_System_ValueSet2', m, 'invalid-data'));
             cause.value = 'invalid';
           } else {
-            let provS = await this.worker.findCodeSystem(ws, lookupVersion, this.params, ['supplement'], op,true, true, false, this.worker.requiredSupplements);
+            let provS = await this.worker.findCodeSystem(ws, lookupVersion, this.params, ['supplement'], op,true, true, false, this.supplements());
             if (provS !== null) {
               vss = null;
               let m = this.worker.i18n.translate('CODESYSTEM_CS_NO_SUPPLEMENT', this.params.HTTPLanguages, [provS.vurl()]);
@@ -1274,7 +1356,7 @@ class ValueSetChecker {
             } else {
               // only whether the system is known at all: no version was chosen here, so there's
               // nothing for check-system-version to check
-              let prov2 = await this.worker.findCodeSystem(ws, '', this.params, ['complete', 'fragment'], op,true, false, false, this.worker.requiredSupplements);
+              let prov2 = await this.worker.findCodeSystem(ws, '', this.params, ['complete', 'fragment'], op,true, false, false, this.supplements());
               let bAdd = true;
               let m, mid, vn;
               if (prov2 === null && !lookupVersion) {
@@ -2294,7 +2376,7 @@ class ValueSetChecker {
   async pickApplicableVersion(vset, system, code, display) {
     let found = [];
     for (let v of vset) {
-      let cs = await this.worker.findCodeSystem(system, v, this.params, ["complete", "fragment"], null, true, true, false, this.worker.requiredSupplements);
+      let cs = await this.worker.findCodeSystem(system, v, this.params, ["complete", "fragment"], null, true, true, false, this.supplements());
       if (cs != null) {
         let loc = await cs.locate(code, await this.batchPrefetched(cs));
         if (loc.context) {
@@ -2978,11 +3060,7 @@ class ValidateWorker extends TerminologyWorker {
     this.deadCheck('doValidationVS');
     this.params = params;
 
-    for (let ext of Extensions.list(valueSet.jsonObj, 'http://hl7.org/fhir/StructureDefinition/valueset-supplement')) {
-      this.requiredSupplements.add(getValuePrimitive(ext));
-    }
-
-    // Create and prepare checker
+    // Create and prepare checker (it reads the value set's own supplements)
     const checker = new ValueSetChecker(this, valueSet, params);
     try {
       await checker.prepare();

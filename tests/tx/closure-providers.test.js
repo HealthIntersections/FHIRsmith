@@ -319,7 +319,11 @@ describe('$closure with CodeSystem resource ancestorsOf', () => {
 // -- ICD-11 (only with a real database) ---------------------------------------------------------
 
 const icd11Db = process.env.FHIRSMITH_TEST_ICD11_DB;
-(icd11Db && fs.existsSync(icd11Db) ? describe : describe.skip)('$closure with ICD-11 ancestorsOf', () => {
+describe('$closure with ICD-11 ancestorsOf', () => {
+  if (!(icd11Db && fs.existsSync(icd11Db))) {
+    test.skip('needs the ICD-11 database (FHIRSMITH_TEST_ICD11_DB)', () => {});
+    return;
+  }
   test.each(['mms', 'foundation'])('the same table with and without the hook (%s)', async (systemCode) => {
     const factory = new ICD11ServicesFactory(opContext.i18n, icd11Db, systemCode);
     await factory.load();

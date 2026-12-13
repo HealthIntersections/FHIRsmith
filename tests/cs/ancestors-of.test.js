@@ -290,7 +290,11 @@ describe('CodeSystem resource ancestorsOf', () => {
 // -- ICD-11 (only with a real database) ---------------------------------------------------
 
 const icd11Db = process.env.FHIRSMITH_TEST_ICD11_DB;
-(icd11Db && fs.existsSync(icd11Db) ? describe : describe.skip)('ICD-11 ancestorsOf', () => {
+describe('ICD-11 ancestorsOf', () => {
+  if (!(icd11Db && fs.existsSync(icd11Db))) {
+    test.skip('needs the ICD-11 database (FHIRSMITH_TEST_ICD11_DB)', () => {});
+    return;
+  }
   test.each(['mms', 'foundation'])('agrees with subsumesTest over random pairs (%s)', async (systemCode) => {
     const factory = new ICD11ServicesFactory(opContext.i18n, icd11Db, systemCode);
     await factory.load();

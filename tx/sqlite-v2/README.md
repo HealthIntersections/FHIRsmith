@@ -218,7 +218,7 @@ minus the `in` selection; every selection is cut to the listed concepts, see "Co
 | a literal property | concepts whose value is x (by `value_case`; labels with `value_as_display`; FHIR search prefixes `ge5` on integer, decimal, dateTime) | with / without a value | the stored values, or their labels where the property has `value_label` rows | |
 | a `both` property | a code of the file: as a link; else as a literal | | | |
 | an identifier property, or a union of identifier properties | the subjects of its identifiers whose value is x (a union: of each member's) | with / without an identifier of the scheme (not a union) | | |
-| `concept` | the concept x (`in`: a concept that defines a record relation contributes its members, none when it has no active ones; one whose relation has role `language`, whose members are items, is refused, 400 `invalid`, as ECL `^` is for it) | | the code | `is-a`, `descendent-of`, `is-not-a`, `descendent-leaf`, `child-of`, `generalizes` by the hierarchy |
+| `concept` | the concept x (`in`: a concept that defines a record relation contributes its members, none when it has no active ones; one whose relation has role `language`, whose members are items, is refused: 400 `invalid`, or the grammar's own error (`snomed`: 422 `SNOMED_REFSET_NOT_CONCEPTS`, as main)) | | the code | `is-a`, `descendent-of`, `is-not-a`, `descendent-leaf`, `child-of`, `generalizes` by the hierarchy |
 | `inactive` | `true`: inactive concepts; `false`: active ones | | | |
 | `display` | `concept.display` is x | | `concept.display` | |
 | `designations` | | | an active designation whose use has role `fsn` or `synonym`, in the text-search language | |
@@ -621,7 +621,7 @@ does not implement. There is no fallback by system URI.
 
 | name | used by | defines | JS reader |
 |---|---|---|---|
-| `snomed` | SNOMED CT | expressions and ECL; filters `constraint =` (ECL), `expressions =`; a `concept` or attribute value that is not 6-18 digits is `Invalid concept ID` (422); an unknown concept on a `concept` row is `The SNOMED CT Concept {x} is not known`; the display ranking from `displayContexts`; the MRCM typing of concrete values; `?fhir_vs`; code links (a concept to snomed.info, in its edition when snomed.info knows it, `tx/sct/editions.js` snomedCodeLink; an expression of more than one concept to the browser's home page) | implemented (`snomed.js`) |
+| `snomed` | SNOMED CT | expressions and ECL; filters `constraint =` (ECL), `expressions =`; a `concept` or attribute value that is not 6-18 digits is `VALUESET_BAD_FILTER_VALUE_CODE` (422); `concept in` a language reference set is `SNOMED_REFSET_NOT_CONCEPTS` (422); an unknown concept on a `concept` row is `The SNOMED CT Concept {x} is not known`; the display ranking from `displayContexts`; the MRCM typing of concrete values; `?fhir_vs`; code links (a concept to snomed.info, in its edition when snomed.info knows it, `tx/sct/editions.js` snomedCodeLink; an expression of more than one concept to the browser's home page) | implemented (`snomed.js`) |
 | `icd11` | ICD-11 MMS, ICF | postcoordinated expressions over the record relations `postcoordinationAxis` (fields `axis`, `axisCode`, `required`, `allowMultiple`, `valueSet`; `seq` the axis) and `postcoordinationRoot` (target the root of an axis's values, field `axisSeq`); an expression's display (its parts' displays; its designation in their language where they share one, else the display designation's), `$lookup` (`stem`, `postcoordination`) and validation issues; a plain code's axes in `$lookup` with `post-coordination-metadata`; no filter selects an expression; the value set an axis row names in `valueSet` (a postcoordination scale: an include `concept is-a <root>` per root of the axis, upstream's names and texts); a located code an include of one filter does not select: `'<code>' is not in the value set`, the code in its `alias_parameter` form | implemented (`icd11.js`, with upstream's parser `tx/cs/icd11-expressions.js`) |
 | `cpt` | CPT | codes with modifiers (`<code>:<modifier>...`, valid by upstream's rules: `tx/cs/cs-cpt.js`, run over the parts' literals and items); `modified =` (`true`: no concept, an open selection; `false`: every concept); an expression is a member only of filters that are all `modified = true` | implemented (`cpt.js`) |
 
@@ -737,7 +737,7 @@ Behaviour shared across systems or governed by grammar/server rules rather than 
 
 | topic | behaviour |
 |---|---|
-| SNOMED CT concept filter value validation | a value on a concept/attribute filter row that is not 6-18 digits raises `Invalid concept ID: <value>` (the `snomed` grammar's value check) |
+| SNOMED CT concept filter value validation | a value on a concept/attribute filter row that is not 6-18 digits raises `Invalid concept ID: <value>`, reported as `VALUESET_BAD_FILTER_VALUE_CODE`, 422 (the `snomed` grammar's value check) |
 | supplement designations in expansions and `$lookup` | follows `tx/cs/cs-api.js`: with `displayDesignation` `none`, an expansion row may take a supplement designation in the requested language as its display; `$lookup` lists supplement designations while dropping repeats of an existing designation |
 | `include.concept.display` in `$validate-code` | follows the server's standard rule for all code systems: checks the code system's designations and then the value set include's display, reporting the preferred native display |
 
@@ -833,9 +833,6 @@ rows are on the test edition (31000003106, 20250909).
 
 | request | main | sqlite-v2 |
 |---|---|---|
-| SNOMED CT `$expand`, `concept is-not-a 22298006` (a concept not in the edition) | 500, `exception`: "The SNOMED CT Concept 22298006 is not known" | 400, `invalid`, the same text |
-| SNOMED CT `$expand`, `concept in 1000601000003105` (a reference set whose members are descriptions) | six codes that are not concept ids (327640, 327680, ...), each marked inactive | 400, `invalid`: "The members of reference set 1000601000003105 are descriptions, not concepts, so concept in cannot be evaluated for it", the refusal of ECL `^ 1000601000003105`, which both give (400, `UNSUPPORTED_ECL`) |
-| SNOMED CT `$expand` of the whole system with `filter=0` and `count=0` | total 20,184 | total 2,227 |
 | SNOMED CT `$expand`, `concept in 1000901000003102,1000891000003103` | the first set's members, then the second's: 262797004, 262798009, 16763008, 262796008 | by concept id: 16763008, 262796008, 262797004, 262798009 |
 | SNOMED CT `$expand`, `expressions = true` (or `= false`) as the only filter | no codes, total 0 | every concept, total 2,286 |
 | RxNorm `$expand`, a `=` filter value with white space around it: `has_ingredient = " CUI:161"` (or `" AUI:828"`, `"AUI:828 "`), `TTY = "SBD "`, `STY = " T200"` | the value trimmed first (cs-rxnorm.js), then the prefix removed: the same answer as without the white space | the value as written: a leading space before `CUI:` / `AUI:` is 422 FILTER_NOT_UNDERSTOOD; a trailing one is ignored after `CUI:` (codes are looked up trimmed), not after `AUI:` (no codes); `TTY` / `STY` select no codes. No file fact says a system's values are trimmed |

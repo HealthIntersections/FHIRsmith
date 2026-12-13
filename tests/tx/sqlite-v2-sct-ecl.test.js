@@ -112,6 +112,46 @@ describe('SNOMED CT ECL description filters and compound ECL, as cs-snomed.js', 
   });
 });
 
+// tx.fhir.org, 2026-12: {{ + HISTORY }} on the US and UK editions held the event loop for
+// 2.4-6.3 s: each evaluation read the whole of each association refset. The index is built once
+// per file, in ranges with a pause between (store.historyIndexG), and kept
+describe('SNOMED CT ECL {{ + HISTORY }}, as cs-snomed.js', () => {
+  const HISTORY = ['<< 74400008 {{ + HISTORY }}', '<< 74400008 {{ + HISTORY-MAX }}', '<< 74400008 {{ + HISTORY-MOD }}',
+    '<< 74400008 {{ + HISTORY-MIN }}', '<< 49755003 {{ + HISTORY }}', '<< 4896000 {{ + HISTORY }}', '<< 138875005 {{ + HISTORY-MOD }}',
+    '<< 74400008 {{ + HISTORY (<< 900000000000522004) }}'];
+
+  test('the same concepts as cs-snomed.js', async () => {
+    for (const e of HISTORY) await same(e);
+    expect(await ecl(engine, '<< 74400008 {{ + HISTORY }}')).toContain('307530000');
+  });
+
+  test('each association refset is read once for the file, in ranges with a pause between; later evaluations use the index', async () => {
+    const S = engine.store;
+    S._historyIndexes = null;
+    const reads = jest.spyOn(S, 'refsetMemberRows');
+    const pauses = jest.spyOn(op, 'checkAndYield');
+    try {
+      const first = await ecl(engine, '<< 74400008 {{ + HISTORY }}');
+      const read = reads.mock.calls.length;
+      expect(read).toBeGreaterThan(0);
+      // every read in a range of concepts
+      for (const call of reads.mock.calls) expect(call[2] && call[2].concepts).toBeTruthy();
+      expect(pauses).toHaveBeenCalled();
+      expect(await ecl(engine, '<< 74400008 {{ + HISTORY }}')).toEqual(first);
+      await ecl(engine, '<< 49755003 {{ + HISTORY }}');
+      expect(reads.mock.calls.length).toBe(read);
+      // what is kept: a frozen bitmap of the targets, and typed arrays
+      const [index] = S._historyIndexes.values();
+      expect(index.targets.isFrozen).toBe(true);
+      expect(index.sources).toBeInstanceOf(Uint32Array);
+      expect(index.starts[index.keys.length]).toBe(index.sources.length);
+    } finally {
+      reads.mockRestore();
+      pauses.mockRestore();
+    }
+  });
+});
+
 describe('SNOMED CT ECL reversed is-a (triage B6), as cs-snomed.js', () => {
   test('R 116680003 |Is a| = X is X\'s parents; 116680003 = X its children', async () => {
     for (const x of ['126081001', '763158003', '105590001']) {

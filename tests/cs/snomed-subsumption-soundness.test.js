@@ -27,14 +27,17 @@ const { SnomedExpressionParser, SnomedServicesRenderOption } = require('../../tx
 
 const cachePath = path.resolve(__dirname, '../../data/terminology-cache/sct_test_20250909.cache');
 const haveCache = fs.existsSync(cachePath);
-const describeIfCache = haveCache ? describe : describe.skip;
 
 if (!haveCache) {
   // eslint-disable-next-line no-console
   console.warn('sct_test_20250909.cache not present - subsumption soundness tests skipped');
 }
 
-describeIfCache('postcoordinated subsumption soundness', () => {
+describe('postcoordinated subsumption soundness', () => {
+  if (!haveCache) {
+    test.skip('needs the SNOMED CT test cache', () => {});
+    return;
+  }
   let services;
   let concepts;
 

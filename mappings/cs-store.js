@@ -25,7 +25,21 @@ const STATE = Object.freeze({ LOADING: 'loading', READY: 'ready' });
 const VISIBILITY = Object.freeze(['public', 'login', 'managers']);
 const DISPLAY_MAX = 2048;
 const SEARCH_LIMIT = 200;
+// Searching is open to anyone, so no search reads or sorts a whole code system: codes are read in
+// index order and at most SEARCH_WINDOW of them are sorted (shortest first); a display is searched
+// for (it can't use an index: it contains the text) only with DISPLAY_SEARCH_MIN characters or
+// more, and stops after SEARCH_WINDOW matches
+const SEARCH_WINDOW = 2000;
+const DISPLAY_SEARCH_MIN = 3;
+// in a focus with more descendants (or ancestors) than this, codes are read in the code
+// system's order and checked against the closure, rather than all read from the closure and sorted
+const FOCUS_SCAN = 20000;
 const CLOSURE_BATCH = 20000;
+// the largest closure a version may have: this many rows a concept (the average number of
+// ancestors a concept has), and never less than CLOSURE_FLOOR. A chain of n concepts has n²/2
+// rows: a 10 MB upload could otherwise fill the database
+const DEFAULT_MAX_CLOSURE_PER_CONCEPT = 100;
+const CLOSURE_FLOOR = 1000000;
 
 /** % _ and \ written so LIKE takes them literally */
 function likeEscape(s) {
@@ -66,8 +80,24 @@ class CodeSystemStore {
   /**
    * @param {import('./db').MappingsDatabase} db
    */
-  constructor(db) {
+  /**
+   * @param {Object} db
+   * @param {{maxClosurePerConcept?: number}} [options] - modules.mappings.maxClosurePerConcept
+   */
+  constructor(db, options = {}) {
     this.db = db;
+    const n = Number(options.maxClosurePerConcept);
+    this.maxClosurePerConcept = Number.isFinite(n) && n > 0 ? n : DEFAULT_MAX_CLOSURE_PER_CONCEPT;
+  }
+
+  /** The most closure rows a version with this many concepts may have */
+  closureLimit(concepts) {
+    return Math.max(CLOSURE_FLOOR, Math.ceil(this.maxClosurePerConcept * concepts));
+  }
+
+  closureTooBig(limit) {
+    return new Error(`The hierarchy is too big: its closure (every ancestor of every concept) has more than ${limit.toLocaleString()} rows ` +
+      `(at most ${this.maxClosurePerConcept} a concept, modules.mappings.maxClosurePerConcept)`);
   }
 
   // ---- reading ----
@@ -104,8 +134,10 @@ class CodeSystemStore {
   }
 
   /**
-   * Codes whose code starts with the text, or whose latest display contains it: exact codes
-   * first, then codes that start with it, then displays. With no text, the first codes, in code order.
+   * Codes whose code starts with the text, or whose latest display contains it (with at least
+   * DISPLAY_SEARCH_MIN characters): exact codes first, then codes that start with it (shortest
+   * first, of the first SEARCH_WINDOW in code order), then displays (shortest first, of the first
+   * SEARCH_WINDOW found). With no text, the first codes, in code order.
    * @param {number} lineId
    * @param {string} text
    * @param {{all?: boolean, limit?: number}} [options] - all: codes not in the current version too
@@ -120,16 +152,18 @@ class CodeSystemStore {
     }
     const like = likeEscape(t);
     return this.db.read(async (q) => {
-      const byCode = await q.all(`SELECT code_id, code, display, in_current FROM code
-        WHERE line_id = ? AND code LIKE ?${current} ORDER BY (code = ?) DESC, CHAR_LENGTH(code), code LIMIT ?`,
-      [lineId, like + '%', t, limit]);
-      if (byCode.length >= limit) {
+      // (the code itself sorts before any longer code starting with it, so it is in the window)
+      const byCode = await q.all(`SELECT * FROM (SELECT code_id, code, display, in_current FROM code
+        WHERE line_id = ? AND code LIKE ?${current} ORDER BY code LIMIT ?) w
+        ORDER BY (code = ?) DESC, CHAR_LENGTH(code), code LIMIT ?`,
+      [lineId, like + '%', SEARCH_WINDOW, t, limit]);
+      if (byCode.length >= limit || t.length < DISPLAY_SEARCH_MIN) {
         return byCode;
       }
       const seen = new Set(byCode.map(r => r.code_id));
-      const byDisplay = await q.all(`SELECT code_id, code, display, in_current FROM code
-        WHERE line_id = ? AND display LIKE ?${current} ORDER BY CHAR_LENGTH(display), display LIMIT ?`,
-      [lineId, '%' + like + '%', limit]);
+      const byDisplay = await q.all(`SELECT * FROM (SELECT code_id, code, display, in_current FROM code
+        WHERE line_id = ? AND display LIKE ?${current} LIMIT ?) w ORDER BY CHAR_LENGTH(display), display LIMIT ?`,
+      [lineId, '%' + like + '%', SEARCH_WINDOW, limit]);
       return byCode.concat(byDisplay.filter(r => !seen.has(r.code_id))).slice(0, limit);
     });
   }
@@ -162,20 +196,28 @@ class CodeSystemStore {
       // descendants: the rows where the focus is the ancestor; ancestors: where it is the descendant
       const [self, other] = axis === 'descendants' ? ['ancestor_id', 'descendant_id'] : ['descendant_id', 'ancestor_id'];
       focus.count = Number((await q.get(`SELECT COUNT(*) AS n FROM cs_closure WHERE version_id = ? AND ${self} = ?`, [vid, c.code_id])).n);
-      const from = `SELECT c.code_id, c.code, c.display, c.in_current FROM cs_closure x JOIN code c ON c.code_id = x.${other}
-        WHERE x.version_id = ? AND x.${self} = ?`;
-      const args = [vid, c.code_id];
+      // a small focus: its codes, from the closure (all of them read, at most FOCUS_SCAN); a big
+      // one: the code system's codes in code order (by the index), each checked in the closure
+      const small = focus.count <= FOCUS_SCAN;
+      const cols = 'c.code_id, c.code, c.display, c.in_current';
+      const from = small
+        ? `SELECT ${cols} FROM cs_closure x JOIN code c ON c.code_id = x.${other} WHERE x.version_id = ? AND x.${self} = ?`
+        : `SELECT ${cols} FROM code c WHERE c.line_id = ? AND EXISTS (SELECT 1 FROM cs_closure x
+            WHERE x.version_id = ? AND x.${self} = ? AND x.${other} = c.code_id)`;
+      const args = small ? [vid, c.code_id] : [lineId, vid, c.code_id];
       const t = String(text || '').trim();
       if (!t) {
         return { focus, results: await q.all(`${from} ORDER BY c.code LIMIT ?`, [...args, limit]) };
       }
       const like = likeEscape(t);
-      const byCode = await q.all(`${from} AND c.code LIKE ? ORDER BY (c.code = ?) DESC, CHAR_LENGTH(c.code), c.code LIMIT ?`, [...args, like + '%', t, limit]);
-      if (byCode.length >= limit) {
+      const byCode = await q.all(`SELECT * FROM (${from} AND c.code LIKE ? ORDER BY c.code LIMIT ?) w
+        ORDER BY (code = ?) DESC, CHAR_LENGTH(code), code LIMIT ?`, [...args, like + '%', SEARCH_WINDOW, t, limit]);
+      if (byCode.length >= limit || t.length < DISPLAY_SEARCH_MIN) {
         return { focus, results: byCode };
       }
       const seen = new Set(byCode.map(r => r.code_id));
-      const byDisplay = await q.all(`${from} AND c.display LIKE ? ORDER BY CHAR_LENGTH(c.display), c.display LIMIT ?`, [...args, '%' + like + '%', limit]);
+      const byDisplay = await q.all(`SELECT * FROM (${from} AND c.display LIKE ? LIMIT ?) w ORDER BY CHAR_LENGTH(display), display LIMIT ?`,
+        [...args, '%' + like + '%', SEARCH_WINDOW, limit]);
       return { focus, results: byCode.concat(byDisplay.filter(r => !seen.has(r.code_id))).slice(0, limit) };
     });
   }
@@ -416,7 +458,22 @@ class CodeSystemStore {
 
       let closureCount = 0;
       if (source.header.isA) {
+        const limit = this.closureLimit(count);
+        if (!source.closure) {
+          // counted first (in memory, and no further than the limit), so nothing is written for
+          // one that's too big
+          const pairs = closureOf(edges);
+          let n = 0;
+          while (!pairs.next().done) {
+            if (++n > limit) {
+              throw this.closureTooBig(limit);
+            }
+          }
+        }
         const write = async (pairs) => {
+          if (closureCount + pairs.length > limit) {
+            throw this.closureTooBig(limit);
+          }
           await this.db.write(q => q.insertMany('cs_closure', ['version_id', 'ancestor_id', 'descendant_id'],
             pairs.map(([a, d]) => [versionId, a, d]), 'INSERT IGNORE'));
           closureCount += pairs.length;
@@ -504,4 +561,4 @@ class CodeSystemStore {
   }
 }
 
-module.exports = { CodeSystemStore, releaseOrder, versionKey, likeEscape, VISIBILITY, STATE, SEARCH_LIMIT };
+module.exports = { CodeSystemStore, releaseOrder, versionKey, likeEscape, VISIBILITY, STATE, SEARCH_LIMIT, DISPLAY_SEARCH_MIN };

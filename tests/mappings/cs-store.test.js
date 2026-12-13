@@ -30,8 +30,6 @@ function mysqlConfig() {
 }
 
 const cfg = mysqlConfig();
-// skipped without a MySQL database to run on (see above)
-const maybe = cfg ? describe : describe.skip;
 
 function codeSystem(version, concepts, extra = {}) {
   return { resourceType: 'CodeSystem', url: 'http://example.org/cs', version, status: 'active', content: 'complete',
@@ -51,7 +49,13 @@ async function content(json) {
   return contentSource(extractVersion(await readCodeSystem(JSON.parse(JSON.stringify(json)), 'R4')));
 }
 
-maybe('mappings: the database', () => {
+// a literal describe (not cfg ? describe : describe.skip), so that IDEs find the tests in it
+describe('mappings: the database', () => {
+  if (!cfg) {
+    // skipped without a MySQL database to run on (see above)
+    test.skip('needs FHIRSMITH_TEST_MAPPINGS_MYSQL', () => {});
+    return;
+  }
   let db;
   let store;
 
@@ -121,7 +125,11 @@ maybe('mappings: the database', () => {
       return [r.focus.count, r.results.map(x => x.code)];
     };
     expect(await within('A', '')).toEqual([2, ['A1', 'A1x']]);
-    expect(await within('A', 'x')).toEqual([2, ['A1x']]);
+    expect(await within('A', 'e x')).toEqual([2, ['A1x']]);
+    // a display is searched for with 3 characters or more
+    expect(await within('A', 'x')).toEqual([2, []]);
+    expect((await store.search(r2.lineId, 'on')).length).toBe(0);
+    expect((await store.search(r2.lineId, 'one')).map(r => r.code)).toEqual(['A1x']);
     expect(await within('A', 'renamed')).toEqual([2, ['A1']]);
     expect(await within('A1x', '', { axis: 'ancestors' })).toEqual([2, ['A', 'A1']]);
     expect(await within('B', '')).toEqual([0, []]);

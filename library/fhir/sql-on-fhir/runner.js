@@ -51,6 +51,7 @@ const { TypeDetails } = require('../fhirpath/type-details');
 const { Element } = require('../element-model');
 const { prepareView, SOF_FUNCTIONS } = require('./view-definition');
 const { Cell, toValue, valueForColumn } = require('./model');
+const { addAll } = require('../../utils/utilities');
 
 class Runner {
   /**
@@ -300,7 +301,7 @@ class Runner {
           }
         }
       }
-      result.push(...rowsToAdd);
+      addAll(result, rowsToAdd);
       idx++;
     }
     return result;
@@ -312,7 +313,7 @@ class Runner {
     }
     const result = [];
     for (const union of unionList) {
-      result.push(...await this.executeSelect(ctx, union, focus, rows));
+      addAll(result, await this.executeSelect(ctx, union, focus, rows));
     }
     return result;
   }
@@ -368,7 +369,7 @@ class Runner {
         if (values.length + cell.values.length > 1 && !cell.column.collection) {
           throw new Error(`The column ${cell.column.name} is not allowed multiple values, but at least one row has multiple values`);
         }
-        cell.values.push(...values);
+        addAll(cell.values, values);
       }
     }
   }

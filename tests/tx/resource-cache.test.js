@@ -624,7 +624,11 @@ describe.each(STORES)('ResourceCache ($name store)', (store) => {
 
   // #356's rule for a request too big on its own, in the shared store whichever merges first
   // (#356's own test, in 'limits', covers both stores once #356 is in)
-  (store.name === 'sqlite' ? describe : describe.skip)('a request too big for any cache', () => {
+  describe('a request too big for any cache', () => {
+    if (store.name !== 'sqlite') {
+      test.skip('only for the sqlite store', () => {});
+      return;
+    }
     test('is refused (422 too-costly), and the cache is kept', () => {
       cache.setLimits(10, 100);
       cache.add('c1', [sized(CS('http://a', '1'), 4)]);
@@ -714,7 +718,11 @@ describe.each(STORES)('ResourceCache ($name store)', (store) => {
   // A cap on the total size of what the cache holds: when a write takes it over, whole
   // caches are dropped, least recently used first, and remembered as `evicted`.
   // only the shared store has a cap: the memory store is as it was
-  (store.name === 'sqlite' ? describe : describe.skip)('size cap (maxBytes)', () => {
+  describe('size cap (maxBytes)', () => {
+    if (store.name !== 'sqlite') {
+      test.skip('only for the sqlite store', () => {});
+      return;
+    }
     const big = (url, n) => ({ ...CS(url, '1'), description: 'x'.repeat(n) });
 
     test('drops the least recently used caches, never the one being written', () => {

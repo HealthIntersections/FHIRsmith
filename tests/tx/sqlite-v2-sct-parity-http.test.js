@@ -87,10 +87,7 @@ describe('SNOMED CT code spellings, as main reads them (BigInt)', () => {
 });
 
 describe('SNOMED CT text filter of digits only', () => {
-  // filter=0 / 00 with count=0: main counts a concept again for each identifier length its range
-  // covers (#addCodeMatches: the ranges for a prefix of zeros nest), so its total is inflated; v2
-  // counts each concept once. A known difference: the codes listed are the same
-  test.each([['0', 0], ['00', 0]])('filter=%s count=%i: main\'s total counts repeats, v2\'s does not', async (filter, count) => {
+  test.each([['0', 0], ['00', 0]])('filter=%s count=%i: both main and v2 count each concept once', async (filter, count) => {
     const r = await both(async () => {
       const res = await call('get', `/tx/r5/ValueSet/$expand?url=${encodeURIComponent(SCT + '?fhir_vs')}&filter=${filter}&count=${count}`);
       return (res.body.expansion || {}).total;
@@ -98,7 +95,7 @@ describe('SNOMED CT text filter of digits only', () => {
     use(v2);
     const all = await call('get', `/tx/r5/ValueSet/$expand?url=${encodeURIComponent(SCT + '?fhir_vs')}&filter=${filter}&count=100000`);
     expect(r.v2).toBe((all.body.expansion.contains || []).length);
-    expect(r.main).toBeGreaterThan(r.v2);
+    expect(r.main).toBe(r.v2);
   });
 
   test.each([['0', 20], ['0', 100000], ['2', 0], ['2229', 20], ['22298006', 0]])('filter=%s count=%i', async (filter, count) => {
@@ -148,8 +145,7 @@ describe('SNOMED CT concept in / not-in with an unknown concept', () => {
 });
 
 describe('SNOMED CT a reference set whose members are descriptions (1000601000003105, the Dutch language reference set)', () => {
-  // ECL ^ R: refused by both, the same 400; concept in R: v2 refuses it for the same reason (main
-  // lists description indexes as codes: a known difference)
+  // ECL ^ R: refused by both, the same 400; concept in R: refused by both, the same 422
   const expand = async (filter) => {
     const vs = { resourceType: 'ValueSet', status: 'active', compose: { include: [{ system: SCT, filter: [filter] }] } };
     const res = await call('post', '/tx/r5/ValueSet/$expand', { resourceType: 'Parameters', parameter: [{ name: 'valueSet', resource: vs }, { name: 'count', valueInteger: 20 }] });
@@ -162,10 +158,13 @@ describe('SNOMED CT a reference set whose members are descriptions (100060100000
     expect(r.v2.status).toBe(400);
     expect(r.v2.issues[0][2]).toContain(`${WHY} ^ cannot be evaluated for it`);
   });
-  test('concept in 1000601000003105: refused for the same reason, 400 invalid', async () => {
-    use(v2);
-    expect(await expand({ property: 'concept', op: 'in', value: '1000601000003105' })).toEqual({ status: 400, codes: [],
-      issues: [['error', 'invalid', `${WHY} concept in cannot be evaluated for it`]] });
+  test('concept in 1000601000003105: refused by both, 422 SNOMED_REFSET_NOT_CONCEPTS', async () => {
+    const r = await both(() => expand({ property: 'concept', op: 'in', value: '1000601000003105' }));
+    expect(r.v2).toEqual(r.main);
+    expect(r.v2.status).toBe(422);
+    expect(r.v2.codes).toEqual([]);
+    expect(r.v2.issues.map((i) => i.slice(0, 2))).toEqual([['error', 'invalid']]);
+    expect(r.v2.issues[0][2]).toContain('The members of reference set 1000601000003105 aren\'t concepts');
   });
 });
 

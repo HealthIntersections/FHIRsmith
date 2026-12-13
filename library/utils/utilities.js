@@ -316,4 +316,21 @@ function formatDateMMDDYYYY(s) {
   return dd + '-' + months[mm - 1] + ' ' + yyyy;
 }
 
-module.exports = { Utilities, ArrayMatcher, validateParameter, validateOptionalParameter, validateArrayParameter, validateResource, strToBool, getValuePrimitive, getValueDT, getValueName, isAbsoluteUrl, formatDateMMDDYYYY, withoutTrailingSlashes };
+/**
+ * Add all of a list's items to the end of another. push(...items) passes each item as an
+ * argument, and with more than about 120,000 of them throws RangeError (the call stack): use
+ * this where the list can be big (FHIRPath results, rows).
+ * @param {Array} target
+ * @param {Iterable} items - (null or undefined: nothing)
+ * @returns {Array} target
+ */
+function addAll(target, items) {
+  if (items) {
+    for (const item of items) {
+      target.push(item);
+    }
+  }
+  return target;
+}
+
+module.exports = { addAll, Utilities, ArrayMatcher, validateParameter, validateOptionalParameter, validateArrayParameter, validateResource, strToBool, getValuePrimitive, getValueDT, getValueName, isAbsoluteUrl, formatDateMMDDYYYY, withoutTrailingSlashes };

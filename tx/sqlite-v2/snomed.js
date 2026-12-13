@@ -585,7 +585,35 @@ class SnomedV2Provider extends SqliteV2Provider {
     // concept is-a / in / ... naming a concept the edition does not have: the request is invalid
     // (400, as an unknown concept in ECL is: tx-ecosystem snomed-expand-ecl-unknown-concept), not a 500
     if (e.unknownConcept) return new Issue('error', 'invalid', null, null, e.message, 'vs-invalid').handleAsOO(400);
+    // concept in a reference set whose members aren't concepts (a language reference set): as
+    // cs-snomed.js, 422
+    if (e.nonConceptRefSet) {
+      return new Issue('error', 'invalid', null, 'SNOMED_REFSET_NOT_CONCEPTS',
+        this.opContext.i18n.translate('SNOMED_REFSET_NOT_CONCEPTS', this.opContext.langs, [e.nonConceptRefSet, e.filterText || 'concept in']), 'vs-invalid').handleAsOO(422);
+    }
+    // a value that should be a concept id and isn't an SCTID at all: as cs-snomed.js
+    if (e.badConceptId) {
+      return new Issue('error', 'invalid', null, 'VALUESET_BAD_FILTER_VALUE_CODE',
+        this.opContext.i18n.translate('VALUESET_BAD_FILTER_VALUE_CODE', this.opContext.langs, [prop, value]), 'vs-invalid').handleAsOO(422);
+    }
     return super.filterError(e);
+  }
+
+  /**
+   * cs-api filterConceptCodes, as cs-snomed.js: as for any code system, the concept a concept
+   * filter selects by (each of an `in` list); and the concept a moduleId filter names, and the
+   * attribute and (for an attribute whose values are concepts) the value of an attribute filter.
+   * A value that isn't an SCTID names no code: the filter fails on it
+   */
+  filterConceptCodes(prop, op, value) {
+    if (op === '=' && prop !== 'concept' && prop !== 'code' && sctId(value)) {
+      if (prop === 'moduleId') return [value];
+      if (sctId(prop)) {
+        const p = this.store.props.get(String(prop).trim());
+        return p && p.kind !== 'concept' ? [prop] : [prop, value];
+      }
+    }
+    return super.filterConceptCodes(prop, op, value);
   }
 
   async getTranslations(map, coding, target, reverse) {
@@ -605,7 +633,8 @@ function sctId(v) {
 /**
  * The grammar's filter rules (README.md "grammar"), used by the compiler (engine/compile.js
  * term.grammar): the filters that read `grammar` (constraint: ECL; expressions), the value check
- * (a concept or attribute value is 6-18 digits: Invalid concept ID otherwise), an unknown concept
+ * (a concept or attribute value is 6-18 digits: otherwise VALUESET_BAD_FILTER_VALUE_CODE, 422, as
+ * cs-snomed.js), an unknown concept
  * on a concept row is an error, and ECL the engine does not evaluate is handed to main's ECL
  */
 const SNOMED_RULES = Object.freeze({
@@ -621,7 +650,7 @@ const SNOMED_RULES = Object.freeze({
     if (op === 'in' || op === 'not-in' || op === 'regex' || op === 'exists') return;
     const nodeValued = row.reads.some((x) => x === 'concept' || x === '{1}' || (c.store.catalog.get(x) || {}).kind === 'concept');
     if (!nodeValued) return;
-    for (const v of vals) if (!sctId(v)) throw new FilterError(`Invalid concept ID: ${v}`);
+    for (const v of vals) if (!sctId(v)) throw new FilterError(`Invalid concept ID: ${v}`, { badConceptId: true });
   },
   unknownConcept(c, op, value) {
     throw new FilterError(`The SNOMED CT Concept ${value} is not known`, { unknownConcept: value });

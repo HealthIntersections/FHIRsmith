@@ -416,10 +416,10 @@ describe('sqlite-v2 SNOMED concept in / code in', () => {
     expect(() => expand(sct, [sinc([f('code', 'in', '1003001,41000147108')])])).toThrow('The SNOMED CT Concept 41000147108 is not known');
   });
 
-  test('a refset with no active members is none; a language refset (description members) is refused, as ECL ^ is', () => {
+  test('a refset with no active members is none; a language refset (description members) is refused, as ECL ^ is (nonConceptRefSet: SNOMED CT\'s 422)', () => {
     expect(expand(sct, [sinc([f('concept', 'in', '9002001')])]).codes).toEqual([]);
     expect(expand(sct, [sinc([f('concept', 'in', '9002001,1004001')])]).codes).toEqual(['1004001']);
-    const refused = 'The members of reference set 9003001 are descriptions, not concepts, so concept in cannot be evaluated for it';
+    const refused = 'The members of reference set 9003001 aren\'t concepts, so concept in can\'t be evaluated for it';
     expect(() => expand(sct, [sinc([f('concept', 'in', '9003001')])])).toThrow(refused);
     expect(() => expand(sct, [sinc([f('concept', 'in', '1001001,9003001')])])).toThrow(refused);
     expect(() => new Compiler({ store: sct, grammar: {} }).ecl('^ 9003001')).toThrow('The members of reference set 9003001 are descriptions, not concepts, so ^ cannot be evaluated for it');

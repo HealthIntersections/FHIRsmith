@@ -388,8 +388,9 @@ class Compiler {
   /**
    * concept in X,Y,...: a concept that defines a record relation (catalog relations: a reference
    * set) contributes its members, none when it has none; any other concept itself. A language
-   * relation's members are items (descriptions), which no concept set holds: refused as ECL ^ is
-   * (descriptionMembers), not answered as an empty set or as the concept itself
+   * relation's members are items (descriptions), which no concept set holds: refused (a grammar
+   * may report it as its own, nonConceptRefSet: SNOMED CT's 422 SNOMED_REFSET_NOT_CONCEPTS, as
+   * cs-snomed.js; otherwise 400 invalid), not answered as an empty set or as the concept itself
    */
   conceptIn(ids, op = 'in') {
     const S = this.store;
@@ -397,7 +398,11 @@ class Compiler {
     const plain = [];
     for (const id of ids) {
       if (!(S.relations && S.relations.has(id))) plain.push(id);
-      else if (S.isLanguageRefset(id)) throw descriptionMembers(S.codesOf([id])[0], `concept ${op}`);
+      else if (S.isLanguageRefset(id)) {
+        const code = S.codesOf([id])[0] || String(id);
+        throw new FilterError(`The members of reference set ${code} aren't concepts, so concept ${op} can't be evaluated for it`,
+          { invalid: true, nonConceptRefSet: code, filterText: `concept ${op}` });
+      }
       else items.push({ t: 'set', kind: KIND.refset, pid: 0, value: id });
     }
     if (plain.length) items.push({ t: 'ids', ids: plain });

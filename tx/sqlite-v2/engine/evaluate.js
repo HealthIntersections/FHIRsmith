@@ -126,7 +126,6 @@ class Evaluator {
     this.stats = this.trace ? this.trace.stats : null;
     this.memo = new Map();
     this.local = new Map(); // stored sets read in this evaluation (read once, used by every step)
-    this.history = new Map(); // association indexes built in this evaluation
     this.spent = 0; // planner estimate of fact rows this evaluation reads
   }
 
@@ -272,7 +271,14 @@ class Evaluator {
         const base = yield* this.matG(node.of);
         const add = new RoaringBitmap32();
         for (const rs of node.refsets) {
-          for (const [target, sources] of this._historyIndex(rs)) if (base.has(target)) for (const x of sources) add.add(x);
+          // the index is the file's, built once (store.historyIndexG): only the targets in the base
+          const { targets, keys, starts, sources } = yield* S.historyIndexG(rs);
+          const hit = RoaringBitmap32.and(base, targets).toArray();
+          for (let h = 0; h < hit.length; h++) {
+            if (h && h % ROW_CHUNK === 0) yield;
+            const i = lowerBound(keys, hit[h]);
+            for (let j = starts[i]; j < starts[i + 1]; j++) add.add(sources[j]);
+          }
         }
         return RoaringBitmap32.or(base, add);
       }
@@ -535,31 +541,6 @@ class Evaluator {
     return out;
   }
 
-  /** association refset: target concept -> [source concepts], built once per evaluation */
-  _historyIndex(refsetId) {
-    const S = this.store;
-    let m = this.history.get(refsetId);
-    if (!m) {
-      m = new Map();
-      // Concept-valued association reference sets only (as cs-snomed.js _historyIndex: concept
-      // subjects with a concept target). Description-level refsets such as 900000000000531004
-      // |REFERS TO| reference inactivated descriptions, not inactive concepts.
-      const def = S.refsetDef(refsetId);
-      if (def && def.types[0] === 'c') {
-        const rows = S.refsetMemberRows(refsetId, null, { raw: true, conceptsOnly: true });
-        for (const r of rows) {
-          const raw = r.f[0];
-          const t = typeof raw === 'number' ? raw : (raw ? S.idOf(String(raw)) : null);
-          if (t == null || t > S.hi) continue;
-          if (!m.has(t)) m.set(t, []);
-          m.get(t).push(r.concept_id);
-        }
-      }
-      this.history.set(refsetId, m);
-    }
-    return m;
-  }
-
   /** candidates whose count of matching (group, value) occurrences is within [min, max] */
   * _attrCard(node, cand) {
     const out = new RoaringBitmap32();
@@ -708,6 +689,18 @@ class Evaluator {
     yield* flush();
     return { ids: out, done, cursor };
   }
+}
+
+/** the index of the first of sorted keys >= v */
+function lowerBound(keys, v) {
+  let lo = 0;
+  let hi = keys.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (keys[mid] < v) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
 }
 
 /** [lo, hi] id ranges covering the store's concepts, ROW_CHUNK ids each (a long scan in bounded statements) */

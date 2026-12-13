@@ -48,7 +48,10 @@ const PACKAGES = [
   { id: 'hl7.fhir.uv.extensions', version: '5.2.0', fhirVersion: '5.0.0' },
   // Java's runner loads SDC with no loader (loadFromPackage(npm, null)): its R4 resources are read
   // as R6, skipping what R6 doesn't have, and not converted
-  { id: 'hl7.fhir.uv.sdc', version: '4.0.0', fhirVersion: '4.0.1', readAsR6: true }
+  { id: 'hl7.fhir.uv.sdc', version: '4.0.0', fhirVersion: '4.0.1', readAsR6: true },
+  // cross-version extensions: there are no r6 xver packages yet, so the manager uses the r5 ones
+  { id: 'hl7.fhir.uv.xver-r3.r5', version: '0.1.0', fhirVersion: '5.0.0' },
+  { id: 'hl7.fhir.uv.xver-r4.r5', version: '0.1.0', fhirVersion: '5.0.0' }
 ];
 const THO_VERSION = '7.5.0';
 const KNOWN_FAILURES_FILE = path.join(__dirname, '../../data/snapshot-generation/known-failures.json');

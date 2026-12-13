@@ -116,6 +116,49 @@ function getChildMap(structures, sd, ed) {
   return list;
 }
 
+// the root Property of each resource type, by context and StructureDefinition: made once, so
+// what it works out and keeps (its childCache: the children's properties, their JSON names and
+// types, all the way down) is shared by every resource of the type. Made again when the context
+// has taken another StructureDefinition
+const ROOT_PROPERTIES = new WeakMap();
+
+function rootProperty(structures, sd) {
+  const changes = structures.changes ?? 0;
+  let cache = ROOT_PROPERTIES.get(structures);
+  if (!cache || cache.changes !== changes) {
+    cache = { changes, bySd: new WeakMap() };
+    ROOT_PROPERTIES.set(structures, cache);
+  }
+  let property = cache.bySd.get(sd);
+  if (!property) {
+    property = new Property(structures, snapshotElements(sd)[0], sd);
+    cache.bySd.set(sd, property);
+  }
+  return property;
+}
+
+// for a list of child properties (Property.getChildProperties), each JSON name the children can
+// have: its property and JSON name, and where they come in the definitions (the order the
+// children are made in)
+const JSON_NAME_INDEX = new WeakMap();
+
+function jsonNameIndex(props) {
+  let index = JSON_NAME_INDEX.get(props);
+  if (!index) {
+    index = new Map();
+    for (let p = 0; p < props.length; p++) {
+      const names = props[p].jsonNames();
+      for (let j = 0; j < names.length; j++) {
+        if (!index.has(names[j].name)) {
+          index.set(names[j].name, { prop: props[p], jn: names[j], p, j });
+        }
+      }
+    }
+    JSON_NAME_INDEX.set(props, index);
+  }
+  return index;
+}
+
 /** The element a contentReference ("#Questionnaire.item", or url#id) refers to: { sd, ed } */
 function resolveContentReference(structures, sd, ed) {
   let ref = ed.contentReference;
@@ -331,7 +374,7 @@ class Element {
     const e = new Element();
     e.name = json.resourceType;
     e.jsonName = json.resourceType;
-    e.property = new Property(structures, snapshotElements(sd)[0], sd);
+    e.property = rootProperty(structures, sd);
     e.type = json.resourceType;
     e.json = json;
     return e;
@@ -521,25 +564,30 @@ class Element {
     if (src == null || typeof src !== 'object') {
       return;
     }
-    const used = new Set(['resourceType', 'fhir_comments']);
-    for (const prop of this.property.getChildProperties(this.type)) {
-      if (this.isPrimitive() && prop.getName() === 'value') {
-        continue; // a primitive's value is the element's
+    // from the JSON's own keys (name and _name), looked up in the properties' JSON names (a
+    // choice element has dozens: valueString, valueQuantity...), then made in the definitions' order
+    const index = jsonNameIndex(this.property.getChildProperties(this.type));
+    const primitive = this.isPrimitive();
+    const found = [];
+    const seen = new Set();
+    for (const k of Object.keys(src)) {
+      if (k === 'resourceType' || k === 'fhir_comments') {
+        continue;
       }
-      for (const jn of prop.jsonNames()) {
-        if (!(jn.name in src) && !('_' + jn.name in src)) {
-          continue;
-        }
-        used.add(jn.name);
-        used.add('_' + jn.name);
-        const type = jn.type || prop.getType(jn.name);
-        this.addChildren(prop, jn.name, type, src[jn.name], src['_' + jn.name], src);
+      const name = k.startsWith('_') ? k.substring(1) : k;
+      const hit = index.get(name);
+      if (!hit || (primitive && hit.prop.getName() === 'value')) {
+        // (a primitive's value is the element's)
+        this.unknown.push(k);
+      } else if (!seen.has(name)) {
+        seen.add(name);
+        found.push(hit);
       }
     }
-    for (const k of Object.keys(src)) {
-      if (!used.has(k)) {
-        this.unknown.push(k);
-      }
+    found.sort((a, b) => a.p - b.p || a.j - b.j);
+    for (const { prop, jn } of found) {
+      const type = jn.type || prop.getType(jn.name);
+      this.addChildren(prop, jn.name, type, src[jn.name], src['_' + jn.name], src);
     }
   }
 

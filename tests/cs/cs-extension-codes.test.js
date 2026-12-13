@@ -122,7 +122,7 @@ describe('Extension-codes supplements', () => {
       const ctxt = (await provider.locate('A1')).context;
       const designations = new Designations(languages);
       await provider.designations(ctxt, designations);
-      expect(designations.extensionCodeDisplay).toBeUndefined();
+      expect(designations.extensionCodeDisplay).toBeNull();
       expect(designations.designations.map(d => d.value).sort()).toEqual(['Another A1', 'Code A1']);
     });
 

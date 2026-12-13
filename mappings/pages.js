@@ -150,7 +150,7 @@ function mapPage(map, groups, { group, elements, q, owners, canDelete, csrf, can
       (canPropose ? ` <button type="button" class="btn btn-xs mappings-btn mappings-propose" data-group="${group.group_id}">Propose a new mapping</button>` : '') +
       ` <a class="btn btn-xs mappings-btn" href="${BASE}/proposals?group=${group.group_id}">Proposals</a></h3>` +
       `<form class="form-inline mappings-map-search" method="get" action="${BASE}/maps/${map.map_id}"><input type="hidden" name="group" value="${group.group_id}">` +
-      `<input type="search" name="q" class="form-control input-sm" placeholder="Source code or display" value="${escape(q || '')}"> ` +
+      `<input type="search" name="q" class="form-control input-sm" placeholder="Source code, or 3 letters of a display" value="${escape(q || '')}"> ` +
       '<button class="btn btn-default btn-sm" type="submit">Search</button></form>';
     const { total, offset, limit, rows } = elements;
     if (!rows.length) {
@@ -536,7 +536,7 @@ function browserPage(line, { q, all, version, focus, axis, resultsHtml, detailHt
   let h = `<div class="mappings-browser" data-line="${line.line_id}">` +
     '<div class="mappings-left">' +
     `<form id="cs-search" method="get" action="${BASE}/cs/${line.line_id}">` +
-    `<input type="search" name="q" id="cs-q" class="form-control" placeholder="Code or display" value="${escape(q || '')}" autocomplete="off" autofocus>` +
+    `<input type="search" name="q" id="cs-q" class="form-control" placeholder="Code, or 3 letters of a display" value="${escape(q || '')}" autocomplete="off" autofocus>` +
     `<label class="mappings-all"><input type="checkbox" name="all" id="cs-all" value="1"${all ? ' checked' : ''}> include codes not in the current version</label>` +
     `<input type="hidden" name="version" value="${escape(version || '')}">` + focusFields(focus, axis) +
     '</form>' +

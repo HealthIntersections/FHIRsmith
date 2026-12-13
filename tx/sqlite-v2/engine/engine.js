@@ -256,7 +256,8 @@ class Engine {
    * filter keeps its base's order (_evalRefined, _eclDescriptionFilter walk the base); AND, the
    * right side's (_eclIntersect: the right filtered by the left, unless one side is *); OR, the
    * left side's, then the rest in the right side's (_eclUnion); MINUS, the left side's
-   * (_eclMinus). << X: X first, then the rest in the system order (by id); <<! X: X first, then
+   * (_eclMinus); {{ + HISTORY }}, the base's, then what it adds (_eclHistory). << X: X first, then
+   * the rest in the system order (by id); <<! X: X first, then
    * its children; child-of in release order; anything else in the system order.
    * @returns {number[]}
    */
