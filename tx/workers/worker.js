@@ -290,7 +290,7 @@ class TerminologyWorker {
   listDisplaysFromConcept(displays, c) {
     // list all known provided displays
     // todo: supplements
-    for (let ccd of c.designations || []) {
+    for (let ccd of c.designation || []) {
       displays.addDesignationFromConcept(ccd);
     }
   }
@@ -300,7 +300,7 @@ class TerminologyWorker {
       displays.baseLang = this.languages.parse(vs.language);
       displays.addDesignation(true, "active", '', '', c.display.trim());
     }
-    for (let cd of c.designations || []) {
+    for (let cd of c.designation || []) {
       // see https://chat.fhir.org/#narrow/stream/179202-terminology/topic/ValueSet.20designations.20and.20languages
       displays.addDesignationFromConcept(cd);
     }
