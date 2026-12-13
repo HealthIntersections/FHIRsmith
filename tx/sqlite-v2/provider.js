@@ -940,17 +940,21 @@ class SqliteV2Provider extends BaseCSServices {
 
   /**
    * fn() (a compile), again after evaluating what it needs evaluated first: ECL that only main's
-   * (async) evaluator answers (sct-main-ecl.js NeedsMainEcl)
+   * (async) evaluator answers (sct-main-ecl.js NeedsMainEcl, withMainEcl), each expression once,
+   * kept for this request (_mainEclPins)
    */
   async _compiled(fn) {
-    for (let tries = 0; ; tries++) {
-      try {
-        return fn();
-      } catch (e) {
-        if (!e || !e.needsMainEcl || tries >= 16) throw e;
-        await e.resolve(this.opContext);
-      }
+    try {
+      return fn();
+    } catch (e) {
+      if (!e || !e.needsMainEcl) throw e;
+      return require('./sct-main-ecl').withMainEcl(fn, this.opContext, this._mainEclPins(), e);
     }
+  }
+
+  /** the results of main's ECL this request has resolved (sct-main-ecl.js mainEclResult) */
+  _mainEclPins() {
+    return this._mainEclKept || (this._mainEclKept = new Map());
   }
 
   _compiler(stats) {
@@ -959,7 +963,7 @@ class SqliteV2Provider extends BaseCSServices {
     // lang: the language of a filter that reads designations (README.md "What a row reads": the
     // text-search language), chosen when one asks for it, so that another filter or ECL does not
     // list the file's languages
-    const term = { store: this.store, grammar: this.grammarRules, layers: this.layers,
+    const term = { store: this.store, grammar: this.grammarRules, layers: this.layers, mainEcl: this._mainEclPins(),
       get lang() { return lang === undefined ? (lang = provider._regexLanguage()) : lang; } };
     return new Compiler(term, { stats: stats || this._stats() });
   }

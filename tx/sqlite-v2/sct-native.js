@@ -53,6 +53,7 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
     this.ecl = new Map();      // constraint text -> bitmap | null
     this.compilerFor = opts.compilerFor || null;
     this.opContext = opts.opContext || null;
+    this.mainEclPins = opts.mainEclPins || new Map(); // main's ECL results resolved (sct-main-ecl.js withMainEcl)
     this.isAIndex = this.id(IS_A);
     this.eclConstraintMatcher = (constraint, value) => this.rangeSatisfied(constraint, value);
     this.conceptList = { findConcept: (code) => { const id = this.id(String(code)); return id == null ? { found: false, index: 0 } : { found: true, index: id }; } };
@@ -272,19 +273,13 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
   async eclSet(text) {
     if (this.ecl.has(text)) return this.ecl.get(text);
     let bm = null;
-    for (let tries = 0; ; tries++) {
-      try {
-        const c = this.compilerFor();
-        bm = c.engineFor().evaluate(c.ecl(text));
-      } catch (e) {
-        // ECL only main's (async) evaluator answers: evaluate it, then compile again
-        if (e && e.needsMainEcl && tries < 16) {
-          await e.resolve(this.opContext);
-          continue;
-        }
-        bm = null;
-      }
-      break;
+    try {
+      // ECL only main's (async) evaluator answers: evaluated, then compiled again
+      bm = await this._withMainEcl(() => { const c = this.compilerFor(); return c.engineFor().evaluate(c.ecl(text)); });
+    } catch (e) {
+      // out of time or memory, or the client went away: the request stops (not "cannot say")
+      if (require('./sct-main-ecl').stopsRequest(e)) throw e;
+      bm = null;
     }
     this.ecl.set(text, bm);
     return bm;
@@ -298,7 +293,7 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
       if (e && e.unsupported) {
         const M = require('./sct-main-ecl');
         const key = 'ast:' + JSON.stringify(node);
-        const kept = M.mainEclResult(this.S, key);
+        const kept = M.mainEclResult(this.S, key, this.mainEclPins);
         if (kept === undefined) throw new M.NeedsMainEcl(this.S, key, node);
         if (kept.err) throw kept.err;
         return kept.bm;
@@ -307,32 +302,17 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
     }
   }
 
+  /** fn(), again after each ECL it needs from main's evaluator is resolved (sct-main-ecl.js withMainEcl) */
+  _withMainEcl(fn) {
+    return require('./sct-main-ecl').withMainEcl(fn, this.opContext, this.mainEclPins);
+  }
+
   async evalNodeAsync(node) {
-    for (let tries = 0; ; tries++) {
-      try {
-        return this.evalNode(node);
-      } catch (e) {
-        if (e && e.needsMainEcl && tries < 16) {
-          await e.resolve(this.opContext);
-          continue;
-        }
-        throw e;
-      }
-    }
+    return this._withMainEcl(() => this.evalNode(node));
   }
 
   async exprSatisfiesAsync(expr, node) {
-    for (let tries = 0; ; tries++) {
-      try {
-        return this.exprSatisfies(expr, node);
-      } catch (e) {
-        if (e && e.needsMainEcl && tries < 16) {
-          await e.resolve(this.opContext);
-          continue;
-        }
-        throw e;
-      }
-    }
+    return this._withMainEcl(() => this.exprSatisfies(expr, node));
   }
 
   /** does a refinement value satisfy an MRCM range constraint? null: cannot say (a concrete range) */

@@ -202,6 +202,52 @@ describe('SNOMED CT ECL the engine hands to main\'s ECL (sct-main-ecl.js)', () =
     expect(engine.store._mainEcl && engine.store._mainEcl.has(emptyCase)).toBe(true);
   });
 
+  test('a request stopped while main\'s ECL evaluates (out of time, the client gone): 422 too-costly as cs-snomed.js, and not kept for the next request', async () => {
+    const text = '< 404684003 : { [1..1] 116676008 = * }';
+    const stopped = async (factory, how) => {
+      const ctx = new OperationContext('en', op.i18n);
+      if (how === 'client gone') ctx.markClientGone();
+      else { ctx.timeLimit = -1; OperationContext._checkCounter = 1000; } // the next time check fails
+      const p = await factory.build(ctx, []);
+      const prep = await p.getPrepContext(true, null);
+      try {
+        await p.filter(prep, true, 'constraint', '=', text);
+        return 'no error';
+      } catch (e) {
+        return { cause: e.cause, status: e.statusCode, msgId: e.msgId || null, abandoned: !!e.abandoned };
+      }
+    };
+    for (const how of ['out of time', 'client gone']) {
+      const want = await stopped(main, how);
+      expect(want).toEqual(expect.objectContaining({ cause: 'too-costly', status: 422 }));
+      expect([how, await stopped(engine, how)]).toEqual([how, want]);
+      expect(engine.store._mainEcl && engine.store._mainEcl.has(text)).toBeFalsy();
+    }
+    // the next request evaluates it: the codes cs-snomed.js gives
+    expect((await same(text)).length).toBeGreaterThan(0);
+    expect(engine.store._mainEcl.has(text)).toBe(true);
+  });
+
+  test('withMainEcl: one pass per distinct expression, kept for the request; no progress is Unsupported', async () => {
+    const M = require('../../tx/sqlite-v2/sct-main-ecl');
+    const pins = new Map();
+    const texts = Array.from({ length: 40 }, (_, k) => `< 404684003 : { [0..${k + 1}] 363698007 = * }`);
+    let passes = 0;
+    if (engine.store._mainEcl) engine.store._mainEcl.clear(); // (earlier tests evaluated some)
+    // a compile that needs each in turn (as a compose of 40 includes does)
+    const got = await M.withMainEcl(() => {
+      passes++;
+      for (const t of texts) if (M.mainEclResult(engine.store, t, pins) === undefined) throw new M.NeedsMainEcl(engine.store, t);
+      return 'compiled';
+    }, op, pins);
+    expect([got, passes, pins.size]).toEqual(['compiled', 41, 40]);
+    // the request's results are its own: dropping the file's doesn't undo them
+    engine.store._mainEcl.clear();
+    expect(texts.every((t) => M.mainEclResult(engine.store, t, pins) !== undefined)).toBe(true);
+    // a compile that asks for one it was given (no progress) gives up as Unsupported, not NeedsMainEcl
+    await expect(M.withMainEcl(() => { throw new M.NeedsMainEcl(engine.store, texts[0]); }, op, pins)).rejects.toMatchObject({ unsupported: true });
+  });
+
   test('an unknown concept in such ECL is reported as before (a filter error, at compile)', async () => {
     const p = await engine.build(op, []);
     const prep = await p.getPrepContext(true, null);

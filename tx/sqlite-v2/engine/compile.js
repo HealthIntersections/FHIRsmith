@@ -265,8 +265,8 @@ class Compiler {
       if (!vals.every((v) => v.startsWith(row.prefix))) throw nu();
       vals = vals.map((v) => v.substring(row.prefix.length));
     }
-    // the grammar's checks of a value (README.md "grammar")
-    if (this.grammar.checkValues) this.grammar.checkValues(this, row, op, vals);
+    // the grammar's checks of a value (README.md "grammar"): it may give the values as the row reads them
+    if (this.grammar.checkValues) vals = this.grammar.checkValues(this, row, op, vals, capture) || vals;
     // the union over the row's reads, for one value; `in` the union over the values, `not-in` its complement
     const one = (v) => {
       // (not-in: the complement of the `in` selection, below)

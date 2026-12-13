@@ -177,3 +177,28 @@ describe.each(['classic', 'v2'])('SNOMED CT (%s): a filter that names an unknown
     expect(r.codes.length).toBeGreaterThan(1);
   });
 });
+
+// <concrete attribute> = <value>: the attribute's values are numbers (1142135004 is dec() in the
+// MRCM; 329238006 has #4000), so the value is not checked as a concept id. sqlite-v2 matches it
+// against the concrete values (#4000 as ECL writes it, or 4000); main's provider reads an integer
+// as a concept id (BigInt), which names no concept, and refuses a value BigInt can't read
+describe('SNOMED CT: <concrete attribute> = <value>, both providers', () => {
+  const HALIBUT = '329238006'; // 1142135004 = #4000
+  test.each([
+    ['an integer', '4000', { status: 200, codes: [DISEASE] }, { status: 200, codes: [DISEASE, HALIBUT] }],
+    ['an integer no concept has', '123456', { status: 200, codes: [DISEASE] }, { status: 200, codes: [DISEASE] }],
+    ['a decimal', '500.5', { status: 422, codes: [] }, { status: 200, codes: [DISEASE] }],
+    ['#4000', '#4000', { status: 422, codes: [] }, { status: 200, codes: [DISEASE, HALIBUT] }]
+  ])('%s (%s)', async (name, value, classic, v2) => {
+    for (const [which, want] of [['classic', classic], ['v2', v2]]) {
+      use(factories[which]);
+      for (const on of [false, true]) {
+        setErrors(on);
+        const r = await expand({ property: STRENGTH_NUMERATOR, op: '=', value });
+        expect([which, r.status, r.codes.sort(), r.warnings]).toEqual([which, want.status, want.codes.sort(), []]);
+        expect(r.errors).toEqual(want.status === 422 ? [['error', 'VALUESET_BAD_FILTER_VALUE_CODE']] : []);
+      }
+    }
+    setErrors(false);
+  });
+});

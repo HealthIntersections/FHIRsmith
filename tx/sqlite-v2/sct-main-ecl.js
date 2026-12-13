@@ -22,6 +22,7 @@ const { SnomedExpressionServices } = require('../sct/expressions');
 const { SnomedTextIndexes } = require('../sct/text-index');
 const { KIND } = require('./store');
 const { RoaringBitmap32 } = require('roaring-js');
+const { Unsupported } = require('./engine/evaluate');
 // a description's language, as main's language byte (the one table, shared with main's importer)
 const { languageByte } = require('../sct/languages');
 
@@ -624,32 +625,85 @@ async function evaluateEcl(store, text, opContext) {
 
 const KEPT_RESULTS = 64; // per file; the oldest is let go first
 
-/** A compile needs main's ECL result for `text` (or `ast`), not evaluated yet: resolve(opContext) and try again */
+/**
+ * A compile needs main's ECL result for `text` (or `ast`), not evaluated yet: resolve(opContext)
+ * (the result) and try again (withMainEcl)
+ */
 class NeedsMainEcl extends Error {
   constructor(store, text, ast = null) {
     super(`main's ECL has not evaluated ${String(text).slice(0, 60)} yet`);
     this.needsMainEcl = true;
+    this.key = text;
     this.resolve = (opContext = null) => resolveMainEcl(store, text, opContext, ast);
   }
 }
 
-/** the kept result for `text`: {bm} or {err}; undefined if not evaluated */
-function mainEclResult(store, text) {
+/**
+ * the result for `text`: {bm} or {err}; undefined if not evaluated. `pins`: the results one request
+ * has resolved (withMainEcl), first, so that what other requests evaluate meanwhile can't push one
+ * out between its resolve and its compile
+ */
+function mainEclResult(store, text, pins = null) {
+  if (pins && pins.has(text)) return pins.get(text);
   return store._mainEcl ? store._mainEcl.get(text) : undefined;
 }
 
-/** evaluate `text` (or pre-parsed `ast`) with main's ECL and keep the result (or the error it throws) */
+/**
+ * fn() (a compile), again after each ECL it needs from main's evaluator (NeedsMainEcl) is resolved
+ * into `pins` (which fn's compiler reads: mainEclResult). Each pass resolves an expression not
+ * resolved before, so it ends after at most one pass per distinct fallback expression in what fn
+ * compiles, however many; a NeedsMainEcl for one already pinned (no progress) is Unsupported.
+ * @param {function} fn the compile
+ * @param {object} opContext the request's (deadCheck between passes)
+ * @param {Map} pins text -> result, kept for the request
+ * @param {Error} [first] the NeedsMainEcl fn has already thrown
+ */
+async function withMainEcl(fn, opContext, pins, first = null) {
+  let e = first;
+  for (;;) {
+    if (e) {
+      if (!e.needsMainEcl) throw e;
+      if (pins.has(e.key)) throw new Unsupported('ecl-feature', `main's ECL result for ${String(e.key).slice(0, 60)} was not used`);
+      pins.set(e.key, await e.resolve(opContext));
+      if (opContext && typeof opContext.deadCheck === 'function') opContext.deadCheck('sqlite-v2:main-ecl');
+    }
+    try {
+      return fn();
+    } catch (err) {
+      if (!err) throw err;
+      e = err;
+    }
+  }
+}
+
+/**
+ * an error that stops this one request (out of time or memory, or the client went away), not a
+ * verdict on the expression: cs-snomed.js filterECL passes it on as it is (too-costly, 422)
+ */
+function stopsRequest(err) {
+  return !!err && (err.cause === 'too-costly' || err.abandoned || err.memoryAbort || err.tooCostly);
+}
+
+/**
+ * evaluate `text` (or pre-parsed `ast`) with main's ECL and keep the result, or the error it throws
+ * where that is a verdict on the expression (a parse error, an unknown concept, a feature main's
+ * ECL doesn't have: cs-snomed.js filterECL's INVALID_ECL / UNSUPPORTED_ECL). An error that stops
+ * only this request (stopsRequest) is thrown, as cs-snomed.js does, and not kept: the next request
+ * evaluates the expression again
+ */
 async function resolveMainEcl(store, text, opContext = null, ast = null) {
   const kept = store._mainEcl || (store._mainEcl = new Map());
-  if (kept.has(text)) return;
+  if (kept.has(text)) return kept.get(text);
   let entry;
   try {
     entry = ast ? await evaluateEclNodeOrdered(store, ast, opContext) : await evaluateEclOrdered(store, text, opContext);
   } catch (err) {
+    if (stopsRequest(err)) throw err;
     entry = { err };
   }
   if (kept.size >= KEPT_RESULTS) kept.delete(kept.keys().next().value);
   kept.set(text, entry);
+  return entry;
 }
 
-module.exports = { evaluateEcl, mainEclResult, resolveMainEcl, NeedsMainEcl };
+module.exports = { evaluateEcl, mainEclResult, resolveMainEcl, withMainEcl, NeedsMainEcl, stopsRequest };
