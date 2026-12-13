@@ -638,7 +638,21 @@ function mainEclResult(store, text) {
   return store._mainEcl ? store._mainEcl.get(text) : undefined;
 }
 
-/** evaluate `text` (or pre-parsed `ast`) with main's ECL and keep the result (or the error it throws) */
+/**
+ * an error that stops this one request (out of time or memory, or the client went away), not a
+ * verdict on the expression: cs-snomed.js filterECL passes it on as it is (too-costly, 422)
+ */
+function stopsRequest(err) {
+  return !!err && (err.cause === 'too-costly' || err.abandoned || err.memoryAbort || err.tooCostly);
+}
+
+/**
+ * evaluate `text` (or pre-parsed `ast`) with main's ECL and keep the result, or the error it throws
+ * where that is a verdict on the expression (a parse error, an unknown concept, a feature main's
+ * ECL doesn't have: cs-snomed.js filterECL's INVALID_ECL / UNSUPPORTED_ECL). An error that stops
+ * only this request (stopsRequest) is thrown, as cs-snomed.js does, and not kept: the next request
+ * evaluates the expression again
+ */
 async function resolveMainEcl(store, text, opContext = null, ast = null) {
   const kept = store._mainEcl || (store._mainEcl = new Map());
   if (kept.has(text)) return;
@@ -646,10 +660,11 @@ async function resolveMainEcl(store, text, opContext = null, ast = null) {
   try {
     entry = ast ? await evaluateEclNodeOrdered(store, ast, opContext) : await evaluateEclOrdered(store, text, opContext);
   } catch (err) {
+    if (stopsRequest(err)) throw err;
     entry = { err };
   }
   if (kept.size >= KEPT_RESULTS) kept.delete(kept.keys().next().value);
   kept.set(text, entry);
 }
 
-module.exports = { evaluateEcl, mainEclResult, resolveMainEcl, NeedsMainEcl };
+module.exports = { evaluateEcl, mainEclResult, resolveMainEcl, NeedsMainEcl, stopsRequest };

@@ -282,6 +282,8 @@ class NativeExpressionServices extends E.SnomedExpressionServices {
           await e.resolve(this.opContext);
           continue;
         }
+        // out of time or memory, or the client went away: the request stops (not "cannot say")
+        if (require('./sct-main-ecl').stopsRequest(e)) throw e;
         bm = null;
       }
       break;
