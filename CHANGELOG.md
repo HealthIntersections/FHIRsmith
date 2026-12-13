@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- tx: SNOMED CT `concept in` a language reference set (whose members are descriptions) is a 422 (`SNOMED_REFSET_NOT_CONCEPTS`, in `$expand` and `$validate-code`), rather than an expansion of description offsets read as concepts. Only the reference set's first member is read to tell.
 - tx (sqlite-v2): an attribute's value sets in ECL (a SNOMED CT refinement) are read and merged in pieces of 500 values, and the codes a value set lists are read (rows, designations) 500 at a time, with a pause between, letting other requests run: on tx.fhir.org a refinement over thousands of values held the event loop for 1.5-2.3 s, and a value set listing thousands of codes for 2.7 s
 - server: the daily report listed upgrades from before the period (the upgrade that started a run still going when the period began), as well as those in it
 - server: the daily report said a worker "was restarting" when requests came for its cache-ids while the whole server was starting (cache-ids from before an upgrade, say): it says the worker was still starting, and that the cache-ids were from before the server restarted. A worker that restarts on its own is reported as before

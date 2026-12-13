@@ -1002,62 +1002,26 @@ class SnomedReferenceSetMembers {
   }
 
   /**
-   * Concept member refs (kind === 0) of a reference set's list, read in place without
-   * allocating member records. Also reports totalCount so callers can distinguish a
-   * refset whose members are descriptions/non-concepts (totalCount > 0, refs.length === 0)
-   * from an empty refset (totalCount === 0).
-   * @param {number} index - membersByRef (or membersByName)
-   * @returns {{refs: number[], totalCount: number}}
-   */
-  getConceptMemberRefs(index) {
-    if (index === SnomedReferenceSetMembers.MAGIC_NO_CHILDREN) {
-      return { refs: [], totalCount: 0 };
-    }
-    if (index > this.master.length) {
-      throw new Error(`Wrong length index getting Snomed list. asked for ${index}, limit is ${this.master.length}`);
-    }
-    const count = this.master.readUInt32LE(index);
-    const ids = this.master.readUInt8(index + 4) !== 0;
-    const stride = ids ? 31 : 9;
-    let offset = index + 5 + (ids ? 22 : 0);
-    const refs = [];
-    for (let i = 0; i < count; i++) {
-      if (this.master.readUInt8(offset) === 0) {
-        refs.push(this.master.readUInt32LE(offset + 1));
-      }
-      offset += stride;
-    }
-    return { refs, totalCount: count };
-  }
-
-  /**
-   * True when the reference set has at least one member and none of its members are
-   * concepts (kind === 0) — e.g. a language reference set whose members are descriptions.
-   * Stops at the first concept member so concept reference sets return false in O(1).
+   * Whether a reference set's members are components other than concepts (a language reference
+   * set's are descriptions). A reference set's members are all the same kind of component, so
+   * the first member says: nothing more is read, however many members it has. false for a
+   * reference set with no members
    * @param {number} index - membersByRef (or membersByName)
    * @returns {boolean}
    */
-  hasOnlyNonConceptMembers(index) {
+  membersAreNotConcepts(index) {
     if (index === SnomedReferenceSetMembers.MAGIC_NO_CHILDREN) {
       return false;
     }
     if (index > this.master.length) {
       throw new Error(`Wrong length index getting Snomed list. asked for ${index}, limit is ${this.master.length}`);
     }
-    const count = this.master.readUInt32LE(index);
-    if (count === 0) {
+    if (this.master.readUInt32LE(index) === 0) {
       return false;
     }
     const ids = this.master.readUInt8(index + 4) !== 0;
-    const stride = ids ? 31 : 9;
-    let offset = index + 5 + (ids ? 22 : 0);
-    for (let i = 0; i < count; i++) {
-      if (this.master.readUInt8(offset) === 0) {
-        return false;
-      }
-      offset += stride;
-    }
-    return true;
+    // a member: [GUID 16, module 4, date 2] kind 1, ref 4, values 4 (see getMembers); kind 0 is a concept
+    return this.master.readUInt8(index + 5 + (ids ? 22 : 0)) !== 0;
   }
 
   /**

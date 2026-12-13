@@ -1070,9 +1070,12 @@ class SnomedServices {
   // records of every one of its members to show 3) is read as refs only (getMemberRefs), and
   // what it comes to is kept (refSetInCache) for the next request. The members array is shared
   // between the filters that use it: not to be changed
-  isDescriptionRefSet(conceptIndex) {
+  //
+  // A reference set whose members aren't concepts (a language reference set's are descriptions)
+  // can't be used: its member refs aren't concept indexes
+  isNonConceptRefSet(conceptIndex) {
     const refSetIndex = this.getConceptRefSet(conceptIndex, false);
-    return refSetIndex !== 0 && this.refSetMembers.hasOnlyNonConceptMembers(refSetIndex);
+    return refSetIndex !== 0 && this.refSetMembers.membersAreNotConcepts(refSetIndex);
   }
 
   filterIn(idList) {
@@ -1108,13 +1111,12 @@ class SnomedServices {
       if (refSetIndex === 0) {
         add(conceptResult.index);
       } else {
-        const { refs, totalCount } = this.refSetMembers.getConceptMemberRefs(refSetIndex);
-        if (totalCount > 0 && refs.length === 0) {
-          const err = new Error(`The members of reference set ${id} are descriptions, not concepts, so concept in cannot be evaluated for it`);
-          err.descriptionRefset = id;
+        if (this.refSetMembers.membersAreNotConcepts(refSetIndex)) {
+          const err = new Error(`The members of reference set ${id} aren't concepts, so concept in can't be evaluated for it`);
+          err.nonConceptRefSet = id;
           throw err;
         }
-        for (const ref of refs) {
+        for (const ref of this.refSetMembers.getMemberRefs(refSetIndex)) {
           add(ref);
         }
       }
@@ -4083,8 +4085,8 @@ class SnomedProvider extends BaseCSServices {
         if (!cr.found) {
           return false;
         }
-        if (op === 'in' && this.sct.isDescriptionRefSet(cr.index)) {
-          return false;
+        if (op === 'in' && this.sct.isNonConceptRefSet(cr.index)) {
+          throw this.#nonConceptRefSet(value);
         }
         return true;
       }
@@ -4097,9 +4099,8 @@ class SnomedProvider extends BaseCSServices {
             break;
           }
           const cr = this.sct.concepts.findConcept(id);
-          if (cr.found && this.sct.isDescriptionRefSet(cr.index)) {
-            ok = false;
-            break;
+          if (cr.found && this.sct.isNonConceptRefSet(cr.index)) {
+            throw this.#nonConceptRefSet(idStr.trim());
           }
         }
         return ok;
@@ -4294,6 +4295,15 @@ class SnomedProvider extends BaseCSServices {
     }
   }
 
+  // concept in a reference set whose members aren't concepts (a language reference set's are
+  // descriptions): the filter can't be evaluated. doesFilter says so too, rather than false, so
+  // that $validate-code gives the same reason as $expand
+  #nonConceptRefSet(id) {
+    return new Issue('error', 'invalid', null, 'SNOMED_REFSET_NOT_CONCEPTS',
+      this.opContext.i18n.translate('SNOMED_REFSET_NOT_CONCEPTS', this.opContext.langs, [id, 'concept in']),
+      'vs-invalid').handleAsOO(422);
+  }
+
   // A filter value that should be a concept id and isn't one (not an SCTID at all). A concept id
   // that isn't in the edition is the workers' to report (filterConceptCodes)
   #badFilterConceptId(prop, value) {
@@ -4376,10 +4386,8 @@ class SnomedProvider extends BaseCSServices {
           try {
             filterContext.filters.push(this.sct.filterIn(value));
           } catch (err) {
-            if (err && err.descriptionRefset) {
-              throw new Issue('error', 'invalid', null, 'SNOMED_REFSET_NOT_CONCEPTS',
-                this.opContext.i18n.translate('SNOMED_REFSET_NOT_CONCEPTS', this.opContext.langs, [err.descriptionRefset, 'concept in']),
-                'vs-invalid').handleAsOO(400);
+            if (err && err.nonConceptRefSet) {
+              throw this.#nonConceptRefSet(err.nonConceptRefSet);
             }
             throw err;
           }
