@@ -65,7 +65,7 @@ additional terminologies.
 | **RxNorm Subset** | `rxnorm-subset` | Create RxNorm subsets for testing | 10-30 min |
 | **UNII** | `unii` | Unique Ingredient Identifier (FDA) | 15-45 min |
 | **NDC** | `ndc` | National Drug Code Directory | 30-90 min |
-| **sqlite-v2 files** | `loinc-v2`, `loinc-v2-classic`, `snomed-v2`, `snomed-v2-from-cache`, `rxnorm-v2`, `omop-v2-classic`, `unii-v2-classic` | LOINC, SNOMED CT, RxNorm, OMOP and UNII as sqlite-v2 terminology files - see [sqlite-v2 Terminology Files](#sqlite-v2-terminology-files) | varies |
+| **sqlite-v2 files** | `loinc-v2`, `loinc-v2-classic`, `snomed-v2`, `snomed-v2-from-cache`, `rxnorm-v2`, `cpt-v2-classic`, `omop-v2-classic`, `unii-v2-classic` | LOINC, SNOMED CT, RxNorm, CPT, OMOP and UNII as sqlite-v2 terminology files - see [sqlite-v2 Terminology Files](#sqlite-v2-terminology-files) | varies |
 
 ## Common Commands
 
@@ -483,7 +483,7 @@ tx-import ndc versions --source /path/to/ndc
 
 The sqlite-v2 importers write a terminology file in the sqlite-v2 format: one SQLite file per
 code system version, served by the sqlite-v2 providers (`loinc-v2:`, `snomed-v2:`, `rxnorm-v2:`,
-`unii-v2:` and `sqlite-v2:` sources in the library - see [tx/README.md](../README.md) and
+`unii-v2:`, `cpt-v2:` and `sqlite-v2:` sources in the library - see [tx/README.md](../README.md) and
 [tx/sqlite-v2/README.md](../sqlite-v2/README.md) for the format and the providers). They are
 separate from the importers above, whose files the other providers read.
 
@@ -494,12 +494,13 @@ separate from the importers above, whose files the other providers read.
 | `snomed-v2` | an unzipped RF2 release (the Snapshot is used) | `snomed-v2:` file |
 | `snomed-v2-from-cache` | a SNOMED CT `.cache` (made by `snomed` above) | `snomed-v2:` file |
 | `rxnorm-v2` | the `rrf/` folder of an unzipped RxNorm full release | `rxnorm-v2:` file |
+| `cpt-v2-classic` | a classic CPT `.db` (the file the `cpt:` source reads, as distributed; `tx/data/cpt-fragment.db` has its shape) | `cpt-v2:` file |
 | `omop-v2-classic` | a classic OMOP `.db` (the vocabulary tables the `omop:` provider reads; FHIRsmith has no importer for it) | `sqlite-v2:` file |
 | `unii-v2-classic` | a classic UNII `.db` (made by `unii` above) | `unii-v2:` file |
 
 The `-classic` and `-from-cache` importers rebuild a sqlite-v2 file from a file the other
-providers use, for a release that isn't at hand any more. `omop-v2-classic` is the only way to
-make an OMOP file.
+providers use, for a release that isn't at hand any more. CPT and OMOP are distributed only as
+that classic file, so `cpt-v2-classic` and `omop-v2-classic` are how their sqlite-v2 files are made.
 
 ```bash
 tx-import loinc-v2 import -s /path/to/loinc_release -d ./data/loinc-2.83.db -v 2.83
@@ -508,6 +509,7 @@ tx-import snomed-v2 import -s /path/to/SnomedCT_InternationalRF2 -d ./data/sct-i
   -e 900000000000207008 -v 20260701 -k /path/to/license.txt
 tx-import snomed-v2-from-cache import -s ./data/sct_uk_20261021.cache -d ./data/sct-uk-20261021.db
 tx-import rxnorm-v2 import -s /path/to/RxNorm_full/rrf -d ./data/rxnorm-03022026.db -v 03022026
+tx-import cpt-v2-classic import -s ./data/CodeSystem-cpt-2023.db -d ./data/cpt-2023.db
 tx-import omop-v2-classic import -s ./data/omop_v20240716.db -d ./data/omop-20240716.db
 tx-import unii-v2-classic import -s ./data/unii_20240622.db -d ./data/unii-2024-06-22.db
 ```
@@ -518,9 +520,9 @@ tx-import unii-v2-classic import -s ./data/unii_20240622.db -d ./data/unii-2024-
   them (no configuration history)
 - `-v, --version` is the release's version: the LOINC version (`2.83`), the RxNorm release
   (`MMDDYYYY`), the SNOMED CT release date (`YYYYMMDD`), the OMOP release (`YYYYMMDD`).
-  `loinc-v2-classic`, `omop-v2-classic` and `unii-v2-classic` check it against the classic file (it
-  defaults to the file's version: for OMOP the last word of the `OMOP Extension` vocabulary's
-  version, for UNII its UniiVersion); `snomed-v2-from-cache` takes it from the cache
+  The `-classic` importers check it against the classic file (it defaults to the file's version:
+  for OMOP the last word of the `OMOP Extension` vocabulary's version, for UNII its UniiVersion,
+  for CPT its `Information` version); `snomed-v2-from-cache` takes it from the cache
 - `-y, --yes` replaces an existing destination without asking. Without it, an existing
   destination is asked about, or refused when there is no one to ask
 - the earlier names `--loinc-version`, `--rxnorm-version`, `--snomed-version` and `--overwrite`
@@ -540,7 +542,7 @@ Importer-specific options:
   (format 21 on) unless this replaces it, and an older cache, which has none, needs it.
   `tx-import snomed-v2-from-cache inspect <file.cache ...>` checks caches for those defects
   without importing
-- `omop-v2-classic`: none
+- `cpt-v2-classic`, `omop-v2-classic`: none
 - `rxnorm-v2`: `--atom-relationships` also stores RXNREL's atom-level rows, for `REL` / `RELA` =
   `AUI:<rxaui>` filters (a file built without it refuses them; see the format's "Per-system
   content")
