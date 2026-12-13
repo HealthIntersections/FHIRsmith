@@ -635,13 +635,13 @@ refuses a file with a member it does not implement, and refuses an unknown membe
 
 | member | values | default | set in | what happens |
 |---|---|---|---|---|
-| `statusReadingsIgnored` | list, shape of `conceptStatus` | `[]` | LOINC `DEPRECATED: inactive`; OMOP `invalid-reason D, U: inactive` | the listed readings are removed before the status is read, so the derived `concept.active` is computed without them |
+| `statusReadingsIgnored` | list, shape of `conceptStatus` | `[]` | LOINC `DEPRECATED: inactive` | the listed readings are removed before the status is read, so the derived `concept.active` is computed without them |
 | `generalizesLeavesOutFocus` | bool | false | SNOMED CT | `generalizes` selects the ancestors without the focus concept |
 | `wholeSystemIncludeActiveOnly` | bool | false | SNOMED CT | an include of the whole system holds active concepts only, listed in the same order (the stored `walk` where there is one); `count=0` still counts every concept (the active ones with `activeOnly`) |
 | `isAListsFocusFirst` | bool | false | SNOMED CT | with `order.expansion` `stored`: `is-a` lists its focus first; `child-of` in `ix_in` seq order; `generalizes` nearest ancestors first |
 | `wholeSystemIncludeEmpty` | bool | false | (optional) | an `$expand` include of the whole system has no codes |
 | `lookupOmitsTextDefinitions` | bool | false | SNOMED CT | `$lookup` lists no `definition` |
-| `displayDesignation` | `none`, `once`, `always` | `none` | RxNorm, UNII `once`; LOINC `always` | see "Designations and display" |
+| `displayDesignation` | `none`, `once`, `always` | `none` | RxNorm `once`; LOINC, OMOP `always`; UNII `always` where the classic file has displays | see "Designations and display" |
 | `designationUse` | `source`, `none` | `source` | RxNorm, CPT `none` | designations report no use from the item's kind |
 | `typedDesignationsInLookup` | bool | false | CPT | `$lookup` lists each item with a use again as a designation with parts `code` (the use's code), `value`, `language` |
 | `lookupListsCopyright` | bool | false | CPT | `$lookup` lists `code_system.resource.copyright` as a property `copyright` (refused without one) |
@@ -681,7 +681,7 @@ What each importer writes (the reader knows none of it):
 | `implicitMaps` | the association relations the file has | the twelve map keys | none | none |
 | `grammar` | `snomed` | none | none | none |
 | `codeLink` | none (the grammar's) | `https://loinc.org/{code}/` | RxNav | none |
-| `compatibility` | generalizesLeavesOutFocus, wholeSystemIncludeActiveOnly, isAListsFocusFirst, lookupOmitsTextDefinitions, expansionDeclaresProperties false, expansionNeverNests | statusReadingsIgnored, displayDesignation always, lookupNameIsTitle, expansionDeclaresProperties false, expansionNeverNests, filterUnknownCodeMessageId, missingValueFiltersAs | displayDesignation once, designationUse none, expansionDeclaresProperties false | displayDesignation once, unknownCodeMessageId |
+| `compatibility` | generalizesLeavesOutFocus, wholeSystemIncludeActiveOnly, isAListsFocusFirst, lookupOmitsTextDefinitions, expansionDeclaresProperties false, expansionNeverNests | statusReadingsIgnored, displayDesignation always, lookupNameIsTitle, expansionDeclaresProperties false, expansionNeverNests, filterUnknownCodeMessageId, missingValueFiltersAs | displayDesignation once, designationUse none, expansionDeclaresProperties false | unknownCodeMessageId; displayDesignation always where the classic file has displays (none for 2024-06-22, which has none) |
 | `filter` rows | 13 (concept, code, inactive, display, moduleId `=` `of`, definitionStatusId, effectiveTime, constraint, expressions, attribute pattern `=` `of`, `mapped:` pattern, parent `of`, child `of`) | 61 | 61 (TTY, STY, SAB any case; relationships with `CUI:`; concept, code); built with `--atom-relationships`, each relationship also with `AUI:`, reading `AUI:<name>` (below) | none |
 | `item_use` | synonym, fsn roles | display roles, `language_display_rank`, `RELATEDNAMES2` as property | the term types | none |
 | `presentation` | `116680003`, `child`, `moduleId`: description; other SCTID links: description, code-display; concrete values: code-display | the twelve map rows: equivalence, version | | |
@@ -696,8 +696,22 @@ selects the concepts owning an atom RXAUI2 of a `has_ingredient` row whose RXAUI
 concept-level rows: the subject is the second concept), and `in` may mix `CUI:`
 and `AUI:` values. A file built without the option has no `AUI:` rows: such values are not understood.
 
-The other systems of this format (ICD-11, CPT, NDC, OMOP) are written by other importers; their
-content is in the same keys.
+UNII (above, `unii-v2-classic`) and the other systems are converted from the classic databases upstream's providers read
+(`ndc-v2-classic`, `cpt-v2-classic`, `omop-v2-classic`, `icd11-v2-classic`; see "Importers"):
+
+| | NDC | CPT | OMOP | ICD-11 MMS, ICF | ICD-11 Foundation |
+|---|---|---|---|---|---|
+| `conceptStatus` | `active`: false inactive | `kind`: metadata notSelectable | `invalid-reason`: D, U inactive | `classKind`: block, chapter, window notSelectable | none |
+| `order` | expansion stored; literals property-id, stored, value | literals stored | expansion stored; links stored, property-id, code | ties id; links property-id, stored, code | expansion stored (the classic order, and its whole-system walk); ties stored; links property-id, stored, code |
+| `search` | none | none | none | items: designations, uses none, indexTerm, inclusion, fullySpecifiedName | as MMS |
+| `version` | prefix | prefix | prefix | prefix | prefix |
+| `expansionLimits` | none | maxCodes 1000 | wholeSystem refuse | none | none |
+| `implicitValueSets` | none | none | `/ValueSet/{v}` per domain | none | none |
+| `implicitMaps` | none | none | the 11 vocabularies of `source-concept-code`, used `to-`, forwardOnly | none | none |
+| `grammar` | none | `cpt` | none | `icd11` | none |
+| `compatibility` | lookupRankWhenConceptHas (a package's own `ndc_exclude_flag`) | designationUse none, typedDesignationsInLookup, lookupListsCopyright | displayDesignation always, lookupNameIsTitle, translationDisplayIsSourceDisplay, filterUnknownCodeMessageId and filterRejectMessageId `FILTER_CODE_NOT_IN_VALUE_SET` | lookupNameIsTitle, expansionKeepsRepeatedDesignations | as MMS |
+| `filter` rows | 4 (inactive, kind, category `=` `in`, code-type) | 3 (kind, modifier, modified reads the grammar) | 1 (domain `=`, where standard-concept S) | 1 (concept is-a, descendent-of) | as MMS |
+| identifiers | the 11-digit code (`code11`, resolves 2: the package it means) | none | none | short codes (resolves 1, `alias_parameter` classificationCode) | none |
 
 ## What the JS reader serves
 
@@ -788,14 +802,20 @@ node tx/importers/tx-import.js snomed-v2-from-cache inspect <file.cache ...>
 node tx/importers/tx-import.js loinc-v2 import -s <LOINC release dir> -d loinc-2.83.db -v 2.83
 node tx/importers/tx-import.js loinc-v2-classic import -s loinc-2.77-a.db -d loinc-2.77.db
 node tx/importers/tx-import.js rxnorm-v2 import -s <RxNorm rrf dir> -d rxnorm-03022026.db -v 03022026 [--atom-relationships]
+node tx/importers/tx-import.js ndc-v2-classic import -s ndc-20261117.db -d ndc-v2-20261117.db
+node tx/importers/tx-import.js unii-v2-classic import -s unii_20240622.db -d unii-2024-06-22.db
+node tx/importers/tx-import.js cpt-v2-classic import -s CodeSystem-cpt-2023.db -d cpt-2023.db
+node tx/importers/tx-import.js omop-v2-classic import -s omop_v20240716.db -d omop-20240716.db
+node tx/importers/tx-import.js icd11-v2-classic import -s icd11-2026-01.db -d icd11-mms-2026-01.db --system mms|icf|foundation
 ```
 
 Every importer takes `-v, --version` for the release's version (not `snomed-v2-from-cache`, which
 reads it from the cache) and `-y, --yes` to replace an existing destination; see
 [tx/importers/readme.md](../importers/readme.md#sqlite-v2-terminology-files) for all the options.
 
-`snomed-v2-from-cache` and `loinc-v2-classic` reverse-load the files main's providers use, for
-releases that are not at hand. Every importer stages into `<dest>.stage` beside the destination,
+`snomed-v2-from-cache` and the `-classic` importers reverse-load the files main's providers use:
+for SNOMED CT and LOINC, releases that are not at hand; for NDC, UNII, CPT, OMOP and ICD-11, the
+only importers (the classic databases are what upstream builds or distributes for them). Every importer stages into `<dest>.stage` beside the destination,
 then numbers the concepts, writes the fact tables in key order, builds the indexes, and VACUUMs.
 `tx/importers/sqlite-v2/diff.js A.db B.db` compares two files by codes (the reverse loaders are
 checked against release builds with it); `verify-indexes.js <copy>` drops and rebuilds every index

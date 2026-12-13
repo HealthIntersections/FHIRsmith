@@ -483,7 +483,7 @@ tx-import ndc versions --source /path/to/ndc
 
 The sqlite-v2 importers write a terminology file in the sqlite-v2 format: one SQLite file per
 code system version, served by the sqlite-v2 providers (`loinc-v2:`, `snomed-v2:`, `rxnorm-v2:`,
-`unii-v2:`, `cpt-v2:` and `sqlite-v2:` sources in the library - see [tx/README.md](../README.md) and
+`ndc-v2:`, `unii-v2:`, `cpt-v2:` and `sqlite-v2:` (any system: OMOP, ICD-11) sources in the library - see [tx/README.md](../README.md) and
 [tx/sqlite-v2/README.md](../sqlite-v2/README.md) for the format and the providers). They are
 separate from the importers above, whose files the other providers read.
 
@@ -494,11 +494,11 @@ separate from the importers above, whose files the other providers read.
 | `snomed-v2` | an unzipped RF2 release (the Snapshot is used) | `snomed-v2:` file |
 | `snomed-v2-from-cache` | a SNOMED CT `.cache` (made by `snomed` above) | `snomed-v2:` file |
 | `rxnorm-v2` | the `rrf/` folder of an unzipped RxNorm full release | `rxnorm-v2:` file |
-| `cpt-v2-classic` | a classic CPT `.db` (the file the `cpt:` source reads, as distributed; `tx/data/cpt-fragment.db` has its shape) | `cpt-v2:` file |
-| `omop-v2-classic` | a classic OMOP `.db` (the vocabulary tables the `omop:` provider reads; FHIRsmith has no importer for it) | `sqlite-v2:` file |
+| `ndc-v2-classic` | a classic NDC `.db` (made by `ndc` above) | `ndc-v2:` file |
 | `unii-v2-classic` | a classic UNII `.db` (made by `unii` above) | `unii-v2:` file |
 | `icd11-v2-classic` | a classic ICD-11 `.db` (made by `import-icd11.js`), one of its code systems | `sqlite-v2:` file |
-| `ndc-v2-classic` | a classic NDC `.db` (made by `ndc` above) | `ndc-v2:` file |
+| `cpt-v2-classic` | a classic CPT `.db` (the file the `cpt:` source reads, as distributed; `tx/data/cpt-fragment.db` has its shape) | `cpt-v2:` file |
+| `omop-v2-classic` | a classic OMOP `.db` (the vocabulary tables the `omop:` provider reads; FHIRsmith has no importer for it) | `sqlite-v2:` file |
 
 The `-classic` and `-from-cache` importers rebuild a sqlite-v2 file from a file the other
 providers use, for a release that isn't at hand any more. CPT and OMOP are distributed only as
@@ -547,7 +547,6 @@ Importer-specific options:
   (format 21 on) unless this replaces it, and an older cache, which has none, needs it.
   `tx-import snomed-v2-from-cache inspect <file.cache ...>` checks caches for those defects
   without importing
-- `cpt-v2-classic`, `omop-v2-classic`: none
 - `rxnorm-v2`: `--atom-relationships` also stores RXNREL's atom-level rows, for `REL` / `RELA` =
   `AUI:<rxaui>` filters (a file built without it refuses them; see the format's "Per-system
   content")
@@ -560,6 +559,7 @@ Importer-specific options:
 - `ndc-v2-classic`: no options of its own. It reads the products, packages and their properties
   (`NDCProperties`) as cs-ndc.js reports them; a package's 11-digit code is accepted as a code
   (the one package it means, where several share it)
+- `cpt-v2-classic`, `omop-v2-classic`: none
 
 Each importer keeps its working tables in `<dest>.stage` beside the destination (so the disk needs
 room for both). An existing destination is deleted when the import starts, so an import that
