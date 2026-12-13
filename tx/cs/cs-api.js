@@ -996,6 +996,26 @@ class CodeSystemProvider {
   async doesFilter(prop, op, value) { return false; }
 
   /**
+   * The codes of this code system that an include filter names: the workers check each is there
+   * before the filter is used (expand.js #filterNamesUnknownCode, validate.js
+   * filterNamesUnknownCode), and an unknown one is reported as errorsForInvalidCodes says.
+   *
+   * The default is a filter that selects by concept (`concept` or `code`, with `=`, `is-a`,
+   * `is-not-a`, `descendent-of`, `child-of`, `descendent-leaf`, `generalizes`, `in`): its value,
+   * or for `in`, each code of its list. A provider with other filter properties whose values are
+   * codes adds them (SNOMED CT: moduleId and attributes)
+   *
+   * @param {String} prop
+   * @param {ValueSetFilterOperator} op
+   * @param {String} value
+   * @returns {String[]} the codes ([] for a filter that names none)
+   */
+  filterConceptCodes(prop, op, value) {
+    const { filterConceptCodes } = require('../workers/expand');
+    return filterConceptCodes({ property: prop, op, value });
+  }
+
+  /**
    * gets a single context in which filters will be evaluated. The server doesn't doesn't make use of this context;
    * it's only use is to be passed back to the CodeSystem provider so it can make use of it to organise the filter process
    *

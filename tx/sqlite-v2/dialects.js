@@ -295,7 +295,7 @@ const snomed = {
       if (!['=', 'is-a', 'descendent-of', 'child-of', 'generalizes', 'in', 'is-not-a', 'descendent-leaf'].includes(op)) {
         throw notUnderstood('concept', op, value);
       }
-      if (op !== 'in' && !sctId(value)) throw new FilterError(`Invalid concept ID: ${value}`);
+      if (op !== 'in' && !sctId(value)) throw new FilterError(`Invalid concept ID: ${value}`, { badConceptId: true });
       return null; // generic concept rules
     }
     if (prop === 'inactive') {
@@ -309,7 +309,7 @@ const snomed = {
     }
     if (prop === 'moduleId') {
       if (op !== '=') throw notUnderstood(prop, op, value);
-      if (!sctId(value)) throw new FilterError(`Invalid concept ID: ${value}`);
+      if (!sctId(value)) throw new FilterError(`Invalid concept ID: ${value}`, { badConceptId: true });
       const id = c.id(value);
       return id == null ? { t: 'empty' } : { t: 'set', kind: KIND.prop, pid: S.props.get('moduleId').id, value: id };
     }
@@ -346,7 +346,7 @@ const snomed = {
       // a concrete attribute (literal values, or literals and links): its value is a number or a
       // string (#n as ECL writes it), tried as a concept id first where it has links
       if (p && p.kind !== 'concept') return c.propertyFilter(p, '=', String(value).trim().replace(/^#/, ''));
-      if (!sctId(value)) throw new FilterError(`Invalid concept ID: ${value}`);
+      if (!sctId(value)) throw new FilterError(`Invalid concept ID: ${value}`, { badConceptId: true });
       const id = c.id(value);
       if (!p || id == null) return { t: 'empty' };
       return { t: 'set', kind: KIND.prop, pid: p.id, value: id };
@@ -364,4 +364,4 @@ function dialectFor(system) {
   return generic;
 }
 
-module.exports = { dialectFor, LOINC, RXNORM, SCT };
+module.exports = { dialectFor, sctId, LOINC, RXNORM, SCT };

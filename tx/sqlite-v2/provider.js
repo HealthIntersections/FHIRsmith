@@ -1162,14 +1162,14 @@ class SqliteV2Provider extends BaseCSServices {
    *   (expand.js takes its usual path)
    */
   /**
-   * whether an include filter selects by concept on a code the code system doesn't have
-   * (expand.js #filterNamesUnknownCode: the value, or for `in`, any code of its list)
+   * whether an include filter names a code the code system doesn't have (expand.js
+   * #filterNamesUnknownCode: filterConceptCodes - the value, or for `in`, any code of its list,
+   * and for SNOMED CT moduleId and attribute filters, their codes)
    */
   async _namesUnknownConcept(includes) {
-    const { filterConceptCodes } = require('../workers/expand');
     for (const cset of includes) {
       for (const fc of cset.filter || []) {
-        for (const code of filterConceptCodes(fc)) {
+        for (const code of (fc.value ? this.filterConceptCodes(fc.property, fc.op, fc.value) : [])) {
           let loc = null;
           try { loc = await this.locate(code); } catch (e) { loc = null; }
           if (!loc || !loc.context) return true;

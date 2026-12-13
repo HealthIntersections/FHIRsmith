@@ -984,6 +984,10 @@ class SnomedExpressionServices {
     this.defaultLanguage = 1; // Default to English
     this.building = false; // Set to true during import
     this.assumeClassified = true; // Optimization flag
+    // The edition's display language reference sets (concept indexes), in the order they are
+    // tried: the provider's (cs-snomed.js SnomedServices._displayRefsetOrder), set by it. null:
+    // a preferred synonym in any language reference set
+    this.displayRefsetOrder = null;
   }
 
   /**
@@ -2417,37 +2421,45 @@ class SnomedExpressionServices {
     }
   }
 
-  /**
-   * List all display names for a concept
-   * Equivalent to Pascal ListDisplayNames procedure
-   */
-  // Key concept indexes for preferred-term selection (US English is the global
-  // default language reference set). Mirrors the logic in cs-snomed.js so both
+  // Key concept indexes for preferred-term selection. Mirrors the logic in cs-snomed.js so both
   // display paths agree.
   _displayConstants() {
     if (this._dispConst) return this._dispConst;
     const idx = (id) => { const r = this.concepts.findConcept(id); return r.found ? r.index : -1; };
     this._dispConst = {
-      usRefset: idx(900000000000509007n),
       preferred: idx(900000000000548007n),
       synonym: idx(900000000000013009n)
     };
     return this._dispConst;
   }
 
-  _isPreferredSynonym(description) {
+  // Whether a description is a synonym marked Preferred in the given language reference set
+  // (a concept index), or, with -1, in any of its language reference sets
+  _isPreferredSynonym(description, refsetIndex = -1) {
     const K = this._displayConstants();
     if (description.kind !== K.synonym) return false;
     if (!description.valueses) return false;
     const valueses = this.refs.getReferences(description.valueses);
     if (!valueses) return false;
+    const refsets = refsetIndex >= 0 && description.refsets ? this.refs.getReferences(description.refsets) : null;
+    if (refsetIndex >= 0 && !refsets) return false;
     for (let i = 0; i < valueses.length; i++) {
+      if (refsets && refsets[i] !== refsetIndex) continue;
       const vals = this.refs.getReferences(valueses[i]); // [acceptabilityIndex, type]
       if (vals && vals.length > 0 && vals[0] === K.preferred) return true;
     }
     return false;
   }
 
+  /**
+   * List all display names for a concept
+   * Equivalent to Pascal ListDisplayNames procedure
+   *
+   * The preferred ones (isPreferred) are the synonyms marked Preferred in the first of the
+   * edition's display language reference sets (displayRefsetOrder) that marks any of them, as the
+   * concept's own display is chosen (cs-snomed.js getDisplayNameEx); failing that, those marked
+   * Preferred in any language reference set
+   */
   listDisplayNames(conceptIndex, languageFilter = 0) {
     const designations = [];
 
@@ -2460,6 +2472,7 @@ class SnomedExpressionServices {
       }
 
       const descriptionIndices = this.refs.getReferences(descriptionsRef);
+      const activeDescriptions = [];
 
       for (let i = 0; i < descriptionIndices.length; i++) {
         const descIndex = descriptionIndices[i];
@@ -2471,14 +2484,24 @@ class SnomedExpressionServices {
           if (languageFilter === 0 || description.lang === languageFilter) {
             const term = this.strings.getEntry(description.iDesc).trim();
 
+            activeDescriptions.push(description);
             designations.push({
-              isPreferred: this._isPreferredSynonym(description), // preferred synonym in US English
+              isPreferred: false,
               isActive: true,
               languageCode: this.codeForLanguage(description.lang),
               term: term,
               descriptionIndex: descIndex
             });
           }
+        }
+      }
+
+      const order = this.displayRefsetOrder ? this.displayRefsetOrder() : [];
+      for (const refsetIndex of [...order, -1]) {
+        const marks = activeDescriptions.map(d => this._isPreferredSynonym(d, refsetIndex));
+        if (marks.some(m => m)) {
+          marks.forEach((m, i) => { designations[i].isPreferred = m; });
+          break;
         }
       }
     } catch (error) {

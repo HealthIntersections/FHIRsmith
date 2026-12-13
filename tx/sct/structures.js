@@ -1002,6 +1002,29 @@ class SnomedReferenceSetMembers {
   }
 
   /**
+   * Whether a reference set's members are components other than concepts (a language reference
+   * set's are descriptions). A reference set's members are all the same kind of component, so
+   * the first member says: nothing more is read, however many members it has. false for a
+   * reference set with no members
+   * @param {number} index - membersByRef (or membersByName)
+   * @returns {boolean}
+   */
+  membersAreNotConcepts(index) {
+    if (index === SnomedReferenceSetMembers.MAGIC_NO_CHILDREN) {
+      return false;
+    }
+    if (index > this.master.length) {
+      throw new Error(`Wrong length index getting Snomed list. asked for ${index}, limit is ${this.master.length}`);
+    }
+    if (this.master.readUInt32LE(index) === 0) {
+      return false;
+    }
+    const ids = this.master.readUInt8(index + 4) !== 0;
+    // a member: [GUID 16, module 4, date 2] kind 1, ref 4, values 4 (see getMembers); kind 0 is a concept
+    return this.master.readUInt8(index + 5 + (ids ? 22 : 0)) !== 0;
+  }
+
+  /**
    * One member of a reference set's list, by its position in it: the same record getMembers
    * makes for it, or null past the end
    * @param {number} index - membersByRef (or membersByName)
