@@ -25,6 +25,7 @@
 
 const path = require('path');
 const Database = require('../library/sql/better-sqlite3');
+const { VersionUtilities } = require('../library/fhir/version-utilities');
 
 const FORMAT = 'tx-terminology/1';
 const SNOMED = 'http://snomed.info/sct';
@@ -71,7 +72,9 @@ function headerOf(db, file) {
   }
   const resource = jsonOr(cs.resource, null);
   const hierarchyMeaning = cs.hierarchy_meaning || null;
-  const versionAlgorithm = jsonOr(meta.get('behaviour.versionAlgorithm'), null);
+  // the algorithm the stored CodeSystem resource declares, as the tx server's sqlite-v2 provider reports it
+  // (the meta key 'version' holds how a requested version matches, not an algorithm)
+  const versionAlgorithm = resource ? VersionUtilities.versionAlgorithmOf(resource) : null;
   return {
     csId: cs.cs_id,
     url: cs.uri,
@@ -120,13 +123,14 @@ function v2Source(file) {
     // a property defined by a concept (a SNOMED CT attribute: its code is the concept's) without a display of its own
     // is named by that concept's display
     const catalog = db.prepare(`SELECT p.id, p.code, p.uri, COALESCE(p.display, c.display, cc.display) AS display, p.shape, p.subject_kind,
-        p.fhir_type, p.subsumption, p.closure_from, p.inverse_of, p.n_rows
+        p.fhir_type, p.subsumption, p.closure_from, p.inverse_of, p.internal
       FROM property p LEFT JOIN concept c ON c.id = p.concept_id LEFT JOIN concept cc ON cc.cs_id = p.cs_id AND cc.code = p.code
       WHERE p.cs_id = ? ORDER BY p.id`).all(csId);
     const subsumption = catalog.filter(p => p.subsumption);
     const closureFrom = new Set(subsumption.map(p => p.closure_from).filter(x => x !== null && x !== undefined));
+    // subject_kind is NULL for a property with no rows (README.md "property"); internal rows are storage only
     const props = catalog.filter(p => ['link', 'literal', 'both'].includes(p.shape) && ['concept', 'both'].includes(p.subject_kind) &&
-      !p.subsumption && !closureFrom.has(p.id) && (p.inverse_of === null || p.inverse_of === undefined) && Number(p.n_rows) > 0);
+      !p.subsumption && !closureFrom.has(p.id) && (p.inverse_of === null || p.inverse_of === undefined) && !p.internal);
     const propById = new Map(props.map(p => [p.id, p]));
     const labels = new Map();
     for (const r of db.prepare('SELECT property_id, value, display FROM value_label').all()) {

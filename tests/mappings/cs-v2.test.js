@@ -47,6 +47,37 @@ describe('mappings: reading a terminology file', () => {
     }
   });
 
+  test('a file the sqlite-v2 builder writes', () => {
+    const { TerminologyBuilder } = require('../../tx/importers/sqlite-v2/builder');
+    const file = path.join(dir, 'built-v2.db');
+    const b = new TerminologyBuilder(file, { overwrite: true, importer: 'test' });
+    b.codeSystem({ uri: 'http://example.org/built', version: '2.0', name: 'Built', hierarchyMeaning: 'is-a',
+      resource: { resourceType: 'CodeSystem', id: 'built', url: 'http://example.org/built', version: '2.0', status: 'draft', versionAlgorithmString: 'semver' } });
+    const parent = b.property({ code: 'parent', shape: 'link', subsumption: true });
+    const colour = b.property({ code: 'colour', shape: 'literal', fhirType: 'string' });
+    const store = b.property({ code: 'store', shape: 'link', internal: true });
+    b.property({ code: 'never', shape: 'literal', fhirType: 'string' });
+    const a = b.concept('A', { display: 'Alpha' });
+    const c = b.concept('C', { display: 'Charlie' });
+    b.item(a, { language: 'en', text: 'Alpha', preferred: true });
+    b.link(c, parent, a);
+    b.link(c, store, a);
+    b.literal(c, colour, 'red');
+    b.reading({ meta: { version: { match: 'prefix' } }, filters: [] });
+    b.finish();
+    expect(readV2Header(file)).toMatchObject({ url: 'http://example.org/built', version: '2.0', versionAlgorithm: 'semver', status: 'draft', conceptCount: 2 });
+    const s = v2Source(file);
+    try {
+      // not the hierarchy, the internal row or the row with no values
+      expect(s.properties.map(p => p.code)).toEqual(['colour']);
+      const concepts = [...s.concepts()].flat();
+      expect(concepts.find(x => x.code === 'C').properties).toEqual([{ code: 'colour', type: 'string', value: 'red', system: null, display: null, group: null }]);
+      expect([...s.edges()].flat()).toEqual([['C', 'A']]);
+    } finally {
+      s.close();
+    }
+  });
+
   test('a file that is not a terminology file has no header', () => {
     const file = path.join(dir, 'other.db');
     const db = new Database(file);
