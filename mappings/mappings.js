@@ -25,6 +25,7 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const { pipeline } = require('stream/promises');
+const { Transform } = require('stream');
 const auth = require('../library/security/auth');
 const htmlServer = require('../library/html/html-server');
 const folders = require('../library/server/folder-setup');
@@ -54,6 +55,53 @@ const UPLOAD_NAME = /^[0-9a-f]{32}\.upload$/;
 // a CodeSystem is kept (gzipped) for the tx server: one bigger than this isn't loaded (MySQL's
 // max_allowed_packet is 64 MB by default)
 const MAX_SOURCE = 60 * 1024 * 1024;
+// the largest upload, and the largest file read from a package, unless modules.mappings.maxUploadMB says
+const DEFAULT_MAX_UPLOAD_MB = 256;
+
+class UploadTooBig extends Error {
+}
+
+/**
+ * Stream a request's body to a new file, stopping at limit bytes. Over it, the request is
+ * left unread (not destroyed, as pipeline would), so a 413 can still be sent: then the
+ * connection is closed.
+ * @param {import('http').IncomingMessage} req
+ * @param {string} target - a file that doesn't exist yet
+ * @param {number} limit - bytes; 0: none
+ * @returns {Promise<number>} the size
+ * @throws {UploadTooBig}
+ */
+async function bodyToFile(req, target, limit) {
+  let size = 0;
+  const counter = new Transform({
+    transform(chunk, encoding, callback) {
+      size += chunk.length;
+      if (limit && size > limit) {
+        req.unpipe(counter);
+        req.pause();
+        callback(new UploadTooBig());
+      } else {
+        callback(null, chunk);
+      }
+    }
+  });
+  const onError = (e) => counter.destroy(e);
+  const onClose = () => {
+    if (!req.complete) {
+      counter.destroy(new Error('The upload was not finished'));
+    }
+  };
+  req.once('error', onError);
+  req.once('close', onClose);
+  try {
+    req.pipe(counter);
+    await pipeline(counter, fs.createWriteStream(target, { flags: 'wx' }));
+  } finally {
+    req.off('error', onError);
+    req.off('close', onClose);
+  }
+  return size;
+}
 
 class MappingsModule {
   constructor(stats) {
@@ -80,10 +128,11 @@ class MappingsModule {
     if (!this.txServer) {
       this.log.warn('mappings: no txServer (modules.mappings.txServer): the code systems it loads are not published, and can\'t be searched with $expand');
     }
+    this.maxUpload = MappingsModule.maxUploadBytes(this.config.maxUploadMB);
     this.db = new MappingsDatabase(this.config.database);
     await this.db.open();
     await migrate(this.db);
-    this.store = new CodeSystemStore(this.db);
+    this.store = new CodeSystemStore(this.db, { maxClosurePerConcept: this.config.maxClosurePerConcept });
     this.maps = new ConceptMapStore(this.db);
     this.proposals = new Proposals(this);
     this.uploadsDir = folders.ensureFolder(MODULE, 'uploads');
@@ -245,8 +294,9 @@ class MappingsModule {
   }
 
   /**
-   * Who may see a task: who asked for it, the managers of the code system it is about, and
-   * managers of every code system (a task not yet known to be about one is only theirs)
+   * Who may see a task: who asked for it; for a task about a map, mappers (who may see every
+   * map); otherwise the managers of the code system it is about, and managers of every code
+   * system (a task not yet known to be about one is only theirs)
    */
   canSeeTask(user, task) {
     if (!user) {
@@ -254,6 +304,9 @@ class MappingsModule {
     }
     if (task.user_id !== null && task.user_id === user.id) {
       return true;
+    }
+    if (task.subject === 'map') {
+      return this.isMapper(user);
     }
     return this.isManager(user, task.uri || '');
   }
@@ -288,25 +341,25 @@ class MappingsModule {
     r.use(auth.session);
 
     r.get('/', h(this.home));
-    r.get('/upload', auth.csrf, uploader, h(this.uploadPage));
+    r.get('/upload', auth.csrfIfLoggedIn, uploader, h(this.uploadPage));
     // (who is asking first, so software without a token is told it needs one, not about CSRF)
     r.post('/upload', auth.sameOrigin, auth.requireApi(p => this.canUpload(p)), csrfUnlessToken, h(this.upload));
     r.post('/packages', auth.sameOrigin, form, auth.csrf, auth.requirePage(u => this.canUpload(u), (req, res, status, message) => this.sendError(res, status, message)),
       h(this.loadPackageRequest));
-    r.get('/files', auth.csrf, manager, h(this.filesPage));
+    r.get('/files', auth.csrfIfLoggedIn, manager, h(this.filesPage));
     r.post('/files/load', auth.sameOrigin, form, auth.csrf, auth.requirePage(u => this.isManager(u), (req, res, status, message) => this.sendError(res, status, message)),
       h(this.loadFile));
     r.get('/tasks', uploader, h(this.tasksPage));
     r.get('/tasks/:id', uploader, h(this.taskPage));
     r.get('/tasks/:id/status', auth.requireApi(p => this.canUpload(p)), h(this.taskStatus));
     r.get('/maps', h(this.mapsList));
-    r.get('/maps/:map', auth.csrf, h(this.mapPage));
+    r.get('/maps/:map', auth.csrfIfLoggedIn, h(this.mapPage));
     r.post('/maps/:map/delete', auth.sameOrigin, form, auth.csrf, auth.requirePage(), h(this.deleteMap));
     this.proposals.setupRoutes(r, h, form);
     r.get('/cs/:line', h(this.browse));
     r.get('/cs/:line/search', h(this.searchFragment));
     r.get('/cs/:line/code', h(this.codeFragment));
-    r.get('/cs/:line/settings', auth.csrf, auth.requirePage(null, (req, res, status, message) => this.sendError(res, status, message)), h(this.settings));
+    r.get('/cs/:line/settings', auth.csrfIfLoggedIn, auth.requirePage(null, (req, res, status, message) => this.sendError(res, status, message)), h(this.settings));
     r.post('/cs/:line/settings', auth.sameOrigin, form, auth.csrf, auth.requirePage(), h(this.saveSettings));
     r.post('/cs/:line/versions/:version/delete', auth.sameOrigin, form, auth.csrf, auth.requirePage(), h(this.deleteVersion));
   }
@@ -442,13 +495,27 @@ class MappingsModule {
   }
 
   async uploadPage(req, res) {
-    this.render(res, 'Upload', pages.uploadPage({ csrf: res.locals._csrf, fhirVersions: FHIR_VERSIONS, editions: await this.maps.snomedEditions(),
+    this.render(res, 'Upload', pages.uploadPage({ csrf: res.locals._csrf, fhirVersions: FHIR_VERSIONS, editions: (await this.maps.snomedEditions()).filter(l => this.canView(req.user, l)),
       canCodeSystems: this.isManager(req.user), canMaps: this.isMapper(req.user) }),
       { contextLink: this.navFor(req.user) });
   }
 
+  /** modules.mappings.maxUploadMB as bytes (not a usable number: the default, as server.maxBodyMB) */
+  static maxUploadBytes(mb) {
+    let n = Number(mb ?? DEFAULT_MAX_UPLOAD_MB);
+    if (!Number.isFinite(n) || n <= 0) {
+      n = DEFAULT_MAX_UPLOAD_MB;
+    }
+    return Math.round(n * 1024 * 1024);
+  }
+
+  /** The upload limit, as said to the user */
+  uploadLimitMessage() {
+    return `The upload is too big (at most ${Math.round(this.maxUpload / 1048576)} MB)`;
+  }
+
   /**
-   * The upload: the body (no size limit: managers are trusted with it) goes to a file in the
+   * The upload: the body (at most maxUpload bytes: the task reads it whole) goes to a file in the
    * data directory, and a task loads it. The body is read only after the permission checks.
    */
   async upload(req, res) {
@@ -460,20 +527,35 @@ class MappingsModule {
     const name = typeof req.query.name === 'string' ? req.query.name.slice(0, 200) : 'upload';
     // for maps: the SNOMED CT edition (module id) a group with no version means
     const snomedEdition = /^\d{6,18}$/.test(String(req.query.snomedEdition || '')) ? String(req.query.snomedEdition) : null;
+    const limit = this.maxUpload;
+    const tooBig = () => res.status(413).set('Connection', 'close').json({ error: 'too-big', message: this.uploadLimitMessage() });
+    if (limit && Number(req.headers['content-length']) > limit) {
+      return tooBig();
+    }
     const file = crypto.randomBytes(16).toString('hex') + '.upload';
     const target = path.join(this.uploadsDir, file);
+    let received;
     try {
-      await pipeline(req, fs.createWriteStream(target, { flags: 'wx' }));
+      received = await bodyToFile(req, target, limit);
+    } catch (e) {
+      fs.rmSync(target, { force: true });
+      if (e instanceof UploadTooBig) {
+        return tooBig();
+      }
+      throw e;
+    }
+    if (received === 0) {
+      fs.rmSync(target, { force: true });
+      return res.status(400).json({ error: 'invalid', message: 'The upload is empty' });
+    }
+    let taskId;
+    try {
+      taskId = await this.tasks.submit(TASK_LOAD, `Load ${name}`, { file, fhirVersion, visibility, name, snomedEdition },
+        { id: req.user.id, login: req.user.login });
     } catch (e) {
       fs.rmSync(target, { force: true });
       throw e;
     }
-    if (fs.statSync(target).size === 0) {
-      fs.rmSync(target, { force: true });
-      return res.status(400).json({ error: 'invalid', message: 'The upload is empty' });
-    }
-    const taskId = await this.tasks.submit(TASK_LOAD, `Load ${name}`, { file, fhirVersion, visibility, name, snomedEdition },
-      { id: req.user.id, login: req.user.login });
     res.status(202).json({ taskId, url: `/mappings/tasks/${taskId}` });
   }
 
@@ -597,6 +679,10 @@ class MappingsModule {
   async runLoad(task, ctx) {
     const file = this.uploadPath(ctx.params);
     try {
+      // (checked again here: a file can be left from before the limit, or a lower one)
+      if (this.maxUpload && (await fs.promises.stat(file)).size > this.maxUpload) {
+        throw new Error(this.uploadLimitMessage());
+      }
       const body = await fs.promises.readFile(file);
       if (isGzip(body)) {
         // a package
@@ -628,12 +714,13 @@ class MappingsModule {
     }
     const cs = await readCodeSystem(json, fhirVersion);
     const content = extractVersion(cs);
-    await ctx.setUri(content.header.url);
-    // who uploaded it must manage this code system (the URL is only known now)
+    // who uploaded it must manage this code system (the URL is only known now). Checked before the
+    // task is said to be about it: else its managers would see the refusal, and who asked
     const user = task.user_id ? auth.principalById(task.user_id) : null;
     if (!this.isManager(user, content.header.url)) {
       throw new Error(`${task.user_login || 'The uploader'} does not manage ${content.header.url}`);
     }
+    await ctx.setUri(content.header.url);
     await ctx.progress(`Loading ${content.header.url}|${content.header.version}: ${content.concepts.length.toLocaleString()} concepts`);
     const result = await this.store.loadVersion(contentSource(content), {
       taskId: task.task_id, user: { id: task.user_id, login: task.user_login }, visibility: ctx.params.visibility, resource,
@@ -652,7 +739,7 @@ class MappingsModule {
     }
     await ctx.progress('Reading the ConceptMap');
     const content = extractMap(readConceptMap(json, fhirVersion));
-    await ctx.setUri(content.header.url);
+    await ctx.setUri(content.header.url, 'map');
     await ctx.progress(`Loading ${content.header.url}: ${content.counts.elements.toLocaleString()} elements`);
     const u = auth.user(task.user_id);
     const result = await this.maps.loadMap(content, {
@@ -691,7 +778,7 @@ class MappingsModule {
    * complete, not a code system the uploader manages, not a mapper...): one doesn't stop the rest
    */
   async loadPackage(task, ctx, folder) {
-    const pkg = await readPackage(folder);
+    const pkg = await readPackage(folder, { maxFile: this.maxUpload });
     if (!pkg.fhirVersion) {
       throw new Error(`The package ${pkg.id}#${pkg.version} is for FHIR ${pkg.declared || '(not said)'}: only R3, R4 and R5 packages are read`);
     }
@@ -809,11 +896,11 @@ class MappingsModule {
       const source = v2Source(file);
       try {
         const header = source.header;
-        await ctx.setUri(header.url);
         const user = task.user_id ? auth.principalById(task.user_id) : null;
         if (!this.isManager(user, header.url)) {
           throw new Error(`${task.user_login || 'The user'} does not manage ${header.url}`);
         }
+        await ctx.setUri(header.url);
         await ctx.progress(`Loading ${header.url}|${header.version}: ${header.conceptCount.toLocaleString()} concepts`);
         const result = await this.store.loadVersion(source, {
           taskId: task.task_id, user: { id: task.user_id, login: task.user_login }, visibility: ctx.params.visibility,
@@ -902,7 +989,7 @@ class MappingsModule {
     }
     const m = found.map;
     const taskId = await this.tasks.submit(TASK_MAP_DELETE, `Delete ${m.url}${m.version ? '|' + m.version : ''}`, { mapId: m.map_id },
-      { id: req.user.id, login: req.user.login }, m.url);
+      { id: req.user.id, login: req.user.login }, m.url, 'map');
     res.redirect(303, `/mappings/tasks/${taskId}`);
   }
 

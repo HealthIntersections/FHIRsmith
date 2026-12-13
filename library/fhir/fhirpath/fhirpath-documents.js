@@ -27,6 +27,7 @@
 const { XMLParser, XMLValidator } = require('fast-xml-parser');
 const parse5 = require('parse5');
 const { javaTrim } = require('./fhirpath-strings');
+const { addAll } = require('../../utils/utilities');
 
 /** An answer from the terminology service that couldn't decide (Java's isInfrastructure, and the others) */
 const INFRASTRUCTURE_ERRORS = ['NOSERVICE', 'SERVER_ERROR', 'VALUESET_UNSUPPORTED'];
@@ -236,7 +237,7 @@ class DocumentFunctions {
           }
         }
         if (bounds.within(found.length)) {
-          result.push(...found);
+          addAll(result, found);
         }
       }
     }
@@ -251,7 +252,7 @@ class DocumentFunctions {
       if (entries != null) {
         const found = entries.filter(r => this.hasCode(r, system, code));
         if (bounds.within(found.length)) {
-          result.push(...found);
+          addAll(result, found);
         }
       }
     }
@@ -279,7 +280,7 @@ class DocumentFunctions {
           }
         }
         if (bounds.within(found.length)) {
-          result.push(...found);
+          addAll(result, found);
         }
       }
     }

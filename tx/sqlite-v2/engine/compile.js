@@ -578,7 +578,7 @@ class Compiler {
       const root = this.id('900000000000522004');
       refsets = root == null ? [] : this.store.getSet(KIND.descendants, 0, root, this.stats).toArray();
     } else refsets = (PROFILES[hs.profile] || []).map((c) => this.id(c)).filter((x) => x != null);
-    return { t: 'history', of: node, refsets };
+    return { t: 'history', of: node, refsets, eclOrder: 'history' };
   }
 
   eclRefinement(r) {

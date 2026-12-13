@@ -71,7 +71,7 @@
  * @module mappings/schema
  */
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 
 /** whether a table has a column (MySQL can't add or drop a column only if it is or isn't there) */
 async function hasColumn(q, table, column) {
@@ -437,6 +437,14 @@ const STEPS = [
       hidden_by INT NULL,
       KEY cm_proposal_event_proposal (proposal_id, event_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci`
+  ],
+  [
+    async (q) => {
+      // what a task's uri is: a code system's (null) or a map's ('map'): who may see the task
+      if (!await hasColumn(q, 'task', 'subject')) {
+        await q.run('ALTER TABLE task ADD COLUMN subject VARCHAR(8) NULL AFTER uri');
+      }
+    }
   ]
 ];
 

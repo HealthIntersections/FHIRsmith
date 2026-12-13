@@ -173,6 +173,9 @@ class StructureDefinitionContext {
     this.primitiveNames = new Set();
     this.dataTypeNames = new Set();
     this.loadCount = 0;
+    // how many StructureDefinitions have been taken: what is cached from the definitions (e.g.
+    // element-model.js's root properties) is good until it changes
+    this.changes = 0;
     this.resourceNames = null;
     // snapshots: the generated StructureDefinition, or why there isn't one, by observed one
     this.snapshots = new WeakMap();
@@ -210,6 +213,7 @@ class StructureDefinitionContext {
       existing.derivation = sd.derivation || null;
       this.seeType(existing);
       this.resourceNames = null;
+      this.changes++;
       return true;
     }
     if (list.length && packageInfo?.examples) {
@@ -225,6 +229,7 @@ class StructureDefinitionContext {
     }
     this.seeType(entry);
     this.resourceNames = null;
+    this.changes++;
     return true;
   }
 

@@ -1,0 +1,265 @@
+diff --git a/tests/tx/sqlite-v2-sct-ecl.test.js b/tests/tx/sqlite-v2-sct-ecl.test.js
+index 432203f..972cb53 100644
+--- a/tests/tx/sqlite-v2-sct-ecl.test.js
++++ b/tests/tx/sqlite-v2-sct-ecl.test.js
+@@ -101,6 +101,46 @@ describe('SNOMED CT ECL description filters and compound ECL, as cs-snomed.js',
+   });
+ });
+ 
++// tx.fhir.org, 2026-12: {{ + HISTORY }} on the US and UK editions held the event loop for
++// 2.4-6.3 s: each evaluation read the whole of each association refset. The index is built once
++// per file, in ranges with a pause between (store.historyIndexG), and kept
++describe('SNOMED CT ECL {{ + HISTORY }}, as cs-snomed.js', () => {
++  const HISTORY = ['<< 74400008 {{ + HISTORY }}', '<< 74400008 {{ + HISTORY-MAX }}', '<< 74400008 {{ + HISTORY-MOD }}',
++    '<< 74400008 {{ + HISTORY-MIN }}', '<< 49755003 {{ + HISTORY }}', '<< 4896000 {{ + HISTORY }}', '<< 138875005 {{ + HISTORY-MOD }}',
++    '<< 74400008 {{ + HISTORY (<< 900000000000522004) }}'];
++
++  test('the same concepts as cs-snomed.js', async () => {
++    for (const e of HISTORY) await same(e);
++    expect(await ecl(engine, '<< 74400008 {{ + HISTORY }}')).toContain('307530000');
++  });
++
++  test('each association refset is read once for the file, in ranges with a pause between; later evaluations use the index', async () => {
++    const S = engine.store;
++    S._historyIndexes = null;
++    const reads = jest.spyOn(S, 'refsetMemberRows');
++    const pauses = jest.spyOn(op, 'checkAndYield');
++    try {
++      const first = await ecl(engine, '<< 74400008 {{ + HISTORY }}');
++      const read = reads.mock.calls.length;
++      expect(read).toBeGreaterThan(0);
++      // every read in a range of concepts
++      for (const call of reads.mock.calls) expect(call[2] && call[2].concepts).toBeTruthy();
++      expect(pauses).toHaveBeenCalled();
++      expect(await ecl(engine, '<< 74400008 {{ + HISTORY }}')).toEqual(first);
++      await ecl(engine, '<< 49755003 {{ + HISTORY }}');
++      expect(reads.mock.calls.length).toBe(read);
++      // what is kept: a frozen bitmap of the targets, and typed arrays
++      const [index] = S._historyIndexes.values();
++      expect(index.targets.isFrozen).toBe(true);
++      expect(index.sources).toBeInstanceOf(Uint32Array);
++      expect(index.starts[index.keys.length]).toBe(index.sources.length);
++    } finally {
++      reads.mockRestore();
++      pauses.mockRestore();
++    }
++  });
++});
++
+ describe('SNOMED CT ECL reversed is-a (triage B6), as cs-snomed.js', () => {
+   test('R 116680003 |Is a| = X is X\'s parents; 116680003 = X its children', async () => {
+     for (const x of ['126081001', '763158003', '105590001']) {
+diff --git a/tx/sqlite-v2/engine/compile.js b/tx/sqlite-v2/engine/compile.js
+index bf0ad6d..0f95867 100644
+--- a/tx/sqlite-v2/engine/compile.js
++++ b/tx/sqlite-v2/engine/compile.js
+@@ -578,7 +578,7 @@ class Compiler {
+       const root = this.id('900000000000522004');
+       refsets = root == null ? [] : this.store.getSet(KIND.descendants, 0, root, this.stats).toArray();
+     } else refsets = (PROFILES[hs.profile] || []).map((c) => this.id(c)).filter((x) => x != null);
+-    return { t: 'history', of: node, refsets };
++    return { t: 'history', of: node, refsets, eclOrder: 'history' };
+   }
+ 
+   eclRefinement(r) {
+diff --git a/tx/sqlite-v2/engine/engine.js b/tx/sqlite-v2/engine/engine.js
+index 8268122..6efac36 100644
+--- a/tx/sqlite-v2/engine/engine.js
++++ b/tx/sqlite-v2/engine/engine.js
+@@ -270,7 +270,8 @@ class Engine {
+    * filter keeps its base's order (_evalRefined, _eclDescriptionFilter walk the base); AND, the
+    * right side's (_eclIntersect: the right filtered by the left, unless one side is *); OR, the
+    * left side's, then the rest in the right side's (_eclUnion); MINUS, the left side's
+-   * (_eclMinus). << X: X first, then the rest in the system order (by id); <<! X: X first, then
++   * (_eclMinus); {{ + HISTORY }}, the base's, then what it adds (_eclHistory). << X: X first, then
++   * the rest in the system order (by id); <<! X: X first, then
+    * its children; child-of in release order; anything else in the system order.
+    * @returns {number[]}
+    */
+@@ -282,6 +283,12 @@ class Engine {
+         return yield* this._eclOrdered(ev, r.t === 'all' ? l : r, b);
+       }
+       case 'minus': return yield* this._eclOrdered(ev, node.a, b);
++      case 'history': {
++        // the base's, then the concepts history adds (cs-snomed.js _eclHistory: base.concat(added))
++        const inBase = RoaringBitmap32.and(b, yield* ev.matG(node.of));
++        const base = yield* this._eclOrdered(ev, node.of, inBase);
++        return base.concat(this._ordered(RoaringBitmap32.andNot(b, inBase)));
++      }
+       case 'disj': {
+         const inLeft = RoaringBitmap32.and(b, yield* ev.matG(node.items[0]));
+         const left = yield* this._eclOrdered(ev, node.items[0], inLeft);
+diff --git a/tx/sqlite-v2/engine/evaluate.js b/tx/sqlite-v2/engine/evaluate.js
+index e236dc8..85ae38d 100644
+--- a/tx/sqlite-v2/engine/evaluate.js
++++ b/tx/sqlite-v2/engine/evaluate.js
+@@ -126,7 +126,6 @@ class Evaluator {
+     this.stats = this.trace ? this.trace.stats : null;
+     this.memo = new Map();
+     this.local = new Map(); // stored sets read in this evaluation (read once, used by every step)
+-    this.history = new Map(); // association indexes built in this evaluation
+     this.spent = 0; // planner estimate of fact rows this evaluation reads
+   }
+ 
+@@ -266,7 +265,14 @@ class Evaluator {
+         const base = yield* this.matG(node.of);
+         const add = new RoaringBitmap32();
+         for (const rs of node.refsets) {
+-          for (const [target, sources] of this._historyIndex(rs)) if (base.has(target)) for (const x of sources) add.add(x);
++          // the index is the file's, built once (store.historyIndexG): only the targets in the base
++          const { targets, keys, starts, sources } = yield* S.historyIndexG(rs);
++          const hit = RoaringBitmap32.and(base, targets).toArray();
++          for (let h = 0; h < hit.length; h++) {
++            if (h && h % ROW_CHUNK === 0) yield;
++            const i = lowerBound(keys, hit[h]);
++            for (let j = starts[i]; j < starts[i + 1]; j++) add.add(sources[j]);
++          }
+         }
+         return RoaringBitmap32.or(base, add);
+       }
+@@ -565,25 +571,6 @@ class Evaluator {
+     return out;
+   }
+ 
+-  /** association refset: target concept -> [source concepts], built once per evaluation */
+-  _historyIndex(refsetId) {
+-    const S = this.store;
+-    let m = this.history.get(refsetId);
+-    if (!m) {
+-      m = new Map();
+-      const rows = S.refsetMemberRows(refsetId);
+-      const targets = S.resolveCodes([...new Set(rows.map((r) => JSON.parse(r.fields)[0]).filter(Boolean).map(String))]);
+-      for (const r of rows) {
+-        const t = targets.get(String(JSON.parse(r.fields)[0]));
+-        if (t == null) continue;
+-        if (!m.has(t)) m.set(t, []);
+-        m.get(t).push(r.concept_id);
+-      }
+-      this.history.set(refsetId, m);
+-    }
+-    return m;
+-  }
+-
+   /** candidates whose count of matching (group, value) occurrences is within [min, max] */
+   * _attrCard(node, cand) {
+     const out = new RoaringBitmap32();
+@@ -727,6 +714,18 @@ class Evaluator {
+   }
+ }
+ 
++/** the index of the first of sorted keys >= v */
++function lowerBound(keys, v) {
++  let lo = 0;
++  let hi = keys.length;
++  while (lo < hi) {
++    const mid = (lo + hi) >>> 1;
++    if (keys[mid] < v) lo = mid + 1;
++    else hi = mid;
++  }
++  return lo;
++}
++
+ /** [lo, hi] id ranges covering the store's concepts, ROW_CHUNK ids each (a long scan in bounded statements) */
+ function* idRanges(S) {
+   for (let a = S.lo; a <= S.hi; a += ROW_CHUNK) yield [a, Math.min(a + ROW_CHUNK - 1, S.hi)];
+diff --git a/tx/sqlite-v2/store.js b/tx/sqlite-v2/store.js
+index 755db46..dba068b 100644
+--- a/tx/sqlite-v2/store.js
++++ b/tx/sqlite-v2/store.js
+@@ -296,6 +296,61 @@ class Store {
+     return out;
+   }
+ 
++  /**
++   * A historical association refset ({{ + HISTORY }}) as an index: target concept -> the
++   * (inactive) concepts associated with it. Built once per file, in ranges of concepts with a pause
++   * between (a generator: yield at each), and kept: an evaluation read the whole refset, turned its
++   * targets into codes and back again, and built a Map, every time (tx.fhir.org, 2026-12: 2.4-6.3 s
++   * on the US and UK editions). The index is a bitmap of the targets, and for each target in order
++   * the range of its sources: typed arrays, outside the JS heap.
++   * @returns {{targets: RoaringBitmap32, keys: Uint32Array, starts: Uint32Array, sources: Uint32Array}}
++   */
++  * historyIndexG(refsetId) {
++    if (!this._historyIndexes) this._historyIndexes = new Map();
++    const kept = this._historyIndexes.get(refsetId);
++    if (kept) return kept;
++    const byTarget = new Map();
++    const unresolved = []; // [code, source]: a target that isn't a node (as refsetMemberRows gives it)
++    const add = (t, s) => {
++      let list = byTarget.get(t);
++      if (!list) byTarget.set(t, list = []);
++      list.push(s);
++    };
++    const STEP = 50000;
++    for (let lo = this.lo; lo <= this.hi; lo += STEP) {
++      const rows = this.refsetMemberRows(refsetId, null, { raw: true, concepts: [lo, lo + STEP - 1] });
++      for (const r of rows) {
++        const t = r.f[0];
++        if (typeof t === 'number') add(t, r.concept_id);
++        else if (t) unresolved.push([String(t), r.concept_id]);
++      }
++      yield;
++    }
++    if (unresolved.length) {
++      const ids = this.resolveCodes(unresolved.map(([c]) => c));
++      for (const [c, s] of unresolved) {
++        const t = ids.get(c);
++        if (t != null) add(t, s);
++      }
++    }
++    const keys = Uint32Array.from([...byTarget.keys()].sort((a, b) => a - b));
++    const starts = new Uint32Array(keys.length + 1);
++    let n = 0;
++    for (const list of byTarget.values()) n += list.length;
++    const sources = new Uint32Array(n);
++    let at = 0;
++    for (let i = 0; i < keys.length; i++) {
++      starts[i] = at;
++      for (const s of byTarget.get(keys[i])) sources[at++] = s;
++    }
++    starts[keys.length] = at;
++    const targets = new RoaringBitmap32(keys);
++    targets.freeze();
++    const index = { targets, keys, starts, sources };
++    this._historyIndexes.set(refsetId, index);
++    return index;
++  }
++
+   getSet(kind, pid, value, stats, local, vk = 0) {
+     return this.loadSets(kind, pid, [value], stats, local, vk).get(value);
+   }
+@@ -931,6 +986,8 @@ class Store {
+    * opts.raw: no codes looked up; `f` is the own columns as an array, a node column's value its
+    * node id (a number) where it is a node of this file (ECL member filters compare ids).
+    * opts.targetIn: only the rows whose target column is one of these node ids (in SQL)
++   * opts.concepts: [lo, hi], only the rows about concepts with ids in it (historyIndexG reads a
++   * long refset in ranges, with a pause between)
+    */
+   refsetMemberRows(refsetId, subjectId = null, opts = {}) {
+     const rel = this.relations.get(refsetId);
+@@ -953,6 +1010,15 @@ class Store {
+           WHERE r.relation_id = ? AND r.active = 1 AND r.subject_id > ? AND r.target_id IN (SELECT value FROM json_each(?))
+           ORDER BY i.concept_id, r.subject_id, r.seq`).raw().all(rel.id, this.hi, t));
+       }
++    } else if (opts.concepts) {
++      // the rows about concepts [lo, hi] (and about their items): a long refset in bounded statements
++      const [lo, hi] = opts.concepts;
++      rows = this.stmt('SELECT subject_id, target_id, fields FROM main.record WHERE relation_id = ? AND active = 1 AND subject_id BETWEEN ? AND ? ORDER BY subject_id, seq')
++        .raw().all(rel.id, lo, Math.min(hi, this.hi));
++      if (onItems) {
++        rows = rows.concat(this.stmt(`SELECT i.concept_id, r.target_id, r.fields FROM main.record r JOIN main.item i ON i.id = r.subject_id
++          WHERE r.relation_id = ? AND r.active = 1 AND r.subject_id > ? AND i.concept_id BETWEEN ? AND ? ORDER BY i.concept_id, r.subject_id, r.seq`).raw().all(rel.id, this.hi, lo, hi));
++      }
+     } else {
+       rows = this.stmt('SELECT subject_id, target_id, fields FROM main.record WHERE relation_id = ? AND active = 1 AND subject_id <= ? ORDER BY subject_id, seq').raw().all(rel.id, this.hi);
+       if (onItems) {
+--- a/CHANGELOG.md	2026-12-13 15:06:11.078963866 +1100
++++ b/CHANGELOG.md	2026-12-13 15:06:11.081234948 +1100
+@@ -35,6 +35,7 @@
+ 
+ ### Fixed
+ 
++- tx (sqlite-v2): SNOMED CT ECL with `{{ + HISTORY }}` uses an index of each historical association refset built once per file, in ranges with a pause between, and kept: each evaluation read the whole refset, turned its targets into codes and back, and built an index of it, holding the event loop for 2.4-6.3 s on the US and UK editions (tx.fhir.org). Its results are also listed in cs-snomed.js's order (the base's, then what history adds), rather than by id
+ - tx (sqlite-v2): an attribute's value sets in ECL (a SNOMED CT refinement) are read and merged in pieces of 500 values, and the codes a value set lists are read (rows, designations) 500 at a time, with a pause between, letting other requests run: on tx.fhir.org a refinement over thousands of values held the event loop for 1.5-2.3 s, and a value set listing thousands of codes for 2.7 s
+ - server: the daily report listed upgrades from before the period (the upgrade that started a run still going when the period began), as well as those in it
+ - server: the daily report said a worker "was restarting" when requests came for its cache-ids while the whole server was starting (cache-ids from before an upgrade, say): it says the worker was still starting, and that the cache-ids were from before the server restarted. A worker that restarts on its own is reported as before

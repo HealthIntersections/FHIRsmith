@@ -154,7 +154,7 @@ class Cell {
 
   copy() {
     const cell = new Cell(this.column);
-    cell.values.push(...this.values); // values are not changed once made
+    cell.values = this.values.slice(); // values are not changed once made
     return cell;
   }
 }

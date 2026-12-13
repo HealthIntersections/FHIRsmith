@@ -475,9 +475,7 @@ class SnapshotGenerationPreProcessor {
       for (const st of M.primitives(source, 'valueAlternatives')) {
         let exists = false;
         for (const st2 of M.primitives(base, 'valueAlternatives')) {
-          // Java st.equals(st2): CanonicalType doesn't override equals, so this is identity
-          // (and never true for two different elements)
-          exists = exists || st === st2;
+          exists = exists || M.compareDeep(st, st2, false);
         }
         if (exists) {
           list.push(st);
@@ -595,14 +593,12 @@ class SnapshotGenerationPreProcessor {
       }
       M.setPrimitives(tr, 'targetProfile', list);
     }
-    // Java compares the lists with equals(), which is identity for the elements: different
-    // elements are never equal, so two stated aggregations are always a conflict
-    if (M.has(t1, 'aggregation') && M.has(t2, 'aggregation') && t1.aggregation !== t2.aggregation) {
+    if (M.has(t1, 'aggregation') && M.has(t2, 'aggregation') && !M.compareDeep(M.primitives(t1, 'aggregation'), M.primitives(t2, 'aggregation'), false)) {
       throw new M.FHIRException(this.context.formatMessage(I18nConstants.SD_ADDITIONAL_BASE_INCOMPATIBLE_VALUES, vurl, path + '.type[' + M.workingCode(tr) + '].aggregation',
         '[' + M.primitiveValues(t1, 'aggregation').join(', ') + ']', '[' + M.primitiveValues(t2, 'aggregation').join(', ') + ']'));
     }
     if (M.has(t1, 'versioning') && M.has(t2, 'versioning') && t1.versioning !== t2.versioning) {
-      throw new M.FHIRException(this.context.formatMessage(I18nConstants.SD_ADDITIONAL_BASE_INCOMPATIBLE_VALUES, vurl, path + '.type[' + M.workingCode(tr) + '].aggregation', t1.versioning, t2.versioning));
+      throw new M.FHIRException(this.context.formatMessage(I18nConstants.SD_ADDITIONAL_BASE_INCOMPATIBLE_VALUES, vurl, path + '.type[' + M.workingCode(tr) + '].versioning', t1.versioning, t2.versioning));
     }
     return tr;
   }
@@ -648,9 +644,8 @@ class SnapshotGenerationPreProcessor {
   }
 
   /**
-   * Java union(merged.getXList(), source.getXList(), base.getXList()). Java's st.equals(st2) is
-   * identity (the model doesn't override equals), and merged has copies, so everything in base is
-   * added too.
+   * Java union(merged.getXList(), source.getXList(), base.getXList()): what's in source, then
+   * what's in base and not (by content) already there
    */
   union(merged, name, source, base) {
     const list = M.list(merged, name);
@@ -660,7 +655,7 @@ class SnapshotGenerationPreProcessor {
     for (const st of M.items(base, name)) {
       let exists = false;
       for (const st2 of list) {
-        exists = exists || st === st2;
+        exists = exists || M.compareDeep(st, st2, false);
       }
       if (!exists) {
         list.push(M.copy(st));
@@ -680,7 +675,7 @@ class SnapshotGenerationPreProcessor {
     for (const st of M.primitives(base, name)) {
       let exists = false;
       for (const st2 of list) {
-        exists = exists || st === st2;
+        exists = exists || M.compareDeep(st, st2, false);
       }
       if (!exists) {
         list.push(st);

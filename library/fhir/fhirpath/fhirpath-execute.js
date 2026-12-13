@@ -30,6 +30,7 @@ const { BigDecimal } = require('../../utils/big-decimal');
 const { ExecutionLimits, LimitedExecutionContext } = require('../../utils/execution-limits');
 const { DateType, DateTimeType, TimeType, TemporalPrecision } = require('./date-time');
 const { Kind, Function, Operation, operationToCode, functionToCode } = require('./expression-node');
+const { addAll } = require('../../utils/utilities');
 
 /** Java's Equality: true, false, or empty (null) */
 const Equality = Object.freeze({ Null: 'Null', True: 'True', False: 'False' });
@@ -273,7 +274,7 @@ const methods = {
         if (atEntry && exp.name === '$this') {
           work.push(context.getThisItem());
         } else if (atEntry && exp.name === '$total') {
-          work.push(...(context.getTotal() || []));
+          addAll(work, context.getTotal());
         } else if (atEntry && exp.name === '$index') {
           work.push(context.getIndex());
         } else {
@@ -288,13 +289,13 @@ const methods = {
         }
         break;
       case Kind.Function:
-        work.push(...await this.evaluateFunction(context, focus, exp));
+        addAll(work, await this.evaluateFunction(context, focus, exp));
         break;
       case Kind.Constant:
-        work.push(...await this.resolveConstantValue(context, exp.constant, 'EXPLICIT', exp));
+        addAll(work, await this.resolveConstantValue(context, exp.constant, 'EXPLICIT', exp));
         break;
       case Kind.Group:
-        work.push(...await this.execute(context, focus, exp.group, atEntry));
+        addAll(work, await this.execute(context, focus, exp.group, atEntry));
         break;
       default:
         break;
@@ -452,7 +453,7 @@ const methods = {
     }
     if (atEntry && context.appInfo != null && resolve && result.length === 0) {
       // well, we didn't get a match on the name - we'll see if the name matches a constant known by the context
-      result.push(...(await resolve(this, context.appInfo, exp.name, 'IMPLICIT_AFTER') || []));
+      addAll(result, await resolve(this, context.appInfo, exp.name, 'IMPLICIT_AFTER'));
     }
     return result;
   },
@@ -482,7 +483,7 @@ const methods = {
       return;
     }
     const children = name === '*' ? item.getChildren() : item.getChildrenByName(name, this.allowPolymorphicNames);
-    result.push(...children);
+    addAll(result, children);
   },
 
   // ---- constants ------------------------------------------------------------------------------

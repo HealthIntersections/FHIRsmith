@@ -64,13 +64,14 @@ class TaskManager {
    * @param {string} title - what it is, for people
    * @param {Object} params
    * @param {{id: number, login: string}|null} user - who asked for it
-   * @param {string|null} [uri] - the code system it is about, if known
+   * @param {string|null} [uri] - the code system it is about, if known (or the map, with subject 'map')
+   * @param {string|null} [subject] - null: uri is a code system's; 'map': a map's
    * @returns {Promise<number>} the task id
    */
-  async submit(kind, title, params, user, uri = null) {
+  async submit(kind, title, params, user, uri = null, subject = null) {
     const r = await this.db.write(q => q.run(
-      'INSERT INTO task (kind, state, title, uri, params, user_id, user_login, created) VALUES (?, ?, ?, ?, ?, ?, ?, NOW(3))',
-      [kind, STATES.QUEUED, String(title).slice(0, 512), uri, JSON.stringify(params || {}), user ? user.id : null, user ? user.login : null]));
+      'INSERT INTO task (kind, state, title, uri, subject, params, user_id, user_login, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(3))',
+      [kind, STATES.QUEUED, String(title).slice(0, 512), uri, subject, JSON.stringify(params || {}), user ? user.id : null, user ? user.login : null]));
     this.poke();
     return r.lastId;
   }
@@ -144,8 +145,10 @@ class TaskManager {
         await this.db.write(q => q.run('UPDATE task SET progress = ?, heartbeat = NOW(3) WHERE task_id = ? AND owner = ?',
           [String(text).slice(0, 512), task.task_id, this.owner]));
       },
-      setUri: async (uri) => {
-        await this.db.write(q => q.run('UPDATE task SET uri = ? WHERE task_id = ? AND owner = ?', [uri === null || uri === undefined ? null : String(uri).slice(0, 512), task.task_id, this.owner]));
+      // subject: null, uri is a code system's; 'map', a map's
+      setUri: async (uri, subject = null) => {
+        await this.db.write(q => q.run('UPDATE task SET uri = ?, subject = ? WHERE task_id = ? AND owner = ?',
+          [uri === null || uri === undefined ? null : String(uri).slice(0, 512), uri == null ? null : subject, task.task_id, this.owner]));
       },
       params: JSON.parse(task.params || '{}')
     };

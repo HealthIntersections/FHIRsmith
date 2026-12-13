@@ -1196,7 +1196,8 @@ function valueSetsIn(expression) {
  * A rule (a FHIRPath expression) evaluated on a document, with the engine's document functions
  * (section(), entryIn()... as Java's DocumentFunctions) and UCUM.
  * @param {Object} structures - the R4 StructureDefinitions (library/fhir/fhir-model.js loadStructures)
- * @param {Object} doc - the document (a Bundle)
+ * @param {Object|Element} doc - the document (a Bundle), as JSON, or as an element (made once
+ *   for all the rules on a document: its children are made as they are first asked for, and kept)
  * @param {string} expression
  * @param {Object} [options]
  * @param {Object} [options.terminology] - the engine's terminology service (a MembershipSession's terminology())
@@ -1209,7 +1210,7 @@ async function evaluateRule(structures, doc, expression, options = {}) {
   if (options.terminology) {
     engine.services.terminology = options.terminology;
   }
-  return engine.evaluate(Element.fromResource(doc, structures), expression);
+  return engine.evaluate(doc instanceof Element ? doc : Element.fromResource(doc, structures), expression);
 }
 
 /**
@@ -1279,6 +1280,8 @@ const profilesStep = {
       }
     }
     const results = [];
+    // one element tree for every rule (made when the first is checked)
+    let root = null;
     for (const p of list) {
       // read now, not with the list: one deleted meanwhile is passed over
       const sd = module.store.profile(p.id);
@@ -1291,7 +1294,14 @@ const profilesStep = {
         if (typeof c?.expression !== 'string') {
           continue;
         }
-        const r = noStructures ? { passed: false, reason: 'error', message: noStructures } : await checkConstraint(structures, doc, c, session);
+        if (!noStructures && !root) {
+          try {
+            root = Element.fromResource(doc, structures);
+          } catch (e) {
+            noStructures = `The document could not be read: ${e.message}`;
+          }
+        }
+        const r = noStructures ? { passed: false, reason: 'error', message: noStructures } : await checkConstraint(structures, root, c, session);
         if (!r.passed) {
           failed.push({ key: c.key, human: c.human || c.key, reason: r.reason, ...(r.message ? { message: r.message } : {}) });
         }

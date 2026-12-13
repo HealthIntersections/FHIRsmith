@@ -17,8 +17,10 @@
  *    hasBinaryKey(key) and getBinaryForKey(key) methods (the SnapshotWorkerContext doesn't): without
  *    them, isValidPath is false, so an unknown extension url is Unknown rather than NotAllowed
  *  - only the package based manager (XVerExtensionManagerNew) is ported; createExtensionManager
- *    always makes one (Java's factory makes the old one unless setNewLoader(true), which the
- *    snapshot generation tests do)
+ *    always makes one (Java's factory makes the old one unless setNewLoader(true); the Java
+ *    snapshot generation tests use the new one)
+ *  - as the Java, an R6 context uses the r5 packages (hl7.fhir.uv.xver-[target].r5), since there are
+ *    no r6 ones yet
  *
  * @module library/fhir/snapshot/xver-extension-manager
  */
@@ -179,7 +181,11 @@ class XVerExtensionManagerNew extends XVerExtensionManager {
     if (targetVersion.includes('?')) {
       return XVerExtensionStatus.BadVersion;
     }
-    const sourceVersion = getNameForVersion(this.context.getFHIRVersion()).toLowerCase();
+    let sourceVersion = getNameForVersion(this.context.getFHIRVersion()).toLowerCase();
+    if (sourceVersion === 'r6') {
+      // there are no hl7.fhir.uv.xver-*.r6 packages yet: use the r5 ones for now (not in the Java)
+      sourceVersion = 'r5';
+    }
     const pid = 'hl7.fhir.uv.xver-' + targetVersion + '.' + sourceVersion;
     if (!this.context.hasPackage(pid, XVerExtensionManagerNew.XVER_VERSION_RELEASE)) {
       // Java loads the package here if the context's manager can load packages. Loading is

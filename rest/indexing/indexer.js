@@ -75,13 +75,16 @@ class Indexer {
     const rows = [];
     const problems = [];
     const type = resource.resourceType;
+    // one element tree for all the search parameters (made when the first is evaluated)
+    let root = null;
     for (const def of this.definitions.forType(type).values()) {
       if (def.key === null || def.key === undefined) {
         continue;
       }
       let nodes;
       try {
-        nodes = await def.fn(resource);
+        root = root || this.definitions.elementOf(resource);
+        nodes = await def.fn(root);
       } catch (e) {
         problems.push(`${def.code}: ${e.message}`);
         continue;

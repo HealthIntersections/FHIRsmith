@@ -97,8 +97,13 @@ describe('mappings: what a proposal says', () => {
     // the panel's data can't end its script element
     const panel = pp.panel({ groups: [{ label: '</script><script>alert(1)</script>' }], action: 'new' });
     expect(panel.match(/<\/script>/g).length).toBe(1);
-    const list = pp.listPage({ total: 1, offset: 0, limit: 50, rows: [{ ...p, comments: 2, updated: new Date() }] }, { status: 'open' }, { lines: [], categories: [], proposers: [{ login: evil }] });
+    const list = pp.listPage({ total: 1, offset: 0, limit: 50, rows: [{ ...p, comments: 2, updated: new Date() }] }, { status: 'open' }, { lines: [], categories: [], proposers: [{ user_id: 1, userName: evil }] });
     expect(list).not.toMatch(/<img/);
+    // the proposers filter: by user id, labelled with the name given
+    const byUser = pp.listPage({ total: 0, offset: 0, limit: 50, rows: [] }, { status: 'open', userId: 4 },
+      { lines: [], categories: [], proposers: [{ user_id: 3, userName: 'carol' }, { user_id: 4, userName: 'dave' }] });
+    expect(byUser).toContain('<option value="4" selected>dave</option>');
+    expect(byUser).toContain('<option value="3">carol</option>');
   });
 
   test('cards: proposal flags, and proposing a change', () => {
@@ -194,7 +199,10 @@ maybe('mappings: proposals in the database', () => {
     // the list, and its filters
     const all = { mapIds: [mapId], status: 'open' };
     expect((await proposals.list(all)).rows.map(r => r.proposal_id)).toEqual([p2, p1]);
-    expect((await proposals.list({ ...all, userLogin: 'alice' })).rows.map(r => r.proposal_id)).toEqual([p1]);
+    expect((await proposals.list({ ...all, userId: alice.id })).rows.map(r => r.proposal_id)).toEqual([p1]);
+    // the proposers: only of the proposals the viewer may see
+    expect((await proposals.proposers(all)).map(u => u.user_login).sort()).toEqual(['alice', 'bob']);
+    expect(await proposals.proposers({ ...all, mapIds: [] })).toEqual([]);
     expect((await proposals.list({ ...all, lineId: lines.tgt, code: 'Y' })).rows.map(r => r.proposal_id).sort()).toEqual([p1, p2].sort());
     expect((await proposals.list({ ...all, lineId: lines.src, code: 'B' })).rows.map(r => r.proposal_id)).toEqual([p2]);
     expect((await proposals.list({ ...all, groupId, code: 'A' })).rows.map(r => r.proposal_id)).toEqual([p1]);
@@ -223,6 +231,9 @@ maybe('mappings: proposals in the database', () => {
     await proposals.setHidden(p2, true, bob);
     expect((await proposals.list(all)).rows.map(r => r.proposal_id)).toEqual([p1]);
     expect((await proposals.list({ ...all, hiddenFor: [mapId] })).rows.map(r => r.proposal_id).sort()).toEqual([p1, p2].sort());
+    // bob's only proposal is hidden: he isn't a proposer to someone who can't see it
+    expect((await proposals.proposers(all)).map(u => u.user_login)).toEqual(['alice']);
+    expect((await proposals.proposers({ ...all, hiddenFor: [mapId] })).map(u => u.user_login).sort()).toEqual(['alice', 'bob']);
     expect((await maps.codeMappings(lines.src, 'B')).newProposals.asSource).toBe(0);
 
     // closed: no longer flagged, nor in the open list
