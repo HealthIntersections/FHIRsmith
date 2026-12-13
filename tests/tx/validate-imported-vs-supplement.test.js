@@ -215,4 +215,80 @@ describe('$validate-code honors valueset-supplement extensions on imported child
     expect(res.body.resourceType).toBe('OperationOutcome');
     expect(JSON.stringify(res.body)).toContain('VALUESET_SUPPLEMENT_MISSING');
   });
+
+  // a value set's supplements apply to its own includes and the value sets it imports, not to
+  // the value set that imports it, or that one's other imports
+  describe('scope of an imported value set\'s supplements', () => {
+    const childWithSupp = {
+      resourceType: 'ValueSet',
+      url: 'http://example.org/vs/imp-scope-child-supp',
+      status: 'active',
+      extension: [{ url: SUPP_EXT, valueCanonical: SUPP_B.url }],
+      compose: { include: [{ system: CS_B.url }] }
+    };
+    const childPlain = {
+      resourceType: 'ValueSet',
+      url: 'http://example.org/vs/imp-scope-child-plain',
+      status: 'active',
+      compose: { include: [{ system: CS_B.url }] }
+    };
+    const validateBetaUn = (outer) => validate([
+      { name: 'valueSet', resource: outer },
+      { name: 'system', valueUri: CS_B.url },
+      { name: 'code', valueCode: 'B1' },
+      { name: 'display', valueString: 'Beta Un' },
+      { name: 'displayLanguage', valueCode: 'fr' },
+      { name: 'tx-resource', resource: CS_B },
+      { name: 'tx-resource', resource: SUPP_B },
+      { name: 'tx-resource', resource: childWithSupp },
+      { name: 'tx-resource', resource: childPlain }
+    ]);
+    const issueIds = (res) => (param(res, 'issues')?.resource?.issue || [])
+      .map(i => (i.extension || []).find(e => e.url.endsWith('operationoutcome-message-id'))?.valueString);
+
+    test('the supplement doesn\'t apply to the parent\'s own include of the code system', async () => {
+      const res = await validateBetaUn({
+        resourceType: 'ValueSet',
+        url: 'http://example.org/vs/imp-scope-outer-direct',
+        status: 'active',
+        compose: { include: [{ system: CS_B.url }, { valueSet: [childWithSupp.url] }] }
+      });
+      expect(res.status).toBe(200);
+      expect(param(res, 'result').valueBoolean).toBe(false);
+      expect(issueIds(res).some(id => id && id.startsWith('Display_Name_for__should_be_one_of__instead_of'))).toBe(true);
+    });
+
+    test('the supplement doesn\'t apply to another value set the parent imports', async () => {
+      const res = await validateBetaUn({
+        resourceType: 'ValueSet',
+        url: 'http://example.org/vs/imp-scope-outer-sibling',
+        status: 'active',
+        compose: { include: [{ valueSet: [childPlain.url] }, { valueSet: [childWithSupp.url] }] }
+      });
+      expect(res.status).toBe(200);
+      expect(param(res, 'result').valueBoolean).toBe(false);
+    });
+
+    test('the request\'s useSupplement reaches the imported value sets', async () => {
+      const outer = {
+        resourceType: 'ValueSet',
+        url: 'http://example.org/vs/imp-scope-outer-request',
+        status: 'active',
+        compose: { include: [{ valueSet: [childPlain.url] }] }
+      };
+      const res = await validate([
+        { name: 'valueSet', resource: outer },
+        { name: 'system', valueUri: CS_B.url },
+        { name: 'code', valueCode: 'B1' },
+        { name: 'display', valueString: 'Beta Un' },
+        { name: 'displayLanguage', valueCode: 'fr' },
+        { name: 'useSupplement', valueCanonical: SUPP_B.url },
+        { name: 'tx-resource', resource: CS_B },
+        { name: 'tx-resource', resource: SUPP_B },
+        { name: 'tx-resource', resource: childPlain }
+      ]);
+      expect(res.status).toBe(200);
+      expect(param(res, 'result').valueBoolean).toBe(true);
+    });
+  });
 });
