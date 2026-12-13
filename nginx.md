@@ -145,7 +145,25 @@ Tell them to try again instead: a 503, with a `Retry-After`, and a page that say
 FHIRsmith writes those pages itself, into the folder `server.unavailablePages` names
 (CONFIGURATION.md): `unavailable.html` for people (it reloads itself every 30 s) and
 `unavailable.json`, an OperationOutcome, for software. What they say depends on why the server
-isn't answering:
+isn't answering.
+
+The folder is any folder you choose: it has no other meaning, and nothing else should be in it.
+The same absolute path goes in two places, `server.unavailablePages` in config.json and the
+`root` of the nginx location below. Choosing it:
+
+- FHIRsmith's user must be able to write to the folder itself, not only the files in it (each
+  page is written beside the old one and renamed over it). FHIRsmith makes the folder if it
+  isn't there and it can; under `/var/www` it usually can't, so make it yourself:
+  `sudo mkdir /var/www/fhirsmith-unavailable` and
+  `sudo chown {fhirsmith user} /var/www/fhirsmith-unavailable`.
+- nginx's user (`www-data`) must be able to read it, and to pass through every folder above it:
+  not under a home directory, and not in the data directory unless nginx can get there.
+- Not in the code folder: an upgrade replaces it, just when the *is being upgraded* page is
+  wanted.
+- It needn't be under a web root. The location is `internal`, so nothing in the folder has a
+  URL of its own; `/var/www` is only the usual place.
+
+What the pages say depends on why the server isn't answering:
 
 | | Written | Says |
 |---|---|---|
@@ -192,7 +210,6 @@ location @fhirsmith_unavailable {
   doesn't replace a response the upstream sent (`proxy_intercept_errors` is off by default).
   nginx's own 504 (no answer within `proxy_read_timeout`) gets nginx's default page: a request
   that took too long, not a server that is away, and retrying it in 30 s won't help.
-- nginx must be able to read the folder (`www-data`), and FHIRsmith write it.
 
 ### Static files
 
