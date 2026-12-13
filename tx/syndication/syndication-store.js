@@ -47,11 +47,17 @@ const BINARY_TERMS = {
   cpt: 'CPT_DB',
   // one format for every terminology (tx/sqlite-v2, tx-terminology/1): the entry's identifier
   // says which code system a file holds
+  'sqlite-v2': 'TX_TERMINOLOGY_DB',
   'snomed-v2': 'TX_TERMINOLOGY_DB',
   'loinc-v2': 'TX_TERMINOLOGY_DB',
-  'rxnorm-v2': 'TX_TERMINOLOGY_DB'
+  'rxnorm-v2': 'TX_TERMINOLOGY_DB',
+  'ndc-v2': 'TX_TERMINOLOGY_DB',
+  'unii-v2': 'TX_TERMINOLOGY_DB',
+  'cpt-v2': 'TX_TERMINOLOGY_DB'
 };
 const SNOMED_TYPES = new Set(['snomed', 'snomed-v2']);
+const SNOMED_SYSTEM = 'http://snomed.info/sct';
+const CPT_SYSTEM = 'http://www.ama-assn.org/go/cpt';
 
 const RESOURCE_TYPES = ['CodeSystem', 'ValueSet', 'ConceptMap'];
 
@@ -356,7 +362,8 @@ class SyndicationStore {
     }
     // the full CPT database is licensed content, and is never distributed; the public
     // fragment is
-    if (bin.sourceType === 'cpt' && !fileName.toLowerCase().includes('fragment')) {
+    if ((bin.sourceType === 'cpt' || bin.sourceType === 'cpt-v2' || bin.system === CPT_SYSTEM)
+        && !fileName.toLowerCase().includes('fragment')) {
       return this.queue;
     }
     const key = `binary:${fileName}`;
@@ -378,8 +385,9 @@ class SyndicationStore {
       const sha256 = await hashFile(bin.filePath);
       let identifier = bin.system;
       let version = bin.version ? `${bin.system}|${bin.version}` : bin.system;
+      const isSnomed = SNOMED_TYPES.has(bin.sourceType) || bin.system === SNOMED_SYSTEM;
       const sct = /^(.*)\/version\/[^/]+$/.exec(bin.version || '');
-      if (SNOMED_TYPES.has(bin.sourceType) && sct) {
+      if (isSnomed && sct) {
         // SNOMED editions are identified by their module uri, and versioned by the version uri
         identifier = sct[1];
         version = bin.version;
@@ -393,7 +401,7 @@ class SyndicationStore {
         version,
         title: `${name}${bin.version && !name.includes(bin.version) ? ' ' + bin.version : ''} (${fileName})`,
         summary: `FHIRsmith ${term} file ${fileName}`,
-        rights: SNOMED_TYPES.has(bin.sourceType) ? SNOMED_RIGHTS : OTHER_RIGHTS,
+        rights: isSnomed ? SNOMED_RIGHTS : OTHER_RIGHTS,
         link: { href, type: 'application/octet-stream', length: stat.size, sha256 }
       });
     });

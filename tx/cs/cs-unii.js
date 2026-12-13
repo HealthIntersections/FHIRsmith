@@ -180,7 +180,7 @@ class UniiServices extends CodeSystemProvider {
     // First query: get main concept
     const row = await this.db.get('SELECT UniiKey, Display FROM Unii WHERE Code = ?', [code]);
     if (!row) {
-      return { context: null, message: `UNII Code '${code}' not found` };
+      return { context: null, message: this.opContext.i18n.translate('UNII_CODE_NOT_FOUND', this.opContext.langs, [code]) };
     }
 
     const concept = new UniiConcept(code, row.Display);

@@ -18,7 +18,7 @@ const fs = require('fs');
 const Database = require('../../../library/sql/better-sqlite3');
 const sets = require('./sets'); // RoaringBitmap32 through sets: roaring loads on first use
 
-const FACTS = ['concept', 'item', 'item_use', 'property', 'property_member', 'link', 'literal', 'identifier', 'record', 'mapping', 'value_label'];
+const FACTS = ['concept', 'item', 'item_use', 'property', 'property_member', 'filter', 'link', 'literal', 'identifier', 'record', 'mapping', 'value_label'];
 
 /** node id -> key, property id -> code, and the keyed rows of every fact table, for one file */
 function keyed(db) {
@@ -43,10 +43,14 @@ function keyed(db) {
   view('concept', 'SELECT code, active, display FROM concept', (r) => r);
   view('item', 'SELECT concept_id, kind, CAST(external_id AS TEXT), language, use_id, text, active, preferred, rank FROM item',
     ([c, ...r]) => [conceptCode.get(c), r[0], r[1], r[2], uses.get(r[3]) ?? null, ...r.slice(4)]);
-  view('item_use', 'SELECT system, code, display FROM item_use', (r) => r);
-  view('property', `SELECT code, uri, display, concept_id, shape, role, fhir_type, subject_kind, target_kind, n_rows, subsumption,
-    closure_from, filterable, refinable, wildcard, inverse_of, by_target, by_subject, ordered, fields FROM property`,
-  (r) => { r[3] = key(r[3]); r[11] = r[11] == null ? null : pcode.get(r[11]); r[15] = r[15] == null ? null : pcode.get(r[15]); return r; });
+  view('item_use', 'SELECT system, code, display, role, as_property, language_display_rank FROM item_use', (r) => r);
+  view('property', `SELECT code, uri, display, concept_id, shape, role, fhir_type, subject_kind, subsumption,
+    closure_from, refinable, wildcard, inverse_of, by_target, by_subject, ordered, fields, fhir_code, also_asked_as, lookup, expansion,
+    lookup_rank, expansion_rank, true_value, presentation, value_system, internal, alias_parameter, alias_extension, alias_literals FROM property`,
+  (r) => { r[3] = key(r[3]); r[9] = r[9] == null ? null : pcode.get(r[9]); r[12] = r[12] == null ? null : pcode.get(r[12]); return r; });
+  // (in order: a filter row's id is its place in CodeSystem.filter)
+  view('filter', `SELECT id, code, code_pattern, code_any_case, description, operators, reads, allowed_values, value_prefix, value_case,
+    value_as_display, where_literal, then_link FROM filter`, (r) => r);
   view('property_member', 'SELECT parent_id, child_id FROM property_member', ([a, b]) => [pcode.get(a), pcode.get(b)]);
   view('link', 'SELECT subject_id, property_id, group_id, target_id, active FROM link', ([s, p, g, t, a]) => [key(s), pcode.get(p), g, key(t), a]);
   view('literal', 'SELECT subject_id, property_id, group_id, CAST(value AS TEXT), active FROM literal', ([s, p, g, v, a]) => [key(s), pcode.get(p), g, v, a]);

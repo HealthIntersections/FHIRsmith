@@ -113,6 +113,10 @@ describe('sqlite-v2 SNOMED CT: sets kept between requests, long reads in pieces'
 
   test('an attribute\'s value sets are read in pieces, with a pause between, and the answer is the same', async () => {
     const propIn = jest.spyOn(Evaluator.prototype, '_propIn');
+    // this edition's 2,286 concepts are few enough that the planner probes the candidates' links
+    // (PROBE_MAX) rather than reading the value sets; a full edition's are not: read them, as there
+    const isFree = Evaluator.prototype.isFree;
+    jest.spyOn(Evaluator.prototype, 'isFree').mockImplementation(function (node) { return node.t === 'propIn' || isFree.call(this, node); });
     settings.propInChunk = 100000;
     setCache.clear();
     const whole = await ecl(REFINEMENT);

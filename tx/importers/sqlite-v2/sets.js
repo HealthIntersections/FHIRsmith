@@ -80,42 +80,63 @@ function descendantsFromEdges(n, childOf, parentOf) {
 }
 
 /**
- * Descendant sets from explicit (descendant, ancestor) pairs (e.g. LOINC PATH_TO_ROOT).
- * Self pairs are ignored.
+ * Read a 2-column integer statement into a pair of Int32Arrays (growing dynamically to avoid
+ * intermediate JS arrays of boxed numbers).
  */
-function descendantsFromPairs(n, descOf, ancOf) {
-  const lists = new Map();
-  for (let i = 0; i < descOf.length; i++) {
-    const a = ancOf[i], d = descOf[i];
-    if (a === d) continue;
-    let l = lists.get(a);
-    if (!l) lists.set(a, l = []);
-    l.push(d);
+function intPairs(stmt) {
+  let a = new Int32Array(1 << 16);
+  let b = new Int32Array(1 << 16);
+  let k = 0;
+  for (const [x, y] of stmt.raw().iterate()) {
+    if (k === a.length) {
+      const a2 = new Int32Array(k * 2); a2.set(a); a = a2;
+      const b2 = new Int32Array(k * 2); b2.set(b); b = b2;
+    }
+    a[k] = x; b[k] = y; k++;
   }
-  const desc = new Array(n + 1);
-  for (const [a, l] of lists) desc[a] = new (R())(l);
-  return { desc, cyclic: 0 };
+  return [a.slice(0, k), b.slice(0, k)];
 }
 
 /**
- * Group (key, member) rows that arrive sorted by key into sets.
- * `rows` is an iterable of [key, member]; calls emit(key, RoaringBitmap32) once per key.
+ * Stream explicit (ancestor, descendant) pairs ordered by ancestor directly into one
+ * RoaringBitmap32 per ancestor, calling emit(ancestorId, bm) immediately so bitmaps are not
+ * retained simultaneously. Self pairs are skipped.
  */
-function groupSorted(rows, emit) {
-  let cur, have = false;
-  let buf = new Uint32Array(1024), len = 0;
+function streamDescendantsFromPairs(stmt, emit) {
+  let cur = null;
+  let bm = null;
   const flush = () => {
-    if (have) emit(cur, new (R())(buf.subarray(0, len)));
-    len = 0;
+    if (cur !== null && bm && bm.size) emit(cur, bm);
+    bm = null;
   };
-  for (const [key, member] of rows) {
-    if (!have || key !== cur) { flush(); cur = key; have = true; }
-    if (len === buf.length) { const b = new Uint32Array(buf.length * 2); b.set(buf); buf = b; }
-    buf[len++] = member;
+  for (const [anc, desc] of stmt.raw().iterate()) {
+    if (anc === desc) continue;
+    if (anc !== cur) {
+      flush();
+      cur = anc;
+      bm = new (R())();
+    }
+    bm.add(desc);
   }
   flush();
 }
 
-module.exports = { SET_KIND, serialize, rangeSet, descendantsFromEdges, descendantsFromPairs, groupSorted };
+/**
+ * Descendant sets from explicit (descendant, ancestor) pairs (e.g. LOINC PATH_TO_ROOT).
+ * Self pairs are ignored.
+ */
+function descendantsFromPairs(n, descOf, ancOf) {
+  const desc = new Array(n + 1);
+  for (let i = 0; i < descOf.length; i++) {
+    const a = ancOf[i], d = descOf[i];
+    if (a === d) continue;
+    let bm = desc[a];
+    if (!bm) desc[a] = bm = new (R())();
+    bm.add(d);
+  }
+  return { desc, cyclic: 0 };
+}
+
+module.exports = { SET_KIND, serialize, rangeSet, intPairs, descendantsFromEdges, descendantsFromPairs, streamDescendantsFromPairs };
 // (a getter, so that only a module that uses RoaringBitmap32 loads roaring)
 Object.defineProperty(module.exports, 'RoaringBitmap32', { enumerable: true, get: R });

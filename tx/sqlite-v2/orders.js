@@ -6,20 +6,15 @@
 //             the walk reaches; RxNorm: none)
 //
 // Stored in the file's ix_order table as little-endian Uint32 arrays in 1,024-entry blocks, the
-// array's `reached` in meta 'ix.ix_order.<name>.reached'. The index builder computes them from the
-// fact tables (computeOrder: SNOMED CT and RxNorm by code); an importer may write them itself (meta
-// derived-by-importer: LOINC's orders are the built-in importer's numbering, SNOMED CT's walk). A
-// provider reads each array the first time an answer needs it (storedOrder): no row objects, 4
-// bytes per concept per array, and nothing for an array no request uses.
+// array's `reached` in meta 'ix.ix_order.<name>.reached'. Importers write them via deriveIndexes
+// and list them in meta 'derived-by-importer' (computeOrder computes SNOMED CT and RxNorm from the
+// fact tables; LOINC's orders come from the upstream importer's numbering). A provider reads each
+// array the first time an answer needs it (storedOrder): no row objects, 4 bytes per concept per
+// array, and nothing for an array no request uses.
 
 const os = require('os');
 
 const LITTLE = os.endianness() === 'LE';
-
-/** the order kind of a code system (by its dialect name), or null for a system without one */
-function orderKind(dialectName) {
-  return dialectName === 'loinc' || dialectName === 'snomed' || dialectName === 'rxnorm' ? dialectName : null;
-}
 
 /** text order of codes (SQLite BINARY for BMP text) */
 function byText(a, b) { return a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0; }
@@ -85,7 +80,7 @@ function fromBlob(b) {
  * The lazy order object over stored arrays: meta name -> [name, length, reached], read(name) ->
  * the array's bytes (whatever the file format keeps them in)
  */
-function orderOf(store, kind, meta, readBytes) {
+function orderOf(store, meta, readBytes) {
   for (const k of ['rank', 'ids']) {
     if (!meta.has(k) || meta.get(k)[1] !== store.conceptCount + 1) throw new Error(`${store.file}: ix_order ${k} does not match concept_count`);
   }
@@ -100,9 +95,8 @@ function orderOf(store, kind, meta, readBytes) {
   };
   let rank = null, ids = null, walk;
   const order = {
-    kind,
-    // behaviour.expansionOrder 'stored-self-first': an is-a / << filter lists its concept first
-    selfFirst: kind === 'stored-self-first',
+    // compatibility.isAListsFocusFirst (set by the factory): an is-a / << filter lists its concept first
+    selfFirst: false,
     hasWalk: meta.has('walk'),
     stored: true,
     readMs: 0,
@@ -118,50 +112,19 @@ function orderOf(store, kind, meta, readBytes) {
 const readArray = (store, name) => Buffer.concat(store.stmt('SELECT data FROM main.ix_order WHERE name = ? ORDER BY block').pluck().all(name));
 
 /** the stored rank / ids / walk arrays, read on first use */
-function storedOrder(store, kind) {
+function storedOrder(store) {
   // each array's length from its block count and its last block (no other block's data is read at open)
   const meta = new Map(store.db.prepare(`SELECT g.name, g.last * 1024 + (SELECT length(l.data) / 4 FROM main.ix_order l WHERE l.name = g.name AND l.block = g.last),
     (SELECT CAST(value AS INTEGER) FROM main.meta WHERE key = 'ix.ix_order.' || g.name || '.reached')
     FROM (SELECT name, max(block) AS last FROM main.ix_order GROUP BY name) g`).raw().all().map((r) => [r[0], r]));
-  return orderOf(store, kind, meta, (name) => readArray(store, name));
+  return orderOf(store, meta, (name) => readArray(store, name));
 }
 
-/**
- * A concept's parent and child entries in the built-in provider's order (LOINC): the stored
- * hier_start / hier arrays where the importer kept them; else from the facts, the concept's parent
- * links (by subject) and its children's (ix_in, by target) merged by seq (the hierarchy-file row of
- * the pair). Null for a file whose hierarchy is not read by target.
- */
-function hierarchyOrder(store) {
-  const names = new Set(store.db.prepare("SELECT DISTINCT name FROM main.ix_order WHERE name IN ('hier_start', 'hier')").pluck().all());
-  if (names.size === 2) {
-    let start = null, entries = null;
-    const read = (name) => fromBlob(store.withoutMmap(() => readArray(store, name)));
-    return {
-      of(id) {
-        if (!start) {
-          start = read('hier_start'); entries = read('hier');
-          if (start.length !== store.conceptCount + 2) throw new Error(`${store.file}: ix_order hier_start does not match concept_count`);
-        }
-        return entries.subarray(start[id], start[id + 1]);
-      },
-      loadedBytes() { return start ? start.byteLength + entries.byteLength : 0; },
-    };
-  }
-  const h = store.hierarchy;
-  if (!h || !h.byTarget) return null;
-  const up = store.stmt('SELECT target_id, seq FROM main.link WHERE subject_id = +? AND property_id = +? AND active = 1').raw();
-  const down = store.stmt('SELECT subject_id, seq FROM main.ix_in WHERE target_id = +? AND property_id = +? AND active = 1 AND group_id = 0').raw();
-  return {
-    of(id) {
-      const e = [];
-      for (const [t, seq] of up.all(id, h.id)) e.push([seq ?? 0, t >>> 0]);
-      for (const [c, seq] of down.all(id, h.id)) e.push([seq, (c | HIER_CHILD) >>> 0]);
-      e.sort((a, b) => a[0] - b[0]);
-      return Uint32Array.from(e.map((x) => x[1]));
-    },
-    loadedBytes() { return 0; },
-  };
+/** meta order.expansion ["code"]: rank and ids by code as binary text, computed at load */
+function codeOrder(store) {
+  const rows = store.db.prepare('SELECT id, code FROM main.concept WHERE cs_id = ?').raw().all(store.csId);
+  const { rank, ids } = rankBy(store.conceptCount, rows, byText);
+  return { selfFirst: false, hasWalk: false, stored: false, readMs: 0, rank, ids, walk: null, loadedBytes() { return rank.byteLength + ids.byteLength; } };
 }
 
 /**
@@ -209,7 +172,7 @@ function snomedWalk(db, n, byCode) {
 // Where the parent links' seq (the hierarchy-file row of each pair) does not give that order, the
 // importer stores two ix_order arrays: hier_start (concept count + 2 offsets, by concept id) and
 // hier, each concept's entries in that order: the other concept's id, with HIER_CHILD set for a
-// child. Read on the first $lookup that needs it (store.hierarchyOrderOf).
+// child.
 
 const HIER_CHILD = 0x80000000;
 
@@ -231,5 +194,5 @@ function hierarchyArrays(n, xs, others, isChild) {
   return { start, entries };
 }
 
-module.exports = { orderKind, rankBy, byText, byNumber, walkFrom, fromBlob, orderOf, storedOrder, hierarchyOrder, computeOrder, snomedWalk,
+module.exports = { codeOrder, rankBy, byText, byNumber, walkFrom, fromBlob, orderOf, storedOrder, computeOrder, snomedWalk,
   HIER_CHILD, hierarchyArrays };

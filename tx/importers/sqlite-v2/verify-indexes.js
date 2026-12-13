@@ -31,6 +31,10 @@ function digests(db) {
 
 if (require.main === module) {
   const file = process.argv[2];
+  if (!file) {
+    console.error('usage: node verify-indexes.js <copy.db>');
+    process.exit(1);
+  }
   const db = new Database(file);
   db.pragma('journal_mode = OFF');
   db.pragma('synchronous = OFF');

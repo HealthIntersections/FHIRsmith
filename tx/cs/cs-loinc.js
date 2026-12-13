@@ -1493,7 +1493,7 @@ class LoincServices extends BaseCSServices {
   async filterLocate(filterContext, set, code) {
     const context = this.codes.get(code);
     if (!context) {
-      return `Not a valid code: ${code}`;
+      return this.opContext.i18n.translate('FILTER_CODE_NOT_VALID', this.opContext.langs, [code]);
     }
 
     if (!set.lsql) {

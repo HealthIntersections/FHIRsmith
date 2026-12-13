@@ -39,10 +39,11 @@ const LITERAL_TYPE = { code: 'code', string: 'string', integer: 'integer', decim
 let layerSeq = 0;
 
 class Layer {
-  constructor(store, info) {
+  constructor(store, info, conceptOrder = null) {
     this.id = ++layerSeq;
     this.store = store;
     this.info = info; // { url, version, concepts, unknownCodes, buildMs, properties }
+    this.conceptOrder = conceptOrder;
   }
 }
 
@@ -71,10 +72,12 @@ function fillLayer(db, base, json) {
   const props = new Map();
   const types = new Map();
   const insConcept = db.prepare('INSERT OR IGNORE INTO concept (id, cs_id, code, active, display) VALUES (?, 1, ?, 1, ?)');
-  const insUse = db.prepare('INSERT INTO item_use (use_id, system, code, display) VALUES (?, ?, ?, ?)');
+  const insUse = db.prepare('INSERT INTO item_use (use_id, system, code, display) VALUES (?, ?, ?, ?)'); // (reported_as: NULL)
   const insItem = db.prepare('INSERT INTO item (id, concept_id, kind, cs_id, language, use_id, text, active, preferred) VALUES (?, ?, 0, 1, ?, ?, ?, 1, 0)');
   const insLit = db.prepare('INSERT OR IGNORE INTO literal (subject_id, property_id, group_id, value, active) VALUES (?, ?, 0, ?, 1)');
   const pending = [];
+  const conceptOrder = [];
+  const seenConcept = new Set();
   const tx = db.transaction(() => {
     const prop = (code, uri, type) => {
       let pid = props.get(code);
@@ -91,6 +94,7 @@ function fillLayer(db, base, json) {
     for (const c of concepts) {
       const id = ids.get(c.code);
       if (id == null) { unknown++; continue; }
+      if (!seenConcept.has(id)) { seenConcept.add(id); conceptOrder.push(id); }
       insConcept.run(id, c.code, c.display || null);
       for (const d of c.designation || []) {
         if (d.value == null || d.value === '') continue;
@@ -117,9 +121,9 @@ function fillLayer(db, base, json) {
     // the catalog: literal properties of concepts
     const counts = new Map();
     for (const [pid] of pending) counts.set(pid, (counts.get(pid) || 0) + 1);
-    const insProp = db.prepare(`INSERT INTO property (id, cs_id, code, uri, shape, fhir_type, subject_kind, n_rows)
-      VALUES (?, 1, ?, ?, 'literal', ?, ?, ?)`);
-    for (const [pid, t] of types) insProp.run(pid, t.code, t.uri, t.type, counts.get(pid) ? 'concept' : null, counts.get(pid) || 0);
+    const insProp = db.prepare(`INSERT INTO property (id, cs_id, code, uri, shape, fhir_type, subject_kind)
+      VALUES (?, 1, ?, ?, 'literal', ?, ?)`);
+    for (const [pid, t] of types) insProp.run(pid, t.code, t.uri, t.type, counts.get(pid) ? 'concept' : null);
     // sets: all / active are the BASE ranges, so layer-side complements mean the same thing
     const insSet = db.prepare('INSERT INTO ix_set (kind, property_id, value_kind, value, card, data) VALUES (?, ?, ?, ?, ?, ?)');
     const put = (kind, pid, vk, value, bm) => { if (bm.size) insSet.run(kind, pid, vk, value, bm.size, serialize(bm)); };
@@ -145,10 +149,11 @@ function fillLayer(db, base, json) {
     db.prepare(`INSERT INTO code_system (cs_id, uri, version, name, content, served, concept_count, active_count) VALUES (1, ?, ?, ?, 'supplement', 1, ?, ?)`)
       .run(json.url || 'urn:supplement', json.version || '', json.name || null, base.conceptCount, base.activeCount);
     db.prepare("INSERT INTO meta (key, value) VALUES ('format', ?)").run(FORMAT);
+    db.prepare("INSERT INTO meta (key, value) VALUES ('requires', ?)").run(JSON.stringify(require('./meta').WRITTEN_FEATURES));
   });
   tx();
   db.pragma('user_version = 1');
-  return { concepts, unknown, props };
+  return { concepts, unknown, props, conceptOrder };
 }
 
 /**
@@ -160,14 +165,14 @@ function buildLayer(base, json) {
   const t0 = process.hrtime.bigint();
   const db = new Database(':memory:');
   db.pragma('journal_mode = OFF');
-  const { concepts, unknown, props } = fillLayer(db, base, json);
+  const { concepts, unknown, props, conceptOrder } = fillLayer(db, base, json);
   const store = new Store(':memory:', { db, unregistered: true });
   // read-only from here on: a layer may be shared by concurrent requests (LayerCache)
   db.pragma('query_only = ON');
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
   const bytes = db.pragma('page_count', { simple: true }) * db.pragma('page_size', { simple: true });
   return new Layer(store, Object.freeze({ url: json.url, version: json.version, concepts: concepts.length - unknown, unknownCodes: unknown,
-    buildMs: Math.round(ms * 10) / 10, bytes, properties: Object.freeze([...props.keys()]) }));
+    buildMs: Math.round(ms * 10) / 10, bytes, properties: Object.freeze([...props.keys()]) }), conceptOrder);
 }
 
 /** sha-256 of a supplement's content; computed once per resource object (resources are not mutated) */
@@ -283,8 +288,8 @@ class LayerSet {
       const def = l.store.props.get(prop);
       if (!def) continue;
       const { Compiler } = require('./engine/compile');
-      const node = new Compiler({ store: l.store, dialect: {} }, { stats: compiler.stats }).propertyFilter(def, op, value);
-      return { t: 'layer', layer: l, node, label: `supplement ${l.info.url} ${prop} ${op} ${value}` };
+      const node = new Compiler({ store: l.store, grammar: {} }, { stats: compiler.stats }).propertyFilter(def, op, value);
+      return { t: 'layer', layer: l, node, op, value, label: `supplement ${l.info.url} ${prop} ${op} ${value}` };
     }
     return null;
   }

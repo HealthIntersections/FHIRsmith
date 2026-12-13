@@ -4,8 +4,8 @@
 // target (the UK Edition has two: retired pre-concrete-domain drug rows of 149501000000101 typed
 // 1142139005 and 1142140007). Both importers keep the row, as a link of that attribute, whose
 // catalog row then has shape 'both' (links and literals). Main's provider never reads inactive
-// relationships, nor links of a concrete attribute: the reader leaves them out where no property
-// is named (READER_RULES unnamedLinksSkipBoth), so $lookup is main's.
+// relationships: the reader reads active links only, so $lookup is main's (the format has no
+// column that hides a 'both' property's links: an inactive row is the only such link).
 
 const fs = require('fs');
 const os = require('os');
@@ -15,34 +15,13 @@ const { openStore } = require('../../tx/sqlite-v2/store');
 const { SnomedImporter } = require('../../tx/importers/import-sct.module');
 const { importSnomedV2 } = require('../../tx/importers/import-sct-v2.module');
 const { importSnomedV2FromCache } = require('../../tx/importers/import-sct-v2-cache.module');
+const { walk, mergeSnapshot } = require('../helpers/sqlite-v2-test-helpers');
 
 const SRC = path.resolve(__dirname, '../../tx/data/snomed');
 const SCT_LICENSE = path.join(SRC, 'license.txt');
 const COUNT_OF_BASE = '1142139005'; // a concrete attribute of the fixture (#1 on 329238006 and 776168003)
 const SOURCE = '329238006', TARGET = '776168003';
 let dir, snap;
-
-function walk(d) {
-  return fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-}
-
-// one file per kind, as the RF2 v2 importer reads (as sqlite-v2-sct-from-cache.test.js)
-function mergeSnapshot(src, dst) {
-  const groups = new Map();
-  for (const f of walk(src)) {
-    if (!f.endsWith('.txt')) continue;
-    const rel = path.relative(src, f);
-    const key = path.join(path.dirname(rel), path.basename(rel).replace(/_(INT|TEST1000003|LO1010000)_/, '_MERGED_'));
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(f);
-  }
-  for (const [k, files] of groups) {
-    const out = path.join(dst, k);
-    fs.mkdirSync(path.dirname(out), { recursive: true });
-    const lines = files.flatMap((f, i) => fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean).slice(i ? 1 : 0));
-    fs.writeFileSync(out, lines.join('\n') + '\n');
-  }
-}
 
 /** the attribute's catalog shape, its rows, and the links the reader gives a $lookup of the source */
 function rows(db, code) {
@@ -56,8 +35,9 @@ function rows(db, code) {
   const S = openStore(db, { unregistered: true });
   try {
     const unnamed = S.linksFrom([S.idOf(SOURCE)], null, false).filter((l) => l.p === p.id).length;
+    const unnamedActive = S.linksFrom([S.idOf(SOURCE)], null, true).filter((l) => l.p === p.id).length;
     const named = S.linksFrom([S.idOf(SOURCE)], new Set([p.id]), false).length;
-    return { shape: p.shape, links, literals, unnamed, named };
+    return { shape: p.shape, links, literals, unnamed, unnamedActive, named };
   } finally { S.close(); }
 }
 
@@ -72,12 +52,12 @@ beforeAll(async () => {
 
 afterAll(() => { if (dir) fs.rmSync(dir, { recursive: true, force: true }); });
 
-test('RF2: the inactive row is a link of the attribute (shape both), not read by an unnamed lookup', async () => {
+test('RF2: the inactive row is a link of the attribute (shape both), not read by a lookup (active links only)', async () => {
   const db = path.join(dir, 'rf2.db');
   const summary = await importSnomedV2({ source: snap, dest: db, edition: '31000003106', version: '20250909', overwrite: true,
     normalForms: false, log: () => {} });
   expect(summary.importer.concreteTypeLinks).toBe(1);
-  expect(rows(db, COUNT_OF_BASE)).toEqual({ shape: 'both', links: 1, literals: 4, unnamed: 0, named: 1 });
+  expect(rows(db, COUNT_OF_BASE)).toEqual({ shape: 'both', links: 1, literals: 4, unnamed: 1, unnamedActive: 0, named: 1 });
 }, 120000);
 
 test('cache: the same row from main\'s cache, the same way', async () => {
@@ -90,5 +70,5 @@ test('cache: the same row from main\'s cache, the same way', async () => {
   const db = path.join(dir, 'rev.db');
   const summary = await importSnomedV2FromCache({ source: cache, dest: db, overwrite: true, normalForms: false, log: () => {} });
   expect(summary.importer.concreteTypeLinks).toBe(1);
-  expect(rows(db, COUNT_OF_BASE)).toEqual({ shape: 'both', links: 1, literals: 4, unnamed: 0, named: 1 });
+  expect(rows(db, COUNT_OF_BASE)).toEqual({ shape: 'both', links: 1, literals: 4, unnamed: 1, unnamedActive: 0, named: 1 });
 }, 120000);

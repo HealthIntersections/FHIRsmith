@@ -65,7 +65,7 @@ additional terminologies.
 | **RxNorm Subset** | `rxnorm-subset` | Create RxNorm subsets for testing | 10-30 min |
 | **UNII** | `unii` | Unique Ingredient Identifier (FDA) | 15-45 min |
 | **NDC** | `ndc` | National Drug Code Directory | 30-90 min |
-| **sqlite-v2 files** | `loinc-v2`, `loinc-v2-classic`, `snomed-v2`, `snomed-v2-from-cache`, `rxnorm-v2` | LOINC, SNOMED CT and RxNorm as sqlite-v2 terminology files - see [sqlite-v2 Terminology Files](#sqlite-v2-terminology-files) | varies |
+| **sqlite-v2 files** | `loinc-v2`, `loinc-v2-classic`, `snomed-v2`, `snomed-v2-from-cache`, `rxnorm-v2`, `cpt-v2-classic`, `icd11-v2-classic`, `ndc-v2-classic`, `omop-v2-classic`, `unii-v2-classic` | LOINC, SNOMED CT, RxNorm, CPT, ICD-11, NDC, OMOP and UNII as sqlite-v2 terminology files - see [sqlite-v2 Terminology Files](#sqlite-v2-terminology-files) | varies |
 
 ## Common Commands
 
@@ -482,8 +482,8 @@ tx-import ndc versions --source /path/to/ndc
 ### sqlite-v2 Terminology Files
 
 The sqlite-v2 importers write a terminology file in the sqlite-v2 format: one SQLite file per
-code system version, served by the sqlite-v2 providers (`loinc-v2:`, `snomed-v2:` and `rxnorm-v2:`
-sources in the library - see [tx/README.md](../README.md) and
+code system version, served by the sqlite-v2 providers (`loinc-v2:`, `snomed-v2:`, `rxnorm-v2:`,
+`ndc-v2:`, `unii-v2:`, `cpt-v2:` and `sqlite-v2:` (any system: OMOP, ICD-11) sources in the library - see [tx/README.md](../README.md) and
 [tx/sqlite-v2/README.md](../sqlite-v2/README.md) for the format and the providers). They are
 separate from the importers above, whose files the other providers read.
 
@@ -494,9 +494,15 @@ separate from the importers above, whose files the other providers read.
 | `snomed-v2` | an unzipped RF2 release (the Snapshot is used) | `snomed-v2:` file |
 | `snomed-v2-from-cache` | a SNOMED CT `.cache` (made by `snomed` above) | `snomed-v2:` file |
 | `rxnorm-v2` | the `rrf/` folder of an unzipped RxNorm full release | `rxnorm-v2:` file |
+| `ndc-v2-classic` | a classic NDC `.db` (made by `ndc` above) | `ndc-v2:` file |
+| `unii-v2-classic` | a classic UNII `.db` (made by `unii` above) | `unii-v2:` file |
+| `icd11-v2-classic` | a classic ICD-11 `.db` (made by `import-icd11.js`), one of its code systems | `sqlite-v2:` file |
+| `cpt-v2-classic` | a classic CPT `.db` (the file the `cpt:` source reads, as distributed; `tx/data/cpt-fragment.db` has its shape) | `cpt-v2:` file |
+| `omop-v2-classic` | a classic OMOP `.db` (the vocabulary tables the `omop:` provider reads; FHIRsmith has no importer for it) | `sqlite-v2:` file |
 
 The `-classic` and `-from-cache` importers rebuild a sqlite-v2 file from a file the other
-providers use, for a release that isn't at hand any more.
+providers use, for a release that isn't at hand any more. CPT and OMOP are distributed only as
+that classic file, so `cpt-v2-classic` and `omop-v2-classic` are how their sqlite-v2 files are made.
 
 ```bash
 tx-import loinc-v2 import -s /path/to/loinc_release -d ./data/loinc-2.83.db -v 2.83
@@ -505,6 +511,11 @@ tx-import snomed-v2 import -s /path/to/SnomedCT_InternationalRF2 -d ./data/sct-i
   -e 900000000000207008 -v 20260701 -k /path/to/license.txt
 tx-import snomed-v2-from-cache import -s ./data/sct_uk_20261021.cache -d ./data/sct-uk-20261021.db
 tx-import rxnorm-v2 import -s /path/to/RxNorm_full/rrf -d ./data/rxnorm-03022026.db -v 03022026
+tx-import cpt-v2-classic import -s ./data/CodeSystem-cpt-2023.db -d ./data/cpt-2023.db
+tx-import omop-v2-classic import -s ./data/omop_v20240716.db -d ./data/omop-20240716.db
+tx-import unii-v2-classic import -s ./data/unii_20240622.db -d ./data/unii-2024-06-22.db
+tx-import icd11-v2-classic import -s ./data/icd11-2026-01.db -d ./data/icd11-mms-2026-01.db --system mms
+tx-import ndc-v2-classic import -s ./data/ndc-20261117.db -d ./data/ndc-v2-20261117.db
 ```
 
 **Options:** `-s, --source`, `-d, --dest`, `-v, --version` and `-y, --yes` as in
@@ -512,8 +523,11 @@ tx-import rxnorm-v2 import -s /path/to/RxNorm_full/rrf -d ./data/rxnorm-03022026
 - `--source` and `--dest` are required: these importers don't ask for them, and don't remember
   them (no configuration history)
 - `-v, --version` is the release's version: the LOINC version (`2.83`), the RxNorm release
-  (`MMDDYYYY`), the SNOMED CT release date (`YYYYMMDD`). `loinc-v2-classic` checks it against the
-  classic file (it defaults to the file's version); `snomed-v2-from-cache` takes it from the cache
+  (`MMDDYYYY`), the SNOMED CT release date (`YYYYMMDD`), the OMOP release (`YYYYMMDD`), the ICD-11
+  release (`2026-01`). The `-classic` importers check it against the classic file (it defaults to
+  the file's version: for NDC its NDCVersion as `YYYYMMDD`, for OMOP the last word of the `OMOP
+  Extension` vocabulary's version, for UNII its UniiVersion, for CPT its `Information` version);
+  `snomed-v2-from-cache` takes it from the cache
 - `-y, --yes` replaces an existing destination without asking. Without it, an existing
   destination is asked about, or refused when there is no one to ask
 - the earlier names `--loinc-version`, `--rxnorm-version`, `--snomed-version` and `--overwrite`
@@ -534,13 +548,29 @@ Importer-specific options:
   `tx-import snomed-v2-from-cache inspect <file.cache ...>` checks caches for those defects
   without importing
 - `rxnorm-v2`: `--atom-relationships` also stores RXNREL's atom-level rows, for `REL` / `RELA` =
-  `AUI:<rxaui>` filters (refused otherwise)
+  `AUI:<rxaui>` filters (a file built without it refuses them; see the format's "Per-system
+  content")
+- `unii-v2-classic`: no options of its own. A classic file made from a source file with a
+  `Display Name` column gives each code that display; an older one (no display) takes each code's
+  first name as its display, as the classic provider's expansions show it
+- `icd11-v2-classic`: `--system <mms|icf|foundation>` (required) the code system of the classic
+  database to write: the MMS, the ICF or the Foundation, one file each. The classic database may
+  have its text index or not (it is not read)
+- `ndc-v2-classic`: no options of its own. It reads the products, packages and their properties
+  (`NDCProperties`) as cs-ndc.js reports them; a package's 11-digit code is accepted as a code
+  (the one package it means, where several share it)
+- `cpt-v2-classic`, `omop-v2-classic`: none
 
-Each importer keeps its working tables in `<dest>.stage` beside the destination (so the disk needs
-room for both). An existing destination is deleted when the import starts, so an import that
-fails leaves none: import to a new name if the old file is still in use. A file of the earlier
-sqlite-v2 schema is refused at start-up with a message to import it again: there is no in-place
-upgrade.
+Each importer keeps its working tables in `<dest>.stage` and writes the new file as `<dest>.build`,
+both beside the destination (so the disk needs room for them and the existing file). Only once the
+new file is complete is it renamed over the destination, in one step: an import that fails or is
+killed (out of memory while SNOMED CT is indexed, say) leaves an existing destination as it was. A
+failure removes the stage and build files; a killed run leaves them, and the next import to the
+same destination removes them first. The last thing written into a finished file is meta
+`complete`: a file without it (an import or index rebuild that stopped part way, or `node
+tx/importers/sqlite-v2/indexes.js <file> --drop-only`) is refused at start-up with a message to
+import it again. A file of the earlier sqlite-v2 schema is refused at start-up with a message to
+import it again: there is no in-place upgrade.
 
 ## Advanced Features
 

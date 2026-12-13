@@ -17,56 +17,14 @@ const { getTestApp, getTxModule, shutdownTestApp } = require('./setup');
 const { importRxNormV2 } = require('../../tx/importers/import-rxnorm-v2.module');
 const { rxnormV1 } = require('../helpers/rxnorm-v1-answers');
 const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
+const { buildRrf, registerFactory } = require('../helpers/sqlite-v2-test-helpers');
 
 const RX = 'http://www.nlm.nih.gov/research/umls/rxnorm';
 const VERSION = '01012026';
 let app, tx, dir, v2;
 
-// RXNCONSO: RXCUI|LAT|TS|LUI|STT|SUI|ISPREF|RXAUI|SAUI|SCUI|SDUI|SAB|TTY|CODE|STR|SRL|SUPPRESS|CVF
-const conso = (cui, aui, sab, tty, str, sup = 'N') => [cui, 'ENG', '', '', '', '', '', aui, '', '', '', sab, tty, cui, str, '', sup, ''].join('|') + '|';
-// RXNATOMARCHIVE: RXAUI|AUI|STR|ARCHIVE_TIMESTAMP|CREATED_TIMESTAMP|UPDATED_TIMESTAMP|CODE|IS_BRAND|LAT|
-//                 LAST_RELEASED|SAUI|VSAB|RXCUI|SAB|TTY|MERGED_TO_RXCUI
-const archive = (cui, aui, tty, str) => [aui, '', str, '', '', '', cui, '', 'ENG', '', '', '', cui, 'RXNORM', tty, ''].join('|') + '|';
-// RXNREL: RXCUI1|RXAUI1|STYPE1|REL|RXCUI2|RXAUI2|STYPE2|RELA|RUI|SRUI|SAB|SL|RG|DIR|SUPPRESS|CVF
-const cuiRel = (cui1, rel, cui2, rela, sab = 'RXNORM') => [cui1, '', 'CUI', rel, cui2, '', 'CUI', rela, '', '', sab, '', '', '', 'N', ''].join('|') + '|';
-const auiRel = (aui1, rel, aui2, rela, sab) => ['', aui1, 'AUI', rel, '', aui2, 'AUI', rela, '', '', sab, '', '', '', '', ''].join('|') + '|';
-
-function buildRrf(rrf) {
-  fs.mkdirSync(rrf, { recursive: true });
-  fs.writeFileSync(path.join(rrf, 'RXNCONSO.RRF'), [
-    conso('100', '1001', 'RXNORM', 'SCD', 'drug a 10 MG Oral Tablet'),
-    conso('100', '1003', 'MMSL', 'BD', 'drug a tablet (MMSL)'),
-    conso('200', '2001', 'RXNORM', 'IN', 'ingredient b'),
-    conso('200', '2002', 'MMSL', 'IN', 'ingredient b (MMSL)'),
-    conso('300', '3001', 'RXNORM', 'SBD', 'brand c 10 MG Oral Tablet'),
-    conso('300', '3002', 'MTHSPL', 'SU', 'brand c (SPL)'),
-    conso('400', '4001', 'RXNORM', 'IN', 'ingredient d'),
-    conso('500', '5001', 'MMSL', 'BD', 'not an RxNorm concept'),
-    conso('90', '9001', 'RXNORM', 'SCD', 'drug e 5 MG Oral Tablet'), // before 100 by number, after it as text
-    conso('600', '6001', 'RXNORM', 'SCD', 'obsolete drug f', 'O'),
-  ].join('\n') + '\n');
-  fs.writeFileSync(path.join(rrf, 'RXNREL.RRF'), [
-    cuiRel('200', 'RO', '100', 'has_ingredient'), // 100 has_ingredient 200
-    cuiRel('400', 'RO', '100', 'has_ingredient'), // 100 has_ingredient 400
-    cuiRel('100', 'RB', '300', 'tradename_of'), // 300 tradename_of 100
-    cuiRel('200', 'RO', '700', 'has_ingredient'), // the archived concept: never selected
-    auiRel('2002', 'RO', '1003', 'has_ingredient', 'MMSL'), // atom 1003 (concept 100) has_ingredient atom 2002
-    auiRel('3001', 'SY', '3002', '', 'RXNORM'), // atom-level SY row, no RELA
-    auiRel('2002', 'RO', '3002', 'has_active_ingredient', 'MTHSPL'), // a RELA only atom-level rows have
-    auiRel('2002', 'RO', '5001', 'has_active_ingredient', 'MTHSPL'), // to an atom of a concept RxNorm doesn't have
-  ].join('\n') + '\n');
-  fs.writeFileSync(path.join(rrf, 'RXNSTY.RRF'), ['100|T200|||A|', '200|T121|||A|', '300|T200|||A|', '400|T121|||A|', '90|T200|||A|', '600|T200|||A|', '700|T200|||A|'].join('\n') + '\n');
-  fs.writeFileSync(path.join(rrf, 'RXNATOMARCHIVE.RRF'), archive('700', '7001', 'SCD', 'archived drug g') + '\n');
-}
-
 /** serve RxNorm from this factory only */
-function use(f) {
-  const p = tx.endpoints[0].provider;
-  for (const key of [...p.codeSystemFactories.keys()]) if (key === RX || key.startsWith(RX + '|')) p.codeSystemFactories.delete(key);
-  p.codeSystemFactories.set(RX, f);
-  p.codeSystemFactories.set(RX + '|' + f.version(), f);
-  for (const e of tx.endpoints) e.expansionCache.clearAll();
-}
+const use = (f) => registerFactory(tx, RX, f, { replace: true });
 
 async function expand(filters, { count = 100, inactive, activeOnly } = {}) {
   const include = filters ? { system: RX, filter: filters.map(([property, op, value]) => ({ property, op, value })) } : { system: RX };
@@ -94,7 +52,7 @@ beforeAll(async () => {
   tx = getTxModule();
   dir = fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), 'sqlite-v2-rxfilters-'));
   const rrf = path.join(dir, 'rrf');
-  buildRrf(rrf);
+  buildRrf(rrf, { withArchive: true });
   await importRxNormV2({ source: rrf, dest: path.join(dir, 'rx.db'), version: VERSION, overwrite: true, log: () => {} });
   v2 = await loadSqliteV2Factory(tx.i18n, path.join(dir, 'rx.db'));
   use(v2);
@@ -215,7 +173,7 @@ describe('sqlite-v2 RxNorm filters, as main', () => {
     try {
       expect(db.prepare("SELECT count(*) FROM property WHERE code LIKE 'AUI:%'").pluck().get()).toBe(0);
       expect(db.prepare('SELECT count(*) FROM identifier').pluck().get()).toBe(0);
-      const rows = Object.fromEntries(db.prepare('SELECT code, shape, wildcard, n_rows FROM property').raw().all().map(([c, ...r]) => [c, r]));
+      const rows = Object.fromEntries(db.prepare('SELECT p.code, p.shape, p.wildcard, (SELECT count(*) FROM link l WHERE l.property_id = p.id) FROM property p').raw().all().map(([c, ...r]) => [c, r]));
       for (const rela of ['has_ingredient', 'has_active_ingredient', 'tradename_of']) expect(rows[rela]).toBeDefined();
       for (const rel of ['RO', 'RB', 'SY']) expect(rows[rel]).toBeDefined();
       // has_active_ingredient: only other sources' atom-level rows have it, so it selects nothing

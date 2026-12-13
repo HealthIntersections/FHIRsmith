@@ -600,7 +600,7 @@ class OMOPServices extends BaseCSServices {
         row.invalid_reason
       );
     } else {
-      return `Code '${code}' is not in the value set`;
+      return this.opContext.i18n.translate('FILTER_CODE_NOT_IN_VALUE_SET', this.opContext.langs, [code]);
     }
   }
 

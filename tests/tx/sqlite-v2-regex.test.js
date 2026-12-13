@@ -73,7 +73,6 @@ describe('sqlite-v2 display regex (generic code system): prefilter on and off gi
   const { openStore } = require('../../tx/sqlite-v2/store');
   const { Engine } = require('../../tx/sqlite-v2/engine/engine');
   const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
-  const { dialectFor } = require('../../tx/sqlite-v2/dialects');
   const SCT = 'http://example.org/cs'; // not SNOMED CT: the display regex tests concept.display
   let dir;
   let S;
@@ -81,6 +80,8 @@ describe('sqlite-v2 display regex (generic code system): prefilter on and off gi
     dir = fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), 'sqlite-v2-regex-'));
     const b = new TerminologyBuilder(path.join(dir, 'sct.db'), { overwrite: true, importer: 'test' });
     b.codeSystem({ uri: SCT, version: '1' });
+    // the display filter: reads concept.display
+    b.reading({ filters: [{ code: 'display', operators: ['regex'], reads: 'display' }] });
     const isa = b.property({ code: 'parent', shape: 'link', subsumption: true });
     const root = b.concept('138875005', { active: true, display: 'SNOMED CT Concept' });
     const extra = ['Tumour of skin', 'Benign tumor of skin', 'TUMOUR', 'Fracture of shaft of femur', 'Closed fracture of femur',
@@ -94,7 +95,7 @@ describe('sqlite-v2 display regex (generic code system): prefilter on and off gi
   afterAll(() => { S.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
   const run = (re, strip) => {
-    const c = new Compiler({ store: S, dialect: dialectFor(SCT) });
+    const c = new Compiler({ store: S });
     const sel = c.selection([{ system: SCT, filter: [{ property: 'display', op: 'regex', value: re }] }], [], false);
     const walk = (n) => { if (n && typeof n === 'object') { if (n.t === 'text' && strip) delete n.lits; Object.values(n).forEach(walk); } };
     walk(sel);
@@ -125,29 +126,11 @@ describe('sqlite-v2 display regex on the SNOMED CT test edition (tx/data/snomed 
   const { openStore } = require('../../tx/sqlite-v2/store');
   const { Engine } = require('../../tx/sqlite-v2/engine/engine');
   const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
-  const { dialectFor } = require('../../tx/sqlite-v2/dialects');
+  const { mergeSnapshot } = require('../helpers/sqlite-v2-test-helpers');
   const SCT = 'http://snomed.info/sct';
   const SRC = path.resolve(__dirname, '../../tx/data/snomed');
   let dir;
   let S;
-
-  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-  // the fixture is split by module; the RF2 importer reads one file per kind
-  function mergeSnapshot(src, dst) {
-    const groups = new Map();
-    for (const f of walk(src)) {
-      if (!f.endsWith('.txt')) continue;
-      const rel = path.relative(src, f);
-      const key = path.join(path.dirname(rel), path.basename(rel).replace(/_(INT|TEST1000003|LO1010000)_/, '_MERGED_'));
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(f);
-    }
-    for (const [k, files] of groups) {
-      const out = path.join(dst, k);
-      fs.mkdirSync(path.dirname(out), { recursive: true });
-      fs.writeFileSync(out, files.flatMap((f, i) => fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean).slice(i ? 1 : 0)).join('\n') + '\n');
-    }
-  }
 
   beforeAll(async () => {
     dir = fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), 'sqlite-v2-regex-test-edition-'));
@@ -168,7 +151,7 @@ describe('sqlite-v2 display regex on the SNOMED CT test edition (tx/data/snomed 
       '.*of (left|right) .*', '.*hepat.*|.*renal.*', '[A-Z][a-z]+ [a-z]+ of', '\\d+', 'ure.*ure', '(?i)hepatorenal syndrome', 'Liver structure'];
     let prefiltered = 0;
     for (const p of pats) {
-      const c = new Compiler({ store: S, dialect: dialectFor(SCT) });
+      const c = new Compiler({ store: S, grammar: require('../../tx/sqlite-v2/snomed').SnomedV2Factory.grammarRules });
       const mk = () => c.selection([{ system: SCT, filter: [{ property: 'display', op: 'regex', value: p }] }], [], false);
       const selOn = mk();
       const selOff = mk();

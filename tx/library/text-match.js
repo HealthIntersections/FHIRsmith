@@ -46,25 +46,26 @@ const MAX_WORDS = 10;
 const WORD_RE = /[\p{L}\p{M}\p{N}]+/gu;
 const ACCENTED = /([\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}])\p{M}+/gu;
 
-// The stemmers, by primary language subtag: the best that the natural package has. A language
-// that isn't here isn't stemmed
-const STEMMERS = {
-  en: natural.PorterStemmer,
-  de: natural.PorterStemmerDe,
-  es: natural.PorterStemmerEs,
-  fa: natural.PorterStemmerFa,
-  fr: natural.PorterStemmerFr,
-  id: natural.StemmerId,
-  it: natural.PorterStemmerIt,
-  nb: natural.PorterStemmerNo,
-  nl: natural.PorterStemmerNl,
-  nn: natural.PorterStemmerNo,
-  no: natural.PorterStemmerNo,
-  pt: natural.PorterStemmerPt,
-  ru: natural.PorterStemmerRu,
-  sv: natural.PorterStemmerSv,
-  uk: natural.PorterStemmerUk
+// The stemmers, by primary language subtag: the best that the natural package has, by class name. A
+// language that isn't here isn't stemmed
+const STEMMER_CLASSES = {
+  en: 'PorterStemmer',
+  de: 'PorterStemmerDe',
+  es: 'PorterStemmerEs',
+  fa: 'PorterStemmerFa',
+  fr: 'PorterStemmerFr',
+  id: 'StemmerId',
+  it: 'PorterStemmerIt',
+  nb: 'PorterStemmerNo',
+  nl: 'PorterStemmerNl',
+  nn: 'PorterStemmerNo',
+  no: 'PorterStemmerNo',
+  pt: 'PorterStemmerPt',
+  ru: 'PorterStemmerRu',
+  sv: 'PorterStemmerSv',
+  uk: 'PorterStemmerUk'
 };
+const STEMMERS = Object.fromEntries(Object.entries(STEMMER_CLASSES).map(([lang, cls]) => [lang, natural[cls]]));
 
 const NO_STEMMER = { stem: (word) => word };
 
@@ -95,6 +96,18 @@ function stemmerFor(lang) {
  */
 function hasStemmer(lang) {
   return Object.prototype.hasOwnProperty.call(STEMMERS, languageOf(lang));
+}
+
+/**
+ * The name of the stemmer for a language, as a terminology file's word index records it (meta
+ * ix.ix_word.stemmers): 'natural:<class>' for a stemmer of the natural package, 'none' for a
+ * language without one (a word is its own stem)
+ * @param {string|Object|null} lang - a tag or a Language
+ * @returns {string}
+ */
+function stemmerName(lang) {
+  const l = languageOf(lang);
+  return Object.prototype.hasOwnProperty.call(STEMMER_CLASSES, l) ? 'natural:' + STEMMER_CLASSES[l] : 'none';
 }
 
 /**
@@ -574,6 +587,6 @@ function lowerBound(sorted, value) {
 
 module.exports = {
   STOP_WORDS, MAX_TEXT, MAX_WORDS, TEXT_INDEX_TOKENIZE,
-  languageOf, stemmerFor, hasStemmer, fold, words, stem,
+  languageOf, stemmerFor, hasStemmer, stemmerName, fold, words, stem,
   TextQuery, NameIndex, indexColumns, createTextIndexSql, isTextIndexSql, lowerBound, bestRanks
 };

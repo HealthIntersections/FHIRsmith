@@ -293,15 +293,52 @@ describe('binaries', () => {
     expect(store.entries).toHaveLength(0);
   });
 
-  test('the full CPT database is never syndicated; the fragment is', async () => {
+  test('the full CPT database is never syndicated; the fragment is (classic, cpt-v2, and sqlite-v2)', async () => {
     const full = binary('CodeSystem-cpt.db', 'full');
     const frag = binary('cpt-2023-fragment-0.1.db', 'frag');
-    const fetch = fakeFetch({ [`${base}/CodeSystem-cpt.db`]: { length: 4 }, [`${base}/cpt-2023-fragment-0.1.db`]: { length: 4 } });
+    const fullV2 = binary('cpt-2023.v2.db', 'fullv2');
+    const fragV2 = binary('cpt-2023-fragment.v2.db', 'fragv2');
+    const fullGen = binary('cpt-2023-gen.db', 'fullgen');
+    const fetch = fakeFetch({
+      [`${base}/CodeSystem-cpt.db`]: { length: 4 },
+      [`${base}/cpt-2023-fragment-0.1.db`]: { length: 4 },
+      [`${base}/cpt-2023.v2.db`]: { length: 6 },
+      [`${base}/cpt-2023-fragment.v2.db`]: { length: 6 },
+      [`${base}/cpt-2023-gen.db`]: { length: 7 }
+    });
     const store = makeStore(fetch);
     await store.inductBinary({ sourceType: 'cpt', filePath: full, baseUrl: base, system: 'http://www.ama-assn.org/go/cpt', version: '2023' });
     await store.inductBinary({ sourceType: 'cpt', filePath: frag, baseUrl: base, system: 'http://www.ama-assn.org/go/cpt', version: '2023' });
-    expect(store.entries.map(e => e.link.href)).toEqual([`${base}/cpt-2023-fragment-0.1.db`]);
+    await store.inductBinary({ sourceType: 'cpt-v2', filePath: fullV2, baseUrl: base, system: 'http://www.ama-assn.org/go/cpt', version: '2023' });
+    await store.inductBinary({ sourceType: 'cpt-v2', filePath: fragV2, baseUrl: base, system: 'http://www.ama-assn.org/go/cpt', version: '2023' });
+    await store.inductBinary({ sourceType: 'sqlite-v2', filePath: fullGen, baseUrl: base, system: 'http://www.ama-assn.org/go/cpt', version: '2023' });
+    expect(store.entries.map(e => e.link.href)).toEqual([
+      `${base}/cpt-2023-fragment-0.1.db`,
+      `${base}/cpt-2023-fragment.v2.db`
+    ]);
     expect(fetch.calls.map(c => c.url)).not.toContain(`${base}/CodeSystem-cpt.db`);
+    expect(fetch.calls.map(c => c.url)).not.toContain(`${base}/cpt-2023.v2.db`);
+    expect(fetch.calls.map(c => c.url)).not.toContain(`${base}/cpt-2023-gen.db`);
+  });
+
+  test('ndc-v2, unii-v2, and generic sqlite-v2 files syndicate as TX_TERMINOLOGY_DB', async () => {
+    const ndc = binary('ndc-20261117.v2.db', 'ndcv2');
+    const unii = binary('unii-2024-06-22.v2.db', 'uniiv2');
+    const sct = binary('sct-generic.v2.db', 'sctv2');
+    const store = makeStore(fakeFetch({
+      [`${base}/ndc-20261117.v2.db`]: { length: 5 },
+      [`${base}/unii-2024-06-22.v2.db`]: { length: 6 },
+      [`${base}/sct-generic.v2.db`]: { length: 5 }
+    }));
+    await store.inductBinary({ sourceType: 'ndc-v2', filePath: ndc, baseUrl: base, system: 'http://hl7.org/fhir/sid/ndc', version: '20261117', name: 'NDC' });
+    await store.inductBinary({ sourceType: 'unii-v2', filePath: unii, baseUrl: base, system: 'http://fdasis.nlm.nih.gov', version: '2024-06-22', name: 'UNII' });
+    await store.inductBinary({ sourceType: 'sqlite-v2', filePath: sct, baseUrl: base, system: 'http://snomed.info/sct', version: 'http://snomed.info/sct/900000000000207008/version/20250201', name: 'SCT' });
+    expect(store.entries.map(e => [e.category.term, e.identifier])).toEqual([
+      ['TX_TERMINOLOGY_DB', 'http://hl7.org/fhir/sid/ndc'],
+      ['TX_TERMINOLOGY_DB', 'http://fdasis.nlm.nih.gov'],
+      ['TX_TERMINOLOGY_DB', 'http://snomed.info/sct/900000000000207008']
+    ]);
+    expect(store.entries[2].rights).toMatch(/SNOMED CT/);
   });
 
   test('a rebuilt binary (new file name) is a new entry; the old one stays', async () => {

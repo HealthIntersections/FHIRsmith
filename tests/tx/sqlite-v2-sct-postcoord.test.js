@@ -11,26 +11,10 @@ const { importSnomedV2 } = require('../../tx/importers/import-sct-v2.module');
 const { SnomedV2Factory } = require('../../tx/sqlite-v2/snomed');
 const { OperationContext } = require('../../tx/operation-context');
 const { TestUtilities } = require('../test-utilities');
+const { mergeSnapshot } = require('../helpers/sqlite-v2-test-helpers');
 
 const SRC = path.resolve(__dirname, '../../tx/data/snomed');
 let dir, factory, op;
-
-const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-function mergeSnapshot(src, dst) {
-  const groups = new Map();
-  for (const f of walk(src)) {
-    if (!f.endsWith('.txt') || /Readme/i.test(f)) continue;
-    const rel = path.relative(src, f);
-    const key = path.join(path.dirname(rel), path.basename(rel).replace(/_(INT|TEST1000003|LO1010000)_/, '_MERGED_'));
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(f);
-  }
-  for (const [k, files] of groups) {
-    const out = path.join(dst, k);
-    fs.mkdirSync(path.dirname(out), { recursive: true });
-    fs.writeFileSync(out, files.flatMap((f, i) => fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean).slice(i ? 1 : 0)).join('\n') + '\n');
-  }
-}
 
 beforeAll(async () => {
   dir = fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), 'sqlite-v2-sct-postcoord-'));
@@ -98,15 +82,55 @@ describe('sqlite-v2 SNOMED CT post-coordination (native) and ECL fallback', () =
 
   test('mapped:<scheme> exists: concepts with (or without) an alternate identifier', async () => {
     const p = await factory.build(op, []);
-    const count = async (v) => {
+    const count = async (scheme, v) => {
       const prep = await p.getPrepContext(true);
-      await p.filter(prep, true, 'mapped:30051010000102', 'exists', v);
+      await p.filter(prep, true, `mapped:${scheme}`, 'exists', v);
       const [set] = await p.executeFilters(prep);
       return set.bm.size;
     };
-    const yes = await count('true');
+    const yes = await count('30051010000102', 'true');
     expect(yes).toBeGreaterThan(0);
-    expect(yes + (await count('false'))).toBe(factory.store.conceptCount);
+    expect(yes + (await count('30051010000102', 'false'))).toBe(factory.store.conceptCount);
+    // unknown scheme (no identifier property in the edition): exists true -> 0, exists false -> all concepts
+    expect(await count('447562003', 'true')).toBe(0);
+    expect(await count('447562003', 'false')).toBe(factory.store.conceptCount);
+  });
+
+  test('concrete-domain SCG $lookup emits typed concrete refinement properties without crashing on NO_REFERENCE', async () => {
+    const p = await factory.build(op, []);
+    const lookupProps = async (expr) => {
+      const r = await p.locate(expr);
+      expect([expr, r.message || null]).toEqual([expr, null]);
+      const params = [];
+      await p.extendLookup(r.context, ['*'], params);
+      return params.filter((x) => x.name === 'property');
+    };
+    const intProps = await lookupProps('763158003 : 1142139005 = #1');
+    const countProp = intProps.find((x) => x.part.some((y) => y.name === 'code' && y.valueCode === '1142139005'));
+    expect(countProp).toBeTruthy();
+    expect(countProp.part.find((y) => y.name === 'value')).toEqual({ name: 'value', valueInteger: 1 });
+    expect(countProp.part.find((y) => y.name === 'code-display').valueString).toMatch(/Count of base/i);
+
+    const decProps = await lookupProps('763158003 : { 1142135004 = #2.5 }');
+    const strengthProp = decProps.find((x) => x.part.some((y) => y.name === 'code' && y.valueCode === '1142135004'));
+    expect(strengthProp).toBeTruthy();
+    expect(strengthProp.part.find((y) => y.name === 'value')).toEqual({ name: 'value', valueDecimal: 2.5 });
+  });
+
+  test('ECL description moduleId / effectiveTime filters return 400 UNSUPPORTED_ECL instead of silent empty fallback', async () => {
+    const p = await factory.build(op, []);
+    for (const ecl of [
+      '<< 404684003 {{ D moduleId = 900000000000207008 }}',
+      '<< 404684003 {{ D effectiveTime >= "20200101" }}',
+      '(< 404684003 : { [1..1] 363698007 = << 123037004 }) AND (<< 404684003 {{ D moduleId = 900000000000207008 }})',
+    ]) {
+      const prep = await p.getPrepContext(true);
+      const err = await p.filter(prep, true, 'constraint', '=', ecl).then(() => null, (e) => e);
+      expect(err).toBeTruthy();
+      expect(err.statusCode).toBe(400);
+      expect(err.msgId).toBe('UNSUPPORTED_ECL');
+      expect(err.asIssue()).toMatchObject({ severity: 'error', code: 'invalid' });
+    }
   });
 
   test('refset members keep effectiveTime, module and RF2 order; ECL member filters use them natively', async () => {
@@ -201,5 +225,39 @@ describe('sqlite-v2 SNOMED CT post-coordination (native) and ECL fallback', () =
     expect(await p.ancestorsOf('40468003|Viral hepatitis, type A|')).toBeNull();
     expect(await p.ancestorsOf(' 40468003')).toBeNull();
     expect(await p.ancestorsOf('999999999')).toBeNull();
+  });
+
+  test('SnomedV2Factory.close() removes the closed edition from LOADED', async () => {
+    const newer = path.join(dir, 'newer.db');
+    await importSnomedV2({ source: path.join(dir, 'Snapshot'), dest: newer, edition: '31000003106', version: '20260101',
+      versionUri: 'http://snomed.info/xsct/31000003106/version/20260101', overwrite: true, log: () => {} });
+    const f2 = new SnomedV2Factory(op.i18n, newer);
+    await f2.load();
+    try {
+      expect(factory.laterVersionLoaded()).toBe(true);
+    } finally {
+      f2.close();
+    }
+    expect(factory.laterVersionLoaded()).toBe(false);
+  });
+
+  test('Compiler.eclIds evaluates via Evaluator without retaining an Engine instance', () => {
+    const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
+    const { ECLLexer, ECLParser } = require('../../tx/sct/ecl');
+    const c = new Compiler({ store: factory.store });
+    const ast = new ECLParser(new ECLLexer('<< 40468003').tokenize()).parse();
+    const ids = c.eclIds(ast);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(factory.store._engine).toBeUndefined();
+  });
+
+  test('NativeExpressionServices.evalNodeAsync falls back to main ECL on NeedsMainEcl with opContext', async () => {
+    const { ECLLexer, ECLParser } = require('../../tx/sct/ecl');
+    const p = await factory.build(op, []);
+    const svc = p._native();
+    // Reverse attribute (`R`) triggers NeedsMainEcl in the sqlite-v2 compiler
+    const node = new ECLParser(new ECLLexer('*: R 363698007 = 181268008').tokenize()).parse();
+    const res = await svc.evalNodeAsync(node);
+    expect(res).toBeTruthy();
   });
 });

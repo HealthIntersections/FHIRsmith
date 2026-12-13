@@ -27,28 +27,12 @@ const { OperationContext } = require('../../tx/operation-context');
 const { Designations } = require('../../tx/library/designations');
 const { Languages } = require('../../library/i18n/languages');
 const { TestUtilities } = require('../test-utilities');
+const { walk, mergeSnapshot } = require('../helpers/sqlite-v2-test-helpers');
 
 const SRC = path.resolve(__dirname, '../../tx/data/snomed');
 const EDITIONS = { intl: '31000003106', uk: '83821000000107', national: '11000146104', au: '32506021000036107' };
 let dir, op, langDefs;
 const main = {}, engine = {};
-
-const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-function mergeSnapshot(src, dst) {
-  const groups = new Map();
-  for (const f of walk(src)) {
-    if (!f.endsWith('.txt') || /Readme/i.test(f)) continue;
-    const rel = path.relative(src, f);
-    const key = path.join(path.dirname(rel), path.basename(rel).replace(/_(INT|TEST1000003|LO1010000)_/, '_MERGED_'));
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(f);
-  }
-  for (const [k, files] of groups) {
-    const out = path.join(dst, k);
-    fs.mkdirSync(path.dirname(out), { recursive: true });
-    fs.writeFileSync(out, files.flatMap((f, i) => fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean).slice(i ? 1 : 0)).join('\n') + '\n');
-  }
-}
 
 beforeAll(async () => {
   dir = fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), 'sqlite-v2-sct-dialects-'));
@@ -100,7 +84,7 @@ describe('SNOMED CT English dialects (engine)', () => {
     expect(codes(engine.national)).toEqual(['900000000000509007', '900000000000508004']);
     expect(codes(engine.au)).toEqual(['900000000000508004', '900000000000509007']);
     for (const name of Object.keys(EDITIONS)) expect(codes(engine[name + '-rf2'])).toEqual(codes(engine[name]));
-    expect(engine.intl.store.hasRank).toBe(true); // item.rank: acceptability is read only where needed
+    expect(engine.intl.store.db.prepare('SELECT count(*) FROM item WHERE rank IS NOT NULL').pluck().get()).toBeGreaterThan(0); // item.rank: acceptability is read only where needed
   });
 
   for (const significantOnly of [true, false]) {
@@ -127,10 +111,10 @@ describe('SNOMED CT English dialects (engine)', () => {
       expect(await display(engine.uk, '35566002', 'en-US', significantOnly)).toBe('Hematoma');
     });
 
-    // the RF2-built files on $expand only: on $lookup, the designations that no display rule orders
-    // (FSNs, definitions, acceptable synonyms) come in the order the importer read them, which for
-    // this merged test snapshot is not the order main's cache stores them in
-    const names = [...Object.keys(EDITIONS), ...(significantOnly ? Object.keys(EDITIONS).map((n) => n + '-rf2') : [])];
+    // Both cache-built and RF2-built files match cs-snomed.js on $expand and $lookup:
+    // SnomedV2Provider orders descriptions by ascending description SCTID (item.external_id)
+    // within each rank bucket, matching the cache's SCTID-sorted description order.
+    const names = [...Object.keys(EDITIONS), ...Object.keys(EDITIONS).map((n) => n + '-rf2')];
     test.each(names)(op2 + ' designations: every concept, %s, as cs-snomed.js reports them', async (name) => {
       {
         const codes = engine[name].store.db.prepare('SELECT code FROM concept ORDER BY id').pluck().all();
