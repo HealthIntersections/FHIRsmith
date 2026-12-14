@@ -614,6 +614,10 @@ class SnomedV2Provider extends SqliteV2Provider {
         return p && p.kind !== 'concept' ? [prop] : [prop, value];
       }
     }
+    // (so a concept filter's value that isn't an SCTID isn't reported as an unknown code: the
+    // filter is refused, VALUESET_BAD_FILTER_VALUE_CODE. Not `in`: its value is a reference set,
+    // which the filter checks itself)
+    if (op !== 'in' && !sctId(value)) return [];
     return super.filterConceptCodes(prop, op, value);
   }
 

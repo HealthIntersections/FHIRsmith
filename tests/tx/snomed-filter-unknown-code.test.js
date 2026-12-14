@@ -125,7 +125,12 @@ describe('SNOMED CT: a filter that names an unknown concept', () => {
     });
   });
 
+  // (issue 518: the concept filters said unknown code, and $validate-code said FILTER_NOT_UNDERSTOOD)
   test.each([
+    ['concept is-a abc', { property: 'concept', op: 'is-a', value: 'abc' }],
+    ['concept descendent-of abc', { property: 'concept', op: 'descendent-of', value: 'abc' }],
+    ['concept = abc', { property: 'concept', op: '=', value: 'abc' }],
+    ['concept is-not-a abc', { property: 'concept', op: 'is-not-a', value: 'abc' }],
     ['moduleId = abc', { property: 'moduleId', op: '=', value: 'abc' }],
     ['<attribute> = abc', { property: FINDING_SITE, op: '=', value: 'abc' }]
   ])('a value that is not an SCTID (%s): VALUESET_BAD_FILTER_VALUE_CODE, 422, whatever errorsForInvalidCodes says', async (name, filter) => {
@@ -134,6 +139,9 @@ describe('SNOMED CT: a filter that names an unknown concept', () => {
       const r = await expand(filter);
       expect(r.status).toBe(422);
       expect(r.errors).toEqual([['error', 'VALUESET_BAD_FILTER_VALUE_CODE']]);
+      const v = await validate(filter, DISEASE);
+      expect(v.status).toBe(422);
+      expect(v.errors).toEqual([['error', 'VALUESET_BAD_FILTER_VALUE_CODE']]);
     }
   });
 

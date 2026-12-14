@@ -1019,7 +1019,9 @@ class SqliteV2Provider extends BaseCSServices {
       // a filter that is understood but can't be evaluated says why, as main's providers do (SNOMED
       // CT concept in a language reference set): with false, $validate-code would say the filter
       // isn't understood, where $expand gives the reason
-      if (e.nonConceptRefSet) {
+      // and so does a value that can't be what the filter takes (SNOMED CT: a concept id that isn't
+      // an SCTID)
+      if (e.nonConceptRefSet || e.badConceptId) {
         throw this.filterError(e, prop, op, value);
       }
       return false;
