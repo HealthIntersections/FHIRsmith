@@ -237,13 +237,34 @@ function specOf(key) {
   return null;
 }
 
-/** the message for a file written before this revision (or before a change within it that a reader refuses) */
-function earlierImporter(name, what) {
-  return `${name}: a terminology file written by an earlier version of the importers (${what}); re-import it from the release with tx-import`;
+/**
+ * The FHIRsmith release whose importers wrote a file (meta provenance.fhirsmith, which the builder
+ * writes; files written before 1.2.0 have none): for the messages that refuse a file, and nothing
+ * else - what a reader can read is decided by the format and requires. Only a value that looks
+ * like a version is quoted: it is read from a file, into a message.
+ * @param {object} db an open better-sqlite3 handle on the file
+ * @returns {string|null}
+ */
+function writtenBy(db) {
+  let v = null;
+  try {
+    v = db.prepare("SELECT value FROM main.meta WHERE key = 'provenance.fhirsmith'").pluck().get();
+  } catch (e) {
+    return null;
+  }
+  return typeof v === 'string' && /^[0-9A-Za-z][0-9A-Za-z.+-]{0,39}$/.test(v) ? v : null;
 }
 
-function beforeRevision(name) {
-  return `${name}: a terminology file written before the fhir-reading revision; re-import it with the importers (tx-import), or upgrade it`;
+/** ' (the file was written by FHIRsmith 1.2.0)', or '' when the file doesn't say */
+const byVersion = (version) => (version ? ` (the file was written by FHIRsmith ${version})` : '');
+
+/** the message for a file written before this revision (or before a change within it that a reader refuses) */
+function earlierImporter(name, what, version) {
+  return `${name}: a terminology file written by an earlier version of the importers (${what}); re-import it from the release with tx-import${byVersion(version)}`;
+}
+
+function beforeRevision(name, version) {
+  return `${name}: a terminology file written before the fhir-reading revision; re-import it with the importers (tx-import), or upgrade it${byVersion(version)}`;
 }
 
 /**
@@ -252,7 +273,8 @@ function beforeRevision(name) {
  * revision, on a required feature this reader does not know, and on a file without fhir-reading.
  * @param {Map<string,string>|Iterable<[string,string]>} meta the rows of the table
  * @param {string} file the file's name, for messages
- * @param {object} [opts] { writer: true: the builder's check (a key it does not know is an error) }
+ * @param {object} [opts] { writer: true: the builder's check (a key it does not know is an error);
+ *   writtenBy: the FHIRsmith release that wrote the file (writtenBy(db)), quoted when it is refused }
  * @returns {{values: Map<string, *>, requires: string[], ignored: string[], get: function(string): *,
  *   compatibility: object}}
  */
@@ -269,7 +291,7 @@ function readMeta(meta, file, opts = {}) {
   for (const f of requires) {
     if (!KNOWN_FEATURES.includes(f)) throw new Error(`${name} requires the feature ${f}, which this server does not know (it knows ${KNOWN_FEATURES.join(', ')})`);
   }
-  if (!requires.includes(REVISION) || !requires.includes('identifier-text')) throw new Error(beforeRevision(name));
+  if (!requires.includes(REVISION) || !requires.includes('identifier-text')) throw new Error(beforeRevision(name, opts.writtenBy));
   const values = new Map();
   const ignored = [];
   for (const [key, raw] of rows) {
@@ -290,12 +312,12 @@ function readMeta(meta, file, opts = {}) {
     }
     // a message's text where this revision has its id: written before it
     if (key === 'compatibility' && isPlainObject(v) && REMOVED_COMPATIBILITY.some((m) => Object.prototype.hasOwnProperty.call(v, m))) {
-      throw new Error(beforeRevision(name));
+      throw new Error(beforeRevision(name, opts.writtenBy));
     }
     if (key === 'compatibility' && isPlainObject(v)) {
       const retired = RETIRED_COMPATIBILITY.find((m) => Object.prototype.hasOwnProperty.call(v, m));
       if (retired !== undefined) {
-        throw new Error(earlierImporter(name, `its meta compatibility has ${retired}, which this server no longer reads`));
+        throw new Error(earlierImporter(name, `its meta compatibility has ${retired}, which this server no longer reads`, opts.writtenBy));
       }
     }
     if (!spec.check(v)) {
@@ -320,7 +342,7 @@ function readMeta(meta, file, opts = {}) {
     if (ref && englishMessage(ref.id) === ref.id) {
       // (a message this server had and has dropped, most likely: FILTER_CODE_NOT_VALID in LOINC files)
       throw new Error(`${name}: meta compatibility ${m} names the message ${ref.id}, which this server's translations do not have: `
-        + 'if the file was written by an earlier version of the importers, re-import it from the release with tx-import');
+        + `if the file was written by an earlier version of the importers, re-import it from the release with tx-import${byVersion(opts.writtenBy)}`);
     }
   }
   return { values, requires, ignored, get, compatibility };
@@ -332,6 +354,6 @@ function orderOf(order, member) {
 }
 
 module.exports = {
-  readMeta, orderOf, KEYS, KNOWN_FEATURES, WRITTEN_FEATURES, FILTER_OPERATORS, FILTER_ROW_OPERATORS, STATUS_MEANINGS, ORDER_WORDS,
+  readMeta, writtenBy, orderOf, KEYS, KNOWN_FEATURES, WRITTEN_FEATURES, FILTER_OPERATORS, FILTER_ROW_OPERATORS, STATUS_MEANINGS, ORDER_WORDS,
   COMPATIBILITY, COMPATIBILITY_DEFAULTS, REMOVED_KEYS, REMOVED_COMPATIBILITY, RETIRED_COMPATIBILITY, MESSAGE_PARAMS, MESSAGE_REFS, FORMAT, REVISION,
 };

@@ -24,7 +24,7 @@
 
 const Database = require('../../library/sql/better-sqlite3');
 const { RoaringBitmap32 } = require('roaring-js');
-const { readMeta, orderOf } = require('./meta');
+const { readMeta, writtenBy, orderOf } = require('./meta');
 const { validateCatalogRows, validateUsesTable, validateFiltersTable, validateStatusAndCompat } = require('./schema-contract');
 const { setCache } = require('./set-cache');
 
@@ -369,7 +369,7 @@ class Store {
     this.meta = new Map(db.prepare("SELECT key, value FROM main.meta WHERE key NOT LIKE 'provenance.%'").raw().all());
     this.format = this.meta.get('format');
     // the meta keys (meta.js): a file of an earlier revision, a malformed value, an unknown feature: refused
-    const m = readMeta(this.meta, this.file);
+    const m = readMeta(this.meta, this.file, { writtenBy: writtenBy(db) });
     this.requires = m.requires;
     this.csId = cs.cs_id;
     this.cs = { id: cs.cs_id, uri: cs.uri, version: cs.version, name: cs.name, title: cs.title, description: cs.description, resource: cs.resource ?? null,

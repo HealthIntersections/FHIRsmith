@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- 
+- tx-import: every sqlite-v2 terminology file records the FHIRsmith version whose importers wrote it (meta `provenance.fhirsmith`). When a later server refuses a file as one to import again, the message says which version wrote it. The version is only quoted: what a server can read is still decided by the file's format
+
 
 ### Changed
 
