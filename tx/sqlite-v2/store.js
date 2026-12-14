@@ -105,7 +105,7 @@ function checkFormat(db, file, opts = {}) {
   }
   if (uv === 5 || (has('cs_config') && has('concept_set'))) {
     throw new Error(`${name} was built by an earlier version of the sqlite-v2 importers (the v5 schema), which this server no longer reads: `
-      + 're-import it from the release with tx-import (snomed-v2, snomed-v2-from-cache, loinc-v2, loinc-v2-classic or rxnorm-v2)');
+      + 're-import it from the release with tx-import (snomed-v2, loinc-v2 or rxnorm-v2)');
   }
   const other = has('meta') ? db.prepare("SELECT value FROM main.meta WHERE key = 'format'").pluck().get() : null;
   if (typeof other === 'string' && other.startsWith('tx-terminology/')) {
