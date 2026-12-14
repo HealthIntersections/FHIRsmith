@@ -5,6 +5,32 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-mm-dd
+
+### Security
+
+- 
+
+### Added
+
+- 
+
+### Changed
+
+- 
+
+### Fixed
+
+- 
+
+### Removed
+
+-
+
+### Tx Conformance Statement
+
+(paste)
+
 ## [1.2.0] - 2026-12-14
 
 **Upgrading: the terminology files have to be made again.** SNOMED CT, LOINC and RxNorm are served only from sqlite-v2 terminology files, and the server reads only files made by this version's importers. Before upgrading, import each release again with this version's importers (`tx-import snomed-v2`, `loinc-v2`, `rxnorm-v2`; and `ndc-v2-classic`, `unii-v2-classic`, `cpt-v2-classic`, `omop-v2-classic`, `icd11-v2-classic` for files converted from the classic databases), and name the new files in the tx library. A classic SNOMED CT `.cache` or LOINC / RxNorm database, and a sqlite-v2 file made by an earlier version, are refused when the server starts, with a message saying to import the release again (`node server.js --check` reports a classic file that is already in the terminology cache, but not every earlier sqlite-v2 file). See CONFIGURATION.md (Rebuilds) and tx/importers/readme.md
