@@ -22,7 +22,8 @@
  * looking for the code, which read every generated code), then with the detector; and the
  * camera's frames are tried at a different size each time.
  *
- * The page gives: <div id="ips-qr" data-zxing="{the library's URL}" hidden> with a
+ * The page gives: <div id="ips-qr" data-zxing="{the library's URL}" hidden> (only its ?v= version is
+ * read: the library is loaded from beside this script, base/assets/vendor/zxing.min.js) with a
  * .ips-qr-scan button, an input[type=file], .ips-qr-live (holding a video and a .ips-qr-stop
  * button) and .ips-qr-status; and the viewer's form, #ips-viewer-form.
  */
@@ -98,6 +99,8 @@
     return;
   }
 
+  // this script's own URL (base/qr-scan.js?v=...), while it runs: ZXing is base/assets/vendor/zxing.min.js
+  var self = document.currentScript && document.currentScript.src;
   var root = document.getElementById('ips-qr');
   var form = document.getElementById('ips-viewer-form');
   if (!root || !form || !document.createElement('canvas').getContext) {
@@ -124,17 +127,21 @@
     if (!loading) {
       loading = new Promise(function (resolve, reject) {
         if (window.ZXing) { resolve(window.ZXing); return; }
-        // the page names the library (data-zxing); only this server's copy is loaded, whatever
-        // the attribute says: same origin, the vendored file
-        var url;
-        try { url = new URL(root.getAttribute('data-zxing') || '', window.location.href); } catch (e) { url = null; }
-        if (!url || url.origin !== window.location.origin || !url.pathname.endsWith('/assets/vendor/zxing.min.js')) {
+        // this server's copy, beside this script; nothing the page says is loaded. From the page's
+        // data-zxing only the version (12 hex digits), and that as a number: the cache key
+        var base = self ? new URL('.', self) : null;
+        if (!base || base.origin !== window.location.origin) {
           loading = null;
           reject(new Error('The QR code reader could not be loaded'));
           return;
         }
+        var v = null;
+        try { v = new URL(root.getAttribute('data-zxing') || '', window.location.href).searchParams.get('v'); } catch (e) { v = null; }
+        var n = v && v.length === 12 ? parseInt(v, 16) : NaN;
+        var hex = Number.isSafeInteger(n) ? n.toString(16).padStart(12, '0') : null;
+        var version = hex !== null && hex === v ? '?v=' + hex : '';
         var s = document.createElement('script');
-        s.src = window.location.origin + url.pathname + url.search;
+        s.src = base.origin + base.pathname + 'assets/vendor/zxing.min.js' + version;
         s.onload = function () { if (window.ZXing) { resolve(window.ZXing); } else { reject(new Error('The QR code reader did not load')); } };
         s.onerror = function () { loading = null; reject(new Error('The QR code reader could not be loaded')); };
         document.head.appendChild(s);
