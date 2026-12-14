@@ -1,4 +1,5 @@
 const {CanonicalResource} = require("./canonical-resource");
+const {InvalidError} = require("./errors");
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const {conceptMapToR5, conceptMapFromR5} = require("../xversion/xv-conceptmap");
 
@@ -100,52 +101,52 @@ class ConceptMap extends CanonicalResource {
    */
   validate() {
     if (!this.jsonObj || typeof this.jsonObj !== 'object') {
-      throw new Error('Invalid ConceptMap: expected object');
+      throw new InvalidError('Invalid ConceptMap: expected object');
     }
 
     if (this.jsonObj.resourceType !== 'ConceptMap') {
-      throw new Error(`Invalid ConceptMap: resourceType must be "ConceptMap", got "${this.jsonObj.resourceType}"`);
+      throw new InvalidError(`Invalid ConceptMap: resourceType must be "ConceptMap", got "${this.jsonObj.resourceType}"`);
     }
 
     if (!this.jsonObj.url || typeof this.jsonObj.url !== 'string') {
-      throw new Error('Invalid ConceptMap: url is required and must be a string');
+      throw new InvalidError('Invalid ConceptMap: url is required and must be a string');
     }
 
     if (this.jsonObj.name && typeof this.jsonObj.name !== 'string') {
-      throw new Error('Invalid ConceptMap: name must be a string if present');
+      throw new InvalidError('Invalid ConceptMap: name must be a string if present');
     }
 
     if (!this.jsonObj.status || typeof this.jsonObj.status !== 'string') {
-      throw new Error('Invalid ConceptMap: status is required and must be a string');
+      throw new InvalidError('Invalid ConceptMap: status is required and must be a string');
     }
 
     const validStatuses = ['draft', 'active', 'retired', 'unknown'];
     if (!validStatuses.includes(this.jsonObj.status)) {
-      throw new Error(`Invalid ConceptMap: status must be one of ${validStatuses.join(', ')}, got "${this.jsonObj.status}"`);
+      throw new InvalidError(`Invalid ConceptMap: status must be one of ${validStatuses.join(', ')}, got "${this.jsonObj.status}"`);
     }
 
     // Validate identifier - should be array in R5 after conversion
     if (this.jsonObj.identifier && !Array.isArray(this.jsonObj.identifier)) {
-      throw new Error('Invalid ConceptMap: identifier should be an array (converted from R3/R4 format)');
+      throw new InvalidError('Invalid ConceptMap: identifier should be an array (converted from R3/R4 format)');
     }
 
     // Validate group structure if present
     if (this.jsonObj.group && !Array.isArray(this.jsonObj.group)) {
-      throw new Error('Invalid ConceptMap: group must be an array if present');
+      throw new InvalidError('Invalid ConceptMap: group must be an array if present');
     }
 
     // Validate group elements
     if (this.jsonObj.group) {
       this.jsonObj.group.forEach((group, groupIndex) => {
         if (group.element && !Array.isArray(group.element)) {
-          throw new Error(`Invalid ConceptMap: group[${groupIndex}].element must be an array if present`);
+          throw new InvalidError(`Invalid ConceptMap: group[${groupIndex}].element must be an array if present`);
         }
 
         if (group.element) {
           group.element.forEach((element, elementIndex) => {
 
             if (element.target && !Array.isArray(element.target)) {
-              throw new Error(`Invalid ConceptMap: group[${groupIndex}].element[${elementIndex}].target must be an array if present`);
+              throw new InvalidError(`Invalid ConceptMap: group[${groupIndex}].element[${elementIndex}].target must be an array if present`);
             }
           });
         }

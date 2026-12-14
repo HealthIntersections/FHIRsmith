@@ -1,4 +1,5 @@
 const {CanonicalResource} = require("./canonical-resource");
+const {InvalidError} = require("./errors");
 const {valueSetToR5, valueSetFromR5} = require("../xversion/xv-valueset");
 const {countNested} = require("./nesting-limit");
 
@@ -134,49 +135,49 @@ class ValueSet extends CanonicalResource {
    */
   validate() {
     if (!this.jsonObj || typeof this.jsonObj !== 'object') {
-      throw new Error('Invalid ValueSet: expected object');
+      throw new InvalidError('Invalid ValueSet: expected object');
     }
 
     if (this.jsonObj.resourceType !== 'ValueSet') {
-      throw new Error(`Invalid ValueSet: resourceType must be "ValueSet", got "${this.jsonObj.resourceType}"`);
+      throw new InvalidError(`Invalid ValueSet: resourceType must be "ValueSet", got "${this.jsonObj.resourceType}"`);
     }
 
     if (this.jsonObj.url && typeof this.jsonObj.url !== 'string') {
-      throw new Error('Invalid ValueSet: url must be a string if present');
+      throw new InvalidError('Invalid ValueSet: url must be a string if present');
     }
 
     if (this.jsonObj.name && typeof this.jsonObj.name !== 'string') {
-      throw new Error('Invalid ValueSet: name must be a string if present');
+      throw new InvalidError('Invalid ValueSet: name must be a string if present');
     }
 
     if (this.jsonObj.status && typeof this.jsonObj.status !== 'string') {
-      throw new Error('Invalid ValueSet: status must be a string if present');
+      throw new InvalidError('Invalid ValueSet: status must be a string if present');
     }
 
     const validStatuses = ['draft', 'active', 'retired', 'unknown'];
     if (this.jsonObj.status && !validStatuses.includes(this.jsonObj.status)) {
-      throw new Error(`Invalid ValueSet: status must be one of ${validStatuses.join(', ')}, got "${this.jsonObj.status}"`);
+      throw new InvalidError(`Invalid ValueSet: status must be one of ${validStatuses.join(', ')}, got "${this.jsonObj.status}"`);
     }
 
     // Validate identifier - should always be array (no conversion needed for ValueSet)
     if (this.jsonObj.identifier && !Array.isArray(this.jsonObj.identifier)) {
-      throw new Error('Invalid ValueSet: identifier should be an array');
+      throw new InvalidError('Invalid ValueSet: identifier should be an array');
     }
 
     // Validate compose structure if present
     if (this.jsonObj.compose) {
       if (this.jsonObj.compose.include && !Array.isArray(this.jsonObj.compose.include)) {
-        throw new Error('Invalid ValueSet: compose.include must be an array if present');
+        throw new InvalidError('Invalid ValueSet: compose.include must be an array if present');
       }
       if (this.jsonObj.compose.exclude && !Array.isArray(this.jsonObj.compose.exclude)) {
-        throw new Error('Invalid ValueSet: compose.exclude must be an array if present');
+        throw new InvalidError('Invalid ValueSet: compose.exclude must be an array if present');
       }
     }
 
     // Validate expansion structure if present
     if (this.jsonObj.expansion) {
       if (this.jsonObj.expansion.contains && !Array.isArray(this.jsonObj.expansion.contains)) {
-        throw new Error('Invalid ValueSet: expansion.contains must be an array if present');
+        throw new InvalidError('Invalid ValueSet: expansion.contains must be an array if present');
       }
       // Bound the nesting before anything walks it recursively - see nesting-limit.js.
       // This has to happen before buildMaps(), which is itself a recursive walker, so

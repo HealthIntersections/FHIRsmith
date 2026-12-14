@@ -1,5 +1,6 @@
 const { Language } = require("../../library/i18n/languages");
 const {CanonicalResource} = require("./canonical-resource");
+const {InvalidError} = require("./errors");
 const {codeSystemFromR5, codeSystemToR5} = require("../xversion/xv-codesystem");
 const {getValuePrimitive} = require("../../library/utils/utilities");
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
@@ -182,24 +183,24 @@ class CodeSystem extends CanonicalResource {
    */
   _validateHeader() {
     if (!this.jsonObj || typeof this.jsonObj !== 'object') {
-      throw new Error('Invalid CodeSystem: expected object');
+      throw new InvalidError('Invalid CodeSystem: expected object');
     }
 
     if (this.jsonObj.resourceType !== 'CodeSystem') {
-      throw new Error(`Invalid CodeSystem: resourceType must be "CodeSystem", got "${this.jsonObj.resourceType}"`);
+      throw new InvalidError(`Invalid CodeSystem: resourceType must be "CodeSystem", got "${this.jsonObj.resourceType}"`);
     }
 
     if (!this.jsonObj.url || typeof this.jsonObj.url !== 'string') {
-      throw new Error('Invalid CodeSystem: url is required and must be a string');
+      throw new InvalidError('Invalid CodeSystem: url is required and must be a string');
     }
 
     if (this.jsonObj.status && typeof this.jsonObj.status !== 'string') {
-      throw new Error('Invalid CodeSystem: status must be a string');
+      throw new InvalidError('Invalid CodeSystem: status must be a string');
     }
     if (this.jsonObj.status && typeof this.jsonObj.status == 'string') {
       const validStatuses = ['draft', 'active', 'retired', 'unknown'];
       if (!validStatuses.includes(this.jsonObj.status)) {
-        throw new Error(`Invalid CodeSystem: status must be one of ${validStatuses.join(', ')}, got "${this.jsonObj.status}"`);
+        throw new InvalidError(`Invalid CodeSystem: status must be one of ${validStatuses.join(', ')}, got "${this.jsonObj.status}"`);
       }
     }
 
@@ -212,7 +213,7 @@ class CodeSystem extends CanonicalResource {
 
       this._validateArray(this.jsonObj.identifier, 'identifier', (identifier, index) => {
         if (!identifier || typeof identifier !== 'object') {
-          throw new Error(`Invalid CodeSystem: identifier[${index}] must be an object`);
+          throw new InvalidError(`Invalid CodeSystem: identifier[${index}] must be an object`);
         }
       });
     }
@@ -220,11 +221,11 @@ class CodeSystem extends CanonicalResource {
     // Validate jurisdiction array
     if (this.jsonObj.jurisdiction) {
       if (!Array.isArray(this.jsonObj.jurisdiction)) {
-        throw new Error('Invalid CodeSystem: jurisdiction must be an array if present');
+        throw new InvalidError('Invalid CodeSystem: jurisdiction must be an array if present');
       }
       this._validateArray(this.jsonObj.jurisdiction, 'jurisdiction', (jurisdiction, index) => {
         if (!jurisdiction || typeof jurisdiction !== 'object') {
-          throw new Error(`Invalid CodeSystem: jurisdiction[${index}] must be an object`);
+          throw new InvalidError(`Invalid CodeSystem: jurisdiction[${index}] must be an object`);
         }
       });
     }
@@ -232,11 +233,11 @@ class CodeSystem extends CanonicalResource {
     // Validate useContext array
     if (this.jsonObj.useContext) {
       if (!Array.isArray(this.jsonObj.useContext)) {
-        throw new Error('Invalid CodeSystem: useContext must be an array if present');
+        throw new InvalidError('Invalid CodeSystem: useContext must be an array if present');
       }
       this._validateArray(this.jsonObj.useContext, 'useContext', (useContext, index) => {
         if (!useContext || typeof useContext !== 'object') {
-          throw new Error(`Invalid CodeSystem: useContext[${index}] must be an object`);
+          throw new InvalidError(`Invalid CodeSystem: useContext[${index}] must be an object`);
         }
       });
     }
@@ -244,19 +245,19 @@ class CodeSystem extends CanonicalResource {
     // Validate filter array
     if (this.jsonObj.filter) {
       if (!Array.isArray(this.jsonObj.filter)) {
-        throw new Error('Invalid CodeSystem: filter must be an array if present');
+        throw new InvalidError('Invalid CodeSystem: filter must be an array if present');
       }
       this._validateArray(this.jsonObj.filter, 'filter', (filter, index) => {
         if (!filter || typeof filter !== 'object') {
-          throw new Error(`Invalid CodeSystem: filter[${index}] must be an object`);
+          throw new InvalidError(`Invalid CodeSystem: filter[${index}] must be an object`);
         }
         if (filter.operator && !Array.isArray(filter.operator)) {
-          throw new Error(`Invalid CodeSystem: filter[${index}].operator must be an array if present`);
+          throw new InvalidError(`Invalid CodeSystem: filter[${index}].operator must be an array if present`);
         }
         if (filter.operator) {
           this._validateArray(filter.operator, `filter[${index}].operator`, (operator, opIndex) => {
             if (typeof operator !== 'string') {
-              throw new Error(`Invalid CodeSystem: filter[${index}].operator[${opIndex}] must be a string`);
+              throw new InvalidError(`Invalid CodeSystem: filter[${index}].operator[${opIndex}] must be a string`);
             }
           });
         }
@@ -266,14 +267,14 @@ class CodeSystem extends CanonicalResource {
     // Validate property array
     if (this.jsonObj.property) {
       if (!Array.isArray(this.jsonObj.property)) {
-        throw new Error('Invalid CodeSystem: property must be an array if present');
+        throw new InvalidError('Invalid CodeSystem: property must be an array if present');
       }
       this._validateArray(this.jsonObj.property, 'property', (property, index) => {
         if (!property || typeof property !== 'object') {
-          throw new Error(`Invalid CodeSystem: property[${index}] must be an object`);
+          throw new InvalidError(`Invalid CodeSystem: property[${index}] must be an object`);
         }
         if (!property.code || typeof property.code !== 'string') {
-          throw new Error(`Invalid CodeSystem: property[${index}].code is required and must be a string`);
+          throw new InvalidError(`Invalid CodeSystem: property[${index}].code is required and must be a string`);
         }
       });
     }
@@ -287,7 +288,7 @@ class CodeSystem extends CanonicalResource {
   * _validateConceptSteps() {
     if (this.jsonObj.concept) {
       if (!Array.isArray(this.jsonObj.concept)) {
-        throw new Error('Invalid CodeSystem: concept must be an array if present');
+        throw new InvalidError('Invalid CodeSystem: concept must be an array if present');
       }
       yield* this._validateConceptArraySteps(this.jsonObj.concept, 'concept');
     }
@@ -302,12 +303,12 @@ class CodeSystem extends CanonicalResource {
    */
   _validateArray(array, path, itemValidator) {
     if (!Array.isArray(array)) {
-      throw new Error(`Invalid CodeSystem: ${path} must be an array`);
+      throw new InvalidError(`Invalid CodeSystem: ${path} must be an array`);
     }
 
     array.forEach((item, index) => {
       if (item === null || item === undefined) {
-        throw new Error(`Invalid CodeSystem: ${path}[${index}] is null or undefined`);
+        throw new InvalidError(`Invalid CodeSystem: ${path}[${index}] is null or undefined`);
       }
       if (itemValidator) {
         itemValidator(item, index);
@@ -323,31 +324,31 @@ class CodeSystem extends CanonicalResource {
    */
   * _validateConceptArraySteps(concepts, path) {
     if (!Array.isArray(concepts)) {
-      throw new Error(`Invalid CodeSystem: ${path} must be an array`);
+      throw new InvalidError(`Invalid CodeSystem: ${path} must be an array`);
     }
     for (let index = 0; index < concepts.length; index++) {
       const concept = concepts[index];
       if (concept === null || concept === undefined) {
-        throw new Error(`Invalid CodeSystem: ${path}[${index}] is null or undefined`);
+        throw new InvalidError(`Invalid CodeSystem: ${path}[${index}] is null or undefined`);
       }
       const conceptPath = `${path}[${index}]`;
 
       if (!concept || typeof concept !== 'object') {
-        throw new Error(`Invalid CodeSystem: ${conceptPath} must be an object`);
+        throw new InvalidError(`Invalid CodeSystem: ${conceptPath} must be an object`);
       }
 
       if (!concept.code || typeof concept.code !== 'string') {
-        throw new Error(`Invalid CodeSystem: ${conceptPath}.code is required and must be a string`);
+        throw new InvalidError(`Invalid CodeSystem: ${conceptPath}.code is required and must be a string`);
       }
 
       // Validate designation array
       if (concept.designation) {
         if (!Array.isArray(concept.designation)) {
-          throw new Error(`Invalid CodeSystem: ${conceptPath}.designation must be an array if present`);
+          throw new InvalidError(`Invalid CodeSystem: ${conceptPath}.designation must be an array if present`);
         }
         this._validateArray(concept.designation, `${conceptPath}.designation`, (designation, desigIndex) => {
           if (!designation || typeof designation !== 'object') {
-            throw new Error(`Invalid CodeSystem: ${conceptPath}.designation[${desigIndex}] must be an object`);
+            throw new InvalidError(`Invalid CodeSystem: ${conceptPath}.designation[${desigIndex}] must be an object`);
           }
           // We could add more specific designation validation here if needed
         });
@@ -356,14 +357,14 @@ class CodeSystem extends CanonicalResource {
       // Validate property array
       if (concept.property) {
         if (!Array.isArray(concept.property)) {
-          throw new Error(`Invalid CodeSystem: ${conceptPath}.property must be an array if present`);
+          throw new InvalidError(`Invalid CodeSystem: ${conceptPath}.property must be an array if present`);
         }
         this._validateArray(concept.property, `${conceptPath}.property`, (property, propIndex) => {
           if (!property || typeof property !== 'object') {
-            throw new Error(`Invalid CodeSystem: ${conceptPath}.property[${propIndex}] must be an object`);
+            throw new InvalidError(`Invalid CodeSystem: ${conceptPath}.property[${propIndex}] must be an object`);
           }
           if (!property.code || typeof property.code !== 'string') {
-            throw new Error(`Invalid CodeSystem: ${conceptPath}.property[${propIndex}].code is required and must be a string`);
+            throw new InvalidError(`Invalid CodeSystem: ${conceptPath}.property[${propIndex}].code is required and must be a string`);
           }
         });
       }
@@ -372,7 +373,7 @@ class CodeSystem extends CanonicalResource {
       // Recursively validate nested concepts
       if (concept.concept) {
         if (!Array.isArray(concept.concept)) {
-          throw new Error(`Invalid CodeSystem: ${conceptPath}.concept must be an array if present`);
+          throw new InvalidError(`Invalid CodeSystem: ${conceptPath}.concept must be an array if present`);
         }
         yield* this._validateConceptArraySteps(concept.concept, `${conceptPath}.concept`);
       }
