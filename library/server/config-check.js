@@ -950,7 +950,34 @@ const SOURCE_TYPES = ['internal', 'ucum', 'ndc', 'unii', 'cpt', 'omop', 'icd11',
  * with a known type and a valid, unique prefix (as Library.load checks them, before it loads
  * anything); folder: and file: sources exist
  */
-function checkLibrary(file, where, report) {
+/**
+ * A library file that's in the terminology cache, where a sqlite-v2 terminology file is expected,
+ * and isn't one (one that isn't there yet is downloaded at start-up: nothing to check)
+ */
+function checkSqliteV2File(type, details, cacheDir, here, report) {
+  const { classicFileHint, isNotV2FileError } = require('../../tx/sqlite-v2/source-types');
+  // first|second: the first if it's there, else the second
+  const name = details.split('|').map(n => n.trim()).find(n => n && path.basename(n) === n && fs.existsSync(path.join(cacheDir, n)));
+  if (!name) {
+    return;
+  }
+  const file = path.join(cacheDir, name);
+  let db = null;
+  try {
+    const Database = require('../sql/better-sqlite3');
+    db = new Database(file, { readonly: true, fileMustExist: true });
+    require('../../tx/sqlite-v2/store').checkFormat(db, file);
+  } catch (e) {
+    const hint = isNotV2FileError(e) ? classicFileHint(type) : '';
+    report.error(here, hint ? `${file} is not a sqlite-v2 terminology file (${e.message}). ${hint}` : e.message);
+  } finally {
+    if (db) {
+      db.close();
+    }
+  }
+}
+
+function checkLibrary(file, where, report, cacheDir = null) {
   let library;
   try {
     library = require('yaml').parse(fs.readFileSync(file, 'utf8'));
@@ -1001,6 +1028,9 @@ function checkLibrary(file, where, report) {
         prefixes.set(prefix, source);
       }
     }
+    if (cacheDir && require('../../tx/sqlite-v2/source-types').sqliteV2SourceType(type)) {
+      checkSqliteV2File(type, details, cacheDir, here, report);
+    }
     if ((type === 'folder' || type === 'file') && details.trim()) {
       // Library resolves these against the project root
       const local = path.isAbsolute(details.trim()) ? details.trim() : path.resolve(ROOT, details.trim());
@@ -1018,7 +1048,7 @@ const MODULE_CHECKS = {
       // read by fs, so relative to the folder the server is started in
       const file = path.resolve(cfg.librarySource);
       if (checkFile(file, `${where}.librarySource`, report, 'the library')) {
-        checkLibrary(file, `${where}.librarySource`, report);
+        checkLibrary(file, `${where}.librarySource`, report, path.join(data, 'terminology-cache'));
       }
     }
     if (Array.isArray(cfg.endpoints)) {

@@ -145,6 +145,23 @@ describe('SNOMED CT: a filter that names an unknown concept', () => {
     }
   });
 
+  // (review of #520: any value was taken as false)
+  test.each(['maybe', 'TRUE', '1'])('expressions = %s: VALUESET_BAD_FILTER_VALUE_BOOLEAN, 422', async (value) => {
+    const filter = { property: 'expressions', op: '=', value };
+    const r = await expand(filter);
+    expect(r.status).toBe(422);
+    expect(r.errors).toEqual([['error', 'VALUESET_BAD_FILTER_VALUE_BOOLEAN']]);
+    const v = await validate(filter, DISEASE);
+    expect(v.status).toBe(422);
+    expect(v.errors).toEqual([['error', 'VALUESET_BAD_FILTER_VALUE_BOOLEAN']]);
+  });
+
+  test.each(['true', 'false'])('expressions = %s is taken', async (value) => {
+    const filter = { property: 'expressions', op: '=', value };
+    expect((await expand(filter)).status).toBe(200);
+    expect((await validate(filter, DISEASE)).result).toBe(true);
+  });
+
   test.each([
     ['concept is-not-a <known>', { property: 'concept', op: 'is-not-a', value: DISEASE }],
     ['moduleId = <known>', { property: 'moduleId', op: '=', value: CORE_MODULE }],

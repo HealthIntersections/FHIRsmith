@@ -127,21 +127,17 @@
     if (!loading) {
       loading = new Promise(function (resolve, reject) {
         if (window.ZXing) { resolve(window.ZXing); return; }
-        // this server's copy, beside this script; nothing the page says is loaded. From the page's
-        // data-zxing only the version (12 hex digits), and that as a number: the cache key
+        // this server's copy, beside this script, at a fixed path: nothing the page says goes into
+        // the URL (the page's data-zxing isn't read: it carried a version as a cache key, which an
+        // hour's max-age doesn't need)
         var base = self ? new URL('.', self) : null;
         if (!base || base.origin !== window.location.origin) {
           loading = null;
           reject(new Error('The QR code reader could not be loaded'));
           return;
         }
-        var v = null;
-        try { v = new URL(root.getAttribute('data-zxing') || '', window.location.href).searchParams.get('v'); } catch (e) { v = null; }
-        var n = v && v.length === 12 ? parseInt(v, 16) : NaN;
-        var hex = Number.isSafeInteger(n) ? n.toString(16).padStart(12, '0') : null;
-        var version = hex !== null && hex === v ? '?v=' + hex : '';
         var s = document.createElement('script');
-        s.src = base.origin + base.pathname + 'assets/vendor/zxing.min.js' + version;
+        s.src = base.origin + base.pathname + 'assets/vendor/zxing.min.js';
         s.onload = function () { if (window.ZXing) { resolve(window.ZXing); } else { reject(new Error('The QR code reader did not load')); } };
         s.onerror = function () { loading = null; reject(new Error('The QR code reader could not be loaded')); };
         document.head.appendChild(s);

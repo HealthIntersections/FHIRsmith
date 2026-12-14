@@ -237,8 +237,8 @@ rf2_files/
 ### RxNorm Import
 
 RxNorm is imported into a sqlite-v2 terminology file, which the library loads with
-`rxnorm-v2:<file>` (the `rxnorm:` source type and its importer are gone: the sqlite-v2 provider
-serves RxNorm). The command and its options are under
+`rxnorm-v2:<file>` (or `rxnorm:<file>`, the same source type; the classic RxNorm importer and
+the database it made are gone: the sqlite-v2 provider serves RxNorm). The command and its options are under
 [sqlite-v2 Terminology Files](#sqlite-v2-terminology-files):
 
 ```bash

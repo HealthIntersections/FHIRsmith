@@ -1020,8 +1020,8 @@ class SqliteV2Provider extends BaseCSServices {
       // CT concept in a language reference set): with false, $validate-code would say the filter
       // isn't understood, where $expand gives the reason
       // and so does a value that can't be what the filter takes (SNOMED CT: a concept id that isn't
-      // an SCTID)
-      if (e.nonConceptRefSet || e.badConceptId) {
+      // an SCTID, an expressions value that isn't true or false)
+      if (e.nonConceptRefSet || e.badConceptId || e.badBoolean) {
         throw this.filterError(e, prop, op, value);
       }
       return false;
@@ -1465,6 +1465,12 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
       this._langs = this.store.languages();
       this._titles = this.store.meta.has('titles') ? JSON.parse(this.store.meta.get('titles')) : null;
       this._compiledTemplates = compileTemplates(this.store.implicitValueSets);
+      // what the file loads without, and answers differently for: Library.loadSqliteV2 logs these
+      this.loadWarnings = [];
+      if (this.store.hierarchy && !this.store.meta.has('ix.ix_set.hierarchyIsTree')) {
+        this.loadWarnings.push(`${this.file} was written by an earlier version of the importers (no meta ix.ix_set.hierarchyIsTree): `
+          + 'its expansions are listed flat, never nested (hasParents). Re-import it from the release with tx-import');
+      }
     } catch (e) {
       this.store.close();
       throw e;

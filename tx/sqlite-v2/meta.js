@@ -64,6 +64,13 @@ const REMOVED_COMPATIBILITY = Object.freeze(['unknownCodeMessage', 'filterUnknow
 /** the values a message reference's params may name (README.md "Compatibility") */
 const MESSAGE_PARAMS = Object.freeze(['code', 'system', 'version']);
 
+/**
+ * compatibility members that asked for a classic provider's answer where it differed (LOINC, SNOMED
+ * CT, RxNorm and OMOP files written before those were dropped): a file that has one would answer
+ * differently now, so it is refused as one to re-import, not as a file with an unknown member
+ */
+const RETIRED_COMPATIBILITY = Object.freeze(['isAListsFocusFirst', 'displayDesignation', 'expansionNeverNests', 'missingValueFiltersAs']);
+
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isString = (v) => typeof v === 'string';
 const isText = (v) => typeof v === 'string' && v !== '';
@@ -231,6 +238,10 @@ function specOf(key) {
 }
 
 /** the message for a file written before this revision (or before a change within it that a reader refuses) */
+function earlierImporter(name, what) {
+  return `${name}: a terminology file written by an earlier version of the importers (${what}); re-import it from the release with tx-import`;
+}
+
 function beforeRevision(name) {
   return `${name}: a terminology file written before the fhir-reading revision; re-import it with the importers (tx-import), or upgrade it`;
 }
@@ -281,6 +292,12 @@ function readMeta(meta, file, opts = {}) {
     if (key === 'compatibility' && isPlainObject(v) && REMOVED_COMPATIBILITY.some((m) => Object.prototype.hasOwnProperty.call(v, m))) {
       throw new Error(beforeRevision(name));
     }
+    if (key === 'compatibility' && isPlainObject(v)) {
+      const retired = RETIRED_COMPATIBILITY.find((m) => Object.prototype.hasOwnProperty.call(v, m));
+      if (retired !== undefined) {
+        throw new Error(earlierImporter(name, `its meta compatibility has ${retired}, which this server no longer reads`));
+      }
+    }
     if (!spec.check(v)) {
       // a compatibility value: which member (the text may be longer than the message shows)
       const bad = key === 'compatibility' && isPlainObject(v)
@@ -301,7 +318,9 @@ function readMeta(meta, file, opts = {}) {
   for (const m of MESSAGE_REFS) {
     const ref = compatibility[m];
     if (ref && englishMessage(ref.id) === ref.id) {
-      throw new Error(`${name}: meta compatibility ${m} names the message ${ref.id}, which this server's translations do not have`);
+      // (a message this server had and has dropped, most likely: FILTER_CODE_NOT_VALID in LOINC files)
+      throw new Error(`${name}: meta compatibility ${m} names the message ${ref.id}, which this server's translations do not have: `
+        + 'if the file was written by an earlier version of the importers, re-import it from the release with tx-import');
     }
   }
   return { values, requires, ignored, get, compatibility };
@@ -314,5 +333,5 @@ function orderOf(order, member) {
 
 module.exports = {
   readMeta, orderOf, KEYS, KNOWN_FEATURES, WRITTEN_FEATURES, FILTER_OPERATORS, FILTER_ROW_OPERATORS, STATUS_MEANINGS, ORDER_WORDS,
-  COMPATIBILITY, COMPATIBILITY_DEFAULTS, REMOVED_KEYS, REMOVED_COMPATIBILITY, MESSAGE_PARAMS, MESSAGE_REFS, FORMAT, REVISION,
+  COMPATIBILITY, COMPATIBILITY_DEFAULTS, REMOVED_KEYS, REMOVED_COMPATIBILITY, RETIRED_COMPATIBILITY, MESSAGE_PARAMS, MESSAGE_REFS, FORMAT, REVISION,
 };

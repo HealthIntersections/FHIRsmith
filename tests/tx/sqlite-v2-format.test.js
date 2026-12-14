@@ -201,8 +201,11 @@ describe('identification and the meta rule', () => {
     });
     withStore(base, (S) => expect([S.compat.translationDisplayIsSourceDisplay, !!S.implicitMapsSpec.forwardOnly]).toEqual([false, false]));
     expect(() => openStore(withMeta(base, { compatibility: '{"translationDisplayIsSourceDisplay": "yes"}' }))).toThrow(/meta compatibility = .* is not a value/);
-    for (const removed of ['expansionNeverNests', 'isAListsFocusFirst']) {
-      expect(() => openStore(withMeta(base, { compatibility: `{"${removed}": true}` }))).toThrow(/meta compatibility = .* is not a value/);
+    // members that asked for a classic provider's answers (LOINC, SNOMED CT, RxNorm and OMOP files
+    // written before they were dropped): a file to re-import, not one with an unknown member
+    for (const [m, v] of [['isAListsFocusFirst', true], ['displayDesignation', 'once'], ['expansionNeverNests', false], ['missingValueFiltersAs', {}]]) {
+      expect(() => openStore(withMeta(base, { compatibility: JSON.stringify({ [m]: v }) })))
+        .toThrow(new RegExp(`written by an earlier version of the importers \\(its meta compatibility has ${m}, which this server no longer reads\\); re-import it`));
     }
     expect(() => openStore(withMeta(base, { implicitMaps: '{"base": "http://x/", "maps": [], "forwardOnly": 1}' }))).toThrow(/meta implicitMaps = .* is not a value/);
     expect(() => openStore(withMeta(base, { implicitValueSets: '[{"url": "http://x/vs", "include": {}, "name": "All {code}"}]' }))).toThrow(/meta implicitValueSets = .* is not a value/);
@@ -222,6 +225,9 @@ describe('identification and the meta rule', () => {
     }
     expect(() => openStore(withMeta(base, { compatibility: '{"unknownCodeMessageId": {"id": "NO_SUCH_MESSAGE_ID"}}' })))
       .toThrow(/compatibility unknownCodeMessageId names the message NO_SUCH_MESSAGE_ID, which this server's translations do not have/);
+    // (a message this server had and dropped: an earlier LOINC file names it)
+    expect(() => openStore(withMeta(base, { compatibility: '{"unknownCodeMessageId": {"id": "FILTER_CODE_NOT_VALID"}}' })))
+      .toThrow(/names the message FILTER_CODE_NOT_VALID, which this server's translations do not have: .*re-import it/);
     // an id that is a name every object has is no message either
     for (const id of ['constructor', 'toString', 'hasOwnProperty']) {
       expect(() => openStore(withMeta(base, { compatibility: `{"unknownCodeMessageId": {"id": "${id}"}}` })))

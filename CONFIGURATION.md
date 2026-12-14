@@ -472,10 +472,12 @@ has the detail.
   package provide is available in both versions; for LOINC answer lists, `answers-for` is the
   filter (`LIST` still works, for backwards compatibility only); `$cache-control` caches are
   never carried over a restart.
-- **Rebuilds**: SNOMED CT and LOINC are now served from sqlite-v2 files only (`snomed-v2:`,
-  `loinc-v2:`); the `snomed:` and `loinc:` sources, and their `.cache` and `.db` files, are no
-  longer read. Import each release with `tx-import snomed-v2` / `tx-import loinc-v2` (see
-  tx/importers/readme.md). RxNorm's new index is added to an existing database at load. Coming from
+- **Rebuilds**: SNOMED CT, LOINC and RxNorm are now served from sqlite-v2 files only. The
+  `snomed:`, `loinc:` and `rxnorm:` sources are the same as `snomed-v2:`, `loinc-v2:` and
+  `rxnorm-v2:`: they take a sqlite-v2 file, and the classic `.cache` and `.db` files they used to
+  read are refused at start-up (and by `--check`, for a file already in the terminology cache).
+  Import each release with `tx-import snomed-v2` / `tx-import loinc-v2` / `tx-import rxnorm-v2`
+  (see tx/importers/readme.md), and name the new file in the library. Coming from
   0.16 or earlier, the package value set and concept map caches rebuild themselves once, so
   the first start is slower.
 

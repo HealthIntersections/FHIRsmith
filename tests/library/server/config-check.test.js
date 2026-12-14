@@ -260,6 +260,26 @@ describe('config-check', () => {
     expect(report.errors).toEqual([]);
   });
 
+  test('the library: a file in the terminology cache that isn\'t a sqlite-v2 terminology file (a classic file) is an error, saying how to replace it', () => {
+    const cache = path.join(tmp, 'terminology-cache');
+    fs.mkdirSync(cache, { recursive: true });
+    // a classic SNOMED CT .cache is not an SQLite database; a classic LOINC database is one, without the format
+    fs.writeFileSync(path.join(cache, 'sct_classic.cache'), Buffer.from('not an sqlite database, at some length, so that it is read as a file'.repeat(40)));
+    const Database = require('../../../library/sql/better-sqlite3');
+    const db = new Database(path.join(cache, 'loinc-classic.db'));
+    db.exec('CREATE TABLE Codes (CodeKey INTEGER PRIMARY KEY, Code TEXT)');
+    db.close();
+    const report = check(txConfig({ librarySource: library('base:\n  url: https://example.org\nsources:\n  - snomed:sct_classic.cache\n  - loinc!:loinc-classic.db=loinc\n  - rxnorm:not-downloaded-yet.db\n  - sqlite-v2:loinc-classic.db\n') }));
+    const messages = report.errors.map(e => e.message);
+    expect(messages).toEqual([
+      expect.stringMatching(/sct_classic\.cache is not a sqlite-v2 terminology file.*classic format.*tx-import snomed-v2/),
+      expect.stringMatching(/loinc-classic\.db is not a sqlite-v2 terminology file.*classic format.*tx-import loinc-v2/),
+      // (no classic format for a plain sqlite-v2 source: just what's wrong)
+      expect.stringMatching(/loinc-classic\.db is not a sqlite-v2 terminology file/)
+    ]);
+    expect(messages[2]).not.toContain('classic format');
+  });
+
   test('the library: sqlite-v2, ndc-v2, unii-v2, and cpt-v2 source types are accepted', () => {
     const report = check(txConfig({ librarySource: library('base:\n  url: https://example.org\nsources:\n  - sqlite-v2:omop.db\n  - ndc-v2!:ndc.db\n  - unii-v2:unii.db\n  - cpt-v2:cpt.db\n') }));
     expect(report.errors).toEqual([]);

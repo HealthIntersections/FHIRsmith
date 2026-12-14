@@ -77,18 +77,8 @@ async function folderSize(dir) {
  */
 // the code system each sqlite-v2 source type's file must hold (loadSqliteV2); `sqlite-v2`: any,
 // the one the file names
-const SQLITE_V2_SYSTEMS = {
-  'sqlite-v2': null,
-  'snomed-v2': 'http://snomed.info/sct',
-  'loinc-v2': 'http://loinc.org',
-  'rxnorm-v2': 'http://www.nlm.nih.gov/research/umls/rxnorm',
-  'ndc-v2': 'http://hl7.org/fhir/sid/ndc',
-  'unii-v2': 'http://fdasis.nlm.nih.gov',
-  'cpt-v2': 'http://www.ama-assn.org/go/cpt'
-};
-// SNOMED CT, LOINC and RxNorm are served only from sqlite-v2 files: their plain names are the same
-// source types as the -v2 ones
-const SQLITE_V2_ALIASES = { snomed: 'snomed-v2', loinc: 'loinc-v2', rxnorm: 'rxnorm-v2' };
+const memoryGuard = require('../library/monitor/memory-guard');
+const { SQLITE_V2_SYSTEMS, SQLITE_V2_ALIASES, classicFileHint, isNotV2FileError } = require('./sqlite-v2/source-types');
 
 class Library {
   /**
@@ -1157,10 +1147,36 @@ class Library {
       return;
     }
     const { loadSqliteV2Factory } = require('./sqlite-v2');
-    const factory = await loadSqliteV2Factory(this.i18n, fn);
+    let factory;
+    try {
+      factory = await loadSqliteV2Factory(this.i18n, fn);
+    } catch (e) {
+      // not a terminology file at all (not an SQLite database, or one without the format): for
+      // SNOMED CT, LOINC and RxNorm, most likely a classic file left under a source that used to
+      // read it - say so, and how to replace it
+      const hint = isNotV2FileError(e) ? classicFileHint(type) : '';
+      if (hint) {
+        throw new Error(`${type}:${details}: ${fn} is not a sqlite-v2 terminology file (${e.message}). ${hint}`, { cause: e });
+      }
+      throw e;
+    }
     const expected = SQLITE_V2_SYSTEMS[type];
     if (expected != null && factory.system() !== expected) {
       throw new Error(`${type}:${details}: the file holds ${factory.system()}, not ${expected}`);
+    }
+    // the file is read through a memory map (tx/sqlite-v2/settings.js mmapMB), so RSS counts every
+    // mapped page that has been read - pages the kernel drops and re-reads as it needs to. Measure
+    // memory without them, or the memory guard refuses requests on a server that is fine
+    if (require('./sqlite-v2/settings').settings.mmapMB > 0 && !memoryGuard._state.excludeFileBacked) {
+      memoryGuard.measureExcludingFileBacked();
+      if (this.log) {
+        this.log.info(`sqlite-v2 terminology files are memory-mapped. ${memoryGuard.describe()}`);
+      }
+    }
+    for (const warning of factory.loadWarnings || []) {
+      if (this.log) {
+        this.log.warn(`${type}:${details}: ${warning}`);
+      }
     }
     this.registerProvider(fn, factory, isDefault);
     this.#syndicateBinary(type, fn, factory);
