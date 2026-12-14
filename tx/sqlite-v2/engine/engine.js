@@ -62,7 +62,7 @@ class Result {
 }
 
 /**
- * The node whose own order a part lists its members in (compatibility.isAListsFocusFirst): an is-a
+ * The node whose own order a part lists its members in: an is-a
  * or generalizes filter, alone or the first of an include's filters (the others only narrow it:
  * cs-snomed.js walks the first filter's list)
  */
@@ -77,7 +77,7 @@ class Engine {
   constructor(store, opts = {}) {
     this.store = store;
     this.lazyMinDriver = opts.lazyMinDriver || LAZY_MIN_DRIVER;
-    // optional system order (LOINC, SNOMED CT; orders.js): { rank[id], ids[rank], walk, selfFirst },
+    // optional system order (LOINC, SNOMED CT; orders.js): { rank[id], ids[rank], walk },
     // data the importer stored in the file, read on first use
     this._order = opts.order || null;
   }
@@ -160,7 +160,7 @@ class Engine {
       if (active) b = RoaringBitmap32.and(b, active);
       if (excl) b = RoaringBitmap32.andNot(b, excl);
       if (seen) b = RoaringBitmap32.andNot(b, seen);
-      const explicitOrder = p.order || (Array.isArray(p.node.order) ? p.node.order : null);
+      const explicitOrder = p.order || (Array.isArray(p.node.order) || ArrayBuffer.isView(p.node.order) ? p.node.order : null);
       if (explicitOrder) {
         const list = [];
         const dup = new Set();
@@ -173,7 +173,7 @@ class Engine {
         const seqd = this.store.sequenceOf(p.node.value).filter((id) => b.has(id));
         const rest = RoaringBitmap32.andNot(b, new RoaringBitmap32(seqd));
         r.add({ list: [...seqd, ...(this._order ? this._ordered(rest) : rest.toArray())] });
-      } else if (this._order && this._order.selfFirst && this.store.hasLinkOrder && p.node.t === 'set' && p.node.kind === KIND.prop
+      } else if (this.store.hasLinkOrder && p.node.t === 'set' && p.node.kind === KIND.prop
           && this.store.hierarchy && p.node.pid === this.store.hierarchy.id) {
         // (SNOMED CT child-of, ECL <!: the children in release order, as cs-snomed.js filterChildOf)
         const ordered = [...new Set(this.store.linkSourcesInOrder(p.node.pid, p.node.value).filter((id) => b.has(id)))];
@@ -183,11 +183,14 @@ class Engine {
         // (an include of the whole code system, whatever node compile.js made of it (all, its listed
         // concepts, or its active ones with compatibility.wholeSystemIncludeActiveOnly; b holds just
         // those): the built-in walk, see orders.js snomedWalk,
-        // loincOrder; SNOMED CT's leaves out the concepts it does not reach. wholeSystem: its
+        // loincOrder. All of it: the concepts SNOMED CT's walk does not reach (the inactive ones,
+        // after walk.reached, by id) are in the code system, so they are listed, last - as
+        // count=0 counts them and $validate-code has them (they were left out, FHIRsmith #520
+        // review). wholeSystem: its
         // count=0 total is the code system's size, SqliteV2Provider.processSelection. Every code
-        // otherwise, as ECL *: the system order, by id for SNOMED CT, as cs-snomed.js lists it)
+        // otherwise, as ECL *: the system order, by id for SNOMED CT)
         const walk = this._order.walk;
-        const end = walk.reached != null ? walk.reached : walk.length;
+        const end = walk.length;
         const list = [];
         for (let k = 0; k < end; k++) {
           if (b.has(walk[k])) list.push(walk[k]);
@@ -195,12 +198,12 @@ class Engine {
         }
         r.add({ list });
         if (!excl && parts.length === 1) r.wholeSystem = true;
-      } else if (this._order && this._order.selfFirst && p.node.eclOrder) {
+      } else if (p.node.eclOrder) {
         // (SNOMED CT ECL: the order cs-snomed.js lists a compound, refined or filtered result in)
         r.add({ list: yield* this._eclOrdered(ev, p.node, b) });
-      } else if (this._order && this._order.selfFirst && orderedBy(p.node)) {
-        // (SNOMED CT is-a, ECL <<: the concept, then its descendants in the system order; <<!: then
-        // its children in release order; generalizes, ECL >: the ancestors nearest first)
+      } else if (orderedBy(p.node)) {
+        // (is-a, ECL <<: the concept, then its descendants in the system order; <<!: then its
+        // children in release order; generalizes, ECL >>: the concept, then its ancestors nearest first)
         r.add({ list: yield* this._eclOrdered(ev, orderedBy(p.node), b) });
       } else if (this._order) {
         r.add({ list: this._ordered(b) });
@@ -284,10 +287,11 @@ class Engine {
       default: break;
     }
     if (node.t === 'anc') {
-      // level by level from the concept's parents, each concept's parents in release order; the
-      // concept itself (>>) last: as cs-snomed.js filterGeneralizes and ecl.js list them
+      // the concept itself (generalizes, >>) first, then level by level from the concept's
+      // parents, each concept's parents in release order
       const out = [];
       const seen = new Set();
+      if (node.self && b.has(node.id)) { seen.add(node.id); out.push(node.id); }
       let level = this.store.parentsInOrder(node.id);
       while (level.length) {
         const next = [];
@@ -325,6 +329,8 @@ class Engine {
   }
 
   _ordered(b) {
+    // no system order: by concept id
+    if (!this._order) return b.toArray();
     const { rank, ids } = this._order;
     const arr = b.toUint32Array();
     const ranks = new Uint32Array(arr.length);

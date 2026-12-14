@@ -531,6 +531,18 @@ class UcumCodeSystemFactory extends CodeSystemFactoryProvider {
     }
   }
 
+  /**
+   * A factory with the same UCUM service and its own common units. One process serves several
+   * endpoints (FHIR versions), each with its own ucum-common value set, so each endpoint gets
+   * its own factory: binding one endpoint's common units must not change another's
+   *
+   * @param {ValueSet} commonUnitVS the common units for the copy, if it has any
+   * @returns {UcumCodeSystemFactory}
+   */
+  cloneWithCommonUnits(commonUnitVS = null) {
+    return new UcumCodeSystemFactory(this.i18n, this.ucumService, commonUnitVS);
+  }
+
   system() {
     return 'http://unitsofmeasure.org'; // UCUM URI
   }

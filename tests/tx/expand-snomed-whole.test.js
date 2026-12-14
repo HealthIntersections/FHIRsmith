@@ -8,7 +8,7 @@
  * guard could ever fire, and each request blocked the event loop for the full
  * 30-second deadCheck limit - timing out every other request on the server.
  *
- * These tests expand an include-all-of-SNOMED value set against the committed
+ * These tests expand an include-all-of-SNOMED value set against the
  * SNOMED test subset and pin the fixed behaviour:
  *  - enumeration returns real, distinct codes (not undefined)
  *  - the expansion is marked unclosed (grammar system)
@@ -16,14 +16,11 @@
  *  - an expansion that cannot fit the limit is refused as too-costly up front
  */
 
-const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const request = require('supertest');
 const TXModule = require('../../tx/tx');
-const folders = require('../../library/server/folder-setup');
-const { SnomedFileReader } = require('../../tx/sct/structures');
 
 const SNOMED_URI = 'http://snomed.info/sct';
 
@@ -69,14 +66,6 @@ describe('Whole-code-system SNOMED expansion', () => {
   let txModule;
 
   beforeAll(async () => {
-    // The library resolves source files against the terminology cache folder;
-    // put the committed test subset there under the name the fixture uses.
-    const committed = path.resolve(__dirname, '../../tx/data/snomed-testing.cache');
-    const cacheFolder = folders.subDir('terminology-cache');
-    const target = path.join(cacheFolder, 'snomed-testing.cache');
-    if (!fs.existsSync(target) || !SnomedFileReader.isCurrent(target)) {
-      fs.copyFileSync(committed, target);
-    }
 
     app = express();
     app.use(cors());
@@ -131,7 +120,7 @@ describe('Whole-code-system SNOMED expansion', () => {
     const expansion = response.body.expansion;
     expect(expansion).toBeDefined();
 
-    // The committed subset holds ~2k concepts - comfortably under the test
+    // The test edition holds ~2k concepts - comfortably under the test
     // limit, so the whole thing enumerates. Every code must be real and, with
     // the visited-set fix, appear exactly once even though the subset is a
     // poly-hierarchy (the old walk visited concepts once per path to them).
@@ -191,16 +180,8 @@ describe('Whole-code-system SNOMED expansion', () => {
     expect(paged).toEqual(all);
     expect(total).toBe(all.length);
 
-    // the walk is made once, and kept
-    const { SnomedServices } = require('../../tx/cs/cs-snomed');
-    const children = jest.spyOn(SnomedServices.prototype, 'getConceptChildren');
-    try {
-      const deep = await expandRequest(app, [{ name: 'count', valueInteger: 10 }, { name: 'offset', valueInteger: all.length - 10 }]);
-      expect(deep.body.expansion.contains.map(c => c.code)).toEqual(all.slice(-10));
-      expect(children).not.toHaveBeenCalled();
-    } finally {
-      children.mockRestore();
-    }
+    const deep = await expandRequest(app, [{ name: 'count', valueInteger: 10 }, { name: 'offset', valueInteger: all.length - 10 }]);
+    expect(deep.body.expansion.contains.map(c => c.code)).toEqual(all.slice(-10));
   });
 
   test('anything but the whole code system goes the usual way', async () => {

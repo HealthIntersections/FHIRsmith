@@ -139,10 +139,11 @@ class SqliteV2Provider extends BaseCSServices {
     return walked.andCardinality(this.store.active());
   }
   /**
-   * whether an expansion may nest a row under its parent: the file has a hierarchy and does not say
-   * compatibility.expansionNeverNests (README.md "compatibility"); expand.js then lists the rows flat
+   * whether an expansion may nest a row under its parent (otherwise expand.js lists the rows flat):
+   * the file has a hierarchy, and it is a tree (meta ix.ix_set.hierarchyIsTree), so each concept
+   * has one parent to nest under; a polyhierarchy is listed flat
    */
-  hasParents() { return !!this.store.hierarchy && !this.store.compat.expansionNeverNests; }
+  hasParents() { return !!this.store.hierarchy && this.store.meta.get('ix.ix_set.hierarchyIsTree') === 'true'; }
   isNotClosed() { return !!this.store.notClosed; }
   /** code_system.hierarchy_meaning (CodeSystem.hierarchyMeaning); null: not said, which is is-a ($subsumes refuses any other) */
   hierarchyMeaning() { return this.store.cs.hierarchy_meaning || null; }
@@ -697,7 +698,8 @@ class SqliteV2Provider extends BaseCSServices {
   /**
    * The designation list (README.md "Designations"): the items in rank, then id order, each with its
    * use (compatibility.designationUse) or preferredForLanguage for a preferred item, inactive ones
-   * marked; the display designation first (compatibility.displayDesignation once / always)
+   * marked; the display designation first, as for a CodeSystem resource (cs-cs.js). SNOMED CT's
+   * provider (snomed.js) lists its own: its display is one of its descriptions, chosen by language
    */
   async _designations(context, displays) {
     const c = await this._ensure(context);
@@ -708,20 +710,15 @@ class SqliteV2Provider extends BaseCSServices {
       return;
     }
     this._needDesigs(c);
-    const mode = this.store.compat.displayDesignation;
     const display = (c.row.display || '').trim();
-    const seen = new Set();
-    if (mode !== 'none') {
-      displays.addDesignation(true, 'active', this._displayLanguageOf(c), null, display);
-      seen.add(display);
-    }
+    const lang = this._displayLanguageOf(c);
+    if (display) displays.addDesignation(true, 'active', lang, null, display);
     for (const d of this._ordered(c.desigs)) {
-      const term = d.term.trim();
-      if (mode === 'once') {
-        if (seen.has(term)) continue;
-        seen.add(term);
-      }
-      displays.addDesignation(false, d.active ? 'active' : 'inactive', d.language, this._useOf(d), term);
+      const use = this._useOf(d);
+      // an item that says what the display designation says (its text, in its language, as the
+      // preferred designation) is that designation: not listed again (the item stays for search)
+      if (display && d.active && d.term.trim() === display && d.language === lang && use && use.code === DesignationUse.DISPLAY.code) continue;
+      displays.addDesignation(false, d.active ? 'active' : 'inactive', d.language, use, d.term.trim());
     }
     this._listSupplementDesignations(c.code, displays);
   }
@@ -1022,7 +1019,9 @@ class SqliteV2Provider extends BaseCSServices {
       // a filter that is understood but can't be evaluated says why, as main's providers do (SNOMED
       // CT concept in a language reference set): with false, $validate-code would say the filter
       // isn't understood, where $expand gives the reason
-      if (e.nonConceptRefSet) {
+      // and so does a value that can't be what the filter takes (SNOMED CT: a concept id that isn't
+      // an SCTID, an expressions value that isn't true or false)
+      if (e.nonConceptRefSet || e.badConceptId || e.badBoolean) {
         throw this.filterError(e, prop, op, value);
       }
       return false;
@@ -1457,7 +1456,6 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
       }
       const order = words[0] === 'stored' ? this._systemOrder()
         : words[0] === 'code' ? require('./orders').codeOrder(this.store) : null;
-      if (order) order.selfFirst = !!this.store.compat.isAListsFocusFirst;
       this.engine = new Engine(this.store, order ? { ...this.opts, order } : this.opts);
       // text-search ties by the stored order read the same arrays
       if (order && words[0] === 'stored') this.store.ordinal = (id) => order.rank[id];
@@ -1467,6 +1465,12 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
       this._langs = this.store.languages();
       this._titles = this.store.meta.has('titles') ? JSON.parse(this.store.meta.get('titles')) : null;
       this._compiledTemplates = compileTemplates(this.store.implicitValueSets);
+      // what the file loads without, and answers differently for: Library.loadSqliteV2 logs these
+      this.loadWarnings = [];
+      if (this.store.hierarchy && !this.store.meta.has('ix.ix_set.hierarchyIsTree')) {
+        this.loadWarnings.push(`${this.file} was written by an earlier version of the importers (no meta ix.ix_set.hierarchyIsTree): `
+          + 'its expansions are listed flat, never nested (hasParents). Re-import it from the release with tx-import');
+      }
     } catch (e) {
       this.store.close();
       throw e;

@@ -15,20 +15,15 @@
  * ordinary finding - failed to parse at all.
  *
  * Both halves are fixed: the parser takes either spelling, and the renderer now emits the
- * comma, so the normal form is the explicit one. The round-trip suite at the bottom pins
- * the invariant rather than the one string: anything the renderer emits must re-parse, and
- * re-render identically.
+ * comma, so the normal form is the explicit one. (The renderer round-trip tests ran over the
+ * classic SNOMED CT cache, and went with it.)
  *
  * The parser has always also accepted ungrouped attributes AFTER a group, which the ABNF
  * does not allow. That leniency is deliberately preserved - it is pinned below so that a
  * future tightening is a decision someone makes, not a side effect.
  */
 
-const path = require('path');
-const fs = require('fs');
-const { SnomedExpressionParser, SnomedServicesRenderOption } = require('../../tx/sct/expressions');
-const { SnomedFileReader } = require('../../tx/sct/structures');
-const { SnomedServices } = require('../../tx/cs/cs-snomed');
+const { SnomedExpressionParser } = require('../../tx/sct/expressions');
 
 /** Parse with no concept list, so these tests need no SNOMED distribution loaded. */
 function parse(expression) {
@@ -156,75 +151,5 @@ describe('SCG refinement syntax', () => {
       expect(shape('249943000:{363698007=72098002},260868000=6934004'))
         .toEqual({ ungrouped: 1, groups: [1] });
     });
-  });
-});
-
-// The renderer needs a loaded distribution. tx/data/snomed-testing.cache is in git; the
-// full international cache is the fallback for a working tree that has one.
-const committedCachePath = path.resolve(__dirname, '../../tx/data/snomed-testing.cache');
-const haveCache = fs.existsSync(committedCachePath);
-
-if (!haveCache) {
-  // eslint-disable-next-line no-console
-  console.warn('tx/data/snomed-testing.cache not present - expression round-trip tests skipped');
-}
-
-describe('rendered expressions re-parse', () => {
-  if (!haveCache) {
-    test.skip('needs the SNOMED CT test cache', () => {});
-    return;
-  }
-  let services;
-
-  beforeAll(async () => {
-    const data = await new SnomedFileReader(committedCachePath).loadSnomedData();
-    services = new SnomedServices(data).expressionServices;
-  }, 120000);
-
-  // Concept ids from the test distribution: 411116001 |Has manufactured dose form| is
-  // ungrouped in the MRCM, 762949000 |Has precise active ingredient| and 363698007 |Finding
-  // site| are grouped, so these are the shapes that actually mix an attribute set with a group
-  // (and the MRCM allows them on 763158003 |Medicinal product|).
-  const expressions = [
-    '40468003:{363698007=10200004}',
-    '763158003:411116001=420692007,{762949000=126081001}',
-    '763158003:411116001=420692007{762949000=126081001}'
-  ];
-
-  test.each(expressions)('%s round-trips through the minimal renderer', async (expression) => {
-    const rendered = services.renderExpression(
-      await services.parseExpression(expression), SnomedServicesRenderOption.Minimal);
-
-    // This is the bug: the server handed this string back as `normalized-code` and then
-    // refused to parse it.
-    await expect(services.parseExpression(rendered)).resolves.not.toThrow();
-
-    const again = services.renderExpression(
-      await services.parseExpression(rendered), SnomedServicesRenderOption.Minimal);
-    expect(again).toBe(rendered);
-  });
-
-  test('the two spellings normalise to one form, and it is the one with the comma', async () => {
-    const render = async (e) => services.renderExpression(
-      await services.parseExpression(e), SnomedServicesRenderOption.Minimal);
-    const withComma = '763158003:411116001=420692007,{762949000=126081001}';
-    const without = '763158003:411116001=420692007{762949000=126081001}';
-    expect(await render(without)).toBe(await render(withComma));
-    expect(await render(without)).toBe(withComma);
-  });
-
-  test('a nested value is rendered in brackets, so it re-parses', async () => {
-    // 30737000 |Renal medulla| is a lateralizable body structure
-    const expression = '40468003:{363698007=(30737000:272741003=24028007)}';
-    const rendered = services.renderExpression(
-      await services.parseExpression(expression), SnomedServicesRenderOption.Minimal);
-    expect(rendered).toBe(expression);
-    await expect(services.parseExpression(rendered)).resolves.not.toThrow();
-  });
-
-  test('a group-only expression gains no leading comma', async () => {
-    expect(services.renderExpression(
-      await services.parseExpression('40468003:{363698007=10200004}'), SnomedServicesRenderOption.Minimal))
-      .toBe('40468003:{363698007=10200004}');
   });
 });

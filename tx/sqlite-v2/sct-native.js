@@ -565,7 +565,7 @@ function concreteMatcher(c) {
 /**
  * Normal forms at import: every active, fully defined concept whose normal form differs from its
  * own id, rendered in the minimal form (as main stores them), each through opts.write(id, nf)
- * (the importer's derived-by-importer ix_key rows: sct-v2-common.js derivedIndexes).
+ * (the importer's derived-by-importer ix_key rows: sct-v2-common.js writeDerivedIndexes).
  * @returns {{written: number, failed: number}}
  */
 function buildNormalForms(store, db, log = () => { }, opts = {}) {

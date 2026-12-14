@@ -42,7 +42,8 @@ const EDITIONS = {
   '5631000179106': { name: 'Uruguay Edition', code: 'UY' },
   '731000124108': { name: 'US Edition', code: 'US' },
   '21000325107': { name: 'Chilean Edition', code: 'CL' },
-  '5991000124107': { name: 'US Edition (with ICD-10-CM maps)', code: 'US+' }
+  '5991000124107': { name: 'US Edition (with ICD-10-CM maps)', code: 'US+' },
+  '11010000107' : { name: 'LOINC Module', code: 'LOINC' }
 };
 
 /**
@@ -98,6 +99,7 @@ const SNOMED_LINKABLE_EDITIONS = new Set([
   '5631000179106', // Uruguay
   '731000124108', // US
   '5991000124107', // US (with ICD-10-CM maps)
+  '11010000107', // LOINC module
   '827022005' // IPS Terminology
 ]);
 
@@ -154,8 +156,21 @@ function heldReleaseVersion(moduleId, effectiveTime) {
   return `http://snomed.info/sct/${moduleId}`;
 }
 
+/**
+ * The catalog name of a SNOMED CT release: 'SCT Test Set' for a
+ * test edition (an xsct version URI), else 'SCT ' and the edition's code from EDITIONS ('SCT
+ * Unknown Edition' when the table doesn't have it). The reader works it out when it loads a file,
+ * so an edition added to EDITIONS is named without a re-import.
+ * @param {string} version - the version URI
+ * @param {string} edition - the edition's module id
+ */
+function sctCatalogName(version, edition) {
+  return String(version || '').includes('xsct') ? 'SCT Test Set' : `SCT ${editionCode(edition) || 'Unknown Edition'}`;
+}
+
 module.exports = {
   EDITIONS,
+  sctCatalogName,
   noteLoadedRelease,
   heldReleaseVersion,
   SNOMED_LINKABLE_EDITIONS,

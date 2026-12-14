@@ -1,10 +1,9 @@
 'use strict';
 
-// $expand text filters on sqlite-v2 answer as the built-in providers do, in their order:
-//   SNOMED CT  cs-snomed.js + tx/sct/text-index.js (word prefixes, stems, words spread over a
-//              concept's descriptions, the filter split as the terms are, short words, ranking,
-//              the request's language), on the test edition cache and its reverse-loaded file,
-//              with the stored word index and without it (built in memory, as main does)
+// $expand text filters on sqlite-v2:
+//   SNOMED CT  word prefixes, stems, words spread over a concept's descriptions, the filter split as
+//              the terms are, short words, ranking, the request's language, on the test edition
+//              (RF2), with the stored word index and without it (built in memory): the same answers
 //   RxNorm     cs-rxnorm.js's stem search, on an RRF fixture (its answers recorded before it was
 //              removed: tests/data/rxnorm-v1-answers.json)
 
@@ -12,23 +11,16 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const Database = require('../../library/sql/better-sqlite3');
-const { SnomedServicesFactory } = require('../../tx/cs/cs-snomed');
 const { rxnormV1 } = require('../helpers/rxnorm-v1-answers');
-const { importSnomedV2FromCache } = require('../../tx/importers/import-sct-v2-cache.module');
 const { importRxNormV2 } = require('../../tx/importers/import-rxnorm-v2.module');
 const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
 const { OperationContext } = require('../../tx/operation-context');
 const { SearchFilterText } = require('../../tx/library/designations');
 const { Languages } = require('../../library/i18n/languages');
 const { TestUtilities } = require('../test-utilities');
-const { mergeSnapshot } = require('../helpers/sqlite-v2-test-helpers');
+const { importSnomedTestEdition } = require('../helpers/sqlite-v2-test-helpers');
 
-const { SnomedImporter } = require('../../tx/importers/import-sct.module');
-// main's importer requires the license the edition is distributed under (cache format 21)
-const SCT_LICENSE = path.join(__dirname, '../../tx/data/snomed/license.txt');
-
-const SRC = path.resolve(__dirname, '../../tx/data/snomed');
-let dir, op, langDefs, main, stored, memory, rxV2;
+let dir, op, langDefs, stored, memory, rxV2;
 
 // RXNCONSO: RXCUI|LAT|TS|LUI|STT|SUI|ISPREF|RXAUI|SAUI|SCUI|SDUI|SAB|TTY|CODE|STR|SRL|SUPPRESS|CVF
 const conso = (cui, aui, tty, str, sup = 'N', sab = 'RXNORM') => [cui, 'ENG', '', '', '', '', '', aui, '', '', '', sab, tty, cui, str, '', sup, ''].join('|');
@@ -65,18 +57,8 @@ beforeAll(async () => {
   dir = fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), 'sqlite-v2-text-'));
   langDefs = await TestUtilities.loadLanguageDefinitions();
   op = new OperationContext('en', await TestUtilities.loadTranslations(langDefs));
-  // main's cache of the test edition, and the engine's file reverse-loaded from it (the same concepts and order)
-  const snap = path.join(dir, 'Snapshot');
-  mergeSnapshot(SRC, snap);
-  const cache = path.join(dir, 't.cache');
-  const quiet = jest.spyOn(console, 'log').mockImplementation(() => {});
-  try {
-    await new SnomedImporter({ source: snap, dest: cache, edition: '31000003106', version: '20250909',
-      uri: 'http://snomed.info/sct/31000003106/version/20250909', language: 'en-US', license: SCT_LICENSE, verbose: false, overwrite: true }).run();
-  } finally { quiet.mockRestore(); }
-  main = new SnomedServicesFactory(op.i18n, cache);
-  await main.load();
-  await importSnomedV2FromCache({ source: cache, dest: path.join(dir, 'sct.db'), overwrite: true, log: () => {} });
+  // the test edition, and a copy without its word index
+  fs.renameSync(await importSnomedTestEdition(dir), path.join(dir, 'sct.db'));
   fs.copyFileSync(path.join(dir, 'sct.db'), path.join(dir, 'sct-bare.db'));
   const bare = new Database(path.join(dir, 'sct-bare.db'));
   // without its word index (ix_word, and the rules it was made by, meta ix.ix_word.format)
@@ -106,15 +88,14 @@ async function search(factory, text, header = null) {
   return out;
 }
 
-/** main's answer, and the engine's on the file with the stored index and on the file without it */
+/** the engine's answer on the file with the stored index, the same as on the file without it */
 async function both(text, header = null) {
-  const want = await search(main, text, header);
-  expect([text, header, await search(stored, text, header)]).toEqual([text, header, want]);
+  const want = await search(stored, text, header);
   expect([text, header, await search(memory, text, header)]).toEqual([text, header, want]);
   return want;
 }
 
-describe('SNOMED CT text filter, as cs-snomed.js', () => {
+describe('SNOMED CT text filter', () => {
   test('the importer writes the word index', () => {
     const db = new Database(path.join(dir, 'sct.db'), { readonly: true });
     try {

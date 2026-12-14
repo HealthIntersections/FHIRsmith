@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [ main ]
 
+# it only reads: the repository, and (gh api) the open pull requests of the public tx-ecosystem IG
+permissions:
+  contents: read
+
 jobs:
   # The unit tests, in two halves that run at the same time (jest --shard), each well inside the
   # limit. The tx-ecosystem test cases (tests/tx/test-cases.test.js) are the tx-tests job, below
@@ -119,18 +123,11 @@ jobs:
           path: ./data/logs/
           if-no-files-found: ignore
 
-  # The HL7 tx-ecosystem test cases, over the standard test library (tx/fixtures/test-cases.yml)
-  # and over the same library with LOINC and SNOMED CT on the sqlite-v2 providers
-  # (tx/fixtures/test-cases-v2.yml), whose files are imported in this run from the standard
-  # library's files (tx/tests/prepare-v2-test-files.js)
+  # The HL7 tx-ecosystem test cases, over the test library (tx/fixtures/test-cases.yml)
   tx-tests:
-    name: tx-ecosystem tests (${{ matrix.library }})
+    name: tx-ecosystem tests
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        library: [standard, sqlite-v2]
 
     steps:
       - uses: actions/checkout@v4
@@ -180,15 +177,13 @@ jobs:
       # test step doesn't wait on the downloads; a changed file list starts from the last cache and
       # downloads only what is new. Not CI builds (#current, #current$<branch>: the tx-ecosystem
       # tests): the package manager uses a cached one without asking whether it is still current,
-      # so a cached copy would be tested against for ever. Not the sqlite-v2 files either: they are
-      # imported in each run
+      # so a cached copy would be tested against for ever
       - name: Cache terminology test files
         uses: actions/cache@v4
         with:
           path: |
             data/terminology-cache
             !data/terminology-cache/*#current*
-            !data/terminology-cache/*.v2.db
             ~/.fhir/packages
             !~/.fhir/packages/*#current*
           # (renamed from tx-test-files-, whose caches can hold a #current package)
@@ -201,24 +196,18 @@ jobs:
       - name: Drop CI builds restored from the cache
         run: rm -rf data/terminology-cache/*#current* ~/.fhir/packages/*#current*
 
-      - name: Import the sqlite-v2 files
-        if: matrix.library == 'sqlite-v2'
-        run: node tx/tests/prepare-v2-test-files.js
-        timeout-minutes: 20
-
       - name: Run the tx-ecosystem tests
         run: npx jest tests/tx/test-cases.test.js --ci --watchAll=false --reporters=default --reporters=jest-junit
         timeout-minutes: 20
         env:
           SUPPRESS_LOGS: 'true'
           NODE_OPTIONS: "--max-old-space-size=14000"
-          FHIRSMITH_TX_TESTS_LIBRARY: ${{ matrix.library == 'sqlite-v2' && 'tx/fixtures/test-cases-v2.yml' || '' }}
 
       - name: Upload test results
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tx-test-results-${{ matrix.library }}
+          name: tx-test-results
           path: |
             ./test-results/junit.xml
             ./test-cases-summary.txt
@@ -229,6 +218,6 @@ jobs:
         uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: tx-server-logs-${{ matrix.library }}
+          name: tx-server-logs
           path: ./data/logs/
           if-no-files-found: ignore

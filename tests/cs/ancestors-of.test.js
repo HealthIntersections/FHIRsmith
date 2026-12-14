@@ -9,25 +9,20 @@
  * Pairs are drawn at random, half of them from the provider's own descendant data (so most
  * are related, in one direction or the other) and half uniformly (mostly unrelated).
  *
- * LOINC and SNOMED CT run on the test data in the repository. Larger real releases are used as
- * well when given: FHIRSMITH_TEST_LOINC_DB (a Loinc_2.xx.db), FHIRSMITH_TEST_SNOMED_CACHE (a
- * SNOMED .cache) and FHIRSMITH_TEST_ICD11_DB (an icd11 .db).
+ * ICD-11 runs when given a real database: FHIRSMITH_TEST_ICD11_DB (an icd11 .db). The sqlite-v2
+ * providers (LOINC, SNOMED CT, ...) are checked in the sqlite-v2 suites.
  */
 
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const { OperationContext } = require('../../tx/operation-context');
 const { TestUtilities } = require('../test-utilities');
-const { LoincServicesFactory } = require('../../tx/cs/cs-loinc');
-const { SnomedServicesFactory } = require('../../tx/cs/cs-snomed');
 const { FhirCodeSystemFactory, FhirCodeSystemProvider } = require('../../tx/cs/cs-cs');
 const { CodeSystem } = require('../../tx/library/codesystem');
 const { ICD11ServicesFactory } = require('../../tx/cs/cs-icd11');
 const { CPTServicesFactory } = require('../../tx/cs/cs-cpt');
 const { OMOPServicesFactory } = require('../../tx/cs/cs-omop');
-const { loincTestingDbCopy } = require('../loinc-testing-db');
 
 /** a seeded random number generator (mulberry32) */
 function rng(seed) {
@@ -94,138 +89,6 @@ function dbAll(file, sql, params = []) {
 let opContext;
 beforeAll(async () => {
   opContext = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
-});
-
-// -- LOINC ------------------------------------------------------------------------------
-
-/**
- * A copy of the repository's LOINC test database (data/loinc-testing.db: tests/loinc-testing-db.js),
- * as loading it sets WAL and makes indexes, and other suites copy it.
- */
-const loincCopies = [];
-async function repoLoincDb() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'loinc-ancestors-'));
-  loincCopies.push(dir);
-  return loincTestingDbCopy(dir, 'loinc-testing.db');
-}
-afterAll(() => {
-  for (const dir of loincCopies) {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-const loincDbs = [['loinc-testing.db', null], process.env.FHIRSMITH_TEST_LOINC_DB]
-  .filter(f => f && (Array.isArray(f) || fs.existsSync(f))).map(f => (Array.isArray(f) ? f : [path.basename(f), f]));
-
-describe.each(loincDbs)('LOINC ancestorsOf (%s)', (label, given) => {
-  let file;
-  let factory;
-  let provider;
-  beforeAll(async () => {
-    file = given || await repoLoincDb();
-    factory = new LoincServicesFactory(opContext.i18n, file);
-    provider = await factory.build(opContext, []);
-  }, 120000);
-  afterAll(async () => {
-    if (provider && provider.close) {
-      await provider.close();
-    }
-    if (factory && factory.close) {
-      await factory.close();
-    }
-  });
-
-  test('agrees with subsumesTest over random pairs', async () => {
-    const random = rng(11);
-    // related pairs, read from the Closure table directly (one direction or the other)
-    const related = await dbAll(file, `SELECT a.Code AS a, d.Code AS d FROM Closure
-        JOIN Codes a ON a.CodeKey = Closure.AncestorKey JOIN Codes d ON d.CodeKey = Closure.DescendentKey
-        ORDER BY random() LIMIT 1500`);
-    const codes = (await dbAll(file, 'SELECT Code FROM Codes ORDER BY random() LIMIT 1500')).map(r => r.Code);
-    const pairs = [];
-    for (const r of related) {
-      pairs.push(random() < 0.5 ? [r.a, r.d] : [r.d, r.a]);
-      // a code with something unrelated, or with a sibling
-      pairs.push([r.d, pick(random, codes)]);
-    }
-    for (let i = 0; i < 1500; i++) {
-      pairs.push([pick(random, codes), pick(random, codes)]);
-    }
-    const counts = await agree(provider, pairs);
-    // the repository's test data is small; a real release gives thousands of each
-    expect(counts.subsumes).toBeGreaterThan(20);
-    expect(counts['subsumed-by']).toBeGreaterThan(20);
-    expect(counts['not-subsumed']).toBeGreaterThan(100);
-  }, 300000);
-
-  test('an unknown code, or another spelling of a code, has no set', async () => {
-    const [row] = await dbAll(file, `SELECT Code FROM Codes WHERE Code GLOB '*[A-Z]*' LIMIT 1`);
-    expect(await provider.ancestorsOf('no-such-code')).toBeNull();
-    if (row) {
-      expect(await provider.ancestorsOf(row.Code.toLowerCase())).toBeNull();
-    }
-  });
-});
-
-// -- SNOMED CT --------------------------------------------------------------------------
-
-const snomedCaches = [path.resolve(__dirname, '../../tx/data/snomed-testing.cache'), process.env.FHIRSMITH_TEST_SNOMED_CACHE]
-  .filter(f => f && fs.existsSync(f));
-
-describe.each(snomedCaches.map(f => [path.basename(f), f]))('SNOMED CT ancestorsOf (%s)', (label, file) => {
-  let provider;
-  beforeAll(async () => {
-    const factory = new SnomedServicesFactory(opContext.i18n, file);
-    provider = await factory.build(opContext, []);
-  }, 300000);
-
-  test('agrees with subsumesTest over random pairs, inactive concepts included', async () => {
-    const random = rng(7);
-    const sct = provider.sct;
-    const total = sct.concepts.count();
-    const conceptAt = () => sct.concepts.getConceptByCount(Math.floor(random() * total));
-    const codes = [];
-    for (let i = 0; i < 2000; i++) {
-      codes.push(conceptAt().identity.toString());
-    }
-    const pairs = [];
-    // related pairs from the descendant closure subsumesTest reads (not the parent walk)
-    let tries = 0;
-    while (pairs.length < 3000 && tries++ < 200000) {
-      const c = conceptAt();
-      const ref = sct.concepts.getAllDesc(c.index);
-      if (ref === 0 || ref === 0xFFFFFFFF) {
-        continue;
-      }
-      const desc = sct.refs.getReferences(ref);
-      const d = sct.getConceptId(pick(random, desc));
-      const a = c.identity.toString();
-      pairs.push(random() < 0.5 ? [a, d] : [d, a]);
-      pairs.push([d, pick(random, codes)]);
-    }
-    for (let i = 0; i < 2000; i++) {
-      pairs.push([pick(random, codes), pick(random, codes)]);
-    }
-    const counts = await agree(provider, pairs);
-    expect(counts.subsumes).toBeGreaterThan(200);
-    expect(counts['subsumed-by']).toBeGreaterThan(200);
-    expect(counts['not-subsumed']).toBeGreaterThan(200);
-  }, 300000);
-
-  test('an expression, or a concept written another way, has no set', async () => {
-    const sct = provider.sct;
-    let id = null;
-    for (let i = 0; i < sct.concepts.count() && !id; i++) {
-      const c = sct.concepts.getConceptByCount(i);
-      if (sct.getConceptParents(c.index).length > 0) {
-        id = c.identity.toString();
-      }
-    }
-    const display = await provider.display(id);
-    expect((await provider.ancestorsOf(id)).size).toBeGreaterThan(0);
-    expect(await provider.ancestorsOf(`${id} |${display}|`)).toBeNull();
-    expect(await provider.ancestorsOf('999999999999999999')).toBeNull();
-  });
 });
 
 // -- FHIR CodeSystem resources ----------------------------------------------------------

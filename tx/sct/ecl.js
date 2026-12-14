@@ -1864,7 +1864,7 @@ class ECLValidator {
   }
 
   async evaluateWildcard() {
-    const { SnomedFilterContext } = require('../cs/cs-snomed');
+    const { SnomedFilterContext } = require('./snomed-services');
 
     // Return all concepts - this would need optimization in practice
     const filter = new SnomedFilterContext();
@@ -1882,7 +1882,7 @@ class ECLValidator {
   }
 
   async evaluateSubExpressionConstraint(node) {
-    const { SnomedFilterContext } = require('../cs/cs-snomed');
+    const { SnomedFilterContext } = require('./snomed-services');
 
     const baseFilter = await this.evaluateAST(node.focus);
 
@@ -1960,7 +1960,7 @@ class ECLValidator {
   }
 
   async evaluateCompoundExpression(node) {
-    const { SnomedFilterContext } = require('../cs/cs-snomed');
+    const { SnomedFilterContext } = require('./snomed-services');
 
     const leftFilter = await this.evaluateAST(node.left);
     const rightFilter = await this.evaluateAST(node.right);

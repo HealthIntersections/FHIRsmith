@@ -64,6 +64,13 @@ const REMOVED_COMPATIBILITY = Object.freeze(['unknownCodeMessage', 'filterUnknow
 /** the values a message reference's params may name (README.md "Compatibility") */
 const MESSAGE_PARAMS = Object.freeze(['code', 'system', 'version']);
 
+/**
+ * compatibility members that asked for a classic provider's answer where it differed (LOINC, SNOMED
+ * CT, RxNorm and OMOP files written before those were dropped): a file that has one would answer
+ * differently now, so it is refused as one to re-import, not as a file with an unknown member
+ */
+const RETIRED_COMPATIBILITY = Object.freeze(['isAListsFocusFirst', 'displayDesignation', 'expansionNeverNests', 'missingValueFiltersAs']);
+
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isString = (v) => typeof v === 'string';
 const isText = (v) => typeof v === 'string' && v !== '';
@@ -144,31 +151,27 @@ const COMPATIBILITY = Object.freeze({
   statusReadingsIgnored: isStatusReadings,
   generalizesLeavesOutFocus: isBool,
   wholeSystemIncludeActiveOnly: isBool,
-  isAListsFocusFirst: isBool,
   wholeSystemIncludeEmpty: isBool,
   lookupOmitsTextDefinitions: isBool,
-  displayDesignation: (x) => ['none', 'once', 'always'].includes(x),
   designationUse: (x) => x === 'source' || x === 'none',
   typedDesignationsInLookup: isBool,
   lookupListsCopyright: isBool,
   lookupNameIsTitle: isBool,
   expansionDeclaresProperties: isBool,
   expansionKeepsRepeatedDesignations: isBool,
-  expansionNeverNests: isBool,
   unknownCodeMessageId: isMessageRef,
   filterUnknownCodeMessageId: isMessageRef,
   filterRejectMessageId: isMessageRef,
-  missingValueFiltersAs: (x) => isPlainObject(x) && Object.values(x).every(isString),
   translationDisplayIsSourceDisplay: isBool,
   lookupRankWhenConceptHas: (x) => Array.isArray(x) && x.every((e) => isPlainObject(e) && onlyKeys(e, ['property', 'rank', 'when'])
     && isText(e.property) && isCount(e.rank) && isText(e.when)),
 });
 const COMPATIBILITY_DEFAULTS = Object.freeze({
-  statusReadingsIgnored: [], generalizesLeavesOutFocus: false, wholeSystemIncludeActiveOnly: false, isAListsFocusFirst: false,
-  wholeSystemIncludeEmpty: false, lookupOmitsTextDefinitions: false, displayDesignation: 'none',
+  statusReadingsIgnored: [], generalizesLeavesOutFocus: false, wholeSystemIncludeActiveOnly: false,
+  wholeSystemIncludeEmpty: false, lookupOmitsTextDefinitions: false,
   designationUse: 'source', typedDesignationsInLookup: false, lookupListsCopyright: false, lookupNameIsTitle: false,
-  expansionDeclaresProperties: true, expansionKeepsRepeatedDesignations: false, expansionNeverNests: false, unknownCodeMessageId: null,
-  filterUnknownCodeMessageId: null, filterRejectMessageId: null, missingValueFiltersAs: {}, translationDisplayIsSourceDisplay: false,
+  expansionDeclaresProperties: true, expansionKeepsRepeatedDesignations: false, unknownCodeMessageId: null,
+  filterUnknownCodeMessageId: null, filterRejectMessageId: null, translationDisplayIsSourceDisplay: false,
   lookupRankWhenConceptHas: [],
 });
 /** the compatibility members that name a message (their ids are checked against the translations) */
@@ -210,8 +213,12 @@ const KEYS = Object.freeze({
   // the link a page gives a code: a URL with {code}, the code URI-encoded (README.md "Code links")
   codeLink: json((v) => isString(v) && v.includes('{code}'), null),
   // facts about indexes
-  'ix.ix_word.format': text((v) => v !== '', null),
+  // the rules the word index was made by: only those this server implements (text-index.js FORMAT);
+  // an index made by other rules would give other answers
+  'ix.ix_word.format': text((v) => v === require('./text-index').FORMAT, null),
   'ix.ix_word.stemmers': json((v) => isPlainObject(v) && Object.values(v).every((x) => isString(x) && x !== ''), null),
+  // no concept has more than one active hierarchy link (indexes.js); exactly where the file has a hierarchy
+  'ix.ix_set.hierarchyIsTree': text((v) => v === 'true' || v === 'false', null),
 });
 
 /** key patterns this reader knows (one entry per family): [test, spec] */
@@ -231,6 +238,10 @@ function specOf(key) {
 }
 
 /** the message for a file written before this revision (or before a change within it that a reader refuses) */
+function earlierImporter(name, what) {
+  return `${name}: a terminology file written by an earlier version of the importers (${what}); re-import it from the release with tx-import`;
+}
+
 function beforeRevision(name) {
   return `${name}: a terminology file written before the fhir-reading revision; re-import it with the importers (tx-import), or upgrade it`;
 }
@@ -281,7 +292,20 @@ function readMeta(meta, file, opts = {}) {
     if (key === 'compatibility' && isPlainObject(v) && REMOVED_COMPATIBILITY.some((m) => Object.prototype.hasOwnProperty.call(v, m))) {
       throw new Error(beforeRevision(name));
     }
-    if (!spec.check(v)) throw new Error(`${name}: meta ${key} = ${raw.slice(0, 200)} is not a value this server knows`);
+    if (key === 'compatibility' && isPlainObject(v)) {
+      const retired = RETIRED_COMPATIBILITY.find((m) => Object.prototype.hasOwnProperty.call(v, m));
+      if (retired !== undefined) {
+        throw new Error(earlierImporter(name, `its meta compatibility has ${retired}, which this server no longer reads`));
+      }
+    }
+    if (!spec.check(v)) {
+      // a compatibility value: which member (the text may be longer than the message shows)
+      const bad = key === 'compatibility' && isPlainObject(v)
+        ? Object.keys(v).find((m) => !Object.prototype.hasOwnProperty.call(COMPATIBILITY, m) || !COMPATIBILITY[m](v[m])) : undefined;
+      const which = bad === undefined ? '' : Object.prototype.hasOwnProperty.call(COMPATIBILITY, bad)
+        ? ` (member ${bad} has a value this server does not know)` : ` (member ${bad} is not one this server knows)`;
+      throw new Error(`${name}: meta ${key} = ${raw.slice(0, 200)} is not a value this server knows${which}`);
+    }
     values.set(key, v);
   }
   const get = (key) => (values.has(key) ? values.get(key) : KEYS[key].default);
@@ -294,7 +318,9 @@ function readMeta(meta, file, opts = {}) {
   for (const m of MESSAGE_REFS) {
     const ref = compatibility[m];
     if (ref && englishMessage(ref.id) === ref.id) {
-      throw new Error(`${name}: meta compatibility ${m} names the message ${ref.id}, which this server's translations do not have`);
+      // (a message this server had and has dropped, most likely: FILTER_CODE_NOT_VALID in LOINC files)
+      throw new Error(`${name}: meta compatibility ${m} names the message ${ref.id}, which this server's translations do not have: `
+        + 'if the file was written by an earlier version of the importers, re-import it from the release with tx-import');
     }
   }
   return { values, requires, ignored, get, compatibility };
@@ -307,5 +333,5 @@ function orderOf(order, member) {
 
 module.exports = {
   readMeta, orderOf, KEYS, KNOWN_FEATURES, WRITTEN_FEATURES, FILTER_OPERATORS, FILTER_ROW_OPERATORS, STATUS_MEANINGS, ORDER_WORDS,
-  COMPATIBILITY, COMPATIBILITY_DEFAULTS, REMOVED_KEYS, REMOVED_COMPATIBILITY, MESSAGE_PARAMS, MESSAGE_REFS, FORMAT, REVISION,
+  COMPATIBILITY, COMPATIBILITY_DEFAULTS, REMOVED_KEYS, REMOVED_COMPATIBILITY, RETIRED_COMPATIBILITY, MESSAGE_PARAMS, MESSAGE_REFS, FORMAT, REVISION,
 };

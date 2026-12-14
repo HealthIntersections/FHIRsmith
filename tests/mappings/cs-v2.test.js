@@ -159,6 +159,15 @@ describe('mappings: terminology files on the server', () => {
     await expect(check([], null)).resolves.toBeUndefined();
     await expect(check(['sct_a-v2.cache'], library)).resolves.toBeUndefined();
     await expect(check(['sct_a-v2.cache', 'sct_b-v2.cache'], library)).rejects.toThrow(/doesn't load these terminology files.*sct_b-v2.cache/);
+    // the plain source types are the same ones (tx.fhir.org.yml names its files with them)
+    const plain = path.join(dir, 'library3.yml');
+    fs.writeFileSync(plain, ['sources:', '  - snomed!:sct_a-v2.cache', '  - loinc:loinc-9.db', '  - rxnorm:rxnorm-9.db', '  - ndc:ndc.db', ''].join('\n'));
+    await expect(check(['sct_a-v2.cache'], plain)).resolves.toBeUndefined();
+    expect((await new ServerFiles({ cacheDir: dir, librarySource: plain }).library()).sources).toEqual([
+      { name: 'sct_a-v2.cache', type: 'snomed-v2', uri: 'http://snomed.info/sct' },
+      { name: 'loinc-9.db', type: 'loinc-v2', uri: 'http://loinc.org' },
+      { name: 'rxnorm-9.db', type: 'rxnorm-v2', uri: 'http://www.nlm.nih.gov/research/umls/rxnorm' }
+    ]);
     await expect(check(['sct_a-v2.cache'], null)).rejects.toThrow(/no tx library/);
     await expect(check(['sct_a-v2.cache'], path.join(dir, 'missing.yml'))).rejects.toThrow(/Can't read the tx library/);
   });

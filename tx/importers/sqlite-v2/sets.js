@@ -121,22 +121,6 @@ function streamDescendantsFromPairs(stmt, emit) {
   flush();
 }
 
-/**
- * Descendant sets from explicit (descendant, ancestor) pairs (e.g. LOINC PATH_TO_ROOT).
- * Self pairs are ignored.
- */
-function descendantsFromPairs(n, descOf, ancOf) {
-  const desc = new Array(n + 1);
-  for (let i = 0; i < descOf.length; i++) {
-    const a = ancOf[i], d = descOf[i];
-    if (a === d) continue;
-    let bm = desc[a];
-    if (!bm) desc[a] = bm = new (R())();
-    bm.add(d);
-  }
-  return { desc, cyclic: 0 };
-}
-
-module.exports = { SET_KIND, serialize, rangeSet, intPairs, descendantsFromEdges, descendantsFromPairs, streamDescendantsFromPairs };
+module.exports = { SET_KIND, serialize, rangeSet, intPairs, descendantsFromEdges, streamDescendantsFromPairs };
 // (a getter, so that only a module that uses RoaringBitmap32 loads roaring)
 Object.defineProperty(module.exports, 'RoaringBitmap32', { enumerable: true, get: R });

@@ -33,29 +33,6 @@ function runChild(body) {
 }
 
 describe('a throw inside a sqlite query handler', () => {
-  test('a LOINC regex filter that runs over its time limit fails the request, not the process', () => {
-    const r = runChild(`
-      const { LoincServices } = require(repo + '/tx/cs/cs-loinc');
-      const db = new SqliteDatabase(':memory:');
-      db.exec(\`CREATE TABLE PropertyValues (PropertyValueKey INTEGER PRIMARY KEY, Value TEXT);
-        CREATE TABLE Properties (PropertyTypeKey INTEGER, CodeKey INTEGER, PropertyValueKey INTEGER);
-        INSERT INTO PropertyValues VALUES (1, 'Glucose');
-        INSERT INTO Properties VALUES (1, 1, 1);\`);
-      const opContext = new OperationContext(new Languages(null));
-      const provider = new LoincServices(opContext, [], db, {
-        langs: new Map(), codes: new Map(), codeList: [], relationships: new Map(),
-        propertyList: new Map([['COMPONENT', 1]])
-      });
-      // the next deadCheck() samples the clock, and finds the time is up
-      opContext.timeLimit = -1;
-      OperationContext._checkCounter = 1e9;
-      await provider.filter({ filters: [] }, true, 'COMPONENT', 'regex', 'Gluc.*');
-    `);
-    expect(r.stderr).not.toMatch(/FATAL/);
-    expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/rejected: Request took too long to process/);
-  });
-
   test('an OMOP lookup whose handler throws rejects', () => {
     const r = runChild(`
       const { OMOPServices, OMOPConcept } = require(repo + '/tx/cs/cs-omop');

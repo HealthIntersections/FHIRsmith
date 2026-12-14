@@ -24,6 +24,10 @@
 //                    (little-endian) exactly when search.shortlist is set. A file without meta
 //                    search gets no word index
 //   ix_key           nothing generic (SNOMED normal forms are derived-by-importer)
+//
+// And meta ix.ix_set.hierarchyIsTree (a file with a hierarchy): 'true' where no concept has more than
+// one active hierarchy link, so an expansion can nest each concept under its only parent; 'false'
+// for a polyhierarchy (SNOMED CT), where nesting would show one parent and hide the others
 
 const Database = require('../../../library/sql/better-sqlite3');
 const sets = require('./sets');
@@ -89,6 +93,7 @@ function buildIndexes(db, opts = {}) {
   const stats = {};
   db.exec('BEGIN');
   stats.sets = time('ix_set', () => buildSets(db, n, cs.a));
+  stats.hierarchyIsTree = time('hierarchy', () => writeHierarchyIsTree(db));
   stats.in = time('ix_in', () => db.prepare(`INSERT INTO ix_in SELECT target_id, property_id, active, group_id, coalesce(seq, 0), subject_id
     FROM main.link WHERE property_id IN (SELECT id FROM main.property WHERE by_target = 1) ORDER BY 1, 2, 3, 4, 5, 6`).run().changes);
   stats.bySubject = time('ix_by_subject', () => db.prepare(`INSERT INTO ix_by_subject SELECT subject_id, property_id, value
@@ -329,6 +334,20 @@ function buildSets(db, n, activeCount) {
  * as the importer wrote them). An array's `reached` (the SNOMED walk: how many concepts the walk
  * reaches) goes to meta 'ix.ix_order.<name>.reached'.
  */
+/**
+ * meta ix.ix_set.hierarchyIsTree: whether every concept has at most one active link of the hierarchy
+ * property (subsumption = 1); no key where the file has no hierarchy. Returns the value, or null
+ */
+function writeHierarchyIsTree(db) {
+  const h = db.prepare('SELECT id FROM main.property WHERE subsumption = 1').pluck().get();
+  if (h == null) return null;
+  const several = db.prepare(`SELECT 1 FROM main.link WHERE property_id = ? AND active = 1
+    GROUP BY subject_id HAVING count(DISTINCT target_id) > 1 LIMIT 1`).pluck().get(h);
+  const tree = several == null;
+  db.prepare('INSERT OR REPLACE INTO main.meta VALUES (?, ?)').run('ix.ix_set.hierarchyIsTree', String(tree));
+  return tree;
+}
+
 function writeOrderArray(db, name, a, ins = db.prepare('INSERT INTO ix_order VALUES (?, ?, ?)')) {
   let rows = 0;
   for (let b = 0; b * ORDER_BLOCK < a.length; b++) {
@@ -382,7 +401,7 @@ function writeWords(db, byLang, stem) {
   return words;
 }
 
-module.exports = { buildIndexes, dropIndexes, ixTables, derivedByImporter, writeOrderArray, writeActiveOrder, setPropertyIds, conceptsMeaningSql, KIND, VK };
+module.exports = { buildIndexes, dropIndexes, writeHierarchyIsTree, ixTables, derivedByImporter, writeOrderArray, writeActiveOrder, setPropertyIds, conceptsMeaningSql, KIND, VK };
 
 // node indexes.js <file> [--drop-only]: rebuild (or only drop) the ix_* tables of a built file, then
 // finish it as the builder does (builder.js finishFile)

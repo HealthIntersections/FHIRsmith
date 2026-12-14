@@ -100,9 +100,8 @@ async function  finishTxTests() {
 // ", from the tx-ecosystem branch <branch>" when the tests didn't come from main's build: a run
 // that passed against a branch mustn't look like one that passed against main
 // FHIRSMITH_TX_TESTS_LIBRARY runs the tests over another library file than the one in
-// tx/fixtures/test-cases-setup.json: tx/fixtures/test-cases-v2.yml serves LOINC and SNOMED CT from
-// sqlite-v2 files (prepared by tx/tests/prepare-v2-test-files.js). The summary names the library,
-// so that such a run can't be taken for one over the standard library
+// tx/fixtures/test-cases-setup.json. The summary names the library, so that such a run can't be
+// taken for one over the standard library
 function txTestsLibrary() {
     return process.env.FHIRSMITH_TX_TESTS_LIBRARY || null;
 }

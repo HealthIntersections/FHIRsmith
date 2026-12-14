@@ -1,15 +1,14 @@
 'use strict';
 
-// SNOMED CT English dialects on the engine: the designations (and so the displays) it reports
-// are those of cs-snomed.js, for the test edition read as three kinds of edition:
+// SNOMED CT English dialects on the engine: the designations (and so the displays) it reports,
+// for the test edition read as four kinds of edition:
 //  - the International edition (display reference set: US English) - en and en-US get the US
 //    preferred term, en-GB the GB one
 //  - a UK edition (display reference set: GB English) - en and en-GB get the GB term, en-US the US one
 //  - a national edition with no entry of its own (display reference sets: US then GB English)
-//  - an Australian edition (main: Australian, GB, then US English; the test data has no Australian
+//  - an Australian edition (Australian, GB, then US English; the test data has no Australian
 //    reference set, so GB then US English)
-// Each edition is built twice, from main's cache and from the RF2 files, and both files are
-// compared with cs-snomed.js.
+// Each edition is built from the RF2 files.
 // 262797004 has the GB synonym "Subcapsular liver haematoma" stored before the US "Subcapsular
 // liver hematoma"; 35566002 has "Hematoma" (US) before "Haematoma" (GB); 64572001 "Disease" is
 // preferred in both.
@@ -17,10 +16,6 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { SnomedServicesFactory } = require('../../tx/cs/cs-snomed');
-const { SnomedImporter } = require('../../tx/importers/import-sct.module');
-const SCT_LICENSE = path.join(__dirname, '../../tx/data/snomed/license.txt');
-const { importSnomedV2FromCache } = require('../../tx/importers/import-sct-v2-cache.module');
 const { importSnomedV2 } = require('../../tx/importers/import-sct-v2.module');
 const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
 const { OperationContext } = require('../../tx/operation-context');
@@ -32,7 +27,7 @@ const { walk, mergeSnapshot } = require('../helpers/sqlite-v2-test-helpers');
 const SRC = path.resolve(__dirname, '../../tx/data/snomed');
 const EDITIONS = { intl: '31000003106', uk: '83821000000107', national: '11000146104', au: '32506021000036107' };
 let dir, op, langDefs;
-const main = {}, engine = {};
+const engine = {};
 
 beforeAll(async () => {
   dir = fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), 'sqlite-v2-sct-dialects-'));
@@ -41,18 +36,8 @@ beforeAll(async () => {
   const snap = path.join(dir, 'Snapshot');
   mergeSnapshot(SRC, snap);
   for (const [name, edition] of Object.entries(EDITIONS)) {
-    const cache = path.join(dir, name + '.cache');
-    const quiet = jest.spyOn(console, 'log').mockImplementation(() => {});
-    try {
-      await new SnomedImporter({ source: snap, dest: cache, edition, version: '20250909',
-        uri: `http://snomed.info/sct/${edition}/version/20250909`, language: 'en-US', license: SCT_LICENSE, verbose: false, overwrite: true }).run();
-    } finally { quiet.mockRestore(); }
-    main[name] = new SnomedServicesFactory(op.i18n, cache);
-    await main[name].load();
-    await importSnomedV2FromCache({ source: cache, dest: path.join(dir, name + '.db'), overwrite: true, normalForms: false, log: () => {} });
+    await importSnomedV2({ source: snap, dest: path.join(dir, name + '.db'), edition, version: '20250909', overwrite: true, normalForms: false, log: () => {} });
     engine[name] = await loadSqliteV2Factory(op.i18n, path.join(dir, name + '.db'));
-    await importSnomedV2({ source: snap, dest: path.join(dir, name + '-rf2.db'), edition, version: '20250909', overwrite: true, normalForms: false, log: () => {} });
-    engine[name + '-rf2'] = await loadSqliteV2Factory(op.i18n, path.join(dir, name + '-rf2.db'));
   }
 }, 240000);
 
@@ -77,13 +62,12 @@ async function display(factory, code, lang, significantOnly) {
 }
 
 describe('SNOMED CT English dialects (engine)', () => {
-  test('the three files are the editions meant: their display reference sets', () => {
+  test('the four files are the editions meant: their display reference sets', () => {
     const codes = (f) => f.displayRefsetIds().map((id) => f.store.conceptRows([id]).get(id).code);
     expect(codes(engine.intl)).toEqual(['900000000000509007']);
     expect(codes(engine.uk)).toEqual(['900000000000508004']);
     expect(codes(engine.national)).toEqual(['900000000000509007', '900000000000508004']);
     expect(codes(engine.au)).toEqual(['900000000000508004', '900000000000509007']);
-    for (const name of Object.keys(EDITIONS)) expect(codes(engine[name + '-rf2'])).toEqual(codes(engine[name]));
     expect(engine.intl.store.db.prepare('SELECT count(*) FROM item WHERE rank IS NOT NULL').pluck().get()).toBeGreaterThan(0); // item.rank: acceptability is read only where needed
   });
 
@@ -110,26 +94,6 @@ describe('SNOMED CT English dialects (engine)', () => {
       expect(await display(engine.uk, '262797004', 'en-US', significantOnly)).toBe('Subcapsular liver hematoma');
       expect(await display(engine.uk, '35566002', 'en-US', significantOnly)).toBe('Hematoma');
     });
-
-    // Both cache-built and RF2-built files match cs-snomed.js on $expand and $lookup:
-    // SnomedV2Provider orders descriptions by ascending description SCTID (item.external_id)
-    // within each rank bucket, matching the cache's SCTID-sorted description order.
-    const names = [...Object.keys(EDITIONS), ...Object.keys(EDITIONS).map((n) => n + '-rf2')];
-    test.each(names)(op2 + ' designations: every concept, %s, as cs-snomed.js reports them', async (name) => {
-      {
-        const codes = engine[name].store.db.prepare('SELECT code FROM concept ORDER BY id').pluck().all();
-        expect(codes.length).toBeGreaterThan(2000);
-        let dialectTagged = 0;
-        for (const code of codes) {
-          const want = rows(await designations(main[name.replace(/-rf2$/, '')], code, significantOnly));
-          const got = rows(await designations(engine[name], code, significantOnly));
-          expect([name, code, got]).toEqual([name, code, want]);
-          if (want.some((r) => /^en-GB\|900000000000013009/.test(r) || /^en-US\|900000000000013009/.test(r))) dialectTagged++;
-        }
-        // the comparison covers concepts whose dialects differ
-        expect(dialectTagged).toBeGreaterThan(50);
-      }
-    }, 120000);
   }
 
   test('$expand designations: the display, one FSN and one synonym per language, and the other dialect where it differs', async () => {
@@ -159,17 +123,15 @@ describe('SNOMED CT English dialects (engine)', () => {
     expect(await ask(engine.intl, 'en')).toBe('Subcapsular liver hematoma');
   });
 
-  test('an Australian edition with no Australian reference set displays GB English, as cs-snomed.js does', async () => {
-    for (const f of [engine.au, engine['au-rf2'], main.au]) {
-      expect(await display(f, '262797004', null, true)).toBe('Subcapsular liver haematoma');
-      expect(await display(f, '262797004', 'en-US', true)).toBe('Subcapsular liver hematoma');
-    }
+  test('an Australian edition with no Australian reference set displays GB English', async () => {
+    expect(await display(engine.au, '262797004', null, true)).toBe('Subcapsular liver haematoma');
+    expect(await display(engine.au, '262797004', 'en-US', true)).toBe('Subcapsular liver hematoma');
   });
 });
 
 // An Australian release as shipped: its own English reference set has the members, the GB and US
-// reference set concepts are in the release with no members. That imports from the cache without
-// --force (the empty refsets are fallbacks); an Australian refset with no members does not.
+// reference set concepts are in the release with no members. That imports without --force (the
+// empty refsets are fallbacks).
 describe('display reference sets without members (Australian edition)', () => {
   const AU = '32570271000036106', GB = '900000000000508004', US = '900000000000509007';
   let au, sum = {};
@@ -197,49 +159,21 @@ describe('display reference sets without members (Australian edition)', () => {
     fs.writeFileSync(lang, out.join('\n') + '\n');
     return snap;
   }
-  async function cache(snap, name) {
-    const dest = path.join(dir, name + '.cache');
-    const quiet = jest.spyOn(console, 'log').mockImplementation(() => {});
-    try {
-      await new SnomedImporter({ source: snap, dest, edition: EDITIONS.au, version: '20230731',
-        uri: `http://snomed.info/sct/${EDITIONS.au}/version/20230731`, language: 'en-US', license: SCT_LICENSE, verbose: false, overwrite: true }).run();
-    } finally { quiet.mockRestore(); }
-    return dest;
-  }
   const db = (name) => path.join(dir, name + '.db');
 
   beforeAll(async () => {
     // the GB rows become the Australian refset's; the US ones are dropped
     const shipped = auSnapshot('au-shipped', (r) => (r === GB ? AU : null));
-    const c = await cache(shipped, 'au-shipped');
-    sum.cache = await importSnomedV2FromCache({ source: c, dest: db('au-shipped'), overwrite: true, normalForms: false, log: () => {} });
-    sum.rf2 = await importSnomedV2({ source: shipped, dest: db('au-shipped-rf2'), edition: EDITIONS.au, version: '20230731', overwrite: true, normalForms: false, log: () => {} });
+    sum.rf2 = await importSnomedV2({ source: shipped, dest: db('au-shipped'), edition: EDITIONS.au, version: '20230731', overwrite: true, normalForms: false, log: () => {} });
     au = await loadSqliteV2Factory(op.i18n, db('au-shipped'));
-    // the Australian refset without members, the GB and US ones as the test edition has them
-    sum.lostCache = await cache(auSnapshot('au-lost', (r) => r), 'au-lost');
   }, 120000);
   afterAll(() => { if (au) au.store.close(); });
 
-  test('the shipped layout imports from the cache without --force; the empty fallbacks are warnings', async () => {
+  test('the shipped layout imports without --force; the empty fallbacks are warnings', async () => {
     const codes = au.displayRefsetIds().map((id) => au.store.conceptRows([id]).get(id).code);
     expect(codes).toEqual([AU, GB, US]);
-    const w = sum.cache.importer.cacheWarnings;
-    expect(w.filter((x) => /display language refset/.test(x)).map((x) => x.split(' ')[3]).sort()).toEqual([GB, US].sort());
+    expect(sum.rf2.importer.displayRefsetWarnings.map((x) => x.split(' ')[3]).sort()).toEqual([GB, US].sort());
     expect(await display(au, '262797004', null, true)).toBe('Subcapsular liver haematoma');
     expect(await display(au, '35566002', null, true)).toBe('Haematoma');
-  });
-
-  test('the RF2 import of the same release reports the same fallbacks, and the same displays', () => {
-    expect(sum.rf2.importer.displayRefsetWarnings.map((x) => x.split(' ')[3]).sort()).toEqual([GB, US].sort());
-    const read = (f) => { const d = new (require('../../library/sql/better-sqlite3'))(f, { readonly: true });
-      try { return d.prepare('SELECT code, display FROM concept ORDER BY code').all(); } finally { d.close(); } };
-    expect(read(db('au-shipped-rf2'))).toEqual(read(db('au-shipped')));
-  });
-
-  test("the edition's own refset without members stops the import unless forced", async () => {
-    await expect(importSnomedV2FromCache({ source: sum.lostCache, dest: db('au-lost'), overwrite: true, normalForms: false, log: () => {} }))
-      .rejects.toThrow(`display language refset ${AU} has no members`);
-    const forced = await importSnomedV2FromCache({ source: sum.lostCache, dest: db('au-lost'), overwrite: true, force: true, normalForms: false, log: () => {} });
-    expect(forced.importer.cacheWarnings).toContain(`display language refset ${AU} has no members`);
   });
 });

@@ -485,7 +485,7 @@ describe('sqlite-v2 the FHIR reading an importer declares', () => {
       search: { names: { items: { designations: true } }, shortlist: 10 },
       version: { match: 'prefix' },
       implicitMaps: { base: 'http://example.org/cm/', maps: [['http://example.org/m', 'm']] },
-      compatibility: { statusReadingsIgnored: [{ property: 'status', values: { old: ['inactive'] } }], displayDesignation: 'once' },
+      compatibility: { statusReadingsIgnored: [{ property: 'status', values: { old: ['inactive'] } }] },
     },
     rows: [
       { codeContains: '@', internal: true },

@@ -158,3 +158,87 @@ describe('the SHL viewer, piece by piece', () => {
     expect(errors).toHaveLength(2);
   });
 });
+
+describe('reading a QR code on the viewer\'s page (qr-scan.js, with the vendored ZXing)', () => {
+  const qrcode = require('qrcode-generator');
+  const ZXing = require('../../ips/vendor/zxing.min.js');
+  const { luminance, decodePixels, decodePicture, isHealthLink, SIZES } = require('../../ips/qr-scan');
+
+  // a QR code as a picture: RGBA pixels, each module scale pixels square, with a quiet zone
+  function picture(text, mode, scale) {
+    const qr = qrcode(0, 'M');
+    qr.addData(text, mode);
+    qr.make();
+    const n = qr.getModuleCount();
+    const width = (n + 8) * scale;
+    const data = new Uint8ClampedArray(width * width * 4).fill(255);
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (qr.isDark(r, c)) {
+          for (let y = 0; y < scale; y++) {
+            for (let x = 0; x < scale; x++) {
+              data.fill(0, (((r + 4) * scale + y) * width + (c + 4) * scale + x) * 4, (((r + 4) * scale + y) * width + (c + 4) * scale + x) * 4 + 3);
+            }
+          }
+        }
+      }
+    }
+    return { data, width, height: width, modules: n };
+  }
+  // the same code, as the page would draw it at another width: whole pixels a module
+  const pixelsAt = (text, mode) => (w) => {
+    const modules = picture(text, mode, 1).modules + 8;
+    return picture(text, mode, Math.max(1, Math.round(w / modules)));
+  };
+  // deterministic text of a length (base45's characters, as a VHL has)
+  const B45 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
+  const base45 = (length, seed) => {
+    let s = '';
+    let x = seed;
+    for (let i = 0; i < length; i++) {
+      x = (x * 1103515245 + 12345) % 2147483648;
+      s += B45[x % 45];
+    }
+    return s;
+  };
+
+  test('luminance: grey for RGB, and transparent is white', () => {
+    expect(Array.from(luminance(new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 0, 255, 0, 0, 255]), 4, 1))).toEqual([0, 255, 255, 76]);
+  });
+
+  test('an SHL\'s QR code, and a VHL\'s, are read from a picture', () => {
+    const shl = 'https://viewer.example.org/ips/view#shlink:/eyJ1cmwiOiJodHRwczovL3NobC5leGFtcGxlLm9yZy9hY2Nlc3MvMTIzIiwia2V5IjoiYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXowMTIzNDU2Nzg5QUJDREVGRyIsImZsYWciOiJVIn0';
+    expect(decodePicture(ZXing, pixelsAt(shl, 'Byte'), 800)).toBe(shl);
+    // dense codes: every one is read, though the detector alone misses many of them at any one size
+    let detected = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const vhl = 'HC1:' + base45(1100, seed);
+      const natural = (picture(vhl, 'Alphanumeric', 1).modules + 8) * 6;
+      expect(decodePicture(ZXing, pixelsAt(vhl, 'Alphanumeric'), natural)).toBe(vhl);
+      detected += decodePixels(ZXing, pixelsAt(vhl, 'Alphanumeric')(natural)) === vhl ? 1 : 0;
+    }
+    expect(detected).toBeGreaterThan(0);
+    // a picture smaller than every size is tried as it is
+    const small = picture(shl, 'Byte', 3);
+    expect(small.width).toBeLessThan(Math.min(...SIZES));
+    const asked = [];
+    expect(decodePicture(ZXing, (w) => { asked.push(w); return small; }, small.width)).toBe(shl);
+    expect(asked).toEqual([small.width]);
+  });
+
+  test('a picture with no QR code in it gives nothing, at any size', () => {
+    const blank = { data: new Uint8ClampedArray(200 * 200 * 4).fill(255), width: 200, height: 200 };
+    expect(decodePixels(ZXing, blank)).toBeNull();
+    expect(decodePicture(ZXing, () => blank, 2000)).toBeNull();
+  });
+
+  test('only an SHL or a VHL is opened', () => {
+    expect(isHealthLink('shlink:/eyJ')).toBe(true);
+    expect(isHealthLink('https://other.example.org/viewer#shlink:/eyJ')).toBe(true);
+    expect(isHealthLink(' HC1:6BF')).toBe(true);
+    expect(isHealthLink('hc1:6BF')).toBe(true);
+    expect(isHealthLink('https://example.org/')).toBe(false);
+    expect(isHealthLink('WIFI:S:x;;')).toBe(false);
+    expect(isHealthLink(null)).toBe(false);
+  });
+});

@@ -132,7 +132,7 @@ Index tables (rebuildable):
 | `ix_set` | Roaring bitmaps of concept ids by (kind, property, value, value kind): 1 all, 2 active, 3 leaf, 4 descendants of a concept, 5 property = value, 6 has property (for an inverse row: the targets of what it reverses), 7 record members. Kind 5 sets exist for: the properties a `filter` row reads by code (the members of a union it reads too; a `{1}` row: every link, literal, both, union or identifier row whose code its capture group matches), the literals a `where_literal` names, the `refinable` properties, the hierarchy property (`subsumption = 1`: its sets are each concept's children, for `child-of` and the hierarchy walk), the literal property of `search.candidates.hasLiteral`, and the properties `conceptStatus` names. A closure source (LOINC `ancestor`) has none: its pairs are the kind 4 sets |
 | `ix_in` | links by target, for the properties with `by_target = 1` (`seq`: `link.seq`, or 0) |
 | `ix_by_subject` | identifier rows by subject, for the properties with `by_subject = 1` |
-| `ix_order` | per-concept arrays in 1,024-entry blocks (little-endian u32): `rank`, `ids` (the stored order), `walk` (the whole system in the stored walk order; `ix.ix_order.walk.reached` in meta), `active`, `hier_start` / `hier` (LOINC parent and child entries) |
+| `ix_order` | per-concept arrays in 1,024-entry blocks (little-endian u32): `rank`, `ids` (the stored order), `walk` (the whole system in the stored walk order; `ix.ix_order.walk.reached` in meta), `active` |
 | `ix_key` | text keys of nodes (SNOMED CT normal forms) |
 | `ix_word` | the text-search word index per language over the names `search.names` selects: word, stem, concept bitmap; with `search.shortlist`, the row with word `''` holds per-concept distinct-word counts (unsigned 16-bit little-endian, `2 * (N + 1)` bytes) |
 | `ix_text_display`, `ix_text_item` | FTS5 trigram indexes over displays and item texts (regex prefilter) |
@@ -208,8 +208,8 @@ The three shapes without rows of their own:
 | `then_link` | a link property code | none | the result is the targets of these links from what was read, in the order of what was read, then `link.seq` |
 
 Values: `in` / `not-in` take a comma-separated list (items trimmed, empty ones dropped; at least one
-must remain); every other operator one non-empty value; `exists` takes `true` or `false`. A value
-outside `allowed_values`, or (operators other than `exists`) without the `value_prefix`, is not understood;
+must remain); every other operator one non-empty value; `exists` takes `true` or `false`. For the operators
+other than `exists`, a value outside `allowed_values`, or without the `value_prefix`, is not understood;
 where several rows take the name and operator, a value with none of their prefixes is not understood,
 and `in` (`not-in`) is the union of (the listed concepts minus) each row's selection of its values.
 
@@ -252,7 +252,7 @@ Example, LOINC (`answers-for` as two rows):
 code         operators          reads                      other
 answers-for  ["=","in"]         ["concept","answers-for"]  then_link Answer
 answers-for  ["regex","exists"] "answers-for"              value_as_display 1
-STATUS       ["="]              "STATUS"                   allowed_values ["NotStated","ACTIVE","DEPRECATED",...]
+STATUS       ["=","exists"]     "STATUS"                   allowed_values ["ACTIVE","DEPRECATED",...]
 LIST         ["="]              "concept"                  allowed_values "codes", then_link Answer
 ```
 
@@ -292,6 +292,7 @@ Release facts and facts about indexes:
 | `complete` | `true` (text) | the file is finished (see "Identification"); written last |
 | `ix.ix_word.format` | text | the word index's rules (`text-match/1`) |
 | `ix.ix_word.stemmers` | JSON object, language -> stemmer name | the stemmer that made each language's `stem` column |
+| `ix.ix_set.hierarchyIsTree` | `true` or `false` | whether no concept has more than one active link of the hierarchy property; exactly where the file has a hierarchy. An expansion nests only a tree ("Expansions") |
 | `ix.ix_order.<name>.reached` | decimal integer | how many concepts a stored walk reaches |
 | `ix.ix_key.<name>.stats` | JSON | informational (SNOMED CT normal forms written, failed, seconds) |
 
@@ -331,7 +332,8 @@ Examples:
 ```json
 // LOINC: DISCOURAGED is inactive, DEPRECATED inactive and deprecated
 [{"property": "STATUS", "values": {"DISCOURAGED": ["inactive"], "DEPRECATED": ["inactive", "deprecated"]}}]
-// with "compatibility": {"statusReadingsIgnored": [{"property": "STATUS", "values": {"DEPRECATED": ["inactive"]}}]}
+// (a file that keeps DEPRECATED active would add
+//  "compatibility": {"statusReadingsIgnored": [{"property": "STATUS", "values": {"DEPRECATED": ["inactive"]}}]})
 
 // RxNorm: obsolete concepts are inactive; archived ones (only in RXNATOMARCHIVE) also unlisted
 [{"property": "status", "values": {"obsolete": ["inactive"], "archived": ["inactive", "deprecated", "unlisted"]}}]
@@ -341,11 +343,10 @@ Examples:
 ```
 
 What LOINC's entry makes a server answer: `$validate-code` of `101155-0` (STATUS `DISCOURAGED`,
-stored inactive) returns `inactive` true and `status` `DISCOURAGED`; of `14320-6` (STATUS
-`DEPRECATED`) returns no `inactive` and `status` `deprecated`, because the compatibility member
-removes the `inactive` reading of `DEPRECATED` (upstream's LOINC provider treats only DISCOURAGED as
-inactive) and the concept is stored active. Removing that member, and rebuilding the file, makes the
-6,018 DEPRECATED concepts of LOINC 2.83 inactive (and so not deprecated).
+stored inactive) returns `inactive` true and `status` `DISCOURAGED`; `14320-6` (STATUS
+`DEPRECATED`) is stored inactive too, as are all 6,018 DEPRECATED concepts of LOINC 2.83.
+The earlier LOINC provider treated only DISCOURAGED as inactive; files built before this were
+given the `statusReadingsIgnored` member above to match it, and the importer no longer sets it.
 
 ## Designations and display
 
@@ -361,15 +362,18 @@ none.
 designation needs one), language `code_system.default_language`, else `en`. No item is consulted: an
 item equal to the display may be in another language (LOINC 2.83 part LP7786-9 "CHEM" has a `cs-CZ`
 PartName equal to its display; upstream answers `en-US`). On the built files: `en-US` for LOINC,
-RxNorm and SNOMED CT (which lists no display designation), `en` for UNII, CPT, NDC, OMOP and ICD-11.
+RxNorm and SNOMED CT, `en` for UNII, CPT, NDC, OMOP and ICD-11.
 
-`compatibility.displayDesignation` places it:
-
-| value | the list |
-|---|---|
-| `none` (default) | the designations only |
-| `once` | the display designation first; a later designation with the same text as one already listed is dropped |
-| `always` | the display designation first, then every designation |
+The list is the display designation, then every designation, as for a CodeSystem resource
+(cs-cs.js), but for one that is the display designation: an active item whose text is the display,
+in the display designation's language, reported as `preferredForLanguage`, is not listed again
+(the item stays for search: ICD-11's English title, CPT's first designation row, NDC's one item).
+A designation with the same text as the display that differs in language, use or status, or one
+with the same text as another designation, is still listed.
+Without it, a request with no language would get the first designation as its display, whatever
+its language. A grammar may list designations itself: SNOMED CT's display is one of its
+descriptions, chosen by language reference set (`displayContexts`), so it lists no display
+designation.
 
 **Definitions**: the text of the concept's first `kind = 1` item with `preferred = 1`, unless
 `compatibility.lookupOmitsTextDefinitions`.
@@ -488,19 +492,23 @@ Each member is a list of words compared left to right; a final tie makes the ord
 | `group` | | role group | role group |
 | `value` | | | numbers numerically, text as binary text |
 
-An expansion nests a row under its parent where expand.js would (the system has a hierarchy and not
-`expansionNeverNests`, no `excludeNested`, no offset, every row on the page; the JS reader's own
-selection: each include and exclude with one filter): the parent is the concept's first hierarchy link
-by `order.links` (ICD-11 `is-a` lists a block with its codes inside it).
+An expansion nests a row under its parent where expand.js would (the system's hierarchy is a tree,
+no `excludeNested`, no offset, every row on the page; the JS reader's own selection: each include
+and exclude with one filter): the parent is the concept's hierarchy link (ICD-11 MMS `is-a` lists a
+block with its codes inside it). The hierarchy is a tree where no concept has more than one active
+hierarchy link: meta `ix.ix_set.hierarchyIsTree`, written by the index builder (`true` or `false`,
+absent without a hierarchy). A polyhierarchy (SNOMED CT, LOINC, the ICD-11 Foundation) is listed
+flat, as nesting would show each concept under one parent and hide the others.
 
 Expansions: with `["stored"]`, an include of the whole system walks the stored `walk` (up to
 `reached`) where the file has one; every other selection is listed in `rank` order. `["id"]`:
 concept id; `["code"]`: code. A list of concepts written in the compose is listed in its own order.
-With `compatibility.isAListsFocusFirst`, an `is-a` (or ECL `<<`) selection lists its focus first,
-`child-of` lists the children in `ix_in` seq order, and `generalizes` (or ECL `>`) lists the ancestors
-level by level from the concept's parents, each concept's parents in `link` seq order (ECL `>>`: the
-concept last). When an include has several filters, the first one's order holds if it is one of these. Example: SNOMED CT `["stored"]` and
-`isAListsFocusFirst`: `concept is-a 86273004` lists 86273004, then its descendants by code number.
+Whatever the order: an `is-a` (or ECL `<<`) selection lists its focus first, then the rest in the
+order above; `child-of` lists the children in `ix_in` seq order (where the file has it); and
+`generalizes` (or ECL `>>`) lists the concept first, then its ancestors level by level from its
+parents, each concept's parents in `link` seq order (ECL `>`: the same, without the concept). When an include has
+several filters, the first one's order holds if it is one of these. Example: SNOMED CT `["stored"]`:
+`concept is-a 86273004` lists 86273004, then its descendants by code number.
 
 ## Text search
 
@@ -641,24 +649,20 @@ refuses a file with a member it does not implement, and refuses an unknown membe
 
 | member | values | default | set in | what happens |
 |---|---|---|---|---|
-| `statusReadingsIgnored` | list, shape of `conceptStatus` | `[]` | LOINC `DEPRECATED: inactive` | the listed readings are removed before the status is read, so the derived `concept.active` is computed without them |
-| `generalizesLeavesOutFocus` | bool | false | SNOMED CT | `generalizes` selects the ancestors without the focus concept |
-| `wholeSystemIncludeActiveOnly` | bool | false | SNOMED CT | an include of the whole system holds active concepts only, listed in the same order (the stored `walk` where there is one); `count=0` still counts every concept (the active ones with `activeOnly`) |
-| `isAListsFocusFirst` | bool | false | SNOMED CT | with `order.expansion` `stored`: `is-a` lists its focus first; `child-of` in `ix_in` seq order; `generalizes` nearest ancestors first |
+| `statusReadingsIgnored` | list, shape of `conceptStatus` | `[]` | (optional) | the listed readings are removed before the status is read, so the derived `concept.active` is computed without them |
+| `generalizesLeavesOutFocus` | bool | false | (optional) | `generalizes` selects the ancestors without the focus concept |
+| `wholeSystemIncludeActiveOnly` | bool | false | (optional) | an include of the whole system holds active concepts only, listed in the same order (the stored `walk` where there is one); `count=0` still counts every concept (the active ones with `activeOnly`) |
 | `wholeSystemIncludeEmpty` | bool | false | (optional) | an `$expand` include of the whole system has no codes |
-| `lookupOmitsTextDefinitions` | bool | false | SNOMED CT | `$lookup` lists no `definition` |
-| `displayDesignation` | `none`, `once`, `always` | `none` | RxNorm `once`; LOINC, OMOP `always`; UNII `always` where the classic file has displays | see "Designations and display" |
-| `designationUse` | `source`, `none` | `source` | RxNorm, CPT `none` | designations report no use from the item's kind |
+| `lookupOmitsTextDefinitions` | bool | false | (optional) | `$lookup` lists no `definition` |
+| `designationUse` | `source`, `none` | `source` | CPT `none` | designations report no use from the item's kind |
 | `typedDesignationsInLookup` | bool | false | CPT | `$lookup` lists each item with a use again as a designation with parts `code` (the use's code), `value`, `language` |
 | `lookupListsCopyright` | bool | false | CPT | `$lookup` lists `code_system.resource.copyright` as a property `copyright` (refused without one) |
-| `lookupNameIsTitle` | bool | false | LOINC, ICD-11, OMOP | `$lookup` `name` is the title (meta `titles` in the requested language, else `code_system.title`) |
-| `expansionDeclaresProperties` | bool | true | SNOMED CT, LOINC, RxNorm false | no `expansion.property` declarations |
+| `lookupNameIsTitle` | bool | false | ICD-11, OMOP | `$lookup` `name` is the title (meta `titles` in the requested language, else `code_system.title`) |
+| `expansionDeclaresProperties` | bool | true | (optional) false | no `expansion.property` declarations |
 | `expansionKeepsRepeatedDesignations` | bool | false | ICD-11 | an expansion row keeps a designation that repeats another exactly. (The JS server's expansion code lists every designation a provider gives, repeats included, for every system: a file that sets it is served as it says; the default, dropping repeats, is not what this server's expansions do for any system) |
-| `expansionNeverNests` | bool | false | SNOMED CT, LOINC | an expansion never nests a row under its parent, whatever `excludeNested` says (the rows are listed flat, as for a system without a hierarchy); the JS provider then says it has no parents (`hasParents()`), which the expansion code reads |
 | `unknownCodeMessageId` | a message (below) | none | UNII `UNII_CODE_NOT_FOUND` (code) | the reason for a code the system does not have |
-| `filterUnknownCodeMessageId` | a message (below) | none | LOINC `FILTER_CODE_NOT_VALID` (code); OMOP `FILTER_CODE_NOT_IN_VALUE_SET` (code) | the reason for a code a value-set filter check cannot locate |
+| `filterUnknownCodeMessageId` | a message (below) | none | OMOP `FILTER_CODE_NOT_IN_VALUE_SET` (code) | the reason for a code a value-set filter check cannot locate |
 | `filterRejectMessageId` | a message (below) | none | OMOP `FILTER_CODE_NOT_IN_VALUE_SET` (code) | the reason for a located code a filter does not select |
-| `missingValueFiltersAs` | `{property: value}` | `{}` | LOINC `{"STATUS": "NotStated"}` | a filter `= value` on that property also selects the concepts with no row of it |
 | `translationDisplayIsSourceDisplay` | bool | false | OMOP | a translation by `implicitMaps` gives each target Coding the display of the concept translated, not the target's own |
 | `lookupRankWhenConceptHas` | list of `{property, rank, when}` | `[]` | NDC | for a concept with a value of `when`, the row `property` takes `rank` |
 
@@ -687,7 +691,7 @@ What each importer writes (the reader knows none of it):
 | `implicitMaps` | the association relations the file has | the twelve map keys | none | none |
 | `grammar` | `snomed` | none | none | none |
 | `codeLink` | none (the grammar's) | `https://loinc.org/{code}/` | RxNav | none |
-| `compatibility` | generalizesLeavesOutFocus, wholeSystemIncludeActiveOnly, isAListsFocusFirst, lookupOmitsTextDefinitions, expansionDeclaresProperties false, expansionNeverNests | statusReadingsIgnored, displayDesignation always, lookupNameIsTitle, expansionDeclaresProperties false, expansionNeverNests, filterUnknownCodeMessageId, missingValueFiltersAs | displayDesignation once, designationUse none, expansionDeclaresProperties false | unknownCodeMessageId; displayDesignation always where the classic file has displays (none for 2024-06-22, which has none) |
+| `compatibility` | none | none | none | unknownCodeMessageId |
 | `filter` rows | 13 (concept, code, inactive, display, moduleId `=` `of`, definitionStatusId, effectiveTime, constraint, expressions, attribute pattern `=` `of`, `mapped:` pattern, parent `of`, child `of`) | 61 | 61 (TTY, STY, SAB any case; relationships with `CUI:`; concept, code); built with `--atom-relationships`, each relationship also with `AUI:`, reading `AUI:<name>` (below) | none |
 | `item_use` | synonym, fsn roles | display roles, `language_display_rank`, `RELATEDNAMES2` as property | the term types | none |
 | `presentation` | `116680003`, `child`, `moduleId`: description; other SCTID links: description, code-display; concrete values: code-display | the twelve map rows: equivalence, version | | |
@@ -715,7 +719,7 @@ UNII (above, `unii-v2-classic`) and the other systems are converted from the cla
 | `implicitValueSets` | none | none | `/ValueSet/{v}` per domain | none | none |
 | `implicitMaps` | none | none | the 11 vocabularies of `source-concept-code`, used `to-`, forwardOnly | none | none |
 | `grammar` | none | `cpt` | none | `icd11` | none |
-| `compatibility` | lookupRankWhenConceptHas (a package's own `ndc_exclude_flag`) | designationUse none, typedDesignationsInLookup, lookupListsCopyright | displayDesignation always, lookupNameIsTitle, translationDisplayIsSourceDisplay, filterUnknownCodeMessageId and filterRejectMessageId `FILTER_CODE_NOT_IN_VALUE_SET` | lookupNameIsTitle, expansionKeepsRepeatedDesignations | as MMS |
+| `compatibility` | lookupRankWhenConceptHas (a package's own `ndc_exclude_flag`) | designationUse none, typedDesignationsInLookup, lookupListsCopyright | lookupNameIsTitle, translationDisplayIsSourceDisplay, filterUnknownCodeMessageId and filterRejectMessageId `FILTER_CODE_NOT_IN_VALUE_SET` | lookupNameIsTitle, expansionKeepsRepeatedDesignations | as MMS |
 | `filter` rows | 4 (inactive, kind, category `=` `in`, code-type) | 3 (kind, modifier, modified reads the grammar) | 1 (domain `=`, where standard-concept S) | 1 (concept is-a, descendent-of) | as MMS |
 | identifiers | the 11-digit code (`code11`, resolves 2: the package it means) | none | none | short codes (resolves 1, `alias_parameter` classificationCode) | none |
 
@@ -744,7 +748,7 @@ Behaviour shared across systems or governed by grammar/server rules rather than 
 | topic | behaviour |
 |---|---|
 | SNOMED CT concept filter value validation | a value on a concept or concept-valued attribute filter row (an attribute the file doesn't have counts as concept-valued; a concrete attribute's value is a literal) that is not 6-18 digits raises `Invalid concept ID: <value>`, reported as `VALUESET_BAD_FILTER_VALUE_CODE`, 422 (the `snomed` grammar's value check) |
-| supplement designations in expansions and `$lookup` | follows `tx/cs/cs-api.js`: with `displayDesignation` `none`, an expansion row may take a supplement designation in the requested language as its display; `$lookup` lists supplement designations while dropping repeats of an existing designation |
+| supplement designations in expansions and `$lookup` | follows `tx/cs/cs-api.js`: an expansion row may take a supplement designation in the requested language as its display; `$lookup` lists supplement designations while dropping repeats of an existing designation |
 | `include.concept.display` in `$validate-code` | follows the server's standard rule for all code systems: checks the code system's designations and then the value set include's display, reporting the preferred native display |
 
 ## Contracts
@@ -773,7 +777,10 @@ them on request.
 | the secondary indexes of `schema.sql` exist; `sqlite_stat1` exists and `sqlite_stat4` does not | yes |
 
 At open the JS reader checks meta `complete`, the id ranges it relies on (three rowid probes), the meta values, and
-the `property`, `item_use` and `filter` columns and values listed above; nothing else.
+the `property`, `item_use` and `filter` columns and values listed above: among them at most one hierarchy
+and one ordered link property, one row per reported name, `inverse_of` and `property_member` naming
+catalog rows, and no `property_member` cycle (`schema-contract.js` `validateCatalogRows`, which the
+builder runs too). Nothing else: the checks that read the fact or index tables are the builder's.
 
 ## Integrity facts
 
@@ -803,10 +810,7 @@ each check and exits 1 when one fails, the file cannot be read included (non-zer
 
 ```
 node tx/importers/tx-import.js snomed-v2 import -s <RF2 release dir> -d sct-intl-20260701.db -e 900000000000207008 -v 20260701
-node tx/importers/tx-import.js snomed-v2-from-cache import -s sct_uk_20261021.cache -d sct-uk-20261021.db
-node tx/importers/tx-import.js snomed-v2-from-cache inspect <file.cache ...>
 node tx/importers/tx-import.js loinc-v2 import -s <LOINC release dir> -d loinc-2.83.db -v 2.83
-node tx/importers/tx-import.js loinc-v2-classic import -s loinc-2.77-a.db -d loinc-2.77.db
 node tx/importers/tx-import.js rxnorm-v2 import -s <RxNorm rrf dir> -d rxnorm-03022026.db -v 03022026 [--atom-relationships]
 node tx/importers/tx-import.js ndc-v2-classic import -s ndc-20261117.db -d ndc-v2-20261117.db
 node tx/importers/tx-import.js unii-v2-classic import -s unii_20240622.db -d unii-2024-06-22.db
@@ -815,13 +819,11 @@ node tx/importers/tx-import.js omop-v2-classic import -s omop_v20240716.db -d om
 node tx/importers/tx-import.js icd11-v2-classic import -s icd11-2026-01.db -d icd11-mms-2026-01.db --system mms|icf|foundation
 ```
 
-Every importer takes `-v, --version` for the release's version (not `snomed-v2-from-cache`, which
-reads it from the cache) and `-y, --yes` to replace an existing destination; see
+Every importer takes `-v, --version` for the release's version and `-y, --yes` to replace an existing destination; see
 [tx/importers/readme.md](../importers/readme.md#sqlite-v2-terminology-files) for all the options.
 
-`snomed-v2-from-cache` and the `-classic` importers reverse-load the files main's providers use:
-for SNOMED CT and LOINC, releases that are not at hand; for NDC, UNII, CPT, OMOP and ICD-11, the
-only importers (the classic databases are what upstream builds or distributes for them). Every importer stages into `<dest>.stage` beside the destination,
+The `-classic` importers reverse-load the files main's providers use: for NDC, UNII, CPT, OMOP and
+ICD-11, the only importers (the classic databases are what upstream builds or distributes for them). Every importer stages into `<dest>.stage` beside the destination,
 then numbers the concepts, writes the fact tables in key order into `<dest>.build`, builds the indexes,
 finishes the file (meta `complete` last) and VACUUMs; only then is `<dest>.build` renamed over the
 destination, so an import that fails or is killed leaves an existing destination as it was. A

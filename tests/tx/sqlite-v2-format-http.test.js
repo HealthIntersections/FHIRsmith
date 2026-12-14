@@ -2,7 +2,7 @@
 
 // End-to-end HTTP tests for sqlite-v2 format features through the real TX endpoints:
 // 1. meta expansionLimits.maxCodes ($expand capping & VALUESET_EXPANSION_CODESYSTEM_LIMITED)
-// 2. compatibility.expansionNeverNests (hierarchy nesting vs flat whole-system $expand)
+// 2. nesting: a tree nests, a polyhierarchy is flat (ix.ix_set.hierarchyIsTree)
 // 3. meta version.match (exact vs prefix check-system-version)
 // 4. order.literals / order.expansion `stored` (literal.seq, ix_order rank/walk)
 // 5. property.alias_literals (alternate codes as first-class codes)
@@ -13,6 +13,7 @@ const path = require('path');
 const { getTestApp, getTxModule, shutdownTestApp } = require('./setup');
 const { TerminologyBuilder } = require('../../tx/importers/sqlite-v2/builder');
 const { writeOrderArray } = require('../../tx/importers/sqlite-v2/indexes');
+const Database = require('../../library/sql/better-sqlite3');
 const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
 const { OperationContext } = require('../../tx/operation-context');
 const { tmpDir, registerFactory, postTx } = require('../helpers/sqlite-v2-test-helpers');
@@ -95,14 +96,15 @@ describe('meta expansionLimits.maxCodes', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 2. compatibility.expansionNeverNests
+// 2. nesting by the hierarchy
 // ---------------------------------------------------------------------------
-describe('compatibility.expansionNeverNests', () => {
+describe('nesting: a tree nests, a polyhierarchy is flat', () => {
   const NESTS = 'http://example.org/nests';
-  const FLAT = 'http://example.org/never-nests';
+  const POLY = 'http://example.org/poly';
   const map = {};
 
-  function buildTreeFile(file, uri, compatibility) {
+  // root > A > C, root > B; with poly, C is also under B
+  function buildTreeFile(file, uri, { poly } = {}) {
     const b = new TerminologyBuilder(file, { overwrite: true, importer: 'test' });
     b.codeSystem({ uri, version: '1', name: 'Tree', hierarchyMeaning: 'is-a' });
     const isa = b.property({ code: 'parent', shape: 'link', subsumption: true });
@@ -111,15 +113,27 @@ describe('compatibility.expansionNeverNests', () => {
     b.link(c.A, isa, c.root);
     b.link(c.B, isa, c.root);
     b.link(c.C, isa, c.A);
-    b.reading({ meta: { expansionLimits: { maxCodes: 100 }, ...(compatibility ? { compatibility } : {}) } });
+    if (poly) b.link(c.C, isa, c.B);
+    b.reading({ meta: { expansionLimits: { maxCodes: 100 } } });
     b.finish();
+    const db = new Database(file, { readonly: true });
+    const tree = db.prepare("SELECT value FROM meta WHERE key = 'ix.ix_set.hierarchyIsTree'").pluck().get();
+    db.close();
+    return tree;
   }
 
+  let recorded;
   beforeAll(async () => {
-    buildTreeFile(path.join(dir, 'nests.db'), NESTS, null);
-    buildTreeFile(path.join(dir, 'flat.db'), FLAT, { expansionNeverNests: true });
+    recorded = [
+      buildTreeFile(path.join(dir, 'nests.db'), NESTS),
+      buildTreeFile(path.join(dir, 'poly.db'), POLY, { poly: true }),
+    ];
     map[NESTS] = await loadAndRegister(NESTS, path.join(dir, 'nests.db'), '1');
-    map[FLAT] = await loadAndRegister(FLAT, path.join(dir, 'flat.db'), '1');
+    map[POLY] = await loadAndRegister(POLY, path.join(dir, 'poly.db'), '1');
+  });
+
+  test('the import records whether the hierarchy is a tree', () => {
+    expect(recorded).toEqual(['true', 'false']);
   });
 
   async function expand(uri, excludeNested) {
@@ -131,17 +145,17 @@ describe('compatibility.expansionNeverNests', () => {
     return tree(res.body.expansion.contains);
   }
 
-  test('the provider: hasParents() is false where the file says its expansions never nest', async () => {
+  test('the provider: hasParents() only for a tree', async () => {
     const op = new OperationContext('en', tx.i18n);
     expect((await map[NESTS].build(op, [])).hasParents()).toBe(true);
-    expect((await map[FLAT].build(op, [])).hasParents()).toBe(false);
+    expect((await map[POLY].build(op, [])).hasParents()).toBe(false);
   });
 
-  test('a whole-system expansion nests by the hierarchy without the member, and is flat with it', async () => {
+  test('a whole-system expansion of a tree nests (flat with excludeNested); a polyhierarchy is flat', async () => {
     expect(await expand(NESTS)).toEqual([['root', [['A', ['C']], 'B']]]);
     expect(await expand(NESTS, true)).toEqual(['root', 'A', 'C', 'B']);
-    expect(await expand(FLAT)).toEqual(['root', 'A', 'C', 'B']);
-    expect(await expand(FLAT, false)).toEqual(['root', 'A', 'C', 'B']);
+    expect(await expand(POLY)).toEqual(['root', 'A', 'C', 'B']);
+    expect(await expand(POLY, false)).toEqual(['root', 'A', 'C', 'B']);
   });
 });
 
@@ -284,7 +298,7 @@ describe('stored source orders', () => {
       writeOrderArray(db, 'ids', ids);
       writeOrderArray(db, 'walk', walk);
     });
-    b.reading({ meta: { order: { expansion: ['stored'] }, compatibility: { expansionNeverNests: true, ...compatibility } } });
+    b.reading({ meta: { order: { expansion: ['stored'] }, compatibility: { ...compatibility } } });
     b.finish();
   }
 
@@ -348,8 +362,12 @@ describe('stored source orders', () => {
   });
 
   test('order.expansion stored: an include of the whole system walks the stored walk, paged or not', async () => {
+    // the concept the walk doesn't reach (X, inactive) is listed last; not with
+    // wholeSystemIncludeActiveOnly (TREE)
+    expect(await expandWhole(TREE_ALL)).toEqual(['R', 'B', 'A', 'C', 'X']);
+    expect(await expandWhole(TREE_ALL, { count: 2, offset: 3 })).toEqual(['C', 'X']);
+    expect(await expandWhole(TREE)).toEqual(['R', 'B', 'A', 'C']);
     for (const system of [TREE_ALL, TREE]) {
-      expect(await expandWhole(system)).toEqual(['R', 'B', 'A', 'C']);
       expect(await expandWhole(system, { count: 2, offset: 0 })).toEqual(['R', 'B']);
       expect(await expandWhole(system, { count: 2, offset: 1 })).toEqual(['B', 'A']);
     }

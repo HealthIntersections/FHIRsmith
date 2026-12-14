@@ -66,9 +66,11 @@ function use(factory) {
   for (const e of tx.endpoints) e.expansionCache.clearAll();
 }
 
-// the answer without what differs between any two runs (ids, timestamps)
+// the answer without what differs between any two runs (ids, timestamps) and the narrative; an
+// issue's details.text (a string) is kept, so the messages are compared
 function stable(body) {
-  return JSON.parse(JSON.stringify(body, (k, v) => (['id', 'timestamp', 'identifier', 'meta', 'text'].includes(k) ? undefined : v)));
+  return JSON.parse(JSON.stringify(body, (k, v) => (['id', 'timestamp', 'identifier', 'meta'].includes(k)
+    || (k === 'text' && v && typeof v === 'object' && 'div' in v) ? undefined : v)));
 }
 
 async function both(op, parameter) {

@@ -1,10 +1,8 @@
 'use strict';
 
 // LOINC on sqlite-v2: the importer (tx/importers/import-loinc-v2.module.js) and the LOINC
-// dialect (tx/sqlite-v2/dialects.js) over the LOINC test fixture in tx/data/loinc, the one the
-// classic tests use (tests/cs/cs-loinc.test.js). Each request runs twice through the real
-// router: once on the sqlite-v2 file, once on main's provider (tx/cs/cs-loinc.js) over the same
-// fixture; where main's answer is defined, the two must agree (as sets where order is not).
+// dialect (tx/sqlite-v2/dialects.js) over the LOINC test fixture in tx/data/loinc, through the
+// real router and the provider API.
 //
 // The fixture gets small additions in a temporary copy, so the cases have something to find:
 // an externally defined answer list (a row with no AnswerStringId, as AnswerList.csv in 2.83 has
@@ -18,10 +16,8 @@ const request = require('supertest');
 const Database = require('../../library/sql/better-sqlite3');
 const { getTestApp, getTxModule, shutdownTestApp } = require('./setup');
 const { importLoincV2 } = require('../../tx/importers/import-loinc-v2.module');
-const { LoincDataMigrator } = require('../../tx/importers/import-loinc.module');
 const { splitCsv } = require('../../tx/importers/sqlite-v2/text');
 const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
-const { LoincServicesFactory } = require('../../tx/cs/cs-loinc');
 const { countingTracer } = require('./sqlite-v2-counting-tracer');
 const { SqliteV2Provider } = require('../../tx/sqlite-v2/provider');
 
@@ -32,7 +28,7 @@ const EXT_LIST = 'LL1892-0'; // externally defined: no answers
 const COPYRIGHT_TERM = '595-9';
 const LATE_MAPPED = 'LA32972-4'; // in LL6136-7 with no external code, then in LL744-4 with one
 
-let app, tx, dir, v2, classic;
+let app, tx, dir, v2;
 
 const q = (v) => '"' + String(v).replace(/"/g, '""') + '"';
 const csvLine = (fields) => fields.map(q).join(',');
@@ -73,16 +69,6 @@ function use(f) {
   for (const e of tx.endpoints) e.expansionCache.clearAll();
 }
 
-/** the same request on both engines: { v2, classic } */
-async function both(fn) {
-  use(v2);
-  const a = await fn('v2');
-  use(classic);
-  const b = await fn('classic');
-  use(v2);
-  return { v2: a, classic: b };
-}
-
 const vs = (include, exclude) => ({ resourceType: 'ValueSet', status: 'active', compose: Object.assign({ include }, exclude ? { exclude } : {}) });
 const filterVs = (...filters) => vs([{ system: L, filter: filters.map(([property, op, value]) => ({ property, op, value })) }]);
 
@@ -107,13 +93,6 @@ async function expand(o) {
 const codes = (e) => (e.contains || []).map((c) => c.code);
 const sorted = (a) => [...a].sort();
 
-/** a concept as listed: code, display, inactive, designations and properties, order-free */
-function listed(c) {
-  const val = (p) => p.valueCode ?? p.valueString ?? p.valueBoolean ?? p.valueInteger ?? (p.valueCoding && sortedJson(p.valueCoding));
-  return [c.code, c.display || '', !!c.inactive,
-    sorted((c.designation || []).map((d) => [d.language, d.use && d.use.code, d.value].join('|'))).join(';'),
-    sorted((c.property || []).map((p) => p.code + '=' + val(p))).join(';')].join(' # ');
-}
 const sortedJson = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b))));
 
 /** a Parameters body as an order-free list of name=value (parts flattened) */
@@ -124,33 +103,13 @@ function flatParams(body) {
   return sorted((body.parameter || []).map((p) => (p.resource ? p.name + ':' + JSON.stringify(p.resource.issue || p.resource) : one(p))));
 }
 
-// Main's designations of a code (cs-loinc.js #loadDesignationsForContext) come from a query with
-// no ORDER BY, so in the order SQLite plans it: by DescriptionTypeKey, then row, where it uses the
-// index main's load() makes on Descriptions (CodeKey, DescriptionTypeKey); by row where it scans
-// the table. Either way the display is first, and the rows of one use, and of one language, are in
-// row order - so those are what is compared in order
-
-/** a list with its items after the first stably sorted by key(item) */
-const restBy = (list, key) => [list[0], ...list.slice(1).sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))];
-
-/** a "Valid display is one of N choices" message with the choices after the first in language order */
-const choicesByLanguage = (s) => s.replace(/(choices: )(.*?)( \(for the language)/g, (all, pre, list, post) => {
-  const items = [...list.matchAll(/'((?:[^']|'')*)' \(([^()]*)\)/g)].map((m) => [m[0], m[2]]);
-  const join = (l) => l.slice(0, -1).join(', ') + ' or ' + l[l.length - 1];
-  if (items.length < 2 || join(items.map((i) => i[0])) !== list) return all; // not a list this reads
-  return pre + join(restBy(items, (i) => i[1]).map((i) => i[0])) + post;
-});
-
 beforeAll(async () => {
   app = await getTestApp();
   tx = getTxModule();
   dir = fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), 'sqlite-v2-loinc-'));
   buildFixture(path.join(dir, 'src'));
   await importLoincV2({ source: path.join(dir, 'src'), dest: path.join(dir, 'v2.db'), version: VERSION, overwrite: true, log: () => {} });
-  await new LoincDataMigrator().migrate(path.join(dir, 'src'), path.join(dir, 'classic.db'), VERSION, { verbose: false, mainOnly: false });
   v2 = await loadSqliteV2Factory(tx.i18n, path.join(dir, 'v2.db'));
-  classic = new LoincServicesFactory(tx.i18n, path.join(dir, 'classic.db'));
-  await classic.load();
   use(v2);
 }, 180000);
 
@@ -163,29 +122,25 @@ afterAll(async () => {
 // ---- the importer -------------------------------------------------------------------------
 
 describe('LOINC v2 importer over the test fixture', () => {
-  let db, cdb;
+  let db;
   beforeAll(() => {
     db = new Database(path.join(dir, 'v2.db'), { readonly: true });
-    cdb = new Database(path.join(dir, 'classic.db'), { readonly: true });
   });
-  afterAll(() => { db.close(); cdb.close(); });
+  afterAll(() => { db.close(); });
   const id = (code) => db.prepare('SELECT id FROM concept WHERE code = ?').pluck().get(code);
   const links = (code, prop) => db.prepare(`SELECT t.code FROM link l JOIN concept s ON s.id = l.subject_id
     JOIN concept t ON t.id = l.target_id JOIN property p ON p.id = l.property_id WHERE s.code = ? AND p.code = ? ORDER BY t.code`).pluck().all(code, prop);
 
-  test('every term, part, answer list, answer and hierarchy node once: the same codes as main', () => {
+  test('every term, part, answer list, answer and hierarchy node once', () => {
     const cs = db.prepare('SELECT * FROM code_system WHERE served = 1').get();
     // 322 terms + 147 parts + 4 answer lists (one externally defined) + 8 answers + 3 hierarchy-only nodes
-    expect([cs.uri, cs.version, cs.concept_count, cs.active_count]).toEqual([L, VERSION, 484, 482]);
+    expect([cs.uri, cs.version, cs.concept_count, cs.active_count]).toEqual([L, VERSION, 484, 475]);
     const v2Codes = db.prepare('SELECT code FROM concept').pluck().all();
-    const mainCodes = cdb.prepare('SELECT Code FROM Codes').pluck().all();
-    expect(sorted(v2Codes)).toEqual(sorted(mainCodes));
     expect(new Set(v2Codes).size).toBe(v2Codes.length);
   });
 
-  test('an externally defined answer list is a code with no answers, and no blank code (as main)', () => {
+  test('an externally defined answer list is a code with no answers, and no blank code', () => {
     expect(id('')).toBeUndefined();
-    expect(cdb.prepare("SELECT count(*) FROM Codes WHERE Code = ''").pluck().get()).toBe(0);
     expect(db.prepare('SELECT display FROM concept WHERE code = ?').pluck().get(EXT_LIST)).toBe('ICD-9_ICD-10');
     expect(links(EXT_LIST, 'Answer')).toEqual([]);
     expect(links(EXT_LIST, 'answers-for')).toEqual(['10332-5']);
@@ -194,20 +149,18 @@ describe('LOINC v2 importer over the test fixture', () => {
       .pluck().get(id(EXT_LIST))).toBe(0);
   });
 
-  test('an answer\'s external code on a later list\'s row is kept, once, as main keeps it', () => {
+  test('an answer\'s external code on a later list\'s row is kept, once', () => {
     const v = db.prepare('SELECT m.system, m.version, m.code, m.display, m.relationship FROM mapping m JOIN concept c ON c.id = m.concept_id WHERE c.code = ?')
       .all(LATE_MAPPED);
     expect(v).toEqual([{ system: 'http://snomed.info/sct', version: 'http://snomed.info/sct/900000000000207008/version/20240701',
       code: '9990001000', display: 'Not met (synthetic)', relationship: 'equivalent' }]);
-    const m = cdb.prepare(`SELECT e.System system, e.Version version, e.Code code, e.Display display, m.Equivalence relationship
-      FROM ExternalMappings m JOIN Codes c ON c.CodeKey = m.CodeKey JOIN ExternalCodes e ON e.ExternalCodeKey = m.ExternalCodeKey WHERE c.Code = ?`).all(LATE_MAPPED);
-    expect(v).toEqual(m);
     // an answer mapped on its first row only, in one list
     expect(db.prepare('SELECT count(*) FROM mapping m JOIN concept c ON c.id = m.concept_id WHERE c.code = ?').pluck().get('LA6576-8')).toBe(1);
   });
 
-  test('inactive iff DISCOURAGED; STATUS literal on terms and parts', () => {
-    expect(db.prepare('SELECT code FROM concept WHERE active = 0 ORDER BY code').pluck().all()).toEqual(['22760-3', '42569-4']);
+  test('inactive iff DISCOURAGED or DEPRECATED; STATUS literal on terms and parts', () => {
+    expect(db.prepare('SELECT code FROM concept WHERE active = 0 ORDER BY code').pluck().all())
+      .toEqual(['10550-2', '14320-6', '17969-7', '22760-3', '41741-0', '42569-4', '42806-0', '5927-9', '629-6']);
     const status = db.prepare(`SELECT l.value FROM literal l JOIN property p ON p.id = l.property_id
       WHERE l.subject_id = ? AND p.code = 'STATUS'`).pluck();
     expect(status.all(id('22760-3'))).toEqual(['DISCOURAGED']);
@@ -221,7 +174,7 @@ describe('LOINC v2 importer over the test fixture', () => {
     expect(JSON.parse(meta.conceptStatus)).toEqual([{ property: 'STATUS', values: { DISCOURAGED: ['inactive'], DEPRECATED: ['inactive', 'deprecated'] } }]);
     expect(JSON.parse(meta.order)).toEqual({ expansion: ['stored'], searchTies: ['display', 'stored'], links: ['stored', 'property-id', 'group', 'code'] });
     expect(JSON.parse(meta.search)).toEqual({ names: { display: 'en', items: { designations: true, excludeUses: ['RELATEDNAMES2'] } } });
-    expect(JSON.parse(meta.compatibility).statusReadingsIgnored).toEqual([{ property: 'STATUS', values: { DEPRECATED: ['inactive'] } }]);
+    expect(meta.compatibility).toBeUndefined();
     expect(JSON.parse(meta.codeLink)).toBe('https://loinc.org/{code}/');
     expect(Object.keys(meta).filter((k) => k.startsWith('behaviour.') || ['linkOrder', 'searchTieBreak', 'ix.ix_word.names'].includes(k))).toEqual([]);
     const col = (code) => db.prepare('SELECT shape, lookup, expansion, lookup_rank, internal, also_asked_as FROM property WHERE code = ?').get(code);
@@ -266,7 +219,7 @@ describe('LOINC v2 importer over the test fixture', () => {
       .toEqual([['1', 'Laboratory class'], ['2', 'Clinical class'], ['3', 'Claims attachment'], ['4', 'Surveys']]);
     // 10332-5: the six axes from LoincPartLink_Primary, CLASS from Loinc.csv
     const axes = Object.fromEntries(['COMPONENT', 'PROPERTY', 'TIME_ASPCT', 'SYSTEM', 'SCALE_TYP', 'CLASS'].map((p) => [p, links('10332-5', p)]));
-    // (its CLASS, CHAL, has no CLASS part in the fixture: no link, as main)
+    // (its CLASS, CHAL, has no CLASS part in the fixture: no link)
     expect(axes).toEqual({ COMPONENT: ['LP305473-3'], PROPERTY: ['LP6827-2'], TIME_ASPCT: ['LP6960-1'], SYSTEM: ['LP7576-4'], SCALE_TYP: ['LP7753-9'], CLASS: [] });
     expect(links('6298-4', 'CLASS')).toEqual(['LP7786-9']);
     // the third-party notice, on that term only
@@ -285,8 +238,10 @@ describe('LOINC v2 importer over the test fixture', () => {
 
   test('hierarchy: parent links from IMMEDIATE_PARENT, ancestors from PATH_TO_ROOT', () => {
     expect(links('LP31398-8', 'parent')).toEqual(['LP7786-9']);
-    // LP14355-9 is listed under two paths; one parent link (as main, cs-loinc.test.js)
+    // LP14355-9 is listed under two paths; one parent link
     expect(links('LP14355-9', 'parent')).toEqual(['LP31398-8']);
+    // LP14492-0 has two parents (as 666 concepts do in LOINC 2.83): the hierarchy is not a tree
+    expect(links('LP14492-0', 'parent')).toEqual(['LP31398-8', 'LP7786-9']);
   });
 
   test('designations: English names, consumer names, every linguistic variant language', () => {
@@ -301,32 +256,29 @@ describe('LOINC v2 importer over the test fixture', () => {
   test('numbering: concept ids, not main\'s CodeKey; active ids first, ancestors before descendants', () => {
     // the id is the builder's own numbering; main's CodeKey order is kept apart, in ix_order
     expect(db.prepare("SELECT count(*) FROM pragma_table_info('concept') WHERE name IN ('code_key', 'main_seq', 'seq')").pluck().get()).toBe(0);
-    expect(db.prepare('SELECT max(id) FROM concept WHERE active = 1').pluck().get()).toBe(482);
-    expect(db.prepare('SELECT min(id) FROM concept WHERE active = 0').pluck().get()).toBe(483);
+    expect(db.prepare('SELECT max(id) FROM concept WHERE active = 1').pluck().get()).toBe(475);
+    expect(db.prepare('SELECT min(id) FROM concept WHERE active = 0').pluck().get()).toBe(476);
     const bad = db.prepare(`SELECT count(*) FROM link l JOIN property p ON p.id = l.property_id
       JOIN concept s ON s.id = l.subject_id JOIN concept t ON t.id = l.target_id
       WHERE p.subsumption = 1 AND s.active = 1 AND t.active = 1 AND t.id >= s.id`).pluck().get();
     expect(bad).toBe(0);
   });
 
-  // main's CodeKey order is kept as the ix_order arrays (derived-by-importer)
-  test('ix_order ids: main\'s CodeKey order', () => {
+  // the LOINC file order is kept as the ix_order arrays (derived-by-importer)
+  test('ix_order walk: every concept once', () => {
     const { fromBlobs } = { fromBlobs: (name) => { const b = Buffer.concat(db.prepare('SELECT data FROM main.ix_order WHERE name = ? ORDER BY block').pluck().all(name)); return new Uint32Array(b.buffer, b.byteOffset, b.length / 4); } };
-    const ids = fromBlobs('ids'), walk = fromBlobs('walk');
-    const code = new Map(db.prepare('SELECT id, code FROM main.concept').raw().all());
-    const main = cdb.prepare('SELECT Code FROM Codes ORDER BY CodeKey').pluck().all();
-    expect([...ids].slice(0, main.length).map((i) => code.get(i))).toEqual(main);
+    const walk = fromBlobs('walk');
     expect(new Set(walk).size).toBe(484);
   });
 
   test('ix_order: the answer orders are stored at import, and the provider reads them from the file', () => {
     const rows = new Map(db.prepare('SELECT name, CAST(group_concat(data, \'\' ORDER BY block) AS BLOB) FROM main.ix_order GROUP BY name').raw().all());
-    // active: the walk's active concepts, stored as the DISCOURAGED terms are not at its end
-    expect([...rows.keys()].filter((k) => !k.startsWith('hier')).sort()).toEqual(['active', 'ids', 'rank', 'walk']);
+    // active: the walk's active concepts, stored as the inactive terms are not at its end
+    expect([...rows.keys()].sort()).toEqual(['active', 'ids', 'rank', 'walk']);
     const arr = (k) => { const b = rows.get(k); return [...new Uint32Array(b.buffer, b.byteOffset, b.length / 4)]; };
-    expect(arr('active')).toEqual(arr('walk').filter((id) => id <= 482));
+    expect(arr('active')).toEqual(arr('walk').filter((id) => id <= 475));
     const o = v2.engine._order;
-    expect([o.stored, o.selfFirst, o.hasWalk]).toEqual([true, false, true]);
+    expect([o.stored, o.hasWalk]).toEqual([true, true]);
     expect([...o.rank]).toEqual(arr('rank'));
     expect([...o.ids]).toEqual(arr('ids'));
     expect([...o.walk]).toEqual(arr('walk'));
@@ -335,40 +287,29 @@ describe('LOINC v2 importer over the test fixture', () => {
 
 });
 
-// ---- the dialect, through the router, against main ----------------------------------------
+// ---- the dialect, through the router ------------------------------------------------------
 
-describe('LOINC v2 dialect against main\'s provider (same fixture)', () => {
-  test('the v2 run is served by the engine (one selection), the classic one is not', async () => {
+describe('LOINC v2 dialect', () => {
+  test('a filter is served by the engine (one selection)', async () => {
     const sel = jest.spyOn(SqliteV2Provider.prototype, 'processSelection');
     try {
-      const calls = [];
-      const r = await both(async (arm) => { const before = sel.mock.calls.length; const e = await expand({ valueSet: filterVs(['CLASS', '=', 'CHEM']) }); calls.push([arm, sel.mock.calls.length - before]); return e; });
-      expect(calls).toEqual([['v2', 1], ['classic', 0]]);
-      expect(codes(r.v2)).toEqual(codes(r.classic));
+      const before = sel.mock.calls.length;
+      const e = await expand({ valueSet: filterVs(['CLASS', '=', 'CHEM']) });
+      expect(sel.mock.calls.length - before).toBe(1);
+      expect(codes(e)).toHaveLength(64);
     } finally { sel.mockRestore(); }
   });
 
-  test('a code\'s link: its page at loinc.org, as main\'s provider gives it', async () => {
-    const { V2Concept } = require('../../tx/sqlite-v2/provider');
-    for (const code of ['2345-7', 'LP14355-9', 'LA6576-8']) {
-      expect(v2.codeLink(new V2Concept(1, code))).toBe(classic.codeLink({ code }));
-    }
+  test('CodeSystem/x-loinc<version>: read and search give the placeholder', async () => {
+    const read = await request(app).get(`/tx/r5/CodeSystem/x-loinc${VERSION}`);
+    const search = await request(app).get(`/tx/r5/CodeSystem?url=${encodeURIComponent(L)}`);
+    const hits = (search.body.entry || []).map((e) => e.resource).filter((c) => c.url === L);
+    expect(read.status).toBe(200);
+    expect(read.body.id).toBe(`x-loinc${VERSION}`);
+    expect(hits.map((c) => ({ id: c.id, version: c.version, name: c.name }))).toEqual([{ id: `x-loinc${VERSION}`, version: VERSION, name: 'LOINC' }]);
   });
 
-  test('CodeSystem/x-loinc<version>: read and search give the same placeholder as main', async () => {
-    const r = await both(async () => {
-      const read = await request(app).get(`/tx/r5/CodeSystem/x-loinc${VERSION}`);
-      const search = await request(app).get(`/tx/r5/CodeSystem?url=${encodeURIComponent(L)}`);
-      const hits = (search.body.entry || []).map((e) => e.resource).filter((c) => c.url === L);
-      return { status: read.status, read: read.body, search: hits.map((c) => ({ id: c.id, version: c.version, name: c.name })) };
-    });
-    expect(r.classic.status).toBe(200);
-    expect(r.v2).toEqual(r.classic);
-    expect(r.v2.read.id).toBe(`x-loinc${VERSION}`);
-    expect(r.v2.search).toEqual([{ id: `x-loinc${VERSION}`, version: VERSION, name: 'LOINC' }]);
-  });
-
-  // [filter, expected count]: the same codes in the same order on both engines (main's key order)
+  // [filter, expected count]
   const FILTERS = [
     [['COMPONENT', '=', 'LP14082-9'], 209],
     [['COMPONENT', '=', 'Bacteria'], 209], // by the part's name
@@ -406,45 +347,42 @@ describe('LOINC v2 dialect against main\'s provider (same fixture)', () => {
     [['CLASSTYPE', 'regex', 'Clin.*'], 9],
     [['child', '=', 'LP31398-8'], 1], // the parents of the part
     [['child', 'exists', 'true'], 14],
-    [['STATUS', '=', 'NotStated'], 15], // main's status 0: lists, answers and parts with no status
+    [['STATUS', 'exists', 'false'], 15], // lists, answers and parts with no status
     [['parent', 'regex', 'Bact.*'], 5],
   ];
-  test.each(FILTERS)('$expand %j: %d codes, as main', async (f, n) => {
-    const r = await both(() => expand({ valueSet: filterVs(f), count: 1000 }));
-    expect(r.v2.status).toBeUndefined();
-    expect(codes(r.v2)).toEqual(codes(r.classic));
-    expect(r.v2.total ?? codes(r.v2).length).toBe(n);
-    expect(codes(r.v2).length).toBe(n);
+  test.each(FILTERS)('$expand %j: %d codes', async (f, n) => {
+    const r = await expand({ valueSet: filterVs(f), count: 1000 });
+    expect(r.status).toBeUndefined();
+    expect(r.total ?? codes(r).length).toBe(n);
+    expect(codes(r).length).toBe(n);
   });
 
   // a compose with a second system is not handed to the engine whole: expand.js iterates each
   // filter through the filter API, and the engine lists its members in the same order
   const GENDER = { system: 'http://hl7.org/fhir/administrative-gender', concept: [{ code: 'male' }] };
-  test.each(FILTERS.filter(([, n]) => n > 1))('$expand %j beside another system: the same codes in the same order as main', async (f) => {
-    const r = await both(() => expand({ valueSet: vs([{ system: L, filter: [{ property: f[0], op: f[1], value: f[2] }] }, GENDER]), count: 1000 }));
-    expect(r.v2.status).toBeUndefined();
-    expect(codes(r.v2)).toEqual(codes(r.classic));
-    expect(codes(r.v2).slice(-1)).toEqual(['male']);
+  test.each(FILTERS.filter(([, n]) => n > 1))('$expand %j beside another system: the same codes in the same order as alone', async (f) => {
+    const r = await expand({ valueSet: vs([{ system: L, filter: [{ property: f[0], op: f[1], value: f[2] }] }, GENDER]), count: 1000 });
+    expect(r.status).toBeUndefined();
+    expect(codes(r).slice(0, -1)).toEqual(codes(await expand({ valueSet: filterVs(f), count: 1000 })));
+    expect(codes(r).slice(-1)).toEqual(['male']);
   });
 
-  test('$expand: two filters intersect, an exclude subtracts (as main)', async () => {
-    const two = await both(() => expand({ valueSet: filterVs(['CLASS', '=', 'CHEM'], ['SCALE_TYP', '=', 'LP7753-9']) }));
-    expect(codes(two.v2)).toEqual(codes(two.classic));
-    expect(codes(two.v2)).toHaveLength(10);
-    const ex = await both(() => expand({ valueSet: vs([{ system: L, filter: [{ property: 'CLASS', op: '=', value: 'CHEM' }] }],
-      [{ system: L, filter: [{ property: 'SCALE_TYP', op: '=', value: 'LP7753-9' }] }]) }));
-    expect(sorted(codes(ex.v2))).toEqual(sorted(codes(ex.classic)));
-    expect(codes(ex.v2)).toHaveLength(54);
+  test('$expand: two filters intersect, an exclude subtracts', async () => {
+    const two = await expand({ valueSet: filterVs(['CLASS', '=', 'CHEM'], ['SCALE_TYP', '=', 'LP7753-9']) });
+    expect(codes(two)).toHaveLength(10);
+    const ex = await expand({ valueSet: vs([{ system: L, filter: [{ property: 'CLASS', op: '=', value: 'CHEM' }] }],
+      [{ system: L, filter: [{ property: 'SCALE_TYP', op: '=', value: 'LP7753-9' }] }]) });
+    expect(codes(ex)).toHaveLength(54);
+    expect(sorted([...codes(two), ...codes(ex)])).toEqual(sorted(codes(await expand({ valueSet: filterVs(['CLASS', '=', 'CHEM']) }))));
   });
 
   test.each([
     [['COMPONENT', 'is-a', 'LP14082-9']], [['concept', 'not-in', '6298-4']], [['concept', 'generalizes', '6298-4']],
     [['concept', 'child-of', 'LP7786-9']], [['concept', 'regex', '62.*']], [['code', 'in', '6298-4']], [['STATUS', 'in', 'ACTIVE']],
-    [['STATUS', '=', 'active']], [['display', '=', 'Potassium']], [['RELATEDNAMES2', '=', 'K']], [['COMPONENT', 'exists', 'maybe']],
-  ])('$expand %j: a filter main does not support is refused, as main', async (f) => {
-    const r = await both(() => expand({ valueSet: filterVs(f) }));
-    expect(r.v2.status).toBeGreaterThanOrEqual(400);
-    expect([r.v2.status, r.v2.text]).toEqual([r.classic.status, r.classic.text]);
+    [['STATUS', '=', 'active']], [['STATUS', '=', 'NotStated']], [['display', '=', 'Potassium']], [['RELATEDNAMES2', '=', 'K']], [['COMPONENT', 'exists', 'maybe']],
+  ])('$expand %j: a filter LOINC does not support is refused', async (f) => {
+    const r = await expand({ valueSet: filterVs(f) });
+    expect(r.status).toBeGreaterThanOrEqual(400);
   });
 
   test('$expand answer-list = [answer]: the lists the answer is in (UP-645, cs-loinc.test.js expectations)', async () => {
@@ -466,85 +404,35 @@ describe('LOINC v2 dialect against main\'s provider (same fixture)', () => {
   test.each([
     [['LIST', '=', 'LL6136-7']], [['LIST', '=', 'LL360-9']], [['answers-for', '=', 'LL6136-7']], [['answers-for', '=', '100041-3']],
     [['AnswerList', '=', 'LL360-9']], [['AnswerList', '=', 'LL6136-7']],
-  ])('$expand %j: the same codes in the same order as main', async (f) => {
-    const r = await both(() => expand({ valueSet: filterVs(f), count: 1000 }));
-    expect(r.v2.status).toBeUndefined();
-    expect(codes(r.v2).length).toBeGreaterThan(0);
-    expect(codes(r.v2)).toEqual(codes(r.classic));
+  ])('$expand %j: some codes', async (f) => {
+    const r = await expand({ valueSet: filterVs(f), count: 1000 });
+    expect(r.status).toBeUndefined();
+    expect(codes(r).length).toBeGreaterThan(0);
   });
 
-  test('$expand LIST = a code LOINC does not have: refused, as main', async () => {
-    const r = await both(() => expand({ valueSet: filterVs(['LIST', '=', 'LL0000-0']) }));
-    expect(r.v2.status).toBeGreaterThanOrEqual(400);
-    expect(r.classic.status).toBe(r.v2.status);
+  test('$expand LIST = a code LOINC does not have: refused', async () => {
+    const r = await expand({ valueSet: filterVs(['LIST', '=', 'LL0000-0']) });
+    expect(r.status).toBeGreaterThanOrEqual(400);
   });
 
-  test('$expand of an answer list\'s implicit value set: the list\'s order, as main', async () => {
-    const r = await both(() => expand({ url: 'http://loinc.org/vs/LL6136-7' }));
-    expect(codes(r.v2)).toEqual(['LA32971-6', 'LA32972-4', 'LA9040-2', 'LA10105-7']);
-    expect(codes(r.v2)).toEqual(codes(r.classic));
+  test('$expand of an answer list\'s implicit value set: the list\'s order', async () => {
+    const r = await expand({ url: 'http://loinc.org/vs/LL6136-7' });
+    expect(codes(r)).toEqual(['LA32971-6', 'LA32972-4', 'LA9040-2', 'LA10105-7']);
   });
 
-  test('$expand of a part\'s implicit value set: its descendants, as main', async () => {
-    const r = await both(() => expand({ url: 'http://loinc.org/vs/LP7786-9' }));
-    expect(codes(r.v2)).toEqual(codes(r.classic));
-    expect(codes(r.v2)).toHaveLength(9);
-    expect(codes(r.v2)).not.toContain('LP7786-9');
+  test('$expand of a part\'s implicit value set: its descendants', async () => {
+    const r = await expand({ url: 'http://loinc.org/vs/LP7786-9' });
+    expect(codes(r)).toHaveLength(9);
+    expect(codes(r)).not.toContain('LP7786-9');
   });
 
-  test('$expand displays, designations and properties, as main', async () => {
-    for (const o of [
-      { valueSet: filterVs(['CLASS', '=', 'CHEM']), displayLanguage: 'de-DE' },
-      { valueSet: filterVs(['COMPONENT', '=', 'LP15098-4']), displayLanguage: 'nl-NL' },
-      { valueSet: vs([{ system: L, concept: [{ code: '10332-5' }, { code: 'LP14355-9' }, { code: 'LA6576-8' }] }]), includeDesignations: true },
-      { valueSet: vs([{ system: L, concept: [{ code: '10332-5' }, { code: '100041-3' }, { code: 'LP31398-8' }] }]),
-        property: ['COMPONENT', 'CLASS', 'STATUS', 'answers-for', 'AnswerList', 'parent', 'child'] },
-    ]) {
-      const r = await both(() => expand(o));
-      expect(sorted(r.v2.contains.map(listed))).toEqual(sorted(r.classic.contains.map(listed)));
-    }
+  test('$expand displays in another language', async () => {
     const nl = await expand({ valueSet: filterVs(['COMPONENT', '=', 'LP15098-4']), displayLanguage: 'nl-NL' });
     expect(nl.contains.find((c) => c.code === '6298-4').display).toBe('Kalium [mol/volume] in bloed');
   });
 
-  test('$expand text filter: the same matches in the same order as main', async () => {
-    for (const filter of ['glucose', 'Bact', 'Kalium']) {
-      const r = await both(() => expand({ url: 'http://loinc.org/vs', filter, count: 1000 }));
-      expect(codes(r.v2)).toEqual(codes(r.classic));
-    }
+  test('$expand text filter', async () => {
     expect(codes(await expand({ url: 'http://loinc.org/vs', filter: 'glucose' }))).toEqual(['LP14635-4', '104597-0']);
-  });
-
-  test('$expand text filter (#398): words in any order in one name, codes, stop words, one letter; ties in main\'s CodeKey order', async () => {
-    let n = 0;
-    for (const filter of ['k', 'a', 'mass', 'serum', 'blood', 'urine', 'ser', 'glucose serum', 'serum glucose', 'mass or moles', 'in', 'the',
-      '2345', '2345-7', 'lp', 'la', 'b', 'hepatitis b', 'glucose [mass/volume]', 'qn', '-']) {
-      const r = await both(() => expand({ url: 'http://loinc.org/vs', filter, count: 1000 }));
-      expect([filter, codes(r.v2)]).toEqual([filter, codes(r.classic)]);
-      n += codes(r.v2).length;
-    }
-    expect(n).toBeGreaterThan(0);
-  });
-
-  test('$expand text filter (#399): ranked as main ranks (TextQuery.nameRank of the best name, codeRank), ties by display (localeCompare)', async () => {
-    for (const filter of ['glucose', 'serum glucose', 'glucose serum', 'urine calcium', 'calcium urine', 'mass serum', 'serum mass', 'la', 'lp',
-      'gluc ser', 'bld', 'moles volume']) {
-      const r = await both(() => expand({ url: 'http://loinc.org/vs', filter, count: 1000 }));
-      expect([filter, codes(r.v2)]).toEqual([filter, codes(r.classic)]);
-    }
-  });
-
-  test('$expand of an include filter on an unknown concept (#396): no codes, and the same expansion-issue warning as main', async () => {
-    for (const [prop, op, value] of [['concept', 'is-a', 'LP0000-0'], ['concept', 'descendent-of', 'NOPE-1'], ['code', '=', 'NOPE-2'], ['concept', 'is-a', '2345-7'],
-      ['concept', 'in', '6298-4,NOPE-3'], ['code', 'in', '10332-5, NOPE-4'], ['concept', 'in', '6298-4, 10332-5']]) {
-      const body = async () => {
-        const res = await request(app).post('/tx/r5/ValueSet/$expand').send(params({ valueSet: filterVs([prop, op, value]), count: 20 }));
-        const oo = (res.body.contained || []).filter((c) => c.resourceType === 'OperationOutcome').flatMap((c) => c.issue.map((i) => [i.severity, i.details && i.details.text]));
-        return { status: res.status, codes: codes(res.body.expansion || {}), oo };
-      };
-      const r = await both(body);
-      expect([prop, op, value, r.v2]).toEqual([prop, op, value, r.classic]);
-    }
   });
 
   test('processSelection takes a `concept in` list whose codes are all known, and leaves one with an unknown code to the usual path', async () => {
@@ -557,41 +445,36 @@ describe('LOINC v2 dialect against main\'s provider (same fixture)', () => {
     expect(await p2.processSelection(null, inc('6298-4,NOPE-3'), [], false, -1, -1)).toBeNull();
   });
 
-  test('a supplement\'s property: $expand and $lookup report it, with its uri, as main does (A12)', async () => {
+  test('a supplement\'s property: $expand and $lookup report it, with its uri (A12)', async () => {
     const supp = { resourceType: 'CodeSystem', url: 'http://example.org/cs/loinc-supp', version: '1.0', status: 'active', content: 'supplement', supplements: L,
       property: [{ code: 'localNote', uri: 'http://example.org/prop/localNote', type: 'string' }],
       concept: [{ code: '10332-5', property: [{ code: 'localNote', valueString: 'note from supplement' }] }] };
     const common = [{ name: 'useSupplement', valueCanonical: supp.url }, { name: 'tx-resource', resource: supp }, { name: 'property', valueCode: 'localNote' }];
-    const r = await both(async () => {
+    const r = await (async () => {
       const e = await request(app).post('/tx/r5/ValueSet/$expand').send({ resourceType: 'Parameters', parameter: [
         { name: 'valueSet', resource: vs([{ system: L, concept: [{ code: '10332-5' }] }]) }, ...common] });
       const l = await request(app).post('/tx/r5/CodeSystem/$lookup').send({ resourceType: 'Parameters', parameter: [
         { name: 'system', valueUri: L }, { name: 'code', valueCode: '10332-5' }, ...common] });
       return { declared: e.body.expansion.property, listed: e.body.expansion.contains[0].property,
         lookup: l.body.parameter.filter((p) => p.name === 'property' && p.part[0].valueCode === 'localNote').map((p) => p.part) };
-    });
-    expect(r.v2).toEqual({
+    })();
+    expect(r).toEqual({
       declared: [{ code: 'localNote', uri: 'http://example.org/prop/localNote' }],
       listed: [{ code: 'localNote', valueString: 'note from supplement' }],
       lookup: [[{ name: 'code', valueCode: 'localNote' }, { name: 'value', valueString: 'note from supplement' }]]
     });
-    expect(r.classic).toEqual(r.v2);
   });
 
-  test('$expand whole system: the same codes as main; activeOnly drops the DISCOURAGED terms', async () => {
-    const all = await both(() => expand({ valueSet: vs([{ system: L }]), count: 1000 }));
-    expect(all.v2.total).toBe(484);
-    // main's order: expand.js's walk (by type, then CodeKey, each part followed by what is below
-    // it: ix_order walk)
-    expect(codes(all.v2)).toEqual(codes(all.classic));
-    const act = await both(() => expand({ valueSet: vs([{ system: L }]), count: 1000, activeOnly: true }));
-    expect(sorted(codes(act.v2))).toEqual(sorted(codes(act.classic)));
-    expect(act.v2.total).toBe(482);
-    expect(codes(act.v2)).not.toContain('22760-3');
-    // count=0: the total only, the size of the expansion it stands for - without the DISCOURAGED terms (A9)
-    const n = await both(() => expand({ valueSet: vs([{ system: L }]), count: 0, activeOnly: true }));
-    expect([n.v2.total, n.v2.contains]).toEqual([482, undefined]);
-    expect(n.v2.total).toBe(n.classic.total);
+  test('$expand whole system: every code; activeOnly drops the DISCOURAGED and DEPRECATED terms', async () => {
+    const all = await expand({ valueSet: vs([{ system: L }]), count: 1000 });
+    expect(all.total).toBe(484);
+    const act = await expand({ valueSet: vs([{ system: L }]), count: 1000, activeOnly: true });
+    expect(act.total).toBe(475);
+    expect(codes(act)).not.toContain('22760-3');
+    expect(codes(act)).not.toContain('10550-2');
+    // count=0: the total only, the size of the expansion it stands for - without the inactive terms (A9)
+    const n = await expand({ valueSet: vs([{ system: L }]), count: 0, activeOnly: true });
+    expect([n.total, n.contains]).toEqual([475, undefined]);
   });
 
   test('$expand paging: every page is a slice of the full expansion, with the same total', async () => {
@@ -608,18 +491,6 @@ describe('LOINC v2 dialect against main\'s provider (same fixture)', () => {
     expect(pages).toEqual(fullF);
   });
 
-  const LOOKUP_CODES = ['10332-5', '100041-3', '22760-3', '62580-6', '10550-2', 'LP14355-9', 'LP7786-9', 'LP432695-7', 'LL360-9', EXT_LIST, 'LA6576-8'];
-  test.each(LOOKUP_CODES)('$lookup %s: the same properties and designations as main', async (code) => {
-    for (const extra of ['', '&property=*', '&displayLanguage=nl-NL']) {
-      const r = await both(async () => {
-        const res = await request(app).get(`/tx/r5/CodeSystem/$lookup?system=${L}&code=${code}${extra}`);
-        expect(res.status).toBe(200);
-        return flatParams(res.body);
-      });
-      expect(r.v2).toEqual(r.classic);
-    }
-  });
-
   test('$lookup 10332-5: part properties, literals and designations', async () => {
     const res = await request(app).get(`/tx/r5/CodeSystem/$lookup?system=${L}&code=10332-5&property=*`);
     const f = flatParams(res.body);
@@ -629,54 +500,22 @@ describe('LOINC v2 dialect against main\'s provider (same fixture)', () => {
     expect(f.some((p) => p.startsWith('designation(') && p.includes('value=Cortis pre 250 ug ACTH IM SerPl-mCnc'))).toBe(true);
   });
 
-  // a code-valued property carries the display of the code it names as its description (as main,
-  // cs-loinc.test.js); CLASS stays a string property with the part code as partCode
-  test('$lookup: code-valued properties have the named code\'s display as their description, as main', async () => {
+  // a code-valued property carries the display of the code it names as its description; CLASS
+  // stays a string property with the part code as partCode
+  test('$lookup: code-valued properties have the named code\'s display as their description', async () => {
     for (const [code, prop, value, description] of [['10332-5', 'COMPONENT', 'LP305473-3', 'Cortisol^pre 250 ug corticotropin IM'],
       ['LP14355-9', 'parent', 'LP31398-8', 'Renal function'], ['10332-5', 'AnswerList', 'LL1892-0', 'ICD-9_ICD-10']]) {
-      const r = await both(async () => {
-        const res = await request(app).get(`/tx/r5/CodeSystem/$lookup?system=${L}&code=${code}&property=${prop}`);
-        return flatParams(res.body).filter((p) => p.startsWith('property('));
-      });
-      expect(r.v2).toEqual(r.classic);
-      expect(r.v2).toContain(`property(code=${prop},description=${description},value=${value})`);
+      const res = await request(app).get(`/tx/r5/CodeSystem/$lookup?system=${L}&code=${code}&property=${prop}`);
+      expect(flatParams(res.body).filter((p) => p.startsWith('property('))).toContain(`property(code=${prop},description=${description},value=${value})`);
     }
   });
 
-  const VALIDATE = [
-    ['CodeSystem', `url=${L}&code=10332-5`],
-    ['CodeSystem', `url=${L}&code=10332-5&display=Wrong`],
-    ['CodeSystem', `url=${L}&code=10332-5&display=${encodeURIComponent('Cortis pre 250 ug ACTH IM SerPl-mCnc')}`],
-    ['CodeSystem', `url=${L}&code=6298-4&display=${encodeURIComponent('Kalium [mol/volume] in bloed')}&displayLanguage=nl-NL`],
-    ['CodeSystem', `url=${L}&code=nope-1`],
-    ['CodeSystem', `url=${L}&code=22760-3`],
-    ['CodeSystem', `url=${L}&code=LA6576-8&display=Positive`],
-    ['CodeSystem', `url=${L}&code=${EXT_LIST}`],
-    ['ValueSet', `url=${encodeURIComponent('http://loinc.org/vs/LL360-9')}&system=${L}&code=LA6576-8`],
-    ['ValueSet', `url=${encodeURIComponent('http://loinc.org/vs/LL360-9')}&system=${L}&code=LA11882-0`],
-    ['ValueSet', `url=${encodeURIComponent('http://loinc.org/vs/LP7786-9')}&system=${L}&code=6298-4`],
-    ['ValueSet', `url=${encodeURIComponent('http://loinc.org/vs/LP7786-9')}&system=${L}&code=595-9`],
-    ['ValueSet', `url=${encodeURIComponent('http://loinc.org/vs')}&system=${L}&code=22760-3&activeOnly=true`],
-  ];
-  test.each(VALIDATE)('%s/$validate-code?%s: as main', async (kind, query) => {
-    const r = await both(async () => {
-      const res = await request(app).get(`/tx/r5/${kind}/$validate-code?${query}`);
-      expect(res.status).toBe(200);
-      return flatParams(res.body).map(choicesByLanguage);
-    });
-    expect(r.v2).toEqual(r.classic);
-  });
-
-  test('ValueSet/$validate-code against filters: in and out, as main', async () => {
+  test('ValueSet/$validate-code against filters: in and out', async () => {
     const check = async (f, code) => {
-      const r = await both(async () => {
-        const res = await request(app).post('/tx/r5/ValueSet/$validate-code').send({ resourceType: 'Parameters', parameter: [
-          { name: 'valueSet', resource: filterVs(f) }, { name: 'system', valueUri: L }, { name: 'code', valueCode: code }] });
-        expect(res.status).toBe(200);
-        return flatParams(res.body);
-      });
-      expect(r.v2).toEqual(r.classic);
-      return r.v2.includes('result=true');
+      const res = await request(app).post('/tx/r5/ValueSet/$validate-code').send({ resourceType: 'Parameters', parameter: [
+        { name: 'valueSet', resource: filterVs(f) }, { name: 'system', valueUri: L }, { name: 'code', valueCode: code }] });
+      expect(res.status).toBe(200);
+      return flatParams(res.body).includes('result=true');
     };
     expect(await check(['COMPONENT', '=', 'LP14082-9'], '595-9')).toBe(true);
     expect(await check(['COMPONENT', '=', 'LP14082-9'], '6298-4')).toBe(false);
@@ -686,83 +525,27 @@ describe('LOINC v2 dialect against main\'s provider (same fixture)', () => {
     expect(await check(['COMPONENT', 'regex', '.*Potassium.*'], '6298-4')).toBe(true);
   });
 
-  test('$subsumes from the component hierarchy, as main', async () => {
+  test('$subsumes from the component hierarchy', async () => {
     for (const [a, b, outcome] of [['LP7786-9', '6298-4', 'subsumes'], ['6298-4', 'LP7786-9', 'subsumed-by'], ['LP7786-9', 'LP7786-9', 'equivalent'],
       ['LP14082-9', '6298-4', 'not-subsumed'], ['LP15098-4', 'LP386601-1', 'subsumes']]) {
-      const r = await both(async () => {
-        const res = await request(app).get(`/tx/r5/CodeSystem/$subsumes?system=${L}&codeA=${a}&codeB=${b}`);
-        return res.body.parameter;
-      });
-      expect(r.v2).toEqual([{ name: 'outcome', valueCode: outcome }]);
-      expect(r.v2).toEqual(r.classic);
+      const res = await request(app).get(`/tx/r5/CodeSystem/$subsumes?system=${L}&codeA=${a}&codeB=${b}`);
+      expect(res.body.parameter).toEqual([{ name: 'outcome', valueCode: outcome }]);
     }
   });
 
-  test('$lookup properties in main\'s order (#385: relationships, properties, STATUS, RELATEDNAMES2, mappings), every term and answer', async () => {
+  test('ancestorsOf (#388) for every code of the fixture', async () => {
     const { OperationContext } = require('../../tx/operation-context');
-    const op = new OperationContext('en', tx.i18n);
-    const p2 = await v2.build(op, []);
-    const pc = await classic.build(op, []);
-    // not the parts: a part's children are in id order here, in hierarchy-file order on main
-    const codes = v2.store.db.prepare("SELECT code FROM concept WHERE code NOT LIKE 'LP%' ORDER BY id").pluck().all();
-    let n = 0;
-    for (const code of codes) {
-      const c2 = (await p2.locate(code)).context;
-      const cc = (await pc.locate(code)).context;
-      if (!c2 || !cc) continue;
-      for (const props of [[], ['*'], ['STATUS', 'COMPONENT', 'CLASSTYPE']]) {
-        const a = [], b = [];
-        await p2.extendLookup(c2, props, a);
-        await pc.extendLookup(cc, props, b);
-        expect([code, props, JSON.stringify(a)]).toEqual([code, props, JSON.stringify(b)]);
-        n++;
-      }
-    }
-    expect(n).toBeGreaterThan(100);
-  });
-
-  test('$lookup of every part in main\'s order: parent and child in its Relationships rows\' order (hierarchy-file order)', async () => {
-    const { OperationContext } = require('../../tx/operation-context');
-    const op = new OperationContext('en', tx.i18n);
-    const p2 = await v2.build(op, []);
-    const pc = await classic.build(op, []);
-    const codes = v2.store.db.prepare("SELECT code FROM concept WHERE code LIKE 'LP%' ORDER BY id").pluck().all();
-    let n = 0, withChildren = 0;
-    for (const code of codes) {
-      const c2 = (await p2.locate(code)).context;
-      const cc = (await pc.locate(code)).context;
-      if (!c2 || !cc) continue;
-      for (const props of [[], ['*'], ['parent', 'child']]) {
-        const a = [], b = [];
-        await p2.extendLookup(c2, props, a);
-        await pc.extendLookup(cc, props, b);
-        expect([code, props, JSON.stringify(a)]).toEqual([code, props, JSON.stringify(b)]);
-        if (props.length === 0 && a.filter((x) => x.part && x.part[0].valueCode === 'child').length > 1) withChildren++;
-        n++;
-      }
-    }
-    expect(n).toBeGreaterThan(100);
-    expect(withChildren).toBeGreaterThan(3);
-  });
-
-  test('ancestorsOf: the same sets as main\'s (#388, the Closure table) for every code of the fixture', async () => {
-    const { OperationContext } = require('../../tx/operation-context');
-    const op = new OperationContext('en', tx.i18n);
-    const p2 = await v2.build(op, []);
-    const pc = await classic.build(op, []);
+    const p2 = await v2.build(new OperationContext('en', tx.i18n), []);
     const codes = v2.store.db.prepare('SELECT code FROM concept ORDER BY id').pluck().all();
     let withAncestors = 0;
     for (const code of codes) {
       const a2 = await p2.ancestorsOf(code);
-      const ac = await pc.ancestorsOf(code);
-      expect([code, a2 && [...a2].sort()]).toEqual([code, ac && [...ac].sort()]);
-      if (a2 && a2.size) withAncestors++;
+      expect([code, a2 instanceof Set]).toEqual([code, true]);
+      if (a2.size) withAncestors++;
     }
     expect(withAncestors).toBeGreaterThan(10);
-    expect(await p2.ancestorsOf('6298-4')).toEqual(expect.any(Set));
     expect((await p2.ancestorsOf('6298-4')).has('LP7786-9')).toBe(true);
     expect(await p2.ancestorsOf('nope')).toBeNull();
-    expect(await p2.ancestorsOf('lp7786-9')).toBe(await pc.ancestorsOf('lp7786-9'));
   });
 
   test('ancestorsOf agrees with subsumesTest (CodeSystemProvider.ancestorsOf)', async () => {
@@ -782,67 +565,34 @@ describe('LOINC v2 dialect against main\'s provider (same fixture)', () => {
 
 // ---- the provider filter API (the path an include takes in a multi-system compose) ---------
 
-describe('LOINC v2 provider filter API against main\'s', () => {
+describe('LOINC v2 provider filter API', () => {
   const { OperationContext } = require('../../tx/operation-context');
-  let p2, pc;
+  let p2;
   beforeAll(async () => {
-    const op = new OperationContext('en', tx.i18n);
-    p2 = await v2.build(op, []);
-    pc = await classic.build(op, []);
+    p2 = await v2.build(new OperationContext('en', tx.i18n), []);
   });
 
-  test('designations of every code as main: the display first, each use\'s and each language\'s in main\'s order, a part\'s DisplayName before its PartName variants', async () => {
-    const { Designations } = require('../../tx/library/designations');
-    const { OperationContext } = require('../../tx/operation-context');
-    const op = new OperationContext('en', tx.i18n);
-    const p = await v2.build(op, []);
-    const pcl = await classic.build(new OperationContext('en', tx.i18n), []);
-    const codes = v2.store.db.prepare('SELECT code FROM concept ORDER BY id').pluck().all();
-    let n = 0, partsWithBoth = 0;
-    for (const code of codes) {
-      const a = (await p.locate(code)).context;
-      const b = (await pcl.locate(code)).context;
-      if (!a || !b) continue;
-      const da = new Designations(op.i18n.languageDefinitions);
-      const db = new Designations(op.i18n.languageDefinitions);
-      await p.designations(a, da, true);
-      await pcl.designations(b, db, true);
-      const flat = (ds) => ds.designations.map((d) => [d.language && d.language.code, d.use && d.use.code, d.value]);
-      // in order where main's order is defined (see the note above restBy)
-      expect([code, restBy(flat(da), (d) => d[1] || '')]).toEqual([code, restBy(flat(db), (d) => d[1] || '')]);
-      expect([code, restBy(flat(da), (d) => d[0] || '')]).toEqual([code, restBy(flat(db), (d) => d[0] || '')]);
-      const uses = flat(db).map((d) => d[1]);
-      if (uses.includes('DisplayName') && uses.includes('PartName')) {
-        partsWithBoth++;
-        for (const u of [uses, flat(da).map((d) => d[1])]) expect([code, u.lastIndexOf('DisplayName') < u.indexOf('PartName')]).toEqual([code, true]);
-      }
-      n++;
-    }
-    expect(n).toBeGreaterThan(400);
-    expect(partsWithBoth).toBeGreaterThan(5);
-  });
-
-  test('a prefetched list: status and designations as main, from three statements whatever the length', async () => {
+  test('a prefetched list: status and designations as without it, from three statements whatever the length', async () => {
     const { Designations } = require('../../tx/library/designations');
     const codes = ['10332-5', '100041-3', '22760-3', '62580-6', '10550-2', 'LP14355-9', 'LA6576-8', 'nope'];
     const op = new OperationContext('en', tx.i18n);
     const t = countingTracer();
     op.tracer = t;
     const p = await v2.build(op, []);
-    const pcl = await classic.build(new OperationContext('en', tx.i18n), []);
+    const p0 = await v2.build(new OperationContext('en', tx.i18n), []);
     const h = await p.prefetchCodes(codes, true);
     const after = t.stats.statements;
     expect(after).toBe(3); // codes with rows, STATUS, designations (RELATEDNAMES2 left out)
     for (const code of codes) {
       const a = await p.locate(code, h);
-      const b = await pcl.locate(code);
+      const b = await p0.locate(code);
       expect(!!a.context).toBe(!!b.context);
       if (!a.context) continue;
-      expect(await p.getStatus(a.context)).toBe(await pcl.getStatus(b.context));
+      expect(await p.getStatus(a.context)).toBe(await p0.getStatus(b.context));
       const da = new Designations(op.i18n.languageDefinitions);
       const db = new Designations(op.i18n.languageDefinitions);
       await p.designations(a.context, da, true);
-      await pcl.designations(b.context, db, true);
+      await p0.designations(b.context, db, true);
       const flat = (ds) => ds.designations.map((d) => [d.language && d.language.code, d.use && d.use.code, d.value]).sort();
       expect(flat(da)).toEqual(flat(db));
     }
@@ -867,11 +617,10 @@ describe('LOINC v2 provider filter API against main\'s', () => {
     ['parent', '=', 'LP31398-8'], ['ancestor', 'in', 'LP7786-9,LP14082-9'], ['concept', 'is-a', 'LP7786-9'],
     ['answers-for', '=', '100041-3'], ['LIST', '=', 'LL6136-7'], ['copyright', '=', '3rdParty'], ['ORDER_OBS', '=', 'Observation'],
     ['COMPONENT', 'regex', '.*Potassium.*'],
-  ])('%s %s %s: the same codes; locate and check agree', async (prop, opr, value) => {
+  ])('%s %s %s: the same codes as $expand; locate and check agree', async (prop, opr, value) => {
     expect(await p2.doesFilter(prop, opr, value)).toBe(true);
     const a = await run(p2, prop, opr, value);
-    const b = await run(pc, prop, opr, value);
-    expect(sorted(a.out)).toEqual(sorted(b.out));
+    expect(sorted(a.out)).toEqual(sorted(codes(await expand({ valueSet: filterVs([prop, opr, value]), count: 1000 }))));
     expect(a.size).toBe(a.out.length);
     if (a.out.length) {
       const located = await p2.filterLocate(a.prep, a.set, a.out[0]);
@@ -881,7 +630,7 @@ describe('LOINC v2 provider filter API against main\'s', () => {
     expect(!!(await p2.filterCheck(a.prep, a.set, outside))).toBe(a.out.includes('LP432695-7'));
   });
 
-  test('iterator(null) follows the stored walk order (matching classic LOINC whole-system order)', async () => {
+  test('iterator(null) follows the stored walk order', async () => {
     const firstN = async (prov, n) => {
       const it = await prov.iterator(null);
       const out = [];
@@ -892,6 +641,7 @@ describe('LOINC v2 provider filter API against main\'s', () => {
       }
       return out;
     };
-    expect(await firstN(p2, 10)).toEqual(await firstN(pc, 10));
+    const code = new Map(v2.store.db.prepare('SELECT id, code FROM concept').raw().all());
+    expect(await firstN(p2, 10)).toEqual([...v2.engine._order.walk].slice(0, 10).map((id) => code.get(id)));
   });
 });

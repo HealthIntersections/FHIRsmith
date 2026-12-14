@@ -1,7 +1,7 @@
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const {getValueName, getValuePrimitive} = require("../../library/utils/utilities");
 const {Extensions} = require("../library/extensions");
-const { mapShared, designationsFromR5, convertOnce, elementsToExtensions, canonicalMetadataSpecs, VS_ADDITIONAL_USE_EXT } = require("./xv-shared");
+const { drain, mapShared, designationsFromR5, convertOnce, elementsToExtensions, canonicalMetadataSpecs, VS_ADDITIONAL_USE_EXT } = require("./xv-shared");
 
 // ValueSet.compose.property is R5 and up - it is how a client says which properties it wants
 // back in an expansion. R4 and R3 have nowhere to put it, so it travels as a cross-version
@@ -18,6 +18,15 @@ const COMPOSE_PROPERTY_EXT = "http://hl7.org/fhir/5.0/StructureDefinition/extens
  */
 
 function valueSetToR5(jsonObj, sourceVersion) {
+  return drain(valueSetToR5G(jsonObj, sourceVersion));
+}
+
+/**
+ * valueSetToR5, as a generator that yields every EXPANSION_STEP items of the expansion: a client
+ * can send an expansion of tens of thousands of codes (convertResourceToR5Async)
+ * @private
+ */
+function* valueSetToR5G(jsonObj, sourceVersion) {
   if (VersionUtilities.isR5Ver(sourceVersion)) {
     return jsonObj; // No conversion needed
   }
@@ -28,7 +37,7 @@ function valueSetToR5(jsonObj, sourceVersion) {
     valueSetIncludeToR5(inc);
   }
   composePropertyToR5(jsonObj.compose);
-  expansionToR5(jsonObj.expansion);
+  yield* expansionToR5G(jsonObj.expansion);
   if (VersionUtilities.isR4Ver(sourceVersion)) {
     return jsonObj; // No conversion needed
   }
@@ -66,6 +75,8 @@ function composePropertyToR5(compose) {
 
 const EXP_PROPERTY_EXT = 'http://hl7.org/fhir/5.0/StructureDefinition/extension-ValueSet.expansion.property';
 const EXP_CONTAINS_PROPERTY_EXT = 'http://hl7.org/fhir/5.0/StructureDefinition/extension-ValueSet.expansion.contains.property';
+/** how many expansion items valueSetToR5G converts between the points where it yields */
+const EXPANSION_STEP = 1000;
 const EXP_NEXT_EXT = 'http://hl7.org/fhir/5.0/StructureDefinition/extension-ValueSet.expansion.next';
 
 /**
@@ -97,10 +108,11 @@ function subExtension(ext, url) {
  * the cross-version extensions valueSetFromR5 (and the Java convertors) put them in - expansion.next,
  * expansion.property, contains.property and designation.additionalUse. Without this, a stored
  * expansion sent as R4 doesn't declare the properties it carries (and so can't be reused for a
- * request that asks for them). Changes the expansion.
+ * request that asks for them). Changes the expansion. A generator: it yields every EXPANSION_STEP
+ * items (valueSetToR5G)
  * @private
  */
-function expansionToR5(expansion) {
+function* expansionToR5G(expansion) {
   if (!expansion) {
     return;
   }
@@ -120,7 +132,8 @@ function expansionToR5(expansion) {
       (expansion.property = expansion.property || []).push(prop);
     }
   });
-  const walk = (contains) => {
+  let n = 0;
+  function* walk(contains) {
     for (const item of contains || []) {
       takeExtensions(item, EXP_CONTAINS_PROPERTY_EXT, ext => {
         const code = getValuePrimitive(subExtension(ext, 'code'));
@@ -137,10 +150,15 @@ function expansionToR5(expansion) {
           }
         });
       }
-      walk(item.contains);
+      if (++n % EXPANSION_STEP === 0) {
+        yield;
+      }
+      if (item.contains) {
+        yield* walk(item.contains);
+      }
     }
-  };
-  walk(expansion.contains);
+  }
+  yield* walk(expansion.contains);
 }
 
 function valueSetIncludeToR5(inc) {
@@ -351,5 +369,5 @@ function isR3CompatibleFilterOperator(operator) {
 }
 
 
-module.exports = { valueSetToR5, valueSetFromR5 };
+module.exports = { valueSetToR5, valueSetToR5G, valueSetFromR5, EXPANSION_STEP };
 

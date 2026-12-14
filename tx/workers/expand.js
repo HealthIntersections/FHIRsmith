@@ -1363,8 +1363,8 @@ class ValueSetExpander {
     this.paging = false;
     this.providerPaged = true;
     // rows nest under their parent as on the usual path (includeCodes, excludeCodes): a code system
-    // with parents, each include and exclude with at most one filter (a whole-system include is
-    // walked there, not nested by parent: flat here)
+    // with parents, each include and exclude with exactly one filter (a whole-system include, with
+    // none, is walked there, not nested by parent: flat here)
     const nests = cs.hasParents() && [...includes, ...excludes].every(cset => !cset.valueSet && (cset.filter || []).length === 1);
     if (!nests) {
       this.canBeHierarchy = false;

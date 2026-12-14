@@ -5,9 +5,7 @@
  * browser url the ICD-API gives each entity.
  */
 const { CodeSystemFactoryProvider } = require('../../tx/cs/cs-api');
-const { SnomedServicesFactory, SnomedExpressionContext } = require('../../tx/cs/cs-snomed');
 const { SnomedExpressionParser } = require('../../tx/sct/expressions');
-const { LoincServicesFactory, LoincProviderContext } = require('../../tx/cs/cs-loinc');
 const { ICD11ServicesFactory, ICD11Concept } = require('../../tx/cs/cs-icd11');
 const { SqliteV2Factory, V2Concept } = require('../../tx/sqlite-v2/provider');
 const { SnomedV2Factory, NativeExprContext } = require('../../tx/sqlite-v2/snomed');
@@ -17,52 +15,9 @@ function factory(cls, fields) {
   return Object.assign(Object.create(cls.prototype), fields);
 }
 
-function snomed(versionUri) {
-  const f = Object.create(SnomedServicesFactory.prototype);
-  f._sharedData = { versionUri };
-  return f;
-}
-
 describe('codeLink', () => {
   test('the default gives no link', () => {
     expect(CodeSystemFactoryProvider.prototype.codeLink({ code: 'x' })).toBeUndefined();
-  });
-
-  describe('SNOMED CT', () => {
-    const concept = SnomedExpressionContext.fromCode('22298006', 0);
-
-    test('a concept in an edition snomed.info knows links in that edition', () => {
-      expect(snomed('http://snomed.info/sct/731000124108/version/20250901').codeLink(concept))
-        .toBe('http://snomed.info/sct/731000124108/id/22298006');
-      expect(snomed('http://snomed.info/sct/900000000000207008/version/20250201').codeLink(concept))
-        .toBe('http://snomed.info/sct/900000000000207008/id/22298006');
-    });
-
-    test('a concept in any other edition links without one', () => {
-      expect(snomed('http://snomed.info/sct/11000203105/version/20250909').codeLink(concept))
-        .toBe('http://snomed.info/id/22298006');
-      expect(snomed('http://snomed.info/xsct/900000000000207008/version/20250814').codeLink(concept))
-        .toBe('http://snomed.info/id/22298006');
-    });
-
-    test('an expression links to the browser', () => {
-      const source = '22298006:363698007=76752008';
-      const expression = SnomedExpressionContext.fromExpression(source, new SnomedExpressionParser().parse(source));
-      expect(snomed('http://snomed.info/sct/731000124108/version/20250901').codeLink(expression))
-        .toBe('https://browser.ihtsdotools.org/');
-    });
-
-    test('no context, no link', () => {
-      expect(snomed('http://snomed.info/sct/731000124108/version/20250901').codeLink(null)).toBeUndefined();
-    });
-  });
-
-  test('LOINC: codes, parts and answers link to loinc.org', () => {
-    const f = Object.create(LoincServicesFactory.prototype);
-    expect(f.codeLink(new LoincProviderContext(1, 0, '2345-7', 'Glucose', 'ACTIVE'))).toBe('https://loinc.org/2345-7/');
-    expect(f.codeLink(new LoincProviderContext(2, 0, 'LP14355-9', 'Glucose', 'ACTIVE'))).toBe('https://loinc.org/LP14355-9/');
-    expect(f.codeLink(new LoincProviderContext(3, 0, 'LA6576-8', 'Positive', 'ACTIVE'))).toBe('https://loinc.org/LA6576-8/');
-    expect(f.codeLink(null)).toBeUndefined();
   });
 
   describe('ICD-11', () => {
@@ -85,7 +40,7 @@ describe('codeLink', () => {
     });
   });
 
-  describe('sqlite-v2 files: the links main\'s providers give', () => {
+  describe('sqlite-v2 files', () => {
     // a factory with only what codeLink reads: the file's system, version and meta codeLink (the
     // template the importer writes; the `snomed` grammar has its own links)
     const v2 = (cls, system, version = '1', codeLink = null) => factory(cls, { store: { system, version, cs: {}, codeLink } });
@@ -115,11 +70,9 @@ describe('codeLink', () => {
         .toBe('https://example.org/c/a%20b%2Fc');
     });
 
-    describe('SNOMED CT: as cs-snomed.js', () => {
+    describe('SNOMED CT', () => {
       const SCT = 'http://snomed.info/sct';
       const parse = (source) => new NativeExprContext(source, new SnomedExpressionParser().parse(source));
-      const main = (versionUri, source) => snomed(versionUri).codeLink(
-        SnomedExpressionContext.fromExpression(source, new SnomedExpressionParser().parse(source)));
 
       test.each([
         ['http://snomed.info/sct/731000124108/version/20250901', 'http://snomed.info/sct/731000124108/id/22298006'], // US: snomed.info knows it
@@ -130,14 +83,12 @@ describe('codeLink', () => {
         const f = v2(SnomedV2Factory, SCT, versionUri);
         expect(f.codeLink(new V2Concept(1, '22298006'))).toBe(link);
         expect(f.codeLink(parse('22298006'))).toBe(link); // an expression that is one concept
-        expect(link).toBe(main(versionUri, '22298006'));
       });
 
       test('an expression links to the browser', () => {
         const versionUri = 'http://snomed.info/sct/731000124108/version/20250901';
         const source = '22298006:363698007=76752008';
         expect(v2(SnomedV2Factory, SCT, versionUri).codeLink(parse(source))).toBe('https://browser.ihtsdotools.org/');
-        expect(main(versionUri, source)).toBe('https://browser.ihtsdotools.org/');
       });
 
       test('no context, no link', () => {

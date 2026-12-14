@@ -22,7 +22,7 @@
 //   ConceptSynonyms  items without a use, language from the language concept's name (English en,
 //                  Spanish es, any other en); a synonym whose language concept is not in Concepts is
 //                  left out (cs-omop.js joins it). The display is not stored as an item: the display
-//                  designation stands for cs-omop.js's (compatibility displayDesignation always).
+//                  designation (listed first, as in every sqlite-v2 file) stands for cs-omop.js's.
 //   ConceptRelationships  links between concepts cs-omop.js can locate, one link property per
 //                  relationship_id (Relationships), the target reported as a Coding with its
 //                  display: forward rows (concept_id_1 -> concept_id_2 under relationship_id), then
@@ -89,7 +89,6 @@ function omopReading(invalidReasons) {
       ],
       implicitMaps: { base: `${OMOP}/ConceptMap/`, maps: MAP_KEYS.map((k) => [VOCAB_URI[k], String(k)]), used: 'to-', forwardOnly: true },
       compatibility: {
-        displayDesignation: 'always',
         lookupNameIsTitle: true,
         translationDisplayIsSourceDisplay: true,
         filterUnknownCodeMessageId: { id: 'FILTER_CODE_NOT_IN_VALUE_SET', params: ['code'] },

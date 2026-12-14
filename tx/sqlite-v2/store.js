@@ -111,7 +111,8 @@ function checkFormat(db, file, opts = {}) {
   if (typeof other === 'string' && other.startsWith('tx-terminology/')) {
     throw new Error(`${name} is a terminology file in format ${other}; this server reads ${FORMAT}: re-import it with tx-import`);
   }
-  throw new Error(`${name} is not a sqlite-v2 terminology file (no meta format ${FORMAT})`);
+  // (notV2File: Library.loadSqliteV2 and the config check say what it may be instead)
+  throw Object.assign(new Error(`${name} is not a sqlite-v2 terminology file (no meta format ${FORMAT})`), { notV2File: true });
 }
 
 class Store {
@@ -147,6 +148,8 @@ class Store {
 
   close() {
     setCache.dropStore(this.uid);
+    // (main's ECL results kept for the file; required here, as sct-main-ecl.js requires this module)
+    if (this._mainEcl) require('./sct-main-ecl').keptResults.dropStore(this);
     try { this.db.close(); } catch (e) { /* already closed */ }
   }
 

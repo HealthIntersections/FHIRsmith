@@ -255,9 +255,29 @@ describe('config-check', () => {
     expect(report.errors.length).toBe(5);
   });
 
-  test('the library: a retired source type says what to use instead', () => {
-    const report = check(txConfig({ librarySource: library('base:\n  url: https://example.org\nsources:\n  - rxnorm:rxnorm-11022026.db\n  - rxnorm-v2:rxnorm-11022026-v2.db\n') }));
-    expect(report.errors.map(e => e.message)).toEqual([expect.stringContaining('\'rxnorm\' is no longer a source type: RxNorm is served from a sqlite-v2 file')]);
+  test('the library: snomed, loinc and rxnorm are the same source types as snomed-v2, loinc-v2 and rxnorm-v2', () => {
+    const report = check(txConfig({ librarySource: library('base:\n  url: https://example.org\nsources:\n  - rxnorm:rxnorm-11022026-v2.db\n  - loinc!:Loinc_2.83-v2.db\n  - snomed:sct_intl-v2.db\n  - snomed-v2:sct_us-v2.db\n') }));
+    expect(report.errors).toEqual([]);
+  });
+
+  test('the library: a file in the terminology cache that isn\'t a sqlite-v2 terminology file (a classic file) is an error, saying how to replace it', () => {
+    const cache = path.join(tmp, 'terminology-cache');
+    fs.mkdirSync(cache, { recursive: true });
+    // a classic SNOMED CT .cache is not an SQLite database; a classic LOINC database is one, without the format
+    fs.writeFileSync(path.join(cache, 'sct_classic.cache'), Buffer.from('not an sqlite database, at some length, so that it is read as a file'.repeat(40)));
+    const Database = require('../../../library/sql/better-sqlite3');
+    const db = new Database(path.join(cache, 'loinc-classic.db'));
+    db.exec('CREATE TABLE Codes (CodeKey INTEGER PRIMARY KEY, Code TEXT)');
+    db.close();
+    const report = check(txConfig({ librarySource: library('base:\n  url: https://example.org\nsources:\n  - snomed:sct_classic.cache\n  - loinc!:loinc-classic.db=loinc\n  - rxnorm:not-downloaded-yet.db\n  - sqlite-v2:loinc-classic.db\n') }));
+    const messages = report.errors.map(e => e.message);
+    expect(messages).toEqual([
+      expect.stringMatching(/sct_classic\.cache is not a sqlite-v2 terminology file.*classic format.*tx-import snomed-v2/),
+      expect.stringMatching(/loinc-classic\.db is not a sqlite-v2 terminology file.*classic format.*tx-import loinc-v2/),
+      // (no classic format for a plain sqlite-v2 source: just what's wrong)
+      expect.stringMatching(/loinc-classic\.db is not a sqlite-v2 terminology file/)
+    ]);
+    expect(messages[2]).not.toContain('classic format');
   });
 
   test('the library: sqlite-v2, ndc-v2, unii-v2, and cpt-v2 source types are accepted', () => {

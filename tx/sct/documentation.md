@@ -1,11 +1,15 @@
 # SNOMED CT support in FHIRsmith: known limitations
 
-This file records what the SNOMED CT code system provider (`tx/cs/cs-snomed.js`,
-`tx/sct/*`) does not do, so that nobody has to rediscover it from the code. It is
-organised by area: ECL, post-coordinated expressions, and everything else. Where
-a limitation is a deliberate decision rather than unfinished work, it says so.
+This file records what the SNOMED CT support in `tx/sct/*` does not do, so that
+nobody has to rediscover it from the code. SNOMED CT is served from sqlite-v2
+files (`snomed-v2:`, `tx/sqlite-v2/snomed.js`, see `tx/sqlite-v2/README.md`); the
+ECL that the sqlite-v2 engine doesn't evaluate itself is handed to the ECL
+evaluator in `tx/sct/snomed-services.js` (`SnomedServices`), run over the file
+(`tx/sqlite-v2/sct-main-ecl.js`). It is organised by area: ECL, post-coordinated
+expressions, and everything else. Where a limitation is a deliberate decision
+rather than unfinished work, it says so.
 
-The import pipeline (`tx/importers/import-sct.module.js`) reads the RF2 snapshot
+The importer (`tx/importers/import-sct-v2.module.js`) reads the RF2 snapshot
 concept, description (including text definitions, which share the description
 file layout), inferred relationship, concrete value relationship, identifier and
 reference set files. It does not read stated relationships or the OWL axiom
@@ -15,7 +19,7 @@ reference sets; several of the limitations below follow from that.
 
 The parser (`tx/sct/ecl.js`) accepts the ECL 2.2 grammar with the exceptions
 listed under "Not parsed". The evaluator (`SnomedServices.filterECL` and the
-`_eval*` methods in `cs-snomed.js`) evaluates the subset listed under
+`_eval*` methods in `tx/sct/snomed-services.js`) evaluates the subset listed under
 "Evaluated"; anything the parser accepts but the evaluator does not implement
 is reported as `UNSUPPORTED_ECL`, and a syntax error or an unknown concept as
 `INVALID_ECL`. Both are OperationOutcomes with tx-issue-type `vs-invalid`.
@@ -65,11 +69,9 @@ that the server does not use. `filterECL` is the one that matters.
 - Concrete values in refinements - numeric (`= #5`, `>= #1.5`, `!= #-1`),
   string (`= "x"`, `= match:"x"`, a set) and boolean (`= true`) - against the
   concrete value relationships, which the importer reads from
-  `sct2_RelationshipConcreteValues_*` into cache version 19. Numbers compare
+  `sct2_RelationshipConcreteValues_*`. Numbers compare
   as numbers (`#5` matches `#5.0`); strings use the same match / wild
   semantics as description terms; a value of another kind never matches.
-  An edition imported before version 19 has no concrete values and reports
-  such a refinement as unsupported rather than answering with nothing.
 - History supplements: `{{ + HISTORY }}` (= MAX), `HISTORY-MIN` (SAME AS),
   `HISTORY-MOD` (SAME AS, WAS A, REPLACED BY, PARTIALLY EQUIVALENT TO),
   `HISTORY-MAX` (every reference set under 900000000000522004 |Historical
@@ -79,9 +81,9 @@ that the server does not use. `filterECL` is the one that matters.
   carry contributes nothing. Whether a bare `HISTORY` means MAX is taken from
   Snow Owl's reading of the specification - to be confirmed.
 - Alternate identifiers (`LOINC#14394-1`, `"LOINC#14394-1"`): the scheme
-  alias names an identifier scheme (`IDENTIFIER_SCHEMES` in `cs-snomed.js`:
-  LOINC = 30051010000102, from the LOINC Extension's `sct2_Identifier` file,
-  cache version 18+), the code resolves to the concept(s) carrying it, and
+  alias names an identifier scheme (`IDENTIFIER_SCHEMES` in
+  `snomed-services.js`: LOINC = 30051010000102, from the LOINC Extension's
+  `sct2_Identifier` file), the code resolves to the concept(s) carrying it, and
   hierarchy operators apply to them as to any set. An unknown scheme or a
   code nobody carries is `INVALID_ECL`.
 - Comments (`/* ... */`), terms (`|...|`, not checked against descriptions).
@@ -122,7 +124,7 @@ that the server does not use. `filterECL` is the one that matters.
   that is fewer than the base set; a chain of ORs is gathered into one set.
   Running out of time is reported as too-costly, not `UNSUPPORTED_ECL`.
 - A `dialect` alias the server does not know is reported as unsupported, not
-  invalid; the alias table is `ECL_DIALECT_ALIASES` in `cs-snomed.js`.
+  invalid; the alias table is `ECL_DIALECT_ALIASES` in `snomed-services.js`.
 
 - Term checking: a wrong term after a concept id (`10200004 |Lever structure|`)
   is accepted silently. The tx-ecosystem test `expand-ecl-term-mismatch` expects
@@ -137,9 +139,10 @@ that the server does not use. `filterECL` is the one that matters.
 - An attribute name without a comparison (`< X : 363698007`, or `(< X : A = v
   OR B)` where the OR binds inside the refinement) is a syntax error, as the
   grammar requires.
-- The ECL result for a value set filter is cached per (value set, code system
-  version), so the first expansion of a large constraint is slow and later ones
-  are not.
+- The results of the ECL handed to `SnomedServices` are kept per (file,
+  expression), within `eclCacheMaxConcepts` (`keptResults` in
+  `tx/sqlite-v2/sct-main-ecl.js`), so the first expansion of a large constraint
+  is slow and later ones are not.
 
 ## Post-coordinated expressions
 
@@ -167,8 +170,7 @@ grouped must be in a role group. Known limits:
   information|` and `363705008 |Has definitional manifestation|`, and
   `762951001 |Has ingredient|`, whose only domain row is scoped to new
   precoordinated content (an MRCM inconsistency, not something to work around).
-- An edition with no MRCM reference sets (e.g. the committed jest test cache)
-  gets no concept model checking at all; the checks go inert.
+- An edition with no MRCM reference sets gets no concept model checking at all; the checks go inert.
 - The ungrouped "Close To User Form" is rejected rather than transformed to the
   classifiable form. None of the seven Level 1 transformations in SNOMED's
   postcoordination guide (refining an existing attribute, adding a self-grouped
@@ -218,7 +220,7 @@ role group pairing.
 
 - Stated relationships and the OWL axiom reference sets. Everything is driven
   by the distributed inferred relationships; there is no classification.
-- Concrete value relationships are read (since cache version 19, October 2026).
+- Concrete value relationships are read.
 - Inactive reference set member rows (only active rows are stored).
 - Module ids and definition status on concepts are recorded.
 
@@ -228,29 +230,15 @@ role group pairing.
   the one table of what each byte means (importer, server and expression
   services). 1-9 are en, fr, nl, es, sv, da, de, it, cs, as earlier importers
   and the original server wrote them; the rest of ISO 639-1 follows from 10.
-  Caches before format 20 were written with only 1-9, and any other language
-  recorded as English (Norwegian or Finnish descriptions labelled `en`); the
-  importer now records anything that isn't ISO 639-1 as English, with a
-  warning.
-- Cache format 20 (November 2026) was the first written with every language,
-  the edition's language in the default-language slot, and effective dates
-  that don't depend on the time zone the import ran in. Format 21 (November
-  2026) adds the edition's license (the importer's `--license` file, carried
-  in the cache, not read by the server) and the text indexes, built at import,
-  and drops the old words and stems sections, which nothing read.
-  The server reads format 21 only (`SNOMED_CACHE_VERSION` in
-  `structures.js`): any other cache is refused when it loads, and has to be
-  imported again.
 - With no `displayLanguage`, every edition defaults to US then GB English
   preferred synonyms. A concept whose only English description is its FSN
   gets its national-language preferred synonym instead.
 - `sharedData.defaultLanguage` is the edition's default description
   language: the language a text or display regex filter searches when the
   request names none. `getDisplayName` ignores the language argument it is
-  passed. The importer writes the language byte of the edition's language
-  (`config.language`: the editions table, or `--language`), or 1 if the
-  edition has no active descriptions in it; anything that isn't a language
-  byte is read as 1 (English).
+  passed. Over a sqlite-v2 file it is the language byte of the file's default
+  language (`sct-main-ecl.js`); anything that isn't a language byte is read as
+  1 (English).
 
 ### Filters and implicit resources
 
@@ -283,24 +271,18 @@ role group pairing.
 
 ### Text search
 
-- The `filter` parameter on `$expand` uses the edition's word indexes
-  (`tx/sct/text-index.js`), which the importer builds and the cache carries -
-  one for all its languages and, when it has descriptions in more than one,
-  one for each - and the server reads where they are in the file (nothing is
-  built when the cache loads or is searched): every token of every active
-  description, matched by prefix and by stem, in the description's language.
-  Inactive descriptions are not indexed. A change to what decides the words
-  or stems (`text-match.js`) means a new `TEXT_INDEX_VERSION`, and every
-  edition imported again.
+- The `filter` parameter on `$expand` uses the file's word index, built by the
+  importer (see `tx/sqlite-v2/README.md`). Inactive descriptions are not
+  indexed.
 
 ### Known data quality traps
 
-- The three copies of the tx-ecosystem SNOMED test edition
-  (`data/terminology-cache/sct_test_*.cache`, `tx/data/snomed-testing.cache`,
-  `data/snomed-testing.cache`) can drift. The committed jest cache was rebuilt
-  from the RF2 subset in `tx/data/snomed` (with `tx/data/snomed/license.txt`)
-  for cache format 21; rebuild it with:
-  `node tx/importers/tx-import.js snomed import -s tx/data/snomed -d tx/data/snomed-testing.cache -e 31000003106 -v 20250909 -u http://snomed.info/sct/31000003106/version/20250909 --license tx/data/snomed/license.txt -y`
+- The copies of the tx-ecosystem SNOMED test edition (the RF2 subset in
+  `tx/data/snomed`, and the `sct_test_*.db` files built from it) can drift.
+  Build the file from the subset with `node tools/sct-test-edition/build.js [dest]` (default
+  `sct_test_20250909.db` in the data directory's `terminology-cache`). Not with `tx-import snomed-v2`
+  on `tx/data/snomed`: the subset has a file per module, which the script merges, and the
+  tx-ecosystem tests expect the version URI `http://snomed.info/xsct/31000003106/version/20250909`.
 - `tx.fhir.org` (the Java server) and FHIRsmith disagree on a few expected
   results in the tx-ecosystem suite (display selection, MRCM); the suite
   records FHIRsmith's reading where Grahame has decided it.

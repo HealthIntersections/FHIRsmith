@@ -11,25 +11,22 @@ function tmpDir(prefix) {
   return fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), prefix));
 }
 
-function walk(dir) {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
-}
+// the SNOMED CT test edition's merge lives with the tool that builds the file (tools/ ships in the
+// package, tests/ doesn't: the tool can't require a test helper)
+const { walk, mergeSnapshot } = require('../../tools/sct-test-edition/build');
 
-/** Merge a SNOMED CT RF2 snapshot directory tree into one _MERGED_ file per table. */
-function mergeSnapshot(src, dst) {
-  const groups = new Map();
-  for (const f of walk(src)) {
-    if (!f.endsWith('.txt') || /Readme|license/i.test(f)) continue;
-    const rel = path.relative(src, f);
-    const key = path.join(path.dirname(rel), path.basename(rel).replace(/_(INT|TEST1000003|LO1010000)_/, '_MERGED_'));
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(f);
-  }
-  for (const [k, files] of groups) {
-    const out = path.join(dst, k);
-    fs.mkdirSync(path.dirname(out), { recursive: true });
-    fs.writeFileSync(out, files.flatMap((f, i) => fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean).slice(i ? 1 : 0)).join('\n') + '\n');
-  }
+/**
+ * The SNOMED CT test edition (the RF2 subset in tx/data/snomed) as a sqlite-v2 file, in dir.
+ * @returns {Promise<string>} the file
+ */
+async function importSnomedTestEdition(dir) {
+  const { importSnomedV2 } = require('../../tx/importers/import-sct-v2.module');
+  const src = path.resolve(__dirname, '../../tx/data/snomed');
+  mergeSnapshot(src, path.join(dir, 'Snapshot'));
+  const dest = path.join(dir, 'sct-test.db');
+  await importSnomedV2({ source: path.join(dir, 'Snapshot'), dest, edition: '31000003106', version: '20250909',
+    versionUri: 'http://snomed.info/xsct/31000003106/version/20250909', overwrite: true, log: () => {} });
+  return dest;
 }
 
 // RXNCONSO: RXCUI|LAT|TS|LUI|STT|SUI|ISPREF|RXAUI|SAUI|SCUI|SDUI|SAB|TTY|CODE|STR|SRL|SUPPRESS|CVF
@@ -96,4 +93,4 @@ async function postTx(app, tx, op, parameter) {
   return request(app).post(`/tx/r5/${op}`).send({ resourceType: 'Parameters', parameter });
 }
 
-module.exports = { tmpDir, walk, mergeSnapshot, buildRrf, registerFactory, postTx };
+module.exports = { tmpDir, walk, mergeSnapshot, importSnomedTestEdition, buildRrf, registerFactory, postTx };

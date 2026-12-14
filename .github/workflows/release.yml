@@ -46,9 +46,8 @@ jobs:
           echo "OK: package.json and package-lock.json agree with the tag"
 
   # The same tests as ci.yml, split the same way: the unit tests in two halves (jest --shard), and
-  # the HL7 tx-ecosystem test cases (tests/tx/test-cases.test.js) on their own, over the standard
-  # library and over the sqlite-v2 one. All of them in one jest process (maxWorkers 1) runs out of
-  # memory on a GitHub runner
+  # the HL7 tx-ecosystem test cases (tests/tx/test-cases.test.js) on their own. All of them in one
+  # jest process (maxWorkers 1) runs out of memory on a GitHub runner
   test:
     name: Test (${{ matrix.part }})
     runs-on: ubuntu-latest
@@ -62,13 +61,9 @@ jobs:
           - part: unit 2/2
             args: --shard=2/2 --testPathIgnorePatterns=tests/tx/test-cases.test.js
             artifact: unit-2
-          - part: tx-ecosystem standard
+          - part: tx-ecosystem
             args: tests/tx/test-cases.test.js
-            artifact: tx-standard
-          - part: tx-ecosystem sqlite-v2
-            args: tests/tx/test-cases.test.js
-            library: sqlite-v2
-            artifact: tx-sqlite-v2
+            artifact: tx
 
     steps:
       - uses: actions/checkout@v4
@@ -116,11 +111,6 @@ jobs:
           git -C "$RUNNER_TEMP/fhir-test-cases" sparse-checkout set conversion/roundtrip40_N
           echo "FHIR_TEST_CASES=$RUNNER_TEMP/fhir-test-cases" >> "$GITHUB_ENV"
 
-      - name: Import the sqlite-v2 files
-        if: matrix.library == 'sqlite-v2'
-        run: node tx/tests/prepare-v2-test-files.js
-        timeout-minutes: 20
-
       - name: Run tests
         # the test paths and shard options go before --reporters, which takes a list: after it, a path
         # is read as another reporter
@@ -131,7 +121,6 @@ jobs:
           # as in ci.yml: the suites run in one process (jest maxWorkers 1), which outgrows
           # Node's default heap
           NODE_OPTIONS: "--max-old-space-size=14000"
-          FHIRSMITH_TX_TESTS_LIBRARY: ${{ matrix.library == 'sqlite-v2' && 'tx/fixtures/test-cases-v2.yml' || '' }}
 
       - name: Upload test results
         uses: actions/upload-artifact@v4

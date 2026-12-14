@@ -325,7 +325,7 @@ counts in the statistics database for the period. The modules that report:
 | `FHIRSMITH_CACHE_WAIT_MS` | How long a tx-worker waits for the master to build a cache it reads (see [cluster.md](cluster.md#what-runs-where)) | `300000` (5 minutes) |
 | `NODE_ENV` | Node environment. Express and other libraries check it (in development mode, Express's error pages include stack traces). If it isn't set the server sets it to `production`, or to `development` when run with `npm run dev` | `production` |
 | `SUPPRESS_LOGS` | `true`: the log isn't written to the console unless `logging.console` says it is - this changes the default (the log files are written either way). CI runs the tests with it: the code under test logs tens of thousands of lines, which bury the results and get the job's log truncated | not set |
-| `UV_THREADPOOL_SIZE` | Threads in libuv's pool, which runs the sqlite3 queries (LOINC, ICD-11, VSAC), file reads and async gzip. Node's own default is 4, which a few slow queries can fill, holding everything else up. Each process (each cluster worker) has its own pool | `16` |
+| `UV_THREADPOOL_SIZE` | Threads in libuv's pool, which runs the sqlite3 queries (ICD-11, NDC, UNII, OMOP, CPT, VSAC), file reads and async gzip. Node's own default is 4, which a few slow queries can fill, holding everything else up. Each process (each cluster worker) has its own pool | `16` |
 
 ## Users and logins
 
@@ -449,9 +449,9 @@ has the detail.
   `cacheMaxTotalConcepts`, `expansionCacheMaxCodes`, `usageTrackerMaxCodes`,
   `usageTrackerMaxCodeLength`, `languageTagCacheSize`. A client may now get `cache-id-unknown`
   (or 422) for a `$cache-control` cache that grew too big.
-- **New, optional**: `snomed` (load SNOMED CT editions memory-mapped, or prewarmed - see
-  tx/README.md), and `ecosystem` (`$validate-code` for code systems held by other servers in
-  the terminology ecosystem; off by default).
+- **New, optional**: `ecosystem` (`$validate-code` for code systems held by other servers in
+  the terminology ecosystem; off by default). (The `snomed` block 1.0.0 added, and
+  `loincConnections`, are gone since: SNOMED CT and LOINC are served from sqlite-v2 files.)
 - **`pruneTerminologyCache`** (new, default false): delete the databases, caches and packages
   in `terminology-cache` that the library no longer uses. Turn it on for a server that has the
   data directory to itself.
@@ -472,11 +472,12 @@ has the detail.
   package provide is available in both versions; for LOINC answer lists, `answers-for` is the
   filter (`LIST` still works, for backwards compatibility only); `$cache-control` caches are
   never carried over a restart.
-- **Rebuilds** (optional, for the new features): SNOMED CT caches for alternate identifiers and
-  concrete values, and any built in a time zone ahead of UTC (their effectiveTimes are a day
-  early); the LOINC database for its mappings, its Part translations (`PartName` designations,
-  from every linguistic variant) and without the blank answer code that externally defined
-  answer lists added. RxNorm's new index is added to an existing database at load. Coming from
+- **Rebuilds**: SNOMED CT, LOINC and RxNorm are now served from sqlite-v2 files only. The
+  `snomed:`, `loinc:` and `rxnorm:` sources are the same as `snomed-v2:`, `loinc-v2:` and
+  `rxnorm-v2:`: they take a sqlite-v2 file, and the classic `.cache` and `.db` files they used to
+  read are refused at start-up (and by `--check`, for a file already in the terminology cache).
+  Import each release with `tx-import snomed-v2` / `tx-import loinc-v2` / `tx-import rxnorm-v2`
+  (see tx/importers/readme.md), and name the new file in the library. Coming from
   0.16 or earlier, the package value set and concept map caches rebuild themselves once, so
   the first start is slower.
 

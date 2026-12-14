@@ -940,8 +940,6 @@ function checkContracts(db) {
   const [ilo, ihi, m] = db.prepare('SELECT min(id), max(id), count(*) FROM main.item').raw().get();
   if (m > 0 && (ilo !== n + 1 || ihi !== n + m)) fail(`item ids are not exactly ${n + 1}..${n + m} (min ${ilo}, max ${ihi})`);
   // the catalog
-  if (one('SELECT count(*) FROM main.property WHERE subsumption = 1') > 1) fail('more than one property with subsumption = 1');
-  if (one("SELECT count(*) FROM main.property WHERE ordered = 1 AND shape = 'link'") > 1) fail('more than one ordered link property');
   // ix_set keys
   const badKeys = one(`SELECT count(*) FROM main.ix_set WHERE (kind IN (1, 2, 3) AND (property_id <> 0 OR value <> 0 OR value_kind <> 0))
     OR (kind IN (6, 7) AND (value <> 0 OR value_kind <> 0)) OR (kind = 4 AND value_kind <> 1)`);
@@ -978,6 +976,11 @@ function checkContracts(db) {
   }
   const reached = one("SELECT value FROM main.meta WHERE key = 'ix.ix_order.walk.reached'");
   if (reached != null && !(arrays.has('walk') && Number(reached) <= arrays.get('walk').entries)) fail(`ix.ix_order.walk.reached ${reached} is more than the walk's length`);
+  // ix.ix_set.hierarchyIsTree exactly where the file has a hierarchy
+  const hasHierarchy = one('SELECT count(*) FROM main.property WHERE subsumption = 1') > 0;
+  if (hasHierarchy !== (one("SELECT count(*) FROM main.meta WHERE key = 'ix.ix_set.hierarchyIsTree'") > 0)) {
+    fail(hasHierarchy ? 'meta ix.ix_set.hierarchyIsTree is missing (the file has a hierarchy)' : 'meta ix.ix_set.hierarchyIsTree in a file without a hierarchy');
+  }
   // ix_word: the counts rows; a stemmer for every language
   for (const [lang, len] of db.prepare("SELECT lang, length(ids) FROM main.ix_word WHERE word = ''").raw().iterate()) {
     if (len !== 2 * (n + 1)) fail(`ix_word counts row of ${lang} is ${len} bytes, not ${2 * (n + 1)}`);
@@ -1012,22 +1015,12 @@ function checkContracts(db) {
   if (search && search.shortlist != null && langs.length && countsRows !== langs.length) fail('search.shortlist without an ix_word counts row for every language');
   if (!search && one("SELECT count(*) FROM main.meta WHERE key LIKE 'ix.ix_word.%'")) fail('meta ix.ix_word.* in a file without search');
   // the catalog, item_use, filter, conceptStatus & compatibility (shared schema-contract.js)
+  // (validateCatalogRows: the checks the reader also makes at open)
   const { parsed: props, byCode } = validateCatalogRows(db, csId, fail);
-  const names = new Map();
   for (const e of props) {
     const p = e.raw;
     if (READING_SHAPES.has(p.shape)) {
       for (const t of ['link', 'literal', 'identifier']) if (one(`SELECT 1 FROM main.${t} WHERE property_id = ? LIMIT 1`, p.id)) fail(`property ${p.code}: shape ${p.shape} with ${t} rows`);
-    }
-    if (!p.internal && p.shape !== 'record') {
-      const name = p.fhir_code ?? p.code;
-      if (names.has(name)) fail(`properties ${names.get(name)} and ${p.code} are both reported as ${name}`);
-      names.set(name, p.code);
-    }
-  }
-  for (const e of props) {
-    for (const x of e.alsoAskedAs) {
-      if (names.has(x) && names.get(x) !== e.code) fail(`property ${e.code}: also asked as ${x}, the name of ${names.get(x)}`);
     }
   }
   validateUsesTable(db, byCode, fail);

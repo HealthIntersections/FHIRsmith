@@ -343,7 +343,8 @@ const MODULES = {
     packageServers: arr(url(), { nonEmpty: true }),
     // seconds a package server may take to answer for a package's versions (default: no limit)
     packageServerTimeout: positive(),
-    snomed: obj({ load: str({ values: ['read', 'mmap'] }), prewarm: arr(str({ nonEmpty: true })), read: arr(str({ nonEmpty: true })) }),
+    // (how the classic SNOMED CT .cache files were loaded)
+    snomed: obsolete('is no longer used: SNOMED CT is served from sqlite-v2 files (snomed-v2: sources)'),
     cacheTimeout: positive(),
     cacheMaxConcepts: count(),
     cacheMaxTotalConcepts: count(),
@@ -381,7 +382,7 @@ const MODULES = {
     xmlConverter: str({ values: ['legacy', 'model', 'compare'] }),
     // the caches page's actions (/caches) are for the server's administrators
     adminPassword: obsolete('is no longer used: the server\'s administrators, logged in, empty the caches'),
-    loincConnections: int({ min: 0 }),
+    loincConnections: obsolete('is no longer used: LOINC is served from a sqlite-v2 file (loinc-v2: source)'),
     // an include that names a code the code system doesn't have: an error, rather than a warning
     errorsForInvalidCodes: bool(),
     // a ConceptMap element that names a value set: match codes against it
@@ -938,12 +939,10 @@ function checkFile(file, where, report, what) {
   return true;
 }
 
-// source types that are gone, and what to use instead
-const RETIRED_SOURCE_TYPES = {
-  rxnorm: 'is no longer a source type: RxNorm is served from a sqlite-v2 file - import the release with tx-import rxnorm-v2, and load it with rxnorm-v2:<file> (tx/importers/readme.md)'
-};
-const SOURCE_TYPES = ['internal', 'ucum', 'loinc', 'ndc', 'unii', 'snomed', 'cpt', 'omop', 'icd11',
+const SOURCE_TYPES = ['internal', 'ucum', 'ndc', 'unii', 'cpt', 'omop', 'icd11',
   'sqlite-v2', 'snomed-v2', 'loinc-v2', 'rxnorm-v2', 'ndc-v2', 'unii-v2', 'cpt-v2',
+  // the same as snomed-v2, loinc-v2, rxnorm-v2
+  'snomed', 'loinc', 'rxnorm',
   'npm', 'npm/cs', 'url', 'url/cs', 'ocl', 'folder', 'file'];
 
 /**
@@ -951,7 +950,34 @@ const SOURCE_TYPES = ['internal', 'ucum', 'loinc', 'ndc', 'unii', 'snomed', 'cpt
  * with a known type and a valid, unique prefix (as Library.load checks them, before it loads
  * anything); folder: and file: sources exist
  */
-function checkLibrary(file, where, report) {
+/**
+ * A library file that's in the terminology cache, where a sqlite-v2 terminology file is expected,
+ * and isn't one (one that isn't there yet is downloaded at start-up: nothing to check)
+ */
+function checkSqliteV2File(type, details, cacheDir, here, report) {
+  const { classicFileHint, isNotV2FileError } = require('../../tx/library/terminology-file-sources');
+  // first|second: the first if it's there, else the second
+  const name = details.split('|').map(n => n.trim()).find(n => n && path.basename(n) === n && fs.existsSync(path.join(cacheDir, n)));
+  if (!name) {
+    return;
+  }
+  const file = path.join(cacheDir, name);
+  let db = null;
+  try {
+    const Database = require('../sql/better-sqlite3');
+    db = new Database(file, { readonly: true, fileMustExist: true });
+    require('../../tx/sqlite-v2/store').checkFormat(db, file);
+  } catch (e) {
+    const hint = isNotV2FileError(e) ? classicFileHint(type) : '';
+    report.error(here, hint ? `${file} is not a sqlite-v2 terminology file (${e.message}). ${hint}` : e.message);
+  } finally {
+    if (db) {
+      db.close();
+    }
+  }
+}
+
+function checkLibrary(file, where, report, cacheDir = null) {
   let library;
   try {
     library = require('yaml').parse(fs.readFileSync(file, 'utf8'));
@@ -985,10 +1011,6 @@ function checkLibrary(file, where, report) {
     }
     const type = source.substring(0, colon).replace(/!$/, '');
     let details = source.substring(colon + 1);
-    if (RETIRED_SOURCE_TYPES[type]) {
-      report.error(here, `'${type}' ${RETIRED_SOURCE_TYPES[type]}`);
-      continue;
-    }
     if (!SOURCE_TYPES.includes(type)) {
       report.error(here, `'${type}' is not a source type (${SOURCE_TYPES.join(', ')})`);
       continue;
@@ -1005,6 +1027,9 @@ function checkLibrary(file, where, report) {
       } else {
         prefixes.set(prefix, source);
       }
+    }
+    if (cacheDir && require('../../tx/library/terminology-file-sources').sqliteV2SourceType(type)) {
+      checkSqliteV2File(type, details, cacheDir, here, report);
     }
     if ((type === 'folder' || type === 'file') && details.trim()) {
       // Library resolves these against the project root
@@ -1023,7 +1048,7 @@ const MODULE_CHECKS = {
       // read by fs, so relative to the folder the server is started in
       const file = path.resolve(cfg.librarySource);
       if (checkFile(file, `${where}.librarySource`, report, 'the library')) {
-        checkLibrary(file, `${where}.librarySource`, report);
+        checkLibrary(file, `${where}.librarySource`, report, path.join(data, 'terminology-cache'));
       }
     }
     if (Array.isArray(cfg.endpoints)) {

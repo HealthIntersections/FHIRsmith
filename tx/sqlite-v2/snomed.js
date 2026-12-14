@@ -13,7 +13,7 @@ const { KIND } = require('./store');
 const { Issue } = require('../library/operation-outcome');
 const { ECLLexer, ECLParser } = require('../sct/ecl');
 const { ConceptMap } = require('../library/conceptmap');
-const { editionName, snomedCodeLink, noteLoadedRelease, heldReleaseVersion } = require('../sct/editions');
+const { editionName, snomedCodeLink, noteLoadedRelease, heldReleaseVersion, sctCatalogName } = require('../sct/editions');
 const { formatDateMMDDYYYY } = require('../../library/utils/utilities');
 
 const SCT = 'http://snomed.info/sct';
@@ -52,7 +52,7 @@ const native = require('./sct-native');
 const E = require('../sct/expressions');
 const { cannotDetermineSubsumption } = require('../cs/cs-api');
 const { DesignationUse } = require('../library/designations');
-const { LANGUAGE_REFSET_DIALECTS } = require('../cs/cs-snomed');
+const { LANGUAGE_REFSET_DIALECTS } = require('../sct/snomed-services');
 
 /** an expression located natively */
 class NativeExprContext {
@@ -597,6 +597,11 @@ class SnomedV2Provider extends SqliteV2Provider {
       return new Issue('error', 'invalid', null, 'VALUESET_BAD_FILTER_VALUE_CODE',
         this.opContext.i18n.translate('VALUESET_BAD_FILTER_VALUE_CODE', this.opContext.langs, [prop, value]), 'vs-invalid').handleAsOO(422);
     }
+    // a value that should be true or false and isn't (expressions)
+    if (e.badBoolean) {
+      return new Issue('error', 'invalid', null, 'VALUESET_BAD_FILTER_VALUE_BOOLEAN',
+        this.opContext.i18n.translate('VALUESET_BAD_FILTER_VALUE_BOOLEAN', this.opContext.langs, [prop, value]), 'vs-invalid').handleAsOO(422);
+    }
     return super.filterError(e);
   }
 
@@ -614,6 +619,10 @@ class SnomedV2Provider extends SqliteV2Provider {
         return p && p.kind !== 'concept' ? [prop] : [prop, value];
       }
     }
+    // (so a concept filter's value that isn't an SCTID isn't reported as an unknown code: the
+    // filter is refused, VALUESET_BAD_FILTER_VALUE_CODE. Not `in`: its value is a reference set,
+    // which the filter checks itself)
+    if (op !== 'in' && !sctId(value)) return [];
     return super.filterConceptCodes(prop, op, value);
   }
 
@@ -671,7 +680,11 @@ const SNOMED_RULES = Object.freeze({
     if (prop === 'constraint' && op === '=') return c.ecl(value);
     // expressions = true: expressions are allowed as well (an expansion still lists only concepts; an
     // expression's membership is decided natively over this file, see _nativeMember)
-    if (prop === 'expressions' && op === '=') return value === 'true' ? { t: 'all', expressionsTrue: true } : { t: 'all', expressionsFalse: true };
+    // (true or false, as written: any other value is refused, VALUESET_BAD_FILTER_VALUE_BOOLEAN)
+    if (prop === 'expressions' && op === '=') {
+      if (value !== 'true' && value !== 'false') throw new FilterError(`Invalid boolean: ${value}`, { badBoolean: true });
+      return value === 'true' ? { t: 'all', expressionsTrue: true } : { t: 'all', expressionsFalse: true };
+    }
     return null;
   },
   /** ECL the engine refuses: evaluated by main's ECL (cs-snomed.js) over this file, as ids */
@@ -697,6 +710,12 @@ class SnomedV2Factory extends SqliteV2Factory {
   static implicitValueSetGrammars = ['fhir_vs'];
 
   edition() { return this.store.cs.edition; }
+
+  /**
+   * The catalog name, from the edition table as it is now (editions.js sctCatalogName), not the one
+   * the importer wrote into the file: an edition added to the table is named without a re-import
+   */
+  name() { return sctCatalogName(this.version(), this.edition()); }
 
   nameBase() { return 'SCT'; }
 

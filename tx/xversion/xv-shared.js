@@ -171,5 +171,18 @@ function canonicalMetadataSpecs(type) {
   ];
 }
 
-module.exports = { mapShared, designationFromR5, designationsFromR5, convertOnce, elementsToExtensions, renameElement,
+/**
+ * Runs a conversion generator (the *ToR5G functions) to its end, without pausing: what the
+ * synchronous conversions do. A generator yields (nothing) where a caller may let other work
+ * run (convertResourceToR5Async)
+ */
+function drain(g) {
+  let r = g.next();
+  while (!r.done) {
+    r = g.next();
+  }
+  return r.value;
+}
+
+module.exports = { drain, mapShared, designationFromR5, designationsFromR5, convertOnce, elementsToExtensions, renameElement,
   canonicalMetadataSpecs, CS_ADDITIONAL_USE_EXT, VS_ADDITIONAL_USE_EXT };

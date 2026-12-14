@@ -113,6 +113,16 @@ test('an expression the rules allow is a code; one they do not is not, with the 
   expect((await validate('ZZ:95')).message).toMatch(/Base CPT Code 'ZZ' not found/);
 });
 
+test('a long expression stops at its first unknown part, as upstream does', async () => {
+  // 20,000 modifiers after an unknown one: the message names the first unknown, and the parts after
+  // it are not read
+  const long = 'A0001:ZZ:' + Array.from({ length: 20000 }, (_, k) => (k % 2 ? '25' : '59')).join(':');
+  const t0 = Date.now();
+  expect((await validate(long)).message).toMatch(/Modifier CPT code 'ZZ' not found/);
+  expect(Date.now() - t0).toBeLessThan(10000);
+  expect((await validate('A0001::95')).message).toMatch(/Modifier CPT code '' not found/);
+});
+
 test('$lookup of an expression: the copyright, the base code\'s lookup (its copyright again), each modifier', async () => {
   const res = await post('CodeSystem/$lookup', [{ name: 'system', valueUri: URI }, { name: 'code', valueCode: 'A0001:95' }]);
   expect(res.status).toBe(200);

@@ -18,14 +18,11 @@
  *  - 64572001:  one preferred term for both dialects ("Disease")
  */
 
-const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const request = require('supertest');
 const TXModule = require('../../tx/tx');
-const folders = require('../../library/server/folder-setup');
-const { SnomedFileReader } = require('../../tx/sct/structures');
 
 const SNOMED_URI = 'http://snomed.info/sct';
 const GB_FIRST = '262797004';
@@ -39,12 +36,6 @@ describe('SNOMED CT display by English dialect', () => {
   let txModule;
 
   beforeAll(async () => {
-    const committed = path.resolve(__dirname, '../../tx/data/snomed-testing.cache');
-    const cacheFolder = folders.subDir('terminology-cache');
-    const target = path.join(cacheFolder, 'sct_test_20250909-21.cache');
-    if (!fs.existsSync(target) || !SnomedFileReader.isCurrent(target)) {
-      fs.copyFileSync(committed, target);
-    }
 
     app = express();
     app.use(cors());

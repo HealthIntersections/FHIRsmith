@@ -2,16 +2,13 @@
  * ValueSet $validate-code with inferSystem (code with no system): the system is inferred by checking
  * the code against each include, and each value set they import - not by expanding the value set,
  * which can be too big to expand (K5) - and an include of a code system that isn't known is an error
- * naming it (K4). Runs against the committed SNOMED test subset and the R5 core resources.
+ * naming it (K4). Runs against the SNOMED CT test edition and the R5 core resources.
  */
 
-const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const request = require('supertest');
 const TXModule = require('../../tx/tx');
-const folders = require('../../library/server/folder-setup');
-const { SnomedFileReader } = require('../../tx/sct/structures');
 const { ValueSetExpander } = require('../../tx/workers/expand');
 const { Issue } = require('../../tx/library/operation-outcome');
 
@@ -55,11 +52,6 @@ describe('$validate-code with inferSystem', () => {
   let sctCode;
 
   beforeAll(async () => {
-    const committed = path.resolve(__dirname, '../../tx/data/snomed-testing.cache');
-    const target = path.join(folders.subDir('terminology-cache'), 'snomed-testing.cache');
-    if (!fs.existsSync(target) || !SnomedFileReader.isCurrent(target)) {
-      fs.copyFileSync(committed, target);
-    }
     app = express();
     app.use(express.json());
     txModule = new TXModule();

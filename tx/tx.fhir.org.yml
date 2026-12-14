@@ -19,19 +19,19 @@ sources:
   - internal:urls
   - internal:hgvs
   - ucum:tx/data/ucum-essence.xml
-  - loinc-v2:Loinc_2.77-v2.db
-  - loinc-v2!:Loinc_2.83c-v2.db
-  - rxnorm-v2:rxnorm-11022026-v2.db
+  - loinc-v2:loinc-2.77.db
+  - loinc-v2!:loinc-2.83.db
+  - rxnorm-v2:rxnorm-11022026.db
   - ndc:ndc-20261117.db
   - unii:unii_20240622.db
-  - snomed-v2:sct_intl_20250201-v2.cache
-  - snomed-v2!:sct_intl_20260701-v2.cache
-  - snomed-v2:sct_nl_20260930-v2.cache
-  - snomed-v2:sct_uk_20261021-v2.cache
-  - snomed-v2:sct_us_20250901-v2.cache
-  - snomed-v2:sct_us_20260901-v2.cache
-  - snomed-v2:sct_loinc_20261021-v2.cache
-  - snomed-v2:sct_test_20250909-v2.cache
+  - snomed:sct_intl_20250201.db
+  - snomed!:sct_intl_20260701.db
+  - snomed:sct_nl_20260930.db
+  - snomed:sct_uk_20261021.db
+  - snomed:sct_us_20250901.db
+  - snomed:sct_us_20260901.db
+  - snomed:sct_loinc_20261021.db
+  - snomed:sct_test_20250909.db
   - cpt:CodeSystem-cpt.db|cpt-2023-fragment-0.1.db
   - omop:omop_v20250227.db
   - npm:hl7.terminology=tho

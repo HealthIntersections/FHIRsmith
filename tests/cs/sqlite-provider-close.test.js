@@ -14,7 +14,6 @@ const os = require('os');
 const path = require('path');
 const { SqliteDatabase, SqliteWorkerPool } = require('../../library/sql/node-sqlite');
 const { UniiServices } = require('../../tx/cs/cs-unii');
-const { LoincServices } = require('../../tx/cs/cs-loinc');
 const { NdcServices } = require('../../tx/cs/cs-ndc');
 const { CPTServices } = require('../../tx/cs/cs-cpt');
 const { OMOPServices } = require('../../tx/cs/cs-omop');
@@ -96,7 +95,7 @@ describe('sqlite provider close() with a query in flight', () => {
   });
 });
 
-describe.each(Object.entries({ LoincServices, UniiServices, NdcServices, CPTServices, OMOPServices, ICD11Services }))(
+describe.each(Object.entries({ UniiServices, NdcServices, CPTServices, OMOPServices, ICD11Services }))(
   '%s close()', (name, Services) => {
     test('closes the connection once, and keeps the handle', () => {
       const db = { close: jest.fn() };

@@ -90,11 +90,23 @@ const OPERATIONS = [
   ['$expand with a filter', 'ValueSet/$expand', [vs({ filter: [{ property: 'concept', op: 'is-a', value: '2T8Q726O95' }] })]],
 ];
 
+// the one known difference: in a file with no Display, cs-unii.js lists the first name as a
+// plain designation; the terminology file's display is that name, and $lookup lists the display
+// first as the preferred designation for its language (display-first, as for every sqlite-v2 file)
+const PREFERRED = { name: 'use', valueCoding: { system: 'http://terminology.hl7.org/CodeSystem/hl7TermMaintInfra', code: 'preferredForLanguage', display: 'Preferred For Language' } };
+function displayFirst(shape, op, classic) {
+  if (shape !== 'unnamed' || op !== 'CodeSystem/$lookup' || classic.status !== 200) return classic;
+  const out = structuredClone(classic);
+  const first = out.body.parameter.find((p) => p.name === 'designation').part;
+  first.splice(first.findIndex((p) => p.name === 'value'), 0, PREFERRED);
+  return out;
+}
+
 describe.each(['named', 'unnamed'])('a classic file %s', (shape) => {
   test.each(OPERATIONS)('%s: as cs-unii.js answers', async (name, op, parameter) => {
     const classic = await post(factories[shape].classic, op, parameter);
     expect(classic.status).toBeLessThan(500);
-    expect(await post(factories[shape].v2, op, parameter)).toEqual(classic);
+    expect(await post(factories[shape].v2, op, parameter)).toEqual(displayFirst(shape, op, classic));
   });
 });
 
@@ -118,12 +130,13 @@ test('the converted files: concepts, names, displays and the reading', () => {
   const named = read('named'), unnamed = read('unnamed');
   expect(named.cs).toEqual({ uri: URI, version: VERSION, release_date: VERSION, case_sensitive: 1, default_language: 'en' });
   expect(named.version).toEqual({ match: 'prefix' });
-  expect(named.compatibility).toEqual({ unknownCodeMessageId: { id: 'UNII_CODE_NOT_FOUND', params: ['code'] }, displayDesignation: 'always' });
+  expect(named.compatibility).toEqual({ unknownCodeMessageId: { id: 'UNII_CODE_NOT_FOUND', params: ['code'] } });
   expect(unnamed.compatibility).toEqual({ unknownCodeMessageId: { id: 'UNII_CODE_NOT_FOUND', params: ['code'] } });
   expect(named.display).toBe('LAMIVUDINE');
   expect(unnamed.display).toBe('(-)-1-((2R,5S)-2-(HYDROXYMETHYL)-1,3-OXATHIOLAN-5-YL)CYTOSINE');
   expect(named.counts).toEqual([codes, summaries.named.importer.designations, 0, 0]);
-  expect(unnamed.counts).toEqual(named.counts);
+  // the same, less one item per concept: the first name is the display, not an item as well
+  expect(unnamed.counts).toEqual([codes, named.counts[1] - codes, 0, 0]);
   expect(summaries.unnamed.importer.displayFromFirstName).toBe(codes);
 });
 

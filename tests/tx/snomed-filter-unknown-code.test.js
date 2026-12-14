@@ -1,21 +1,17 @@
 'use strict';
 
 // SNOMED CT include filters that name a concept the edition doesn't have, through $expand and
-// $validate-code, with modules.tx.errorsForInvalidCodes off and on, on main's provider
-// (tx/cs/cs-snomed.js) and on sqlite-v2: the workers check the codes a filter names
+// $validate-code, with modules.tx.errorsForInvalidCodes off and on, on sqlite-v2 (the test edition):
+// the workers check the codes a filter names
 // (CodeSystemProvider.filterConceptCodes) before the provider is asked. is-not-a selects by
 // concept like is-a; moduleId = and <attribute> = name concepts too (SNOMED CT's
 // filterConceptCodes). A value that isn't an SCTID at all is VALUESET_BAD_FILTER_VALUE_CODE, 422.
 
 const fs = require('fs');
-const os = require('os');
-const path = require('path');
 const request = require('supertest');
 const { getTestApp, getTxModule, shutdownTestApp } = require('./setup');
-const { importSnomedV2FromCache } = require('../../tx/importers/import-sct-v2-cache.module');
-const { SnomedServicesFactory } = require('../../tx/cs/cs-snomed');
 const { SnomedV2Factory } = require('../../tx/sqlite-v2/snomed');
-const { importSnomedTestCache } = require('./sqlite-v2-sct-test-cache');
+const { tmpDir, importSnomedTestEdition } = require('../helpers/sqlite-v2-test-helpers');
 
 const SCT = 'http://snomed.info/sct';
 const UNKNOWN = '22298006'; // |Myocardial infarction|: a well-formed SCTID the test edition doesn't have
@@ -25,7 +21,7 @@ const PORTA_HEPATIS = '11204002';
 const CORE_MODULE = '900000000000207008';
 const STRENGTH_NUMERATOR = '1142135004'; // |Has presentation strength numerator value|: dec() in the MRCM
 
-let app, tx, dir, factories;
+let app, tx, dir, factory;
 
 function use(f) {
   const p = tx.endpoints[0].provider;
@@ -80,20 +76,16 @@ async function validate(filter, code) {
 beforeAll(async () => {
   app = await getTestApp();
   tx = getTxModule();
-  dir = fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), 'sct-filter-unknown-'));
-  const CACHE = await importSnomedTestCache(path.join(dir, 'sct.cache'));
-  await importSnomedV2FromCache({ source: CACHE, dest: path.join(dir, 'sct.db'), overwrite: true, force: true, normalForms: false, log: () => {} });
-  const v2 = new SnomedV2Factory(tx.i18n, path.join(dir, 'sct.db'));
-  await v2.load();
-  const classic = new SnomedServicesFactory(tx.i18n, CACHE);
-  await classic.load();
-  factories = { classic, v2 };
+  dir = tmpDir('sct-filter-unknown-');
+  factory = new SnomedV2Factory(tx.i18n, await importSnomedTestEdition(dir));
+  await factory.load();
+  use(factory);
 }, 180000);
 
 afterAll(async () => {
   setErrors(undefined);
   await shutdownTestApp();
-  if (factories && factories.v2.store) factories.v2.store.close();
+  if (factory && factory.store) factory.store.close();
   if (dir) fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -105,8 +97,7 @@ const UNKNOWN_FILTERS = [
   ['concept is-a <unknown> (as before)', { property: 'concept', op: 'is-a', value: UNKNOWN }]
 ];
 
-describe.each(['classic', 'v2'])('SNOMED CT (%s): a filter that names an unknown concept', (which) => {
-  beforeAll(() => use(factories[which]));
+describe('SNOMED CT: a filter that names an unknown concept', () => {
   afterEach(() => setErrors(false));
 
   describe.each(UNKNOWN_FILTERS)('%s', (name, filter) => {
@@ -134,7 +125,12 @@ describe.each(['classic', 'v2'])('SNOMED CT (%s): a filter that names an unknown
     });
   });
 
+  // (issue 518: the concept filters said unknown code, and $validate-code said FILTER_NOT_UNDERSTOOD)
   test.each([
+    ['concept is-a abc', { property: 'concept', op: 'is-a', value: 'abc' }],
+    ['concept descendent-of abc', { property: 'concept', op: 'descendent-of', value: 'abc' }],
+    ['concept = abc', { property: 'concept', op: '=', value: 'abc' }],
+    ['concept is-not-a abc', { property: 'concept', op: 'is-not-a', value: 'abc' }],
     ['moduleId = abc', { property: 'moduleId', op: '=', value: 'abc' }],
     ['<attribute> = abc', { property: FINDING_SITE, op: '=', value: 'abc' }]
   ])('a value that is not an SCTID (%s): VALUESET_BAD_FILTER_VALUE_CODE, 422, whatever errorsForInvalidCodes says', async (name, filter) => {
@@ -143,7 +139,27 @@ describe.each(['classic', 'v2'])('SNOMED CT (%s): a filter that names an unknown
       const r = await expand(filter);
       expect(r.status).toBe(422);
       expect(r.errors).toEqual([['error', 'VALUESET_BAD_FILTER_VALUE_CODE']]);
+      const v = await validate(filter, DISEASE);
+      expect(v.status).toBe(422);
+      expect(v.errors).toEqual([['error', 'VALUESET_BAD_FILTER_VALUE_CODE']]);
     }
+  });
+
+  // (review of #520: any value was taken as false)
+  test.each(['maybe', 'TRUE', '1'])('expressions = %s: VALUESET_BAD_FILTER_VALUE_BOOLEAN, 422', async (value) => {
+    const filter = { property: 'expressions', op: '=', value };
+    const r = await expand(filter);
+    expect(r.status).toBe(422);
+    expect(r.errors).toEqual([['error', 'VALUESET_BAD_FILTER_VALUE_BOOLEAN']]);
+    const v = await validate(filter, DISEASE);
+    expect(v.status).toBe(422);
+    expect(v.errors).toEqual([['error', 'VALUESET_BAD_FILTER_VALUE_BOOLEAN']]);
+  });
+
+  test.each(['true', 'false'])('expressions = %s is taken', async (value) => {
+    const filter = { property: 'expressions', op: '=', value };
+    expect((await expand(filter)).status).toBe(200);
+    expect((await validate(filter, DISEASE)).result).toBe(true);
   });
 
   test.each([
@@ -180,24 +196,20 @@ describe.each(['classic', 'v2'])('SNOMED CT (%s): a filter that names an unknown
 
 // <concrete attribute> = <value>: the attribute's values are numbers (1142135004 is dec() in the
 // MRCM; 329238006 has #4000), so the value is not checked as a concept id. sqlite-v2 matches it
-// against the concrete values (#4000 as ECL writes it, or 4000); main's provider reads an integer
-// as a concept id (BigInt), which names no concept, and refuses a value BigInt can't read
-describe('SNOMED CT: <concrete attribute> = <value>, both providers', () => {
+// against the concrete values (#4000 as ECL writes it, or 4000)
+describe('SNOMED CT: <concrete attribute> = <value>', () => {
   const HALIBUT = '329238006'; // 1142135004 = #4000
   test.each([
-    ['an integer', '4000', { status: 200, codes: [DISEASE] }, { status: 200, codes: [DISEASE, HALIBUT] }],
-    ['an integer no concept has', '123456', { status: 200, codes: [DISEASE] }, { status: 200, codes: [DISEASE] }],
-    ['a decimal', '500.5', { status: 422, codes: [] }, { status: 200, codes: [DISEASE] }],
-    ['#4000', '#4000', { status: 422, codes: [] }, { status: 200, codes: [DISEASE, HALIBUT] }]
-  ])('%s (%s)', async (name, value, classic, v2) => {
-    for (const [which, want] of [['classic', classic], ['v2', v2]]) {
-      use(factories[which]);
-      for (const on of [false, true]) {
-        setErrors(on);
-        const r = await expand({ property: STRENGTH_NUMERATOR, op: '=', value });
-        expect([which, r.status, r.codes.sort(), r.warnings]).toEqual([which, want.status, want.codes.sort(), []]);
-        expect(r.errors).toEqual(want.status === 422 ? [['error', 'VALUESET_BAD_FILTER_VALUE_CODE']] : []);
-      }
+    ['an integer', '4000', { status: 200, codes: [DISEASE, HALIBUT] }],
+    ['an integer no concept has', '123456', { status: 200, codes: [DISEASE] }],
+    ['a decimal', '500.5', { status: 200, codes: [DISEASE] }],
+    ['#4000', '#4000', { status: 200, codes: [DISEASE, HALIBUT] }]
+  ])('%s (%s)', async (name, value, want) => {
+    for (const on of [false, true]) {
+      setErrors(on);
+      const r = await expand({ property: STRENGTH_NUMERATOR, op: '=', value });
+      expect([r.status, r.codes.sort(), r.warnings]).toEqual([want.status, want.codes.sort(), []]);
+      expect(r.errors).toEqual(want.status === 422 ? [['error', 'VALUESET_BAD_FILTER_VALUE_CODE']] : []);
     }
     setErrors(false);
   });

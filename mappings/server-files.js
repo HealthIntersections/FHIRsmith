@@ -7,7 +7,7 @@
 /**
  * The sqlite-v2 terminology files a manager can load from the server, instead of uploading them
  * (they are up to a few GB): only the files the tx library (the tx module's librarySource YAML)
- * names as snomed-v2, loinc-v2 or rxnorm-v2 sources, since the tx server must have every version
+ * names as snomed, loinc or rxnorm sources (or snomed-v2, loinc-v2, rxnorm-v2: the same), since the tx server must have every version
  * the module has (it serves them: mappings/readme.md). Each is
  *   - in the terminology cache (the tx module's: <data>/terminology-cache), and a terminology
  *     file (cs-v2.js reads its header to tell); or
@@ -25,13 +25,12 @@ const { pipeline } = require('stream/promises');
 const { Readable, Transform } = require('stream');
 const yaml = require('yaml');
 const { readV2Header } = require('./cs-v2');
+const { SQLITE_V2_SYSTEMS, SQLITE_V2_ALIASES } = require('../tx/library/terminology-file-sources');
 
-// the code systems of the library's sqlite-v2 source types (tx/library.js)
-const TYPE_URIS = Object.freeze({
-  'snomed-v2': 'http://snomed.info/sct',
-  'loinc-v2': 'http://loinc.org',
-  'rxnorm-v2': 'http://www.nlm.nih.gov/research/umls/rxnorm'
-});
+// the code systems of the library's sqlite-v2 source types that mappings loads from: SNOMED CT,
+// LOINC and RxNorm, under their -v2 names or their plain ones (snomed:, loinc:, rxnorm: - the
+// same source types, tx/library/terminology-file-sources.js; tx.fhir.org.yml uses the plain names)
+const TYPE_URIS = Object.freeze(Object.fromEntries(Object.values(SQLITE_V2_ALIASES).map(type => [type, SQLITE_V2_SYSTEMS[type]])));
 // a file changed this recently may still be being written (a tx download)
 const SETTLE_MS = 60 * 1000;
 // a download that receives nothing for this long is given up
@@ -84,6 +83,8 @@ class ServerFiles {
       if (type.endsWith('!')) {
         type = type.slice(0, -1);
       }
+      // (snomed: is snomed-v2:, and so on)
+      type = SQLITE_V2_ALIASES[type] || type;
       if (!TYPE_URIS[type]) {
         continue;
       }

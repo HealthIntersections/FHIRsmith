@@ -228,8 +228,7 @@ CREATE TABLE ix_by_subject (subject_id INTEGER NOT NULL, property_id INTEGER NOT
                        PRIMARY KEY (subject_id, property_id, value)) WITHOUT ROWID;
 -- per-id arrays (little-endian Uint32), 1,024 entries per block. Standard names: rank (concept id -> place
 -- in the system order), ids (place -> concept id), walk (the whole system in the built-in walk order),
--- active (walk restricted to the active concepts; stored only where they are not a prefix of walk),
--- hier_start / hier (LOINC: a concept's parent and child entries in the built-in order)
+-- active (walk restricted to the active concepts; stored only where they are not a prefix of walk)
 CREATE TABLE ix_order (name TEXT, block INTEGER, data BLOB, PRIMARY KEY (name, block)) WITHOUT ROWID;
 CREATE TABLE ix_key   (name TEXT, key TEXT, id INTEGER, PRIMARY KEY (name, key, id)) WITHOUT ROWID;
 CREATE INDEX ix_key_id ON ix_key(name, id);   -- the key of a node (SNOMED: a concept's normal form)

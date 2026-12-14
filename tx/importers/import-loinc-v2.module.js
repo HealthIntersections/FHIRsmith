@@ -28,17 +28,14 @@
 //                Loinc.csv's terms, AnswerList.csv's lists and answers as they first appear, then
 //                hierarchy-only codes) and walk (the whole system in upstream's walk of that order).
 //                They are the upstream importer's numbering, not a release fact, and need its file
-//                sequence to compute: the importer writes them. hier_start / hier (upstream's
-//                parent / child entry order) only when the parent links' seq does not reproduce it.
+//                sequence to compute: the importer writes them.
 
 const fs = require('fs');
 const { addCommonOptions, resolveCommonOptions, importAction } = require('./sqlite-v2/cli-options');
 const path = require('path');
-const Database = require('../../library/sql/better-sqlite3');
-const { TerminologyBuilder, analyze } = require('./sqlite-v2/builder');
+const { TerminologyBuilder } = require('./sqlite-v2/builder');
 const { writeOrderArray, writeActiveOrder } = require('./sqlite-v2/indexes');
 const { csvObjects } = require('./sqlite-v2/text');
-const { hierarchyArrays } = require('../sqlite-v2/orders');
 const { BaseTerminologyModule } = require('./tx-import-base');
 
 const LOINC = 'http://loinc.org';
@@ -214,7 +211,7 @@ const LOINC_MAPS = [
 
 /** the Loinc.csv literals other than STATUS ($lookup lists them after the links) */
 const LOINC_REPORTED_LITERALS = LITERALS.map(([c]) => c).filter((c) => c !== 'STATUS');
-const LOINC_STATUS_VALUES = ['NotStated', 'ACTIVE', 'DEPRECATED', 'TRIAL', 'DISCOURAGED', 'EXAMPLE', 'PREFERRED', 'Primary', 'DocumentOntology',
+const LOINC_STATUS_VALUES = ['ACTIVE', 'DEPRECATED', 'TRIAL', 'DISCOURAGED', 'EXAMPLE', 'PREFERRED', 'Primary', 'DocumentOntology',
   'Radiology', 'NORMATIVE'];
 const LOINC_FILTER_OPS = ['=', 'in', 'regex', 'exists'];
 
@@ -244,14 +241,6 @@ const LOINC_READING = {
         name: 'LOINCAnswerList{v_}', description: 'LOINC Answer list for code {v}: {display}' },
     ],
     implicitMaps: { base: 'http://loinc.org/cm/', maps: LOINC_MAPS },
-    // cs-loinc.js: a DEPRECATED code is not inactive (only DISCOURAGED is); the display listed first
-    // and then every designation; $lookup's name the title; no expansion.property declarations; its
-    // message for a code a filter check cannot locate; STATUS = NotStated also selects codes with none
-    compatibility: {
-      statusReadingsIgnored: [{ property: 'STATUS', values: { DEPRECATED: ['inactive'] } }],
-      displayDesignation: 'always', lookupNameIsTitle: true, expansionDeclaresProperties: false, expansionNeverNests: true,
-      filterUnknownCodeMessageId: { id: 'FILTER_CODE_NOT_VALID', params: ['code'] }, missingValueFiltersAs: { STATUS: 'NotStated' },
-    },
   },
   rows: [
     { code: 'CLASS', lookupRank: 0 }, { code: 'COMPONENT', lookupRank: 10 }, { code: 'PROPERTY', lookupRank: 20 },
@@ -290,7 +279,8 @@ const LOINC_READING = {
     // answers-for = / in: the terms of the list, and those of the lists the value is an answer of
     { code: 'answers-for', operators: ['=', 'in'], reads: ['concept', 'answers-for'], thenLink: 'Answer' },
     { code: 'answers-for', operators: ['regex', 'exists'], reads: 'answers-for', valueAsDisplay: true },
-    { code: 'STATUS', operators: ['='], reads: 'STATUS', allowedValues: LOINC_STATUS_VALUES },
+    // STATUS exists false: the codes with no status (answers, answer lists, most parts)
+    { code: 'STATUS', operators: ['=', 'exists'], reads: 'STATUS', allowedValues: LOINC_STATUS_VALUES },
     { code: 'copyright', operators: ['='], reads: 'copyright', allowedValues: ['LOINC', '3rdParty'] },
     { code: 'ancestor', operators: ['=', 'in'], reads: 'ancestor' },
     { code: 'concept', operators: ['is-a', 'descendent-of', '=', 'in'], reads: 'concept' },
@@ -311,7 +301,7 @@ function loincCodeSystem(b, version, description) {
     resource: { resourceType: 'CodeSystem', id: 'x-' + loincCatalogId(version) } });
 }
 
-/** @param {object} cfg { source, dest, version, overwrite, log, hierarchyArrays: 'auto' | 'always' | 'never' } */
+/** @param {object} cfg { source, dest, version, overwrite, log } */
 async function importLoincV2(cfg) {
   const log = cfg.log || console.log;
   const f = files(cfg.source);
@@ -438,16 +428,12 @@ async function importLoincV2(cfg) {
 
     const placeholder = new Set();
     const childLinks = new Map();   // upstream's child links (for the walk)
-    const hierPairs = new Set();
-    const hier = { xs: [], others: [], child: [] };   // upstream's entries, in order (v2 hierarchyEntry)
     const node = (code) => {
       const before = b.codes.length;
       const i = b.concept(code, { display: code, sortKey: KIND.node });
       if (b.codes.length > before) { placeholder.add(i); stats.hierarchyNodes++; }
       return i;
     };
-    const parentLinks = [];         // [child, parent, first row] of each parent link, for the order check
-    const parentSeen = new Set();
     await b.stage('parse ComponentHierarchyBySystem.csv', async () => {
       let n = 0;
       for await (const r of csvObjects(f.hierarchy)) {
@@ -464,18 +450,11 @@ async function importLoincV2(cfg) {
           let kids = childLinks.get(p);
           if (!kids) childLinks.set(p, kids = []);
           if (!kids.includes(c)) kids.push(c);
-          const pair = c + ':' + p;
-          if (!hierPairs.has(pair)) {
-            hierPairs.add(pair);
-            hier.xs.push(c, p); hier.others.push(p, c); hier.child.push(0, 1);
-          }
         }
         if (parentCode && parentCode !== code) {
           const p = node(parentCode);
           // seq: the hierarchy row (the builder keeps a pair's first)
           b.link(c, parent, p, { seq: n + 1 });
-          const k = c + ':' + p;
-          if (!parentSeen.has(k)) { parentSeen.add(k); parentLinks.push(c, p, n + 1); }
         }
         for (const a of r.PATH_TO_ROOT.split('.')) {
           const ac = a.trim();
@@ -552,17 +531,8 @@ async function importLoincV2(cfg) {
     for (let i = 0; i < b.codes.length; i++) if (!sourceOrder.has(i)) setOrder(i, ORDER_TYPE.part, ORDER.unkeyed * ORDER_STAGE + (++stats.unkeyed));
     const walkPlace = await b.stage('whole-system walk', async () => loincWalk(sourceOrder, childLinks));
 
-    // does the parent links' seq give upstream's entry order? (then the reader merges a concept's
-    // parent links and its children's links by seq, and no array is stored)
-    const order = await b.stage('hierarchy order check', async () => hierarchyCheck(b.codes.length, hier, parentLinks));
-    stats.hierarchyOrder = order.stats;
-    const storeHier = cfg.hierarchyArrays === 'always' || (cfg.hierarchyArrays !== 'never' && order.stats.conceptsDiffering > 0);
-    const derived = [{ table: 'ix_order', name: 'rank' }, { table: 'ix_order', name: 'ids' }, { table: 'ix_order', name: 'walk' }];
-    if (storeHier) derived.push({ table: 'ix_order', name: 'hier_start' }, { table: 'ix_order', name: 'hier' });
-    b.setMeta('derived-by-importer', derived);
-    stats.hierarchyArraysStored = storeHier;
-
-    b.deriveIndexes((db, { n, idOf }) => writeOrdersToDb(db, idOf, n, sourceOrder, walkPlace, storeHier ? hier : null));
+    b.setMeta('derived-by-importer', [{ table: 'ix_order', name: 'rank' }, { table: 'ix_order', name: 'ids' }, { table: 'ix_order', name: 'walk' }]);
+    b.deriveIndexes((db, { n, idOf }) => writeOrdersToDb(db, idOf, n, sourceOrder, walkPlace));
     return b.finish(stats);
   } catch (e) {
     // the stage and build files go; an existing destination is left as it was
@@ -571,42 +541,8 @@ async function importLoincV2(cfg) {
   }
 }
 
-/**
- * Upstream's entries (per concept: its parent and child relations in hierarchy-file row order,
- * only pairs whose parent had a key at that row, each once) against the parent links ordered by
- * the first row of each pair. Counts concepts whose lists differ (by handle).
- */
-function hierarchyCheck(n, hier, parentLinks) {
-  const key = (other, isChild) => `${isChild ? 'c' : 'p'}${other}`;
-  const up = new Map();
-  for (let k = 0; k < hier.xs.length; k++) {
-    let l = up.get(hier.xs[k]);
-    if (!l) up.set(hier.xs[k], l = []);
-    l.push(key(hier.others[k], hier.child[k]));
-  }
-  const fromLinks = new Map();
-  const add = (x, e, seq) => { let l = fromLinks.get(x); if (!l) fromLinks.set(x, l = []); l.push([seq, e]); };
-  for (let k = 0; k < parentLinks.length; k += 3) {
-    const [c, p, seq] = [parentLinks[k], parentLinks[k + 1], parentLinks[k + 2]];
-    add(c, key(p, 0), seq);
-    add(p, key(c, 1), seq);
-  }
-  let differ = 0, extra = 0, missing = 0;
-  const examples = [];
-  for (let x = 0; x < n; x++) {
-    const a = up.get(x) || [];
-    const l = (fromLinks.get(x) || []).sort((u, v) => u[0] - v[0]).map((e) => e[1]);
-    if (a.length !== l.length || a.some((e, i) => e !== l[i])) {
-      differ++;
-      if (l.length > a.length) extra++; else if (l.length < a.length) missing++;
-      if (examples.length < 5) examples.push({ handle: x, upstream: a.slice(0, 6), links: l.slice(0, 6) });
-    }
-  }
-  return { stats: { concepts: n, upstreamEntries: hier.xs.length, conceptsDiffering: differ, withExtraLinks: extra, withMissingLinks: missing, examples } };
-}
-
 /** write derived-by-importer ix_order rows onto an open db (inside deriveIndexes) */
-function writeOrdersToDb(db, idOf, n, sourceOrder, walkPlace, hier) {
+function writeOrdersToDb(db, idOf, n, sourceOrder, walkPlace) {
   const rows = [...sourceOrder].map(([i, [type, seq]]) => [idOf[i], type, seq, walkPlace.get(i)]);
   // rank by key, the walk by its place (or, without a walk, by type then key)
   rows.sort((x, y) => x[2] - y[2]);
@@ -615,35 +551,13 @@ function writeOrdersToDb(db, idOf, n, sourceOrder, walkPlace, hier) {
   const byWalk = rows.every((r) => r[3] != null);
   const walk = Uint32Array.from(rows.slice().sort(byWalk ? (x, y) => x[3] - y[3] : (x, y) => x[1] - y[1]).map((r) => r[0]));
   db.exec('BEGIN');
-  db.prepare("DELETE FROM main.ix_order WHERE name IN ('rank', 'ids', 'walk', 'hier_start', 'hier')").run();
+  db.prepare("DELETE FROM main.ix_order WHERE name IN ('rank', 'ids', 'walk')").run();
   const ins = db.prepare('INSERT INTO main.ix_order VALUES (?, ?, ?)');
   writeOrderArray(db, 'rank', rank, ins);
   writeOrderArray(db, 'ids', ids, ins);
   writeOrderArray(db, 'walk', walk, ins);
   writeActiveOrder(db);
-  if (hier) {
-    const arrays = hierarchyArrays(n, hier.xs.map((i) => idOf[i]), hier.others.map((i) => idOf[i]), hier.child);
-    writeOrderArray(db, 'hier_start', arrays.start, ins);
-    writeOrderArray(db, 'hier', arrays.entries, ins);
-  }
   db.exec('COMMIT');
-}
-
-/** standalone wrapper for writing derived-by-importer ix_order rows to an existing file */
-function writeOrders(file, b, sourceOrder, walkPlace, hier) {
-  const db = new Database(file);
-  db.pragma('journal_mode = OFF');
-  db.pragma('synchronous = OFF');
-  try {
-    const n = db.prepare('SELECT concept_count FROM main.code_system WHERE served = 1').pluck().get();
-    const idOf = new Uint32Array(b.codes.length);
-    for (const [id, code] of db.prepare('SELECT id, code FROM main.concept').raw().iterate()) idOf[b.idx(code)] = id;
-    writeOrdersToDb(db, idOf, n, sourceOrder, walkPlace, hier);
-    analyze(db, 'main.ix_order');
-    db.pragma('journal_mode = DELETE');
-  } finally {
-    db.close();
-  }
 }
 
 class LoincV2Module extends BaseTerminologyModule {
@@ -665,5 +579,5 @@ class LoincV2Module extends BaseTerminologyModule {
   }
 }
 
-module.exports = { LoincV2Module, importLoincV2, loincCatalog, loincCodeSystem, loincWalk, writeOrders, writeOrdersToDb, hierarchyCheck, files, status,
+module.exports = { LoincV2Module, importLoincV2, loincCatalog, loincCodeSystem, loincWalk, writeOrdersToDb, files, status,
   KIND, LOINC, ORDER_TYPE, ORDER_STAGE, ORDER, LITERALS, PART_LINK, loincCatalogId, loincItemRank, LOINC_READING };

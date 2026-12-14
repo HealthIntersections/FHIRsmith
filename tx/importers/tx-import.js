@@ -199,7 +199,7 @@ class TerminologyImportCLI {
     terminal.log('  tx-import config:import   Import configuration from file');
     terminal.log('\\nExamples:');
     terminal.log('  tx-import config:show --terminology unii');
-    terminal.log('  tx-import config:clear --terminology loinc');
+    terminal.log('  tx-import config:clear --terminology loinc-v2');
     terminal.log('  tx-import config:export --output my-config.json');
   }
 
@@ -340,7 +340,32 @@ class TerminologyImportCLI {
     }
   }
 
+  /**
+   * `tx-import snomed`, `loinc` and `rxnorm` were the classic importers: SNOMED CT, LOINC and
+   * RxNorm are imported as sqlite-v2 terminology files now, by the -v2 commands. Say so, rather
+   * than leaving the old command to fall through to the general help
+   */
+  registerRenamedCommands() {
+    for (const name of ['snomed', 'loinc', 'rxnorm']) {
+      const now = `${name}-v2`;
+      if (this.modules.has(name) || !this.modules.has(now)) {
+        continue;
+      }
+      this.program
+        .command(name, { hidden: true })
+        .argument('[args...]')
+        .allowUnknownOption()
+        .helpOption(false)
+        .action(() => {
+          terminal.log(chalk.red(`tx-import ${name} is gone: use tx-import ${now} (see "tx-import ${now} --help", and tx/importers/readme.md). ` +
+            'The server reads sqlite-v2 terminology files only, which that command makes.'));
+          process.exitCode = 1;
+        });
+    }
+  }
+
   run() {
+    this.registerRenamedCommands();
     // Show logo and loaded modules
     terminal.log(chalk.blue.bold('🏥 TX-Import - Medical Terminology Import Tool'));
     terminal.log(chalk.gray(`Loaded ${this.modules.size} terminology module(s)\\n`));

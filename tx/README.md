@@ -74,7 +74,7 @@ Add the `tx` section to your `config.json`:
 | `usageTrackerMaxCodes`          | integer | No       | Distinct codes the usage tracker (`usage-count` expansion property) keeps, when it is on (it is off for now: nothing uses the counts yet, and `usage-count` is 0). Default: 1000000, 2x the about 500,000 codes the value sets of a full library list. Codes beyond it aren't counted (no error); codes already tracked still are. 0 = no limit |
 | `usageTrackerMaxCodeLength`     | integer | No       | Longest code, in characters, the usage tracker keeps. Default: 100, 2.5x the longest code those value sets list (40). Longer codes aren't counted (no error). 0 = no limit |
 | `filterMemoMaxConcepts`         | integer | No       | Concepts the filter results remembered on package value sets may hold between them (one result for each filter, for each code system version, and language for a SNOMED CT display regex, it was resolved against: the ECL, or the concepts a full scan found). The least recently used are dropped to stay under it; one bigger than it isn't kept. About 8 bytes a concept. Default: 10000000 (about 80 MB). 0 = no limit. On the value sets a client cache holds, the results count as concepts the cache holds (`cacheMaxConcepts`, `cacheMaxTotalConcepts`), and go with it |
-| `eclCacheMaxConcepts`           | integer | No       | Concepts the SNOMED CT ECL results kept for the process may hold between them: what each ECL expression evaluated to, for each edition, so the next request with the same expression (for example a type-ahead client sending `fhir_vs=ecl/...` with a new text filter each time) doesn't evaluate it again. Only a plain list of concepts is kept (not `*`, a refset's members, or a text search). The least recently used are dropped to stay under it; one bigger than it isn't kept. About 8 bytes a concept, outside the JS heap. Default: 2000000 (about 16 MB). 0 = no limit |
+| `eclCacheMaxConcepts`           | integer | No       | Concepts the SNOMED CT ECL results kept for the process may hold between them. The sqlite-v2 SNOMED CT provider hands the ECL its own engine doesn't evaluate (some cardinality combinations, alternate identifiers, attribute-name sets, member filters on older files) to the ECL evaluator in `tx/sct/snomed-services.js`, and keeps what each such expression evaluated to, for each file, so the next request with the same expression (for example a type-ahead client sending `fhir_vs=ecl/...` with a new text filter each time) doesn't evaluate it again. Every file's results count together; the least recently used are dropped to stay under it; one bigger than it isn't kept. About 4 bytes a concept, outside the JS heap. Default: 2000000. 0 = no limit |
 | `languageTagCacheSize`          | integer | No       | Parsed language tags kept (least recently used dropped). Default: 1000; an 8 KB private use tag takes about 46 KB parsed, so at most about 46 MB. Clients see nothing but a re-parse. 0 = no limit (unique tags in requests then grow the heap forever) |
 | `expansionCacheSize`            | integer | No       | Maximum number of expanded ValueSets to cache. Default: 1000                                            |
 | `expansionCacheMemoryThreshold` | integer | No       | Heap memory usage in MB that triggers evicting oldest half of expansion cache. 0 = disabled. Default: 0 |
@@ -82,12 +82,11 @@ Add the `tx` section to your `config.json`:
 | (`adminPassword`)               |         |          | No longer used: the server's administrators, logged in ([library/security/auth](../library/security/auth/README.md)), empty the caches on the caches page (`/{path}/caches`) |
 | `xmlCacheMB`                    | integer | No       | Most XML and JSON, in MB, kept per process for large resources (a CodeSystem's concepts, an expansion's contains), so a resource asked for again isn't serialised again. An array is kept when it took at least 50 ms to serialise, the second time it does; the least recently used are dropped to stay under this, and all of it while the memory guard is refusing requests. XML is kept encoded (UTF-8), as it is sent, so the budget counts its bytes; JSON is kept as text, and the budget counts its characters (two bytes each, when the text is outside Latin-1). 0: none. Default: 256 |
 | `xmlConverter`                  | string  | No       | How XML is written and read. `model`: the converter the rest module uses (library/fhir/fhir-xml.js), driven by the core package's StructureDefinitions (hl7.fhir.r4.core for R3 and R4, hl7.fhir.r5.core for R5; fetched through the package cache, and the model derived from it is kept in the terminology cache). It streams large resources and uses the same fragment cache (`xmlCacheMB`). `legacy`: the classes in tx/xml, as before. `compare`: writes and reads with the classes, and also with the converter after the response is sent, logging a warning naming each difference - for trying the converter on real traffic. If the model can't be loaded, that endpoint uses the classes. Default: model |
-| `loincConnections`              | integer | No       | How many connections to the LOINC database the requests share. A connection runs one query at a time, so there are several; a connection is given one query at a time, and the others wait for the first that is free. 0: each request opens a connection of its own and closes it at the end, as it used to (if the shared ones can't be opened, that is what happens too). In a cluster, each process has its own. Default: 4 |
 | `librarySource`                 | string  | Yes      | Path to the YAML file that defines the terminology sources to load                                      |
 | `publishLibrarySource`          | boolean | No       | Publish that YAML file at `/{path}/library`. Default: false                                             |
 | `packageServers`                | array   | No       | The package servers (npm-style FHIR package registries) the `npm:` sources and the endpoints' FHIR core packages are fetched from, tried in order. Default: `["https://packages2.fhir.org/packages"]`. A package already in the terminology cache isn't fetched again, but for a package loaded without a version (the core packages, and an `npm:` source that doesn't give one) the servers are asked for the latest one, and if none answers the newest in the cache is used. See [AIRGAPPED.md](../AIRGAPPED.md) |
 | `packageServerTimeout`          | number  | No       | How long, in seconds, asking a package server for a package's versions may go without an answer (connecting included) before that server is given up on. Default: no limit. Set it on a network that silently drops connections to the outside (see [AIRGAPPED.md](../AIRGAPPED.md)) |
-| `pruneTerminologyCache`        | boolean | No       | Once the library and every endpoint's core packages have loaded, delete what in `terminology-cache` wasn't used: the `.db` and `.cache` files (the downloaded databases and SNOMED CT caches of sources no longer in the library, and the fallback of an `a\|b` source whose first file is there), with their SQLite side files; and the package folders (`id#version`: packages no longer in the library, older versions of ones that are, the core packages of FHIR versions no endpoint has, and what failed downloads left), with the value set and concept map caches in them. Other files and folders (`vsac`, `ocl`, `syndication`, `folder-source-*`) are left alone, and so is anything changed in the last day (it may be being copied in for a library that doesn't name it yet). In a cluster, only the master deletes. Default: false: everything run from the same data directory (a development server and the tests, say) shares `terminology-cache`, and what one doesn't use another may |
+| `pruneTerminologyCache`        | boolean | No       | Once the library and every endpoint's core packages have loaded, delete what in `terminology-cache` wasn't used: the `.db` and `.cache` files (the downloaded databases and terminology files of sources no longer in the library, and the fallback of an `a\|b` source whose first file is there), with their SQLite side files; and the package folders (`id#version`: packages no longer in the library, older versions of ones that are, the core packages of FHIR versions no endpoint has, and what failed downloads left), with the value set and concept map caches in them. Other files and folders (`vsac`, `ocl`, `syndication`, `folder-source-*`) are left alone, and so is anything changed in the last day (it may be being copied in for a library that doesn't name it yet). In a cluster, only the master deletes. Default: false: everything run from the same data directory (a development server and the tests, say) shares `terminology-cache`, and what one doesn't use another may |
 | `internalLimit`                 | integer | No       | Most codes in the expansion of a value set that an `$expand` imports (`compose.include.valueSet`). Default: 100000. Over it, the `$expand` fails with 422 too-costly. Also the most the `x-too-costly-threshold` header can ask for. Other internal expansions (in `$validate-code`, for one) use 10000 and don't read the setting |
 | `externalLimit`                 | integer | No       | Most codes an `$expand` returns. Default: 10000 (or `internalLimit`, if that is less). Over it, an expansion asked for without `count` fails with 422 too-costly (`VALUESET_TOO_COSTLY`, "... has too many codes to produce (>10000)"); a `count` bigger than it is cut down to it. A request can change it with the `x-too-costly-threshold` header (see below): the tx-ecosystem tests that depend on a limit set it |
 | `walkLimit`                     | integer | No       | How far a paged `$expand` (`count` and `offset`) may walk to reach its page: the most `offset + count`. Default: 10 x `internalLimit` (1000000). Only the page is built - the codes before it are passed keeping just their keys - so a page can lie well past `externalLimit`, which still caps `count`. Over it, the `$expand` fails with 422 too-costly (`VALUESET_TOO_COSTLY_PAGE`, "... can't be paged to offset ... with count ...: the server walks at most 1000000 codes to reach a page"); a value set that ends before the offset is an empty page, not a refusal. The walk is also bounded by `operationTimeLimit`. Any page, the first too, builds only its own codes; the codes after it are counted by key for the total, which is reported only when the whole expansion is within `externalLimit`, as for an unpaged one. Not for a request with a text filter: there, `offset + count` must still be within `externalLimit` |
@@ -263,8 +262,8 @@ These are constants in the code, not settings; they are listed so their effects 
 | ECL sub-expressions | 500 | focus concepts, refinement values, ... (a long `A OR B OR ...` reaches it first); more is a parse error |
 | Resource self-nesting depth | 100 | `CodeSystem.concept` and `ValueSet.expansion.contains` (SNOMED CT is about 30 deep); deeper is a 400 |
 | XML element depth | 1000 | a deeper XML body is an error |
-| LOINC SQLite `cache_size` | 10000 pages (about 40 MB) | page cache, per database connection |
-| LOINC SQLite `mmap_size` | 256 MB | memory-mapped reads, per database connection; file-backed pages, shared between connections |
+| sqlite-v2 SQLite `cache_size` | 2 MiB | page cache, per database connection (`tx/sqlite-v2/settings.js`) |
+| sqlite-v2 SQLite `mmap_size` | 2047 MB | memory-mapped reads, per file (the whole file, up to 2 GiB); file-backed pages, shared between connections and processes |
 | Forced GC back-off | 60 s at most | while the memory guard is refusing requests, the wait between forced GCs doubles up to this (server wide, `library/monitor/memory-guard.js`) |
 
 ## Supported Operations
@@ -320,10 +319,11 @@ with how many entries each holds, more about what it holds, and its limit, and t
 (RSS, the JS heap, and what is outside it). There are three kinds:
 
 * **Endpoint and process caches**: the expansion caches, the XML of large arrays, the recently read
-  VSAC value sets, the filter results on package value sets (see below), the LOINC filter lookups,
-  what the ecosystem registry and servers said, parsed language tags, compiled regular expressions.
+  VSAC value sets, the filter results on package value sets (see below), the stored sets read from
+  sqlite-v2 files, the SNOMED CT ECL results (`eclCacheMaxConcepts`), what the ecosystem registry
+  and servers said, parsed language tags, compiled regular expressions.
   The usage tracker is listed, but not emptied
-* **Kept with loaded content**, built as it is used: the SNOMED CT history and MRCM range indexes, the text indexes built in memory. The text index store is
+* **Kept with loaded content**, built as it is used: the text indexes built in memory. The text index store is
   listed, but not emptied: it is on disk, and built as the server starts
 * **Client caches**: the `$cache-control` cache-ids (a shared cache, `sharedCache`, is listed, but not
   emptied: it is on disk, and the other processes' too)
@@ -391,7 +391,7 @@ from the IG). One store serves all the endpoints.
 |--------|-------|------|----------|
 | `npm:` / `url:` packages, and each endpoint's core package | the package | `https://npm.fhir.org/web/{id}-{version}.tgz` (a `url:` source: its url) | `FHIR_Package` |
 | `file:` / `folder:` | each resource that has a version | a copy in the store | `FHIR_CodeSystem` / `FHIR_ValueSet` / `FHIR_ConceptMap` |
-| `snomed`, `loinc`, `ndc`, `unii`, `omop`, `icd11`, `cpt` (fragment only), and the sqlite-v2 files (`sqlite-v2`, `snomed-v2`, `loinc-v2`, `rxnorm-v2`, `ndc-v2`, `unii-v2`, `cpt-v2` (fragment only)) | the file | `base.url` + file name | `SNOMED_CACHE`, `LOINC_DB` ... (`TX_TERMINOLOGY_DB` for a sqlite-v2 file) in `http://healthintersections.com.au/syndication/fhirsmith/1.0.0` |
+| `ndc`, `unii`, `omop`, `icd11`, `cpt` (fragment only), and the sqlite-v2 files (`sqlite-v2`, `snomed-v2`, `loinc-v2`, `rxnorm-v2`, `ndc-v2`, `unii-v2`, `cpt-v2` (fragment only)) | the file | `base.url` + file name | `NDC_DB`, `UNII_DB` ... (`TX_TERMINOLOGY_DB` for a sqlite-v2 file) in `http://healthintersections.com.au/syndication/fhirsmith/1.0.0` |
 
 Not syndicated: `internal:` sources (including VSAC), OCL, `#current`/build packages, resources
 without a version, the full CPT database, and binaries that are not published at `base.url`
@@ -477,52 +477,6 @@ actually returns (metadata, read and search, `$expand`, `$validate-code`, `$look
 `$subsumes`, `$batch-validate-code`, `$versions`, `$cache-control`, an error) against the
 schemas, using ajv. So a new parameter needs adding to openapi-operations.js.
 
-## Loading SNOMED CT
-
-By default each SNOMED CT cache file is read into the server process, at about its file size
-(0.6–1.2 GB an edition). A file can instead be memory-mapped read-only:
-
-- the edition loads in milliseconds;
-- only the pages that requests touch become resident, as page cache that the kernel can drop
-  and read again;
-- every server process on the machine that maps the same file shares those pages.
-
-The first request to touch a part of a mapped edition waits for the disk, unless that edition
-is *prewarmed*: mapped, then read through once in the background at startup, so its pages are
-already in the page cache when requests arrive. Startup doesn't wait for it.
-
-This is set per server, in the tx module's `snomed` block in `config.json`:
-
-```json
-"tx": {
-  "snomed": {
-    "load": "mmap",
-    "prewarm": ["http://snomed.info/sct/900000000000207008/version/20250201",
-                "sct_us_20250901b.cache"],
-    "read": []
-  }
-}
-```
-
-- **`load`** is `"read"` (the default) or `"mmap"`, for every edition not named below.
-- **`prewarm`** lists editions to prewarm (map, then read through once in the background at
-  startup), even when `load` is `"read"`.
-- **`read`** lists editions to read into the process even when `load` is `"mmap"`.
-- An entry is any of:
-  - a cache file name (`sct_us_20250901b.cache`)
-  - an edition version URI (`http://snomed.info/sct/731000124108/version/20250901`)
-  - an edition URI (`http://snomed.info/sct/731000124108`), which covers every loaded version
-    of that edition
-- `read` wins over `prewarm`.
-- Entries that match no loaded edition are warned about at startup.
-- With no `snomed` block, everything is read, as before.
-
-Mapping uses the optional `koffi` dependency. Where it is not available (Windows, 32-bit
-platforms, or koffi not installed), a mapped edition is read instead, with a warning in the
-server log. The log says, for each edition that was to be mapped, whether it really was. When
-any edition is mapped, the memory guard leaves file-backed pages out of the memory it measures
-(Linux).
-
 ## Library Configuration
 
 The library - the source to load - is configured using a YAML file.
@@ -536,7 +490,7 @@ base:
 sources:
   - internal:lang
   - ucum:tx/data/ucum-essence.xml
-  - snomed!:sct_intl_20250201.cache
+  - snomed!:sct_intl_20250201.db
   - npm:hl7.terminology
 ```
 
@@ -575,7 +529,7 @@ THO's v3-ActCode code system is `CodeSystem/tho-v3-ActCode`. No resource is serv
 - A prefix may contain letters, digits and `.` (no `-`), up to 32 characters, and each prefix may only be given once
 - If a source isn't given a prefix, it gets a number. Numbers depend on the order of the sources (and on which sources provide which kinds of resource), so they change when the YAML changes. Give every source that provides resources a prefix if its ids should stay the same - i.e. on any server where people link to resources by id
 - `core` is the FHIR core package each endpoint loads for its FHIR version (`CodeSystem/core-administrative-gender`), and `x` is the code systems the server implements natively (`CodeSystem/x-...`); neither can be given as a prefix
-- Sources that only provide code systems natively (`internal`, `snomed`, `loinc` etc.) don't serve resources by id, so a prefix does nothing for them
+- Sources that only provide code systems natively (`internal`, `snomed-v2`, `loinc-v2` etc.) don't serve resources by id, so a prefix does nothing for them
 
 #### hl7.terminology and the FHIR core packages
 
@@ -609,25 +563,6 @@ Loads UCUM from a local XML file (ucum-essence format).
 
 The path is relative to the server's base directory. The UCUM essence XML file can be obtained from https://ucum.org.
 
-#### `loinc` - LOINC (Logical Observation Identifiers Names and Codes)
-
-Loads LOINC from a SQLite database file.
-
-```yaml
-- loinc:loinc-2.81-b.db
-```
-
-The filename is downloaded from the base URL if not cached. Database files must be in the server's proprietary format.
-The file is built by importing LOINC (see [documentation](importers/readme.md))
-
-A text filter (`$expand` with `filter`) searches the database's text index: every name of a code in
-the search language - in English, the display and the other English names; never the RELATEDNAMES2
-keywords - by the rules every code system's text search follows (see [Text filters](#text-filters)).
-A database whose index is older (FHIRsmith 1.0.2 and earlier, or an early 1.0.3) is searched as
-before, for the whole filter text in the display, and the server says so once at startup; bring it
-up to date, while no server has it open, with `tx-import loinc upgrade-text-index -d <file>` (no new
-import needed).
-
 #### `ndc` - NDC (National Drug Code)
 
 Loads NDC codes from a SQLite database file.
@@ -645,54 +580,22 @@ Loads FDA UNII codes from a SQLite database file.
 ```
 The file is built by importing UNII (see [documentation](importers/readme.md))
 
-#### `snomed` - SNOMED CT
-
-Loads SNOMED CT from a cache file. Multiple editions and versions can be loaded simultaneously.
-The cache files are made by the SNOMED CT importer (see [documentation](importers/readme.md)), and
-must be in the format of this version's importer (cache format 21): the server refuses to start
-with a cache in any other format, which has to be imported again.
-
-```yaml
-- snomed!:sct_intl_20250201.cache  # International edition (default)
-- snomed:sct_intl_20240201.cache   # Older international edition
-- snomed:sct_us_20250901.cache     # US edition
-- snomed:sct_au_20230731.cache     # Australian edition
-- snomed:sct_uk_20230412.cache     # UK edition
-```
-
-Common edition identifiers:
-- `intl` - International
-- `us` - United States
-- `au` - Australia
-- `uk` - United Kingdom
-- `se` - Sweden
-- `be` - Belgium
-- `ch` - Switzerland
-- `dk` - Denmark
-- `nl` - Netherlands
-- `ips` - IPS (International Patient Summary) Free Set
-
-The file is built by importing SNOMED CT (see [documentation](importers/readme.md))
-
-How the cache files are loaded is a deployment choice, so it is set in `config.json` (the
-tx module's `snomed` block), not here - see [Loading SNOMED CT](#loading-snomed-ct).
-
-
-#### `sqlite-v2`, `snomed-v2`, `loinc-v2`, `rxnorm-v2`, `ndc-v2`, `unii-v2`, `cpt-v2` - code systems from sqlite-v2 files
+#### `sqlite-v2`, `snomed-v2` (or `snomed`), `loinc-v2` (or `loinc`), `rxnorm-v2` (or `rxnorm`), `ndc-v2`, `unii-v2`, `cpt-v2` - code systems from sqlite-v2 files
 
 Serve one release of a code system from a sqlite-v2 terminology file: `sqlite-v2:` takes a file
 of any code system (SNOMED CT, LOINC, RxNorm, UNII, NDC, OMOP, CPT, ICD-11: the file names its
 system); `snomed-v2:`, `loinc-v2:`, `rxnorm-v2:`, `ndc-v2:`, `unii-v2:` and `cpt-v2:` also check
-that the file holds that system, and serve it instead of the classic file of the same release.
-RxNorm is only served this way: there is no `rxnorm` type any more (its provider and importer were
-removed once `rxnorm-v2` was live). Each line is chosen on its own, and `!` works as on the other
+that the file holds that system. NDC, UNII and CPT files are served instead of the classic file of the
+same release. SNOMED CT, LOINC and RxNorm are only served this way, so `snomed:`, `loinc:` and
+`rxnorm:` are the same as `snomed-v2:`, `loinc-v2:` and `rxnorm-v2:` (they take a sqlite-v2 file,
+built with `tx-import snomed-v2`, `loinc-v2` or `rxnorm-v2`). Each line is chosen on its own, and `!` works as on the other
 types. The format, the importers that build the files
-(from the release, or from the `.cache` / `.db` a server already has) and the known differences
-from the built-in providers are in [sqlite-v2/README.md](sqlite-v2/README.md).
+(from the release, or for some code systems from the `.db` a server already has) and the known
+differences from the built-in providers are in [sqlite-v2/README.md](sqlite-v2/README.md).
 
 ```yaml
-- loinc-v2!:loinc-2.83.db
-- snomed-v2!:sct-intl-20260701.db
+- loinc!:loinc-2.83.db
+- snomed!:sct-intl-20260701.db
 - rxnorm-v2:rxnorm-03022026.db
 - ndc-v2:ndc-20261117.db
 - unii-v2:unii-2024-06-22.db
@@ -822,8 +725,8 @@ error, saying so):
 When multiple versions of the same code system are loaded, append `!` to mark one as the default:
 
 ```yaml
-- snomed!:sct_intl_20250201.cache  # This is the default SNOMED CT
-- snomed:sct_intl_20240201.cache   # Also available, but not default
+- snomed!:sct_intl_20250201.db  # This is the default SNOMED CT
+- snomed:sct_intl_20240201.db   # Also available, but not default
 ```
 
 When a terminology operation doesn't specify a version, the default version is used. Only one source per code system should be marked as default.
@@ -856,10 +759,10 @@ sources:
   - ucum:tx/data/ucum-essence.xml
   
   # Clinical terminologies
-  - loinc:loinc-2.81-b.db
+  - loinc:loinc-2.81.db
   - rxnorm-v2:rxnorm-03022026.db
-  - snomed!:sct_intl_20250201.cache
-  - snomed:sct_us_20250901.cache
+  - snomed!:sct_intl_20250201.db
+  - snomed:sct_us_20250901.db
   
   # FHIR packages
   - npm:hl7.terminology=tho
@@ -965,11 +868,11 @@ LOINC, RxNorm, ICD-11, code systems from packages, and the supplements in use
   code system or a supplement in use has text in, else the code system's own, compared at the primary
   language subtag.
 
-The code systems held in a database (LOINC, ICD-11) answer from a text index in it that holds
-each name's words and stems, made by FHIRsmith, so SQLite only looks them up; the importers build it,
-and each has a way to build it in an existing database without importing again (see
-[the importers](importers/readme.md)). A sqlite-v2 file (RxNorm, and SNOMED CT or LOINC served that
-way) has its word index built by its importer.
+The code systems held in a classic database (ICD-11) answer from a text index in it that holds
+each name's words and stems, made by FHIRsmith, so SQLite only looks them up; the importer builds it,
+and has a way to build it in an existing database without importing again (see
+[the importers](importers/readme.md)). A sqlite-v2 file (SNOMED CT, LOINC, RxNorm, and the other
+code systems served that way) has its word index built by its importer.
 
 The code systems and supplements defined as resources that the server loads as it starts (from
 packages and folders) answer from the **text index store**, a SQLite database of the same kind in

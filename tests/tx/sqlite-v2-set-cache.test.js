@@ -12,8 +12,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { RoaringBitmap32 } = require('roaring-js');
-const { importSnomedTestCache } = require('./sqlite-v2-sct-test-cache');
-const { importSnomedV2FromCache } = require('../../tx/importers/import-sct-v2-cache.module');
+const { importSnomedTestEdition } = require('../helpers/sqlite-v2-test-helpers');
 const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
 const { OperationContext } = require('../../tx/operation-context');
 const { settings } = require('../../tx/sqlite-v2/settings');
@@ -80,8 +79,7 @@ describe('sqlite-v2 SNOMED CT: sets kept between requests, long reads in pieces'
   beforeAll(async () => {
     dir = fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), 'sqlite-v2-set-cache-'));
     op = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
-    await importSnomedTestCache(path.join(dir, 't.cache'));
-    await importSnomedV2FromCache({ source: path.join(dir, 't.cache'), dest: path.join(dir, 't.db'), overwrite: true, normalForms: false, log: () => {} });
+    fs.renameSync(await importSnomedTestEdition(dir), path.join(dir, 't.db'));
     factory = await loadSqliteV2Factory(op.i18n, path.join(dir, 't.db'));
   }, 180000);
 
