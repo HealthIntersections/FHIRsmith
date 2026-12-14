@@ -9,8 +9,9 @@
  * Pairs are drawn at random, half of them from the provider's own descendant data (so most
  * are related, in one direction or the other) and half uniformly (mostly unrelated).
  *
- * ICD-11 runs when given a real database: FHIRSMITH_TEST_ICD11_DB (an icd11 .db). The sqlite-v2
- * providers (LOINC, SNOMED CT, ...) are checked in the sqlite-v2 suites.
+ * SNOMED CT runs on the test edition in the repository (tx/data/snomed, imported as a sqlite-v2
+ * file). ICD-11 runs when given a real database: FHIRSMITH_TEST_ICD11_DB (an icd11 .db). The other
+ * sqlite-v2 providers (LOINC, ...) are checked in the sqlite-v2 suites.
  */
 
 const fs = require('fs');
@@ -23,6 +24,8 @@ const { CodeSystem } = require('../../tx/library/codesystem');
 const { ICD11ServicesFactory } = require('../../tx/cs/cs-icd11');
 const { CPTServicesFactory } = require('../../tx/cs/cs-cpt');
 const { OMOPServicesFactory } = require('../../tx/cs/cs-omop');
+const { SnomedV2Factory } = require('../../tx/sqlite-v2/snomed');
+const { tmpDir, importSnomedTestEdition } = require('../helpers/sqlite-v2-test-helpers');
 
 /** a seeded random number generator (mulberry32) */
 function rng(seed) {
@@ -89,6 +92,67 @@ function dbAll(file, sql, params = []) {
 let opContext;
 beforeAll(async () => {
   opContext = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
+});
+
+// -- SNOMED CT (sqlite-v2, the test edition) --------------------------------------------
+
+describe('SNOMED CT ancestorsOf (sqlite-v2 test edition)', () => {
+  let dir;
+  let factory;
+  let provider;
+  beforeAll(async () => {
+    dir = tmpDir('sct-ancestors-');
+    factory = new SnomedV2Factory(opContext.i18n, await importSnomedTestEdition(dir));
+    await factory.load();
+    provider = await factory.build(opContext, []);
+  }, 300000);
+  afterAll(() => {
+    if (factory) factory.store.close();
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('agrees with subsumesTest over random pairs, inactive concepts included', async () => {
+    const random = rng(7);
+    const svc = provider._native();
+    const all = factory.store.db.prepare('SELECT id, code FROM concept ORDER BY id').all();
+    expect(all.some(r => !svc.isActive(r.id))).toBe(true);
+    const conceptAt = () => all[Math.floor(random() * all.length)];
+    const codes = [];
+    for (let i = 0; i < 2000; i++) {
+      codes.push(conceptAt().code);
+    }
+    const pairs = [];
+    // related pairs from the descendant closure subsumesTest reads (not the parent walk)
+    let tries = 0;
+    while (pairs.length < 3000 && tries++ < 200000) {
+      const c = conceptAt();
+      const desc = svc.descendants(c.id).toArray().filter(d => d !== c.id);
+      if (desc.length === 0) {
+        continue;
+      }
+      const d = svc.getConceptId(pick(random, desc));
+      pairs.push(random() < 0.5 ? [c.code, d] : [d, c.code]);
+      pairs.push([d, pick(random, codes)]);
+    }
+    for (let i = 0; i < 2000; i++) {
+      pairs.push([pick(random, codes), pick(random, codes)]);
+    }
+    const counts = await agree(provider, pairs);
+    expect(counts.subsumes).toBeGreaterThan(200);
+    expect(counts['subsumed-by']).toBeGreaterThan(200);
+    expect(counts['not-subsumed']).toBeGreaterThan(200);
+  }, 300000);
+
+  test('an expression, or a concept written another way, has no set', async () => {
+    const svc = provider._native();
+    const row = factory.store.db.prepare('SELECT id, code FROM concept ORDER BY id').all()
+      .find(r => svc.getConceptParents(r.id).length > 0);
+    const id = row.code;
+    const display = await provider.display(id);
+    expect((await provider.ancestorsOf(id)).size).toBeGreaterThan(0);
+    expect(await provider.ancestorsOf(`${id} |${display}|`)).toBeNull();
+    expect(await provider.ancestorsOf('999999999999999999')).toBeNull();
+  });
 });
 
 // -- FHIR CodeSystem resources ----------------------------------------------------------

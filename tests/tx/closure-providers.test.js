@@ -9,9 +9,10 @@
  * must be the same, and with the hook no pair of codes the provider has sets for may need a
  * subsumesTest.
  *
- * The codes are a mix of related and unrelated ones read from the provider's own data: a
- * CodeSystem resource with several parents per code and a cycle, and ICD-11 when
- * FHIRSMITH_TEST_ICD11_DB names a release.
+ * The codes are a mix of related and unrelated ones read from the provider's own data: SNOMED CT
+ * concepts (inactive ones included) and their descendants, from the test edition in the
+ * repository (tx/data/snomed, imported as a sqlite-v2 file), a CodeSystem resource with several
+ * parents per code and a cycle, and ICD-11 when FHIRSMITH_TEST_ICD11_DB names a release.
  */
 
 const fs = require('fs');
@@ -26,6 +27,8 @@ const { CodeSystem } = require('../../tx/library/codesystem');
 const { ICD11ServicesFactory } = require('../../tx/cs/cs-icd11');
 const { CPTServicesFactory } = require('../../tx/cs/cs-cpt');
 const { OMOPServicesFactory } = require('../../tx/cs/cs-omop');
+const { SnomedV2Factory } = require('../../tx/sqlite-v2/snomed');
+const { tmpDir, importSnomedTestEdition } = require('../helpers/sqlite-v2-test-helpers');
 
 /** a seeded random number generator (mulberry32), so a failure can be reproduced */
 function rng(seed) {
@@ -172,6 +175,52 @@ async function sameBothWays(provider, adds) {
   }
   return pairwise.resync.length;
 }
+
+// -- SNOMED CT: concepts, inactive ones included, and their descendants ----------------------
+
+describe('$closure with SNOMED CT ancestorsOf (sqlite-v2 test edition)', () => {
+  let dir;
+  let factory;
+  beforeAll(async () => {
+    dir = tmpDir('sct-closure-');
+    factory = new SnomedV2Factory(i18n, await importSnomedTestEdition(dir));
+    await factory.load();
+  }, 300000);
+  afterAll(() => {
+    if (factory) factory.store.close();
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('the same table with and without the hook, inactive concepts included', async () => {
+    const provider = await factory.build(opContext, []);
+    const svc = provider._native();
+    const random = rng(23);
+    const all = factory.store.db.prepare('SELECT id, code FROM concept ORDER BY id').all();
+    const codes = new Set();
+    // inactive concepts: no active is-a, so related to nothing, whatever inactive rows they have
+    const inactive = all.filter(r => !svc.isActive(r.id)).map(r => r.code);
+    for (const id of shuffle(random, inactive).slice(0, 30)) {
+      codes.add(id);
+    }
+    let tries = 0;
+    while (codes.size < 330 && tries++ < 100000) {
+      const c = all[Math.floor(random() * all.length)];
+      if (!svc.isActive(c.id)) {
+        continue;
+      }
+      codes.add(c.code);
+      const desc = svc.descendants(c.id).toArray().filter(d => d !== c.id);
+      if (desc.length > 0) {
+        for (let i = 0; i < 2; i++) {
+          codes.add(svc.getConceptId(desc[Math.floor(random() * desc.length)]));
+        }
+      }
+    }
+    expect(inactive.length).toBeGreaterThan(0);
+    const adds = batches(random, [...codes], SIZES);
+    expect(await sameBothWays(provider, adds)).toBeGreaterThan(20);
+  }, 300000);
+});
 
 // -- CodeSystem resources: several parents per code, a cycle, case sensitive or not ----------
 
