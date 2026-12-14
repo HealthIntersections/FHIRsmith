@@ -1808,11 +1808,20 @@ function renderAi(row, options = {}) {
   if (!r || (r.result.status && r.result.status !== 'done')) {
     return noResultNote(row, 'ai', 'There is no AI assessment for this document', options);
   }
-  const v = r.result;
+  let v = r.result;
+  let made = r.made;
+  let h = '';
   if (v.skipped) {
-    return `<p><i>The document was not assessed: ${escape(v.skipped)}.</i></p>`;
+    if (!v.previous || !v.previous.assessment) {
+      return `<p><i>The document was not assessed: ${escape(v.skipped)}.</i></p>`;
+    }
+    // an earlier run's assessment, kept: this run made none
+    h += `<div class="alert alert-warning">This assessment was not updated when the document was last processed (${escape(r.made)}): ${escape(v.skipped)}. ` +
+      `It is the assessment made ${escape(String(v.previous.made || 'earlier'))}, of the document as it was processed then.</div>`;
+    made = String(v.previous.made || '');
+    v = v.previous;
   }
-  let h = `<p class="ips-small">Assessed ${escape(r.made)} by ${escape(String(v.model || ''))} (${escape(String(v.provider || ''))}, the ${escape(String(v.account || ''))}'s account)` +
+  h += `<p class="ips-small">Assessed ${escape(made)} by ${escape(String(v.model || ''))} (${escape(String(v.provider || ''))}, the ${escape(String(v.account || ''))}'s account)` +
     (v.withNarrative ? ', with the narrative as submitted' : ', without the narrative') +
     (typeof v.ms === 'number' ? ` in ${escape(String(v.ms))} ms` : '') +
     (v.usage && (v.usage.input !== null || v.usage.output !== null) ? `; ${escape(tokens(v.usage.input))} tokens in, ${escape(tokens(v.usage.output))} out` : '') +

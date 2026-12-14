@@ -632,7 +632,13 @@ else the module's old `sessionSecret` if it is still in the configuration, so a 
 project with none uses the server's default, `modules.ips.ai`; with neither, the step is
 skipped. Each project may make `dailyCap` assessments in a rolling day (its own setting,
 else the server's, else 50; the calls are counted in `ai_calls`), and a document bigger
-than `maxBytes` (300000) is not sent; both are skips with a note, not failures. A service
+than `maxBytes` (300000) is not sent; both are skips with a note, not failures. When a
+document that has an assessment is processed again and the step is skipped - AI is no longer on
+for the project, there is no account any more, the cap is spent - the assessment is not lost:
+it is kept (the store sets it aside as the result `ai-kept` when the document is queued again,
+and the step's result carries it as `previous`), and the AI view shows it under a note that it
+was not updated when the document was last processed, and why. It goes when a later run makes
+a new assessment. A service
 that fails is a failure (the document's status is `error`), and still counts against the
 cap. The result (model, token counts, cost, bytes sent, the tidied assessment and the
 model's raw answer) is the step's result; the `ai` view shows the grade, the summary, the

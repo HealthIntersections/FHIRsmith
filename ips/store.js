@@ -306,7 +306,9 @@ class IpsStore {
       saveResult: this.db.prepare('INSERT OR REPLACE INTO document_results (doc_id, step, made_ms, json) VALUES (?, ?, ?, ?)'),
       readResult: this.db.prepare('SELECT made_ms, json FROM document_results WHERE doc_id = ? AND step = ?'),
       resultSteps: this.db.prepare('SELECT step, made_ms FROM document_results WHERE doc_id = ? ORDER BY step'),
-      clearResults: this.db.prepare('DELETE FROM document_results WHERE doc_id = ?'),
+      // (the AI assessment a run made is kept aside, as 'ai-kept': clearResults)
+      clearResults: this.db.prepare("DELETE FROM document_results WHERE doc_id = ? AND step <> 'ai-kept'"),
+      deleteResult: this.db.prepare('DELETE FROM document_results WHERE doc_id = ? AND step = ?'),
       resetProcessing: this.db.prepare("UPDATE documents SET status = 'submitted' WHERE status = 'processing'"),
       startRun: this.db.prepare("INSERT INTO pipeline_runs (doc_id, started_ms, outcome) VALUES (?, ?, 'running')"),
       // the run ends whether or not the document is still there to take the outcome
@@ -1010,7 +1012,7 @@ class IpsStore {
     if (row.status === 'processing' || this.stmts.requeue.run(id, projectId).changes === 0) {
       return 'processing';
     }
-    this.stmts.clearResults.run(id);
+    this.clearResults(id);
     return 'queued';
   }
 
@@ -1057,9 +1059,24 @@ class IpsStore {
     this.saveResult(docId, step, result);
   }
 
-  /** Drop every step's result for a document (it is being processed again). */
+  /**
+   * Drop every step's result for a document (it is being processed again) - but an AI
+   * assessment is kept aside first (as the result 'ai-kept', with when it was made), for the AI
+   * step to keep if this time it makes none: the project may no longer have AI. One already
+   * kept aside stays as it is.
+   */
   clearResults(docId) {
+    const ai = this.readResult(docId, 'ai');
+    if (ai && ai.result && !ai.result.skipped && ai.result.assessment) {
+      const { status, message, ...kept } = ai.result; // eslint-disable-line no-unused-vars
+      this.saveResult(docId, 'ai-kept', { ...kept, made: ai.made });
+    }
     this.stmts.clearResults.run(docId);
+  }
+
+  /** Drop one step's result for a document. */
+  deleteResult(docId, step) {
+    this.stmts.deleteResult.run(docId, step);
   }
 
   /** The nation a document is from (an ISO 3166 code), or null: the nationality step's answer, for the list. */
