@@ -1007,7 +1007,8 @@ class ValueSetChecker {
               this.worker.checkSupplements(cs, cc, this.supplements(), this.usedSupplements);
               contentMode.value = cs.contentMode();
               let msg = '';
-              excluded = (system === '%%null%%' || cs.system() === system) && await this.checkConceptSet(path, 'not in', cs, cc, code, excludeDisplays, this.valueSet, msg, inactive, normalForm, vstatus, op, vcc);
+              excluded = (system === '%%null%%' || cs.system() === system) && this.excludeAppliesToVersion(cc, cs, ver.value)
+                && await this.checkConceptSet(path, 'not in', cs, cc, code, excludeDisplays, this.valueSet, msg, inactive, normalForm, vstatus, op, vcc);
               if (msg) {
                 messages.push(msg);
               }
@@ -2462,6 +2463,53 @@ class ValueSetChecker {
     const mid = versions.length === 0 ? 'UNKNOWN_CODESYSTEM_VERSION_NONE' : 'UNKNOWN_CODESYSTEM_VERSION';
     return new Issue('error', 'not-found', null, mid,
       this.worker.i18n.translate(mid, this.params.HTTPLanguages, [cc.system, cc.version, this.worker.presentVersionList(versions)]), 'not-found', 422);
+  }
+
+  /**
+   * Whether an exclude that names a version of a code system applies to a code found in
+   * another version of it - as the expansion has it (expand.js doingVersion, isExcluded,
+   * checkForExclusionVersionSpecialCase), so that a code the expansion lists is in the value set:
+   * - an exclude with no version applies to every version
+   * - when the compose names one version of each code system, versions aren't told apart
+   * - when it names more than one of a code system, an exclude applies to its own version only,
+   *   unless versionsMatch says otherwise, or (when the request doesn't say) the includes and
+   *   excludes are all of one code system, all with versions, and no exclude's version is
+   *   included: such an exclude would do nothing, so it applies to every version
+   * @param {Object} cc - the exclude
+   * @param {CodeSystemProvider} cs - the code system the exclude names
+   * @param {string} foundVersion - the version the code was found in (by an include)
+   */
+  excludeAppliesToVersion(cc, cs, foundVersion) {
+    if (!cc.version || !foundVersion || !cs.version() || cs.version() === foundVersion) {
+      return true;
+    }
+    return !this.excludesAreVersionSpecific();
+  }
+
+  excludesAreVersionSpecific() {
+    if (this._excludesAreVersionSpecific === undefined) {
+      const compose = this.valueSet.jsonObj.compose || {};
+      const includes = compose.include || [];
+      const excludes = compose.exclude || [];
+      let multiple = false;
+      const seen = new Map();
+      for (const c of [...includes, ...excludes]) {
+        if (seen.has(c.system)) {
+          multiple = multiple || seen.get(c.system) !== c.version;
+        } else {
+          seen.set(c.system, c.version);
+        }
+      }
+      let versionsMatch = this.params.versionsMatch;
+      if (!this.params.hasVersionsMatch && includes.length > 0 && excludes.length > 0) {
+        const system = includes[0].system;
+        versionsMatch = includes.every(i => i.system === system && i.version)
+          && excludes.every(e => e.system === system && e.version)
+          && !includes.some(i => excludes.some(e => e.version === i.version));
+      }
+      this._excludesAreVersionSpecific = multiple && !versionsMatch;
+    }
+    return this._excludesAreVersionSpecific;
   }
 
   useThisVersion(cc, version) {
