@@ -362,8 +362,12 @@ describe('stored source orders', () => {
   });
 
   test('order.expansion stored: an include of the whole system walks the stored walk, paged or not', async () => {
+    // the concept the walk doesn't reach (X, inactive) is listed last; not with
+    // wholeSystemIncludeActiveOnly (TREE)
+    expect(await expandWhole(TREE_ALL)).toEqual(['R', 'B', 'A', 'C', 'X']);
+    expect(await expandWhole(TREE_ALL, { count: 2, offset: 3 })).toEqual(['C', 'X']);
+    expect(await expandWhole(TREE)).toEqual(['R', 'B', 'A', 'C']);
     for (const system of [TREE_ALL, TREE]) {
-      expect(await expandWhole(system)).toEqual(['R', 'B', 'A', 'C']);
       expect(await expandWhole(system, { count: 2, offset: 0 })).toEqual(['R', 'B']);
       expect(await expandWhole(system, { count: 2, offset: 1 })).toEqual(['B', 'A']);
     }

@@ -146,8 +146,8 @@ function computeOrder(db, kind, n, opts = {}) {
  * each active root (no active parent; by id), depth first, the children in release order (inbound
  * active is-a links by seq), each concept once, where first reached. Concepts the walk does not
  * reach (the inactive ones: they have no active is-a row) follow, by id: walk.reached is how many
- * it reaches. cs-snomed.js's expansion of the whole system has only those; other selections of
- * every concept (ECL *) have them all.
+ * it reaches. An expansion of the whole system lists them all, the unreached ones last (the active
+ * ones only with compatibility.wholeSystemIncludeActiveOnly).
  */
 function snomedWalk(db, n, byCode) {
   const hid = db.prepare('SELECT id FROM main.property WHERE subsumption = 1 ORDER BY id LIMIT 1').pluck().get();

@@ -5381,6 +5381,30 @@ describe('version', () => {
     await runTest({"suite":"version","test":"version-mixed-exclude-included"}, "4.0");
   });
 
+  it("version-mixed-exclude-version-other" + 'R5', async () => {
+    await runTest({"suite":"version","test":"version-mixed-exclude-version-other"}, "5.0");
+  });
+
+  it("version-mixed-exclude-version-other" + 'R4', async () => {
+    await runTest({"suite":"version","test":"version-mixed-exclude-version-other"}, "4.0");
+  });
+
+  it("version-mixed-exclude-version-same" + 'R5', async () => {
+    await runTest({"suite":"version","test":"version-mixed-exclude-version-same"}, "5.0");
+  });
+
+  it("version-mixed-exclude-version-same" + 'R4', async () => {
+    await runTest({"suite":"version","test":"version-mixed-exclude-version-same"}, "4.0");
+  });
+
+  it("version-mixed-exclude-version-expand" + 'R5', async () => {
+    await runTest({"suite":"version","test":"version-mixed-exclude-version-expand"}, "5.0");
+  });
+
+  it("version-mixed-exclude-version-expand" + 'R4', async () => {
+    await runTest({"suite":"version","test":"version-mixed-exclude-version-expand"}, "4.0");
+  });
+
 });
 
 describe('overload', () => {
@@ -20881,6 +20905,18 @@ describe('version', () => {
 
   it("version-mixed-exclude-included" + 'R5-cached', async () => {
     await runTest({"suite":"version","test":"version-mixed-exclude-included"}, "5.0");
+  });
+
+  it("version-mixed-exclude-version-other" + 'R5-cached', async () => {
+    await runTest({"suite":"version","test":"version-mixed-exclude-version-other"}, "5.0");
+  });
+
+  it("version-mixed-exclude-version-same" + 'R5-cached', async () => {
+    await runTest({"suite":"version","test":"version-mixed-exclude-version-same"}, "5.0");
+  });
+
+  it("version-mixed-exclude-version-expand" + 'R5-cached', async () => {
+    await runTest({"suite":"version","test":"version-mixed-exclude-version-expand"}, "5.0");
   });
 
 });

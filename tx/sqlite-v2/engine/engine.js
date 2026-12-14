@@ -183,11 +183,14 @@ class Engine {
         // (an include of the whole code system, whatever node compile.js made of it (all, its listed
         // concepts, or its active ones with compatibility.wholeSystemIncludeActiveOnly; b holds just
         // those): the built-in walk, see orders.js snomedWalk,
-        // loincOrder; SNOMED CT's leaves out the concepts it does not reach. wholeSystem: its
+        // loincOrder. All of it: the concepts SNOMED CT's walk does not reach (the inactive ones,
+        // after walk.reached, by id) are in the code system, so they are listed, last - as
+        // count=0 counts them and $validate-code has them (they were left out, FHIRsmith #520
+        // review). wholeSystem: its
         // count=0 total is the code system's size, SqliteV2Provider.processSelection. Every code
-        // otherwise, as ECL *: the system order, by id for SNOMED CT, as cs-snomed.js lists it)
+        // otherwise, as ECL *: the system order, by id for SNOMED CT)
         const walk = this._order.walk;
-        const end = walk.reached != null ? walk.reached : walk.length;
+        const end = walk.length;
         const list = [];
         for (let k = 0; k < end; k++) {
           if (b.has(walk[k])) list.push(walk[k]);
