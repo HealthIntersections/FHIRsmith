@@ -10358,6 +10358,22 @@ describe('snomed', () => {
     await runTest({"suite":"snomed","test":"snomed-expand-count-all"}, "4.0");
   });
 
+  it("snomed-expand-whole-inactive" + 'R5', async () => {
+    await runTest({"suite":"snomed","test":"snomed-expand-whole-inactive"}, "5.0");
+  });
+
+  it("snomed-expand-whole-inactive" + 'R4', async () => {
+    await runTest({"suite":"snomed","test":"snomed-expand-whole-inactive"}, "4.0");
+  });
+
+  it("snomed-validate-whole-inactive" + 'R5', async () => {
+    await runTest({"suite":"snomed","test":"snomed-validate-whole-inactive"}, "5.0");
+  });
+
+  it("snomed-validate-whole-inactive" + 'R4', async () => {
+    await runTest({"suite":"snomed","test":"snomed-validate-whole-inactive"}, "4.0");
+  });
+
   it("snomed-expand-too-big" + 'R5', async () => {
     await runTest({"suite":"snomed","test":"snomed-expand-too-big"}, "5.0");
   });
@@ -23514,6 +23530,14 @@ describe('snomed', () => {
 
   it("snomed-expand-count-all" + 'R5-cached', async () => {
     await runTest({"suite":"snomed","test":"snomed-expand-count-all"}, "5.0");
+  });
+
+  it("snomed-expand-whole-inactive" + 'R5-cached', async () => {
+    await runTest({"suite":"snomed","test":"snomed-expand-whole-inactive"}, "5.0");
+  });
+
+  it("snomed-validate-whole-inactive" + 'R5-cached', async () => {
+    await runTest({"suite":"snomed","test":"snomed-validate-whole-inactive"}, "5.0");
   });
 
   it("snomed-expand-too-big" + 'R5-cached', async () => {

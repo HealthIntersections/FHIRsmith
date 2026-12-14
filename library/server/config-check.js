@@ -955,7 +955,7 @@ const SOURCE_TYPES = ['internal', 'ucum', 'ndc', 'unii', 'cpt', 'omop', 'icd11',
  * and isn't one (one that isn't there yet is downloaded at start-up: nothing to check)
  */
 function checkSqliteV2File(type, details, cacheDir, here, report) {
-  const { classicFileHint, isNotV2FileError } = require('../../tx/sqlite-v2/source-types');
+  const { classicFileHint, isNotV2FileError } = require('../../tx/library/terminology-file-sources');
   // first|second: the first if it's there, else the second
   const name = details.split('|').map(n => n.trim()).find(n => n && path.basename(n) === n && fs.existsSync(path.join(cacheDir, n)));
   if (!name) {
@@ -1028,7 +1028,7 @@ function checkLibrary(file, where, report, cacheDir = null) {
         prefixes.set(prefix, source);
       }
     }
-    if (cacheDir && require('../../tx/sqlite-v2/source-types').sqliteV2SourceType(type)) {
+    if (cacheDir && require('../../tx/library/terminology-file-sources').sqliteV2SourceType(type)) {
       checkSqliteV2File(type, details, cacheDir, here, report);
     }
     if ((type === 'folder' || type === 'file') && details.trim()) {

@@ -25,11 +25,11 @@ const { pipeline } = require('stream/promises');
 const { Readable, Transform } = require('stream');
 const yaml = require('yaml');
 const { readV2Header } = require('./cs-v2');
-const { SQLITE_V2_SYSTEMS, SQLITE_V2_ALIASES } = require('../tx/sqlite-v2/source-types');
+const { SQLITE_V2_SYSTEMS, SQLITE_V2_ALIASES } = require('../tx/library/terminology-file-sources');
 
 // the code systems of the library's sqlite-v2 source types that mappings loads from: SNOMED CT,
 // LOINC and RxNorm, under their -v2 names or their plain ones (snomed:, loinc:, rxnorm: - the
-// same source types, tx/sqlite-v2/source-types.js; tx.fhir.org.yml uses the plain names)
+// same source types, tx/library/terminology-file-sources.js; tx.fhir.org.yml uses the plain names)
 const TYPE_URIS = Object.freeze(Object.fromEntries(Object.values(SQLITE_V2_ALIASES).map(type => [type, SQLITE_V2_SYSTEMS[type]])));
 // a file changed this recently may still be being written (a tx download)
 const SETTLE_MS = 60 * 1000;

@@ -1,7 +1,9 @@
 'use strict';
 // The tx library's source types (the word before the : in a librarySource line) that name a
 // sqlite-v2 terminology file. Kept apart from tx/library.js so that code which only reads the
-// library file (mappings/server-files.js) doesn't load the terminology server to know them.
+// library file (mappings/server-files.js, the config check) doesn't load the terminology server to
+// know them - and outside tx/sqlite-v2, which a library with no such source never loads
+// (tests/tx/library-sqlite-v2.test.js).
 
 // source type -> the code system the file must hold (null: any)
 const SQLITE_V2_SYSTEMS = Object.freeze({

@@ -78,7 +78,7 @@ async function folderSize(dir) {
 // the code system each sqlite-v2 source type's file must hold (loadSqliteV2); `sqlite-v2`: any,
 // the one the file names
 const memoryGuard = require('../library/monitor/memory-guard');
-const { SQLITE_V2_SYSTEMS, SQLITE_V2_ALIASES, classicFileHint, isNotV2FileError } = require('./sqlite-v2/source-types');
+const { SQLITE_V2_SYSTEMS, SQLITE_V2_ALIASES, classicFileHint, isNotV2FileError } = require('./library/terminology-file-sources');
 
 class Library {
   /**
