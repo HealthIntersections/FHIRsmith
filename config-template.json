@@ -372,12 +372,6 @@
       // included, before it's given up on and the newest version in the cache is used. Optional;
       // without it, no limit. On a network that silently drops connections to the outside, set it
       // "packageServerTimeout": 10,
-      // How SNOMED CT cache files are loaded (see tx/README.md, "Loading SNOMED CT"). Optional;
-      // without it every edition is read into the process, as before. "load": "read" or "mmap"
-      // for every edition; "prewarm": editions to map, then read through once in the background at startup;
-      // "read": editions to read into the process anyway. Entries are cache file names, edition
-      // version URIs or edition URIs
-      // "snomed": { "load": "mmap", "prewarm": ["sct_intl_20250201.cache", "sct_us_20250901b.cache"], "read": [] },
       "cacheTimeout": 30,
       // Memory limits (see tx/README.md, "Configuration Options"); these are the defaults,
       // which apply when a limit is left out or null; 0 = no limit. Logged at startup ("Limits: ...")
@@ -470,9 +464,6 @@
       // StructureDefinitions, shared with the rest module), "legacy" (the classes in tx/xml) or
       // "compare" (legacy, logging where the converter differs). Optional; this is the default
       // "xmlConverter": "model",
-      // how many connections to the LOINC database the requests share (each runs one query at
-      // a time); 0: each request opens its own. Optional; this is the default
-      // "loincConnections": 4,
       "endpoints": [
         {
           "path": "/tx/r5",

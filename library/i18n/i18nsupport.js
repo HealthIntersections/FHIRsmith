@@ -275,7 +275,8 @@ function englishMessage(messageId, parameters = []) {
   if (!english) {
     english = getProperties(fs.readFileSync(path.join(__dirname, '..', '..', 'translations', 'Messages.properties'), 'utf8'));
   }
-  const message = english[messageId];
+  // (own keys only: an id like 'constructor' is not a message)
+  const message = Object.prototype.hasOwnProperty.call(english, messageId) ? english[messageId] : null;
   if (!message) {
     return messageId;
   }

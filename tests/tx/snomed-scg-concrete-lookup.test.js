@@ -1,6 +1,6 @@
 /**
  * Regression test for SNOMED CT SCG concrete refinement values in $lookup
- * (SnomedProvider._addRefinementProperty).
+ * (first fixed in the classic SnomedProvider._addRefinementProperty; now the sqlite-v2 provider).
  *
  * Concrete values (#500.0, #1, "text") have NO_REFERENCE (0xFFFFFFFF) instead
  * of a concept reference, so calling this.code(value) emitted
@@ -9,29 +9,30 @@
  */
 
 const fs = require('fs');
-const path = require('path');
-const { SnomedFileReader } = require('../../tx/sct/structures');
-const { SnomedServices, SnomedProvider } = require('../../tx/cs/cs-snomed');
+const { SnomedV2Factory } = require('../../tx/sqlite-v2/snomed');
 const { OperationContext } = require('../../tx/operation-context');
 const { TestUtilities } = require('../test-utilities');
-
-const committedCachePath = path.resolve(__dirname, '../../tx/data/snomed-testing.cache');
+const { tmpDir, importSnomedTestEdition } = require('../helpers/sqlite-v2-test-helpers');
 
 describe('SNOMED SCG concrete refinement values in extendLookup', () => {
-  if (!fs.existsSync(committedCachePath)) {
-    test.skip('needs the SNOMED CT test cache', () => {});
-    return;
-  }
+  let dir;
+  let factory;
   let provider;
 
   beforeAll(async () => {
     const langDefs = await TestUtilities.loadLanguageDefinitions();
     const i18n = await TestUtilities.loadTranslations(langDefs);
     const opContext = new OperationContext('en', i18n);
-    const data = await new SnomedFileReader(committedCachePath).loadSnomedData();
-    const sct = new SnomedServices(data);
-    provider = new SnomedProvider(opContext, [], sct);
+    dir = tmpDir('scg-concrete-lookup-');
+    factory = new SnomedV2Factory(i18n, await importSnomedTestEdition(dir));
+    await factory.load();
+    provider = await factory.build(opContext, []);
   }, 120000);
+
+  afterAll(() => {
+    if (factory) factory.store.close();
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  });
 
   async function lookupProperties(code) {
     const loc = await provider.locate(code);

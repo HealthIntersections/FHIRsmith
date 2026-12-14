@@ -182,5 +182,5 @@ const AGE_STYLE = `
 `;
 
 module.exports = {
-  BANDS, AGE_STYLE, parseDate, documentDate, ageText, ageMarker, noDateMarker, errorMarker, documentAgeMarker, relativeAgeMarker
+  BANDS, AGE_STYLE, parseDate, documentDate, documentDateSource, isAfter, ageText, ageMarker, noDateMarker, errorMarker, documentAgeMarker, relativeAgeMarker
 };

@@ -43,8 +43,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const Database = require('../../library/sql/better-sqlite3');
-const { TerminologyBuilder, analyze } = require('./sqlite-v2/builder');
+const { TerminologyBuilder } = require('./sqlite-v2/builder');
 
 const MODULE_DEPENDENCY = '900000000000534007';
 const { firstLine, walk } = require('./sqlite-v2/text');
@@ -67,6 +66,7 @@ const DISPLAY_REFSETS = {
   '31000003106': [US_ENGLISH], // tx-ecosystem test edition
   '731000124108': [US_ENGLISH], // US
   '5991000124107': [US_ENGLISH], // US (with ICD-10-CM maps)
+  '11010000107':   [US_ENGLISH], // LOINC
   '83821000000107': [GB_ENGLISH], // UK
   '999000021000000109': [GB_ENGLISH], // UK Clinical
   '32506021000036107': ['32570271000036106', GB_ENGLISH, US_ENGLISH], // Australian
@@ -95,8 +95,6 @@ const SNOMED_READING = {
     version: { match: 'prefix', partial: '/version/' },
     implicitValueSets: [{ grammar: 'fhir_vs' }],
     grammar: 'snomed',
-    compatibility: { generalizesLeavesOutFocus: true, wholeSystemIncludeActiveOnly: true, isAListsFocusFirst: true,
-      lookupOmitsTextDefinitions: true, expansionDeclaresProperties: false, expansionNeverNests: true },
   },
   // (an entry for each association reference set the file has rows of)
   associations: [
@@ -248,10 +246,26 @@ function readLicenseFile(file) {
 const DERIVED = [{ table: 'ix_key', name: 'normalForm' }, { table: 'ix_order', name: 'rank' }, { table: 'ix_order', name: 'ids' }, { table: 'ix_order', name: 'walk' }];
 
 /**
+ * The semantic tag of a fully specified name: its final bracketed group, trailing white space
+ * ignored, trimmed: 'Asthma (disorder)' -> 'disorder'. None (null) where the name does not end with
+ * one, the group is blank ('()'), or the group has a bracket inside it: 'Osteotomy (& for hallux
+ * valgus (& Golden))' is a name with brackets in it, not a tag.
+ */
+function semanticTagOf(text) {
+  const t = String(text).trimEnd();
+  if (!t.endsWith(')')) return null;
+  const open = t.lastIndexOf('(', t.length - 2);
+  if (open < 0) return null;
+  const inner = t.substring(open + 1, t.length - 1);
+  if (inner.includes(')')) return null;
+  const tag = inner.trim();
+  return tag === '' ? null : tag;
+}
+
+/**
  * The semantic tag of each concept as a literal (property semanticTag, group 0, active): among the
  * concept's active items with the FSN use, any language, in order of rank (unranked last) then item
- * id, the first whose text ends with ')' and contains '(': the text between the last '(' and that
- * final ')'
+ * id, the first that has one (semanticTagOf)
  */
 function semanticTags(db, propertyId) {
   const fsn = db.prepare('SELECT use_id FROM item_use WHERE code = ?').pluck().get(FSN);
@@ -261,21 +275,18 @@ function semanticTags(db, propertyId) {
   let last = null;
   for (const [concept, text] of db.prepare(`SELECT concept_id, text FROM item WHERE use_id = ? AND active = 1
     ORDER BY concept_id, rank IS NULL, rank, id`).raw().iterate(fsn)) {
-    if (concept === last || !text.endsWith(')')) continue;
-    const open = text.lastIndexOf('(');
-    if (open < 0) continue;
-    tags.push([concept, text.substring(open + 1, text.length - 1)]);
+    if (concept === last) continue;
+    const tag = semanticTagOf(text);
+    if (tag == null) continue;
+    tags.push([concept, tag]);
     last = concept;
   }
   for (const [concept, tag] of tags) ins.run(concept, propertyId, tag);
   return tags.length;
 }
 
-/** the catalog name of a SNOMED CT edition, as cs-snomed.js forms it */
-function sctCatalogName(version, edition) {
-  const { editionCode } = require('../sct/editions');
-  return String(version || '').includes('xsct') ? 'SNOMED CT Test Set' : `SCT ${editionCode(edition) || 'Unknown Edition'}`;
-}
+// the catalog name of a SNOMED CT edition (written into the file; the reader works it out again at load)
+const { sctCatalogName } = require('../sct/editions');
 
 /** the catalog id of a SNOMED CT version URI, as cs-snomed.js forms it, or null without a dated version */
 function sctCatalogId(version) {
@@ -301,7 +312,7 @@ class SnomedSink {
     const b = this.b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log: this.log, importer: cfg.importer });
     // the catalog id and name (code_system.resource id and name), as cs-snomed.js forms them: CodeSystem
     // x-SCT-<edition>-<date> (x-xSCT- for an xsct edition; none for an undated version), named
-    // SCT <edition code> (SNOMED CT Test Set for an xsct edition)
+    // SCT <edition code> (SCT Test Set for an xsct edition)
     const version = cfg.codeSystem && cfg.codeSystem.version;
     const catalogId = sctCatalogId(version);
     b.codeSystem({ caseSensitive: true, hierarchyMeaning: 'is-a', compositional: true,
@@ -601,21 +612,6 @@ function writeDerivedIndexes(db, file, log = () => {}, normalForms = true) {
   return out;
 }
 
-/** standalone wrapper for rewriting derived-by-importer indexes on an existing SNOMED file */
-function derivedIndexes(file, log = () => {}, normalForms = true) {
-  const db = new Database(file);
-  db.pragma('journal_mode = OFF');
-  db.pragma('synchronous = OFF');
-  try {
-    const out = writeDerivedIndexes(db, file, log, normalForms);
-    analyze(db, 'main.ix_key');
-    analyze(db, 'main.ix_order');
-    db.pragma('journal_mode = DELETE');
-    return out;
-  } finally {
-    db.close();
-  }
-}
 
-module.exports = { SnomedSink, derivedIndexes, readLicenseFile, LICENSE_META, discover, isoDate, idLess, concrete, displayRefsetsFor, checkDisplayRefsets, rf2DefaultLanguage,
-  DISPLAY_REFSETS, EDITION_LANGUAGES, MODULE_DEPENDENCY, SCT, IS_A, PREFERRED, US_ENGLISH, INFERRED, sctCatalogId, sctCatalogName };
+module.exports = { SnomedSink, readLicenseFile, LICENSE_META, discover, isoDate, idLess, concrete, displayRefsetsFor, checkDisplayRefsets, rf2DefaultLanguage,
+  DISPLAY_REFSETS, EDITION_LANGUAGES, MODULE_DEPENDENCY, SCT, IS_A, PREFERRED, US_ENGLISH, INFERRED, sctCatalogId, sctCatalogName, semanticTagOf };

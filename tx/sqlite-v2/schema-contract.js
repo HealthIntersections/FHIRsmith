@@ -33,9 +33,10 @@ const REQUIRED_PROPERTY_COLUMNS = Object.freeze([
 const FILTER_READS = new Set(['concept', 'inactive', 'display', 'designations', 'grammar', '{1}']);
 
 /**
- * The text of the first capturing group of a regular expression, or null.
- * Skips backslash escapes (`\(`) and character classes (`[(]`) so literal parens are never misread
- * as capture groups.
+ * The text of the first capturing group of a regular expression (JavaScript's group 1), or null.
+ * A named group (`(?<name>...)`) captures and counts; other `(?` groups (`(?:`, `(?=`, `(?<=`...)
+ * do not. Skips backslash escapes (`\(`) and character classes (`[(]`) so literal parens are never
+ * misread as capture groups.
  */
 function firstGroup(pattern) {
   if (typeof pattern !== 'string') return null;
@@ -46,7 +47,11 @@ function firstGroup(pattern) {
     if (ch === '[' && !inClass) { inClass = true; continue; }
     if (ch === ']' && inClass) { inClass = false; continue; }
     if (inClass) continue;
-    if (ch === '(' && pattern[i + 1] !== '?') {
+    const named = ch === '(' && pattern.startsWith('?<', i + 1) && pattern[i + 3] !== '=' && pattern[i + 3] !== '!';
+    if (ch === '(' && (pattern[i + 1] !== '?' || named)) {
+      // the group's text starts after a name
+      const start = named ? pattern.indexOf('>', i) + 1 : i + 1;
+      if (named && start === 0) return null;
       let depth = 0;
       let cls = false;
       for (let j = i; j < pattern.length; j++) {
@@ -56,7 +61,7 @@ function firstGroup(pattern) {
         if (c === ']' && cls) { cls = false; continue; }
         if (cls) continue;
         if (c === '(') depth++;
-        else if (c === ')' && --depth === 0) return pattern.slice(i + 1, j);
+        else if (c === ')' && --depth === 0) return pattern.slice(start, j);
       }
       return null;
     }
@@ -172,12 +177,42 @@ function validateCatalogRows(db, csId, fail) {
     parsed.push(entry);
   }
 
+  // the rows the reader relies on being single: the hierarchy, the ordered link property
+  if (rows.filter((r) => r.subsumption).length > 1) fail('more than one property with subsumption = 1');
+  if (rows.filter((r) => r.ordered && r.shape === 'link').length > 1) fail('more than one ordered link property');
+  // the name a row is reported under (fhir_code, else code) names one row; also_asked_as no other row's name
+  const names = new Map();
+  for (const r of rows) {
+    if (r.internal || r.shape === 'record') continue;
+    const name = r.fhir_code ?? r.code;
+    if (names.has(name)) fail(`properties ${names.get(name)} and ${r.code} are both reported as ${name}`);
+    names.set(name, r.code);
+  }
+  for (const e of parsed) {
+    for (const x of e.alsoAskedAs) {
+      if (names.has(x) && names.get(x) !== e.code) fail(`property ${e.code}: also asked as ${x}, the name of ${names.get(x)}`);
+    }
+  }
+  // inverse_of names a row of the catalog
+  for (const r of rows) if (r.inverse_of != null && !byId.has(r.inverse_of)) fail(`property ${r.code}: inverse_of ${r.inverse_of}, which is no property`);
+
   // union of identifier vs non-identifier rows
   const membersOf = new Map();
   for (const [a, c] of db.prepare('SELECT parent_id, child_id FROM main.property_member ORDER BY parent_id, child_id').raw().all()) {
+    if (!byId.has(a) || !byId.has(c)) fail(`property_member (${a}, ${c}) names no property`);
     if (!membersOf.has(a)) membersOf.set(a, []);
     membersOf.get(a).push(c);
   }
+  // a union may contain unions, but not itself
+  const state = new Map();   // id -> 1 visiting, 2 done
+  const visit = (id) => {
+    if (state.get(id) === 2) return;
+    if (state.get(id) === 1) fail(`property ${byId.get(id).code}: property_member rows make a cycle`);
+    state.set(id, 1);
+    for (const c of membersOf.get(id) || []) visit(c);
+    state.set(id, 2);
+  };
+  for (const id of membersOf.keys()) visit(id);
   const storedOf = (id) => (membersOf.has(id) ? membersOf.get(id).flatMap(storedOf) : [id]);
   for (const entry of parsed) {
     if (entry.shape !== 'union' || !membersOf.has(entry.id)) continue;

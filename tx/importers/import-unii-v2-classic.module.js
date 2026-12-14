@@ -8,17 +8,15 @@
 //                  expansion order (concept id) keeps it. display = Display, trimmed (the "Display
 //                  Name" column of the source file). Older source files have no such column and
 //                  Display is NULL: cs-unii.js then gives no display designation, and expansions
-//                  show its first designation, so the display is the first UniiDesc text.
+//                  show its first designation, so the display is the first UniiDesc text (and
+//                  that text is not an item too: the display designation lists it).
 //   UniiDesc       designations, in UniiDescKey order: language en, no use, not preferred; texts
 //                  trimmed, blank ones skipped, a repeat of a text the concept already has dropped
 //                  (cs-unii.js lists each text once). The Type column (sys, cn, cd, bn, of, mn) is
 //                  not reported by cs-unii.js and is not carried.
 // The FHIR reading: no properties, filters, status or search; version matching by prefix; an
-// unknown code is UNII_CODE_NOT_FOUND (compatibility.unknownCodeMessageId). Where Display has
-// values, compatibility.displayDesignation always: cs-unii.js lists its display and then every
-// other text, a text equal to the display included. Without displays, the designations only (no
-// member). A file where only some codes have a Display is served as one with displays: a code
-// without one then lists its first text twice (once as the display designation, preferred).
+// unknown code is UNII_CODE_NOT_FOUND (compatibility.unknownCodeMessageId). The display is listed
+// first among the designations (as for every sqlite-v2 file), then every text.
 
 const fs = require('fs');
 const { addCommonOptions, resolveCommonOptions, importAction } = require('./sqlite-v2/cli-options');
@@ -80,19 +78,16 @@ async function importUniiV2FromClassic(cfg) {
         if (seen.has(text)) { stats.repeatsDropped++; continue; }
         seen.add(text);
         // no Display: the first text is the display (expand.js shows cs-unii.js's first
-        // designation for a code whose display is empty)
-        if (b.display[i] == null) { b.setDisplay(i, text); stats.displayFromFirstName++; }
+        // designation for a code whose display is empty), and not an item as well: the display
+        // designation, listed first, is that text
+        if (b.display[i] == null) { b.setDisplay(i, text); stats.displayFromFirstName++; continue; }
         b.item(i, { language: 'en', text });
         stats.designations++;
       }
       return stats.designations;
     });
 
-    // cs-unii.js lists its display (where Display has one) and then every other text: with
-    // displays, the display designation and then every designation; without (an older source
-    // file), the designations only
     const compatibility = { unknownCodeMessageId: { id: 'UNII_CODE_NOT_FOUND', params: ['code'] } };
-    if (stats.withDisplay > 0) compatibility.displayDesignation = 'always';
     b.reading({ meta: { version: { match: 'prefix' }, compatibility }, filters: [] });
     return b.finish(stats);
   } catch (e) {

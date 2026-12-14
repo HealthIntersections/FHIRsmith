@@ -255,8 +255,9 @@ class Compiler {
       vals = [String(value)];
     }
     if (op === 'exists' && vals[0] !== 'true' && vals[0] !== 'false') throw nu();
-    if (Array.isArray(row.allowed) && !vals.every((v) => row.allowed.includes(v))) throw nu();
-    if (row.allowed === 'codes') {
+    // (allowed values are the values of the other operators: exists takes true or false)
+    if (op !== 'exists' && Array.isArray(row.allowed) && !vals.every((v) => row.allowed.includes(v))) throw nu();
+    if (op !== 'exists' && row.allowed === 'codes') {
       const m = this.ids(vals);
       if (!vals.every((v) => m.get(v.trim()) != null)) throw nu();
     }
@@ -420,7 +421,7 @@ class Compiler {
       const ordered = [...new Set(vals.map((v) => m.get(v)).filter((x) => x != null))];
       const ids = uniqSorted(ordered);
       const n = this.conceptIn(ids, op);
-      if (op === 'in' && S.compat.isAListsFocusFirst && n.t === 'ids' && ordered.length > 1) n.order = ordered;
+      if (op === 'in' && n.t === 'ids' && ordered.length > 1) n.order = ordered;
       return op === 'in' ? n : { t: 'minus', a: { t: 'all' }, b: n };
     }
     if (op === 'regex') return { t: 'text', field: 'code', re: value };
@@ -473,11 +474,6 @@ class Compiler {
           node = litSets(p.id, this.store.propValues(p.id, this.stats).filter((r) => searchPrefixMatch(p.type, String(value), r.value)).map((r) => r.value));
         } else {
           node = litSets(p.id, this.literalKeys(p, vals, exact, asDisplay));
-          // compatibility.missingValueFiltersAs: a concept with no row of the property has that value
-          const missing = this.store.compat.missingValueFiltersAs[p.code];
-          if (missing != null && vals.includes(missing)) {
-            node = { t: 'or', items: [{ t: 'minus', a: { t: 'all' }, b: { t: 'set', kind: KIND.hasProp, pid: p.id, value: 0 } }, node] };
-          }
         }
         return op === 'not-in' ? { t: 'minus', a: { t: 'all' }, b: node } : node;
       }
@@ -657,7 +653,10 @@ class Compiler {
       for (const fc of n.filters) if (!['C', 'D', '+'].includes(fc.kind)) throw new Unsupported('ecl-feature', 'filter ' + fc.kind);
       return node;
     }
-    const f = n.focus;
+    // brackets with nothing else in them, (X), are X: `<< (*)` is `<< *` (every concept, not a
+    // hierarchy probe of each), and `< (404684003)` reads the concept's descendants directly
+    let f = n.focus;
+    while (f.type === 'SubExpressionConstraint' && !f.operator && !(f.filters && f.filters.length)) f = f.focus;
     let base;
     let id = null;
     if (f.type === 'ConceptReference') {

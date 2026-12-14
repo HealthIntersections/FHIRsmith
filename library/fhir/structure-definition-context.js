@@ -179,6 +179,9 @@ class StructureDefinitionContext {
     this.resourceNames = null;
     // snapshots: the generated StructureDefinition, or why there isn't one, by observed one
     this.snapshots = new WeakMap();
+    // the stored models this was loaded from (./stored-structures.js: [{id, version}]): their
+    // StructureDefinitions have no documentation or differential
+    this.stored = [];
   }
 
   /**
@@ -203,6 +206,17 @@ class StructureDefinitionContext {
       // the package hacks (as Java's context applies to what it loads from a package): a fixed copy, if any apply
       sd = fixPackageResource(sd, packageInfo);
     }
+    return this.take(sd, packageInfo);
+  }
+
+  /**
+   * Take a StructureDefinition as it is: what see() does once it has converted and fixed it. For
+   * StructureDefinitions that have already been through that (./stored-structures.js).
+   * @param {Object} sd - a StructureDefinition (R6, package hacks applied)
+   * @param {PackageInfo} [packageInfo]
+   * @returns {boolean} as see()
+   */
+  take(sd, packageInfo = null) {
     const version = typeof sd.version === 'string' ? sd.version : null;
     const vid = packageInfo ? `${packageInfo.id}#${packageInfo.version ?? ''}` : null;
     const list = this.byUrl.get(sd.url) || [];

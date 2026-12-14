@@ -233,23 +233,23 @@ describe('binaries', () => {
   }
 
   test('published at the external store are linked there, not copied', async () => {
-    const content = 'snomed cache bytes';
-    const file = binary('sct_intl_20250201.cache', content);
-    const store = makeStore(fakeFetch({ [`${base}/sct_intl_20250201.cache`]: { length: content.length } }));
+    const content = 'snomed v2 bytes';
+    const file = binary('sct_intl_20250201-v2.db', content);
+    const store = makeStore(fakeFetch({ [`${base}/sct_intl_20250201-v2.db`]: { length: content.length } }));
     await store.inductBinary({
-      sourceType: 'snomed', filePath: file, baseUrl: base, system: 'http://snomed.info/sct',
+      sourceType: 'snomed-v2', filePath: file, baseUrl: base, system: 'http://snomed.info/sct',
       version: 'http://snomed.info/sct/900000000000207008/version/20250201', name: 'SCT intl'
     });
     const e = store.entries[0];
-    expect(e.category).toEqual({ scheme: FHIRSMITH_SCHEME, term: 'SNOMED_CACHE', label: 'SNOMED_CACHE' });
+    expect(e.category).toEqual({ scheme: FHIRSMITH_SCHEME, term: 'TX_TERMINOLOGY_DB', label: 'TX_TERMINOLOGY_DB' });
     expect(e.identifier).toBe('http://snomed.info/sct/900000000000207008');
     expect(e.version).toBe('http://snomed.info/sct/900000000000207008/version/20250201');
     expect(e.rights).toMatch(/SNOMED CT/);
-    expect(e.link).toEqual({ href: `${base}/sct_intl_20250201.cache`, type: 'application/octet-stream', length: content.length, sha256: sha(content) });
+    expect(e.link).toEqual({ href: `${base}/sct_intl_20250201-v2.db`, type: 'application/octet-stream', length: content.length, sha256: sha(content) });
     expect(fs.readdirSync(path.join(dir, 'files'))).toEqual([]);
   });
 
-  test('sqlite-v2 files of every terminology have one term, and are identified as the classic files are', async () => {
+  test('sqlite-v2 files of every terminology have one term; SNOMED CT is identified by its edition', async () => {
     const sct = binary('sct_intl_20250201.v2.db', 'snomed v2');
     const loinc = binary('loinc-2.82.v2.db', 'loinc v2');
     const store = makeStore(fakeFetch({
@@ -273,21 +273,21 @@ describe('binaries', () => {
   });
 
   test('other binaries are identified by system|version, with a generic licence note', async () => {
-    const file = binary('Loinc_2.82.db', 'loinc');
-    const store = makeStore(fakeFetch({ [`${base}/Loinc_2.82.db`]: { length: 5 } }));
-    await store.inductBinary({ sourceType: 'loinc', filePath: file, baseUrl: base + '/', system: 'http://loinc.org', version: '2.82', name: 'LOINC' });
+    const file = binary('ndc-20261117.db', 'ndc');
+    const store = makeStore(fakeFetch({ [`${base}/ndc-20261117.db`]: { length: 3 } }));
+    await store.inductBinary({ sourceType: 'ndc', filePath: file, baseUrl: base + '/', system: 'http://hl7.org/fhir/sid/ndc', version: '20261117', name: 'NDC' });
     const e = store.entries[0];
-    expect(e.category.term).toBe('LOINC_DB');
-    expect(e.identifier).toBe('http://loinc.org');
-    expect(e.version).toBe('http://loinc.org|2.82');
-    expect(e.title).toBe('LOINC 2.82 (Loinc_2.82.db)');
+    expect(e.category.term).toBe('NDC_DB');
+    expect(e.identifier).toBe('http://hl7.org/fhir/sid/ndc');
+    expect(e.version).toBe('http://hl7.org/fhir/sid/ndc|20261117');
+    expect(e.title).toBe('NDC 20261117 (ndc-20261117.db)');
     expect(e.rights).toMatch(/applicable licence/);
   });
 
   test('that are only local (or differ from the published one) are not syndicated', async () => {
-    const file = binary('sct_test_20250909d.cache', 'local build');
-    const store = makeStore(fakeFetch({ [`${base}/sct_test_20250909d.cache`]: { length: 3 } }));
-    await store.inductBinary({ sourceType: 'snomed', filePath: file, baseUrl: base, system: 'http://snomed.info/sct', version: 'v' });
+    const file = binary('sct_test_20250909d-v2.db', 'local build');
+    const store = makeStore(fakeFetch({ [`${base}/sct_test_20250909d-v2.db`]: { length: 3 } }));
+    await store.inductBinary({ sourceType: 'snomed-v2', filePath: file, baseUrl: base, system: 'http://snomed.info/sct', version: 'v' });
     const other = binary('rxnorm_x.db', 'x');
     await store.inductBinary({ sourceType: 'rxnorm-v2', filePath: other, baseUrl: base, system: 's', version: 'v' });
     expect(store.entries).toHaveLength(0);
@@ -342,14 +342,14 @@ describe('binaries', () => {
   });
 
   test('a rebuilt binary (new file name) is a new entry; the old one stays', async () => {
-    const b = binary('sct_test_b.cache', 'bb');
-    const c = binary('sct_test_c.cache', 'ccc');
-    const store = makeStore(fakeFetch({ [`${base}/sct_test_b.cache`]: { length: 2 }, [`${base}/sct_test_c.cache`]: { length: 3 } }));
-    const bin = { sourceType: 'snomed', baseUrl: base, system: 'http://snomed.info/sct', version: 'http://snomed.info/sct/1/version/2' };
+    const b = binary('sct_test_b-v2.db', 'bb');
+    const c = binary('sct_test_c-v2.db', 'ccc');
+    const store = makeStore(fakeFetch({ [`${base}/sct_test_b-v2.db`]: { length: 2 }, [`${base}/sct_test_c-v2.db`]: { length: 3 } }));
+    const bin = { sourceType: 'snomed-v2', baseUrl: base, system: 'http://snomed.info/sct', version: 'http://snomed.info/sct/1/version/2' };
     await store.inductBinary({ ...bin, filePath: b });
     await store.inductBinary({ ...bin, filePath: b });
     await store.inductBinary({ ...bin, filePath: c });
-    expect(store.entries.map(e => e.link.href)).toEqual([`${base}/sct_test_b.cache`, `${base}/sct_test_c.cache`]);
+    expect(store.entries.map(e => e.link.href)).toEqual([`${base}/sct_test_b-v2.db`, `${base}/sct_test_c-v2.db`]);
     expect(store.entries[0].version).toBe(store.entries[1].version);
   });
 });

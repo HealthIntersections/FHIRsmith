@@ -15,8 +15,8 @@ const { CacheRegistry } = require('./cache-registry');
 const { TextIndexStore } = require('./library/text-index-store');
 const { SupplementTextIndex } = require('./library/supplement-text-index');
 const { libraryFilterMemos } = require('./library/filter-memo');
-const { eclResultMemo } = require('./sct/ecl-memo');
 const { setCache: sqliteV2Sets } = require('./sqlite-v2/set-cache');
+const { keptResults: sqliteV2EclResults } = require('./sqlite-v2/sct-main-ecl');
 const sqliteV2Settings = require('./sqlite-v2/settings').settings;
 const { hasMemoryTextIndex, dropMemoryTextIndex } = require('./cs/cs-cs');
 const { ResourceCache } = require('./operation-context');
@@ -54,19 +54,6 @@ function valueSetProviders(library, endpoints) {
   for (const endpoint of endpoints) {
     for (const vsp of (endpoint.provider && endpoint.provider.valueSetProviders) || []) {
       seen.add(vsp);
-    }
-  }
-  return [...seen];
-}
-
-/**
- * Each code system factory (each once)
- */
-function factories(library, endpoints) {
-  const seen = new Set(library && library.codeSystemFactories ? library.codeSystemFactories.values() : []);
-  for (const endpoint of endpoints) {
-    for (const f of (endpoint.provider && endpoint.provider.codeSystemFactories && endpoint.provider.codeSystemFactories.values()) || []) {
-      seen.add(f);
     }
   }
   return [...seen];
@@ -204,20 +191,6 @@ function registerCaches(tx) {
       });
     }
   }
-  const loincShared = new Set();
-  for (const f of factories(tx.library, endpoints)) {
-    const lookups = f._sharedData && f._sharedData.filterLookups;
-    if (lookups && typeof lookups.clear === 'function' && !loincShared.has(lookups)) {
-      loincShared.add(lookups);
-      registry.add({
-        name: `LOINC filter lookups (${f._sharedData._version || f.dbPath || 'LOINC'})`, scope: 'process', kind: 'cache',
-        count: () => lookups.entries.size,
-        detail: () => `${lookups.keyCount} keys`,
-        limit: `${lookups.maxEntries} lookups, ${lookups.maxKeys} keys`,
-        clear: () => { lookups.clear(); return null; }
-      });
-    }
-  }
   if (tx.ecosystemResolver) {
     const er = tx.ecosystemResolver;
     registry.add({
@@ -283,45 +256,13 @@ function registerCaches(tx) {
   });
   registry.add({
     name: 'ECL results (SNOMED CT)', scope: 'process', kind: 'cache',
-    count: () => eclResultMemo.size,
-    held: () => eclResultMemo.total,
+    count: () => sqliteV2EclResults.size,
+    held: () => sqliteV2EclResults.total,
     heldUnit: 'concepts',
-    detail: () => `${eclResultMemo.total} concepts: what each ECL expression evaluated to, for each edition; used ${eclResultMemo.hits} times`,
-    limit: `${eclResultMemo.maxConcepts} concepts (eclCacheMaxConcepts)`,
-    clear: () => { eclResultMemo.clear(); return null; }
+    detail: () => `${sqliteV2EclResults.total} concepts: what each ECL expression the sqlite-v2 engine hands to main's ECL evaluated to, for each file; used ${sqliteV2EclResults.hits} times`,
+    limit: `${sqliteV2EclResults.maxConcepts} concepts (eclCacheMaxConcepts)`,
+    clear: () => { sqliteV2EclResults.clear(); return null; }
   });
-  const editions = [];
-  for (const f of factories(tx.library, endpoints)) {
-    if (f.snomedServices && typeof f.snomedServices.cacheCounts === 'function' && !editions.includes(f.snomedServices)) {
-      editions.push(f.snomedServices);
-    }
-  }
-  if (editions.length > 0) {
-    const total = () => editions.reduce((t, s) => {
-      const c = s.cacheCounts();
-      t.historyIndexes += c.historyIndexes;
-      t.mrcmRanges += c.mrcmRanges;
-      return t;
-    }, { historyIndexes: 0, mrcmRanges: 0 });
-    registry.add({
-      name: 'SNOMED CT indexes built as they are used', scope: 'process', kind: 'content',
-      count: () => {
-        const t = total();
-        return t.historyIndexes + t.mrcmRanges;
-      },
-      detail: () => {
-        const t = total();
-        return `${editions.length} editions: ${t.historyIndexes} history indexes, ${t.mrcmRanges} MRCM range constraints`;
-      },
-      limit: 'the editions',
-      clear: () => {
-        for (const s of editions) {
-          s.clearCaches();
-        }
-        return null;
-      }
-    });
-  }
   registry.add({
     name: 'Text indexes in memory (code systems)', scope: 'process', kind: 'content',
     count: () => loadedCodeSystems(endpoints).filter(cs => hasMemoryTextIndex(cs)).length,

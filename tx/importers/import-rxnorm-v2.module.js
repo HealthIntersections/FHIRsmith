@@ -76,7 +76,6 @@ const rxnormReading = (atomRelationships) => ({
     version: { match: 'prefix', describe: 'release-date' },
     // a concept's page (org.hl7.fhir.core DataRenderer.getLinkForCode): RxNav
     codeLink: 'https://mor.nlm.nih.gov/RxNav/search?searchBy=RXCUI&searchTerm={code}',
-    compatibility: { displayDesignation: 'once', designationUse: 'none', expansionDeclaresProperties: false },
   },
   rows: [
     // the qualified (`@`) storage rows: union members only

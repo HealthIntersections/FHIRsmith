@@ -36,14 +36,27 @@ class CptV2Provider extends SqliteV2Provider {
   async _locateExpression(code) {
     const parts = code.split(':');
     const S = this.store;
-    const rows = S.rowsForCodes([...new Set(parts.filter(Boolean))], this._stats());
+    let rows = S.rowsForCodes([...new Set(parts.filter(Boolean))], this._stats());
+    // upstream stops at the first part it doesn't have (its message names that part): only the parts
+    // before it are read
+    const missing = parts.findIndex((x) => !rows.has(x));
+    if (missing >= 0) {
+      const before = new Set(parts.slice(0, missing));
+      rows = new Map([...rows].filter(([c]) => before.has(c)));
+    }
+    if (this.opContext) this.opContext.deadCheck('sqlite-v2:cpt-expression');
     const ids = [...rows.values()].map((r) => r.concept_id);
     const literals = ids.length ? S.literalsOf(ids, true, this._stats()) : [];
     const items = ids.length ? S.designationRows(ids, this._stats()) : new Map();
+    const literalsOf = new Map();
+    for (const l of literals) {
+      if (!literalsOf.has(l.c)) literalsOf.set(l.c, []);
+      literalsOf.get(l.c).push(l);
+    }
     const conceptMap = new Map();
     for (const [c, r] of rows) {
       const cc = new CPTConcept(c, false);
-      for (const l of literals) if (l.c === r.concept_id) cc.addProperty(S.propsById.get(l.p).code, String(l.v));
+      for (const l of literalsOf.get(r.concept_id) || []) cc.addProperty(S.propsById.get(l.p).code, String(l.v));
       const its = [...(items.get(r.concept_id) || [])].filter((d) => d.use).sort((a, b) => a.id - b.id);
       for (const d of its) cc.addDesignation(d.use.code, d.term);
       conceptMap.set(c, cc);

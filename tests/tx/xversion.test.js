@@ -1,4 +1,5 @@
-const { convertResourceToR5, convertResourceFromR5 } = require('../../tx/xversion/xv-resource');
+const { convertResourceToR5, convertResourceToR5Async, convertResourceFromR5 } = require('../../tx/xversion/xv-resource');
+const { EXPANSION_STEP } = require('../../tx/xversion/xv-valueset');
 
 /**
  * Cross-version conversion tests, focused on resources that omit optional
@@ -351,5 +352,69 @@ describe('xversion — ValueSet expansion from R4 (a stored expansion a client s
 
   test('an R3 expansion too', () => {
     expect(convertResourceToR5(r4(), '3.0').expansion.property.map(p => p.code)).toEqual(['inactive', 'local']);
+  });
+});
+
+describe('xversion — a request body converted a piece at a time (convertResourceToR5Async)', () => {
+  const X = 'http://hl7.org/fhir/5.0/StructureDefinition/extension-ValueSet.';
+  // an inline value set with a big expansion, as tx-resource in an R4 $validate-code
+  const body = (n) => ({ resourceType: 'Parameters', parameter: [
+    { name: 'coding', valueCoding: { system: 'http://x', code: 'c1' } },
+    { name: 'valueSet', resource: { resourceType: 'ValueSet', url: 'http://x/vs', expansion: {
+      extension: [{ url: X + 'expansion.property', extension: [{ url: 'code', valueCode: 'inactive' }] }],
+      contains: Array.from({ length: n }, (_, i) => ({ system: 'http://x', code: 'c' + i,
+        extension: [{ url: X + 'expansion.contains.property', extension: [{ url: 'code', valueCode: 'inactive' }, { url: 'value', valueBoolean: i % 2 === 0 }] }],
+        contains: i % 100 === 0 ? [{ system: 'http://x', code: 'n' + i, designation: [{ value: 'N',
+          extension: [{ url: X + 'compose.include.concept.designation.additionalUse', valueCoding: { system: 'http://snomed.info/sct', code: '900000000000013009' } }] }] }] : undefined }))
+    } } }
+  ] });
+
+  test('the same result as convertResourceToR5', async () => {
+    for (const v of ['4.0', '3.0']) {
+      const sync = convertResourceToR5(body(2500), v);
+      const async = await convertResourceToR5Async(body(2500), v, { yieldMs: 0, pause: async () => {} });
+      expect(JSON.parse(JSON.stringify(async))).toEqual(JSON.parse(JSON.stringify(sync)));
+    }
+    const vs = convertResourceToR5(body(3), '4.0').parameter[1].resource;
+    expect(vs.expansion.property).toEqual([{ code: 'inactive' }]);
+    expect(vs.expansion.contains[0].property).toEqual([{ code: 'inactive', valueBoolean: true }]);
+    expect(vs.expansion.contains[0].contains[0].designation[0].additionalUse).toEqual([{ system: 'http://snomed.info/sct', code: '900000000000013009' }]);
+  });
+
+  test('it gives other work a turn through a big expansion, in a Parameters and a Bundle', async () => {
+    const items = 3 * EXPANSION_STEP + 50; // and the nested items (one per hundred)
+    let pauses = 0;
+    await convertResourceToR5Async(body(items), '4.0', { yieldMs: 0, pause: async () => { pauses++; } });
+    expect(pauses).toBe(Math.floor((items + Math.ceil(items / 100)) / EXPANSION_STEP));
+
+    pauses = 0;
+    const bundle = { resourceType: 'Bundle', entry: [{ resource: body(items).parameter[1].resource }] };
+    const out = await convertResourceToR5Async(bundle, '4.0', { yieldMs: 0, pause: async () => { pauses++; } });
+    expect(pauses).toBe(3);
+    expect(out.entry[0].resource.expansion.contains[7].property).toEqual([{ code: 'inactive', valueBoolean: false }]);
+  });
+
+  test('only when it has run for yieldMs', async () => {
+    let pauses = 0;
+    await convertResourceToR5Async(body(3 * EXPANSION_STEP), '4.0', { yieldMs: 60000, pause: async () => { pauses++; } });
+    expect(pauses).toBe(0);
+  });
+
+  test('by default with a setImmediate, so a timer queued before it runs in the middle', async () => {
+    const order = [];
+    setImmediate(() => order.push('other'));
+    const run = convertResourceToR5Async(body(20 * EXPANSION_STEP), '4.0', { yieldMs: 0 }).then(() => order.push('converted'));
+    await run;
+    expect(order).toEqual(['other', 'converted']);
+  });
+
+  test('R5, no resource, and other resources pass as convertResourceToR5 does', async () => {
+    const r5 = body(10);
+    expect(await convertResourceToR5Async(r5, '5.0')).toBe(r5);
+    expect(await convertResourceToR5Async(null, '4.0')).toBeNull();
+    const form = { code: 'x' };
+    expect(await convertResourceToR5Async(form, '4.0')).toBe(form);
+    const cs = { resourceType: 'CodeSystem', identifier: { system: 'http://x', value: '1' } };
+    expect((await convertResourceToR5Async(cs, '3.0')).identifier).toEqual([{ system: 'http://x', value: '1' }]);
   });
 });

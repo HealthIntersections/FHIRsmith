@@ -156,8 +156,8 @@ describe('the feed', () => {
       link: { file: 'f.json', type: 'application/fhir+json', length: 5, sha256: 'cd'.repeat(32) }
     });
     const bin = entry(2, {
-      kind: 'binary', category: { scheme: FHIRSMITH_SCHEME, term: 'LOINC_DB', label: 'LOINC_DB' }, rights: 'Licensed',
-      link: { href: 'https://storage.example.org/Loinc.db', type: 'application/octet-stream', length: 5, sha256: 'ef'.repeat(32) }
+      kind: 'binary', category: { scheme: FHIRSMITH_SCHEME, term: 'TX_TERMINOLOGY_DB', label: 'TX_TERMINOLOGY_DB' }, rights: 'Licensed',
+      link: { href: 'https://storage.example.org/Loinc_2.83f-v2.db', type: 'application/octet-stream', length: 5, sha256: 'ef'.repeat(32) }
     });
     const feed = parse(render([res, bin]));
     expect(feed.entry[0].rights).toBe('Licensed');

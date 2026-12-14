@@ -405,6 +405,62 @@ describe('the web pages', () => {
     expect(res.text).toContain('href="/auth/login?return=%2Fips"');
   });
 
+  test('the endpoint documentation has a page of its own: for any project, or with one project\'s addresses', async () => {
+    const any = await html('/ips/documentation/endpoint');
+    expect(any.status).toBe(200);
+    expect(any.text).toContain('<h3>Using a project as a FHIR endpoint</h3>');
+    expect(any.text).toContain('<code>POST /ips/{project}/Bundle</code></td><td>submit a document (a project may require a token');
+    const one = (await html('/ips/documentation/endpoint?project=demo')).text;
+    expect(one).toContain('The project <b>Demo Project</b> is a FHIR endpoint: <code>/ips/demo</code> (<a href="/ips/demo/metadata">CapabilityStatement</a>)');
+    expect(one).toContain('<code>POST /ips/demo/Bundle</code></td><td>submit a document; the response');
+    mod.store.setProjectToken(1, 'secret-token');
+    expect((await html('/ips/documentation/endpoint?project=demo')).text).toContain('submit a document (this project requires a token: <code>Authorization: Bearer {token}</code>)');
+    // a project there isn't (or something that isn't a code): the page for any project
+    for (const q of ['nosuch', '%3Cscript%3E', 'documentation']) {
+      const r = await html(`/ips/documentation/endpoint?project=${q}`);
+      expect(r.status).toBe(200);
+      expect(r.text).toContain('/ips/{project}/Bundle');
+      expect(r.text).not.toContain('<script>E');
+    }
+    // 'documentation' can't be a project's code
+    const { agent } = await loginAs(app, 'admin', ADMIN_PASSWORD);
+    expect((await form(agent, '/ips/admin/projects', { code: 'documentation', name: 'X' })).status).toBe(400);
+  });
+
+  test('the project page shows 50 documents at a time, and its pages keep the filter', async () => {
+    for (let i = 0; i < 119; i++) {
+      await post(app, 'demo', ips({ identifier: { system: 'urn:x', value: `p-${i}` }, patient: { name: [{ family: 'Paged', given: [`N${i}`] }], gender: 'female', identifier: [{ value: `PG-${i}` }] } }));
+    }
+    const hrefs = (text, label) => [...text.matchAll(new RegExp(`<a href="([^"]*)">${label}</a>`, 'g'))].map(m => m[1].replace(/&amp;/g, '&'));
+    const rows = (text) => (text.match(/<tr class="ips-row-link"/g) || []).length;
+    const first = (await html('/ips/demo')).text;
+    expect(first).toContain('1-50 of 121 documents &nbsp;|&nbsp; <a href="?_offset=50">Next</a> &nbsp;|&nbsp; <a href="?_offset=100">Last</a>');
+    expect(rows(first)).toBe(50);
+    // above the table and below it
+    expect(hrefs(first, 'Next')).toEqual(['?_offset=50', '?_offset=50']);
+    expect(first).not.toContain('>Previous</a>');
+
+    // filtered: 120 women, and every page link carries the filter (and the sort)
+    const filtered = (await html('/ips/demo?gender=female&name=&_sort=composition.patient.name')).text;
+    expect(filtered).toContain('1-50 of 120 documents');
+    const next = hrefs(filtered, 'Next')[0];
+    expect(next).toBe('?gender=female&_sort=composition.patient.name&_offset=50');
+    const second = (await html('/ips/demo' + next)).text;
+    expect(second).toContain('51-100 of 120 documents');
+    expect(rows(second)).toBe(50);
+    expect(hrefs(second, 'First')[0]).toBe('?gender=female&_sort=composition.patient.name');
+    expect(hrefs(second, 'Previous')[0]).toBe('?gender=female&_sort=composition.patient.name&_offset=0');
+    const last = (await html('/ips/demo' + hrefs(second, 'Last')[0])).text;
+    expect(last).toContain('101-120 of 120 documents');
+    expect(rows(last)).toBe(20);
+    expect(last).not.toContain('>Next</a>');
+    expect(hrefs(last, 'Previous')[0]).toBe('?gender=female&_sort=composition.patient.name&_offset=50');
+    // the filter form keeps the values too
+    expect(second).toContain('<option value="female" selected>');
+    // one page: no links
+    expect((await html('/ips/demo?gender=male')).text).toContain('<p>1-1 of 1 document</p>');
+  });
+
   test('the project page lists and filters documents', async () => {
     const all = await html('/ips/demo');
     expect(all.status).toBe(200);
@@ -415,17 +471,26 @@ describe('the web pages', () => {
     expect(all.text).toContain('Jane Alexandra Smith');
     expect(all.text).toContain('Minh Nguyen');
     expect(all.text).not.toContain('delete');
-    // the banner, the actions, the search box and the documentation at the foot
+    // the banner, the actions, the search box, and at the foot where the documentation is
     expect(all.text).toContain('<div class="ips-banner"><div class="ips-project-name"><b>Demo Project</b></div>');
     expect(all.text).toContain('<a class="btn btn-primary" href="/ips/demo/submit">Submit a document</a>');
     expect(all.text).not.toContain('/ips/demo/settings');
     expect(all.text).toContain('<form method="get" action="/ips/demo" class="ips-filter ips-search mb-3">');
     expect(all.text).toContain('<a href="/ips/demo/metadata">CapabilityStatement</a>');
-    expect(all.text).toContain('<code>POST /ips/demo/Bundle</code></td><td>submit a document; the response');
-    expect(all.text.indexOf('<h3>Documentation</h3>')).toBeGreaterThan(all.text.indexOf('Minh Nguyen'));
-    mod.store.setProjectToken(1, 'secret-token');
-    expect((await html('/ips/demo')).text).toContain('submit a document (this project requires a token: <code>Authorization: Bearer {token}</code>)');
-    mod.store.setProjectToken(1, null);
+    expect(all.text).toContain('<a href="/ips/documentation/endpoint?project=demo">how to use it</a>');
+    expect(all.text).not.toContain('<code>POST /ips/demo/Bundle</code>');
+    expect(all.text.indexOf('/ips/documentation/endpoint')).toBeGreaterThan(all.text.indexOf('Minh Nguyen'));
+    // each row opens its document, wherever it is clicked; the patient's name goes to the patient
+    expect(all.text).toContain('<tr class="ips-row-link" data-href="/ips/demo/Bundle/2"><td><a href="/ips/demo/Bundle/2">2</a></td>' +
+      '<td><a href="/ips/demo/Patient/2" title="This patient, and their documents">Minh Nguyen</a></td>');
+    expect(all.text).toContain("e.target.closest('tr[data-href]')");
+    const patient = (await html('/ips/demo/Patient/2')).text;
+    expect(patient).toContain('<h4>Documents</h4>');
+    expect(patient).toContain('<tr class="ips-row-link" data-href="/ips/demo/Bundle/2"><td><a href="/ips/demo/Bundle/2">2</a></td>');
+    expect(patient).not.toContain('/ips/demo/Bundle/1"');
+    // a document with no Patient matched: the name is just text
+    mod.store.db.prepare('UPDATE documents SET patient_id = NULL WHERE id = 1').run();
+    expect((await html('/ips/demo')).text).toContain('<a href="/ips/demo/Bundle/1">1</a></td><td>Jane Alexandra Smith</td>');
     const { agent } = await loginAs(app, 'admin', ADMIN_PASSWORD);
     expect((await agent.get('/ips/demo').set('Accept', 'text/html')).text).toContain('<a class="btn btn-default" href="/ips/demo/settings">Settings</a>');
     expect((await html('/ips/demo?name=ngu')).text).toContain('1-1 of 1 document');
@@ -649,6 +714,138 @@ describe('who may submit: the token, users, or anyone', () => {
     expect(page).toContain('"label":""');
     // the project list everyone sees says what each needs
     expect((await request(app).get('/ips/compose/general')).text).toContain('"label":"(log in, or a token)"');
+  });
+});
+
+describe('closed projects', () => {
+  let app;
+  let mod;
+  let pid;
+  beforeEach(async () => {
+    ({ app, mod } = await makeApp());
+    mod.store.createProject('alpha', 'Alpha', null);
+    pid = mod.store.createProject('demo', 'Demo', null);
+    mod.store.createProject('zeta', 'Zeta', null);
+    await post(app, 'demo', ips());
+  });
+  afterEach(() => mod.shutdown());
+
+  const html = (url) => request(app).get(url).set('Accept', 'text/html');
+
+  test('the administrator closes a project, and opens it again; the tables list the open projects, then the closed ones', async () => {
+    const { agent } = await loginAs(app, 'admin', ADMIN_PASSWORD);
+    // nothing closed: no row headers
+    let home = (await html('/ips')).text;
+    expect(home).not.toContain('<tr class="ips-group">');
+    let admin = (await agent.get('/ips/admin/projects')).text;
+    expect(admin).not.toContain('<tr class="ips-group">');
+    expect(admin).toContain(`/ips/admin/projects/${pid}/close"`);
+
+    // closing is the administrator's, and a form post with the CSRF token
+    expect((await request(app).post(`/ips/admin/projects/${pid}/close`).type('form').send({})).status).not.toBe(302);
+    expect(mod.store.projectById(pid).closed).toBeNull();
+    expect((await form(agent, `/ips/admin/projects/${pid}/close`)).status).toBe(302);
+    expect(mod.store.projectById(pid).closed).toMatch(/^\d{4}-\d\d-\d\dT/);
+    expect(mod.store.projects().map(p => p.code)).toEqual(['alpha', 'zeta', 'demo']);
+
+    home = (await html('/ips')).text;
+    const at = (s) => home.indexOf(s);
+    expect(at('Open projects')).toBeGreaterThan(-1);
+    expect(at('Open projects')).toBeLessThan(at('>Alpha<'));
+    expect(at('>Zeta<')).toBeLessThan(at('Closed projects'));
+    expect(at('Closed projects')).toBeLessThan(at('>Demo<'));
+    expect(home.match(/<tr class="ips-group"><th colspan="4"/g)).toHaveLength(2);
+
+    admin = (await agent.get('/ips/admin/projects')).text;
+    expect(admin.match(/<tr class="ips-group"><th colspan="6"/g)).toHaveLength(2);
+    expect(admin.indexOf('Closed projects')).toBeLessThan(admin.indexOf(`/ips/admin/projects/${pid}/reopen"`));
+    expect(admin).not.toContain(`/ips/admin/projects/${pid}/close"`);
+
+    // every project closed: only the one header
+    for (const p of mod.store.projects()) {
+      mod.store.setProjectClosed(p.id, true);
+    }
+    home = (await html('/ips')).text;
+    expect(home).not.toContain('Open projects');
+    expect(home).toContain('Closed projects');
+    mod.store.setProjectClosed(mod.store.projectByCode('alpha').id, false);
+    mod.store.setProjectClosed(mod.store.projectByCode('zeta').id, false);
+
+    expect((await form(agent, `/ips/admin/projects/${pid}/reopen`)).status).toBe(302);
+    expect(mod.store.projectById(pid).closed).toBeNull();
+    expect((await post(app, 'demo', ips())).status).toBe(201);
+  });
+
+  test('a closed project takes no documents: the API, the form, the editors; what it has can still be read', async () => {
+    // a token and users: neither gets a document in
+    mod.store.setProjectToken(pid, 'proj-token');
+    mod.store.setProjectSubmitUsers(pid, 'any');
+    mod.store.setProjectClosed(pid, true);
+    const jane = await makeUser('jane', 'password1', { name: 'Jane Doe' });
+    for (const headers of [{}, { Authorization: 'Bearer proj-token' }, { Authorization: `Bearer ${tokenFor(jane)}` }]) {
+      const res = await post(app, 'demo', ips(), headers);
+      expect(res.status).toBe(403);
+      expect(res.body.issue[0].code).toBe('forbidden');
+      expect(res.body.issue[0].details.text).toBe('This project is closed: it takes no more documents');
+    }
+    expect(mod.store.count(pid)).toBe(1);
+
+    // the form: no fields, and a post is refused
+    const agent = (await loginAs(app, 'jane', 'password1')).agent;
+    const page = (await agent.get('/ips/demo/submit')).text;
+    expect(page).toContain('This project is closed: it takes no more documents.');
+    expect(page).not.toContain('<textarea');
+    const sent = await form(agent, '/ips/demo/submit', { bundle: JSON.stringify(ips()), token: 'proj-token' });
+    expect(sent.status).toBe(403);
+    expect(sent.text).toContain('This project is closed');
+
+    // the editors: not offered as a place to submit to, and refused if named
+    const editor = (await agent.get('/ips/compose/general')).text;
+    expect(editor).toContain('"code":"alpha"');
+    expect(editor).not.toContain('"code":"demo"');
+    const csrf = editor.match(/"csrf":"([^"]+)"/)[1];
+    const r = await agent.post('/ips/compose/submit').set('X-CSRF-Token', csrf).send({ project: 'demo', bundle: ips(), editor: 'general', token: 'proj-token' });
+    expect(r.status).toBe(403);
+    expect(r.body.error).toMatch(/closed/);
+    expect((await agent.get('/ips/demo/compose/general')).text).toContain('"blocked":"This project is closed: it takes no more documents"');
+    expect(mod.store.count(pid)).toBe(1);
+
+    // the project's page: no submitting, but the documents are there
+    const list = (await html('/ips/demo')).text;
+    expect(list).toContain('This project is closed');
+    expect(list).not.toContain('/ips/demo/submit"');
+    expect(list).not.toContain('/ips/demo/fetch"');
+    expect(list).toContain('/ips/demo/reports"');
+    expect((await html('/ips/documentation/endpoint?project=demo')).text).toContain('submit a document (this project is closed');
+    const found = await request(app).get('/ips/demo/Bundle');
+    expect(found.status).toBe(200);
+    expect(found.body.total).toBe(1);
+    // the capability statement: no create
+    const rest = (await request(app).get('/ips/demo/metadata')).body.rest[0];
+    expect(rest.documentation).toMatch(/closed/);
+    expect(rest.resource.find(x => x.type === 'Bundle').interaction.map(i => i.code)).toEqual(['read', 'search-type']);
+    expect((await request(app).get('/ips/alpha/metadata')).body.rest[0].resource.find(x => x.type === 'Bundle').interaction.map(i => i.code)).toContain('create');
+  });
+
+  test('a manager closes and opens their project on its settings page', async () => {
+    await makeManager('mgr', 'password1', [pid]);
+    const mgr = (await loginAs(app, 'mgr', 'password1')).agent;
+    expect((await mgr.get('/ips/demo/settings')).text).toContain('Close the project');
+    const closed = await form(mgr, '/ips/demo/settings', { form: 'state', closed: '1' });
+    expect(closed.text).toContain('The project has been closed');
+    expect(closed.text).toContain('Open the project again');
+    expect(mod.store.projectById(pid).closed).toBeTruthy();
+    expect((await post(app, 'demo', ips())).status).toBe(403);
+    // the manager can still take documents out
+    const id = mod.store.list(pid)[0].id;
+    expect((await form(mgr, `/ips/demo/Bundle/${id}/delete`)).status).toBe(302);
+    expect((await form(mgr, '/ips/demo/settings', { form: 'state', closed: '0' })).text).toContain('The project is open again');
+    expect(mod.store.projectById(pid).closed).toBeNull();
+    // not someone else's
+    await makeManager('other', 'password1', []);
+    const other = (await loginAs(app, 'other', 'password1')).agent;
+    expect((await form(other, '/ips/demo/settings', { form: 'state', closed: '1' })).status).toBe(403);
+    expect(mod.store.projectById(pid).closed).toBeNull();
   });
 });
 
@@ -1547,7 +1744,7 @@ describe('the terminology step', () => {
     ]);
     expect(row.status_message).toBe('terminology: 1 in, 1 international only, 0 not in, 0 unknown');
     const page = await request(app).get('/ips/demo/Bundle/1?view=terminology').set('Accept', 'text/html');
-    expect(page.text).toContain(`<span class="ips-badge ips-status-international" style="background-color: #8a6100" title="${SCT}|intl is in ${FALLBACK}, but not in ${VS}ips-observation-code (the code is inactive)\nValue set: ${FALLBACK}">warning</span>`);
+    expect(page.text).toContain(`<span class="ips-badge ips-status-international" style="background-color: #8a6100" title="Not international - wrong code: a coding is from an international code system, but is not a code for this element\n${SCT}|intl is in ${FALLBACK}, but not in ${VS}ips-observation-code (the code is inactive)\nValue set: ${FALLBACK}">wrong code</span>`);
   });
 
   test('an element with no value set of its own takes any international code, including an HL7 one', async () => {
@@ -1591,20 +1788,39 @@ describe('the terminology step', () => {
     expect(c.txResources).toEqual(['http://hl7.org/fhir/uv/ips/ValueSet/absent-or-unknown-immunizations-uv-ips', 'http://hl7.org/fhir/uv/ips/CodeSystem/absent-unknown-uv-ips']);
   });
 
-  test('a cross when no coding is anywhere, and a question mark when the server fails', async () => {
+  test('no codes when the concept has only text, not international when no coding is anywhere, and a question mark when the server fails', async () => {
     // an observation with a text-only value, and a code the server breaks on
     const d = withObservation('1234-5', { valueCodeableConcept: { text: 'just text' } });
     d.entry[3].resource.code = { coding: [{ system: SCT, code: '12345' }, { system: SCT, code: 'boom' }] };
     await post(app, 'demo', d);
     await mod.processQueue();
     const row = mod.store.read(1);
-    expect(checks(row.analysed)).toEqual({ 'entry[3].resource.code': 'unknown', 'entry[4].resource.code': 'in', 'entry[4].resource.valueCodeableConcept': 'not-in' });
+    expect(checks(row.analysed)).toEqual({ 'entry[3].resource.code': 'unknown', 'entry[4].resource.code': 'in', 'entry[4].resource.valueCodeableConcept': 'no-codes' });
     expect(msg(row.analysed.entry[4].resource.valueCodeableConcept)).toBe('The concept has no codings');
     expect(msg(row.analysed.entry[3].resource.code)).toMatch(/Could not be determined.*kaboom/);
     // 12345 was asked of the allergy value set and the fallback, boom of both too
     expect(calls.filter(c => c.coding?.code === '12345').map(c => c.vs)).toEqual([VS + 'ips-allergy-code', FALLBACK]);
     expect(calls.filter(c => c.coding?.code === 'boom')).toHaveLength(2);
-    expect(row.status_message).toBe('terminology: 1 in, 0 international only, 1 not in, 1 unknown');
+    expect(row.status_message).toBe('terminology: 1 in, 0 international only, 0 not in, 1 unknown, 1 with no codes');
+    // text only is not an error: a blue badge, and not a problem for the filter
+    const view = await request(app).get('/ips/demo/Bundle/1?view=terminology').set('Accept', 'text/html');
+    expect(view.text).toContain('<span class="ips-badge ips-status-no-codes" style="background-color: #0b5ed7" title="No codes: the concept has only text">no codes</span>');
+    const problems = await request(app).get('/ips/demo/Bundle/1?view=terminology&problems=1').set('Accept', 'text/html');
+    expect(problems.text).toContain('Showing 1 of 3 concepts');
+    expect(problems.text).not.toContain('ips-status-no-codes"');
+    // a document checked before there was 'no-codes' has it as not-in, with that message: shown the same way
+    const old = mod.store.read(1).analysed;
+    old.entry[4].resource.valueCodeableConcept.extension[0].extension[0].valueCode = 'not-in';
+    expect(render.renderTerminology(old, { analysed: true, structures: await testStructures('r4') })).toContain('title="No codes: the concept has only text">no codes</span>');
+    // the explanation of the statuses is a page of its own, which the view links to
+    expect(view.text).toContain('<a href="/ips/documentation/terminology">What the statuses mean, and how concepts are checked and translated</a>');
+    expect(view.text).not.toContain('not international - code system');
+    const docs = await request(app).get('/ips/documentation/terminology').set('Accept', 'text/html');
+    expect(docs.status).toBe(200);
+    expect(docs.text).toContain('<h3>The terminology of a document</h3>');
+    expect(docs.text).toContain('<li><span class="ips-badge" style="background-color: #c82333">not intl</span> not international - code system: no coding is from an international code system</li>');
+    expect(docs.text).toContain('<span class="ips-badge" style="background-color: #0b5ed7">no codes</span>');
+    expect(docs.text).toContain('<span class="ips-badge" style="background-color: #6f42c1">translated</span> codings came back');
     // and a plain miss
     d.entry[3].resource.code = { coding: [{ system: SCT, code: '12345' }] };
     await post(app, 'demo', d);
@@ -1613,6 +1829,7 @@ describe('the terminology step', () => {
     expect(checks(miss.analysed)['entry[3].resource.code']).toBe('not-in');
     expect(msg(miss.analysed.entry[3].resource.code)).toBe(`No coding is in ${VS}ips-allergy-code, and none is in an international terminology (SNOMED CT International, LOINC, or an HL7 terminology)`);
     expect(extOf(miss.analysed.entry[3].resource.code).find(e => e.url === 'valueSet')).toEqual({ url: 'valueSet', valueCanonical: VS + 'ips-allergy-code' });
+    expect((await request(app).get('/ips/demo/Bundle/2?view=terminology').set('Accept', 'text/html')).text).toMatch(/title="Not international - code system: no coding is from an international code system\nNo coding is in [^"]*">not intl<\/span>/);
   });
 
   test('the questions asked for one document are bounded, and identical concepts are asked once', async () => {
@@ -1752,13 +1969,13 @@ describe('the terminology step', () => {
     const view = await request(app).get('/ips/demo/Bundle/1?view=terminology').set('Accept', 'text/html');
     expect(view.text).toContain('<b>1 of 2 concepts translated (2 codings added)</b>');
     expect(view.text.indexOf('concepts translated')).toBeLessThan(view.text.indexOf('name="problems"'));
-    expect(view.text).toContain(`<td><span class="ips-badge ips-status-in" style="background-color: #1e7e34" title="${SCT}|6736007 is in ${VS}ips-condition-severity\nValue set: ${VS}ips-condition-severity\nBefore translation: warning - http://loinc.org|LA-mod is in ${FALLBACK}, but not in ${VS}ips-condition-severity">ok</span> ` +
+    expect(view.text).toContain(`<td><span class="ips-badge ips-status-in" style="background-color: #1e7e34" title="${SCT}|6736007 is in ${VS}ips-condition-severity\nValue set: ${VS}ips-condition-severity\nBefore translation: wrong code - http://loinc.org|LA-mod is in ${FALLBACK}, but not in ${VS}ips-condition-severity">ok</span> ` +
       `<span class="ips-badge ips-status-translated" style="background-color: #6f42c1" title="Translating into ${VS}ips-condition-severity">translated</span></td>` +
       '<td>2 codings added<ul><li><code>SNOMED CT|6736007</code> "Moderate" <i>equivalent</i> from <code>http://example.org/ConceptMap/loinc-sct</code></li><li><code>SNOMED CT|6736007</code> <i>wider</i> from <code>http://example.org/ConceptMap/other</code> (already in the concept)</li><li><code>SNOMED CT|272141005</code> "Severities" <i>source-is-narrower-than-target</i></li></ul></td>');
     // not needed: the check's verdict alone, no details
     expect(view.text).toContain('Value set: http://healthintersections.com.au/fhirsmith/ValueSet/ips-allergy-code">ok</span></td><td></td>');
     // no translation: the verdict, without a 'before', and the server's word
-    expect(view.text).toContain(`(the code is inactive)\nValue set: ${FALLBACK}">warning</span> <span class="ips-badge ips-status-no-translation" style="background-color: #c82333" title="Translating into ${VS}ips-condition-code">no translation</span></td><td>No coding is in &#39;<a href="/ips/ValueSet/ips-condition-code" title="${VS}ips-condition-code">`);
+    expect(view.text).toContain(`(the code is inactive)\nValue set: ${FALLBACK}">wrong code</span> <span class="ips-badge ips-status-no-translation" style="background-color: #c82333" title="Translating into ${VS}ips-condition-code">no translation</span></td><td>No coding is in &#39;<a href="/ips/ValueSet/ips-condition-code" title="${VS}ips-condition-code">`);
     expect(view.text).toContain('</a>&#39;, and the terminology server has no translation into it: No ConceptMap is available</td>');
     // the old translation tab lands here
     expect((await request(app).get('/ips/demo/Bundle/1?view=translation').set('Accept', 'text/html')).text).toContain('<b>1 of 2 concepts translated (2 codings added)</b>');
@@ -3818,9 +4035,9 @@ describe('the nationality step', () => {
     expect(unknown.text).toContain('<img class="ips-flag" src="/assets/images/flags/unknown.svg" alt="Jurisdiction unknown"');
 
     const analysis = await request(app).get('/ips/demo/Bundle/1?view=analysis').set('Accept', 'text/html');
-    expect(analysis.text).toContain(`<ul><li class="ips-an-nation">From US: the Bundle claims the US Patient Summary profile (${US_PCS})</li>`);
+    expect(analysis.text).toContain(`<ul><li class="ips-an-nation" data-ok="1">From US: the Bundle claims the US Patient Summary profile (${US_PCS})</li>`);
     // only on the Composition
-    expect(analysis.text.split('ips-an-nation"').length).toBe(2);
+    expect(analysis.text.split('<li class="ips-an-nation"').length).toBe(2);
 
     // processing again forgets it until the step has run again
     expect(mod.store.requeue(1, mod.store.read(1).project_id)).toBeTruthy();
@@ -3870,7 +4087,22 @@ describe('the analysis step', () => {
     expect(page.text).toContain('<td colspan="4"><i>Analysed at Composition.subject</i></td>');
     // a reference to something not in the document has no rows
     expect(page.text).not.toContain('not in document');
-    expect(page.text).toContain('<li class="ips-an-ok">All OK</li><li class="ips-an-narrative">No narrative</li>');
+    expect(page.text).toContain('<li class="ips-an-ok" data-ok="1">All OK</li><li class="ips-an-narrative" data-ok="1">No narrative</li>');
+    // and in a row that stays, it hides what is not a problem: the patient's narrative goes, the extensions stay
+    expect(page.text).toContain('.ips-an.ips-an-problems tr[data-ok], .ips-an.ips-an-problems li[data-ok] { display: none; }');
+    const patientRow = page.text.substring(page.text.indexOf('Composition.subject</td>'));
+    const patientFindings = patientRow.substring(patientRow.indexOf('<ul>'), patientRow.indexOf('</ul>'));
+    expect(patientFindings).toMatch(/<li class="ips-an-narrative" data-ok="1">/);
+    expect(patientFindings).not.toMatch(/<li class="ips-an-(extension|modifier)" data-ok/);
+    // the explanation is a page of its own, which the view links to
+    expect(page.text).toContain('<a href="/ips/documentation/analysis">What the analysis looks for, and what counts as a problem</a>');
+    expect(page.text).not.toContain('<th>Problem?</th>');
+    const docs = await request(app).get('/ips/documentation/analysis').set('Accept', 'text/html');
+    expect(docs.status).toBe(200);
+    expect(docs.text).toContain('<h3>The analysis of a document</h3>');
+    expect(docs.text).toContain('<tr><th>What</th><th>Where</th><th>Problem?</th></tr>');
+    expect(docs.text).toContain('<span class="ips-an-attention">An entry recorded after the document\'s date</span>');
+    expect(docs.text).toContain('<b>Only show problems</b>, on the view, shows just the problems');
   });
 
   test('what "Only show problems" hides: All OK, with or without narrative - but a section needs narrative', () => {
@@ -4389,8 +4621,40 @@ describe('the SHL viewer', () => {
     return { url: r.headers.location, page: page.text };
   }
 
-  test('the home page says how to make this server the viewer for an SHL or a VHL', async () => {
-    const home = await request(app).get('/ips').set('Accept', 'text/html').set('Host', 'example.org');
+  test('the viewer\'s page offers to read the link from a QR code, in the browser', async () => {
+    const page = await request(app).get('/ips/view').set('Accept', 'text/html');
+    // hidden until the script shows it; the library is named for the script to fetch when it is needed
+    const m = page.text.match(/<div id="ips-qr" class="ips-qr" data-zxing="(\/ips\/assets\/vendor\/zxing\.min\.js\?v=[\w-]+)" hidden>/);
+    expect(m).not.toBeNull();
+    expect(page.text).toContain('<button type="button" class="btn btn-default ips-qr-scan">Scan a QR code with the camera</button>');
+    expect(page.text).toContain('<input type="file" accept="image/*"/>');
+    expect(page.text).not.toContain('capture=');
+    expect(page.text).not.toContain(`<script src="${m[1]}`);
+    const src = page.text.match(/<script src="(\/ips\/qr-scan\.js\?v=[\w-]+)" defer><\/script>/)[1];
+    const script = await request(app).get(src);
+    expect(script.status).toBe(200);
+    expect(script.headers['content-type']).toMatch(/javascript/);
+    expect(script.text).toContain('getUserMedia');
+    const lib = await request(app).get(m[1]);
+    expect(lib.status).toBe(200);
+    expect(lib.headers['content-type']).toMatch(/javascript/);
+    // not when there is no viewer
+    const off = await makeApp({ viewer: { enabled: false } });
+    try {
+      expect((await request(off.app).get('/ips/qr-scan.js')).status).toBe(404);
+    } finally {
+      off.mod.shutdown();
+    }
+  });
+
+  test('the documentation page says how to make this server the viewer for an SHL or a VHL, and the home page points to it', async () => {
+    const front = await request(app).get('/ips').set('Accept', 'text/html').set('Host', 'example.org');
+    expect(front.text).toContain('<title>FHIRsmith: IPS Implementation Support</title>');
+    expect(front.text).toContain('<a href="/ips/documentation/shl">Using this server as the viewer for your SMART Health Links</a>');
+    expect(front.text).not.toContain('<h3>Using this server as the viewer');
+    expect((await request(app).get('/ips/view').set('Accept', 'text/html')).text).toContain('href="/ips/documentation/shl"');
+    const home = await request(app).get('/ips/documentation/shl').set('Accept', 'text/html').set('Host', 'example.org');
+    expect(home.status).toBe(200);
     expect(home.text).toContain('<h3>Using this server as the viewer for your SMART Health Links</h3>');
     expect(home.text).toContain('the link (and the QR code) is <code>http://example.org/ips/view#shlink:/{payload}</code>');
     expect(home.text).toContain('or link to <code>http://example.org/ips/view#HC1:...</code> with the <code>HC1:...</code> text percent-encoded');
@@ -4398,6 +4662,7 @@ describe('the SHL viewer', () => {
     const off = await makeApp({ viewer: { enabled: false } });
     try {
       expect((await request(off.app).get('/ips').set('Accept', 'text/html')).text).not.toContain('Using this server as the viewer');
+      expect((await request(off.app).get('/ips/documentation/shl').set('Accept', 'text/html')).status).toBe(404);
     } finally {
       off.mod.shutdown();
     }

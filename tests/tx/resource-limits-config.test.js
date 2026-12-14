@@ -11,7 +11,7 @@ const { ResourceCache } = require('../../tx/operation-context');
 const ConceptUsageTracker = require('../../tx/usage-tracker');
 const { LanguageDefinitions } = require('../../library/i18n/languages');
 const { LibraryFilterMemos } = require('../../tx/library/filter-memo');
-const { EclResultMemo } = require('../../tx/sct/ecl-memo');
+const { DEFAULT_MAX_CONCEPTS: ECL_DEFAULT_MAX_CONCEPTS } = require('../../tx/sqlite-v2/sct-main-ecl');
 
 const DEFAULTS = {
   cacheMaxConcepts: ResourceCache.MAX_CONCEPTS_PER_CACHE,
@@ -22,7 +22,7 @@ const DEFAULTS = {
   usageTrackerMaxCodeLength: ConceptUsageTracker.MAX_CODE_LENGTH,
   languageTagCacheSize: LanguageDefinitions.MAX_PARSED,
   filterMemoMaxConcepts: LibraryFilterMemos.DEFAULT_MAX_CONCEPTS,
-  eclCacheMaxConcepts: EclResultMemo.DEFAULT_MAX_CONCEPTS
+  eclCacheMaxConcepts: ECL_DEFAULT_MAX_CONCEPTS
 };
 
 describe('TXModule.resourceLimits', () => {

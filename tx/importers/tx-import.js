@@ -199,7 +199,7 @@ class TerminologyImportCLI {
     terminal.log('  tx-import config:import   Import configuration from file');
     terminal.log('\\nExamples:');
     terminal.log('  tx-import config:show --terminology unii');
-    terminal.log('  tx-import config:clear --terminology loinc');
+    terminal.log('  tx-import config:clear --terminology loinc-v2');
     terminal.log('  tx-import config:export --output my-config.json');
   }
 

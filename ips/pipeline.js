@@ -56,7 +56,9 @@ const VALIDATE_TIMEOUT_MS = 120000;
 // the extension the terminology check leaves on each CodeableConcept in the analysed copy
 const CHECK_EXTENSION = 'http://healthintersections.com.au/fhirsmith/StructureDefinition/ips-valueset-check';
 // its result codes
-const CHECK_RESULTS = ['in', 'international', 'not-in', 'unknown'];
+const CHECK_RESULTS = ['in', 'international', 'not-in', 'no-codes', 'unknown'];
+// what the check says of a concept with no codings (before 'no-codes', it was a 'not-in' with this message)
+const NO_CODINGS = 'The concept has no codings';
 // the extension the translate step leaves on each Coding it adds: where it came from
 const TRANSLATION_EXTENSION = 'http://healthintersections.com.au/fhirsmith/StructureDefinition/ips-translation';
 // how the step marks a Coding's extension list, so a resubmitted analysed copy can be cleaned
@@ -390,17 +392,18 @@ function answerOf(tx, r) {
  *
  * @param {Object} concept
  * @param {string|null} valueSetUrl - the element's value set, or null when it has none
- * @returns {Promise<{result: 'in'|'international'|'not-in'|'unknown', valueSet?: string,
+ * @returns {Promise<{result: 'in'|'international'|'not-in'|'no-codes'|'unknown', valueSet?: string,
  *   system?: string, coding?: Object, message: string}>} - result 'in' when a coding is in
  *   the element's value set, or when the element has no value set and a coding is
  *   international; 'international' when the element has a value set but only the fallback
- *   accepts a coding
+ *   accepts a coding; 'no-codes' when the concept has no codings (only text): not an error,
+ *   but nothing to check
  */
 async function checkConcept(module, concept, valueSetUrl, budget = { left: Infinity }) {
   const codings = (Array.isArray(concept.coding) ? concept.coding : [])
     .filter(c => c && typeof c === 'object' && typeof c.system === 'string' && typeof c.code === 'string');
   if (codings.length === 0) {
-    return { result: 'not-in', message: 'The concept has no codings' };
+    return { result: 'no-codes', message: NO_CODINGS };
   }
   const valueSets = module.valueSets;
   const cache = module.txCache || (module.txCache = new Map());
@@ -481,7 +484,11 @@ function checkOf(concept) {
     return null;
   }
   const sub = (name) => (Array.isArray(ext.extension) ? ext.extension : []).filter(e => e?.url === name);
-  const result = sub('result')[0]?.valueCode;
+  let result = sub('result')[0]?.valueCode;
+  // a document checked before there was 'no-codes'
+  if (result === 'not-in' && sub('message')[0]?.valueString === NO_CODINGS) {
+    result = 'no-codes';
+  }
   return {
     result: CHECK_RESULTS.includes(result) ? result : 'unknown',
     valueSet: sub('valueSet')[0]?.valueCanonical || null,
@@ -542,7 +549,8 @@ function addCheck(concept, outcome, valueSetUrl) {
  * against the value set this module holds its element to for international exchange
  * (ips-valuesets.js), and failing that against the international fallback. The answer goes
  * on the concept in the analysed copy as an extension - in, international (but not in the
- * element's value set), not-in, or unknown when the server could not say.
+ * element's value set), not-in, no-codes (the concept has only text), or unknown when the
+ * server could not say.
  */
 const terminology = {
   name: 'terminology',
@@ -565,7 +573,7 @@ const terminology = {
         concepts.push(...e.concepts);
       }
     }
-    const counts = { in: 0, international: 0, 'not-in': 0, unknown: 0 };
+    const counts = { in: 0, international: 0, 'not-in': 0, 'no-codes': 0, unknown: 0 };
     const budget = { left: MAX_CHECKS_PER_DOCUMENT };
     // the same concept (same codings, same value set) is answered once per document
     const answered = new Map();
@@ -583,7 +591,8 @@ const terminology = {
       addCheck(c.concept, outcome, valueSetUrl);
       counts[outcome.result]++;
     }
-    return `terminology: ${counts.in} in, ${counts.international} international only, ${counts['not-in']} not in, ${counts.unknown} unknown`;
+    return `terminology: ${counts.in} in, ${counts.international} international only, ${counts['not-in']} not in, ${counts.unknown} unknown` +
+      (counts['no-codes'] ? `, ${counts['no-codes']} with no codes` : '');
   }
 };
 
@@ -1031,7 +1040,7 @@ const SEVERITIES = ['high', 'medium', 'low'];
 const ATTACHMENT_PLACEHOLDER = '[attachment removed]';
 
 const AI_SYSTEM_PROMPT = `You are a clinical informatics reviewer assessing an International Patient Summary (IPS), a FHIR R4 document Bundle in JSON.
-The document has been processed: some CodeableConcepts carry codings that were added by translation (with an extension whose url ends in /ips-translation), and most carry an extension (url ending in /ips-valueset-check) recording whether a coding is in the value set preferred for international exchange ('in'), only in an international terminology ('international'), in neither ('not-in'), or could not be checked ('unknown').
+The document has been processed: some CodeableConcepts carry codings that were added by translation (with an extension whose url ends in /ips-translation), and most carry an extension (url ending in /ips-valueset-check) recording whether a coding is in the value set preferred for international exchange ('in'), only in an international terminology ('international'), in neither ('not-in'), has no codings at all - only text ('no-codes'), or could not be checked ('unknown').
 
 Assess the document in two ways:
 1. As a whole, for consistency and integrity: do its details agree with each other and with the overall picture of the patient (ages and dates, sexes, problems against medications and procedures, allergies against medications, results against problems, immunizations against age, and so on)? Is anything missing that a summary of this patient would be expected to have, or that one part of the document implies another part should hold?

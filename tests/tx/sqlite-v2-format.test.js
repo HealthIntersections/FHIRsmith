@@ -148,6 +148,25 @@ describe('identification and the meta rule', () => {
     expect(() => openStore(withSql(base, 'ALTER TABLE item_use ADD COLUMN reported_as TEXT'))).toThrow(/item_use has the column reported_as of an earlier revision/);
   });
 
+  test('a catalog that breaks a contract the reader relies on is refused at open', () => {
+    // two hierarchies; two ordered link properties
+    expect(() => openStore(withSql(base, "UPDATE property SET subsumption = 1 WHERE code = 'colour'"))).toThrow(/more than one property with subsumption = 1/);
+    expect(() => openStore(withSql(base, "UPDATE property SET ordered = 1, shape = 'link' WHERE code IN ('parent', 'colour')"))).toThrow(/more than one ordered link property/);
+    // two rows reported under one name; also asked as another row's name
+    expect(() => openStore(withSql(base, "UPDATE property SET fhir_code = 'parent' WHERE code = 'colour'"))).toThrow(/properties parent and colour are both reported as parent/);
+    expect(() => openStore(withSql(base, `UPDATE property SET also_asked_as = '["parent"]' WHERE code = 'colour'`))).toThrow(/property colour: also asked as parent, the name of parent/);
+    // inverse_of names no row; a property_member row names no row; members that make a cycle
+    expect(() => openStore(withSql(base, "UPDATE property SET inverse_of = 999 WHERE code = 'colour'"))).toThrow(/property colour: inverse_of 999, which is no property/);
+    expect(() => openStore(withSql(base, "INSERT INTO property_member SELECT id, 999 FROM property WHERE code = 'colour'"))).toThrow(/property_member \(\d+, 999\) names no property/);
+    expect(() => openStore(withSql(base, `UPDATE property SET shape = 'union' WHERE code IN ('parent', 'colour');
+      INSERT INTO property_member SELECT a.id, b.id FROM property a, property b WHERE a.code = 'parent' AND b.code = 'colour';
+      INSERT INTO property_member SELECT a.id, b.id FROM property a, property b WHERE a.code = 'colour' AND b.code = 'parent';`))).toThrow(/property_member rows make a cycle/);
+  });
+
+  test('a word index made by rules this server does not implement is refused', () => {
+    expect(() => openStore(withMeta(base, { 'ix.ix_word.format': 'text-match/2' }))).toThrow(/meta ix\.ix_word\.format = text-match\/2 is not a value this server knows/);
+  });
+
   test('an unknown meta key is ignored; a known key with a malformed value is refused, naming key and value', () => {
     const f = withMeta(base, { 'colour.of.the.day': 'blue', 'ix.ix_word.someday': '{' });
     withStore(f, (S) => expect(S.system).toBe('http://example.org/cs'));
@@ -173,16 +192,18 @@ describe('identification and the meta rule', () => {
     expect(await link(withMeta(base, { codeLink: '"https://example.org/c/{code}?x={code}"' }))).toBe('https://example.org/c/A?x=A');
   });
 
-  test('the members and keys of the final revision are known: expansionNeverNests, translationDisplayIsSourceDisplay, implicitMaps.forwardOnly', () => {
-    const f = withMeta(base, { compatibility: '{"expansionNeverNests": true, "translationDisplayIsSourceDisplay": true}',
+  test('the members and keys of the final revision are known: translationDisplayIsSourceDisplay, implicitMaps.forwardOnly; a removed member is refused', () => {
+    const f = withMeta(base, { compatibility: '{"translationDisplayIsSourceDisplay": true}',
       implicitMaps: '{"base": "http://x/", "maps": [], "forwardOnly": true}' });
     withStore(f, (S) => {
-      expect(S.compat.expansionNeverNests).toBe(true);
       expect(S.compat.translationDisplayIsSourceDisplay).toBe(true);
       expect(S.implicitMapsSpec.forwardOnly).toBe(true);
     });
-    withStore(base, (S) => expect([S.compat.expansionNeverNests, S.compat.translationDisplayIsSourceDisplay, !!S.implicitMapsSpec.forwardOnly]).toEqual([false, false, false]));
-    expect(() => openStore(withMeta(base, { compatibility: '{"expansionNeverNests": "yes"}' }))).toThrow(/meta compatibility = .* is not a value/);
+    withStore(base, (S) => expect([S.compat.translationDisplayIsSourceDisplay, !!S.implicitMapsSpec.forwardOnly]).toEqual([false, false]));
+    expect(() => openStore(withMeta(base, { compatibility: '{"translationDisplayIsSourceDisplay": "yes"}' }))).toThrow(/meta compatibility = .* is not a value/);
+    for (const removed of ['expansionNeverNests', 'isAListsFocusFirst']) {
+      expect(() => openStore(withMeta(base, { compatibility: `{"${removed}": true}` }))).toThrow(/meta compatibility = .* is not a value/);
+    }
     expect(() => openStore(withMeta(base, { implicitMaps: '{"base": "http://x/", "maps": [], "forwardOnly": 1}' }))).toThrow(/meta implicitMaps = .* is not a value/);
     expect(() => openStore(withMeta(base, { implicitValueSets: '[{"url": "http://x/vs", "include": {}, "name": "All {code}"}]' }))).toThrow(/meta implicitValueSets = .* is not a value/);
   });
@@ -201,6 +222,16 @@ describe('identification and the meta rule', () => {
     }
     expect(() => openStore(withMeta(base, { compatibility: '{"unknownCodeMessageId": {"id": "NO_SUCH_MESSAGE_ID"}}' })))
       .toThrow(/compatibility unknownCodeMessageId names the message NO_SUCH_MESSAGE_ID, which this server's translations do not have/);
+    // an id that is a name every object has is no message either
+    for (const id of ['constructor', 'toString', 'hasOwnProperty']) {
+      expect(() => openStore(withMeta(base, { compatibility: `{"unknownCodeMessageId": {"id": "${id}"}}` })))
+        .toThrow(new RegExp(`names the message ${id}, which this server's translations do not have`));
+    }
+    // a long value: the member at fault is named, wherever it is
+    const long = { unknownCodeMessageId: { id: 'UNII_CODE_NOT_FOUND', params: ['code'] }, lookupNameIsTitle: true, translationDisplayIsSourceDisplay: true,
+      expansionKeepsRepeatedDesignations: true, lookupListsCopyright: false, typedDesignationsInLookup: false, designationUse: 'source' };
+    expect(() => openStore(withMeta(base, { compatibility: JSON.stringify({ ...long, notAMember: true }) }))).toThrow(/\(member notAMember is not one this server knows\)/);
+    expect(() => openStore(withMeta(base, { compatibility: JSON.stringify({ ...long, lookupNameIsTitle: 'yes' }) }))).toThrow(/\(member lookupNameIsTitle has a value this server does not know\)/);
     for (const bad of ['"UNII_CODE_NOT_FOUND"', '{"id": "UNII_CODE_NOT_FOUND", "params": ["display"]}', '{"id": "UNII_CODE_NOT_FOUND", "text": "x"}']) {
       expect(() => openStore(withMeta(base, { compatibility: `{"filterRejectMessageId": ${bad}}` }))).toThrow(/meta compatibility = .* is not a value/);
     }
@@ -607,7 +638,6 @@ describe('filter rows', () => {
       b.literal(c.C, kind, 'big');
       b.valueLabel(kind, 'Big', 'Large kind');
     }, { reading: {
-      meta: { compatibility: { missingValueFiltersAs: { standard: 'none' } } },
       filters: [
         { code: 'concept', operators: ALL_OPS, reads: 'concept' },
         { code: 'has', operators: ['=', 'in', 'exists', 'regex'], reads: 'has', valuePrefix: 'ID:', valueAsDisplay: true },
@@ -638,7 +668,7 @@ describe('filter rows', () => {
     });
   });
 
-  test('value_prefix, value_as_display (a target\'s display), code_any_case, value_case, value labels, where_literal, missingValueFiltersAs', () => {
+  test('value_prefix, value_as_display (a target\'s display), code_any_case, value_case, value labels, where_literal', () => {
     withStore(file, (S) => {
       expect(select(S, 'has', '=', 'ID:C')).toEqual(['A']);
       expect(select(S, 'has', '=', 'ID:display root')).toEqual(['B']);
@@ -648,7 +678,6 @@ describe('filter rows', () => {
       expect(select(S, 'kindExact', '=', 'big')).toEqual(['C']);
       expect(select(S, 'kindExact', '=', 'large KIND')).toEqual(['A']);
       expect(select(S, 'tint', 'in', 'red,blue')).toEqual(['A', 'B']);
-      expect(select(S, 'standard', '=', 'none')).toEqual(['C', 'X', 'root']);
     });
   });
 
@@ -742,32 +771,41 @@ describe('filter rows told apart by value_prefix; identifier rows read by value'
   });
 });
 
-describe('designations (compatibility.displayDesignation, designationUse)', () => {
+describe('designations (the display first, compatibility.designationUse)', () => {
   const build = (compat) => fixture((b, c) => {
     b.item(c.C, { language: 'en', text: 'cherry preferred', preferred: true });
     b.item(c.C, { language: 'en', use: { system: 'http://example.org/use', code: 'syn', display: 'Synonym' }, text: 'display C' });
     b.item(c.C, { language: 'en', use: { system: 'http://example.org/use', code: 'syn', display: 'Synonym' }, text: 'old cherry', active: false });
   }, { reading: { meta: compat ? { compatibility: compat } : {} } });
 
-  test('none (default): the items, preferredForLanguage for a preferred item without a use, inactive ones marked', async () => {
+  test('the display first (in the code system\'s language), then every item: preferredForLanguage for a preferred item without a use, inactive ones marked', async () => {
     const { p } = await provider(build(null));
-    expect(await designations(p, 'C')).toEqual([['cherry preferred', 'en', 'preferredForLanguage', 'active'], ['display C', 'en', 'syn', 'active'], ['old cherry', 'en', 'syn', 'inactive']]);
-    expect(await designations(p, 'B')).toEqual([['banana tree', 'en', 'syn', 'active'], ['banana tree', 'en', 'syn', 'active']]);
+    expect((await designations(p, 'C')).slice(1)).toEqual([['cherry preferred', 'en', 'preferredForLanguage', 'active'], ['display C', 'en', 'syn', 'active'], ['old cherry', 'en', 'syn', 'inactive']]);
+    expect((await designations(p, 'C'))[0].slice(0, 2)).toEqual(['display C', 'en']);
+    // an item that repeats the display, or another item, is still listed
+    expect((await designations(p, 'B')).map((d) => d[0])).toEqual(['display B', 'banana tree', 'banana tree']);
   });
 
-  test('once: the display first, a repeated text dropped; always: the display first, then every item', async () => {
-    const once = (await provider(build({ displayDesignation: 'once' }))).p;
-    expect((await designations(once, 'C')).map((d) => d[0])).toEqual(['display C', 'cherry preferred', 'old cherry']);
-    expect((await designations(once, 'B')).map((d) => d[0])).toEqual(['display B', 'banana tree']);
-    const always = (await provider(build({ displayDesignation: 'always' }))).p;
-    expect((await designations(always, 'C')).map((d) => d[0])).toEqual(['display C', 'cherry preferred', 'display C', 'old cherry']);
-    // the display designation's language: code_system.default_language
-    expect((await designations(always, 'C'))[0][1]).toBe('en');
+  test('an item that is the display designation (its text, in its language, preferred) is not listed again; one that differs in any of those is', async () => {
+    const f = fixture((b, c) => {
+      b.item(c.root, { language: 'en', text: 'display root', preferred: true });                  // the display designation
+      b.item(c.root, { language: 'de', text: 'display root', preferred: true });                  // another language
+      b.item(c.root, { language: 'en', text: 'display root' });                                   // not preferred
+      b.item(c.root, { language: 'en', text: 'display root', preferred: true, active: false });   // inactive
+    });
+    const { p } = await provider(f);
+    expect(await designations(p, 'root')).toEqual([
+      ['display root', 'en', 'preferredForLanguage', 'active'], ['display root', 'de', 'preferredForLanguage', 'active'],
+      ['display root', 'en', null, 'active'], ['display root', 'en', 'preferredForLanguage', 'inactive']]);
+  });
+
+  test('displayDesignation is no longer a member', () => {
+    expect(() => build({ displayDesignation: 'always' })).toThrow();
   });
 
   test('designationUse none: no use from the item\'s kind (a preferred item still preferredForLanguage)', async () => {
     const { p } = await provider(build({ designationUse: 'none' }));
-    expect((await designations(p, 'C')).map((d) => d[2])).toEqual(['preferredForLanguage', null, null]);
+    expect((await designations(p, 'C')).slice(1).map((d) => d[2])).toEqual(['preferredForLanguage', null, null]);
   });
 });
 
@@ -1071,6 +1109,12 @@ describe('hardening and contract regressions', () => {
     expect(firstGroup('^[(]foo[)]$')).toBeNull();
     expect(firstGroup('^(?:foo)$')).toBeNull();
     expect(firstGroup('^\\((foo)\\)$')).toBe('foo');
+    // a named group is JavaScript's group 1; lookarounds are not groups
+    expect(firstGroup('^(?<attr>\\d+)=x$')).toBe('\\d+');
+    expect(firstGroup('^(?<=a)(b)$')).toBe('b');
+    expect(firstGroup('^(?<!a)(b)$')).toBe('b');
+    expect(firstGroup('^(?<attr>\\d+)(x)$')).toBe('\\d+');
+    expect(firstGroup('^(?:a)(?<n>b(c))$')).toBe('b(c)');
     const base = fixture();
     const bad = withSql(base, "INSERT INTO filter (code, operators, reads, code_pattern, value_case) VALUES (NULL, '[\"=\"]', '\"{1}\"', '^\\(foo\\)$', 'exact')");
     expect(() => openStore(bad)).toThrow(/reads \{1\} without a capture group/);

@@ -4,25 +4,17 @@
  * a $validate-code whose code had an unterminated term (no closing "|") held a tx.fhir.org
  * worker for 321 s and 17 GB.
  */
-const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const request = require('supertest');
 const TXModule = require('../../tx/tx');
-const folders = require('../../library/server/folder-setup');
-const { SnomedFileReader } = require('../../tx/sct/structures');
 
 const SCT = 'http://snomed.info/sct';
 let app;
 let txModule;
 
 beforeAll(async () => {
-  const committed = path.resolve(__dirname, '../../tx/data/snomed-testing.cache');
-  const target = path.join(folders.subDir('terminology-cache'), 'snomed-testing.cache');
-  if (!fs.existsSync(target) || !SnomedFileReader.isCurrent(target)) {
-    fs.copyFileSync(committed, target);
-  }
   app = express();
   app.use(cors());
   app.use(express.json({ limit: '5mb' }));

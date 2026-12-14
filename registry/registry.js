@@ -1123,6 +1123,7 @@ class RegistryModule {
       case '5631000179106': edition = 'UY'; break;
       case '21000325107': edition = 'CL'; break;
       case '5991000124107': edition = 'US+ICD10CM'; break;
+      case '11010000107': edition = 'LOINC'; break;
       default: edition = editionCode ? '??' : ''; break;
     }
 

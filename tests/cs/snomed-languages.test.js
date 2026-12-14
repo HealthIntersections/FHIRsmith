@@ -35,23 +35,3 @@ describe('SNOMED CT description language bytes', () => {
     expect(languageBytesFor('xx')).toEqual([]);
   });
 });
-
-describe('the importer', () => {
-  const { SnomedImporter } = require('../../tx/importers/import-sct.module');
-  const terminal = require('../../tx/importers/terminal');
-
-  test('records each description language as its own byte, and anything else as English, saying so once', () => {
-    const importer = Object.create(SnomedImporter.prototype);
-    const warn = jest.spyOn(terminal, 'warn').mockImplementation(() => {});
-    try {
-      expect(importer.mapLanguageCode('en')).toBe(1);
-      expect(importer.mapLanguageCode('no')).toBe(languageByte('no'));
-      expect(importer.mapLanguageCode('fi')).toBe(languageByte('fi'));
-      expect(importer.mapLanguageCode('xyz')).toBe(1);
-      expect(importer.mapLanguageCode('xyz')).toBe(1);
-      expect(warn).toHaveBeenCalledTimes(1);
-    } finally {
-      warn.mockRestore();
-    }
-  });
-});

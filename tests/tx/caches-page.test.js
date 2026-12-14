@@ -151,6 +151,6 @@ describe('the caches page', () => {
     // the filter results on package value sets are (they have their own budget, so emptying
     // them doesn't depend on how many value sets there are); what is kept with loaded content is not
     expect(names).toContain('Filter results on package value sets (process)');
-    expect(names).not.toContain('SNOMED CT indexes built as they are used (process)');
+    expect(names).not.toContain('Text indexes in memory (code systems) (process)');
   });
 });

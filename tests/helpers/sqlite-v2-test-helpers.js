@@ -32,6 +32,20 @@ function mergeSnapshot(src, dst) {
   }
 }
 
+/**
+ * The SNOMED CT test edition (the RF2 subset in tx/data/snomed) as a sqlite-v2 file, in dir.
+ * @returns {Promise<string>} the file
+ */
+async function importSnomedTestEdition(dir) {
+  const { importSnomedV2 } = require('../../tx/importers/import-sct-v2.module');
+  const src = path.resolve(__dirname, '../../tx/data/snomed');
+  mergeSnapshot(src, path.join(dir, 'Snapshot'));
+  const dest = path.join(dir, 'sct-test.db');
+  await importSnomedV2({ source: path.join(dir, 'Snapshot'), dest, edition: '31000003106', version: '20250909',
+    versionUri: 'http://snomed.info/xsct/31000003106/version/20250909', overwrite: true, log: () => {} });
+  return dest;
+}
+
 // RXNCONSO: RXCUI|LAT|TS|LUI|STT|SUI|ISPREF|RXAUI|SAUI|SCUI|SDUI|SAB|TTY|CODE|STR|SRL|SUPPRESS|CVF
 const rxConso = (cui, aui, sab, tty, str, sup = 'N') => [cui, 'ENG', '', '', '', '', '', aui, '', '', '', sab, tty, cui, str, '', sup, ''].join('|') + '|';
 // RXNATOMARCHIVE: RXAUI|AUI|STR|ARCHIVE_TIMESTAMP|CREATED_TIMESTAMP|UPDATED_TIMESTAMP|CODE|IS_BRAND|LAT|
@@ -96,4 +110,4 @@ async function postTx(app, tx, op, parameter) {
   return request(app).post(`/tx/r5/${op}`).send({ resourceType: 'Parameters', parameter });
 }
 
-module.exports = { tmpDir, walk, mergeSnapshot, buildRrf, registerFactory, postTx };
+module.exports = { tmpDir, walk, mergeSnapshot, importSnomedTestEdition, buildRrf, registerFactory, postTx };

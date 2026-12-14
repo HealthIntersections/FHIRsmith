@@ -3,7 +3,7 @@
  *
  * CodeSystemProvider.name() falls back to the versioned uri, which is not a name - it is
  * what $lookup reports as its name parameter, where every other code system answers
- * something like "LOINC". SnomedProvider was the only provider that never overrode it, so
+ * something like "LOINC". The classic SnomedProvider was the only provider that never overrode it, so
  * a SNOMED lookup answered
  *
  *   http://snomed.info/sct|http://snomed.info/sct/731000124108/version/20230301
@@ -41,7 +41,7 @@ describe('code system providers', () => {
   test('there are providers to check - the scan itself still works', () => {
     const classes = providerClasses();
     expect(classes.length).toBeGreaterThan(10);
-    expect(classes.map((c) => c.cls)).toContain('SnomedProvider');
+    expect(classes.map((c) => c.cls)).toContain('FhirCodeSystemProvider');
   });
 
   test('every one declares its own name()', () => {
@@ -50,12 +50,12 @@ describe('code system providers', () => {
   });
 });
 
-describe('SnomedProvider.name', () => {
-  const { SnomedProvider } = require('../../tx/cs/cs-snomed');
-  const name = (description) => SnomedProvider.prototype.name.call({ sct: { getDescription: () => description } });
+describe('SnomedV2Provider.name', () => {
+  const { SnomedV2Provider } = require('../../tx/sqlite-v2/snomed');
+  const name = (edition) => SnomedV2Provider.prototype.name.call({ f: { edition: () => edition } });
 
   test('is the edition, not the versioned uri', () => {
-    expect(name('SNOMED CT US Edition')).toBe('SNOMED CT US Edition');
-    expect(name('SNOMED CT US Edition')).not.toContain('http');
+    expect(name('731000124108')).toBe('SNOMED CT US Edition');
+    expect(name('731000124108')).not.toContain('http');
   });
 });

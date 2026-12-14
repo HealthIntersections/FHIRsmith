@@ -167,6 +167,46 @@ describe('the analysis', () => {
     }
   });
 
+  test('a section\'s entry recorded after the document\'s date, as the structure view has it', async () => {
+    const { relativeAgeMarker } = require('../../ips/age');
+    const entries = [
+      // recorded the day after the document; and later the same day, with a time
+      entry({ resourceType: 'Condition', id: 'a', subject: { reference: 'urn:uuid:p' }, recordedDate: '2026-06-02' }),
+      entry({ resourceType: 'Observation', id: 'b', status: 'final', subject: { reference: 'urn:uuid:p' }, issued: '2026-06-01T12:00:00Z' }),
+      // the same day (no time: no time zone can make it after), before, and no record date
+      entry({ resourceType: 'Condition', id: 'c', subject: { reference: 'urn:uuid:p' }, recordedDate: '2026-06-01' }),
+      entry({ resourceType: 'Condition', id: 'd', subject: { reference: 'urn:uuid:p' }, recordedDate: '2026-05-31' }),
+      entry({ resourceType: 'Condition', id: 'e', subject: { reference: 'urn:uuid:p' }, onsetDateTime: '2026-01-01' }),
+      // only meta.lastUpdated says when: it counts; and a request, whose dates may be in the future, was still written after the document
+      entry({ resourceType: 'Immunization', id: 'f', status: 'completed', patient: { reference: 'urn:uuid:p' }, meta: { lastUpdated: '2026-07-01T00:00:00Z' } }),
+      entry({ resourceType: 'MedicationRequest', id: 'g', status: 'active', intent: 'order', subject: { reference: 'urn:uuid:p' }, authoredOn: '2026-06-03' })
+    ];
+    const bundle = doc({ date: '2026-06-01T09:00:00Z', ...section(['a', 'b', 'c', 'd', 'e', 'f', 'g']) }, ...entries);
+    const out = await analyseDocument(bundle, { structures, now: NOW });
+    const after = (k) => out.items[k].filter(f => f.kind === 'attention').map(f => f.text);
+    expect(after('e3')).toEqual(['Recorded after the document: Condition.recordedDate (2026-06-02) is after the document\'s date (Composition.date = 2026-06-01T09:00:00Z)']);
+    expect(after('e4')).toEqual(['Recorded after the document: Observation.issued (2026-06-01T12:00:00Z) is after the document\'s date (Composition.date = 2026-06-01T09:00:00Z)']);
+    expect(after('e5')).toEqual([]);
+    expect(after('e6')).toEqual([]);
+    expect(after('e7')).toEqual([]);
+    expect(after('e8')).toEqual(['Recorded after the document: Immunization.meta.lastUpdated (2026-07-01T00:00:00Z) is after the document\'s date (Composition.date = 2026-06-01T09:00:00Z)']);
+    expect(after('e9')).toEqual(['Recorded after the document: MedicationRequest.authoredOn (2026-06-03) is after the document\'s date (Composition.date = 2026-06-01T09:00:00Z)']);
+    // it says so exactly when the structure view marks the entry "after document"
+    entries.forEach((e, i) => {
+      const { recordedOf } = require('../../ips/structure');
+      const marked = relativeAgeMarker([recordedOf(e.resource)?.value || ''], '2026-06-01T09:00:00Z', 'entry').includes('after document');
+      expect(after(`e${i + 3}`).length > 0).toBe(marked);
+    });
+    // the Patient and the author are not section entries; with no Composition.date, the Bundle's timestamp
+    expect(after('e1')).toEqual([]);
+    const stamped = await analyseDocument({ ...doc(section(['a']), entries[0]), timestamp: '2026-06-01T09:00:00Z' }, { structures, now: NOW });
+    expect(stamped.items.e3.filter(f => f.kind === 'attention').map(f => f.text)).toEqual(
+      ['Recorded after the document: Condition.recordedDate (2026-06-02) is after the document\'s date (Bundle.timestamp = 2026-06-01T09:00:00Z)']);
+    // no document date: nothing to compare with
+    const undated = await analyseDocument(doc(section(['a']), entries[0]), { structures, now: NOW });
+    expect(undated.items.e3.filter(f => f.kind === 'attention')).toEqual([]);
+  });
+
   test('dates about the future by their nature: period ends, expiry and due dates, schedules; and only real dates', async () => {
     const d = doc(section(['a', 'b', 'c']),
       entry({ resourceType: 'Immunization', id: 'a', status: 'completed', patient: { reference: 'urn:uuid:p' }, occurrenceDateTime: '2026-10-01',

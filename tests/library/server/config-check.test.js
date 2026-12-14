@@ -255,9 +255,9 @@ describe('config-check', () => {
     expect(report.errors.length).toBe(5);
   });
 
-  test('the library: a retired source type says what to use instead', () => {
-    const report = check(txConfig({ librarySource: library('base:\n  url: https://example.org\nsources:\n  - rxnorm:rxnorm-11022026.db\n  - rxnorm-v2:rxnorm-11022026-v2.db\n') }));
-    expect(report.errors.map(e => e.message)).toEqual([expect.stringContaining('\'rxnorm\' is no longer a source type: RxNorm is served from a sqlite-v2 file')]);
+  test('the library: snomed, loinc and rxnorm are the same source types as snomed-v2, loinc-v2 and rxnorm-v2', () => {
+    const report = check(txConfig({ librarySource: library('base:\n  url: https://example.org\nsources:\n  - rxnorm:rxnorm-11022026-v2.db\n  - loinc!:Loinc_2.83-v2.db\n  - snomed:sct_intl-v2.db\n  - snomed-v2:sct_us-v2.db\n') }));
+    expect(report.errors).toEqual([]);
   });
 
   test('the library: sqlite-v2, ndc-v2, unii-v2, and cpt-v2 source types are accepted', () => {

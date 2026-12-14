@@ -225,13 +225,21 @@ describe('Foundation', () => {
     answers = await both(FOUNDATION, file, requests);
   }, 120000);
 
-  test('the answers are the classic provider\'s: two parents, the whole system in the classic walk', () => {
+  // the Foundation is a polyhierarchy: v2 lists its expansions flat, where the classic provider
+  // nested each entity under one of its parents; the same rows otherwise (compared by code, as
+  // nesting groups children under their parent)
+  const flat = (list) => (list || []).flatMap(({ contains, ...c }) => [c, ...flat(contains)]).sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+  const unnested = (r) => (r.body && r.body.expansion ? { ...r, body: { ...r.body, expansion: { ...r.body.expansion, contains: flat(r.body.expansion.contains) } } } : r);
+
+  test('the answers are the classic provider\'s: two parents, the whole system in the classic walk (flat)', () => {
     const parents = (r) => r.body.parameter.filter((p) => p.name === 'property' && p.part[0].valueCode === 'parent').map((p) => p.part[1].valueCode);
     expect(parents(answers.classic[0])).toEqual([F('1000000002'), F('257068234')]);
     expect(parents(answers.classic[1])).toEqual([F('4000000002'), F('1435254666')]);
     expect(codes(answers.classic[6])).toEqual(['1435254666', '257068234', '4000000002', '4000000003', '4000000001', '1000000002'].map(F));
+    expect(codes(answers.v2[6])).toEqual(codes(answers.classic[6]));
     expect(JSON.stringify(answers.classic[9].body)).toMatch(/ICD11_CLASSIFICATION_CODE_SYSTEM/);
-    for (let i = 0; i < requests.length; i++) expect([i, answers.v2[i]]).toEqual([i, answers.classic[i]]);
+    for (const i of [5, 6, 7]) expect((answers.v2[i].body.expansion.contains || []).some((c) => c.contains)).toBe(false);
+    for (let i = 0; i < requests.length; i++) expect([i, unnested(answers.v2[i])]).toEqual([i, unnested(answers.classic[i])]);
   });
 });
 

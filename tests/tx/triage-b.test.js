@@ -316,10 +316,27 @@ describe('triage tier B', () => {
     });
   });
 
+  // the SNOMED CT test edition as a sqlite-v2 file, built once for B8 and B9
+  let sctDir = null;
+  let sctFactory = null;
+  async function sctTestEdition(op) {
+    if (!sctFactory) {
+      const { tmpDir, importSnomedTestEdition } = require('../helpers/sqlite-v2-test-helpers');
+      const { SnomedV2Factory } = require('../../tx/sqlite-v2/snomed');
+      sctDir = tmpDir('triage-b-sct-');
+      sctFactory = new SnomedV2Factory(op.i18n, await importSnomedTestEdition(sctDir));
+      await sctFactory.load();
+    }
+    return sctFactory;
+  }
+  afterAll(() => {
+    if (sctFactory) sctFactory.store.close();
+    if (sctDir) require('fs').rmSync(sctDir, { recursive: true, force: true });
+  });
+
   // B8: a single concept written as an expression - with a term, or a definition status - has a
   // normal form: the concept id, with <<< if it was given (<<< X is a subtype of X, not X)
   describe('B8 SNOMED CT simple expressions are normalised', () => {
-    const { SnomedServicesFactory } = require('../../tx/cs/cs-snomed');
     const { OperationContext } = require('../../tx/operation-context');
     const { TestUtilities } = require('../test-utilities');
 
@@ -331,9 +348,7 @@ describe('triage tier B', () => {
       ['===64572001:{363698007=39057004}', '64572001:{363698007=39057004}']
     ])('%s: %s', async (code, normal) => {
       const op = new OperationContext('en', await TestUtilities.loadTranslations());
-      const factory = new SnomedServicesFactory(op.i18n, path.join(__dirname, '../../tx/data/snomed-testing.cache'));
-      await factory.load();
-      const p = await factory.build(op, []);
+      const p = await (await sctTestEdition(op)).build(op, []);
       const r = await p.locate(code);
       expect(r.context).toBeTruthy();
       expect(await p.code(r.context)).toBe(normal);
@@ -343,16 +358,13 @@ describe('triage tier B', () => {
   // B9: a post-coordinated expression's $lookup gives the refinement's attributes as properties only
   // when they're asked for - or when no property is asked for
   describe('B9 SNOMED CT expression lookup properties', () => {
-    const { SnomedServicesFactory } = require('../../tx/cs/cs-snomed');
     const { OperationContext } = require('../../tx/operation-context');
     const { TestUtilities } = require('../test-utilities');
     const EXPR = '64572001:{363698007=39057004}';
 
     const lookup = async (props) => {
       const op = new OperationContext('en', await TestUtilities.loadTranslations());
-      const factory = new SnomedServicesFactory(op.i18n, path.join(__dirname, '../../tx/data/snomed-testing.cache'));
-      await factory.load();
-      const p = await factory.build(op, []);
+      const p = await (await sctTestEdition(op)).build(op, []);
       const r = await p.locate(EXPR);
       const params = [];
       await p.extendLookup(r.context, props, params);

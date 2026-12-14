@@ -147,6 +147,8 @@ class Store {
 
   close() {
     setCache.dropStore(this.uid);
+    // (main's ECL results kept for the file; required here, as sct-main-ecl.js requires this module)
+    if (this._mainEcl) require('./sct-main-ecl').keptResults.dropStore(this);
     try { this.db.close(); } catch (e) { /* already closed */ }
   }
 

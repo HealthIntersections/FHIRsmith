@@ -44,7 +44,7 @@ const rateLimit = require('express-rate-limit');
 const { trimNativeMemory } = require('../library/monitor/native-memory');
 const { connectCaches } = require('../library/cluster/cluster-caches');
 const { LibraryFilterMemos, libraryFilterMemos } = require('./library/filter-memo');
-const { EclResultMemo, eclResultMemo } = require('./sct/ecl-memo');
+const { keptResults: eclResults, DEFAULT_MAX_CONCEPTS: ECL_DEFAULT_MAX_CONCEPTS } = require('./sqlite-v2/sct-main-ecl');
 const { storedResourceETag } = require('../library/fhir/etags');
 const txHtml = require('./tx-html');
 const { Liquid } = require('liquidjs');
@@ -83,7 +83,7 @@ const {capabilityStatementFromR5} = require("./xversion/xv-capabiliityStatement"
 const {bundleFromR5} = require("./xversion/xv-bundle");
 const { parameterTypeIssue } = require('./library/parameter-types');
 const { negotiateFormat, jsonAcceptable } = require('./library/accept');
-const {convertResourceToR5} = require("./xversion/xv-resource");
+const {convertResourceToR5Async} = require("./xversion/xv-resource");
 const ClosureWorker = require("./workers/closure");
 const { ClosureStore } = require("./closure/closure-store");
 const {BundleXML} = require("./xml/bundle-xml");
@@ -453,7 +453,7 @@ class TXModule {
       usageTrackerMaxCodeLength: limit('usageTrackerMaxCodeLength', ConceptUsageTracker.MAX_CODE_LENGTH),
       languageTagCacheSize: limit('languageTagCacheSize', LanguageDefinitions.MAX_PARSED),
       filterMemoMaxConcepts: limit('filterMemoMaxConcepts', LibraryFilterMemos.DEFAULT_MAX_CONCEPTS),
-      eclCacheMaxConcepts: limit('eclCacheMaxConcepts', EclResultMemo.DEFAULT_MAX_CONCEPTS)
+      eclCacheMaxConcepts: limit('eclCacheMaxConcepts', ECL_DEFAULT_MAX_CONCEPTS)
     };
   }
 
@@ -532,8 +532,8 @@ class TXModule {
     this.usageTracker = new ConceptUsageTracker(this.limits.usageTrackerMaxCodes, this.limits.usageTrackerMaxCodeLength);
     // what providers remember on the filters of the packages' value sets (library/filter-memo.js)
     libraryFilterMemos.maxConcepts = this.limits.filterMemoMaxConcepts;
-    // what SNOMED CT ECL expressions evaluated to, for any request (sct/ecl-memo.js)
-    eclResultMemo.maxConcepts = this.limits.eclCacheMaxConcepts;
+    // what SNOMED CT ECL expressions evaluated to, for any request (sqlite-v2/sct-main-ecl.js)
+    eclResults.maxConcepts = this.limits.eclCacheMaxConcepts;
 
     this.log.info('Initializing TX module');
     if (config.adminPassword) {
@@ -643,7 +643,7 @@ class TXModule {
 
     // Load the library from YAML
     this.log.info(`Loading library from: ${config.librarySource}`);
-    this.library = new Library(config.librarySource, config.vsacCfg, this.log, this.stats, config.snomed,
+    this.library = new Library(config.librarySource, config.vsacCfg, this.log, this.stats,
       { servers: config.packageServers, timeout: config.packageServerTimeout });
     // the rest module's endpoints, for the library's rest: sources (tx/rest/rest-source.js)
     this.library.restEndpoints = Array.isArray(server.restEndpoints) ? server.restEndpoints : [];
@@ -664,8 +664,6 @@ class TXModule {
     // delete the .db and .cache files and package folders in terminology-cache that aren't used
     // (once the endpoints are set up: see below)
     this.library.pruneTerminologyCacheFiles = config.pruneTerminologyCache === true;
-    // how many connections LOINC requests share; 0: each opens its own
-    this.library.loincConnections = config.loincConnections;
     if (config.clusterRole) {
       // the folder:/file: source caches are the master's, under one name every process shares
       this.library.localSourceTag = 'master';
@@ -673,7 +671,7 @@ class TXModule {
       this.library.packageCachesReadOnly = config.clusterRole === 'tx-worker';
       // the master refreshes the IANA media types registry; a worker reads its copy
       this.library.mimeTypesReadOnly = config.clusterRole === 'tx-worker';
-      // the LOINC, NDC, UNII, CPT and OMOP databases are the master's; a worker opens
+      // the NDC, UNII, CPT and OMOP databases are the master's; a worker opens
       // them read-only
       this.library.terminologyDatabasesReadOnly = config.clusterRole === 'tx-worker';
       this.library.oclCluster = config.clusterRole === 'master' ? 'leader' : 'follower';
@@ -1119,15 +1117,19 @@ class TXModule {
     router.use((req, res, next) => {
       const contentType = req.get('Content-Type') || '';
       const contentTypeLower = contentType.toLowerCase();
-      // the body as R5, then on
+      // the body as R5 (converted a piece at a time, letting other requests run: the expansion of
+      // a value set in the body can have tens of thousands of codes), then on
       const finish = () => {
-        try {
-          if (req.body) {
-            req.body = convertResourceToR5(req.body, req.txEndpoint.fhirVersion);
-          }
-        } catch (e) {
-          return next(e);
+        if (!req.body) {
+          return checked();
         }
+        convertResourceToR5Async(req.body, req.txEndpoint.fhirVersion)
+          .then(body => {
+            req.body = body;
+            checked();
+          }, e => next(e));
+      };
+      const checked = () => {
         // implicit rules on the Parameters, or a parameter with a modifier extension, that the server
         // doesn't understand: every operation refuses it (the resources in the parameters are
         // checked where they're used)

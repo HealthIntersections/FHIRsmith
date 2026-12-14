@@ -139,10 +139,11 @@ class SqliteV2Provider extends BaseCSServices {
     return walked.andCardinality(this.store.active());
   }
   /**
-   * whether an expansion may nest a row under its parent: the file has a hierarchy and does not say
-   * compatibility.expansionNeverNests (README.md "compatibility"); expand.js then lists the rows flat
+   * whether an expansion may nest a row under its parent (otherwise expand.js lists the rows flat):
+   * the file has a hierarchy, and it is a tree (meta ix.ix_set.hierarchyIsTree), so each concept
+   * has one parent to nest under; a polyhierarchy is listed flat
    */
-  hasParents() { return !!this.store.hierarchy && !this.store.compat.expansionNeverNests; }
+  hasParents() { return !!this.store.hierarchy && this.store.meta.get('ix.ix_set.hierarchyIsTree') === 'true'; }
   isNotClosed() { return !!this.store.notClosed; }
   /** code_system.hierarchy_meaning (CodeSystem.hierarchyMeaning); null: not said, which is is-a ($subsumes refuses any other) */
   hierarchyMeaning() { return this.store.cs.hierarchy_meaning || null; }
@@ -697,7 +698,8 @@ class SqliteV2Provider extends BaseCSServices {
   /**
    * The designation list (README.md "Designations"): the items in rank, then id order, each with its
    * use (compatibility.designationUse) or preferredForLanguage for a preferred item, inactive ones
-   * marked; the display designation first (compatibility.displayDesignation once / always)
+   * marked; the display designation first, as for a CodeSystem resource (cs-cs.js). SNOMED CT's
+   * provider (snomed.js) lists its own: its display is one of its descriptions, chosen by language
    */
   async _designations(context, displays) {
     const c = await this._ensure(context);
@@ -708,20 +710,15 @@ class SqliteV2Provider extends BaseCSServices {
       return;
     }
     this._needDesigs(c);
-    const mode = this.store.compat.displayDesignation;
     const display = (c.row.display || '').trim();
-    const seen = new Set();
-    if (mode !== 'none') {
-      displays.addDesignation(true, 'active', this._displayLanguageOf(c), null, display);
-      seen.add(display);
-    }
+    const lang = this._displayLanguageOf(c);
+    if (display) displays.addDesignation(true, 'active', lang, null, display);
     for (const d of this._ordered(c.desigs)) {
-      const term = d.term.trim();
-      if (mode === 'once') {
-        if (seen.has(term)) continue;
-        seen.add(term);
-      }
-      displays.addDesignation(false, d.active ? 'active' : 'inactive', d.language, this._useOf(d), term);
+      const use = this._useOf(d);
+      // an item that says what the display designation says (its text, in its language, as the
+      // preferred designation) is that designation: not listed again (the item stays for search)
+      if (display && d.active && d.term.trim() === display && d.language === lang && use && use.code === DesignationUse.DISPLAY.code) continue;
+      displays.addDesignation(false, d.active ? 'active' : 'inactive', d.language, use, d.term.trim());
     }
     this._listSupplementDesignations(c.code, displays);
   }
@@ -1457,7 +1454,6 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
       }
       const order = words[0] === 'stored' ? this._systemOrder()
         : words[0] === 'code' ? require('./orders').codeOrder(this.store) : null;
-      if (order) order.selfFirst = !!this.store.compat.isAListsFocusFirst;
       this.engine = new Engine(this.store, order ? { ...this.opts, order } : this.opts);
       // text-search ties by the stored order read the same arrays
       if (order && words[0] === 'stored') this.store.ordinal = (id) => order.rank[id];

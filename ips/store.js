@@ -343,6 +343,11 @@ class IpsStore {
       // none), 'any' (any logged in user), 'approved' (users given the ips submitter role)
       this.db.exec('ALTER TABLE projects ADD COLUMN submit_users TEXT');
     }
+    if (!has('projects', 'closed')) {
+      // when the project was closed (ISO date-time); null while it is open. A closed project
+      // takes no more documents
+      this.db.exec('ALTER TABLE projects ADD COLUMN closed TEXT');
+    }
     if (!has('documents', 'submitted_by')) {
       // the user who submitted the document ("Name (login)"), when a user did
       this.db.exec('ALTER TABLE documents ADD COLUMN submitted_by TEXT');
@@ -491,12 +496,15 @@ class IpsStore {
 
   // ---- projects ----
 
-  /** All projects, with their document counts; by name. (Their managers are the server's: IpsModule.projectsWithManagers) */
+  /**
+   * All projects, with their document counts; the open ones, then the closed ones, each by name.
+   * (Their managers are the server's: IpsModule.projectsWithManagers)
+   */
   projects() {
     return this.db.prepare(`
-      SELECT p.id, p.code, p.name, p.description, p.created,
+      SELECT p.id, p.code, p.name, p.description, p.created, p.closed,
         (SELECT COUNT(*) FROM documents d WHERE d.project_id = p.id) AS documents
-      FROM projects p ORDER BY p.name COLLATE NOCASE, p.code`).all();
+      FROM projects p ORDER BY (p.closed IS NOT NULL), p.name COLLATE NOCASE, p.code`).all();
   }
 
   /** @returns {Object|null} the project, including its token */
@@ -558,6 +566,11 @@ class IpsStore {
   aiUsage(projectId, sinceMs = 0) {
     return this.db.prepare(`SELECT COUNT(*) AS calls, COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output,
       COALESCE(SUM(cost_usd), 0) AS cost, SUM(cost_usd IS NOT NULL) AS costed FROM ai_calls WHERE project_id = ? AND at_ms >= ?`).get(projectId, sinceMs);
+  }
+
+  /** Close a project (it takes no more documents), or open it again. */
+  setProjectClosed(id, closed) {
+    return this.db.prepare('UPDATE projects SET closed = ? WHERE id = ?').run(closed ? new Date().toISOString() : null, id).changes > 0;
   }
 
   /** Set (or, with null, clear) the token submissions to the project must carry. */
@@ -840,7 +853,7 @@ class IpsStore {
       return { total, rows: [] };
     }
     if (!options.withJson) {
-      const cols = 'd.id, d.received, d.source, d.status, d.status_message, d.size, d.patient_name, d.patient_gender, d.patient_birth, d.comp_date, d.comp_title, d.nationality';
+      const cols = 'd.id, d.received, d.source, d.status, d.status_message, d.size, d.patient_name, d.patient_gender, d.patient_birth, d.comp_date, d.comp_title, d.nationality, d.patient_id';
       const rows = this.db.prepare(`SELECT ${cols} FROM documents d ${w} ORDER BY ${search.orderBy} LIMIT ? OFFSET ?`)
         .all(...args, ...search.orderArgs, search.count, search.offset);
       return { total, rows, truncated: false };

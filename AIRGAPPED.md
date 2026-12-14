@@ -132,7 +132,7 @@ it uses the copy in `terminology-cache/media-types.xml`, if there is one. Copy t
 from a connected server (or from `https://www.iana.org/assignments/media-types/media-types.xml`).
 Without it, everything about media types works except the `registered` filter.
 
-The other `internal:` sources, and `ucum:`, `loinc:`, `snomed:` and the other file sources, work
+The other `internal:` sources, and `ucum:`, `loinc-v2:`, `snomed-v2:` and the other file sources, work
 from the files alone.
 
 ## 4. The server settings

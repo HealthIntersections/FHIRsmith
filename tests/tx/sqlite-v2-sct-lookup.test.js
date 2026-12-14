@@ -140,13 +140,13 @@ describe('sqlite-v2 SNOMED CT $lookup and implicit value sets, as main', () => {
     }
   });
 
-  test('$expand properties: no property definitions (no uris), and each code\'s properties in main\'s order', async () => {
-    // main's SNOMED CT provider declares no property definitions, so expansion.property has codes
-    // and no uris. The HL7 tester sorts expansion.property by uri (absent first), then code: a
-    // uri here would order the definitions differently from the expected response
-    // (snomed-expand-property)
+  test('$expand properties: property definitions with uris, and each code\'s properties in main\'s order', async () => {
+    // the SNOMED CT provider declares its property definitions (expansion.property), each
+    // attribute with its concept's uri
     const p = await factory.build(op, []);
-    expect(p.propertyDefinitions()).toBeNull();
+    expect(p.propertyDefinitions()).toEqual(expect.arrayContaining([
+      { code: 'parent', type: 'code', uri: 'http://snomed.info/sct/116680003' },
+      { code: '363698007', type: 'code', uri: 'http://snomed.info/sct/363698007' }]));
     const r = await p.locate('51292008');
     const props = await p.properties(r.context, ['moduleId', 'sufficientlyDefined', '363698007']);
     expect(props.map((x) => x.code)).toEqual(['moduleId', 'sufficientlyDefined', '363698007', '363698007']);
@@ -160,7 +160,7 @@ describe('sqlite-v2 SNOMED CT $lookup and implicit value sets, as main', () => {
     expect(bm.size).toBeGreaterThan(0);
     await resolveMainEcl(factory.store, expr);
     const kept = mainEclResult(factory.store, expr);
-    expect(Array.isArray(kept.order)).toBe(true);
+    expect(kept.order).toBeInstanceOf(Uint32Array);
     expect(kept.order.length).toBe(bm.size);
   });
 

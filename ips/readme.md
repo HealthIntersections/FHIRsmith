@@ -39,6 +39,16 @@ which apply across all projects. A project has a code - 2-32 lower case letters,
 digits and hyphens, fixed once it exists - and lives at `/ips/{code}`. Deleting a project
 deletes its documents.
 
+A project can be **closed**, by the administrator (on the projects page) or one of its managers
+(on its settings page, *Open or closed*). A closed project takes no more documents - from the
+submission form, the editors, Fetch Summary, the SHL viewer or the API (403), whoever submits
+them and whatever token they carry - and its CapabilityStatement no longer offers `create`. The
+documents it has stay: they can still be read, searched, shared, reported on, commented on, and
+deleted or queued again by its managers. Closing can be undone (*Reopen*). The lists of projects
+(`/ips` and the projects page) show the open projects, then the closed ones, under a row header
+each once any project is closed; the editors and the viewer offer only the open projects as
+places to submit to.
+
 A project's managers (and the administrator) can:
 
 - say who may submit, at `/ips/{code}/settings` (*Who may submit*): a submission token, users,
@@ -51,6 +61,7 @@ A project's managers (and the administrator) can:
     the project's managers count as approved). On the pages a user logs in; on the API they
     send their own API token (`Authorization: Bearer fhs_...`, made on their account page) -
     never a session cookie. The document records who submitted it ("from {name} ({login})")
+- close the project, and open it again (*Open or closed*, on the same page)
 - delete documents, and put a document back in the processing queue
 
 Logins are the server's: its session cookie, an Origin check and a CSRF token on every form post - except
@@ -130,9 +141,15 @@ rate limit of sharing and of the web page's signed downloads.
 A browser (or `_format=html`) gets pages: `/ips/{code}` is the project's page - its name
 and description in a banner, "Submit a document" (and, for managers, "Settings") buttons,
 the filterable list (patient name, gender, document date, document id or patient identifier,
-processing status; the FHIR parameters below work there too), and at the foot a
-documentation section with the endpoint's URL, the CapabilityStatement link and a table of
-the requests it answers - and `/ips/{code}/Bundle/{id}` shows the document.
+processing status; the FHIR parameters below work there too), 50 documents at a time (the
+page size can be chosen) with First / Previous / Next / Last links above and below it that
+keep the filter and the sort, and at the foot the endpoint's URL, the CapabilityStatement
+link and a link to the documentation - and `/ips/{code}/Bundle/{id}` shows the document.
+In the list a row opens its document wherever it is clicked, and the patient's name goes to
+the patient's page (`/ips/{code}/Patient/{id}`), which lists that patient's documents. The
+documentation - a table of the requests a project answers - is at
+`/ips/documentation/endpoint` (for any project; `?project={code}` writes it with that
+project's addresses and what it needs to submit).
 The document page's header names the patient, the document's date, when and how it was
 received and its size, with a link to the FHIR JSON. The source view has a banner of what
 can be done with the copy it shows (the original, or the modified copy): download it - as JSON
@@ -366,6 +383,19 @@ Composition itself without its sections), keeps a list of findings, by the node'
   entered-in-error, stopped, failed or rejected); and events still to come - a Procedure in
   preparation, a planned Encounter, an intended MedicationStatement or DeviceUseStatement. A
   date with no time zone is in the future only if it is everywhere;
+- a clinical date after the date the resource was recorded (its record date is the first of
+  `recordedDate`, `recorded`, `dateAsserted`, `recordedOn`, `issued`, `authoredOn`,
+  `authored`, `created`, `date`, `meta.lastUpdated`): an onset, abatement, occurrence,
+  performed or effective date (the start of a period, not its end), `lastOccurrence`, a
+  reaction's onset, `whenPrepared`, `whenHandedOver`. Not for the resources that may have
+  future dates (above). Partial dates and dates with no time zone get the benefit of the doubt;
+- a section's entry recorded after the document's date (`Composition.date`, else
+  `Bundle.timestamp`): "Recorded after the document", naming the record date and the document's.
+  This is what the structure view's age column marks "after document", by the same comparison
+  (`ips/age.js` `isAfter`: a date with no time is compared with the document's date as
+  written, so one on the same day is not after it), and for any kind of resource. Only the
+  entries a section lists are looked at, not what they refer to, and not when the document
+  has no date;
 - a Patient's `link`s; a Composition whose status isn't `final`;
 - for a section: its `emptyReason`, and an author other than that of what contains it (the
   Composition, or the containing section - which may have inherited its own);
@@ -375,7 +405,12 @@ With nothing but the narrative to say, a resource is "All OK". The `analysis` vi
 structure as a flat table - each node's row as in the structure view but with its full path
 (`Composition.section[0].entry[0].resolve().subject`) - with a row under each that lists the
 findings; a resource already shown is "Analysed above", and a reference to a resource not
-in the document has no rows at all.
+in the document has no rows at all. *Only show problems* (remembered in the browser) shows
+just the problems: it hides the resources and sections that have none, and in the ones that
+are left, the findings that are not problems - All OK, narrative (but a section with none is
+a problem), extensions the validator knows, why a section is empty, the jurisdiction and how
+negation is done. The view links to `/ips/documentation/analysis`, a table of what the
+analysis looks for, where, and whether each is a problem.
 
 ### Translation
 
@@ -524,12 +559,17 @@ any of its codings is in the element's value set (the value set itself and what 
 go with the request); failing that, whether any coding passes the fallback. The verdict is
 written onto the concept in the analysed copy as an extension
 (`http://healthintersections.com.au/fhirsmith/StructureDefinition/ips-valueset-check`:
-`result` in | international | not-in | unknown, the `valueSet` it is held to or that
+`result` in | international | not-in | no-codes | unknown, the `valueSet` it is held to or that
 accepted it, the `system` for an HL7 code, the matching `coding`, a `message`), and the
-terminology view's Status column shows it: ok when a coding is in the element's
-value set (or, for an element with no value set of its own, when a coding is international),
-warning when no coding is in the element's value set but one is international,
-error when no coding is anywhere (a concept with no codings is an error too), and ? when the
+terminology view's Status column shows it: **ok** (green) when a coding is in the element's
+value set (or, for an element with no value set of its own, when a coding is international);
+**wrong code** (amber; `international`) when no coding is in the element's value set but one
+is from an international code system - not international because it is the wrong code;
+**not intl** (red; `not-in`) when no coding is from an international code system;
+**no codes** (blue; `no-codes`) when the concept has no codings, only text - not an error, and
+not a problem for the view's filter, but there is nothing to check or translate (a document
+checked before there was `no-codes` has it as `not-in` with the message "The concept has no
+codings", and is shown the same way); and **?** when the
 server could not say true or false - including a false it gives because it doesn't know the code
 system or that version of it (`x-unknown-system` / `x-caused-by-unknown-system`), such as a SNOMED CT
 release it doesn't hold; the value set and the message are on hover.
@@ -537,12 +577,14 @@ release it doesn't hold; the value set and the message are on hover.
 The terminology view (`?view=terminology`) puts the translate step and the check together.
 At the top: the translate step's summary (when, with which server, how many concepts were
 translated, and the SNOMED CT edition unversioned codes were taken as), then the "Only concepts
-with a problem" filter (anything not ok). Then a table of every CodeableConcept, by section and
+with a problem" filter (anything not ok, except no codes). Then a table of every CodeableConcept, by section and
 resource: Path (breaking after each dot), Contents (the text and codings, with translated codings
 marked), Status (the check's verdict, after translation - with the verdict before translation on
 hover when the concept was translated - followed by translated, no translation or translation
 failed where the translate step did something), Details (what the server said, and the codings
 it gave with their relationships and concept maps), and a Copy button for the concept's JSON.
+Under the table the view links to `/ips/documentation/terminology`, which says what the
+statuses mean and how concepts are checked and translated.
 The translate step's record is paired with the concepts in order; if its paths don't match the
 analysed copy, nothing more is claimed from it. Answers are cached across
 documents. A resubmitted analysed copy has its old verdicts stripped before it is checked
@@ -1162,8 +1204,17 @@ testing a local server); `timeout` is seconds per request; `maxMB` the most a re
 
 `/ips/view` is a viewer for SMART Health Links and Verifiable Health Links that carry IPS
 documents (`ips/viewer.js`): other systems can name it as the viewer in their SHLs
-(`{server}/ips/view#shlink:/...`), and a link - a viewer URL, a bare `shlink:/...`, or a VHL's
-`HC1:...` - can be pasted into it. The part after the `#` never reaches the server, so the
+(`{server}/ips/view#shlink:/...`; `/ips/documentation/shl` tells their implementers how, and
+the home page and the viewer link to it), and a link - a viewer URL, a bare `shlink:/...`, or a VHL's
+`HC1:...` - can be pasted into it, or read from a QR code: *Scan a QR code with the camera*
+shows the camera in the page and opens the first SHL or VHL it sees (a phone's rear camera, or
+a desktop's webcam; the browser asks for permission, and it needs https), and a picture of a
+QR code can be chosen, pasted (a screenshot) or dropped on the page. The code is read in the
+browser (`ips/qr-scan.js`, with ZXing - `ips/vendor/zxing.min.js`, fetched when first needed):
+neither the camera's picture nor the chosen one is sent to the server, only the link. A QR
+code that holds something else is reported, not opened. The camera is in the page, rather
+than a "take a photo" button, so that the phone's own camera screen - which may offer to open
+the code somewhere else - is not involved. The part after the `#` never reaches the server, so the
 page's script reads it and posts it (and takes it out of the browser's history); the server
 retrieves the document, keeps what happened under a random token for `keepMinutes` (60, in
 `shl_views`), and redirects to `/ips/view/{token}`. Everything is done on the server, so an SHL

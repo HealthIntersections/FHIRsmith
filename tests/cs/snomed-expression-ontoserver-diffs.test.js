@@ -4,33 +4,44 @@
  * notes on each for why, and for where our validation stood when they were added.
  *
  * These need the real international edition (the test distribution doesn't have
- * these concepts), so they are skipped when sct_intl_20250201.cache isn't present.
+ * these concepts), as a sqlite-v2 file, so they are skipped when
+ * sct_intl_20250201.db isn't in the terminology cache.
  */
 
 const fs = require('fs');
-const { SnomedFileReader } = require('../../tx/sct/structures');
-const { SnomedServices } = require('../../tx/cs/cs-snomed');
+const path = require('path');
+const { SnomedV2Factory } = require('../../tx/sqlite-v2/snomed');
 const { SnomedExpressionParser } = require('../../tx/sct/expressions');
+const { OperationContext } = require('../../tx/operation-context');
+const { TestUtilities } = require('../test-utilities');
 const folders = require('../../library/server/folder-setup');
 
-const cachePath = folders.ensureFilePath('sct_intl_20250201.cache');
+const dbPath = path.join(folders.subDir('terminology-cache'), 'sct_intl_20250201.db');
 
-if (!fs.existsSync(cachePath)) {
+if (!fs.existsSync(dbPath)) {
   // eslint-disable-next-line no-console
-  console.warn('sct_intl_20250201.cache not present - Ontoserver expression comparison tests skipped');
+  console.warn('sct_intl_20250201.db not present - Ontoserver expression comparison tests skipped');
 }
 
 describe('expressions where Ontoserver disagreed with us', () => {
-  if (!fs.existsSync(cachePath)) {
-    test.skip('needs the SNOMED CT test cache', () => {});
+  if (!fs.existsSync(dbPath)) {
+    test.skip('needs the SNOMED CT international edition (sct_intl_20250201.db)', () => {});
     return;
   }
+  let factory;
   let services;
 
   beforeAll(async () => {
-    const data = await new SnomedFileReader(cachePath).loadSnomedData();
-    services = new SnomedServices(data).expressionServices;
+    const opContext = new OperationContext('en', await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions()));
+    factory = new SnomedV2Factory(opContext.i18n, dbPath);
+    await factory.load();
+    // the expression services the provider's locate() validates with
+    services = (await factory.build(opContext, []))._native();
   }, 300000);
+
+  afterAll(() => {
+    if (factory) factory.store.close();
+  });
 
   /** Validate exactly as locate() does - parser with no concept list, then checkExpression. */
   async function check(expression) {

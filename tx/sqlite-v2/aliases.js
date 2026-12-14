@@ -6,6 +6,7 @@
 
 const { RoaringBitmap32 } = require('roaring-js');
 const { cmpBinary } = require('./text-index');
+const regexUtilities = require('../../library/utils/regex-utilities');
 
 /**
  * The alias schemes whose alias_literals name a property a filter reads: [{scheme, template, row}]
@@ -47,7 +48,8 @@ function aliasHolds(store, spec, scheme, conceptCode) {
     case '=': return vals.length === 1 && eq(vals[0]);
     case 'in': return vals.some(eq);
     case 'not-in': return !vals.some(eq);
-    case 'regex': try { return new RegExp('^(?:' + value + ')$').test(v); } catch (e) { return false; }
+    // (the request's pattern, through RE2 as every other regex filter: engine/evaluate.js compileRe)
+    case 'regex': try { return regexUtilities.compile('^(?:' + value + ')$').test(v); } catch (e) { return false; }
     default: return false;
   }
 }

@@ -144,31 +144,27 @@ const COMPATIBILITY = Object.freeze({
   statusReadingsIgnored: isStatusReadings,
   generalizesLeavesOutFocus: isBool,
   wholeSystemIncludeActiveOnly: isBool,
-  isAListsFocusFirst: isBool,
   wholeSystemIncludeEmpty: isBool,
   lookupOmitsTextDefinitions: isBool,
-  displayDesignation: (x) => ['none', 'once', 'always'].includes(x),
   designationUse: (x) => x === 'source' || x === 'none',
   typedDesignationsInLookup: isBool,
   lookupListsCopyright: isBool,
   lookupNameIsTitle: isBool,
   expansionDeclaresProperties: isBool,
   expansionKeepsRepeatedDesignations: isBool,
-  expansionNeverNests: isBool,
   unknownCodeMessageId: isMessageRef,
   filterUnknownCodeMessageId: isMessageRef,
   filterRejectMessageId: isMessageRef,
-  missingValueFiltersAs: (x) => isPlainObject(x) && Object.values(x).every(isString),
   translationDisplayIsSourceDisplay: isBool,
   lookupRankWhenConceptHas: (x) => Array.isArray(x) && x.every((e) => isPlainObject(e) && onlyKeys(e, ['property', 'rank', 'when'])
     && isText(e.property) && isCount(e.rank) && isText(e.when)),
 });
 const COMPATIBILITY_DEFAULTS = Object.freeze({
-  statusReadingsIgnored: [], generalizesLeavesOutFocus: false, wholeSystemIncludeActiveOnly: false, isAListsFocusFirst: false,
-  wholeSystemIncludeEmpty: false, lookupOmitsTextDefinitions: false, displayDesignation: 'none',
+  statusReadingsIgnored: [], generalizesLeavesOutFocus: false, wholeSystemIncludeActiveOnly: false,
+  wholeSystemIncludeEmpty: false, lookupOmitsTextDefinitions: false,
   designationUse: 'source', typedDesignationsInLookup: false, lookupListsCopyright: false, lookupNameIsTitle: false,
-  expansionDeclaresProperties: true, expansionKeepsRepeatedDesignations: false, expansionNeverNests: false, unknownCodeMessageId: null,
-  filterUnknownCodeMessageId: null, filterRejectMessageId: null, missingValueFiltersAs: {}, translationDisplayIsSourceDisplay: false,
+  expansionDeclaresProperties: true, expansionKeepsRepeatedDesignations: false, unknownCodeMessageId: null,
+  filterUnknownCodeMessageId: null, filterRejectMessageId: null, translationDisplayIsSourceDisplay: false,
   lookupRankWhenConceptHas: [],
 });
 /** the compatibility members that name a message (their ids are checked against the translations) */
@@ -210,8 +206,12 @@ const KEYS = Object.freeze({
   // the link a page gives a code: a URL with {code}, the code URI-encoded (README.md "Code links")
   codeLink: json((v) => isString(v) && v.includes('{code}'), null),
   // facts about indexes
-  'ix.ix_word.format': text((v) => v !== '', null),
+  // the rules the word index was made by: only those this server implements (text-index.js FORMAT);
+  // an index made by other rules would give other answers
+  'ix.ix_word.format': text((v) => v === require('./text-index').FORMAT, null),
   'ix.ix_word.stemmers': json((v) => isPlainObject(v) && Object.values(v).every((x) => isString(x) && x !== ''), null),
+  // no concept has more than one active hierarchy link (indexes.js); exactly where the file has a hierarchy
+  'ix.ix_set.hierarchyIsTree': text((v) => v === 'true' || v === 'false', null),
 });
 
 /** key patterns this reader knows (one entry per family): [test, spec] */
@@ -281,7 +281,14 @@ function readMeta(meta, file, opts = {}) {
     if (key === 'compatibility' && isPlainObject(v) && REMOVED_COMPATIBILITY.some((m) => Object.prototype.hasOwnProperty.call(v, m))) {
       throw new Error(beforeRevision(name));
     }
-    if (!spec.check(v)) throw new Error(`${name}: meta ${key} = ${raw.slice(0, 200)} is not a value this server knows`);
+    if (!spec.check(v)) {
+      // a compatibility value: which member (the text may be longer than the message shows)
+      const bad = key === 'compatibility' && isPlainObject(v)
+        ? Object.keys(v).find((m) => !Object.prototype.hasOwnProperty.call(COMPATIBILITY, m) || !COMPATIBILITY[m](v[m])) : undefined;
+      const which = bad === undefined ? '' : Object.prototype.hasOwnProperty.call(COMPATIBILITY, bad)
+        ? ` (member ${bad} has a value this server does not know)` : ` (member ${bad} is not one this server knows)`;
+      throw new Error(`${name}: meta ${key} = ${raw.slice(0, 200)} is not a value this server knows${which}`);
+    }
     values.set(key, v);
   }
   const get = (key) => (values.has(key) ? values.get(key) : KEYS[key].default);

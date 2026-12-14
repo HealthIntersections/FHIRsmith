@@ -4,16 +4,13 @@
  *  - count=0 asks only for the total: the listed codes are counted, not built, and a
  *    value set bigger than the limit is not refused
  *  - a full expansion that is bigger than the limit is refused before any code is built
- * Runs against the committed SNOMED test subset (see expand-snomed-whole.test.js).
+ * Runs against the SNOMED CT test edition (see expand-snomed-whole.test.js).
  */
 
-const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const request = require('supertest');
 const TXModule = require('../../tx/tx');
-const folders = require('../../library/server/folder-setup');
-const { SnomedFileReader } = require('../../tx/sct/structures');
 const { ValueSetExpander } = require('../../tx/workers/expand');
 
 const SNOMED_URI = 'http://snomed.info/sct';
@@ -53,11 +50,6 @@ describe('$expand of a value set that lists its codes, against the limit', () =>
   let codes; // 60 real codes from the test subset
 
   beforeAll(async () => {
-    const committed = path.resolve(__dirname, '../../tx/data/snomed-testing.cache');
-    const target = path.join(folders.subDir('terminology-cache'), 'snomed-testing.cache');
-    if (!fs.existsSync(target) || !SnomedFileReader.isCurrent(target)) {
-      fs.copyFileSync(committed, target);
-    }
     app = express();
     app.use(express.json());
     txModule = new TXModule();

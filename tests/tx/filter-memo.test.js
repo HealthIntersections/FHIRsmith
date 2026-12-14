@@ -3,7 +3,7 @@
  * (tx/library/filter-memo.js): a package's within a budget of concepts, least recently used
  * first; a client cache's counted as concepts the cache holds, under its limits
  */
-const { LibraryFilterMemos, FILTER_ANALYSIS, SNOMED_FILTER_ANALYSIS, markFilters, recall, remember, memoSize, filterMemoSize } =
+const { LibraryFilterMemos, FILTER_ANALYSIS, markFilters, recall, remember, memoSize, filterMemoSize } =
   require('../../tx/library/filter-memo');
 const { ResourceCache } = require('../../tx/operation-context');
 
@@ -38,9 +38,9 @@ describe('library filter memos', () => {
     const vs = valueSet();
     markFilters(vs, memos);
     const fc = filterOf(vs);
-    remember(fc, SNOMED_FILTER_ANALYSIS, 'v1', { descendants: list(3), members: list(2), eclAst: {} });
-    remember(fc, SNOMED_FILTER_ANALYSIS, 'v2', { descendants: list(5) });
-    remember(fc, SNOMED_FILTER_ANALYSIS, 'v2', { descendants: list(6) });
+    remember(fc, FILTER_ANALYSIS, 'v1', { descendants: list(3), members: list(2), eclAst: {} });
+    remember(fc, FILTER_ANALYSIS, 'v2', { descendants: list(5) });
+    remember(fc, FILTER_ANALYSIS, 'v2', { descendants: list(6) });
     expect(memos.size).toBe(2);
     expect(memos.total).toBe(11);
     expect(filterMemoSize(vs)).toEqual({ count: 2, concepts: 11 });

@@ -10,7 +10,8 @@
  * (with their definitions, where they can be found), modifier extensions and implicitRules,
  * records that are inactive, entered in error or of unknown status, narrative or the lack of
  * it, a subject other than the document's or a focus, dates in the future, clinical dates after
- * the record date, and for a few
+ * the record date, a section's entry recorded after the document's date (what the structure
+ * view marks "after document"), and for a few
  * resources, things particular to them (a Patient's links, a Composition that isn't final,
  * a section's emptyReason or author). And for the document as a whole, on the Composition: the
  * entries nothing in the document refers to (they aren't in the structure); how
@@ -35,7 +36,8 @@
  *   status     inactive, entered in error, unknown, or missing status (navy)
  *   subject    a subject other than the document's, or a focus (dark green)
  *   attention  a date in the future where one isn't expected, a clinical date after the
- *              date the resource was recorded, a primitive that has an
+ *              date the resource was recorded, a section's entry recorded after the
+ *              document's date, a primitive that has an
  *              extension instead of a value (a data-absent-reason, say), a Patient's link, a
  *              Composition that isn't final, an entry nothing in the document refers to (on
  *              the Composition, and on a section with an emptyReason when the entry is of
@@ -51,6 +53,7 @@
 
 const { structureTree, flatten, isObject, text, recordedOf, conceptWords, whatOf, whenOf } = require('./structure');
 const { typeOf } = require('./terminology');
+const { parseDate, documentDate, documentDateSource, isAfter } = require('./age');
 
 // the resources whose status (or lifecycleStatus) is required, as the element that holds it
 const STATUS_ELEMENTS = {
@@ -412,7 +415,7 @@ function narrativeOf(thing) {
 }
 
 /** What to say about a resource (the Composition without its sections). */
-async function analyseResource(node, ctx) {
+async function analyseResource(node, ctx, parent = null) {
   const r = node.resource;
   const type = r.resourceType;
   const prefix = type || 'Resource';
@@ -459,6 +462,15 @@ async function analyseResource(node, ctx) {
     const { recorded, after } = afterRecorded(r, prefix);
     for (const [path, v] of after) {
       findings.push({ kind: 'attention', text: `${path} (${v}) is after the date it was recorded (${prefix}.${recorded.path} = ${recorded.value})` });
+    }
+  }
+  // a section's entry recorded after the document's date: the document can't hold what was
+  // recorded after it was written. The same test as the structure view's age column (age.js)
+  if (ctx.docDate && parent?.kind === 'section' && node.path.startsWith('entry[')) {
+    const rec = recordedOf(r);
+    const when = rec ? parseDate(rec.value) : null;
+    if (when && isAfter(when, ctx.docDate)) {
+      findings.push({ kind: 'attention', text: `Recorded after the document: ${prefix}.${rec.path} (${rec.value}) is after the document's date (${ctx.docDateSource} = ${ctx.docDate.value})` });
     }
   }
   return finish(findings, narrativeOf(r));
@@ -731,15 +743,17 @@ async function analyseDocument(bundle, options = {}) {
   }
   const ctx = {
     options: { ...options, now: typeof options.now === 'number' ? options.now : Date.now() },
-    cache: new Map(), comp: top.resource, rootEntry: top.entry, resolve: top.resolve, unreferenced: unreferencedOf(bundle, top)
+    cache: new Map(), comp: top.resource, rootEntry: top.entry, resolve: top.resolve, unreferenced: unreferencedOf(bundle, top),
+    // the document's date (Composition.date, else Bundle.timestamp), parsed; null if it has none
+    docDate: parseDate(documentDate(bundle)), docDateSource: documentDateSource(bundle)
   };
   const items = {};
   const counts = { nodes: 0, ok: 0, extensions: 0, notFound: 0 };
-  for (const [node] of flatten(top)) {
+  for (const [node, , parent] of flatten(top)) {
     if (node.kind !== 'root' && node.kind !== 'resource' && node.kind !== 'section') {
       continue;
     }
-    const findings = node.kind === 'section' ? await analyseSection(node, ctx) : await analyseResource(node, ctx);
+    const findings = node.kind === 'section' ? await analyseSection(node, ctx) : await analyseResource(node, ctx, parent);
     items[node.key] = findings;
     counts.nodes++;
     for (const f of findings) {

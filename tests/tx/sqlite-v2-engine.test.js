@@ -31,8 +31,7 @@ function buildFixture(dest) {
   // the filters this system understands (a filter that is no row is not understood)
   const all = ['=', 'is-a', 'descendent-of', 'is-not-a', 'in', 'not-in', 'generalizes', 'child-of', 'descendent-leaf', 'regex'];
   const ops = ['=', 'in', 'not-in', 'exists', 'regex'];
-  // the display listed first among the designations (compatibility.displayDesignation once)
-  b.reading({ meta: { compatibility: { displayDesignation: 'once' } }, filters: [
+  b.reading({ filters: [
     { code: 'concept', operators: all, reads: 'concept' }, { code: 'code', operators: all, reads: 'concept' },
     { code: 'colour', operators: ops, reads: 'colour' }, { code: 'site', operators: ops, reads: 'site' },
     { code: 'laterality', operators: ops, reads: 'laterality' }, { code: 'display', operators: ['=', 'in', 'regex'], reads: 'display' },

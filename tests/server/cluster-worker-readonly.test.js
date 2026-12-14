@@ -1,9 +1,9 @@
 /**
- * A tx-worker (server.js --role=tx-worker) starts and answers against VSAC and LOINC
+ * A tx-worker (server.js --role=tx-worker) starts and answers against VSAC and LOINC (sqlite-v2)
  * databases it can only read. The master starts first on the same data directory and sets
- * them up (VSAC schema, LOINC indexes), and stops; the databases are then made a
- * read-only copy: rollback-journal mode, the files and their folder read-only (no journal or
- * WAL can be made). The rest of the data directory (the package caches) stays as it was.
+ * them up (VSAC schema), and stops; the databases are then made a read-only copy:
+ * rollback-journal mode, the files and their folder read-only (no journal or WAL can be made).
+ * The rest of the data directory (the package caches) stays as it was.
  */
 const crypto = require('crypto');
 const fs = require('fs');
@@ -13,7 +13,7 @@ const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const { spawn } = require('child_process');
 const { request, param } = require('../utils/cluster-harness');
 const { ValueSetDatabase } = require('../../tx/vs/vs-database');
-const { loincTestingDbCopy } = require('../loinc-testing-db');
+const { importLoincV2 } = require('../../tx/importers/import-loinc-v2.module');
 
 const ROOT = path.join(__dirname, '..', '..');
 const PORT = 20180;
@@ -92,8 +92,7 @@ describe('a tx-worker on read-only databases', () => {
       fs.cpSync(core, path.join(cache, 'hl7.fhir.r4.core#4.0.1', 'package'), { recursive: true });
     }
 
-    // a VSAC database with one value set (what an earlier sync left), LOINC without the
-    // indexes its load makes
+    // a VSAC database with one value set (what an earlier sync left), and LOINC
     const vsac = path.join(vsacDir, 'vsac-valuesets.db');
     const vs = { resourceType: 'ValueSet', id: 'worker-readonly', url: VS_URL, version: '1', status: 'active', title: 'Read-only',
       compose: { include: [{ system: 'http://loinc.org', concept: [{ code: '1-8' }] }] } };
@@ -101,12 +100,12 @@ describe('a tx-worker on read-only databases', () => {
     await database.create();
     await database.upsertValueSet(vs, crypto.createHash('sha256').update(JSON.stringify(vs)).digest('hex'));
     await database.close();
-    const loinc = await loincTestingDbCopy(ro);
-    await exec(loinc, 'PRAGMA journal_mode = DELETE; DROP INDEX IF EXISTS idx_properties_codekey;');
-    const loincCode = (await all(loinc, "SELECT Code FROM Codes WHERE Code LIKE '%-%' ORDER BY CodeKey LIMIT 1"))[0].Code;
+    const loinc = path.join(ro, 'loinc-v2.db');
+    await importLoincV2({ source: path.join(ROOT, 'tx', 'data', 'loinc'), dest: loinc, version: '2.80-test', overwrite: true, log: () => {} });
+    const loincCode = (await all(loinc, "SELECT code FROM concept WHERE code LIKE '%-%' AND code NOT LIKE 'L%' ORDER BY id LIMIT 1"))[0].code;
 
     fs.writeFileSync(path.join(dir, 'library.yml'), 'base:\n  url: https://storage.googleapis.com/tx-fhir-org\n\nsources:\n' +
-      '  - internal:vsac=vsac\n  - loinc:ro/loinc.db\n');
+      '  - internal:vsac=vsac\n  - loinc-v2:ro/loinc-v2.db\n');
     fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
       hostName: 'worker-readonly-test',
       logging: { console: false },
@@ -124,8 +123,6 @@ describe('a tx-worker on read-only databases', () => {
     // the master sets them up, and the package caches, before it answers
     await start(['--role=master', '--instance-code=m0']);
     await stop();
-    const names = async (file) => (await all(file, "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%'")).map(r => r.name);
-    expect(await names(loinc)).toContain('idx_properties_codekey');
     expect((await all(vsac, 'PRAGMA table_info(vsac_events)')).length).toBeGreaterThan(0);
 
     // a read-only copy (of every VSAC database: an engine may keep its own beside the classic one)

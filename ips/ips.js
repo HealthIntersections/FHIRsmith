@@ -58,6 +58,8 @@ const { withoutTrailingSlashes } = require('../library/utils/utilities');
 const PROJECT_ADMIN = 'project-admin';
 // the role of the users approved to submit to a project, when it takes approved users
 const SUBMITTER = 'submitter';
+// what a submission to a closed project is told (the pages put the full stop after it)
+const CLOSED = 'This project is closed: it takes no more documents';
 
 const folders = require('../library/server/folder-setup');
 const htmlServer = require('../library/html/html-server');
@@ -275,7 +277,7 @@ const DEFAULT_EDITOR_SHARE_DAYS = 5;
 // paths at the root that can't be project codes
 const { jurisdiction: jurisdictionOf } = require('./jurisdictions');
 const { SNOMED_LINKABLE_EDITIONS } = require('../tx/sct/editions');
-const RESERVED = new Set(['login', 'logout', 'admin', 'metadata', 'openapi', 'static', 'assets', 'lookup', 'national-profiles', 'queue', 'view', 'compose', 'reports']);
+const RESERVED = new Set(['login', 'logout', 'admin', 'metadata', 'openapi', 'static', 'assets', 'lookup', 'national-profiles', 'queue', 'view', 'compose', 'reports', 'documentation']);
 // how long the SHL viewer keeps what it retrieved (modules.ips.viewer.keepMinutes)
 const DEFAULT_VIEW_KEEP_MINUTES = 60;
 // Fetch Summary: the cookie that ties a connection (a server and the user's token) to the
@@ -620,8 +622,23 @@ class IpsModule {
     this.adminOnly = admin;
 
     r.get('/', ...this.web, h('home', (req, res) => {
-      this.sendHtml(res, 'International Patient Summary', render.renderHome(this.store.projects(), { ...this.ctx(req, res), viewerUrl: this.viewer ? this.viewerUrl(req) : null }), Date.now());
+      this.sendHtml(res, 'IPS Implementation Support', render.renderHome(this.store.projects(), { ...this.ctx(req, res), viewerUrl: this.viewer ? this.viewerUrl(req) : null }), Date.now());
     }));
+
+    // how to use a project as a FHIR endpoint: for any project, or (?project=) with one's addresses
+    r.get('/documentation/endpoint', ...this.web, h('documentation', (req, res) => {
+      const code = typeof req.query.project === 'string' ? req.query.project : '';
+      const p = CODE_RE.test(code) && !RESERVED.has(code) ? this.store.projectByCode(code) : null;
+      this.sendHtml(res, 'Using a project as a FHIR endpoint', render.renderEndpointDocumentation(this.ctx(req, res), p), Date.now());
+    }));
+
+    // what the analysis step looks for, and what its view counts as a problem
+    r.get('/documentation/analysis', ...this.web, h('documentation', (req, res) =>
+      this.sendHtml(res, 'The analysis of a document', render.renderAnalysisDocumentation(this.ctx(req, res)), Date.now())));
+
+    // what the terminology view's statuses mean, and how concepts are checked and translated
+    r.get('/documentation/terminology', ...this.web, h('documentation', (req, res) =>
+      this.sendHtml(res, 'The terminology of a document', render.renderTerminologyDocumentation(this.ctx(req, res)), Date.now())));
 
     // Every page with a form has this.session, this.csrf; every form post has sameOrigin,
     // this.session, form, this.csrf. They are written out in each route rather than spread
@@ -643,6 +660,16 @@ class IpsModule {
       }
       res.redirect(req.baseUrl + '/admin/projects');
     }));
+    // closing a project (it takes no more documents), and opening it again
+    for (const [action, closed] of [['close', true], ['reopen', false]]) {
+      r.post(`/admin/projects/:id/${action}`, this.sameOrigin, this.session, this.form, this.csrf, admin, h('projects', (req, res) => {
+        const p = this.store.projectById(parseInt(req.params.id, 10));
+        if (p) {
+          this.setClosed(p, closed, req.user);
+        }
+        res.redirect(req.baseUrl + '/admin/projects');
+      }));
+    }
     // users are the server's
     r.get('/admin/users', (req, res) => res.redirect('/auth/admin/users'));
   }
@@ -814,7 +841,11 @@ class IpsModule {
     };
     // Like the submission form, these posts start no session and carry no CSRF token: the
     // viewer is open to anyone, and adding a document needs the project's token (in the form)
+    r.get('/qr-scan.js', scripts.handler('qr-scan.js'));
     r.get('/view', ...this.web, h('view', (req, res) => this.sendViewerStart(req, res)));
+    // how another system names this server as the viewer for the links it makes
+    r.get('/documentation/shl', ...this.web, h('documentation', (req, res) =>
+      this.sendHtml(res, 'Using this server as the viewer for your SMART Health Links', render.renderShlDocumentation({ ...this.ctx(req, res), viewerUrl: this.viewerUrl(req) }), Date.now())));
     r.post('/view', this.sameOrigin, ...limit, this.form, h('view', (req, res) => this.viewerOpen(req, res)));
     r.get('/view/:token', view, ...this.web, h('view', (req, res) => this.sendView(req, res)));
     r.post('/view/:token', view, this.sameOrigin, ...limit, this.form, h('view', (req, res) => this.viewerPasscode(req, res)));
@@ -1749,7 +1780,11 @@ class IpsModule {
   /** The viewer's first page: it reads the link from the address (after #), or takes it pasted in. */
   sendViewerStart(req, res, message = null, status = 200) {
     res.status(status);
-    this.sendHtml(res, 'SHL viewer', render.renderViewerStart({ ...this.ctx(req, res), keepMinutes: this.viewKeepMinutes, viewerUrl: this.viewerUrl(req) }, message), Date.now());
+    this.sendHtml(res, 'SHL viewer', render.renderViewerStart({
+      ...this.ctx(req, res), keepMinutes: this.viewKeepMinutes, viewerUrl: this.viewerUrl(req),
+      // reading the link from a QR code, in the browser
+      qrScript: scripts.src(req.baseUrl, 'qr-scan.js'), zxing: assets.src(req.baseUrl, 'vendor/zxing.min.js')
+    }, message), Date.now());
   }
 
   /** Keep what the viewer did. */
@@ -1811,7 +1846,7 @@ class IpsModule {
   /** What the viewer retrieved: the documents' narratives, adding them to a project, and the log. */
   sendView(req, res, message = null, status = 200) {
     const v = req.view;
-    const projects = this.store.projects().map(p => {
+    const projects = this.store.projects().filter(p => !p.closed).map(p => {
       const full = this.store.projectByCode(p.code);
       return { code: p.code, name: p.name, ...this.submitOffer(full, auth.currentUser(req)), ai: full ? this.store.projectAi(full).enabled === true : false };
     });
@@ -2564,6 +2599,12 @@ class IpsModule {
     if (req.body.form === 'ai') {
       return this.saveAiSettings(req, res);
     }
+    if (req.body.form === 'state') {
+      const closed = req.body.closed === '1';
+      this.setClosed(req.project, closed, req.user);
+      req.project = this.store.projectById(req.project.id);
+      return this.sendSettings(req, res, closed ? 'The project has been closed: it takes no more documents' : 'The project is open again');
+    }
     if (req.body.form === 'users') {
       const mode = req.body.users === 'any' || req.body.users === 'approved' ? req.body.users : '';
       this.store.setProjectSubmitUsers(req.project.id, mode);
@@ -2584,6 +2625,15 @@ class IpsModule {
     req.project = this.store.projectById(req.project.id);
     this.sendSettings(req, res, token ? 'The token has been set'
       : this.submitAccess(req.project).users ? 'The token has been cleared; only users can submit' : 'The token has been cleared; anyone can submit');
+  }
+
+  /** Close a project, or open it again (the administrator, or one of its managers). */
+  setClosed(project, closed, user) {
+    if (!!project.closed === closed) {
+      return;
+    }
+    this.store.setProjectClosed(project.id, closed);
+    this.log.info(`IPS module: project '${project.code}' ${closed ? 'closed' : 'opened again'} by ${user.name}`);
   }
 
   /** The AI assessment settings: on/off, the account (its key encrypted), the daily cap. */
@@ -2706,6 +2756,10 @@ class IpsModule {
   submissionProblem(req, p, supplied, who, channel) {
     const a = this.submitAccess(p);
     req.submitter = null;
+    if (p.closed) {
+      // whoever it is, and whatever they carry
+      return { status: 403, message: CLOSED };
+    }
     if (a.open) {
       return null;
     }
@@ -2746,6 +2800,9 @@ class IpsModule {
    * can't), asUser (they will submit as themselves), label (a few words for a list)
    */
   submitOffer(p, user) {
+    if (p && p.closed) {
+      return { needsToken: false, login: false, asUser: false, blocked: CLOSED, label: '(closed)' };
+    }
     const a = this.submitAccess(p);
     const asUser = this.userMaySubmit(p, user);
     const out = { needsToken: a.token && !asUser, login: !!a.users && !user, asUser, blocked: null, label: '' };
@@ -3245,10 +3302,10 @@ class IpsModule {
 
   // ---- the editor ----
 
-  /** The projects an editor without a project can submit to: code, name, and how (submitOffer). */
+  /** The projects an editor without a project can submit to (the open ones): code, name, and how (submitOffer). */
   submitTargets(user) {
     // the list leaves the token out; whether there is one comes from the project itself
-    return this.store.projects().map(p => ({ code: p.code, name: p.name, ...this.submitOffer(this.store.projectByCode(p.code), user) }));
+    return this.store.projects().filter(p => !p.closed).map(p => ({ code: p.code, name: p.name, ...this.submitOffer(this.store.projectByCode(p.code), user) }));
   }
 
   /** What every editor page passes to the document actions (doc-actions.js). */
@@ -3934,13 +3991,13 @@ class IpsModule {
       format: ['json'],
       rest: [{
         mode: 'server',
-        documentation: this.submitAccess(p).open ? 'Anyone may submit a document' : this.submitNeeds(p, 'api'),
+        documentation: p.closed ? CLOSED : this.submitAccess(p).open ? 'Anyone may submit a document' : this.submitNeeds(p, 'api'),
         resource: [{
           type: 'Bundle',
           profile: 'http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips',
           documentation: 'IPS documents: a Bundle of type document whose first entry is the Composition. ' +
             'Composition and Patient parameters are reached by chaining: composition.date, composition.patient.name',
-          interaction: [{ code: 'create' }, { code: 'read' }, { code: 'search-type' }],
+          interaction: [...(p.closed ? [] : [{ code: 'create' }]), { code: 'read' }, { code: 'search-type' }],
           versioning: 'no-version',
           readHistory: false,
           updateCreate: false,

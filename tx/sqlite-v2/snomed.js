@@ -13,7 +13,7 @@ const { KIND } = require('./store');
 const { Issue } = require('../library/operation-outcome');
 const { ECLLexer, ECLParser } = require('../sct/ecl');
 const { ConceptMap } = require('../library/conceptmap');
-const { editionName, snomedCodeLink, noteLoadedRelease, heldReleaseVersion } = require('../sct/editions');
+const { editionName, snomedCodeLink, noteLoadedRelease, heldReleaseVersion, sctCatalogName } = require('../sct/editions');
 const { formatDateMMDDYYYY } = require('../../library/utils/utilities');
 
 const SCT = 'http://snomed.info/sct';
@@ -52,7 +52,7 @@ const native = require('./sct-native');
 const E = require('../sct/expressions');
 const { cannotDetermineSubsumption } = require('../cs/cs-api');
 const { DesignationUse } = require('../library/designations');
-const { LANGUAGE_REFSET_DIALECTS } = require('../cs/cs-snomed');
+const { LANGUAGE_REFSET_DIALECTS } = require('../sct/snomed-services');
 
 /** an expression located natively */
 class NativeExprContext {
@@ -697,6 +697,12 @@ class SnomedV2Factory extends SqliteV2Factory {
   static implicitValueSetGrammars = ['fhir_vs'];
 
   edition() { return this.store.cs.edition; }
+
+  /**
+   * The catalog name, from the edition table as it is now (editions.js sctCatalogName), not the one
+   * the importer wrote into the file: an edition added to the table is named without a re-import
+   */
+  name() { return sctCatalogName(this.version(), this.edition()); }
 
   nameBase() { return 'SCT'; }
 

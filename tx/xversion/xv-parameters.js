@@ -1,5 +1,5 @@
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
-const { mapShared } = require("./xv-shared");
+const { drain, mapShared } = require("./xv-shared");
 
 /**
  * Converts input Parameters to R5 format (modifies input object for performance)
@@ -10,14 +10,19 @@ const { mapShared } = require("./xv-shared");
  */
 
 function parametersToR5(jsonObj, sourceVersion) {
+  return drain(parametersToR5G(jsonObj, sourceVersion));
+}
+
+/** parametersToR5, as a generator (see convertResourceToR5G) @private */
+function* parametersToR5G(jsonObj, sourceVersion) {
   if (VersionUtilities.isR5Ver(sourceVersion)) {
     return jsonObj; // No conversion needed
   }
 
-  const {convertResourceToR5} = require("./xv-resource");
+  const {convertResourceToR5G} = require("./xv-resource");
   for (let p of jsonObj.parameter || []) {
     if (p.resource) {
-      p.resource = convertResourceToR5(p.resource, sourceVersion);
+      p.resource = yield* convertResourceToR5G(p.resource, sourceVersion);
     }
   }
   return jsonObj;
@@ -180,4 +185,4 @@ function productFor4(product) {
   return { ...product, part };
 }
 
-module.exports = { parametersToR5, parametersFromR5 };
+module.exports = { parametersToR5, parametersToR5G, parametersFromR5 };

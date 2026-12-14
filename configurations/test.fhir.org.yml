@@ -11,15 +11,15 @@ sources:
   - internal:urls
   - internal:hgvs
   - ucum:tx/data/ucum-essence.xml
-  - loinc:loinc-2.77-c.db
-  - loinc!:Loinc_2.83f.db
-  - rxnorm-v2:rxnorm-11022026-v2.db
+  - loinc:loinc-2.77.db
+  - loinc!:loinc-2.83.db
+  - rxnorm:rxnorm-11022026.db
   - ndc:ndc-20261117.db
   - unii:unii_20240622.db
-  - snomed!:sct_intl_20260701-21.cache
-  - snomed:sct_nl_20260930-21.cache
-  - snomed:sct_uk_20261021-21.cache
-  - snomed:sct_us_20260901-21.cache
+  - snomed!:sct_intl_20260701.db
+  - snomed:sct_nl_20260930.db
+  - snomed:sct_uk_20261021.db
+  - snomed:sct_us_20260901.db
   - cpt:CodeSystem-cpt.db|cpt-2023-fragment-0.1.db
   - omop:omop_v20250227.db
   - npm:hl7.terminology=tho

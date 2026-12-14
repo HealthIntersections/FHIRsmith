@@ -95,8 +95,6 @@ function orderOf(store, meta, readBytes) {
   };
   let rank = null, ids = null, walk;
   const order = {
-    // compatibility.isAListsFocusFirst (set by the factory): an is-a / << filter lists its concept first
-    selfFirst: false,
     hasWalk: meta.has('walk'),
     stored: true,
     readMs: 0,
@@ -124,13 +122,12 @@ function storedOrder(store) {
 function codeOrder(store) {
   const rows = store.db.prepare('SELECT id, code FROM main.concept WHERE cs_id = ?').raw().all(store.csId);
   const { rank, ids } = rankBy(store.conceptCount, rows, byText);
-  return { selfFirst: false, hasWalk: false, stored: false, readMs: 0, rank, ids, walk: null, loadedBytes() { return rank.byteLength + ids.byteLength; } };
+  return { hasWalk: false, stored: false, readMs: 0, rank, ids, walk: null, loadedBytes() { return rank.byteLength + ids.byteLength; } };
 }
 
 /**
  * The order arrays from the fact tables, for the index builder: kind 'snomed' (by concept id as
- * a number, as cs-snomed.js lists results; the walk from the is-a links in source order: for is-a
- * and ECL << the concept itself first, selfFirst), 'rxnorm' (by RXCUI as text, '10' before '9':
+ * a number, as cs-snomed.js lists results; the walk from the is-a links in source order), 'rxnorm' (by RXCUI as text, '10' before '9':
  * cs-rxnorm.js groups by a text column). LOINC's order is the upstream importer's numbering,
  * which only its importer can compute (derived-by-importer).
  * @param {object} db a connection to the file
@@ -138,10 +135,10 @@ function codeOrder(store) {
  */
 function computeOrder(db, kind, n, opts = {}) {
   const rows = db.prepare('SELECT id, code FROM main.concept WHERE cs_id = (SELECT cs_id FROM main.code_system WHERE served = 1)').raw().all();
-  if (kind === 'rxnorm') return { ...rankBy(n, rows, byText), walk: null, selfFirst: false };
+  if (kind === 'rxnorm') return { ...rankBy(n, rows, byText), walk: null };
   if (kind !== 'snomed') throw new Error(`no system order computable from the facts for ${kind}`);
   const { rank, ids } = rankBy(n, rows, byNumber);
-  return { rank, ids, walk: opts.walk === false ? null : snomedWalk(db, n, ids), selfFirst: true };
+  return { rank, ids, walk: opts.walk === false ? null : snomedWalk(db, n, ids) };
 }
 
 /**
@@ -160,39 +157,4 @@ function snomedWalk(db, n, byCode) {
     db.prepare('SELECT id FROM main.concept WHERE active = 1 AND id <= ?').pluck().iterate(n));
 }
 
-// ---- LOINC hierarchy order -----------------------------------------------------------------
-//
-// cs-loinc.js lists a code's parent and child relationships in its Relationships rows' order
-// (the $lookup query has no ORDER BY; SQLite reads the SourceKey index, so by RelationshipKey).
-// The built-in importer inserts them from ComponentHierarchyBySystem.csv, one row at a time: for
-// a row (code under parent) the code's parent row, then the parent's child row, each pair once,
-// and only when the parent already has a CodeKey. So a part's children come in hierarchy-file
-// order, and a part on two paths has its second parent among its children.
-//
-// Where the parent links' seq (the hierarchy-file row of each pair) does not give that order, the
-// importer stores two ix_order arrays: hier_start (concept count + 2 offsets, by concept id) and
-// hier, each concept's entries in that order: the other concept's id, with HIER_CHILD set for a
-// child.
-
-const HIER_CHILD = 0x80000000;
-
-/**
- * The two arrays from a concept's entries in order (stable: entries of one concept keep the
- * order they were given in).
- * @param {number} n concept count
- * @param {ArrayLike<number>} xs concept id of each entry
- * @param {ArrayLike<number>} others the related concept id of each entry
- * @param {ArrayLike<number>} isChild 1 where the related concept is a child, else 0 (a parent)
- */
-function hierarchyArrays(n, xs, others, isChild) {
-  const start = new Uint32Array(n + 2);
-  for (let k = 0; k < xs.length; k++) start[xs[k] + 1]++;
-  for (let i = 1; i < start.length; i++) start[i] += start[i - 1];
-  const entries = new Uint32Array(xs.length);
-  const fill = start.slice();
-  for (let k = 0; k < xs.length; k++) entries[fill[xs[k]]++] = (others[k] | (isChild[k] ? HIER_CHILD : 0)) >>> 0;
-  return { start, entries };
-}
-
-module.exports = { codeOrder, rankBy, byText, byNumber, walkFrom, fromBlob, orderOf, storedOrder, computeOrder, snomedWalk,
-  HIER_CHILD, hierarchyArrays };
+module.exports = { codeOrder, rankBy, byText, byNumber, walkFrom, fromBlob, orderOf, storedOrder, computeOrder, snomedWalk };

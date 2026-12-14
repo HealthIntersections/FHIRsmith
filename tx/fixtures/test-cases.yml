@@ -12,9 +12,9 @@ sources:
   - internal:urls
   - ndc:ndc-20261117.db
   - ucum:tx/data/ucum-essence.xml
-  - loinc!:Loinc_2.83f.db
-  - snomed!:sct_intl_20260701-21.cache
-  - snomed:sct_test_20250909-21.cache
+  - loinc!:loinc-2.83.db
+  - snomed!:sct_intl_20260701.db
+  - snomed:sct_test_20250909.db
   - omop:omop_v20250227.db
   - icd11:icd11-2026-01-c.db
   - npm:hl7.terminology=tho

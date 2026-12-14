@@ -7,8 +7,9 @@
 // same calls. Post-coordination does not come here: it is native (sct-native.js).
 //
 // Built per call: what it reads stays in this call's memo maps. Main's ECL evaluation is async
-// (1.0.5), and the engine compiles synchronously, so the result is evaluated first and kept per
-// file (resolveMainEcl: the file is read-only, so a result never goes stale); the compiler then
+// (1.0.5), and the engine compiles synchronously, so the result is evaluated first and kept
+// (resolveMainEcl: the file is read-only, so a result never goes stale; every file's results share
+// one budget of concepts, eclCacheMaxConcepts: keptResults); the compiler then
 // reads it (mainEclResult). A compile that needs one not evaluated yet throws NeedsMainEcl, which
 // the provider's async entry points answer by evaluating it and compiling again
 // (provider.js _compiled).
@@ -17,7 +18,7 @@
 // a description's is designation_id * 40; a relationship gets an index the first time it is read.
 // Lists (main's refs) and strings are handles allocated on demand.
 
-const { SnomedServices } = require('../cs/cs-snomed');
+const { SnomedServices } = require('../sct/snomed-services');
 const { SnomedExpressionServices } = require('../sct/expressions');
 const { SnomedTextIndexes } = require('../sct/text-index');
 const { KIND } = require('./store');
@@ -607,7 +608,8 @@ async function evaluateEclNodeOrdered(store, ast, opContext) {
   assertSupportedByFile(ast);
   const ctx = await sv._evalECLNode(ast, opContext || null);
   if (ctx.eclWildcard && !(ctx.descendants && ctx.descendants.length)) return { bm: store.all(), order: null };
-  const order = sv._eclToIndexArray(ctx).map((i) => sv._v2.idOf(i));
+  // (the order outside the JS heap)
+  const order = Uint32Array.from(sv._eclToIndexArray(ctx), (i) => sv._v2.idOf(i));
   return { bm: new RoaringBitmap32(order), order };
 }
 
@@ -624,6 +626,71 @@ async function evaluateEcl(store, text, opContext) {
 // ---- results kept per file, for the synchronous compiler ------------------------------------
 
 const KEPT_RESULTS = 64; // per file; the oldest is let go first
+
+/**
+ * The results kept, every file's together (store._mainEcl holds each file's): least recently used
+ * first, let go to keep their concepts within maxConcepts (tx.js sets it from eclCacheMaxConcepts;
+ * 0 is no limit); a result bigger than that isn't kept (the request that evaluated it still has
+ * it: withMainEcl's pins). An error counts as no concepts. About 4 bytes a concept (the order, a
+ * Uint32Array, outside the JS heap) and the bitmap.
+ *
+ * On tx.fhir.org (2026-12) one client sent 18,905 expansions of
+ * `<< 71388002 OR << 404684003 OR << 363787002` in 17 minutes, each with a new text filter: a
+ * result kept is one the next request doesn't evaluate again.
+ */
+const DEFAULT_MAX_CONCEPTS = 2000000;
+const keptResults = {
+  entries: new Map(), // store uid + NUL + text -> {store, text, entry, n}
+  total: 0,
+  hits: 0,
+  maxConcepts: DEFAULT_MAX_CONCEPTS,
+  get size() { return this.entries.size; },
+  key(store, text) { return store.uid + '\u0000' + text; },
+  get(store, text) {
+    const k = this.key(store, text);
+    const e = this.entries.get(k);
+    if (!e) return undefined;
+    this.entries.delete(k);
+    this.entries.set(k, e);
+    this.hits++;
+    return e.entry;
+  },
+  /** keep entry for text, if it fits; false if it doesn't */
+  add(store, text, entry) {
+    const n = entry.order ? entry.order.length : (entry.bm ? entry.bm.size : 0);
+    const max = this.maxConcepts;
+    if (max > 0 && n > max) return false;
+    this._drop(this.key(store, text));
+    const kept = store._mainEcl || (store._mainEcl = new Map());
+    if (kept.size >= KEPT_RESULTS) this._drop(this.key(store, kept.keys().next().value));
+    kept.set(text, entry);
+    this.entries.set(this.key(store, text), { store, text, entry, n });
+    this.total += n;
+    for (const k of this.entries.keys()) {
+      if (!(max > 0) || this.total <= max) break;
+      this._drop(k);
+    }
+    return true;
+  },
+  _drop(k) {
+    const e = this.entries.get(k);
+    if (!e) return;
+    this.entries.delete(k);
+    this.total -= e.n;
+    if (e.store._mainEcl && e.store._mainEcl.get(e.text) === e.entry) e.store._mainEcl.delete(e.text);
+  },
+  /** let go a file's (Store.close) */
+  dropStore(store) {
+    for (const [k, e] of this.entries) if (e.store === store) this._drop(k);
+    if (store._mainEcl) store._mainEcl.clear();
+  },
+  /** let them all go; returns how many */
+  clear() {
+    const n = this.entries.size;
+    for (const k of [...this.entries.keys()]) this._drop(k);
+    return n;
+  },
+};
 
 /**
  * A compile needs main's ECL result for `text` (or `ast`), not evaluated yet: resolve(opContext)
@@ -645,7 +712,7 @@ class NeedsMainEcl extends Error {
  */
 function mainEclResult(store, text, pins = null) {
   if (pins && pins.has(text)) return pins.get(text);
-  return store._mainEcl ? store._mainEcl.get(text) : undefined;
+  return store._mainEcl && store._mainEcl.has(text) ? keptResults.get(store, text) || store._mainEcl.get(text) : undefined;
 }
 
 /**
@@ -692,8 +759,8 @@ function stopsRequest(err) {
  * evaluates the expression again
  */
 async function resolveMainEcl(store, text, opContext = null, ast = null) {
-  const kept = store._mainEcl || (store._mainEcl = new Map());
-  if (kept.has(text)) return kept.get(text);
+  const was = mainEclResult(store, text);
+  if (was !== undefined) return was;
   let entry;
   try {
     entry = ast ? await evaluateEclNodeOrdered(store, ast, opContext) : await evaluateEclOrdered(store, text, opContext);
@@ -701,9 +768,8 @@ async function resolveMainEcl(store, text, opContext = null, ast = null) {
     if (stopsRequest(err)) throw err;
     entry = { err };
   }
-  if (kept.size >= KEPT_RESULTS) kept.delete(kept.keys().next().value);
-  kept.set(text, entry);
+  keptResults.add(store, text, entry);
   return entry;
 }
 
-module.exports = { evaluateEcl, mainEclResult, resolveMainEcl, withMainEcl, NeedsMainEcl, stopsRequest };
+module.exports = { evaluateEcl, mainEclResult, resolveMainEcl, withMainEcl, NeedsMainEcl, stopsRequest, keptResults, DEFAULT_MAX_CONCEPTS };

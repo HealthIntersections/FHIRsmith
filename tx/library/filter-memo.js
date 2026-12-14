@@ -19,12 +19,8 @@
 
 // cs-cs.js: Map(code system version key -> concepts[]) - only the expensive filters
 const FILTER_ANALYSIS = Symbol('filterAnalysis');
-// cs-snomed.js: Map(url|version -> {descendants, members, matches, eclAst}) - resolved ECL
-const SNOMED_FILTER_ANALYSIS = Symbol('snomedFilterAnalysis');
-// cs-snomed.js: Map(url|version|language -> concept indexes) - display regex scans
-const SNOMED_DISPLAY_REGEX = Symbol('snomedDisplayRegex');
 
-const MEMO_SYMBOLS = [FILTER_ANALYSIS, SNOMED_FILTER_ANALYSIS, SNOMED_DISPLAY_REGEX];
+const MEMO_SYMBOLS = [FILTER_ANALYSIS];
 
 // on a filter element: who keeps what is remembered on it (markFilters), and the entries the
 // keeper is tracking for it (sym index|key -> entry)
@@ -236,6 +232,6 @@ function filterMemoSize(vs) {
 }
 
 module.exports = {
-  FILTER_ANALYSIS, SNOMED_FILTER_ANALYSIS, SNOMED_DISPLAY_REGEX, MEMO_SYMBOLS,
+  FILTER_ANALYSIS, MEMO_SYMBOLS,
   LibraryFilterMemos, libraryFilterMemos, markFilters, recall, remember, memoSize, filterMemoSize
 };

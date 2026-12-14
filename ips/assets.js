@@ -7,7 +7,9 @@
 /*
  * The files the patient IPS editor needs in the browser - its own scripts, translations and
  * images (ips/patient-editor), and the libraries it uses (ips/vendor: commonmark, jsPDF,
- * html2canvas, pdf-lib, zip.js) - served by the module itself rather than from CDNs. (jQuery
+ * html2canvas, pdf-lib, zip.js) - and ZXing (@zxing/library's UMD build, Apache-2.0:
+ * zxing.LICENSE.txt), which the SHL viewer's page reads QR codes with (qr-scan.js) - served by
+ * the module itself rather than from CDNs. (jQuery
  * and jQuery UI are the ones the page template already loads.)
  * Like scripts.js, they are read once at startup and served from memory: a request can only
  * name a file in the list, so it never reaches the file system.
