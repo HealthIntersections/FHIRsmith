@@ -11,26 +11,9 @@ function tmpDir(prefix) {
   return fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), prefix));
 }
 
-function walk(dir) {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
-}
-
-/** Merge a SNOMED CT RF2 snapshot directory tree into one _MERGED_ file per table. */
-function mergeSnapshot(src, dst) {
-  const groups = new Map();
-  for (const f of walk(src)) {
-    if (!f.endsWith('.txt') || /Readme|license/i.test(f)) continue;
-    const rel = path.relative(src, f);
-    const key = path.join(path.dirname(rel), path.basename(rel).replace(/_(INT|TEST1000003|LO1010000)_/, '_MERGED_'));
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(f);
-  }
-  for (const [k, files] of groups) {
-    const out = path.join(dst, k);
-    fs.mkdirSync(path.dirname(out), { recursive: true });
-    fs.writeFileSync(out, files.flatMap((f, i) => fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean).slice(i ? 1 : 0)).join('\n') + '\n');
-  }
-}
+// the SNOMED CT test edition's merge lives with the tool that builds the file (tools/ ships in the
+// package, tests/ doesn't: the tool can't require a test helper)
+const { walk, mergeSnapshot } = require('../../tools/sct-test-edition/build');
 
 /**
  * The SNOMED CT test edition (the RF2 subset in tx/data/snomed) as a sqlite-v2 file, in dir.

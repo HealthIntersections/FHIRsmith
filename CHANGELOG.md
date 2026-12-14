@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- ips: the SHL viewer's QR code reader loads ZXing only from this server's own copy (same origin, `assets/vendor/zxing.min.js`), whatever the page's `data-zxing` attribute names
+- ci: the CI Build workflow's token is read-only (`permissions: contents: read`)
 - FHIRPath: isDistinct(), distinct(), union (`|` and union()), intersect(), exclude(), subsetOf() and supersetOf() compared every item with every other, so the time grew with the square of the number of items (2,000 strings: 114 ms for distinct(), 173 ms for a union): when every item is a primitive that isn't a date they use a set of keys, as Java does for isDistinct() and distinct() (20,000 strings: 5 ms). Complex values (Codings and the like), dates and quantities are still compared in pairs
 - FHIRPath: an expression whose result (a function's, a group's, descendants(), select()...) has more than about 120,000 items stopped with a JavaScript stack overflow (RangeError) rather than a result or the engine's limit on items; on the rest and ips modules, SQL on FHIR and FHIRPath Patch, the expression or the resource comes from the request
 

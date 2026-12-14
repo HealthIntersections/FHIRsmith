@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [ main ]
 
+# it only reads: the repository, and (gh api) the open pull requests of the public tx-ecosystem IG
+permissions:
+  contents: read
+
 jobs:
   # The unit tests, in two halves that run at the same time (jest --shard), each well inside the
   # limit. The tx-ecosystem test cases (tests/tx/test-cases.test.js) are the tx-tests job, below

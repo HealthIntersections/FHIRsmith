@@ -124,8 +124,17 @@
     if (!loading) {
       loading = new Promise(function (resolve, reject) {
         if (window.ZXing) { resolve(window.ZXing); return; }
+        // the page names the library (data-zxing); only this server's copy is loaded, whatever
+        // the attribute says: same origin, the vendored file
+        var url;
+        try { url = new URL(root.getAttribute('data-zxing') || '', window.location.href); } catch (e) { url = null; }
+        if (!url || url.origin !== window.location.origin || !url.pathname.endsWith('/assets/vendor/zxing.min.js')) {
+          loading = null;
+          reject(new Error('The QR code reader could not be loaded'));
+          return;
+        }
         var s = document.createElement('script');
-        s.src = root.getAttribute('data-zxing');
+        s.src = window.location.origin + url.pathname + url.search;
         s.onload = function () { if (window.ZXing) { resolve(window.ZXing); } else { reject(new Error('The QR code reader did not load')); } };
         s.onerror = function () { loading = null; reject(new Error('The QR code reader could not be loaded')); };
         document.head.appendChild(s);
