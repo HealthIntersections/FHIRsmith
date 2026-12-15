@@ -46,6 +46,8 @@ const sctIdOf = (code) => {
 const isConceptId = (code) => sctIdOf(code) != null;
 // numeric SCTID comparison: shorter decimal string is smaller, then lexical
 const cmpSctid = (a, b) => (a.length !== b.length ? a.length - b.length : a < b ? -1 : a > b ? 1 : 0);
+const DIGITS_RE = /^\d+$/;
+const sctUseCoding = (u) => ({ system: SCT, code: u.code, display: u.display });
 // post-coordinated expressions and the edition / identifier translations: sct-native.js, over
 // this file (stored normal forms, MRCM from the file)
 const native = require('./sct-native');
@@ -144,21 +146,61 @@ class SnomedV2Provider extends SqliteV2Provider {
     // sorts all descriptions — including text definitions — by SCTID before indexing). An RF2
     // import inserts sct2_Description before sct2_TextDefinition (and language files in file order),
     // so sort by external_id (SCTID) when present to match cs-snomed.js across $expand and $lookup.
-    const desigs = c.desigs.length > 1 && c.desigs.every((d) => d.sctid != null && /^\d+$/.test(d.sctid))
-      ? c.desigs.slice().sort((a, b) => cmpSctid(a.sctid, b.sctid) || (a.id - b.id))
-      : c.desigs;
+    let desigs = c._sctDesigs;
+    if (desigs === undefined) {
+      const raw = c.desigs;
+      if (raw.length > 1) {
+        let allNumeric = true;
+        let sorted = true;
+        for (let i = 0; i < raw.length; i++) {
+          const s = raw[i].sctid;
+          if (s == null || !DIGITS_RE.test(s)) { allNumeric = false; break; }
+          if (sorted && i > 0) {
+            const cmp = cmpSctid(raw[i - 1].sctid, s);
+            if (cmp > 0 || (cmp === 0 && raw[i - 1].id > raw[i].id)) sorted = false;
+          }
+        }
+        desigs = allNumeric && !sorted
+          ? raw.slice().sort((a, b) => cmpSctid(a.sctid, b.sctid) || (a.id - b.id))
+          : raw;
+      } else {
+        desigs = raw;
+      }
+      c._sctDesigs = desigs;
+    }
     const refsets = this.f.displayRefsetIds();
     const preferred = this.f.preferredId();
     const isPreferredIn = (d, ids) => !!d.acc && d.acc.some(([r, v]) => v === preferred && (!ids || ids.includes(r)));
     // the rank the builder derived (0 preferred in a display refset, 1 in another, 2 not); from the
     // acceptability where an item has none
     const rankOf = (d) => (d.rank != null ? d.rank : (!d.use || d.use.code !== SYNONYM ? 2 : isPreferredIn(d, refsets) ? 0 : isPreferredIn(d, null) ? 1 : 2));
-    const use = (d) => this._useOf(d, (u) => ({ system: SCT, code: u.code, display: u.display }));
     // the active preferred synonyms; which reference set prefers which matters when a language
     // has two of them, or the edition has more than one display reference set to choose between
-    const prefs = desigs.filter((d) => d.active && d.use && d.use.code === SYNONYM && rankOf(d) <= 1);
+    const prefs = [];
+    let dupLang = false;
+    let firstLang = null;
+    let langSet = null;
+    for (let i = 0; i < desigs.length; i++) {
+      const d = desigs[i];
+      if (d.active && d.use && d.use.code === SYNONYM && rankOf(d) <= 1) {
+        prefs.push(d);
+        if (!dupLang) {
+          if (prefs.length === 1) {
+            firstLang = d.language;
+          } else if (prefs.length === 2) {
+            if (d.language === firstLang) dupLang = true;
+          } else {
+            if (!langSet) {
+              langSet = new Set([firstLang, prefs[1].language]);
+            }
+            if (langSet.has(d.language)) dupLang = true;
+            else langSet.add(d.language);
+          }
+        }
+      }
+    }
     const dialects = this.f.dialectRefsets();
-    const detailed = refsets.length > 1 || new Set(prefs.map((d) => d.language)).size < prefs.length;
+    const detailed = refsets.length > 1 || dupLang;
     if (detailed) this._needAcceptability(c);
     const prefersIn = (d, refset) => d.accs.some(([r, v]) => r === refset && v === preferred);
     // the position of the first display reference set that prefers the designation (cs-snomed.js _displayRefsetRank)
@@ -190,7 +232,7 @@ class SnomedV2Provider extends SqliteV2Provider {
         if (!d.active || !d.use) continue;
         if (d.use.code === FSN && !seenFsn.has(d.language)) {
           seenFsn.add(d.language);
-          displays.addDesignation(false, 'active', d.language, use(d), d.term);
+          displays.addDesignation(false, 'active', d.language, this._useOf(d, sctUseCoding), d.term);
         }
       }
       // per language, the preferred synonym the display reference sets put first; then each
@@ -203,9 +245,9 @@ class SnomedV2Provider extends SqliteV2Provider {
         if (!cur || rank < cur.rank) prefSyns.set(d.language, { d, rank });
         for (const t of dialectsOf(d)) if (!dialectSyns.has(t)) dialectSyns.set(t, d);
       }
-      for (const { d } of prefSyns.values()) displays.addDesignation(false, 'active', d.language, use(d), d.term);
+      for (const { d } of prefSyns.values()) displays.addDesignation(false, 'active', d.language, this._useOf(d, sctUseCoding), d.term);
       for (const [t, d] of dialectSyns) {
-        if (d.term !== prefSyns.get(d.language).d.term) displays.addDesignation(false, 'active', t, use(d), d.term);
+        if (d.term !== prefSyns.get(d.language).d.term) displays.addDesignation(false, 'active', t, this._useOf(d, sctUseCoding), d.term);
       }
     } else {
       // each designation ranked once, not in every comparison: preferred in a display reference
@@ -217,18 +259,24 @@ class SnomedV2Provider extends SqliteV2Provider {
         const dr = displayRank(d);
         return dr < other ? dr : 0;
       };
-      const list = desigs.map((d, i) => ({ d, i, r: fine(d) })).sort((a, b) => (a.r - b.r) || (a.i - b.i));
+      const list = new Array(desigs.length);
+      for (let i = 0; i < desigs.length; i++) {
+        const d = desigs[i];
+        list[i] = { d, i, r: fine(d) };
+      }
+      if (list.length > 1) list.sort((a, b) => (a.r - b.r) || (a.i - b.i));
       // the first preferred synonym of a language stands for it; another is reported in its dialect
-      const languageTerms = new Map();
-      for (const { d, r } of list) {
+      const languageTerms = detailed ? new Map() : null;
+      for (let i = 0; i < list.length; i++) {
+        const { d, r } = list[i];
         let language = d.language;
-        if (d.active && r <= other) {
+        if (detailed && d.active && r <= other) {
           const tags = dialectsOf(d);
           const taken = languageTerms.get(language);
           if (!taken) languageTerms.set(language, tags);
           else language = tags.find((t) => !taken.includes(t)) || language;
         }
-        displays.addDesignation(false, d.active ? 'active' : 'inactive', language, use(d), d.term);
+        displays.addDesignation(false, d.active ? 'active' : 'inactive', language, this._useOf(d, sctUseCoding), d.term);
       }
     }
     this._listSupplementDesignations(c.code, displays);
@@ -886,6 +934,10 @@ class SnomedV2Factory extends SqliteV2Factory {
    * (?fhir_cm=edition/<module>), and those of a module's alternate identifiers (?fhir_cm=<module>,
    * e.g. LOINC codes), computed from this file; the maps point back here.
    */
+  hasImplicitConceptMaps(source, targetBase) {
+    return !!targetBase && (source === SCT || targetBase === SCT);
+  }
+
   async findImplicitConceptMaps(conceptMaps, source, sourceVersion, dest) {
     if (!dest) return;
     return this._nativeImplicitMaps(conceptMaps, source, sourceVersion, dest);
@@ -940,12 +992,17 @@ class SnomedV2Factory extends SqliteV2Factory {
 
   /** modules carrying alternate identifiers, with their schemes: module code -> Set of scheme codes */
   _identifierModules() {
+    if (this._cachedIdentifierModules !== undefined) return this._cachedIdentifierModules;
     const S = this.store;
     const mp = S.props.get('moduleId');
     const out = new Map();
-    if (!mp) return out;
+    if (!mp) {
+      this._cachedIdentifierModules = out;
+      return out;
+    }
     const rows = S.identifierModules(mp.id);
     for (const r of rows) { if (!out.has(r.module)) out.set(r.module, new Set()); out.get(r.module).add(r.scheme); }
+    this._cachedIdentifierModules = out;
     return out;
   }
 

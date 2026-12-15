@@ -124,7 +124,7 @@ Fact tables:
 | `identifier` | property (the scheme), value (text), subject, `resolves`: 0 not a code; 1 an alias, accepted as a code and answered with the subject's own code (ICD-11 short codes); 2 a code in its own right, answered as written (NDC 11-digit forms). A concept code always wins. A probe for codes that are identifiers says `resolves > 0` as well as `value = ?` (the partial index `identifier_code`) |
 | `record` | relation, subject, seq, target (the field the schema marks `target`, when it is a node), active, fields (JSON array of the other fields in schema order; in a field typed `c` or `n` a number is a node id of this file, a string a code that is not in it) |
 | `value_label` | displays of literal values (LOINC CLASSTYPE `1` = `Laboratory class`) |
-| `mapping` | maps to other systems: concept, `property_id` (the `mapping`-shape row that reports it in `$lookup`; NULL: not reported), system, version, code, display, `relationship` (FHIR R4 ConceptMap equivalence: `equivalent`, `wider`, `narrower`, `relatedto`, ...) |
+| `mapping` | maps to other systems: concept, `property_id` (the `mapping`-shape row that reports it in `$lookup`; NULL: not reported), system, version, code, display, `relationship` (FHIR R4 ConceptMap equivalence: `equivalent`, `wider`, `narrower`, `relatedto`, ...); secondary index `mapping_system_code` on `(system, code)` for reverse lookups |
 | `resource` | resources the release defines that cannot be derived from its facts |
 | `node_extra` | FHIR extensions of a node, for round trip |
 
@@ -753,6 +753,7 @@ Behaviour shared across systems or governed by grammar/server rules rather than 
 | SNOMED CT concept filter value validation | a value on a concept or concept-valued attribute filter row (an attribute the file doesn't have counts as concept-valued; a concrete attribute's value is a literal) that is not 6-18 digits raises `Invalid concept ID: <value>`, reported as `VALUESET_BAD_FILTER_VALUE_CODE`, 422 (the `snomed` grammar's value check) |
 | supplement designations in expansions and `$lookup` | follows `tx/cs/cs-api.js`: an expansion row may take a supplement designation in the requested language as its display; `$lookup` lists supplement designations while dropping repeats of an existing designation |
 | `include.concept.display` in `$validate-code` | follows the server's standard rule for all code systems: checks the code system's designations and then the value set include's display, reporting the preferred native display |
+| `mapping(system, code)` reverse-lookup fallback | files built with `schema.sql` carry the secondary index `mapping_system_code` on `mapping(system, code)`, and `Store` checks for it once at open (`PRAGMA index_list` / `index_info`). When the index is present, `hasMap` and `hasMapForCode` run indexed SQLite probes directly and never allocate an in-memory map. The lazy in-memory `_mappingIndex` fallback exists only for older files built before this index was added and can be removed once those files have been rebuilt |
 
 ## Contracts
 
