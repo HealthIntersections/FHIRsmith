@@ -1,5 +1,4 @@
 const fs = require('fs');
-const os = require('os');
 const {validateOptionalParameter, Utilities} = require("../utils/utilities");
 const {join} = require("node:path");
 
@@ -96,17 +95,8 @@ class Language {
    * Get system default language, fallback to en-US
    */
   static _getDefaultLanguage() {
-    try {
-      // Try to get system locale
-      const locale = Intl.DateTimeFormat().resolvedOptions().locale ||
-      process.env.LANG ||
-      process.env.LANGUAGE ||
-      os.platform() === 'win32' ? 'en-US' : 'en-US';
-
-      return locale.replace('_', '-'); // Convert underscore to hyphen
-    } catch (error) {
-      return 'en-US';
-    }
+    // Always returns 'en-US'; avoids per-request Intl.DateTimeFormat() construction.
+    return 'en-US';
   }
 
   /**
@@ -344,7 +334,10 @@ class Language {
     }
 
     if (depth >= LanguagePartType.EXTLANG) {
-      if (JSON.stringify(this.extLang) !== JSON.stringify(other.extLang)) return false;
+      if (this.extLang.length !== other.extLang.length) return false;
+      for (let i = 0; i < this.extLang.length; i++) {
+        if (this.extLang[i] !== other.extLang[i]) return false;
+      }
     }
 
     if (depth >= LanguagePartType.LANGUAGE) {
@@ -364,8 +357,12 @@ class Language {
     if (this.variant && this.variant !== other.variant) return false;
     if (this.region && this.region !== other.region) return false;
     if (this.script && this.script !== other.script) return false;
-    if (this.extLang.length > 0 &&
-      JSON.stringify(this.extLang) !== JSON.stringify(other.extLang)) return false;
+    if (this.extLang.length > 0) {
+      if (this.extLang.length !== other.extLang.length) return false;
+      for (let i = 0; i < this.extLang.length; i++) {
+        if (this.extLang[i] !== other.extLang[i]) return false;
+      }
+    }
 
     return this.language === other.language;
   }

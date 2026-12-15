@@ -470,6 +470,10 @@ class FhirCodeSystemProvider extends BaseCSServices {
 
     throw new Error("Unknown Type at #ensureContext: " + (typeof context));
   }
+  hasBaseDisplay(context) {
+    return !!(context && context.concept && typeof context.concept.display === 'string' && context.concept.display.trim().length > 0);
+  }
+
   /**
    * @param {string|FhirCodeSystemProviderContext} context - Code or context
    * @returns {Promise<string|null>} The best display given the languages in the operation context

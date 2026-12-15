@@ -3,6 +3,10 @@ const {VersionUtilities, VersionPrecision} = require("../../library/fhir/version
 const {Issue} = require("./operation-outcome");
 const { runStepsAsync, jsonPieces } = require("./steps");
 
+const VURL_URL = Symbol('vurlUrl');
+const VURL_VER = Symbol('vurlVer');
+const VURL_VAL = Symbol('vurlVal');
+
 /**
  * Contained resources. The terminology server supports exactly one use of them: a ValueSet
  * that contains ValueSets, which its compose refers to as #id. Any other contained resource
@@ -198,16 +202,26 @@ class CanonicalResource {
 
 
   get versionedUrl() {
-    return this.version ? this.url+'|' + this.version : this.url;
+    return this.vurl;
   }
 
   get vurl() {
-    return this.version ? this.url+'|' + this.version : this.url;
+    const j = this.jsonObj;
+    const u = j.url;
+    const v = j.version;
+    if (this[VURL_URL] === u && this[VURL_VER] === v) {
+      return this[VURL_VAL];
+    }
+    const val = v ? u + '|' + v : u;
+    this[VURL_URL] = u;
+    this[VURL_VER] = v;
+    this[VURL_VAL] = val;
+    return val;
   }
 
   get vurlOrMsg() {
     if (this.url) {
-      return this.version ? this.url+'|' + this.version : this.url;
+      return this.vurl;
     } else {
       return '(unidentified)';
     }

@@ -49,4 +49,30 @@ describe('$expand and includeDefinition', () => {
     expect(res.status).toBe(200);
     for (const name of DEFINITION) expect(res.body[name]).toEqual(VS[name]);
   });
+
+  test('without it, compose is not structuredCloned and source metadata is never mutated', async () => {
+    const withMeta = {
+      ...VS,
+      url: 'http://example.org/fhir/ValueSet/include-definition-meta',
+      meta: { profile: ['http://example.org/StructureDefinition/my-vs'] },
+      identifier: [{ system: 'http://example.org/ids', value: 'vs-1' }]
+    };
+    const snapshot = structuredClone(withMeta);
+    const spy = jest.spyOn(globalThis, 'structuredClone');
+    try {
+      const res = await request(app).post('/tx/r5/ValueSet/$expand').set('Content-Type', 'application/json').send({
+        resourceType: 'Parameters',
+        parameter: [{ name: 'tx-resource', resource: CS }, { name: 'valueSet', resource: withMeta }]
+      });
+      expect(res.status).toBe(200);
+      expect(res.body.meta).toEqual(snapshot.meta);
+      expect(res.body.identifier).toEqual(snapshot.identifier);
+      expect(res.body.compose).toBeUndefined();
+      // Neither the whole ValueSet nor its compose subtree is deep-cloned when !includeDefinition
+      expect(spy.mock.calls.some(([arg]) => arg && (arg.resourceType === 'ValueSet' || arg.include))).toBe(false);
+      expect(withMeta).toEqual(snapshot);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

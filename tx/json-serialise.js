@@ -78,20 +78,80 @@ function plainObject(value) {
 const LEVELS = 3;
 
 function big(value, levels = LEVELS) {
+  if (value === null || typeof value !== 'object') {
+    return false;
+  }
   if (Array.isArray(value)) {
     if (value.length >= SPLIT) {
       return true;
     }
-    return levels > 0 && value.some(e => big(e, levels - 1));
+    if (levels <= 0) {
+      return false;
+    }
+    const next = levels - 1;
+    for (let i = 0; i < value.length; i++) {
+      if (big(value[i], next)) {
+        return true;
+      }
+    }
+    return false;
   }
-  if (levels > 0 && plainObject(value)) {
+  if (levels > 0 && typeof value.toJSON !== 'function') {
+    const next = levels - 1;
     for (const key in value) {
-      if (Object.prototype.hasOwnProperty.call(value, key) && big(value[key], levels - 1)) {
+      if (Object.prototype.hasOwnProperty.call(value, key) && big(value[key], next)) {
         return true;
       }
     }
   }
   return false;
+}
+
+/**
+ * Fast synchronous JSON serialisation for small plain resources that have no
+ * large arrays (and are not Bundles) and no already-cached array fragments.
+ * Returns null when the caller should use the full async/caching path.
+ *
+ * @param {Object} resource
+ * @param {XmlFragmentCache|null} cache
+ * @returns {string|null}
+ */
+function tryFastSmallJson(resource, cache) {
+  if (!plainObject(resource) || resource.resourceType === 'Bundle') {
+    return null;
+  }
+  if (cache && cache.minMs <= 0) {
+    return null;
+  }
+  for (const key in resource) {
+    if (!Object.prototype.hasOwnProperty.call(resource, key)) {
+      continue;
+    }
+    const v = resource[key];
+    if (v === null || typeof v !== 'object') {
+      continue;
+    }
+    if (Array.isArray(v)) {
+      if (v.length >= SPLIT || (cache && cache.get(v, KEY) !== null) || big(v, LEVELS - 1)) {
+        return null;
+      }
+    } else {
+      if (typeof v.toJSON === 'function' || big(v, LEVELS - 1)) {
+        return null;
+      }
+      if (cache) {
+        for (const k2 in v) {
+          if (Object.prototype.hasOwnProperty.call(v, k2)) {
+            const v2 = v[k2];
+            if (Array.isArray(v2) && cache.get(v2, KEY) !== null) {
+              return null;
+            }
+          }
+        }
+      }
+    }
+  }
+  return JSON.stringify(resource);
 }
 
 /**
@@ -258,4 +318,4 @@ function defaultPause() {
   return new Promise(resolve => setImmediate(resolve));
 }
 
-module.exports = { resourceToJson, resourceToJsonParts };
+module.exports = { resourceToJson, resourceToJsonParts, tryFastSmallJson };
