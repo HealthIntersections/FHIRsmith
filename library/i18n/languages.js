@@ -458,6 +458,12 @@ class Language {
   }
 }
 
+// Bounded memoization for Accept-Language parsing (keyed by LanguageDefinitions instance
+// via WeakMap so definitions can be GC'd; null definitions share a small Map).
+const MAX_ACCEPT_LANG_CACHE = 512;
+const ACCEPT_LANG_CACHE_BY_DEFS = new WeakMap();
+const ACCEPT_LANG_CACHE_NO_DEFS = new Map();
+
 /**
  * Collection of languages with preference ordering
  */
@@ -487,6 +493,29 @@ class Languages {
    * @returns {Languages}
    */
   static fromAcceptLanguage(acceptLanguageHeader, languageDefinitions, addWildcard, skipUnreadable = false) {
+    const cacheable = typeof acceptLanguageHeader === 'string' && acceptLanguageHeader.length > 0 && acceptLanguageHeader.length <= 256;
+    let cache = null;
+    let cacheKey = null;
+    if (cacheable) {
+      if (languageDefinitions) {
+        cache = ACCEPT_LANG_CACHE_BY_DEFS.get(languageDefinitions);
+        if (!cache) {
+          cache = new Map();
+          ACCEPT_LANG_CACHE_BY_DEFS.set(languageDefinitions, cache);
+        }
+      } else {
+        cache = ACCEPT_LANG_CACHE_NO_DEFS;
+      }
+      cacheKey = `${addWildcard ? 1 : 0}|${skipUnreadable ? 1 : 0}|${acceptLanguageHeader}`;
+      const cached = cache.get(cacheKey);
+      if (cached !== undefined) {
+        const languages = new Languages(languageDefinitions);
+        languages.languages = cached.languages.slice();
+        languages.skipped = cached.skipped.length === 0 ? [] : cached.skipped.slice();
+        return languages;
+      }
+    }
+
     const languages = new Languages(languageDefinitions);
     let wc = false;
 
@@ -523,6 +552,12 @@ class Languages {
     if (parsed.length === 0 && languages.skipped.length > 0) {
       // nothing in the header could be read: as if there were none
       languages.add(Language.fromSystemDefault());
+      if (cache) {
+        if (cache.size >= MAX_ACCEPT_LANG_CACHE) {
+          cache.delete(cache.keys().next().value);
+        }
+        cache.set(cacheKey, { languages: languages.languages.slice(), skipped: languages.skipped.slice() });
+      }
       return languages;
     }
     if (addWildcard && !wc) {
@@ -536,6 +571,13 @@ class Languages {
 
     for (const lang of parsed) {
       languages.add(lang);
+    }
+
+    if (cache) {
+      if (cache.size >= MAX_ACCEPT_LANG_CACHE) {
+        cache.delete(cache.keys().next().value);
+      }
+      cache.set(cacheKey, { languages: languages.languages.slice(), skipped: languages.skipped.slice() });
     }
 
     return languages;

@@ -798,4 +798,31 @@ describe('VersionUtilities', () => {
             }
         });
     });
+
+    describe('SemverParser.parseSemver memoization', () => {
+        test('caches frozen ParseResult per (version, allowWildcards) without cross-contamination', () => {
+            const { SemverParser } = require('../../../library/fhir/version-utilities');
+            const spy = jest.spyOn(SemverParser, '_parseSemverUncached');
+            try {
+                const a = SemverParser.parseSemver('4.0.1-memo', false);
+                const b = SemverParser.parseSemver('4.0.1-memo', false);
+                expect(b).toBe(a);
+                expect(Object.isFrozen(a)).toBe(true);
+                expect(a.isSuccess()).toBe(true);
+                expect(a.getMajor()).toBe('4');
+                expect(spy).toHaveBeenCalledTimes(1);
+
+                // allowWildcards=false vs allowWildcards=true are cached separately
+                const wStrict = SemverParser.parseSemver('4.0.*', false);
+                const wAllowed = SemverParser.parseSemver('4.0.*', true);
+                expect(wStrict.isSuccess()).toBe(false);
+                expect(wAllowed.isSuccess()).toBe(true);
+                expect(SemverParser.parseSemver('4.0.*', false)).toBe(wStrict);
+                expect(SemverParser.parseSemver('4.0.*', true)).toBe(wAllowed);
+                expect(spy).toHaveBeenCalledTimes(3);
+            } finally {
+                spy.mockRestore();
+            }
+        });
+    });
 });

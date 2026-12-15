@@ -33,6 +33,9 @@ const { CodingsChecker } = require('./check-codings');
 
 const DEV_IGNORE_VALUESET = false; // todo: what's going on with this (ported from pascal)
 
+const DEFAULT_LANG_EN = new Language('en');
+const MAX_SYNTHETIC_CS_VS_CACHE = 256;
+const syntheticCsVsCache = new Map();
 /**
  * Validation check mode - affects how errors are reported
  */
@@ -736,7 +739,7 @@ class ValueSetChecker {
   }
 
   async check(path, system, version, code, displays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, vcc, params, contentMode, impliedSystem, unkCodes, messages, defLang, display) {
-    defLang.value = new Language('en');
+    defLang.value = DEFAULT_LANG_EN;
     this.worker.opContext.addNote(this.valueSet, 'Check "' + this.worker.renderer.displayCoded(system, version, code) + '"', this.indentCount);
 
     if (!system && !this.params.inferSystem) {
@@ -3152,6 +3155,13 @@ class ValidateWorker extends TerminologyWorker {
       }
     }
 
+    // Seed the already-resolved CodeSystemProvider so ValueSetChecker.checkCodeableConcept
+    // and checkConceptSet reuse it in O(1) without repeating supplement resolution & lookup.
+    // Skip seeding if required supplements were requested but not attached (e.g. inline codeSystem).
+    if (this.requiredSupplements.size === 0 || (codeSystem.supplements && codeSystem.supplements.length > 0)) {
+      this.seedResolvedCodeSystem(codeSystem, this.requiredSupplements);
+    }
+
     // Create and prepare checker
     const checker = new ValueSetChecker(this, vs, params);
 
@@ -3167,22 +3177,36 @@ class ValidateWorker extends TerminologyWorker {
   }
 
   makeVsForCS(codeSystem) {
-    let vs = {
-      resourceType: "ValueSet",
-      internallyDefined : true,
-      status: 'active',
-      url : codeSystem.valueSet() ? codeSystem.valueSet() : codeSystem.system()+"/vs",
-      compose : {
-        "include" : [{
-          system: codeSystem.system()
-        }]
+    const system = codeSystem.system();
+    const url = codeSystem.valueSet() ? codeSystem.valueSet() : system + "/vs";
+    const version = codeSystem.version() || '';
+    const key = `${url}\0${system}\0${version}`;
+    let template = syntheticCsVsCache.get(key);
+    if (!template) {
+      let vs = {
+        resourceType: "ValueSet",
+        internallyDefined : true,
+        status: 'active',
+        url,
+        compose : {
+          "include" : [{
+            system
+          }]
+        }
+      };
+      if (version) {
+        vs.version = version;
+        vs.compose.include[0].version = version;
       }
+      template = new ValueSet(vs);
+      if (syntheticCsVsCache.size >= MAX_SYNTHETIC_CS_VS_CACHE) {
+        syntheticCsVsCache.delete(syntheticCsVsCache.keys().next().value);
+      }
+      syntheticCsVsCache.set(key, template);
     }
-    if (codeSystem.version()) {
-      vs.version = codeSystem.version();
-      vs.compose.include[0].version = codeSystem.version();
-    }
-    return new ValueSet(vs);
+    return typeof template.cloneFromCached === 'function'
+      ? template.cloneFromCached('R5')
+      : Object.assign(Object.create(ValueSet.prototype), template);
   }
 
   /**

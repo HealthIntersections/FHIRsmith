@@ -84,6 +84,7 @@ class CodeSystemMap extends Map {
     this.indexedUnder = new Map();    // map key -> its key in supplementIndex
     this.position = new Map();        // map key -> insertion number, to keep the map's order
     this.nextPosition = 0;
+    this._supplementsCache = new Map(); // indexKey -> cached sorted CodeSystem[]
     if (entries) {
       for (const [k, v] of entries) this.set(k, v);
     }
@@ -91,7 +92,9 @@ class CodeSystemMap extends Map {
 
   /** the index key for a url, or for a CodeSystem's supplements value: the part before any '|' */
   static indexKey(url) {
-    return String(url).split('|')[0];
+    const s = String(url);
+    const bar = s.indexOf('|');
+    return bar >= 0 ? s.substring(0, bar) : s;
   }
 
   set(k, v) {
@@ -100,6 +103,7 @@ class CodeSystemMap extends Map {
     }
     this.#unindex(k);
     super.set(k, v);
+    this._supplementsCache.clear();
     const supplements = v && v.jsonObj ? v.jsonObj.supplements : null;
     if (supplements) {
       const u = CodeSystemMap.indexKey(supplements);
@@ -114,13 +118,18 @@ class CodeSystemMap extends Map {
   delete(k) {
     this.#unindex(k);
     this.position.delete(k);
-    return super.delete(k);
+    const deleted = super.delete(k);
+    if (deleted) {
+      this._supplementsCache.clear();
+    }
+    return deleted;
   }
 
   clear() {
     this.supplementIndex.clear();
     this.indexedUnder.clear();
     this.position.clear();
+    this._supplementsCache.clear();
     super.clear();
   }
 
@@ -136,9 +145,14 @@ class CodeSystemMap extends Map {
 
   /** the values that may supplement url (any version), in the order values() gives them */
   supplementsOf(url) {
-    const keys = this.supplementIndex.get(CodeSystemMap.indexKey(url));
+    const key = CodeSystemMap.indexKey(url);
+    const cached = this._supplementsCache.get(key);
+    if (cached !== undefined) return cached;
+    const keys = this.supplementIndex.get(key);
     if (!keys) return [];
-    return [...keys].sort((a, b) => this.position.get(a) - this.position.get(b)).map(k => super.get(k));
+    const list = [...keys].sort((a, b) => this.position.get(a) - this.position.get(b)).map(k => super.get(k));
+    this._supplementsCache.set(key, list);
+    return list;
   }
 }
 
@@ -320,7 +334,9 @@ class Provider {
    */
   buildOnce(opContext, factory, supplements) {
     // the factory is the code system and version; the supplements make a different provider
-    const variant = (supplements || []).map(cs => cs.vurl || cs.url).sort().join(' ');
+    const variant = !supplements || supplements.length === 0 ? ''
+      : supplements.length === 1 ? (supplements[0].vurl || supplements[0].url)
+      : supplements.map(cs => cs.vurl || cs.url).sort().join(' ');
     return opContext.buildProviderOnce(factory, variant, async () => {
       const provider = await factory.build(opContext, supplements);
       if (provider && typeof provider._validateSupplementCaseSensitivity === 'function') {
@@ -337,13 +353,21 @@ class Provider {
 
   loadSupplements(url, version, statedSupplements) {
     let supplements = null;
-    for (let csp of this.codeSystemFactories.values()) {
-      if (csp.listSupplements !== CodeSystemFactoryProvider.prototype.listSupplements) {
-        if (!supplements) {
-          supplements = new Map();
+    if (this._supplementFactories === undefined || this._supplementFactoriesSize !== this.codeSystemFactories.size) {
+      const list = [];
+      for (let csp of this.codeSystemFactories.values()) {
+        if (csp.listSupplements !== CodeSystemFactoryProvider.prototype.listSupplements) {
+          list.push(csp);
         }
-        csp.listSupplements(supplements, url, version, statedSupplements);
       }
+      this._supplementFactories = list;
+      this._supplementFactoriesSize = this.codeSystemFactories.size;
+    }
+    for (let i = 0; i < this._supplementFactories.length; i++) {
+      if (!supplements) {
+        supplements = new Map();
+      }
+      this._supplementFactories[i].listSupplements(supplements, url, version, statedSupplements);
     }
     // the index gives the same candidates in the same order as values(), less the ones that
     // can't be supplements of url (see CodeSystemMap)
@@ -387,7 +411,10 @@ class Provider {
     validateParameter(opContext, "opContext", OperationContext);
     validateParameter(codeSystem, "codeSystem", CodeSystem);
     validateArrayParameter(supplements, "supplements", CodeSystem);
-    return FhirCodeSystemProvider.create(opContext, codeSystem, supplements);
+    const variant = !supplements || supplements.length === 0 ? ''
+      : supplements.length === 1 ? (supplements[0].vurl || supplements[0].url)
+      : supplements.map(cs => cs.vurl || cs.url).sort().join(' ');
+    return opContext.buildProviderOnce(codeSystem, variant, async () => FhirCodeSystemProvider.create(opContext, codeSystem, supplements));
   }
 
 

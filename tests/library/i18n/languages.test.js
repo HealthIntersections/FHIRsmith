@@ -713,4 +713,24 @@ describe('Language Matching for Display', () => {
       }
     });
   });
+
+  describe('Languages.fromAcceptLanguage memoization', () => {
+    test('returns independent Languages instances and respects addWildcard / skipUnreadable', () => {
+      const l1 = Languages.fromAcceptLanguage('de-DE,en;q=0.8', null, false, false);
+      const l2 = Languages.fromAcceptLanguage('de-DE,en;q=0.8', null, false, false);
+      expect(l2).not.toBe(l1);
+      expect(l2.length).toBe(2);
+      expect(l2.get(0).code).toBe('de-DE');
+      // Mutating one returned Languages collection does not leak into future calls
+      l1.add(new Language('fr'));
+      expect(l1.length).toBe(3);
+      const l3 = Languages.fromAcceptLanguage('de-DE,en;q=0.8', null, false, false);
+      expect(l3.length).toBe(2);
+
+      // addWildcard flag is isolated in cache key
+      const withWc = Languages.fromAcceptLanguage('de-DE,en;q=0.8', null, true, false);
+      expect(withWc.length).toBe(3);
+      expect(withWc.get(2).code).toBe('*');
+    });
+  });
 });
