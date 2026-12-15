@@ -64,6 +64,7 @@ const { staticFiles: staticFilesRouter, staticMaxAge } = require('./library/serv
 const { defaultRobotsTxt } = require('./library/server/robots');
 const { trimNativeMemory } = require('./library/monitor/native-memory');
 const { NpmAudit } = require('./library/security/npm-audit');
+const { createHtmlBotChallenge } = require('./library/security/html-bot-challenge');
 const Mailer = require('./library/utils/mailer');
 const DailyReport = require('./library/server/daily-report');
 const BlockMonitor = require('./library/server/block-monitor');
@@ -243,7 +244,7 @@ app.use(require('./library/server/pre-body').preBodyMiddleware());
 // limits and checks (the ips module: a document is read only once its submitter's token has
 // been checked, and no bigger than the module's maxSize; the tracker module: 8 KB; the mappings
 // module: an upload is streamed to a file once the uploader's permissions have been checked)
-const OWN_BODIES = ['/ips', '/tracker', '/mappings'];
+const OWN_BODIES = ['/ips', '/tracker', '/mappings', '/_html-challenge'];
 const ownsBody = (req) => OWN_BODIES.some(p => req.path === p || req.path.startsWith(p + '/'));
 const unlessOwnBody = (parser) => (req, res, next) => (ownsBody(req) ? next() : parser(req, res, next));
 // Bodies up to server.maxBodyMB (default 50); a bigger one gets a 413
@@ -281,6 +282,10 @@ app.use(cors(config.server.cors));
 // else is counted here
 app.use(rateLimit(auth.credentialLimits({ sessionOnly: true })));
 app.use(auth.pages);
+
+// Opt-in invisible HTML proof-of-work gate for terminology HTML crawlers (off by default;
+// library/security/html-bot-challenge.js). Never touches FHIR JSON/XML API requests.
+app.use(createHtmlBotChallenge(config.server.htmlBotChallenge, { log: serverLog }));
 
 // Module instances
 const modules = {};

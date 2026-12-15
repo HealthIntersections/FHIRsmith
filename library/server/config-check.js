@@ -129,6 +129,25 @@ const SERVER = obj({
   staticMaxAge: count(), // seconds browsers keep static files
   unavailablePages: str(), // the folder nginx shows its 502 pages from (unavailable-pages.js)
   trustProxy: any(), // Express's "trust proxy": true, a number, an address list...
+  htmlBotChallenge: obj({
+    enabled: bool(),
+    difficulty: int({ min: 1, max: 28 }),
+    cookieTtlSeconds: int({ min: 60 }),
+    cookieName: str({ pattern: /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/, patternText: 'a valid HTTP cookie name' }),
+    secret: str(),
+    protectedPathPattern: custom((value, where, report) => {
+      if (typeof value !== 'string' || value.length === 0) {
+        report.error(where, 'must be a non-empty regular expression string');
+        return;
+      }
+      try {
+        new RegExp(value);
+      } catch (e) {
+        report.error(where, `is not a valid regular expression: ${e.message}`);
+      }
+    }),
+    exemptPaths: arr(str({ nonEmpty: true }))
+  }),
   memory: obj({
     rejectFraction: num({ above: 0, max: 1 }),
     abortFraction: num({ above: 0, max: 1 }),
@@ -1171,6 +1190,11 @@ function checkParsedConfig(config, options = {}) {
   if (isObject(config.server) && isObject(config.server.cors) && config.server.cors.credentials === true) {
     report.warn('server.cors.credentials', 'is true: browsers then let other sites\' scripts read what a logged in user sees. ' +
       'Take it out - API clients send tokens in a header, and need no credentials mode (the server ignores a login cookie on a request from another site anyway)');
+  }
+  if (isObject(config.server) && isObject(config.server.htmlBotChallenge) && config.server.htmlBotChallenge.enabled === true) {
+    if (typeof config.server.htmlBotChallenge.secret !== 'string' || !config.server.htmlBotChallenge.secret) {
+      report.warn('server.htmlBotChallenge.secret', 'is not set: a random one is made at startup, so clearance cookies don\'t survive a restart (or, under the launcher, reach the other processes)');
+    }
   }
   // check() names top-level settings ".server": tidy those
   for (const list of [report.errors, report.warnings, report.notes]) {
