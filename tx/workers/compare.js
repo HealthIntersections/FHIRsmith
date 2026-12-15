@@ -576,12 +576,12 @@ class CompareWorker extends TerminologyWorker {
       let txpe = this.params.clone();
       txpe.limit = 10000;
       txpe.excludeNested = true;
-      let start = new Date();
-      console.log("Expanding value set");
+      // (in the operation's log, with its times - not on the console, for every $compare)
+      this.opContext.log('compare: expanding value set');
       let exp = new ValueSetExpander(this, txpe);
       exp.noDetails = true;
       let vse = await exp.expand(vs, new SearchFilterText(''), true);
-      console.log("Expanded value set - took " + (new Date() - start) + "ms");
+      this.opContext.log('compare: expanded value set');
       return {vs: vse, error: null};
     } catch (error) {
       debugLog(error, "Error expanding value set");

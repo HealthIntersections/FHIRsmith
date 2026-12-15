@@ -23,6 +23,7 @@ const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const {debugLog} = require("../operation-context");
 const { splitFilters, supplementFilter } = require('./supplement-filters');
 const { pageSettings, sliceable, whole, slicePage, noteUnsliced, isUnsliced } = require('../library/expansion-pages');
+const { listedIn, INDEX_AFTER } = require('../library/stored-concepts');
 const { ScopeLog } = require('../library/scope-log');
 
 // Expansion limits, when the configuration doesn't set them (modules.tx.externalLimit and
@@ -254,6 +255,12 @@ class ValueSetExpander {
   // (one include of a whole code system, or of one filter set, and nothing else): that size, which
   // is the total, so the walk stops once the page is full (see #finishIfPageFilled). null: the walk counts
   providerSize = null;
+  // the includes handleCompose has still to process after the one in hand, and what the ones
+  // before it may have put in the expansion: the code systems they named, and whether any
+  // imported a value set (whose codes may be of any code system). See #restIsNew
+  includesToCome = [];
+  systemsIncluded = new Set();
+  importsIncluded = false;
   walkLimit = INTERNAL_DEFAULT_LIMIT * WALK_LIMIT_FACTOR;
   // a provider applied offset and count to the compose itself (processSelection): every code it
   // returns is on the page
@@ -978,9 +985,52 @@ class ValueSetExpander {
   }
 
   #sizeIsTotal(compose, cs, excludeInactive) {
+    return (compose.include || []).length === 1 && this.#nothingLeftOut(compose, cs, excludeInactive);
+  }
+
+  /**
+   * Whether every code of a selection (a whole code system, or one filter set) goes into the
+   * expansion, as far as the request, the excludes and the code system's cap go: no inactive or
+   * not-for-UI codes left out, nothing excluded, no cap on how many codes the code system
+   * contributes. (Not whether an earlier include has already listed some of them: #restIsNew)
+   */
+  #nothingLeftOut(compose, cs, excludeInactive) {
     return !excludeInactive && !this.params.activeOnly && !this.params.excludeNotForUI && !this.hasExclusions
-      && (compose.include || []).length === 1 && (compose.exclude || []).length === 0
-      && !(cs.expandLimitation() > 0);
+      && (compose.exclude || []).length === 0 && !(cs.expandLimitation() > 0);
+  }
+
+  /**
+   * Paging, the page full, part way through the one filter set of an include: whether the walk
+   * can stop reading the set and add the members it hasn't reached (`rest` of them) to the count
+   * for the total, as it would have counted them one by one (#beforePage, #walk) - reading every
+   * one from the code system to do it (a page of 10 of the 129,012 descendants of a SNOMED CT
+   * concept read 10,000 concepts, the response limit, to report no total).
+   *
+   * It can when each of them would have been counted: none is left out (`nothingLeftOut`:
+   * #nothingLeftOut, and the include is just the filter), and none is already in the expansion -
+   * no include before this one named the code system, or imported a value set. And when
+   * counting them all at once can't hide a code that a later include lists again: either the
+   * count now reaches the response limit, where the walk stops with no total whatever comes
+   * later (#finishIfPageFilled), or no include still to come names the code system or imports a
+   * value set. Otherwise the walk goes on as before, keeping the keys of the codes it counts.
+   * @param {Object} cset - the include
+   * @param {CodeSystemProvider} cs
+   * @param {boolean} nothingLeftOut
+   * @param {number} rest - the members of the set not yet reached
+   * @returns {boolean}
+   */
+  #restIsNew(cset, cs, nothingLeftOut, rest) {
+    if (!this.paging || !this.pageFilled() || this.providerSize != null || !nothingLeftOut || !(rest > 0)) {
+      return false;
+    }
+    const sameSystem = (s) => s === cset.system || s === cs.system();
+    if (this.importsIncluded || [...this.systemsIncluded].some(sameSystem)) {
+      return false;
+    }
+    if (this.walked + this.fullList.length + this.counted + rest >= this.limitCount) {
+      return true;
+    }
+    return !this.includesToCome.some(c => (c.valueSet && c.valueSet.length > 0) || sameSystem(c.system));
   }
 
   /**
@@ -1292,8 +1342,12 @@ class ValueSetExpander {
       // the provider isn't told about a text filter
       return false;
     }
-    if ([...includes, ...excludes].some(cset => cset.concept)) {
-      // an enumerated concept carries displays, designations and extensions from the value set
+    // (codes an include lists carry what the value set says about them - a display, designations,
+    // extensions: the provider selects the codes, and those are added here, as the usual path
+    // adds them: see #listedConcepts)
+    if (includes.some(cset => cset.concept && this.#listedCodesOverLimit(cset.concept.length))) {
+      // more codes listed than the response may have, and not a page of them: the usual path
+      // counts them and refuses before it reads or builds one
       return false;
     }
     if ([...includes, ...excludes].some(cset => (cset.filter || []).some(fc => !fc.value))) {
@@ -1317,19 +1371,28 @@ class ValueSetExpander {
       }
     }
 
+    // an include of the whole code system: no filter, and no codes listed
+    const wholeSystem = (cset) => !(cset.filter || []).length && !(cset.concept || []).length;
     const selection = await cs.processSelection(this.params, includes, excludes, excludeInactive, this.offset, this.count,
       { valueSet: { url: vsSrc.url, version: vsSrc.version } });
     if (selection == null) {
       return false;
     }
     this.worker.opContext.log('compose handled by the code system provider');
+    // the first rows of the expansion, expanded to slice pages from (pageOfRows), are only kept
+    // when they are the whole of it: the provider's total says whether they are, before any of
+    // them is read (see includeCodes, for a filter set on the usual path)
+    if (this.params.rowsForPages > 0 && selection.total != null && selection.total >= this.params.rowsForPages) {
+      this.worker.opContext.log('rows for pages: the selection has more codes than the rows, so they are not the whole expansion');
+      throw new Issue("error", "too-costly", null, 'VALUESET_TOO_COSTLY', this.tooCostlyMessage(vsSrc.url, '>=' + this.params.rowsForPages), null, 422);
+    }
     // checkSource's up-front refusal of a whole-system include is skipped for a compose handed to
     // the provider (it is told the paging). Apply it here, now that the selection's total is known,
     // with the same message: it names the versioned url, where includeCode's refusal would name the
     // plain url. Only the page counts against the limit: the provider pages itself, so a deep page
     // costs no more than the first one (on the usual path offset + count must fit, because the
     // codes before the page are built too)
-    const wholeSystemInclude = includes.some(cset => !(cset.filter || []).length);
+    const wholeSystemInclude = includes.some(wholeSystem);
     if (wholeSystemInclude && this.count !== 0 && this.limitCount > 0 && selection.total > this.limitCount
         && !(this.count > 0 && this.count <= this.limitCount)) {
       throw new Issue("error", "too-costly", null, 'VALUESET_TOO_COSTLY', this.tooCostlyCountMessage(vsSrc.vurl || vsSrc.url, selection.total, this.limitCount), null, 422).withDiagnostics(this.worker.opContext.diagnostics());
@@ -1347,8 +1410,7 @@ class ValueSetExpander {
     this.addParamUri(expansion, 'used-codesystem', this.canonical(cs.system(), cs.version()));
     if (selection.notClosed) {
       notClosed.value = true;
-      const wholeSystem = includes.some(cset => !(cset.filter || []).length);
-      if (wholeSystem && cs.isNotClosed() && !Extensions.has(expansion, "http://hl7.org/fhir/StructureDefinition/valueset-unclosed-reason")) {
+      if (wholeSystemInclude && cs.isNotClosed() && !Extensions.has(expansion, "http://hl7.org/fhir/StructureDefinition/valueset-unclosed-reason")) {
         // as the usual path says for a whole grammar-based code system, in its order: unclosed,
         // then the reason
         if (!Extensions.has(expansion, "http://hl7.org/fhir/StructureDefinition/valueset-unclosed")) {
@@ -1370,6 +1432,7 @@ class ValueSetExpander {
       this.canBeHierarchy = false;
     }
     const parentOf = async (c) => (this.canBeHierarchy && !this.noDetails ? this.map.get(this.keyS(cs.system(), cs.version(), await cs.parent(c))) || null : null);
+    const listed = this.#listedConcepts(cs, includes, wholeSystem, vsSrc);
     const cds = new Designations(this.worker.i18n.languageDefinitions);
     for (const set of selection.sets || []) {
       while (await cs.filterMore(null, set)) {
@@ -1379,14 +1442,27 @@ class ValueSetExpander {
         if (this.noDetails) {
           await this.includeCode(cs, null, cs.system(), cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c),
             null, null, cds, null, null, expansion, null, null, null, null, null, excludeInactive, vsSrc.url);
-        } else if (this.#defers(cs, await cs.code(c))) {
+          continue;
+        }
+        // what the value set says about the code, where it is in the expansion because the
+        // value set lists it (the display, designations, extensions and item weight it gives)
+        const cc = listed ? await listed(await cs.code(c)) : null;
+        if (this.#defers(cs, await cs.code(c))) {
           await this.includeCode(cs, await parentOf(c), cs.system(), cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c),
-            null, null, cds, null, null, expansion, null, null, null, null, null, excludeInactive, vsSrc.url, () => this.#readDetails(cs, c));
+            null, null, cds, null, null, expansion, null, null, null, null, null, excludeInactive, vsSrc.url, () => this.#readDetails(cs, c, cc, cc ? vsSrc : null));
         } else {
           await this.listDisplaysFromProvider(cds, cs, c);
+          let weight = null;
+          if (cc) {
+            this.listDisplaysFromIncludeConcept(cds, cc, vsSrc);
+            weight = Extensions.readString(cc, 'http://hl7.org/fhir/StructureDefinition/itemWeight');
+          }
+          if (!weight) {
+            weight = await cs.itemWeight(c);
+          }
           await this.includeCode(cs, await parentOf(c), cs.system(), cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c),
-            await cs.isDeprecated(c), await cs.getStatus(c), cds, await cs.definition(c), await cs.itemWeight(c),
-            expansion, null, await cs.extensions(c), null, await this.#conceptProperties(cs, c), null, excludeInactive, vsSrc.url);
+            await cs.isDeprecated(c), await cs.getStatus(c), cds, await cs.definition(c), weight,
+            expansion, null, await cs.extensions(c), cc ? cc.extension : null, await this.#conceptProperties(cs, c), null, excludeInactive, vsSrc.url);
         }
       }
     }
@@ -1407,6 +1483,70 @@ class ValueSetExpander {
       throw new Issue('information', 'informational', null, null, null, null).setFinished();
     }
     return true;
+  }
+
+  /**
+   * For a compose handed to the provider (processCodes), which returns the codes of all the
+   * includes as one list: the include concept (ValueSet.compose.include.concept) that put a code
+   * in the expansion, if one did - the usual path takes a code from the first include that has
+   * it, and gives it what the value set says about it only when that include lists it. So: the
+   * first listing of the code, unless an include before it has the code anyway (the whole code
+   * system, or filters that select it - asked of the provider, for the few codes on the page
+   * that are listed after a filter).
+   * @returns {function(string): Promise<Object|null>|null} null when no include lists codes
+   */
+  #listedConcepts(cs, includes, wholeSystem, vsSrc) {
+    // (each list read once: an include's concept may be read from a store when it is asked for)
+    const lists = includes.map(cset => cset.concept || []);
+    if (!lists.some(list => list.length > 0)) {
+      return null;
+    }
+    // the first listing of a code: looked up in each include's list (indexed, when a page of
+    // more than a few codes is going to ask: stored-concepts.js listedIn), not gathered from
+    // every list for every request
+    const many = !(this.count > 0 && this.count <= INDEX_AFTER);
+    const firstListing = (code) => {
+      for (const [at, list] of lists.entries()) {
+        const found = listedIn(list, code, many);
+        if (found.length > 0) {
+          return { cc: found[0], at };
+        }
+      }
+      return null;
+    };
+    // an include's filter sets, to ask whether they select a code (made when first asked)
+    const prepared = new Map();
+    const selects = async (at, code) => {
+      const cset = includes[at];
+      if (wholeSystem(cset)) {
+        return true;
+      }
+      if (!(cset.filter || []).length) {
+        return false;
+      }
+      if (!prepared.has(at)) {
+        const prep = await cs.getPrepContext(false, this.params.requestedLanguages());
+        for (const [i, fc] of cset.filter.entries()) {
+          await cs.filter(prep, i === 0, fc.property, fc.op, fc.value, vsSrc.isCached ? fc : null);
+        }
+        prepared.set(at, { prep, fset: await cs.executeFilters(prep) });
+      }
+      const { prep, fset } = prepared.get(at);
+      const found = await cs.filterLocate(prep, fset[0], code);
+      return !!found && typeof found === 'object' && await this.passesFilters(cs, found, prep, fset, 1);
+    };
+    return async (code) => {
+      const entry = firstListing(code);
+      if (!entry) {
+        return null;
+      }
+      for (let at = 0; at < entry.at; at++) {
+        if (await selects(at, code)) {
+          return null;
+        }
+      }
+      return entry.cc;
+    };
   }
 
   /**
@@ -1796,6 +1936,18 @@ class ValueSetExpander {
             this.#useProviderSize(await cs.filterSize(prep, fset[0]));
           }
 
+          // The first rows of the expansion, expanded to slice pages from (pageOfRows), are only
+          // kept when they are the whole of it. A filter set with that many members, none of
+          // them left out, says they won't be, whatever the other includes add: stop now, rather
+          // than build the rows to find that out (10,000 concepts read and built, then dropped,
+          // for the first page past the first of every large value set)
+          if (this.params.rowsForPages > 0 && fset.length === 1 && suppFilters.length === 0 && filter.isNull
+              && !(cset.concept && cset.concept.length) && !(cset.valueSet && cset.valueSet.length) && this.#nothingLeftOut(compose, cs, excludeInactive)
+              && await cs.filterSize(prep, fset[0]) >= this.params.rowsForPages) {
+            this.worker.opContext.log('rows for pages: the filter set has more members than the rows, so they are not the whole expansion');
+            throw new Issue("error", "too-costly", null, 'VALUESET_TOO_COSTLY', this.tooCostlyMessage(vsSrc.url, '>=' + this.params.rowsForPages), null, 422);
+          }
+
           this.worker.opContext.log('iterate filters');
           this.addToTotal(0);
           const cds = new Designations(this.worker.i18n.languageDefinitions);
@@ -1848,7 +2000,26 @@ class ValueSetExpander {
             }
           };
           if (baseFilters.length > 0) {
+            // a page: once it is full, the rest of the set is counted without being read, where
+            // every member would be counted (#restIsNew)
+            let mayCountRest = this.paging && this.providerSize == null && fset.length === 1 && suppFilters.length === 0 && filter.isNull
+              && !(cset.concept && cset.concept.length) && !(cset.valueSet && cset.valueSet.length) && this.#nothingLeftOut(compose, cs, excludeInactive);
+            let reached = 0;
             while (!countOnly && await cs.filterMore(prep, fset[0])) {
+              if (mayCountRest && this.pageFilled()) {
+                // (asked once: the answer is the same for the rest of the set, apart from the
+                // limit, which the walk itself stops at)
+                mayCountRest = false;
+                const rest = await cs.filterSize(prep, fset[0]) - reached;
+                if (this.#restIsNew(cset, cs, true, rest)) {
+                  this.worker.opContext.log('paged: the page is full, the rest of the filter set is counted from its size (' + rest + ')');
+                  this.counted += rest;
+                  this.addToTotal(rest);
+                  this.#finishIfPageFilled();
+                  break;
+                }
+              }
+              reached++;
               await this.worker.checkAndYield('processCodes#5');
               const c = await cs.filterConcept(prep, fset[0]);
               const ok = await this.#passesStatus(cs, c) && (await this.passesFilters(cs, c, prep, fset, 1))
@@ -2294,7 +2465,14 @@ class ValueSetExpander {
       });
       for (const c of includes) {
         await this.worker.checkAndYield('handleCompose#5');
+        this.includesToCome = includes.slice(i + 1);
         await this.includeCodes(c, "ValueSet.compose.include[" + i + "]", source, source.jsonObj.compose, filter, expansion, this.excludeInactives(source), notClosed);
+        if (c.system) {
+          this.systemsIncluded.add(c.system);
+        }
+        if (c.valueSet && c.valueSet.length > 0) {
+          this.importsIncluded = true;
+        }
         i++;
       }
     }
@@ -3745,6 +3923,9 @@ class ExpandWorker extends TerminologyWorker {
       try {
         params.offset = 0;
         params.count = rows;
+        // (the expansion stops, as too costly, as soon as it can tell it has more than the
+        // rows: see includeCodes)
+        params.rowsForPages = rows;
         ({ result: first, dependencies, durationMs } = await this.expandLogged(valueSet, params, logExtraOutput));
       } catch (e) {
         if (e && e.abandoned) {
@@ -3755,6 +3936,7 @@ class ExpandWorker extends TerminologyWorker {
       } finally {
         params.offset = offset;
         params.count = count;
+        delete params.rowsForPages;
       }
       if (!first || !sliceable(first) || !whole(first, rows)) {
         noteUnsliced(key);

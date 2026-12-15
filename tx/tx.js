@@ -29,7 +29,8 @@ const { Library } = require('./library');
 const { OperationContext, ResourceCache, ExpansionCache, ExpansionCacheBudget, debugLog} = require('./operation-context');
 const { LanguageDefinitions, Languages } = require('../library/i18n/languages');
 const { I18nSupport } = require('../library/i18n/i18nsupport');
-const { duplicatesOutcomeAsync } = require('../library/fhir/json-duplicates');
+const { duplicatesOutcomeAsync, outcomeForDuplicates } = require('../library/fhir/json-duplicates');
+const { parseJsonAsync, decodeUtf8Async } = require('../library/fhir/json-async-parse');
 const { CodeSystemXML } = require('./xml/codesystem-xml');
 const { FhirXmlBase } = require('./xml/xml-base');
 const { XmlFragmentCache } = require('./xml/xml-fragment-cache');
@@ -320,6 +321,51 @@ class TXModule {
   static DEFAULT_UNCACHED_MAX_BODY_MB = 10;
 
   /**
+   * asyncParseMB in bytes: a JSON body at least this big is parsed a piece at a time, letting
+   * other requests run (library/fhir/json-async-parse.js); a smaller one by JSON.parse, in one go.
+   * Default 10 MB; 0 = never (Infinity)
+   * @param {Object} config - Module configuration
+   * @returns {number}
+   */
+  static asyncParseBytes(config) {
+    let mb = Number(config.asyncParseMB ?? TXModule.DEFAULT_ASYNC_PARSE_MB);
+    if (!Number.isFinite(mb) || mb < 0) {
+      mb = TXModule.DEFAULT_ASYNC_PARSE_MB;
+    }
+    return mb === 0 ? Infinity : Math.round(mb * 1024 * 1024);
+  }
+
+  static DEFAULT_ASYNC_PARSE_MB = 10;
+
+  /**
+   * Is the duplicate property check left out for this client? For the FHIR validator and the IG
+   * Publisher (by their User-Agent, library/security/client-identity.js), which don't send JSON with
+   * a property twice: the check took a second or more of a big upload, and they make most of them.
+   * Anything can say it is them; what it sends is then on it
+   * @param {string|undefined} userAgent
+   */
+  static skipsDuplicateCheck(userAgent) {
+    const client = identifyClient(userAgent);
+    return client.tool === 'validator' || client.tool === 'publisher';
+  }
+
+  /**
+   * (a check before the body is read: library/server/pre-body) A POST or PUT to a tx endpoint has its
+   * JSON body read as it came, application/json too (server.js parses that itself otherwise, in one
+   * go): this module parses it, a big one a piece at a time (asyncParseMB). Never answers
+   */
+  keepJsonRaw(req) {
+    if (req.method !== 'POST' && req.method !== 'PUT') {
+      return false;
+    }
+    const fullPath = (req.baseUrl || '') + req.path;
+    if ((this.endpoints || []).some(e => fullPath.startsWith(e.path + '/'))) {
+      req.keepJsonRaw = true;
+    }
+    return false;
+  }
+
+  /**
    * modules.tx.specialCodeSystems: urls of code systems that, like those the server has providers
    * for, a client may send only with the upload-special-code-systems role (a version after | is
    * ignored: any version of one is refused). Typically the big ones in fhir.tx.support (tx/README.md,
@@ -512,6 +558,9 @@ class TXModule {
     // the biggest body a request without a client side cache may send (uncachedMaxBodyMB), refused
     // by its Content-Length before it is read (a body sent without one is checked once it is)
     this.uncachedMaxBody = TXModule.uncachedMaxBodyBytes(config);
+    // a JSON body at least this big is parsed a piece at a time (asyncParseMB), read as it came
+    // for that (keepJsonRaw)
+    this.asyncParseBytes = TXModule.asyncParseBytes(config);
     // who to ask about sending a code system the server supports itself (server.administratorEmail,
     // which server.js requires to run this module), and the code systems, besides the server's own
     // providers, that are treated so (TerminologyWorker.refuseSpecialCodeSystem)
@@ -528,7 +577,9 @@ class TXModule {
     // a request for a cache this process doesn't have (lost to a restart, say) is answered before
     // its body is read and parsed: the resources sent with it are for a cache that is gone
     addPreBodyCheck((req, res) => this.refuseUnknownCache(req, res));
+    addPreBodyCheck((req) => this.keepJsonRaw(req));
     this.log.info(`A request with no client side cache may send a body of at most ${this.uncachedMaxBody === Infinity ? 'any size' : (this.uncachedMaxBody / (1024 * 1024)) + ' MB'} (uncachedMaxBodyMB)`);
+    this.log.info(`A JSON body ${this.asyncParseBytes === Infinity ? 'of any size is parsed in one go' : 'of ' + (this.asyncParseBytes / (1024 * 1024)) + ' MB or more is parsed a piece at a time'} (asyncParseMB)`);
     this.usageTracker = new ConceptUsageTracker(this.limits.usageTrackerMaxCodes, this.limits.usageTrackerMaxCodeLength);
     // what providers remember on the filters of the packages' value sets (library/filter-memo.js)
     libraryFilterMemos.maxConcepts = this.limits.filterMemoMaxConcepts;
@@ -1020,9 +1071,9 @@ class TXModule {
               if (err.abandoned) {
                 return abandon();
               }
-              console.error(err);
-              // Fall back to JSON if XML conversion not supported
-              this.log.warn(`XML conversion failed for ${data.resourceType}: ${err.message}, falling back to JSON`);
+              // Fall back to JSON if XML conversion not supported (the stack is in the log, with
+              // the message: the console gets what the log's settings say it does)
+              this.log.warn(`XML conversion failed for ${data.resourceType}: ${err.message}, falling back to JSON`, { stack: err.stack });
               res.setHeader('Content-Type', jsonFmt);
               const jsonStr = JSON.stringify(data);
               responseSize = Buffer.byteLength(jsonStr, 'utf8');
@@ -1072,8 +1123,7 @@ class TXModule {
 
           return result;
         } catch (err) {
-          this.log.error(`Error rendering response: ${err.message}`);
-          console.error(err);
+          this.log.error(`Error rendering response: ${err.message}`, { stack: err.stack });
           res.status(500).send('Internal Server Error');
         }
       };
@@ -1180,36 +1230,69 @@ class TXModule {
         contentTypeLower.includes('application/fhir+json') ||
         contentTypeLower.includes('application/json+fhir')) {
 
-        // the text as it came: application/fhir+json is still a Buffer; application/json
-        // arrives parsed, with its text alongside (server.js)
-        const text = Buffer.isBuffer(req.body) ? req.body.toString('utf8')
-          : Buffer.isBuffer(req.rawBody) ? req.rawBody.toString('utf8') : '';
-
-        // If body is a Buffer, parse it
-        if (Buffer.isBuffer(req.body)) {
-          try {
-            if (text) {
-              req.body = JSON.parse(text);
-            }
-          } catch (e) {
-            return res.status(400).json(outcomeFromError(new Issue('error', 'invalid', null, 'INVALID_JSON',
-              this.i18n.translate('INVALID_JSON', req.txOpContext.langs, [e.message]), 'invalid-data', 400)));
+        // the body as it came: a Buffer (application/json too: keepJsonRaw), or, from something that
+        // parsed it before this module, the object, with its bytes alongside (req.rawBody)
+        const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.isBuffer(req.rawBody) ? req.rawBody : null;
+        if (!bytes || !bytes.length) {
+          // (an empty application/json body was {}, from express.json, before keepJsonRaw)
+          if (Buffer.isBuffer(req.body) && req.keepJsonRaw && !contentTypeLower.includes('fhir')) {
+            req.body = {};
           }
+          return finish();
         }
+        // a property more than once in an object is refused: parsing kept only the last, so the
+        // request isn't the one that was sent (library/fhir/json-duplicates); not looked for in what
+        // the validator and the IG Publisher send (skipsDuplicateCheck)
+        const checkDuplicates = !TXModule.skipsDuplicateCheck(req.get('User-Agent'));
+        const dupOptions = (body) => ({
+          acceptLanguage: req.get('Accept-Language'),
+          resourceType: body && typeof body === 'object' ? body.resourceType : undefined
+        });
+        const invalid = (e) => res.status(400).json(outcomeFromError(new Issue('error', 'invalid', null, 'INVALID_JSON',
+          this.i18n.translate('INVALID_JSON', req.txOpContext.langs, [e.message]), 'invalid-data', 400)));
 
-        // a property more than once in an object is refused: parsing kept only the last, so
-        // the request isn't the one that was sent (library/fhir/json-duplicates). Scanned a
-        // piece at a time, letting other requests run: a 40 MB body took a second or more
-        if (text) {
-          duplicatesOutcomeAsync(text, {
-            acceptLanguage: req.get('Accept-Language'),
-            resourceType: req.body && typeof req.body === 'object' ? req.body.resourceType : undefined
-          })
-            .then(duplicates => (duplicates ? res.status(400).json(duplicates) : finish()))
-            // (a failure in the scan, or in sending the answer)
-            .catch(e => next(e));
+        if (Buffer.isBuffer(req.body) && bytes.length >= this.asyncParseBytes) {
+          // a big body: decoded, scanned and parsed a piece at a time, letting other requests run
+          // (asyncParseMB): JSON.parse of 20-30 MB held the event loop for 2-3 s on tx.fhir.org
+          (async () => {
+            const text = await decodeUtf8Async(bytes);
+            let parsed;
+            try {
+              parsed = await parseJsonAsync(text, { duplicates: checkDuplicates });
+            } catch (e) {
+              if (e instanceof SyntaxError) {
+                return invalid(e);
+              }
+              throw e;
+            }
+            const duplicates = outcomeForDuplicates(text, parsed.duplicates, dupOptions(parsed.value));
+            if (duplicates) {
+              return res.status(400).json(duplicates);
+            }
+            req.body = parsed.value;
+            finish();
+          })().catch(e => next(e));
           return;
         }
+
+        // the text as it came
+        const text = bytes.toString('utf8');
+        if (Buffer.isBuffer(req.body)) {
+          try {
+            req.body = JSON.parse(text);
+          } catch (e) {
+            return invalid(e);
+          }
+        }
+        if (!checkDuplicates) {
+          return finish();
+        }
+        // Scanned a piece at a time, letting other requests run: a 40 MB body took a second or more
+        duplicatesOutcomeAsync(text, dupOptions(req.body))
+          .then(duplicates => (duplicates ? res.status(400).json(duplicates) : finish()))
+          // (a failure in the scan, or in sending the answer)
+          .catch(e => next(e));
+        return;
 
       } else if (contentTypeLower.includes('application/xml') ||
         // Handle XML

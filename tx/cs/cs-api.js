@@ -942,9 +942,14 @@ class CodeSystemProvider {
    * Select the codes of a whole compose in one call (only called when handlesSelecting() is true).
    *
    * expand.js hands over a compose that selects from this code system alone (one system|version),
-   * imports no value sets, has no text filter, and lists no concepts (an enumerated concept
-   * carries displays and extensions from the value set, so those go through the usual path,
-   * where prefetchCodes() applies). Anything else this provider doesn't support - an
+   * imports no value sets and has no text filter. Its includes and excludes may list codes
+   * (concept), with or without filters: the provider selects them like any others, an include's
+   * listed codes first, in the order it lists them, then its filters' - and declines (null) when
+   * an include lists a code it doesn't have, which the usual path reports. What the value set
+   * says about a listed code (display, designations, extensions, item weight) is the worker's to
+   * add: the provider returns codes, with its own details. (Not handed over: more codes listed
+   * than the response limit, unpaged - the usual path refuses that before reading any.)
+   * Anything else this provider doesn't support - an
    * unknown filter, say - it declines by returning null, and the compose goes through the
    * usual include/exclude path (getPrepContext/filter/executeFilters, locate) instead. A compose
    * with a filter on a property that a supplement in use defines is never handed over: the usual
@@ -956,7 +961,7 @@ class CodeSystemProvider {
    * total from the result.
    *
    * @param {TxParameters} params: information from the request that the user made, to help optimise loading (activeOnly, properties, designations...)
-   * @param {Object[]} includes - the compose's includes. Each names this system (and version), with or without filters
+   * @param {Object[]} includes - the compose's includes. Each names this system (and version), with or without filters and listed codes (concept)
    * @param {Object[]} excludes - the compose's excludes, in the same form
    * @param {boolean} excludeInactive: whether the value set leaves out inactive codes (compose.inactive = false)
    * @param {int} offset the index of the first code to return, -1 when the request gave no offset (start at 0)

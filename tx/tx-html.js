@@ -672,8 +672,8 @@ class TxHtmlRenderer {
             return await this.renderGeneric(json, inBundle);
         }
       } catch (error) {
+        // (thrown on: whoever asked for the page logs it - tx.js, "Error rendering response")
         debugLog(error);
-        console.error(error);
         throw error;
       }
     }

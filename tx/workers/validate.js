@@ -28,7 +28,7 @@ const {FhirCodeSystemProvider} = require("../cs/cs-cs");
 const {CodeSystem} = require("../library/codesystem");
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const {debugLog} = require("../operation-context");
-const { storedList, hasConcepts, listedConcepts, listedConceptsAnyCase } = require('../library/stored-concepts');
+const { storedList, hasConcepts, listedConcepts, listedConceptsAnyCase, listedIn, listedInAnyCase, knownNoModifierExtensions, noModifierExtensions } = require('../library/stored-concepts');
 const { CodingsChecker } = require('./check-codings');
 
 const DEV_IGNORE_VALUESET = false; // todo: what's going on with this (ported from pascal)
@@ -578,14 +578,23 @@ class ValueSetChecker {
       const system = cs.version() ? cs.system() + '|' + cs.version() : cs.system();
       // the codings' own codes, as the include lists them (a stored list - see stored-concepts.js -
       // isn't read here, as in prepareConceptSet)
-      const fold = cs.isCaseSensitive() ? (s => String(s)) : (s => String(s).toLowerCase());
-      const wanted = new Set(relevant.map(c => fold(c.code)));
+      // (looked up, not searched for: see listedIn)
+      const list = storedList(cc) ? [] : (cc.concept || []);
       const seen = new Set();
-      for (const c of storedList(cc) ? [] : (cc.concept || [])) {
-        if (!wanted.has(fold(c.code)) || seen.has(c.code)) {
-          continue;
+      const found = [];
+      for (const coding of relevant) {
+        for (const c of cs.isCaseSensitive() ? listedIn(list, String(coding.code)) : listedInAnyCase(list, String(coding.code))) {
+          if (!seen.has(c.code)) {
+            seen.add(c.code);
+            found.push(c);
+          }
         }
-        seen.add(c.code);
+      }
+      if (found.length > 1) {
+        // in the order the include lists them
+        found.sort((a, b) => list.indexOf(a) - list.indexOf(b));
+      }
+      for (const c of found) {
         if (!(await this.codeKnown(cs, c.code))) {
           res.push(this.worker.i18n.translate('VALUESET_INVALID_INCLUDE_UNKNOWN_CODE', this.params.HTTPLanguages, [c.code, system]));
         }
@@ -603,8 +612,19 @@ class ValueSetChecker {
     this.worker.deadCheck('prepareConceptSet');
     Extensions.checkNoModifiers(cc, 'ValueSetChecker.prepare', 'ValueSet.compose.' + desc, vs.vurl);
     // (a stored list - see stored-concepts.js - isn't read here: its entries are the provider's to check)
-    for (const [ci, c] of (storedList(cc) ? [] : (cc.concept || [])).entries()) {
-      Extensions.checkNoModifiers(c, 'ValueSetChecker.prepare', 'ValueSet.compose.' + desc + '.concept[' + ci + ']', vs.vurl);
+    // (nor a list already checked, with nothing found: the check reads every entry, and a value
+    // set that is kept is prepared for every request)
+    // Nor when the whole value set has been checked (prepareSeen: checkNoModifiersAnywhere),
+    // which it has been for any value set that gets here: every concept was looked at there
+    const listed = storedList(cc) ? [] : (cc.concept || []);
+    if (!Extensions.knownNoModifiersAnywhere(vs) && !knownNoModifierExtensions(listed)) {
+      const vurl = vs.vurl;
+      for (const [ci, c] of listed.entries()) {
+        if (c && c.modifierExtension) {
+          Extensions.checkNoModifiers(c, 'ValueSetChecker.prepare', 'ValueSet.compose.' + desc + '.concept[' + ci + ']', vurl);
+        }
+      }
+      noModifierExtensions(listed);
     }
     this.worker.opContext.addNote(this.valueSet, 'Prepare ' + desc + ': "' + this.worker.renderer.displayValueSetInclude(cc) + '"', this.indentCount);
     if (cc.valueSet) {
@@ -1998,7 +2018,7 @@ class ValueSetChecker {
    */
   async otherFormMatch(cs, code, cset) {
     const stored = storedList(cset);
-    if (stored ? stored.count === 0 : (!cset.concept || cset.concept.length === 0 || cset.concept.some(cc => cc.code === code))) {
+    if (stored ? stored.count === 0 : (!cset.concept || cset.concept.length === 0 || listedIn(cset.concept, code).length > 0)) {
       return null;
     }
     const a = await cs.locate(code, await this.batchPrefetched(cs));
@@ -2604,6 +2624,8 @@ class ValidateWorker extends TerminologyWorker {
 
   requiredSupplements = new Set();
   usedSupplements = new Set();
+  // validating keeps nothing in the expansion cache, and takes nothing from it
+  hashesSuppliedResources = false;
   /**
    * @param {OperationContext} opContext - Operation context
    * @param {Logger} log - Logger instance
