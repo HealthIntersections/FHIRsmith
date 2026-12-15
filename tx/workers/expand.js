@@ -378,6 +378,7 @@ class ValueSetExpander {
     this.worker = worker;
     this.params = params;
     this.internalLimit = worker.internalLimit;
+    this._hasMaybeYield = typeof worker.maybeYield === 'function';
     this.externalLimit = worker.externalLimit;
     this.walkLimit = worker.walkLimit || (this.internalLimit || INTERNAL_DEFAULT_LIMIT) * WALK_LIMIT_FACTOR;
 
@@ -1276,7 +1277,8 @@ class ValueSetExpander {
     }
     try {
       for (const c of vs.expansion.contains || []) {
-        await this.worker.checkAndYield('importValueSet');
+        const _y = this._hasMaybeYield ? this.worker.maybeYield('importValueSet') : this.worker.checkAndYield('importValueSet');
+        if (_y) await _y;
         count += await this.importValueSetItem(null, c, imports, offset, imported, sources);
       }
     } finally {
@@ -1303,7 +1305,8 @@ class ValueSetExpander {
 
   async importValueSetItem(p, c, imports, offset, imported, sources) {
     let count = 0;
-    await this.worker.checkAndYield('importValueSetItem');
+    const _y0 = this._hasMaybeYield ? this.worker.maybeYield('importValueSetItem') : this.worker.checkAndYield('importValueSetItem');
+    if (_y0) await _y0;
     const orig = c;
     if (this.doingVersion && !c.version && this.importVersions && this.importVersions.has(c.system)) {
       // a copy: the import's expansion isn't changed (its own contains are walked below)
@@ -1337,7 +1340,8 @@ class ValueSetExpander {
       this.map.set(s, c);
     }
     for (const cc of orig.contains || []) {
-      await this.worker.checkAndYield('importValueSetItem');
+      const _y = this._hasMaybeYield ? this.worker.maybeYield('importValueSetItem') : this.worker.checkAndYield('importValueSetItem');
+      if (_y) await _y;
       count += await this.importValueSetItem(c, cc, imports, offset, imported, sources);
     }
     return count;
@@ -1566,7 +1570,8 @@ class ValueSetExpander {
     const cds = new Designations(this.worker.i18n.languageDefinitions);
     for (const set of selection.sets || []) {
       while (await cs.filterMore(null, set)) {
-        await this.worker.checkAndYield('processCodes#selection');
+        const _y = this._hasMaybeYield ? this.worker.maybeYield('processCodes#selection') : this.worker.checkAndYield('processCodes#selection');
+        if (_y) await _y;
         const c = await cs.filterConcept(null, set);
         cds.clear();
         if (this.noDetails) {
@@ -1835,7 +1840,8 @@ class ValueSetExpander {
               const visited = new Set();
               let c = await cs.nextContext(iter);
               while (c) {
-                await this.worker.checkAndYield('processCodes#3a');
+                const _y = this._hasMaybeYield ? this.worker.maybeYield('processCodes#3a') : this.worker.checkAndYield('processCodes#3a');
+                if (_y) await _y;
                 if (this.#capReached(cs)) {
                   // the code system's cap is reached: nothing more of it can be added
                   this.#noteCapCut(cs);
@@ -1879,7 +1885,8 @@ class ValueSetExpander {
             }
             this.worker.opContext.log('iterate filters');
             while (await cs.filterMore(ctxt, set[0])) {
-              await this.worker.checkAndYield('processCodes#4');
+              const _y = this._hasMaybeYield ? this.worker.maybeYield('processCodes#4') : this.worker.checkAndYield('processCodes#4');
+              if (_y) await _y;
               const c = await cs.filterConcept(ctxt, set[0]);
               if (await this.#passesStatus(cs, c) && await this.passesFilters(cs, c, prep, set, 1)) {
                 const walked = await this.#beforePage(cs, await cs.system(), await cs.version(), await cs.code(c), await cs.isInactive(c), excludeInactive, valueSets);
@@ -1963,7 +1970,8 @@ class ValueSetExpander {
             !this.noDetails && !(filter.isNull && this.#defers(cs)) && (!this.paging || this.#pageHolds(cset.concept.length)),
             { displayOnly: this.#showsDisplayOnly(filter) });
           for (const [ci, cc] of cset.concept.entries()) {
-            await this.worker.checkAndYield('processCodes#3');
+            const _y = this._hasMaybeYield ? this.worker.maybeYield('processCodes#3') : this.worker.checkAndYield('processCodes#3');
+            if (_y) await _y;
             cds.clear();
             Extensions.checkNoModifiers(cc, 'ValueSetExpander.processCodes', path + '.concept[' + ci + ']', vsSrc.vurl);
             const cctxt = await cs.locate(cc.code, prefetched);
@@ -2155,7 +2163,8 @@ class ValueSetExpander {
                 }
               }
               reached++;
-              await this.worker.checkAndYield('processCodes#5');
+              const _y = this._hasMaybeYield ? this.worker.maybeYield('processCodes#5') : this.worker.checkAndYield('processCodes#5');
+              if (_y) await _y;
               const c = await cs.filterConcept(prep, fset[0]);
               const ok = await this.#passesStatus(cs, c) && (await this.passesFilters(cs, c, prep, fset, 1))
                 && (await this.#passesSupplementFilters(cs, c, suppFilters));
@@ -2166,7 +2175,8 @@ class ValueSetExpander {
           } else {
             // only filters on supplement properties: the codes are those the supplements list
             for (const c of await this.#supplementFilterConcepts(cs, suppFilters, path)) {
-              await this.worker.checkAndYield('processCodes#5');
+              const _y = this._hasMaybeYield ? this.worker.maybeYield('processCodes#5') : this.worker.checkAndYield('processCodes#5');
+              if (_y) await _y;
               if (await this.#passesStatus(cs, c) && (filter.isNull || filter.passesCode(await cs.code(c)) || await this.#displayPasses(filter, cs, c))) {
                 await addFound(c);
               }
@@ -2351,7 +2361,8 @@ class ValueSetExpander {
           // each listed code is located next: a provider may read them together, and hand back what it read
           const prefetched = await cs.prefetchCodes(cset.concept.map(cc => cc.code), false);
           for (const [ci, cc] of cset.concept.entries()) {
-            await this.worker.checkAndYield('processCodes#3');
+            const _y = this._hasMaybeYield ? this.worker.maybeYield('processCodes#3') : this.worker.checkAndYield('processCodes#3');
+            if (_y) await _y;
             Extensions.checkNoModifiers(cc, 'ValueSetExpander.processCodes', path + '.concept[' + ci + ']', vsSrc.vurl);
             const cctxt = await cs.locate(cc.code, prefetched);
             // a listed code is excluded whatever the text filter: the filter narrows what is
@@ -2401,7 +2412,8 @@ class ValueSetExpander {
               notClosed.value = true;
             }
             while (await cs.filterMore(prep, fset[0])) {
-              await this.worker.checkAndYield('processCodes#5');
+              const _y = this._hasMaybeYield ? this.worker.maybeYield('processCodes#5') : this.worker.checkAndYield('processCodes#5');
+              if (_y) await _y;
               const c = await cs.filterConcept(prep, fset[0]);
               const ok = (!this.params.activeOnly || !await cs.isInactive(c)) && (await this.passesFilters(cs, c, prep, fset, 1))
                 && (await this.#passesSupplementFilters(cs, c, suppFilters));
@@ -2422,7 +2434,8 @@ class ValueSetExpander {
 
   async includeCodeAndDescendants(cs, context, expansion, imports, parent, excludeInactive, srcUrl, visited = null) {
     let result = 0;
-    await this.worker.checkAndYield('processCodeAndDescendants');
+    const _y0 = this._hasMaybeYield ? this.worker.maybeYield('processCodeAndDescendants') : this.worker.checkAndYield('processCodeAndDescendants');
+    if (_y0) await _y0;
 
     // In a poly-hierarchy (e.g. SNOMED CT) a concept is reachable through every
     // one of its parents; without a visited set the recursion walks every *path*
@@ -2502,7 +2515,8 @@ class ValueSetExpander {
         this.canBeHierarchy = false;
       }
       while (c) {
-        await this.worker.checkAndYield('processCodeAndDescendants#3');
+        const _y = this._hasMaybeYield ? this.worker.maybeYield('processCodeAndDescendants#3') : this.worker.checkAndYield('processCodeAndDescendants#3');
+        if (_y) await _y;
         result += await this.includeCodeAndDescendants(cs, c, expansion, imports, n, excludeInactive, srcUrl, visited);
         c = await cs.nextContext(iter);
       }
@@ -2511,7 +2525,8 @@ class ValueSetExpander {
   }
 
   async excludeCodeAndDescendants(cs, context, expansion, imports, excludeInactive, srcUrl, visited = null) {
-    await this.worker.checkAndYield('processCodeAndDescendants');
+    const _y0 = this._hasMaybeYield ? this.worker.maybeYield('processCodeAndDescendants') : this.worker.checkAndYield('processCodeAndDescendants');
+    if (_y0) await _y0;
 
     // Same visited-set protection as includeCodeAndDescendants: walk nodes, not
     // paths (see that method for why), and same accessor fix - context.code is
@@ -2538,14 +2553,16 @@ class ValueSetExpander {
     if ((!this.params.excludeNotForUI || !await cs.isAbstract(context)) && (!this.params.activeOnly || !await cs.isInactive(context))) {
       const cds = new Designations(this.worker.i18n.languageDefinitions);
       await this.listDisplaysFromProvider(cds, cs, context);
-      await this.worker.checkAndYield('processCodeAndDescendants#2');
+      const _y2 = this._hasMaybeYield ? this.worker.maybeYield('processCodeAndDescendants#2') : this.worker.checkAndYield('processCodeAndDescendants#2');
+      if (_y2) await _y2;
       this.excludeCode(cs, await cs.system(), await cs.version(), code, expansion, imports);
     }
 
     const iter = await cs.iterator(context);
     let c = await cs.nextContext(iter);
     while (c) {
-      await this.worker.checkAndYield('processCodeAndDescendants#3');
+      const _y3 = this._hasMaybeYield ? this.worker.maybeYield('processCodeAndDescendants#3') : this.worker.checkAndYield('processCodeAndDescendants#3');
+      if (_y3) await _y3;
       await this.excludeCodeAndDescendants(cs, c, expansion, imports, excludeInactive, srcUrl, visited);
       c = await cs.nextContext(iter);
     }
@@ -3057,7 +3074,8 @@ class ValueSetExpander {
       let t = 0;
       let o = 0;
       for (let i = 0; i < list.length; i++) {
-        await this.worker.checkAndYield('expand#1');
+        const _y = this._hasMaybeYield ? this.worker.maybeYield('expand#1') : this.worker.checkAndYield('expand#1');
+        if (_y) await _y;
         const c = list[i];
         if (this.map.has(this.keyC(c))) {
           o++;
@@ -3726,7 +3744,8 @@ class ValueSetExpander {
     // read; counting builds nothing, so designations aren't wanted
     const prefetched = await cs.prefetchCodes(cset.concept.map(cc => cc.code), false);
     for (const cc of cset.concept) {
-      await this.worker.checkAndYield('countListedCodes');
+      const _y = this._hasMaybeYield ? this.worker.maybeYield('countListedCodes') : this.worker.checkAndYield('countListedCodes');
+      if (_y) await _y;
       const cctxt = await cs.locate(cc.code, prefetched);
       if (!cctxt || !cctxt.context) {
         this.#unknownListedCode(cs, cc.code);

@@ -110,8 +110,20 @@ class TerminologyWorker {
    * Use this (awaited) from long-running loops in async code.
    * @param {string} place - Location identifier for debugging
    */
-  async checkAndYield(place = 'unknown') {
-    await this.opContext.checkAndYield(place);
+  checkAndYield(place = 'unknown') {
+    return this.opContext.checkAndYield(place);
+  }
+
+  /**
+   * Synchronous strided checkAndYield for tight per-concept loops: returns a Promise
+   * only when a yield is actually due, otherwise null (zero Promise/microtask overhead).
+   * @param {string} place - Location identifier for debugging
+   * @returns {Promise<void>|null}
+   */
+  maybeYield(place = 'unknown') {
+    return typeof this.opContext.maybeYield === 'function'
+      ? this.opContext.maybeYield(place)
+      : this.opContext.checkAndYield(place);
   }
 
   /**

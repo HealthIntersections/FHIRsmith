@@ -75,7 +75,7 @@ function buildOperationOutcome(severity, code, message, txIssueType = null, diag
   };
 }
 
-class Issue extends Error {
+class Issue {
   level;
   cause;
   path;
@@ -87,7 +87,10 @@ class Issue extends Error {
   issues = [];
 
   constructor (level, cause, path, msgId, message, issueCode = null, statusCode = 500) {
-    super(message);
+    // Domain-level FHIR OperationOutcome issue (often constructed in bulk for validation warnings,
+    // unknown codes, or expansion control flow like setFinished()). Inheriting from Error.prototype
+    // via Object.setPrototypeOf keeps `instanceof Error`, `name`, `message`, and `toString()` intact
+    // while avoiding V8's expensive stack-trace capture on every construction.
     this.level = level;
     this.cause = cause;
     this.path = path;
@@ -151,6 +154,8 @@ class Issue extends Error {
     return this;
   }
 }
+Object.setPrototypeOf(Issue.prototype, Error.prototype);
+Object.setPrototypeOf(Issue, Error);
 
 class OperationOutcome {
   jsonObj;

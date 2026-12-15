@@ -85,34 +85,31 @@ const Utilities = {
 
 };
 
+function _actualTypeName(param) {
+  return param.constructor?.name || typeof param;
+}
+
 function validateParameter(param, name, type) {
   if (param == null) {
     throw new Error(`${name} must be provided`);
   }
 
-  const actualType = param.constructor?.name || typeof param;
-
   if (type === String) {
-    if (typeof param !== 'string') {
-      throw new Error(`${name} must be a string, but got ${actualType}`);
-    }
-  } else if (type === Number) {
-    if (typeof param !== 'number' || isNaN(param)) {
-      throw new Error(`${name} must be a number, but got ${actualType}`);
-    }
-  } else if (type === Boolean) {
-    if (typeof param !== 'boolean') {
-      throw new Error(`${name} must be a boolean, but got ${actualType}`);
-    }
-  } else {
-    if (typeof param !== 'object') {
-      throw new Error(`${name} must be a valid ${type.name}, but got ${actualType}`);
-    }
-    // Handle object types with instanceof
-    if (!(param instanceof type)) {
-      throw new Error(`${name} must be a valid ${type.name}, but got ${actualType}`);
-    }
+    if (typeof param === 'string') return;
+    throw new Error(`${name} must be a string, but got ${_actualTypeName(param)}`);
   }
+  if (type === Boolean) {
+    if (typeof param === 'boolean') return;
+    throw new Error(`${name} must be a boolean, but got ${_actualTypeName(param)}`);
+  }
+  if (type === Number) {
+    if (typeof param === 'number' && param === param) return;
+    throw new Error(`${name} must be a number, but got ${_actualTypeName(param)}`);
+  }
+  if (typeof param === 'object' && param instanceof type) {
+    return;
+  }
+  throw new Error(`${name} must be a valid ${type.name}, but got ${_actualTypeName(param)}`);
 }
 
 function validateResource(param, name, type) {
@@ -144,8 +141,30 @@ function validateArrayParameter(param, name, type, optional) {
   if (!Array.isArray(param)) {
     throw new Error(`${name} must be an array`);
   }
-  for (let i = 0; i < param.length; i++) {
-    validateParameter(param[i], name+`[${i}]`, type);
+  const len = param.length;
+  if (len === 0) {
+    return;
+  }
+  if (type === String) {
+    for (let i = 0; i < len; i++) {
+      if (typeof param[i] !== 'string') validateParameter(param[i], `${name}[${i}]`, type);
+    }
+  } else if (type === Boolean) {
+    for (let i = 0; i < len; i++) {
+      if (typeof param[i] !== 'boolean') validateParameter(param[i], `${name}[${i}]`, type);
+    }
+  } else if (type === Number) {
+    for (let i = 0; i < len; i++) {
+      const v = param[i];
+      if (typeof v !== 'number' || v !== v) validateParameter(v, `${name}[${i}]`, type);
+    }
+  } else {
+    for (let i = 0; i < len; i++) {
+      const v = param[i];
+      if (v == null || typeof v !== 'object' || !(v instanceof type)) {
+        validateParameter(v, `${name}[${i}]`, type);
+      }
+    }
   }
 }
 

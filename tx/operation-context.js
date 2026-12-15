@@ -1426,7 +1426,8 @@ class OperationContext {
       compute: 0,
       sliceStart: this.startTime,
       lastYield: this.startTime,
-      clientGone: false
+      clientGone: false,
+      yieldStride: 0
     };
 
     this.timeTracker.step('tx-op');
@@ -1576,19 +1577,7 @@ class OperationContext {
    * @param {string} place - Location identifier for debugging
    * @returns {boolean} true if operation should be terminated
    */
-  deadCheck(place = 'unknown') {
-    if (this.debugging) {
-      return false;
-    }
-    // a flag, so cheap: once the client has gone, stop at the next check, not the next yield
-    this.abandonIfClientGone(place);
-
-    OperationContext._checkCounter++;
-    if (OperationContext._checkCounter < CHECK_FREQUENCY) {
-      return false;
-    }
-    OperationContext._checkCounter = 0;
-
+  _checkTimeAndMemory(place) {
     // Time check - against compute time consumed, not wall clock (see _clock in
     // the constructor). For operations that never yield the two are identical,
     // so this changes nothing for paths that don't use checkAndYield().
@@ -1626,7 +1615,23 @@ class OperationContext {
       error.diagnostics = this.diagnostics();
       throw error;
     }
+  }
 
+  deadCheck(place = 'unknown') {
+    if (this.debugging) {
+      return false;
+    }
+    // a flag, so cheap: once the client has gone, stop at the next check, not the next yield
+    if (this._clock.clientGone) {
+      this.abandonIfClientGone(place);
+    }
+
+    if (++OperationContext._checkCounter < CHECK_FREQUENCY) {
+      return false;
+    }
+    OperationContext._checkCounter = 0;
+
+    this._checkTimeAndMemory(place);
     return false;
   }
 
@@ -1670,6 +1675,56 @@ class OperationContext {
    *
    * @param {string} place - Location identifier for debugging
    */
+  async _doYield(now, place) {
+    // Close off this compute slice before suspending, so time spent waiting
+    // for our next turn is not charged against the deadline.
+    this._clock.compute += now - this._clock.sliceStart;
+    this._clock.sliceStart = now;
+    // Enforce the compute deadline and memory threshold whenever we actually
+    // cross a yield interval — chunked async loops may call checkAndYield
+    // fewer than CHECK_FREQUENCY times before consuming the whole budget.
+    OperationContext._checkCounter = CHECK_FREQUENCY;
+    this.deadCheck(place);
+    await yieldToEventLoop();
+    const resumed = performance.now();
+    this._clock.sliceStart = resumed;
+    this._clock.lastYield = resumed;
+    this.abandonIfClientGone(place);
+  }
+
+  /**
+   * Synchronous strided fast path for tight per-concept async loops:
+   *   const y = opContext.maybeYield('place');
+   *   if (y) await y;
+   * Checks clientGone immediately on every call, checks time/memory every CHECK_FREQUENCY calls,
+   * and samples performance.now() every 64 calls. Returns null when no yield is due so callers
+   * avoid Promise allocation and microtask suspension on the hot path.
+   *
+   * @param {string} place - Location identifier for debugging
+   * @returns {Promise<void>|null}
+   */
+  maybeYield(place = 'unknown') {
+    if (this.debugging) {
+      return null;
+    }
+    const clock = this._clock;
+    if (clock.clientGone) {
+      this.abandonIfClientGone(place);
+    }
+    if (++OperationContext._checkCounter >= CHECK_FREQUENCY) {
+      OperationContext._checkCounter = 0;
+      this._checkTimeAndMemory(place);
+    }
+    if ((++clock.yieldStride & 63) !== 0) {
+      return null;
+    }
+    const now = performance.now();
+    if (now - clock.lastYield >= YIELD_INTERVAL) {
+      return this._doYield(now, place);
+    }
+    return null;
+  }
+
   async checkAndYield(place = 'unknown') {
     this.deadCheck(place);
     if (this.debugging) {
@@ -1677,20 +1732,7 @@ class OperationContext {
     }
     const now = performance.now();
     if (now - this._clock.lastYield >= YIELD_INTERVAL) {
-      // Close off this compute slice before suspending, so time spent waiting
-      // for our next turn is not charged against the deadline.
-      this._clock.compute += now - this._clock.sliceStart;
-      this._clock.sliceStart = now;
-      // Enforce the compute deadline and memory threshold whenever we actually
-      // cross a yield interval — chunked async loops may call checkAndYield
-      // fewer than CHECK_FREQUENCY times before consuming the whole budget.
-      OperationContext._checkCounter = CHECK_FREQUENCY;
-      this.deadCheck(place);
-      await yieldToEventLoop();
-      const resumed = performance.now();
-      this._clock.sliceStart = resumed;
-      this._clock.lastYield = resumed;
-      this.abandonIfClientGone(place);
+      await this._doYield(now, place);
     }
   }
 
