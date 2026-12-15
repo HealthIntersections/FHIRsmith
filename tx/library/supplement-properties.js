@@ -11,9 +11,10 @@
  *
  * @param {CodeSystem[]|null} supplements - the provider's supplements
  * @param {string} code - the code, as the provider has it
+ * @param {boolean} [caseSensitive] - case sensitivity of the supplemented code system
  * @returns {Object[]} the properties ({ code, value[x], definition }), in supplement order
  */
-function supplementProperties(supplements, code) {
+function supplementProperties(supplements, code, caseSensitive) {
   const result = [];
   if (!supplements || code == null) {
     return result;
@@ -22,7 +23,7 @@ function supplementProperties(supplements, code) {
     if (typeof supplement.getConceptByCode !== 'function') {
       continue;
     }
-    const concept = supplement.getConceptByCode(code);
+    const concept = supplement.getConceptByCode(code, caseSensitive);
     if (!concept || !concept.property) {
       continue;
     }

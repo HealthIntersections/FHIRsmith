@@ -109,6 +109,7 @@ class SqliteV2Provider extends BaseCSServices {
     super(opContext, supplements);
     this.f = factory;
     this.store = factory.store;
+    this._validateSupplementCaseSensitivity();
     this.engine = factory.engine;
     // the file grammar's filter rules (snomed.js), or none
     this.grammarRules = factory.grammarRules || {};

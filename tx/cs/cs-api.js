@@ -130,6 +130,33 @@ class CodeSystemProvider {
   }
 
   /**
+   * Validates that no attached supplement explicitly declares a caseSensitive value
+   * that contradicts this code system's case sensitivity. Called after provider
+   * initialization (once isCaseSensitive() and vurl() are ready).
+   * @protected
+   */
+  _validateSupplementCaseSensitivity() {
+    if (!this.supplements || this.supplements.length === 0) {
+      return;
+    }
+    const baseCS = this.isCaseSensitive();
+    for (const supplement of this.supplements) {
+      if (supplement.jsonObj.caseSensitive !== undefined && Boolean(supplement.jsonObj.caseSensitive) !== baseCS) {
+        throw new Issue(
+          'error',
+          'invalid',
+          'CodeSystem.caseSensitive',
+          'CODESYSTEM_CS_SUPP_CASE_SENSITIVE',
+          this.opContext.i18n.translate('CODESYSTEM_CS_SUPP_CASE_SENSITIVE', this.opContext.langs,
+            [supplement.vurl, String(supplement.jsonObj.caseSensitive), this.vurl(), String(baseCS)]),
+          'invalid-data',
+          422
+        ).handleAsOO(422);
+      }
+    }
+  }
+
+  /**
    * @section Metadata for the code system
    */
 
@@ -596,9 +623,10 @@ class CodeSystemProvider {
    * @returns {string|null} the display an extension-codes supplement gives it, if one does
    */
   _extensionCodeDisplay(code) {
+    const caseSensitive = this.isCaseSensitive();
     for (const supplement of this.supplements || []) {
       if (supplement.isExtensionCodes()) {
-        const concept = supplement.getConceptByCode(code);
+        const concept = supplement.getConceptByCode(code, caseSensitive);
         if (concept && concept.display) {
           return concept.display;
         }
@@ -612,11 +640,12 @@ class CodeSystemProvider {
     if (!this.supplements) {
       return null;
     }
+    const caseSensitive = this.isCaseSensitive();
     const langs = this.displayLanguages();
     // displays have preference: one in a supplement whose language the request asked for
     for (const supplement of this.supplements) {
       if (this.resourceLanguageMatches(supplement.jsonObj, langs, false)) {
-        const concept = supplement.getConceptByCode(code);
+        const concept = supplement.getConceptByCode(code, caseSensitive);
         if (concept && concept.display) {
           return concept.display;
         }
@@ -626,7 +655,7 @@ class CodeSystemProvider {
     // supplement's language says nothing about its designations' (a language pack may be declared
     // en, with de designations); one without a language is in its supplement's (A13)
     for (const supplement of this.supplements) {
-      const concept = supplement.getConceptByCode(code);
+      const concept = supplement.getConceptByCode(code, caseSensitive);
       for (const designation of (concept && concept.designation) || []) {
         const lang = designation.language || supplement.jsonObj.language;
         if (lang && CodeSystem.isUseADisplay(designation.use) && this.resourceLanguageMatches({ language: lang }, langs, false)) {
@@ -637,7 +666,7 @@ class CodeSystemProvider {
     // still here? try again, for any non-language display
     for (const supplement of this.supplements) {
       if (!supplement.jsonObj.language) {
-        const concept = supplement.getConceptByCode(code);
+        const concept = supplement.getConceptByCode(code, caseSensitive);
         if (concept && concept.display) {
           return concept.display;
         }
@@ -739,8 +768,9 @@ class CodeSystemProvider {
     assert(typeof code === 'string', 'code must be string');
 
     if (this.supplements) {
+      const caseSensitive = this.isCaseSensitive();
       for (const supplement of this.supplements) {
-        const concept= supplement.getConceptByCode(code);
+        const concept = supplement.getConceptByCode(code, caseSensitive);
         if (concept) {
           if (extensionCode && concept.display && supplement.isExtensionCodes()) {
             displays.extensionCodeDisplay = supplement.isGlobalSupplement() || displays.extensionCodeDisplay === 'global' ? 'global' : 'referenced';

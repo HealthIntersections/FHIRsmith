@@ -186,6 +186,7 @@ class FhirCodeSystemProvider extends BaseCSServices {
     Extensions.checkNoImplicitRules(codeSystem, 'CODESYSTEM_IMPLICIT_RULES_UNKNOWN', 'code system', codeSystem.vurl);
     Extensions.checkNoModifiersAnywhere(codeSystem, 'CODESYSTEM_MODIFIER_EXTENSION_UNKNOWN', 'code system', codeSystem.vurl);
     this.codeSystem = codeSystem;
+    this._validateSupplementCaseSensitivity();
     this.hasHierarchyFlag = codeSystem.hasHierarchy();
 
     // Parse the default language if specified
@@ -747,8 +748,9 @@ class FhirCodeSystemProvider extends BaseCSServices {
 
     // Check in supplements
     if (this.supplements) {
+      const caseSensitive = this.isCaseSensitive();
       for (const supplement of this.supplements) {
-        const supplementConcept = supplement.getConceptByCode(ctxt.code);
+        const supplementConcept = supplement.getConceptByCode(ctxt.code, caseSensitive);
         if (supplementConcept && supplementConcept.extension && Array.isArray(supplementConcept.extension)) {
           const itemWeightExt = supplementConcept.extension.find(ext =>
             ext.url === 'http://hl7.org/fhir/StructureDefinition/itemWeight'
@@ -829,8 +831,9 @@ class FhirCodeSystemProvider extends BaseCSServices {
 
     // Add extensions from supplements
     if (this.supplements) {
+      const caseSensitive = this.isCaseSensitive();
       for (const supplement of this.supplements) {
-        const supplementConcept = supplement.getConceptByCode(ctxt.code);
+        const supplementConcept = supplement.getConceptByCode(ctxt.code, caseSensitive);
         if (supplementConcept && supplementConcept.extension && Array.isArray(supplementConcept.extension)) {
           extensions.push(...supplementConcept.extension);
         }
