@@ -119,6 +119,8 @@ function admitsExpressions(f) {
 }
 
 class CptV2Provider extends SqliteV2Provider {
+  _plainListedCode(code) { return super._plainListedCode(code) && !isExpression(code); }
+
   async _locate(code, prefetched = null) {
     if (!isExpression(code)) return super._locate(code, prefetched);
     return this._locateExpression(String(code));
