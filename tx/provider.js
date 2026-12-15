@@ -14,6 +14,7 @@ const {PackageConceptMapProvider} = require("./cm/cm-package");
 const { applyIdPrefix, CORE_PREFIX } = require("./library/resource-ids");
 const { thoVersionsOf } = require("./library/tho-precedence");
 const { VirtualCodeSystemProvider } = require("./cs/cs-virtual");
+const { CodeSystemFactoryProvider } = require("./cs/cs-api");
 
 
 /**
@@ -609,15 +610,17 @@ class Provider {
       // from sourceVersion whether it is the one being asked about.
       // The same goes for the target system: a map from another system into one SNOMED
       // edition (LOINC codes to the concepts that carry them, say) belongs to that edition.
-      const targetBase = targetSystem.split('|')[0];
+      const bar = targetSystem.indexOf('|');
+      const targetBase = bar < 0 ? targetSystem : targetSystem.substring(0, bar);
       let uris = new Set();
       let asked = new Set(); // a factory is registered under several keys (system, system|version...)
       // A source version that names a version without a date (a SNOMED CT edition URI, say)
       // matches every version of it the server holds; it means the one it resolves to, as it
       // does everywhere else - asking each would give the same translation once per release
       const chosen = sourceVersion ? this.codeSystemFactories.get(sourceSystem + '|' + sourceVersion) : null;
+      const baseFindImplicit = CodeSystemFactoryProvider.prototype.findImplicitConceptMaps;
       for (let csp of this.codeSystemFactories.values()) {
-        if (asked.has(csp)) {
+        if (asked.has(csp) || csp.findImplicitConceptMaps === baseFindImplicit) {
           continue;
         }
         if (chosen && csp !== chosen && csp.system() === sourceSystem) {
@@ -626,6 +629,9 @@ class Provider {
         if (csp.system() === sourceSystem || csp.system() === targetBase || !uris.has(csp.system())) {
           uris.add(csp.system());
           asked.add(csp);
+          if (typeof csp.hasImplicitConceptMaps === 'function' && !csp.hasImplicitConceptMaps(sourceSystem, targetBase)) {
+            continue;
+          }
           await csp.findImplicitConceptMaps(conceptMaps, sourceSystem, sourceVersion, targetSystem, sourceCode);
         }
       }

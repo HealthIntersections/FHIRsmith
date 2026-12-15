@@ -39,7 +39,7 @@ const {
 } = require('./aliases');
 const {
   compileTemplates, templateValueSet, findImplicitConceptMaps, findImplicitConceptMap,
-  getTranslations,
+  implicitMapsBySystem, getTranslations,
 } = require('./implicit-resources');
 
 const CHUNK = 500; // rows fetched per statement while iterating a filter set
@@ -1611,6 +1611,16 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
   async grammarValueSet() { return null; }
 
   _templateValueSet(t, url) { return templateValueSet(this, t, url); }
+
+  hasImplicitConceptMaps(source, targetBase) {
+    if (!targetBase) return false;
+    const bySystem = implicitMapsBySystem(this.store);
+    if (bySystem.size === 0) return false;
+    const me = this.system();
+    const spec = this.store.implicitMapsSpec;
+    const other = source === me ? targetBase : targetBase === me && (spec.used !== undefined || !spec.forwardOnly) ? source : null;
+    return other != null && bySystem.has(other);
+  }
 
   async findImplicitConceptMaps(conceptMaps, source, sourceVersion, dest, code = null) {
     findImplicitConceptMaps(this, conceptMaps, source, sourceVersion, dest, code);

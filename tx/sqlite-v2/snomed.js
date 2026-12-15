@@ -886,6 +886,10 @@ class SnomedV2Factory extends SqliteV2Factory {
    * (?fhir_cm=edition/<module>), and those of a module's alternate identifiers (?fhir_cm=<module>,
    * e.g. LOINC codes), computed from this file; the maps point back here.
    */
+  hasImplicitConceptMaps(source, targetBase) {
+    return !!targetBase && (source === SCT || targetBase === SCT);
+  }
+
   async findImplicitConceptMaps(conceptMaps, source, sourceVersion, dest) {
     if (!dest) return;
     return this._nativeImplicitMaps(conceptMaps, source, sourceVersion, dest);
@@ -940,12 +944,17 @@ class SnomedV2Factory extends SqliteV2Factory {
 
   /** modules carrying alternate identifiers, with their schemes: module code -> Set of scheme codes */
   _identifierModules() {
+    if (this._cachedIdentifierModules !== undefined) return this._cachedIdentifierModules;
     const S = this.store;
     const mp = S.props.get('moduleId');
     const out = new Map();
-    if (!mp) return out;
+    if (!mp) {
+      this._cachedIdentifierModules = out;
+      return out;
+    }
     const rows = S.identifierModules(mp.id);
     for (const r of rows) { if (!out.has(r.module)) out.set(r.module, new Set()); out.get(r.module).add(r.scheme); }
+    this._cachedIdentifierModules = out;
     return out;
   }
 

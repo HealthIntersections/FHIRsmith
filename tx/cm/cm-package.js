@@ -12,6 +12,14 @@ const { applyIdPrefix, stripIdPrefix } = require('../library/resource-ids');
 const { keepForPinnedReference } = require('../library/tho-precedence');
 const { waitForCache } = require('../library/wait-for-cache');
 
+function canonicalBaseUrl(canonical) {
+  if (!canonical) {
+    return null;
+  }
+  const pipeIndex = canonical.lastIndexOf('|');
+  return pipeIndex === -1 ? canonical : canonical.substring(0, pipeIndex);
+}
+
 /**
  * Package-based ConceptMap provider using shared database layer
  */
@@ -383,6 +391,69 @@ class PackageConceptMapProvider extends AbstractConceptMapProvider {
   // the concept maps that keepPinnedOnly restricted, by their own (unprefixed) id, and themselves
   #excludedIds = new Set();
   #pinnedOnly = new Set();
+  #translationIndex = null;
+
+  #getTranslationIndex() {
+    const idx = this.#translationIndex;
+    if (idx && idx.mapRef === this.conceptMapMap && idx.mapSize === this.conceptMapMap.size && idx.pinnedSize === this.#pinnedOnly.size) {
+      return idx;
+    }
+    const byScope = new Map();
+    const byGroup = new Map();
+    const seen = new Set();
+    for (const cm of this.conceptMapMap.values()) {
+      if (!cm || seen.has(cm) || this.#pinnedOnly.has(cm)) {
+        continue;
+      }
+      seen.add(cm);
+      const su = canonicalBaseUrl(cm.sourceScope);
+      const tu = canonicalBaseUrl(cm.targetScope);
+      if (su && tu) {
+        const key = `${su}\0${tu}`;
+        let list = byScope.get(key);
+        if (!list) {
+          list = [];
+          byScope.set(key, list);
+        }
+        list.push(cm);
+      }
+      const groups = cm.jsonObj && cm.jsonObj.group;
+      if (groups && groups.length > 0) {
+        let addedKeys = null;
+        for (const grp of groups) {
+          const gsu = canonicalBaseUrl(grp.source);
+          const gtu = canonicalBaseUrl(grp.target);
+          if (!gsu || !gtu) {
+            continue;
+          }
+          const key = `${gsu}\0${gtu}`;
+          if (groups.length > 1) {
+            if (!addedKeys) {
+              addedKeys = new Set();
+            } else if (addedKeys.has(key)) {
+              continue;
+            }
+            addedKeys.add(key);
+          }
+          let list = byGroup.get(key);
+          if (!list) {
+            list = [];
+            byGroup.set(key, list);
+          }
+          list.push(cm);
+        }
+      }
+    }
+    const built = {
+      mapRef: this.conceptMapMap,
+      mapSize: this.conceptMapMap.size,
+      pinnedSize: this.#pinnedOnly.size,
+      byScope,
+      byGroup
+    };
+    this.#translationIndex = built;
+    return built;
+  }
 
   /**
    * The concept maps with these urls are hl7.terminology's to provide (see
@@ -410,6 +481,7 @@ class PackageConceptMapProvider extends AbstractConceptMapProvider {
       this.#pinnedOnly.add(cm);
       this.#excludedIds.add(stripIdPrefix(cm.id, this.spaceId) ?? cm.id);
     }
+    this.#translationIndex = null;
   }
 
 
@@ -424,9 +496,44 @@ class PackageConceptMapProvider extends AbstractConceptMapProvider {
   }
 
   async findConceptMapForTranslation(opContext, conceptMaps, sourceSystem, sourceScope, targetScope, targetSystem) {
-    for (let cm of this.conceptMapMap.values()) {
-      // a concept map that THO also provides is only used when it's asked for by version
-      if (!this.#pinnedOnly.has(cm) && cm.providesTranslation(sourceSystem, sourceScope, targetScope, targetSystem)) {
+    const idx = this.#getTranslationIndex();
+    let scopeList = null;
+    if (sourceScope && targetScope && idx.byScope.size > 0) {
+      const su = canonicalBaseUrl(sourceScope);
+      const tu = canonicalBaseUrl(targetScope);
+      if (su && tu) {
+        scopeList = idx.byScope.get(`${su}\0${tu}`) || null;
+      }
+    }
+    let groupList = null;
+    if (sourceSystem && targetSystem && idx.byGroup.size > 0) {
+      const su = canonicalBaseUrl(sourceSystem);
+      const tu = canonicalBaseUrl(targetSystem);
+      if (su && tu) {
+        groupList = idx.byGroup.get(`${su}\0${tu}`) || null;
+      }
+    }
+    if (!scopeList && !groupList) {
+      return;
+    }
+    if (scopeList && groupList) {
+      const seen = new Set();
+      for (const cm of scopeList) {
+        seen.add(cm);
+        if (cm.providesTranslation(sourceSystem, sourceScope, targetScope, targetSystem)) {
+          conceptMaps.push(cm);
+        }
+      }
+      for (const cm of groupList) {
+        if (!seen.has(cm) && cm.providesTranslation(sourceSystem, sourceScope, targetScope, targetSystem)) {
+          conceptMaps.push(cm);
+        }
+      }
+      return;
+    }
+    const candidates = scopeList || groupList;
+    for (const cm of candidates) {
+      if (cm.providesTranslation(sourceSystem, sourceScope, targetScope, targetSystem)) {
         conceptMaps.push(cm);
       }
     }

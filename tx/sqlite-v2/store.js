@@ -1350,7 +1350,12 @@ class Store {
     return this.stmt('SELECT DISTINCT subject_id FROM main.identifier WHERE property_id = ? ORDER BY 1').pluck().all(d.id);
   }
 
-  hasAlternateIds() { return this.schemes.size > 0 && !!this.stmt('SELECT 1 FROM main.identifier LIMIT 1').get(); }
+  hasAlternateIds() {
+    if (this._hasAlternateIds === undefined) {
+      this._hasAlternateIds = this.schemes.size > 0 && !!this.stmt('SELECT 1 FROM main.identifier LIMIT 1').get();
+    }
+    return this._hasAlternateIds;
+  }
 
   allAlternateIds() {
     return this.stmt('SELECT subject_id, property_id, value FROM main.identifier').raw().all()
@@ -1380,9 +1385,68 @@ class Store {
     return this.stmt('SELECT c.code, c.display, m.display AS source_display, m.relationship AS equivalence FROM main.mapping m JOIN main.concept c ON c.id = m.concept_id WHERE m.system = ? AND m.code = ? ORDER BY c.code').all(system, code);
   }
 
+  /**
+   * Lazily index main.mapping rows for one target system (immutable read-only DB).
+   * main.mapping has PRIMARY KEY (concept_id, system, code) and no index on (system, code),
+   * so uncached reverse probes do a full table scan on every call. Bound the in-memory index
+   * at MAX_MAPPING_INDEX_ROWS per system; larger tables fall back to bounded LRU + SQLite.
+   */
+  _mappingIndex(system) {
+    if (!this._mappingIndexBySystem) this._mappingIndexBySystem = new Map();
+    let ix = this._mappingIndexBySystem.get(system);
+    if (ix !== undefined) return ix;
+
+    const MAX_MAPPING_INDEX_ROWS = 200000;
+    const conceptIds = new Set();
+    const sourceCodes = new Set();
+    const targetCodes = new Set();
+    let count = 0;
+    let overflow = false;
+    const stmt = this.stmt('SELECT m.concept_id, c.code, m.code FROM main.mapping m LEFT JOIN main.concept c ON c.id = m.concept_id AND c.cs_id = ? WHERE m.system = ?').raw();
+    for (const [conceptId, sourceCode, targetCode] of stmt.iterate(this.csId, system)) {
+      count++;
+      if (count > MAX_MAPPING_INDEX_ROWS) {
+        overflow = true;
+        break;
+      }
+      conceptIds.add(conceptId);
+      if (sourceCode != null) sourceCodes.add(sourceCode);
+      targetCodes.add(targetCode);
+    }
+    ix = overflow
+      ? { overflow: true, reverseCache: new Map() }
+      : { overflow: false, conceptIds, sourceCodes, targetCodes };
+    this._mappingIndexBySystem.set(system, ix);
+    return ix;
+  }
+
+  _hasReverseMapUncached(ix, system, code) {
+    const cached = ix.reverseCache.get(code);
+    if (cached !== undefined) return cached;
+    const hit = !!this.stmt('SELECT 1 FROM main.mapping WHERE system = ? AND code = ? LIMIT 1').get(system, code);
+    if (ix.reverseCache.size >= 10000) ix.reverseCache.clear();
+    ix.reverseCache.set(code, hit);
+    return hit;
+  }
+
   hasMap(id, system, code) {
+    const ix = this._mappingIndex(system);
+    const sCode = code != null ? String(code) : null;
+    if (!ix.overflow) {
+      return (id != null && ix.conceptIds.has(id)) || (sCode != null && ix.targetCodes.has(sCode));
+    }
     return !!((id != null && this.stmt('SELECT 1 FROM main.mapping WHERE concept_id = ? AND system = ? LIMIT 1').get(id, system))
-      || this.stmt('SELECT 1 FROM main.mapping WHERE system = ? AND code = ? LIMIT 1').get(system, code));
+      || (sCode != null && this._hasReverseMapUncached(ix, system, sCode)));
+  }
+
+  hasMapForCode(system, code) {
+    const ix = this._mappingIndex(system);
+    const sCode = String(code);
+    if (!ix.overflow) {
+      return ix.sourceCodes.has(sCode) || ix.targetCodes.has(sCode);
+    }
+    const id = this.idOf(sCode);
+    return this.hasMap(id, system, sCode);
   }
 
   // ---- text -------------------------------------------------------------------------------
