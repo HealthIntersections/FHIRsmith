@@ -183,28 +183,27 @@ function duplicateScanner(s, options = {}) {
   const ends = options.ends || null;
   const minSize = options.minSize || 0;
   const out = [];
-  // a stack of containers: { keys: Set (objects) | null (arrays), parent, step (how it is
-  // reached from its parent: a name, or an index), index (arrays: the item now) }. The path is
-  // only worked out for a duplicate
-  const stack = [];
+  // Pooled stack frames (reused across all objects/arrays so scanning multi-MB JSON does not
+  // allocate a Set + frame object per `{`). Objects with <= SMALL_OBJECT_KEYS keys track keys
+  // in a small reused array; larger objects promote to a Set on demand.
+  const SMALL_OBJECT_KEYS = 16;
+  const frames = [];
+  let depth = 0;
   let i = 0;
   const n = s.length;
   let pendingName = null;
-  // the string being scanned, when a piece ended inside it: where it starts (-1: none), and
-  // whether it has escapes
+  // the string being scanned, when a piece ended inside it: where it starts (-1: none)
   let strStart = -1;
-  let strRaw = false;
-  const pathOf = (c) => {
-    const steps = [];
-    for (let x = c; x && x.parent; x = x.parent) {
-      steps.push(x.step);
+  const pathOf = (d) => {
+    if (d <= 0) {
+      return '';
     }
-    let out = '';
-    for (let k = steps.length - 1; k >= 0; k--) {
-      const st = steps[k];
-      out += typeof st === 'number' ? `[${st}]` : (out ? '.' : '') + st;
+    let path = '';
+    for (let m = 1; m <= d; m++) {
+      const st = frames[m].step;
+      path += typeof st === 'number' ? `[${st}]` : (path ? '.' : '') + st;
     }
-    return out;
+    return path;
   };
   const scan = (limit) => {
     const end = Math.min(n, limit);
@@ -212,68 +211,123 @@ function duplicateScanner(s, options = {}) {
       const c = s.charCodeAt(i);
       if (strStart >= 0 || c === 34) {
         // a string: a name (in an object, before a colon) or a value; scanned to its closing
-        // quote, or to the end of this piece (then on from there next time)
+        // quote, or to the end of this piece (then on from there next time).
+        // indexOf('"') lets V8 scan string contents natively; odd consecutive backslashes
+        // immediately before '"' mean an escaped quote.
         let j = i;
         if (strStart < 0) {
           strStart = i;
-          strRaw = false;
           j = i + 1;
         }
-        while (j < end) {
-          const d = s.charCodeAt(j);
-          if (d === 92) {
-            strRaw = true;
-            j += 2;
-          } else if (d === 34) {
-            break;
-          } else {
-            j++;
+        j = s.indexOf('"', j);
+        while (j !== -1 && j < end && s.charCodeAt(j - 1) === 92) {
+          let bs = j - 2;
+          while (bs > strStart && s.charCodeAt(bs) === 92) {
+            bs--;
           }
+          if (((j - 1 - bs) & 1) === 0) {
+            break;
+          }
+          j = s.indexOf('"', j + 1);
         }
-        if (j >= end) {
-          i = j;
+        if (j === -1 || j >= end) {
+          // Stopped inside the string at end; if an odd run of backslashes sits right at
+          // end - 1, its escaped character at end is consumed (matching char-by-char j += 2).
+          if (end < n && end > strStart + 1 && s.charCodeAt(end - 1) === 92) {
+            let bs = end - 2;
+            while (bs > strStart && s.charCodeAt(bs) === 92) {
+              bs--;
+            }
+            i = ((end - 1 - bs) & 1) === 1 ? end + 1 : end;
+          } else {
+            i = end;
+          }
           break;
         }
         const start = strStart;
         strStart = -1;
-        const top = stack[stack.length - 1];
-        let k = j + 1;
-        while (k < n && (s.charCodeAt(k) === 32 || s.charCodeAt(k) === 9 || s.charCodeAt(k) === 10 || s.charCodeAt(k) === 13)) {
-          k++;
-        }
-        if (top && top.keys && s.charCodeAt(k) === 58) {
-          let name = s.substring(start + 1, j);
-          if (strRaw) {
-            try {
-              name = JSON.parse(s.substring(start, j + 1));
-            } catch (e) {
-              // left as written
+        const top = depth > 0 ? frames[depth - 1] : null;
+        if (top && top.trackNames) {
+          let k = j + 1;
+          let kc = k < n ? s.charCodeAt(k) : 0;
+          while (k < n && (kc === 32 || kc === 9 || kc === 10 || kc === 13)) {
+            k++;
+            kc = k < n ? s.charCodeAt(k) : 0;
+          }
+          if (kc === 58) {
+            let name = s.substring(start + 1, j);
+            if (name.indexOf('\\') !== -1) {
+              try {
+                name = JSON.parse(s.substring(start, j + 1));
+              } catch (e) {
+                // left as written
+              }
             }
+            if (top.keysSet !== null) {
+              if (top.keysSet.has(name)) {
+                out.push({ path: pathOf(depth - 1), name, offset: start });
+              } else {
+                top.keysSet.add(name);
+              }
+            } else {
+              const arr = top.keysArr;
+              const len = top.keysLen;
+              let dup = false;
+              for (let m = 0; m < len; m++) {
+                if (arr[m] === name) {
+                  dup = true;
+                  break;
+                }
+              }
+              if (dup) {
+                out.push({ path: pathOf(depth - 1), name, offset: start });
+              } else if (len < SMALL_OBJECT_KEYS) {
+                arr[len] = name;
+                top.keysLen = len + 1;
+              } else {
+                const set = new Set();
+                for (let m = 0; m < len; m++) {
+                  set.add(arr[m]);
+                }
+                set.add(name);
+                top.keysSet = set;
+              }
+            }
+            pendingName = name;
+            i = k + 1;
+            continue;
           }
-          if (top.keys.has(name)) {
-            out.push({ path: pathOf(top), name, offset: start });
-          }
-          top.keys.add(name);
-          pendingName = name;
-          i = k + 1;
-          continue;
         }
         i = j + 1;
       } else if (c === 123 || c === 91) {
-        const top = stack[stack.length - 1];
-        stack.push({ keys: c === 123 && names ? new Set() : null, start: i, parent: top || null,
-          step: top ? (top.keys ? pendingName : top.index) : null, index: 0 });
+        let frame = frames[depth];
+        if (!frame) {
+          frame = { isObj: false, trackNames: false, start: 0, keysArr: new Array(SMALL_OBJECT_KEYS), keysLen: 0, keysSet: null, step: null, index: 0 };
+          frames[depth] = frame;
+        }
+        const top = depth > 0 ? frames[depth - 1] : null;
+        frame.isObj = c === 123;
+        frame.trackNames = c === 123 && names;
+        frame.start = i;
+        frame.keysLen = 0;
+        frame.keysSet = null;
+        frame.step = top ? (top.isObj ? pendingName : top.index) : null;
+        frame.index = 0;
+        depth++;
         i++;
       } else if (c === 125 || c === 93) {
-        const closed = stack.pop();
-        if (ends && closed && i - closed.start > minSize) {
-          ends.set(closed.start, i + 1);
+        if (depth > 0) {
+          depth--;
+          const closed = frames[depth];
+          if (ends && i - closed.start > minSize) {
+            ends.set(closed.start, i + 1);
+          }
+          closed.keysSet = null;
         }
         i++;
       } else if (c === 44) {
-        const top = stack[stack.length - 1];
-        if (top && !top.keys) {
-          top.index++;
+        if (depth > 0 && !frames[depth - 1].isObj) {
+          frames[depth - 1].index++;
         }
         i++;
       } else {
