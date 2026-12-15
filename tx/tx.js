@@ -1233,7 +1233,8 @@ class TXModule {
         // the body as it came: a Buffer (application/json too: keepJsonRaw), or, from something that
         // parsed it before this module, the object, with its bytes alongside (req.rawBody)
         const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.isBuffer(req.rawBody) ? req.rawBody : null;
-        if (!bytes || !bytes.length) {
+        // (byteLength, as above: only a Buffer has it)
+        if (!bytes || !bytes.byteLength) {
           // (an empty application/json body was {}, from express.json, before keepJsonRaw)
           if (Buffer.isBuffer(req.body) && req.keepJsonRaw && !contentTypeLower.includes('fhir')) {
             req.body = {};
@@ -1251,7 +1252,7 @@ class TXModule {
         const invalid = (e) => res.status(400).json(outcomeFromError(new Issue('error', 'invalid', null, 'INVALID_JSON',
           this.i18n.translate('INVALID_JSON', req.txOpContext.langs, [e.message]), 'invalid-data', 400)));
 
-        if (Buffer.isBuffer(req.body) && bytes.length >= this.asyncParseBytes) {
+        if (Buffer.isBuffer(req.body) && bytes.byteLength >= this.asyncParseBytes) {
           // a big body: decoded, scanned and parsed a piece at a time, letting other requests run
           // (asyncParseMB): JSON.parse of 20-30 MB held the event loop for 2-3 s on tx.fhir.org
           (async () => {

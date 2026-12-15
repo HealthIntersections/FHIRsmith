@@ -42,12 +42,14 @@ function defaultPause() {
  * @returns {Promise<string>}
  */
 async function decodeUtf8Async(buf, pause = defaultPause) {
-  if (buf.length <= module.exports.DECODE_CHUNK) {
+  // byteLength, not length: only a Buffer has it (a request body that isn't one can't get this far
+  // with a length of its own - and CodeQL can see that)
+  if (buf.byteLength <= module.exports.DECODE_CHUNK) {
     return buf.toString('utf8');
   }
   const decoder = new StringDecoder('utf8');
   const parts = [];
-  for (let i = 0; i < buf.length; i += module.exports.DECODE_CHUNK) {
+  for (let i = 0; i < buf.byteLength; i += module.exports.DECODE_CHUNK) {
     parts.push(decoder.write(buf.subarray(i, i + module.exports.DECODE_CHUNK)));
     await pause();
   }
