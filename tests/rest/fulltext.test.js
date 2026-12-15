@@ -148,6 +148,8 @@ describe.each(engines())('full-text search (%s)', (engine) => {
     expect(await found(f('not (_content co anna)'))).toEqual([ids.p1, ids.p3].sort());
     expect(await found('/r4/Observation?_filter=' + encodeURIComponent('subject._text co pressure'))).toEqual([ids.o1]);
     expect(await found('/r4/Observation?_filter=' + encodeURIComponent('subject[_content co anna]._text co blood'))).toEqual([ids.o1]);
+    expect(await found(f('_has:Observation:patient[_text co systolic and _content co "\\"blood pressure\\""]'))).toEqual([ids.p2]);
+    expect(await found(f('_has:Observation:patient[_text co systolic and _content co chalmers]'))).toEqual([]);
     await found(f('_text sw chest'), 400);
     await found(f('_text co "\\"unclosed"'), 400);
   });

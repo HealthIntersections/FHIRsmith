@@ -292,6 +292,54 @@ describe.each(engines())('rest search (%s)', (engine) => {
     await search('/r4/Observation?_filter=' + encodeURIComponent('subject[organization[name eq a].organization[name eq b].name eq c].family eq d'), 400);
   });
 
+  test('_filter: _has with a filter in brackets is one referring resource that meets all of it', async () => {
+    const fam = 'Has' + Date.now().toString(36);
+    const jm = await post({ resourceType: 'Practitioner', name: [{ family: 'One' + fam }] });
+    const other = await post({ resourceType: 'Practitioner', name: [{ family: 'Other' + fam }] });
+    const patient = () => post({ resourceType: 'Patient', name: [{ family: fam }] });
+    const obs = (patientId, performer, status) => post({ resourceType: 'Observation', status, code: { text: fam },
+      subject: { reference: `Patient/${patientId}` }, performer: [{ reference: `Practitioner/${performer}` }] });
+    // two Observations that meet the conditions only between them
+    const between = await patient();
+    await obs(between, jm, 'preliminary');
+    await obs(between, other, 'final');
+    // one Observation that meets both
+    const one = await patient();
+    const o = await obs(one, jm, 'final');
+    const none = await patient(); // with no Observation at all
+    const f = (x, type = 'Patient') => search(`/r4/${type}?_filter=` + encodeURIComponent(x)).then(found);
+    expect(await f(`_has:Observation:patient[performer re Practitioner/${jm}] and _has:Observation:patient[status eq final]`))
+      .toEqual([between, one].sort());
+    expect(await f(`_has:Observation:patient[performer re Practitioner/${jm} and status eq final]`)).toEqual([one]);
+    // across lines, as it would be written out
+    expect(await f(`_has:Observation:patient[\n  performer re Practitioner/${jm}\n  and status eq final\n]`)).toEqual([one]);
+    expect(await f(`_has:Observation:patient[performer re Practitioner/${jm} and not (status eq final)]`)).toEqual([between]);
+    expect(await f(`family eq ${fam} and not (_has:Observation:patient[status eq final or status eq preliminary])`)).toEqual([none]);
+    expect(await f(`_has:Observation:patient[performer.family eq one${fam} and status eq final]`)).toEqual([one]);
+    // nested, and inside the brackets of a chain step
+    expect(await f(`_has:Observation:performer[patient re Patient/${one}]`, 'Practitioner')).toEqual([jm]);
+    expect(await f(`_has:Observation:performer[status eq final and patient[family eq ${fam}]._id eq ${one}]`, 'Practitioner')).toEqual([jm]);
+    expect(await f(`performer[_has:Observation:performer[status eq preliminary]]._id eq ${jm}`, 'Observation')).toHaveLength(2);
+    expect(await f(`performer[_has:Observation:performer[status eq preliminary]]._id eq ${jm} and status eq final`, 'Observation')).toEqual([o]);
+    // what isn't a _has
+    const bad = (x) => search('/r4/Patient?_filter=' + encodeURIComponent(x), 400);
+    await bad('_has:Observation:patient');
+    await bad('_has:Observation:patient [status eq final]');
+    await bad('_has:Observation:patient[]');
+    await bad('_has:Observation:patient[status eq final');
+    await bad('_has:Observation:patient[status eq final] eq true');
+    await bad('_has:Observation:patient[status eq final].status eq final');
+    await bad('_has:Observation:patient:status eq final');
+    await bad('_has:Observation[status eq final]');
+    await bad('_has:Nonsense:patient[status eq final]');
+    await bad('_has:Observation:status[status eq final]');
+    await bad('_has:Observation:patient[nonsense eq 1]');
+    // three levels, not four
+    const nest = (n) => '_has:Observation:has-member['.repeat(n) + 'status eq final' + ']'.repeat(n);
+    await search('/r4/Observation?_filter=' + encodeURIComponent(nest(3)));
+    await search('/r4/Observation?_filter=' + encodeURIComponent(nest(4)), 400);
+  });
+
   test('_filter values are literal: backslashes, commas and dollars in them are just characters', async () => {
     // the value has two backslashes in a row, a comma and a dollar: a\\b,c$d
     const value = 'a' + '\\'.repeat(2) + 'b,c$d';

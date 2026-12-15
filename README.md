@@ -149,6 +149,26 @@ one machine, see [cluster.md](cluster.md): a master and several tx workers, behi
 the terminology server on a network with no internet access (with a FHIR package server inside
 the network, or the packages copied into its cache), see [AIRGAPPED.md](AIRGAPPED.md).
 
+### Running under Bun
+
+The server also runs under [Bun](https://bun.com) (1.4 or later, for `node:sqlite`), and the
+test cases pass against it:
+
+```bash
+bun --expose-gc server.js
+```
+
+Node.js is what the production servers run and what releases are tested on. Under Bun:
+
+* Bun loads a `.env` file in the current directory without being asked; Node doesn't.
+* Set `NODE_ENV` yourself: the default is worked out from Node's `--watch` flag.
+* Node's V8 flags (`--max-old-space-size`...) don't apply, and the heap limit that the
+  per-operation memory budget and the cluster status are worked out from is Bun's own figure.
+* Some of the server's stability and debugging features are written for Node's V8 engine, have
+  not been tested under Bun, and are not expected to work as they do under Node: the memory
+  guard's recovery (the garbage collection it forces to get memory back) and the stall watchdog's
+  record of the main thread's stack.
+
 ## Testing
 
 ```bash

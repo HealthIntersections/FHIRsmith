@@ -132,7 +132,7 @@ loses a table, the endpoint starts it again.
 | `_text`, `_content` | full-text: see below |
 | `_has` | `_has:Type:reference:parameter=value`, nested up to 3 levels |
 | chains | `subject.name=x`, `subject:Patient.name=x`, up to 3 links |
-| `_filter` | operators `eq` `ne` `co` `sw` `ew` `gt` `lt` `ge` `le` `ap` `sa` `eb` `pr` `po` `ss` `sb` `in` `ni` `re`; `and`, `or`, `not`, brackets; chains through reference parameters. `sw` on a uri is `:below`; `ss` and `sb` on a token are `:below` and `:above` |
+| `_filter` | operators `eq` `ne` `co` `sw` `ew` `gt` `lt` `ge` `le` `ap` `sa` `eb` `pr` `po` `ss` `sb` `in` `ni` `re`; `and`, `or`, `not`, brackets; chains through reference parameters; `_has:Type:reference[filter]` (below). `sw` on a uri is `:below`; `ss` and `sb` on a token are `:below` and `:above` |
 
 Compartment searches (`Patient/123/Observation`, `Patient/123/*`) are supported too.
 
@@ -159,6 +159,32 @@ The filter in brackets is a whole `_filter` expression (`and`, `or`, `not`, its 
 brackets), about the reference's target types. Brackets go only on reference parameters, and
 always with a parameter after them (`performer[...].active eq true`, not `performer[...] pr
 true`). Chains, brackets included, are limited to 3 links.
+
+### `_has` in `_filter`
+
+A reverse chain, with a filter in brackets: resources that a resource of another type refers
+to, where that one resource meets the whole filter.
+
+```
+Task?_filter=_has:Communication:part-of[
+  sender re Practitioner/123
+  and _content co "quorum"
+]
+```
+
+is a Task that some Communication is part of, where that Communication is both from
+Practitioner/123 and mentions quorum. As ordinary parameters
+(`_has:Communication:part-of:sender=...&_has:Communication:part-of:_content=...`) each is
+matched on its own, so a Task with one Communication from the practitioner and another that
+mentions quorum matches too.
+
+`_has:Type:reference[filter]` is a whole term: no operator or value follows it, and the `[`
+comes straight after the reference parameter's name. It combines with `and`, `or` and `not
+(...)` like any other term. The filter is a whole `_filter` expression about the type named,
+with its own chains, brackets and `_has`. `_has` and chains together are limited to 3 levels.
+
+This form is FHIRsmith's own: the `_filter` specification has no reverse chain, so other servers
+won't accept it.
 
 ## Full-text search: `_text` and `_content`
 
