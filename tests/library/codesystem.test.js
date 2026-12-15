@@ -1590,6 +1590,44 @@ describe('Enhanced CodeSystem Validation', () => {
       expect(() => new CodeSystem(valid)).not.toThrow();
     });
   });
+
+  describe('Supplement case sensitivity and lazy codeMapNC', () => {
+    test('supplement omitting caseSensitive defers codeMapNC until case-insensitive lookup', () => {
+      const supp = new CodeSystem({
+        resourceType: 'CodeSystem',
+        url: 'http://example.org/cs/supp',
+        status: 'active',
+        content: 'supplement',
+        supplements: 'http://example.org/cs/base',
+        concept: [
+          { code: 'A', display: 'Upper' },
+          { code: 'a', display: 'Lower' }
+        ]
+      });
+
+      expect(supp.codeMapNC).toBeUndefined();
+      expect(supp.getConceptByCode('A', true).display).toBe('Upper');
+      expect(supp.getConceptByCode('a', true).display).toBe('Lower');
+      expect(supp.hasCode('A', true)).toBe(true);
+      expect(supp.hasCode('B', true)).toBe(false);
+      // Case-sensitive lookups must not build codeMapNC
+      expect(supp.codeMapNC).toBeUndefined();
+
+      // Case-insensitive lookup builds codeMapNC lazily for both getConceptByCode and hasCode
+      const suppCI = new CodeSystem({
+        resourceType: 'CodeSystem',
+        url: 'http://example.org/cs/supp-ci',
+        status: 'active',
+        content: 'supplement',
+        supplements: 'http://example.org/cs/base-ci',
+        concept: [{ code: 'alpha', display: 'Alpha' }]
+      });
+      expect(suppCI.codeMapNC).toBeUndefined();
+      expect(suppCI.hasCode('ALPHA', false)).toBe(true);
+      expect(suppCI.codeMapNC).toBeInstanceOf(Map);
+      expect(suppCI.getConceptByCode('Alpha', false).display).toBe('Alpha');
+    });
+  });
 });
 
 function compareVersions(va1, ver1, va2, ver2) {

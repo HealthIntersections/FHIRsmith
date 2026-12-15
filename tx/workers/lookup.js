@@ -443,7 +443,7 @@ class LookupWorker extends TerminologyWorker {
     // the properties the supplements in use give the code, whatever the provider (A12): each one
     // asked for by its code, or by 'property' (or '*', or nothing asked for), as cs-cs.js reports
     // a code system's own
-    for (const p of supplementProperties(csProvider.supplements, await csProvider.code(ctxt))) {
+    for (const p of supplementProperties(csProvider.supplements, await csProvider.code(ctxt), csProvider.isCaseSensitive())) {
       if (!hasProp(p.code, true) && !hasProp('property', true)) {
         continue;
       }

@@ -3296,7 +3296,7 @@ class ValueSetExpander {
       return true;
     }
     return code != null && Array.isArray(cs.supplements)
-      && !cs.supplements.some(sp => sp.isGlobalSupplement() && sp.getConceptByCode(code));
+      && !cs.supplements.some(sp => sp.isGlobalSupplement() && sp.getConceptByCode(code, cs.isCaseSensitive()));
   }
 
   /**
@@ -3452,7 +3452,7 @@ class ValueSetExpander {
     // and the properties the supplements in use give the code, whatever the provider (A12): which
     // of these are reported is decided as for the provider's (#addDetails)
     if (cs.supplements && cs.supplements.length > 0) {
-      const extra = supplementProperties(cs.supplements, await cs.code(context));
+      const extra = supplementProperties(cs.supplements, await cs.code(context), cs.isCaseSensitive());
       if (extra.length > 0) {
         return [...(props || []), ...extra];
       }

@@ -321,7 +321,18 @@ class Provider {
   buildOnce(opContext, factory, supplements) {
     // the factory is the code system and version; the supplements make a different provider
     const variant = (supplements || []).map(cs => cs.vurl || cs.url).sort().join(' ');
-    return opContext.buildProviderOnce(factory, variant, () => factory.build(opContext, supplements));
+    return opContext.buildProviderOnce(factory, variant, async () => {
+      const provider = await factory.build(opContext, supplements);
+      if (provider && typeof provider._validateSupplementCaseSensitivity === 'function') {
+        try {
+          provider._validateSupplementCaseSensitivity();
+        } catch (e) {
+          await provider.close?.();
+          throw e;
+        }
+      }
+      return provider;
+    });
   }
 
   loadSupplements(url, version, statedSupplements) {

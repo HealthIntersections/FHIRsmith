@@ -394,9 +394,10 @@ class CodeSystem extends CanonicalResource {
    */
   * _buildMapsSteps() {
     this.codeMap.clear();
-    if (this.caseInsensitive()) {
-      this.codeMapNC = new Map();
-    }
+    // A supplement that omits caseSensitive inherits its base CodeSystem's case sensitivity;
+    // defer building codeMapNC until lazily requested by a case-insensitive lookup.
+    const buildNC = this.caseInsensitive() && !(this.jsonObj.content === 'supplement' && this.jsonObj.caseSensitive === undefined);
+    this.codeMapNC = buildNC ? new Map() : undefined;
     this.displayMap.clear();
     this.parentToChildrenMap.clear();
     this.childToParentsMap.clear();
@@ -409,11 +410,10 @@ class CodeSystem extends CanonicalResource {
     const allConcepts = [];
     yield* this._collectAllConceptSteps(this.jsonObj.concept, allConcepts);
 
-    const caseInsensitive = this.caseInsensitive();
     for (const concept of allConcepts) {
       // Build code and display maps
       this.codeMap.set(concept.code, concept);
-      if (caseInsensitive) {
+      if (buildNC) {
         this.codeMapNC.set(concept.code.toLowerCase(), concept);
       }
       if (concept.display) {
@@ -526,12 +526,30 @@ class CodeSystem extends CanonicalResource {
   }
 
   /**
+   * Returns the case-insensitive code map, building it lazily when needed (e.g. for a
+   * supplement that omits caseSensitive and is attached to a case-insensitive base CodeSystem).
+   * @returns {Map<string, Object>}
+   * @private
+   */
+  _getCodeMapNC() {
+    if (!this.codeMapNC) {
+      this.codeMapNC = new Map();
+      for (const [k, v] of this.codeMap) {
+        this.codeMapNC.set(k.toLowerCase(), v);
+      }
+    }
+    return this.codeMapNC;
+  }
+
+  /**
    * Gets a concept by its code
    * @param {string} code - The concept code to look up
+   * @param {boolean} [caseSensitive] - Override case sensitivity (e.g. a supplement honoring its base CodeSystem)
    * @returns {Object|undefined} The concept object or undefined if not found
    */
-  getConceptByCode(code) {
-    return this.caseInsensitive() ? this.codeMapNC.get(code.toLowerCase()) : this.codeMap.get(code);
+  getConceptByCode(code, caseSensitive) {
+    const cs = caseSensitive !== undefined ? caseSensitive : !this.caseInsensitive();
+    return cs ? this.codeMap.get(code) : this._getCodeMapNC().get(code.toLowerCase());
   }
 
   /**
@@ -645,10 +663,12 @@ class CodeSystem extends CanonicalResource {
   /**
    * Checks if a code exists in this code system
    * @param {string} code - The code to check
+   * @param {boolean} [caseSensitive] - Override case sensitivity (e.g. a supplement honoring its base CodeSystem)
    * @returns {boolean} True if the code exists
    */
-  hasCode(code) {
-    return this.caseInsensitive() ? this.codeMapNC.has(code.toLowerCase()) : this.codeMap.has(code);
+  hasCode(code, caseSensitive) {
+    const cs = caseSensitive !== undefined ? caseSensitive : !this.caseInsensitive();
+    return cs ? this.codeMap.has(code) : this._getCodeMapNC().has(code.toLowerCase());
   }
 
   /**
