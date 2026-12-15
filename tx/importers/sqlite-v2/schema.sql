@@ -197,6 +197,8 @@ CREATE INDEX item_definition ON item(concept_id) WHERE kind = 1 AND preferred = 
 -- identifiers accepted as codes, by value: a probe must say `resolves > 0` (as well as value = ?) for
 -- SQLite to use this partial index; without it the probe scans every identifier row
 CREATE INDEX identifier_code ON identifier(value) WHERE resolves > 0;
+-- reverse mapping probes (hasMap / mapsTo by target system and code)
+CREATE INDEX mapping_system_code ON mapping(system, code);
 CREATE INDEX resource_url ON resource(type, url, version);
 CREATE INDEX filter_code ON filter(code);
 

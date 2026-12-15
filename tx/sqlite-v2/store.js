@@ -426,8 +426,28 @@ class Store {
     this.hasDefinitions = !!db.prepare('SELECT 1 FROM main.item WHERE kind = 1 AND preferred = 1 LIMIT 1').get();
     // identifiers accepted as codes (ICD-11 short codes, NDC 11-digit forms): one probe at open
     this.hasCodeIdentifiers = !!db.prepare('SELECT 1 FROM main.identifier WHERE resolves > 0 LIMIT 1').get();
+    // reverse mapping index on mapping(system, code): present in files built with schema.sql's
+    // mapping_system_code index; older files lack it and fall back to the lazy in-memory _mappingIndex
+    this.hasMappingSystemCodeIndex = this._hasMappingSystemCodeIndex();
     // children in source order: the hierarchy's links by target (ix_in, in seq order)
     this.hasLinkOrder = !!(this.hierarchy && this.hierarchy.byTarget);
+  }
+
+  /**
+   * Check once at open whether main.mapping has a non-partial index whose leading columns are
+   * (system, code). Files with that index probe SQLite directly and never build _mappingIndex.
+   */
+  _hasMappingSystemCodeIndex() {
+    const indexes = this.db.prepare("PRAGMA main.index_list('mapping')").all();
+    for (const idx of indexes) {
+      if (idx.partial) continue;
+      const escaped = String(idx.name).replace(/"/g, '""');
+      const cols = this.db.prepare(`PRAGMA main.index_info("${escaped}")`).all();
+      if (cols.length >= 2 && cols[0].name === 'system' && cols[1].name === 'code') {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** an order member of meta order with its default (meta.js ORDER_WORDS) */
@@ -976,21 +996,40 @@ class Store {
   designationRows(ids, stats, opts = {}) {
     const out = new Map();
     if (!ids.length) return out;
-    const skip = (opts.skipUses || []).map(Number);
-    const useCond = opts.onlyUse != null ? `AND use_id = ${Number(opts.onlyUse)}` : skip.length ? `AND (use_id IS NULL OR use_id NOT IN (${skip.join(',')}))` : '';
+    const withExt = !!opts.withExternalId;
+    let useCond = '';
+    if (opts.onlyUse != null) {
+      useCond = `AND use_id = ${Number(opts.onlyUse)}`;
+    } else if (opts.skipUses && opts.skipUses.length) {
+      const skip = opts.skipUses.map(Number);
+      useCond = `AND (use_id IS NULL OR use_id NOT IN (${skip.join(',')}))`;
+    }
     const one = ids.length === 1;
-    const q = this.stmt(`SELECT id, concept_id, language, use_id, text, active, preferred, rank${opts.withExternalId ? ', CAST(external_id AS TEXT)' : ''} FROM main.item
+    const q = this.stmt(`SELECT id, concept_id, language, use_id, text, active, preferred, rank${withExt ? ', CAST(external_id AS TEXT)' : ''} FROM main.item
       WHERE concept_id ${one ? '= +?' : 'IN (SELECT value FROM json_each(?))'} AND cs_id = ${this.csId} AND (kind = 0 OR use_id IS NOT NULL) ${useCond} ORDER BY id`).raw(true);
     const rows = q.all(one ? ids[0] : json(ids));
+    const uses = this.uses;
     let l = null, lid = null;
-    for (const r of rows) {
-      if (r[1] !== lid) {
-        lid = r[1];
-        l = out.get(lid);
-        if (!l) out.set(lid, l = []);
+    if (withExt) {
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        if (r[1] !== lid) {
+          lid = r[1];
+          l = out.get(lid);
+          if (!l) out.set(lid, l = []);
+        }
+        l.push({ id: r[0], language: r[2], use: r[3] != null ? uses.get(r[3]) : null, term: r[4], active: !!r[5], preferred: !!r[6], acc: null, rank: r[7], sctid: r[8] });
       }
-      l.push({ id: r[0], language: r[2], use: r[3] != null ? this.uses.get(r[3]) : null, term: r[4], active: !!r[5], preferred: !!r[6], acc: null, rank: r[7],
-        ...(opts.withExternalId ? { sctid: r[8] } : {}) });
+    } else {
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        if (r[1] !== lid) {
+          lid = r[1];
+          l = out.get(lid);
+          if (!l) out.set(lid, l = []);
+        }
+        l.push({ id: r[0], language: r[2], use: r[3] != null ? uses.get(r[3]) : null, term: r[4], active: !!r[5], preferred: !!r[6], acc: null, rank: r[7] });
+      }
     }
     if (stats) count(stats, this, q, rows.length);
     if (opts.withAcc && this.hasAcceptability) {
@@ -1350,7 +1389,12 @@ class Store {
     return this.stmt('SELECT DISTINCT subject_id FROM main.identifier WHERE property_id = ? ORDER BY 1').pluck().all(d.id);
   }
 
-  hasAlternateIds() { return this.schemes.size > 0 && !!this.stmt('SELECT 1 FROM main.identifier LIMIT 1').get(); }
+  hasAlternateIds() {
+    if (this._hasAlternateIds === undefined) {
+      this._hasAlternateIds = this.schemes.size > 0 && !!this.stmt('SELECT 1 FROM main.identifier LIMIT 1').get();
+    }
+    return this._hasAlternateIds;
+  }
 
   allAlternateIds() {
     return this.stmt('SELECT subject_id, property_id, value FROM main.identifier').raw().all()
@@ -1380,9 +1424,76 @@ class Store {
     return this.stmt('SELECT c.code, c.display, m.display AS source_display, m.relationship AS equivalence FROM main.mapping m JOIN main.concept c ON c.id = m.concept_id WHERE m.system = ? AND m.code = ? ORDER BY c.code').all(system, code);
   }
 
+  /**
+   * Fallback for older files built before schema.sql added the `mapping_system_code` index on
+   * mapping(system, code). Files with that index never call this and probe SQLite directly.
+   * Lazily indexes main.mapping rows for one target system (bounded at MAX_MAPPING_INDEX_ROWS
+   * per system, with a bounded LRU fallback above that); can be removed once older files are rebuilt.
+   */
+  _mappingIndex(system) {
+    if (!this._mappingIndexBySystem) this._mappingIndexBySystem = new Map();
+    let ix = this._mappingIndexBySystem.get(system);
+    if (ix !== undefined) return ix;
+
+    const MAX_MAPPING_INDEX_ROWS = 200000;
+    const conceptIds = new Set();
+    const sourceCodes = new Set();
+    const targetCodes = new Set();
+    let count = 0;
+    let overflow = false;
+    const stmt = this.stmt('SELECT m.concept_id, c.code, m.code FROM main.mapping m LEFT JOIN main.concept c ON c.id = m.concept_id AND c.cs_id = ? WHERE m.system = ?').raw();
+    for (const [conceptId, sourceCode, targetCode] of stmt.iterate(this.csId, system)) {
+      count++;
+      if (count > MAX_MAPPING_INDEX_ROWS) {
+        overflow = true;
+        break;
+      }
+      conceptIds.add(conceptId);
+      if (sourceCode != null) sourceCodes.add(sourceCode);
+      targetCodes.add(targetCode);
+    }
+    ix = overflow
+      ? { overflow: true, reverseCache: new Map() }
+      : { overflow: false, conceptIds, sourceCodes, targetCodes };
+    this._mappingIndexBySystem.set(system, ix);
+    return ix;
+  }
+
+  _hasReverseMapUncached(ix, system, code) {
+    const cached = ix.reverseCache.get(code);
+    if (cached !== undefined) return cached;
+    const hit = !!this.stmt('SELECT 1 FROM main.mapping WHERE system = ? AND code = ? LIMIT 1').get(system, code);
+    if (ix.reverseCache.size >= 10000) ix.reverseCache.clear();
+    ix.reverseCache.set(code, hit);
+    return hit;
+  }
+
   hasMap(id, system, code) {
+    const sCode = code != null ? String(code) : null;
+    if (this.hasMappingSystemCodeIndex) {
+      return !!((id != null && this.stmt('SELECT 1 FROM main.mapping WHERE concept_id = ? AND system = ? LIMIT 1').get(id, system))
+        || (sCode != null && this.stmt('SELECT 1 FROM main.mapping WHERE system = ? AND code = ? LIMIT 1').get(system, sCode)));
+    }
+    const ix = this._mappingIndex(system);
+    if (!ix.overflow) {
+      return (id != null && ix.conceptIds.has(id)) || (sCode != null && ix.targetCodes.has(sCode));
+    }
     return !!((id != null && this.stmt('SELECT 1 FROM main.mapping WHERE concept_id = ? AND system = ? LIMIT 1').get(id, system))
-      || this.stmt('SELECT 1 FROM main.mapping WHERE system = ? AND code = ? LIMIT 1').get(system, code));
+      || (sCode != null && this._hasReverseMapUncached(ix, system, sCode)));
+  }
+
+  hasMapForCode(system, code) {
+    const sCode = String(code);
+    if (this.hasMappingSystemCodeIndex) {
+      const id = this.idOf(sCode);
+      return this.hasMap(id, system, sCode);
+    }
+    const ix = this._mappingIndex(system);
+    if (!ix.overflow) {
+      return ix.sourceCodes.has(sCode) || ix.targetCodes.has(sCode);
+    }
+    const id = this.idOf(sCode);
+    return this.hasMap(id, system, sCode);
   }
 
   // ---- text -------------------------------------------------------------------------------

@@ -39,7 +39,7 @@ const {
 } = require('./aliases');
 const {
   compileTemplates, templateValueSet, findImplicitConceptMaps, findImplicitConceptMap,
-  getTranslations,
+  implicitMapsBySystem, getTranslations,
 } = require('./implicit-resources');
 
 const CHUNK = 500; // rows fetched per statement while iterating a filter set
@@ -173,7 +173,19 @@ class SqliteV2Provider extends BaseCSServices {
   /** the most codes of this system an expansion lists or walks (meta expansionLimits.maxCodes; 0: no limit) */
   expandLimitation() { return this.store.expansionLimits.maxCodes || 0; }
   /** the properties every expansion row reports (property.expansion 'always'), by their reported names */
-  mandatoryExpansionProperties() { return [...this.store.catalog.values()].filter((d) => d.expansion === 'always').map((d) => d.name); }
+  mandatoryExpansionProperties() {
+    if (this._mandatoryExpansionProps === undefined) {
+      if (this.store._mandatoryExpansionProps === undefined) {
+        const out = [];
+        for (const d of this.store.catalog.values()) {
+          if (d.expansion === 'always') out.push(d.name);
+        }
+        this.store._mandatoryExpansionProps = out;
+      }
+      this._mandatoryExpansionProps = this.store._mandatoryExpansionProps;
+    }
+    return this._mandatoryExpansionProps;
+  }
 
   _reportsDef(d, props, forExpansion = false) { return reportsDef(d, props, forExpansion); }
   _names(d) { return propertyNames(d); }
@@ -256,29 +268,67 @@ class SqliteV2Provider extends BaseCSServices {
 
   /** make sure the page's rows (and designations) are loaded, in one statement per table */
   _loadRows(concepts, withDesignations = true) {
-    const need = concepts.filter((c) => !c.row).map((c) => c.id);
+    const n = concepts.length;
+    if (n === 0) return;
     const st = this._stats();
-    if (need.length) {
+    let need = null;
+    for (let i = 0; i < n; i++) {
+      const c = concepts[i];
+      if (!c.row) {
+        if (!need) need = [];
+        need.push(c.id);
+      }
+    }
+    if (need) {
       const rows = this.store.conceptRows(need, st);
-      for (const c of concepts) if (!c.row) { c.row = rows.get(c.id); c.code = c.row ? c.row.code : c.code; }
+      for (let i = 0; i < n; i++) {
+        const c = concepts[i];
+        if (!c.row) {
+          c.row = rows.get(c.id);
+          if (c.row) c.code = c.row.code;
+        }
+      }
     }
     // the status literal (catalog role 'status') with the rows: getStatus() is asked for every code of an expansion
     const sp = this.store.statusProp;
     if (sp) {
-      const ns = concepts.filter((c) => c.status === undefined && c.row).map((c) => c.id);
-      if (ns.length) {
+      let ns = null;
+      for (let i = 0; i < n; i++) {
+        const c = concepts[i];
+        if (c.status === undefined && c.row) {
+          if (!ns) ns = [];
+          ns.push(c.id);
+        }
+      }
+      if (ns) {
         const vals = this.store.literalValues(ns, sp.id, st);
-        for (const c of concepts) if (c.status === undefined && c.row) c.status = vals.has(c.id) ? vals.get(c.id) : null;
+        for (let i = 0; i < n; i++) {
+          const c = concepts[i];
+          if (c.status === undefined && c.row) c.status = vals.has(c.id) ? vals.get(c.id) : null;
+        }
       }
     }
     if (withDesignations) {
-      const nd = concepts.filter((c) => !c.desigs).map((c) => c.id);
-      if (nd.length) {
+      let nd = null;
+      for (let i = 0; i < n; i++) {
+        const c = concepts[i];
+        if (!c.desigs) {
+          if (!nd) nd = [];
+          nd.push(c.id);
+        }
+      }
+      if (nd) {
         // the items of a use whose items are a property's values (item_use.as_property) are not designations
-        const skip = this.store.propertyUseIds;
-        const opts = this._designationRowOpts();
-        const d = this.store.designationRows(nd, st, skip.length ? { ...opts, skipUses: skip } : opts);
-        for (const c of concepts) if (!c.desigs) c.desigs = d.get(c.id) || [];
+        if (this._cachedDesigOpts === undefined) {
+          const skip = this.store.propertyUseIds;
+          const opts = this._designationRowOpts();
+          this._cachedDesigOpts = skip.length ? { ...opts, skipUses: skip } : opts;
+        }
+        const d = this.store.designationRows(nd, st, this._cachedDesigOpts);
+        for (let i = 0; i < n; i++) {
+          const c = concepts[i];
+          if (!c.desigs) c.desigs = d.get(c.id) || [];
+        }
       }
     }
   }
@@ -702,6 +752,18 @@ class SqliteV2Provider extends BaseCSServices {
 
   /** items in the designation order: item rank (NULL last), then item id */
   _ordered(desigs) {
+    const len = desigs.length;
+    if (len <= 1) return desigs;
+    let sorted = true;
+    for (let i = 1; i < len; i++) {
+      const x = desigs[i - 1], y = desigs[i];
+      const rx = x.rank ?? Infinity, ry = y.rank ?? Infinity;
+      if (rx > ry || (rx === ry && x.id > y.id)) {
+        sorted = false;
+        break;
+      }
+    }
+    if (sorted) return desigs;
     return [...desigs].sort((x, y) => ((x.rank ?? Infinity) - (y.rank ?? Infinity)) || (x.id - y.id));
   }
 
@@ -1641,6 +1703,16 @@ class SqliteV2Factory extends CodeSystemFactoryProvider {
   async grammarValueSet() { return null; }
 
   _templateValueSet(t, url) { return templateValueSet(this, t, url); }
+
+  hasImplicitConceptMaps(source, targetBase) {
+    if (!targetBase) return false;
+    const bySystem = implicitMapsBySystem(this.store);
+    if (bySystem.size === 0) return false;
+    const me = this.system();
+    const spec = this.store.implicitMapsSpec;
+    const other = source === me ? targetBase : targetBase === me && (spec.used !== undefined || !spec.forwardOnly) ? source : null;
+    return other != null && bySystem.has(other);
+  }
 
   async findImplicitConceptMaps(conceptMaps, source, sourceVersion, dest, code = null) {
     findImplicitConceptMaps(this, conceptMaps, source, sourceVersion, dest, code);

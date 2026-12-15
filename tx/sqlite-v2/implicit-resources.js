@@ -10,8 +10,22 @@ const { ConceptMap } = require('../library/conceptmap');
  * key, url}], each map `{base}{key}` translating to the target system.
  */
 function implicitMaps(store) {
+  if (store._implicitMaps !== undefined) return store._implicitMaps;
   const im = store.implicitMapsSpec;
-  return im.maps ? im.maps.map(([system, key]) => ({ system, key, url: im.base + key })) : [];
+  const maps = im && im.maps ? im.maps.map(([system, key]) => ({ system, key, url: im.base + key })) : [];
+  store._implicitMaps = maps;
+  return maps;
+}
+
+/** Map from other system URI -> {system, key, url} for O(1) lookup */
+function implicitMapsBySystem(store) {
+  if (store._implicitMapsBySystem !== undefined) return store._implicitMapsBySystem;
+  const bySystem = new Map();
+  for (const m of implicitMaps(store)) {
+    if (!bySystem.has(m.system)) bySystem.set(m.system, m);
+  }
+  store._implicitMapsBySystem = bySystem;
+  return bySystem;
 }
 
 /** R4 equivalence from the file's side -> R5 relationship from the translated code's side */
@@ -118,18 +132,23 @@ function buildAssociationMap(factory, a) {
  * a translation between this system and another.
  */
 function findImplicitConceptMaps(factory, conceptMaps, source, sourceVersion, dest, code = null) {
-  const maps = implicitMaps(factory.store);
-  if (!maps.length || !dest) return;
+  const bySystem = implicitMapsBySystem(factory.store);
+  if (bySystem.size === 0 || !dest) return;
   const me = factory.system();
-  const destSystem = dest.split('|')[0];
+  const bar = dest.indexOf('|');
+  const destSystem = bar < 0 ? dest : dest.substring(0, bar);
   const spec = factory.store.implicitMapsSpec;
   const always = spec.used !== undefined;
   const other = source === me ? destSystem : destSystem === me && (always || !spec.forwardOnly) ? source : null;
-  const lm = maps.find((m) => m.system === other);
+  const lm = other != null ? bySystem.get(other) : undefined;
   if (!lm || conceptMaps.some((m) => m.url === lm.url)) return;
   if (code && !always) {
-    const id = factory.store.idOf(code);
-    if (!factory.store.hasMap(id, lm.system, code)) return;
+    if (typeof factory.store.hasMapForCode === 'function') {
+      if (!factory.store.hasMapForCode(lm.system, code)) return;
+    } else {
+      const id = factory.store.idOf(code);
+      if (!factory.store.hasMap(id, lm.system, code)) return;
+    }
   }
   conceptMaps.push(buildImplicitMap(factory, lm));
 }
@@ -196,6 +215,6 @@ function getTranslations(provider, map, coding, target, reverse) {
 }
 
 module.exports = {
-  implicitMaps, mapRelationship, substitute, compileTemplates, templateValueSet,
+  implicitMaps, implicitMapsBySystem, mapRelationship, substitute, compileTemplates, templateValueSet,
   buildImplicitMap, buildAssociationMap, findImplicitConceptMaps, findImplicitConceptMap, getTranslations,
 };
