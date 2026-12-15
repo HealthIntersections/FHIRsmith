@@ -14,13 +14,15 @@ function doc(sections, subject = { reference: 'urn:uuid:pat-1' }) {
 }
 
 describe('patient comments in a document', () => {
-  test('existing patient notes sections are removed, at any depth; the document passed in is not changed', () => {
-    const d = doc([notes('a'), { ...allergies, section: [notes('nested'), { title: 'kept' }] }]);
+  test('existing patient notes sections are removed: the Composition\'s own, titled "Patient\'s Comments" (in any case); the document passed in is not changed', () => {
+    const nested = { ...allergies, section: [notes('Patient\'s Comments'), { title: 'kept' }] };
+    const d = doc([notes('Patient\'s Comments'), notes('PATIENT\'S COMMENTS'), notes('Patient Notes'), nested]);
     const before = structuredClone(d);
     const out = removePatientNotes(d);
     expect(d).toEqual(before);
-    expect(out.entry[0].resource.section).toEqual([{ ...allergies, section: [{ title: 'kept' }] }]);
-    expect(removePatientNotes(doc([notes('only')])).entry[0].resource.section).toBeUndefined();
+    // one with another title, or inside another section, is signed like the rest: it stays
+    expect(out.entry[0].resource.section).toEqual([notes('Patient Notes'), nested]);
+    expect(removePatientNotes(doc([notes('patient\'s comments')])).entry[0].resource.section).toBeUndefined();
     expect(removePatientNotes(doc(null))).toEqual(doc(null));
   });
 
@@ -65,10 +67,12 @@ describe('patient comments in a document', () => {
     expect(htmlToMarkdown('')).toBe('');
   });
 
-  test('a document\'s patient notes sections (at any depth) as markdown; none, or empty: null', () => {
-    const n = (div) => ({ ...notes('n'), text: { status: 'additional', div } });
+  test('a document\'s patient notes sections (the ones that are removed) as markdown; none, or empty: null', () => {
+    const n = (div, title = 'Patient\'s Comments') => ({ ...notes(title), text: { status: 'additional', div } });
     expect(patientNotesMarkdown(doc([allergies]))).toBeNull();
     expect(patientNotesMarkdown(doc([n('<div><p></p></div>')]))).toBeNull();
-    expect(patientNotesMarkdown(doc([n('<div><p>First</p></div>'), { ...allergies, section: [n('<div><p>Second</p></div>')] }]))).toBe('First\n\nSecond');
+    expect(patientNotesMarkdown(doc([n('<div><p>First</p></div>'), n('<div><p>Second</p></div>', 'patient\'s comments')]))).toBe('First\n\nSecond');
+    // not the ones that stay in the document: another title, or inside another section
+    expect(patientNotesMarkdown(doc([n('<div><p>Other</p></div>', 'Patient Notes'), { ...allergies, section: [n('<div><p>Nested</p></div>')] }]))).toBeNull();
   });
 });

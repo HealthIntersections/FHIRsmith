@@ -213,7 +213,8 @@ const TOP = obj({
     loginForExpensive: bool(),
     anonymousMaxRows: int({ min: 1 }),
     loginForOldTools: either(bool(), str({ pattern: /^\d+\.\d+(\.\d+)?$/, patternText: 'a version, such as "7.0.8"' })),
-    loginForOtherClients: bool()
+    loginForOtherClients: bool(),
+    scim: bool()
   }),
   // the key store (library/security/keystore)
   keystore: obj({
@@ -352,6 +353,7 @@ const MODULES = {
     cacheResendMaxConcepts: count(),
     cacheResendPrimary: bool(),
     uncachedMaxBodyMB: num({ min: 0 }),
+    asyncParseMB: num({ min: 0 }),
     // more code systems that a client may send only with the upload-special-code-systems role
     specialCodeSystems: arr(str({ nonEmpty: true })),
     usageTrackerMaxCodes: count(),

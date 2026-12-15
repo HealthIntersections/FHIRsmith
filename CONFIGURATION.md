@@ -343,6 +343,10 @@ tokens of every module, who the administrators are, and logging in with GitHub, 
 }
 ```
 
+`"scim": true` adds a SCIM 2.0 API at `/scim` for managing the users, the groups and their roles
+with the API token of an administrator or a user administrator
+([library/security/auth/README.md](library/security/auth/README.md#scim)). It is off by default.
+
 An administrator's password is set from a link: *Forgotten your password?* on the login page
 (emailed, so `email` must be configured), or `node server.js --password-link you@example.org` on
 the server.

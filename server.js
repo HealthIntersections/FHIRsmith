@@ -249,6 +249,11 @@ const unlessOwnBody = (parser) => (req, res, next) => (ownsBody(req) ? next() : 
 const maxBody = maxBodyBytes(config.server);
 app.use(unlessOwnBody(express.raw({ type: FHIR_RAW_JSON_TYPES, limit: maxBody })));
 app.use(unlessOwnBody(express.raw({ type: FHIR_RAW_XML_TYPES, limit: maxBody })));
+// application/json is read as it came too, for a module that parses it itself and marks the
+// request so in a pre-body check (req.keepJsonRaw: the tx module, which parses a big body a piece at
+// a time; express.json would parse it in one go, with nothing else running)
+const rawJson = express.raw({ type: 'application/json', limit: maxBody });
+app.use(unlessOwnBody((req, res, next) => (req.keepJsonRaw ? rawJson(req, res, next) : next())));
 // (the text is kept too, as req.rawBody: the rest module reads it again, to keep decimals as
 // they were written and to find duplicate properties, which parsing loses)
 app.use(unlessOwnBody(express.json({ limit: maxBody, verify: (req, res, buf) => {
@@ -332,6 +337,11 @@ async function initializeModules() {
     databasesDir: folders.databasesDir()
   });
   app.use('/auth', auth.router());
+  // the users, groups and roles as a SCIM API, for an administrator's or user administrator's
+  // API token (auth.scim; off unless asked for)
+  if (auth.scimEnabled()) {
+    app.use('/scim', auth.scimRouter());
+  }
 
   // The key store, after the login system: public keys, and the key pairs the server holds for
   // users and for itself (library/security/keystore)

@@ -169,9 +169,19 @@ function copyNotes(from, to) {
  * scan(limit) goes on from where it was to about offset limit, stopping inside a string if it
  * gets there (a CodeSystem's narrative can be one string of many megabytes: tx.fhir.org,
  * 2026-12), and says whether it has got to the end; out is what it has found so far.
+ * With options.ends, it also notes where each object or array longer than options.minSize
+ * characters ends (start offset -> the offset after its close), for parseJsonAsync
+ * (json-async-parse.js); with options.names false, it doesn't look for duplicates.
  * @param {string} s
+ * @param {Object} [options]
+ * @param {boolean} [options.names] - look for duplicate names (default true)
+ * @param {Map<number, number>} [options.ends] - filled in with where the long containers end
+ * @param {number} [options.minSize] - how long a container is to be noted in ends
  */
-function duplicateScanner(s) {
+function duplicateScanner(s, options = {}) {
+  const names = options.names !== false;
+  const ends = options.ends || null;
+  const minSize = options.minSize || 0;
   const out = [];
   // a stack of containers: { keys: Set (objects) | null (arrays), parent, step (how it is
   // reached from its parent: a name, or an index), index (arrays: the item now) }. The path is
@@ -251,10 +261,14 @@ function duplicateScanner(s) {
         i = j + 1;
       } else if (c === 123 || c === 91) {
         const top = stack[stack.length - 1];
-        stack.push({ keys: c === 123 ? new Set() : null, parent: top || null, step: top ? (top.keys ? pendingName : top.index) : null, index: 0 });
+        stack.push({ keys: c === 123 && names ? new Set() : null, start: i, parent: top || null,
+          step: top ? (top.keys ? pendingName : top.index) : null, index: 0 });
         i++;
       } else if (c === 125 || c === 93) {
-        stack.pop();
+        const closed = stack.pop();
+        if (ends && closed && i - closed.start > minSize) {
+          ends.set(closed.start, i + 1);
+        }
         i++;
       } else if (c === 44) {
         const top = stack[stack.length - 1];
@@ -325,4 +339,4 @@ function defaultPause() {
   return new Promise(resolve => setImmediate(resolve));
 }
 
-module.exports = { parse, reviver, stringify, clone, copyNotes, writtenAs, remember, findDuplicates, findDuplicatesAsync, DUPLICATE_SCAN_CHUNK };
+module.exports = { parse, reviver, stringify, clone, copyNotes, writtenAs, remember, findDuplicates, findDuplicatesAsync, duplicateScanner, DUPLICATE_SCAN_CHUNK };
