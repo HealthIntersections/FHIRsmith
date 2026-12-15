@@ -204,11 +204,12 @@ describe('CodeSystemProvider.prefetchCodes: the workers pass the handle back', (
       expect(res.status).toBe(200);
       expect(res.body.parameter.find(p => p.name === 'result').valueBoolean).toBe(false);
 
-      // the list is read together twice: to compare the listed codes with the one asked about
-      // (otherFormMatch), and, since the code isn't valid, to see whether the value set names
-      // codes the code system doesn't have (invalidContentMessages). Each time every listed code
-      // is located from that read's handle, never one at a time
-      expect(prefetches().map(e => [e.prefetch, e.withDesignations])).toEqual([[codes, false], [codes, false]]);
+      // the list is read together once, to compare the listed codes with the one asked about
+      // (otherFormMatch): every listed code is located from that read's handle, never one at a
+      // time. The code isn't valid, but the list isn't read again to see whether the value set
+      // names codes the code system doesn't have: invalidContentMessages looks only at the code
+      // asked about, which isn't listed
+      expect(prefetches().map(e => [e.prefetch, e.withDesignations])).toEqual([[codes, false]]);
       for (const { handle } of prefetches()) {
         expect(locates().filter(e => e.handle === handle)).toEqual(codes.map(locate => ({ locate, handle })));
       }

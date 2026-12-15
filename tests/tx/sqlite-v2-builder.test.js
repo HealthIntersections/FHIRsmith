@@ -215,6 +215,8 @@ describe('sqlite-v2 terminology file builder', () => {
     expect(FORMAT).toBe('tx-terminology/1');
     expect(JSON.parse(m.languages)).toEqual(['en']);
     expect(m['provenance.importer']).toBe('test');
+    // the FHIRsmith release that wrote the file
+    expect(m['provenance.fhirsmith']).toBe(require('../../package.json').version);
     expect(db.pragma('user_version', { simple: true })).toBe(1);
     expect(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'concept_code'").pluck().get()).toMatch(/^CREATE UNIQUE INDEX/);
   });

@@ -96,7 +96,10 @@ The FHIR reading maps these FHIR notions:
   `default_value`, `match_display`, `selects_members`, `n_rows`, `target_kind`, or an `item_use`
   column `reported_as`, is refused: that is a writer's mistake.
 - A reader ignores a meta key it does not know. A known key with a malformed value refuses the file,
-  naming key and value. `provenance.*` is free-form and never read.
+  naming key and value. `provenance.*` is free-form and never read, with one exception that decides
+  nothing: `provenance.fhirsmith`, the FHIRsmith release whose importers wrote the file (the builder
+  writes it, from 1.2.0), is quoted in the message when a server refuses the file as one to import
+  again. Whether a file can be read is decided by `format` and `requires`, never by that version.
 - A reader that does not implement a value this document allows (a `grammar` it has no code for, a
   `compatibility` member, ...) refuses the file and names the key and value. It never reads the file
   with that key ignored.

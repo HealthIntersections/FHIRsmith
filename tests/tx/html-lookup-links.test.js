@@ -311,3 +311,39 @@ describe('$lookup codings in other code systems, and the name parameter', () => 
     expect(out).toContain('<td>name</td>');
   });
 });
+
+describe('$lookup output with very many properties', () => {
+  const many = (n) => Array.from({ length: n }, (_, i) => property('child', 'valueCode', String(100000 + i)));
+  const GET = { method: 'GET', originalUrl: '/tx/r4/CodeSystem/$lookup?system=x&code=LP248770-2&_format=html' };
+
+  test('lists the first 1,000, says how many there are, links to all of them as JSON', async () => {
+    const { html, asked } = build();
+    const out = await html.renderParameters(lookupResponse(...many(1500), { name: 'designation', part: [{ name: 'value', valueString: 'd' }] }), GET);
+    expect((out.match(/<tr>/g) || []).length).toBeLessThan(1100);
+    expect(out).toContain('100999');
+    expect(out).not.toContain('101000');
+    expect(out).toContain('The first 1,000 of 1,500 properties: <a href="/tx/r4/CodeSystem/$lookup?system=x&amp;code=LP248770-2&amp;_format=json">all of them, as JSON</a>');
+    // only the codes listed are looked up
+    expect(asked.length).toBeLessThanOrEqual(1000);
+    // the JSON source has only what the page lists, and says so
+    expect(out).toContain('Only the properties and designations listed above are in this JSON');
+    // the designations were under the limit: no note for them
+    expect(out).not.toContain('designations: <a');
+    // the other parameters are all there
+    expect(out).toContain('Acute pulmonary oedema');
+  });
+
+  test('a POST has no link', async () => {
+    const { html } = build();
+    const out = await html.renderParameters(lookupResponse(...many(1001)), { method: 'POST', originalUrl: '/tx/r4/CodeSystem/$lookup' });
+    expect(out).toContain('The first 1,000 of 1,001 properties (all of them are in the JSON form of this answer)');
+  });
+
+  test('1,000 or fewer: all of them, as before', async () => {
+    const { html } = build();
+    const out = await html.renderParameters(lookupResponse(...many(1000)), GET);
+    expect(out).toContain('100999');
+    expect(out).not.toContain('The first');
+    expect(out).not.toContain('Only the properties');
+  });
+});

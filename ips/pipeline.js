@@ -1335,9 +1335,12 @@ const aiStep = {
     }
     const started = Date.now();
     const settings = module.store.projectAi(project);
+    // not assessed this time: an assessment an earlier run made (which the store kept aside when
+    // the document was queued again: clearResults) is kept, marked as not updated
     const skip = (reason) => {
-      module.store.saveResult(row.id, 'ai', { ms: Date.now() - started, skipped: reason });
-      return `ai: ${reason}`;
+      const previous = module.store.readResult(row.id, 'ai-kept')?.result || null;
+      module.store.saveResult(row.id, 'ai', { ms: Date.now() - started, skipped: reason, ...(previous ? { previous } : {}) });
+      return `ai: ${reason}` + (previous ? ` (the assessment of ${previous.made} is kept)` : '');
     };
     if (settings.enabled !== true) {
       return skip('not enabled for this project');
@@ -1388,6 +1391,8 @@ const aiStep = {
       assessment,
       raw: answer.text.length > MAX_RAW_ANSWER ? answer.text.substring(0, MAX_RAW_ANSWER) + '\n...' : answer.text
     });
+    // this is the assessment now: the earlier one is not needed
+    module.store.deleteResult(row.id, 'ai-kept');
     if (!assessment) {
       return `ai: ${answer.model} answered, but not with the expected JSON${answer.truncated ? ` - the answer was cut off at ${answer.maxTokens} tokens (modules.ips.ai.maxTokens)` : ''} (see the AI view)`;
     }

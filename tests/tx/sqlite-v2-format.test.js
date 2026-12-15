@@ -228,6 +228,16 @@ describe('identification and the meta rule', () => {
     // (a message this server had and dropped: an earlier LOINC file names it)
     expect(() => openStore(withMeta(base, { compatibility: '{"unknownCodeMessageId": {"id": "FILTER_CODE_NOT_VALID"}}' })))
       .toThrow(/names the message FILTER_CODE_NOT_VALID, which this server's translations do not have: .*re-import it/);
+    // the FHIRsmith release that wrote the file (provenance.fhirsmith) is quoted, when the file says and it looks like a version
+    const retired = JSON.stringify({ isAListsFocusFirst: true });
+    expect(() => openStore(withMeta(base, { compatibility: retired, 'provenance.fhirsmith': '1.1.3' })))
+      .toThrow(/its meta compatibility has isAListsFocusFirst, which this server no longer reads\); re-import it from the release with tx-import \(the file was written by FHIRsmith 1\.1\.3\)$/);
+    expect(() => openStore(withMeta(base, { compatibility: '{"unknownCodeMessageId": {"id": "FILTER_CODE_NOT_VALID"}}', 'provenance.fhirsmith': '1.1.3' })))
+      .toThrow(/re-import it from the release with tx-import \(the file was written by FHIRsmith 1\.1\.3\)$/);
+    for (const v of [null, '<script>alert(1)</script>', 'x'.repeat(60)]) {
+      expect(() => openStore(withMeta(base, { compatibility: retired, 'provenance.fhirsmith': v })))
+        .toThrow(/re-import it from the release with tx-import$/);
+    }
     // an id that is a name every object has is no message either
     for (const id of ['constructor', 'toString', 'hasOwnProperty']) {
       expect(() => openStore(withMeta(base, { compatibility: `{"unknownCodeMessageId": {"id": "${id}"}}` })))

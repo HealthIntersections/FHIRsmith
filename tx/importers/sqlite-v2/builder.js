@@ -728,6 +728,10 @@ class TerminologyBuilder {
       GROUP BY language ORDER BY min(id)`).pluck().all()));
     this._time('hash', () => { for (const s of this.sources) s.sha256 = sha256File(s.path); });
     insMeta.run('provenance.importer', this.importer);
+    // the FHIRsmith release whose importers wrote the file: for people, and for the message when a
+    // later server refuses the file (meta.js writtenBy). Never what decides whether a file is read:
+    // that is the format and requires
+    insMeta.run('provenance.fhirsmith', require('../../../package.json').version);
     insMeta.run('provenance.builtAt', new Date().toISOString());
     insMeta.run('provenance.node', process.version);
     insMeta.run('provenance.sources', JSON.stringify(this.sources.map((s) => ({ name: path.basename(s.path), size: s.size, sha256: s.sha256 }))));

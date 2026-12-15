@@ -11,7 +11,7 @@ const { SnomedV2Factory } = require('./snomed');
 const { CptV2Factory } = require('./cpt');
 const { Icd11V2Factory } = require('./icd11');
 const { checkFormat } = require('./store');
-const { readMeta } = require('./meta');
+const { readMeta, writtenBy } = require('./meta');
 
 /**
  * The code grammars this server implements, by name (meta grammar): the factory that
@@ -41,7 +41,7 @@ async function loadSqliteV2Factory(i18n, file, opts = {}) {
   try {
     checkFormat(db, file);
     // the revision first (a file written before fhir-reading names its grammar elsewhere)
-    readMeta(db.prepare("SELECT key, value FROM main.meta WHERE key NOT LIKE 'provenance.%'").raw().all(), file);
+    readMeta(db.prepare("SELECT key, value FROM main.meta WHERE key NOT LIKE 'provenance.%'").raw().all(), file, { writtenBy: writtenBy(db) });
     grammar = JSON.parse(db.prepare("SELECT value FROM main.meta WHERE key = 'grammar'").pluck().get() || 'null');
   } finally {
     db.close();

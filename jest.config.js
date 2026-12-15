@@ -20,6 +20,13 @@ module.exports = {
   coverageReporters: ['text', 'lcov', 'html'],
   testTimeout: 600000,
   maxWorkers: 1,
+  // The test files run one at a time in one worker process, which is replaced once it holds this
+  // much after a file: each test file leaves some of what it loaded behind (about 19 MB of heap
+  // and 0.4 MB of compiled code a file, 2026-12), and with every file in one process - jest's own,
+  // which is where they run without this setting - 560 files came to 10 GB of heap and filled V8's
+  // code space, which --max-old-space-size doesn't enlarge: the run aborted with "last resort; GC
+  // in old space requested" while compiling a regex. With it the whole run peaks at 4 GB
+  workerIdleMemoryLimit: '4GB',
   // Transform fast-xml-parser for Jest compatibility if needed
   transform: {
     "node_modules/fast-xml-parser/.*\\.js$": "babel-jest"

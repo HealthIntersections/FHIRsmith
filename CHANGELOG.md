@@ -5,6 +5,38 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-mm-dd
+
+### Security
+
+- 
+
+### Added
+
+- tx-import: every sqlite-v2 terminology file records the FHIRsmith version whose importers wrote it (meta `provenance.fhirsmith`). When a later server refuses a file as one to import again, the message says which version wrote it. The version is only quoted: what a server can read is still decided by the file's format
+- rest: `_filter` takes a reverse chain with a filter in brackets, `_has:Type:reference[filter]`: `Task?_filter=_has:Communication:part-of[sender re Practitioner/123 and _content co "quorum"]` is a Task with a Communication that is both from that practitioner and mentions quorum (two `_has` parameters could be met by two different Communications). A FHIRsmith extension to `_filter`: see [rest/search.md](rest/search.md)
+- The server runs under Bun (1.4 or later): see "Running under Bun" in the README for what differs
+
+
+### Changed
+
+- tx: when a code fails `$validate-code` against a value set, the server says that the value set is not valid (`vs-invalid`) only where that could be why this code failed: the value set lists this code, or one of the includes for this code's system filters on a code, that the code system doesn't have. It no longer checks every code the value set lists each time a code fails (0.6 s per failed code against a value set listing 137,000 SNOMED CT codes), and no longer reports other listed codes that the code system doesn't have, or anything about includes for other code systems; `$expand` still reports them all
+
+### Fixed
+
+- tx: the HTML page of a `$lookup` (any Parameters) lists the first 1,000 properties, and the first 1,000 designations, with a note saying how many there are and a link to the whole answer as JSON; the JSON source on the page is cut to match. A LOINC hierarchy node (LP248770-2) has 43,000 `child` properties: its page was 25 MB, and building it held the event loop for 2-4 s on tx.fhir.org
+- tx: the check of a request body for properties given twice let other requests run only between strings, so a long string (a narrative) was scanned in one go however long it was. It now stops every megabyte, inside a string too
+- tx: `$expand` of a value set whose exclude names a code system, or a version of one, that the server doesn't have is refused (422, not-found, saying what is missing and which versions there are), as an include is, and as `$validate-code` already did. The exclude was ignored, so the expansion listed the codes it should have removed
+- tx: a value set's stored expansion is used when its compose imports a value set the server doesn't have, as it is when a code system the compose includes isn't available: `$expand` returns the stored expansion with the request applied to it, and `$validate-code` takes membership from it (both refuse a stored expansion that can't answer the request). `$expand` failed with "Unable to find included value set", and `$validate-code` reported the import as not found. With no stored expansion, the import is still reported as not found (tx-ecosystem `stored-expansion-import-unavailable`, `stored-expansion-validate-import-unavailable`)
+
+### Removed
+
+-
+
+### Tx Conformance Statement
+
+(paste)
+
 ## [1.2.0] - 2026-12-14
 
 **Upgrading: the terminology files have to be made again.** SNOMED CT, LOINC and RxNorm are served only from sqlite-v2 terminology files, and the server reads only files made by this version's importers. Before upgrading, import each release again with this version's importers (`tx-import snomed-v2`, `loinc-v2`, `rxnorm-v2`; and `ndc-v2-classic`, `unii-v2-classic`, `cpt-v2-classic`, `omop-v2-classic`, `icd11-v2-classic` for files converted from the classic databases), and name the new files in the tx library. A classic SNOMED CT `.cache` or LOINC / RxNorm database, and a sqlite-v2 file made by an earlier version, are refused when the server starts, with a message saying to import the release again (`node server.js --check` reports a classic file that is already in the terminology cache, but not every earlier sqlite-v2 file). See CONFIGURATION.md (Rebuilds) and tx/importers/readme.md

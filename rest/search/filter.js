@@ -10,8 +10,9 @@
  *   filter     = expr
  *   expr       = andExpr ("or" andExpr)*
  *   andExpr    = unary ("and" unary)*
- *   unary      = "not" "(" expr ")" | "(" expr ")" | comparison
+ *   unary      = "not" "(" expr ")" | "(" expr ")" | has | comparison
  *   comparison = path op value
+ *   has        = "_has:" type ":" name "[" filter "]"    a reverse chain: no op or value
  *   path       = name ("[" filter "]")? ("." path)?   a chain through reference parameters
  *   op         = eq ne co sw ew gt lt ge le ap sa eb pr po ss sb in ni re
  *   value      = "quoted string" | token
@@ -20,6 +21,11 @@
  * brackets on a step (performer[name sw Smith].active eq true) adds conditions the same
  * target must meet: unlike performer.name sw Smith and performer.active eq true, which two
  * different performers could meet between them.
+ *
+ * _has:Communication:part-of[sender re Practitioner/x and _content co quorum] asks for a
+ * Communication whose part-of is this resource and which meets the filter in the brackets: all
+ * of it, the one Communication (two _has parameters could be met by two Communications). This
+ * form is FHIRsmith's own: the _filter specification has no reverse chain.
  *
  * @module rest/search/filter
  */
@@ -41,6 +47,9 @@ function asSearchValue(value) {
 
 const OPS = new Set(['eq', 'ne', 'co', 'sw', 'ew', 'gt', 'lt', 'ge', 'le', 'ap', 'sa', 'eb', 'pr', 'po', 'ss', 'sb', 'in', 'ni', 're']);
 const MAX_LENGTH = 4000;
+// chain links and _has levels, counted together (as parser.js does)
+const MAX_DEPTH = 3;
+const HAS = '_has:';
 
 function tokenise(text) {
   const out = [];
@@ -218,7 +227,50 @@ class FilterParser {
     if (tok.t === '(') {
       return this.group(depth);
     }
+    if (tok.t === 'word' && tok.v.startsWith(HAS)) {
+      this.next();
+      return this.has(tok.v);
+    }
     return this.comparison();
+  }
+
+  /**
+   * _has:Type:reference[filter] - a resource of the type whose reference parameter refers to
+   * this one, and which meets the filter.
+   * @param {string} text - the whole term (the tokeniser keeps the brackets in the word)
+   */
+  has(text) {
+    const sp = this.sp;
+    const open = text.indexOf('[');
+    const head = open < 0 ? text : text.substring(0, open);
+    const parts = head.split(':');
+    if (parts.length !== 3 || !parts[1] || !parts[2]) {
+      throw badRequest(`_filter: _has is _has:Type:reference[filter], not '${head}'`);
+    }
+    if (open < 0) {
+      throw badRequest(`_filter: ${head} needs a filter in brackets straight after it (${head}[parameter eq value])`);
+    }
+    if (closingBracket(text, open) !== text.length - 1) {
+      throw badRequest(`_filter: nothing can follow the ] of ${head}[...] but and, or, or a )`);
+    }
+    const filter = text.substring(open + 1, text.length - 1).trim();
+    if (!filter) {
+      throw badRequest(`_filter: the [] on ${head} is empty`);
+    }
+    if (this.depth >= MAX_DEPTH) {
+      throw badRequest(`_filter: chains and _has are limited to ${MAX_DEPTH} levels`);
+    }
+    const [, type, ref] = parts;
+    if (!sp.ep.typeKeys.has(type)) {
+      throw badRequest(`_filter: unknown type ${type} in ${head}`);
+    }
+    const d = sp.defs.param(type, ref);
+    if (!d || d.type !== 'reference' || d.key === null) {
+      throw badRequest(`_filter: ${type} has no reference parameter '${ref}'`);
+    }
+    sp.keysUsed.add(d.key);
+    const inner = new FilterParser(sp, [type], filter, this.depth + 1).parse();
+    return { kind: 'has', typeKey: sp.ep.typeKeys.get(type), keys: [d.key], inner };
   }
 
   group(depth) {
@@ -252,8 +304,8 @@ class FilterParser {
       throw badRequest(`_filter: a filter in brackets on ${step.code} needs a parameter after it (${step.code}[...].parameter)`);
     }
     if (step.rest !== null) {
-      if (depth >= 3) {
-        throw badRequest('_filter: chains are limited to 3 links');
+      if (depth >= MAX_DEPTH) {
+        throw badRequest(`_filter: chains are limited to ${MAX_DEPTH} links`);
       }
       const code = step.code;
       const l = sp.lookup(types, code);

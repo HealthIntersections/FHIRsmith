@@ -166,8 +166,9 @@ function copyNotes(from, to) {
 /**
  * A scan of some JSON text for the properties that are in an object more than once, which can
  * be run to the end at once (findDuplicates) or a piece at a time (findDuplicatesAsync).
- * scan(limit) goes on from where it was to about offset limit (it finishes the string it is in)
- * and says whether it has got to the end; out is what it has found so far.
+ * scan(limit) goes on from where it was to about offset limit, stopping inside a string if it
+ * gets there (a CodeSystem's narrative can be one string of many megabytes: tx.fhir.org,
+ * 2026-12), and says whether it has got to the end; out is what it has found so far.
  * @param {string} s
  */
 function duplicateScanner(s) {
@@ -179,6 +180,10 @@ function duplicateScanner(s) {
   let i = 0;
   const n = s.length;
   let pendingName = null;
+  // the string being scanned, when a piece ended inside it: where it starts (-1: none), and
+  // whether it has escapes
+  let strStart = -1;
+  let strRaw = false;
   const pathOf = (c) => {
     const steps = [];
     for (let x = c; x && x.parent; x = x.parent) {
@@ -195,14 +200,19 @@ function duplicateScanner(s) {
     const end = Math.min(n, limit);
     while (i < end) {
       const c = s.charCodeAt(i);
-      if (c === 34) {
-        // a string: a name (in an object, before a colon) or a value
-        let j = i + 1;
-        let raw = false;
-        while (j < n) {
+      if (strStart >= 0 || c === 34) {
+        // a string: a name (in an object, before a colon) or a value; scanned to its closing
+        // quote, or to the end of this piece (then on from there next time)
+        let j = i;
+        if (strStart < 0) {
+          strStart = i;
+          strRaw = false;
+          j = i + 1;
+        }
+        while (j < end) {
           const d = s.charCodeAt(j);
           if (d === 92) {
-            raw = true;
+            strRaw = true;
             j += 2;
           } else if (d === 34) {
             break;
@@ -210,22 +220,28 @@ function duplicateScanner(s) {
             j++;
           }
         }
+        if (j >= end) {
+          i = j;
+          break;
+        }
+        const start = strStart;
+        strStart = -1;
         const top = stack[stack.length - 1];
         let k = j + 1;
         while (k < n && (s.charCodeAt(k) === 32 || s.charCodeAt(k) === 9 || s.charCodeAt(k) === 10 || s.charCodeAt(k) === 13)) {
           k++;
         }
         if (top && top.keys && s.charCodeAt(k) === 58) {
-          let name = s.substring(i + 1, j);
-          if (raw) {
+          let name = s.substring(start + 1, j);
+          if (strRaw) {
             try {
-              name = JSON.parse(s.substring(i, j + 1));
+              name = JSON.parse(s.substring(start, j + 1));
             } catch (e) {
               // left as written
             }
           }
           if (top.keys.has(name)) {
-            out.push({ path: pathOf(top), name, offset: i });
+            out.push({ path: pathOf(top), name, offset: start });
           }
           top.keys.add(name);
           pendingName = name;
@@ -252,7 +268,7 @@ function duplicateScanner(s) {
     }
     return i >= n;
   };
-  return { scan, out };
+  return { scan, out, get offset() { return i; } };
 }
 
 /** only text is scanned (a Buffer as UTF-8): its length is the text's, not a value someone sent */
@@ -289,7 +305,8 @@ const DUPLICATE_SCAN_CHUNK = 1024 * 1024;
  * between the pieces: a 40 MB body (tx.fhir.org, 2026-11: tx-resource uploads and inline value
  * sets) took a second or more to scan, with nothing else running
  * @param {string|Buffer} text
- * @param {Function} [pause] - awaited between the pieces (default: setImmediate)
+ * @param {Function} [pause] - awaited between the pieces (default: setImmediate), given how far
+ *   the scan has got (an offset in the text)
  * @returns {Promise<Array<{path: string, name: string, offset: number}>>}
  */
 async function findDuplicatesAsync(text, pause = defaultPause) {
@@ -299,7 +316,7 @@ async function findDuplicatesAsync(text, pause = defaultPause) {
   }
   const scanner = duplicateScanner(s);
   for (let limit = module.exports.DUPLICATE_SCAN_CHUNK; !scanner.scan(limit); limit += module.exports.DUPLICATE_SCAN_CHUNK) {
-    await pause();
+    await pause(scanner.offset);
   }
   return scanner.out;
 }

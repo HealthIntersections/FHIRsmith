@@ -2287,6 +2287,64 @@ describe('the AI assessment step', () => {
 
   const aiView = (id = 1) => request(app).get(`/ips/demo/Bundle/${id}?view=ai`).set('Accept', 'text/html').then(r => r.text);
 
+  test('an assessment is kept when the document is processed again and AI is no longer available, with a note', async () => {
+    mod.store.setProjectAi(1, { enabled: true });
+    await post(app, 'demo', ips());
+    await mod.processQueue();
+    expect(svc.calls).toHaveLength(1);
+    const first = mod.store.readResult(1, 'ai');
+    expect(first.result.assessment.grade).toBeTruthy();
+    const grade = `Grade ${first.result.assessment.grade}</span>`;
+    expect(await aiView()).toContain(grade);
+    expect(await aiView()).not.toContain('was not updated');
+
+    // AI turned off for the project: processed again, the assessment stays, marked as not updated
+    mod.store.setProjectAi(1, { enabled: false });
+    expect(mod.store.requeue(1, 1)).toBeTruthy();
+    await mod.processQueue();
+    expect(svc.calls).toHaveLength(1);
+    expect(mod.store.read(1).status_message).toBe(`ai: not enabled for this project (the assessment of ${first.made} is kept)`);
+    let kept = mod.store.readResult(1, 'ai');
+    expect(kept.result).toMatchObject({ skipped: 'not enabled for this project', status: 'done', previous: { made: first.made, model: 'server-model-2026', assessment: first.result.assessment } });
+    expect(kept.result.previous.status).toBeUndefined();
+    let view = await aiView();
+    expect(view).toContain(`<div class="alert alert-warning">This assessment was not updated when the document was last processed (${kept.made}): not enabled for this project. ` +
+      `It is the assessment made ${first.made}, of the document as it was processed then.</div>`);
+    expect(view).toContain(grade);
+    expect(view).toContain(`Assessed ${first.made} by server-model-2026`);
+    expect(view).not.toContain('The document was not assessed');
+
+    // on, but with no account any more; and again: the same assessment is kept on, as it was
+    mod.store.setProjectAi(1, { enabled: true });
+    const account = mod.aiAccountFor;
+    mod.aiAccountFor = () => null;
+    for (let i = 0; i < 2; i++) {
+      mod.store.requeue(1, 1);
+      await mod.processQueue();
+    }
+    mod.aiAccountFor = account;
+    kept = mod.store.readResult(1, 'ai');
+    expect(kept.result.skipped).toMatch(/^no AI account/);
+    expect(kept.result.previous.made).toBe(first.made);
+    expect(kept.result.previous.previous).toBeUndefined();
+    view = await aiView();
+    expect(view).toContain('no AI account: the project has none and the server has no default');
+    expect(view).toContain(grade);
+
+    // available again: assessed afresh, and the note goes
+    mod.store.requeue(1, 1);
+    await mod.processQueue();
+    expect(svc.calls).toHaveLength(2);
+    expect(mod.store.readResult(1, 'ai').result.previous).toBeUndefined();
+    expect(await aiView()).not.toContain('was not updated');
+    // a document never assessed has nothing to keep
+    mod.store.setProjectAi(1, { enabled: false });
+    await post(app, 'demo', ips({ identifier: { system: 'urn:x', value: 'never' } }));
+    await mod.processQueue();
+    expect(mod.store.readResult(2, 'ai').result.previous).toBeUndefined();
+    expect(await aiView(2)).toContain('The document was not assessed: not enabled for this project.');
+  });
+
   test('is off unless the project turns it on, and then uses the server account up to the daily cap', async () => {
     await post(app, 'demo', ips());
     expect(await aiView()).toContain('There is no AI assessment for this document - the document is waiting in the queue');

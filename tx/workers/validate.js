@@ -402,9 +402,43 @@ class ValueSetChecker {
     }
   }
 
+  /**
+   * Whether the value set has a stored expansion and a compose that imports a value set that
+   * can't be found
+   * @returns {Promise<boolean>}
+   */
+  async importUnavailable() {
+    const json = this.valueSet && this.valueSet.jsonObj;
+    if (!json || !json.compose || !json.expansion) {
+      return false;
+    }
+    try {
+      for (const inc of [...(json.compose.include || []), ...(json.compose.exclude || [])]) {
+        for (const u of inc.valueSet || []) {
+          if (!(await this.worker.findValueSet(this.worker.pinValueSet(u), '', this.valueSet))) {
+            return true;
+          }
+        }
+      }
+    } catch (error) {
+      return false; // checking the compose will report the problem properly
+    }
+    return false;
+  }
+
   async prepare() {
     if (this.valueSet === null) {
       throw new Issue('error', 'not-found', null, null, 'Error Error: vs = nil', null, 422);
+    }
+    // a compose that imports a value set this server doesn't have can't be used: the stored
+    // expansion, if there is one, says what's in the value set, as when there's no compose (and
+    // as $expand has it: expand.js useStoredExpansion)
+    if (await this.importUnavailable()) {
+      const vs = Object.create(this.valueSet);
+      const json = { ...this.valueSet.jsonObj };
+      delete json.compose;
+      vs.jsonObj = json;
+      this.valueSet = vs;
     }
     // circular reference detection: this value set is in the chain being processed until
     // it's prepared (which prepares everything it imports)
@@ -471,14 +505,6 @@ class ValueSetChecker {
   }
 
   /**
-   * What makes the value set invalid: a code an include lists, or an include filter selects by
-   * (is-a etc.), that isn't in its code system - the same things $expand reports (see
-   * ValueSetExpander.#unknownCode), in the same words. Only asked for when a code has failed
-   * to validate, so a value set that is used successfully costs nothing. A code system that
-   * isn't complete (a fragment) can't say a code isn't in it, so it isn't checked
-   * @returns {Promise<string[]>} the messages, in the order the includes give them
-   */
-  /**
    * Whether a code is in the code system (a provider that can't say - it fails - is taken as no).
    * `prefetched`: the handle of a prefetchCodes for a list the code is in
    */
@@ -506,12 +532,37 @@ class ValueSetChecker {
     return false;
   }
 
-  async invalidContentMessages() {
+  /**
+   * What makes the value set invalid, where that may be why these codings failed to validate: a
+   * code an include lists, or an include filter selects by (is-a etc.), that isn't in its code
+   * system - the same things $expand reports (see ValueSetExpander.#unknownCode), in the same
+   * words. Only asked for when a code has failed to validate, so a value set that is used
+   * successfully costs nothing. A code system that isn't complete (a fragment) can't say a code
+   * isn't in it, so it isn't checked.
+   *
+   * This is not a check of the whole value set: it looks at what could have made one of the
+   * codings fail, so what it costs doesn't depend on how many codes the value set lists (a
+   * value set listing 137,159 SNOMED CT codes was read from the code system, every code, each
+   * time a code wasn't in it). So:
+   * - only the includes for a coding's system (a coding with no system: any include). An include
+   *   for another code system couldn't have matched, whatever is wrong with it
+   * - of the codes an include lists, only the coding's own code: another listed code that isn't
+   *   in the code system is not why this one failed
+   * - every filter of those includes: a filter on a code that isn't in the code system matches
+   *   nothing, which may be why
+   * @param {Object[]} codings - the codings that failed to validate
+   * @returns {Promise<string[]>} the messages, in the order the includes give them
+   */
+  async invalidContentMessages(codings) {
     const res = [];
     const compose = this.valueSet.jsonObj.compose;
     for (const cc of (compose && compose.include) || []) {
       this.worker.deadCheck('invalidContentMessages');
       if (!cc.system) {
+        continue;
+      }
+      const relevant = (codings || []).filter(c => c && c.code && (!c.system || c.system === cc.system));
+      if (relevant.length === 0) {
         continue;
       }
       let cs = null;
@@ -525,11 +576,17 @@ class ValueSetChecker {
         continue;
       }
       const system = cs.version() ? cs.system() + '|' + cs.version() : cs.system();
-      const listed = storedList(cc) ? [] : (cc.concept || []);
-      // the listed codes are located together: a provider may read them together (prefetchCodes)
-      const prefetched = listed.length > 0 ? await cs.prefetchCodes(listed.map(c => c.code), false) : null;
-      for (const c of listed) {
-        if (!(await this.codeKnown(cs, c.code, prefetched))) {
+      // the codings' own codes, as the include lists them (a stored list - see stored-concepts.js -
+      // isn't read here, as in prepareConceptSet)
+      const fold = cs.isCaseSensitive() ? (s => String(s)) : (s => String(s).toLowerCase());
+      const wanted = new Set(relevant.map(c => fold(c.code)));
+      const seen = new Set();
+      for (const c of storedList(cc) ? [] : (cc.concept || [])) {
+        if (!wanted.has(fold(c.code)) || seen.has(c.code)) {
+          continue;
+        }
+        seen.add(c.code);
+        if (!(await this.codeKnown(cs, c.code))) {
           res.push(this.worker.i18n.translate('VALUESET_INVALID_INCLUDE_UNKNOWN_CODE', this.params.HTTPLanguages, [c.code, system]));
         }
       }
@@ -1573,11 +1630,11 @@ class ValueSetChecker {
       }
     }
 
-    // the code failed: if the value set itself is invalid (it names codes its code systems don't
-    // have), say so too - that may be why. (The reasons are worded for validation, not
-    // expansion: nothing is being expanded)
+    // the code failed: if the value set is invalid in a way that bears on this code (it lists the
+    // code, or filters on a code, that its code system doesn't have), say so too - that may be
+    // why. (The reasons are worded for validation, not expansion: nothing is being expanded)
     if (ok === false && !this.valueSet.jsonObj.internallyDefined) {
-      for (const reason of await this.invalidContentMessages()) {
+      for (const reason of await this.invalidContentMessages(code.coding)) {
         const m = this.worker.i18n.translate('VALUESET_INVALID_FOR_VALIDATION', this.params.HTTPLanguages, [this.valueSet.vurlOrMsg, reason]);
         if (op.addIssue(new Issue('error', 'invalid', null, 'VALUESET_INVALID_FOR_VALIDATION', m, 'vs-invalid'))) {
           msg(m);
