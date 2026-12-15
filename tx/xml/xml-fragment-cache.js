@@ -26,9 +26,9 @@ class XmlFragmentCache {
   /**
    * @param {object} opts
    * @param {number} opts.budgetBytes - most held in all: characters of text, bytes of encoded XML
-   * @param {number} [opts.minMs=50] - least render (compute) time worth remembering
+   * @param {number} [opts.minMs=5] - least render (compute) time worth remembering
    */
-  constructor({ budgetBytes, minMs = 50 }) {
+  constructor({ budgetBytes, minMs = 5 }) {
     this.budgetBytes = budgetBytes;
     this.minMs = minMs;
     this._entries = new WeakMap(); // array -> Map(key -> entry)
