@@ -2395,18 +2395,27 @@ class SnomedServices {
    * @returns {SnomedFilterContext}
    */
   _evalRefined = async function (node, opContext) {
-    const baseSet = this._eclResolveSet(await this._evalECLNode(node.base, opContext), opContext);
+    const baseCtx = await this._evalECLNode(node.base, opContext);
     // Only gather what this refinement can look at: the inbound relationships (for R
     // attributes) and the concrete values are costly to collect for every concept
     await this._eclPrepareRefinement(node.refinement, opContext);
+    if (typeof this._v2EvalRefined === 'function') {
+      return await this._v2EvalRefined(baseCtx, node.refinement, opContext);
+    }
+    const baseIsWildcard = baseCtx.eclWildcard && (!baseCtx.descendants || baseCtx.descendants.length === 0);
+    const baseSize = baseIsWildcard ? this.concepts.count() : this._eclToIndexArray(baseCtx).length;
     const needs = this._refinementNeeds(node.refinement);
     // The concepts that can possibly match, found from the attribute values' inbound
     // relationships - when that is a smaller job than testing every concept in the base
-    const candidates = await this._refinementCandidates(node.refinement, baseSet.length, opContext);
+    const candidates = await this._refinementCandidates(node.refinement, baseSize, opContext);
+    const toTest = (baseIsWildcard && candidates)
+      ? [...candidates].sort((a, b) => a - b)
+      : this._eclResolveSet(baseCtx, opContext);
+    const filterByCandidates = !baseIsWildcard && candidates !== null;
     const matching = [];
-    for (const conceptIdx of baseSet) {
+    for (const conceptIdx of toTest) {
       if (this._eclTick(opContext, 'ecl:refined')) await opContext.checkAndYield('ecl:refined');
-      if (candidates && !candidates.has(conceptIdx)) continue;
+      if (filterByCandidates && !candidates.has(conceptIdx)) continue;
       if (this._refinementMatches(this._conceptRelRecords(conceptIdx, needs), node.refinement, opContext)) {
         matching.push(conceptIdx);
       }
@@ -2572,12 +2581,23 @@ class SnomedServices {
   _attributeCandidates = async function (attr, baseSize, opContext) {
     if (!attr.comparison || attr.comparison.type !== ECLNodeType.EXPRESSION_COMPARISON) return null;
     if (attr.comparison.operator === ECLTokenType.NOT_EQUALS) return null;
-    if (attr.reverse) return null;
     if (attr.cardinality && !(attr.cardinality.min >= 1)) return null;
     const { types, valueSet } = await this._eclResolveAttribute(attr, opContext);
     // any value (`= *`): every concept with the attribute; no cheaper than testing the base set
     if (!valueSet || valueSet.size >= baseSize) return null;
     const candidates = new Set();
+    if (attr.reverse) {
+      for (const sourceIdx of valueSet) {
+        if (this._eclTick(opContext, 'ecl:refinementCandidates')) await opContext.checkAndYield('ecl:refinementCandidates');
+        for (const relIdx of this.getConceptRelationships(sourceIdx)) {
+          const rel = this.relationships.getRelationshipCore(relIdx);
+          if (rel.active && (types.any || types.types.has(rel.relType))) {
+            candidates.add(rel.target);
+          }
+        }
+      }
+      return candidates;
+    }
     for (const valueIdx of valueSet) {
       if (this._eclTick(opContext, 'ecl:refinementCandidates')) await opContext.checkAndYield('ecl:refinementCandidates');
       const inbounds = this.concepts.getInbounds(valueIdx);

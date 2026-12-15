@@ -1136,6 +1136,49 @@ class Store {
     return this.stmt(`SELECT subject_id AS s, property_id AS p, group_id AS g, active FROM main.ix_in WHERE target_id = +? ${activeOnly ? 'AND active = 1' : ''}`).all(id);
   }
 
+  /** active link rows [subject_id, property_id, group_id, target_id] in a subject_id range */
+  activeLinksInRange(lo, hi, onlyGrouped = false) {
+    const grp = onlyGrouped ? 'AND group_id > 0' : '';
+    return this.stmt(`SELECT subject_id, property_id, group_id, target_id FROM main.link
+      WHERE subject_id >= ? AND subject_id <= ? AND active = 1 ${grp} AND target_id <= ?`).raw().all(lo, hi, this.hi);
+  }
+
+  /** active link rows [subject_id, property_id, group_id, target_id] from a batch of subjects */
+  activeLinksFromRaw(ids, pids = null, onlyGrouped = false) {
+    if (!ids.length) return [];
+    const grp = onlyGrouped ? 'AND group_id > 0' : '';
+    if (pids) {
+      const want = [...pids].filter((p) => p != null && p !== this.closure);
+      if (!want.length) return [];
+      return this.stmt(`SELECT subject_id, property_id, group_id, target_id FROM main.link
+        WHERE subject_id IN (SELECT value FROM json_each(?)) AND property_id IN (SELECT value FROM json_each(?)) AND active = 1 ${grp} AND target_id <= ?`)
+        .raw().all(json(ids), JSON.stringify(want), this.hi);
+    }
+    return this.stmt(`SELECT subject_id, property_id, group_id, target_id FROM main.link
+      WHERE subject_id IN (SELECT value FROM json_each(?)) AND property_id NOT IN (SELECT value FROM json_each(?)) AND active = 1 ${grp} AND target_id <= ?`)
+      .raw().all(json(ids), JSON.stringify(this.hiddenLinks), this.hi);
+  }
+
+  /** active inbound link rows [target_id, subject_id, property_id, group_id] to a batch of targets (ix_in) */
+  activeLinksToRaw(ids, pids = null) {
+    if (!ids.length) return [];
+    if (pids) {
+      const want = [...pids].filter((p) => p != null);
+      if (!want.length) return [];
+      return this.stmt(`SELECT target_id, subject_id, property_id, group_id FROM main.ix_in
+        WHERE target_id IN (SELECT value FROM json_each(?)) AND property_id IN (SELECT value FROM json_each(?)) AND active = 1 AND subject_id <= ?`)
+        .raw().all(json(ids), JSON.stringify(want), this.hi);
+    }
+    return this.stmt(`SELECT target_id, subject_id, property_id, group_id FROM main.ix_in
+      WHERE target_id IN (SELECT value FROM json_each(?)) AND active = 1 AND subject_id <= ?`)
+      .raw().all(json(ids), this.hi);
+  }
+
+  /** distinct target concept_ids that have at least one active link of property pid (ix_set kind=5, value_kind=1) */
+  activeLinkTargetsOfProp(pid) {
+    return this.stmt('SELECT CAST(value AS INTEGER) FROM main.ix_set WHERE kind = 5 AND property_id = +? AND value_kind = 1').pluck().all(pid);
+  }
+
   /**
    * literal rows {c, p, g, v, active, q (literal.seq, read only when order.literals names stored: a
    * file written before the column has none)}
