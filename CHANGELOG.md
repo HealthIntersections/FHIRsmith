@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- 
+- tx: when a code fails `$validate-code` against a value set, the server says that the value set is not valid (`vs-invalid`) only where that could be why this code failed: the value set lists this code, or one of the includes for this code's system filters on a code, that the code system doesn't have. It no longer checks every code the value set lists each time a code fails (0.6 s per failed code against a value set listing 137,000 SNOMED CT codes), and no longer reports other listed codes that the code system doesn't have, or anything about includes for other code systems; `$expand` still reports them all
 
 ### Fixed
 
