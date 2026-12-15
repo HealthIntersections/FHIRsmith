@@ -160,6 +160,7 @@ class TestReportStore {
       insertParticipant: this.db.prepare(
         'INSERT INTO participants (report_id, seq, type, uri, version, display) VALUES (?, ?, ?, ?, ?, ?)'),
       read: this.db.prepare('SELECT json FROM reports WHERE id = ?'),
+      readText: this.db.prepare('SELECT json, received FROM reports WHERE id = ?'),
       delete: this.db.prepare('DELETE FROM reports WHERE id = ?'),
       purge: this.db.prepare('DELETE FROM reports WHERE received_ms < ?'),
       count: this.db.prepare('SELECT COUNT(*) AS n FROM reports')
@@ -242,6 +243,15 @@ class TestReportStore {
     return row ? JSON.parse(row.json) : null;
   }
 
+  /**
+   * A stored report as it is stored (compact JSON text), not parsed, with when it was received
+   * (its meta.lastUpdated)
+   * @returns {{json: string, received: string}|null}
+   */
+  readText(id) {
+    return this.stmts.readText.get(id) || null;
+  }
+
   /** @returns {boolean} whether there was such a report */
   delete(id) {
     return this.stmts.delete.run(id).changes > 0;
@@ -265,8 +275,9 @@ class TestReportStore {
    * Run a parsed search (see search.js).
    *
    * @param {Object} search - from parseSearch
-   * @param {{withJson?: boolean}} options - include the stored JSON (FHIR API), or just
-   *   the columns the HTML list needs
+   * @param {{withJson?: boolean, idsOnly?: boolean}} options - include the stored JSON, just the
+   *   ids (the FHIR API, which reads each report by readText, one at a time), or just the columns
+   *   the HTML list needs
    * @returns {{total: number, rows: Object[]}}
    */
   search(search, options = {}) {
@@ -275,13 +286,13 @@ class TestReportStore {
     if (search.summaryCount || search.count === 0) {
       return { total, rows: [] };
     }
-    const cols = options.withJson
+    const cols = options.idsOnly ? 'r.id' : options.withJson
       ? 'r.id, r.json'
       : 'r.id, r.received, r.name, r.status, r.result, r.score, r.tester, r.test_script, r.issued, r.run_ms, r.test_count';
     const rows = this.db.prepare(
       `SELECT ${cols} FROM reports r ${where} ORDER BY ${search.orderBy} LIMIT ? OFFSET ?`
     ).all(...search.args, search.count, search.offset);
-    if (!options.withJson && rows.length > 0) {
+    if (!options.withJson && !options.idsOnly && rows.length > 0) {
       const byId = new Map(rows.map(r => [r.id, r]));
       for (const r of rows) {
         r.participants = [];

@@ -40,7 +40,7 @@ const { tokenConfigured } = require('../library/security/request-token');
 const { requireSameOrigin } = require('../library/security/same-origin');
 const packageJson = require('../package.json');
 const { TestReportStore } = require('./store');
-const { parseSearch, dateRange, capabilitySearchParams } = require('./search');
+const { parseSearch, dateRange, capabilitySearchParams, JSON_DEFAULT_COUNT } = require('./search');
 const testingOpenApi = require('./openapi');
 const {
   renderList, renderSummary, renderReport, renderLinks, listQueryToSearch
@@ -50,6 +50,77 @@ const TEMPLATE = 'testing';
 const DEFAULT_MAX_SIZE = 500 * 1024;
 const DEFAULT_TOKEN_HEADER = 'Authorization';
 const FHIR_JSON = 'application/fhir+json; charset=utf-8';
+
+// how much of a search Bundle is written before other requests get a turn: the reports go out as
+// they are stored, one at a time (a Bundle of 50 built and serialised in one go was 67 MB, and held
+// the event loop for 4.7 s on npm.fhir.org, 2026-12)
+const WRITE_PIECE = 256 * 1024;
+
+// what _summary=true keeps of a report: TestReport's summary elements, the mandatory and modifier
+// ones, and the participants (what was tested, which the list shows too); the rest - the setup,
+// tests and teardown - are left out
+const SUMMARY_ELEMENTS = ['resourceType', 'id', 'meta', 'implicitRules', 'language', 'modifierExtension', 'identifier',
+  'name', 'status', 'testScript', 'result', 'score', 'tester', 'issued', 'participant'];
+
+/** a report with just the SUMMARY_ELEMENTS, tagged SUBSETTED, as FHIR says a summary is */
+function summaryOf(report) {
+  const out = {};
+  for (const k of SUMMARY_ELEMENTS) {
+    if (report[k] !== undefined) {
+      out[k] = report[k];
+    }
+  }
+  const meta = { ...(out.meta || {}) };
+  meta.tag = [...(Array.isArray(meta.tag) ? meta.tag : []),
+    { system: 'http://terminology.hl7.org/CodeSystem/v3-ObservationValue', code: 'SUBSETTED', display: 'subsetted' }];
+  out.meta = meta;
+  return out;
+}
+
+/** _pretty=true on the request: indented JSON (compact otherwise) */
+function wantsPretty(req) {
+  const p = req && req.query ? req.query._pretty : undefined;
+  return (Array.isArray(p) ? p[0] : p) === 'true';
+}
+
+/**
+ * Writes a response a piece at a time: waits for the connection when its buffer is full, and lets
+ * other requests run every WRITE_PIECE characters. write() says whether to go on (false once the
+ * client has gone)
+ */
+class PieceWriter {
+  constructor(res) {
+    this.res = res;
+    this.written = 0;
+    this.closed = false;
+    res.once('close', () => {
+      this.closed = true;
+    });
+  }
+
+  async write(text) {
+    if (this.closed) {
+      return false;
+    }
+    const res = this.res;
+    if (!res.write(text)) {
+      await new Promise(resolve => {
+        const done = () => {
+          res.off('drain', done);
+          res.off('close', done);
+          resolve();
+        };
+        res.on('drain', done);
+        res.on('close', done);
+      });
+      this.written = 0;
+    } else if ((this.written += text.length) >= WRITE_PIECE) {
+      this.written = 0;
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    return !this.closed;
+  }
+}
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -323,8 +394,9 @@ class TestingModule {
     return `${req.protocol}://${req.get('host')}${req.baseUrl}`;
   }
 
+  /** JSON: compact, or indented when the request asks (_pretty=true) */
   sendJson(res, status, body) {
-    res.status(status).set('Content-Type', FHIR_JSON).send(JSON.stringify(body, null, 2));
+    res.status(status).set('Content-Type', FHIR_JSON).send(JSON.stringify(body, null, wantsPretty(res.req) ? 2 : undefined));
   }
 
   sendOutcome(res, status, code, messages) {
@@ -431,19 +503,24 @@ class TestingModule {
 
   async read(req, res) {
     const start = Date.now();
-    const report = this.store.read(req.params.id);
-    if (wantsHtml(req)) {
-      if (!report) {
-        return htmlServer.sendErrorResponse(res, TEMPLATE, new Error(`No report with id '${req.params.id}'`), 404);
+    if (!wantsHtml(req)) {
+      // as it is stored, without parsing it (indented, it has to be parsed: _pretty=true)
+      const row = this.store.readText(req.params.id);
+      if (!row) {
+        return this.sendOutcome(res, 404, 'not-found', `No TestReport with id '${req.params.id}'`);
       }
-      return this.sendHtml(res, 'Test Report: ' + (typeof report.name === 'string' ? report.name : report.id),
-        renderReport(report, req.baseUrl, { names: this.names(), user: this.currentUser(req), csrf: res.locals._csrf }), start);
+      res.set('Last-Modified', new Date(row.received).toUTCString());
+      if (wantsPretty(req)) {
+        return this.sendJson(res, 200, JSON.parse(row.json));
+      }
+      return res.status(200).set('Content-Type', FHIR_JSON).send(row.json);
     }
+    const report = this.store.read(req.params.id);
     if (!report) {
-      return this.sendOutcome(res, 404, 'not-found', `No TestReport with id '${req.params.id}'`);
+      return htmlServer.sendErrorResponse(res, TEMPLATE, new Error(`No report with id '${req.params.id}'`), 404);
     }
-    res.set('Last-Modified', new Date(report.meta.lastUpdated).toUTCString());
-    return this.sendJson(res, 200, report);
+    return this.sendHtml(res, 'Test Report: ' + (typeof report.name === 'string' ? report.name : report.id),
+      renderReport(report, req.baseUrl, { names: this.names(), user: this.currentUser(req), csrf: res.locals._csrf }), start);
   }
 
   async remove(req, res) {
@@ -462,15 +539,21 @@ class TestingModule {
     return res.status(204).end();
   }
 
+  /**
+   * The FHIR API search: a Bundle of the matching reports, JSON_DEFAULT_COUNT to a page unless
+   * _count says. The reports go out as they are stored (compact JSON text, not parsed again), one at
+   * a time (PieceWriter); _summary=true sends each one's summary elements (summaryOf); _pretty=true
+   * indents it all
+   */
   async search(req, res) {
-    const search = parseSearch(req.query);
+    const search = parseSearch(req.query, { defaultCount: JSON_DEFAULT_COUNT });
     if (search.errors.length > 0) {
       return this.sendOutcome(res, 400, 'invalid', search.errors);
     }
     if (search.unknown.length > 0 && preferValue(req, 'handling') === 'strict') {
       return this.sendOutcome(res, 400, 'not-supported', search.unknown.map(u => `Unknown search parameter '${u}'`));
     }
-    const results = this.store.search(search, { withJson: true });
+    const results = this.store.search(search, { idsOnly: true });
     const base = this.baseUrl(req);
 
     const link = (offset) => {
@@ -484,8 +567,14 @@ class TestingModule {
       if (search.summaryCount) {
         u.append('_summary', 'count');
       } else {
+        if (search.summary) {
+          u.append('_summary', 'true');
+        }
         u.append('_count', String(search.count));
         u.append('_offset', String(offset));
+      }
+      if (search.pretty) {
+        u.append('_pretty', 'true');
       }
       return `${base}/TestReport?${u.toString()}`;
     };
@@ -501,29 +590,72 @@ class TestingModule {
       links.push({ relation: 'last', url: link(results.total === 0 ? 0 : Math.floor((results.total - 1) / search.count) * search.count) });
     }
 
-    const bundle = {
+    const head = {
       resourceType: 'Bundle',
       id: crypto.randomUUID(),
       meta: { lastUpdated: new Date().toISOString() },
       type: 'searchset',
       total: results.total,
-      link: links,
-      entry: results.rows.map(row => ({
-        fullUrl: `${base}/TestReport/${row.id}`,
-        resource: JSON.parse(row.json),
-        search: { mode: 'match' }
-      }))
+      link: links
     };
-    if (search.unknown.length > 0) {
-      bundle.entry.push({
-        resource: operationOutcome('warning', 'not-supported', search.unknown.map(u => `Unknown search parameter '${u}' was ignored`)),
-        search: { mode: 'outcome' }
-      });
+    const outcome = search.unknown.length > 0 ? {
+      resource: operationOutcome('warning', 'not-supported', search.unknown.map(u => `Unknown search parameter '${u}' was ignored`)),
+      search: { mode: 'outcome' }
+    } : null;
+
+    // the Bundle without its entries, then each entry, then the end: compact, or indented as
+    // JSON.stringify(bundle, null, 2) would have it
+    const pretty = search.pretty;
+    const headText = JSON.stringify(head, null, pretty ? 2 : undefined);
+    const entryText = (entry, storedResource) => {
+      let text;
+      if (storedResource !== undefined && !pretty) {
+        text = `{"fullUrl":${JSON.stringify(entry.fullUrl)},"resource":${storedResource},"search":{"mode":"match"}}`;
+      } else {
+        text = JSON.stringify(entry, null, pretty ? 2 : undefined);
+      }
+      return pretty ? '    ' + text.replace(/\n/g, '\n    ') : text;
+    };
+    res.status(200).set('Content-Type', FHIR_JSON);
+    const out = new PieceWriter(res);
+    try {
+      if (!await out.write(headText.slice(0, pretty ? -2 : -1))) {
+        return;
+      }
+      let entries = 0;
+      const writeEntry = async (text) => {
+        const open = entries === 0 ? (pretty ? ',\n  "entry": [\n' : ',"entry":[') : (pretty ? ',\n' : ',');
+        entries++;
+        return out.write(open + text);
+      };
+      for (const row of results.rows) {
+        // read one at a time (a report can be megabytes); one deleted since the search is left out
+        const stored = this.store.readText(row.id);
+        if (!stored) {
+          continue;
+        }
+        const fullUrl = `${base}/TestReport/${row.id}`;
+        let text;
+        if (search.summary) {
+          text = entryText({ fullUrl, resource: summaryOf(JSON.parse(stored.json)), search: { mode: 'match' } });
+        } else if (pretty) {
+          text = entryText({ fullUrl, resource: JSON.parse(stored.json), search: { mode: 'match' } });
+        } else {
+          text = entryText({ fullUrl }, stored.json);
+        }
+        if (!await writeEntry(text)) {
+          return;
+        }
+      }
+      if (outcome && !await writeEntry(entryText(outcome))) {
+        return;
+      }
+      res.end(entries > 0 ? (pretty ? '\n  ]\n}' : ']}') : (pretty ? '\n}' : '}'));
+    } catch (e) {
+      // the answer has begun: it can only be cut off
+      res.destroy();
+      throw e;
     }
-    if (bundle.entry.length === 0) {
-      delete bundle.entry;
-    }
-    return this.sendJson(res, 200, bundle);
   }
 
   metadata(req, res) {
@@ -709,3 +841,5 @@ class TestingModule {
 
 module.exports = TestingModule;
 module.exports.validateReport = validateReport;
+module.exports.PieceWriter = PieceWriter;
+module.exports.summaryOf = summaryOf;

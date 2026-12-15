@@ -283,6 +283,7 @@ class ConceptMapStore {
       await q.run('DELETE FROM cm_proposal WHERE map_id = ?', [mapId]);
       await q.run('DELETE FROM cm_attr_def WHERE map_id = ?', [mapId]);
       await q.run('DELETE FROM cm_owner WHERE map_id = ?', [mapId]);
+      await q.run('DELETE FROM cm_owner_group WHERE map_id = ?', [mapId]);
       await q.run('DELETE FROM cm_commit WHERE map_id = ?', [mapId]);
       await q.run('DELETE FROM concept_map WHERE map_id = ?', [mapId]);
     });
@@ -427,9 +428,39 @@ class ConceptMapStore {
     return this.db.read(q => q.get('SELECT * FROM concept_map WHERE map_id = ? AND state = ?', [mapId, STATE.READY]));
   }
 
+  /**
+   * Who owns a map: the users ({user_id, login, name}), then the groups of users
+   * ({auth_group_id}: the id of a group in the server's auth store, which has its name)
+   */
   async owners(mapId) {
-    return this.db.read(q => q.all(`SELECT u.user_id, u.login, u.name FROM cm_owner o JOIN app_user u ON u.user_id = o.user_id
-      WHERE o.map_id = ? ORDER BY u.login`, [mapId]));
+    return this.db.read(async q => [
+      ...await q.all(`SELECT u.user_id, u.login, u.name FROM cm_owner o JOIN app_user u ON u.user_id = o.user_id
+        WHERE o.map_id = ? ORDER BY u.login`, [mapId]),
+      ...await q.all('SELECT auth_group_id FROM cm_owner_group WHERE map_id = ? ORDER BY auth_group_id', [mapId])
+    ]);
+  }
+
+  /** The ids of a map's owners, users ({user_id}) and groups ({auth_group_id}): to say who may see it */
+  async ownerIds(q, mapId) {
+    return [
+      ...await q.all('SELECT user_id FROM cm_owner WHERE map_id = ?', [mapId]),
+      ...await q.all('SELECT auth_group_id FROM cm_owner_group WHERE map_id = ?', [mapId])
+    ];
+  }
+
+  /** Make a group of users (its id in the auth store) an owner of a map @returns {Promise<boolean>} whether it wasn't one */
+  async addOwnerGroup(mapId, authGroupId) {
+    return this.db.write(async (q) => {
+      if (await q.get('SELECT map_id FROM cm_owner_group WHERE map_id = ? AND auth_group_id = ?', [mapId, authGroupId])) {
+        return false;
+      }
+      await q.run('INSERT INTO cm_owner_group (map_id, auth_group_id) VALUES (?, ?)', [mapId, authGroupId]);
+      return true;
+    });
+  }
+
+  async removeOwnerGroup(mapId, authGroupId) {
+    await this.db.write(q => q.run('DELETE FROM cm_owner_group WHERE map_id = ? AND auth_group_id = ?', [mapId, authGroupId]));
   }
 
   /**
@@ -627,7 +658,7 @@ class ConceptMapStore {
       const mapOk = new Map();
       for (const e of [...found.asSource, ...found.asTarget]) {
         if (!mapOk.has(e.map_id)) {
-          const owners = e.map_visibility === 'public' ? [] : await q.all('SELECT user_id FROM cm_owner WHERE map_id = ?', [e.map_id]);
+          const owners = e.map_visibility === 'public' ? [] : await this.ownerIds(q, e.map_id);
           mapOk.set(e.map_id, !!canViewMap({ map_id: e.map_id, url: e.map_url, visibility: e.map_visibility }, owners));
         }
       }
@@ -665,7 +696,7 @@ class ConceptMapStore {
     const out = { asSource: 0, asTarget: 0 };
     for (const r of rows) {
       if (!mapOk.has(r.map_id)) {
-        const owners = r.visibility === 'public' ? [] : await q.all('SELECT user_id FROM cm_owner WHERE map_id = ?', [r.map_id]);
+        const owners = r.visibility === 'public' ? [] : await this.ownerIds(q, r.map_id);
         mapOk.set(r.map_id, !!canViewMap({ map_id: r.map_id, visibility: r.visibility }, owners));
       }
       if (mapOk.get(r.map_id)) {
@@ -702,7 +733,7 @@ class ConceptMapStore {
     const byCode = new Map();
     for (const r of counts) {
       if (!mapOk.has(r.map_id)) {
-        const owners = r.visibility === 'public' ? [] : await q.all('SELECT user_id FROM cm_owner WHERE map_id = ?', [r.map_id]);
+        const owners = r.visibility === 'public' ? [] : await this.ownerIds(q, r.map_id);
         mapOk.set(r.map_id, !!canViewMap({ map_id: r.map_id, visibility: r.visibility }, owners));
       }
       if (!mapOk.get(r.map_id)) {

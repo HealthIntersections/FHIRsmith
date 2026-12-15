@@ -3,7 +3,8 @@ const request = require('supertest');
 const { ADMIN_PASSWORD, setupAuth, mountAuth, makeUser, tokenFor, login: authLogin, csrfOf: authCsrf } = require('../helpers/auth');
 
 const TestingModule = require('../../testing/testing');
-const { validateReport } = require('../../testing/testing');
+const { validateReport, PieceWriter } = require('../../testing/testing');
+const { EventEmitter } = require('events');
 const { parseSearch, dateRange, splitValues } = require('../../testing/search');
 const htmlServer = require('../../library/html/html-server');
 
@@ -388,6 +389,179 @@ describe('search', () => {
     expect(tr.type).toBe('TestReport');
     expect(tr.searchParam.map(p => p.name)).toEqual(expect.arrayContaining(['name', 'score', 'issued', 'participant', '_lastUpdated']));
     expect(tr.searchParam.every(p => p.definition === undefined)).toBe(true);
+  });
+});
+
+describe('JSON responses: as stored, a piece at a time, _pretty, _summary, the page size', () => {
+  let app;
+  let mod;
+  const ids = [];
+  beforeAll(async () => {
+    ({ app, mod } = await makeApp({ maxSize: 5 * 1024 * 1024 }));
+    // twelve reports, two of them big (tests with long descriptions: over the 256 KB written between pauses)
+    for (let i = 0; i < 12; i++) {
+      const test = [{ name: 'test ' + i, action: [{ assert: { result: 'pass', message: (i % 6 === 0 ? 'm'.repeat(300000) : 'ok') + ' "q" \u00e9 名稱' } }] }];
+      ids.push((await post(app, report({ name: 'Run ' + i, issued: `2026-09-${String(i + 1).padStart(2, '0')}T00:00:00Z`, test }))).body.id);
+    }
+  });
+  afterAll(() => mod.shutdown());
+
+  const get = (q) => request(app).get('/testing/TestReport' + q).buffer(true).parse((res, cb) => {
+    let text = '';
+    res.setEncoding('utf8');
+    res.on('data', (d) => { text += d; });
+    res.on('end', () => cb(null, text));
+  });
+
+  test('a search: compact, 10 to a page by default, each report as it was stored', async () => {
+    const res = await get('');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/application\/fhir\+json/);
+    const text = res.body;
+    expect(text).not.toContain('\n');
+    const b = JSON.parse(text);
+    expect(b.total).toBe(12);
+    expect(b.entry).toHaveLength(10);
+    expect(b.link.find(l => l.relation === 'next').url).toMatch(/_count=10&_offset=10/);
+    for (const e of b.entry) {
+      expect(e.search).toEqual({ mode: 'match' });
+      expect(e.resource).toEqual(mod.store.read(e.resource.id));
+      expect(e.fullUrl).toMatch(new RegExp(`/testing/TestReport/${e.resource.id}$`));
+    }
+    // the stored text itself, spliced in
+    expect(text).toContain(`"resource":${mod.store.readText(b.entry[0].resource.id).json}`);
+  });
+
+  test('_count still says how many, up to 500', async () => {
+    expect(JSON.parse((await get('?_count=12')).body).entry).toHaveLength(12);
+    expect(JSON.parse((await get('?_count=3&_offset=10')).body).entry).toHaveLength(2);
+    expect(JSON.parse((await get('?_count=1000')).body).entry).toHaveLength(12);
+  });
+
+  test('_pretty=true: indented, exactly as JSON.stringify(bundle, null, 2) would have it', async () => {
+    for (const q of ['?_pretty=true&_count=12', '?_pretty=true&_summary=true', '?_pretty=true&name=nothing', '?_pretty=true&unknown=x']) {
+      const text = (await get(q)).body;
+      expect(text).toBe(JSON.stringify(JSON.parse(text), null, 2));
+      expect(JSON.parse(text).link[0].url).toContain('_pretty=true');
+    }
+  });
+
+  test('_summary=true: the summary elements and the participants, tagged SUBSETTED, and the links keep it', async () => {
+    const b = JSON.parse((await get('?_summary=true&_count=12')).body);
+    expect(b.entry).toHaveLength(12);
+    for (const e of b.entry) {
+      const full = mod.store.read(e.resource.id);
+      expect(e.resource.test).toBeUndefined();
+      expect(e.resource.name).toBe(full.name);
+      expect(e.resource.participant).toEqual(full.participant);
+      expect(e.resource.meta.lastUpdated).toBe(full.meta.lastUpdated);
+      expect(e.resource.meta.tag).toContainEqual(expect.objectContaining({ code: 'SUBSETTED' }));
+    }
+    expect(b.link.find(l => l.relation === 'self').url).toContain('_summary=true');
+    const small = (await get('?_summary=true&_count=12')).body.length;
+    expect(small).toBeLessThan((await get('?_count=12')).body.length / 10);
+  });
+
+  test('_summary must be count, true or false', async () => {
+    expect(JSON.parse((await get('?_summary=false&_count=1')).body).entry[0].resource.test).toBeDefined();
+    expect(JSON.parse((await get('?_summary=count')).body).entry).toBeUndefined();
+    const res = await get('?_summary=data');
+    expect(res.status).toBe(400);
+    expect(res.body).toContain('_summary must be count, true or false');
+  });
+
+  test('no matches: no entry; an unknown parameter: its warning as the last entry', async () => {
+    const none = JSON.parse((await get('?name=nothing')).body);
+    expect(none.total).toBe(0);
+    expect(none.entry).toBeUndefined();
+    const warned = JSON.parse((await get('?name=nothing&unknown=x')).body);
+    expect(warned.entry).toHaveLength(1);
+    expect(warned.entry[0].search.mode).toBe('outcome');
+    const both = JSON.parse((await get('?unknown=x&_count=2')).body);
+    expect(both.entry.map(e => e.search.mode)).toEqual(['match', 'match', 'outcome']);
+  });
+
+  test('a report deleted between the search and its reading is left out', async () => {
+    const real = mod.store.readText.bind(mod.store);
+    mod.store.readText = (id) => (id === ids[11] ? null : real(id));
+    try {
+      const b = JSON.parse((await get('?_count=2')).body);
+      expect(b.entry.map(e => e.resource.id)).toEqual([ids[10]]);
+    } finally {
+      mod.store.readText = real;
+    }
+  });
+
+  test('a read: the report as it was stored, compact, or indented with _pretty=true', async () => {
+    const stored = mod.store.readText(ids[0]);
+    const res = await request(app).get(`/testing/TestReport/${ids[0]}`).buffer(true).parse((r, cb) => {
+      let t = '';
+      r.setEncoding('utf8');
+      r.on('data', (d) => { t += d; });
+      r.on('end', () => cb(null, t));
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toBe(stored.json);
+    expect(res.headers['last-modified']).toBe(new Date(JSON.parse(stored.json).meta.lastUpdated).toUTCString());
+    const pretty = await request(app).get(`/testing/TestReport/${ids[0]}?_pretty=true`).buffer(true).parse((r, cb) => {
+      let t = '';
+      r.setEncoding('utf8');
+      r.on('data', (d) => { t += d; });
+      r.on('end', () => cb(null, t));
+    });
+    expect(pretty.body).toBe(JSON.stringify(JSON.parse(stored.json), null, 2));
+    expect((await request(app).get('/testing/TestReport/nope')).status).toBe(404);
+  });
+
+});
+
+describe('PieceWriter', () => {
+  // a response that takes everything (or says its buffer is full: full = true)
+  function fakeRes() {
+    const res = new EventEmitter();
+    res.full = false;
+    res.chunks = [];
+    res.write = (t) => {
+      res.chunks.push(t);
+      return !res.full;
+    };
+    return res;
+  }
+
+  test('lets other work run after each 256 KB written', async () => {
+    const res = fakeRes();
+    const w = new PieceWriter(res);
+    const order = [];
+    setImmediate(() => order.push('other'));
+    await w.write('x'.repeat(100 * 1024));
+    order.push('first');
+    await w.write('x'.repeat(200 * 1024));
+    order.push('second');
+    expect(order).toEqual(['first', 'other', 'second']);
+  });
+
+  test('waits for the connection when its buffer is full', async () => {
+    const res = fakeRes();
+    const w = new PieceWriter(res);
+    res.full = true;
+    let done = false;
+    const p = w.write('x').then((goOn) => { done = true; return goOn; });
+    await new Promise(r => setImmediate(r));
+    expect(done).toBe(false);
+    res.emit('drain');
+    expect(await p).toBe(true);
+    expect(res.listenerCount('drain')).toBe(0);
+  });
+
+  test('stops once the client has gone', async () => {
+    const res = fakeRes();
+    const w = new PieceWriter(res);
+    res.full = true;
+    const p = w.write('x');
+    res.emit('close');
+    expect(await p).toBe(false);
+    expect(await w.write('more')).toBe(false);
+    expect(res.chunks).toEqual(['x']);
   });
 });
 

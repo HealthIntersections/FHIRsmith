@@ -178,7 +178,7 @@ paths:
           example: -issued
         - name: _count
           in: query
-          description: Page size; defaults to 50, at most 500. `0` returns just the total.
+          description: Page size; defaults to 10, at most 500. `0` returns just the total.
           schema: { type: integer, minimum: 0, maximum: 500 }
         - name: _offset
           in: query
@@ -186,8 +186,8 @@ paths:
           schema: { type: integer, minimum: 0 }
         - name: _summary
           in: query
-          description: '`count` returns just the total.'
-          schema: { type: string, enum: [count] }
+          description: '`count` returns just the total; `true` returns each report''s summary elements and participants (no tests), tagged SUBSETTED; `false` (the default) the whole reports.'
+          schema: { type: string, enum: [count, 'true', 'false'] }
         - name: _format
           in: query
           description: '`json` or `html`, overriding the `Accept` header.'
@@ -198,7 +198,7 @@ paths:
           schema: { type: string }
         - name: _pretty
           in: query
-          description: Accepted, and has no effect - responses are always indented.
+          description: '`true` indents the JSON; it is compact otherwise.'
           schema: { type: string }
         - name: Prefer
           in: header

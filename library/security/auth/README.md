@@ -559,7 +559,8 @@ router.post('/api', auth.requireApi(p => p.has('mymodule', 'edit')), handler);
   when the browser sent the cookie, and remembers the request the page is being made for
 - `auth.users()`, `auth.holders()`, `auth.setHolders()`, `auth.grant()`, `auth.revoke()`: for a
   module's own pages (the IPS projects page sets a project's managers). These are about the
-  roles given to accounts themselves. `auth.effectiveHolders(module, role, scope)` is everyone
+  roles given to accounts themselves. `auth.allGroupHolders(module, role)` is who has a role
+  from a group, and which group, in every scope. `auth.effectiveHolders(module, role, scope)` is everyone
   with the role, their own or from a group; `auth.groups()` is the groups (`[{id, name,
   enabled, members}]`). When the thing a scope names is deleted, call
   `auth.revokeScope(module, role, scope)`: it takes the role in that scope from every user and

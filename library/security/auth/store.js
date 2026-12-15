@@ -268,6 +268,9 @@ class AuthStore {
         FROM user_group_members m JOIN user_groups g ON g.id = m.group_id AND g.enabled = 1
         JOIN user_group_roles r ON r.group_id = g.id
         WHERE m.user_id = ? AND r.module <> '${SERVER_MODULE}' ORDER BY r.module, r.role, r.scope, g.name`),
+      allGroupHolders: p(`SELECT m.user_id, r.scope, g.id AS group_id, g.name AS group_name FROM user_group_roles r
+        JOIN user_groups g ON g.id = r.group_id AND g.enabled = 1
+        JOIN user_group_members m ON m.group_id = g.id WHERE r.module = ? AND r.role = ? ORDER BY g.name`),
       groupHolders: p(`SELECT DISTINCT m.user_id FROM user_group_roles r JOIN user_groups g ON g.id = r.group_id AND g.enabled = 1
         JOIN user_group_members m ON m.group_id = g.id WHERE r.module = ? AND r.role = ? AND r.scope = ?`),
     };
@@ -815,6 +818,14 @@ class AuthStore {
   effectiveHolders(module, role, scope = '') {
     const s = String(scope ?? '');
     return [...new Set([...this.holders(module, role, s), ...this.stmts.groupHolders.all(module, role, s).map(r => r.user_id)])];
+  }
+
+  /**
+   * Every user who has a role from a group that is turned on, in any scope, once for each group
+   * that gives it: [{user_id, scope, group_id, group_name}]. allHolders() is those given it themselves
+   */
+  allGroupHolders(module, role) {
+    return this.stmts.allGroupHolders.all(module, role);
   }
 
   /**

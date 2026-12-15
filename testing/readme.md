@@ -60,9 +60,12 @@ without definitions. What they do:
 | `_lastUpdated` | date | when the report was received | prefixes |
 
 Commas OR values, repeated parameters AND. `_sort` takes any of these except `_id`, comma
-separated, `-` for descending; the default is newest received first. `_count` defaults to 50
-and is capped at 500; paging is by `_offset`, with first/previous/next/last links. `total` is
-always returned, and `_summary=count` returns only that.
+separated, `-` for descending; the default is newest received first. `_count` defaults to 10
+(a report can be megabytes) and is capped at 500; paging is by `_offset`, with
+first/previous/next/last links. `total` is always returned, and `_summary=count` returns only
+that; `_summary=true` returns each report's summary elements and participants, without the tests
+(tagged SUBSETTED). The JSON is compact unless `_pretty=true`; reports go out as they were stored,
+a piece at a time.
 
 Unknown parameters are ignored, with a warning OperationOutcome in the Bundle, unless the
 request has `Prefer: handling=strict`, in which case they're a 400. Values that can't be

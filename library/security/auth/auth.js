@@ -803,6 +803,15 @@ class Auth {
     return this.store.allHolders(module, role);
   }
 
+  /**
+   * Every user who has a role from a group, in any scope, once for each group that gives it:
+   * [{user_id, scope, group_id, group_name}]. For pages that show who has a role and why
+   */
+  allGroupHolders(module, role) {
+    this.requireInitialized();
+    return this.store.allGroupHolders(module, role);
+  }
+
   setHolders(module, role, scope, userIds, by = '') {
     this.requireInitialized();
     this.store.setHolders(module, role, scope, userIds, by);
