@@ -7,6 +7,7 @@ on. We have no experience with any other reverse proxy.
 
 * [General configuration](#general-configuration) - what nginx should hand across to the server
 * [Rate limiting](#rate-limiting) - approaches that suit terminology traffic
+* [HTML crawler mitigation](#html-crawler-mitigation) - protecting terminology HTML pages from rotating-IP scrapers
 * [Routing to multiple servers](#routing-to-multiple-servers) - running more than one instance behind a single front door
 * [Managing closure](#managing-closure) - where `$closure` requests go
 
@@ -358,6 +359,82 @@ limit_conn_zone $limit_key zone=perip:10m;
 * If nginx itself sits behind a CDN or another load balancer, `$binary_remote_addr` is that
   proxy's address. Use the `real_ip` module (`set_real_ip_from` and `real_ip_header`) to
   recover the client address before limiting.
+
+## HTML crawler mitigation
+
+Terminology HTML views (especially `GET /r*/CodeSystem/$lookup`) expose a deeply interconnected
+graph of SNOMED CT, LOINC, and other concept links. Automated scrapers routinely walk those links
+using rotating residential-proxy pools where most client IPs send only one or two requests each,
+spread across tens of thousands of `/24` subnets. Per-IP `limit_req` and `limit_conn` rules miss
+nearly all of that traffic because no individual IP exceeds a reasonable threshold.
+
+FHIRsmith mitigates this in layers without interfering with FHIR JSON/XML API clients:
+
+1. **Default crawler directives (always on).** FHIRsmith serves a default `/robots.txt` disallowing
+   combinatorial terminology operation and resource paths (override by placing your own `robots.txt`
+   in `server.webBase`), sends `X-Robots-Tag: noindex, nofollow` and
+   `<meta name="robots" content="noindex, nofollow"/>` on rendered terminology HTML pages, and marks
+   generated terminology graph links with `rel="nofollow"`.
+2. **Opt-in invisible HTML proof-of-work (`server.htmlBotChallenge`).** Enable
+   `server.htmlBotChallenge` in `config.json` (see [CONFIGURATION.md](CONFIGURATION.md#html-crawler-protection))
+   to gate unauthenticated HTML `GET`/`HEAD` requests to terminology subpaths behind a brief
+   WebCrypto SHA-256 check (~50-150 ms at default difficulty `16`, once per 24 hours). Non-JS HTTP
+   scrapers never reach terminology providers or SQLite; FHIR JSON/XML API requests, wildcards,
+   `POST`s, landing pages, `/robots.txt`, `/auth`, and `/dashboard` bypass the check completely.
+   **In multi-worker or cluster deployments, configure a shared `server.htmlBotChallenge.secret`**
+   so clearance cookies issued by one process are accepted by every worker.
+3. **Separate HTML lane and short-TTL cache in nginx.** Cap total server-wide HTML concurrency and
+   rate independently of client IP so an HTML crawler burst cannot starve FHIR JSON/XML API traffic,
+   and optionally cache anonymous HTML `GET` responses for a few minutes. Challenge pages return
+   `Cache-Control: no-store`, so nginx will never cache them.
+
+```nginx
+# in the http block
+map "$request_method:$http_accept" $html_lane_key {
+    default             "";
+    ~^GET:.*text/html   "html_global";   # shared global key (not per-IP)
+}
+
+# Skip cache when logged in or sending an API token
+map "$http_authorization$cookie_fhirsmith.sid" $html_cache_bypass {
+    default  1;
+    ""       0;
+}
+
+limit_conn_zone $html_lane_key zone=html_conn:1m;
+limit_req_zone  $html_lane_key zone=html_req:1m rate=20r/s;
+proxy_cache_path /var/cache/nginx/fhirsmith-html levels=1:2 keys_zone=fhirsmith_html:20m
+                 max_size=512m inactive=10m use_temp_path=off;
+
+# in the server block, on the proxied location:
+location / {
+    # Global (non-IP) HTML guardrails; empty key means FHIR API requests are untouched
+    limit_conn html_conn 20;
+    limit_req  zone=html_req burst=40 nodelay;
+
+    # Optional short-TTL cache for anonymous HTML GETs (respects Cache-Control: no-store
+    # on challenge pages and dashboard/status endpoints)
+    proxy_cache          fhirsmith_html;
+    proxy_cache_key      "$scheme$host$request_uri|$http_accept_language";
+    proxy_cache_valid    200 5m;
+    proxy_cache_bypass   $html_cache_bypass;
+    proxy_no_cache       $html_cache_bypass;
+    proxy_cache_methods  GET HEAD;
+
+    include fhirsmith-proxy.conf;
+    proxy_pass http://fhirsmith;
+}
+```
+
+* **Only cache anonymous HTML.** Always include `$http_accept_language` in `proxy_cache_key` if
+  serving multi-language terminology displays, and bypass the cache whenever `Authorization` or the
+  session cookie is present. If you only want to cache HTML responses (and never API responses),
+  invert the bypass map so requests without `text/html` in `Accept` set `$html_cache_bypass` to `1`.
+* **External proof-of-work proxy (optional).** Operators who prefer enforcing proof-of-work in front
+  of Node (for example, to absorb high-volume crawler traffic before it reaches Express) can place
+  a reverse-proxy challenge gateway such as [Anubis](https://github.com/TecharoHQ/anubis) in front
+  of HTML routes while routing `Accept: application/fhir+json`, `application/fhir+xml`, and `POST`
+  API traffic directly to FHIRsmith.
 
 ## Routing to multiple servers
 
