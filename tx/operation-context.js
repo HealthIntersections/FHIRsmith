@@ -1,7 +1,7 @@
 const assert = require("assert");
-const inspector = require("inspector");
 const crypto = require("crypto");
 const {Languages} = require("../library/i18n/languages");
+const {isDebugging} = require("../library/utils/utilities");
 const {Issue} = require("./library/operation-outcome");
 const {CanonicalResource} = require("./library/canonical-resource");
 const { sameAnswers, shareResourceIndex } = require('./library/scope-log');
@@ -19,21 +19,6 @@ const MEMO_CONCEPTS = Symbol('memoConcepts');
 // 2059. An id with this server's code and an earlier start was issued before a restart.
 const PROCESS_START = Math.round(performance.timeOrigin);
 const PROCESS_START_TOKEN = PROCESS_START.toString(36);
-
-/**
- * Check if running under a debugger
- * @returns {boolean}
- */
-function isDebugging() {
-  // Check if inspector is connected
-  if (inspector.url() !== undefined) {
-    return true;
-  }
-  // Also check for debug flags in case inspector not yet attached
-  return process.execArgv.some(arg =>
-      arg.includes('--inspect') || arg.includes('--debug')
-  );
-}
 
 function debugLog(error, message) {
   if (isDebugging()) {
@@ -1426,8 +1411,7 @@ class OperationContext {
       compute: 0,
       sliceStart: this.startTime,
       lastYield: this.startTime,
-      clientGone: false,
-      yieldStride: 0
+      clientGone: false
     };
 
     this.timeTracker.step('tx-op');
@@ -1693,12 +1677,12 @@ class OperationContext {
   }
 
   /**
-   * Synchronous strided fast path for tight per-concept async loops:
+   * Synchronous fast path for tight per-concept async loops:
    *   const y = opContext.maybeYield('place');
    *   if (y) await y;
    * Checks clientGone immediately on every call, checks time/memory every CHECK_FREQUENCY calls,
-   * and samples performance.now() every 64 calls. Returns null when no yield is due so callers
-   * avoid Promise allocation and microtask suspension on the hot path.
+   * and reads performance.now() on every call. Returns null synchronously when no yield is due
+   * so callers avoid Promise allocation and microtask suspension on the hot path.
    *
    * @param {string} place - Location identifier for debugging
    * @returns {Promise<void>|null}
@@ -1714,9 +1698,6 @@ class OperationContext {
     if (++OperationContext._checkCounter >= CHECK_FREQUENCY) {
       OperationContext._checkCounter = 0;
       this._checkTimeAndMemory(place);
-    }
-    if ((++clock.yieldStride & 63) !== 0) {
-      return null;
     }
     const now = performance.now();
     if (now - clock.lastYield >= YIELD_INTERVAL) {

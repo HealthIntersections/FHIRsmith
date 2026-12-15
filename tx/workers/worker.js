@@ -135,7 +135,7 @@ class TerminologyWorker {
   }
 
   /**
-   * Synchronous strided checkAndYield for tight per-concept loops: returns a Promise
+   * Synchronous fast-path checkAndYield for tight per-concept loops: returns a Promise
    * only when a yield is actually due, otherwise null (zero Promise/microtask overhead).
    * @param {string} place - Location identifier for debugging
    * @returns {Promise<void>|null}

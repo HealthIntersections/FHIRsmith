@@ -34,8 +34,6 @@ const { CodingsChecker } = require('./check-codings');
 const DEV_IGNORE_VALUESET = false; // todo: what's going on with this (ported from pascal)
 
 const DEFAULT_LANG_EN = new Language('en');
-const MAX_SYNTHETIC_CS_VS_CACHE = 256;
-const syntheticCsVsCache = new Map();
 /**
  * Validation check mode - affects how errors are reported
  */
@@ -3177,36 +3175,22 @@ class ValidateWorker extends TerminologyWorker {
   }
 
   makeVsForCS(codeSystem) {
-    const system = codeSystem.system();
-    const url = codeSystem.valueSet() ? codeSystem.valueSet() : system + "/vs";
-    const version = codeSystem.version() || '';
-    const key = `${url}\0${system}\0${version}`;
-    let template = syntheticCsVsCache.get(key);
-    if (!template) {
-      let vs = {
-        resourceType: "ValueSet",
-        internallyDefined : true,
-        status: 'active',
-        url,
-        compose : {
-          "include" : [{
-            system
-          }]
-        }
-      };
-      if (version) {
-        vs.version = version;
-        vs.compose.include[0].version = version;
+    let vs = {
+      resourceType: "ValueSet",
+      internallyDefined : true,
+      status: 'active',
+      url : codeSystem.valueSet() ? codeSystem.valueSet() : codeSystem.system()+"/vs",
+      compose : {
+        "include" : [{
+          system: codeSystem.system()
+        }]
       }
-      template = new ValueSet(vs);
-      if (syntheticCsVsCache.size >= MAX_SYNTHETIC_CS_VS_CACHE) {
-        syntheticCsVsCache.delete(syntheticCsVsCache.keys().next().value);
-      }
-      syntheticCsVsCache.set(key, template);
+    };
+    if (codeSystem.version()) {
+      vs.version = codeSystem.version();
+      vs.compose.include[0].version = codeSystem.version();
     }
-    return typeof template.cloneFromCached === 'function'
-      ? template.cloneFromCached('R5')
-      : Object.assign(Object.create(ValueSet.prototype), template);
+    return new ValueSet(vs);
   }
 
   /**

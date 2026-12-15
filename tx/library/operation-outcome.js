@@ -1,4 +1,9 @@
-const {validateParameter} = require("../../library/utils/utilities");
+const {validateParameter, isDebugging} = require("../../library/utils/utilities");
+
+// Capture Error stacks on Issue instances when debugging or running outside production,
+// and skip stack capture in production where Issues are constructed in bulk for validation
+// warnings, unknown codes, and expansion control flow (setFinished()). Decided once at load.
+const CAPTURE_ISSUE_STACK = isDebugging() || process.env.NODE_ENV !== 'production';
 
 const TX_ISSUE_TYPE_SYSTEM = "http://hl7.org/fhir/tools/CodeSystem/tx-issue-type";
 
@@ -87,10 +92,9 @@ class Issue {
   issues = [];
 
   constructor (level, cause, path, msgId, message, issueCode = null, statusCode = 500) {
-    // Domain-level FHIR OperationOutcome issue (often constructed in bulk for validation warnings,
-    // unknown codes, or expansion control flow like setFinished()). Inheriting from Error.prototype
-    // via Object.setPrototypeOf keeps `instanceof Error`, `name`, `message`, and `toString()` intact
-    // while avoiding V8's expensive stack-trace capture on every construction.
+    // Domain-level FHIR OperationOutcome issue. Inheriting from Error.prototype via
+    // Object.setPrototypeOf keeps `instanceof Error`, `name`, `message`, and `toString()` intact
+    // while allowing stack-trace capture to be skipped in production.
     this.level = level;
     this.cause = cause;
     this.path = path;
@@ -98,6 +102,9 @@ class Issue {
     this.msgId = msgId;
     this.issueCode = issueCode;
     this.statusCode = statusCode;
+    if (CAPTURE_ISSUE_STACK) {
+      Error.captureStackTrace(this, Issue);
+    }
   }
 
   asIssue() {

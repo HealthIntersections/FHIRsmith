@@ -12,6 +12,23 @@
 //   for (const requestedLang of langs) {
 //     if (designationLang.matchesForDisplay(requestedLang)) {
 
+const inspector = require('inspector');
+
+/**
+ * Check if running under a debugger
+ * @returns {boolean}
+ */
+function isDebugging() {
+  // Check if inspector is connected
+  if (inspector.url() !== undefined) {
+    return true;
+  }
+  // Also check for debug flags in case inspector not yet attached
+  return process.execArgv.some(arg =>
+    arg.includes('--inspect') || arg.includes('--debug')
+  );
+}
+
 const Utilities = {
   noString: (str) => !str || String(str).trim() === '',
   existsInList: (item, ...list) => list.includes(item),
@@ -352,4 +369,4 @@ function addAll(target, items) {
   return target;
 }
 
-module.exports = { addAll, Utilities, ArrayMatcher, validateParameter, validateOptionalParameter, validateArrayParameter, validateResource, strToBool, getValuePrimitive, getValueDT, getValueName, isAbsoluteUrl, formatDateMMDDYYYY, withoutTrailingSlashes };
+module.exports = { addAll, Utilities, ArrayMatcher, validateParameter, validateOptionalParameter, validateArrayParameter, validateResource, strToBool, getValuePrimitive, getValueDT, getValueName, isAbsoluteUrl, formatDateMMDDYYYY, withoutTrailingSlashes, isDebugging };
