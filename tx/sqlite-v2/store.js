@@ -976,21 +976,40 @@ class Store {
   designationRows(ids, stats, opts = {}) {
     const out = new Map();
     if (!ids.length) return out;
-    const skip = (opts.skipUses || []).map(Number);
-    const useCond = opts.onlyUse != null ? `AND use_id = ${Number(opts.onlyUse)}` : skip.length ? `AND (use_id IS NULL OR use_id NOT IN (${skip.join(',')}))` : '';
+    const withExt = !!opts.withExternalId;
+    let useCond = '';
+    if (opts.onlyUse != null) {
+      useCond = `AND use_id = ${Number(opts.onlyUse)}`;
+    } else if (opts.skipUses && opts.skipUses.length) {
+      const skip = opts.skipUses.map(Number);
+      useCond = `AND (use_id IS NULL OR use_id NOT IN (${skip.join(',')}))`;
+    }
     const one = ids.length === 1;
-    const q = this.stmt(`SELECT id, concept_id, language, use_id, text, active, preferred, rank${opts.withExternalId ? ', CAST(external_id AS TEXT)' : ''} FROM main.item
+    const q = this.stmt(`SELECT id, concept_id, language, use_id, text, active, preferred, rank${withExt ? ', CAST(external_id AS TEXT)' : ''} FROM main.item
       WHERE concept_id ${one ? '= +?' : 'IN (SELECT value FROM json_each(?))'} AND cs_id = ${this.csId} AND (kind = 0 OR use_id IS NOT NULL) ${useCond} ORDER BY id`).raw(true);
     const rows = q.all(one ? ids[0] : json(ids));
+    const uses = this.uses;
     let l = null, lid = null;
-    for (const r of rows) {
-      if (r[1] !== lid) {
-        lid = r[1];
-        l = out.get(lid);
-        if (!l) out.set(lid, l = []);
+    if (withExt) {
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        if (r[1] !== lid) {
+          lid = r[1];
+          l = out.get(lid);
+          if (!l) out.set(lid, l = []);
+        }
+        l.push({ id: r[0], language: r[2], use: r[3] != null ? uses.get(r[3]) : null, term: r[4], active: !!r[5], preferred: !!r[6], acc: null, rank: r[7], sctid: r[8] });
       }
-      l.push({ id: r[0], language: r[2], use: r[3] != null ? this.uses.get(r[3]) : null, term: r[4], active: !!r[5], preferred: !!r[6], acc: null, rank: r[7],
-        ...(opts.withExternalId ? { sctid: r[8] } : {}) });
+    } else {
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        if (r[1] !== lid) {
+          lid = r[1];
+          l = out.get(lid);
+          if (!l) out.set(lid, l = []);
+        }
+        l.push({ id: r[0], language: r[2], use: r[3] != null ? uses.get(r[3]) : null, term: r[4], active: !!r[5], preferred: !!r[6], acc: null, rank: r[7] });
+      }
     }
     if (stats) count(stats, this, q, rows.length);
     if (opts.withAcc && this.hasAcceptability) {
