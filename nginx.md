@@ -371,18 +371,26 @@ nearly all of that traffic because no individual IP exceeds a reasonable thresho
 FHIRsmith mitigates this in layers without interfering with FHIR JSON/XML API clients:
 
 1. **Default crawler directives (always on).** FHIRsmith serves a default `/robots.txt` disallowing
-   combinatorial terminology operation and resource paths (override by placing your own `robots.txt`
-   in `server.webBase`), sends `X-Robots-Tag: noindex, nofollow` and
-   `<meta name="robots" content="noindex, nofollow"/>` on rendered terminology HTML pages, and marks
-   generated terminology graph links with `rel="nofollow"`.
-2. **Opt-in invisible HTML proof-of-work (`server.htmlBotChallenge`).** Enable
+   combinatorial terminology operations (`$lookup`, `$expand`, `$validate-code`, etc.) and
+   parameterized resource searches while keeping landing pages and resource pages
+   (`CodeSystem/:id`, `ValueSet/:id`, `ConceptMap/:id`) crawlable (override by placing your own
+   `robots.txt` in `server.webBase`), sends `X-Robots-Tag: noindex, nofollow` and
+   `<meta name="robots" content="noindex, nofollow"/>` on rendered operation results and search
+   results (not resource reads), and marks generated `$lookup` and search graph links with
+   `rel="nofollow"`.
+2. **Opt-in invisible HTML JavaScript speed bump (`server.htmlBotChallenge`).** Enable
    `server.htmlBotChallenge` in `config.json` (see [CONFIGURATION.md](CONFIGURATION.md#html-crawler-protection))
-   to gate unauthenticated HTML `GET`/`HEAD` requests to terminology subpaths behind a brief
-   WebCrypto SHA-256 check (~50-150 ms at default difficulty `16`, once per 24 hours). Non-JS HTTP
-   scrapers never reach terminology providers or SQLite; FHIR JSON/XML API requests, wildcards,
-   `POST`s, landing pages, `/robots.txt`, `/auth`, and `/dashboard` bypass the check completely.
-   **In multi-worker or cluster deployments, configure a shared `server.htmlBotChallenge.secret`**
-   so clearance cookies issued by one process are accepted by every worker.
+   to gate unauthenticated HTML `GET`/`HEAD` requests to configured TX operations (`$lookup`,
+   `$expand`, etc.) behind a brief WebCrypto SHA-256 check (~50–150 ms in a browser at default
+   difficulty `16`, once per 24 hours). Non-JS HTTP scrapers never reach terminology providers or
+   SQLite; FHIR JSON/XML API requests, wildcards, `POST`s, resource reads, landing pages,
+   `/robots.txt`, `/auth`, `/dashboard`, and other modules bypass the check completely. Note that
+   this is a **lightweight speed bump** (not a strong security control — a bot that adapts can solve
+   it in ~20 ms in Node, the clearance cookie is not bound to an IP address and remains valid for
+   24 hours, and a solved token is accepted repeatedly until expiry), and protected operation pages
+   require JavaScript and cookies. The signing key is derived from `auth.sessionSecret`, which is
+   **required** in multi-worker / cluster deployments (`--check` reports an error and the gate
+   refuses to enable without it).
 3. **Separate HTML lane and short-TTL cache in nginx.** Cap total server-wide HTML concurrency and
    rate independently of client IP so an HTML crawler burst cannot starve FHIR JSON/XML API traffic,
    and optionally cache anonymous HTML `GET` responses for a few minutes. Challenge pages return

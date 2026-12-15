@@ -283,9 +283,24 @@ app.use(cors(config.server.cors));
 app.use(rateLimit(auth.credentialLimits({ sessionOnly: true })));
 app.use(auth.pages);
 
-// Opt-in invisible HTML proof-of-work gate for terminology HTML crawlers (off by default;
-// library/security/html-bot-challenge.js). Never touches FHIR JSON/XML API requests.
-app.use(createHtmlBotChallenge(config.server.htmlBotChallenge, { log: serverLog }));
+// Opt-in invisible HTML proof-of-work gate for terminology HTML operation crawlers
+// (off by default; library/security/html-bot-challenge.js). Derives its secret from
+// auth.sessionSecret and defaults to operations on configured TX endpoints only.
+// Never touches FHIR JSON/XML API requests or resource reads.
+const txChallengeEndpoints = config.modules?.tx?.enabled && Array.isArray(config.modules.tx.endpoints)
+  ? config.modules.tx.endpoints.map(e => e && e.path).filter(p => typeof p === 'string' && p.length > 0)
+  : [];
+const htmlChallengeMultiProcess = Boolean(
+  (role && role.role === 'tx-worker')
+  || (role && role.role === 'master' && config.server?.cluster?.workers !== 0)
+  || (typeof config.server?.cluster?.workers === 'number' && config.server.cluster.workers > 0)
+);
+app.use(createHtmlBotChallenge(config.server.htmlBotChallenge, {
+  sessionSecret: config.auth?.sessionSecret,
+  txEndpoints: txChallengeEndpoints,
+  multiProcess: htmlChallengeMultiProcess,
+  log: serverLog
+}));
 
 // Module instances
 const modules = {};

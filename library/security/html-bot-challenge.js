@@ -5,9 +5,16 @@
 //
 
 /**
- * Opt-in, stateless, HTML-only browser proof-of-work gate to mitigate automated
- * terminology HTML crawlers/scrapers without affecting FHIR JSON/XML API clients
- * or showing visible CAPTCHAs to human browsers.
+ * Opt-in, stateless, HTML-only browser proof-of-work gate for terminology operation
+ * pages. Acts as a lightweight JavaScript speed bump that stops automated HTML
+ * scrapers that do not execute JavaScript, without affecting FHIR JSON/XML API
+ * clients or showing visible CAPTCHAs to human browsers.
+ *
+ * Limitations: this is a speed bump, not a strong security boundary. A bot that
+ * adapts can solve the default difficulty in ~20 ms in Node, the clearance cookie
+ * is not bound to an IP address or client fingerprint (one solve works from any
+ * address for the cookie TTL), and a solved token is accepted repeatedly until it
+ * expires.
  *
  * Uses only Node's built-in crypto (HMAC-SHA256 + SHA-256) and browser WebCrypto
  * (with a compact pure-JS SHA-256 fallback for plain-HTTP non-localhost origins).
@@ -27,7 +34,7 @@ const DEFAULT_COOKIE_TTL_SECONDS = 86400; // 24 hours
 const DEFAULT_CHALLENGE_TTL_SECONDS = 300; // 5 minutes
 const DEFAULT_COOKIE_NAME = 'fhirsmith_html_clearance';
 const DEFAULT_VERIFY_PATH = '/_html-challenge/verify';
-const DEFAULT_PROTECTED_PATH_PATTERN = '^/r[2-6][^/]*/.+';
+const SECRET_DERIVATION_CONTEXT = 'fhirsmith-html-bot-challenge-v1';
 const DEFAULT_EXEMPT_PATHS = [
   '/robots.txt',
   '/favicon.ico',
@@ -142,9 +149,66 @@ function hasLeadingZeroBits(digest, bits) {
 }
 
 /**
+ * Derive a dedicated HMAC key from `auth.sessionSecret` with domain separation
+ * so challenge tokens and clearance cookies do not sign with the raw session secret.
+ *
+ * @param {string} sessionSecret
+ * @returns {Buffer}
+ */
+function deriveChallengeSecret(sessionSecret) {
+  return crypto.createHmac('sha256', sessionSecret)
+    .update(SECRET_DERIVATION_CONTEXT)
+    .digest();
+}
+
+/**
+ * Escape a string for literal inclusion inside a RegExp.
+ *
+ * @param {string} value
+ * @returns {string}
+ */
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Build the default protected-path regex covering FHIR operations (`$lookup`,
+ * `$expand`, `$validate-code`, `$subsumes`, `$closure`, `$translate`, etc.)
+ * under the configured TX endpoint prefixes. Resource reads (e.g.
+ * `/r5/CodeSystem/my-id`), searches, landing pages, and other modules are not
+ * matched so search engines can keep indexing resource pages.
+ *
+ * @param {Array<string|{path: string}>} [txEndpoints]
+ * @returns {RegExp|null}
+ */
+function buildProtectedPathRegex(txEndpoints) {
+  if (!Array.isArray(txEndpoints) || txEndpoints.length === 0) {
+    return null;
+  }
+  const prefixes = [];
+  const seen = new Set();
+  for (const entry of txEndpoints) {
+    const raw = typeof entry === 'string' ? entry : (entry && typeof entry.path === 'string' ? entry.path : '');
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith('/')) {
+      continue;
+    }
+    const clean = trimmed.replace(/\/+$/, '');
+    if (!seen.has(clean)) {
+      seen.add(clean);
+      prefixes.push(escapeRegex(clean));
+    }
+  }
+  if (prefixes.length === 0) {
+    return null;
+  }
+  return new RegExp(`^(?:${prefixes.join('|')})/(?:[^/]+/(?:[^/]+/)?)?(?:\\$|%24)[A-Za-z0-9_-]+/?$`, 'i');
+}
+
+/**
  * Compute an HMAC-SHA256 base64url signature bound to a domain-separation purpose.
  *
- * @param {string} secret
+ * @param {string|Buffer} secret
  * @param {string} purpose
  * @param {string} payload
  * @returns {string}
@@ -365,13 +429,13 @@ function wantsHtmlResponse(req) {
  * Check whether a request path is protected by the HTML challenge.
  *
  * @param {string} reqPath
- * @param {RegExp} protectedRegex
+ * @param {RegExp|null} protectedRegex
  * @param {string[]} exemptPaths
  * @param {string} verifyPath
  * @returns {boolean}
  */
 function isProtectedPath(reqPath, protectedRegex, exemptPaths, verifyPath) {
-  if (!reqPath || reqPath === '/' || reqPath === verifyPath) {
+  if (!reqPath || !protectedRegex || reqPath === '/' || reqPath === verifyPath) {
     return false;
   }
   for (const exempt of exemptPaths) {
@@ -422,16 +486,16 @@ function renderChallengePage({ token, difficulty, verifyPath }) {
     h1{font-size:1.25rem;margin:0 0 .5rem}
     p{margin:.5rem 0;color:#4b5563;font-size:.95rem}
     code{background:#e5e7eb;padding:.1rem .3rem;border-radius:3px;font-size:.9em}
-    button{margin-top:.75rem;padding:.45rem .9rem;border:1px solid #9ca3af;border-radius:4px;background:#fff;cursor:pointer}
+    button,.btn{display:inline-block;margin-top:.75rem;margin-right:.5rem;padding:.45rem .9rem;border:1px solid #9ca3af;border-radius:4px;background:#fff;color:#1f2937;text-decoration:none;font-size:.9rem;cursor:pointer}
   </style>
 </head>
 <body>
   <div class="box">
     <h1>Checking your browser…</h1>
     <p id="status" role="status">Completing a brief automatic check before loading this terminology page.</p>
-    <p id="retry" hidden><button type="button" onclick="window.location.reload()">Try again</button></p>
+    <p id="retry" hidden><button type="button" onclick="window.location.reload()">Try again</button><a id="newtab" class="btn" hidden target="_blank" rel="noopener noreferrer">Open in a new tab</a></p>
     <noscript>
-      <p><strong>JavaScript is required</strong> to view terminology HTML pages in a browser.</p>
+      <p><strong>JavaScript and cookies are required</strong> to view terminology operation HTML pages in a browser.</p>
       <p>Programmatic and FHIR API clients should request <code>Accept: application/fhir+json</code> or <code>Accept: application/fhir+xml</code> (or pass <code>?_format=json</code>), which bypasses this check completely.</p>
     </noscript>
   </div>
@@ -442,7 +506,78 @@ function renderChallengePage({ token, difficulty, verifyPath }) {
     var verifyPath = ${verifyPathJson};
     var statusEl = document.getElementById('status');
     var retryEl = document.getElementById('retry');
+    var newTabEl = document.getElementById('newtab');
     var enc = new TextEncoder();
+    var MARKER_KEY = 'fhirsmith_html_challenge_ts';
+    var NAME_PREFIX = '__fhirsmith_hc__:';
+    var LOOP_WINDOW_MS = 15000;
+
+    function isFramed() {
+      try { return window.self !== window.top; } catch (_) { return true; }
+    }
+
+    function readAttemptTs() {
+      try {
+        var v = window.sessionStorage.getItem(MARKER_KEY);
+        if (v) {
+          window.sessionStorage.removeItem(MARKER_KEY);
+          return Number(v);
+        }
+      } catch (_) { /* sessionStorage unavailable */ }
+      try {
+        if (typeof window.name === 'string' && window.name.indexOf(NAME_PREFIX) === 0) {
+          var rest = window.name.slice(NAME_PREFIX.length);
+          var sep = rest.indexOf(':');
+          if (sep > 0) {
+            var ts = Number(rest.slice(0, sep));
+            window.name = rest.slice(sep + 1);
+            return ts;
+          }
+        }
+      } catch (_) { /* window.name unavailable */ }
+      return 0;
+    }
+
+    function writeAttemptTs(ts) {
+      try {
+        window.sessionStorage.setItem(MARKER_KEY, String(ts));
+        return;
+      } catch (_) { /* fall back to window.name */ }
+      try {
+        var prev = typeof window.name === 'string' ? window.name : '';
+        if (prev.indexOf(NAME_PREFIX) === 0) {
+          var sep = prev.indexOf(':', NAME_PREFIX.length);
+          prev = sep > 0 ? prev.slice(sep + 1) : '';
+        }
+        window.name = NAME_PREFIX + String(ts) + ':' + prev;
+      } catch (_) { /* ignore */ }
+    }
+
+    function fail(msg) {
+      if (statusEl) statusEl.textContent = msg;
+      if (retryEl) retryEl.hidden = false;
+    }
+
+    function showCookieRequired() {
+      var framed = isFramed();
+      var msg = 'Cookies are required to view this page. Enable cookies for this site and try again.';
+      if (framed) {
+        msg += ' If this page is embedded in a frame on another site, open it directly in a new tab.';
+        if (newTabEl) {
+          newTabEl.href = window.location.href;
+          newTabEl.hidden = false;
+        }
+      }
+      fail(msg);
+    }
+
+    var prevTs = readAttemptTs();
+    var now = Date.now();
+    if ((typeof navigator !== 'undefined' && navigator.cookieEnabled === false) ||
+        (prevTs > 0 && now >= prevTs - 1000 && (now - prevTs) < LOOP_WINDOW_MS)) {
+      showCookieRequired();
+      return;
+    }
 
     function hasZeros(buf, bits) {
       var full = bits >> 3;
@@ -488,11 +623,6 @@ function renderChallengePage({ token, difficulty, verifyPath }) {
       });
     }
 
-    function fail(msg) {
-      if (statusEl) statusEl.textContent = msg;
-      if (retryEl) retryEl.hidden = false;
-    }
-
     var solver = (window.crypto && window.crypto.subtle && typeof window.crypto.subtle.digest === 'function')
       ? solveSubtle : solveFallback;
 
@@ -505,6 +635,7 @@ function renderChallengePage({ token, difficulty, verifyPath }) {
       });
     }).then(function(res) {
       if (!res.ok) throw new Error('Verification failed (' + res.status + ')');
+      writeAttemptTs(Date.now());
       window.location.reload();
     }).catch(function(err) {
       fail('Automatic check could not complete: ' + (err && err.message ? err.message : 'unknown error'));
@@ -519,6 +650,9 @@ function renderChallengePage({ token, difficulty, verifyPath }) {
  * Create the opt-in HTML proof-of-work challenge Express router/middleware.
  *
  * When disabled (the default), returns a zero-overhead pass-through middleware.
+ * The HMAC secret is derived from `options.sessionSecret` (`auth.sessionSecret`);
+ * when running more than one process without `auth.sessionSecret`, the gate refuses
+ * to enable (logs an error and returns a pass-through middleware).
  *
  * @param {Object} [config]
  * @param {boolean} [config.enabled=false]
@@ -526,12 +660,14 @@ function renderChallengePage({ token, difficulty, verifyPath }) {
  * @param {number} [config.cookieTtlSeconds=86400]
  * @param {number} [config.challengeTtlSeconds=300]
  * @param {string} [config.cookieName='fhirsmith_html_clearance']
- * @param {string} [config.secret]
- * @param {string|RegExp} [config.protectedPathPattern='^/r[2-6][^/]*\/.+']
+ * @param {string|RegExp} [config.protectedPathPattern] - optional override; by default derived from options.txEndpoints (operations only)
  * @param {string[]} [config.exemptPaths]
  * @param {string} [config.verifyPath='/_html-challenge/verify']
  * @param {Object} [options]
- * @param {Object} [options.log] - logger with .info()/.warn()
+ * @param {string} [options.sessionSecret] - shared auth.sessionSecret from config.json
+ * @param {Array<string|{path: string}>} [options.txEndpoints] - configured TX endpoint paths
+ * @param {boolean} [options.multiProcess=false] - true when running under cluster/multi-worker mode
+ * @param {Object} [options.log] - logger with .info()/.warn()/.error()
  * @param {function(): number} [options.now] - clock returning ms since epoch (for tests)
  * @returns {import('express').RequestHandler}
  */
@@ -556,11 +692,20 @@ function createHtmlBotChallenge(config = {}, options = {}) {
   const verifyPath = typeof config.verifyPath === 'string' && config.verifyPath.startsWith('/')
     ? config.verifyPath : DEFAULT_VERIFY_PATH;
 
-  let secret = typeof config.secret === 'string' && config.secret.length > 0 ? config.secret : null;
-  if (!secret) {
-    secret = crypto.randomBytes(32).toString('hex');
+  const sessionSecret = typeof options.sessionSecret === 'string' && options.sessionSecret.trim().length > 0
+    ? options.sessionSecret : null;
+  let secret;
+  if (sessionSecret) {
+    secret = deriveChallengeSecret(sessionSecret);
+  } else if (options.multiProcess === true) {
+    if (log && typeof log.error === 'function') {
+      log.error('server.htmlBotChallenge is disabled: auth.sessionSecret is required when running more than one process so challenge tokens and clearance cookies are valid across all workers');
+    }
+    return (req, res, next) => next();
+  } else {
+    secret = crypto.randomBytes(32);
     if (log && typeof log.warn === 'function') {
-      log.warn('server.htmlBotChallenge.secret is not configured: generated an ephemeral secret; multi-worker/cluster deployments should configure a shared secret');
+      log.warn('server.htmlBotChallenge: auth.sessionSecret is not configured; using an ephemeral secret so clearance cookies will not survive a restart');
     }
   }
 
@@ -570,7 +715,7 @@ function createHtmlBotChallenge(config = {}, options = {}) {
   } else if (typeof config.protectedPathPattern === 'string' && config.protectedPathPattern.length > 0) {
     protectedRegex = new RegExp(config.protectedPathPattern);
   } else {
-    protectedRegex = new RegExp(DEFAULT_PROTECTED_PATH_PATTERN);
+    protectedRegex = buildProtectedPathRegex(options.txEndpoints);
   }
 
   const exemptPaths = Array.isArray(config.exemptPaths) ? config.exemptPaths : DEFAULT_EXEMPT_PATHS;
@@ -681,10 +826,12 @@ module.exports = {
   DEFAULT_CHALLENGE_TTL_SECONDS,
   DEFAULT_COOKIE_NAME,
   DEFAULT_VERIFY_PATH,
-  DEFAULT_PROTECTED_PATH_PATTERN,
+  SECRET_DERIVATION_CONTEXT,
   DEFAULT_EXEMPT_PATHS,
   sha256FallbackBytes,
   hasLeadingZeroBits,
+  deriveChallengeSecret,
+  buildProtectedPathRegex,
   createChallengeToken,
   verifyChallengeSolution,
   createClearanceCookieValue,

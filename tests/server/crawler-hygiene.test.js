@@ -47,13 +47,17 @@ describe('default /robots.txt', () => {
       'Disallow: /*/$closure',
       'Disallow: /*/$translate',
       'Disallow: /*/$batch-validate-code',
-      'Disallow: /*/CodeSystem/',
-      'Disallow: /*/ValueSet/',
-      'Disallow: /*/ConceptMap/'
+      'Disallow: /*/$compare',
+      'Disallow: /*/CodeSystem?',
+      'Disallow: /*/ValueSet?',
+      'Disallow: /*/ConceptMap?'
     ]) {
       expect(res.text).toContain(rule);
     }
-    // Root and version landing pages must remain crawlable
+    // Resource pages and landing pages must remain crawlable and indexable
+    expect(res.text).not.toContain('Disallow: /*/CodeSystem/');
+    expect(res.text).not.toContain('Disallow: /*/ValueSet/');
+    expect(res.text).not.toContain('Disallow: /*/ConceptMap/');
     expect(res.text).not.toContain('Disallow: /\n');
     expect(res.text).not.toContain('Disallow: /r4');
     expect(res.text).not.toContain('Disallow: /r5');
@@ -162,13 +166,35 @@ describe('TX HTTP X-Robots-Tag and robots meta', () => {
     }
   });
 
-  test('emits X-Robots-Tag and robots meta on HTML $lookup, but not on JSON API or /r5 landing page', async () => {
+  test('emits X-Robots-Tag and robots meta on HTML operations and searches, but not on resource reads, JSON API, or landing page', async () => {
     const htmlLookup = await request(app)
       .get('/r5/CodeSystem/$lookup?system=http://hl7.org/fhir/administrative-gender&code=female')
       .set('Accept', 'text/html')
       .expect(200);
     expect(htmlLookup.headers['x-robots-tag']).toBe('noindex, nofollow');
     expect(htmlLookup.text).toContain('<meta name="robots" content="noindex, nofollow"/>');
+
+    const htmlSearch = await request(app)
+      .get('/r5/CodeSystem?url=http://hl7.org/fhir/administrative-gender')
+      .set('Accept', 'text/html')
+      .expect(200);
+    expect(htmlSearch.headers['x-robots-tag']).toBe('noindex, nofollow');
+    expect(htmlSearch.text).toContain('<meta name="robots" content="noindex, nofollow"/>');
+
+    // Find a real CodeSystem and ValueSet ID from the test library and verify resource reads stay indexable
+    const csBundle = await request(app)
+      .get('/r5/CodeSystem?url=http://hl7.org/fhir/administrative-gender')
+      .set('Accept', 'application/fhir+json')
+      .expect(200);
+    const csId = csBundle.body.entry[0].resource.id;
+    expect(csId).toBeTruthy();
+
+    const htmlResourceRead = await request(app)
+      .get(`/r5/CodeSystem/${encodeURIComponent(csId)}`)
+      .set('Accept', 'text/html')
+      .expect(200);
+    expect(htmlResourceRead.headers['x-robots-tag']).toBeUndefined();
+    expect(htmlResourceRead.text).not.toContain('<meta name="robots"');
 
     const jsonLookup = await request(app)
       .get('/r5/CodeSystem/$lookup?system=http://hl7.org/fhir/administrative-gender&code=female')

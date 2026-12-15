@@ -8,9 +8,10 @@
  * Default /robots.txt handler.
  *
  * Mounted after staticFiles so an operator who places a robots.txt in server.webBase
- * overrides this automatically. Leaves landing pages (/, /r4, /r5, docs, OpenAPI) and
- * static assets crawlable while disallowing combinatorial terminology operation and
- * resource crawl paths ($lookup, $expand, CodeSystem/*, ValueSet/*, ConceptMap/*).
+ * overrides this automatically. Leaves landing pages (/, /r4, /r5, docs, OpenAPI),
+ * resource pages (CodeSystem/:id, ValueSet/:id, ConceptMap/:id), and static assets
+ * crawlable while disallowing combinatorial terminology operations ($lookup, $expand,
+ * $validate-code, etc.) and parameterized resource searches.
  *
  * @module library/server/robots
  */
@@ -27,9 +28,6 @@ const DEFAULT_ROBOTS_TXT = [
   'Disallow: /*/$translate',
   'Disallow: /*/$batch-validate-code',
   'Disallow: /*/$compare',
-  'Disallow: /*/CodeSystem/',
-  'Disallow: /*/ValueSet/',
-  'Disallow: /*/ConceptMap/',
   'Disallow: /*/CodeSystem?',
   'Disallow: /*/ValueSet?',
   'Disallow: /*/ConceptMap?',

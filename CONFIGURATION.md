@@ -138,38 +138,57 @@ with a role, against the whole cgroup's private memory (see [cluster.md](cluster
 |---|---|---|
 | `server.memory.rejectFraction` | `0.85` | Above this, new requests get 503 + `Retry-After` |
 | `server.memory.abortFraction` | `0.92` | Above this, running operations are aborted with 422 too-costly |
+| `server.memory.trimAllocator` | `false`; `true` with a role | Whether the server returns the C allocator's free memory (`malloc_trim`, Linux) while refusing, and, with a role, once after loading. Without a role it is off unless set `true`; with one, `false` is for diagnosis. See [cluster.md](cluster.md#memory) |
 
 ### HTML crawler protection
 
 `server.htmlBotChallenge` enables an optional, stateless proof-of-work gate for HTML views of
-terminology endpoints. It is **off by default**. When enabled, unauthenticated `GET`/`HEAD` requests
-that negotiate HTML (`Accept: text/html` or `_format=html`) on matching paths receive a lightweight
-page that solves a brief WebCrypto SHA-256 challenge (~50-150 ms at default difficulty `16`), sets a
-signed `HttpOnly` clearance cookie, and reloads automatically. FHIR JSON/XML API requests, wildcard
-`Accept: */*`, `POST` requests, static assets, `/robots.txt`, `/auth`, `/dashboard`, and endpoint
-landing pages (`/`, `/r4`, `/r5`) bypass the check completely.
+terminology operations. It is **off by default**.
+
+**What it is (and is not):** this gate is a **lightweight JavaScript speed bump** meant to stop
+automated HTML scrapers that do not run JavaScript. It does **not** stop a bot that adapts: solving
+the default difficulty (`16`) takes ~20 ms in Node, the clearance cookie is not bound to an IP
+address or client (so one solve works from any address for its TTL, 24 hours by default), and a
+solved challenge token is accepted repeatedly until it expires (5 minutes). Do not rely on it as a
+strong security boundary.
+
+**Browser requirements:** when enabled, protected HTML operation pages **require JavaScript and
+cookies**. A browser that does not keep cookies (including a page shown in a frame on another site,
+since the clearance cookie is `SameSite=Lax`) stops after the first round and displays a message
+explaining that cookies are required (and to open the page in a new tab if embedded in a frame).
+
+When enabled, unauthenticated `GET`/`HEAD` requests that negotiate HTML (`Accept: text/html` or
+`_format=html`) on matching paths receive a small self-contained page (~9 KB uncompressed, including
+a pure-JS SHA-256 fallback for plain-HTTP origins and cookie-loop detection) that solves a brief
+WebCrypto SHA-256 challenge (~50–150 ms in a browser at default difficulty `16`), sets a signed
+`HttpOnly` clearance cookie, and reloads automatically. FHIR JSON/XML API requests, wildcard `Accept: */*`, `POST` requests, resource reads
+(`/r5/CodeSystem/my-id`, `/r5/ValueSet/my-id`, `/r5/ConceptMap/my-id`), endpoint landing pages
+(`/`, `/r4`, `/r5`), static assets, `/robots.txt`, `/auth`, `/dashboard`, and other modules bypass
+the check completely.
+
+The signing key is derived from `auth.sessionSecret` (there is no separate challenge secret). Under
+multiple processes (the cluster launcher or `--role=master`/`--role=tx-worker`), `auth.sessionSecret`
+is **required**: without it, `node server.js --check` / `node cluster.js --check` reports an error
+and the gate refuses to enable at startup so visitors are not broken across workers.
 
 ```json
 "server": {
   "htmlBotChallenge": {
     "enabled": true,
     "difficulty": 16,
-    "cookieTtlSeconds": 86400,
-    "secret": "change-this-to-a-secure-random-string"
+    "cookieTtlSeconds": 86400
   }
 }
 ```
 
 | Option | Default | Description |
 |---|---|---|
-| `server.htmlBotChallenge.enabled` | `false` | Set `true` to require the browser proof-of-work check on protected HTML paths |
-| `server.htmlBotChallenge.difficulty` | `16` | Required leading zero bits in the SHA-256 digest (`1`–`28`). `16` (~65k hashes) takes ~50–150 ms in a browser |
+| `server.htmlBotChallenge.enabled` | `false` | Set `true` to enable the browser JavaScript/cookie speed bump on protected HTML operation paths. **Protected pages require JavaScript and cookies** when enabled. Requires `auth.sessionSecret` in multi-process / cluster deployments |
+| `server.htmlBotChallenge.difficulty` | `16` | Required leading zero bits in the SHA-256 digest (`1`–`28`). `16` (~65k hashes) takes ~50–150 ms in a browser (~20 ms in Node) |
 | `server.htmlBotChallenge.cookieTtlSeconds` | `86400` | How long (in seconds, minimum `60`) a solved clearance cookie remains valid (default 24 hours) |
 | `server.htmlBotChallenge.cookieName` | `fhirsmith_html_clearance` | Name of the signed `HttpOnly; SameSite=Lax` clearance cookie (`Secure` is added automatically on HTTPS / `X-Forwarded-Proto: https`) |
-| `server.htmlBotChallenge.secret` | random at startup | HMAC-SHA256 signing secret for challenge tokens and clearance cookies. **Set this in multi-worker / cluster deployments** so cookies issued by one process are accepted by every worker; `node server.js --check` warns when enabled without one |
-| `server.htmlBotChallenge.protectedPathPattern` | `^/r[2-6][^/]*/.+` | Regular expression matching URL paths subject to the HTML check (by default, subpaths under FHIR version endpoints such as `/r5/CodeSystem/$lookup`, leaving `/`, `/r4`, `/r5` landing pages instant) |
+| `server.htmlBotChallenge.protectedPathPattern` | derived from `modules.tx.endpoints` (operations only) | Optional regular expression override matching URL paths subject to the HTML check. By default, matches FHIR operations (`$lookup`, `$expand`, `$validate-code`, `$subsumes`, `$closure`, `$translate`, etc.) under each configured `modules.tx.endpoints[].path` (e.g. `/tx/r5/CodeSystem/$lookup`), leaving resource reads, landing pages, and other modules untouched |
 | `server.htmlBotChallenge.exemptPaths` | built-in list | Array of path prefixes always exempt from the challenge (default includes `/robots.txt`, `/favicon.ico`, `/dashboard`, `/health`, `/fhirsmith`, `/auth`, `/login`, `/logout`, and static asset prefixes) |
-| `server.memory.trimAllocator` | `false`; `true` with a role | Whether the server returns the C allocator's free memory (`malloc_trim`, Linux) while refusing, and, with a role, once after loading. Without a role it is off unless set `true`; with one, `false` is for diagnosis. See [cluster.md](cluster.md#memory) |
 
 ### Cluster
 

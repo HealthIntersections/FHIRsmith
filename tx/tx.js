@@ -1048,9 +1048,13 @@ class TXModule {
             // has to handle separately.
             const content = await txhtml.render(data, req);
             const fragment = (req.query._format || req.query.format) === 'html/fragment';
-            // Keep the endpoint landing page (/r4, /r5) indexable; mark terminology
-            // operations and resource views noindex, nofollow so crawlers don't walk the graph.
-            const noindex = req.path !== '/';
+            // Keep endpoint landing pages and resource reads indexable; mark operation
+            // results and search results noindex, nofollow so crawlers don't index
+            // combinatorial outputs.
+            const isOperation = /\/\$[^/]+/.test(req.path);
+            const isSearch = (data && data.resourceType === 'Bundle' && data.type === 'searchset')
+              || /^\/(CodeSystem|ValueSet|ConceptMap)(\/_search)?\/?$/.test(req.path);
+            const noindex = isOperation || isSearch;
             const html = fragment ? content
               : await txhtml.renderPage(txhtml.buildTitle(data, req), content, req.txEndpoint, req.txStartTime, { noindex });
             responseSize = Buffer.byteLength(html, 'utf8');
