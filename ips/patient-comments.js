@@ -51,18 +51,26 @@ function compositionOf(bundle) {
   return isObject(r) && r.resourceType === 'Composition' ? r : null;
 }
 
+/**
+ * A patient notes section that signatures leave out: the patient notes code (LOINC 51855-5) and
+ * the title "Patient's Comments" (case doesn't matter), as a section of the Composition itself.
+ * A patient notes section inside another section, or with another title, is signed like the rest
+ * of the document, so it is left where it is. This is the validator's rule (core
+ * BundleValidator.patientNotesSections) and the IG publisher's (PublisherSigner): they have to agree
+ */
 function isPatientNotes(section) {
   return isObject(section) && Array.isArray(section.code?.coding) &&
-    section.code.coding.some(c => isObject(c) && c.system === LOINC && c.code === PATIENT_NOTES);
+    section.code.coding.some(c => isObject(c) && c.system === LOINC && c.code === PATIENT_NOTES) &&
+    typeof section.title === 'string' && section.title.toLowerCase() === PATIENT_NOTES_TITLE.toLowerCase();
 }
 
-/** Drop patient notes sections (at any depth) from a list of sections. @returns {Array} */
+/** Drop the patient notes sections (isPatientNotes) from the Composition's sections. @returns {Array} */
 function withoutNotes(sections) {
-  return sections.filter(s => !isPatientNotes(s)).map(s => (isObject(s) && Array.isArray(s.section) ? { ...s, section: withoutNotes(s.section) } : s));
+  return sections.filter(s => !isPatientNotes(s));
 }
 
 /**
- * The document without any patient notes section (LOINC 51855-5) in its Composition.
+ * The document without the patient notes sections (isPatientNotes) of its Composition.
  * @param {Object} bundle - not changed
  * @returns {Object} a copy
  */
@@ -144,20 +152,10 @@ function htmlToMarkdown(div) {
   return md;
 }
 
-/** The patient notes sections (LOINC 51855-5) in a document's Composition, at any depth, in order. */
+/** The patient notes sections (isPatientNotes) of a document's Composition, in order. */
 function patientNotesSections(bundle) {
-  const out = [];
-  const walk = (sections) => {
-    for (const s of Array.isArray(sections) ? sections : []) {
-      if (isPatientNotes(s)) {
-        out.push(s);
-      } else if (isObject(s)) {
-        walk(s.section);
-      }
-    }
-  };
-  walk(compositionOf(bundle)?.section);
-  return out;
+  const sections = compositionOf(bundle)?.section;
+  return (Array.isArray(sections) ? sections : []).filter(isPatientNotes);
 }
 
 /**
