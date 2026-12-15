@@ -4,7 +4,7 @@ const crypto = require("crypto");
 const {Languages} = require("../library/i18n/languages");
 const {Issue} = require("./library/operation-outcome");
 const {CanonicalResource} = require("./library/canonical-resource");
-const { sameAnswers } = require('./library/scope-log');
+const { sameAnswers, shareResourceIndex } = require('./library/scope-log');
 const Logger = require("../library/server/logger");
 const memoryGuard = require('../library/monitor/memory-guard');
 const { englishMessage } = require('../library/i18n/i18nsupport');
@@ -569,7 +569,9 @@ class ResourceCache {
       if (this.logCacheOps) {
         this.log.info(`cache-id '${cacheId}': hit, returning ${entry.resources.length} resource(s): ${entry.resources.map(r => this._resourceKey(r)).join(', ')}`);
       }
-      return [...entry.resources]; // Return a copy
+      const copy = [...entry.resources]; // Return a copy
+      shareResourceIndex(entry.resources, copy);
+      return copy;
     }
     if (this.logCacheOps) {
       this.log.info(`cache-id '${cacheId}': miss (no entry)`);

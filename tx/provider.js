@@ -3,6 +3,7 @@ const { CodeSystem } = require("./library/codesystem");
 const { assertNoActiveContent } = require('../library/fhir/narrative-check');
 const {VersionUtilities} = require("../library/fhir/version-utilities");
 const { FhirCodeSystemProvider} = require("./cs/cs-cs");
+const { CodeSystemFactoryProvider } = require("./cs/cs-api");
 const {OperationContext} = require("./operation-context");
 const {TerminologyError} = require("./library/errors");
 const {validateParameter, validateOptionalParameter, validateArrayParameter} = require("../library/utils/utilities");
@@ -336,9 +337,14 @@ class Provider {
   }
 
   loadSupplements(url, version, statedSupplements) {
-    let supplements = new Map();
+    let supplements = null;
     for (let csp of this.codeSystemFactories.values()) {
-      csp.listSupplements(supplements, url, version, statedSupplements);
+      if (csp.listSupplements !== CodeSystemFactoryProvider.prototype.listSupplements) {
+        if (!supplements) {
+          supplements = new Map();
+        }
+        csp.listSupplements(supplements, url, version, statedSupplements);
+      }
     }
     // the index gives the same candidates in the same order as values(), less the ones that
     // can't be supplements of url (see CodeSystemMap)
@@ -346,11 +352,14 @@ class Provider {
     for (let cs of candidates) {
       if (cs.isSupplementFor(url, version)) {
         if (cs.isGlobalSupplement() || this.isStatedSupplement(cs, statedSupplements)) {
+          if (!supplements) {
+            supplements = new Map();
+          }
           supplements.set(cs.vurl, cs);
         }
       }
     }
-    return [...supplements.values()];
+    return supplements ? [...supplements.values()] : [];
   }
 
   isStatedSupplement(cs, statedSupplements) {
