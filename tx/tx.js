@@ -20,6 +20,7 @@ const XML_CORE_PACKAGES = { '3.0': 'hl7.fhir.r3.core#3.0.2', '4.0': 'hl7.fhir.r4
 // when this server process started (the release date of a snapshot build)
 const SERVER_STARTED = new Date(Date.now() - process.uptime() * 1000);
 const express = require('express');
+const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const Logger = require('../library/server/logger');
@@ -696,7 +697,6 @@ class TXModule {
     // Initialize metadata handler with config
     this.metadataHandler = new MetadataHandler({
       closure: this.closureStore != null || (worker && !!(config.closure && config.closure.enabled)),
-      baseUrl: config.baseUrl,
       serverVersion: packageJson.version,
       txVersion: packageJson.txVersion,
       softwareName: config.softwareName || 'FHIRsmith',
@@ -708,7 +708,7 @@ class TXModule {
       // when this version was released, from its CHANGELOG.md heading - or, for a snapshot,
       // when the server started
       releaseDate: config.releaseDate || reportedReleaseDate(packageJson.version, SERVER_STARTED),
-      host: config.host ? config.host : "localhost"
+      publicHost: this.publicHost
     });
 
     // Load the library from YAML
@@ -1050,13 +1050,64 @@ class TXModule {
               return res;
             }
           }
-          data = this.transformResourceForVersion(data, endpointInfo.fhirVersion);
 
           let responseSize;
           let result;
           let serialisedAt = null;
 
-          if (isHtml) {
+          // Frozen per-endpoint /metadata (CapabilityStatement & TerminologyCapabilities)
+          // responses: serialised once per format into a pre-encoded UTF-8 Buffer with a
+          // pre-computed weak ETag so repeat GET/HEAD calls skip conversion, serialisation,
+          // and UTF-8 encoding while preserving conditional GET (If-None-Match -> 304).
+          const metaEntry = !isHtml && req.txImmutableMetadataEntry && req.txImmutableMetadataEntry.jsonObj === data &&
+            (req.method === 'GET' || req.method === 'HEAD') && res.statusCode === 200 &&
+            (!xmlFmt || this.xmlConverter !== 'compare')
+            ? req.txImmutableMetadataEntry : null;
+          if (metaEntry) {
+            const fmt = xmlFmt || jsonFmt;
+            const format = xmlFmt ? 'xml' : 'json';
+            const formatKey = xmlFmt ? `xml|${endpointInfo.fhirVersion}|${this.xmlConverter || ''}` : `json|${endpointInfo.fhirVersion}`;
+            let frozen = metaEntry.rendered.get(formatKey);
+            if (!frozen) {
+              const versioned = this.transformResourceForVersion(data, endpointInfo.fhirVersion);
+              let buf;
+              if (xmlFmt) {
+                try {
+                  const parts = await this.resourceToXmlParts(versioned, req, () => !opContext.clientGone);
+                  const bufs = parts.map(p => (Buffer.isBuffer(p) ? p : Buffer.from(p, 'utf8')));
+                  buf = bufs.length === 1 ? bufs[0] : Buffer.concat(bufs);
+                } catch (err) {
+                  if (err.abandoned) {
+                    return abandon();
+                  }
+                  throw err;
+                }
+              } else {
+                const jsonStr = JSON.stringify(versioned);
+                this.checkProperJson(jsonStr);
+                buf = Buffer.from(jsonStr, 'utf8');
+              }
+              const hash = crypto.createHash('sha1').update(buf).digest('base64url').substring(0, 27);
+              frozen = { buf, etag: `W/"${buf.length}-${hash}"` };
+              metaEntry.rendered.set(formatKey, frozen);
+            }
+            res.setHeader('ETag', frozen.etag);
+            if (req.fresh) {
+              res.status(304).end();
+              this.log.info(`[${requestId}] ${req.method} ${format} 304 ${duration}ms 0: ${req.originalUrl} )`);
+              return res;
+            }
+            res.setHeader('Content-Type', fmt.includes('charset=') ? fmt : `${fmt}; charset=utf-8`);
+            serialisedAt = Date.now();
+            responseSize = await FhirXmlBase.writeXmlParts(res, [frozen.buf]);
+            result = res;
+          } else {
+            data = this.transformResourceForVersion(data, endpointInfo.fhirVersion);
+          }
+
+          if (metaEntry) {
+            // Already sent from frozen per-endpoint /metadata cache
+          } else if (isHtml) {
             // Allocate TxHtmlRenderer lazily only when rendering HTML responses
             const txhtml = new TxHtmlRenderer(new Renderer(opContext, endpointInfo.provider), this.liquid, this.languages, this.i18n, endpointInfo.path);
             // someone not logged in: the links past what they may see go to the login page
@@ -2413,6 +2464,9 @@ class TXModule {
     if (this.textIndexStore) {
       this.textIndexStore.close();
       this.textIndexStore = null;
+    }
+    if (this.metadataHandler) {
+      this.metadataHandler.clearCache();
     }
     this.log.info('TX module shut down');
   }
