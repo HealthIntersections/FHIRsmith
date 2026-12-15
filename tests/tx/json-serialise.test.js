@@ -3,7 +3,7 @@
  * (tx/json-serialise.js)
  */
 
-const { resourceToJson, resourceToJsonParts } = require('../../tx/json-serialise');
+const { resourceToJson, resourceToJsonParts, tryFastSmallJson } = require('../../tx/json-serialise');
 const { XmlFragmentCache } = require('../../tx/xml/xml-fragment-cache');
 
 const resource = () => ({
@@ -169,5 +169,48 @@ describe('resourceToJsonParts', () => {
     } finally {
       now.mockRestore();
     }
+  });
+});
+
+describe('tryFastSmallJson', () => {
+  test('matches JSON.stringify and resourceToJsonParts on small plain resources', async () => {
+    const cache = new XmlFragmentCache({ budgetBytes: 1e6, minMs: 5 });
+    const smallParams = {
+      resourceType: 'Parameters',
+      parameter: [
+        { name: 'result', valueBoolean: true },
+        { name: 'display', valueString: 'Example' }
+      ]
+    };
+    const smallOutcome = {
+      resourceType: 'OperationOutcome',
+      issue: [{ severity: 'information', code: 'informational', diagnostics: 'ok' }]
+    };
+
+    for (const obj of [smallParams, smallOutcome]) {
+      const fast = tryFastSmallJson(obj, cache);
+      expect(fast).toBe(JSON.stringify(obj));
+      expect(fast).toBe((await resourceToJsonParts(obj, cache)).join(''));
+    }
+  });
+
+  test('falls back to null for Bundles, large arrays, toJSON, minMs <= 0, and cached fragments', () => {
+    const cache = new XmlFragmentCache({ budgetBytes: 1e6, minMs: 5 });
+    expect(tryFastSmallJson({ resourceType: 'Bundle', type: 'searchset', entry: [] }, cache)).toBeNull();
+    expect(tryFastSmallJson({ resourceType: 'Parameters', parameter: [] }, new XmlFragmentCache({ budgetBytes: 1e6, minMs: 0 }))).toBeNull();
+    expect(tryFastSmallJson({ resourceType: 'X', nested: { toJSON: () => ({ a: 1 }) } }, cache)).toBeNull();
+
+    const large = {
+      resourceType: 'ValueSet',
+      expansion: { contains: Array.from({ length: 1200 }, (_, i) => ({ code: 'c' + i })) }
+    };
+    expect(tryFastSmallJson(large, cache)).toBeNull();
+
+    const withCached = {
+      resourceType: 'ValueSet',
+      expansion: { contains: [{ code: 'a' }] }
+    };
+    cache.put(withCached.expansion.contains, 'json', '["cached"]');
+    expect(tryFastSmallJson(withCached, cache)).toBeNull();
   });
 });
