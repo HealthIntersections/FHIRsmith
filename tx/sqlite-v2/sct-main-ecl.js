@@ -36,6 +36,10 @@ const IS_A = '116680003';
 const PRIMITIVE = '900000000000074008';
 const INFERRED = '900000000000011006';
 const IDENTIFIER_SCHEME_TYPES = { c: 1, i: 4, s: 5 };
+// When a bitmap covers at least 1/RANK_SCAN_DENOMINATOR of all concepts and a stored
+// rank order exists, scanning order.ids linearly produces sorted concept indexes in O(N)
+// without sorting. Smaller bitmaps sort only their own ranks in Uint32Array.
+const RANK_SCAN_DENOMINATOR = 4;
 
 /** handles for main's list (refs) and string offsets: numbers, resolved lazily */
 class Handles {
@@ -550,21 +554,52 @@ function servicesFor(factory, opContext = null) {
   }, sv.isAIndex);
   // whole-edition enumerations come from the stored sets, without reading each concept
   sv._eclEnumerateAllConcepts = (oc) => {
-    const ctx = oc || v.opContext;
-    if (ctx) ctx.deadCheck('ecl:enumerateAllConcepts');
-    const ids = store.all().toArray();
-    const out = new Array(ids.length);
-    for (let i = 0; i < ids.length; i++) {
-      if (ctx && (i & 4095) === 0) ctx.deadCheck('ecl:enumerateAllConcepts');
-      out[i] = v.idx(ids[i]);
-    }
-    if (ctx) ctx.deadCheck('ecl:enumerateAllConcepts');
-    if (v.order) out.sort((a, b) => a - b);
+    const out = bitmapToSortedIndices(v, store.all(), oc || v.opContext, 'ecl:enumerateAllConcepts');
+    out._isAllConcepts = true;
     return out;
   };
   // SQLite-backed fallback loops do per-concept DB reads; check yield every 32 iterations
   sv._eclYieldStride = 32;
   sv._v2EvalRefined = (baseCtx, refinement, opContext) => v2EvalRefined(sv, v, baseCtx, refinement, opContext);
+
+  // Wildcard hierarchy operators (< *, <! *, > *, >! *, << *, >> *, <<! *, >>! *) and
+  // whole-edition top/bottom (!!> *, !!< *) answered directly from the store's precomputed
+  // hierarchy bitsets (ix_set hasProp(is-a), active \ leaf) instead of per-concept parent/child
+  // SQLite queries across the full edition (5-20s -> <30ms).
+  const origApplyOperatorToSet = sv._eclApplyOperatorToSet;
+  sv._eclApplyOperatorToSet = async function (ctx, operator, opContext) {
+    const oc = opContext || v.opContext;
+    if (ctx && ctx.eclWildcard && (!ctx.descendants || ctx.descendants.length === 0)) {
+      await pauseIfNeeded(oc, 'ecl:operatorOnSet');
+      switch (operator) {
+        case ECLTokenType.DESCENDANT_OR_SELF_OF:
+        case ECLTokenType.ANCESTOR_OR_SELF_OF:
+        case ECLTokenType.CHILD_OR_SELF_OF:
+        case ECLTokenType.PARENT_OR_SELF_OF:
+          return sv._eclWildcard();
+        case ECLTokenType.DESCENDANT_OF:
+        case ECLTokenType.CHILD_OF:
+          return v2WildcardResult(v, store.hierarchyHasParent(), oc, 'ecl:operatorOnSet');
+        case ECLTokenType.ANCESTOR_OF:
+        case ECLTokenType.PARENT_OF:
+          return v2WildcardResult(v, store.hierarchyHasChild(), oc, 'ecl:operatorOnSet');
+        default:
+          break;
+      }
+    }
+    return origApplyOperatorToSet.call(sv, ctx, operator, oc);
+  };
+
+  const origTopOrBottom = sv._eclTopOrBottom;
+  sv._eclTopOrBottom = async function (set, top, opContext) {
+    const oc = opContext || v.opContext;
+    if (set && set._isAllConcepts === true) {
+      await pauseIfNeeded(oc, 'ecl:topBottom');
+      const excluded = top ? store.hierarchyHasParent() : store.hierarchyHasChild();
+      return v2WildcardResult(v, RoaringBitmap32.andNot(store.all(), excluded), oc, 'ecl:topBottom');
+    }
+    return origTopOrBottom.call(sv, set, top, oc);
+  };
   sv._v2 = v;
   sv.activeConceptCount = () => store.active().size;
   // read when first used
@@ -1087,6 +1122,63 @@ async function v2EvalRefined(sv, v, baseCtx, refinement, opContext) {
   return result;
 }
 
+/**
+ * Convert a RoaringBitmap32 of concept IDs to a plain Array of SnomedServices concept
+ * indexes sorted in ascending index order (matching _eclEnumerateAllConcepts().filter(...)).
+ */
+function bitmapToSortedIndices(v, bm, opContext = null, place = 'ecl:bitmapToSortedIndices') {
+  const ctx = opContext || v.opContext;
+  if (ctx) ctx.deadCheck(place);
+  const n = bm.size;
+  if (n === 0) return [];
+  const order = v.order;
+  if (!order) {
+    const ids = bm.toUint32Array();
+    const out = new Array(ids.length);
+    for (let i = 0; i < ids.length; i++) {
+      if (ctx && (i & 4095) === 0) ctx.deadCheck(place);
+      out[i] = (ids[i] - 1) * CONCEPT_SIZE;
+    }
+    if (ctx) ctx.deadCheck(place);
+    return out;
+  }
+  if (n * RANK_SCAN_DENOMINATOR >= v.store.conceptCount) {
+    const ids = order.ids;
+    const out = new Array(n);
+    let pos = 0;
+    for (let r = 0; r < ids.length; r++) {
+      if (ctx && (r & 4095) === 0) ctx.deadCheck(place);
+      if (bm.has(ids[r])) out[pos++] = r * CONCEPT_SIZE;
+    }
+    if (pos !== n) out.length = pos;
+    if (ctx) ctx.deadCheck(place);
+    return out;
+  }
+  const ids = bm.toUint32Array();
+  const ranks = new Uint32Array(ids.length);
+  const rankMap = order.rank;
+  for (let i = 0; i < ids.length; i++) {
+    if (ctx && (i & 4095) === 0) ctx.deadCheck(place);
+    ranks[i] = rankMap[ids[i]];
+  }
+  if (ctx) ctx.deadCheck(place);
+  ranks.sort();
+  const out = new Array(ranks.length);
+  for (let i = 0; i < ranks.length; i++) {
+    if (ctx && (i & 4095) === 0) ctx.deadCheck(place);
+    out[i] = ranks[i] * CONCEPT_SIZE;
+  }
+  if (ctx) ctx.deadCheck(place);
+  return out;
+}
+
+function v2WildcardResult(v, bm, opContext = null, place = 'ecl:wildcardResult') {
+  const result = new SnomedFilterContext();
+  result.descendants = bitmapToSortedIndices(v, bm, opContext, place);
+  result._v2Bm = bm;
+  return result;
+}
+
 async function evaluateEclNodeOrdered(store, ast, opContext) {
   const sv = servicesFor({ store }, opContext || null);
   assertSupportedByFile(ast);
@@ -1094,8 +1186,14 @@ async function evaluateEclNodeOrdered(store, ast, opContext) {
   if (opContext) opContext.deadCheck('sqlite-v2:main-ecl');
   if (ctx.eclWildcard && !(ctx.descendants && ctx.descendants.length)) return { bm: store.all(), order: null };
   // (the order outside the JS heap)
-  const order = Uint32Array.from(sv._eclToIndexArray(ctx), (i) => sv._v2.idOf(i));
-  return { bm: new RoaringBitmap32(order), order };
+  const indices = sv._eclToIndexArray(ctx);
+  const order = new Uint32Array(indices.length);
+  const v = sv._v2;
+  for (let i = 0; i < indices.length; i++) {
+    if (opContext && (i & 4095) === 0) opContext.deadCheck('sqlite-v2:main-ecl');
+    order[i] = v.idOf(indices[i]);
+  }
+  return { bm: ctx._v2Bm || new RoaringBitmap32(order), order };
 }
 
 async function evaluateEclOrdered(store, text, opContext) {
