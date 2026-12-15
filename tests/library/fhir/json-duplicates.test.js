@@ -98,5 +98,23 @@ describe('json-duplicates', () => {
       await fhirJson.findDuplicatesAsync(text);
       expect(ran).toBe(true);
     });
+
+    test('a string longer than a piece is scanned a piece at a time too', async () => {
+      // a CodeSystem's narrative can be one string of many megabytes (tx.fhir.org, 2026-12),
+      // with escapes, and what looks like JSON
+      const div = '<div>' + '<tr><td class=\\"c\\">{\\"x\\":1,\\"x\\":2}</td></tr>'.repeat(500) + '</div>';
+      const text = `{"resourceType":"CodeSystem","text":{"div":"${div}"},"url":"u","text":{}}`;
+      fhirJson.DUPLICATE_SCAN_CHUNK = 100;
+      const offsets = [];
+      const found = await fhirJson.findDuplicatesAsync(text, async (offset) => {
+        offsets.push(offset);
+      });
+      expect(found).toEqual(fhirJson.findDuplicates(text));
+      expect(found.map(d => d.name)).toEqual(['text']);
+      // each pause about a piece further on (an escape can take it one past)
+      offsets.forEach((offset, k) => expect(offset - (k + 1) * 100).toBeGreaterThanOrEqual(0));
+      offsets.forEach((offset, k) => expect(offset - (k + 1) * 100).toBeLessThanOrEqual(1));
+      expect(JSON.parse(text).text).toEqual({});
+    });
   });
 });
