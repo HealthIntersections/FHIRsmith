@@ -1,6 +1,10 @@
 const { LanguagePartType, Languages, Language, LanguageDefinitions} = require('../../library/i18n/languages');
 const {validateParameter, validateOptionalParameter, validateArrayParameter} = require("../../library/utils/utilities");
 const { TextQuery, words, stem, languageOf } = require('./text-match');
+
+// WeakMap cache mapping language entry objects -> { defs, code, parsed } so repeated
+// _langMatches calls across designations do not re-enter LanguageDefinitions.parse().
+const parsedLangCache = new WeakMap();
 /**
  * Display checking modes for concept designations
  */
@@ -662,6 +666,7 @@ class Designations {
     for (const lang of langList.languages) {
       if (lang.quality <= 0) continue;
 
+      const parsedLang = lang.code === '*' ? null : this._resolveParsedLang(lang);
       const matchTypes = [LangMatchType.FULL, LangMatchType.LANG_REGION, LangMatchType.LANG];
 
       for (const activeOnly of [true, false]) {
@@ -674,19 +679,19 @@ class Designations {
           // and a preferred synonym display the "(disorder)"-suffixed FSN, purely
           // because the FSN was emitted first.
           for (const cd of this.designations) {
-            if (this._langMatches(lang, cd.language, matchType) && this._isPreferred(cd) && (!activeOnly || cd.isActive())) {
+            if (this._langMatches(lang, cd.language, matchType, parsedLang) && this._isPreferred(cd) && (!activeOnly || cd.isActive())) {
               this._reportSupplement(supplements, cd);
               return cd;
             }
           }
           for (const cd of this.designations) {
-            if (this._langMatches(lang, cd.language, matchType) && this.isDisplay(cd) && (!activeOnly || cd.isActive())) {
+            if (this._langMatches(lang, cd.language, matchType, parsedLang) && this.isDisplay(cd) && (!activeOnly || cd.isActive())) {
               this._reportSupplement(supplements, cd);
               return cd;
             }
           }
           for (const cd of this.designations) {
-            if (this._langMatches(lang, cd.language, matchType) && (!activeOnly || cd.isActive())) {
+            if (this._langMatches(lang, cd.language, matchType, parsedLang) && (!activeOnly || cd.isActive())) {
               this._reportSupplement(supplements, cd);
               return cd;
             }
@@ -850,9 +855,26 @@ class Designations {
   }
 
   /**
+   * Resolve a language entry to its validated Language object via a WeakMap cache
+   * keyed by the entry object, avoiding repeated LanguageDefinitions.parse() lookups.
+   */
+  _resolveParsedLang(langEntry) {
+    if (typeof langEntry.code !== 'string') {
+      return langEntry;
+    }
+    const cached = parsedLangCache.get(langEntry);
+    if (cached && cached.defs === this.languageDefinitions && cached.code === langEntry.code) {
+      return cached.parsed;
+    }
+    const parsed = this.languageDefinitions.parse(langEntry.code);
+    parsedLangCache.set(langEntry, { defs: this.languageDefinitions, code: langEntry.code, parsed });
+    return parsed;
+  }
+
+  /**
    * Check if a single language entry matches a stated language
    */
-  _langMatches(langEntry, statedLang, matchType) {
+  _langMatches(langEntry, statedLang, matchType, parsedLangOverride = undefined) {
     const actualLang = statedLang || this.baseLang;
 
     if (langEntry.quality <= 0) {
@@ -869,10 +891,7 @@ class Designations {
       }
 
       // Parse the language entry if needed
-      let parsedLang = langEntry;
-      if (typeof langEntry.code === 'string') {
-        parsedLang = this.languageDefinitions.parse(langEntry.code);
-      }
+      const parsedLang = parsedLangOverride !== undefined ? parsedLangOverride : this._resolveParsedLang(langEntry);
 
       if (parsedLang && parsedLang.matches(actualLang, this._depthForMatchType(matchType))) {
         return true;
