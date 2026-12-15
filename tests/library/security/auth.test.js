@@ -213,7 +213,7 @@ describe('logging in with a password', () => {
     const other = request.agent(app);
     await other.get('/auth/login');
     expect((await other.post('/auth/login').type('form').send({ login: 'person', password: GOOD, _csrf })).status).toBe(403);
-    expect((await agent.post('/auth/login').type('form').send({ login: 'person', password: GOOD, _csrf: 'x' + _csrf.substring(1) })).status).toBe(403);
+    expect((await agent.post('/auth/login').type('form').send({ login: 'person', password: GOOD, _csrf: (_csrf[0] === 'x' ? 'y' : 'x') + _csrf.substring(1) })).status).toBe(403);
     expect((await agent.post('/auth/login').type('form').send({ login: 'person', password: GOOD, _csrf })).status).toBe(302);
   });
 
