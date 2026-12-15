@@ -1353,7 +1353,10 @@ class SqliteV2Provider extends BaseCSServices {
       if (e && e.tooCostly) throw this._tooCostly(params, context, e.message);
       throw e;
     }
-    const page = result.page(start, count);
+    const ib = context && context.importBound;
+    const bounded = !!(ib && count < 0 && result.complete && result.total >= ib.totalCutoff);
+    const effectiveCount = bounded ? ib.pageEnd : count;
+    const page = result.page(start, effectiveCount);
     const set = new V2FilterSet(null, { ids: page, total: result.complete ? result.total : null });
     // the page's rows, and its designations only when the response can use them: one
     // statement each. An English-or-default request without includeDesignations/designation
@@ -1361,7 +1364,7 @@ class SqliteV2Provider extends BaseCSServices {
     // selections with count < 0 as well, via set.displayOnly in filterMore).
     const needDesignations = !TxParameters.prototype.showsDisplayOnly.call(params || {}, this.opContext.langs)
       || !!(typeof this._displayOnlyNeedsDialects === 'function' && this._displayOnlyNeedsDialects());
-    if (count >= 0) {
+    if (effectiveCount >= 0) {
       const concepts = page.map((id) => this._concept(id));
       if (!needDesignations) {
         for (const c of concepts) if (!c.desigs) c.displayOnly = true;
@@ -1401,7 +1404,12 @@ class SqliteV2Provider extends BaseCSServices {
       && ['filter', 'concept', 'valueSet'].every((k) => !(includes[0][k] || []).length));
     const total = count === 0 && whole && !(params && params.excludeNotForUI)
       ? await this.countAllCodes(excludeInactive || !!(params && params.activeOnly)) : result.total;
-    return { sets: [set], total: result.complete ? total : -1, notClosed: await this._selectionNotClosed(includes, excludes) };
+    return {
+      sets: [set],
+      total: result.complete ? total : -1,
+      notClosed: await this._selectionNotClosed(includes, excludes),
+      ...(bounded ? { truncatedByBound: true } : {})
+    };
   }
 
   /**

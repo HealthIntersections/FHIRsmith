@@ -144,8 +144,10 @@ const { filterConceptCodes, UNKNOWN_CONCEPT_FILTER_PROPS, UNKNOWN_CONCEPT_FILTER
 class ImportedValueSet {
   /**
    * @param {Object} valueSet - Expanded ValueSet resource
+   * @param {Object} [opts]
+   * @param {boolean} [opts.index=true] - build codeMap/systems index (skipped when only iterated)
    */
-  constructor(valueSet) {
+  constructor(valueSet, { index = true } = {}) {
     this.valueSet = valueSet;
     this.url = valueSet.url || '';
     this.version = valueSet.version || '';
@@ -156,7 +158,9 @@ class ImportedValueSet {
     /** @type {Set<string>} Set of systems in this ValueSet */
     this.systems = new Set();
 
-    this._buildCodeMap();
+    if (index) {
+      this._buildCodeMap();
+    }
   }
 
   /**
@@ -297,6 +301,11 @@ class EmptyFilterContext {
  */
 const DEFERRED_DETAILS = Symbol('deferredDetails');
 
+// Non-enumerable marker placed on an imported child ValueSet's expansion when it stopped early
+// under an outer union import's propagated bound ({ pageEnd, totalCutoff }). The outer expander
+// uses it to stop once its page is full (with no total), without exposing it in JSON or clones.
+const IMPORT_BOUND_REACHED = Symbol('importBoundReached');
+
 class ValueSetCounter {
   constructor() {
     this.count = 0;
@@ -357,6 +366,13 @@ class ValueSetExpander {
   // each code is added with its key, and what its details are read from is kept with it, for the
   // importing expansion to build the ones it returns (#buildDeferred). Same codes, same order
   deferDetails = false;
+  // For an imported child in a pure union under a paged outer expansion: { pageEnd, totalCutoff }.
+  // When the child's size is at least totalCutoff (including when the child exceeds internalLimit),
+  // it may stop after pageEnd (when the provider knows the exact total upfront, e.g.
+  // processSelection) or totalCutoff (on general walks), marking expansion[IMPORT_BOUND_REACHED] so
+  // the outer returns the page with no total.
+  importBound = null;
+  importBoundReached = false;
 
   constructor(worker, params) {
     this.worker = worker;
@@ -495,6 +511,11 @@ class ValueSetExpander {
    * @param {string} srcURL - the value set, for the message
    */
   #checkLimit(srcURL) {
+    if (this.#hasImportBound() && this.#requiredSupplementsSatisfied() && this.fullList.length >= this.importBound.totalCutoff) {
+      this.importBoundReached = true;
+      this.noTotal();
+      throw new Issue('information', 'informational', null, null, null, null).setFinished();
+    }
     const limit = this.count === 0 ? this.walkLimit : this.limitCount;
     if (limit > 0 && this.fullList.length >= limit) {
       if (this.count > -1 && this.offset > -1 && this.count + this.offset > 0 && this.walked + this.fullList.length >= this.count + this.offset) {
@@ -1185,8 +1206,10 @@ class ValueSetExpander {
    * @param {boolean} [deferDetails] - its codes' details are left to be read when this expansion
    *   returns them (see deferDetails): for an import used only for which codes it has, or one this
    *   expansion returns only some codes of (#importDefers)
+   * @param {{pageEnd: number, totalCutoff: number}|null} [importBound] - stop bound propagated
+   *   from a paged pure-union outer expansion (see #importBoundFor)
    */
-  async expandValueSet(uri, version, vs, filter, notClosed, deferDetails = false) {
+  async expandValueSet(uri, version, vs, filter, notClosed, deferDetails = false, importBound = null) {
 
     if (!vs) {
       if (version) {
@@ -1211,6 +1234,7 @@ class ValueSetExpander {
     expander.internalLimit = this.internalLimit;
     expander.externalLimit = this.internalLimit; // it's deliberate that this is the internal limit
     expander.deferDetails = deferDetails;
+    expander.importBound = importBound;
     let result = await expander.expand(vs, filter, false);
     if (result == null) {
       throw new Issue('error', 'not-found', null, 'VS_EXP_IMPORT_UNK', this.worker.i18n.translate('VS_EXP_IMPORT_UNK', this.params.httpLanguages, [uri]), 'unknown');
@@ -1259,6 +1283,19 @@ class ValueSetExpander {
       this.importVersions = prior;
       for (const source of sources) {
         this.importPropertyDefinitions(expansion, source.property, imported);
+      }
+    }
+    if (vs.expansion && vs.expansion[IMPORT_BOUND_REACHED]) {
+      if (this.paging && this.pageFilled()) {
+        this.noTotal();
+        throw new Issue('information', 'informational', null, null, null, null).setFinished();
+      }
+      if (this.#hasImportBound()) {
+        this.importBoundReached = true;
+        this.noTotal();
+        if (this.#requiredSupplementsSatisfied() && this.fullList.length >= this.importBound.pageEnd) {
+          throw new Issue('information', 'informational', null, null, null, null).setFinished();
+        }
       }
     }
     return count;
@@ -1399,7 +1436,7 @@ class ValueSetExpander {
             // (not when the provider will be handed the compose: it pages and counts the
             // selection itself - see processCodes)
             const csTotal = !imp && !(vsInfo && vsInfo.handleByCS) && this.count !== 0 && this.limitCount > 0 ? await cs.totalCount() : -1;
-            if (csTotal >= 0 && csTotal > this.limitCount && !this.#pageFits()) {
+            if (csTotal >= 0 && csTotal > this.limitCount && !this.#pageFits() && !this.#hasImportBound()) {
               // Report the versioned url (vurl), matching the message the
               // enumeration path produces when it hits the same limit - this
               // guard is just that refusal moved earlier.
@@ -1460,8 +1497,14 @@ class ValueSetExpander {
 
     // an include of the whole code system: no filter, and no codes listed
     const wholeSystem = (cset) => !(cset.filter || []).length && !(cset.concept || []).length;
+    const importBound = this.#hasImportBound() && this.count < 0 && this.offset < 0
+      ? {
+          pageEnd: this.#hasAlwaysRelevantGlobalSupplement(cs) ? this.importBound.totalCutoff : this.importBound.pageEnd,
+          totalCutoff: this.importBound.totalCutoff
+        }
+      : null;
     const selection = await cs.processSelection(this.params, includes, excludes, excludeInactive, this.offset, this.count,
-      { valueSet: { url: vsSrc.url, version: vsSrc.version } });
+      { valueSet: { url: vsSrc.url, version: vsSrc.version }, ...(importBound ? { importBound } : {}) });
     if (selection == null) {
       return false;
     }
@@ -1480,7 +1523,7 @@ class ValueSetExpander {
     // costs no more than the first one (on the usual path offset + count must fit, because the
     // codes before the page are built too)
     const wholeSystemInclude = includes.some(wholeSystem);
-    if (wholeSystemInclude && this.count !== 0 && this.limitCount > 0 && selection.total > this.limitCount
+    if (wholeSystemInclude && !selection.truncatedByBound && this.count !== 0 && this.limitCount > 0 && selection.total > this.limitCount
         && !(this.count > 0 && this.count <= this.limitCount)) {
       throw new Issue("error", "too-costly", null, 'VALUESET_TOO_COSTLY', this.tooCostlyCountMessage(vsSrc.vurl || vsSrc.url, selection.total, this.limitCount), null, 422).withDiagnostics(this.worker.opContext.diagnostics());
     }
@@ -1557,7 +1600,10 @@ class ValueSetExpander {
     // within the response limit (#finishIfPageFilled: a paged walk that reaches the limit has no
     // total, so the whole of LOINC or SNOMED CT with count=3 has none), or one whose page is never
     // filled (the walk then runs to the end and counts everything: an offset past the last page)
-    if (selection.total != null && selection.total >= 0 && (this.count === 0 || this.limitCount <= 0 || selection.total < this.limitCount
+    if (selection.truncatedByBound) {
+      this.importBoundReached = true;
+      this.noTotal();
+    } else if (selection.total != null && selection.total >= 0 && (this.count === 0 || this.limitCount <= 0 || selection.total < this.limitCount
         || (this.count > 0 && selection.total - Math.max(this.offset, 0) < this.count))) {
       this.addToTotal(selection.total);
     } else {
@@ -1670,13 +1716,15 @@ class ValueSetExpander {
     }
 
     if (!cset.system) {
+      const importBound = this.#importBoundFor(cset, filter);
       for (const u of cset.valueSet) {
         await this.worker.checkAndYield('processCodes#2');
         const s = this.worker.pinValueSet(u);
         this.worker.opContext.log('import value set ' + s);
         let vs = await this.worker.findValueSet(s, '', vsSrc);
         // the first value set's codes are this include's; the others' only test membership
-        const ivs = new ImportedValueSet(await this.expandValueSet(s, '', vs, filter, notClosed, valueSets.length > 0 || this.#importDefers()));
+        const expanded = await this.expandValueSet(s, '', vs, filter, notClosed, valueSets.length > 0 || this.#importDefers(), valueSets.length === 0 ? importBound : null);
+        const ivs = new ImportedValueSet(expanded, { index: valueSets.length > 0 });
         this. checkResourceCanonicalStatus(expansion, ivs.valueSet, this.valueSet);
         if (!vs.isContained) {
           this.addParamUri(expansion, 'used-valueset', this.worker.makeVurl(ivs.valueSet));
@@ -1771,7 +1819,7 @@ class ValueSetExpander {
               this.addToTotal(counted);
             } else {
               const iter = await cs.iterator(null);
-              if (valueSets.length === 0 && this.count !== 0 && this.limitCount > 0 && (iter && iter.total > this.limitCount) && this.offset < 0) {
+              if (valueSets.length === 0 && this.count !== 0 && this.limitCount > 0 && (iter && iter.total > this.limitCount) && this.offset < 0 && !this.#hasImportBound()) {
                 throw new Issue("error", "too-costly", null, 'VALUESET_TOO_COSTLY', this.tooCostlyCountMessage(vsSrc.vurl, filters.length === 0 && filter.isNull ? this.#exactSize(compose, cs, excludeInactive, iter.total) : null, this.limitCount), null, 422).withDiagnostics(this.worker.opContext.diagnostics());
 
               }
@@ -2210,8 +2258,8 @@ class ValueSetExpander {
           const s = this.worker.pinValueSet(u);
           await this.worker.checkAndYield('processCodes#2');
           let vs = await this.worker.findValueSet(s, '', vsSrc);
-          // (only for which codes it has, as for the excludes below)
-          const ivs = new ImportedValueSet(await this.expandValueSet(s, '',  vs, filter, notClosed, true));
+          // (only for which codes it has, as for the excludes below; the first is only iterated)
+          const ivs = new ImportedValueSet(await this.expandValueSet(s, '',  vs, filter, notClosed, true), { index: valueSets.length > 0 });
           this.checkResourceCanonicalStatus(expansion, ivs.valueSet, this.valueSet);
           // ivs.valueSet is the expansion (plain JSON), so it has no vurl - as for the
           // includes, build it
@@ -2771,6 +2819,7 @@ class ValueSetExpander {
     this.totalStatus = 'uninitialised';
     this.total = 0;
     this.valueSet = source;
+    this.importBoundReached = false;
     this.#workingLangInfoCache = undefined;
     this.#relevantGlobalsCache = null;
 
@@ -3077,6 +3126,9 @@ class ValueSetExpander {
             }
         }
       }
+    }
+    if (this.importBoundReached) {
+      Object.defineProperty(exp, IMPORT_BOUND_REACHED, { value: true, configurable: true });
     }
     return result;
   }
@@ -3540,6 +3592,84 @@ class ValueSetExpander {
   }
 
   /**
+   * Whether cs has an unreported global supplement that can match unconditionally (explicit
+   * working language, untagged fallback, or requested designations) regardless of base display.
+   */
+  #hasAlwaysRelevantGlobalSupplement(cs) {
+    if (!cs || !Array.isArray(cs.supplements) || cs.supplements.length === 0) {
+      return false;
+    }
+    for (const sp of cs.supplements) {
+      if (sp.isGlobalSupplement() && this.#globalSupplementRelevance(sp) === 'always') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Whether this expander's own required supplements (from valueset-supplement extensions or
+   * explicit request parameters) have all been satisfied so far.
+   */
+  #requiredSupplementsSatisfied() {
+    if (this.requiredSupplements.size === 0) {
+      return true;
+    }
+    for (const s of this.requiredSupplements) {
+      if (!this.usedSupplements.has(s)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Whether a propagated importBound is active on this child expander (disabled if the child's
+   * own sort reorders codes before returning them, or if the child includes multiple versions of
+   * the same code system whose keys could collapse when imported into a single-version outer).
+   */
+  #hasImportBound() {
+    if (!this.importBound || (this.doingVersion && !this.params.versionsMatch)) {
+      return false;
+    }
+    const sort = (this.params.sort || 'design').replace(/^-/, '');
+    return sort === 'design' || sort === 'codesystem';
+  }
+
+  /**
+   * Stop bound to propagate into a single-ValueSet union include (`!cset.system && valueSet.length === 1`).
+   * Safe only when there are no exclusions, no text filter, no code/display/property sorting, and
+   * this expansion is paged (or itself carries a propagated bound): by the pigeonhole principle,
+   * once a child has at least `totalCutoff = max(limitCount, offset + count + 1)` distinct codes,
+   * the outer union is guaranteed to exceed `limitCount` (no total) and its first `pageEnd` codes
+   * suffice to fill the outer page even in the presence of duplicates from earlier includes.
+   */
+  #importBoundFor(cset, filter) {
+    if (cset.system || !cset.valueSet || cset.valueSet.length !== 1) {
+      return null;
+    }
+    if (this.hasExclusions || !filter.isNull || this.noDetails) {
+      return null;
+    }
+    const sort = (this.params.sort || 'design').replace(/^-/, '');
+    if (sort !== 'design' && sort !== 'codesystem') {
+      return null;
+    }
+    if (this.paging && this.limitCount > 0) {
+      const totalCutoff = Math.max(this.limitCount, this.offset + this.count + 1);
+      if (totalCutoff <= this.internalLimit) {
+        const pageEnd = this.pageFilled() ? 1 : this.offset + this.count;
+        return { pageEnd, totalCutoff };
+      }
+      return null;
+    }
+    if (this.#hasImportBound()) {
+      return this.importBound;
+    }
+    return null;
+  }
+
+  /**
    * Whether a value set this expansion imports, for its codes, can be expanded leaving their
    * details to be read later (deferDetails): when this expansion returns only some of them - a
    * page, a count, or none at all (count=0) - or is itself expanded so. Not when the expansion is
@@ -3630,7 +3760,7 @@ class ValueSetExpander {
     if (!(this.limitCount > 0) || this.fullList.length + n <= this.limitCount) {
       return false;
     }
-    return !this.#pageFits();
+    return !this.#pageFits() && !this.#hasImportBound();
   }
 
   /**
