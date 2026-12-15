@@ -53,7 +53,10 @@ function objectJson(obj, cache, depth) {
 function arrayJson(array, cache) {
   const kept = cache.get(array, KEY);
   if (kept !== null) {
-    return Array.isArray(kept) ? kept.join('') : kept;
+    if (Array.isArray(kept)) {
+      return kept.map(p => (typeof p === 'string' ? p : p.toString('utf8'))).join('');
+    }
+    return typeof kept === 'string' ? kept : kept.toString('utf8');
   }
   const start = performance.now();
   const text = JSON.stringify(array);
@@ -190,8 +193,7 @@ class JsonParts {
     return this.busy + performance.now() - this.started;
   }
 
-  async tick() {
-    const now = performance.now();
+  async tick(now = performance.now()) {
     if (now - this.started > 20) {
       this.busy += now - this.started;
       await this.pause();
@@ -238,6 +240,9 @@ class JsonParts {
         if (Array.isArray(kept)) {
           this.flush();
           this.parts.push(...kept);
+        } else if (Buffer.isBuffer(kept)) {
+          this.flush();
+          this.parts.push(kept);
         } else {
           this.add(kept);
         }
@@ -248,7 +253,11 @@ class JsonParts {
       const start = performance.now();
       const text = JSON.stringify(array);
       if (cacheable && this.cache.wants(array, KEY, performance.now() - start)) {
-        this.cache.put(array, KEY, text);
+        const buf = Buffer.from(text, 'utf8');
+        this.cache.put(array, KEY, buf);
+        this.flush();
+        this.parts.push(buf);
+        return;
       }
       this.add(text);
       return;
@@ -276,13 +285,24 @@ class JsonParts {
         // (an undefined, function or symbol item is null in an array, as JSON.stringify writes it)
         this.add(text === undefined ? 'null' : text);
       }
-      await this.tick();
+      const now = performance.now();
+      if (now - this.started > 20) {
+        await this.tick(now);
+      }
     }
     this.add(']');
     if (cacheable) {
       this.flush();
       if (this.cache.wants(array, KEY, this.busyNow() - busy)) {
-        this.cache.put(array, KEY, this.parts.slice(first));
+        // Keep cached JSON array fragments pre-encoded as UTF-8 Buffers (matching XML fragments)
+        // so repeat writes skip Buffer.byteLength() and UTF-8 string-to-buffer re-encoding.
+        const encoded = [];
+        for (let c = first; c < this.parts.length; c++) {
+          const b = Buffer.isBuffer(this.parts[c]) ? this.parts[c] : Buffer.from(this.parts[c], 'utf8');
+          this.parts[c] = b;
+          encoded.push(b);
+        }
+        this.cache.put(array, KEY, encoded);
       }
     }
   }
