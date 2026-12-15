@@ -655,7 +655,9 @@ class IpsModule {
       const p = this.store.projectById(parseInt(req.params.id, 10));
       if (p && this.store.deleteProject(p.id)) {
         this.reports.deleteProject(p.id);
-        auth.setHolders('ips', 'manager', String(p.id), []);
+        // (from the users and the groups that had them)
+        auth.revokeScope('ips', 'manager', String(p.id), req.user.login);
+        auth.revokeScope('ips', SUBMITTER, String(p.id), req.user.login);
         this.log.info(`IPS module: project '${p.code}' deleted by the administrator`);
       }
       res.redirect(req.baseUrl + '/admin/projects');

@@ -5145,7 +5145,7 @@ describe('the signatures step', () => {
 
   test('a patient notes section becomes the patient comment, as markdown - unless there is one already', async () => {
     jest.spyOn(signatures, 'verify').mockResolvedValue([]);
-    const notes = { title: 'Patient Notes', code: { coding: [{ system: 'http://loinc.org', code: '51855-5' }] }, text: { status: 'additional', div: '<div xmlns="http://www.w3.org/1999/xhtml"><p>The <b>asthma</b> is wrong</p></div>' } };
+    const notes = { title: 'Patient\'s Comments', code: { coding: [{ system: 'http://loinc.org', code: '51855-5' }] }, text: { status: 'additional', div: '<div xmlns="http://www.w3.org/1999/xhtml"><p>The <b>asthma</b> is wrong</p></div>' } };
     const doc = ips();
     doc.entry[0].resource.section.push(notes);
     await post(app, 'demo', doc);
@@ -5326,7 +5326,7 @@ describe('signing a document for download', () => {
     const PN = { system: 'http://loinc.org', code: '51855-5' };
     // a document that already has a patient notes section
     const withNotes = ips();
-    withNotes.entry[0].resource.section.push({ title: 'Old notes', code: { coding: [PN] }, text: { status: 'generated', div: '<div xmlns="http://www.w3.org/1999/xhtml">old</div>' } });
+    withNotes.entry[0].resource.section.push({ title: 'PATIENT\'S COMMENTS', code: { coding: [PN] }, text: { status: 'generated', div: '<div xmlns="http://www.w3.org/1999/xhtml">old</div>' } });
     await post(app, 'demo', withNotes);
     const copy = (body) => request(app).post('/ips/demo/Bundle/2/signed').set('Accept', 'application/fhir+json').send(body);
     // no comments: no choice, and none to include
@@ -5349,7 +5349,7 @@ describe('signing a document for download', () => {
       text: { status: 'additional', div: '<div xmlns="http://www.w3.org/1999/xhtml"><p>That is <strong>not</strong> my diagnosis</p></div>' }
     });
     // the stored document is not changed
-    expect(mod.store.read(2).bundle.entry[0].resource.section.map(x => x.title)).toEqual(['Allergies and Intolerances', 'Medication Summary', 'Old notes']);
+    expect(mod.store.read(2).bundle.entry[0].resource.section.map(x => x.title)).toEqual(['Allergies and Intolerances', 'Medication Summary', 'PATIENT\'S COMMENTS']);
 
     // signed too: sign() sees the document without any patient notes; the comments go in after
     const admin = auth.principalById(auth.store.userByLogin('admin').id);

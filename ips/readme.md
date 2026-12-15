@@ -323,7 +323,10 @@ warning). An R4 `Bundle.signature` is noted, not checked; it is part of what the
 Provenances' entries, without their resources, in what is signed, and doesn't do counter-signatures or Ed25519
 keys.)
 
-Patient notes: `verify()` gets the document without any patient notes section (LOINC 51855-5),
+Patient notes: a patient notes section here is a section of the Composition itself (not one
+inside another section) with LOINC 51855-5 and the title "Patient's Comments" (case doesn't
+matter), as the validator and the IG publisher have it; any other patient notes section is signed
+like the rest of the document and is left alone. `verify()` gets the document without any patient notes section (LOINC 51855-5),
 since a copy downloaded or shared with the patient's comments has them added there after
 signing. And a patient notes section the document arrives with becomes its patient comment (the
 Patient Comments tab), its narrative converted to markdown with

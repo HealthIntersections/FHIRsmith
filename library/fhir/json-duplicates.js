@@ -109,4 +109,15 @@ async function duplicatesOutcomeAsync(text, options) {
   return issue.length ? { resourceType: 'OperationOutcome', issue } : null;
 }
 
-module.exports = { duplicateIssues, duplicatesOutcome, duplicateIssuesAsync, duplicatesOutcomeAsync, MESSAGE_ID };
+/**
+ * An OperationOutcome for duplicate properties already found in some JSON text (fhir-json.js
+ * findDuplicates, or json-async-parse.js parseJsonAsync), or null when there are none
+ * @param {string} text
+ * @param {Array<{path: string, name: string, offset: number}>} dups
+ * @param {Object} [options] - as duplicateIssues
+ */
+function outcomeForDuplicates(text, dups, options = {}) {
+  return dups && dups.length ? { resourceType: 'OperationOutcome', issue: issuesFor(text, dups, options) } : null;
+}
+
+module.exports = { duplicateIssues, duplicatesOutcome, duplicateIssuesAsync, duplicatesOutcomeAsync, outcomeForDuplicates, MESSAGE_ID };

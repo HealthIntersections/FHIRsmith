@@ -105,14 +105,17 @@ describe('$expand, paged: the total from the provider', () => {
     });
   }
 
-  test('a filter the provider says is not closed: its size is not taken, and the walk counts', async () => {
+  test('a filter the provider says is not closed: the total is what the walk would count, from the size of the set', async () => {
+    // (its size isn't taken as the total of the value set up front, as a closed one's is: the
+    // walk counts - but once the page is full it counts the rest of the set from the set's size,
+    // without reading it)
     jest.spyOn(FhirCodeSystemProvider.prototype, 'filtersNotClosed').mockResolvedValue(true);
-    const size = jest.spyOn(FhirCodeSystemProvider.prototype, 'filterSize');
+    const walk = jest.spyOn(FhirCodeSystemProvider.prototype, 'filterConcept');
     const vs = filtered();
     const res = await expand(app, vs, { offset: 0, count: 10, threshold: 1000 });
     expect(res.status).toBe(200);
     expect(res.body.expansion.total).toBe(G1);
-    expect(size).not.toHaveBeenCalled();
+    expect(walk.mock.calls.length).toBeLessThan(G1);
     const over = await expand(app, vs, { offset: 0, count: 10, threshold: G1 - 1 });
     expect(over.body.expansion.total).toBeUndefined();
   });
@@ -122,7 +125,6 @@ describe('$expand, paged: the total from the provider', () => {
     const size = jest.spyOn(FhirCodeSystemProvider.prototype, 'filterSize');
     for (const [vs, extra] of [
       [valueSet({ include: [{ system: CS_URL }, { system: CS_URL, concept: [{ code: 'p001' }] }] }), []],
-      [valueSet({ include: [{ system: CS_URL, filter: [{ property: 'grade', op: '=', value: 'g1' }] }, { system: CS_URL, concept: [{ code: 'p000' }] }] }), []],
       [valueSet({ include: [{ system: CS_URL }], exclude: [{ system: CS_URL, concept: [{ code: 'p001' }] }] }), []],
       [whole(), [{ name: 'activeOnly', valueBoolean: true }]],
       [whole(), [{ name: 'excludeNotForUI', valueBoolean: true }]]
@@ -132,5 +134,69 @@ describe('$expand, paged: the total from the provider', () => {
     }
     expect(all).not.toHaveBeenCalled();
     expect(size).not.toHaveBeenCalled();
+  });
+
+  // Several includes: the size of a filter set isn't the total, but once the page is full the
+  // members of the set the walk hasn't reached are counted from it rather than read one by one,
+  // where each of them would have been counted (ValueSetExpander.#restIsNew)
+  describe('a filter and other includes: the rest of the filter set is counted from its size', () => {
+    const OTHER_URL = 'http://example.org/fhir/CodeSystem/page-provider-total-other';
+    const OTHER = { resourceType: 'CodeSystem', url: OTHER_URL, version: '1.0.0', status: 'active', content: 'complete', concept: [{ code: 'x1', display: 'X 1' }, { code: 'x2', display: 'X 2' }] };
+    const other = [{ name: 'tx-resource', resource: OTHER }];
+    const g1 = { system: CS_URL, filter: [{ property: 'grade', op: '=', value: 'g1' }] };
+    // what the walk reads of the filter set, for a page of 10 at the start of it
+    const walked = async (vs, threshold) => {
+      const whole = await expand(app, vs, { threshold: 1000, extra: other });
+      expect(whole.status).toBe(200);
+      const walk = jest.spyOn(FhirCodeSystemProvider.prototype, 'filterConcept');
+      const res = await expand(app, vs, { offset: 0, count: 10, threshold, extra: other });
+      expect(res.status).toBe(200);
+      expect(codesOf(res)).toEqual(codesOf(whole).slice(0, 10));
+      return { res, whole, read: walk.mock.calls.length };
+    };
+
+    test('codes of another code system listed after it: the total, and the rest of the set is not read', async () => {
+      const { res, whole, read } = await walked(valueSet({ include: [g1, { system: OTHER_URL, concept: [{ code: 'x1' }, { code: 'x2' }] }] }), 1000);
+      expect(whole.body.expansion.total).toBe(G1 + 2);
+      expect(res.body.expansion.total).toBe(G1 + 2);
+      expect(read).toBeLessThan(G1);
+    });
+
+    test('codes of another code system listed before it: the same', async () => {
+      const { res, read } = await walked(valueSet({ include: [{ system: OTHER_URL, concept: [{ code: 'x1' }] }, g1] }), 1000);
+      expect(res.body.expansion.total).toBe(G1 + 1);
+      expect(read).toBeLessThan(G1);
+    });
+
+    test('codes of its own code system listed after it, one of them in the set: counted once, by reading the set', async () => {
+      // p001 is g1 (in the set), p000 is not: a code the set has can't be told from the size
+      const { res, read } = await walked(valueSet({ include: [g1, { system: CS_URL, concept: [{ code: 'p000' }, { code: 'p001' }] }] }), 1000);
+      expect(res.body.expansion.total).toBe(G1 + 1);
+      expect(read).toBe(G1);
+    });
+
+    test('codes of its own code system listed after it, the set reaching the limit: no total, and the rest of the set is not read', async () => {
+      const { res, read } = await walked(valueSet({ include: [g1, { system: CS_URL, concept: [{ code: 'p000' }, { code: 'p001' }] }] }), G1);
+      expect(res.body.expansion.total).toBeUndefined();
+      expect(read).toBeLessThan(G1);
+    });
+
+    test('codes of its own code system listed before it: counted once, by reading the set', async () => {
+      const { res, read } = await walked(valueSet({ include: [{ system: CS_URL, concept: [{ code: 'p001' }] }, g1] }), 1000);
+      expect(res.body.expansion.total).toBe(G1);
+      expect(read).toBe(G1);
+    });
+
+    test('an exclude, or activeOnly: read as before', async () => {
+      const ex = await walked(valueSet({ include: [g1, { system: OTHER_URL, concept: [{ code: 'x1' }] }], exclude: [{ system: CS_URL, concept: [{ code: 'p001' }] }] }), 1000);
+      expect(ex.res.body.expansion.total).toBe(G1);
+      const vs = valueSet({ include: [g1, { system: OTHER_URL, concept: [{ code: 'x1' }] }] });
+      const walk = jest.spyOn(FhirCodeSystemProvider.prototype, 'filterConcept');
+      const res = await expand(app, vs, { offset: 0, count: 10, threshold: 1000, extra: [...other, { name: 'activeOnly', valueBoolean: true }] });
+      expect(res.status).toBe(200);
+      expect(res.body.expansion.total).toBe(G1 + 1);
+      // (every member is read, some more than once)
+      expect(walk.mock.calls.length).toBeGreaterThanOrEqual(G1);
+    });
   });
 });

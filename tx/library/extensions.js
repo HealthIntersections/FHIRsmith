@@ -116,21 +116,44 @@ const Extensions = {
     if (checkedAnywhere.has(obj)) {
       return;
     }
-    const walk = (o, path, element) => {
+    const type = obj.resourceType || 'Resource';
+    // where the walk is: the property names and array indexes from the resource down. The path
+    // is only made when something is found (a string for every element of a value set listing
+    // 100,000 codes was most of what the walk cost)
+    const at = [];
+    const pathHere = (indexes) => {
+      let path = type;
+      for (const step of at) {
+        if (typeof step !== 'number') {
+          path += '.' + step;
+        } else if (indexes) {
+          path += '[' + step + ']';
+        }
+      }
+      return path;
+    };
+    const walk = (o) => {
       if (Array.isArray(o)) {
-        o.forEach((item, i) => walk(item, `${path}[${i}]`, element));
+        for (let i = 0; i < o.length; i++) {
+          at.push(i);
+          walk(o[i]);
+          at.pop();
+        }
         return;
       }
       if (!o || typeof o !== 'object') {
         return;
       }
-      const unknown = Array.isArray(o.modifierExtension)
-        ? o.modifierExtension.filter(e => !known.some(([at, url]) => at === element && url === e.url)) : [];
-      if (unknown.length > 0) {
-        const urls = [...new Set(unknown.map(e => e.url))];
-        throw new Issue('error', 'business-rule', path, msgId,
-          `The ${kind} ${id || ''} can't be processed: ${path} has a modifier extension that isn't understood (${urls.join(', ')})`,
-          'vs-invalid', 422).handleAsOO(422);
+      if (Array.isArray(o.modifierExtension)) {
+        const element = pathHere(false);
+        const unknown = o.modifierExtension.filter(e => !known.some(([where, url]) => where === element && url === e.url));
+        if (unknown.length > 0) {
+          const path = pathHere(true);
+          const urls = [...new Set(unknown.map(e => e.url))];
+          throw new Issue('error', 'business-rule', path, msgId,
+            `The ${kind} ${id || ''} can't be processed: ${path} has a modifier extension that isn't understood (${urls.join(', ')})`,
+            'vs-invalid', 422).handleAsOO(422);
+        }
       }
       // the concepts of an include held in a database (stored-concepts.js) aren't read: the
       // provider only stores the list when none of them has a modifier extension
@@ -142,13 +165,25 @@ const Extensions = {
         }
         const v = o[k];
         if (v && typeof v === 'object') {
-          walk(v, `${path}.${k}`, `${element}.${k}`);
+          at.push(k);
+          walk(v);
+          at.pop();
         }
       }
     };
-    const type = obj.resourceType || 'Resource';
-    walk(obj, type, type);
+    walk(obj);
     checkedAnywhere.add(obj);
+  },
+
+  /**
+   * Whether a resource has been through checkNoModifiersAnywhere, and passed: no element of it
+   * has a modifier extension (but for any the caller said it understands), so there is nothing
+   * for a check of one of its elements to find
+   * @param {Object} resource - the resource (or its wrapper, with jsonObj)
+   * @returns {boolean}
+   */
+  knownNoModifiersAnywhere(resource) {
+    return !!resource && checkedAnywhere.has(resource.jsonObj || resource);
   },
 
   /**

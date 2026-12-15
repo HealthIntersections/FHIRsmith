@@ -11,6 +11,7 @@ const request = require('supertest');
 const { getTestApp, getTxModule, shutdownTestApp } = require('./setup');
 const { pageSettings, sliceable, whole, slicePage, PAGE_ROWS } = require('../../tx/library/expansion-pages');
 const { ExpandWorker } = require('../../tx/workers/expand');
+const { FhirCodeSystemProvider } = require('../../tx/cs/cs-cs');
 
 const CS_URL = 'http://example.org/fhir/CodeSystem/expansion-pages';
 const N = 120;
@@ -199,6 +200,56 @@ describe('$expand: pages past the first, sliced from the whole expansion', () =>
     const deep = await expand(app, vs, { offset: 60, count: 10 });
     expect(deep.body.expansion.contains.map(c => c.code)).toEqual(codes.slice(60, 70));
     expect(spy).toHaveBeenCalledTimes(5);
+  });
+
+  test('a filter with as many members as the rows: the rows are not built to find that out', async () => {
+    // grade g1 is a third of the codes (40): with 30 rows, the set alone says the rows can't be
+    // the whole expansion, whatever the other include adds
+    pageSettings.rows = 30;
+    const compose = { include: [{ system: CS_URL, filter: [{ property: 'grade', op: '=', value: 'g1' }] }, { system: OTHER_URL, concept: [{ code: 'o1' }] }] };
+    const g1 = codes.filter((_, i) => i % 3 === 1);
+    const vs = valueSet(compose);
+    const spy = jest.spyOn(ExpandWorker.prototype, 'performExpansion');
+    const read = jest.spyOn(FhirCodeSystemProvider.prototype, 'filterConcept');
+    const res = await expand(app, vs, { offset: 10, count: 10 });
+    expect(res.status).toBe(200);
+    expect(res.body.expansion.contains.map(c => c.code)).toEqual(g1.slice(10, 20));
+    // the rows were tried (and stopped before reading the set), then the page on its own - which
+    // reads the set to the end of the page, and counts the rest from its size
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(read.mock.calls.length).toBeLessThan(g1.length);
+    // not tried again
+    const again = await expand(app, vs, { offset: 20, count: 10 });
+    expect(again.body.expansion.contains.map(c => c.code)).toEqual(g1.slice(20, 30));
+    expect(spy).toHaveBeenCalledTimes(3);
+    // the same answer as with pages off
+    pageSettings.enabled = false;
+    const own = await expand(app, valueSet(compose), { offset: 10, count: 10 });
+    const page = comparable(res.body);
+    const alone = comparable(own.body);
+    alone.url = page.url;
+    expect(page).toEqual(alone);
+  });
+
+  test('a filter with fewer members than the rows, or with something left out of it: the rows are built, and sliced', async () => {
+    for (const [rows, compose, extra] of [
+      // 40 members, 50 rows
+      [50, { include: [{ system: CS_URL, filter: [{ property: 'grade', op: '=', value: 'g1' }] }] }, []],
+      // 40 members, 39 rows - but two of the members are excluded, so the set's size says
+      // nothing: the expansion has 38 codes, which the rows hold
+      [39, { include: [{ system: CS_URL, filter: [{ property: 'grade', op: '=', value: 'g1' }] }], exclude: [{ system: CS_URL, concept: [{ code: 'c001' }, { code: 'c004' }] }] }, []]
+    ]) {
+      pageSettings.rows = rows;
+      const vs = valueSet(compose);
+      const spy = jest.spyOn(ExpandWorker.prototype, 'performExpansion');
+      const first = await expand(app, vs, { offset: 10, count: 10, extra });
+      expect(first.status).toBe(200);
+      const second = await expand(app, vs, { offset: 20, count: 10, extra });
+      expect(second.body.expansion.contains).toHaveLength(10);
+      // the rows once; both pages are slices of them
+      expect(spy).toHaveBeenCalledTimes(1);
+      spy.mockRestore();
+    }
   });
 
   test('a hierarchy: not sliced (a page of it is flat, the whole of it nested)', async () => {

@@ -128,7 +128,10 @@
     // true, those that don't say their version; or a version ("7.0.8"), those and any older
     "loginForOldTools": false,
     // ... and from any other software
-    "loginForOtherClients": false
+    "loginForOtherClients": false,
+    // the users, groups and their roles as a SCIM 2.0 API at /scim, for the API token of an
+    // administrator or a user administrator (library/security/auth/README.md, "SCIM")
+    "scim": false
   },
   // The key store (library/security/keystore/README.md): public keys anyone can see at /keys (and as a
   // JWKS), and the key pairs the server holds for users and for itself, to sign with when a
@@ -391,6 +394,9 @@
       // the biggest body (MB) a request with no client side cache (no X-Cache-Id header) may
       // send; a bigger one is refused, 413 (UPLOAD_NEEDS_CACHE). 0 = no limit
       "uncachedMaxBodyMB": 10,
+      // a JSON body this big (MB) or bigger is parsed a piece at a time, letting other requests
+      // run; a smaller one in one go (faster, but nothing else runs meanwhile). 0 = never
+      "asyncParseMB": 10,
       // concepts the filter results remembered on package value sets hold between them (a
       // resolved ECL expression, the concepts a full scan found); least recently used dropped
       "filterMemoMaxConcepts": 10000000,

@@ -1300,6 +1300,14 @@ class SqliteV2Provider extends BaseCSServices {
         if (!this._plainListedCode(cc.code)) return null;
       }
     }
+    // a code an include lists that the file doesn't have: the usual path reports it (an
+    // expansion-issue warning, or 422 with errorsForInvalidCodes), as for a filter on one
+    const listedCodes = includes.flatMap((cset) => (cset.concept || []).map((cc) => cc.code));
+    if (listedCodes.length > 0) {
+      for (const id of this._compiler().ids(listedCodes).values()) {
+        if (id == null) return null;
+      }
+    }
     // properties requested (property=..., compose.property): properties() reads them per code
     this._propertiesWanted = params && params.properties && params.properties.length ? params.properties.filter((p) => p !== 'definition') : null;
     let sel;
@@ -1392,7 +1400,8 @@ class SqliteV2Provider extends BaseCSServices {
     };
     if (!this.isNotClosed()) return false;
     for (const cset of includes) {
-      if (!(cset.filter || []).length || await open(cset)) return true;
+      // (an include that lists codes, and has no filter, is neither: its codes are a closed list)
+      if ((!(cset.filter || []).length && !(cset.concept || []).length) || await open(cset)) return true;
     }
     for (const cset of excludes) {
       if (await open(cset)) return true;

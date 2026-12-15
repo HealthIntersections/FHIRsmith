@@ -39,6 +39,11 @@ class TerminologySetupError extends Error {
 class TerminologyWorker {
   usedSources = [];
   additionalResources = []; // Resources provided via tx-resource parameter or cache
+  // Whether the value sets and concept maps a request sends are hashed as they are wrapped
+  // (wrapRawResourceAsync): the hash is what the expansion cache knows them by. A worker that
+  // doesn't use the expansion cache says false, and they are only hashed when the client has a
+  // cache to keep them in (setupAdditionalResources) - or if something asks after all
+  hashesSuppliedResources = true;
   foundParameters = [];
   renderer;
 
@@ -746,9 +751,11 @@ class TerminologyWorker {
    * send a code system of 100,000 concepts or more.
    *
    * @param {Object} params - Parameters resource
+   * @param {boolean} [hash] - whether to work out each resource's expansion-key hash now (see
+   *   wrapRawResourceAsync)
    * @returns {Promise<{txResources: Array, primaryResources: Array}>} wrapped resources
    */
-  async collectSuppliedResources(params) {
+  async collectSuppliedResources(params, hash = true) {
     const txResources = [];
     const primaryResources = [];
     if (!params || !params.parameter) {
@@ -758,13 +765,13 @@ class TerminologyWorker {
       this.deadCheck('collectSuppliedResources');
       if (param.name === 'tx-resource' && param.resource) {
         await this.refuseSpecialCodeSystem(param.resource);
-        const res = await this.wrapRawResourceAsync(param.resource);
+        const res = await this.wrapRawResourceAsync(param.resource, hash);
         if (res) {
           txResources.push(res);
         }
       } else if ((param.name === 'valueSet' || param.name === 'codeSystem') && param.resource && param.resource.url) {
         await this.refuseSpecialCodeSystem(param.resource);
-        const res = await this.wrapRawResourceAsync(param.resource);
+        const res = await this.wrapRawResourceAsync(param.resource, hash);
         if (res) {
           primaryResources.push(res);
         }
@@ -818,11 +825,6 @@ class TerminologyWorker {
   async setupAdditionalResources(params) {
     if (!params || !params.parameter) return;
 
-    // Collect the resources supplied inline on this request (tx-resource plus the
-    // primary valueSet/codeSystem). See collectSuppliedResources for why the
-    // primary resource is included.
-    const { txResources, primaryResources } = await this.collectSuppliedResources(params);
-
     // Check for cache-id: the parameter applyCacheIdHeader made from the X-Cache-Id
     // header, or the cache-id the middleware lifted off the header onto the operation
     // context (a client's own cache-id parameter is refused before this). The context
@@ -835,6 +837,14 @@ class TerminologyWorker {
     const cacheId = (cacheIdParam ? this.getParameterValue(cacheIdParam) : null)
       || (this.opContext ? this.opContext.cacheId : null)
       || null;
+
+    // Collect the resources supplied inline on this request (tx-resource plus the
+    // primary valueSet/codeSystem). See collectSuppliedResources for why the
+    // primary resource is included. Hashed as they are made when something will ask for the
+    // hash: the client's cache keeps them by it, and so does an operation that uses the
+    // expansion cache (hashesSuppliedResources)
+    const { txResources, primaryResources } = await this.collectSuppliedResources(params,
+      this.hashesSuppliedResources || !!(cacheId && this.opContext && this.opContext.resourceCache));
 
     if (cacheId && this.opContext.resourceCache) {
       // The cache must already exist: caches are created explicitly via
@@ -975,13 +985,46 @@ class TerminologyWorker {
    * @param {Object} resource - Raw resource object
    * @returns {Promise<CodeSystem|ValueSet|ConceptMap|null>}
    */
-  async wrapRawResourceAsync(resource) {
+  async wrapRawResourceAsync(resource, hash = true) {
+    // An entry of a $batch-validate-code is given the batch's resources (its tx-resources, when
+    // they weren't put in a cache first: BatchValidateWorker.frontLoadBatch), and every entry
+    // wrapped each of them again: checked, indexed and hashed once for every code of the batch
+    // (4.5 ms an entry for a value set listing 100,000 codes - 91% of the batch's time). The
+    // entries share what the first of them made, as they share a cached resource: kept against
+    // the resource as the client sent it, on the batch's context, for as long as the batch runs
+    const batch = this.opContext ? this.opContext.batch : null;
+    if (!batch) {
+      return this.#wrapRawResourceNow(resource, hash);
+    }
+    if (!batch.wrappedResources) {
+      batch.wrappedResources = new WeakMap();
+    }
+    let wrapped = batch.wrappedResources.get(resource);
+    if (!wrapped) {
+      // (the promise: a resource that can't be wrapped fails for every entry, as it did)
+      wrapped = this.#wrapRawResourceNow(resource, hash);
+      batch.wrappedResources.set(resource, wrapped);
+    }
+    return wrapped;
+  }
+
+  /**
+   * The expansion-key hash of a value set or concept map (the sha256 of its JSON) is what the
+   * expansion cache, the client's cache of resources and the record of what an expansion used
+   * know it by. It is worked out here, a piece at a time, so that none of them has to in one
+   * go - unless the caller says nothing will ask (hash false: a $validate-code with no cache
+   * of the client's keeps nothing, and expands nothing through the expansion cache, and the
+   * hash was a tenth of validating against a value set of 2 MB). If something does ask after
+   * all, the resource works it out then (CanonicalResource.expansionKeyHash).
+   * A code system is always hashed: its supplements' layers are kept by it (CodeSystem.createAsync)
+   */
+  async #wrapRawResourceNow(resource, hash) {
     const pause = () => this.checkAndYield('tx-resource');
     if (resource.resourceType === 'CodeSystem') {
       return CodeSystem.createAsync(resource, this.provider.getFhirVersion(), pause);
     }
     const res = this.wrapRawResource(resource);
-    if (res && typeof res.prepareExpansionKeyHash === 'function') {
+    if (hash && res && typeof res.prepareExpansionKeyHash === 'function') {
       await res.prepareExpansionKeyHash(pause);
     }
     return res;

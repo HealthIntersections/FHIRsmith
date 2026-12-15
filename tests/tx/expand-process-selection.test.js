@@ -64,18 +64,28 @@ async function expand(app, vs, extra = []) {
 }
 const codesOf = (vs) => (vs.expansion.contains || []).map(c => c.code);
 
-/** the selection a provider would make for this test code system (filters: `concept in` only) */
+/**
+ * the selection a provider would make for this test code system (filters: `concept in` only), in
+ * the usual path's order: include by include, the codes one lists in the order it lists them,
+ * then its filter's (or the whole system's) in the code system's order, each code once
+ */
 function select(includes, excludes) {
-  const inFilter = (cset) => {
+  const selected = (cset) => {
     const f = (cset.filter || [])[0];
-    return f ? new Set(f.value.split(',')) : null;
+    const listed = (cset.concept || []).map(c => c.code).filter(c => codes.includes(c));
+    if (f) {
+      const wanted = new Set(f.value.split(','));
+      return [...listed, ...codes.filter(c => wanted.has(c))];
+    }
+    return cset.concept ? listed : codes;
   };
+  const excluded = new Set(excludes.flatMap(selected));
   const out = [];
-  for (const code of codes) {
-    const inc = includes.some(cset => { const s = inFilter(cset); return s == null || s.has(code); });
-    const exc = excludes.some(cset => { const s = inFilter(cset); return s == null || s.has(code); });
-    if (inc && !exc) {
-      out.push(code);
+  for (const cset of includes) {
+    for (const code of selected(cset)) {
+      if (!excluded.has(code) && !out.includes(code)) {
+        out.push(code);
+      }
     }
   }
   return out;
@@ -324,9 +334,60 @@ describe('$expand: handing a whole compose to the provider (processSelection)', 
     }
   });
 
+  // Codes an include lists carry what the value set says about them: a display, designations,
+  // extensions, an item weight. The provider selects the codes; the expander adds those, for a
+  // code that is in the expansion because the value set lists it - not for one that an include
+  // before the listing has anyway, as on the usual path, which takes a code from the first
+  // include that has it
+  describe('codes an include lists', () => {
+    const designation = [{ language: 'de', value: 'Anzeige' }];
+    const extension = [{ url: 'http://example.org/fhir/StructureDefinition/note', valueString: 'a note' }];
+    const weight = [{ url: 'http://hl7.org/fhir/StructureDefinition/itemWeight', valueDecimal: 3 }];
+    const listedSome = { system: CS_URL, concept: [{ code: 'c09', display: 'Nine', designation, extension }, { code: 'c04', display: 'Four' }, { code: 'c02', extension: weight }] };
+    const inFilter = { system: CS_URL, filter: [{ property: 'concept', op: 'in', value: 'c03,c04,c05' }] };
+    const comparable = (body) => {
+      const b = JSON.parse(JSON.stringify(body));
+      delete b.expansion.identifier;
+      delete b.expansion.timestamp;
+      delete b.id;
+      return b;
+    };
+
+    test.each([
+      ['listed, with displays, designations, extensions and an item weight', { include: [listedSome] }, []],
+      ['listed, with designations asked for', { include: [listedSome] }, [{ name: 'includeDesignations', valueBoolean: true }]],
+      ['listed after a filter that has one of them', { include: [inFilter, listedSome] }, []],
+      ['listed before a filter that has one of them', { include: [listedSome, inFilter] }, []],
+      ['listed after the whole code system', { include: [wholeSystem, listedSome] }, []],
+      ['listed twice, with different displays', { include: [listedSome, { system: CS_URL, concept: [{ code: 'c04', display: 'Four again' }, { code: 'c07', display: 'Seven' }] }] }, []],
+      ['listed, and one of them excluded', { include: [listedSome], exclude: [{ system: CS_URL, concept: [{ code: 'c04' }] }] }, []],
+      ['a page', { include: [inFilter, listedSome] }, [{ name: 'offset', valueInteger: 2 }, { name: 'count', valueInteger: 2 }]]
+    ])('%s: handed over, and the same expansion as the usual path makes', async (_label, compose, extra) => {
+      const vs = valueSet(compose);
+      behaviour = 'off';
+      const usual = await expand(app, vs, extra);
+      expect(calls).toHaveLength(0);
+      behaviour = 'handle';
+      const handed = await expand(app, vs, extra);
+      expect(calls).toHaveLength(1);
+      expect(comparable(handed)).toEqual(comparable(usual));
+    });
+
+    test('what the value set says is in the expansion, for the codes it is listed for', async () => {
+      const vs = await expand(app, valueSet({ include: [inFilter, listedSome] }));
+      expect(calls).toHaveLength(1);
+      const byCode = Object.fromEntries(vs.expansion.contains.map(c => [c.code, c]));
+      expect(Object.keys(byCode)).toEqual(['c03', 'c04', 'c05', 'c09', 'c02']);
+      // the filter has c04: the code system's display, not the listing's
+      expect(byCode.c04.display).toBe('Display c04');
+      expect(byCode.c09.display).toBe('Nine');
+      expect(byCode.c02.display).toBe('Display c02');
+    });
+  });
+
   test.each([
     ['a text filter', { include: [wholeSystem] }, [{ name: 'filter', valueString: 'c03' }]],
-    ['an enumerated concept list', { include: [{ system: CS_URL, concept: [{ code: 'c03' }, { code: 'c04' }] }] }, []],
+    ['more codes listed than the limit, and not a page of them', { include: [{ system: CS_URL, concept: codes.map(code => ({ code })) }] }, [{ name: 'limit', valueInteger: 5 }]],
     ['a value set import', { include: [{ system: CS_URL, valueSet: ['http://example.org/fhir/ValueSet/none'] }] }, []],
     ['a second code system', { include: [wholeSystem, { system: 'http://hl7.org/fhir/administrative-gender' }] }, []]
   ])('%s: the compose is not handed over', async (_label, compose, extra) => {

@@ -195,6 +195,8 @@ class ValueSet extends CanonicalResource {
   buildMaps() {
     this.id = this.jsonObj.id;
     this._codeMap = null;
+    this._containsIndex = null;
+    this._containsIndexOf = null;
   }
 
   /**
@@ -273,7 +275,56 @@ class ValueSet extends CanonicalResource {
     if (!this.jsonObj.expansion || !this.jsonObj.expansion.contains) {
       return null;
     }
-    return this._findContainsInList(this.jsonObj.expansion.contains, systemUri, version, code);
+    const contains = this.jsonObj.expansion.contains;
+    // The expansion is searched as it comes until it has been asked FIND_INDEX_AFTER times, and
+    // through an index after that (system and code -> the entries, in the order the search
+    // meets them). A value set sent with one request is made for that request, and usually asked
+    // about one code: an index over a large expansion costs more than the search (see codeMap).
+    // One that is kept, or asked about many codes at once ($batch-validate-code), was searched
+    // from the top for every code
+    if (this._containsIndex === null || this._containsIndexOf !== contains) {
+      if (this._containsIndexOf !== contains) {
+        this._containsIndexOf = contains;
+        this._containsAsked = 0;
+        this._containsIndex = null;
+      }
+      if (++this._containsAsked <= ValueSet.FIND_INDEX_AFTER) {
+        return this._findContainsInList(contains, systemUri, version, code);
+      }
+      const index = new Map();
+      this._indexContainsInList(contains, index);
+      this._containsIndex = index;
+    }
+    const entries = this._containsIndex.get(systemUri + '\u0000' + code);
+    if (entries) {
+      for (const cc of entries) {
+        if (!version || version === cc.version) {
+          return cc;
+        }
+      }
+    }
+    return null;
+  }
+
+  static FIND_INDEX_AFTER = 16;
+  _containsIndex = null;
+  _containsIndexOf = null;
+  _containsAsked = 0;
+
+  /** index a list of contains entries, and those nested in them, in the order findContains searches */
+  _indexContainsInList(list, index) {
+    for (const cc of list) {
+      const key = cc.system + '\u0000' + cc.code;
+      const entries = index.get(key);
+      if (entries) {
+        entries.push(cc);
+      } else {
+        index.set(key, [cc]);
+      }
+      if (cc.contains && cc.contains.length > 0) {
+        this._indexContainsInList(cc.contains, index);
+      }
+    }
   }
 
   /**

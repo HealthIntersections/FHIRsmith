@@ -367,3 +367,47 @@ describe('cache-id resources are not written to while they are used', () => {
     }
   }, 60000);
 });
+
+// A value set a request sends is hashed as it is wrapped when something will ask for the hash:
+// an $expand (the expansion cache's key), or any request with a cache of the client's (which
+// keeps the resource by it). A $validate-code with no cache asks for it nowhere, and hashing a
+// large value set was a tenth of such a request
+describe('a value set sent with a request is hashed only where the hash is used', () => {
+  const VS = {
+    resourceType: 'ValueSet', url: 'http://example.org/fhir/ValueSet/hash-when-used', version: '1', status: 'active',
+    compose: { include: [{ system: 'http://hl7.org/fhir/administrative-gender', concept: [{ code: 'male' }, { code: 'female' }] }] }
+  };
+  let app;
+  beforeAll(async () => {
+    app = await getTestApp();
+  }, 60000);
+  afterAll(async () => {
+    await shutdownTestApp();
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+  const send = (path, parameter) => request(app).post(path).set('Content-Type', 'application/json').send({ resourceType: 'Parameters', parameter });
+
+  test('$validate-code: not hashed, as a valueSet or as a tx-resource, and the answer is right', async () => {
+    const hashed = jest.spyOn(CanonicalResource, 'computeExpansionKeyHashAsync');
+    const once = jest.spyOn(CanonicalResource, 'computeExpansionKeyHash');
+    const inline = await send('/tx/r5/ValueSet/$validate-code', [{ name: 'valueSet', resource: VS },
+      { name: 'system', valueUri: 'http://hl7.org/fhir/administrative-gender' }, { name: 'code', valueCode: 'male' }]);
+    expect(inline.status).toBe(200);
+    expect(inline.body.parameter.find(p => p.name === 'result').valueBoolean).toBe(true);
+    const byUrl = await send('/tx/r5/ValueSet/$validate-code', [{ name: 'tx-resource', resource: VS }, { name: 'url', valueUri: VS.url },
+      { name: 'system', valueUri: 'http://hl7.org/fhir/administrative-gender' }, { name: 'code', valueCode: 'other' }]);
+    expect(byUrl.status).toBe(200);
+    expect(byUrl.body.parameter.find(p => p.name === 'result').valueBoolean).toBe(false);
+    expect(hashed).not.toHaveBeenCalled();
+    expect(once).not.toHaveBeenCalled();
+  });
+
+  test('$expand: hashed as it is wrapped', async () => {
+    const hashed = jest.spyOn(CanonicalResource, 'computeExpansionKeyHashAsync');
+    const res = await send('/tx/r5/ValueSet/$expand', [{ name: 'tx-resource', resource: VS }, { name: 'url', valueUri: VS.url }]);
+    expect(res.status).toBe(200);
+    expect(hashed).toHaveBeenCalled();
+  });
+});

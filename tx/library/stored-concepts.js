@@ -47,6 +47,101 @@ function hasConcepts(cset) {
   return !!storedList(cset) || !!cset.concept;
 }
 
+//
+// An ordinary list (an array in memory) is searched for a code. One search reads the whole list
+// - 0.7 ms for the 137,159 codes of one value set tx.fhir.org is sent - and validating a code
+// made several. So a list that keeps being asked gets an index, code -> its entries in list
+// order: 0.06 us a lookup, but 14 ms to build for that list, which is some twenty searches of
+// it. A list is searched as it comes, then, until it has been asked INDEX_AFTER times, and
+// indexed after that: a value set sent with one request and validated against once never pays
+// for an index, and one that is kept (the library's, a cached one) or asked about many codes
+// at once ($batch-validate-code) pays for it once. The index is kept against the array (a
+// WeakMap: it goes when the value set does), and made again if the array's length changes.
+// Value sets aren't changed once they are loaded; a list whose entries are replaced in place
+// must not be asked here.
+//
+const INDEX_AFTER = 16;
+const listIndexes = new WeakMap();
+
+function listState(list) {
+  let state = listIndexes.get(list);
+  if (!state || state.length !== list.length) {
+    state = { length: list.length, asked: 0, exact: null, askedAnyCase: 0, anyCase: null, noModifiers: false };
+    listIndexes.set(list, state);
+  }
+  return state;
+}
+
+function indexBy(list, keyOf) {
+  const index = new Map();
+  for (const cc of list) {
+    const key = keyOf(cc);
+    if (key === undefined) {
+      continue;
+    }
+    const entries = index.get(key);
+    if (entries) {
+      entries.push(cc);
+    } else {
+      index.set(key, [cc]);
+    }
+  }
+  return index;
+}
+
+const lowerCode = cc => (typeof cc.code === 'string' ? cc.code.toLowerCase() : undefined);
+
+/**
+ * The entries of an ordinary list (an array of concepts) with exactly this code, in list order.
+ * The array returned may be the index's own: it is not to be changed
+ * @param {Object[]} list
+ * @param {string} code
+ * @param {boolean} [many] - the list is about to be asked for many codes (a page of an
+ *   expansion): index it now
+ * @returns {Object[]}
+ */
+function listedIn(list, code, many = false) {
+  if (!Array.isArray(list) || list.length === 0) {
+    return [];
+  }
+  const state = listState(list);
+  if (!state.exact && (many || ++state.asked > INDEX_AFTER)) {
+    state.exact = indexBy(list, cc => cc.code);
+  }
+  return state.exact ? (state.exact.get(code) || []) : list.filter(cc => cc.code === code);
+}
+
+/** as listedIn, for the code in any case */
+function listedInAnyCase(list, code) {
+  if (!Array.isArray(list) || list.length === 0 || typeof code !== 'string') {
+    return [];
+  }
+  const lower = code.toLowerCase();
+  const state = listState(list);
+  if (!state.anyCase && ++state.askedAnyCase > INDEX_AFTER) {
+    state.anyCase = indexBy(list, lowerCode);
+  }
+  return state.anyCase ? (state.anyCase.get(lower) || []) : list.filter(cc => lowerCode(cc) === lower);
+}
+
+/**
+ * Whether every entry of an ordinary list has been checked for modifier extensions, and none
+ * has one (noModifierExtensions says so, once the check has been made): the check reads every
+ * entry, and $validate-code made it on each request
+ * @param {Object[]} list
+ * @returns {boolean}
+ */
+function knownNoModifierExtensions(list) {
+  return Array.isArray(list) && list.length > 0 && listState(list).noModifiers;
+}
+
+/** every entry of the list has been checked, and none has a modifier extension */
+function noModifierExtensions(list) {
+  if (Array.isArray(list) && list.length > 0) {
+    listState(list).noModifiers = true;
+  }
+}
+
 /**
  * The concepts the include lists with exactly this code, in list order: asked of a stored list,
  * found in an ordinary one
@@ -54,8 +149,10 @@ function hasConcepts(cset) {
  */
 async function listedConcepts(cset, code) {
   const stored = storedList(cset);
-  const found = stored ? ((await stored.lookup(code)) || []) : (cset.concept || []);
-  return found.filter(cc => cc.code === code);
+  if (!stored) {
+    return listedIn(cset.concept, code);
+  }
+  return ((await stored.lookup(code)) || []).filter(cc => cc.code === code);
 }
 
 /**
@@ -66,9 +163,13 @@ async function listedConcepts(cset, code) {
  */
 async function listedConceptsAnyCase(cset, code) {
   const stored = storedList(cset);
-  const found = (stored && stored.lookupAnyCase) ? ((await stored.lookupAnyCase(code)) || []) : (cset.concept || []);
+  if (!stored) {
+    return listedInAnyCase(cset.concept, code);
+  }
+  const found = stored.lookupAnyCase ? ((await stored.lookupAnyCase(code)) || []) : (cset.concept || []);
   const lower = code.toLowerCase();
   return found.filter(cc => typeof cc.code === 'string' && cc.code.toLowerCase() === lower);
 }
 
-module.exports = { STORED_CONCEPTS, storedList, hasConcepts, listedConcepts, listedConceptsAnyCase };
+module.exports = { STORED_CONCEPTS, INDEX_AFTER, storedList, hasConcepts, listedConcepts, listedConceptsAnyCase, listedIn, listedInAnyCase,
+  knownNoModifierExtensions, noModifierExtensions };

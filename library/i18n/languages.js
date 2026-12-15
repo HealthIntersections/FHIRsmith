@@ -684,6 +684,7 @@ class LanguageDefinitions {
     this.wholeTags = new Map();
     this.parsed = new Map(); // Cache for parsed languages
     this.maxParsed = LanguageDefinitions.MAX_PARSED; // Infinity = no limit
+    this.added = 0; // how many tags have been added to parsed (see parse)
   }
 
   /**
@@ -1048,9 +1049,17 @@ class LanguageDefinitions {
     const key = (options.caseInsensitive ? 'i' : '') + (options.checkCombinations ? 'c' : '') + ':' + code;
     const cached = this.parsed.get(key);
     if (cached) {
-      // Move to most-recently-used position by re-inserting.
-      this.parsed.delete(key);
-      this.parsed.set(key, cached);
+      // Move to the most-recently-used position by re-inserting - but only once the entry has
+      // aged: an entry can't be dropped until maxParsed other tags have been added since it was
+      // last put at the end, so one that has seen fewer than half that is left where it is. A
+      // tag in use is still never dropped; and a hit, which is nearly every call (each
+      // designation of each concept of an expansion parses its language), is one lookup,
+      // not a delete and a set (about 220 ns against 17 ns with the cache full).
+      if (this.added - cached.cachedAt >= this.maxParsed / 2) {
+        this.parsed.delete(key);
+        this.parsed.set(key, cached);
+        cached.cachedAt = this.added;
+      }
       return cached;
     }
 
@@ -1060,6 +1069,8 @@ class LanguageDefinitions {
         // Evict the oldest entry: Map iteration order is insertion order.
         this.parsed.delete(this.parsed.keys().next().value);
       }
+      // (not enumerable: it is the cache's, not part of the language)
+      Object.defineProperty(lang, 'cachedAt', { value: ++this.added, writable: true, enumerable: false });
       this.parsed.set(key, lang);
       return lang;
     } catch (e) {

@@ -1357,6 +1357,11 @@ class OperationContext {
     // run: its prefetchCodes handles, by system|version (BatchPrefetch, batch-validate.js). An
     // entry passes its provider's to locate (tx/cs/cs-api.md, Batches)
     this.batchPrefetch = null;
+    // On a $batch-validate-code's own context: the resources its entries were given (the
+    // batch's tx-resources), as the first entry to use each wrapped it, for the others to
+    // share (a WeakMap, raw resource -> a promise of the wrapped one: TerminologyWorker
+    // wrapRawResourceAsync). Null until an entry wraps one
+    this.wrappedResources = null;
     // Set by tx.js for the request, and shared with the copies (a batch's entries are the same
     // request, by the same client). undefined until set, and on a context that isn't a request's.
     // Sending a code system the server supports itself (TerminologyWorker.refuseSpecialCodeSystem):

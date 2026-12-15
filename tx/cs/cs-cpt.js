@@ -71,16 +71,6 @@ class CPTFilterContext {
     this.list = list;
     this.closed = closed;
     this.index = -1;
-
-    // Log filter creation like the Pascal version
-    let logCodes = '';
-    for (let i = 0; i < Math.min(list.length, 50); i++) {
-      logCodes += list[i].code + ',';
-    }
-    for (let i = Math.max(0, list.length - 10); i < list.length; i++) {
-      logCodes += ',' + list[i].code;
-    }
-    console.info(logCodes);
   }
 
   next() {

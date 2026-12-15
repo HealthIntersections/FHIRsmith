@@ -7,7 +7,8 @@ const request = require('supertest');
 const { getTestApp, shutdownTestApp } = require('./setup');
 const { FhirCodeSystemProvider } = require('../../tx/cs/cs-cs');
 const { ValueSetChecker } = require('../../tx/workers/validate');
-const { STORED_CONCEPTS, storedList, hasConcepts, listedConcepts, listedConceptsAnyCase } = require('../../tx/library/stored-concepts');
+const { STORED_CONCEPTS, INDEX_AFTER, storedList, hasConcepts, listedConcepts, listedConceptsAnyCase, listedIn, listedInAnyCase,
+  knownNoModifierExtensions, noModifierExtensions } = require('../../tx/library/stored-concepts');
 
 const CS_URL = 'http://example.org/fhir/CodeSystem/stored-concepts-cs';
 const N = 50;
@@ -92,6 +93,68 @@ describe('stored-concepts helpers', () => {
     expect(await listedConceptsAnyCase(inc, 'abc')).toEqual([{ code: 'Abc' }, { code: 'ABC' }]);
     expect(stats.reads).toBe(0);
     expect(readStats.reads).toBeGreaterThan(0);
+  });
+});
+
+// An ordinary list is searched until it has been asked INDEX_AFTER times, then indexed: the
+// answers are the same either way
+describe('an ordinary list: searched, then indexed once it keeps being asked', () => {
+  // codes in several cases, one listed twice, one that isn't a string
+  const make = () => [{ code: 'Alpha' }, { code: 'beta', display: 'first' }, { code: 'ALPHA' }, { code: 'beta', display: 'second' }, { code: 7 }, { code: 'gamma' }];
+  const asked = ['Alpha', 'beta', 'ALPHA', 'alpha', 'gamma', 'delta', '7'];
+
+  test('listedIn: the same entries, in list order, before and after the index', () => {
+    const list = make();
+    const searched = asked.map(code => list.filter(cc => cc.code === code));
+    for (let round = 0; round < 6; round++) {
+      // (6 rounds of 7 codes: the list is indexed part way through)
+      expect(asked.map(code => listedIn(list, code))).toEqual(searched);
+    }
+    expect(INDEX_AFTER).toBeLessThan(6 * asked.length);
+    // the entries themselves, not copies
+    expect(listedIn(list, 'beta')[1]).toBe(list[3]);
+  });
+
+  test('listedInAnyCase: the same entries, before and after the index', () => {
+    const list = make();
+    const searched = asked.map(code => list.filter(cc => typeof cc.code === 'string' && cc.code.toLowerCase() === code.toLowerCase()));
+    for (let round = 0; round < 6; round++) {
+      expect(asked.map(code => listedInAnyCase(list, code))).toEqual(searched);
+    }
+    expect(listedInAnyCase(list, 'ALPHA')).toEqual([{ code: 'Alpha' }, { code: 'ALPHA' }]);
+  });
+
+  test('a list about to be asked for many codes is indexed at once', () => {
+    const list = make();
+    let reads = 0;
+    const counted = new Proxy(list, { get(target, prop, receiver) { if (prop === 'filter') reads++; return Reflect.get(target, prop, receiver); } });
+    expect(listedIn(counted, 'beta', true)).toEqual([list[1], list[3]]);
+    expect(listedIn(counted, 'nope', true)).toEqual([]);
+    expect(reads).toBe(0);
+  });
+
+  test('a list that has grown is indexed again', () => {
+    const list = make();
+    for (let i = 0; i <= INDEX_AFTER; i++) {
+      listedIn(list, 'gamma');
+    }
+    list.push({ code: 'delta' });
+    expect(listedIn(list, 'delta')).toEqual([{ code: 'delta' }]);
+  });
+
+  test('no list, or an empty one: nothing', () => {
+    expect(listedIn(undefined, 'a')).toEqual([]);
+    expect(listedIn([], 'a')).toEqual([]);
+    expect(listedInAnyCase(null, 'a')).toEqual([]);
+  });
+
+  test('the modifier extension check is remembered for a list, once it has been made', () => {
+    const list = make();
+    expect(knownNoModifierExtensions(list)).toBe(false);
+    noModifierExtensions(list);
+    expect(knownNoModifierExtensions(list)).toBe(true);
+    expect(knownNoModifierExtensions(make())).toBe(false);
+    expect(knownNoModifierExtensions([])).toBe(false);
   });
 });
 

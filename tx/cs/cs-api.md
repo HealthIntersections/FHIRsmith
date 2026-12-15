@@ -222,8 +222,15 @@ Override `handlesSelecting()` to return `true` and then implement
 `processSelection(params, includes, excludes, excludeInactive, offset, count, context)`.
 
 - **When it is called.** `$expand` hands over a compose that selects from this code system
-  alone (one system|version), imports no value sets, has no text filter and lists no concepts.
-  Value sets that list concepts take the usual path: `locate`, with a `prefetchCodes` handle (see Lookup).
+  alone (one system|version), imports no value sets and has no text filter. Its includes and
+  excludes may list codes (`concept`), with or without filters.
+- **Listed codes.** The provider selects them like any others: an include's listed codes first,
+  in the order it lists them, then its filters'. It returns `null` when an include lists a code
+  it doesn't have (the usual path reports that). What the value set says about a listed code
+  (display, designations, extensions, item weight) is added by the worker, not the provider.
+  A value set that lists more codes than the response limit, unpaged, is not handed over: it
+  takes the usual path (`locate`, with a `prefetchCodes` handle: see Lookup), which refuses it
+  before reading any.
 - **Declining.** Return `null` for anything the provider doesn't support (an unknown filter,
   say). The compose then goes through the filter workflow above, as for any other provider.
 - **Paging.** The provider applies `offset` (-1: none given, start at 0) and `count`
