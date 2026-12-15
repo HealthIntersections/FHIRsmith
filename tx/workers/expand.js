@@ -1170,9 +1170,9 @@ class ValueSetExpander {
       }
     } finally {
       this.importVersions = prior;
-    }
-    for (const source of sources) {
-      this.importPropertyDefinitions(expansion, source.property, imported);
+      for (const source of sources) {
+        this.importPropertyDefinitions(expansion, source.property, imported);
+      }
     }
     return count;
   }
