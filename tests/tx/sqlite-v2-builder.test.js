@@ -676,4 +676,76 @@ describe('sqlite-v2 the FHIR reading an importer declares', () => {
     d.concept('a');
     expect(() => d.finish()).not.toThrow();
   });
+
+  test('mapping_system_code index: indexed files probe SQLite directly without _mappingIndex; legacy files without it fall back cleanly', () => {
+    const targetSys = 'http://example.org/target';
+    const otherSys = 'http://example.org/other';
+    const indexedFile = path.join(dir, 'mapping-indexed.db');
+    const b = new TerminologyBuilder(indexedFile, { overwrite: true, importer: 'test' });
+    b.codeSystem({ uri: 'http://example.org/src', version: '1' });
+    const c1 = b.concept('SRC-1', { display: 'Source One' });
+    b.concept('SRC-2', { display: 'Source Two' });
+    b.mapping(c1, { system: targetSys, code: 'TGT-1', relationship: 'equivalent' });
+    b.finish();
+
+    // (a) Freshly built file has mapping_system_code and never allocates _mappingIndex
+    const S = openStore(indexedFile, { unregistered: true });
+    try {
+      expect(S.hasMappingSystemCodeIndex).toBe(true);
+      const id1 = S.idOf('SRC-1');
+      const id2 = S.idOf('SRC-2');
+      expect(S.hasMap(id1, targetSys, 'NO-SUCH')).toBe(true);
+      expect(S.hasMap(null, targetSys, 'TGT-1')).toBe(true);
+      expect(S.hasMap(id2, targetSys, 'NO-SUCH')).toBe(false);
+      expect(S.hasMap(id1, otherSys, 'TGT-1')).toBe(false);
+
+      expect(S.hasMapForCode(targetSys, 'SRC-1')).toBe(true);
+      expect(S.hasMapForCode(targetSys, 'TGT-1')).toBe(true);
+      expect(S.hasMapForCode(targetSys, 'SRC-2')).toBe(false);
+      expect(S.hasMapForCode(targetSys, 'NO-SUCH')).toBe(false);
+      expect(S.hasMapForCode(otherSys, 'SRC-1')).toBe(false);
+
+      // In-memory index must never be built when the SQLite index exists
+      expect(S._mappingIndexBySystem).toBeUndefined();
+
+      // Reverse probe uses the mapping_system_code index
+      const plan = S.db.prepare('EXPLAIN QUERY PLAN SELECT 1 FROM main.mapping WHERE system = ? AND code = ? LIMIT 1')
+        .all(targetSys, 'TGT-1').map((r) => r.detail).join('; ');
+      expect(plan).toMatch(/USING COVERING INDEX mapping_system_code|USING INDEX mapping_system_code/);
+    } finally {
+      S.close();
+    }
+
+    // (b) Legacy file lacking the (system, code) index falls back to lazy _mappingIndex
+    const legacyFile = path.join(dir, 'mapping-legacy.db');
+    fs.copyFileSync(indexedFile, legacyFile);
+    const rw = new Database(legacyFile);
+    try {
+      rw.exec('DROP INDEX mapping_system_code');
+    } finally {
+      rw.close();
+    }
+
+    const legacyStore = openStore(legacyFile, { unregistered: true });
+    try {
+      expect(legacyStore.hasMappingSystemCodeIndex).toBe(false);
+      const id1 = legacyStore.idOf('SRC-1');
+      const id2 = legacyStore.idOf('SRC-2');
+      expect(legacyStore.hasMap(id1, targetSys, 'NO-SUCH')).toBe(true);
+      expect(legacyStore.hasMap(null, targetSys, 'TGT-1')).toBe(true);
+      expect(legacyStore.hasMap(id2, targetSys, 'NO-SUCH')).toBe(false);
+      expect(legacyStore.hasMap(id1, otherSys, 'TGT-1')).toBe(false);
+
+      expect(legacyStore.hasMapForCode(targetSys, 'SRC-1')).toBe(true);
+      expect(legacyStore.hasMapForCode(targetSys, 'TGT-1')).toBe(true);
+      expect(legacyStore.hasMapForCode(targetSys, 'SRC-2')).toBe(false);
+      expect(legacyStore.hasMapForCode(targetSys, 'NO-SUCH')).toBe(false);
+      expect(legacyStore.hasMapForCode(otherSys, 'SRC-1')).toBe(false);
+
+      expect(legacyStore._mappingIndexBySystem).toBeInstanceOf(Map);
+      expect(legacyStore._mappingIndexBySystem.has(targetSys)).toBe(true);
+    } finally {
+      legacyStore.close();
+    }
+  });
 });

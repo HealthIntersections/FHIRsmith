@@ -426,8 +426,28 @@ class Store {
     this.hasDefinitions = !!db.prepare('SELECT 1 FROM main.item WHERE kind = 1 AND preferred = 1 LIMIT 1').get();
     // identifiers accepted as codes (ICD-11 short codes, NDC 11-digit forms): one probe at open
     this.hasCodeIdentifiers = !!db.prepare('SELECT 1 FROM main.identifier WHERE resolves > 0 LIMIT 1').get();
+    // reverse mapping index on mapping(system, code): present in files built with schema.sql's
+    // mapping_system_code index; older files lack it and fall back to the lazy in-memory _mappingIndex
+    this.hasMappingSystemCodeIndex = this._hasMappingSystemCodeIndex();
     // children in source order: the hierarchy's links by target (ix_in, in seq order)
     this.hasLinkOrder = !!(this.hierarchy && this.hierarchy.byTarget);
+  }
+
+  /**
+   * Check once at open whether main.mapping has a non-partial index whose leading columns are
+   * (system, code). Files with that index probe SQLite directly and never build _mappingIndex.
+   */
+  _hasMappingSystemCodeIndex() {
+    const indexes = this.db.prepare("PRAGMA main.index_list('mapping')").all();
+    for (const idx of indexes) {
+      if (idx.partial) continue;
+      const escaped = String(idx.name).replace(/"/g, '""');
+      const cols = this.db.prepare(`PRAGMA main.index_info("${escaped}")`).all();
+      if (cols.length >= 2 && cols[0].name === 'system' && cols[1].name === 'code') {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** an order member of meta order with its default (meta.js ORDER_WORDS) */
@@ -1405,10 +1425,10 @@ class Store {
   }
 
   /**
-   * Lazily index main.mapping rows for one target system (immutable read-only DB).
-   * main.mapping has PRIMARY KEY (concept_id, system, code) and no index on (system, code),
-   * so uncached reverse probes do a full table scan on every call. Bound the in-memory index
-   * at MAX_MAPPING_INDEX_ROWS per system; larger tables fall back to bounded LRU + SQLite.
+   * Fallback for older files built before schema.sql added the `mapping_system_code` index on
+   * mapping(system, code). Files with that index never call this and probe SQLite directly.
+   * Lazily indexes main.mapping rows for one target system (bounded at MAX_MAPPING_INDEX_ROWS
+   * per system, with a bounded LRU fallback above that); can be removed once older files are rebuilt.
    */
   _mappingIndex(system) {
     if (!this._mappingIndexBySystem) this._mappingIndexBySystem = new Map();
@@ -1449,8 +1469,12 @@ class Store {
   }
 
   hasMap(id, system, code) {
-    const ix = this._mappingIndex(system);
     const sCode = code != null ? String(code) : null;
+    if (this.hasMappingSystemCodeIndex) {
+      return !!((id != null && this.stmt('SELECT 1 FROM main.mapping WHERE concept_id = ? AND system = ? LIMIT 1').get(id, system))
+        || (sCode != null && this.stmt('SELECT 1 FROM main.mapping WHERE system = ? AND code = ? LIMIT 1').get(system, sCode)));
+    }
+    const ix = this._mappingIndex(system);
     if (!ix.overflow) {
       return (id != null && ix.conceptIds.has(id)) || (sCode != null && ix.targetCodes.has(sCode));
     }
@@ -1459,8 +1483,12 @@ class Store {
   }
 
   hasMapForCode(system, code) {
-    const ix = this._mappingIndex(system);
     const sCode = String(code);
+    if (this.hasMappingSystemCodeIndex) {
+      const id = this.idOf(sCode);
+      return this.hasMap(id, system, sCode);
+    }
+    const ix = this._mappingIndex(system);
     if (!ix.overflow) {
       return ix.sourceCodes.has(sCode) || ix.targetCodes.has(sCode);
     }
