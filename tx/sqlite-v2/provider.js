@@ -619,27 +619,42 @@ class SqliteV2Provider extends BaseCSServices {
     const s = this._displayFromSupplements(c.code);
     if (s) return { term: s, language: null };
     const uses = this.store.languageDisplayUses;
-    const displayLangs = this.displayLanguages();
-    const langs = ((displayLangs && displayLangs.languages) || []).filter((l) => l && l.code !== '*');
-    if (uses.length && langs.length) {
-      this._needDesigs(c);
-      const own = primary(this._displayLanguageOf(c));
-      if (langs.some((l) => primary(l.language || l.code) !== own)) {
-        const rank = new Map(uses.map((u, i) => [u.id, i]));
-        const cands = [{ language: this._displayLanguageOf(c), term: c.row.display }]
-          .concat(this._ordered(c.desigs).filter((d) => d.use && rank.has(d.use.id)).sort((a, b) => rank.get(a.use.id) - rank.get(b.use.id)));
-        // exact tag matches first, then by primary subtag
-        const tag = (l) => String(l.code || l.language || '').toLowerCase();
-        for (const exact of [true, false]) {
-          for (const l of langs) {
-            for (const d of cands) {
-              if (d.language && (exact ? String(d.language).toLowerCase() === tag(l) : primary(d.language) === primary(tag(l)))) return { term: d.term, language: d.language };
+    const ownLang = this._displayLanguageOf(c);
+    if (uses.length) {
+      const displayLangs = this.displayLanguages();
+      const rawLangs = displayLangs && displayLangs.languages;
+      if (rawLangs && rawLangs.length) {
+        const own = primary(ownLang);
+        let needsForeign = false;
+        let langs = null;
+        for (let i = 0; i < rawLangs.length; i++) {
+          const l = rawLangs[i];
+          if (l && l.code !== '*') {
+            if (!langs) langs = [];
+            langs.push(l);
+            if (primary(l.language || l.code) !== own) {
+              needsForeign = true;
+            }
+          }
+        }
+        if (needsForeign) {
+          this._needDesigs(c);
+          const rank = this.store._languageDisplayRank || (this.store._languageDisplayRank = new Map(uses.map((u, i) => [u.id, i])));
+          const cands = [{ language: ownLang, term: c.row.display }]
+            .concat(this._ordered(c.desigs).filter((d) => d.use && rank.has(d.use.id)).sort((a, b) => rank.get(a.use.id) - rank.get(b.use.id)));
+          // exact tag matches first, then by primary subtag
+          const tag = (l) => String(l.code || l.language || '').toLowerCase();
+          for (const exact of [true, false]) {
+            for (const l of langs) {
+              for (const d of cands) {
+                if (d.language && (exact ? String(d.language).toLowerCase() === tag(l) : primary(d.language) === primary(tag(l)))) return { term: d.term, language: d.language };
+              }
             }
           }
         }
       }
     }
-    return { term: (c.row && c.row.display) || '', language: this._displayLanguageOf(c) };
+    return { term: (c.row && c.row.display) || '', language: ownLang };
   }
 
   async definition(context) {
