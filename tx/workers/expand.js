@@ -36,6 +36,22 @@ const INTERNAL_DEFAULT_LIMIT = 100000;
 // before it are kept as keys, so walking costs time (bounded by the operation limit), not memory
 const WALK_LIMIT_FACTOR = 10;
 const CACHE_WHEN_DEBUGGING = false;
+const STANDARDS_STATUS_EXT_URL = 'http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status';
+const COPIED_CS_EXT_URLS = new Set([
+  'http://hl7.org/fhir/StructureDefinition/coding-sctdescid',
+  'http://hl7.org/fhir/StructureDefinition/rendering-style',
+  'http://hl7.org/fhir/StructureDefinition/rendering-xhtml',
+  'http://hl7.org/fhir/StructureDefinition/codesystem-alternate'
+]);
+const COPIED_VS_EXT_URLS = new Set([
+  'http://hl7.org/fhir/StructureDefinition/valueset-supplement',
+  'http://hl7.org/fhir/StructureDefinition/valueset-deprecated',
+  STANDARDS_STATUS_EXT_URL,
+  'http://hl7.org/fhir/StructureDefinition/valueset-concept-definition',
+  'http://hl7.org/fhir/StructureDefinition/coding-sctdescid',
+  'http://hl7.org/fhir/StructureDefinition/rendering-style',
+  'http://hl7.org/fhir/StructureDefinition/rendering-xhtml'
+]);
 
 /**
  * Total status for expansion
@@ -379,6 +395,12 @@ class ValueSetExpander {
     this.params = params;
     this.internalLimit = worker.internalLimit;
     this._hasMaybeYield = typeof worker.maybeYield === 'function';
+    this._notedUsedExp = null;
+    this._notedUsedCs = new Set();
+    this._notedSuppCs = new Set();
+    this._lastNotedCs = null;
+    this._lastNotedSys = null;
+    this._lastNotedVer = null;
     this.externalLimit = worker.externalLimit;
     this.walkLimit = worker.walkLimit || (this.internalLimit || INTERNAL_DEFAULT_LIMIT) * WALK_LIMIT_FACTOR;
 
@@ -528,11 +550,51 @@ class ValueSetExpander {
     }
   }
 
-  /**
-   * @param {function(): Promise<Object>} [deferredRead] - the code's details are not added now, but
-   *   read with this when an importing expansion returns the code (see deferDetails, #readDetails)
-   */
-  async includeCode(cs, parent, system, version, code, isAbstract, isInactive, deprecated, status, displays, definition, itemWeight, expansion, imports, csExtList, vsExtList, csProps, expProps, excludeInactive, srcURL, deferredRead = null) {
+  #noteUsedCodeSystem(expansion, cs, system, version) {
+    if (expansion === this._notedUsedExp && cs === this._lastNotedCs && system === this._lastNotedSys && version === this._lastNotedVer) {
+      return;
+    }
+    if (expansion !== this._notedUsedExp) {
+      this._notedUsedExp = expansion;
+      this._notedUsedCs.clear();
+    }
+    const s = this.canonical(system, version);
+    if (!this._notedUsedCs.has(s)) {
+      this._notedUsedCs.add(s);
+      this.addParamUri(expansion, 'used-codesystem', s);
+    }
+    if (cs != null && !this._notedSuppCs.has(cs)) {
+      this._notedSuppCs.add(cs);
+      const ts = cs.listSupplements(false);
+      for (const vs of ts) {
+        this.reportedSupplements.add(vs);
+      }
+    }
+    this._lastNotedCs = cs;
+    this._lastNotedSys = system;
+    this._lastNotedVer = version;
+  }
+
+  #isExcludedSync(system, version, code) {
+    if (this.excludedSystems.size > 0) {
+      if (this.excludedSystems.has(system)) {
+        return true;
+      }
+      const key = this.doingVersion && !this.params.versionsMatch ? system + '|' + version : system;
+      if (this.excludedSystems.has(key)) {
+        return true;
+      }
+    }
+    if (this.excluded.size > 0) {
+      const key = (this.doingVersion && !this.params.versionsMatch ? system + '|' + version : system) + '#' + code;
+      if (this.excluded.has(key)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  #includeCodeSync(cs, parent, system, version, code, isAbstract, isInactive, deprecated, status, displays, definition, itemWeight, expansion, imports, csExtList, vsExtList, csProps, expProps, excludeInactive, srcURL, deferredRead = null, checkedExcluded = false) {
     let result = null;
     this.worker.deadCheck('processCode');
 
@@ -542,7 +604,7 @@ class ValueSetExpander {
     if (isInactive && excludeInactive) {
       return null;
     }
-    if (await this.isExcluded(system, version, code)) {
+    if (!checkedExcluded && this.#isExcludedSync(system, version, code)) {
       return null;
     }
 
@@ -553,14 +615,7 @@ class ValueSetExpander {
     this.#checkLimit(srcURL);
 
     if (expansion && !this.noDetails) {
-      const s = this.canonical(system, version);
-      this.addParamUri(expansion, 'used-codesystem', s);
-      if (cs != null) {
-        const ts = cs.listSupplements(false);
-        for (const vs of ts) {
-          this.reportedSupplements.add(vs);
-        }
-      }
+      this.#noteUsedCodeSystem(expansion, cs, system, version);
     }
 
     const s = this.keyS(system, version, code);
@@ -604,6 +659,27 @@ class ValueSetExpander {
   }
 
   /**
+   * @param {function(): Promise<Object>} [deferredRead] - the code's details are not added now, but
+   *   read with this when an importing expansion returns the code (see deferDetails, #readDetails)
+   */
+  async includeCode(cs, parent, system, version, code, isAbstract, isInactive, deprecated, status, displays, definition, itemWeight, expansion, imports, csExtList, vsExtList, csProps, expProps, excludeInactive, srcURL, deferredRead = null) {
+    if (this.excludedProviders.length > 0) {
+      this.worker.deadCheck('processCode');
+      if (!this.passesImports(imports, system, code, 0)) {
+        return null;
+      }
+      if (isInactive && excludeInactive) {
+        return null;
+      }
+      if (await this.isExcluded(system, version, code)) {
+        return null;
+      }
+      return this.#includeCodeSync(cs, parent, system, version, code, isAbstract, isInactive, deprecated, status, displays, definition, itemWeight, expansion, imports, csExtList, vsExtList, csProps, expProps, excludeInactive, srcURL, deferredRead, true);
+    }
+    return this.#includeCodeSync(cs, parent, system, version, code, isAbstract, isInactive, deprecated, status, displays, definition, itemWeight, expansion, imports, csExtList, vsExtList, csProps, expProps, excludeInactive, srcURL, deferredRead, false);
+  }
+
+  /**
    * The details of a code in the expansion: status and other properties, label, order and weight,
    * the extensions carried over, the display and designations (see includeCode)
    */
@@ -637,27 +713,23 @@ class ValueSetExpander {
 
     if (csExtList != null) {
       for (const ext of csExtList) {
-        if (['http://hl7.org/fhir/StructureDefinition/coding-sctdescid', 'http://hl7.org/fhir/StructureDefinition/rendering-style',
-          'http://hl7.org/fhir/StructureDefinition/rendering-xhtml', 'http://hl7.org/fhir/StructureDefinition/codesystem-alternate'].includes(ext.url)) {
+        if (COPIED_CS_EXT_URLS.has(ext.url)) {
           if (!n.extension) {
-            n.extension = []
+            n.extension = [];
           }
           n.extension.push(ext);
         }
-        if (['http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status'].includes(ext.url)) {
+        if (ext.url === STANDARDS_STATUS_EXT_URL) {
           this.defineProperty(expansion, n, 'http://hl7.org/fhir/concept-properties#status', 'status', "valueCode", getValuePrimitive(ext));
         }
       }
     }
 
     if (vsExtList != null) {
-      for (const ext of vsExtList || []) {
-        if (['http://hl7.org/fhir/StructureDefinition/valueset-supplement', 'http://hl7.org/fhir/StructureDefinition/valueset-deprecated',
-          'http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status',
-          'http://hl7.org/fhir/StructureDefinition/valueset-concept-definition', 'http://hl7.org/fhir/StructureDefinition/coding-sctdescid',
-          'http://hl7.org/fhir/StructureDefinition/rendering-style', 'http://hl7.org/fhir/StructureDefinition/rendering-xhtml'].includes(ext.url)) {
+      for (const ext of vsExtList) {
+        if (COPIED_VS_EXT_URLS.has(ext.url)) {
           if (!n.extension) {
-            n.extension = []
+            n.extension = [];
           }
           n.extension.push(ext);
         }
@@ -1008,7 +1080,8 @@ class ValueSetExpander {
       return null;
     }
     if (!this.passesImports(imports, system, code, 0) || (isInactive && excludeInactive)
-        || await this.isExcluded(system, version, code) || this.#overSystemCap(cs)) {
+        || (this.excludedProviders.length > 0 ? await this.isExcluded(system, version, code) : this.#isExcludedSync(system, version, code))
+        || this.#overSystemCap(cs)) {
       return false;
     }
     return this.#walk(this.keyS(system, version, code));
@@ -1565,7 +1638,10 @@ class ValueSetExpander {
     if (!nests) {
       this.canBeHierarchy = false;
     }
-    const parentOf = async (c) => (this.canBeHierarchy && !this.noDetails ? this.map.get(this.keyS(cs.system(), cs.version(), await cs.parent(c))) || null : null);
+    const csSystem = cs.system();
+    const csVersion = cs.version();
+    const syncInclude = this.excludedProviders.length === 0;
+    const parentOf = async (c) => (this.canBeHierarchy && !this.noDetails ? this.map.get(this.keyS(csSystem, csVersion, await cs.parent(c))) || null : null);
     const listed = this.#listedConcepts(cs, includes, wholeSystem, vsSrc);
     const cds = new Designations(this.worker.i18n.languageDefinitions);
     for (const set of selection.sets || []) {
@@ -1573,18 +1649,32 @@ class ValueSetExpander {
         const _y = this._hasMaybeYield ? this.worker.maybeYield('processCodes#selection') : this.worker.checkAndYield('processCodes#selection');
         if (_y) await _y;
         const c = await cs.filterConcept(null, set);
+        const code = await cs.code(c);
+        const isAbstract = await cs.isAbstract(c);
+        const isInactive = await cs.isInactive(c);
         cds.clear();
         if (this.noDetails) {
-          await this.includeCode(cs, null, cs.system(), cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c),
-            null, null, cds, null, null, expansion, null, null, null, null, null, excludeInactive, vsSrc.url);
+          if (syncInclude) {
+            this.#includeCodeSync(cs, null, csSystem, csVersion, code, isAbstract, isInactive,
+              null, null, cds, null, null, expansion, null, null, null, null, null, excludeInactive, vsSrc.url);
+          } else {
+            await this.includeCode(cs, null, csSystem, csVersion, code, isAbstract, isInactive,
+              null, null, cds, null, null, expansion, null, null, null, null, null, excludeInactive, vsSrc.url);
+          }
           continue;
         }
         // what the value set says about the code, where it is in the expansion because the
         // value set lists it (the display, designations, extensions and item weight it gives)
-        const cc = listed ? await listed(await cs.code(c)) : null;
-        if (this.#defers(cs, await cs.code(c), c)) {
-          await this.includeCode(cs, await parentOf(c), cs.system(), cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c),
-            null, null, cds, null, null, expansion, null, null, null, null, null, excludeInactive, vsSrc.url, () => this.#readDetails(cs, c, cc, cc ? vsSrc : null));
+        const cc = listed ? await listed(code) : null;
+        if (this.#defers(cs, code, c)) {
+          const parent = await parentOf(c);
+          if (syncInclude) {
+            this.#includeCodeSync(cs, parent, csSystem, csVersion, code, isAbstract, isInactive,
+              null, null, cds, null, null, expansion, null, null, null, null, null, excludeInactive, vsSrc.url, () => this.#readDetails(cs, c, cc, cc ? vsSrc : null));
+          } else {
+            await this.includeCode(cs, parent, csSystem, csVersion, code, isAbstract, isInactive,
+              null, null, cds, null, null, expansion, null, null, null, null, null, excludeInactive, vsSrc.url, () => this.#readDetails(cs, c, cc, cc ? vsSrc : null));
+          }
         } else {
           await this.listDisplaysFromProvider(cds, cs, c);
           let weight = null;
@@ -1595,9 +1685,21 @@ class ValueSetExpander {
           if (!weight) {
             weight = await cs.itemWeight(c);
           }
-          await this.includeCode(cs, await parentOf(c), cs.system(), cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c),
-            await cs.isDeprecated(c), await cs.getStatus(c), cds, await cs.definition(c), weight,
-            expansion, null, await cs.extensions(c), cc ? cc.extension : null, await this.#conceptProperties(cs, c), null, excludeInactive, vsSrc.url);
+          const parent = await parentOf(c);
+          const isDeprecated = await cs.isDeprecated(c);
+          const status = await cs.getStatus(c);
+          const def = await cs.definition(c);
+          const exts = await cs.extensions(c);
+          const props = await this.#conceptProperties(cs, c);
+          if (syncInclude) {
+            this.#includeCodeSync(cs, parent, csSystem, csVersion, code, isAbstract, isInactive,
+              isDeprecated, status, cds, def, weight,
+              expansion, null, exts, cc ? cc.extension : null, props, null, excludeInactive, vsSrc.url);
+          } else {
+            await this.includeCode(cs, parent, csSystem, csVersion, code, isAbstract, isInactive,
+              isDeprecated, status, cds, def, weight,
+              expansion, null, exts, cc ? cc.extension : null, props, null, excludeInactive, vsSrc.url);
+          }
         }
       }
     }
@@ -1884,12 +1986,22 @@ class ValueSetExpander {
               this.noTotal();
             }
             this.worker.opContext.log('iterate filters');
+            const csSystem = cs.system();
+            const csVersion = cs.version();
+            const needStatusCheck = !!(this.params.activeOnly || this.params.excludeNotForUI);
+            const hasExtraFilters = set.length > 1;
+            const syncInclude = this.excludedProviders.length === 0;
+            const cds = new Designations(this.worker.i18n.languageDefinitions);
             while (await cs.filterMore(ctxt, set[0])) {
               const _y = this._hasMaybeYield ? this.worker.maybeYield('processCodes#4') : this.worker.checkAndYield('processCodes#4');
               if (_y) await _y;
               const c = await cs.filterConcept(ctxt, set[0]);
-              if (await this.#passesStatus(cs, c) && await this.passesFilters(cs, c, prep, set, 1)) {
-                const walked = await this.#beforePage(cs, await cs.system(), await cs.version(), await cs.code(c), await cs.isInactive(c), excludeInactive, valueSets);
+              if ((!needStatusCheck || await this.#passesStatus(cs, c)) && (!hasExtraFilters || await this.passesFilters(cs, c, prep, set, 1))) {
+                const code = await cs.code(c);
+                const isInactive = await cs.isInactive(c);
+                const walked = this.paging && (this.walked < this.offset || this.pageFilled())
+                  ? await this.#beforePage(cs, csSystem, csVersion, code, isInactive, excludeInactive, valueSets)
+                  : null;
                 if (walked !== null) {
                   // (no total on this path: once the page is full there's nothing to count)
                   if (this.pageFilled()) {
@@ -1897,23 +2009,41 @@ class ValueSetExpander {
                   }
                   continue;
                 }
-                const cds = new Designations(this.worker.i18n.languageDefinitions);
+                cds.clear();
+                const isAbstract = await cs.isAbstract(c);
                 let added;
                 if (!this.noDetails && this.#outsidePage()) {
-                  added = await this.includeCode(cs, null, await cs.system(), await cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c), false, null,
-                      cds, null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url);
+                  added = syncInclude
+                    ? this.#includeCodeSync(cs, null, csSystem, csVersion, code, isAbstract, isInactive, false, null,
+                        cds, null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url)
+                    : await this.includeCode(cs, null, csSystem, csVersion, code, isAbstract, isInactive, false, null,
+                        cds, null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url);
                 } else if (this.noDetails) {
                   await this.listDisplaysFromProvider(cds, cs, c);
-                  added = await this.includeCode(cs, null, await cs.system(), await cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c), false, null,
-                      cds, null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url);
-
-                } else if (this.#defers(cs, await cs.code(c), c)) {
-                  added = await this.includeCode(cs, null, await cs.system(), await cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c), false, null,
-                      cds, null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url, () => this.#readDetails(cs, c));
+                  added = syncInclude
+                    ? this.#includeCodeSync(cs, null, csSystem, csVersion, code, isAbstract, isInactive, false, null,
+                        cds, null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url)
+                    : await this.includeCode(cs, null, csSystem, csVersion, code, isAbstract, isInactive, false, null,
+                        cds, null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url);
+                } else if (this.#defers(cs, code, c)) {
+                  added = syncInclude
+                    ? this.#includeCodeSync(cs, null, csSystem, csVersion, code, isAbstract, isInactive, false, null,
+                        cds, null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url, () => this.#readDetails(cs, c))
+                    : await this.includeCode(cs, null, csSystem, csVersion, code, isAbstract, isInactive, false, null,
+                        cds, null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url, () => this.#readDetails(cs, c));
                 } else {
                   await this.listDisplaysFromProvider(cds, cs, c);
-                  added = await this.includeCode(cs, null, await cs.system(), await cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c), await cs.isDeprecated(c), await cs.getStatus(c),
-                      cds, await cs.definition(c), await cs.itemWeight(c), expansion, valueSets, await cs.extensions(c), null, await this.#conceptProperties(cs, c), null, excludeInactive, vsSrc.url);
+                  const isDeprecated = await cs.isDeprecated(c);
+                  const status = await cs.getStatus(c);
+                  const def = await cs.definition(c);
+                  const weight = await cs.itemWeight(c);
+                  const exts = await cs.extensions(c);
+                  const props = await this.#conceptProperties(cs, c);
+                  added = syncInclude
+                    ? this.#includeCodeSync(cs, null, csSystem, csVersion, code, isAbstract, isInactive, isDeprecated, status,
+                        cds, def, weight, expansion, valueSets, exts, null, props, null, excludeInactive, vsSrc.url)
+                    : await this.includeCode(cs, null, csSystem, csVersion, code, isAbstract, isInactive, isDeprecated, status,
+                        cds, def, weight, expansion, valueSets, exts, null, props, null, excludeInactive, vsSrc.url);
                 }
                 if (added) {
                   this.addToTotal();
@@ -1969,6 +2099,11 @@ class ValueSetExpander {
           const prefetched = await cs.prefetchCodes(cset.concept.map(cc => cc.code),
             !this.noDetails && !(filter.isNull && this.#defers(cs)) && (!this.paging || this.#pageHolds(cset.concept.length)),
             { displayOnly: this.#showsDisplayOnly(filter) });
+          const csSystem = cs.system();
+          const csVersion = cs.version();
+          const needStatusCheck = !!(this.params.activeOnly || this.params.excludeNotForUI);
+          const hasFilters = filters.length > 0;
+          const syncInclude = this.excludedProviders.length === 0;
           for (const [ci, cc] of cset.concept.entries()) {
             const _y = this._hasMaybeYield ? this.worker.maybeYield('processCodes#3') : this.worker.checkAndYield('processCodes#3');
             if (_y) await _y;
@@ -1979,10 +2114,14 @@ class ValueSetExpander {
               this.#unknownListedCode(cs, cc.code);
               continue;
             }
-            if (await this.#passesStatus(cs, cctxt.context) && await this.passesFilters(cs, cctxt.context, prep, filters, 0)) {
+            const ctx = cctxt.context;
+            if ((!needStatusCheck || await this.#passesStatus(cs, ctx)) && (!hasFilters || await this.passesFilters(cs, ctx, prep, filters, 0))) {
               let added;
-              const ecode = await cs.expansionCode(cctxt.context, cc.code);
-              const walked = await this.#beforePage(cs, cs.system(), cs.version(), ecode, await cs.isInactive(cctxt.context), excludeInactive, valueSets);
+              const ecode = await cs.expansionCode(ctx, cc.code);
+              const isInactive = await cs.isInactive(ctx);
+              const walked = this.paging && (this.walked < this.offset || this.pageFilled())
+                ? await this.#beforePage(cs, csSystem, csVersion, ecode, isInactive, excludeInactive, valueSets)
+                : null;
               if (walked !== null) {
                 if (walked) {
                   this.addToTotal();
@@ -1990,30 +2129,51 @@ class ValueSetExpander {
                 continue;
               }
               if (this.noDetails) {
-                added = await this.includeCode(cs, null, cs.system(), cs.version(), ecode, await cs.isAbstract(cctxt.context), await cs.isInactive(cctxt.context), null, null, cds,
-                    null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url);
+                const isAbstract = await cs.isAbstract(ctx);
+                added = syncInclude
+                  ? this.#includeCodeSync(cs, null, csSystem, csVersion, ecode, isAbstract, isInactive, null, null, cds,
+                      null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url)
+                  : await this.includeCode(cs, null, csSystem, csVersion, ecode, isAbstract, isInactive, null, null, cds,
+                      null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url);
               } else if (filter.isNull && this.#outsidePage()) {
-                added = await this.includeCode(cs, null, cs.system(), cs.version(), ecode, await cs.isAbstract(cctxt.context), await cs.isInactive(cctxt.context), null, null, cds,
-                    null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url);
+                const isAbstract = await cs.isAbstract(ctx);
+                added = syncInclude
+                  ? this.#includeCodeSync(cs, null, csSystem, csVersion, ecode, isAbstract, isInactive, null, null, cds,
+                      null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url)
+                  : await this.includeCode(cs, null, csSystem, csVersion, ecode, isAbstract, isInactive, null, null, cds,
+                      null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url);
                 if (added) {
                   this.addToTotal();
                 }
-              } else if (filter.isNull && this.#defers(cs, ecode, cctxt.context)) {
-                added = await this.includeCode(cs, null, cs.system(), cs.version(), ecode, await cs.isAbstract(cctxt.context), await cs.isInactive(cctxt.context), null, null, cds,
-                    null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url, () => this.#readDetails(cs, cctxt.context, cc, vsSrc));
+              } else if (filter.isNull && this.#defers(cs, ecode, ctx)) {
+                const isAbstract = await cs.isAbstract(ctx);
+                added = syncInclude
+                  ? this.#includeCodeSync(cs, null, csSystem, csVersion, ecode, isAbstract, isInactive, null, null, cds,
+                      null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url, () => this.#readDetails(cs, ctx, cc, vsSrc))
+                  : await this.includeCode(cs, null, csSystem, csVersion, ecode, isAbstract, isInactive, null, null, cds,
+                      null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url, () => this.#readDetails(cs, ctx, cc, vsSrc));
                 if (added) {
                   this.addToTotal();
                 }
               } else {
-                await this.listDisplaysFromProvider(cds, cs, cctxt.context);
+                await this.listDisplaysFromProvider(cds, cs, ctx);
                 this.listDisplaysFromIncludeConcept(cds, cc, vsSrc);
                 if (filter.passesDesignations(cds, searchLang, cs.defLang()) || filter.passesCode(cc.code)) {
                   let ov = Extensions.readString(cc, 'http://hl7.org/fhir/StructureDefinition/itemWeight');
                   if (!ov) {
-                    ov = await cs.itemWeight(cctxt.context);
+                    ov = await cs.itemWeight(ctx);
                   }
-                  added = await this.includeCode(cs, null, cs.system(), cs.version(), ecode, await cs.isAbstract(cctxt.context), await cs.isInactive(cctxt.context), await cs.isDeprecated(cctxt.context), await cs.getStatus(cctxt.context), cds,
-                      await cs.definition(cctxt.context), ov, expansion, valueSets, await cs.extensions(cctxt.context), cc.extension, await this.#conceptProperties(cs, cctxt.context), null, excludeInactive, vsSrc.url);
+                  const isAbstract = await cs.isAbstract(ctx);
+                  const isDeprecated = await cs.isDeprecated(ctx);
+                  const status = await cs.getStatus(ctx);
+                  const def = await cs.definition(ctx);
+                  const exts = await cs.extensions(ctx);
+                  const props = await this.#conceptProperties(cs, ctx);
+                  added = syncInclude
+                    ? this.#includeCodeSync(cs, null, csSystem, csVersion, ecode, isAbstract, isInactive, isDeprecated, status, cds,
+                        def, ov, expansion, valueSets, exts, cc.extension, props, null, excludeInactive, vsSrc.url)
+                    : await this.includeCode(cs, null, csSystem, csVersion, ecode, isAbstract, isInactive, isDeprecated, status, cds,
+                        def, ov, expansion, valueSets, exts, cc.extension, props, null, excludeInactive, vsSrc.url);
                 }
                 if (added) {
                   this.addToTotal();
@@ -2093,53 +2253,79 @@ class ValueSetExpander {
 
           this.worker.opContext.log('iterate filters');
           this.addToTotal(0);
+          const csSystem = cs.system();
+          const csVersion = cs.version();
+          const hasParents = cs.hasParents();
+          const needStatusCheck = !!(this.params.activeOnly || this.params.excludeNotForUI);
+          const hasExtraFilters = fset.length > 1;
+          const hasSuppFilters = suppFilters.length > 0;
+          const syncInclude = this.excludedProviders.length === 0;
           const cds = new Designations(this.worker.i18n.languageDefinitions);
           const addFound = async (c) => {
-            {
-              cds.clear();
-              // count++;
-              if (this.passesImports(valueSets, cs.system(), await cs.code(c), 0)) {
-                const walked = await this.#beforePage(cs, await cs.system(), await cs.version(), await cs.code(c), await cs.isInactive(c), excludeInactive, null);
-                if (walked !== null) {
-                  if (walked) {
-                    this.addToTotal();
-                  }
-                  return;
-                }
-                let added;
-                if (this.noDetails || this.#outsidePage()) {
-                  added = await this.includeCode(cs, null, await cs.system(), await cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c),
-                      null,  null, cds, null, null,
-                      expansion, null, null, null, null, null, excludeInactive, vsSrc.url);
-
-                } else if (this.#defers(cs, await cs.code(c), c)) {
-                  // (the parent as below: the hierarchy decides the order an importing expansion takes the codes in)
-                  let parent = null;
-                  if (cs.hasParents()) {
-                    parent = this.map.get(this.keyS(cs.system(), cs.version(), await cs.parent(c)));
-                  } else {
-                    this.canBeHierarchy = false;
-                  }
-                  added = await this.includeCode(cs, parent, await cs.system(), await cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c),
-                      null,  null, cds, null, null,
-                      expansion, null, null, null, null, null, excludeInactive, vsSrc.url, () => this.#readDetails(cs, c));
-                } else {
-                  await this.listDisplaysFromProvider(cds, cs, c);
-                  let parent = null;
-                  if (cs.hasParents()) {
-                    parent = this.map.get(this.keyS(cs.system(), cs.version(), await cs.parent(c)));
-                  } else {
-                    this.canBeHierarchy = false;
-                  }
-                  added = await this.includeCode(cs, parent, await cs.system(), await cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c),
-                      await cs.isDeprecated(c), await cs.getStatus(c), cds, await cs.definition(c), await cs.itemWeight(c),
-                      expansion, null, await cs.extensions(c), null, await this.#conceptProperties(cs, c), null, excludeInactive, vsSrc.url);
-                }
-                if (added) {
+            cds.clear();
+            const code = await cs.code(c);
+            if (this.passesImports(valueSets, csSystem, code, 0)) {
+              const isInactive = await cs.isInactive(c);
+              const walked = this.paging && (this.walked < this.offset || this.pageFilled())
+                ? await this.#beforePage(cs, csSystem, csVersion, code, isInactive, excludeInactive, null)
+                : null;
+              if (walked !== null) {
+                if (walked) {
                   this.addToTotal();
                 }
-                this.#finishIfPageFilled();
+                return;
               }
+              const isAbstract = await cs.isAbstract(c);
+              let added;
+              if (this.noDetails || this.#outsidePage()) {
+                added = syncInclude
+                  ? this.#includeCodeSync(cs, null, csSystem, csVersion, code, isAbstract, isInactive,
+                      null, null, cds, null, null,
+                      expansion, null, null, null, null, null, excludeInactive, vsSrc.url)
+                  : await this.includeCode(cs, null, csSystem, csVersion, code, isAbstract, isInactive,
+                      null, null, cds, null, null,
+                      expansion, null, null, null, null, null, excludeInactive, vsSrc.url);
+              } else if (this.#defers(cs, code, c)) {
+                // (the parent as below: the hierarchy decides the order an importing expansion takes the codes in)
+                let parent = null;
+                if (hasParents) {
+                  parent = this.map.get(this.keyS(csSystem, csVersion, await cs.parent(c)));
+                } else {
+                  this.canBeHierarchy = false;
+                }
+                added = syncInclude
+                  ? this.#includeCodeSync(cs, parent, csSystem, csVersion, code, isAbstract, isInactive,
+                      null, null, cds, null, null,
+                      expansion, null, null, null, null, null, excludeInactive, vsSrc.url, () => this.#readDetails(cs, c))
+                  : await this.includeCode(cs, parent, csSystem, csVersion, code, isAbstract, isInactive,
+                      null, null, cds, null, null,
+                      expansion, null, null, null, null, null, excludeInactive, vsSrc.url, () => this.#readDetails(cs, c));
+              } else {
+                await this.listDisplaysFromProvider(cds, cs, c);
+                let parent = null;
+                if (hasParents) {
+                  parent = this.map.get(this.keyS(csSystem, csVersion, await cs.parent(c)));
+                } else {
+                  this.canBeHierarchy = false;
+                }
+                const isDeprecated = await cs.isDeprecated(c);
+                const status = await cs.getStatus(c);
+                const def = await cs.definition(c);
+                const weight = await cs.itemWeight(c);
+                const exts = await cs.extensions(c);
+                const props = await this.#conceptProperties(cs, c);
+                added = syncInclude
+                  ? this.#includeCodeSync(cs, parent, csSystem, csVersion, code, isAbstract, isInactive,
+                      isDeprecated, status, cds, def, weight,
+                      expansion, null, exts, null, props, null, excludeInactive, vsSrc.url)
+                  : await this.includeCode(cs, parent, csSystem, csVersion, code, isAbstract, isInactive,
+                      isDeprecated, status, cds, def, weight,
+                      expansion, null, exts, null, props, null, excludeInactive, vsSrc.url);
+              }
+              if (added) {
+                this.addToTotal();
+              }
+              this.#finishIfPageFilled();
             }
           };
           if (baseFilters.length > 0) {
@@ -2166,8 +2352,9 @@ class ValueSetExpander {
               const _y = this._hasMaybeYield ? this.worker.maybeYield('processCodes#5') : this.worker.checkAndYield('processCodes#5');
               if (_y) await _y;
               const c = await cs.filterConcept(prep, fset[0]);
-              const ok = await this.#passesStatus(cs, c) && (await this.passesFilters(cs, c, prep, fset, 1))
-                && (await this.#passesSupplementFilters(cs, c, suppFilters));
+              const ok = (!needStatusCheck || await this.#passesStatus(cs, c))
+                && (!hasExtraFilters || await this.passesFilters(cs, c, prep, fset, 1))
+                && (!hasSuppFilters || await this.#passesSupplementFilters(cs, c, suppFilters));
               if (ok) {
                 await addFound(c);
               }
@@ -2177,7 +2364,7 @@ class ValueSetExpander {
             for (const c of await this.#supplementFilterConcepts(cs, suppFilters, path)) {
               const _y = this._hasMaybeYield ? this.worker.maybeYield('processCodes#5') : this.worker.checkAndYield('processCodes#5');
               if (_y) await _y;
-              if (await this.#passesStatus(cs, c) && (filter.isNull || filter.passesCode(await cs.code(c)) || await this.#displayPasses(filter, cs, c))) {
+              if ((!needStatusCheck || await this.#passesStatus(cs, c)) && (filter.isNull || filter.passesCode(await cs.code(c)) || await this.#displayPasses(filter, cs, c))) {
                 await addFound(c);
               }
             }
@@ -2463,38 +2650,54 @@ class ValueSetExpander {
       return 0;
     }
 
+    const csSystem = cs.system();
+    const csVersion = cs.version();
     if (expansion) {
-      const vs = this.canonical(await cs.system(), await cs.version());
-      this.addParamUri(expansion, 'used-codesystem', vs);
-      const ts = cs.listSupplements(false);
-      for (const v of ts) {
-        this.reportedSupplements.add(v);
-      }
+      this.#noteUsedCodeSystem(expansion, cs, csSystem, csVersion);
     }
 
     let n = null;
-    const walked = (!this.params.excludeNotForUI || !await cs.isAbstract(context)) && (!this.params.activeOnly || !await cs.isInactive(context))
-      ? await this.#beforePage(cs, await cs.system(), await cs.version(), code, await cs.isInactive(context), excludeInactive, imports) : null;
+    const isAbstract = await cs.isAbstract(context);
+    const isInactive = await cs.isInactive(context);
+    const allowed = (!this.params.excludeNotForUI || !isAbstract) && (!this.params.activeOnly || !isInactive);
+    const walked = allowed && this.paging && (this.walked < this.offset || this.pageFilled())
+      ? await this.#beforePage(cs, csSystem, csVersion, code, isInactive, excludeInactive, imports)
+      : null;
     if (walked !== null) {
       // before the page: counted (or not), and its descendants are walked below
       if (walked) {
         result++;
       }
       n = parent;
-    } else if ((!this.params.excludeNotForUI || !await cs.isAbstract(context)) && (!this.params.activeOnly || !await cs.isInactive(context))) {
-      const cds = new Designations(this.worker.i18n.languageDefinitions);
+    } else if (allowed) {
+      const syncInclude = this.excludedProviders.length === 0;
       let t;
       if (this.noDetails || this.#outsidePage()) {
-        t = await this.includeCode(cs, null, await cs.system(), await cs.version(), code, await cs.isAbstract(context), await cs.isInactive(context), null, null, null,
-            null, null, expansion, imports, null, null, null, null, excludeInactive, srcUrl);
-
+        t = syncInclude
+          ? this.#includeCodeSync(cs, null, csSystem, csVersion, code, isAbstract, isInactive, null, null, null,
+              null, null, expansion, imports, null, null, null, null, excludeInactive, srcUrl)
+          : await this.includeCode(cs, null, csSystem, csVersion, code, isAbstract, isInactive, null, null, null,
+              null, null, expansion, imports, null, null, null, null, excludeInactive, srcUrl);
       } else if (this.#defers(cs, code, context)) {
-        t = await this.includeCode(cs, parent, await cs.system(), await cs.version(), code, await cs.isAbstract(context), await cs.isInactive(context), null, null, null,
-            null, null, expansion, imports, null, null, null, null, excludeInactive, srcUrl, () => this.#readDetails(cs, context));
+        t = syncInclude
+          ? this.#includeCodeSync(cs, parent, csSystem, csVersion, code, isAbstract, isInactive, null, null, null,
+              null, null, expansion, imports, null, null, null, null, excludeInactive, srcUrl, () => this.#readDetails(cs, context))
+          : await this.includeCode(cs, parent, csSystem, csVersion, code, isAbstract, isInactive, null, null, null,
+              null, null, expansion, imports, null, null, null, null, excludeInactive, srcUrl, () => this.#readDetails(cs, context));
       } else {
+        const cds = new Designations(this.worker.i18n.languageDefinitions);
         await this.listDisplaysFromProvider(cds, cs, context);
-        t = await this.includeCode(cs, parent, await cs.system(), await cs.version(), code, await cs.isAbstract(context), await cs.isInactive(context), await cs.isDeprecated(context), await cs.getStatus(context), cds, await cs.definition(context),
-            await cs.itemWeight(context), expansion, imports, await cs.extensions(context), null, await this.#conceptProperties(cs, context), null, excludeInactive, srcUrl);
+        const isDeprecated = await cs.isDeprecated(context);
+        const status = await cs.getStatus(context);
+        const def = await cs.definition(context);
+        const weight = await cs.itemWeight(context);
+        const exts = await cs.extensions(context);
+        const props = await this.#conceptProperties(cs, context);
+        t = syncInclude
+          ? this.#includeCodeSync(cs, parent, csSystem, csVersion, code, isAbstract, isInactive, isDeprecated, status, cds, def,
+              weight, expansion, imports, exts, null, props, null, excludeInactive, srcUrl)
+          : await this.includeCode(cs, parent, csSystem, csVersion, code, isAbstract, isInactive, isDeprecated, status, cds, def,
+              weight, expansion, imports, exts, null, props, null, excludeInactive, srcUrl);
       }
       if (t != null) {
         result++;
@@ -3276,15 +3479,7 @@ class ValueSetExpander {
   }
 
   async isExcluded(system, version, code) {
-    if (this.excludedSystems.has(system)) {
-      return true;
-    }
-    let key = this.doingVersion && !this.params.versionsMatch? system+'|'+version : system;
-    if (this.excludedSystems.has(key)) {
-      return true;
-    }
-    key = (this.doingVersion && !this.params.versionsMatch ? system+'|'+version : system)+'#'+code;
-    if (this.excluded.has(key)) {
+    if (this.#isExcludedSync(system, version, code)) {
       return true;
     }
     for (const ep of this.excludedProviders) {
