@@ -71,8 +71,9 @@ class Handles {
 
 /** the store, read as main's structures */
 class V2View {
-  constructor(store) {
+  constructor(store, opContext = null) {
     this.store = store;
+    this.opContext = opContext;
     if (store._mainEclOrder === undefined) {
       store._mainEclOrder = store.db.prepare("SELECT 1 FROM main.ix_order WHERE name = 'rank' LIMIT 1").get() ? store.systemOrder() : null;
     }
@@ -393,7 +394,9 @@ function refSetIndexAndMembers(v) {
     }
     const nodeCodes = nodeIds.size ? S.codesOfNodes([...nodeIds]) : null;
     const out = [];
-    for (const r of rows) {
+    for (let idxRow = 0; idxRow < rows.length; idxRow++) {
+      if (v.opContext && (idxRow & 4095) === 0) v.opContext.deadCheck('sqlite-v2:main-ecl:refsetMembers');
+      const r = rows[idxRow];
       const fields = r.f || [];
       const vals = [];
       for (let i = 0; i < fields.length; i++) {
@@ -469,10 +472,10 @@ function nameFor(code, names) {
  * SnomedServices (main) answering from a sqlite-v2 file. Built for one request.
  * @param {import('./snomed').SnomedV2Factory} factory
  */
-function servicesFor(factory) {
+function servicesFor(factory, opContext = null) {
   const store = factory.store;
   if (!factory.version) factory = { store, version: () => store.version, edition: () => store.cs.edition };
-  const v = new V2View(store);
+  const v = new V2View(store, opContext);
   // a real (empty) instance, for its class-field methods; its structures are replaced below
   const sv = new SnomedServices({ identifiers: [], concreteValues: null, textIndexes: noTextIndexes() });
   sv.strings = strings(v);
@@ -507,11 +510,21 @@ function servicesFor(factory) {
     refSetMembers: sv.refSetMembers, refSetIndex: sv.refSetIndex
   }, sv.isAIndex);
   // whole-edition enumerations come from the stored sets, without reading each concept
-  sv._eclEnumerateAllConcepts = () => {
-    const out = store.all().toArray().map((id) => v.idx(id));
+  sv._eclEnumerateAllConcepts = (oc) => {
+    const ctx = oc || v.opContext;
+    if (ctx) ctx.deadCheck('ecl:enumerateAllConcepts');
+    const ids = store.all().toArray();
+    const out = new Array(ids.length);
+    for (let i = 0; i < ids.length; i++) {
+      if (ctx && (i & 4095) === 0) ctx.deadCheck('ecl:enumerateAllConcepts');
+      out[i] = v.idx(ids[i]);
+    }
+    if (ctx) ctx.deadCheck('ecl:enumerateAllConcepts');
     if (v.order) out.sort((a, b) => a - b);
     return out;
   };
+  // SQLite-backed fallback loops do per-concept DB reads; check yield every 32 iterations
+  sv._eclYieldStride = 32;
   sv._v2 = v;
   sv.activeConceptCount = () => store.active().size;
   // read when first used
@@ -540,7 +553,10 @@ function loadIdentifiers(sv, v) {
   sv.conceptsByIdentifier = new Map();
   sv.identifierModules = new Map();
   const S = v.store;
-  for (const r of S.allAlternateIds()) {
+  const rows = S.allAlternateIds();
+  for (let i = 0; i < rows.length; i++) {
+    if (v.opContext && (i & 4095) === 0) v.opContext.deadCheck('sqlite-v2:main-ecl:identifiers');
+    const r = rows[i];
     const conceptId = v.code(r.concept_id);
     const scheme = v.code(r.scheme_id);
     const modIdx = sv.concepts.getModuleId(v.idx(r.concept_id));
@@ -563,7 +579,9 @@ function loadConcreteValues(sv, v) {
   if (!v.literalAttrProps.size) return;
   const pids = [...v.literalAttrProps.keys()];
   const rows = S.literalRows(pids);
-  for (const r of rows) {
+  for (let i = 0; i < rows.length; i++) {
+    if (v.opContext && (i & 4095) === 0) v.opContext.deadCheck('sqlite-v2:main-ecl:concreteValues');
+    const r = rows[i];
     const type = v.conceptId(v.literalAttrProps.get(r.property_id));
     if (!type) continue;
     let value;
@@ -604,9 +622,10 @@ function assertSupportedByFile(node) {
 }
 
 async function evaluateEclNodeOrdered(store, ast, opContext) {
-  const sv = servicesFor({ store });
+  const sv = servicesFor({ store }, opContext || null);
   assertSupportedByFile(ast);
   const ctx = await sv._evalECLNode(ast, opContext || null);
+  if (opContext) opContext.deadCheck('sqlite-v2:main-ecl');
   if (ctx.eclWildcard && !(ctx.descendants && ctx.descendants.length)) return { bm: store.all(), order: null };
   // (the order outside the JS heap)
   const order = Uint32Array.from(sv._eclToIndexArray(ctx), (i) => sv._v2.idOf(i));

@@ -233,9 +233,9 @@ class Evaluator {
         const pids = new Set(node.pids);
         const out = new RoaringBitmap32();
         const ids = src.toArray();
-        for (let i = 0; i < ids.length; i += 50000) {
+        for (let i = 0; i < ids.length; i += ROW_CHUNK) {
           if (i) yield;
-          for (const r of S.linksFrom(ids.slice(i, i + 50000), pids, true, st)) out.add(r.t);
+          for (const r of S.linksFrom(ids.slice(i, i + ROW_CHUNK), pids, true, st)) out.add(r.t);
         }
         return out;
       }
@@ -317,23 +317,39 @@ class Evaluator {
     const S = this.store;
     let out;
     if (node.dir === 'desc') {
-      const sets = S.loadSets(KIND.descendants, 0, ids, this.stats, this.local);
-      out = RoaringBitmap32.orMany([...sets.values()]);
+      out = new RoaringBitmap32();
+      for (let i = 0; i < ids.length; i += ROW_CHUNK) {
+        if (i) yield;
+        const sets = S.loadSets(KIND.descendants, 0, ids.slice(i, i + ROW_CHUNK), this.stats, this.local);
+        const parts = [...sets.values()].filter((b) => b.size);
+        if (parts.length) out = RoaringBitmap32.orMany(out.size ? [out, ...parts] : parts);
+      }
     } else if (node.dir === 'children') {
-      const sets = S.loadSets(KIND.prop, S.hierarchy.id, ids, this.stats, this.local);
-      out = RoaringBitmap32.orMany([...sets.values()]);
+      out = new RoaringBitmap32();
+      for (let i = 0; i < ids.length; i += ROW_CHUNK) {
+        if (i) yield;
+        const sets = S.loadSets(KIND.prop, S.hierarchy.id, ids.slice(i, i + ROW_CHUNK), this.stats, this.local);
+        const parts = [...sets.values()].filter((b) => b.size);
+        if (parts.length) out = RoaringBitmap32.orMany(out.size ? [out, ...parts] : parts);
+      }
     } else if (node.dir === 'top' || node.dir === 'bottom') {
       const sets = S.loadSets(KIND.descendants, 0, ids, this.stats, this.local);
       if (node.dir === 'top') {
         out = RoaringBitmap32.andNot(of, RoaringBitmap32.orMany([...sets.values()]));
       } else {
         out = new RoaringBitmap32();
-        for (const id of ids) if (!sets.get(id).intersects(of)) out.add(id);
+        for (let i = 0; i < ids.length; i++) {
+          if (i && i % ROW_CHUNK === 0) yield;
+          if (!sets.get(ids[i]).intersects(of)) out.add(ids[i]);
+        }
       }
       return out;
     } else if (node.dir === 'parents') {
       out = new RoaringBitmap32();
-      for (const r of S.linksFrom(ids, new Set([S.hierarchy.id]), true, this.stats)) out.add(r.t);
+      for (let i = 0; i < ids.length; i += ROW_CHUNK) {
+        if (i) yield;
+        for (const r of S.linksFrom(ids.slice(i, i + ROW_CHUNK), new Set([S.hierarchy.id]), true, this.stats)) out.add(r.t);
+      }
     } else {
       out = new RoaringBitmap32();
       for (let i = 0; i < ids.length; i++) {
@@ -549,10 +565,10 @@ class Evaluator {
     const pids = new Set(node.pids);
     this.spend(cand.size * 8, 'cardinality count');
     const ids = cand.toArray();
-    for (let i = 0; i < ids.length; i += 50000) {
+    for (let i = 0; i < ids.length; i += ROW_CHUNK) {
       if (i) yield;
       const counts = new Map();
-      for (const r of this.store.linksFrom(ids.slice(i, i + 50000), pids, true, this.stats)) {
+      for (const r of this.store.linksFrom(ids.slice(i, i + ROW_CHUNK), pids, true, this.stats)) {
         if (!V.has(r.t)) continue;
         let m = counts.get(r.s);
         if (!m) counts.set(r.s, m = new Set());
@@ -581,9 +597,9 @@ class Evaluator {
     const out = new RoaringBitmap32();
     this.spend(pre.size * 8, 'group count');
     const ids = pre.toArray();
-    for (let i = 0; i < ids.length; i += 50000) {
+    for (let i = 0; i < ids.length; i += ROW_CHUNK) {
       if (i) yield;
-      const rows = this.store.linksFrom(ids.slice(i, i + 50000), allPids, true, this.stats);
+      const rows = this.store.linksFrom(ids.slice(i, i + ROW_CHUNK), allPids, true, this.stats);
       const bySource = new Map();
       for (const r of rows) {
         if (r.g === 0) continue;
