@@ -46,6 +46,14 @@ const TotalStatus = {
   Off: 'off'
 };
 
+// Top-level ValueSet elements omitted from an expansion unless includeDefinition=true.
+// Skipping them while copying source.jsonObj avoids deep-cloning potentially huge
+// compose/text/contained subtrees only to discard them immediately.
+const DEFINITION_ONLY_FIELDS = new Set([
+  'purpose', 'compose', 'description', 'contact', 'copyright',
+  'publisher', 'extension', 'text', 'contained'
+]);
+
 // include filters that select by concept, and the codes they name: cs-api.js, the default of
 // CodeSystemProvider.filterConceptCodes (re-exported here, where they were)
 const { filterConceptCodes, UNKNOWN_CONCEPT_FILTER_PROPS, UNKNOWN_CONCEPT_FILTER_OPS } = require('../cs/cs-api');
@@ -2685,25 +2693,30 @@ class ValueSetExpander {
     this.total = 0;
     this.valueSet = source;
 
-    const result = structuredClone(source.jsonObj);
-    result.id = undefined;
+    const src = source.jsonObj;
+    const includeDef = this.params.includeDefinition;
+    const keepText = includeDef && this.params.generateNarrative && !this.noDetails;
+    const result = {};
+    for (const k of Object.keys(src)) {
+      if (k === 'id' || k === 'expansion') {
+        continue;
+      }
+      if (!includeDef && DEFINITION_ONLY_FIELDS.has(k)) {
+        continue;
+      }
+      if (k === 'text' && !keepText) {
+        continue;
+      }
+      const v = src[k];
+      if (v !== undefined) {
+        result[k] = (v !== null && typeof v === 'object') ? structuredClone(v) : v;
+      }
+    }
     let table = null;
     let div_ = null;
 
-    if (!this.params.includeDefinition) {
-      result.purpose = undefined;
-      result.compose = undefined;
-      result.description = undefined;
-      result.contact = undefined;
-      result.copyright = undefined;
-      result.publisher = undefined;
-      result.extension = undefined;
-      result.text = undefined;
-      result.contained = undefined;
-    }
-
     for (let s of this.params.supplements) this.requiredSupplements.add(s);
-    for (const ext of Extensions.list(source.jsonObj, 'http://hl7.org/fhir/StructureDefinition/valueset-supplement')) {
+    for (const ext of Extensions.list(src, 'http://hl7.org/fhir/StructureDefinition/valueset-supplement')) {
       this.requiredSupplements.add(getValuePrimitive(ext));
     }
 
@@ -2712,19 +2725,17 @@ class ValueSetExpander {
     // activeOnly, excludeNotForUI and excludeNested are applied to it, and the rest must match
     // (stored-expansion.js). If they don't, there's no answer: the request is refused
     let stored = null;
-    if (result.expansion) {
-      if (await this.useStoredExpansion(source.jsonObj)) {
-        const issue = storedExpansionIssue(source.jsonObj, this.vsLabel(source.vurl) || 'in the request', this.params, 'expand', this.worker.i18n,
+    if (src.expansion) {
+      if (await this.useStoredExpansion(src)) {
+        const issue = storedExpansionIssue(src, this.vsLabel(source.vurl) || 'in the request', this.params, 'expand', this.worker.i18n,
           filter && !filter.isNull ? filter.filter : null);
         if (issue) {
           throw issue;
         }
-        stored = source.jsonObj.expansion;
+        stored = src.expansion;
       }
-      // either way, the expansion is made again: from the stored one, or from the compose
-      result.expansion = undefined;
     }
-    if (!source.jsonObj.compose && !stored) {
+    if (!src.compose && !stored) {
       throw new Issue('error', 'invalid', null, 'VALUESET_NO_COMPOSE',
         this.worker.i18n.translate('VALUESET_NO_COMPOSE', this.params.httpLanguages, [source.contextKey || source.vurlOrMsg]), 'vs-invalid', 422);
     }
@@ -2732,8 +2743,6 @@ class ValueSetExpander {
     if (this.params.generateNarrative && !this.noDetails) {
       div_ = div();
       table = div_.table("grid");
-    } else {
-      result.text = undefined;
     }
 
     this.map = new Map();
