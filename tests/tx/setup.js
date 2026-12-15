@@ -46,6 +46,9 @@ async function getTestApp() {
   };
 
   await txModule.initialize(config, app);
+  if (txModule.rawUploadCache) {
+    txModule.rawUploadCache.verifyImmutability = true;
+  }
   initialized = true;
 
   return app;

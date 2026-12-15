@@ -3,6 +3,8 @@ const {InvalidError} = require("./errors");
 const {valueSetToR5, valueSetFromR5} = require("../xversion/xv-valueset");
 const {countNested} = require("./nesting-limit");
 
+const FROM_CACHED = Symbol('ValueSet.fromCached');
+
 /**
  * Represents a FHIR ValueSet resource with version conversion support
  * @class
@@ -21,7 +23,15 @@ class ValueSet extends CanonicalResource {
    * @param {Object} [jsonObj.compose] - Content logical definition of the value set
    * @param {Object} [jsonObj.expansion] - Used when the value set is "expanded"
    */
-  constructor(jsonObj, fhirVersion = 'R5') {
+  constructor(jsonObj, fhirVersion = 'R5', cachedSentinel = null) {
+    if (cachedSentinel === FROM_CACHED) {
+      super(jsonObj.jsonObj, fhirVersion);
+      this.id = jsonObj.id;
+      this._containsCount = jsonObj._containsCount;
+      this._conceptCount = jsonObj._conceptCount;
+      this._codeMap = null;
+      return;
+    }
     super(jsonObj, fhirVersion);
     // Convert to R5 format internally (modifies input for performance)
     this.jsonObj = valueSetToR5(jsonObj, fhirVersion);
@@ -31,6 +41,17 @@ class ValueSet extends CanonicalResource {
     // Precalculated at construction so callers (e.g. the resource cache) have a
     // cheap O(1) sense of how large this resource is.
     this._conceptCount = ValueSet._countConcepts(this.jsonObj, this._containsCount);
+  }
+
+  /**
+   * Create a fresh ValueSet wrapper shell sharing this instance's immutable prebuilt
+   * JSON and precounted sizes in O(1), with no per-request flags (e.g. `isCached`,
+   * `isContained`, `container`) copied.
+   * @param {string} [fhirVersion]
+   * @returns {ValueSet}
+   */
+  cloneFromCached(fhirVersion = this.fhirVersion) {
+    return new ValueSet(this, fhirVersion, FROM_CACHED);
   }
 
   /**

@@ -30,6 +30,7 @@ const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const {debugLog} = require("../operation-context");
 const { storedList, hasConcepts, listedConcepts, listedConceptsAnyCase, listedIn, listedInAnyCase, knownNoModifierExtensions, noModifierExtensions } = require('../library/stored-concepts');
 const { CodingsChecker } = require('./check-codings');
+const { getCachedWrapper, setCachedWrapper } = require('../library/raw-upload-cache');
 
 const DEV_IGNORE_VALUESET = false; // todo: what's going on with this (ported from pascal)
 
@@ -2948,7 +2949,12 @@ class ValidateWorker extends TerminologyWorker {
     // Check for codeSystem resource parameter
     const csResource = this.getResourceParam(params, 'codeSystem');
     if (csResource) {
-      return FhirCodeSystemProvider.create(this.opContext, new CodeSystem(csResource), []); // todo: supplements
+      let cs = getCachedWrapper(csResource, 'R5', 'CodeSystem');
+      if (!cs) {
+        cs = new CodeSystem(csResource);
+        setCachedWrapper(csResource, cs);
+      }
+      return FhirCodeSystemProvider.create(this.opContext, cs, []); // todo: supplements
     }
     let path = coded == null ? null : this.systemPath(mode);
     let fromCoded = false;
@@ -3020,7 +3026,12 @@ class ValidateWorker extends TerminologyWorker {
     const vsResource = this.getResourceParam(params, 'valueSet');
     if (vsResource) {
       this.seeSourceVS(vsResource);
-      return new ValueSet(vsResource);
+      let vs = getCachedWrapper(vsResource, 'R5', 'ValueSet');
+      if (!vs) {
+        vs = new ValueSet(vsResource);
+        setCachedWrapper(vsResource, vs);
+      }
+      return vs;
     }
 
     // Check for url parameter

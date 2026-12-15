@@ -195,6 +195,18 @@ function registerCaches(tx) {
       clear: () => xml.clear()
     });
   }
+  if (tx.rawUploadCache) {
+    const ruc = tx.rawUploadCache;
+    registry.add({
+      name: 'Uploaded inline resources (Parameters)', scope: 'process', kind: 'cache',
+      count: () => ruc.size,
+      held: () => Math.round(ruc.bytes / 1024 / 1024 * 10) / 10,
+      heldUnit: 'MB',
+      detail: () => `${mb(ruc.bytes)} of raw JSON (~2.1x on heap); used ${ruc.hits} times, parsed ${ruc.misses}`,
+      limit: `${mb(ruc.budgetBytes)} of raw JSON (~${mb(ruc.budgetBytes * 2.1)} on heap) (rawUploadCacheMB)`,
+      clear: () => ruc.clear()
+    });
+  }
   registry.add({
     name: 'Stored sets read (sqlite-v2 code systems)', scope: 'process', kind: 'cache',
     count: () => sqliteV2Sets.size,

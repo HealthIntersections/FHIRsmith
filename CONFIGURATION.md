@@ -502,7 +502,9 @@ has the detail.
   longer means "no limit".
 - **Memory caps** with defaults (see the `Limits:` line in the startup log): `cacheMaxConcepts`,
   `cacheMaxTotalConcepts`, `expansionCacheMaxCodes`, `usageTrackerMaxCodes`,
-  `usageTrackerMaxCodeLength`, `languageTagCacheSize`. A client may now get `cache-id-unknown`
+  `usageTrackerMaxCodeLength`, `languageTagCacheSize`, `rawUploadCacheMB` (default 64 MB of raw
+  UTF-8 JSON bytes for repeated inline `Parameters` uploads; parsed resources and CodeSystem maps
+  take roughly 2.1× that on the V8 heap — about 135 MB at the default 64 MB; `0` disables). A client may now get `cache-id-unknown`
   (or 422) for a `$cache-control` cache that grew too big.
 - **New, optional**: `ecosystem` (`$validate-code` for code systems held by other servers in
   the terminology ecosystem; off by default). (The `snomed` block 1.0.0 added, and

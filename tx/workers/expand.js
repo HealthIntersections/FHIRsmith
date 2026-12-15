@@ -25,6 +25,7 @@ const { splitFilters, supplementFilter } = require('./supplement-filters');
 const { pageSettings, sliceable, whole, slicePage, noteUnsliced, isUnsliced } = require('../library/expansion-pages');
 const { listedIn, INDEX_AFTER } = require('../library/stored-concepts');
 const { ScopeLog } = require('../library/scope-log');
+const { getCachedWrapper, setCachedWrapper } = require('../library/raw-upload-cache');
 
 // Expansion limits, when the configuration doesn't set them (modules.tx.externalLimit and
 // internalLimit; see TXModule.expansionLimits): the most codes an $expand returns, and the most
@@ -4015,7 +4016,11 @@ class ExpandWorker extends TerminologyWorker {
         // Check for valueSet parameter
         const valueSetParam = this.findParameter(params, 'valueSet');
         if (valueSetParam && valueSetParam.resource) {
-          valueSet = new ValueSet(valueSetParam.resource);
+          valueSet = getCachedWrapper(valueSetParam.resource, 'R5', 'ValueSet');
+          if (!valueSet) {
+            valueSet = new ValueSet(valueSetParam.resource);
+            setCachedWrapper(valueSetParam.resource, valueSet);
+          }
           this.seeSourceVS(valueSet);
         }
 

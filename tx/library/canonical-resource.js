@@ -7,6 +7,10 @@ const VURL_URL = Symbol('vurlUrl');
 const VURL_VER = Symbol('vurlVer');
 const VURL_VAL = Symbol('vurlVal');
 
+// Shared weak memo of expansion-key hashes keyed by immutable R5 jsonObj identity, so
+// multiple wrappers constructed around the same cached jsonObj reuse the hash in O(1).
+const EXPANSION_KEY_HASH_BY_JSON = new WeakMap();
+
 /**
  * Contained resources. The terminology server supports exactly one use of them: a ValueSet
  * that contains ValueSets, which its compose refers to as #id. Any other contained resource
@@ -134,6 +138,10 @@ class CanonicalResource {
       return memo.hash;
     }
     const json = this.jsonObj;
+    const shared = json && typeof json === 'object' ? EXPANSION_KEY_HASH_BY_JSON.get(json) : undefined;
+    if (shared !== undefined) {
+      return this.setExpansionKeyHash(shared);
+    }
     const hash = await CanonicalResource.computeExpansionKeyHashAsync(json, pause);
     if (this.jsonObj !== json) {
       return this.expansionKeyHash();
@@ -153,6 +161,10 @@ class CanonicalResource {
     if (memo && memo.json === this.jsonObj) {
       return memo.hash;
     }
+    const shared = this.jsonObj && typeof this.jsonObj === 'object' ? EXPANSION_KEY_HASH_BY_JSON.get(this.jsonObj) : undefined;
+    if (shared !== undefined) {
+      return this.setExpansionKeyHash(shared);
+    }
     return this.setExpansionKeyHash(CanonicalResource.computeExpansionKeyHash(this.jsonObj));
   }
 
@@ -169,6 +181,9 @@ class CanonicalResource {
       value: { json: this.jsonObj, hash },
       enumerable: false, configurable: true, writable: true
     });
+    if (this.jsonObj && typeof this.jsonObj === 'object') {
+      EXPANSION_KEY_HASH_BY_JSON.set(this.jsonObj, hash);
+    }
     return hash;
   }
 
