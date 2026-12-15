@@ -217,6 +217,27 @@ tx-import snomed-v2 import \
 under (for the tx-ecosystem test subset, its `license.txt`). The file carries it, so that it goes
 wherever the file goes; the server doesn't read it.
 
+**Extensions distributed without their base** (`-b, --base <dir>`): some national release
+centres distribute only their own modules' rows, not the edition they extend. Import one with
+`--source` the extension's RF2 release and `--base` the unzipped RF2 release of the edition it
+extends (the International Edition, usually; the release the extension's module dependencies
+name). The base's Snapshot is read first, then the extension's; where the extension has a row
+for a component the base has too (a concept, description, relationship, reference set member...),
+the extension's row is the one that counts. `--edition`, `--version` and `--license` are the
+extension's. The extension need not have every table (a translation may have only descriptions
+and language reference sets). An extension imported without its base is short of most of its
+content; the importer warns when descriptions or relationships refer to concepts it wasn't given.
+
+```bash
+tx-import snomed-v2 import \
+  --source /path/to/SnomedCT_NationalExtensionRF2 \
+  --base /path/to/SnomedCT_InternationalRF2 \
+  --dest ./data/sct-xx-20260930.db \
+  --edition <the extension's module id> \
+  --version 20260930 \
+  --license /path/to/license.txt
+```
+
 **Editions** (`--edition`, the edition's module id), for example:
 - International (900000000000207008)
 - US Edition (731000124108)
@@ -460,7 +481,9 @@ Importer-specific options:
 - `snomed-v2`: `-e, --edition <module>` (required) the edition's module id; `-k, --license <file>`
   (required) a text file with the license the edition is distributed under, which the file
   carries (meta `provenance.license`; the server doesn't read it); `--version-uri <uri>` the
-  version URI to record; `-l, --language <code>` the default language
+  version URI to record; `-l, --language <code>` the default language; `-b, --base <dir>` for an
+  extension distributed without the edition it extends, that edition's unzipped RF2 release (see
+  [SNOMED CT Import](#snomed-ct-import))
 - `rxnorm-v2`: `--atom-relationships` also stores RXNREL's atom-level rows, for `REL` / `RELA` =
   `AUI:<rxaui>` filters (a file built without it refuses them; see the format's "Per-system
   content")

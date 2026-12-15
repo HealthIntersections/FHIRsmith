@@ -46,7 +46,7 @@ const path = require('path');
 const { TerminologyBuilder } = require('./sqlite-v2/builder');
 
 const MODULE_DEPENDENCY = '900000000000534007';
-const { firstLine, walk } = require('./sqlite-v2/text');
+const { firstLine, walk, tsvRows } = require('./sqlite-v2/text');
 
 const SCT = 'http://snomed.info/sct';
 const IS_A = '116680003';
@@ -191,7 +191,14 @@ const H = {
   refset: 'id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId',
 };
 
-function discover(root) {
+/**
+ * The RF2 Snapshot files under root, by kind.
+ * @param {string} root
+ * @param {{partial?: boolean}} [opts] partial: an extension distributed without the edition it
+ *   extends (read over a base edition), which need not have every table - only something
+ */
+function discover(root, opts = {}) {
+  if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error(`${root}: not a directory`);
   const f = { concept: null, description: [], relationship: null, concrete: null, identifier: [], language: [], refset: [] };
   for (const p of walk(root)) {
     if (!p.endsWith('.txt') || !/snapshot/i.test(p)) continue;
@@ -205,8 +212,42 @@ function discover(root) {
     else if (h.startsWith(H.language) && /Language/i.test(name)) f.language.push(p);
     else if (h.startsWith(H.refset) && /^der2_/.test(name) && p.includes('/Refset/')) f.refset.push(p);
   }
-  if (!f.concept || !f.description.length || !f.relationship) throw new Error(`${root}: not an RF2 Snapshot (concept/description/relationship missing)`);
+  if (opts.partial) {
+    if (!f.concept && !f.description.length && !f.relationship && !f.language.length && !f.refset.length) throw new Error(`${root}: no RF2 Snapshot files found`);
+  } else if (!f.concept || !f.description.length || !f.relationship) {
+    throw new Error(`${root}: not an RF2 Snapshot (concept/description/relationship missing)`);
+  }
   return f;
+}
+
+/**
+ * The files of one kind in the order they are read, for an extension read over the edition it
+ * extends: the base edition's files, then the extension's. A component the extension has (by
+ * `keyOf` its row: the id) replaces the base edition's row of it, whatever either says - an
+ * extension inactivates or changes a component of its base by carrying a row for it. So the
+ * base's files come with `skip`, the keys the extension has; they are read from the extension's
+ * files first, one kind at a time, so what is held is the size of the extension, not of the base.
+ * Without base files: the source files, nothing skipped.
+ * @param {string[]} base
+ * @param {string[]} source
+ * @param {function(string[]): string} [keyOf]
+ * @returns {Promise<{file: string, skip: Set<string>|null}[]>}
+ */
+async function layers(base, source, keyOf = (r) => r[0]) {
+  if (!base.length) return source.map((file) => ({ file, skip: null }));
+  const skip = new Set();
+  for (const f of source) for await (const r of tsvRows(f)) skip.add(keyOf(r));
+  return [...base.map((file) => ({ file, skip })), ...source.map((file) => ({ file, skip: null }))];
+}
+
+/** the rows of layers(), the base edition's replaced rows left out */
+async function* layeredRows(list, keyOf = (r) => r[0]) {
+  for (const l of list) {
+    for await (const r of tsvRows(l.file)) {
+      if (l.skip && l.skip.has(keyOf(r))) continue;
+      yield r;
+    }
+  }
 }
 
 const isoDate = (t) => (/^\d{8}$/.test(t) ? `${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)}` : t);
@@ -613,5 +654,5 @@ function writeDerivedIndexes(db, file, log = () => {}, normalForms = true) {
 }
 
 
-module.exports = { SnomedSink, readLicenseFile, LICENSE_META, discover, isoDate, idLess, concrete, displayRefsetsFor, checkDisplayRefsets, rf2DefaultLanguage,
+module.exports = { SnomedSink, readLicenseFile, LICENSE_META, discover, layers, layeredRows, isoDate, idLess, concrete, displayRefsetsFor, checkDisplayRefsets, rf2DefaultLanguage,
   DISPLAY_REFSETS, EDITION_LANGUAGES, MODULE_DEPENDENCY, SCT, IS_A, PREFERRED, US_ENGLISH, INFERRED, sctCatalogId, sctCatalogName, semanticTagOf };
