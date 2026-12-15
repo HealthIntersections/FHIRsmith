@@ -54,6 +54,85 @@ const DEFINITION_ONLY_FIELDS = new Set([
   'publisher', 'extension', 'text', 'contained'
 ]);
 
+const DESIGNATION_USE_DISPLAY_PAIR = 'http://terminology.hl7.org/CodeSystem/designation-usage|display';
+
+// Cached designation/language summary per supplement jsonObj so global supplements (e.g.
+// language packs with tens of thousands of concepts) are scanned at most once per server lifetime.
+const SUPPLEMENT_DESIG_SUMMARY = new WeakMap();
+
+function getSupplementDesigSummary(sp, langDefs) {
+  const json = sp && sp.jsonObj;
+  if (!json) {
+    return null;
+  }
+  let summary = SUPPLEMENT_DESIG_SUMMARY.get(json);
+  if (summary) {
+    return summary;
+  }
+  const langs = new Set();
+  const langCodes = new Set();
+  const useCodes = new Set();
+  const usePairs = new Set();
+  let hasUntagged = false;
+  let hasAny = false;
+  const tagCache = new Map();
+  const noteLang = (raw) => {
+    if (!raw) {
+      hasUntagged = true;
+      return;
+    }
+    let info = tagCache.get(raw);
+    if (info === undefined) {
+      const parsed = langDefs.parse(raw);
+      info = parsed && parsed.language ? { primary: parsed.language, code: parsed.code || raw } : null;
+      tagCache.set(raw, info);
+    }
+    if (info) {
+      langs.add(info.primary);
+      langCodes.add(raw);
+      langCodes.add(info.code);
+    } else {
+      hasUntagged = true;
+    }
+  };
+  const defaultLang = json.language || null;
+  const stack = Array.isArray(json.concept) ? [...json.concept] : [];
+  while (stack.length > 0) {
+    const c = stack.pop();
+    if (!c) {
+      continue;
+    }
+    if (c.display) {
+      hasAny = true;
+      noteLang(defaultLang);
+      useCodes.add('display');
+      usePairs.add(DESIGNATION_USE_DISPLAY_PAIR);
+    }
+    if (Array.isArray(c.designation)) {
+      for (const d of c.designation) {
+        if (d && d.value != null) {
+          hasAny = true;
+          noteLang(d.language || defaultLang);
+          if (d.use && d.use.code) {
+            useCodes.add(d.use.code);
+            if (d.use.system) {
+              usePairs.add(d.use.system + '|' + d.use.code);
+            }
+          }
+        }
+      }
+    }
+    if (Array.isArray(c.concept) && c.concept.length > 0) {
+      for (const child of c.concept) {
+        stack.push(child);
+      }
+    }
+  }
+  summary = { langs, langCodes, useCodes, usePairs, hasUntagged, hasAny };
+  SUPPLEMENT_DESIG_SUMMARY.set(json, summary);
+  return summary;
+}
+
 // include filters that select by concept, and the codes they name: cs-api.js, the default of
 // CodeSystemProvider.filterConceptCodes (re-exported here, where they were)
 const { filterConceptCodes, UNKNOWN_CONCEPT_FILTER_PROPS, UNKNOWN_CONCEPT_FILTER_OPS } = require('../cs/cs-api');
@@ -1455,7 +1534,7 @@ class ValueSetExpander {
         // what the value set says about the code, where it is in the expansion because the
         // value set lists it (the display, designations, extensions and item weight it gives)
         const cc = listed ? await listed(await cs.code(c)) : null;
-        if (this.#defers(cs, await cs.code(c))) {
+        if (this.#defers(cs, await cs.code(c), c)) {
           await this.includeCode(cs, await parentOf(c), cs.system(), cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c),
             null, null, cds, null, null, expansion, null, null, null, null, null, excludeInactive, vsSrc.url, () => this.#readDetails(cs, c, cc, cc ? vsSrc : null));
         } else {
@@ -1773,7 +1852,7 @@ class ValueSetExpander {
                   added = await this.includeCode(cs, null, await cs.system(), await cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c), false, null,
                       cds, null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url);
 
-                } else if (this.#defers(cs, await cs.code(c))) {
+                } else if (this.#defers(cs, await cs.code(c), c)) {
                   added = await this.includeCode(cs, null, await cs.system(), await cs.version(), await cs.code(c), await cs.isAbstract(c), await cs.isInactive(c), false, null,
                       cds, null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url, () => this.#readDetails(cs, c));
                 } else {
@@ -1863,7 +1942,7 @@ class ValueSetExpander {
                 if (added) {
                   this.addToTotal();
                 }
-              } else if (filter.isNull && this.#defers(cs, ecode)) {
+              } else if (filter.isNull && this.#defers(cs, ecode, cctxt.context)) {
                 added = await this.includeCode(cs, null, cs.system(), cs.version(), ecode, await cs.isAbstract(cctxt.context), await cs.isInactive(cctxt.context), null, null, cds,
                     null, null, expansion, valueSets, null, null, null, null, excludeInactive, vsSrc.url, () => this.#readDetails(cs, cctxt.context, cc, vsSrc));
                 if (added) {
@@ -1977,7 +2056,7 @@ class ValueSetExpander {
                       null,  null, cds, null, null,
                       expansion, null, null, null, null, null, excludeInactive, vsSrc.url);
 
-                } else if (this.#defers(cs, await cs.code(c))) {
+                } else if (this.#defers(cs, await cs.code(c), c)) {
                   // (the parent as below: the hierarchy decides the order an importing expansion takes the codes in)
                   let parent = null;
                   if (cs.hasParents()) {
@@ -2348,7 +2427,7 @@ class ValueSetExpander {
         t = await this.includeCode(cs, null, await cs.system(), await cs.version(), code, await cs.isAbstract(context), await cs.isInactive(context), null, null, null,
             null, null, expansion, imports, null, null, null, null, excludeInactive, srcUrl);
 
-      } else if (this.#defers(cs, code)) {
+      } else if (this.#defers(cs, code, context)) {
         t = await this.includeCode(cs, parent, await cs.system(), await cs.version(), code, await cs.isAbstract(context), await cs.isInactive(context), null, null, null,
             null, null, expansion, imports, null, null, null, null, excludeInactive, srcUrl, () => this.#readDetails(cs, context));
       } else {
@@ -2692,6 +2771,8 @@ class ValueSetExpander {
     this.totalStatus = 'uninitialised';
     this.total = 0;
     this.valueSet = source;
+    this.#workingLangInfoCache = undefined;
+    this.#relevantGlobalsCache = null;
 
     const src = source.jsonObj;
     const includeDef = this.params.includeDefinition;
@@ -3289,23 +3370,139 @@ class ValueSetExpander {
     return i < start || (this.count > -1 && i >= start + this.count);
   }
 
+  // Cached working language primary subtags and per-supplement relevance for #defers
+  #workingLangInfoCache = undefined;
+  #relevantGlobalsCache = null;
+
+  #workingLangInfo() {
+    if (this.#workingLangInfoCache !== undefined) {
+      return this.#workingLangInfoCache;
+    }
+    const langs = this.params.workingLanguages();
+    if (!langs || !langs.languages || langs.languages.length === 0) {
+      this.#workingLangInfoCache = { hasFallback: true, primaries: new Set() };
+      return this.#workingLangInfoCache;
+    }
+    const primaries = new Set();
+    let hasFallback = false;
+    const langDefs = this.worker.i18n.languageDefinitions;
+    for (const entry of langs.languages) {
+      if (entry.quality <= 0) {
+        continue;
+      }
+      if (entry.code === '*') {
+        hasFallback = true;
+        continue;
+      }
+      const parsed = langDefs.parse(entry.code);
+      if (parsed && parsed.language) {
+        primaries.add(parsed.language);
+      }
+    }
+    this.#workingLangInfoCache = { hasFallback, primaries };
+    return this.#workingLangInfoCache;
+  }
+
+  /**
+   * Whether a global supplement could still cause itself to be added to reportedSupplements
+   * (used-supplement) by #addDetails under this expansion's parameters:
+   *  - 'none': already reported, or cannot contribute any display or designation here
+   *  - 'always': could match an explicit working language, untagged fallback, or requested designations
+   *  - 'onlyIfNoBaseDisplay': can only be chosen via wildcard/empty-language fallback when the base
+   *    concept has no display of its own (a non-empty base display always wins first on '*' fallback)
+   */
+  #globalSupplementRelevance(sp) {
+    if (sp.vurl && this.reportedSupplements.has(sp.vurl)) {
+      return 'none';
+    }
+    if (this.#relevantGlobalsCache && this.#relevantGlobalsCache.has(sp)) {
+      return this.#relevantGlobalsCache.get(sp);
+    }
+    const summary = getSupplementDesigSummary(sp, this.worker.i18n.languageDefinitions);
+    let relevance = 'none';
+    if (!summary) {
+      relevance = 'always';
+    } else if (summary.hasAny) {
+      const working = this.#workingLangInfo();
+      if (summary.hasUntagged) {
+        relevance = 'always';
+      } else {
+        for (const p of working.primaries) {
+          if (summary.langs.has(p)) {
+            relevance = 'always';
+            break;
+          }
+        }
+      }
+      if (relevance === 'none' && this.params.includeDesignations) {
+        if (!this.params.hasDesignations) {
+          relevance = 'always';
+        } else {
+          for (const s of this.params.designations) {
+            const bar = s.indexOf('|');
+            const system = bar < 0 ? '' : s.substring(0, bar);
+            const code = bar < 0 ? s : s.substring(bar + 1);
+            if (!system) {
+              if (summary.langCodes.has(code) || summary.useCodes.has(code)) {
+                relevance = 'always';
+                break;
+              }
+            } else if (summary.usePairs.has(s) || (system === 'urn:ietf:bcp:47' && summary.langCodes.has(code))) {
+              relevance = 'always';
+              break;
+            }
+          }
+        }
+      }
+      if (relevance === 'none' && working.hasFallback) {
+        relevance = 'onlyIfNoBaseDisplay';
+      }
+    }
+    if (!this.#relevantGlobalsCache) {
+      this.#relevantGlobalsCache = new Map();
+    }
+    this.#relevantGlobalsCache.set(sp, relevance);
+    return relevance;
+  }
+
   /**
    * Whether this code's details are left to be read later (deferDetails). Not when a supplement
-   * that applies to every value set (a global one, such as a language pack) has the code: that
-   * supplement is reported as used (used-supplement) only when it gives the code's display or a
-   * designation, and this expansion's parameters are made before the importing expansion reads the
-   * details. (A supplement the value set names is reported for every code, read or not)
-   * @param {string} [code] - the code; without one, whether no global supplement could have it
+   * that applies to every value set (a global one, such as a language pack) has the code and
+   * could still be reported as used (used-supplement) under this expansion's parameters: that
+   * supplement is reported only when it gives the code's display or a designation, and this
+   * expansion's parameters are made before the importing expansion reads the details. Once a
+   * global supplement has already been reported (or cannot match the requested languages or
+   * designations), remaining codes can be deferred. (A supplement the value set names is
+   * reported for every code, read or not)
+   * @param {string} [code] - the code; without one, whether no relevant unreported global supplement could have it
+   * @param {Object} [context] - the provider's concept context, if available
    */
-  #defers(cs, code = null) {
+  #defers(cs, code = null, context = null) {
     if (!this.deferDetails || this.noDetails || cs == null) {
       return false;
     }
-    if (cs.listSupplements(true).length === cs.listSupplements(false).length) {
+    if (!Array.isArray(cs.supplements)) {
+      return cs.listSupplements(true).length === cs.listSupplements(false).length;
+    }
+    if (cs.supplements.length === 0) {
       return true;
     }
-    return code != null && Array.isArray(cs.supplements)
-      && !cs.supplements.some(sp => sp.isGlobalSupplement() && sp.getConceptByCode(code, cs.isCaseSensitive()));
+    for (const sp of cs.supplements) {
+      if (!sp.isGlobalSupplement()) {
+        continue;
+      }
+      const rel = this.#globalSupplementRelevance(sp);
+      if (rel === 'none') {
+        continue;
+      }
+      if (rel === 'onlyIfNoBaseDisplay' && typeof cs.hasBaseDisplay === 'function' && cs.hasBaseDisplay(context)) {
+        continue;
+      }
+      if (code == null || sp.getConceptByCode(code, cs.isCaseSensitive())) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**

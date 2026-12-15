@@ -80,6 +80,9 @@ class V2FilterSet {
     this.bufStart = 0;
     this.current = null;
     this.expressionsFalse = !!opts.expressionsFalse;
+    // true/false when processSelection knows whether the request shows displays only (count < 0);
+    // undefined for direct filter API sets
+    this.displayOnly = opts.displayOnly;
     // codes in their own right read through an identifier scheme (README.md "Alternate codes"),
     // listed after the concepts: [{id, code, scheme}]
     this.extra = opts.extra || [];
@@ -291,7 +294,9 @@ class SqliteV2Provider extends BaseCSServices {
   _loadChunk(concepts) {
     this._loadRows(concepts, false);
     const peers = concepts.filter((c) => !c.desigs && !c.displayOnly);
-    for (const c of peers) c.peers = peers;
+    if (peers.length > 0) {
+      for (const c of peers) c.peers = peers;
+    }
     if (this.hasParents()) {
       const needParents = concepts.filter((c) => c.parentCode === undefined);
       for (const c of needParents) c.parentPeers = needParents;
@@ -534,6 +539,10 @@ class SqliteV2Provider extends BaseCSServices {
   async code(context) {
     const c = await this._ensure(context);
     return c ? c.code : null;
+  }
+
+  hasBaseDisplay(context) {
+    return !!(context && context.row && typeof context.row.display === 'string' && context.row.display.trim().length > 0);
   }
 
   async display(context) {
@@ -1212,6 +1221,11 @@ class SqliteV2Provider extends BaseCSServices {
     if (off >= set.buf.length || set.pos < set.bufStart) {
       const ids = set.ids ? set.ids.slice(set.pos, set.pos + CHUNK) : Array.from(set.bm.rangeUint32Array(set.pos, CHUNK));
       set.buf = ids.map((id) => this._concept(id));
+      if (set.displayOnly === true) {
+        for (const c of set.buf) if (!c.desigs) c.displayOnly = true;
+      } else if (set.displayOnly === false) {
+        for (const c of set.buf) if (c.displayOnly) c.displayOnly = false;
+      }
       set.bufStart = set.pos;
       this._loadChunk(set.buf);
     }
@@ -1341,13 +1355,19 @@ class SqliteV2Provider extends BaseCSServices {
     }
     const page = result.page(start, count);
     const set = new V2FilterSet(null, { ids: page, total: result.complete ? result.total : null });
+    // the page's rows, and its designations only when the response can use them: one
+    // statement each. An English-or-default request without includeDesignations/designation
+    // shows the display only, so the designation rows are not read (for unpaged/imported
+    // selections with count < 0 as well, via set.displayOnly in filterMore).
+    const needDesignations = !TxParameters.prototype.showsDisplayOnly.call(params || {}, this.opContext.langs)
+      || !!(typeof this._displayOnlyNeedsDialects === 'function' && this._displayOnlyNeedsDialects());
     if (count >= 0) {
-      // the page's rows, and its designations only when the response can use them: one
-      // statement each. An English-or-default request without includeDesignations/designation
-      // shows the display only, so the designation rows are not read.
-      const needDesignations = !TxParameters.prototype.showsDisplayOnly.call(params || {}, this.opContext.langs);
       const concepts = page.map((id) => this._concept(id));
-      if (!needDesignations) for (const c of concepts) c.displayOnly = true;
+      if (!needDesignations) {
+        for (const c of concepts) if (!c.desigs) c.displayOnly = true;
+      } else {
+        for (const c of concepts) if (c.displayOnly) c.displayOnly = false;
+      }
       // in slices of PAGE_ROWS with a pause between: a whole-system page (count=-1) is 100,000s of rows
       const pause = this._pause();
       const prefetchParents = this.hasParents();
@@ -1366,6 +1386,8 @@ class SqliteV2Provider extends BaseCSServices {
       else await fetch();
       set.buf = concepts;
       set.bufStart = 0;
+    } else {
+      set.displayOnly = !needDesignations;
     }
     set.complete = result.complete;
     set.result = result;
