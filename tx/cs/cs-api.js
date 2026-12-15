@@ -612,6 +612,18 @@ class CodeSystemProvider {
   }
 
   /**
+   * Synchronous check for whether a concept context already carries a non-empty base display
+   * (without triggering a database or designations lookup). Used by ValueSetExpander to know
+   * when a base display will beat a global supplement on wildcard/fallback language matching
+   * without forcing eager detail loading. Providers that do not override return false.
+   * @param {CodeSystemProviderContext} _context
+   * @returns {boolean}
+   */
+  hasBaseDisplay(_context) {
+    return false;
+  }
+
+  /**
    * Protected!
    *
    

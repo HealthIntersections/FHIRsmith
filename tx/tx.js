@@ -34,7 +34,7 @@ const { parseJsonAsync, decodeUtf8Async } = require('../library/fhir/json-async-
 const { CodeSystemXML } = require('./xml/codesystem-xml');
 const { FhirXmlBase } = require('./xml/xml-base');
 const { XmlFragmentCache } = require('./xml/xml-fragment-cache');
-const { resourceToJsonParts } = require('./json-serialise');
+const { resourceToJsonParts, tryFastSmallJson } = require('./json-serialise');
 const { SupplementTextIndex } = require('./library/supplement-text-index');
 const memoryGuard = require('../library/monitor/memory-guard');
 const { prepareTextIndexes, registerCaches, buildCachesPage, buildCacheListPage } = require('./tx-caches');
@@ -998,20 +998,17 @@ class TXModule {
       res.setHeader('X-Request-Id', requestId);
 
       // Wrap res.json to intercept and convert to HTML if browser requests it, and log the request
-      const originalJson = res.json.bind(res);
+      const originalJson = res.json;
 
-      let txhtml = new TxHtmlRenderer(new Renderer(opContext, endpointInfo.provider), this.liquid, this.languages, this.i18n, endpointInfo.path);
       res.json = async (data) => {
         try {
-          // someone not logged in: the links past what they may see go to the login page
-          txhtml.loginUrlFor = req.txLoginFor ? (url => auth.loginUrl(req, url)) : null;
           // the operation's time; what follows (version conversion, serialising) is timed
           // separately: for a large resource it can be the larger part
           const serialiseStart = Date.now();
           const duration = serialiseStart - req.txStartTime;
-          const isHtml = txhtml.acceptsHtml(req);
-          const xmlFmt = this.acceptsXml(req);
-          const jsonFmt = this.acceptsJson(req);
+          const isHtml = txHtml.acceptsHtml(req);
+          const xmlFmt = isHtml ? null : this.acceptsXml(req);
+          const jsonFmt = isHtml ? null : this.acceptsJson(req);
           // the client has hung up: there is no one to serialise the response for. (499, as nginx
           // logs a client that closed the connection, though nothing is sent)
           const abandon = () => {
@@ -1041,6 +1038,10 @@ class TXModule {
           let serialisedAt = null;
 
           if (isHtml) {
+            // Allocate TxHtmlRenderer lazily only when rendering HTML responses
+            const txhtml = new TxHtmlRenderer(new Renderer(opContext, endpointInfo.provider), this.liquid, this.languages, this.i18n, endpointInfo.path);
+            // someone not logged in: the links past what they may see go to the login page
+            txhtml.loginUrlFor = req.txLoginFor ? (url => auth.loginUrl(req, url)) : null;
             // _format=html/fragment: the rendering only, with no page around it, for a
             // page that runs an operation and puts the result inside itself (the ECL
             // panel does this). The rendering is the same either way, so an error comes
@@ -1077,31 +1078,41 @@ class TXModule {
               res.setHeader('Content-Type', jsonFmt);
               const jsonStr = JSON.stringify(data);
               responseSize = Buffer.byteLength(jsonStr, 'utf8');
-              result = originalJson(data);
+              result = originalJson.call(res, data);
             }
           } else {
-            // the JSON of large arrays comes from the XML cache, when it's there; a Bundle is made
-            // an entry at a time, letting other requests run between (tx/json-serialise.js)
-            let parts;
-            try {
-              parts = await resourceToJsonParts(data, FhirXmlBase.fragmentCache, undefined, () => !opContext.clientGone);
-            } catch (err) {
-              if (err.abandoned) {
-                return abandon();
-              }
-              throw err;
-            }
-            res.setHeader('Content-Type', jsonFmt);
-            if (parts.length === 1) {
-              this.checkProperJson(parts[0]);
-              responseSize = Buffer.byteLength(parts[0], 'utf8');
-              // send the string built above: res.json(data) would serialise the resource again
-              result = res.send(parts[0]);
+            // Fast synchronous path for small JSON responses (Parameters, OperationOutcome, etc.);
+            // large resources & Bundles use async resourceToJsonParts with XmlFragmentCache.
+            const fastJson = tryFastSmallJson(data, FhirXmlBase.fragmentCache);
+            if (fastJson !== null) {
+              res.setHeader('Content-Type', jsonFmt);
+              this.checkProperJson(fastJson);
+              responseSize = Buffer.byteLength(fastJson, 'utf8');
+              result = res.send(fastJson);
             } else {
-              // written in its parts, never joined (nor hashed for an ETag, as res.send would)
-              serialisedAt = Date.now();
-              responseSize = await FhirXmlBase.writeXmlParts(res, parts);
-              result = res;
+              // the JSON of large arrays comes from the XML cache, when it's there; a Bundle is made
+              // an entry at a time, letting other requests run between (tx/json-serialise.js)
+              let parts;
+              try {
+                parts = await resourceToJsonParts(data, FhirXmlBase.fragmentCache, undefined, () => !opContext.clientGone);
+              } catch (err) {
+                if (err.abandoned) {
+                  return abandon();
+                }
+                throw err;
+              }
+              res.setHeader('Content-Type', jsonFmt);
+              if (parts.length === 1) {
+                this.checkProperJson(parts[0]);
+                responseSize = Buffer.byteLength(parts[0], 'utf8');
+                // send the string built above: res.json(data) would serialise the resource again
+                result = res.send(parts[0]);
+              } else {
+                // written in its parts, never joined (nor hashed for an ETag, as res.send would)
+                serialisedAt = Date.now();
+                responseSize = await FhirXmlBase.writeXmlParts(res, parts);
+                result = res;
+              }
             }
           }
 

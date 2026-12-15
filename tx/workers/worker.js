@@ -2,7 +2,7 @@ const { isStringParameter } = require('../library/parameter-types');
 const { TerminologyError} = require('../library/errors');
 const { parseVCL, vclFromImplicitUrl, VCL_URI } = require('../../vcl/vcl-parser');
 const { CodeSystem } = require('../library/codesystem');
-const { ScopeLog, findIn, supplementsIn, versionsIn, sameUrlSupplementsIn, resourceHash } = require('../library/scope-log');
+const { ScopeLog, findIn, supplementsIn, versionsIn, sameUrlSupplementsIn, resourceHash, resourceIndexIdentity } = require('../library/scope-log');
 const ValueSet = require('../library/valueset');
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const {getValuePrimitive} = require("../../library/utils/utilities");
@@ -22,6 +22,8 @@ const auth = require('../../library/security/auth');
 const SPECIAL_CODE_SYSTEM_ROLE = 'upload-special-code-systems';
 // the cache limit issues, to which a client not logged in is told it could have a bigger cache
 const LIMIT_ISSUES = new Set(['CACHE_ID_DISCARDED_TOO_BIG', 'CACHE_REQUEST_TOO_BIG', 'CACHE_START_TOO_BIG']);
+// WeakMap sentinel for batch supplement memoization when additionalResources is empty
+const EMPTY_RESOURCES_KEY = {};
 
 /**
  * Custom error for terminology setup issues
@@ -239,8 +241,14 @@ class TerminologyWorker {
     const actual = provider ? provider.version() : null;
     if (actual && actual !== version) {
       const fitting = this.loadSupplements(url, actual, statedSupplements);
-      const key = (list) => list.map(cs => cs.vurl || cs.url).sort().join(' ');
-      if (key(fitting) !== key(supplements)) {
+      let same = fitting.length === supplements.length;
+      if (same && fitting.length === 1) {
+        same = (fitting[0].vurl || fitting[0].url) === (supplements[0].vurl || supplements[0].url);
+      } else if (same && fitting.length > 1) {
+        const key = (list) => list.map(cs => cs.vurl || cs.url).sort().join(' ');
+        same = key(fitting) === key(supplements);
+      }
+      if (!same) {
         provider = await build(fitting);
       }
     }
@@ -320,6 +328,31 @@ class TerminologyWorker {
    * @returns {Array<CodeSystem>} Supplement code systems
    */
   loadSupplements(url, version = '', statedSupplements) {
+    const batch = this.opContext && this.opContext.batch;
+    if (batch && !ScopeLog.of(this.additionalResources)) {
+      const resKey = resourceIndexIdentity(this.additionalResources) || EMPTY_RESOURCES_KEY;
+      if (!batch._supplementCache) {
+        batch._supplementCache = new WeakMap();
+      }
+      let byLookup = batch._supplementCache.get(resKey);
+      if (!byLookup) {
+        byLookup = new Map();
+        batch._supplementCache.set(resKey, byLookup);
+      }
+      let lookupKey = (url || '') + '\0' + (version || '');
+      if (statedSupplements && statedSupplements.size > 0) {
+        lookupKey += '\0' + (statedSupplements.size === 1
+          ? statedSupplements.values().next().value
+          : [...statedSupplements].sort().join('\x01'));
+      }
+      const cached = byLookup.get(lookupKey);
+      if (cached !== undefined) {
+        return cached.length === 0 ? [] : cached.slice();
+      }
+      const resolved = Object.freeze(this.#oneVersionEach(this.#findSupplements(url, version, statedSupplements), statedSupplements));
+      byLookup.set(lookupKey, resolved);
+      return resolved.length === 0 ? [] : resolved.slice();
+    }
     return this.#oneVersionEach(this.#findSupplements(url, version, statedSupplements), statedSupplements);
   }
 
@@ -334,6 +367,9 @@ class TerminologyWorker {
    * @returns {CodeSystem[]}
    */
   #oneVersionEach(supplements, statedSupplements) {
+    if (supplements.length <= 1) {
+      return supplements;
+    }
     const byUrl = new Map();
     for (const cs of supplements) {
       if (!byUrl.has(cs.url)) {
@@ -886,17 +922,38 @@ class TerminologyWorker {
       // for this request (via additionalResources below) but are NOT added to the
       // shared cache, so a sealed cache never grows.
       this.refuseResent(cacheId, txResources, primaryResources);
+      const batch = this.opContext.batch;
       if (!this.opContext.resourceCache.isSealed(cacheId)) {
         const toCache = txResources.concat(primaryResources);
         if (toCache.length > 0) {
           this.addToClientCache(cacheId, toCache);
         }
-        this.additionalResources = this.opContext.resourceCache.get(cacheId);
+        if (batch && toCache.length === 0 && batch._cachedResourcesId === cacheId && batch._cachedResources) {
+          this.additionalResources = batch._cachedResources;
+        } else {
+          const got = this.opContext.resourceCache.get(cacheId);
+          this.additionalResources = got;
+          if (batch) {
+            batch._cachedResourcesId = cacheId;
+            batch._cachedResources = got;
+          }
+        }
       } else {
         // Sealed: expose the cache contents plus this request's own inline
         // resources (used for this call only), without mutating the cache.
-        this.additionalResources = this.opContext.resourceCache.get(cacheId)
-          .concat(txResources, primaryResources);
+        let cached;
+        if (batch && batch._cachedResourcesId === cacheId && batch._cachedResources) {
+          cached = batch._cachedResources;
+        } else {
+          cached = this.opContext.resourceCache.get(cacheId);
+          if (batch) {
+            batch._cachedResourcesId = cacheId;
+            batch._cachedResources = cached;
+          }
+        }
+        this.additionalResources = (txResources.length === 0 && primaryResources.length === 0)
+          ? cached
+          : cached.concat(txResources, primaryResources);
       }
       this.additionalResourcesCacheId = cacheId;
     } else {
@@ -952,6 +1009,9 @@ class TerminologyWorker {
     try {
       // a client logged in may have a bigger cache (cacheMaxConceptsLoggedIn: see tx.js checkLogin)
       cache.withConceptLimit(this.opContext.cacheMaxConcepts, () => cache.add(cacheId, resources));
+      if (this.opContext.batch && this.opContext.batch._cachedResourcesId === cacheId) {
+        this.opContext.batch._cachedResources = null;
+      }
     } catch (e) {
       throw this.translateCacheIssue(e);
     }

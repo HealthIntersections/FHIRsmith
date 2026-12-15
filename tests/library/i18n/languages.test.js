@@ -685,5 +685,32 @@ describe('Language Matching for Display', () => {
       expect(lang.matchesForDisplay('fr')).toBe(true);
       expect(lang.matchesForDisplay('en')).toBe(false);
     });
+
+    test('should compare extLang subtags in matches and matchesSimple', () => {
+      const cmn = new Language('zh-cmn-Hans-CN');
+      const cmnSame = new Language('zh-cmn-Hans-CN');
+      const yue = new Language('zh-yue-Hans-CN');
+      const plain = new Language('zh-Hans-CN');
+
+      expect(cmn.matches(cmnSame, LanguagePartType.EXTLANG)).toBe(true);
+      expect(cmn.matches(yue, LanguagePartType.EXTLANG)).toBe(false);
+      expect(cmn.matches(plain, LanguagePartType.EXTLANG)).toBe(false);
+      expect(cmn.matches(yue, LanguagePartType.LANGUAGE)).toBe(true);
+
+      expect(cmn.matchesSimple(cmnSame)).toBe(true);
+      expect(cmn.matchesSimple(yue)).toBe(false);
+      expect(cmn.matchesSimple(plain)).toBe(false);
+      expect(plain.matchesSimple(cmn)).toBe(true);
+    });
+
+    test('_getDefaultLanguage returns en-US without calling Intl.DateTimeFormat', () => {
+      const spy = jest.spyOn(Intl, 'DateTimeFormat');
+      try {
+        expect(Language._getDefaultLanguage()).toBe('en-US');
+        expect(spy).not.toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
+    });
   });
 });

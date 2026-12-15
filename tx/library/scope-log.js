@@ -9,6 +9,123 @@ const { VersionUtilities } = require('../../library/fhir/version-utilities');
 const { CanonicalResource } = require('./canonical-resource');
 const { CodeSystem } = require('./codesystem');
 
+// ---- lazy WeakMap index for additional-resource arrays ----
+// Maps a resource array -> { source, length, first, last, index } so repeated
+// findIn / supplementsIn / versionsIn / sameUrlSupplementsIn calls are O(1) Map
+// lookups instead of scanning the entire session cache on every call.
+// Only touches INDEX_PROPERTIES (url, vurl, resourceType, supplementsUrl) plus
+// `instanceof CodeSystem`, so lazyResource proxies in SqliteResourceCache are
+// never materialised during indexing.
+const resourceIndexHolders = new WeakMap();
+
+function pushMapList(map, key, value) {
+  let list = map.get(key);
+  if (!list) {
+    list = [value];
+    map.set(key, list);
+  } else {
+    list.push(value);
+  }
+}
+
+function buildResourceIndex(resources) {
+  const byUrl = new Map();
+  const byUrlOrVurl = new Map();
+  const supplementsByBaseUrl = new Map();
+  const allSupplements = [];
+
+  for (let i = 0; i < resources.length; i++) {
+    const resource = resources[i];
+    if (!resource) {
+      continue;
+    }
+    const url = resource.url;
+    const vurl = resource.vurl;
+    if (url) {
+      pushMapList(byUrl, url, resource);
+      pushMapList(byUrlOrVurl, url, resource);
+    }
+    if (vurl && vurl !== url) {
+      pushMapList(byUrlOrVurl, vurl, resource);
+    }
+    if (resource.resourceType === 'CodeSystem' && (resource instanceof CodeSystem)) {
+      const supplementsUrl = resource.supplementsUrl;
+      if (supplementsUrl) {
+        allSupplements.push(resource);
+        const pipe = supplementsUrl.indexOf('|');
+        const base = pipe >= 0 ? supplementsUrl.substring(0, pipe) : supplementsUrl;
+        pushMapList(supplementsByBaseUrl, base, resource);
+      }
+    }
+  }
+
+  return { byUrl, byUrlOrVurl, supplementsByBaseUrl, allSupplements };
+}
+
+function holderMatches(holder, resources) {
+  const len = resources.length;
+  return holder && holder.length === len &&
+    holder.first === resources[0] &&
+    holder.last === resources[len - 1];
+}
+
+function getResourceIndex(resources) {
+  if (!Array.isArray(resources) || resources.length === 0) {
+    return null;
+  }
+  const holder = resourceIndexHolders.get(resources);
+  if (holderMatches(holder, resources)) {
+    if (!holder.index) {
+      holder.index = buildResourceIndex(holder.source);
+    }
+    return holder.index;
+  }
+  const index = buildResourceIndex(resources);
+  resourceIndexHolders.set(resources, {
+    source: resources,
+    length: resources.length,
+    first: resources[0],
+    last: resources[resources.length - 1],
+    index
+  });
+  return index;
+}
+
+/**
+ * Share the lazy index holder of an immutable source array (e.g. ResourceCache
+ * entry.resources) with a shallow copy returned by ResourceCache.get(), so each
+ * request / batch entry avoids rebuilding the index while keeping mutation isolation.
+ */
+function shareResourceIndex(source, copy) {
+  if (!Array.isArray(source) || !Array.isArray(copy) || source.length === 0 || source.length !== copy.length) {
+    return;
+  }
+  let holder = resourceIndexHolders.get(source);
+  if (!holderMatches(holder, source)) {
+    holder = {
+      source,
+      length: source.length,
+      first: source[0],
+      last: source[source.length - 1],
+      index: null
+    };
+    resourceIndexHolders.set(source, holder);
+  }
+  resourceIndexHolders.set(copy, holder);
+}
+
+/**
+ * Stable identity token for an unmodified resource array (its shared index holder
+ * when backed by ResourceCache, otherwise the array itself).
+ */
+function resourceIndexIdentity(resources) {
+  if (!Array.isArray(resources) || resources.length === 0) {
+    return null;
+  }
+  const holder = resourceIndexHolders.get(resources);
+  return holderMatches(holder, resources) ? holder : resources;
+}
+
 // ---- the queries: what a worker asks of the additional resources (TerminologyWorker), as pure
 // functions of them, so that what was found can be looked for again in another request's
 
@@ -26,12 +143,23 @@ function findIn(resources, url, version, resourceType, error, check = null) {
   if (!resources || resources.length === 0) {
     return null;
   }
+  if (check) {
+    check();
+  }
+  if (!url) {
+    return null;
+  }
+  const index = getResourceIndex(resources);
+  const candidates = index ? index.byUrlOrVurl.get(url) : resources;
+  if (!candidates || candidates.length === 0) {
+    return null;
+  }
   const matches = [];
-  for (const resource of resources) {
+  for (const resource of candidates) {
     if (check) {
       check();
     }
-    if (url && ((resource.url === url) || (resource.vurl === url)) &&
+    if (((resource.url === url) || (resource.vurl === url)) &&
       (!version || VersionUtilities.versionMatchesByAlgorithm(version, resource.version, resource.versionAlgorithm()))) {
       if (resource.resourceType !== resourceType) {
         if (error) {
@@ -61,8 +189,27 @@ function findIn(resources, url, version, resourceType, error, check = null) {
  * @returns {Object[]}
  */
 function supplementsIn(resources, url, version, statedSupplements, check = null) {
+  if (!resources || resources.length === 0) {
+    return [];
+  }
+  if (check) {
+    check();
+  }
+  const index = getResourceIndex(resources);
+  let candidates;
+  if (index) {
+    if (!url) {
+      return [];
+    }
+    candidates = url.includes('|') ? index.allSupplements : index.supplementsByBaseUrl.get(url);
+  } else {
+    candidates = resources;
+  }
+  if (!candidates || candidates.length === 0) {
+    return [];
+  }
   const result = [];
-  for (const cs of resources || []) {
+  for (const cs of candidates) {
     if (check) {
       check();
     }
@@ -103,8 +250,19 @@ function supplementsIn(resources, url, version, statedSupplements, check = null)
  * @returns {{version: string, content: string}[]}
  */
 function versionsIn(resources, url, check = null) {
+  if (!resources || resources.length === 0 || !url) {
+    return [];
+  }
+  if (check) {
+    check();
+  }
+  const index = getResourceIndex(resources);
+  const candidates = index ? index.byUrl.get(url) : resources;
+  if (!candidates || candidates.length === 0) {
+    return [];
+  }
   const result = [];
-  for (const resource of resources || []) {
+  for (const resource of candidates) {
     if (check) {
       check();
     }
@@ -120,8 +278,16 @@ function versionsIn(resources, url, check = null) {
  * @returns {string[]} their url|version (or url)
  */
 function sameUrlSupplementsIn(resources, url) {
+  if (!resources || resources.length === 0 || !url) {
+    return [];
+  }
+  const index = getResourceIndex(resources);
+  const candidates = index ? index.byUrl.get(url) : resources;
+  if (!candidates || candidates.length === 0) {
+    return [];
+  }
   const result = [];
-  for (const resource of resources || []) {
+  for (const resource of candidates) {
     // supplementsUrl first: it's read from a cached resource's index, without loading it
     const supplements = resource.supplementsUrl;
     if (supplements && resource.resourceType === 'CodeSystem' && resource.url === url && supplements.split('|')[0] === url) {
@@ -244,5 +410,6 @@ function sameAnswers(dependencies, resources) {
 }
 
 module.exports = {
-  ScopeLog, sameAnswers, answerFor, resourceHash, findIn, supplementsIn, versionsIn, sameUrlSupplementsIn
+  ScopeLog, sameAnswers, answerFor, resourceHash, findIn, supplementsIn, versionsIn, sameUrlSupplementsIn,
+  shareResourceIndex, resourceIndexIdentity
 };
