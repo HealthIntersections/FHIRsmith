@@ -402,9 +402,43 @@ class ValueSetChecker {
     }
   }
 
+  /**
+   * Whether the value set has a stored expansion and a compose that imports a value set that
+   * can't be found
+   * @returns {Promise<boolean>}
+   */
+  async importUnavailable() {
+    const json = this.valueSet && this.valueSet.jsonObj;
+    if (!json || !json.compose || !json.expansion) {
+      return false;
+    }
+    try {
+      for (const inc of [...(json.compose.include || []), ...(json.compose.exclude || [])]) {
+        for (const u of inc.valueSet || []) {
+          if (!(await this.worker.findValueSet(this.worker.pinValueSet(u), '', this.valueSet))) {
+            return true;
+          }
+        }
+      }
+    } catch (error) {
+      return false; // checking the compose will report the problem properly
+    }
+    return false;
+  }
+
   async prepare() {
     if (this.valueSet === null) {
       throw new Issue('error', 'not-found', null, null, 'Error Error: vs = nil', null, 422);
+    }
+    // a compose that imports a value set this server doesn't have can't be used: the stored
+    // expansion, if there is one, says what's in the value set, as when there's no compose (and
+    // as $expand has it: expand.js useStoredExpansion)
+    if (await this.importUnavailable()) {
+      const vs = Object.create(this.valueSet);
+      const json = { ...this.valueSet.jsonObj };
+      delete json.compose;
+      vs.jsonObj = json;
+      this.valueSet = vs;
     }
     // circular reference detection: this value set is in the chain being processed until
     // it's prepared (which prepares everything it imports)

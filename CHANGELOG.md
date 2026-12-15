@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - tx-import: every sqlite-v2 terminology file records the FHIRsmith version whose importers wrote it (meta `provenance.fhirsmith`). When a later server refuses a file as one to import again, the message says which version wrote it. The version is only quoted: what a server can read is still decided by the file's format
+- rest: `_filter` takes a reverse chain with a filter in brackets, `_has:Type:reference[filter]`: `Task?_filter=_has:Communication:part-of[sender re Practitioner/123 and _content co "quorum"]` is a Task with a Communication that is both from that practitioner and mentions quorum (two `_has` parameters could be met by two different Communications). A FHIRsmith extension to `_filter`: see [rest/search.md](rest/search.md)
+- The server runs under Bun (1.4 or later): see "Running under Bun" in the README for what differs
 
 
 ### Changed
@@ -22,7 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- 
+- tx: the HTML page of a `$lookup` (any Parameters) lists the first 1,000 properties, and the first 1,000 designations, with a note saying how many there are and a link to the whole answer as JSON; the JSON source on the page is cut to match. A LOINC hierarchy node (LP248770-2) has 43,000 `child` properties: its page was 25 MB, and building it held the event loop for 2-4 s on tx.fhir.org
+- tx: the check of a request body for properties given twice let other requests run only between strings, so a long string (a narrative) was scanned in one go however long it was. It now stops every megabyte, inside a string too
+- tx: `$expand` of a value set whose exclude names a code system, or a version of one, that the server doesn't have is refused (422, not-found, saying what is missing and which versions there are), as an include is, and as `$validate-code` already did. The exclude was ignored, so the expansion listed the codes it should have removed
+- tx: a value set's stored expansion is used when its compose imports a value set the server doesn't have, as it is when a code system the compose includes isn't available: `$expand` returns the stored expansion with the request applied to it, and `$validate-code` takes membership from it (both refuse a stored expansion that can't answer the request). `$expand` failed with "Unable to find included value set", and `$validate-code` reported the import as not found. With no stored expansion, the import is still reported as not found (tx-ecosystem `stored-expansion-import-unavailable`, `stored-expansion-validate-import-unavailable`)
 
 ### Removed
 

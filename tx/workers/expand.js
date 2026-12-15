@@ -1967,11 +1967,14 @@ class ValueSetExpander {
     } else {
       const filters = [];
       const prep = null;
+      // an exclude from a code system, or a version of one, that this server doesn't have can't be
+      // applied, so what's in the value set can't be said: refused (422) as for an include, and as
+      // $validate-code does (validate.js unknownExcludeSystem)
       const cs = await this.worker.findCodeSystem(cset.system, cset.version, this.params, ['complete', 'fragment'], false,
-        true, true, null, this.#allSupplements());
+        false, true, null, this.#allSupplements());
 
       if (cs == null) {
-        // nothing?
+        // no system: nothing
       } else {
         this.worker.checkSupplements(cs, cset, this.#allSupplements(), this.usedSupplements);
         this.checkResourceCanonicalStatus(expansion, cs, this.valueSet);
@@ -2301,7 +2304,8 @@ class ValueSetExpander {
    * Whether a value set's stored expansion is the answer. When it has a compose, the compose is
    * what's expanded - a stored expansion may have been made from other code system versions, or
    * just be wrong, and there's no telling without expanding the compose - unless a code system the
-   * compose includes isn't available here (not loaded, or not the version the include names): then
+   * compose includes isn't available here (not loaded, or not the version the include names), or
+   * a value set it imports isn't: then
    * the compose can't be expanded, and the stored expansion is the best answer there is
    * @param {Object} vs - the value set (JSON)
    * @returns {Promise<boolean>}
@@ -2318,6 +2322,13 @@ class ValueSetExpander {
           const cs = await this.worker.findCodeSystem(inc.system, inc.version || '', this.params, ['complete', 'fragment'], null, true);
           if (!cs) {
             this.worker.opContext.log(`${inc.system}${inc.version ? '|' + inc.version : ''} isn't available: using the stored expansion of ${vs.url}`);
+            return true;
+          }
+        }
+        // the same goes for a value set it imports
+        for (const u of inc.valueSet || []) {
+          if (!(await this.worker.findValueSet(this.worker.pinValueSet(u), '', vs))) {
+            this.worker.opContext.log(`${u} isn't available: using the stored expansion of ${vs.url}`);
             return true;
           }
         }

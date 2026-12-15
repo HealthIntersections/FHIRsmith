@@ -35,6 +35,10 @@ const TEMPLATE_PATH = path.join(__dirname, 'html', 'tx-template.html');
 // to its own page: a search for "icd-10" listed six whole code systems, a thousand concepts each,
 // a 2 MB page (tx-dev.fhir.org, 2026-11)
 const MAX_CODES_IN_BUNDLE = 20;
+// how many properties, and how many designations, a Parameters page ($lookup) lists: a LOINC
+// hierarchy node has a child property for each of tens of thousands of children, and its page
+// (25 MB, a display looked up for each) held the event loop for 2-4 s on tx.fhir.org (2026-12)
+const MAX_RENDERED_PARTS_ROWS = 1000;
 
 // Search parameters for the search form
 const SEARCH_PARAMS = [
@@ -636,7 +640,7 @@ class TxHtmlRenderer {
 
         switch (resourceType) {
           case 'Parameters':
-            return await this.renderParameters(json);
+            return await this.renderParameters(json, req);
           case 'CodeSystem':
             return await this.renderCodeSystem(json, inBundle, _fmt, op, req.sourcePackage);
           case 'ValueSet': {
@@ -716,34 +720,67 @@ class TxHtmlRenderer {
   }
 
   /**
-   * Render Parameters resource
+   * Render Parameters resource. The properties and the designations ($lookup) are listed
+   * MAX_RENDERED_PARTS_ROWS at most each, here and in the JSON source, with a note saying how
+   * many there are and a link to the whole answer as JSON (a GET only: a POST can't be asked
+   * again by a link)
+   * @param {Object} json
+   * @param {express.Request|null} [req]
    */
-  async renderParameters(json) {
-    const codes = await this.parametersCodeContext(json);
+  async renderParameters(json, req = null) {
+    const params = Array.isArray(json.parameter) ? json.parameter : [];
+    // Properties and designations ($lookup) are pulled out of the main table into a
+    // table each below it, where every part becomes a column.
+    const tabled = { property: [], designation: [] };
+    const counts = { property: 0, designation: 0 };
+    const shown = [];
+    for (const param of params) {
+      if (Object.prototype.hasOwnProperty.call(tabled, param.name) && Array.isArray(param.part)) {
+        counts[param.name]++;
+        if (tabled[param.name].length >= MAX_RENDERED_PARTS_ROWS) {
+          continue;
+        }
+        tabled[param.name].push(param);
+      }
+      shown.push(param);
+    }
+    const cut = shown.length < params.length;
+    const page = cut ? { ...json, parameter: shown } : json;
+    const codes = await this.parametersCodeContext(page);
     let html = '<table class="table grid">';
     html += '<thead><tr><th>Name</th><th>Value</th></tr></thead>';
     html += '<tbody>';
 
-    // Properties and designations ($lookup) are pulled out of the main table into a
-    // table each below it, where every part becomes a column.
-    const params = Array.isArray(json.parameter) ? json.parameter : [];
     // In a $lookup response, "name" is the name of the code system, not of the concept
     const isLookup = params.some((p) => p.name === 'name') && params.some((p) => p.name === 'display');
-    const tabled = { property: [], designation: [] };
-    for (const param of params) {
-      if (Object.prototype.hasOwnProperty.call(tabled, param.name) && Array.isArray(param.part)) {
-        tabled[param.name].push(param);
-      } else {
+    for (const param of shown) {
+      if (!(Object.prototype.hasOwnProperty.call(tabled, param.name) && Array.isArray(param.part))) {
         html += await this.renderParameter(param, codes, isLookup && param.name === 'name' ? 'Code System name' : null);
       }
     }
 
     html += '</tbody></table>';
-    html += await this.renderPartsTable('Properties', tabled.property, codes);
-    html += await this.renderPartsTable('Designations', tabled.designation, codes);
-    html += this.renderJsonSource(json);
+    const fullHref = cut ? this.jsonHref(req) : null;
+    html += await this.renderPartsTable('Properties', tabled.property, codes, counts.property, fullHref);
+    html += await this.renderPartsTable('Designations', tabled.designation, codes, counts.designation, fullHref);
+    html += this.renderJsonSource(page, cut ? 'Only the properties and designations listed above are in this JSON' : null, fullHref);
 
     return html;
+  }
+
+  /**
+   * This page again, as JSON: for a GET, else null
+   * @param {express.Request|null} req
+   * @returns {string|null}
+   */
+  jsonHref(req) {
+    if (req?.method !== 'GET' || !req.originalUrl) {
+      return null;
+    }
+    const url = new URL(req.originalUrl, 'http://localhost');
+    url.searchParams.delete('format');
+    url.searchParams.set('_format', 'json');
+    return url.pathname + url.search;
   }
 
   /**
@@ -751,9 +788,10 @@ class TxHtmlRenderer {
    * designations of a $lookup response): one row per parameter, one column per part
    * name, in the order the part names first appear. A part that repeats in a row (an
    * additionalUse, a subproperty) is listed in the one cell. Nothing is rendered when
-   * there are no rows.
+   * there are no rows. When there are more than the rows given (total), a note says so, with a
+   * link to the whole answer (fullHref) if there is one.
    */
-  async renderPartsTable(title, rows, codes) {
+  async renderPartsTable(title, rows, codes, total = rows.length, fullHref = null) {
     if (!rows.length) {
       return '';
     }
@@ -787,19 +825,27 @@ class TxHtmlRenderer {
       html += '</tr>';
     }
     html += '</tbody></table>';
+    if (total > rows.length) {
+      html += `<p class="text-muted">The first ${rows.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} ${escape(title.toLowerCase())}`
+        + (fullHref ? `: <a href="${escape(fullHref)}">all of them, as JSON</a></p>` : ' (all of them are in the JSON form of this answer)</p>');
+    }
     return html;
   }
 
   /**
    * The "Show JSON Source" disclosure: the resource as it went on the wire, for
-   * anything the HTML rendering summarises or leaves out.
+   * anything the HTML rendering summarises or leaves out; or, with a note, the part of it the
+   * page lists (renderParameters).
    */
-  renderJsonSource(json) {
+  renderJsonSource(json, note = null, fullHref = null) {
     const resourceId = this.generateResourceId();
     let html = '<div class="json-source">';
     html += `<button type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleJsonSource('${resourceId}')">`;
     html += 'Show JSON Source</button>';
     html += `<div id="${resourceId}" class="json-content" style="display: none; margin-top: 10px;">`;
+    if (note) {
+      html += `<p class="text-muted">${escape(note)}` + (fullHref ? ` (<a href="${escape(fullHref)}">the whole answer</a>)` : '') + '</p>';
+    }
     html += codeBlock('json', JSON.stringify(json, null, 2));
     html += '</div>';
     html += '</div>';

@@ -52,6 +52,37 @@ describe('an exclude from a code system the server doesn\'t have', () => {
     expect(issue(res.body).details.text).toMatch(/not-here' could not be found/);
   });
 
+  // $expand agrees: it can't apply the exclude either, so it doesn't list the codes as though
+  // there were no exclude
+  const expand = (exclude) => request(app)
+    .post('/tx/r5/ValueSet/$expand')
+    .set('Content-Type', 'application/json')
+    .send({ resourceType: 'Parameters', parameter: [
+      { name: 'valueSet', resource: { resourceType: 'ValueSet', status: 'active',
+        compose: { include: [{ system: SYS }], exclude: [exclude] } } },
+      { name: 'tx-resource', resource: CS }
+    ] });
+
+  test('$expand, a version it doesn\'t have: 422, naming the version and the ones it has', async () => {
+    const res = await expand({ system: SYS, version: '9.9.9', concept: [{ code: 'b' }] });
+    expect(res.status).toBe(422);
+    expect(issue(res.body).code).toBe('not-found');
+    expect(issue(res.body).details.text).toMatch(/exclude-unknown' version '9.9.9' could not be found.*1\.0\.0/);
+  });
+
+  test('$expand, a code system it doesn\'t have at all: 422', async () => {
+    const res = await expand({ system: 'http://example.org/fhir/CodeSystem/not-here', concept: [{ code: 'b' }] });
+    expect(res.status).toBe(422);
+    expect(issue(res.body).code).toBe('not-found');
+    expect(issue(res.body).details.text).toMatch(/not-here' could not be found/);
+  });
+
+  test('$expand, an exclude it does have still works', async () => {
+    const res = await expand({ system: SYS, concept: [{ code: 'a' }] });
+    expect(res.status).toBe(200);
+    expect(res.body.expansion.contains.map(c => c.code)).toEqual(['b']);
+  });
+
   test('an exclude it does have still works', async () => {
     const res = await validate({ system: SYS, concept: [{ code: 'a' }] });
     expect(res.status).toBe(200);

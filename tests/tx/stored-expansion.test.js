@@ -232,6 +232,38 @@ describe('stored expansions', () => {
     });
   });
 
+  describe('a compose that imports a value set that is not available', () => {
+    const importing = (expansion = {}) => {
+      const v = vs(expansion);
+      v.compose = { include: [{ valueSet: ['http://example.org/fhir/ValueSet/not-here'] }] };
+      return v;
+    };
+
+    test('$expand: the stored expansion, if it matches', async () => {
+      const res = await expand(importing(), [{ name: 'tx-resource', resource: CODESYSTEM }]);
+      expect(res.status).toBe(200);
+      expect(codes(res).sort()).toEqual(['a', 'b', 'c', 'c1']);
+      refused(await expand(importing({ parameter: [{ name: 'activeOnly', valueBoolean: true }] })), 'VALUESET_STORED_EXPANSION_PARAMETER');
+    });
+
+    test('$validate-code: membership is the stored expansion\'s', async () => {
+      const validate = (valueSet, code) => post('validate-code', [{ name: 'valueSet', resource: valueSet },
+        { name: 'system', valueUri: CS }, { name: 'code', valueCode: code }, { name: 'tx-resource', resource: CODESYSTEM }]);
+      const result = res => res.body.parameter.find(p => p.name === 'result').valueBoolean;
+      const res = await validate(importing(), 'a');
+      expect(res.status).toBe(200);
+      expect(result(res)).toBe(true);
+      expect(res.body.parameter.find(p => p.name === 'issues')).toBeUndefined();
+      refused(await validate(importing({ total: 10 }), 'a'), 'VALUESET_STORED_EXPANSION_PARTIAL');
+    });
+
+    test('with no stored expansion, the import is still reported as not found', async () => {
+      const v = importing();
+      delete v.expansion;
+      expect((await expand(v)).status).toBe(422);
+    });
+  });
+
   describe('imports', () => {
     const outer = { resourceType: 'ValueSet', url: 'http://example.org/fhir/ValueSet/outer', status: 'active',
       compose: { include: [{ valueSet: ['http://example.org/fhir/ValueSet/stored'] }] } };
