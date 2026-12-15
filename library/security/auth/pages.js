@@ -1,6 +1,7 @@
 // library/security/auth/pages.js
 // The pages under /auth: login (GitHub, Google, HL7 or a password), logout, forgotten password and the
-// one-time password links, a user's own account, and the administrator's users pages.
+// one-time password links, a user's own account, and the users and groups pages (for administrators
+// and user administrators).
 //
 // Every page with a form has auth.session + auth.csrf; every form post has sameOrigin,
 // session, the form parser and csrf - written out per route so the CSRF middleware is visible
@@ -12,10 +13,16 @@ const escape = require('escape-html');
 const bcrypt = require('bcrypt');
 const oauth = require('./oauth');
 const { AuthStore, nameProblem } = require('./store');
-const { safeReturn, redirectBack, SERVER, ADMINISTRATOR, MIN_PASSWORD, EXPENSIVE } = require('./auth');
+const { mayManage, mayReset, RESET_REFUSED, emailProblem, afterEmailChange, scopeValues } = require('./rules');
+const { safeReturn, redirectBack, SERVER, ADMINISTRATOR, USER_ADMINISTRATOR, MIN_PASSWORD, EXPENSIVE } = require('./auth');
 
 const TEMPLATE = 'root';
 // accounts, passwords, GitHub, roles and API tokens, for the people who use the pages
+// users on a page of the users list; members shown on a group's page (the users list has them all)
+const PAGE_SIZE = 50;
+const MEMBERS_SHOWN = 50;
+// changes to roles and groups shown on a user's or a group's page (the database keeps them all)
+const HISTORY_SHOWN = 50;
 const HELP_URL = 'https://github.com/HealthIntersections/FHIRsmith/blob/main/library/auth/README.md';
 
 // ---- rendering ----
@@ -139,6 +146,8 @@ function buildRouter(auth) {
   });
   const user = auth.requirePage();
   const admin = auth.requireAdmin();
+  // the users and groups pages: administrators, and user administrators
+  const userAdmin = auth.requireUserAdmin();
   const h = fn => (req, res, next) => Promise.resolve().then(() => fn(req, res)).catch(e => {
     auth.log.error(`Auth page ${req.method} ${req.originalUrl.replace(/\/reset\/[^/?]+/, '/reset/...')}: ${e.message}`);
     if (res.headersSent) {
@@ -252,12 +261,33 @@ function buildRouter(auth) {
 
   // ---- administration ----
 
-  r.get('/admin/users', session, csrf, admin, h((req, res) => sendUsers(auth, req, res)));
-  r.post('/admin/users', sameOrigin, session, form, csrf, admin, h((req, res) => createUser(auth, req, res)));
-  r.get('/admin/users/:id', session, csrf, admin, h((req, res) => sendUser(auth, req, res)));
-  r.post('/admin/users/:id', sameOrigin, session, form, csrf, admin, h((req, res) => updateUser(auth, req, res)));
-  r.post('/admin/users/:id/roles', sameOrigin, session, form, csrf, admin, h((req, res) => updateRoles(auth, req, res)));
-  r.post('/admin/users/:id/link', sameOrigin, session, form, csrf, admin, h((req, res) => adminLink(auth, req, res)));
+  // What a user administrator does to an account: not to an administrator's (mayManage). The rest - tokens, removing a password, unlinking a
+  // login provider, deleting - is the administrator's
+  const manages = fn => h((req, res) => {
+    const u = targetUser(auth, req);
+    if (!u) {
+      return sendError(auth, req, res, 404, 'No such user');
+    }
+    if (!mayManage(auth, req.user, u)) {
+      return sendError(auth, req, res, 403, 'Only an administrator can change this account');
+    }
+    return fn(req, res);
+  });
+  r.get('/admin/users', session, csrf, userAdmin, h((req, res) => sendUsers(auth, req, res)));
+  r.post('/admin/users', sameOrigin, session, form, csrf, userAdmin, h((req, res) => createUser(auth, req, res)));
+  r.get('/admin/users/:id', session, csrf, userAdmin, manages((req, res) => sendUser(auth, req, res)));
+  r.post('/admin/users/:id', sameOrigin, session, form, csrf, userAdmin, manages((req, res) => updateUser(auth, req, res)));
+  r.post('/admin/users/:id/roles', sameOrigin, session, form, csrf, userAdmin, manages((req, res) => updateRoles(auth, req, res)));
+  r.post('/admin/users/:id/groups', sameOrigin, session, form, csrf, userAdmin, manages((req, res) => updateUserGroups(auth, req, res)));
+  r.post('/admin/users/:id/link', sameOrigin, session, form, csrf, userAdmin, manages((req, res) => adminLink(auth, req, res)));
+
+  r.get('/admin/groups', session, csrf, userAdmin, h((req, res) => sendGroups(auth, req, res)));
+  r.post('/admin/groups', sameOrigin, session, form, csrf, userAdmin, h((req, res) => createGroup(auth, req, res)));
+  r.get('/admin/groups/:id', session, csrf, userAdmin, h((req, res) => sendGroup(auth, req, res)));
+  r.post('/admin/groups/:id', sameOrigin, session, form, csrf, userAdmin, h((req, res) => updateGroup(auth, req, res)));
+  r.post('/admin/groups/:id/roles', sameOrigin, session, form, csrf, userAdmin, h((req, res) => updateGroupRoles(auth, req, res)));
+  r.post('/admin/groups/:id/members', sameOrigin, session, form, csrf, userAdmin, h((req, res) => addGroupMember(auth, req, res)));
+  r.post('/admin/groups/:id/members/:uid/remove', sameOrigin, session, form, csrf, userAdmin, h((req, res) => removeGroupMember(auth, req, res)));
   r.post('/admin/users/:id/password/remove', sameOrigin, session, form, csrf, admin, h(async (req, res) => {
     const u = targetUser(auth, req);
     if (!u) {
@@ -268,11 +298,8 @@ function buildRouter(auth) {
     flash(req, 'Password removed: the user can only log in with GitHub, Google or HL7, or after setting a new one from a link');
     res.redirect(`/auth/admin/users/${u.id}`);
   }));
-  r.post('/admin/users/:id/sessions', sameOrigin, session, form, csrf, admin, h((req, res) => {
+  r.post('/admin/users/:id/sessions', sameOrigin, session, form, csrf, userAdmin, manages((req, res) => {
     const u = targetUser(auth, req);
-    if (!u) {
-      return sendError(auth, req, res, 404, 'No such user');
-    }
     auth.store.endSessions(u.id);
     flash(req, 'Every session of the user has ended');
     res.redirect(`/auth/admin/users/${u.id}`);
@@ -579,6 +606,9 @@ function describeRole(auth, r) {
   if (r.module === SERVER && r.role === ADMINISTRATOR) {
     return 'Administrator';
   }
+  if (r.module === SERVER && r.role === USER_ADMINISTRATOR) {
+    return 'User administrator';
+  }
   const def = (auth.roleDefs.get(r.module) || []).find(d => d.role === r.role);
   let text = `${r.module}: ${def ? def.label : r.role}`;
   if (r.scope) {
@@ -605,8 +635,15 @@ function describeRole(auth, r) {
 function canDoHtml(auth, p) {
   let h = '<h4 style="margin-top: 1.5em">What you can do</h4><ul>';
   if (p.isAdmin) {
-    h += `<li><b>Administrator</b>${p.adminFromConfig ? ' (from the configuration)' : ''}: everything on this server, in every module</li>` +
-      '<li><a href="/auth/admin/users">Users</a>: the accounts on this server, and their roles</li>';
+    h += `<li><b>Administrator</b>${p.adminFromConfig ? ' (from the configuration)' : ''}: everything on this server, in every module</li>`;
+  } else if (p.isUserAdmin) {
+    h += '<li><b>User administrator</b>: the users and groups of this server, and their roles (not the administrators)</li>';
+  }
+  if (p.isUserAdmin) {
+    h += '<li><a href="/auth/admin/users">Users</a>: the accounts on this server, and their roles</li>' +
+      '<li><a href="/auth/admin/groups">Groups</a>: groups of users, and the roles their members have</li>';
+  }
+  if (p.isAdmin) {
     for (const [module, info] of [...auth.moduleInfo.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
       for (const page of info.adminPages || []) {
         h += `<li>${escape(info.title || module)}: <a href="${escape(page.path)}">${escape(page.label)}</a>` +
@@ -614,15 +651,17 @@ function canDoHtml(auth, p) {
       }
     }
   }
-  const roles = p.roles.filter(r => !(r.module === SERVER && r.role === ADMINISTRATOR));
+  // (the server's own roles are said above)
+  const roles = p.roles.filter(r => r.module !== SERVER);
   for (const r of roles) {
     const info = auth.moduleInfo.get(r.module) || {};
     const def = (auth.roleDefs.get(r.module) || []).find(d => d.role === r.role);
     const text = escape(describeRole(auth, r));
     h += `<li>${info.path ? `<a href="${escape(info.path)}">${text}</a>` : text}` +
-      (def && def.description ? ` - ${escape(def.description)}` : '') + '</li>';
+      (def && def.description ? ` - ${escape(def.description)}` : '') +
+      (r.group ? ` <small class="text-muted">(from the group ${escape(r.group)})</small>` : '') + '</li>';
   }
-  if (!p.isAdmin && roles.length === 0) {
+  if (!p.isUserAdmin && roles.length === 0) {
     h += '<li>Read what this server shows everyone, and look after your account (below). ' +
       'You have no roles yet: an administrator gives them.</li>';
   }
@@ -649,6 +688,7 @@ function sendAccount(auth, req, res) {
       const i = AuthStore.identityOf(u, o.key);
       return `<tr><td><b>${o.label}</b></td><td>${i ? escape(i.handle) : '(not linked)'}</td></tr>`;
     }).join('') +
+    (p.groups.length ? `<tr><td><b>Groups</b></td><td>${p.groups.map(g => escape(g.name)).join(', ')}</td></tr>` : '') +
     `<tr><td><b>Since</b></td><td>${escape(day(u.created_at))}</td></tr>` +
     '</table>';
   h += canDoHtml(auth, p);
@@ -784,21 +824,165 @@ function targetUser(auth, req) {
   return auth.store.userById(userParam(req));
 }
 
-function sendUsers(auth, req, res, message, status = 200) {
-  const users = auth.store.users();
-  let h = alert(message || takeFlash(req));
-  h += '<table class="grid"><thead><tr><th>Login</th><th>Name</th><th>Email</th><th>Logs in with</th><th>Password</th><th>Roles</th><th>Last login</th></tr></thead><tbody>';
-  for (const u of users) {
-    const p = auth.principalFor(u, 'session');
-    const roles = (p.isAdmin ? ['Administrator'] : []).concat(p.roles.filter(r => !(r.module === SERVER && r.role === ADMINISTRATOR)).map(r => describeRole(auth, r)));
-    h += `<tr${u.enabled ? '' : ' class="text-muted"'}><td><a href="/auth/admin/users/${u.id}">${escape(u.login)}</a>${u.enabled ? '' : ' (disabled)'}</td>` +
-      `<td>${escape(u.name)}</td><td>${escape(u.email || '')}</td><td>${linkedProviders(u).map(o => `${escape(o.label)}: ${escape(o.handle)}`).join('<br/>')}</td><td>${u.password_hash ? 'yes' : ''}</td>` +
-      `<td>${roles.length ? roles.map(x => escape(x)).join('<br/>') : '<i>none</i>'}</td><td>${escape(ago(u.last_login_at))}</td></tr>`;
+function roleKey(module, role, scope) {
+  return `${module}\u0000${role}\u0000${scope}`;
+}
+
+/**
+ * The table of the running modules' roles, a checkbox for each role and scope (posted as `role`)
+ * @param {Set<string>} held - the roleKey()s that are checked
+ * @param {Map<string, string[]>} [also] - roleKey() -> the groups that give the role as well
+ */
+function rolesTable(auth, held, also = new Map()) {
+  let h = '<table class="grid">';
+  for (const [module, defs] of auth.roleDefs) {
+    if (module === SERVER) {
+      continue;
+    }
+    for (const d of defs) {
+      h += `<tr><td><b>${escape(module)}</b></td><td>${escape(d.label)}${d.description ? `<br/><small class="text-muted">${escape(d.description)}</small>` : ''}</td><td>`;
+      const box = (scope, label) => {
+        const key = roleKey(module, d.role, scope);
+        const from = also.get(key);
+        return `<label style="margin-right: 1em"><input type="checkbox" name="role" value="${escape(JSON.stringify([module, d.role, scope]))}"${held.has(key) ? ' checked' : ''}/> ${escape(label)}` +
+          (from ? ` <small class="text-muted">(from ${escape(from.join(', '))})</small>` : '') + '</label>';
+      };
+      if (d.scope) {
+        h += box('', `every ${d.scope.label.toLowerCase()}`);
+        for (const v of scopeValues(auth, module, d)) {
+          h += box(String(v.value), v.label);
+        }
+      } else {
+        h += box('', 'yes');
+      }
+      h += '</td></tr>';
+    }
   }
-  if (users.length === 0) {
-    h += '<tr><td colspan="7"><i>no users yet</i></td></tr>';
+  return h + '</table>';
+}
+
+/**
+ * Set the roles a roles form posted: each role (and scope) the running modules define is
+ * given or taken away; the roles of modules that aren't running are left as they are
+ * @param {function(string, string, string)} grant - (module, role, scope)
+ * @param {function(string, string, string)} revoke
+ */
+function applyRoles(auth, req, grant, revoke) {
+  const wanted = new Set();
+  for (const raw of [].concat(req.body.role || [])) {
+    try {
+      const [m, role, scope] = JSON.parse(raw);
+      wanted.add(roleKey(m, role, scope));
+    } catch {
+      // not one of ours: ignored
+    }
+  }
+  for (const [module, defs] of auth.roleDefs) {
+    if (module === SERVER) {
+      continue;
+    }
+    for (const d of defs) {
+      for (const scope of ['', ...scopeValues(auth, module, d).map(v => String(v.value))]) {
+        if (wanted.has(roleKey(module, d.role, scope))) {
+          grant(module, d.role, scope);
+        } else {
+          revoke(module, d.role, scope);
+        }
+      }
+    }
+  }
+}
+
+/** A change to who has what role (store.track), in words, for the page of a user or a group */
+function describeChange(auth, c, on) {
+  const role = () => describeRole(auth, { module: c.module, role: c.role, scope: c.scope || '' });
+  switch (c.action) {
+    case 'grant': return `given ${role()}`;
+    case 'revoke': return `no longer has ${role()}`;
+    case 'join': return on === 'group' ? `${c.other} added` : `added to the group ${c.subject}`;
+    case 'leave': return on === 'group' ? `${c.other} removed` : `removed from the group ${c.subject}`;
+    case 'create': return 'made';
+    case 'rename': return `renamed (it was ${c.other})`;
+    case 'enable': return 'enabled';
+    case 'disable': return 'disabled';
+    default: return c.action;
+  }
+}
+
+/** The latest changes to a user's or a group's roles and members: when, who by, what */
+function historySection(auth, changes, on) {
+  let h = '<h4 style="margin-top: 1.5em">Changes to roles and groups</h4>';
+  if (changes.length === 0) {
+    return h + '<p><i>none recorded</i></p>';
+  }
+  h += '<table class="grid"><thead><tr><th>When</th><th>By</th><th>What</th></tr></thead><tbody>';
+  for (const c of changes) {
+    h += `<tr><td>${escape(String(c.at).substring(0, 16).replace('T', ' '))}</td><td>${escape(c.by || '')}</td><td>${escape(describeChange(auth, c, on))}</td></tr>`;
   }
   h += '</tbody></table>';
+  if (changes.length === HISTORY_SHOWN) {
+    h += `<p class="text-muted"><small>The latest ${HISTORY_SHOWN}; the auth database (role_changes) has them all.</small></p>`;
+  }
+  return h;
+}
+
+/** A page number from the query (1 if it isn't one) */
+function pageOf(req) {
+  const n = Number(str(req.query.page));
+  return Number.isInteger(n) && n > 0 && n < 1000000 ? n : 1;
+}
+
+function sendUsers(auth, req, res, message, status = 200) {
+  // there can be many users: a page at a time, found by login, name or email, or by group
+  const q = str(req.query.q).trim().substring(0, 100);
+  const gid = Number(str(req.query.group));
+  const group = Number.isInteger(gid) && gid > 0 ? auth.store.groupById(gid) : null;
+  const page = pageOf(req);
+  const { total, users } = auth.store.searchUsers({ text: q, groupId: group ? group.id : null, offset: (page - 1) * PAGE_SIZE, limit: PAGE_SIZE });
+  const link = (n) => {
+    const params = new URLSearchParams();
+    if (q) {
+      params.set('q', q);
+    }
+    if (group) {
+      params.set('group', String(group.id));
+    }
+    if (n > 1) {
+      params.set('page', String(n));
+    }
+    const text = params.toString();
+    return `/auth/admin/users${text ? `?${text}` : ''}`;
+  };
+  let h = '<p><a href="/auth/admin/groups">Groups</a></p>' + alert(message || takeFlash(req));
+  h += '<form method="get" action="/auth/admin/users" class="row g-2" style="max-width: 640px; margin-bottom: 1em">' +
+    `<div class="col"><input type="search" class="form-control" name="q" value="${escape(q)}" placeholder="Login, name or email" maxlength="100"/></div>` +
+    (group ? `<input type="hidden" name="group" value="${group.id}"/>` : '') +
+    '<div class="col-auto"><button type="submit" class="btn btn-secondary">Find</button></div></form>';
+  if (group) {
+    h += `<p>The members of the group <a href="/auth/admin/groups/${group.id}">${escape(group.name)}</a>. <a href="/auth/admin/users${q ? `?q=${escape(encodeURIComponent(q))}` : ''}">Every user</a></p>`;
+  }
+  h += '<table class="grid"><thead><tr><th>Login</th><th>Name</th><th>Email</th><th>Logs in with</th><th>Password</th><th>Roles</th><th>Groups</th><th>Last login</th></tr></thead><tbody>';
+  for (const u of users) {
+    const p = auth.principalFor(u, 'session');
+    const roles = (p.isAdmin ? ['Administrator'] : p.isUserAdmin ? ['User administrator'] : [])
+      .concat(p.ownRoles.filter(r => r.module !== SERVER).map(r => describeRole(auth, r)));
+    const groups = auth.store.groupsOf(u.id);
+    // (a user administrator doesn't change an administrator's account: no link to it)
+    const name = req.user.isAdmin || !p.isAdmin ? `<a href="/auth/admin/users/${u.id}">${escape(u.login)}</a>` : escape(u.login);
+    h += `<tr${u.enabled ? '' : ' class="text-muted"'}><td>${name}${u.enabled ? '' : ' (disabled)'}</td>` +
+      `<td>${escape(u.name)}</td><td>${escape(u.email || '')}</td><td>${linkedProviders(u).map(o => `${escape(o.label)}: ${escape(o.handle)}`).join('<br/>')}</td><td>${u.password_hash ? 'yes' : ''}</td>` +
+      `<td>${roles.length ? roles.map(x => escape(x)).join('<br/>') : '<i>none</i>'}</td>` +
+      `<td>${groups.map(g => `<a href="/auth/admin/groups/${g.id}">${escape(g.name)}</a>${g.enabled ? '' : ' (disabled)'}`).join('<br/>')}</td>` +
+      `<td>${escape(ago(u.last_login_at))}</td></tr>`;
+  }
+  if (users.length === 0) {
+    h += `<tr><td colspan="8"><i>${total === 0 && !q && !group ? 'no users yet' : 'no users found'}</i></td></tr>`;
+  }
+  h += '</tbody></table>';
+  const first = (page - 1) * PAGE_SIZE;
+  h += `<p style="margin-top: 0.5em">${users.length ? `${first + 1} to ${first + users.length} of ${total}` : `${total} in all`}` +
+    (page > 1 ? ` &nbsp; <a href="${escape(link(page - 1))}">&laquo; previous</a>` : '') +
+    (first + users.length < total ? ` &nbsp; <a href="${escape(link(page + 1))}">next &raquo;</a>` : '') + '</p>';
   h += '<h4 style="margin-top: 1.5em">New account</h4>' +
     '<p class="text-muted"><small>People who log in with GitHub, Google or HL7 make their own accounts. Make one here for someone who will log in with a password, ' +
     `or for software (no email - it uses API tokens). ${auth.canEmail() ? 'Someone with an email address is sent a link to set their password.' : 'This server can\'t send email: you\'ll be shown the link that sets the password, to pass on.'}</small></p>` +
@@ -820,6 +1004,9 @@ async function createUser(auth, req, res) {
   if (email && auth.store.userByEmail(email)) {
     return sendUsers(auth, req, res, { text: `There is already a user with the email ${email}`, level: 'danger' }, 400);
   }
+  if (emailProblem(auth, req.user, email)) {
+    return sendUsers(auth, req, res, { text: emailProblem(auth, req.user, email), level: 'danger' }, 403);
+  }
   let id;
   try {
     id = auth.store.createUser({ login, name, email: email || null, notes: `Made by ${req.user.login}` });
@@ -831,7 +1018,8 @@ async function createUser(auth, req, res) {
   if (u.email) {
     await sendOrShowLink(auth, req, u, 'new');
   } else {
-    flash(req, 'Account made. Give it roles, and an API token for the software that will use it');
+    flash(req, req.user.isAdmin ? 'Account made. Give it roles, and an API token for the software that will use it'
+      : 'Account made. Give it roles; an administrator makes the API token for the software that will use it');
   }
   res.redirect(`/auth/admin/users/${id}`);
 }
@@ -864,6 +1052,9 @@ function sendUser(auth, req, res, message, status = 200) {
   }
   const p = auth.principalFor(u, 'session');
   const isSelf = u.id === req.user.id;
+  // an administrator does everything here; a user administrator the details, roles and groups
+  const full = req.user.isAdmin;
+  const reset = mayReset(auth, req.user, u);
   let h = '<p><a href="/auth/admin/users">&laquo; all users</a></p>' + alert(message || takeFlash(req)) + newTokenBanner(req);
   if (req.session.newLink) {
     h += `<div class="alert alert-warning"><b>Password link:</b> <code>${escape(req.session.newLink)}</code><br/><small>It works once, for ${auth.linkMinutes} minutes.</small></div>`;
@@ -873,66 +1064,73 @@ function sendUser(auth, req, res, message, status = 200) {
     linkedProviders(u).map(o => ` &nbsp; <b>${escape(o.label)}:</b> ${escape(o.handle)}`).join('') + ` &nbsp; <b>Password:</b> ${u.password_hash ? 'yes' : 'no'}</p>`;
   h += `<form method="post" action="/auth/admin/users/${u.id}" style="max-width: 560px">${csrfField(res)}` +
     field('name', 'Name', 'text', { value: u.name }) +
-    field('email', 'Email', 'email', { value: u.email || '', help: 'Where password links go. An address named in auth.administrators makes the account an administrator' }) +
+    field('email', 'Email', 'email', { value: u.email || '', help: `Where password links go.${full ? ' An address named in auth.administrators makes the account an administrator' : reset ? '' : ' Only an administrator changes it, now the account is in use'}` }) +
     field('notes', 'Notes', 'text', { value: u.notes }) +
-    `<div class="mb-3"><label><input type="checkbox" name="enabled" value="1"${u.enabled ? ' checked' : ''}${isSelf ? ' disabled' : ''}/> Enabled (a disabled account can't log in, and its tokens don't work)</label></div>` +
-    `<div class="mb-3"><label><input type="checkbox" name="admin" value="1"${p.isAdmin ? ' checked' : ''}${p.adminFromConfig || isSelf ? ' disabled' : ''}/> Administrator (server wide)` +
-    `${p.adminFromConfig ? ' - from the configuration (auth.administrators)' : ''}</label></div>` +
-    '<button type="submit" class="btn btn-primary">Save</button></form>';
+    `<div class="mb-3"><label><input type="checkbox" name="enabled" value="1"${u.enabled ? ' checked' : ''}${isSelf ? ' disabled' : ''}/> Enabled (a disabled account can't log in, and its tokens don't work)</label></div>`;
+  if (full) {
+    const isRoleUserAdmin = p.ownRoles.some(r => r.module === SERVER && r.role === USER_ADMINISTRATOR);
+    h += `<div class="mb-3"><label><input type="checkbox" name="admin" value="1"${p.isAdmin ? ' checked' : ''}${p.adminFromConfig || isSelf ? ' disabled' : ''}/> Administrator (server wide)` +
+      `${p.adminFromConfig ? ' - from the configuration (auth.administrators)' : ''}</label></div>` +
+      `<div class="mb-3"><label><input type="checkbox" name="useradmin" value="1"${isRoleUserAdmin ? ' checked' : ''}${isSelf ? ' disabled' : ''}/> User administrator ` +
+      '(the users and groups, and their roles - not the administrators, nor who is one)</label></div>';
+  }
+  h += '<button type="submit" class="btn btn-primary">Save</button></form>';
+
+  // the groups
+  h += '<h4 style="margin-top: 1.5em">Groups</h4>';
+  const groups = auth.store.groups();
+  if (groups.length === 0) {
+    h += '<p><i>There are no groups.</i> <a href="/auth/admin/groups">Make one</a></p>';
+  } else {
+    const inGroups = new Set(auth.store.groupsOf(u.id).map(g => g.id));
+    h += `<form method="post" action="/auth/admin/users/${u.id}/groups">${csrfField(res)}` +
+      groups.map(g => `<label style="margin-right: 1em"><input type="checkbox" name="group" value="${g.id}"${inGroups.has(g.id) ? ' checked' : ''}/> ` +
+        `<a href="/auth/admin/groups/${g.id}">${escape(g.name)}</a>${g.enabled ? '' : ' (disabled)'}</label>`).join('') +
+      '<br/><button type="submit" class="btn btn-primary" style="margin-top: 0.5em">Save groups</button></form>' +
+      '<p class="text-muted"><small>A member of a group has the group\'s roles as well as their own.</small></p>';
+  }
 
   // the modules' roles
   h += '<h4 style="margin-top: 1.5em">Roles</h4>';
   if (auth.roleDefs.size === 0) {
     h += '<p><i>No module that is running has roles.</i></p>';
   } else {
-    const held = new Set(p.roles.map(r => `${r.module}\u0000${r.role}\u0000${r.scope}`));
-    h += `<form method="post" action="/auth/admin/users/${u.id}/roles">${csrfField(res)}<table class="grid">`;
-    for (const [module, defs] of auth.roleDefs) {
-      for (const d of defs) {
-        h += `<tr><td><b>${escape(module)}</b></td><td>${escape(d.label)}${d.description ? `<br/><small class="text-muted">${escape(d.description)}</small>` : ''}</td><td>`;
-        const box = (scope, label) => {
-          const key = `${module}\u0000${d.role}\u0000${scope}`;
-          return `<label style="margin-right: 1em"><input type="checkbox" name="role" value="${escape(JSON.stringify([module, d.role, scope]))}"${held.has(key) ? ' checked' : ''}/> ${escape(label)}</label>`;
-        };
-        if (d.scope) {
-          h += box('', `every ${d.scope.label.toLowerCase()}`);
-          let values = [];
-          try {
-            values = d.scope.values() || [];
-          } catch (e) {
-            auth.log.error(`Auth: ${module} could not list the ${d.scope.label}s: ${e.message}`);
-          }
-          for (const v of values) {
-            h += box(String(v.value), v.label);
-          }
-        } else {
-          h += box('', 'yes');
-        }
-        h += '</td></tr>';
-      }
+    // the account's own roles are what is set here; what its groups give is said beside them
+    const held = new Set(p.ownRoles.map(r => roleKey(r.module, r.role, r.scope)));
+    const also = new Map();
+    for (const r of auth.store.groupRolesOf(u.id)) {
+      const key = roleKey(r.module, r.role, r.scope);
+      also.set(key, [...(also.get(key) || []), r.group_name]);
     }
-    h += '</table><button type="submit" class="btn btn-primary" style="margin-top: 0.5em">Save roles</button></form>';
+    h += `<form method="post" action="/auth/admin/users/${u.id}/roles">${csrfField(res)}${rolesTable(auth, held, also)}` +
+      '<button type="submit" class="btn btn-primary" style="margin-top: 0.5em">Save roles</button></form>';
     if (p.isAdmin) {
       h += '<p class="text-muted"><small>An administrator has every role anyway.</small></p>';
     }
   }
 
-  h += '<h4 style="margin-top: 1.5em">Password and login</h4><p>' +
-    postButton(res, `/auth/admin/users/${u.id}/link`, u.email && auth.canEmail() ? 'Email a link to set the password' : 'Make a link to set the password') + ' ';
-  if (u.password_hash) {
-    h += postButton(res, `/auth/admin/users/${u.id}/password/remove`, 'Remove the password', 'btn-outline-danger', 'Remove this user\'s password?') + ' ';
+  h += '<h4 style="margin-top: 1.5em">Password and login</h4><p>';
+  if (reset) {
+    h += postButton(res, `/auth/admin/users/${u.id}/link`, u.email && auth.canEmail() ? 'Email a link to set the password' : 'Make a link to set the password') + ' ';
   }
-  for (const o of linkedProviders(u)) {
-    h += postButton(res, `/auth/admin/users/${u.id}/${o.key}/unlink`, `Unlink ${o.label}`, 'btn-outline-danger', `Unlink ${o.label} from this account?`) + ' ';
+  if (full) {
+    if (u.password_hash) {
+      h += postButton(res, `/auth/admin/users/${u.id}/password/remove`, 'Remove the password', 'btn-outline-danger', 'Remove this user\'s password?') + ' ';
+    }
+    for (const o of linkedProviders(u)) {
+      h += postButton(res, `/auth/admin/users/${u.id}/${o.key}/unlink`, `Unlink ${o.label}`, 'btn-outline-danger', `Unlink ${o.label} from this account?`) + ' ';
+    }
   }
   h += postButton(res, `/auth/admin/users/${u.id}/sessions`, 'End their sessions', 'btn-outline-secondary') + '</p>';
 
-  h += tokensSection(auth, res, auth.store.tokensForUser(u.id), `/auth/admin/users/${u.id}/tokens`);
-
-  if (!isSelf) {
-    h += '<h4 style="margin-top: 1.5em">Delete</h4><p>' +
-      postButton(res, `/auth/admin/users/${u.id}/delete`, 'Delete the account', 'btn-danger', 'Delete this account, its roles and its tokens?') + '</p>';
+  if (full) {
+    h += tokensSection(auth, res, auth.store.tokensForUser(u.id), `/auth/admin/users/${u.id}/tokens`);
+    if (!isSelf) {
+      h += '<h4 style="margin-top: 1.5em">Delete</h4><p>' +
+        postButton(res, `/auth/admin/users/${u.id}/delete`, 'Delete the account', 'btn-danger', 'Delete this account, its roles and its tokens?') + '</p>';
+    }
   }
+  h += historySection(auth, auth.store.changesOfUser(u.id, HISTORY_SHOWN), 'user');
   render(auth, req, res, `User ${u.login}`, h, status);
 }
 
@@ -947,6 +1145,12 @@ async function updateUser(auth, req, res) {
   if (email && emailChanged && auth.store.userByEmail(email)) {
     return sendUser(auth, req, res, { text: `Another account has the email ${email}`, level: 'danger' }, 400);
   }
+  if (emailChanged && !mayReset(auth, req.user, u)) {
+    return sendUser(auth, req, res, { text: RESET_REFUSED, level: 'danger' }, 403);
+  }
+  if (emailChanged && emailProblem(auth, req.user, email)) {
+    return sendUser(auth, req, res, { text: emailProblem(auth, req.user, email), level: 'danger' }, 403);
+  }
   try {
     auth.store.updateUser(u.id, {
       name: str(req.body.name).trim().substring(0, 200),
@@ -957,11 +1161,8 @@ async function updateUser(auth, req, res) {
     return sendUser(auth, req, res, { text: e.message, level: 'danger' }, 400);
   }
   if (emailChanged) {
-    // the address may have changed because the old one is no longer the user's: a link sent
-    // to it stops working, and so does every session
-    auth.store.dropLinks(u.id);
-    auth.store.endSessions(u.id);
-    auth.log.info(`Auth: email of '${u.login}' changed by ${req.user.login}: its password links and sessions ended`);
+    // (its password links and sessions end)
+    afterEmailChange(auth, u, req.user.login);
     if (isSelf) {
       // this session goes on
       await logIn(auth, req, auth.store.userById(u.id));
@@ -973,17 +1174,30 @@ async function updateUser(auth, req, res) {
       auth.store.setEnabled(u.id, enabled);
       auth.log.info(`Auth: '${u.login}' ${enabled ? 'enabled' : 'disabled'} by ${req.user.login}`);
     }
+  }
+  // who is an administrator, or a user administrator, is the administrator's to say (the form a
+  // user administrator posts has neither box: it must not read as both unticked)
+  if (!isSelf && req.user.isAdmin) {
     const p = auth.principalFor(auth.store.userById(u.id), 'session');
     if (!p.adminFromConfig) {
       const wantAdmin = req.body.admin === '1';
-      const isRoleAdmin = p.roles.some(r => r.module === SERVER && r.role === ADMINISTRATOR);
+      const isRoleAdmin = p.ownRoles.some(r => r.module === SERVER && r.role === ADMINISTRATOR);
       if (wantAdmin && !isRoleAdmin) {
         auth.store.grant(u.id, SERVER, ADMINISTRATOR, '', req.user.login);
         auth.log.info(`Auth: '${u.login}' made an administrator by ${req.user.login}`);
       } else if (!wantAdmin && isRoleAdmin) {
-        auth.store.revoke(u.id, SERVER, ADMINISTRATOR, '');
+        auth.store.revoke(u.id, SERVER, ADMINISTRATOR, '', req.user.login);
         auth.log.info(`Auth: '${u.login}' is no longer an administrator (${req.user.login})`);
       }
+    }
+    const wantUserAdmin = req.body.useradmin === '1';
+    const isRoleUserAdmin = p.ownRoles.some(r => r.module === SERVER && r.role === USER_ADMINISTRATOR);
+    if (wantUserAdmin && !isRoleUserAdmin) {
+      auth.store.grant(u.id, SERVER, USER_ADMINISTRATOR, '', req.user.login);
+      auth.log.info(`Auth: '${u.login}' made a user administrator by ${req.user.login}`);
+    } else if (!wantUserAdmin && isRoleUserAdmin) {
+      auth.store.revoke(u.id, SERVER, USER_ADMINISTRATOR, '', req.user.login);
+      auth.log.info(`Auth: '${u.login}' is no longer a user administrator (${req.user.login})`);
     }
   }
   flash(req, 'Saved');
@@ -995,45 +1209,188 @@ function updateRoles(auth, req, res) {
   if (!u) {
     return sendError(auth, req, res, 404, 'No such user');
   }
-  const wanted = new Set();
-  for (const raw of [].concat(req.body.role || [])) {
-    try {
-      const [m, role, scope] = JSON.parse(raw);
-      wanted.add(`${m}\u0000${role}\u0000${scope}`);
-    } catch {
-      // not one of ours: ignored
-    }
-  }
-  // only the roles the running modules define are changed; others are left as they are
-  for (const [module, defs] of auth.roleDefs) {
-    for (const d of defs) {
-      const scopes = [''];
-      if (d.scope) {
-        try {
-          scopes.push(...(d.scope.values() || []).map(v => String(v.value)));
-        } catch {
-          // as on the page
-        }
-      }
-      for (const scope of scopes) {
-        const key = `${module}\u0000${d.role}\u0000${scope}`;
-        if (wanted.has(key)) {
-          auth.store.grant(u.id, module, d.role, scope, req.user.login);
-        } else {
-          auth.store.revoke(u.id, module, d.role, scope);
-        }
-      }
-    }
-  }
+  applyRoles(auth, req, (m, role, scope) => auth.store.grant(u.id, m, role, scope, req.user.login), (m, role, scope) => auth.store.revoke(u.id, m, role, scope, req.user.login));
   auth.log.info(`Auth: roles of '${u.login}' set by ${req.user.login}`);
   flash(req, 'Roles saved');
   res.redirect(`/auth/admin/users/${u.id}`);
+}
+
+function updateUserGroups(auth, req, res) {
+  const u = targetUser(auth, req);
+  if (!u) {
+    return sendError(auth, req, res, 404, 'No such user');
+  }
+  const ids = [].concat(req.body.group || []).map(Number).filter(n => Number.isInteger(n) && n > 0);
+  auth.store.setGroupsOf(u.id, ids, req.user.login);
+  auth.log.info(`Auth: groups of '${u.login}' set by ${req.user.login}`);
+  flash(req, 'Groups saved');
+  res.redirect(`/auth/admin/users/${u.id}`);
+}
+
+// ---- groups ----
+
+function targetGroup(auth, req) {
+  return auth.store.groupById(userParam(req));
+}
+
+function sendGroups(auth, req, res, message, status = 200) {
+  const groups = auth.store.groups();
+  let h = '<p><a href="/auth/admin/users">Users</a></p>' + alert(message || takeFlash(req));
+  h += '<p class="text-muted"><small>A member of a group has the group\'s roles as well as their own. A group\'s id never changes, whatever it is called.</small></p>';
+  h += '<table class="grid"><thead><tr><th>Group</th><th>Id</th><th>Members</th><th>Roles</th></tr></thead><tbody>';
+  for (const g of groups) {
+    const roles = auth.store.groupRoles(g.id).map(r => describeRole(auth, r));
+    h += `<tr${g.enabled ? '' : ' class="text-muted"'}><td><a href="/auth/admin/groups/${g.id}">${escape(g.name)}</a>${g.enabled ? '' : ' (disabled)'}</td>` +
+      `<td>${g.id}</td><td><a href="/auth/admin/users?group=${g.id}">${g.members}</a></td>` +
+      `<td>${roles.length ? roles.map(x => escape(x)).join('<br/>') : '<i>none</i>'}</td></tr>`;
+  }
+  if (groups.length === 0) {
+    h += '<tr><td colspan="4"><i>no groups yet</i></td></tr>';
+  }
+  h += '</tbody></table>';
+  h += '<h4 style="margin-top: 1.5em">New group</h4>' +
+    `<form method="post" action="/auth/admin/groups" style="max-width: 480px">${csrfField(res)}` +
+    field('name', 'Name', 'text', { required: true }) +
+    '<button type="submit" class="btn btn-primary">Make the group</button></form>';
+  render(auth, req, res, 'Groups', h, status);
+}
+
+function createGroup(auth, req, res) {
+  let id;
+  try {
+    id = auth.store.createGroup(str(req.body.name), req.user.login);
+  } catch (e) {
+    return sendGroups(auth, req, res, { text: e.message, level: 'danger' }, 400);
+  }
+  auth.log.info(`Auth: group '${auth.store.groupById(id).name}' (${id}) made by ${req.user.login}`);
+  flash(req, 'Group made. Give it roles and members');
+  res.redirect(`/auth/admin/groups/${id}`);
+}
+
+function sendGroup(auth, req, res, message, status = 200) {
+  const g = targetGroup(auth, req);
+  if (!g) {
+    return sendError(auth, req, res, 404, 'No such group');
+  }
+  let h = '<p><a href="/auth/admin/groups">&laquo; all groups</a></p>' + alert(message || takeFlash(req));
+  h += `<p><b>Id:</b> ${g.id} &nbsp; <b>Made:</b> ${escape(day(g.created_at))}${g.created_by ? ` by ${escape(g.created_by)}` : ''}</p>`;
+  h += `<form method="post" action="/auth/admin/groups/${g.id}" style="max-width: 560px">${csrfField(res)}` +
+    field('name', 'Name', 'text', { value: g.name, required: true }) +
+    `<div class="mb-3"><label><input type="checkbox" name="enabled" value="1"${g.enabled ? ' checked' : ''}/> Enabled (a disabled group keeps its members and roles, but gives its members nothing)</label></div>` +
+    '<button type="submit" class="btn btn-primary">Save</button></form>';
+
+  h += '<h4 style="margin-top: 1.5em">Roles</h4>';
+  if (auth.roleDefs.size === 0) {
+    h += '<p><i>No module that is running has roles.</i></p>';
+  } else {
+    const held = new Set(auth.store.groupRoles(g.id).map(r => roleKey(r.module, r.role, r.scope)));
+    h += `<form method="post" action="/auth/admin/groups/${g.id}/roles">${csrfField(res)}${rolesTable(auth, held)}` +
+      '<button type="submit" class="btn btn-primary" style="margin-top: 0.5em">Save roles</button></form>' +
+      '<p class="text-muted"><small>Every member has these roles. Administrator and user administrator are given to accounts, not groups.</small></p>';
+  }
+
+  h += `<h4 style="margin-top: 1.5em">Members (${g.members})</h4>`;
+  const members = auth.store.groupMembers(g.id, MEMBERS_SHOWN);
+  h += '<table class="grid"><thead><tr><th>Login</th><th>Name</th><th>Email</th><th></th></tr></thead><tbody>';
+  for (const m of members) {
+    h += `<tr${m.enabled ? '' : ' class="text-muted"'}><td>${escape(m.login)}${m.enabled ? '' : ' (disabled)'}</td><td>${escape(m.name)}</td><td>${escape(m.email || '')}</td>` +
+      `<td>${postButton(res, `/auth/admin/groups/${g.id}/members/${m.id}/remove`, 'Remove', 'btn-outline-danger')}</td></tr>`;
+  }
+  if (members.length === 0) {
+    h += '<tr><td colspan="4"><i>no members</i></td></tr>';
+  }
+  h += '</tbody></table>';
+  if (g.members > members.length) {
+    h += `<p>The first ${members.length}. <a href="/auth/admin/users?group=${g.id}">All ${g.members} members</a></p>`;
+  }
+  h += `<form method="post" action="/auth/admin/groups/${g.id}/members" class="row g-2" style="max-width: 560px; margin-top: 0.5em">${csrfField(res)}` +
+    '<div class="col"><input type="text" class="form-control" name="login" placeholder="Login or email of the user to add" required maxlength="320"/></div>' +
+    '<div class="col-auto"><button type="submit" class="btn btn-primary">Add member</button></div></form>' +
+    '<p class="text-muted"><small>A user\'s groups can also be set on <a href="/auth/admin/users">the user\'s page</a>.</small></p>';
+  h += historySection(auth, auth.store.changesOfGroup(g.id, HISTORY_SHOWN), 'group');
+  render(auth, req, res, `Group ${g.name}`, h, status);
+}
+
+function updateGroup(auth, req, res) {
+  const g = targetGroup(auth, req);
+  if (!g) {
+    return sendError(auth, req, res, 404, 'No such group');
+  }
+  const name = str(req.body.name).trim();
+  if (name !== g.name) {
+    try {
+      auth.store.renameGroup(g.id, name, req.user.login);
+    } catch (e) {
+      return sendGroup(auth, req, res, { text: e.message, level: 'danger' }, 400);
+    }
+    auth.log.info(`Auth: group '${g.name}' (${g.id}) renamed '${name}' by ${req.user.login}`);
+  }
+  const enabled = req.body.enabled === '1';
+  if (enabled !== g.enabled) {
+    auth.store.setGroupEnabled(g.id, enabled, req.user.login);
+    auth.log.info(`Auth: group '${name}' (${g.id}) ${enabled ? 'enabled' : 'disabled'} by ${req.user.login}`);
+  }
+  flash(req, 'Saved');
+  res.redirect(`/auth/admin/groups/${g.id}`);
+}
+
+function updateGroupRoles(auth, req, res) {
+  const g = targetGroup(auth, req);
+  if (!g) {
+    return sendError(auth, req, res, 404, 'No such group');
+  }
+  applyRoles(auth, req, (m, role, scope) => auth.store.grantGroup(g.id, m, role, scope, req.user.login), (m, role, scope) => auth.store.revokeGroup(g.id, m, role, scope, req.user.login));
+  auth.log.info(`Auth: roles of the group '${g.name}' (${g.id}) set by ${req.user.login}`);
+  flash(req, 'Roles saved');
+  res.redirect(`/auth/admin/groups/${g.id}`);
+}
+
+function addGroupMember(auth, req, res) {
+  const g = targetGroup(auth, req);
+  if (!g) {
+    return sendError(auth, req, res, 404, 'No such group');
+  }
+  const name = str(req.body.login).trim();
+  const u = name ? auth.store.userByLoginOrEmail(name) : null;
+  if (!u) {
+    return sendGroup(auth, req, res, { text: `There is no user '${shown(name)}'`, level: 'danger' }, 400);
+  }
+  if (!mayManage(auth, req.user, u)) {
+    return sendGroup(auth, req, res, { text: 'Only an administrator can change an administrator\'s groups', level: 'danger' }, 403);
+  }
+  if (auth.store.addMember(g.id, u.id, req.user.login)) {
+    auth.log.info(`Auth: '${u.login}' added to the group '${g.name}' (${g.id}) by ${req.user.login}`);
+    flash(req, `${u.login} added`);
+  } else {
+    flash(req, `${u.login} is already a member`, 'info');
+  }
+  res.redirect(`/auth/admin/groups/${g.id}`);
+}
+
+function removeGroupMember(auth, req, res) {
+  const g = targetGroup(auth, req);
+  if (!g) {
+    return sendError(auth, req, res, 404, 'No such group');
+  }
+  const uid = Number(req.params.uid);
+  const member = Number.isInteger(uid) ? auth.store.userById(uid) : null;
+  if (member && !mayManage(auth, req.user, member)) {
+    return sendGroup(auth, req, res, { text: 'Only an administrator can change an administrator\'s groups', level: 'danger' }, 403);
+  }
+  if (member && auth.store.removeMember(g.id, uid, req.user.login)) {
+    auth.log.info(`Auth: user ${uid} removed from the group '${g.name}' (${g.id}) by ${req.user.login}`);
+    flash(req, 'Member removed');
+  }
+  res.redirect(`/auth/admin/groups/${g.id}`);
 }
 
 async function adminLink(auth, req, res) {
   const u = targetUser(auth, req);
   if (!u) {
     return sendError(auth, req, res, 404, 'No such user');
+  }
+  if (!mayReset(auth, req.user, u)) {
+    return sendUser(auth, req, res, { text: RESET_REFUSED, level: 'danger' }, 403);
   }
   await sendOrShowLink(auth, req, u, u.password_hash ? 'reset' : 'new');
   auth.log.info(`Auth: password link for '${u.login}' made by ${req.user.login}`);

@@ -10,6 +10,9 @@
 //    roles (ips: manager of a project; publisher: queue/approve for a website...), some of
 //    them scoped (to a project, a website...), and grant them on their own pages or on the
 //    user's page here.
+//  - Groups: a group has roles and members, and a member has the group's roles as well as their
+//    own. "user administrator" (server wide, given by an administrator) manages the users and
+//    groups, and their roles - but not the administrators, nor who is one.
 //  - Software uses API tokens, which a user issues (or the administrator issues for them) and
 //    which carry that user's roles.
 //  - Who is an administrator is said by the configuration (auth.administrators: email addresses
@@ -27,10 +30,12 @@ const session = require('express-session');
 const lusca = require('lusca');
 const { SqliteSessionStore, betterSqlite } = require('../../sql/sqlite-session-store');
 const { requireSameOrigin, originIsThisSite } = require('../same-origin');
-const { AuthStore, TOKEN_PREFIX } = require('./store');
+const { AuthStore, TOKEN_PREFIX, SERVER_MODULE } = require('./store');
 
-const SERVER = 'server';
+const SERVER = SERVER_MODULE;
 const ADMINISTRATOR = 'administrator';
+// manages users and groups (not administrators). Like administrator, given to an account, never by a group
+const USER_ADMINISTRATOR = 'user-administrator';
 const BY_CONFIGURATION = 'configuration';
 const MIN_PASSWORD = 15;
 const MAX_PASSWORD_BYTES = 72; // bcrypt reads no further
@@ -148,7 +153,14 @@ function safeReturn(value, fallback = '/') {
  * call from one module to another)
  */
 class Principal {
-  constructor(user, { roles = [], isAdmin = false, adminFromConfig = false, via = 'session', tokenId = null } = {}) {
+  /**
+   * @param {object} user
+   * @param {object} [options]
+   * @param {Array} [options.roles] the user's own roles
+   * @param {Array} [options.groupRoles] what their enabled groups give them: [{module, role, scope, group_id, group_name}]
+   * @param {Array} [options.groups] their enabled groups: [{id, name}]
+   */
+  constructor(user, { roles = [], groupRoles = [], groups = [], isAdmin = false, adminFromConfig = false, via = 'session', tokenId = null } = {}) {
     this.id = user.id;
     this.login = user.login;
     this.name = user.name || user.login;
@@ -158,7 +170,21 @@ class Principal {
     this.hasPassword = !!user.hasPassword;
     this.isAdmin = isAdmin;
     this.adminFromConfig = adminFromConfig;
-    this.roles = roles;
+    // the roles given to this account itself (what the users page edits)
+    this.ownRoles = roles;
+    // every role: their own, and what their groups give them (those have `group`, the group's name)
+    const seen = new Set(roles.map(r => `${r.module}\u0000${r.role}\u0000${r.scope}`));
+    this.roles = [...roles];
+    for (const r of groupRoles) {
+      const key = `${r.module}\u0000${r.role}\u0000${r.scope}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        this.roles.push({ module: r.module, role: r.role, scope: r.scope, group: r.group_name, groupId: r.group_id });
+      }
+    }
+    this.groups = groups;
+    // may manage users and groups: an administrator, or a user administrator
+    this.isUserAdmin = isAdmin || roles.some(r => r.module === SERVER && r.role === USER_ADMINISTRATOR);
     this.via = via; // session | token | internal
     this.tokenId = tokenId;
   }
@@ -501,7 +527,10 @@ class Auth {
     const roles = this.store.rolesOf(user.id);
     const fromConfig = this.isConfiguredAdministrator(user);
     const isAdmin = fromConfig || roles.some(r => r.module === SERVER && r.role === ADMINISTRATOR);
-    return new Principal(user, { roles, isAdmin, adminFromConfig: fromConfig, via, tokenId });
+    // the enabled groups they are in, and what those give them
+    const groups = this.store.groupsOf(user.id).filter(g => g.enabled).map(g => ({ id: g.id, name: g.name }));
+    const groupRoles = groups.length ? this.store.groupRolesOf(user.id) : [];
+    return new Principal(user, { roles, groupRoles, groups, isAdmin, adminFromConfig: fromConfig, via, tokenId });
   }
 
   /**
@@ -648,6 +677,11 @@ class Auth {
     return this.requirePage(u => u.isAdmin, onError);
   }
 
+  /** requirePage for those who manage users and groups: administrators and user administrators */
+  requireUserAdmin(onError) {
+    return this.requirePage(u => u.isUserAdmin, onError);
+  }
+
   /**
    * Middleware for an API: a principal (session, token or this server) that passes `check`,
    * else 401 (none) or 403 (not allowed), as JSON unless `onError` says otherwise. Sets req.user
@@ -742,13 +776,28 @@ class Auth {
     return u ? { id: u.id, login: u.login, name: u.name, email: u.email, enabled: u.enabled } : null;
   }
 
-  /** The ids of the users holding a role in a scope */
+  /**
+   * The ids of the users given a role in a scope themselves - what setHolders() sets. Not those
+   * who have it from a group: effectiveHolders()
+   */
   holders(module, role, scope = '') {
     this.requireInitialized();
     return this.store.holders(module, role, scope);
   }
 
-  /** Every holder of a role, in any scope: [{user_id, scope}] */
+  /** The ids of the users with a role in a scope, whether their own or from a group */
+  effectiveHolders(module, role, scope = '') {
+    this.requireInitialized();
+    return this.store.effectiveHolders(module, role, scope);
+  }
+
+  /** The groups, for modules' pages: [{id, name, enabled, members}]. A group's id never changes */
+  groups() {
+    this.requireInitialized();
+    return this.store.groups().map(g => ({ id: g.id, name: g.name, enabled: g.enabled, members: g.members }));
+  }
+
+  /** Every user given a role themselves, in any scope: [{user_id, scope}] */
   allHolders(module, role) {
     this.requireInitialized();
     return this.store.allHolders(module, role);
@@ -759,14 +808,23 @@ class Auth {
     this.store.setHolders(module, role, scope, userIds, by);
   }
 
+  /**
+   * Take a role in a scope away from every user and every group that has it: call it when the
+   * thing the scope names is deleted (setHolders(..., []) leaves the groups' grants)
+   */
+  revokeScope(module, role, scope, by = '') {
+    this.requireInitialized();
+    return this.store.revokeScope(module, role, scope, by);
+  }
+
   grant(userId, module, role, scope = '', by = '') {
     this.requireInitialized();
     return this.store.grant(userId, module, role, scope, by);
   }
 
-  revoke(userId, module, role, scope = '') {
+  revoke(userId, module, role, scope = '', by = '') {
     this.requireInitialized();
-    return this.store.revoke(userId, module, role, scope);
+    return this.store.revoke(userId, module, role, scope, by);
   }
 
   // ---- passwords ----
@@ -1104,6 +1162,17 @@ class Auth {
     };
   }
 
+  /** Is the SCIM API on (auth.scim; off by default)? */
+  scimEnabled() {
+    return this.initialized && this.config.scim === true;
+  }
+
+  /** The router for /scim: the users, groups and their roles as a SCIM API - see scim.js */
+  scimRouter() {
+    this.requireInitialized();
+    return require('./scim').buildRouter(this);
+  }
+
   /** The router for /auth (login, account, users) - see pages.js */
   router() {
     this.requireInitialized();
@@ -1136,4 +1205,4 @@ class Auth {
   }
 }
 
-module.exports = { PRE_LOGIN_COOKIE, OAUTH_COOKIE, LOGIN_FOR, EXPENSIVE, WHY_LOGIN, Auth, Principal, presentedToken, safeReturn, isLocalUrl, redirectBack, SERVER, ADMINISTRATOR, BY_CONFIGURATION, MIN_PASSWORD, INTERNAL_HEADER, SESSION_COOKIE };
+module.exports = { PRE_LOGIN_COOKIE, OAUTH_COOKIE, LOGIN_FOR, EXPENSIVE, WHY_LOGIN, Auth, Principal, presentedToken, safeReturn, isLocalUrl, redirectBack, SERVER, ADMINISTRATOR, USER_ADMINISTRATOR, BY_CONFIGURATION, MIN_PASSWORD, INTERNAL_HEADER, SESSION_COOKIE };

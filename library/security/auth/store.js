@@ -8,6 +8,10 @@
 //  - API tokens and one-time links: SHA-256. They are 256 bits of randomness, so a fast hash
 //    is enough to make the stored form useless to a thief, and a lookup is one indexed read
 //
+// Groups (user_groups): a group has an id that never changes, a name, roles, and members. A
+// member of an enabled group has the group's roles as well as their own. A group can't hold a
+// server role (administrator, user administrator): those are given to accounts, one by one.
+//
 // A user's `epoch` goes up whenever their password changes, they are disabled, or they ask to
 // be logged out everywhere: a session remembers the epoch it was made in, and one from an
 // earlier epoch is no longer logged in.
@@ -22,6 +26,9 @@ const BCRYPT_COST = 12;
 const LOGIN_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]{1,99}$/;
 const EMAIL_RE = /^[^\s@<>"']{1,64}@[^\s@<>"']{1,255}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
+// the module of the server's own roles (administrator, user administrator): never a group's
+const SERVER_MODULE = 'server';
+const MAX_GROUP_NAME = 100;
 
 function sha256(text) {
   return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
@@ -127,6 +134,52 @@ class AuthStore {
         provider_id TEXT NOT NULL,
         pinned_at   TEXT NOT NULL
       );
+      -- groups: the id is never reused (AUTOINCREMENT), and a group is disabled, not deleted
+      CREATE TABLE IF NOT EXISTS user_groups (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        name       TEXT UNIQUE NOT NULL COLLATE NOCASE,
+        enabled    INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        created_by TEXT NOT NULL DEFAULT ''
+      );
+      CREATE TABLE IF NOT EXISTS user_group_members (
+        group_id INTEGER NOT NULL REFERENCES user_groups(id) ON DELETE CASCADE,
+        user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        added_at TEXT NOT NULL,
+        added_by TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (group_id, user_id)
+      );
+      CREATE INDEX IF NOT EXISTS user_group_members_user ON user_group_members(user_id);
+      CREATE TABLE IF NOT EXISTS user_group_roles (
+        group_id   INTEGER NOT NULL REFERENCES user_groups(id) ON DELETE CASCADE,
+        module     TEXT NOT NULL,
+        role       TEXT NOT NULL,
+        scope      TEXT NOT NULL DEFAULT '',
+        granted_at TEXT NOT NULL,
+        granted_by TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (group_id, module, role, scope)
+      );
+      CREATE INDEX IF NOT EXISTS user_group_roles_role ON user_group_roles(module, role, scope);
+      -- every change to who has what role: a role given to or taken from a user or a group
+      -- (grant, revoke), a user put in or taken out of a group (join, leave: other is the user),
+      -- and a group made, renamed, enabled or disabled. The names are as they were then, and
+      -- stay when the user is deleted. Never purged
+      CREATE TABLE IF NOT EXISTS role_changes (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        at         TEXT NOT NULL,
+        by         TEXT NOT NULL DEFAULT '',
+        kind       TEXT NOT NULL,
+        subject_id INTEGER NOT NULL,
+        subject    TEXT NOT NULL DEFAULT '',
+        action     TEXT NOT NULL,
+        module     TEXT,
+        role       TEXT,
+        scope      TEXT,
+        other_id   INTEGER,
+        other      TEXT
+      );
+      CREATE INDEX IF NOT EXISTS role_changes_subject ON role_changes(kind, subject_id, id);
+      CREATE INDEX IF NOT EXISTS role_changes_other ON role_changes(other_id, id);
     `);
     // the requests told to log in were counted here once, a row for every address every day
     // (315,000 a day on npm.fhir.org): nothing used the counts, and counting them held the server
@@ -187,6 +240,36 @@ class AuthStore {
       insertAdminPin: p('INSERT OR IGNORE INTO admin_pins (entry, provider_id, pinned_at) VALUES (?, ?, ?)'),
       adminPins: p('SELECT entry, provider_id, pinned_at FROM admin_pins ORDER BY entry'),
       dropAdminPin: p('DELETE FROM admin_pins WHERE entry = ?'),
+      groups: p(`SELECT g.*, (SELECT COUNT(*) FROM user_group_members m WHERE m.group_id = g.id) AS members
+        FROM user_groups g ORDER BY g.name`),
+      groupById: p('SELECT g.*, (SELECT COUNT(*) FROM user_group_members m WHERE m.group_id = g.id) AS members FROM user_groups g WHERE g.id = ?'),
+      groupByName: p('SELECT * FROM user_groups WHERE name = ?'),
+      groupByIdPlain: p('SELECT * FROM user_groups WHERE id = ?'),
+      insertGroup: p('INSERT INTO user_groups (name, created_at, created_by) VALUES (?, ?, ?)'),
+      renameGroup: p('UPDATE user_groups SET name = ? WHERE id = ?'),
+      setGroupEnabled: p('UPDATE user_groups SET enabled = ? WHERE id = ?'),
+      scopeGroups: p('SELECT group_id FROM user_group_roles WHERE module = ? AND role = ? AND scope = ?'),
+      insertChange: p(`INSERT INTO role_changes (at, by, kind, subject_id, subject, action, module, role, scope, other_id, other)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+      changesOfUser: p(`SELECT * FROM role_changes WHERE (kind = 'user' AND subject_id = ?) OR (kind = 'group' AND other_id = ?) ORDER BY id DESC LIMIT ?`),
+      changesOfGroup: p('SELECT * FROM role_changes WHERE kind = \'group\' AND subject_id = ? ORDER BY id DESC LIMIT ?'),
+      changes: p('SELECT * FROM role_changes ORDER BY id DESC LIMIT ?'),
+      groupRoles: p('SELECT module, role, scope, granted_at, granted_by FROM user_group_roles WHERE group_id = ? ORDER BY module, role, scope'),
+      grantGroup: p('INSERT OR IGNORE INTO user_group_roles (group_id, module, role, scope, granted_at, granted_by) VALUES (?, ?, ?, ?, ?, ?)'),
+      revokeGroup: p('DELETE FROM user_group_roles WHERE group_id = ? AND module = ? AND role = ? AND scope = ?'),
+      groupMembers: p(`SELECT u.id, u.login, u.name, u.email, u.enabled FROM user_group_members m JOIN users u ON u.id = m.user_id
+        WHERE m.group_id = ? ORDER BY u.login LIMIT ?`),
+      addMember: p('INSERT OR IGNORE INTO user_group_members (group_id, user_id, added_at, added_by) VALUES (?, ?, ?, ?)'),
+      removeMember: p('DELETE FROM user_group_members WHERE group_id = ? AND user_id = ?'),
+      groupsOf: p(`SELECT g.id, g.name, g.enabled FROM user_group_members m JOIN user_groups g ON g.id = m.group_id
+        WHERE m.user_id = ? ORDER BY g.name`),
+      // what a user's enabled groups give them (never a server role: SERVER_MODULE)
+      groupRolesOf: p(`SELECT r.module, r.role, r.scope, g.id AS group_id, g.name AS group_name
+        FROM user_group_members m JOIN user_groups g ON g.id = m.group_id AND g.enabled = 1
+        JOIN user_group_roles r ON r.group_id = g.id
+        WHERE m.user_id = ? AND r.module <> '${SERVER_MODULE}' ORDER BY r.module, r.role, r.scope, g.name`),
+      groupHolders: p(`SELECT DISTINCT m.user_id FROM user_group_roles r JOIN user_groups g ON g.id = r.group_id AND g.enabled = 1
+        JOIN user_group_members m ON m.group_id = g.id WHERE r.module = ? AND r.role = ? AND r.scope = ?`),
     };
   }
 
@@ -461,12 +544,54 @@ class AuthStore {
     return this.stmts.rolesOf.all(userId);
   }
 
-  grant(userId, module, role, scope = '', by = '') {
-    return this.stmts.grant.run(userId, module, role, String(scope ?? ''), now(), by).changes > 0;
+  /**
+   * Record a change to who has what role (role_changes), with the names as they are now
+   * @param {'user'|'group'} kind
+   * @param {string} action - grant | revoke | join | leave | create | rename | enable | disable
+   * @param {{module?: string, role?: string, scope?: string, otherId?: number, other?: string}} [what]
+   */
+  track(by, kind, subjectId, action, { module = null, role = null, scope = null, otherId = null, other = null } = {}) {
+    const row = kind === 'group' ? this.stmts.groupByIdPlain.get(subjectId) : this.stmts.userById.get(subjectId);
+    const subject = row ? (kind === 'group' ? row.name : row.login) : '';
+    const o = other === null && otherId !== null ? (this.stmts.userById.get(otherId) || {}).login || '' : other;
+    this.stmts.insertChange.run(now(), String(by || ''), kind, subjectId, subject, action, module, role, scope, otherId, o);
   }
 
-  revoke(userId, module, role, scope = '') {
-    return this.stmts.revoke.run(userId, module, role, String(scope ?? '')).changes > 0;
+  /** The latest changes to a user's roles and groups, newest first */
+  changesOfUser(userId, limit = 50) {
+    return this.stmts.changesOfUser.all(userId, userId, limit);
+  }
+
+  /** The latest changes to a group (its roles, members, name, enabled), newest first */
+  changesOfGroup(groupId, limit = 50) {
+    return this.stmts.changesOfGroup.all(groupId, limit);
+  }
+
+  /** The latest changes of all, newest first */
+  changes(limit = 50) {
+    return this.stmts.changes.all(limit);
+  }
+
+  grant(userId, module, role, scope = '', by = '') {
+    const s = String(scope ?? '');
+    return this.db.transaction(() => {
+      const done = this.stmts.grant.run(userId, module, role, s, now(), by).changes > 0;
+      if (done) {
+        this.track(by, 'user', userId, 'grant', { module, role, scope: s });
+      }
+      return done;
+    })();
+  }
+
+  revoke(userId, module, role, scope = '', by = '') {
+    const s = String(scope ?? '');
+    return this.db.transaction(() => {
+      const done = this.stmts.revoke.run(userId, module, role, s).changes > 0;
+      if (done) {
+        this.track(by, 'user', userId, 'revoke', { module, role, scope: s });
+      }
+      return done;
+    })();
   }
 
   /** The ids of the users with a role (in a scope) */
@@ -479,13 +604,32 @@ class AuthStore {
     return this.stmts.allHolders.all(module, role);
   }
 
+  /**
+   * Take a role in a scope away from everyone: the users given it, and the groups. For a module
+   * to call when the thing the scope names (a project, a folder) is deleted, so that nothing
+   * made later under the same name inherits its holders
+   */
+  revokeScope(module, role, scope, by = '') {
+    const s = String(scope ?? '');
+    return this.db.transaction(() => {
+      let n = 0;
+      for (const id of this.holders(module, role, s)) {
+        n += this.revoke(id, module, role, s, by) ? 1 : 0;
+      }
+      for (const g of this.stmts.scopeGroups.all(module, role, s)) {
+        n += this.revokeGroup(g.group_id, module, role, s, by) ? 1 : 0;
+      }
+      return n;
+    })();
+  }
+
   /** Make exactly these users the holders of a role in a scope */
   setHolders(module, role, scope, userIds, by = '') {
     const want = new Set(userIds.map(Number));
     this.db.transaction(() => {
       for (const id of this.holders(module, role, scope)) {
         if (!want.has(id)) {
-          this.revoke(id, module, role, scope);
+          this.revoke(id, module, role, scope, by);
         }
       }
       for (const id of want) {
@@ -494,6 +638,228 @@ class AuthStore {
         }
       }
     })();
+  }
+
+  // ---- groups ----
+
+  _group(row) {
+    return row ? { ...row, enabled: !!row.enabled } : null;
+  }
+
+  /** Every group, with how many members each has: [{id, name, enabled, members, created_at, created_by}] */
+  groups() {
+    return this.stmts.groups.all().map(g => this._group(g));
+  }
+
+  groupById(id) {
+    return this._group(this.stmts.groupById.get(id));
+  }
+
+  groupByName(name) {
+    return typeof name === 'string' ? this._group(this.stmts.groupByName.get(name.trim())) : null;
+  }
+
+  /** '' when a group may have this name, else why not */
+  static groupNameProblem(name) {
+    if (typeof name !== 'string' || !name.trim()) {
+      return 'A group needs a name';
+    }
+    if (name.trim().length > MAX_GROUP_NAME) {
+      return `A group's name is at most ${MAX_GROUP_NAME} characters`;
+    }
+    // control characters, and the invisible ones (zero width, direction overrides) that would
+    // let one group be named to look like another
+    if (/[\p{Cc}\p{Cf}]/u.test(name)) {
+      return 'A group\'s name can\'t have control characters or invisible characters';
+    }
+    return '';
+  }
+
+  /**
+   * @returns {number} the new group's id, which never changes
+   * @throws if the name is taken, or not valid
+   */
+  createGroup(name, by = '') {
+    const problem = AuthStore.groupNameProblem(name);
+    if (problem) {
+      throw new Error(problem);
+    }
+    if (this.groupByName(name)) {
+      throw new Error(`There is already a group '${name.trim()}'`);
+    }
+    return this.db.transaction(() => {
+      const id = Number(this.stmts.insertGroup.run(name.trim(), now(), by).lastInsertRowid);
+      this.track(by, 'group', id, 'create');
+      return id;
+    })();
+  }
+
+  /** @throws if the name is another group's, or not valid */
+  renameGroup(id, name, by = '') {
+    const problem = AuthStore.groupNameProblem(name);
+    if (problem) {
+      throw new Error(problem);
+    }
+    const other = this.groupByName(name);
+    if (other && other.id !== id) {
+      throw new Error(`There is already a group '${name.trim()}'`);
+    }
+    return this.db.transaction(() => {
+      const was = this.stmts.groupByIdPlain.get(id);
+      if (!was || was.name === name.trim()) {
+        return !!was;
+      }
+      this.stmts.renameGroup.run(name.trim(), id);
+      // (other: what it was called)
+      this.track(by, 'group', id, 'rename', { other: was.name });
+      return true;
+    })();
+  }
+
+  /** A disabled group keeps its members and roles, but gives its members nothing */
+  setGroupEnabled(id, enabled, by = '') {
+    return this.db.transaction(() => {
+      const was = this.stmts.groupByIdPlain.get(id);
+      if (!was || !!was.enabled === !!enabled) {
+        return !!was;
+      }
+      this.stmts.setGroupEnabled.run(enabled ? 1 : 0, id);
+      this.track(by, 'group', id, enabled ? 'enable' : 'disable');
+      return true;
+    })();
+  }
+
+  groupRoles(groupId) {
+    return this.stmts.groupRoles.all(groupId);
+  }
+
+  /** @throws for a server role: a group can't make its members administrators */
+  grantGroup(groupId, module, role, scope = '', by = '') {
+    if (module === SERVER_MODULE) {
+      throw new Error('A group can\'t hold a server role');
+    }
+    const s = String(scope ?? '');
+    return this.db.transaction(() => {
+      const done = this.stmts.grantGroup.run(groupId, module, role, s, now(), by).changes > 0;
+      if (done) {
+        this.track(by, 'group', groupId, 'grant', { module, role, scope: s });
+      }
+      return done;
+    })();
+  }
+
+  revokeGroup(groupId, module, role, scope = '', by = '') {
+    const s = String(scope ?? '');
+    return this.db.transaction(() => {
+      const done = this.stmts.revokeGroup.run(groupId, module, role, s).changes > 0;
+      if (done) {
+        this.track(by, 'group', groupId, 'revoke', { module, role, scope: s });
+      }
+      return done;
+    })();
+  }
+
+  /** The first `limit` members, by login: [{id, login, name, email, enabled}] (searchUsers pages through them all) */
+  groupMembers(groupId, limit = 1000) {
+    return this.stmts.groupMembers.all(groupId, limit).map(u => ({ ...u, enabled: !!u.enabled }));
+  }
+
+  addMember(groupId, userId, by = '') {
+    return this.db.transaction(() => {
+      const done = this.stmts.addMember.run(groupId, userId, now(), by).changes > 0;
+      if (done) {
+        this.track(by, 'group', groupId, 'join', { otherId: userId });
+      }
+      return done;
+    })();
+  }
+
+  removeMember(groupId, userId, by = '') {
+    return this.db.transaction(() => {
+      const done = this.stmts.removeMember.run(groupId, userId).changes > 0;
+      if (done) {
+        this.track(by, 'group', groupId, 'leave', { otherId: userId });
+      }
+      return done;
+    })();
+  }
+
+  /** The groups a user is in, enabled or not: [{id, name, enabled}] */
+  groupsOf(userId) {
+    return this.stmts.groupsOf.all(userId).map(g => this._group(g));
+  }
+
+  /** Make exactly these the groups a user is in */
+  setGroupsOf(userId, groupIds, by = '') {
+    const want = new Set(groupIds.map(Number));
+    this.db.transaction(() => {
+      for (const g of this.groupsOf(userId)) {
+        if (!want.has(g.id)) {
+          this.removeMember(g.id, userId, by);
+        }
+      }
+      for (const id of want) {
+        if (this.stmts.groupById.get(id)) {
+          this.addMember(id, userId, by);
+        }
+      }
+    })();
+  }
+
+  /** The roles a user's enabled groups give them: [{module, role, scope, group_id, group_name}] */
+  groupRolesOf(userId) {
+    return this.stmts.groupRolesOf.all(userId);
+  }
+
+  /** The ids of the users with a role in a scope, whether their own or from an enabled group */
+  effectiveHolders(module, role, scope = '') {
+    const s = String(scope ?? '');
+    return [...new Set([...this.holders(module, role, s), ...this.stmts.groupHolders.all(module, role, s).map(r => r.user_id)])];
+  }
+
+  /**
+   * A page of the users, by login, for the users page (there can be many)
+   * @param {object} [options]
+   * @param {string} [options.text] in the login, name or email
+   * @param {number} [options.groupId] only the members of a group
+   * @param {{field: 'login'|'name'|'email', op: 'eq'|'sw'|'co', value: string}} [options.match] one
+   *   field is, starts with or contains a value, whatever the case (the SCIM API's filter)
+   * @param {number} [options.offset]
+   * @param {number} [options.limit]
+   * @returns {{total: number, users: Array<object>}}
+   */
+  searchUsers({ text = '', groupId = null, match = null, offset = 0, limit = 50 } = {}) {
+    const where = [];
+    const args = [];
+    const t = String(text || '').trim();
+    // % and _ in what was typed are themselves
+    const literal = v => String(v).replace(/[\\%_]/g, c => '\\' + c);
+    if (match) {
+      if (!['login', 'name', 'email'].includes(match.field) || !['eq', 'sw', 'co'].includes(match.op)) {
+        throw new Error('searchUsers: unknown field or operator');
+      }
+      if (match.op === 'eq') {
+        where.push(`${match.field} = ? COLLATE NOCASE`);
+        args.push(String(match.value));
+      } else {
+        where.push(`${match.field} LIKE ? ESCAPE '\\'`);
+        args.push(`${match.op === 'co' ? '%' : ''}${literal(match.value)}%`);
+      }
+    }
+    if (t) {
+      const like = `%${literal(t)}%`;
+      where.push("(login LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\')");
+      args.push(like, like, like);
+    }
+    if (groupId) {
+      where.push('id IN (SELECT user_id FROM user_group_members WHERE group_id = ?)');
+      args.push(groupId);
+    }
+    const w = where.length ? ` WHERE ${where.join(' AND ')}` : '';
+    const total = this.db.prepare(`SELECT COUNT(*) AS n FROM users${w}`).get(...args).n;
+    const users = this.db.prepare(`SELECT * FROM users${w} ORDER BY login LIMIT ? OFFSET ?`)
+      .all(...args, Math.max(1, limit), Math.max(0, offset)).map(u => this._user(u));
+    return { total, users };
   }
 
   // ---- API tokens ----
@@ -612,4 +978,4 @@ class AuthStore {
   }
 }
 
-module.exports = { AuthStore, TOKEN_PREFIX, LOGIN_RE, EMAIL_RE, sha256, nameProblem };
+module.exports = { AuthStore, TOKEN_PREFIX, LOGIN_RE, EMAIL_RE, SERVER_MODULE, sha256, nameProblem };

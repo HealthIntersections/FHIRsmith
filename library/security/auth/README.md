@@ -33,6 +33,7 @@ The top-level `auth` block of `config.json` (all optional; see `config-template.
 | `anonymousMaxRows` | 1000 | With `loginForExpensive`: the most rows of an expansion someone not logged in is shown |
 | `loginForOldTools` | false | The terminology API needs a login (an API token) from old versions of the FHIR validator and IG Publisher: `true`, those that don't say which version they are; a version (`"7.0.8"`), those too and any older. See [Login for old tools, and other clients](#login-for-old-tools-and-other-clients) |
 | `loginForOtherClients` | false | The terminology API needs a login from any software other than the FHIR validator and IG Publisher |
+| `scim` | false | The users, groups and their roles as a SCIM 2.0 API at `/scim`, for the API token of an administrator or a user administrator: see [SCIM](#scim) |
 | `requestsPerMinute` | 1000 | Requests a minute from one IP address that bring a login (the session cookie) or an API token, to the routes that look up who is asking (429 after that). Anonymous requests aren't counted, and the terminology API isn't behind it |
 
 Email (the top-level `email` block, [CONFIGURATION.md](../../../CONFIGURATION.md#email-and-the-daily-report)) is how
@@ -313,6 +314,7 @@ A token is sent as:
 | Module | Role | For | What it allows |
 |---|---|---|---|
 | (server) | administrator | | everything, on every module |
+| (server) | user-administrator (User administrator) | | the users and groups pages: making accounts, their details, enabling and disabling them, their roles and groups; making, renaming, enabling and disabling groups, and their roles and members. Not an administrator's account, and not who is an administrator or a user administrator. Otherwise a user like any other: in groups, with roles, managed by the other user administrators |
 | ips | manager | a project | the project's settings and submission token; deleting and reprocessing its documents |
 | ips | submitter (Submit documents) | a project | submitting documents to a project that takes them from approved users |
 | ips | project-admin (IPS Project Admin) | | can be made a manager of projects: the IPS projects page offers only these users |
@@ -334,6 +336,101 @@ Only administrators can do anything that used to need a password in the configur
 tx caches (`/{path}/caches`), resync a VSAC value set (the VSAC info page), start a package crawl
 (`/packages/log`), manage IPS projects,
 clinical and national profiles and reports, publisher websites, and the users themselves.
+
+A user administrator has the users and groups pages, and through them can give any account
+(their own too) any role of any module, so give the role to people who could be trusted with
+those roles. What stays the administrator's: who is an administrator or a user administrator,
+an administrator's account, API tokens for other accounts, removing a password, unlinking a login
+provider, deleting an account, and an email address that `auth.administrators` names. So is
+changing the email of an account that is in use (one with a password, a login provider or an API
+token, or that has logged in), or making a link that sets its password: whoever does either can
+log in as that account. A user administrator does both for an account that is new.
+
+## Groups
+
+A group has an **id** that never changes, a **name**, **roles** and **members**. A member has
+the group's roles as well as their own. Administrators and user administrators make groups on
+*Groups* (`/auth/admin/groups`), and there rename them, enable and disable them, and set their
+roles and members; a user's groups can also be set on the user's page.
+
+- The roles a group can have are the modules' roles, scoped or not, as for a user. A group
+  can't have administrator or user administrator: those are given to accounts.
+- A group's name can't have control characters, or invisible ones (zero width characters,
+  direction overrides), so that one group can't be named to look like another.
+- A disabled group keeps its members and roles, and gives its members nothing until it is
+  enabled again. Groups aren't deleted, so an id is never used again.
+- A change to a group's roles or members takes effect on the next request: nobody has to log
+  in again.
+- The user's page shows the roles the account has itself as ticked boxes, and says beside a
+  role which groups give it as well. Unticking a role doesn't take away what a group gives.
+- Every change to who has what role is recorded in the auth database (`role_changes`): a role
+  given to or taken from a user or a group, a user put in or taken out of a group, and a group
+  made, renamed, enabled or disabled - with when, and who did it. That includes the changes a
+  module makes (`auth.grant()`, `auth.setHolders()`...), when it says who (`by`). The user's
+  page and the group's page show the latest; the records are never removed, and stay when an
+  account is deleted
+- There can be many users: the users list is a page at a time, found by login, name or email,
+  or by group. Groups are expected to be few enough to list.
+
+## SCIM
+
+With `"scim": true` in the `auth` block, the users, the groups and their roles are a
+[SCIM 2.0](https://www.rfc-editor.org/rfc/rfc7644) API at `/scim`, for a front end or an
+application that manages them in place of the pages. It does what the users and groups pages
+do, by the same rules, and no more.
+
+- **Who calls it:** the API token of an administrator or a user administrator
+  (`Authorization: Bearer fhs_...`). Not a login session. What a user administrator can't do on
+  the pages, their token can't do here (403).
+- **It has no say in how anyone logs in.** `userName` is the login, and is read only. There are
+  no passwords. Accounts aren't made here (`POST /Users` is 405) nor deleted (`DELETE` is 405):
+  it manages the accounts that exist.
+- **Users** (`/Users`, `/Users/{id}`): `displayName`, `active` (enabled), `emails` (the one
+  address of the account: a user administrator sets it only for an account that isn't in use
+  yet), and the roles. `groups` is read only: change a group's members.
+- **Groups** (`/Groups`, `/Groups/{id}`): made (`POST`), renamed (`displayName`), their
+  `members`, and their roles. Not deleted (405): a group is disabled, and its id never used
+  again.
+- **Roles** are in an extension, `urn:fhirsmith:params:scim:schemas:extension:2.0:Roles`, the
+  same for a user and a group:
+
+  ```json
+  "urn:fhirsmith:params:scim:schemas:extension:2.0:Roles": {
+    "roles": [{ "module": "ips", "role": "manager", "scope": "3" }, { "module": "shl", "role": "create", "scope": "" }],
+    "groupRoles": [{ "module": "mappings", "role": "mapper", "scope": "", "group": { "value": "2", "display": "Mappers" } }],
+    "administrator": false,
+    "userAdministrator": false
+  }
+  ```
+
+  `roles` are those given to the user or the group itself; an empty `scope` is every scope. A
+  role that is given must be one a running module has, in a scope the module lists now. A user
+  also has `groupRoles` (what their enabled groups give them: read only), and `administrator`
+  and `userAdministrator`, which only an administrator's token changes (and not for its own
+  account, nor for an administrator the configuration names). A group has `enabled` there
+  instead.
+- **PATCH** takes `add`, `remove` and `replace`, on `displayName`, `active`, `emails`,
+  `members` and the extension's attributes (with the URN in front:
+  `urn:...:Roles:roles`), or with no path and a value that is an object of attributes. To take
+  things out of a list, either pick them in the path - `members[value eq "12"]`,
+  `urn:...:Roles:roles[module eq "ips" and role eq "manager" and scope eq "3"]` - or list them
+  in the value of a `remove`. A request that fails changes nothing.
+- **PUT** sets what is in the body, and leaves what is left out as it is. So a client that
+  doesn't know the roles extension doesn't clear anyone's roles, and a group's members are
+  changed only when `members` is there.
+- **Lists** are a page at a time (`startIndex`, `count`: 50, at most 200), with a `filter` of
+  one comparison: users by `userName`, `displayName` or `emails` (`eq`, `sw`, `co`) or by
+  `groups eq "{id}"`; groups by `displayName`. A list of groups leaves out their members; one
+  group has them all.
+- **Not there:** bulk, sorting, ETags, `/Me`, `.search`, and filters with `and`/`or`.
+  `/ServiceProviderConfig`, `/ResourceTypes` and `/Schemas` say what is.
+- Every change made here is recorded (`role_changes`) with the user whose token it was.
+
+```
+curl -H "Authorization: Bearer fhs_..." https://tx.example.org/scim/Users?filter=userName%20eq%20%22jane%22
+curl -X PATCH -H "Authorization: Bearer fhs_..." -H "Content-Type: application/scim+json" https://tx.example.org/scim/Groups/2 \
+  -d '{"schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"], "Operations": [{"op": "add", "path": "members", "value": [{"value": "17"}]}]}'
+```
 
 ## The daily report
 
@@ -444,7 +541,11 @@ router.post('/api', auth.requireApi(p => p.has('mymodule', 'edit')), handler);
 - `auth.currentUser(req)`: the logged-in user (session only), or null. `auth.principal(req)`
   (a promise): the session's user, else the token's, else this server itself, else null
 - a principal has `id`, `login`, `name`, `isAdmin`, `has(module, role, scope?)` (an administrator
-  has every role; no scope: any scope will do) and `scopes(module, role)`
+  has every role; no scope: any scope will do) and `scopes(module, role)`. Both count the roles
+  of the user's groups: a module that asks `has()` needs nothing more. `roles` is every role
+  (one from a group has `group`, its name), `ownRoles` those given to the account itself,
+  `groups` the enabled groups it is in (`[{id, name}]`), and `isUserAdmin` whether it manages
+  users and groups
 - `auth.loginUrl(req)`: the login page, coming back to this one
 - rate limiting: a router whose routes look up who is asking starts with
   `router.use(rateLimit(auth.credentialLimits()))` (express-rate-limit), or each such route
@@ -457,7 +558,12 @@ router.post('/api', auth.requireApi(p => p.has('mymodule', 'edit')), handler);
   does nothing else: `auth.pages`, which server.js puts before every module, loads the session
   when the browser sent the cookie, and remembers the request the page is being made for
 - `auth.users()`, `auth.holders()`, `auth.setHolders()`, `auth.grant()`, `auth.revoke()`: for a
-  module's own pages (the IPS projects page sets a project's managers)
+  module's own pages (the IPS projects page sets a project's managers). These are about the
+  roles given to accounts themselves. `auth.effectiveHolders(module, role, scope)` is everyone
+  with the role, their own or from a group; `auth.groups()` is the groups (`[{id, name,
+  enabled, members}]`). When the thing a scope names is deleted, call
+  `auth.revokeScope(module, role, scope)`: it takes the role in that scope from every user and
+  group, so nothing made later under the same name inherits its holders
 - `auth.internalHeaders()`: headers that make an in-process request (dispatched to another module of this server) this server itself, an administrator
 
 The session cookie (`fhirsmith.sid`) is for the whole site (path `/`), `HttpOnly`, `SameSite=Lax`,
