@@ -2087,15 +2087,15 @@ class ValueSetChecker {
       if (loc.context == null) {
         let unknownMsg = null;
         this.worker.opContext.addNote(this.valueSet, 'Code "' + code + '" not found in ' + this.worker.renderer.displayCoded(cs)+": "+loc.message, this.indentCount);
-        if (!this.params.membershipOnly && role !== 'not in') {
-          if (cs.contentMode() !== 'complete') {
+        if (cs.contentMode() !== 'complete') {
+          if (!this.params.membershipOnly && role !== 'not in') {
             const [fid, fmsg] = this.unknownInFragment(code, cs.system(), cs.version());
             op.addIssue(new Issue('warning', 'code-invalid', addToPath(path, 'code'), fid, fmsg, 'invalid-code'));
-            result = true;
-          } else {
-            unknownMsg = this.worker.i18n.translate(Unknown_Code_in_VersionSCT(cs.system(), cs.version()), this.params.HTTPLanguages, [code, cs.system(), cs.version(), SCTVersion(cs.system(), cs.version())]);
-            op.addIssue(new Issue('error', 'code-invalid', addToPath(path, 'code'), cs.version() ? 'Unknown_Code_in_Version' : 'Unknown_Code_in', unknownMsg, 'invalid-code'));
           }
+          result = true;
+        } else if (!this.params.membershipOnly && role !== 'not in') {
+          unknownMsg = this.worker.i18n.translate(Unknown_Code_in_VersionSCT(cs.system(), cs.version()), this.params.HTTPLanguages, [code, cs.system(), cs.version(), SCTVersion(cs.system(), cs.version())]);
+          op.addIssue(new Issue('error', 'code-invalid', addToPath(path, 'code'), cs.version() ? 'Unknown_Code_in_Version' : 'Unknown_Code_in', unknownMsg, 'invalid-code'));
         }
         // the reason it wasn't found, if it says more than the error does (a code system on
         // another server gives that server's message, which is often the same)
@@ -2229,6 +2229,14 @@ class ValueSetChecker {
           }
         } else {
           this.worker.opContext.addNote(this.valueSet, 'Code "' + code + '" in concept list, but not found in ' + this.worker.renderer.displayCoded(cs)+": "+loc.message, this.indentCount);
+          if (cs.contentMode() !== 'complete') {
+            if (!this.params.membershipOnly && role !== 'not in') {
+              const [fid, fmsg] = this.unknownInFragment(code, cs.system(), cs.version());
+              op.addIssue(new Issue('warning', 'code-invalid', addToPath(path, 'code'), fid, fmsg, 'invalid-code'));
+            }
+            result = true;
+            return result;
+          }
         }
       }
     }
