@@ -482,6 +482,11 @@
       // (relative to the terminology cache folder). The store belongs to one server: a second
       // server on the same data folder needs its own file, or false. Optional; true by default
       // "textIndexStore": true,
+      // most uploaded inline JSON resources (tx-resource, valueSet, codeSystem, conceptMap), in MB
+      // of raw JSON, kept per process for reuse across requests (0: none; default 64).
+      // Counted in raw UTF-8 JSON bytes: parsed resources and CodeSystem maps take ~2.1x on the
+      // V8 heap (~135 MB at the default 64 MB)
+      // "rawUploadCacheMB": 64,
       // how XML is written and read: "model" (the converter driven by the core
       // StructureDefinitions, shared with the rest module), "legacy" (the classes in tx/xml) or
       // "compare" (legacy, logging where the converter differs). Optional; this is the default

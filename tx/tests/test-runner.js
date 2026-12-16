@@ -259,6 +259,9 @@ async function startServer() {
     stats = new ServerStats({ enabled: false });
     txModule = new TXModule(stats.forModule('tx'));
     await txModule.initialize(config, app);
+    if (txModule.rawUploadCache) {
+        txModule.rawUploadCache.verifyImmutability = true;
+    }
 
     return new Promise((resolve, reject) => {
         server = app.listen(TEST_PORT, (err) => {

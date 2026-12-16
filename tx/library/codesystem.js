@@ -16,6 +16,8 @@ const CodeSystemContentMode = Object.freeze({
   Supplement : 'supplement'
 });
 
+const FROM_CACHED = Symbol('CodeSystem.fromCached');
+
 /**
  * Represents a FHIR CodeSystem resource with version conversion support
  * @class
@@ -33,8 +35,28 @@ class CodeSystem extends CanonicalResource {
    * @param {string} jsonObj.status - Publication status (draft|active|retired|unknown)
    * @param {Object[]} [jsonObj.concept] - Array of concept definitions
    */
-  constructor(jsonObj, fhirVersion = 'R5', noMaps = false, deferChecks = false) {
+  constructor(jsonObj, fhirVersion = 'R5', noMaps = false, deferChecks = false, cachedSentinel = null) {
+    if (cachedSentinel === FROM_CACHED) {
+      super(jsonObj.jsonObj, fhirVersion);
+      this._conceptCount = jsonObj._conceptCount;
+      this.codeMap = jsonObj.codeMap;
+      this.codeMapNC = jsonObj.codeMapNC;
+      this.displayMap = jsonObj.displayMap;
+      this.parentToChildrenMap = jsonObj.parentToChildrenMap;
+      this.childToParentsMap = jsonObj.childToParentsMap;
+      this.hasMultiHierarchy = jsonObj.hasMultiHierarchy;
+      // On the FROM_CACHED path, `deferChecks` carries `asTemplate`: a cached template
+      // must not retain the request-1 wrapper it was cloned from, while per-request shells
+      // point back to the cached template so lazy codeMapNC builds once and is shared.
+      this._cachedTemplate = deferChecks ? null : (jsonObj._cachedTemplate || jsonObj);
+      return;
+    }
     super(jsonObj, fhirVersion);
+    this.codeMap = new Map();
+    this.displayMap = new Map();
+    this.parentToChildrenMap = new Map();
+    this.childToParentsMap = new Map();
+    this.hasMultiHierarchy = false;
     // Convert to R5 format internally (modifies input for performance)
     this.jsonObj = codeSystemToR5(this.jsonObj, fhirVersion);
     try {
@@ -61,6 +83,17 @@ class CodeSystem extends CanonicalResource {
     if (!noMaps) {
       this.buildMaps();
     }
+  }
+
+  /**
+   * Create a fresh CodeSystem wrapper shell sharing this instance's immutable prebuilt
+   * JSON and lookup/hierarchy maps in O(1), with no per-request flags (e.g. `isCached`) copied.
+   * @param {string} [fhirVersion]
+   * @param {boolean} [asTemplate=false] - true when creating the detached cached template itself
+   * @returns {CodeSystem}
+   */
+  cloneFromCached(fhirVersion = this.fhirVersion, asTemplate = false) {
+    return new CodeSystem(this, fhirVersion, false, asTemplate, FROM_CACHED);
   }
 
   /**
@@ -116,7 +149,7 @@ class CodeSystem extends CanonicalResource {
    * Map of code to concept object for fast lookup
    * @type {Map<string, Object>}
    */
-  codeMap = new Map();
+  codeMap;
 
   /**
    * Map of code to concept object for fast lookup - not case sensitive, only for non-case sensitive code systems
@@ -128,21 +161,21 @@ class CodeSystem extends CanonicalResource {
    * Map of display text to concept object for fast lookup
    * @type {Map<string, Object>}
    */
-  displayMap = new Map();
+  displayMap;
 
   /**
    * Map of parent code to array of child codes
    * @type {Map<string, string[]>}
    */
-  parentToChildrenMap = new Map();
+  parentToChildrenMap;
 
   /**
    * Map of child code to array of parent codes
    * @type {Map<string, string[]>}
    */
-  childToParentsMap = new Map();
+  childToParentsMap;
 
-  hasMultiHierarchy = false;
+  hasMultiHierarchy;
 
   /**
    * Static factory method for convenience
@@ -533,9 +566,13 @@ class CodeSystem extends CanonicalResource {
    */
   _getCodeMapNC() {
     if (!this.codeMapNC) {
-      this.codeMapNC = new Map();
-      for (const [k, v] of this.codeMap) {
-        this.codeMapNC.set(k.toLowerCase(), v);
+      if (this._cachedTemplate) {
+        this.codeMapNC = this._cachedTemplate._getCodeMapNC();
+      } else {
+        this.codeMapNC = new Map();
+        for (const [k, v] of this.codeMap) {
+          this.codeMapNC.set(k.toLowerCase(), v);
+        }
       }
     }
     return this.codeMapNC;

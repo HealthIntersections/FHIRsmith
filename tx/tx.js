@@ -11,6 +11,8 @@ const { reportedReleaseDate } = require('../library/utils/changelog');
 const SERIALISE_LOG_MS = 10;
 // the most XML kept for large resources, by default (modules.tx.xmlCacheMB)
 const DEFAULT_XML_CACHE_MB = 256;
+// the most uploaded inline Parameters resources kept, in MB of raw JSON, by default (modules.tx.rawUploadCacheMB)
+const DEFAULT_RAW_UPLOAD_CACHE_MB = 64;
 // how XML is written and read (modules.tx.xmlConverter): the model-driven converter
 // (library/fhir/fhir-xml.js: 'model', the default), the classes in tx/xml ('legacy'), or the classes, with the converter's
 // result compared and the differences logged ('compare')
@@ -27,7 +29,7 @@ const Logger = require('../library/server/logger');
 const { addPreBodyCheck } = require('../library/server/pre-body');
 const { requestMessage } = require('../library/i18n/i18nsupport');
 const { Library } = require('./library');
-const { OperationContext, ResourceCache, ExpansionCache, ExpansionCacheBudget, debugLog} = require('./operation-context');
+const { OperationContext, ResourceCache, ExpansionCache, ExpansionCacheBudget, debugLog, isDebugging } = require('./operation-context');
 const { LanguageDefinitions, Languages } = require('../library/i18n/languages');
 const { I18nSupport } = require('../library/i18n/i18nsupport');
 const { duplicatesOutcomeAsync, outcomeForDuplicates } = require('../library/fhir/json-duplicates');
@@ -36,6 +38,7 @@ const { CodeSystemXML } = require('./xml/codesystem-xml');
 const { FhirXmlBase } = require('./xml/xml-base');
 const { XmlFragmentCache } = require('./xml/xml-fragment-cache');
 const { resourceToJsonParts, tryFastSmallJson } = require('./json-serialise');
+const { RawUploadCache, parseParametersBufferAsync } = require('./library/raw-upload-cache');
 const { SupplementTextIndex } = require('./library/supplement-text-index');
 const memoryGuard = require('../library/monitor/memory-guard');
 const { prepareTextIndexes, registerCaches, buildCachesPage, buildCacheListPage } = require('./tx-caches');
@@ -862,6 +865,16 @@ class TXModule {
       FhirXmlBase.setFragmentCache(cache);
       this.log.info(`XML (and JSON) cache: at most ${mb} MB`);
     }
+    // Content-hashed LRU cache for repeated inline Parameters resources (tx-resource, etc.)
+    if (!this.rawUploadCache && this.config.rawUploadCacheMB !== 0) {
+      const mb = this.config.rawUploadCacheMB ?? DEFAULT_RAW_UPLOAD_CACHE_MB;
+      this.rawUploadCache = new RawUploadCache({
+        budgetBytes: mb * 1024 * 1024,
+        verifyImmutability: isDebugging()
+      });
+      // emptied by the memory guard and the caches page (tx-caches.js registerCaches)
+      this.log.info(`Raw upload cache: at most ${mb} MB of raw JSON`);
+    }
 
     // Store endpoint info for provider creation
     const endpointInfo = {
@@ -1260,9 +1273,20 @@ class TXModule {
       const contentTypeLower = contentType.toLowerCase();
       // the body as R5 (converted a piece at a time, letting other requests run: the expansion of
       // a value set in the body can have tens of thousands of codes), then on
-      const finish = () => {
+      const finish = (preConverted = null) => {
         if (!req.body) {
           return checked();
+        }
+        if (preConverted && preConverted.size > 0 && req.body.resourceType === 'Parameters') {
+          (async () => {
+            for (const p of req.body.parameter || []) {
+              if (p && p.resource && !preConverted.has(p.resource)) {
+                p.resource = await convertResourceToR5Async(p.resource, req.txEndpoint.fhirVersion);
+              }
+            }
+            checked();
+          })().catch(e => next(e));
+          return;
         }
         convertResourceToR5Async(req.body, req.txEndpoint.fhirVersion)
           .then(body => {
@@ -1343,47 +1367,72 @@ class TXModule {
         const invalid = (e) => res.status(400).json(outcomeFromError(new Issue('error', 'invalid', null, 'INVALID_JSON',
           this.i18n.translate('INVALID_JSON', req.txOpContext.langs, [e.message]), 'invalid-data', 400)));
 
-        if (Buffer.isBuffer(req.body) && bytes.byteLength >= this.asyncParseBytes) {
-          // a big body: decoded, scanned and parsed a piece at a time, letting other requests run
-          // (asyncParseMB): JSON.parse of 20-30 MB held the event loop for 2-3 s on tx.fhir.org
-          (async () => {
-            const text = await decodeUtf8Async(bytes);
-            let parsed;
-            try {
-              parsed = await parseJsonAsync(text, { duplicates: checkDuplicates });
-            } catch (e) {
-              if (e instanceof SyntaxError) {
-                return invalid(e);
+        const runStandardJson = () => {
+          if (Buffer.isBuffer(req.body) && bytes.byteLength >= this.asyncParseBytes) {
+            // a big body: decoded, scanned and parsed a piece at a time, letting other requests run
+            // (asyncParseMB): JSON.parse of 20-30 MB held the event loop for 2-3 s on tx.fhir.org
+            (async () => {
+              const text = await decodeUtf8Async(bytes);
+              let parsed;
+              try {
+                parsed = await parseJsonAsync(text, { duplicates: checkDuplicates });
+              } catch (e) {
+                if (e instanceof SyntaxError) {
+                  return invalid(e);
+                }
+                throw e;
               }
-              throw e;
+              const duplicates = outcomeForDuplicates(text, parsed.duplicates, dupOptions(parsed.value));
+              if (duplicates) {
+                return res.status(400).json(duplicates);
+              }
+              req.body = parsed.value;
+              finish();
+            })().catch(e => next(e));
+            return;
+          }
+
+          // the text as it came
+          const text = bytes.toString('utf8');
+          if (Buffer.isBuffer(req.body)) {
+            try {
+              req.body = JSON.parse(text);
+            } catch (e) {
+              return invalid(e);
             }
-            const duplicates = outcomeForDuplicates(text, parsed.duplicates, dupOptions(parsed.value));
-            if (duplicates) {
-              return res.status(400).json(duplicates);
-            }
-            req.body = parsed.value;
-            finish();
-          })().catch(e => next(e));
+          }
+          if (!checkDuplicates) {
+            return finish();
+          }
+          // Scanned a piece at a time, letting other requests run: a 40 MB body took a second or more
+          duplicatesOutcomeAsync(text, dupOptions(req.body))
+            .then(duplicates => (duplicates ? res.status(400).json(duplicates) : finish()))
+            // (a failure in the scan, or in sending the answer)
+            .catch(e => next(e));
+        };
+
+        // Fast path for large JSON Parameters bodies carrying repeated inline resources:
+        // verifies large "resource" slices by SHA-256 directly on the raw UTF-8 Buffer,
+        // skipping UTF-8 decoding, JSON.parse, duplicate scanning, and R5 conversion on hits.
+        if (this.rawUploadCache && bytes.byteLength >= this.rawUploadCache.minBodyBytes) {
+          parseParametersBufferAsync(bytes, {
+            fhirVersion: req.txEndpoint.fhirVersion,
+            cache: this.rawUploadCache,
+            asyncParseBytes: this.asyncParseBytes
+          })
+            .then(fast => {
+              if (fast) {
+                req.body = fast.body;
+                finish(fast.preConverted);
+                return;
+              }
+              runStandardJson();
+            })
+            .catch(e => next(e));
           return;
         }
 
-        // the text as it came
-        const text = bytes.toString('utf8');
-        if (Buffer.isBuffer(req.body)) {
-          try {
-            req.body = JSON.parse(text);
-          } catch (e) {
-            return invalid(e);
-          }
-        }
-        if (!checkDuplicates) {
-          return finish();
-        }
-        // Scanned a piece at a time, letting other requests run: a 40 MB body took a second or more
-        duplicatesOutcomeAsync(text, dupOptions(req.body))
-          .then(duplicates => (duplicates ? res.status(400).json(duplicates) : finish()))
-          // (a failure in the scan, or in sending the answer)
-          .catch(e => next(e));
+        runStandardJson();
         return;
 
       } else if (contentTypeLower.includes('application/xml') ||
@@ -2464,6 +2513,10 @@ class TXModule {
     if (this.textIndexStore) {
       this.textIndexStore.close();
       this.textIndexStore = null;
+    }
+    if (this.rawUploadCache) {
+      this.rawUploadCache.clear();
+      this.rawUploadCache = null;
     }
     if (this.metadataHandler) {
       this.metadataHandler.clearCache();
