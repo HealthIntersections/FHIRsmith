@@ -326,7 +326,10 @@ with how many entries each holds, more about what it holds, and its limit, and t
 
 * **Endpoint and process caches**: the expansion caches, the XML of large arrays, the recently read
   VSAC value sets, the filter results on package value sets (see below), the stored sets read from
-  sqlite-v2 files, the SNOMED CT ECL results (`eclCacheMaxConcepts`), what the ecosystem registry
+  sqlite-v2 files, the indexes SNOMED CT's ECL history supplements are answered from (one for each
+  history reference set of a file, built when first used), the mapping indexes of terminology files
+  built before they had one of their own (re-import those files, and nothing is kept for them),
+  the capability statements kept for `/metadata`, the SNOMED CT ECL results (`eclCacheMaxConcepts`), what the ecosystem registry
   and servers said, parsed language tags, compiled regular expressions.
   The usage tracker is listed, but not emptied
 * **Kept with loaded content**, built as it is used: the text indexes built in memory. The text index store is
@@ -605,9 +608,16 @@ differences from the built-in providers are in [sqlite-v2/README.md](sqlite-v2/R
 - rxnorm-v2:rxnorm-03022026.db
 - ndc-v2:ndc-20261117.db
 - unii-v2:unii-2024-06-22.db
-- cpt-v2:cpt-2023-fragment.db
+- cpt-v2:cpt-2027-1.db|cpt-2027-1-fragment.db
 - sqlite-v2:omop-20240716.db
 ```
+
+CPT is licensed, so the full file is never published or syndicated. `a|b` serves the first file when
+it is in the terminology cache folder (a server whose operator has a CPT licence puts it there),
+else the second, which is downloaded: the public fragment, a few codes (built with
+`tx-import cpt-v2 import --fragment`; its name must say `fragment`). CPT in a sqlite-v2 file is as
+[Using CPT with HL7 Standards](https://terminology.hl7.org/CPT.html) describes it; the classic `cpt:`
+source below is the earlier reading of it.
 
 #### `cpt` - CPT (Current Procedural Terminology)
 

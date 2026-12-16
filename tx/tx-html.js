@@ -107,7 +107,7 @@ const BASE_FILTER_PROPERTIES = ['code', 'designation', 'concept', 'status', 'ina
 // Filter/property names defined by particular code systems. Any property or filter
 // declared in the CodeSystem resource itself is added to these at render time
 const SYSTEM_FILTER_PROPERTIES = {
-  'http://www.ama-assn.org/go/cpt': ['modifier', 'modified', 'kind', 'orthopox', 'telemedicine', 'code'],
+  'http://www.ama-assn.org/go/cpt': ['kind', 'mod-cat-I-and-III', 'mod-cat-II', 'mod-aps', 'mod-hou', 'code', 'modifier', 'modified', 'orthopox', 'telemedicine'],
   'http://loinc.org': ['STATUS', 'COMPONENT', 'PROPERTY', 'TIME_ASPCT', 'SYSTEM', 'SCALE_TYP', 'METHOD_TYP',
     'CLASS', 'CONSUMER_NAME', 'CLASSTYPE', 'ORDER_OBS', 'DOCUMENT_SECTION', 'copyright'],
   'http://www.nlm.nih.gov/research/umls/rxnorm': ['STY', 'SAB', 'TTY'],

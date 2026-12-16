@@ -744,6 +744,15 @@ describe('sqlite-v2 the FHIR reading an importer declares', () => {
 
       expect(legacyStore._mappingIndexBySystem).toBeInstanceOf(Map);
       expect(legacyStore._mappingIndexBySystem.has(targetSys)).toBe(true);
+
+      // what it keeps, for the caches page, and dropping it: read again when next needed
+      const stats = legacyStore.mappingIndexStats();
+      expect(stats.count).toBeGreaterThan(0);
+      expect(stats.entries).toBeGreaterThan(0);
+      legacyStore.dropMappingIndexes();
+      expect(legacyStore.mappingIndexStats()).toEqual({ count: 0, entries: 0 });
+      expect(legacyStore.hasMapForCode(targetSys, 'SRC-1')).toBe(true);
+      expect(legacyStore.mappingIndexStats().count).toBeGreaterThan(0);
     } finally {
       legacyStore.close();
     }

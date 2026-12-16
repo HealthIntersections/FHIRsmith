@@ -63,7 +63,7 @@ additional terminologies.
 | **RxNorm Subset** | `rxnorm-subset` | Create RxNorm subsets for testing | 10-30 min |
 | **UNII** | `unii` | Unique Ingredient Identifier (FDA) | 15-45 min |
 | **NDC** | `ndc` | National Drug Code Directory | 30-90 min |
-| **sqlite-v2 files** | `loinc-v2`, `snomed-v2`, `rxnorm-v2`, `cpt-v2-classic`, `icd11-v2-classic`, `ndc-v2-classic`, `omop-v2-classic`, `unii-v2-classic` | LOINC, SNOMED CT, RxNorm, CPT, ICD-11, NDC, OMOP and UNII as sqlite-v2 terminology files - see [sqlite-v2 Terminology Files](#sqlite-v2-terminology-files) | varies |
+| **sqlite-v2 files** | `loinc-v2`, `snomed-v2`, `rxnorm-v2`, `cpt-v2`, `cpt-v2-classic`, `icd11-v2-classic`, `ndc-v2-classic`, `omop-v2-classic`, `unii-v2-classic` | LOINC, SNOMED CT, RxNorm, CPT, ICD-11, NDC, OMOP and UNII as sqlite-v2 terminology files - see [sqlite-v2 Terminology Files](#sqlite-v2-terminology-files) | varies |
 
 ## Common Commands
 
@@ -438,21 +438,27 @@ separate from the importers above, whose files the other providers read.
 | `loinc-v2` | an unzipped LOINC release | `loinc-v2:` file |
 | `snomed-v2` | an unzipped RF2 release (the Snapshot is used) | `snomed-v2:` file |
 | `rxnorm-v2` | the `rrf/` folder of an unzipped RxNorm full release | `rxnorm-v2:` file |
+| `cpt-v2` | an unzipped AMA CPT release (the folder that holds `Current Format`), as distributed, from 2024 on | `cpt-v2:` file |
 | `ndc-v2-classic` | a classic NDC `.db` (made by `ndc` above) | `ndc-v2:` file |
 | `unii-v2-classic` | a classic UNII `.db` (made by `unii` above) | `unii-v2:` file |
 | `icd11-v2-classic` | a classic ICD-11 `.db` (made by `import-icd11.js`), one of its code systems | `sqlite-v2:` file |
-| `cpt-v2-classic` | a classic CPT `.db` (the file the `cpt:` source reads, as distributed; `tx/data/cpt-fragment.db` has its shape) | `cpt-v2:` file |
+| `cpt-v2-classic` | a classic CPT `.db` (the file the `cpt:` source reads; `tx/data/cpt-fragment.db` has its shape) | `cpt-v2:` file |
 | `omop-v2-classic` | a classic OMOP `.db` (the vocabulary tables the `omop:` provider reads; FHIRsmith has no importer for it) | `sqlite-v2:` file |
 
 The `-classic` importers rebuild a sqlite-v2 file from a file the other
-providers use, for a release that isn't at hand any more. CPT and OMOP are distributed only as
-that classic file, so `cpt-v2-classic` and `omop-v2-classic` are how their sqlite-v2 files are made.
+providers use, for a release that isn't at hand any more. OMOP is distributed only as that classic
+file, so `omop-v2-classic` is how its sqlite-v2 file is made. CPT is imported from the AMA's release
+by `cpt-v2`; `cpt-v2-classic` is for the classic CPT files made before it (by org.hl7.fhir.core's
+`CPTImporter`), which have no deleted codes and no Spanish descriptors. Both write CPT as
+[Using CPT with HL7 Standards](https://terminology.hl7.org/CPT.html) describes it (see `cpt-v2` below).
 
 ```bash
 tx-import loinc-v2 import -s /path/to/loinc_release -d ./data/loinc-2.83.db -v 2.83
 tx-import snomed-v2 import -s /path/to/SnomedCT_InternationalRF2 -d ./data/sct-intl-20260701.db \
   -e 900000000000207008 -v 20260701 -k /path/to/license.txt
 tx-import rxnorm-v2 import -s /path/to/RxNorm_full/rrf -d ./data/rxnorm-03022026.db -v 03022026
+tx-import cpt-v2 import -s "/path/to/2027 CPT Standard Annual Update" -d ./data/cpt-2027.db -v 2027
+tx-import cpt-v2 import -s "/path/to/2027 CPT Standard Annual Update" -d ./data/cpt-2027-fragment.db -v 2027 --fragment
 tx-import cpt-v2-classic import -s ./data/CodeSystem-cpt-2023.db -d ./data/cpt-2023.db
 tx-import omop-v2-classic import -s ./data/omop_v20240716.db -d ./data/omop-20240716.db
 tx-import unii-v2-classic import -s ./data/unii_20240622.db -d ./data/unii-2024-06-22.db
@@ -496,6 +502,29 @@ Importer-specific options:
 - `ndc-v2-classic`: no options of its own. It reads the products, packages and their properties
   (`NDCProperties`) as cs-ndc.js reports them; a package's 11-digit code is accepted as a code
   (the one package it means, where several share it)
+- `cpt-v2`: `--fragment` writes only the few codes HL7 may publish, as content `fragment`: the
+  public file a `cpt-v2:full.db|fragment.db` source falls back to (the destination's name must say
+  `fragment`, and only a fragment's may). `-v, --version` is required: `2027` for the annual release,
+  `2027-1` for its first update (a request for version `2027` is answered by either). The release
+  is read as it is distributed: the copyright notice at the top of each file is skipped, and the
+  columns are found by name. It reads `ConsolidatedCodeList.txt`, `ClinicianDescriptor.txt`,
+  `Modifiers.txt` and `Historically Deleted Codes.txt` (the deleted codes, inactive; releases before
+  2025 have none) from `Current Format/Primary Data Files`, found by name anywhere under the source.
+  The file is CPT as [Using CPT with HL7 Standards](https://terminology.hl7.org/CPT.html) describes
+  it, with a few additions where that page says nothing:
+  - `kind`: `cat-I`, `cat-II`, `cat-III`, `pla`, `amaaa`, `mod`, and `mod-hcpcs` for a HCPCS Level II
+    modifier (an addition); an expression is `expression`. The deleted immunization administration
+    codes (`0001A`) are `cat-I`
+  - the modifier properties `mod-cat-I-and-III`, `mod-cat-II`, `mod-aps`, `mod-hou`, and `inactive`
+  - display: a code's long descriptor, a modifier's name (its description is the definition). The
+    other descriptors are designations whose use is their type (an addition), `medium`, `short`,
+    `consumer`, `clinician` in `http://terminology.hl7.org/CodeSystem/cpt-descriptor-type`; the
+    Spanish consumer descriptor is `consumer` in language `es`
+  - filters: `kind` (`=`, `in`, `not-in`), the four `mod-*` (`=`), `code in` ranges, and `modifier`
+    and `modified` (additions: `modified = false` closes a value set to expressions)
+  - the copyright statement of the page, with the year before the release's
+  - not imported, until the page has something for them: the telemedicine codes (Appendix P, which
+    a release has only as a PDF) and the orthopoxvirus codes
 - `cpt-v2-classic`, `omop-v2-classic`: none
 
 Each importer keeps its working tables in `<dest>.stage` and writes the new file as `<dest>.build`,

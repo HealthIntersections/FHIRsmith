@@ -18,6 +18,7 @@ const { libraryFilterMemos } = require('./library/filter-memo');
 const { setCache: sqliteV2Sets } = require('./sqlite-v2/set-cache');
 const { keptResults: sqliteV2EclResults } = require('./sqlite-v2/sct-main-ecl');
 const sqliteV2Settings = require('./sqlite-v2/settings').settings;
+const { storesOpen: sqliteV2Stores } = require('./sqlite-v2/store');
 const { hasMemoryTextIndex, dropMemoryTextIndex } = require('./cs/cs-cs');
 const { ResourceCache } = require('./operation-context');
 const regexUtilities = require('../library/utils/regex-utilities');
@@ -219,6 +220,60 @@ function registerCaches(tx) {
       return null;
     }
   });
+  // what the sqlite-v2 files' stores keep in memory besides their sets: the indexes SNOMED CT's
+  // {{ + HISTORY }} supplements are answered from (one for each history reference set of a
+  // file, built when first used and kept), and, only for a file built before the mapping index
+  // (mapping_system_code), an index of its mappings for each target system translated to
+  const historyStats = () => sqliteV2Stores().map(s => s.historyIndexStats());
+  registry.add({
+    name: 'SNOMED CT history indexes (ECL history supplements)', scope: 'process', kind: 'cache',
+    count: () => historyStats().reduce((n, s) => n + s.count, 0),
+    held: () => Math.round(historyStats().reduce((n, s) => n + s.bytes, 0) / 1024 / 1024 * 10) / 10,
+    heldUnit: 'MB',
+    detail: () => {
+      const files = sqliteV2Stores().filter(s => s.historyIndexStats().count > 0).map(s => path.basename(s.file));
+      return files.length ? `for ${[...new Set(files)].join(', ')}; each is built again when next needed` : null;
+    },
+    limit: 'one for each history reference set of each file; no limit',
+    clear: () => sqliteV2Stores().reduce((n, s) => n + s.dropHistoryIndexes(), 0)
+  });
+  const mappingStats = () => sqliteV2Stores().map(s => s.mappingIndexStats());
+  registry.add({
+    name: 'Mapping indexes (terminology files without the mapping index)', scope: 'process', kind: 'cache',
+    count: () => mappingStats().reduce((n, s) => n + s.count, 0),
+    held: () => mappingStats().reduce((n, s) => n + s.entries, 0),
+    heldUnit: 'ids and codes',
+    detail: () => {
+      const files = sqliteV2Stores().filter(s => s.mappingIndexStats().count > 0).map(s => path.basename(s.file));
+      return files.length ? `for ${[...new Set(files)].join(', ')}: re-import these with tx-import, and they need no index in memory` : null;
+    },
+    limit: 'one for each target system of each file, of at most 200,000 mappings',
+    clear: () => {
+      for (const s of sqliteV2Stores()) {
+        s.dropMappingIndexes();
+      }
+      return null;
+    }
+  });
+  if (tx.metadataHandler) {
+    const mh = tx.metadataHandler;
+    registry.add({
+      name: 'Capability statements (/metadata)', scope: 'process', kind: 'cache',
+      count: () => mh.cacheStats().statements,
+      held: () => Math.round(mh.cacheStats().bytes / 1024 * 10) / 10,
+      heldUnit: 'KB',
+      detail: () => {
+        const s = mh.cacheStats();
+        return `${s.responses} responses made from them (one for each format asked for)`;
+      },
+      limit: 'a CapabilityStatement and a TerminologyCapabilities for each endpoint',
+      clear: () => {
+        const { bytes } = mh.cacheStats();
+        mh.clearCache();
+        return bytes;
+      }
+    });
+  }
   for (const vsp of valueSetProviders(tx.library, endpoints)) {
     if (typeof vsp._recentValueSets === 'function') {
       const label = typeof vsp.sourcePackage === 'function' ? vsp.sourcePackage() : 'VSAC';
