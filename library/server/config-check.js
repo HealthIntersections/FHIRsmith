@@ -92,6 +92,13 @@ const obj = (keys, o = {}) => ({ t: 'obj', keys, ...o }); // open: any other key
 const map = (of, o = {}) => ({ t: 'map', of, ...o }); // an object whose keys are names chosen by the user
 const any = (o = {}) => ({ t: 'any', ...o });
 const either = (...specs) => ({ t: 'either', specs });
+// a MySQL database's TLS settings (mysql.md): true, or the files and whether the host name is checked
+const mysqlSsl = () => either(bool(), obj({
+  caFile: str({ nonEmpty: true }),
+  certFile: str({ nonEmpty: true }),
+  keyFile: str({ nonEmpty: true }),
+  verifyHostname: bool()
+}));
 const retired = (message) => ({ t: 'retired', message });
 // a setting the server no longer reads: a warning, so a configuration from before still runs
 const obsolete = (message) => ({ t: 'obsolete', message });
@@ -399,6 +406,7 @@ const MODULES = {
     expansionCacheMemoryThreshold: num({ min: 0 }),
     expansionCacheMaxCodes: count(),
     xmlCacheMB: num({ min: 0 }),
+    textIndexStore: either(bool(), str({ nonEmpty: true })), // false: not used; or the file to use
     xmlConverter: str({ values: ['legacy', 'model', 'compare'] }),
     // the caches page's actions (/caches) are for the server's administrators
     adminPassword: obsolete('is no longer used: the server\'s administrators, logged in, empty the caches'),
@@ -462,6 +470,7 @@ const MODULES = {
       password: retired('MySQL passwords don\'t go in config.json: use passwordEnv (an environment variable) or passwordFile'),
       passwordEnv: str({ nonEmpty: true }),
       passwordFile: str({ nonEmpty: true }),
+      ssl: mysqlSsl(),
       serverPublicKeyFile: str({ nonEmpty: true }),
       allowPublicKeyRetrieval: bool(),
       connections: int({ min: 1 })
@@ -586,12 +595,20 @@ const MODULES = {
         passwordEnv: str({ nonEmpty: true }),
         passwordFile: str({ nonEmpty: true }),
         socketPath: str({ nonEmpty: true }),
+        ssl: mysqlSsl(),
         serverPublicKeyFile: str({ nonEmpty: true }),
         allowPublicKeyRetrieval: bool(),
         connections: int({ min: 1 })
       }, { required: true }),
       initialSettings: any(),
-      types: any()
+      types: any(),
+      // rest/authorization: the administrator's scripts that say who may read and write what
+      authorization: obj({
+        scripts: arr(str({ nonEmpty: true })),
+        default: str({ values: ['allow', 'deny'], required: true }),
+        timeoutMs: int({ min: 1, max: 10000 }),
+        track: bool()
+      })
     }))
   })
 };
@@ -1116,6 +1133,27 @@ const MODULE_CHECKS = {
       if (f && f.enabled !== false && typeof f.folder === 'string' && f.folder && !fs.existsSync(path.resolve(f.folder))) {
         report.warn(`${where}.folders[${i}].folder`, `${path.resolve(f.folder)} doesn't exist`);
       }
+    });
+  },
+  // an endpoint's authorization scripts (rest/authorization/authorization.js): the files are
+  // there, and what the settings mean for who can use the endpoint. (What a script declares
+  // is only known when it runs: the server's log says so when it starts)
+  rest(cfg, where, report, data) {
+    const { checkSettings } = require('../../rest/authorization/authorization');
+    (Array.isArray(cfg.endpoints) ? cfg.endpoints : []).forEach((e, i) => {
+      if (!isObject(e) || !isObject(e.authorization)) {
+        return;
+      }
+      const at = `${where}.endpoints[${i}].authorization`;
+      const { errors, warnings } = checkSettings(e.authorization);
+      // (the shape of the settings is reported already: here, what is wrong with the names)
+      errors.filter(m => m.startsWith('scripts')).forEach(m => report.error(`${at}.scripts`, m.replace('scripts ', '')));
+      warnings.forEach(m => report.warn(at, m));
+      (Array.isArray(e.authorization.scripts) ? e.authorization.scripts : []).forEach((s, j) => {
+        if (typeof s === 'string' && errors.length === 0) {
+          checkFile(path.join(data, 'rest', 'authorization', s), `${at}.scripts[${j}]`, report, 'the script');
+        }
+      });
     });
   }
 };

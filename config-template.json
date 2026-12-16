@@ -476,6 +476,12 @@
       // most XML and JSON, in MB, kept per process for large resources (0: none; default 256).
       // Counted in characters: text outside Latin-1 takes two bytes each, so up to twice this
       // "xmlCacheMB": 256,
+      // the text index store (terminology-cache/text-indexes/text-indexes.db): the text indexes of
+      // the code systems and supplements loaded at startup, kept from one run to the next. false:
+      // not used (they are built in memory as they are needed). A file name: that file instead
+      // (relative to the terminology cache folder). The store belongs to one server: a second
+      // server on the same data folder needs its own file, or false. Optional; true by default
+      // "textIndexStore": true,
       // how XML is written and read: "model" (the converter driven by the core
       // StructureDefinitions, shared with the rest module), "legacy" (the classes in tx/xml) or
       // "compare" (legacy, logging where the converter differs). Optional; this is the default
@@ -525,8 +531,10 @@
       "enabled": false,
       "database": {
         "type": "mysql",
-        "host": "localhost",
-        "port": 3306,
+        // MySQL on this machine: its socket. Elsewhere: "host", "port" and "ssl" (TLS: true, or
+        // { "caFile", "certFile", "keyFile", "verifyHostname" }), or at least "serverPublicKeyFile"
+        // (the server's RSA public key). See mysql.md: without one, logins fail after MySQL restarts
+        "socketPath": "/var/run/mysqld/mysqld.sock",
         "database": "mappings",
         "user": "fhirsmith",
         // the password: from this environment variable (or "passwordFile": a file holding it)
@@ -705,13 +713,22 @@
           // fixed when the database is made
           "fhirVersion": "4.0.1",
           // a SQLite file (relative paths resolve under the databases directory), or MySQL:
-          // { "type": "mysql", "host": "localhost", "database": "fhir_r4", "user": "fhirsmith",
-          //   "passwordEnv": "FHIR_R4_DB_PASSWORD" } - never a password here: passwordEnv names
-          // an environment variable, passwordFile a file only the server can read
+          // { "type": "mysql", "socketPath": "/var/run/mysqld/mysqld.sock", "database": "fhir_r4",
+          //   "user": "fhirsmith", "passwordEnv": "FHIR_R4_DB_PASSWORD" } - never a password here:
+          // passwordEnv names an environment variable, passwordFile a file only the server can
+          // read. socketPath for MySQL on this machine; elsewhere host, port and ssl (TLS), or at
+          // least serverPublicKeyFile (see mysql.md)
           "database": { "type": "sqlite", "file": "rest/fhir-r4.db" },
           // settings written into a new database (rest/README.md, "Settings"); after that the
           // database's own values are used
           "initialSettings": { "name": "FHIRsmith R4 test server", "anonymous": "read", "txServer": "/tx/r4" }
+          // Optional: authorization scripts (rest/README.md, "Authorization scripts"). Files in
+          // {data}/rest/authorization/, asked in this order whether a user (not an
+          // administrator) may read, search for or write a resource; "default" is what happens
+          // when none of them decides. "deny" with no scripts locks the endpoint. A hook that
+          // takes longer than timeoutMs has denied. track: every decision is written to
+          // {logs}/rest-authorization-{path}.log
+          // , "authorization": { "scripts": ["consent.js"], "default": "deny", "timeoutMs": 50, "track": false }
         }
       ]
     }
