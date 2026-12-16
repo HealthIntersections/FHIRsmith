@@ -103,6 +103,10 @@ const { EcosystemResolver, FORWARDED_HEADER } = require('./ecosystem-resolver');
 const { summariseBody } = require('./library/request-summary');
 // const {writeFileSync} = require("fs");
 
+// Per-Express-app state so guarded urlencoded and endpoint trailing-slash redirect install once
+// per app rather than once per registered TX endpoint.
+const APP_TX_STATE = new WeakMap();
+
 class TXModule {
   timers = [];
 
@@ -135,20 +139,11 @@ class TXModule {
   }
 
   /**
-   * Who is asking, and whether they may (library/security/auth). Someone logged in (a session, or an API
-   * token: any account) gets the bigger client side cache (cacheMaxConceptsLoggedIn). With
-   * auth.loginForExpensive on, someone not logged in can't have (401, auth.refuseAnonymous):
-   *  - an answer in XML, or send XML (JSON needs no login): the most expensive to parse and make
-   *  - in the web pages: search results past the first page, Show all (?_showAll=true), or an
-   *    expansion past auth.anonymousMaxRows rows (an $expand that names no count is shown that
-   *    many: opContext.anonymousMaxRows)
-   * The web pages draw the links that would go past these as "log in" links (req.txLoginFor).
-   * Who is asking is looked up only when the request brings a login or a token
-   * @returns {Promise<boolean>} whether to go on; false = answered
+   * Apply login state and cache concept limits to the request's OperationContext.
+   * @param {OperationContext|null} opContext
+   * @param {boolean} loggedIn
    */
-  async checkLogin(req, res) {
-    const opContext = req.txOpContext;
-    const loggedIn = await auth.loggedIn(req);
+  _applyLoginState(opContext, loggedIn) {
     if (opContext) {
       opContext.loggedIn = loggedIn;
       // (none: the cache's own limit, cacheMaxConcepts)
@@ -158,14 +153,20 @@ class TXModule {
       opContext.cacheMaxConceptsLoggedIn = auth.initialized && this.limits.cacheMaxConceptsLoggedIn > this.limits.cacheMaxConcepts
         ? this.limits.cacheMaxConceptsLoggedIn : undefined;
     }
-    if (loggedIn) {
+  }
+
+  _checkLoginAnonymous(req, res, opContext) {
+    const oldTools = auth.loginForOldTools();
+    const otherClients = auth.loginForOtherClients();
+    const expensive = auth.loginForExpensive();
+    if (!oldTools && !otherClients && !expensive) {
       return true;
     }
-    const html = txHtml.acceptsHtml(req);
+    const html = this.negotiatedFormat(req).kind === 'html';
     // who the client is (auth.loginForOldTools, auth.loginForOtherClients), for the API: the web
     // pages are for people, and their own requests ask for HTML
     const kind = html || TXModule.isRegistryCrawl(req) ? null
-      : TXModule.clientLoginNeeded(req.get('User-Agent'), auth.loginForOldTools(), auth.loginForOtherClients());
+      : TXModule.clientLoginNeeded(req.get('User-Agent'), oldTools, otherClients);
     if (kind) {
       const xml = this.acceptsXml(req) || TXModule.sendsXml(req);
       const agent = String(req.get('User-Agent') || '').substring(0, 100);
@@ -176,7 +177,7 @@ class TXModule {
       });
       return false;
     }
-    if (!auth.loginForExpensive()) {
+    if (!expensive) {
       return true;
     }
     req.txLoginFor = true;
@@ -199,6 +200,42 @@ class TXModule {
       }
     }
     return true;
+  }
+
+  /**
+   * Synchronous fast path for checkLogin when the request carries no credentials (the common
+   * anonymous API case); falls back to async checkLogin when credentials must be verified.
+   * @returns {boolean|Promise<boolean>}
+   */
+  checkLoginFast(req, res) {
+    if (!auth.initialized || !(auth.bringsCredentials(req) || (req.headers && req.headers[auth.INTERNAL_HEADER]))) {
+      const opContext = req.txOpContext;
+      this._applyLoginState(opContext, false);
+      return this._checkLoginAnonymous(req, res, opContext);
+    }
+    return this.checkLogin(req, res);
+  }
+
+  /**
+   * Who is asking, and whether they may (library/security/auth). Someone logged in (a session, or an API
+   * token: any account) gets the bigger client side cache (cacheMaxConceptsLoggedIn). With
+   * auth.loginForExpensive on, someone not logged in can't have (401, auth.refuseAnonymous):
+   *  - an answer in XML, or send XML (JSON needs no login): the most expensive to parse and make
+   *  - in the web pages: search results past the first page, Show all (?_showAll=true), or an
+   *    expansion past auth.anonymousMaxRows rows (an $expand that names no count is shown that
+   *    many: opContext.anonymousMaxRows)
+   * The web pages draw the links that would go past these as "log in" links (req.txLoginFor).
+   * Who is asking is looked up only when the request brings a login or a token
+   * @returns {Promise<boolean>} whether to go on; false = answered
+   */
+  async checkLogin(req, res) {
+    const opContext = req.txOpContext;
+    const loggedIn = await auth.loggedIn(req);
+    this._applyLoginState(opContext, loggedIn);
+    if (loggedIn) {
+      return true;
+    }
+    return this._checkLoginAnonymous(req, res, opContext);
   }
 
   /**
@@ -292,11 +329,18 @@ class TXModule {
     return null;
   }
 
+  negotiatedFormat(req) {
+    if (req.txXmlDeclined) {
+      return { kind: 'json', mime: jsonAcceptable(req) || 'application/fhir+json' };
+    }
+    return negotiateFormat(req);
+  }
+
   acceptsXml(req) {
     if (req.txXmlDeclined) {
       return null; // (checkLogin: someone not logged in who takes JSON too gets JSON)
     }
-    const negotiated = negotiateFormat(req);
+    const negotiated = this.negotiatedFormat(req);
     return negotiated.kind === 'xml' ? negotiated.mime : null;
   }
 
@@ -304,7 +348,7 @@ class TXModule {
     if (req.txXmlDeclined) {
       return jsonAcceptable(req) || 'application/fhir+json';
     }
-    const negotiated = negotiateFormat(req);
+    const negotiated = this.negotiatedFormat(req);
     return negotiated.kind === 'json' ? negotiated.mime : 'application/fhir+json';
   }
 
@@ -1060,9 +1104,10 @@ class TXModule {
           // separately: for a large resource it can be the larger part
           const serialiseStart = Date.now();
           const duration = serialiseStart - req.txStartTime;
-          const isHtml = txHtml.acceptsHtml(req);
-          const xmlFmt = isHtml ? null : this.acceptsXml(req);
-          const jsonFmt = isHtml ? null : this.acceptsJson(req);
+          const negotiated = this.negotiatedFormat(req);
+          const isHtml = negotiated.kind === 'html';
+          const xmlFmt = !isHtml && negotiated.kind === 'xml' ? negotiated.mime : null;
+          const jsonFmt = isHtml ? null : (negotiated.kind === 'json' ? negotiated.mime : 'application/fhir+json');
           // the client has hung up: there is no one to serialise the response for. (499, as nginx
           // logs a client that closed the connection, though nothing is sent)
           const abandon = () => {
@@ -1153,7 +1198,8 @@ class TXModule {
             // back as the rendered OperationOutcome rather than as something the caller
             // has to handle separately.
             const content = await txhtml.render(data, req);
-            const fragment = (req.query._format || req.query.format) === 'html/fragment';
+            const htmlQuery = (req.url === undefined || req.url.indexOf('?') !== -1) ? req.query : null;
+            const fragment = (htmlQuery?._format || htmlQuery?.format) === 'html/fragment';
             // Keep endpoint landing pages and resource reads indexable; mark operation
             // results and search results noindex, nofollow so crawlers don't index
             // combinatorial outputs.
@@ -1260,7 +1306,12 @@ class TXModule {
     // Who is logged in, and what needs a login (auth.loginForExpensive: see checkLogin). Before
     // the body is parsed: a request that is refused costs nothing more
     router.use((req, res, next) => {
-      void this.checkLogin(req, res).then(go => (go ? next() : undefined), next);
+      const go = this.checkLoginFast(req, res);
+      if (go === true) {
+        next();
+      } else if (go && typeof go.then === 'function') {
+        void go.then(ok => (ok ? next() : undefined), next);
+      }
     });
 
     // CORS is handled once at the app level (server.js, from config.server.cors).
@@ -1269,20 +1320,24 @@ class TXModule {
     // reject.
 
     // The query's values (all strings) against the kinds of the parameters the operations know
-    // (parameter-types.js): count=two is a 400 here, for every operation
+    // (parameter-types.js): count=two is a 400 here, for every operation.
+    // Skip Express's req.query getter when the URL has no query string.
     router.use((req, res, next) => {
-      if (req.query && Object.keys(req.query).length > 0) {
-        const parameter = [];
-        for (const [name, value] of Object.entries(req.query)) {
-          for (const v of (Array.isArray(value) ? value : [value])) {
-            if (typeof v === 'string') {
-              parameter.push({ name, valueString: v });
+      if (req.url === undefined || req.url.indexOf('?') !== -1) {
+        const query = req.query;
+        if (query && Object.keys(query).length > 0) {
+          const parameter = [];
+          for (const [name, value] of Object.entries(query)) {
+            for (const v of (Array.isArray(value) ? value : [value])) {
+              if (typeof v === 'string') {
+                parameter.push({ name, valueString: v });
+              }
             }
           }
-        }
-        const issue = parameterTypeIssue({ resourceType: 'Parameters', parameter }, this.i18n, this.requestLanguages(req));
-        if (issue) {
-          return res.status(400).json(outcomeFromError(issue));
+          const issue = parameterTypeIssue({ resourceType: 'Parameters', parameter }, this.i18n, this.requestLanguages(req));
+          if (issue) {
+            return res.status(400).json(outcomeFromError(issue));
+          }
         }
       }
       next();
@@ -1489,7 +1544,29 @@ class TXModule {
       finish();
     });
 
-    app.use(express.urlencoded({ extended: true }));
+    // Install guarded form-urlencoded parser and endpoint trailing-slash redirect once per app
+    // rather than stacking duplicate middleware for every registered endpoint.
+    let appState = APP_TX_STATE.get(app);
+    if (!appState) {
+      appState = { endpointRedirects: new Map() };
+      APP_TX_STATE.set(app, appState);
+      const urlencoded = express.urlencoded({ extended: true });
+      app.use((req, res, next) => {
+        const ct = req.headers['content-type'];
+        if (ct && ct.toLowerCase().includes('application/x-www-form-urlencoded')) {
+          return urlencoded(req, res, next);
+        }
+        next();
+      });
+      app.use((req, res, next) => {
+        const target = appState.endpointRedirects.get(req.path);
+        if (target) {
+          return res.redirect(301, target);
+        }
+        next();
+      });
+    }
+    appState.endpointRedirects.set(endpointPath, endpointPath + '/');
 
     // The OpenAPI description, on the endpoints it describes (R5)
     if (txOpenApi.describes(fhirVersion)) {
@@ -1498,14 +1575,6 @@ class TXModule {
 
     // Set up routes
     this.setupRoutes(router, endpointInfo.path);
-
-    // Redirect /r5 → /r5/
-    app.use((req, res, next) => {
-      if (req.path === endpointPath) {
-        return res.redirect(301, endpointPath + '/');
-      }
-      next();
-    });
 
     // A body over the size limit or with invalid JSON is refused by the body parsers, which
     // run before this router, and Express would answer with its HTML error page. Note it and
