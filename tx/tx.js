@@ -2517,6 +2517,7 @@ class TXModule {
     if (this.rawUploadCache) {
       this.rawUploadCache.clear();
       this.rawUploadCache = null;
+    }
     if (this.metadataHandler) {
       this.metadataHandler.clearCache();
     }
