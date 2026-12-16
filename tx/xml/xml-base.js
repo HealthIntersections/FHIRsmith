@@ -1025,6 +1025,12 @@ class FhirXmlBase {
       res.end();
       return size;
     }
+    if (parts.length === 1) {
+      if (!res.destroyed && !res.writableEnded) {
+        res.end(parts[0]);
+      }
+      return size;
+    }
     for (const p of parts) {
       if (res.destroyed || res.writableEnded) {
         return size;

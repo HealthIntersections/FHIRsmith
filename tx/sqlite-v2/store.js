@@ -351,6 +351,17 @@ class Store {
   active(stats, local) { return this.getSet(KIND.active, 0, 0, stats, local); }
   leaf(stats, local) { return this.getSet(KIND.leaf, 0, 0, stats, local); }
 
+  /** concepts with at least one active hierarchy parent link (ECL < * and <! *) */
+  hierarchyHasParent(stats, local) {
+    return this.hierarchy ? this.getSet(KIND.hasProp, this.hierarchy.id, 0, stats, local) : EMPTY;
+  }
+
+  /** active concepts with at least one active hierarchy child (ECL > * and >! *) */
+  hierarchyHasChild(stats, local) {
+    if (!this.hierarchy) return EMPTY;
+    return RoaringBitmap32.andNot(this.active(stats, local), this.leaf(stats, local));
+  }
+
   // ---- codes ------------------------------------------------------------------------------
 
   idOf(code, stats) {
