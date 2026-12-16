@@ -38,6 +38,7 @@ This server provides a set of server-side services that are useful for the FHIR 
 * License: BSD-3-Clause (see [LICENSE](LICENSE))
 * Contribution Policy: Make PRs. PRs have to pass all the tests
 * Security Information: See [security.md](security.md)
+* MySQL (for the rest and mappings modules): See [mysql.md](mysql.md)
 * Every FHIRsmith server posts its version, host name, modules, request rate and administrator's email address (solely so we can contact you about operational or security problems) to the [server tracker](tracker/readme.md) once a day, unless its configuration says not to: see [Server tracker](CONFIGURATION.md#server-tracker)
 
 ## Build Status

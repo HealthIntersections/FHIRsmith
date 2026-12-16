@@ -230,13 +230,12 @@ every code system.
   "enabled": true,
   "database": {
     "type": "mysql",                  // optional: MySQL is the only kind
-    "host": "localhost",              // or "socketPath"
-    "port": 3306,
+    "socketPath": "/var/run/mysqld/mysqld.sock",   // MySQL on this machine; else "host" and "port"
     "database": "mappings",
     "user": "fhirsmith",
     "passwordEnv": "FHIRSMITH_MAPPINGS_PASSWORD",   // or "passwordFile"
     "connections": 10
-    // "serverPublicKeyFile" / "allowPublicKeyRetrieval": as for the rest module's MySQL databases
+    // MySQL on another machine: "ssl" (TLS), or "serverPublicKeyFile": see mysql.md
   },
   "tasks": { "pollSeconds": 2, "staleSeconds": 120, "concurrency": 1 },
   "maxUploadMB": 256,
@@ -244,6 +243,10 @@ every code system.
   "txServer": "/tx/r5"
 }
 ```
+
+The `database` settings are the same as the rest module's: [Connecting to MySQL](../mysql.md)
+says what each does, how to make the database, and how to set up the login so it survives a
+MySQL restart.
 
 `maxClosurePerConcept` (default 100) bounds an is-a hierarchy's closure (`cs_closure`): a version
 whose closure has more rows than this many a concept (and more than a million) isn't loaded. It
