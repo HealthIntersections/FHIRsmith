@@ -499,22 +499,42 @@ function renderShlDocumentation(ctx) {
  * @param {Array} projects - from IpsModule.projectsWithManagers()
  * @param {Array} users - the users who can be made managers: the IPS Project Admins
  */
+/**
+ * How a user comes to hold a role other than by being given it for this project: '' or
+ * '(every project; from the group X)'. From IpsModule.roleHolders()
+ */
+function holderNote(holder, small = true) {
+  const why = [];
+  if (holder.every) {
+    why.push('every project');
+  }
+  if (holder.groups.length > 0) {
+    why.push(`from the group${holder.groups.length > 1 ? 's' : ''} ${holder.groups.map(g => escape(g)).join(', ')}`);
+  }
+  return why.length === 0 ? '' : small ? ` <span class="ips-small">(${why.join('; ')})</span>` : `(${why.join('; ')})`;
+}
+
 function renderProjects(projects, users, ctx, message) {
   const base = escape(ctx.base);
   let h = STYLE + userBar(ctx) + crumbs(ctx, null, 'Projects') + alert(message);
   h += '<p>A project\'s managers can be any of the users with the <b>IPS Project Admin</b> role, which the server\'s administrator gives on ' +
-    '<a href="/auth/admin/users">the users page</a>. A project\'s code is its address: <code>' + base + '/{code}</code>. ' +
+    '<a href="/auth/admin/users">the users page</a>. A user can also manage a project because a ' +
+    '<a href="/auth/admin/groups">group</a> they are in does: those are listed, and changed on the group\'s page. A project\'s code is its address: <code>' + base + '/{code}</code>. ' +
     'Codes are 2-32 lower case letters, digits and hyphens, and can\'t be changed once a project exists. ' +
     'A closed project keeps its documents, which can still be read and searched, but takes no more; it can be opened again.</p>';
   const box = (form, u, on, note = '') => `<label class="ips-inline" style="margin-right: 8px; font-weight: normal"><input form="${form}" type="checkbox" name="manager" value="${u.id}"${on ? ' checked' : ''}/> ` +
     `${escape(u.login)}${note}</label>`;
   const managerBoxes = (p, form) => {
-    const current = p ? p.managers : [];
+    // the boxes are the users made a manager of this project themselves: what this page sets
+    const current = p ? p.managers.filter(m => m.own) : [];
     // a manager who is no longer an IPS Project Admin is shown until taken off
     const others = current.filter(m => !users.some(u => u.id === m.id))
       .map(m => box(form, m, true, ' <span class="ips-small">(not an IPS Project Admin)</span>'));
     const boxes = users.map(u => box(form, u, current.some(m => m.id === u.id))).concat(others);
-    return boxes.join('') || '<span class="ips-small">(no users have the IPS Project Admin role)</span>';
+    // and those who manage it anyway: not this page's to change
+    const given = p ? p.managers.filter(m => m.every || m.groups.length > 0) : [];
+    return (boxes.join('') || '<span class="ips-small">(no users have the IPS Project Admin role)</span>') +
+      (given.length === 0 ? '' : '<div class="ips-small">Also: ' + given.map(m => `${escape(m.login)} ${holderNote(m, false)}`).join(', ') + '</div>');
   };
   h += '<table class="table table-sm ips-table"><tr><th>Code</th><th>Name</th><th>Description</th><th>Managers</th><th>Documents</th><th></th></tr>';
   const groups = projectGroups(projects);
@@ -812,7 +832,7 @@ function renderSettings(project, ctx, message, options = {}) {
     const approved = options.approved || [];
     h += approved.length === 0
       ? '<p><i>No users have been approved yet.</i></p>'
-      : '<p>Approved: ' + approved.map(u => `${escape(u.name || u.login)} (<code>${escape(u.login)}</code>)`).join(', ') + '</p>';
+      : '<p>Approved: ' + approved.map(u => `${escape(u.name || u.login)} (<code>${escape(u.login)}</code>)${holderNote(u)}`).join(', ') + '</p>';
     h += '<p class="ips-small">The server\'s administrator approves users on <a href="/auth/admin/users">the users page</a> (the user\'s page, <i>Submit documents</i> for this project).</p>';
   }
   h += aiSettingsHtml(project, ctx, options);
@@ -820,7 +840,7 @@ function renderSettings(project, ctx, message, options = {}) {
   const managers = project.managers || [];
   h += managers.length === 0
     ? '<p><i>No users manage this project</i> (the administrator does).</p>'
-    : '<p>' + managers.map(m => `${escape(m.name)} (<code>${escape(m.login)}</code>)`).join(', ') + '</p>';
+    : '<p>' + managers.map(m => `${escape(m.name)} (<code>${escape(m.login)}</code>)${holderNote(m)}`).join(', ') + '</p>';
   return h;
 }
 

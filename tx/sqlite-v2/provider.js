@@ -12,6 +12,7 @@
 
 const { TxParameters } = require('../params');
 const { Issue } = require('../library/operation-outcome');
+const { EclBudget } = require('./ecl-budget');
 const { CodeSystemFactoryProvider, CodeSystemProvider } = require('../cs/cs-api');
 const { BaseCSServices } = require('../cs/cs-base');
 const { Language } = require('../../library/i18n/languages');
@@ -375,7 +376,12 @@ class SqliteV2Provider extends BaseCSServices {
   _pause() {
     const oc = this.opContext;
     if (!oc || typeof oc.checkAndYield !== 'function') return null;
-    return () => oc.checkAndYield('sqlite-v2');
+    const pause = () => oc.checkAndYield('sqlite-v2');
+    // the request's ECL time budget, for the evaluators the engine makes (it serves every request)
+    pause.eclBudget = EclBudget.of(oc);
+    // waiting for something the request doesn't compute (a shared index being built), uncharged
+    if (typeof oc.waitFor === 'function') pause.waitFor = (promise) => oc.waitFor(promise, 'sqlite-v2');
+    return pause;
   }
 
   async _ensure(context) {
@@ -1033,6 +1039,7 @@ class SqliteV2Provider extends BaseCSServices {
     // text-search language), chosen when one asks for it, so that another filter or ECL does not
     // list the file's languages
     const term = { store: this.store, grammar: this.grammarRules, layers: this.layers, mainEcl: this._mainEclPins(),
+      eclBudget: EclBudget.of(this.opContext),
       get lang() { return lang === undefined ? (lang = provider._regexLanguage()) : lang; } };
     return new Compiler(term, { stats: stats || this._stats() });
   }
@@ -1096,6 +1103,9 @@ class SqliteV2Provider extends BaseCSServices {
       if (e.nonConceptRefSet || e.badConceptId || e.badBoolean) {
         throw this.filterError(e, prop, op, value);
       }
+      // and an error that stops the request (out of time - the request's, or its ECL's - or memory)
+      // is the answer, not "not understood"
+      if (e && e.cause === 'too-costly') throw e;
       return false;
     }
   }

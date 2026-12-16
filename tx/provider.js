@@ -15,8 +15,6 @@ const {PackageConceptMapProvider} = require("./cm/cm-package");
 const { applyIdPrefix, CORE_PREFIX } = require("./library/resource-ids");
 const { thoVersionsOf } = require("./library/tho-precedence");
 const { VirtualCodeSystemProvider } = require("./cs/cs-virtual");
-const { CodeSystemFactoryProvider } = require("./cs/cs-api");
-
 
 /**
  * How many codes resolveCodes() locates at once. Enough to keep a database-backed code

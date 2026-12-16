@@ -96,6 +96,9 @@ class RestModule {
     for (const e of list) {
       const ep = new Endpoint(e, {
         databasesDir: folders.databasesDir(),
+        // the administrator's authorization scripts, and where their decisions are tracked
+        scriptsDir: options.scriptsDir || (e.authorization ? folders.filePath('rest', 'authorization') : null),
+        logsDir: options.logsDir || (e.authorization ? folders.logsDir() : null),
         master: options.master !== false,
         jobs: options.jobs,
         localBase: options.localBase,

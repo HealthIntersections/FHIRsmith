@@ -899,6 +899,51 @@ describe('logins, administration and management', () => {
     expect((await agent.get(`/auth/admin/users/${userId}`)).text).toContain('demo (Demo)');
   });
 
+  test('managers and approved users who have the role from a group are shown, and not changed by the pages', async () => {
+    const own = await makeUser('own', 'password1', { roles: [['ips', 'project-admin']] });
+    const viaGroup = await makeUser('viagroup', 'password1');
+    const everywhere = await makeUser('everywhere', 'password1');
+    const { agent } = await loginAs(app, 'admin', ADMIN_PASSWORD);
+    await form(agent, '/ips/admin/projects', { code: 'demo', name: 'Demo', manager: String(own) });
+    const pid = mod.store.projects()[0].id;
+    const team = auth.store.createGroup('Demo <Team>', 'admin');
+    auth.store.grantGroup(team, 'ips', 'manager', String(pid), 'admin');
+    auth.store.grantGroup(team, 'ips', 'submitter', String(pid), 'admin');
+    auth.store.addMember(team, viaGroup, 'admin');
+    const all = auth.store.createGroup('Everywhere', 'admin');
+    auth.store.grantGroup(all, 'ips', 'manager', '', 'admin');
+    auth.store.grantGroup(all, 'ips', 'project-admin', '', 'admin');
+    auth.store.addMember(all, everywhere, 'admin');
+
+    expect(mod.projectsWithManagers()[0].managers).toEqual([
+      { id: everywhere, login: 'everywhere', name: 'everywhere', enabled: true, own: false, every: false, groups: ['Everywhere'] },
+      { id: own, login: 'own', name: 'own', enabled: true, own: true, every: false, groups: [] },
+      { id: viaGroup, login: 'viagroup', name: 'viagroup', enabled: true, own: false, every: false, groups: ['Demo <Team>'] }
+    ]);
+    const page = (await agent.get('/ips/admin/projects')).text;
+    expect(page).toContain(`name="manager" value="${own}" checked`);
+    // a project admin from a group can be made a manager, and is not ticked: the group's grant is not theirs
+    expect(page).toContain(`name="manager" value="${everywhere}"/>`);
+    expect(page).not.toContain(`name="manager" value="${viaGroup}"`);
+    expect(page).toContain('viagroup (from the group Demo &lt;Team&gt;)');
+    expect(page).toContain('everywhere (from the group Everywhere)');
+
+    // saving the project leaves the groups' grants, and gives the group's members nothing of their own
+    await form(agent, `/ips/admin/projects/${pid}`, { name: 'Demo', manager: [String(own), String(viaGroup)] });
+    expect(auth.holders('ips', 'manager', String(pid))).toEqual([own]);
+    expect(auth.effectiveHolders('ips', 'manager', String(pid)).sort()).toEqual([own, viaGroup].sort());
+
+    mod.store.setProjectSubmitUsers(pid, 'approved');
+    const settings = (await agent.get('/ips/demo/settings')).text;
+    expect(settings).toContain('Approved: viagroup (<code>viagroup</code>) <span class="ips-small">(from the group Demo &lt;Team&gt;)</span>');
+    expect(settings).toContain('own (<code>own</code>), viagroup (<code>viagroup</code>) <span class="ips-small">(from the group Demo &lt;Team&gt;)</span>');
+
+    // a group that is turned off gives nothing, and shows nobody
+    auth.store.setGroupEnabled(team, false, 'admin');
+    expect(mod.projectsWithManagers()[0].managers.map(m => m.login)).toEqual(['everywhere', 'own']);
+    expect((await agent.get('/ips/demo/settings')).text).toContain('No users have been approved yet');
+  });
+
   test('the projects page offers only the IPS Project Admins as managers', async () => {
     const admin1 = await makeUser('padmin', 'password1', { roles: [['ips', 'project-admin']] });
     const plain = await makeUser('plain', 'password1');

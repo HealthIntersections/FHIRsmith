@@ -30,6 +30,15 @@
 //                     of values was one step of 2 s.
 //   prefetchChunk     listed codes read (rows, designations) per statement by prefetchCodes, with
 //                     a pause between: 500. A value set listing thousands was one step of 2.7 s.
+//   eclTimeLimitMs    compute time one request may spend on SNOMED CT ECL, compiling and evaluating
+//                     (ecl-budget.js): 10,000 (10 s); over it, the request is too-costly. The one
+//                     setting the server configuration sets: modules.tx.eclTimeLimit (seconds; 0 =
+//                     no limit). One expression compiled for 175 s on tx.fhir.org, with nothing else
+//                     running (2026-12).
+//   memberRangeChunk  a member filter (^ R {{ M ... }}) reads R's rows about this many concept ids per
+//                     statement, with a pause between: 25,000 (a few thousand rows of a map like the
+//                     ICD-10-CM one). Compiling reads none (engine/compile.js eclMemberFilter).
+//   memberSubjectsChunk  and, for given concepts (a probe's candidates), this many per statement: 500.
 //   sqliteCacheKB     SQLite page cache per connection. 2,048 (2 MiB): reads use mmap.
 //   mmapMB            SQLite mmap window per file. 2047: the whole file (SQLite maps no more
 //                     than the file, and at most 2 GiB). File-backed: the pages are the OS page cache,
@@ -37,7 +46,7 @@
 //                     sends reads beyond it through pread() into the 2 MiB page cache, which a
 //                     SNOMED CT file (700+ MiB) misses on most requests.
 
-const settings = { maxScanRows: 5000000, supplementLayerCacheMB: 64, setCacheMB: 256, propInChunk: 500, prefetchChunk: 500, sqliteCacheKB: 2048, mmapMB: 2047 };
+const settings = { maxScanRows: 5000000, eclTimeLimitMs: 10000, memberRangeChunk: 25000, memberSubjectsChunk: 500, supplementLayerCacheMB: 64, setCacheMB: 256, propInChunk: 500, prefetchChunk: 500, sqliteCacheKB: 2048, mmapMB: 2047 };
 
 class TooCostly extends Error {
   constructor(message) {

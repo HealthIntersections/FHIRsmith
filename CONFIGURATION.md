@@ -369,6 +369,7 @@ counts in the statistics database for the period. The modules that report:
 |---|---|---|
 | `FHIRSMITH_DATA_DIR` | Path to the data directory | `./data` |
 | `PORT` | Server port (overrides config) | from config.json |
+| `FHIRSMITH_TEXT_INDEX_STORE` | `false` (or `off`): the tx module doesn't use its text index store; or the file to use for it. Only when `modules.tx.textIndexStore` isn't set (see tx/README.md). The tests set it to `false` | the store is used |
 | `FHIRSMITH_ROLE` | `master` or `tx-worker`, as `--role` (see [cluster.md](cluster.md#roles)). Not set: an ordinary single server | none |
 | `FHIRSMITH_INSTANCE_CODE` | This process's cache-id prefix, as `--instance-code` (see [cluster.md](cluster.md#roles)) | a master: `modules.tx.instanceCode`, and with none it stops with an error; a worker: none, and it stops with an error. The launcher gives `m0`, `tx1`, ... |
 | `FHIRSMITH_WORKERS` | How many tx-workers `node cluster.js` starts, as `--workers` (`server.cluster.workers`) | from the CPUs and memory |

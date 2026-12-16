@@ -2500,20 +2500,64 @@ class IpsModule {
     return !!user && (user.isAdmin || user.allProjects || user.projects.includes(project.id));
   }
 
-  /** The projects (store.projects()), each with its managers from the server's users */
-  projectsWithManagers() {
+  /**
+   * Who has an ips role, and how they come to have it: a function from a project's id to
+   * [{id, login, name, enabled, own, every, groups}], by login. own: given it for this project
+   * themselves (what the projects page and the user's page set); every: given it for every
+   * project themselves; groups: the names of the groups that give it to them, for this project
+   * or for every project (only groups that are turned on: the others give nothing)
+   */
+  roleHolders(role) {
     const users = new Map(auth.users().map(u => [u.id, u]));
     const byScope = new Map();
-    for (const h of auth.allHolders('ips', 'manager')) {
-      const u = users.get(h.user_id);
-      if (u) {
-        if (!byScope.has(h.scope)) {
-          byScope.set(h.scope, []);
-        }
-        byScope.get(h.scope).push({ id: u.id, login: u.login, name: u.name || u.login });
+    const entry = (scope, userId) => {
+      const u = users.get(userId);
+      if (!u) {
+        return null;
+      }
+      if (!byScope.has(scope)) {
+        byScope.set(scope, new Map());
+      }
+      const m = byScope.get(scope);
+      if (!m.has(userId)) {
+        m.set(userId, { own: false, groups: [] });
+      }
+      return m.get(userId);
+    };
+    for (const h of auth.allHolders('ips', role)) {
+      const e = entry(h.scope, h.user_id);
+      if (e) {
+        e.own = true;
       }
     }
-    return this.store.projects().map(p => ({ ...p, managers: byScope.get(String(p.id)) || [] }));
+    for (const h of auth.allGroupHolders('ips', role)) {
+      const e = entry(h.scope, h.user_id);
+      if (e && !e.groups.includes(h.group_name)) {
+        e.groups.push(h.group_name);
+      }
+    }
+    return (projectId) => {
+      const mine = byScope.get(String(projectId)) || new Map();
+      const all = byScope.get('') || new Map();
+      return [...new Set([...mine.keys(), ...all.keys()])].map(id => {
+        const u = users.get(id);
+        const a = mine.get(id) || { own: false, groups: [] };
+        const b = all.get(id) || { own: false, groups: [] };
+        return {
+          id, login: u.login, name: u.name || u.login, enabled: u.enabled, own: a.own, every: b.own,
+          groups: [...new Set([...a.groups, ...b.groups])]
+        };
+      }).sort((x, y) => x.login.localeCompare(y.login));
+    };
+  }
+
+  /**
+   * The projects (store.projects()), each with its managers from the server's users: those made
+   * a manager themselves, and those who are one because of a group they are in (roleHolders())
+   */
+  projectsWithManagers() {
+    const managers = this.roleHolders('manager');
+    return this.store.projects().map(p => ({ ...p, managers: managers(p.id) }));
   }
 
   // ---- administration: projects and users ----
@@ -2523,9 +2567,12 @@ class IpsModule {
     this.sendHtml(res, 'IPS Projects', render.renderProjects(this.projectsWithManagers(), this.managerCandidates(), this.ctx(req, res), message), Date.now());
   }
 
-  /** The users the projects page offers as managers: enabled, with the IPS Project Admin role */
+  /**
+   * The users the projects page offers as managers: enabled, with the IPS Project Admin role,
+   * whether their own or from a group
+   */
   managerCandidates() {
-    const ids = new Set(auth.allHolders('ips', PROJECT_ADMIN).map(h => h.user_id));
+    const ids = new Set([...auth.allHolders('ips', PROJECT_ADMIN), ...auth.allGroupHolders('ips', PROJECT_ADMIN)].map(h => h.user_id));
     return auth.users().filter(u => u.enabled && ids.has(u.id));
   }
 
@@ -2591,9 +2638,9 @@ class IpsModule {
         ai, serverDefault: !!(this.config.ai?.apiKey && this.config.ai?.model), canKeep: !!this.aiSecret,
         serverModel: this.config.ai?.model || null, dailyCap: Number.isInteger(this.config.ai?.dailyCap) ? this.config.ai.dailyCap : 50,
         serverNarrative: this.config.ai?.sendNarrative === true, usage,
-        // the users approved to submit (the ips submitter role, for this project or every project)
-        approved: [...new Set([...auth.holders('ips', SUBMITTER, String(req.project.id)), ...auth.holders('ips', SUBMITTER, '')])]
-          .map(id => auth.user(id)).filter(u => u && u.enabled)
+        // the users approved to submit (the ips submitter role, for this project or every project,
+        // their own or from a group)
+        approved: this.roleHolders(SUBMITTER)(req.project.id).filter(u => u.enabled)
       }), Date.now(), req);
   }
 

@@ -49,7 +49,7 @@ config.json says only where each endpoint is and which database it uses:
       "database": { "type": "sqlite", "file": "rest/fhir-r4.db" },
       "initialSettings": { "name": "R4 test server", "anonymous": "read" } },
     { "path": "/fhir/r5", "fhirVersion": "5.0.0",
-      "database": { "type": "mysql", "host": "localhost", "database": "fhir_r5",
+      "database": { "type": "mysql", "socketPath": "/var/run/mysqld/mysqld.sock", "database": "fhir_r5",
                     "user": "fhirsmith", "passwordEnv": "FHIR_R5_DB_PASSWORD" } }
   ]
 }
@@ -59,16 +59,17 @@ config.json says only where each endpoint is and which database it uses:
 |---|---|
 | `path` | Where the endpoint is on this server. |
 | `fhirVersion` | The FHIR version (3.0, 4.0, 4.3 or 5.0). Fixed when the database is made; a different one later is an error. |
-| `database` | `{ "type": "sqlite", "file" }` (relative to the databases folder), or `{ "type": "mysql", "host", "port", "database", "user", "passwordEnv" or "passwordFile", "connections" }`. Never a password in config.json: `passwordEnv` names an environment variable, `passwordFile` a file only the server can read. For MySQL 8's `caching_sha2_password`, the client needs a secure channel or the server's RSA key: give `socketPath` (e.g. `/var/run/mysqld/mysqld.sock`, instead of host/port; a Unix socket counts as secure), or `serverPublicKeyFile` (the server's public key, e.g. `public_key.pem` from its data directory), or set `allowPublicKeyRetrieval` to `true` to fetch the key over the connection (only safe when the path to the server can't be tampered with). Two endpoints can't share a database. |
+| `database` | `{ "type": "sqlite", "file" }` (relative to the databases folder), or `{ "type": "mysql", "socketPath" or "host" and "port", "database", "user", "passwordEnv" or "passwordFile", "ssl", "serverPublicKeyFile", "allowPublicKeyRetrieval", "connections" }` (see [Connecting to MySQL](../mysql.md)). Never a password in config.json: `passwordEnv` names an environment variable, `passwordFile` a file only the server can read. MySQL on the same machine: give `socketPath` instead of `host` and `port`. MySQL elsewhere: give `ssl` (TLS), or at least `serverPublicKeyFile`. Without one of them, logins fail after MySQL restarts: see [Connecting to MySQL](../mysql.md). Two endpoints can't share a database. |
 | `baseUrl` | The endpoint's public URL, if it isn't `https://{hostName}{path}`: references to it are local references. |
 | `initialSettings` | Settings (below) written into a new database. A setting already in the database is never changed from here: the log warns at start-up when the two differ. |
 | `initialSettings.loadPackages` | Packages to load into a new database (see Loading packages): `"id#version"`, `"id"` (the latest), or `{ "package", "version", "examples": true }`. Only when the database is made: never again after. |
 | `types` | Per-type settings (below) for types not in the database yet. |
+| `authorization` | Scripts that say who may read and write what (see Authorization scripts). |
 | `modules.rest.packageServers` | The package servers definitions are fetched from (packages2.fhir.org, then packages.fhir.org). |
 
 The database's tables are made, and later brought up to date, when the server starts (on the
 master, under a lock). A MySQL database must exist, with a user that can create tables in it,
-`utf8mb4`.
+`utf8mb4`: [Connecting to MySQL](../mysql.md) says how to make it, and how to set up the login.
 
 ## Settings
 
@@ -489,6 +490,87 @@ module's roles, given per endpoint (or for all) on the users page:
 | manage | (and read and write) the endpoint's settings, when there are pages for them, and `$expunge` |
 
 Administrators have them all. Software sends an API token (`Authorization: Bearer fhs_...`).
+
+## Authorization scripts
+
+A first version. An endpoint can have scripts, written by the server's administrator, that say
+whether a user may read, search for or write a particular resource. They only narrow what the
+roles allow: a request the roles refuse is never put to them. Administrators are not asked
+about.
+
+```json
+{ "path": "/fhir/r4", "database": { ... },
+  "authorization": { "scripts": ["consent.js", "staff.js"], "default": "deny", "timeoutMs": 50, "track": false } }
+```
+
+| Setting | |
+|---|---|
+| `scripts` | Files in the data folder's `rest/authorization/`, asked in this order. Names, not paths. A script that isn't there or can't be loaded stops the endpoint (and so the server) starting. |
+| `default` | `allow` or `deny`: what happens when no script decides. Required. `deny` with no scripts locks the endpoint to administrators (`--check` says so). |
+| `timeoutMs` | How long a hook may take (default 50). One that takes longer has denied. |
+| `track` | `true`: every decision, with what each script answered, is a line of JSON in the logs folder's `rest-authorization-{path}.log`. |
+
+A script sets `module.exports` to any of:
+
+```js
+module.exports = {
+  // a resource is about to be sent
+  read(request) { ... },     // { user, interaction, type, id, resource, review, endpoint }
+  // a search is about to run
+  search(request) { ... },   // { user, interaction, types, params, compartment, endpoint }
+  // a resource is about to be written: resource is null for a delete, current is null for a create
+  write(request) { ... },    // { user, interaction, type, id, resource, current, endpoint }
+  // read() is also asked about each match and include of a search (review: true)
+  reviewsMatches: true,
+  // the elements read() may ask to have removed
+  redacts: { Patient: ['address', 'name.given'] },
+  // called before the first request and every minute after: the only place for anything async
+  async reload() { ... }
+};
+```
+
+`user` is `{ id, name, groups: [{ id, name }], roles: [{ module, role, scope }] }` - the roles
+their own and their groups' - or `null` for nobody (an endpoint with anonymous access).
+
+A hook answers `'allow'`, `'deny'` or `'pass'` (not my business), or `{ decision, message }`;
+the message is what a refused user is told. The scripts are asked in order until one allows or
+denies; when they all pass, `default` decides. Anything else - an error, no answer, a promise,
+taking too long - is a denial, and is logged.
+
+- **read** can answer `redact: ['address']` (paths the script declared in `redacts`) or
+  `resource` (a changed copy, the same type and id), with any decision: the resource goes on
+  down the chain, and out, as it was left, marked `SUBSETTED`. What is stored never changes,
+  and changing the copy the hook was given does nothing.
+- **search** can answer, with `allow`, `params: [['patient', 'Patient/123']]` (more criteria,
+  ANDed into the search) and `compartments: ['Patient/123']`.
+- **Reviewing matches.** What a search sends is not put to the whole chain: only the scripts
+  that declare `reviewsMatches` are asked, about each match and include, and they can only
+  take one out or redact it - when they all pass, it is sent (`default` doesn't apply). A
+  script with a read hook that doesn't review matches is warned about in the log at startup.
+- **write** is asked about create, update, patch and delete, each entry of a transaction or
+  batch included, with the resource as it would be written and the one that is there. It
+  can't change what is written. An update that carries the `SUBSETTED` tag is the hook's to
+  judge.
+- **history** is a read of each version: the ones the user may not read are left out.
+- What a write returns is what the user may read of it.
+- A script whose `reload()` has never worked denies until it does; one that fails later keeps
+  what it had.
+
+Scripts run in a node `vm` context, so that a hook that never returns can be stopped. That is
+not a sandbox: a script has `require` and the server's rights, like the rest of the
+installation. In a cluster each process loads the scripts and reloads them itself.
+
+Not in this version:
+
+- Operations (`$everything`, `$meta`, `$lastn`, the terminology operations...) are refused for
+  everyone but administrators on an endpoint with `authorization`.
+- Conditional create, update, patch and delete match by search without the search hook, and a
+  search's `total` and `_summary=count` count matches a reviewing script would take out: both
+  can show that something exists. So can reading a deleted resource (410, not 403).
+- A search on, or sorted by, an element a script redacts isn't refused: the declared paths are
+  only what `redact` may name.
+- The write hook can't change the resource; nothing is done for subscriptions; the endpoint's
+  home pages show the counts of every type.
 
 ## Clustering
 

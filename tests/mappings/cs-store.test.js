@@ -299,6 +299,12 @@ describe('mappings: the database', () => {
     expect((await maps.elements(groups[0], { canView: (l) => l.line_id !== t1.lineId })).rows[0].targets[0].line).toBeNull();
     expect((await maps.elements(groups[0], { q: 'cher' })).rows.map(e => e.code)).toEqual(['C']);
     expect((await maps.owners(r.mapId)).map(o => [o.user_id, o.name])).toEqual([[42, 'Map Per']]);
+    // a group of users (its id in the auth store) as an owner: after the users, added once
+    expect(await maps.addOwnerGroup(r.mapId, 7)).toBe(true);
+    expect(await maps.addOwnerGroup(r.mapId, 7)).toBe(false);
+    expect((await maps.owners(r.mapId)).map(o => [o.user_id, o.auth_group_id])).toEqual([[42, undefined], [undefined, 7]]);
+    await maps.removeOwnerGroup(r.mapId, 7);
+    expect((await maps.owners(r.mapId)).map(o => o.user_id)).toEqual([42]);
     expect((await maps.maps()).map(m => [m.url, Number(m.element_count)])).toEqual([['http://example.org/map', 5]]);
 
     // a code's maps: as the source, and as a target (the whole element, with displays)

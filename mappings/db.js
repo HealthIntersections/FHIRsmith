@@ -24,6 +24,7 @@
 
 const fs = require('fs');
 const mysql = require('mysql2/promise');
+const { mysqlConnectionOptions } = require('../library/sql/mysql-connection');
 
 const WRITE_RETRIES = 4;
 const ER_LOCK_DEADLOCK = 1213;
@@ -119,7 +120,7 @@ function databasePassword(cfg) {
 class MappingsDatabase {
   /**
    * @param {Object} cfg - host, port | socketPath, database, user, passwordEnv | passwordFile,
-   *   serverPublicKeyFile, allowPublicKeyRetrieval, connections
+   *   ssl, serverPublicKeyFile, allowPublicKeyRetrieval, connections (see mysql.md)
    */
   constructor(cfg) {
     this.cfg = cfg || {};
@@ -133,23 +134,8 @@ class MappingsDatabase {
     if (!this.cfg.database || !this.cfg.user) {
       throw new Error('modules.mappings.database needs at least database and user');
     }
-    // how the client gets past caching_sha2_password's full authentication: a Unix socket
-    // counts as a secure channel, or pin the server's key, or explicitly accept fetching it
-    const conn = {};
-    if (this.cfg.socketPath) {
-      conn.socketPath = this.cfg.socketPath;
-    } else {
-      conn.host = this.cfg.host || 'localhost';
-      conn.port = this.cfg.port || 3306;
-    }
-    if (this.cfg.serverPublicKeyFile) {
-      conn.serverPublicKey = fs.readFileSync(this.cfg.serverPublicKeyFile, 'utf8');
-    }
-    if (this.cfg.allowPublicKeyRetrieval) {
-      conn.allowPublicKeyRetrieval = true;
-    }
     this.pool = mysql.createPool({
-      ...conn,
+      ...mysqlConnectionOptions(this.cfg),
       user: this.cfg.user,
       password: databasePassword(this.cfg),
       database: this.cfg.database,

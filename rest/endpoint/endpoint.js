@@ -58,6 +58,7 @@ const queueStatus = require('../queue/status');
 const terminologyProxy = require('../operations/terminology');
 const { RestWeb, wantsHtml } = require('../web');
 const { Maintenance } = require('../maintenance');
+const { Authorization } = require('../authorization/authorization');
 
 const GENERATION_CHECK_MS = 1000;
 const AUDIT_FLUSH_MS = 1000;
@@ -133,6 +134,10 @@ class Endpoint {
 
   async open() {
     const cfg = this.cfg;
+    // the administrator's authorization scripts (authorization/authorization.js): loaded before
+    // anything is served, and a script that can't be loaded stops the endpoint opening
+    this.authz = new Authorization({ path: this.path, settings: cfg.authorization, scriptsDir: this.options.scriptsDir, logsDir: this.options.logsDir, log: this.log });
+    await this.authz.load();
     this.db = await openDatabase(cfg.database, { databasesDir: this.options.databasesDir, master: this.master, log: (m) => this.log.info(m) });
     this.maintenance = new Maintenance(this, { graceMs: this.options.maintenanceGraceMs });
     const m = await this.maintenance.current(true);
@@ -610,6 +615,10 @@ class Endpoint {
    * @returns {Promise<{status: number, resource?: Object, headers?: Object, outcome?: Object, write?: boolean}>}
    */
   async dispatch(freq, ctx) {
+    if (freq.interaction === 'operation' && this.authz.applies(freq.principal)) {
+      // (what an operation reads and writes is not put to the scripts yet)
+      throw forbidden('Operations are for administrators on this endpoint: its authorization rules don\'t cover them yet');
+    }
     // terminology requests go to the terminology server (operations/terminology.js)
     if (terminologyProxy.handles(freq)) {
       if (freq.type) {
@@ -981,6 +990,9 @@ class Endpoint {
     }
     if (this.auditTimer) {
       clearInterval(this.auditTimer);
+    }
+    if (this.authz) {
+      this.authz.close();
     }
     if (this.terminology) {
       // what searches learned from the closure, still being written

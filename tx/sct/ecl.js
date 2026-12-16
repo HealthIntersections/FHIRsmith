@@ -111,10 +111,20 @@ const ECLNodeType = {
 };
 
 /**
+ * MAX_ECL_LENGTH limits the length of an expression (in characters): an expression is a query, and
+ * real ones are a few hundred characters. Beyond this, an expression is a parse error before any of it
+ * is read (the other limits - MAX_ECL_DEPTH, MAX_ECL_TERMS, MAX_ECL_VALUES - bound its shape).
+ */
+const MAX_ECL_LENGTH = 64 * 1024;
+
+/**
  * ECL Lexer - Tokenizes ECL expressions
  */
 class ECLLexer {
   constructor(input) {
+    if (input != null && input.length > MAX_ECL_LENGTH) {
+      throw new Error(`Lexer error at position 0: The expression is longer than ${MAX_ECL_LENGTH} characters (${input.length})`);
+    }
     this.input = input;
     this.position = 0;
     this.current = this.input[0] || null;
@@ -499,9 +509,13 @@ class ECLLexer {
  * concepts, refinement values, ...). It is needed as well as the depth limit
  * because a compound chain ("A OR B OR C ...") is parsed iteratively but builds
  * a left-deep tree, one level per operator, which every walker then recurses.
+ *
+ * MAX_ECL_VALUES limits the number of values in one string (or time) value set, such as
+ * mapTarget = ("A01" "A02" ...): each is a value to look for, and the set is a query, not a list of data.
  */
 const MAX_ECL_DEPTH = 100;
 const MAX_ECL_TERMS = 500;
+const MAX_ECL_VALUES = 1000;
 
 /**
  * ECL Parser - Parses tokens into AST
@@ -1233,6 +1247,9 @@ class ECLParser {
     if (this.match(ECLTokenType.LPAREN)) {
       this.advance();
       do {
+        if (values.length >= MAX_ECL_VALUES) {
+          this.error(`The value set has more than ${MAX_ECL_VALUES} values`);
+        }
         readOne();
       } while (!this.match(ECLTokenType.RPAREN) && !this.match(ECLTokenType.EOF));
       this.expect(ECLTokenType.RPAREN);
@@ -2468,8 +2485,10 @@ function wildTermMatcher(value) {
 
 module.exports = {
   wildTermMatcher,
+  MAX_ECL_LENGTH,
   MAX_ECL_DEPTH,
   MAX_ECL_TERMS,
+  MAX_ECL_VALUES,
   ECLValidator,
   ECLLexer,
   ECLParser,

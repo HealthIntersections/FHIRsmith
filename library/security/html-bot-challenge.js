@@ -658,11 +658,9 @@ function renderChallengePage({ token, difficulty, verifyPath }) {
  * @param {boolean} [config.enabled=false]
  * @param {number} [config.difficulty=16]
  * @param {number} [config.cookieTtlSeconds=86400]
- * @param {number} [config.challengeTtlSeconds=300]
  * @param {string} [config.cookieName='fhirsmith_html_clearance']
  * @param {string|RegExp} [config.protectedPathPattern] - optional override; by default derived from options.txEndpoints (operations only)
  * @param {string[]} [config.exemptPaths]
- * @param {string} [config.verifyPath='/_html-challenge/verify']
  * @param {Object} [options]
  * @param {string} [options.sessionSecret] - shared auth.sessionSecret from config.json
  * @param {Array<string|{path: string}>} [options.txEndpoints] - configured TX endpoint paths
@@ -685,12 +683,12 @@ function createHtmlBotChallenge(config = {}, options = {}) {
     ? config.difficulty : DEFAULT_DIFFICULTY;
   const cookieTtlSeconds = Number.isInteger(config.cookieTtlSeconds) && config.cookieTtlSeconds >= 60
     ? config.cookieTtlSeconds : DEFAULT_COOKIE_TTL_SECONDS;
-  const challengeTtlSeconds = Number.isInteger(config.challengeTtlSeconds) && config.challengeTtlSeconds >= 10
-    ? config.challengeTtlSeconds : DEFAULT_CHALLENGE_TTL_SECONDS;
+  // not settings: how long a challenge may take to solve, and where the answer is posted (the
+  // server reads that path's body itself - OWN_BODIES in server.js)
+  const challengeTtlSeconds = DEFAULT_CHALLENGE_TTL_SECONDS;
   const cookieName = typeof config.cookieName === 'string' && config.cookieName.length > 0
     ? config.cookieName : DEFAULT_COOKIE_NAME;
-  const verifyPath = typeof config.verifyPath === 'string' && config.verifyPath.startsWith('/')
-    ? config.verifyPath : DEFAULT_VERIFY_PATH;
+  const verifyPath = DEFAULT_VERIFY_PATH;
 
   const sessionSecret = typeof options.sessionSecret === 'string' && options.sessionSecret.trim().length > 0
     ? options.sessionSecret : null;

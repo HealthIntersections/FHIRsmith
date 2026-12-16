@@ -32,6 +32,9 @@
 
 const DEFAULT_COUNT = 50;
 const MAX_COUNT = 500;
+// the page size of a FHIR API search (JSON) that doesn't say: a report can be megabytes, and a page
+// of 50 was 67 MB (npm.fhir.org, 2026-12); the HTML list (just the columns) has DEFAULT_COUNT
+const JSON_DEFAULT_COUNT = 10;
 
 // the column each parameter searches, and the one it sorts on
 const PARAMS = {
@@ -149,16 +152,19 @@ function intParam(v, dflt) {
  * Parse a search.
  *
  * @param {Object} query - parsed query string; values are strings or arrays of strings
+ * @param {{defaultCount?: number}} [options] - the page size when _count isn't given (default
+ *   DEFAULT_COUNT; the FHIR API uses JSON_DEFAULT_COUNT)
  * @returns {{
  *   where: string[], args: any[], orderBy: string, count: number, offset: number,
- *   summaryCount: boolean, used: Array<[string,string]>, sort: string|null,
- *   unknown: string[], errors: string[]
+ *   summaryCount: boolean, summary: boolean, pretty: boolean, used: Array<[string,string]>,
+ *   sort: string|null, unknown: string[], errors: string[]
  * }}
  */
-function parseSearch(query) {
+function parseSearch(query, options = {}) {
+  const defaultCount = options.defaultCount ?? DEFAULT_COUNT;
   const result = {
-    where: [], args: [], orderBy: 'r.received_ms DESC, r.rowid DESC', count: DEFAULT_COUNT, offset: 0,
-    summaryCount: false, used: [], sort: null, unknown: [], errors: []
+    where: [], args: [], orderBy: 'r.received_ms DESC, r.rowid DESC', count: defaultCount, offset: 0,
+    summaryCount: false, summary: false, pretty: false, used: [], sort: null, unknown: [], errors: []
   };
   for (const [key, raw] of Object.entries(query || {})) {
     if (CONTROL.has(key)) {
@@ -228,7 +234,7 @@ function parseSearch(query) {
     }
   }
 
-  const count = intParam(query && query._count, DEFAULT_COUNT);
+  const count = intParam(query && query._count, defaultCount);
   if (Number.isNaN(count)) {
     result.errors.push('_count must be a non-negative integer');
   } else {
@@ -240,7 +246,15 @@ function parseSearch(query) {
   } else {
     result.offset = offset;
   }
-  result.summaryCount = asList(query && query._summary)[0] === 'count' || result.count === 0;
+  // _summary: count (the total alone), true (each report's summary elements), false (the default)
+  const summary = asList(query && query._summary)[0];
+  if (summary !== undefined && !['count', 'true', 'false'].includes(summary)) {
+    result.errors.push(`_summary must be count, true or false, not '${summary}'`);
+  }
+  result.summaryCount = summary === 'count' || result.count === 0;
+  result.summary = summary === 'true';
+  // _pretty=true: indented JSON (compact otherwise)
+  result.pretty = asList(query && query._pretty)[0] === 'true';
   return result;
 }
 
@@ -268,5 +282,5 @@ function capabilitySearchParams() {
 
 module.exports = {
   parseSearch, dateRange, splitValues, capabilitySearchParams,
-  PARAMS, CONTROL, DEFAULT_COUNT, MAX_COUNT
+  PARAMS, CONTROL, DEFAULT_COUNT, JSON_DEFAULT_COUNT, MAX_COUNT
 };

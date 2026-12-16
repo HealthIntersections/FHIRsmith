@@ -343,6 +343,36 @@ describe('runCheck', () => {
     expect(text).toContain('test failed');
   });
 
+  test('a MySQL database\'s ssl: true, or the files and verifyHostname', () => {
+    const db = (ssl) => check({ modules: { rest: { enabled: true, endpoints: [{ path: '/fhir/r4',
+      database: { type: 'mysql', host: 'db', database: 'r4', user: 'u', passwordEnv: 'P', ssl } }] } } });
+    const at = 'modules.rest.endpoints[0].database.ssl';
+    for (const fine of [true, { caFile: '/k/ca.pem', verifyHostname: false }, { caFile: '/k/ca.pem', certFile: '/k/c.pem', keyFile: '/k/k.pem' }]) {
+      const r = db(fine);
+      expect(where(r.errors).filter(w => w.startsWith(at))).toEqual([]);
+      expect(where(r.warnings).filter(w => w.startsWith(at))).toEqual([]);
+    }
+    expect(where(db('yes').errors)).toContain(at);
+    expect(where(db({ caFile: '/k/ca.pem', verify: false }).warnings)).toContain(`${at}.verify`);
+  });
+
+  test('modules.rest: an endpoint\'s authorization scripts', () => {
+    const rest = (authorization) => check({ modules: { rest: { enabled: true, endpoints: [{ path: '/fhir/r4', database: { type: 'sqlite', file: 'rest/r4.db' }, authorization }] } } });
+    const at = 'modules.rest.endpoints[0].authorization';
+    fs.mkdirSync(path.join(tmp, 'rest', 'authorization'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'rest', 'authorization', 'rules.js'), 'module.exports = { read: () => "pass" };');
+    const fine = rest({ scripts: ['rules.js'], default: 'deny', timeoutMs: 50, track: true });
+    expect(where(fine.errors).filter(w => w.startsWith(at))).toEqual([]);
+    expect(where(fine.warnings).filter(w => w.startsWith(at))).toEqual([]);
+    // a locked endpoint: said, not refused
+    const locked = rest({ default: 'deny' });
+    expect(locked.warnings.find(w => w.where === at).message).toContain('only administrators');
+    expect(where(rest({ scripts: ['rules.js'] }).errors)).toContain(`${at}.default`);
+    expect(where(rest({ scripts: ['gone.js'], default: 'allow' }).errors)).toContain(`${at}.scripts[0]`);
+    expect(where(rest({ scripts: ['../rules.js'], default: 'allow' }).errors)).toContain(`${at}.scripts`);
+    expect(where(rest({ default: 'allow', timeoutMs: 0, tracking: true }).errors)).toContain(`${at}.timeoutMs`);
+  });
+
   test('with a role, what the role makes of it', () => {
     const config = txConfig();
     const { text } = run(config, ['--check', '--role=tx-worker']);

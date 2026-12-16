@@ -1166,12 +1166,10 @@ class Library {
     }
     // the file is read through a memory map (tx/sqlite-v2/settings.js mmapMB), so RSS counts every
     // mapped page that has been read - pages the kernel drops and re-reads as it needs to. Measure
-    // memory without them, or the memory guard refuses requests on a server that is fine
+    // memory without them, or the memory guard refuses requests on a server that is fine (it can
+    // only on Linux; the status page says which measure is in use)
     if (require('./sqlite-v2/settings').settings.mmapMB > 0 && !memoryGuard._state.excludeFileBacked) {
       memoryGuard.measureExcludingFileBacked();
-      if (this.log) {
-        this.log.info(`sqlite-v2 terminology files are memory-mapped. ${memoryGuard.describe()}`);
-      }
     }
     for (const warning of factory.loadWarnings || []) {
       if (this.log) {

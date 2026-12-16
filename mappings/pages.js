@@ -130,9 +130,12 @@ const RELATIONSHIP_LABELS = {
 };
 
 /** A concept map: its groups (with their scopes), and a page of one group's elements */
-function mapPage(map, groups, { group, elements, q, owners, canDelete, csrf, canPropose = false }) {
+function mapPage(map, groups, { group, elements, q, owners, ownerGroups = [], groupChoices = [], canDelete, csrf, canPropose = false }) {
+  // the owners: users, then groups of users (one that is turned off gives its members nothing)
+  const owned = owners.map(o => escape(o.userName))
+    .concat(ownerGroups.map(g => `the group ${escape(g.name)}${g.enabled ? '' : ' (turned off)'}`));
   let h = `<p><code>${escape(map.url)}</code>${map.version ? ` version ${escape(map.version)}` : ''}${map.status ? ` <span class="label label-default">${escape(map.status)}</span>` : ''}` +
-    `${owners.length ? ` &nbsp; owned by ${owners.map(o => escape(o.userName)).join(', ')}` : ''}</p>`;
+    `${owned.length ? ` &nbsp; owned by ${owned.join(', ')}` : ''}</p>`;
   if (map.description) {
     h += `<p class="mappings-definition">${escape(map.description)}</p>`;
   }
@@ -166,6 +169,16 @@ function mapPage(map, groups, { group, elements, q, owners, canDelete, csrf, can
     }
   }
   if (canDelete) {
+    h += '<h3>Owners</h3><p>The members of a group that owns the map are its owners too: they can delete it, manage its proposals, and see it whatever its visibility.</p>';
+    for (const g of ownerGroups) {
+      h += `<form method="post" action="${BASE}/maps/${map.map_id}/owners/groups/${Number(g.id)}/remove">${csrfField(csrf)}` +
+        `<p>The group ${escape(g.name)}${g.enabled ? '' : ' (turned off)'} <button class="btn btn-default btn-xs" type="submit">Remove</button></p></form>`;
+    }
+    if (groupChoices.length > 0) {
+      h += `<form method="post" action="${BASE}/maps/${map.map_id}/owners/groups">${csrfField(csrf)}<p><select name="group">` +
+        groupChoices.map(g => `<option value="${Number(g.id)}">${escape(g.name)}</option>`).join('') +
+        '</select> <button class="btn btn-default btn-sm" type="submit">Add this group as an owner</button></p></form>';
+    }
     h += `<form method="post" action="${BASE}/maps/${map.map_id}/delete" onsubmit="return confirm('Delete this concept map?')">${csrfField(csrf)}` +
       '<p><button class="btn btn-danger btn-sm" type="submit">Delete this map</button></p></form>';
   }

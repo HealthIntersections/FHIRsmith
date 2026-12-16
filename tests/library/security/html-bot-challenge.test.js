@@ -7,6 +7,7 @@ const express = require('express');
 const request = require('supertest');
 const {
   DEFAULT_COOKIE_NAME,
+  DEFAULT_CHALLENGE_TTL_SECONDS,
   DEFAULT_VERIFY_PATH,
   sha256FallbackBytes,
   hasLeadingZeroBits,
@@ -524,7 +525,7 @@ describe('html-bot-challenge middleware', () => {
   test('rejects tampered/expired tokens, wrong solutions, tampered cookies, bad payloads, and cross-origin POSTs', async () => {
     let nowMs = 1700000000 * 1000;
     const { app, hits } = makeApp(
-      { enabled: true, difficulty: 12, challengeTtlSeconds: 60 },
+      { enabled: true, difficulty: 12 },
       { now: () => nowMs }
     );
 
@@ -576,7 +577,7 @@ describe('html-bot-challenge middleware', () => {
     expect(getVerify.headers.allow).toBe('POST');
 
     // Expired token -> 403
-    nowMs += 61 * 1000;
+    nowMs += (DEFAULT_CHALLENGE_TTL_SECONDS + 1) * 1000;
     const expRes = await request(app).post(DEFAULT_VERIFY_PATH).send({ token, solution: validSolution }).expect(403);
     expect(expRes.body.error).toBe('expired-token');
 

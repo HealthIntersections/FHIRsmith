@@ -60,6 +60,36 @@ function valueSetProviders(library, endpoints) {
 }
 
 /**
+ * Whether the text index store is used, and where it is (modules.tx.textIndexStore): false for
+ * not used, true for the usual file, or the file to use (a path, relative to the terminology
+ * cache folder unless absolute). The store belongs to one server: each start deletes the
+ * indexes it didn't use, so two servers (or a server and the tests) sharing one file build and
+ * delete each other's indexes, and deleting is slow. When the configuration doesn't say, the
+ * FHIRSMITH_TEXT_INDEX_STORE environment variable does ("false" or "off": not used; anything
+ * else: the file), and without that it is used
+ * @param {boolean|string|undefined} configured
+ * @param {string|undefined} env
+ * @returns {boolean|string}
+ */
+function textIndexStoreSetting(configured, env) {
+  let value = configured;
+  if (value === undefined || value === null) {
+    value = typeof env === 'string' && env.trim() !== '' ? env.trim() : true;
+  }
+  if (typeof value === 'string') {
+    const lower = value.toLowerCase();
+    if (lower === 'false' || lower === 'off') {
+      return false;
+    }
+    if (lower === 'true' || lower === 'on') {
+      return true;
+    }
+    return value;
+  }
+  return value !== false;
+}
+
+/**
  * Open the text index store and find or build the index of every code system and supplement the
  * endpoints loaded; then (unless read only) delete the indexes nothing uses any more. If the
  * store can't be opened, the indexes are built in memory as they are needed, as before
@@ -67,7 +97,12 @@ function valueSetProviders(library, endpoints) {
  * @returns {Promise<TextIndexStore|null>}
  */
 async function prepareTextIndexes(tx) {
-  const file = path.join(tx.library.cacheFolder, TEXT_INDEX_FILE);
+  const setting = textIndexStoreSetting(tx.config.textIndexStore, process.env.FHIRSMITH_TEXT_INDEX_STORE);
+  if (setting === false) {
+    tx.log.info('Text indexes are built in memory as they are needed: the text index store is not used (textIndexStore)');
+    return null;
+  }
+  const file = path.resolve(tx.library.cacheFolder, typeof setting === 'string' ? setting : TEXT_INDEX_FILE);
   const readOnly = tx.config.clusterRole === 'tx-worker';
   let store;
   try {
@@ -492,4 +527,4 @@ function buildCacheListPage({ answer }) {
   return html;
 }
 
-module.exports = { prepareTextIndexes, registerCaches, buildCachesPage, buildCacheListPage, loadedCodeSystems, TEXT_INDEX_FILE };
+module.exports = { prepareTextIndexes, textIndexStoreSetting, registerCaches, buildCachesPage, buildCacheListPage, loadedCodeSystems, TEXT_INDEX_FILE };

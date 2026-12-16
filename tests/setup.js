@@ -2,6 +2,13 @@ const fs = require('fs');
 const TestUtils = require('./utils/test-utils');
 const folders = require('../library/server/folder-setup');
 
+// The tx module's text index store belongs to one server: every start deletes the indexes it
+// didn't use. The tests share a data folder with each other (and with a developer's own server),
+// and their libraries differ, so they built and deleted each other's indexes - up to 97 s for one
+// test file. Without it the indexes are built in memory as they are needed. A test that is about
+// the store names a file of its own (modules.tx.textIndexStore)
+process.env.FHIRSMITH_TEXT_INDEX_STORE = 'false';
+
 // Global test setup
 beforeAll(() => {
   // Set NODE_ENV to test

@@ -15,8 +15,8 @@
  * @module rest/database/mysql
  */
 
-const fs = require('fs');
 const mysql = require('mysql2/promise');
+const { mysqlConnectionOptions } = require('../../library/sql/mysql-connection');
 
 const WRITE_RETRIES = 4;
 const ER_LOCK_DEADLOCK = 1213;
@@ -121,24 +121,8 @@ class MysqlDatabase {
   }
 
   async open() {
-    // how the client gets past caching_sha2_password's full authentication (mysql2 no longer
-    // fetches the server's RSA key over plain TCP unless told to): a Unix socket counts as a
-    // secure channel, or pin the server's key, or explicitly accept fetching it
-    const auth = {};
-    if (this.cfg.socketPath) {
-      auth.socketPath = this.cfg.socketPath;
-    } else {
-      auth.host = this.cfg.host || 'localhost';
-      auth.port = this.cfg.port || 3306;
-    }
-    if (this.cfg.serverPublicKeyFile) {
-      auth.serverPublicKey = fs.readFileSync(this.cfg.serverPublicKeyFile, 'utf8');
-    }
-    if (this.cfg.allowPublicKeyRetrieval) {
-      auth.allowPublicKeyRetrieval = true;
-    }
     this.pool = mysql.createPool({
-      ...auth,
+      ...mysqlConnectionOptions(this.cfg),
       user: this.cfg.user,
       password: this.cfg.password,
       database: this.cfg.database,

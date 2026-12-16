@@ -77,13 +77,15 @@ the code systems do. It is at `/mappings`.
 | Anyone (as the code system's visibility allows) | browse it |
 | `mappings` `manager` for a code system's URL | upload its versions, or load them from the server's terminology files; its title, visibility and current version; delete versions (for SNOMED CT: every edition) |
 | `mappings` `manager` unscoped (every code system) | the above for every code system, and upload new ones |
-| `mappings` `mapper` | upload ConceptMaps; owns the maps they upload (an owner can delete the map) |
+| `mappings` `mapper` | upload ConceptMaps; owns the maps they upload (an owner can delete the map, and make a group of users an owner: any group for an administrator, otherwise one they are in) |
 | Anyone logged in | propose changes to the maps they can see; comment on proposals; revise or withdraw their own |
 | `mappings` `editor` for a map's URL (and the map's owners) | the map's proposals: their status (not `applied`) and category; hide proposals and comments |
 | `mappings` `editor` unscoped (every map) | the above for every map, and the list of categories (`/mappings/categories`) |
 
 A code system's visibility is `public` (anyone), `login` (logged in users) or `managers` (its
-managers); a map's is `public`, `login` or `managers` (its owners, and mappers). A code system or
+managers); a map's is `public`, `login` or `managers` (its owners, and mappers). The roles can
+be a user's own or come from a group they are in, and a map's owners are users and groups: a
+member of a group that owns a map is an owner, while the group is turned on. A code system or
 map someone can't see is answered as if it didn't exist.
 
 Uploading from software takes an API token (from the account page):
@@ -228,13 +230,12 @@ every code system.
   "enabled": true,
   "database": {
     "type": "mysql",                  // optional: MySQL is the only kind
-    "host": "localhost",              // or "socketPath"
-    "port": 3306,
+    "socketPath": "/var/run/mysqld/mysqld.sock",   // MySQL on this machine; else "host" and "port"
     "database": "mappings",
     "user": "fhirsmith",
     "passwordEnv": "FHIRSMITH_MAPPINGS_PASSWORD",   // or "passwordFile"
     "connections": 10
-    // "serverPublicKeyFile" / "allowPublicKeyRetrieval": as for the rest module's MySQL databases
+    // MySQL on another machine: "ssl" (TLS), or "serverPublicKeyFile": see mysql.md
   },
   "tasks": { "pollSeconds": 2, "staleSeconds": 120, "concurrency": 1 },
   "maxUploadMB": 256,
@@ -242,6 +243,10 @@ every code system.
   "txServer": "/tx/r5"
 }
 ```
+
+The `database` settings are the same as the rest module's: [Connecting to MySQL](../mysql.md)
+says what each does, how to make the database, and how to set up the login so it survives a
+MySQL restart.
 
 `maxClosurePerConcept` (default 100) bounds an is-a hierarchy's closure (`cs_closure`): a version
 whose closure has more rows than this many a concept (and more than a million) isn't loaded. It

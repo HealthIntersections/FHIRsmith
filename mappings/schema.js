@@ -42,6 +42,9 @@
  *                snomed_edition: the SNOMED CT edition the uploader chose for groups that name
  *                no version (kept, to work out the scope again when code systems are loaded)
  *   cm_owner     who owns a map (the uploader, to begin with)
+ *   cm_owner_group  the groups of users that own a map: auth_group_id is the id of a group in
+ *                the server's auth store (an id there is never used again, and a group is never
+ *                deleted). Not cm_group, which is a group of a map's elements
  *   cm_attr_def  the properties and additional attributes a map declares
  *   cm_group     a source system -> target system group: the URLs, and the versions the map
  *                named (export gives one version; what the group applies to is its scope)
@@ -71,7 +74,7 @@
  * @module mappings/schema
  */
 
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 
 /** whether a table has a column (MySQL can't add or drop a column only if it is or isn't there) */
 async function hasColumn(q, table, column) {
@@ -445,6 +448,13 @@ const STEPS = [
         await q.run('ALTER TABLE task ADD COLUMN subject VARCHAR(8) NULL AFTER uri');
       }
     }
+  ],
+  [
+    `CREATE TABLE IF NOT EXISTS cm_owner_group (
+      map_id INT NOT NULL,
+      auth_group_id INT NOT NULL,
+      PRIMARY KEY (map_id, auth_group_id)
+    ) ENGINE=InnoDB`
   ]
 ];
 

@@ -278,9 +278,22 @@ class MappingsModule {
     return this.isManager(user) || this.isMapper(user);
   }
 
-  /** whether the user owns the map (or may do anything with maps: an admin) */
+  /**
+   * whether the user owns the map (or may do anything with maps: an admin): they are one of its
+   * owners, or in a group that is (user.groups has only the groups that are turned on)
+   * @param {Array} owners from ConceptMapStore.owners(): users ({user_id}) and groups ({auth_group_id})
+   */
   ownsMap(user, owners) {
-    return !!user && (user.isAdmin || owners.some(o => o.user_id === user.id));
+    if (!user) {
+      return false;
+    }
+    const groups = user.groups || [];
+    return user.isAdmin || owners.some(o => (o.auth_group_id ? groups.some(g => g.id === o.auth_group_id) : o.user_id === user.id));
+  }
+
+  /** The groups a user may make owners of a map: an administrator any that is turned on, others their own */
+  ownerGroupChoices(user) {
+    return user.isAdmin ? auth.groups().filter(g => g.enabled).map(g => ({ id: g.id, name: g.name })) : (user.groups || []);
   }
 
   canViewMap(user, map, owners) {
@@ -355,6 +368,8 @@ class MappingsModule {
     r.get('/maps', h(this.mapsList));
     r.get('/maps/:map', auth.csrfIfLoggedIn, h(this.mapPage));
     r.post('/maps/:map/delete', auth.sameOrigin, form, auth.csrf, auth.requirePage(), h(this.deleteMap));
+    r.post('/maps/:map/owners/groups', auth.sameOrigin, form, auth.csrf, auth.requirePage(), h(this.addOwnerGroup));
+    r.post('/maps/:map/owners/groups/:group/remove', auth.sameOrigin, form, auth.csrf, auth.requirePage(), h(this.removeOwnerGroup));
     this.proposals.setupRoutes(r, h, form);
     r.get('/cs/:line', h(this.browse));
     r.get('/cs/:line/search', h(this.searchFragment));
@@ -973,10 +988,58 @@ class MappingsModule {
     const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 200) : '';
     const offset = /^\d+$/.test(String(req.query.offset || '')) ? Number(req.query.offset) : 0;
     const elements = group ? await this.maps.elements(group, { q, offset, canView: (l) => this.canView(user, l) }) : null;
+    const owns = this.ownsMap(user, owners);
+    // the groups that own it, with their names from the server's
+    const all = new Map(auth.groups().map(g => [g.id, g]));
+    const ownerGroups = owners.filter(o => o.auth_group_id).map(o => {
+      const g = all.get(o.auth_group_id);
+      return { id: o.auth_group_id, name: g ? g.name : `#${o.auth_group_id}`, enabled: !!g && g.enabled };
+    });
     this.render(res, map.title || map.name || map.url, pages.mapPage(map, groups, {
-      group, elements, q, owners: this.withUserNames(owners.map(o => ({ ...o, user_login: o.login }))),
-      canDelete: this.ownsMap(user, owners), csrf: res.locals._csrf, canPropose: !!user
+      group, elements, q, owners: this.withUserNames(owners.filter(o => !o.auth_group_id).map(o => ({ ...o, user_login: o.login }))),
+      ownerGroups, groupChoices: owns ? this.ownerGroupChoices(user).filter(g => !ownerGroups.some(o => o.id === g.id)) : [],
+      canDelete: owns, csrf: res.locals._csrf, canPropose: !!user
     }), { contextLink: this.navFor(user) });
+  }
+
+  /** The map a request names, for one of its owners to change who owns it (else answers the request) */
+  async ownedMapFor(req, res) {
+    const found = await this.mapFor(req, res);
+    if (found && !this.ownsMap(req.user, found.owners)) {
+      this.sendError(res, 403, 'Only the map\'s owners can change who owns it');
+      return null;
+    }
+    return found;
+  }
+
+  async addOwnerGroup(req, res) {
+    const found = await this.ownedMapFor(req, res);
+    if (!found) {
+      return;
+    }
+    const id = typeof req.body.group === 'string' && req.body.group.length <= 9 && [...req.body.group].every(c => c >= '0' && c <= '9') ? Number(req.body.group) : 0;
+    const group = this.ownerGroupChoices(req.user).find(g => g.id === id);
+    if (!group) {
+      return this.sendError(res, 400, 'Choose one of your groups');
+    }
+    if (await this.maps.addOwnerGroup(found.map.map_id, group.id)) {
+      this.log.info(`mappings: ${req.user.login} made the group '${group.name}' (${group.id}) an owner of map ${found.map.map_id} (${found.map.url})`);
+    }
+    res.redirect(303, `/mappings/maps/${found.map.map_id}`);
+  }
+
+  async removeOwnerGroup(req, res) {
+    const found = await this.ownedMapFor(req, res);
+    if (!found) {
+      return;
+    }
+    const owner = found.owners.find(o => o.auth_group_id && String(o.auth_group_id) === req.params.group);
+    if (!owner) {
+      return this.sendError(res, 404, 'That group does not own this map');
+    }
+    await this.maps.removeOwnerGroup(found.map.map_id, owner.auth_group_id);
+    this.log.info(`mappings: ${req.user.login} took the group ${owner.auth_group_id} off the owners of map ${found.map.map_id} (${found.map.url})`);
+    res.redirect(303, `/mappings/maps/${found.map.map_id}`);
   }
 
   async deleteMap(req, res) {

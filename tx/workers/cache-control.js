@@ -7,6 +7,8 @@
 // POST /$cache-control?mode=end
 // GET  /$cache-control?mode=check   - is this cache still alive? (and keep it alive)
 // POST /$cache-control?mode=check
+// GET  /$cache-control?mode=list    - what does this cache hold? (and keep it alive)
+// POST /$cache-control?mode=list
 //
 // This is the explicit replacement for the implicit `cache-id` parameter protocol:
 // the server owns the cache-id namespace, so it can authoritatively reject an
@@ -60,9 +62,11 @@ class CacheControlWorker extends TerminologyWorker {
           return await this.end(req, res);
         case 'check':
           return await this.check(req, res);
+        case 'list':
+          return await this.list(req, res);
         default:
           return res.status(400).json(this.operationOutcome('error', 'invalid',
-            `$cache-control requires a 'mode' of 'start', 'end' or 'check'` +
+            `$cache-control requires a 'mode' of 'start', 'end', 'check' or 'list'` +
             (mode ? ` (got '${mode}')` : ` (none supplied)`)));
       }
     } catch (error) {
@@ -278,6 +282,83 @@ class CacheControlWorker extends TerminologyWorker {
       parameter.push({ name: 'timeout', valueUnsignedInt: Math.floor(status.timeoutMs / 1000) });
     }
 
+    return res.status(200).json({ resourceType: 'Parameters', parameter });
+  }
+
+  /**
+   * mode=list: report what the cache named by the `${CACHE_ID_HEADER}` header holds - the
+   * type and versioned url of every resource in it - and reset its idle clock.
+   *
+   * A client keeps its own record of what it has sent, and names what the cache holds by url
+   * instead of sending it again. That record is only as good as the client's knowledge of
+   * which of its requests arrived: a request that timed out, or whose connection dropped, may
+   * or may not have reached the cache, and a client making requests on several threads can't
+   * say in what order they did. Sending a resource again to be safe is not an answer (a big
+   * one is refused - cacheResendMaxConcepts - and the limit is this server's, which the client
+   * can't see); assuming it arrived gets a by-reference request answered without it. So the
+   * client asks. The answer is what the cache holds at the moment this request is handled: a
+   * request that is still on its way, or still being read, is not in it yet.
+   *
+   * Like mode=check, this counts as use (it is a keepalive), and an unknown cache-id is a 200
+   * with `valid` = false and the coded reason in `outcome`, not a 404.
+   *
+   * Each resource is a `resource` parameter with two parts: `type` (the resource type) and
+   * `url` (the canonical url, with |version when the resource has a version - the key the
+   * cache keeps it by, with the type). A resource that has no url has no `url` part.
+   *
+   * @param {express.Request} req
+   * @param {express.Response} res
+   */
+  async list(req, res) {
+    const cache = this.opContext.resourceCache;
+    if (!cache) {
+      return res.status(500).json(this.operationOutcome('error', 'exception',
+        'No resource cache is available on this endpoint'));
+    }
+
+    const cacheId = req.headers[CACHE_ID_HEADER];
+    if (!cacheId) {
+      return res.status(400).json(this.operationOutcome('error', 'invalid',
+        `$cache-control mode=list requires the cache-id in the '${CACHE_ID_HEADER}' header`));
+    }
+
+    const status = cache.status(cacheId);
+    // the list itself says whether the cache is there: it could have gone since the status was read
+    const held = status.exists ? cache.list(cacheId) : null;
+    if (held === null) {
+      const { messageId, params } = cache.describeMissing(cacheId);
+      const issue = new Issue('error', 'not-found', null, messageId,
+        this.i18n.translate(messageId, this.opContext.langs, params),
+        'cache-id-unknown', 404).asIssue();
+      this.log.info(`cache-id '${cacheId}': list -> not valid (${messageId})`);
+      return res.status(200).json({
+        resourceType: 'Parameters',
+        parameter: [
+          { name: 'cache-id', valueId: cacheId },
+          { name: 'valid', valueBoolean: false },
+          { name: 'outcome', resource: { resourceType: 'OperationOutcome', issue: [issue] } }
+        ]
+      });
+    }
+
+    cache.touch(cacheId);
+
+    const parameter = [
+      { name: 'cache-id', valueId: cacheId },
+      { name: 'valid', valueBoolean: true },
+      { name: 'sealed', valueBoolean: status.sealed },
+      { name: 'resource-count', valueUnsignedInt: held.length }
+    ];
+    for (const r of held) {
+      const part = [];
+      if (r.resourceType) {
+        part.push({ name: 'type', valueCode: r.resourceType });
+      }
+      if (r.url) {
+        part.push({ name: 'url', valueCanonical: r.version ? `${r.url}|${r.version}` : r.url });
+      }
+      parameter.push({ name: 'resource', part });
+    }
     return res.status(200).json({ resourceType: 'Parameters', parameter });
   }
 

@@ -68,7 +68,7 @@ describe('the rendered reference page', () => {
   });
 
   test('enums become drop-downs', () => {
-    expect(testingOpenApi.renderHtml()).toMatch(/<select [^>]*data-name="_summary"[^>]*><option value=""><\/option><option>count<\/option><\/select>/);
+    expect(testingOpenApi.renderHtml()).toMatch(/<select [^>]*data-name="_summary"[^>]*><option value=""><\/option><option>count<\/option><option>true<\/option><option>false<\/option><\/select>/);
   });
 
   test('long patterns are collapsed, short ones shown, and FHIR types named', () => {

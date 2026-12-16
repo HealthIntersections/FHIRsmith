@@ -458,7 +458,7 @@ async function runEntry(ep, q, it, reserved) {
   const ctx = { q, access: it.access, reserved, deferChecks: true, reservation: null };
   switch (p.kind) {
     case 'existing':
-      return { status: 200, resource: p.existing.resource, headers: crud.versionHeaders(p.existing), write: true,
+      return { status: 200, resource: ep.authz.read(f, p.existing.resource, { quiet: true }), headers: crud.versionHeaders(p.existing), write: true,
         location: `${p.type}/${p.existing.id}/_history/${p.existing.versionId}` };
     case 'create': {
       const headers = { ...f.headers };

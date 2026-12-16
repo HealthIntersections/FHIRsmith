@@ -16,7 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const { parseVCL, validateVCLExpression, VCLParseException, MAX_VCL_DEPTH } = require('../../vcl/vcl-parser');
-const { ECLLexer, ECLParser, MAX_ECL_DEPTH, MAX_ECL_TERMS } = require('../../tx/sct/ecl');
+const { ECLLexer, ECLParser, ECLValidator, MAX_ECL_DEPTH, MAX_ECL_TERMS, MAX_ECL_LENGTH, MAX_ECL_VALUES } = require('../../tx/sct/ecl');
 const { SnomedExpressionParser, MAX_EXPRESSION_DEPTH } = require('../../tx/sct/expressions');
 const { MAX_TERMS, MAX_COMPONENTS, MAX_NESTING } = require('../../tx/library/ucum-parsers');
 const { UcumService } = require('../../tx/library/ucum-service');
@@ -150,14 +150,23 @@ describe('ECL parser limits', () => {
     expect(thrown(() => parse(parens(MAX_ECL_DEPTH))).message).toMatch(/nests more than/);
   });
 
+  // the most of a hostile shape that fits in MAX_ECL_LENGTH (longer is refused before it is parsed)
+  const most = (make) => {
+    const step = make(1).length - make(0).length;
+    const ecl = make(Math.floor((MAX_ECL_LENGTH - make(0).length) / step));
+    expect(ecl.length).toBeLessThanOrEqual(MAX_ECL_LENGTH);
+    return ecl;
+  };
+
   test('hostile nesting is our error, not a RangeError', () => {
-    for (const ecl of [
-      parens(HOSTILE),
-      refinements(HOSTILE),
-      '404684003 : ' + '( '.repeat(HOSTILE) + '363698007 = 404684003' + ' )'.repeat(HOSTILE),
-      '404684003 : { ' + '( '.repeat(HOSTILE) + '363698007 = 404684003' + ' )'.repeat(HOSTILE) + ' }',
-      '^ ( '.repeat(HOSTILE) + '404684003' + ' )'.repeat(HOSTILE)
+    for (const make of [
+      parens,
+      refinements,
+      (n) => '404684003 : ' + '( '.repeat(n) + '363698007 = 404684003' + ' )'.repeat(n),
+      (n) => '404684003 : { ' + '( '.repeat(n) + '363698007 = 404684003' + ' )'.repeat(n) + ' }',
+      (n) => '^ ( '.repeat(n) + '404684003' + ' )'.repeat(n)
     ]) {
+      const ecl = most(make);
       const e = thrown(() => parse(ecl));
       expect(e).not.toBeInstanceOf(RangeError);
       expect(e.message).toMatch(/nests more than/);
@@ -176,7 +185,7 @@ describe('ECL parser limits', () => {
   });
 
   test('a hostile compound chain is our error - it parses iteratively but builds a left-deep tree', () => {
-    const e = thrown(() => parse(chain(HOSTILE, 'OR')));
+    const e = thrown(() => parse(most((n) => chain(n + 1, 'OR'))));
     expect(e).not.toBeInstanceOf(RangeError);
     expect(e.message).toMatch(/more than \d+ terms/);
   });
@@ -184,6 +193,29 @@ describe('ECL parser limits', () => {
   test('a tree at the term limit is safe for a recursive walker', () => {
     const ast = parse(chain(MAX_ECL_TERMS, 'OR'));
     expect(() => JSON.stringify(ast)).not.toThrow();
+  });
+
+  test('an expression is at most 64KB long', () => {
+    expect(MAX_ECL_LENGTH).toBe(65536);
+    const pad = (n) => '< 404684003' + ' '.repeat(n - '< 404684003'.length);
+    expect(() => parse(pad(MAX_ECL_LENGTH))).not.toThrow();
+    expect(thrown(() => parse(pad(MAX_ECL_LENGTH + 1))).message).toMatch(/longer than 65536 characters/);
+    // refused before it is read: a long expression that would also fail for other reasons
+    expect(thrown(() => new ECLLexer('@'.repeat(MAX_ECL_LENGTH + 1))).message).toMatch(/longer than/);
+    // and the validator reports it as a parse failure
+    const r = new ECLValidator(null).validateSyntax(pad(MAX_ECL_LENGTH + 1));
+    expect(r.success).toBe(false);
+    expect(r.errors[0]).toMatch(/longer than/);
+  });
+
+  test('a string value set has at most MAX_ECL_VALUES values', () => {
+    const values = (n) => Array.from({ length: n }, (_, i) => `"A${i}"`).join(' ');
+    const member = (n) => `^ 447562003 {{ M mapTarget = (${values(n)}) }}`;
+    const ast = parse(member(MAX_ECL_VALUES));
+    expect(JSON.stringify(ast)).toContain(`"A${MAX_ECL_VALUES - 1}"`);
+    expect(thrown(() => parse(member(MAX_ECL_VALUES + 1))).message).toMatch(new RegExp(`more than ${MAX_ECL_VALUES} values`));
+    // and in a description term filter
+    expect(thrown(() => parse(`< 404684003 {{ term = (${values(MAX_ECL_VALUES + 1)}) }}`)).message).toMatch(/values/);
   });
 });
 

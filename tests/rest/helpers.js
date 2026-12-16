@@ -74,6 +74,8 @@ const silent = { info: () => {}, warn: () => {}, error: (...a) => console.error(
  * @param {Object} [options.types] - per-type settings
  * @param {function(req): Object|null} [options.principal] - who a request is (default an
  *   administrator)
+ * @param {Object} [options.authorization] - the endpoint's authorization settings, with
+ *   options.scriptsDir (the scripts) and options.logsDir (the decision log)
  * @param {boolean} [options.master]
  * @param {string} [options.dir] - the data folder (to open the same SQLite database again)
  * @returns {Promise<{app, mod, ep, dir, stop, close}>} stop() ends the app and leaves its data;
@@ -108,12 +110,16 @@ async function makeApp(engine, options = {}) {
   const mod = new RestModule(null, options.log || silent);
   const admin = { id: 1, login: 'admin', name: 'Admin', isAdmin: true, has: () => true };
   await mod.initialize({
-    endpoints: [{ path: '/r4', fhirVersion: '4.0.1', database, baseUrl: 'http://test.example/r4', initialSettings: { audit: 'off', ...(options.settings || {}) }, types: options.types }]
+    endpoints: [{ path: '/r4', fhirVersion: '4.0.1', database, baseUrl: 'http://test.example/r4', initialSettings: { audit: 'off', ...(options.settings || {}) }, types: options.types,
+      ...(options.authorization ? { authorization: options.authorization } : {}) }]
   }, app, {
     derived: () => DEFINITIONS,
     // the R4 core package's StructureDefinitions, for the FHIRPath engine
     structures: () => testStructures('r4'),
     packageManager: options.packageManager,
+    // the endpoint's authorization scripts (rest/authorization), and where decisions are tracked
+    scriptsDir: options.scriptsDir,
+    logsDir: options.logsDir,
     master: options.master !== false,
     jobs: options.jobs,
     localBase: options.localBase,

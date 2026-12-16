@@ -5,11 +5,13 @@
  */
 
 const express = require('express');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const request = require('supertest');
 const TXModule = require('../../tx/tx');
 const { TextIndexStore, StoredNameIndex } = require('../../tx/library/text-index-store');
-const { loadedCodeSystems } = require('../../tx/tx-caches');
+const { loadedCodeSystems, textIndexStoreSetting } = require('../../tx/tx-caches');
 const memoryGuard = require('../../library/monitor/memory-guard');
 const { ADMIN_PASSWORD, setupAuth, mountAuth, makeUser, login, csrfOf } = require('../helpers/auth');
 
@@ -22,8 +24,26 @@ const SIMPLE = {
   concept: [{ code: 'code1', display: 'Display 1' }, { code: 'code2', display: 'Display 2' }]
 };
 
+describe('whether the text index store is used (modules.tx.textIndexStore)', () => {
+  test('the configuration decides, then the environment variable, and without either it is used', () => {
+    expect(textIndexStoreSetting(undefined, undefined)).toBe(true);
+    expect(textIndexStoreSetting(undefined, '')).toBe(true);
+    expect(textIndexStoreSetting(undefined, 'false')).toBe(false);
+    expect(textIndexStoreSetting(undefined, 'OFF')).toBe(false);
+    expect(textIndexStoreSetting(undefined, 'on')).toBe(true);
+    expect(textIndexStoreSetting(undefined, 'mine/text-indexes.db')).toBe('mine/text-indexes.db');
+    expect(textIndexStoreSetting(false, 'mine/text-indexes.db')).toBe(false);
+    expect(textIndexStoreSetting(true, 'false')).toBe(true);
+    expect(textIndexStoreSetting('other.db', 'false')).toBe('other.db');
+  });
+
+  test('the tests run without it (tests/setup.js)', () => {
+    expect(process.env.FHIRSMITH_TEXT_INDEX_STORE).toBe('false');
+  });
+});
+
 describe('the caches page', () => {
-  let app, txModule, admin;
+  let app, txModule, admin, storeDir;
 
   beforeAll(async () => {
     app = express();
@@ -33,7 +53,10 @@ describe('the caches page', () => {
     await makeUser('admin', ADMIN_PASSWORD, { admin: true });
     await makeUser('someone', 'someone-password');
     txModule = new TXModule();
-    await txModule.initialize({ librarySource: LIBRARY, endpoints: [{ path: R5, fhirVersion: '5.0', context: null }] }, app);
+    // (a text index store of its own: the tests don't use the data folder's - see tests/setup.js)
+    storeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fhirsmith-text-indexes-'));
+    await txModule.initialize({ librarySource: LIBRARY, endpoints: [{ path: R5, fhirVersion: '5.0', context: null }],
+      textIndexStore: path.join(storeDir, 'text-indexes.db') }, app);
     admin = (await login(app, 'admin', ADMIN_PASSWORD)).agent;
   }, 240000);
 
@@ -46,6 +69,9 @@ describe('the caches page', () => {
   afterAll(async () => {
     if (txModule) {
       await txModule.shutdown();
+    }
+    if (storeDir) {
+      fs.rmSync(storeDir, { recursive: true, force: true });
     }
   });
 

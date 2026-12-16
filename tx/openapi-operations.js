@@ -349,21 +349,25 @@ const OPERATIONS = [
     description: 'A client that sends the same tx-resources with many requests can keep them in ' +
       'a cache on the server instead. `mode=start` creates a cache (with the tx-resources sent ' +
       'with it) and returns its id; later requests send the id in the `X-Cache-Id` header. ' +
-      '`mode=check` reports whether the cache is still there (and keeps it alive); `mode=end` ' +
-      'releases it. Caches expire when they aren\'t used.',
+      '`mode=check` reports whether the cache is still there (and keeps it alive); `mode=list` ' +
+      'reports what it holds, for a client that isn\'t sure which of its requests arrived (and ' +
+      'keeps it alive too); `mode=end` releases it. Caches expire when they aren\'t used.',
     in: [
-      p('mode', 'code', '1', '`start`, `check` or `end` (in the query, even for a POST)', { min: 1, inQuery: true }),
+      p('mode', 'code', '1', '`start`, `check`, `list` or `end` (in the query, even for a POST)', { min: 1, inQuery: true }),
       p('sealed', 'boolean', '1', 'start: whether the cache holds only what\'s sent now (default false: it grows with the tx-resources later requests send)'),
       p('tx-resource', 'Resource', '*', 'start: resources to put in the cache')
     ],
     out: [
-      p('cache-id', 'id', '1', 'start: the new cache\'s id; check: the cache checked'),
-      p('sealed', 'boolean', '1', 'start, check: whether it\'s sealed'),
-      p('valid', 'boolean', '1', 'check: whether the cache is still there'),
-      p('outcome', 'OperationOutcome', '1', 'check: why it isn\'t (when valid is false)'),
-      p('resource-count', 'unsignedInt', '1', 'check: how many resources it holds'),
+      p('cache-id', 'id', '1', 'start: the new cache\'s id; check, list: the cache asked about'),
+      p('sealed', 'boolean', '1', 'start, check, list: whether it\'s sealed'),
+      p('valid', 'boolean', '1', 'check, list: whether the cache is still there'),
+      p('outcome', 'OperationOutcome', '1', 'check, list: why it isn\'t (when valid is false)'),
+      p('resource-count', 'unsignedInt', '1', 'check, list: how many resources it holds'),
       p('idle', 'unsignedInt', '1', 'check: how long it has been unused (seconds)'),
-      p('timeout', 'unsignedInt', '1', 'check: how long it can be unused before it expires (seconds)')
+      p('timeout', 'unsignedInt', '1', 'check: how long it can be unused before it expires (seconds)'),
+      p('resource', '(parts)', '*', 'list: a resource the cache holds', {
+        parts: [p('type', 'code', '1', 'The resource type'), p('url', 'canonical', '1', 'Its url, with |version if it has a version')]
+      })
     ]
   }
 ];
