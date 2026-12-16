@@ -86,6 +86,7 @@ class CodeSystemMap extends Map {
     this.idIndexedUnder = new Map();  // map key -> its id in idIndex
     this.position = new Map();        // map key -> insertion number, to keep the map's order
     this.nextPosition = 0;
+    this.revision = 0;
     this._supplementsCache = new Map(); // indexKey -> cached sorted CodeSystem[]
     if (entries) {
       for (const [k, v] of entries) this.set(k, v);
@@ -105,6 +106,7 @@ class CodeSystemMap extends Map {
     }
     this.#unindex(k);
     super.set(k, v);
+    this.revision++;
     this._supplementsCache.clear();
     const supplements = v && v.jsonObj ? v.jsonObj.supplements : null;
     if (supplements) {
@@ -141,6 +143,7 @@ class CodeSystemMap extends Map {
     this.idIndex.clear();
     this.idIndexedUnder.clear();
     this.position.clear();
+    this.revision++;
     this._supplementsCache.clear();
     super.clear();
   }
