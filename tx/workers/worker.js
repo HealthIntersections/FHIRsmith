@@ -141,9 +141,7 @@ class TerminologyWorker {
    * @returns {Promise<void>|null}
    */
   maybeYield(place = 'unknown') {
-    return typeof this.opContext.maybeYield === 'function'
-      ? this.opContext.maybeYield(place)
-      : this.opContext.checkAndYield(place);
+    return this.opContext.maybeYield(place);
   }
 
   /**

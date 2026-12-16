@@ -1282,7 +1282,7 @@ class ValueSetChecker {
       const csd = await this.worker.findCodeSystem(c.system, vsImpliedVersion, this.params, ['complete', 'fragment'], false, true, false, false, this.supplements());
       this.worker.seeSourceProvider(csd, c.system);
       // a turn for the event loop now and then, so a client that has gone is seen
-      const _y = typeof this.worker.maybeYield === 'function' ? this.worker.maybeYield('check-b#1') : this.worker.checkAndYield('check-b#1');
+      const _y = this.worker.maybeYield('check-b#1');
       if (_y) await _y;
       let path;
       if (issuePath === 'CodeableConcept') {
