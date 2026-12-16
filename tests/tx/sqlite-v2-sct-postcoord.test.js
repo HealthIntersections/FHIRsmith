@@ -241,13 +241,15 @@ describe('sqlite-v2 SNOMED CT post-coordination (native) and ECL fallback', () =
     expect(factory.laterVersionLoaded()).toBe(false);
   });
 
-  test('Compiler.eclIds evaluates via Evaluator without retaining an Engine instance', () => {
+  test('Compiler.eclIdsNode compiles (no evaluating), and the Evaluator evaluates it without retaining an Engine instance', () => {
     const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
+    const { Evaluator } = require('../../tx/sqlite-v2/engine/evaluate');
     const { ECLLexer, ECLParser } = require('../../tx/sct/ecl');
     const c = new Compiler({ store: factory.store });
     const ast = new ECLParser(new ECLLexer('<< 40468003').tokenize()).parse();
-    const ids = c.eclIds(ast);
-    expect(ids.length).toBeGreaterThan(0);
+    const { refsetsNode } = c.eclIdsNode(ast, 'refsets');
+    expect(refsetsNode.t).toBeDefined();
+    expect(new Evaluator(factory.store).mat(refsetsNode).size).toBeGreaterThan(0);
     expect(factory.store._engine).toBeUndefined();
   });
 

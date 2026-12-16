@@ -425,6 +425,47 @@ describe.each(STORES)('ResourceCache ($name store)', (store) => {
     });
   });
 
+  // list() backs $cache-control?mode=list: what the cache holds, for a client that can't be
+  // sure which of its requests arrived
+  describe('list (mode=list)', () => {
+    test('lists the type, url and version of what a cache holds, in the order it was added', () => {
+      cache.set('c1', [CS('http://a', '1'), VS('http://b', '2')]);
+      cache.add('c1', [CS('http://c')]);
+      expect(cache.list('c1')).toEqual([
+        { resourceType: 'CodeSystem', url: 'http://a', version: '1' },
+        { resourceType: 'ValueSet', url: 'http://b', version: '2' },
+        { resourceType: 'CodeSystem', url: 'http://c', version: null }
+      ]);
+    });
+
+    test('a resource sent again is listed once', () => {
+      cache.set('c1', [CS('http://a', '1')]);
+      cache.add('c1', [CS('http://a', '1')]);
+      expect(cache.list('c1')).toEqual([{ resourceType: 'CodeSystem', url: 'http://a', version: '1' }]);
+    });
+
+    test('an empty cache lists nothing, and an unknown one is null', () => {
+      cache.set('c1', []);
+      expect(cache.list('c1')).toEqual([]);
+      expect(cache.list('nope')).toBeNull();
+    });
+
+    test('caches are listed separately, and a cleared one is gone', () => {
+      cache.set('c1', [CS('http://a', '1')]);
+      cache.set('c2', [CS('http://b', '1')]);
+      expect(cache.list('c2')).toEqual([{ resourceType: 'CodeSystem', url: 'http://b', version: '1' }]);
+      cache.clear('c1');
+      expect(cache.list('c1')).toBeNull();
+    });
+
+    test('listing does not touch the cache', () => {
+      cache.set('c1', [CS('http://a', '1')]);
+      setLastUsed('c1', Date.now() - 90 * 1000);
+      cache.list('c1');
+      expect(cache.status('c1').idleMs).toBeGreaterThanOrEqual(90 * 1000);
+    });
+  });
+
   // status()/touch() back $cache-control?mode=check: a client that hasn't needed the
   // server for a while asks whether its cache is still there, and the asking keeps it
   // there. They are separate calls on purpose - see the comments on status().

@@ -183,7 +183,8 @@ const { connectCounts } = require('./library/cluster/cluster-counts');
 const { startStallWatchdog } = require('./library/monitor/stall-watchdog');
 const { connectClusterEvents } = require('./library/cluster/cluster-events');
 const { connectStatus, ownFigures, clusterView, processView, storageView, jobsView, jobProblems, clusterSummary, processSummary, STATUS_INTERVAL_MS } = require('./library/cluster/cluster-status');
-const {Liquid} = require("liquidjs");
+// the status section's templates, read once at startup (library/server/status-templates.js)
+const statusLiquid = require('./library/server/status-templates').loadStatusTemplates();
 const FolderModule = require("./folder/folder");
 const ExtensionTrackerModule = require("./extension-tracker/extension-tracker");
 const TrackerModule = require('./tracker/tracker.js');
@@ -921,11 +922,7 @@ async function buildRootPageContent() {
   content += '<hr/>';
 
   // the status line, the graphs and the tasks at work; the rest under "More" (library/cluster/cluster-status.js)
-  const liquid = new Liquid({
-    root: path.join(__dirname, 'tx', 'html'),
-    extname: '.liquid'
-  });
-  content += await statusContent(liquid, 'home-metrics', 3);
+  content += await statusContent(statusLiquid, 'home-metrics', 3);
 
   content += '</div>';
   return content;
@@ -1056,16 +1053,12 @@ app.get('/dashboard', async (req, res) => {
 
     const startTime = Date.now();
     // the status line, the graphs and the tasks at work; the rest under "More" (library/cluster/cluster-status.js)
-    const liquid = new Liquid({
-      root: path.join(__dirname, 'tx', 'html'),
-      extname: '.liquid'
-    });
     // the background tasks' table (the bare template has no fhir.css)
     let content = '<style>table.grid{margin-bottom:10px;border:1px solid black;margin-right:auto}table.grid th,table.grid td{border:1px solid silver;padding:3px 7px 2px;font-size:12px;line-height:1.4em;font-family:verdana;vertical-align:top}table.grid th{font-weight:bold}table.grid td{font-weight:normal}</style>';
     // the page's title is its h1 (root-bare-template.html), so its sections are h2
     // the release and npm audit on one line above "More" (the advice and the findings, when there
     // are any, after it); the data folder under "More"
-    content += await statusContent(liquid, 'dash-metrics', 2, {
+    content += await statusContent(statusLiquid, 'dash-metrics', 2, {
       notes: npmAudit ? [npmAudit.renderLine()] : [],
       details: npmAudit ? npmAudit.renderFindings() : '',
       more: `<p>Data: ${escape(folders.dataDir())}</p>`

@@ -248,6 +248,200 @@ describe('$cache-control routing (scaffolding)', () => {
     });
   });
 
+  // A client's record of what its cache holds is only as good as its knowledge of which
+  // requests arrived, and in what order. When it doesn't know (a timeout, several threads),
+  // it asks: mode=list is the server's own answer.
+  describe('mode=list', () => {
+    const CS = (url, version) => ({
+      resourceType: 'CodeSystem', url, ...(version ? { version } : {}), status: 'active', content: 'complete',
+      concept: [{ code: 'a', display: 'A' }]
+    });
+    const VS = (url, version, system) => ({
+      resourceType: 'ValueSet', url, ...(version ? { version } : {}), status: 'active',
+      compose: { include: [{ system }] }
+    });
+
+    async function startListCache(resources = [], sealed = undefined) {
+      const parameter = resources.map(r => ({ name: 'tx-resource', resource: r }));
+      if (sealed !== undefined) {
+        parameter.push({ name: 'sealed', valueBoolean: sealed });
+      }
+      const started = await request(app)
+        .post(BASE)
+        .query({ mode: 'start' })
+        .set('Content-Type', 'application/json')
+        .send({ resourceType: 'Parameters', parameter });
+      expect(started.status).toBe(200);
+      return cacheIdFrom(started.body);
+    }
+
+    function list(cacheId) {
+      return request(app)
+        .get(BASE)
+        .query({ mode: 'list' })
+        .set('Accept', 'application/json')
+        .set('x-cache-id', cacheId);
+    }
+
+    // [type, url] of each resource parameter, in order
+    function listed(body) {
+      return body.parameter.filter(p => p.name === 'resource').map(p => [
+        (p.part.find(x => x.name === 'type') || {}).valueCode,
+        (p.part.find(x => x.name === 'url') || {}).valueCanonical
+      ]);
+    }
+
+    const value = (body, name) => {
+      const p = body.parameter.find(x => x.name === name);
+      return p ? (p.valueBoolean ?? p.valueUnsignedInt ?? p.valueId) : undefined;
+    };
+
+    test('an empty cache lists nothing', async () => {
+      const cacheId = await startListCache();
+      const res = await list(cacheId);
+      expect(res.status).toBe(200);
+      expect(res.body.resourceType).toBe('Parameters');
+      expect(value(res.body, 'cache-id')).toBe(cacheId);
+      expect(value(res.body, 'valid')).toBe(true);
+      expect(value(res.body, 'resource-count')).toBe(0);
+      expect(listed(res.body)).toEqual([]);
+    });
+
+    test('lists what the cache was started with: type and versioned url', async () => {
+      const cacheId = await startListCache([
+        CS('http://example.org/cc-list/cs', '1.0.0'),
+        VS('http://example.org/cc-list/vs', '2.1', 'http://example.org/cc-list/cs'),
+        CS('http://example.org/cc-list/unversioned')
+      ]);
+      const res = await list(cacheId);
+      expect(res.status).toBe(200);
+      expect(value(res.body, 'resource-count')).toBe(3);
+      expect(listed(res.body)).toEqual([
+        ['CodeSystem', 'http://example.org/cc-list/cs|1.0.0'],
+        ['ValueSet', 'http://example.org/cc-list/vs|2.1'],
+        ['CodeSystem', 'http://example.org/cc-list/unversioned']
+      ]);
+    });
+
+    test('POST works too', async () => {
+      const cacheId = await startListCache([CS('http://example.org/cc-list/post', '1')]);
+      const res = await request(app)
+        .post(BASE)
+        .query({ mode: 'list' })
+        .set('Content-Type', 'application/json')
+        .set('x-cache-id', cacheId)
+        .send(emptyBody);
+      expect(res.status).toBe(200);
+      expect(listed(res.body)).toEqual([['CodeSystem', 'http://example.org/cc-list/post|1']]);
+    });
+
+    test('a resource a later request sent is listed once that request has been answered', async () => {
+      const cacheId = await startListCache([CS('http://example.org/cc-list/first', '1')]);
+      const later = CS('http://example.org/cc-list/later', '3');
+      const op = await request(app)
+        .post('/tx/r5/CodeSystem/$lookup')
+        .set('Content-Type', 'application/json')
+        .set('x-cache-id', cacheId)
+        .send({
+          resourceType: 'Parameters',
+          parameter: [
+            { name: 'system', valueUri: later.url },
+            { name: 'code', valueCode: 'a' },
+            { name: 'tx-resource', resource: later }
+          ]
+        });
+      expect(op.status).toBe(200);
+      const res = await list(cacheId);
+      expect(listed(res.body)).toEqual([
+        ['CodeSystem', 'http://example.org/cc-list/first|1'],
+        ['CodeSystem', 'http://example.org/cc-list/later|3']
+      ]);
+    });
+
+    test('a resource sent with an operation that fails is in the cache, and listed', async () => {
+      // the cache is filled before the operation runs, so its failing doesn't undo that:
+      // exactly the case a client can't work out for itself
+      const cacheId = await startListCache();
+      const sent = CS('http://example.org/cc-list/with-failure', '1');
+      const op = await request(app)
+        .post('/tx/r5/CodeSystem/$lookup')
+        .set('Content-Type', 'application/json')
+        .set('x-cache-id', cacheId)
+        .send({
+          resourceType: 'Parameters',
+          parameter: [
+            { name: 'system', valueUri: 'http://example.org/cc-list/no-such-system' },
+            { name: 'code', valueCode: 'a' },
+            { name: 'tx-resource', resource: sent }
+          ]
+        });
+      expect(op.status).toBeGreaterThanOrEqual(400);
+      const res = await list(cacheId);
+      expect(listed(res.body)).toEqual([['CodeSystem', 'http://example.org/cc-list/with-failure|1']]);
+    });
+
+    test('a sealed cache lists what it was started with, not what later requests sent', async () => {
+      const cacheId = await startListCache([CS('http://example.org/cc-list/sealed', '1')], true);
+      const later = CS('http://example.org/cc-list/sealed-later', '1');
+      await request(app)
+        .post('/tx/r5/CodeSystem/$lookup')
+        .set('Content-Type', 'application/json')
+        .set('x-cache-id', cacheId)
+        .send({
+          resourceType: 'Parameters',
+          parameter: [
+            { name: 'system', valueUri: later.url },
+            { name: 'code', valueCode: 'a' },
+            { name: 'tx-resource', resource: later }
+          ]
+        });
+      const res = await list(cacheId);
+      expect(value(res.body, 'sealed')).toBe(true);
+      expect(listed(res.body)).toEqual([['CodeSystem', 'http://example.org/cc-list/sealed|1']]);
+    });
+
+    test('caches are listed separately', async () => {
+      const one = await startListCache([CS('http://example.org/cc-list/one', '1')]);
+      const two = await startListCache([CS('http://example.org/cc-list/two', '1')]);
+      expect(listed((await list(one)).body)).toEqual([['CodeSystem', 'http://example.org/cc-list/one|1']]);
+      expect(listed((await list(two)).body)).toEqual([['CodeSystem', 'http://example.org/cc-list/two|1']]);
+    });
+
+    // as for mode=check: if listing didn't touch the cache, the check after it would report
+    // the second or more that has passed
+    test('listing counts as use: it resets the idle clock', async () => {
+      const cacheId = await startListCache();
+      await new Promise(resolve => setTimeout(resolve, 1200));
+      await list(cacheId);
+      const checked = await request(app).get(BASE).query({ mode: 'check' }).set('Accept', 'application/json').set('x-cache-id', cacheId);
+      expect(value(checked.body, 'idle')).toBe(0);
+    });
+
+    test('an unknown cache-id is 200 + valid=false with the coded reason, not 404', async () => {
+      const res = await list('no-such-cache-id');
+      expect(res.status).toBe(200);
+      expect(value(res.body, 'valid')).toBe(false);
+      expect(listed(res.body)).toEqual([]);
+      const outcome = res.body.parameter.find(p => p.name === 'outcome').resource;
+      expect(outcome.resourceType).toBe('OperationOutcome');
+      expect(outcome.issue[0].details.coding.some(c => c.code === 'cache-id-unknown')).toBe(true);
+    });
+
+    test('a cache the client ended is no longer listed', async () => {
+      const cacheId = await startListCache([CS('http://example.org/cc-list/ended', '1')]);
+      await request(app).post(BASE).query({ mode: 'end' }).set('Content-Type', 'application/json').set('x-cache-id', cacheId).send(emptyBody);
+      const res = await list(cacheId);
+      expect(res.status).toBe(200);
+      expect(value(res.body, 'valid')).toBe(false);
+    });
+
+    test('a missing cache-id header is a client error', async () => {
+      const res = await request(app).get(BASE).query({ mode: 'list' }).set('Accept', 'application/json');
+      expect(res.status).toBe(400);
+      expect(res.body.resourceType).toBe('OperationOutcome');
+    });
+  });
+
   test('start returns a server-issued cache-id', async () => {
     const res = await request(app)
       .post(BASE)

@@ -74,6 +74,125 @@ describe('SNOMED CT ECL description filters and compound ECL', () => {
 // tx.fhir.org, 2026-12: {{ + HISTORY }} on the US and UK editions held the event loop for
 // 2.4-6.3 s: each evaluation read the whole of each association refset. The index is built once
 // per file, in ranges with a pause between (store.historyIndexG), and kept
+// member filters on a map: only the rows needed are read (X AND ^ R {{ M ... }} by subject; a string
+// column = "..." in SQL; a whole reference set once for an expression). The test map,
+// 1000901000003102: 262797004 (group 1 S36.115, group 2 Y92.9) and 262798009 (group 1 S36.116)
+describe('SNOMED CT ECL member filters read only the rows they need', () => {
+  const R = '1000901000003102';
+
+  test('the same answers', async () => {
+    for (const [text, want] of [
+      [`262797004 AND ^ ${R} {{ M mapTarget = "Y92.9" }}`, ['262797004']],
+      [`262798009 AND ^ ${R} {{ M mapTarget = "Y92.9" }}`, []],
+      [`^ ${R} {{ M mapTarget = "Y92.9" }} AND 262797004`, ['262797004']],
+      [`(^ ${R} {{ M mapTarget = "Y92.9" }}) AND (262797004)`, ['262797004']],
+      [`(262797004 AND ^ ${R} {{ M mapTarget = "S36.115" }}) OR (262798009 AND ^ ${R} {{ M mapTarget = "S36.116" }})`, ['262797004', '262798009']],
+      [`(262797004 AND ^ ${R} {{ M mapTarget = "S36.116" }}) OR (262798009 AND ^ ${R} {{ M mapTarget = "S36.115" }})`, []],
+      // the filters apply to one row: group 2 is Y92.9, group 1 isn't
+      [`262797004 AND ^ ${R} {{ M mapGroup = #2, mapTarget = "Y92.9" }}`, ['262797004']],
+      [`262797004 AND ^ ${R} {{ M mapGroup = #1, mapTarget = "Y92.9" }}`, []],
+      [`^ ${R} {{ M mapTarget = ("Y92.9" "S36.116") }}`, ['262797004', '262798009']],
+      [`^ ${R} {{ M mapTarget != "Y92.9" }}`, ['262797004', '262798009']],
+      // many concepts on the other side: the whole map is read, as before
+      [`<< 138875005 AND ^ ${R} {{ M mapTarget = "Y92.9" }}`, ['262797004']]
+    ]) {
+      expect([text, (await v2(text)).sort()]).toEqual([text, want]);
+    }
+  });
+
+  test('X AND ^ R {{ M ... }}: the rows about X alone; a string column = "...": the rows with it, in SQL', async () => {
+    const S = engine.store;
+    const reads = jest.spyOn(S, 'refsetMemberRows');
+    try {
+      await v2(`(262797004 AND ^ ${R} {{ M mapGroup = #2 }}) OR (262798009 AND ^ ${R} {{ M mapGroup = #1 }})`);
+      expect(reads.mock.calls.map(c => c[2].subjects)).toEqual([[S.idOf('262797004')], [S.idOf('262798009')]]);
+      reads.mockClear();
+      await v2(`^ ${R} {{ M mapTarget = "Y92.9", mapGroup = #2 }}`);
+      expect(reads.mock.calls.map(c => c[2].fieldEquals)).toEqual([[{ index: 6, values: ['Y92.9'] }]]);
+      reads.mockClear();
+      // not in SQL: a value that looks like a number, or isn't ASCII (the filter compares them as text)
+      await v2(`^ ${R} {{ M mapTarget = "123" }} OR ^ ${R} {{ M mapTarget = "Y92.é" }}`);
+      expect(reads.mock.calls.every(c => !c[2].fieldEquals)).toBe(true);
+    } finally {
+      reads.mockRestore();
+    }
+  });
+
+  test('compiling reads no rows: the evaluator reads them, a range of concepts at a time, or the candidates\' alone', async () => {
+    const S = engine.store;
+    const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
+    const reads = jest.spyOn(S, 'refsetMemberRows');
+    try {
+      const c = new Compiler({ store: S, grammar: engine.grammarRules });
+      const node = c.ecl(`(^ ${R} {{ M mapGroup = #1 }}) OR (^ ${R} {{ M mapGroup = #2, mapCategoryId = << 138875005 }}) OR (262797004 AND ^ ${R} {{ M mapPriority = #1 }})`);
+      expect(reads).not.toHaveBeenCalled();
+      expect(JSON.stringify(node)).toContain('"t":"member"');
+      // evaluated: every read a range of concepts, or some concepts
+      const got = await v2(`(^ ${R} {{ M mapGroup = #1 }}) OR (^ ${R} {{ M mapGroup = #2, mapCategoryId = << 138875005 }})`);
+      expect(got.sort()).toEqual(['262797004', '262798009']);
+      expect(reads.mock.calls.length).toBeGreaterThan(0);
+      for (const call of reads.mock.calls) expect(!!(call[2].concepts || call[2].subjects)).toBe(true);
+      // and over candidates few enough to probe (<< 404684003, found while evaluating): theirs alone
+      reads.mockClear();
+      expect(await v2(`<< 404684003 AND ^ ${R} {{ M mapGroup = #2 }}`)).toEqual(['262797004']);
+      expect(reads.mock.calls.length).toBeGreaterThan(0);
+      for (const call of reads.mock.calls) expect(Array.isArray(call[2].subjects)).toBe(true);
+    } finally {
+      reads.mockRestore();
+    }
+  });
+
+  test('a member filter\'s reading pauses between its statements', async () => {
+    const S = engine.store;
+    const { settings } = require('../../tx/sqlite-v2/settings');
+    const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
+    const { Evaluator } = require('../../tx/sqlite-v2/engine/evaluate');
+    const saved = [settings.memberRangeChunk, settings.memberSubjectsChunk];
+    try {
+      settings.memberRangeChunk = Math.ceil((S.hi + 1) / 10);
+      settings.memberSubjectsChunk = 1;
+      const c = new Compiler({ store: S, grammar: engine.grammarRules });
+      let pauses = 0;
+      const pause = async () => { pauses++; };
+      const all = await new Evaluator(S).matAsync(c.ecl(`^ ${R} {{ M mapGroup = #1 }}`), pause);
+      expect(all.toArray().map(id => S.codesOfNodes([id]).get(id)).sort()).toEqual(['262797004', '262798009']);
+      expect(pauses).toBeGreaterThanOrEqual(9);
+      pauses = 0;
+      const some = await new Evaluator(S).matAsync(c.ecl(`(262797004 OR 262798009) AND ^ ${R} {{ M mapGroup = #1 }}`), pause);
+      expect(some.size).toBe(2);
+      expect(pauses).toBeGreaterThanOrEqual(1);
+    } finally {
+      [settings.memberRangeChunk, settings.memberSubjectsChunk] = saved;
+    }
+  });
+
+  test('the member filter\'s checks are still made compiling: no such field, the wrong type, an operator', async () => {
+    const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
+    const c = new Compiler({ store: engine.store, grammar: engine.grammarRules });
+    expect(() => c.ecl(`^ ${R} {{ M nothing = "x" }}`)).toThrow(/has no field named nothing/);
+    expect(() => c.ecl(`^ ${R} {{ M mapTarget = << 138875005 }}`)).toThrow(/is not a concept field/);
+    expect(() => c.ecl(`^ ${R} {{ M mapTarget = #1 }}`)).toThrow(/is not a numeric field/);
+  });
+
+  test('refsetMemberRows chooses by subject and string column in SQL as the filter would', () => {
+    const S = engine.store;
+    const rid = S.idOf(R);
+    const all = S.refsetMemberRows(rid, null, { raw: true });
+    const only = (rows) => rows.map(r => [r.concept_id, r.f[4]]);
+    expect(only(S.refsetMemberRows(rid, null, { raw: true, fieldEquals: [{ index: 6, values: ['Y92.9', 'S36.116'] }] })))
+      .toEqual(only(all.filter(r => ['Y92.9', 'S36.116'].includes(r.f[4]))));
+    expect(only(S.refsetMemberRows(rid, null, { raw: true, subjects: [S.idOf('262797004')] })))
+      .toEqual(only(all.filter(r => r.concept_id === S.idOf('262797004'))));
+    expect(only(S.refsetMemberRows(rid, null, { raw: true, subjects: [S.idOf('262797004')], fieldEquals: [{ index: 6, values: ['S36.116'] }] }))).toEqual([]);
+    expect(S.refsetFieldIndex(rid, 'mapTarget')).toEqual({ index: 6, type: 's' });
+    expect(S.refsetFieldIndex(rid, 'MAPTARGET')).toEqual({ index: 6, type: 's' });
+    expect(S.refsetFieldIndex(rid, 'mapCategoryId')).toEqual({ index: 7, type: 'c' });
+    expect(S.refsetFieldIndex(rid, 'correlationId')).toBeNull();
+    expect(S.refsetFieldIndex(rid, 'nothing')).toBeNull();
+    expect(() => S.refsetMemberRows(rid, null, { raw: true, fieldEquals: [{ index: '1); DROP', values: ['x'] }] })).toThrow();
+  });
+});
+
 describe('SNOMED CT ECL {{ + HISTORY }}', () => {
   test('adds the inactive concepts associated with the selection', async () => {
     expect(await ecl(engine, '<< 74400008 {{ + HISTORY }}')).toContain('307530000');
