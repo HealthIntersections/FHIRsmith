@@ -12,6 +12,7 @@
 const request = require('supertest');
 const { getTestApp, getTxModule, shutdownTestApp } = require('./setup');
 const { CountryCodeFactoryProvider } = require('../../tx/cs/cs-country');
+const { CodeSystemMap } = require('../../tx/provider');
 
 const SYSTEM = 'urn:iso:std:iso:3166';
 const CODES = ['US', 'CA', 'GB', 'DE', 'FR', 'NZ', 'AU', 'JP'];
@@ -98,5 +99,22 @@ describe('$batch-validate-code providers', () => {
     // one entry's worth at a time, not one per entry
     expect(factory.maxOpen).toBe(perEntry);
     expect(factory.open).toBe(0);
+  });
+
+  test('CodeSystemMap.supplementsOf memo invalidates on set, delete, and clear', () => {
+    const map = new CodeSystemMap();
+    const s1 = { url: 'http://example.org/supp1', jsonObj: { id: 's1', supplements: 'http://example.org/base|1.0' } };
+    const s2 = { url: 'http://example.org/supp2', jsonObj: { id: 's2', supplements: 'http://example.org/base|2.0' } };
+    map.set(s1.url, s1);
+    const first = map.supplementsOf('http://example.org/base');
+    expect(first).toEqual([s1]);
+    expect(map.supplementsOf('http://example.org/base')).toBe(first);
+
+    map.set(s2.url, s2);
+    expect(map.supplementsOf('http://example.org/base')).toEqual([s1, s2]);
+    map.delete(s1.url);
+    expect(map.supplementsOf('http://example.org/base')).toEqual([s2]);
+    map.clear();
+    expect(map.supplementsOf('http://example.org/base')).toEqual([]);
   });
 });

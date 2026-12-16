@@ -23,8 +23,28 @@ const auth = require('../../library/security/auth');
 const SPECIAL_CODE_SYSTEM_ROLE = 'upload-special-code-systems';
 // the cache limit issues, to which a client not logged in is told it could have a bigger cache
 const LIMIT_ISSUES = new Set(['CACHE_ID_DISCARDED_TOO_BIG', 'CACHE_REQUEST_TOO_BIG', 'CACHE_START_TOO_BIG']);
-// WeakMap sentinel for batch supplement memoization when additionalResources is empty
+// WeakMap sentinel for supplement memoization when additionalResources is empty
 const EMPTY_RESOURCES_KEY = {};
+
+function supplementsKey(statedSupplements) {
+  if (!statedSupplements || statedSupplements.size === 0) {
+    return '';
+  }
+  if (statedSupplements.size === 1) {
+    return statedSupplements.values().next().value;
+  }
+  return [...statedSupplements].sort().join('\x01');
+}
+
+function kindsKey(kinds) {
+  if (kinds.length === 1) {
+    return kinds[0];
+  }
+  if (kinds.length === 2 && kinds[0] === 'complete' && kinds[1] === 'fragment') {
+    return 'complete|fragment';
+  }
+  return kinds.join('|');
+}
 
 /**
  * Custom error for terminology setup issues
@@ -111,8 +131,18 @@ class TerminologyWorker {
    * Use this (awaited) from long-running loops in async code.
    * @param {string} place - Location identifier for debugging
    */
-  async checkAndYield(place = 'unknown') {
-    await this.opContext.checkAndYield(place);
+  checkAndYield(place = 'unknown') {
+    return this.opContext.checkAndYield(place);
+  }
+
+  /**
+   * Synchronous fast-path checkAndYield for tight per-concept loops: returns a Promise
+   * only when a yield is actually due, otherwise null (zero Promise/microtask overhead).
+   * @param {string} place - Location identifier for debugging
+   * @returns {Promise<void>|null}
+   */
+  maybeYield(place = 'unknown') {
+    return this.opContext.maybeYield(place);
   }
 
   /**
@@ -164,6 +194,35 @@ class TerminologyWorker {
    * @param {Set<string>} statedSupplements - Supplements invoked in context
    * @returns {CodeSystemProvider|null} Code system provider or null
    */
+  /**
+   * Seed the per-worker resolved CodeSystemProvider memo with a provider already resolved
+   * for this operation (e.g. from CodeSystem/$validate-code's resolveCodeSystem), so
+   * subsequent ValueSetChecker.findCodeSystem calls for the same system/version/supplements
+   * reuse it in O(1) without repeating supplement resolution and provider construction.
+   * @param {CodeSystemProvider} codeSystem
+   * @param {Set<string>|null} statedSupplements
+   */
+  seedResolvedCodeSystem(codeSystem, statedSupplements) {
+    if (!codeSystem || ScopeLog.of(this.additionalResources)) {
+      return;
+    }
+    const url = typeof codeSystem.system === 'function' ? codeSystem.system() : null;
+    if (!url) {
+      return;
+    }
+    const mode = typeof codeSystem.contentMode === 'function' ? codeSystem.contentMode() : null;
+    if (mode !== 'complete' && mode !== 'fragment') {
+      return;
+    }
+    if (!this._findCsMemo || this._findCsMemoRes !== this.additionalResources) {
+      this._findCsMemo = new Map();
+      this._findCsMemoRes = this.additionalResources;
+    }
+    const ver = (typeof codeSystem.version === 'function' ? codeSystem.version() : '') || '';
+    const key = `${url}\0${ver}\0complete|fragment\0${supplementsKey(statedSupplements)}`;
+    this._findCsMemo.set(key, codeSystem);
+  }
+
   async findCodeSystem(url, version = '', params, kinds = ['complete'], op, nullOk = false, checkVer = false, noVParams = false, statedSupplements = null) {
     if (!url) {
       return null;
@@ -173,6 +232,25 @@ class TerminologyWorker {
     if (!noVParams) {
       version = this.determineVersionBase(url, version, params);
     }
+
+    const canMemo = !ScopeLog.of(this.additionalResources);
+    let memoKey = null;
+    if (canMemo) {
+      if (!this._findCsMemo || this._findCsMemoRes !== this.additionalResources) {
+        this._findCsMemo = new Map();
+        this._findCsMemoRes = this.additionalResources;
+      }
+      memoKey = `${url}\0${version || ''}\0${kindsKey(kinds)}\0${supplementsKey(statedSupplements)}`;
+      const cached = this._findCsMemo.get(memoKey);
+      if (cached !== undefined) {
+        if (checkVer) {
+          this.checkVersion(url, cached.version(), params, cached.versionAlgorithm(), op,
+            typeof cached.versionMatches === 'function' ? (criteria, v) => cached.versionMatches(criteria, v) : null);
+        }
+        return cached;
+      }
+    }
+
     // First check additional resources
     const codeSystemResource = this.findInAdditionalResources(url, version, 'CodeSystem', !nullOk);
 
@@ -210,6 +288,9 @@ class TerminologyWorker {
           throw new Issue("error", "not-found", null, "UNKNOWN_CODESYSTEM_VERSION_EXP", this.i18n.translate("UNKNOWN_CODESYSTEM_VERSION_EXP", params.FHTTPLanguages, [url, version, this.presentVersionList(versions)]), "not-found", 422);
         }
       }
+    }
+    if (provider && memoKey !== null && this._findCsMemo) {
+      this._findCsMemo.set(memoKey, provider);
     }
     if (provider && checkVer) {
       this.checkVersion(url, provider.version(), params, provider.versionAlgorithm(), op,
@@ -329,23 +410,21 @@ class TerminologyWorker {
    * @returns {Array<CodeSystem>} Supplement code systems
    */
   loadSupplements(url, version = '', statedSupplements) {
-    const batch = this.opContext && this.opContext.batch;
-    if (batch && !ScopeLog.of(this.additionalResources)) {
+    if (!ScopeLog.of(this.additionalResources)) {
+      const owner = (this.opContext && this.opContext.batch) || this;
       const resKey = resourceIndexIdentity(this.additionalResources) || EMPTY_RESOURCES_KEY;
-      if (!batch._supplementCache) {
-        batch._supplementCache = new WeakMap();
+      if (!owner._supplementCache) {
+        owner._supplementCache = new WeakMap();
       }
-      let byLookup = batch._supplementCache.get(resKey);
+      let byLookup = owner._supplementCache.get(resKey);
       if (!byLookup) {
         byLookup = new Map();
-        batch._supplementCache.set(resKey, byLookup);
+        owner._supplementCache.set(resKey, byLookup);
       }
-      let lookupKey = (url || '') + '\0' + (version || '');
-      if (statedSupplements && statedSupplements.size > 0) {
-        lookupKey += '\0' + (statedSupplements.size === 1
-          ? statedSupplements.values().next().value
-          : [...statedSupplements].sort().join('\x01'));
-      }
+      const suppPart = supplementsKey(statedSupplements);
+      const lookupKey = suppPart
+        ? `${url || ''}\0${version || ''}\0${suppPart}`
+        : `${url || ''}\0${version || ''}`;
       const cached = byLookup.get(lookupKey);
       if (cached !== undefined) {
         return cached.length === 0 ? [] : cached.slice();

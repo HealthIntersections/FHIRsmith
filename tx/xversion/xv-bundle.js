@@ -1,6 +1,14 @@
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const { drain, mapShared } = require("./xv-shared");
 
+let _xvResource = null;
+function xvResource() {
+  if (!_xvResource) {
+    _xvResource = require("./xv-resource");
+  }
+  return _xvResource;
+}
+
 /**
  * Converts input Bundle to R5 format (modifies input object for performance)
  * @param {Object} jsonObj - The input Bundle object
@@ -15,12 +23,11 @@ function bundleToR5(jsonObj, sourceVersion) {
 
 /** bundleToR5, as a generator (see convertResourceToR5G) @private */
 function* bundleToR5G(jsonObj, sourceVersion) {
-  const { convertResourceToR5G } = require("./xv-resource");
-
   if (VersionUtilities.isR5Ver(sourceVersion)) {
     return jsonObj; // No conversion needed
   }
 
+  const { convertResourceToR5G } = xvResource();
   for (let be of jsonObj.entry || []) {
     yield* convertResourceToR5G(be.resource, sourceVersion);
   }
@@ -35,7 +42,7 @@ function* bundleToR5G(jsonObj, sourceVersion) {
  * @private
  */
 function bundleFromR5(r5Obj, targetVersion) {
-  const {convertResourceFromR5} = require("./xv-resource");
+  const {convertResourceFromR5} = xvResource();
 
   if (VersionUtilities.isR5Ver(targetVersion)) {
     if (!Array.isArray(r5Obj.entry)) {

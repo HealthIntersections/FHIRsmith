@@ -34,6 +34,7 @@ const { getCachedWrapper, setCachedWrapper } = require('../library/raw-upload-ca
 
 const DEV_IGNORE_VALUESET = false; // todo: what's going on with this (ported from pascal)
 
+const DEFAULT_LANG_EN = new Language('en');
 /**
  * Validation check mode - affects how errors are reported
  */
@@ -737,7 +738,7 @@ class ValueSetChecker {
   }
 
   async check(path, system, version, code, displays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, vcc, params, contentMode, impliedSystem, unkCodes, messages, defLang, display) {
-    defLang.value = new Language('en');
+    defLang.value = DEFAULT_LANG_EN;
     this.worker.opContext.addNote(this.valueSet, 'Check "' + this.worker.renderer.displayCoded(system, version, code) + '"', this.indentCount);
 
     if (!system && !this.params.inferSystem) {
@@ -1282,7 +1283,8 @@ class ValueSetChecker {
       const csd = await this.worker.findCodeSystem(c.system, vsImpliedVersion, this.params, ['complete', 'fragment'], false, true, false, false, this.supplements());
       this.worker.seeSourceProvider(csd, c.system);
       // a turn for the event loop now and then, so a client that has gone is seen
-      await this.worker.checkAndYield('check-b#1');
+      const _y = this.worker.maybeYield('check-b#1');
+      if (_y) await _y;
       let path;
       if (issuePath === 'CodeableConcept') {
         path = addToPath(issuePath, 'coding[' + i + ']');
@@ -3162,6 +3164,13 @@ class ValidateWorker extends TerminologyWorker {
       }
     }
 
+    // Seed the already-resolved CodeSystemProvider so ValueSetChecker.checkCodeableConcept
+    // and checkConceptSet reuse it in O(1) without repeating supplement resolution & lookup.
+    // Skip seeding if required supplements were requested but not attached (e.g. inline codeSystem).
+    if (this.requiredSupplements.size === 0 || (codeSystem.supplements && codeSystem.supplements.length > 0)) {
+      this.seedResolvedCodeSystem(codeSystem, this.requiredSupplements);
+    }
+
     // Create and prepare checker
     const checker = new ValueSetChecker(this, vs, params);
 
@@ -3187,7 +3196,7 @@ class ValidateWorker extends TerminologyWorker {
           system: codeSystem.system()
         }]
       }
-    }
+    };
     if (codeSystem.version()) {
       vs.version = codeSystem.version();
       vs.compose.include[0].version = codeSystem.version();

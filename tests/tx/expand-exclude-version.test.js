@@ -25,6 +25,7 @@ function makeExpander(excludedCs) {
     internalLimit: 1000,
     externalLimit: 1000,
     checkAndYield: async () => {},
+    maybeYield: () => null,
     findCodeSystem: async () => excludedCs,
     checkSupplements: () => {},
     opContext: { log: () => {} }

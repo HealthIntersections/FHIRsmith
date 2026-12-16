@@ -251,4 +251,33 @@ describe('OperationContext.checkAndYield: the slice length', () => {
       now.mockRestore();
     }
   });
+
+  test('maybeYield returns null synchronously before 10 ms and yields on the very first call at 10 ms (no stride)', async () => {
+    const ctx = makeContext(30);
+    const now = jest.spyOn(performance, 'now');
+    try {
+      now.mockReturnValue(2000);
+      ctx._clock.lastYield = 2000;
+      ctx._clock.sliceStart = 2000;
+      now.mockReturnValue(2009);
+      const fast = ctx.maybeYield('test-fast');
+      expect(fast).toBeNull();
+      expect(ctx._clock.lastYield).toBe(2000);
+
+      // On the very next call once 10 ms have elapsed, maybeYield yields immediately (no call-count stride)
+      now.mockReturnValue(2010);
+      const yielding = ctx.maybeYield('test-yield');
+      expect(yielding).toBeInstanceOf(Promise);
+      await yielding;
+      expect(ctx._clock.lastYield).toBe(2010);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test('maybeYield aborts immediately when the client has disconnected', () => {
+    const ctx = makeContext(30);
+    ctx.markClientGone();
+    expect(() => ctx.maybeYield('abandoned-fast')).toThrow(/client disconnected/);
+  });
 });

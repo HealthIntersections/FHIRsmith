@@ -1,6 +1,16 @@
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const { drain, mapShared } = require("./xv-shared");
 
+// Lazy cached reference to break circular dependency with xv-resource without
+// invoking require() inside hot per-parameter conversion loops.
+let _xvResource = null;
+function xvResource() {
+  if (!_xvResource) {
+    _xvResource = require("./xv-resource");
+  }
+  return _xvResource;
+}
+
 /**
  * Converts input Parameters to R5 format (modifies input object for performance)
  * @param {Object} jsonObj - The input Parameters object
@@ -19,9 +29,16 @@ function* parametersToR5G(jsonObj, sourceVersion) {
     return jsonObj; // No conversion needed
   }
 
-  const {convertResourceToR5G} = require("./xv-resource");
-  for (let p of jsonObj.parameter || []) {
+  const params = jsonObj.parameter;
+  if (!params || params.length === 0) {
+    return jsonObj;
+  }
+  let convertResourceToR5G = null;
+  for (let p of params) {
     if (p.resource) {
+      if (!convertResourceToR5G) {
+        convertResourceToR5G = xvResource().convertResourceToR5G;
+      }
       p.resource = yield* convertResourceToR5G(p.resource, sourceVersion);
     }
   }
@@ -43,7 +60,7 @@ function parametersFromR5(r5Obj, targetVersion) {
     if (!Array.isArray(r5Obj.parameter)) {
       return r5Obj;
     }
-    const { convertResourceFromR5 } = require("./xv-resource");
+    const { convertResourceFromR5 } = xvResource();
     const parameter = mapShared(r5Obj.parameter, p => {
       let copy = p;
       if (p.resource) {
@@ -77,10 +94,9 @@ function parametersFromR5(r5Obj, targetVersion) {
 
 /** A parameter, for R4 (the same object if nothing changes) @private */
 function parameterR5ToR4(p) {
-  const {convertResourceFromR5} = require("./xv-resource");
   let copy = p;
   if (p.resource) {
-    const resource = convertResourceFromR5(p.resource, "R4");
+    const resource = xvResource().convertResourceFromR5(p.resource, "R4");
     if (resource !== p.resource) {
       copy = { ...copy, resource };
     }
@@ -98,8 +114,7 @@ function parameterR5ToR4(p) {
 function parameterR5ToR3(p, topLevel) {
   let copy = p;
   if (topLevel && p.resource) {
-    const {convertResourceFromR5} = require("./xv-resource");
-    const resource = convertResourceFromR5(p.resource, "R3");
+    const resource = xvResource().convertResourceFromR5(p.resource, "R3");
     if (resource !== p.resource) {
       copy = { ...copy, resource };
     }

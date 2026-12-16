@@ -13,8 +13,32 @@ const VersionPrecision = {
     FULL: 'FULL'
 };
 
+const MAX_SEMVER_CACHE = 4096;
+const SEMVER_CACHE = new Map();
+const SEMVER_WILDCARD_CACHE = new Map();
+
 class SemverParser {
     static parseSemver(version, allowWildcards = false) {
+        const cacheable = typeof version === 'string' && version.length <= 128;
+        const cache = allowWildcards ? SEMVER_WILDCARD_CACHE : SEMVER_CACHE;
+        if (cacheable) {
+            const cached = cache.get(version);
+            if (cached !== undefined) {
+                return cached;
+            }
+        }
+        const result = SemverParser._parseSemverUncached(version, allowWildcards);
+        if (cacheable) {
+            Object.freeze(result);
+            if (cache.size >= MAX_SEMVER_CACHE) {
+                cache.delete(cache.keys().next().value);
+            }
+            cache.set(version, result);
+        }
+        return result;
+    }
+
+    static _parseSemverUncached(version, allowWildcards = false) {
         const result = new ParseResult();
 
         if (Utilities.noString(version)) {
