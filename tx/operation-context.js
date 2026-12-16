@@ -1657,6 +1657,12 @@ class OperationContext {
       // Close off this compute slice before suspending, so time spent waiting
       // for our next turn is not charged against the deadline.
       this._clock.compute += now - this._clock.sliceStart;
+      this._clock.sliceStart = now;
+      // Enforce the compute deadline and memory threshold whenever we actually
+      // cross a yield interval — chunked async loops may call checkAndYield
+      // fewer than CHECK_FREQUENCY times before consuming the whole budget.
+      OperationContext._checkCounter = CHECK_FREQUENCY;
+      this.deadCheck(place);
       await yieldToEventLoop();
       const resumed = performance.now();
       this._clock.sliceStart = resumed;

@@ -1271,7 +1271,8 @@ class SnomedServices {
   _eclTick = function (opContext, place) {
     if (!opContext) return false;
     opContext.deadCheck(place);
-    eclTicks = (eclTicks + 1) % ECL_YIELD_EVERY;
+    const stride = this._eclYieldStride || ECL_YIELD_EVERY;
+    eclTicks = (eclTicks + 1) % stride;
     return eclTicks === 0 && typeof opContext.checkAndYield === 'function';
   };
 
@@ -1419,13 +1420,25 @@ class SnomedServices {
         case ECLTokenType.DESCENDANT_OF:
         case ECLTokenType.CHILD_OF: {
           const result = new SnomedFilterContext();
-          result.descendants = this._eclEnumerateAllConcepts(opContext).filter(idx => this.getConceptParents(idx).length > 0);
+          const all = this._eclEnumerateAllConcepts(opContext);
+          const matching = [];
+          for (const idx of all) {
+            if (this._eclTick(opContext, 'ecl:operatorOnSet')) await opContext.checkAndYield('ecl:operatorOnSet');
+            if (this.getConceptParents(idx).length > 0) matching.push(idx);
+          }
+          result.descendants = matching;
           return result;
         }
         case ECLTokenType.ANCESTOR_OF:
         case ECLTokenType.PARENT_OF: {
           const result = new SnomedFilterContext();
-          result.descendants = this._eclEnumerateAllConcepts(opContext).filter(idx => this.getConceptChildren(idx).length > 0);
+          const all = this._eclEnumerateAllConcepts(opContext);
+          const matching = [];
+          for (const idx of all) {
+            if (this._eclTick(opContext, 'ecl:operatorOnSet')) await opContext.checkAndYield('ecl:operatorOnSet');
+            if (this.getConceptChildren(idx).length > 0) matching.push(idx);
+          }
+          result.descendants = matching;
           return result;
         }
         default:
@@ -1717,6 +1730,7 @@ class SnomedServices {
       const byTarget = this._historyIndex(refsetIdx);
       if (!byTarget) continue;
       for (const [target, sources] of byTarget) {
+        if (this._eclTick(opContext, 'ecl:history')) await opContext.checkAndYield('ecl:history');
         if (inResult.has(target)) {
           for (const src of sources) {
             if (!inResult.has(src)) added.add(src);
@@ -2381,18 +2395,27 @@ class SnomedServices {
    * @returns {SnomedFilterContext}
    */
   _evalRefined = async function (node, opContext) {
-    const baseSet = this._eclResolveSet(await this._evalECLNode(node.base, opContext), opContext);
+    const baseCtx = await this._evalECLNode(node.base, opContext);
     // Only gather what this refinement can look at: the inbound relationships (for R
     // attributes) and the concrete values are costly to collect for every concept
     await this._eclPrepareRefinement(node.refinement, opContext);
+    if (typeof this._v2EvalRefined === 'function') {
+      return await this._v2EvalRefined(baseCtx, node.refinement, opContext);
+    }
+    const baseIsWildcard = baseCtx.eclWildcard && (!baseCtx.descendants || baseCtx.descendants.length === 0);
+    const baseSize = baseIsWildcard ? this.concepts.count() : this._eclToIndexArray(baseCtx).length;
     const needs = this._refinementNeeds(node.refinement);
     // The concepts that can possibly match, found from the attribute values' inbound
     // relationships - when that is a smaller job than testing every concept in the base
-    const candidates = await this._refinementCandidates(node.refinement, baseSet.length, opContext);
+    const candidates = await this._refinementCandidates(node.refinement, baseSize, opContext);
+    const toTest = (baseIsWildcard && candidates)
+      ? [...candidates].sort((a, b) => a - b)
+      : this._eclResolveSet(baseCtx, opContext);
+    const filterByCandidates = !baseIsWildcard && candidates !== null;
     const matching = [];
-    for (const conceptIdx of baseSet) {
+    for (const conceptIdx of toTest) {
       if (this._eclTick(opContext, 'ecl:refined')) await opContext.checkAndYield('ecl:refined');
-      if (candidates && !candidates.has(conceptIdx)) continue;
+      if (filterByCandidates && !candidates.has(conceptIdx)) continue;
       if (this._refinementMatches(this._conceptRelRecords(conceptIdx, needs), node.refinement, opContext)) {
         matching.push(conceptIdx);
       }
@@ -2558,12 +2581,23 @@ class SnomedServices {
   _attributeCandidates = async function (attr, baseSize, opContext) {
     if (!attr.comparison || attr.comparison.type !== ECLNodeType.EXPRESSION_COMPARISON) return null;
     if (attr.comparison.operator === ECLTokenType.NOT_EQUALS) return null;
-    if (attr.reverse) return null;
     if (attr.cardinality && !(attr.cardinality.min >= 1)) return null;
     const { types, valueSet } = await this._eclResolveAttribute(attr, opContext);
     // any value (`= *`): every concept with the attribute; no cheaper than testing the base set
     if (!valueSet || valueSet.size >= baseSize) return null;
     const candidates = new Set();
+    if (attr.reverse) {
+      for (const sourceIdx of valueSet) {
+        if (this._eclTick(opContext, 'ecl:refinementCandidates')) await opContext.checkAndYield('ecl:refinementCandidates');
+        for (const relIdx of this.getConceptRelationships(sourceIdx)) {
+          const rel = this.relationships.getRelationshipCore(relIdx);
+          if (rel.active && (types.any || types.types.has(rel.relType))) {
+            candidates.add(rel.target);
+          }
+        }
+      }
+      return candidates;
+    }
     for (const valueIdx of valueSet) {
       if (this._eclTick(opContext, 'ecl:refinementCandidates')) await opContext.checkAndYield('ecl:refinementCandidates');
       const inbounds = this.concepts.getInbounds(valueIdx);
@@ -2671,6 +2705,7 @@ class SnomedServices {
       // occurrence being a (group, value) pair
       const matched = new Set();
       for (const rel of rels) {
+        if (opContext) opContext.deadCheck('ecl:countAttributeMatches');
         if (!rel.concrete) continue;
         if (!types.any && !types.types.has(rel.relType)) continue;
         if (groupFilter !== null && rel.group !== groupFilter) continue;
@@ -3099,7 +3134,11 @@ class SnomedServices {
       if (ctx.eclWildcard) {
         wildcard = true;
       } else if (!wildcard) {
-        for (const idx of this._eclToIndexArray(ctx)) combined.add(idx);
+        const arr = this._eclToIndexArray(ctx);
+        for (let i = 0; i < arr.length; i++) {
+          if ((i & 4095) === 0 && this._eclTick(opContext, 'ecl:union')) await opContext.checkAndYield('ecl:union');
+          combined.add(arr[i]);
+        }
       }
     }
     if (wildcard) return this._eclWildcard();
@@ -3124,8 +3163,13 @@ class SnomedServices {
     if (left.eclWildcard) {
       // Wildcard minus the right set: use the shared enumeration so `*` behaves
       // consistently everywhere.
-      result.descendants = this._eclEnumerateAllConcepts(opContext)
-        .filter(idx => !rightSet.has(idx));
+      const all = this._eclEnumerateAllConcepts(opContext);
+      const out = [];
+      for (let i = 0; i < all.length; i++) {
+        if (opContext && (i & 4095) === 0) opContext.deadCheck('ecl:minus');
+        if (!rightSet.has(all[i])) out.push(all[i]);
+      }
+      result.descendants = out;
       return result;
     }
 

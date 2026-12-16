@@ -18,9 +18,10 @@
 // a description's is designation_id * 40; a relationship gets an index the first time it is read.
 // Lists (main's refs) and strings are handles allocated on demand.
 
-const { SnomedServices } = require('../sct/snomed-services');
+const { SnomedServices, SnomedFilterContext } = require('../sct/snomed-services');
 const { SnomedExpressionServices } = require('../sct/expressions');
 const { SnomedTextIndexes } = require('../sct/text-index');
+const { ECLNodeType, ECLTokenType } = require('../sct/ecl');
 const { KIND } = require('./store');
 const { RoaringBitmap32 } = require('roaring-js');
 const { Unsupported } = require('./engine/evaluate');
@@ -71,18 +72,21 @@ class Handles {
 
 /** the store, read as main's structures */
 class V2View {
-  constructor(store) {
+  constructor(store, opContext = null) {
     this.store = store;
+    this.opContext = opContext;
     if (store._mainEclOrder === undefined) {
       store._mainEclOrder = store.db.prepare("SELECT 1 FROM main.ix_order WHERE name = 'rank' LIMIT 1").get() ? store.systemOrder() : null;
     }
     this.order = store._mainEclOrder;
     this.h = new Handles();
     this.rows = new Map();      // concept_id -> row (+ facts)
+    this.linksCache = new Map(); // concept_id -> linksFrom([id], null, false)
     this.idByCode = new Map();
     this.rels = [];             // relationship records; index = (position + 1) * REL_SIZE
     this.relKey = new Map();
     this.desc = new Map();      // designation_id -> record
+    this._propMaps = null;
     const p = store.props;
     this.isAProp = p.get(IS_A);
     this.moduleProp = p.get('moduleId');
@@ -117,6 +121,42 @@ class V2View {
     return this.idByCode.get(c);
   }
 
+  /** concept links alone, without reading conceptRows or literalsOf */
+  linksOf(id) {
+    let links = this.linksCache.get(id);
+    if (!links) {
+      links = this.store.linksFrom([id], null, false);
+      this.linksCache.set(id, links);
+    }
+    return links;
+  }
+
+  /** property_id <-> concept index maps for attribute and concrete-literal properties */
+  propMaps() {
+    if (this._propMaps) return this._propMaps;
+    const pidToRelType = new Map();
+    const relTypeToAttrPid = new Map();
+    const relTypeToLitPid = new Map();
+    for (const [pid, code] of this.attrProps) {
+      const cid = this.conceptId(code);
+      if (cid != null) {
+        const idx = this.idx(cid);
+        pidToRelType.set(pid, idx);
+        relTypeToAttrPid.set(idx, pid);
+      }
+    }
+    for (const [pid, code] of this.literalAttrProps) {
+      const cid = this.conceptId(code);
+      if (cid != null) {
+        const idx = this.idx(cid);
+        pidToRelType.set(pid, idx);
+        relTypeToLitPid.set(idx, pid);
+      }
+    }
+    this._propMaps = { pidToRelType, relTypeToAttrPid, relTypeToLitPid };
+    return this._propMaps;
+  }
+
   /** concept row and its facts, read once per request */
   facts(id) {
     let f = this.rows.get(id);
@@ -124,7 +164,7 @@ class V2View {
     const S = this.store;
     const row = S.conceptRows([id]).get(id);
     if (!row) throw new Error(`sqlite-v2 adapter: no concept ${id}`);
-    const links = S.linksFrom([id], null, false);
+    const links = this.linksOf(id);
     const lits = S.literalsOf([id], false);
     f = { row, links, lits };
     this.rows.set(id, f);
@@ -242,7 +282,7 @@ function concepts(v) {
     getParent(index) {
       const id = v.idOf(index);
       // as main: 0 when there are none (callers read 0 as "no parents")
-      const ps = v.facts(id).links.filter((l) => v.isAProp && l.p === v.isAProp.id && l.active).map((l) => v.idx(l.t));
+      const ps = v.linksOf(id).filter((l) => v.isAProp && l.p === v.isAProp.id && l.active).map((l) => v.idx(l.t));
       return ps.length ? v.h.value(ps) : 0;
     },
     getDescriptions(index) {
@@ -251,7 +291,7 @@ function concepts(v) {
     },
     getOutbounds(index) {
       const id = v.idOf(index);
-      return v.h.lazy(() => v.facts(id).links.filter((l) => v.attrProps.has(l.p)).map((l) => v.relIndex(id, l.p, l.g || 0, l.t, l.active ? 1 : 0)));
+      return v.h.lazy(() => v.linksOf(id).filter((l) => v.attrProps.has(l.p)).map((l) => v.relIndex(id, l.p, l.g || 0, l.t, l.active ? 1 : 0)));
     },
     getInbounds(index) {
       const id = v.idOf(index);
@@ -393,7 +433,9 @@ function refSetIndexAndMembers(v) {
     }
     const nodeCodes = nodeIds.size ? S.codesOfNodes([...nodeIds]) : null;
     const out = [];
-    for (const r of rows) {
+    for (let idxRow = 0; idxRow < rows.length; idxRow++) {
+      if (v.opContext && (idxRow & 4095) === 0) v.opContext.deadCheck('sqlite-v2:main-ecl:refsetMembers');
+      const r = rows[idxRow];
       const fields = r.f || [];
       const vals = [];
       for (let i = 0; i < fields.length; i++) {
@@ -469,10 +511,10 @@ function nameFor(code, names) {
  * SnomedServices (main) answering from a sqlite-v2 file. Built for one request.
  * @param {import('./snomed').SnomedV2Factory} factory
  */
-function servicesFor(factory) {
+function servicesFor(factory, opContext = null) {
   const store = factory.store;
   if (!factory.version) factory = { store, version: () => store.version, edition: () => store.cs.edition };
-  const v = new V2View(store);
+  const v = new V2View(store, opContext);
   // a real (empty) instance, for its class-field methods; its structures are replaced below
   const sv = new SnomedServices({ identifiers: [], concreteValues: null, textIndexes: noTextIndexes() });
   sv.strings = strings(v);
@@ -507,11 +549,22 @@ function servicesFor(factory) {
     refSetMembers: sv.refSetMembers, refSetIndex: sv.refSetIndex
   }, sv.isAIndex);
   // whole-edition enumerations come from the stored sets, without reading each concept
-  sv._eclEnumerateAllConcepts = () => {
-    const out = store.all().toArray().map((id) => v.idx(id));
+  sv._eclEnumerateAllConcepts = (oc) => {
+    const ctx = oc || v.opContext;
+    if (ctx) ctx.deadCheck('ecl:enumerateAllConcepts');
+    const ids = store.all().toArray();
+    const out = new Array(ids.length);
+    for (let i = 0; i < ids.length; i++) {
+      if (ctx && (i & 4095) === 0) ctx.deadCheck('ecl:enumerateAllConcepts');
+      out[i] = v.idx(ids[i]);
+    }
+    if (ctx) ctx.deadCheck('ecl:enumerateAllConcepts');
     if (v.order) out.sort((a, b) => a - b);
     return out;
   };
+  // SQLite-backed fallback loops do per-concept DB reads; check yield every 32 iterations
+  sv._eclYieldStride = 32;
+  sv._v2EvalRefined = (baseCtx, refinement, opContext) => v2EvalRefined(sv, v, baseCtx, refinement, opContext);
   sv._v2 = v;
   sv.activeConceptCount = () => store.active().size;
   // read when first used
@@ -540,7 +593,10 @@ function loadIdentifiers(sv, v) {
   sv.conceptsByIdentifier = new Map();
   sv.identifierModules = new Map();
   const S = v.store;
-  for (const r of S.allAlternateIds()) {
+  const rows = S.allAlternateIds();
+  for (let i = 0; i < rows.length; i++) {
+    if (v.opContext && (i & 4095) === 0) v.opContext.deadCheck('sqlite-v2:main-ecl:identifiers');
+    const r = rows[i];
     const conceptId = v.code(r.concept_id);
     const scheme = v.code(r.scheme_id);
     const modIdx = sv.concepts.getModuleId(v.idx(r.concept_id));
@@ -563,7 +619,9 @@ function loadConcreteValues(sv, v) {
   if (!v.literalAttrProps.size) return;
   const pids = [...v.literalAttrProps.keys()];
   const rows = S.literalRows(pids);
-  for (const r of rows) {
+  for (let i = 0; i < rows.length; i++) {
+    if (v.opContext && (i & 4095) === 0) v.opContext.deadCheck('sqlite-v2:main-ecl:concreteValues');
+    const r = rows[i];
     const type = v.conceptId(v.literalAttrProps.get(r.property_id));
     if (!type) continue;
     let value;
@@ -603,10 +661,437 @@ function assertSupportedByFile(node) {
   for (const v of Object.values(node)) assertSupportedByFile(v);
 }
 
+// ---- batched refinement evaluation over sqlite-v2 ------------------------------------------
+
+// Concepts per batched IN(...) query on link/ix_in: amortizes SQLite dispatch while yielding every few ms
+const REFINE_CHUNK = 4096;
+// Contiguous concept_id span per link PK range scan: walks ~534k concepts in ~33 chunks for regular yields
+const REFINE_RANGE_CHUNK = 16384;
+// Target concept_ids per batched ix_set / ix_in lookup in v2Bound: keeps json_each batches compact
+const BOUND_PROP_CHUNK = 500;
+// Max attribute properties for exact (prop, target) ix_set lookups: keeps worst-case lookups <= 8 * 2000
+const BOUND_MAX_PROP_PIDS = 8;
+// Max target concepts for exact ix_set prop / wildcard ix_in lookups before falling back to hasProp or scan
+const BOUND_MAX_TARGET_VALUES = 2000;
+// Max attribute properties for ORing hasProp bitmaps: covers typical attribute subtrees without scanning all ~130 props
+const BOUND_MAX_HAS_PROP_PIDS = 64;
+// Max source concepts for reverse (R attr = V) link-PK expansion: 10k sources fit in ~3 batched chunks vs full scan
+const BOUND_MAX_REVERSE_SOURCES = 10000;
+// Max attribute properties for reverse (R attr != / = *) target scans: bounds full ix_in property walks
+const BOUND_MAX_REVERSE_PIDS = 16;
+
+async function pauseIfNeeded(opContext, place) {
+  if (!opContext) return;
+  if (typeof opContext.checkAndYield === 'function') await opContext.checkAndYield(place);
+  else opContext.deadCheck(place);
+}
+
+/** Whether a role group must hold at least one active outbound link of a named concept attribute */
+function needsNamedOutbound(node) {
+  if (!node) return false;
+  if (node.type === ECLNodeType.ATTRIBUTE) {
+    const min = node.cardinality ? node.cardinality.min : 1;
+    if (!(min >= 1) || node.reverse) return false;
+    const resolved = node._eclResolved;
+    return !!resolved && !resolved.concrete && !resolved.types.any;
+  }
+  if (node.type === ECLNodeType.ATTRIBUTE_SET) {
+    const attrs = node.attributes || [];
+    if (!attrs.length) return false;
+    return node.operator === 'OR' ? attrs.every(needsNamedOutbound) : attrs.some(needsNamedOutbound);
+  }
+  return false;
+}
+
+/** Whether every attribute in `node` sits inside an AttributeGroup (so group 0 links are unused) */
+function allInsideGroup(node) {
+  if (!node) return false;
+  if (node.type === ECLNodeType.ATTRIBUTE_GROUP) return true;
+  if (node.type === ECLNodeType.ATTRIBUTE_SET) {
+    const attrs = node.attributes || [];
+    return attrs.length > 0 && attrs.every(allInsideGroup);
+  }
+  return false;
+}
+
+/**
+ * Which link property_ids and group filter a refinement reads: outPids / inPids are Set<pid> when
+ * bounded, or null when all attribute link properties must be read.
+ */
+function v2RefinementScope(v, refinement, needs) {
+  const { relTypeToAttrPid } = v.propMaps();
+  let allOut = false;
+  let allIn = false;
+  const outSet = new Set();
+  const inSet = new Set();
+
+  const walk = (node, inUnboundedGroup) => {
+    if (!node) return;
+    if (node.type === ECLNodeType.ATTRIBUTE) {
+      const resolved = node._eclResolved;
+      if (!resolved || resolved.concrete) return;
+      if (node.reverse) {
+        if (resolved.types.any) allIn = true;
+        else for (const t of resolved.types.types) { const p = relTypeToAttrPid.get(t); if (p != null) inSet.add(p); }
+      } else if (resolved.types.any) {
+        allOut = true;
+      } else {
+        for (const t of resolved.types.types) { const p = relTypeToAttrPid.get(t); if (p != null) outSet.add(p); }
+      }
+      return;
+    }
+    if (node.type === ECLNodeType.ATTRIBUTE_GROUP) {
+      const attrs = node.attributes || [];
+      const bounded = attrs.some(needsNamedOutbound);
+      if (!bounded) {
+        allOut = true;
+        if (needs.inbound) allIn = true;
+      }
+      for (const a of attrs) walk(a, inUnboundedGroup || !bounded);
+      return;
+    }
+    if (node.type === ECLNodeType.ATTRIBUTE_SET) {
+      for (const a of node.attributes || []) walk(a, inUnboundedGroup);
+      return;
+    }
+    allOut = true;
+    allIn = true;
+  };
+  walk(refinement, false);
+
+  let inPids = null;
+  if (needs.inbound && !allIn) {
+    inPids = new Set(inSet);
+    if (!needs.inboundIsA && v.isAProp) inPids.delete(v.isAProp.id);
+  }
+  return {
+    outPids: allOut ? null : outSet,
+    inPids,
+    onlyGroupedOut: allInsideGroup(refinement)
+  };
+}
+
+/**
+ * Store-backed candidate superset (concept_ids) for a refinement, or null when unbounded.
+ * Never drops a matching concept: every candidate is still verified by _refinementMatches.
+ */
+async function v2Bound(v, node, baseSize, inGroup, opContext) {
+  if (!node) return null;
+  const S = v.store;
+  if (node.type === ECLNodeType.ATTRIBUTE_SET) {
+    const attrs = node.attributes || [];
+    if (node.operator === 'OR') {
+      const parts = [];
+      for (const a of attrs) {
+        const b = await v2Bound(v, a, baseSize, inGroup, opContext);
+        if (!b) return null;
+        if (b.size) parts.push(b);
+      }
+      return parts.length ? RoaringBitmap32.orMany(parts) : new RoaringBitmap32();
+    }
+    let acc = null;
+    for (const a of attrs) {
+      const b = await v2Bound(v, a, baseSize, inGroup, opContext);
+      if (!b) continue;
+      acc = acc ? RoaringBitmap32.and(acc, b) : b;
+      if (acc.size === 0) return acc;
+    }
+    return acc;
+  }
+  if (node.type === ECLNodeType.ATTRIBUTE_GROUP) {
+    const min = node.cardinality ? node.cardinality.min : 1;
+    if (!(min >= 1)) return null;
+    let acc = null;
+    for (const a of node.attributes || []) {
+      const b = await v2Bound(v, a, baseSize, true, opContext);
+      if (!b) continue;
+      acc = acc ? RoaringBitmap32.and(acc, b) : b;
+      if (acc.size === 0) return acc;
+    }
+    return acc;
+  }
+  if (node.type !== ECLNodeType.ATTRIBUTE) return null;
+
+  const min = node.cardinality ? node.cardinality.min : 1;
+  if (!(min >= 1)) return null;
+  const resolved = node._eclResolved;
+  if (!resolved) return null;
+  const { types, valueSet, anyValue, concrete } = resolved;
+  const { relTypeToAttrPid, relTypeToLitPid } = v.propMaps();
+
+  if (concrete) {
+    if (node.reverse) return new RoaringBitmap32();
+    const pids = types.any
+      ? [...v.literalAttrProps.keys()]
+      : [...types.types].map((t) => relTypeToLitPid.get(t)).filter((p) => p != null);
+    if (!pids.length) return new RoaringBitmap32();
+    const parts = [];
+    for (const pid of pids) {
+      await pauseIfNeeded(opContext, 'ecl:refinementCandidates');
+      const bm = S.getSet(KIND.hasProp, pid, 0);
+      if (bm && bm.size) parts.push(bm);
+    }
+    return parts.length ? RoaringBitmap32.orMany(parts) : new RoaringBitmap32();
+  }
+
+  const pids = types.any
+    ? null
+    : [...types.types].map((t) => relTypeToAttrPid.get(t)).filter((p) => p != null);
+  if (pids && !pids.length) return new RoaringBitmap32();
+  const notEquals = node.comparison && node.comparison.operator === ECLTokenType.NOT_EQUALS;
+
+  if (!node.reverse) {
+    if (!notEquals && !anyValue) {
+      if (!valueSet || valueSet.size === 0) return new RoaringBitmap32();
+      if (pids && pids.length <= BOUND_MAX_PROP_PIDS && valueSet.size <= BOUND_MAX_TARGET_VALUES && valueSet.size < baseSize) {
+        const targetIds = [];
+        for (const idx of valueSet) targetIds.push(v.idOf(idx));
+        const parts = [];
+        for (const pid of pids) {
+          const vk = (S.propsById.get(pid) || {}).shape === 'both' ? 1 : 0;
+          for (let i = 0; i < targetIds.length; i += BOUND_PROP_CHUNK) {
+            await pauseIfNeeded(opContext, 'ecl:refinementCandidates');
+            const sets = S.loadSets(KIND.prop, pid, targetIds.slice(i, i + BOUND_PROP_CHUNK), null, null, vk);
+            for (const bm of sets.values()) if (bm.size) parts.push(bm);
+          }
+        }
+        return parts.length ? RoaringBitmap32.orMany(parts) : new RoaringBitmap32();
+      }
+      if (pids && pids.length <= BOUND_MAX_HAS_PROP_PIDS) {
+        const parts = [];
+        for (const pid of pids) {
+          await pauseIfNeeded(opContext, 'ecl:refinementCandidates');
+          const bm = S.getSet(KIND.hasProp, pid, 0);
+          if (bm && bm.size) parts.push(bm);
+        }
+        return parts.length ? RoaringBitmap32.orMany(parts) : new RoaringBitmap32();
+      }
+      if (!pids && valueSet.size <= BOUND_MAX_TARGET_VALUES && valueSet.size < baseSize) {
+        const targetIds = [];
+        for (const idx of valueSet) targetIds.push(v.idOf(idx));
+        const out = new RoaringBitmap32();
+        for (let i = 0; i < targetIds.length; i += BOUND_PROP_CHUNK) {
+          await pauseIfNeeded(opContext, 'ecl:refinementCandidates');
+          for (const [, s, p, g] of S.activeLinksToRaw(targetIds.slice(i, i + BOUND_PROP_CHUNK), null)) {
+            if (v.attrProps.has(p) && (!inGroup || g > 0)) out.add(s);
+          }
+        }
+        return out;
+      }
+      return null;
+    }
+    // `!=` or `= *` with min >= 1 requires at least one active link of one of the named attributes
+    if (pids && pids.length <= BOUND_MAX_HAS_PROP_PIDS) {
+      const parts = [];
+      for (const pid of pids) {
+        await pauseIfNeeded(opContext, 'ecl:refinementCandidates');
+        const bm = S.getSet(KIND.hasProp, pid, 0);
+        if (bm && bm.size) parts.push(bm);
+      }
+      return parts.length ? RoaringBitmap32.orMany(parts) : new RoaringBitmap32();
+    }
+    return null;
+  }
+
+  // Reversed attribute (`R attr ...`)
+  if (!notEquals && !anyValue) {
+    if (!valueSet || valueSet.size === 0) return new RoaringBitmap32();
+    if (valueSet.size <= BOUND_MAX_REVERSE_SOURCES && valueSet.size < baseSize) {
+      const sourceIds = [];
+      for (const idx of valueSet) sourceIds.push(v.idOf(idx));
+      const out = new RoaringBitmap32();
+      for (let i = 0; i < sourceIds.length; i += REFINE_CHUNK) {
+        await pauseIfNeeded(opContext, 'ecl:refinementCandidates');
+        for (const [, p, , t] of S.activeLinksFromRaw(sourceIds.slice(i, i + REFINE_CHUNK), pids, inGroup)) {
+          if (pids || v.attrProps.has(p)) out.add(t);
+        }
+      }
+      return out;
+    }
+    return null;
+  }
+  if (pids && pids.length <= BOUND_MAX_REVERSE_PIDS) {
+    const out = new RoaringBitmap32();
+    for (const pid of pids) {
+      await pauseIfNeeded(opContext, 'ecl:refinementCandidates');
+      for (const tid of S.activeLinkTargetsOfProp(pid)) {
+        if (Number.isInteger(tid) && tid >= S.lo && tid <= S.hi) out.add(tid);
+      }
+    }
+    return out;
+  }
+  return null;
+}
+
+/**
+ * Evaluate a single refinement (after _eclPrepareRefinement) over a sqlite-v2 store, returning a
+ * RoaringBitmap32 of matching concept_ids. Splits top-level OR branches so each branch uses its
+ * own candidate bound and inbound/outbound scope.
+ */
+async function v2EvalRefinedIds(sv, v, baseIsWildcard, baseIdsBm, baseSize, refinement, opContext) {
+  if (refinement.type === ECLNodeType.ATTRIBUTE_SET && refinement.operator === 'OR' && (refinement.attributes || []).length > 1) {
+    const parts = [];
+    for (const branch of refinement.attributes) {
+      const bm = await v2EvalRefinedIds(sv, v, baseIsWildcard, baseIdsBm, baseSize, branch, opContext);
+      if (bm.size) parts.push(bm);
+    }
+    return parts.length ? RoaringBitmap32.orMany(parts) : new RoaringBitmap32();
+  }
+
+  const S = v.store;
+  const bound = await v2Bound(v, refinement, baseSize, false, opContext);
+  let candBm = null;
+  if (baseIsWildcard) {
+    if (bound !== null) candBm = RoaringBitmap32.and(bound, S.all());
+  } else {
+    candBm = bound !== null ? RoaringBitmap32.and(baseIdsBm, bound) : baseIdsBm;
+  }
+  if (candBm && candBm.size === 0) return new RoaringBitmap32();
+
+  const needs = sv._refinementNeeds(refinement);
+  const scope = v2RefinementScope(v, refinement, needs);
+  const { pidToRelType } = v.propMaps();
+  const isAPid = v.isAProp ? v.isAProp.id : null;
+
+  // Fast path A: full-edition wildcard scan with no inbound/concrete needs — range-scan link PK
+  if (baseIsWildcard && candBm === null && !needs.inbound && !needs.concrete) {
+    const emptyMatches = sv._refinementMatches([], refinement, opContext);
+    const allBm = S.all();
+    const out = emptyMatches ? allBm.clone() : new RoaringBitmap32();
+    const wantPids = scope.outPids;
+    for (let lo = S.lo; lo <= S.hi; lo += REFINE_RANGE_CHUNK) {
+      await pauseIfNeeded(opContext, 'ecl:refined');
+      const hi = Math.min(lo + REFINE_RANGE_CHUNK - 1, S.hi);
+      const rows = S.activeLinksInRange(lo, hi, scope.onlyGroupedOut);
+      let curId = -1;
+      let rels = [];
+      const flush = () => {
+        if (curId < 0) return;
+        const ok = sv._refinementMatches(rels, refinement, opContext);
+        if (emptyMatches) {
+          if (!ok) out.remove(curId);
+        } else if (ok && allBm.has(curId)) {
+          out.add(curId);
+        }
+        rels = [];
+      };
+      for (let i = 0; i < rows.length; i++) {
+        const [s, p, g, t] = rows[i];
+        if (wantPids ? !wantPids.has(p) : !v.attrProps.has(p)) continue;
+        const relType = pidToRelType.get(p);
+        if (relType === undefined) continue;
+        if (s !== curId) {
+          flush();
+          curId = s;
+        }
+        rels.push({ active: true, relType, group: g || 0, target: v.idx(t), source: v.idx(s) });
+      }
+      flush();
+    }
+    return out;
+  }
+
+  // Fast path B: batched SQL over explicit candidate concept_ids
+  const candIds = (candBm || S.all()).toArray();
+  const out = new RoaringBitmap32();
+  const concreteMap = needs.concrete ? sv.concreteValues : null;
+  const wantOutPids = scope.outPids;
+  const wantInPids = scope.inPids;
+  const skipOut = wantOutPids !== null && wantOutPids.size === 0;
+  const skipIn = !needs.inbound || (wantInPids !== null && wantInPids.size === 0);
+
+  for (let i = 0; i < candIds.length; i += REFINE_CHUNK) {
+    await pauseIfNeeded(opContext, 'ecl:refined');
+    const chunk = candIds.slice(i, i + REFINE_CHUNK);
+    const byId = new Map();
+    if (!skipOut) {
+      const rows = S.activeLinksFromRaw(chunk, wantOutPids, scope.onlyGroupedOut);
+      for (let j = 0; j < rows.length; j++) {
+        const [s, p, g, t] = rows[j];
+        if (!wantOutPids && !v.attrProps.has(p)) continue;
+        const relType = pidToRelType.get(p);
+        if (relType === undefined) continue;
+        let list = byId.get(s);
+        if (!list) byId.set(s, list = []);
+        list.push({ active: true, relType, group: g || 0, target: v.idx(t), source: v.idx(s) });
+      }
+    }
+    if (!skipIn) {
+      const inRows = S.activeLinksToRaw(chunk, wantInPids);
+      for (let j = 0; j < inRows.length; j++) {
+        const [t, s, p, g] = inRows[j];
+        if (scope.onlyGroupedOut && !g) continue;
+        if (!wantInPids && !v.attrProps.has(p)) continue;
+        if (!needs.inboundIsA && p === isAPid) continue;
+        const relType = pidToRelType.get(p);
+        if (relType === undefined) continue;
+        let list = byId.get(t);
+        if (!list) byId.set(t, list = []);
+        list.push({ active: true, relType, group: g || 0, target: v.idx(t), source: v.idx(s), inbound: true });
+      }
+    }
+    for (let j = 0; j < chunk.length; j++) {
+      const id = chunk[j];
+      let rels = byId.get(id);
+      if (concreteMap) {
+        const cvs = concreteMap.get(v.idx(id));
+        if (cvs && cvs.length) {
+          rels = rels ? rels.slice() : [];
+          for (let k = 0; k < cvs.length; k++) {
+            const cv = cvs[k];
+            rels.push({ active: true, relType: cv.relType, group: cv.group, target: -1, concrete: cv.concrete });
+          }
+        }
+      }
+      if (sv._refinementMatches(rels || [], refinement, opContext)) out.add(id);
+    }
+  }
+  return out;
+}
+
+async function v2EvalRefined(sv, v, baseCtx, refinement, opContext) {
+  await pauseIfNeeded(opContext, 'ecl:refined');
+  const baseIsWildcard = baseCtx.eclWildcard && (!baseCtx.descendants || baseCtx.descendants.length === 0);
+  let baseArr = null;
+  let baseIdsBm = null;
+  let baseSize;
+  if (baseIsWildcard) {
+    baseSize = v.store.conceptCount;
+  } else {
+    baseArr = sv._eclToIndexArray(baseCtx);
+    baseSize = baseArr.length;
+    if (baseSize === 0) {
+      const empty = new SnomedFilterContext();
+      empty.descendants = [];
+      return empty;
+    }
+    const ids = new Uint32Array(baseSize);
+    for (let i = 0; i < baseSize; i++) ids[i] = v.idOf(baseArr[i]);
+    baseIdsBm = new RoaringBitmap32(ids);
+  }
+  const matchedBm = await v2EvalRefinedIds(sv, v, baseIsWildcard, baseIdsBm, baseSize, refinement, opContext);
+  const result = new SnomedFilterContext();
+  if (baseIsWildcard) {
+    const ids = matchedBm.toArray();
+    const out = new Array(ids.length);
+    for (let i = 0; i < ids.length; i++) out[i] = v.idx(ids[i]);
+    if (v.order) out.sort((a, b) => a - b);
+    result.descendants = out;
+  } else {
+    const out = [];
+    for (let i = 0; i < baseArr.length; i++) {
+      if (matchedBm.has(v.idOf(baseArr[i]))) out.push(baseArr[i]);
+    }
+    result.descendants = out;
+  }
+  return result;
+}
+
 async function evaluateEclNodeOrdered(store, ast, opContext) {
-  const sv = servicesFor({ store });
+  const sv = servicesFor({ store }, opContext || null);
   assertSupportedByFile(ast);
   const ctx = await sv._evalECLNode(ast, opContext || null);
+  if (opContext) opContext.deadCheck('sqlite-v2:main-ecl');
   if (ctx.eclWildcard && !(ctx.descendants && ctx.descendants.length)) return { bm: store.all(), order: null };
   // (the order outside the JS heap)
   const order = Uint32Array.from(sv._eclToIndexArray(ctx), (i) => sv._v2.idOf(i));
@@ -772,4 +1257,4 @@ async function resolveMainEcl(store, text, opContext = null, ast = null) {
   return entry;
 }
 
-module.exports = { evaluateEcl, mainEclResult, resolveMainEcl, withMainEcl, NeedsMainEcl, stopsRequest, keptResults, DEFAULT_MAX_CONCEPTS };
+module.exports = { evaluateEcl, servicesFor, mainEclResult, resolveMainEcl, withMainEcl, NeedsMainEcl, stopsRequest, keptResults, DEFAULT_MAX_CONCEPTS };
