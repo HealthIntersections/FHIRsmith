@@ -731,7 +731,15 @@ async function withMainEcl(fn, opContext, pins, first = null) {
     if (e) {
       if (!e.needsMainEcl) throw e;
       if (pins.has(e.key)) throw new Unsupported('ecl-feature', `main's ECL result for ${String(e.key).slice(0, 60)} was not used`);
-      pins.set(e.key, await e.resolve(opContext));
+      // main's evaluation is ECL time too (its pauses check it: OperationContext.deadCheck)
+      const budget = require('./ecl-budget').EclBudget.of(opContext);
+      if (budget) budget.begin(e.key);
+      try {
+        pins.set(e.key, await e.resolve(opContext));
+      } finally {
+        if (budget) budget.end();
+      }
+      if (budget) budget.check('main ECL');
       if (opContext && typeof opContext.deadCheck === 'function') opContext.deadCheck('sqlite-v2:main-ecl');
     }
     try {
