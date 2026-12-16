@@ -115,17 +115,33 @@ async function history(ep, freq, ctx) {
   if (more) {
     bundle.link.push({ relation: 'next', url: self + qs([['_cursor', String(rows[rows.length - 1].VersionKey)]]) });
   }
+  // each version is a read, for the endpoint's authorization scripts: the ones the user may
+  // not read are left out (a deletion has nothing to ask about: the default decides), and
+  // then the total would say how many there are
+  const guarded = ep.authz.applies(freq.principal);
+  if (guarded) {
+    delete bundle.total;
+  }
   bundle.entry = rows.map(r => {
     const op = Number(r.Operation);
     const e = { fullUrl: `${freq.base}/${r.Name}/${r.Id}` };
-    const resource = decode(r);
+    let resource = decode(r);
+    if (guarded) {
+      if (!resource && ep.authz.default !== 'allow') {
+        return null;
+      }
+      resource = ep.authz.read(freq, resource, { quiet: true });
+      if (!resource && op !== OP_DELETE) {
+        return null;
+      }
+    }
     if (resource) {
       e.resource = ep.shapeResource(resource, freq);
     }
     e.request = op === OP_CREATE ? { method: 'POST', url: r.Name } : op === OP_DELETE ? { method: 'DELETE', url: `${r.Name}/${r.Id}` } : { method: 'PUT', url: `${r.Name}/${r.Id}` };
     e.response = { status: op === OP_CREATE ? '201' : op === OP_DELETE ? '204' : '200', etag: `W/"${r.VersionId}"`, lastModified: new Date(Number(r.LastUpdated)).toISOString() };
     return e;
-  });
+  }).filter(e => e);
   return { status: 200, resource: bundle };
 }
 

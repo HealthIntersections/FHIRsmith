@@ -83,10 +83,12 @@ async function read(ep, freq, ctx) {
   if (v.deleted) {
     throw gone(`${freq.type}/${freq.id} has been deleted`, { headers: versionHeaders(v) });
   }
+  // (before the 304: whether the client's copy is current is only for those who may read it)
+  const resource = ep.authz.read(freq, v.resource);
   if (notModified(freq, v)) {
     return { status: 304, headers: versionHeaders(v) };
   }
-  return { status: 200, resource: v.resource, headers: versionHeaders(v), shape: true };
+  return { status: 200, resource, headers: versionHeaders(v), shape: true };
 }
 
 async function vread(ep, freq, ctx) {
@@ -105,7 +107,7 @@ async function vread(ep, freq, ctx) {
   if (v.deleted) {
     throw gone(`${freq.type}/${freq.id}/_history/${freq.vid} is a deletion`, { headers: versionHeaders(v) });
   }
-  return { status: 200, resource: v.resource, headers: versionHeaders(v), shape: true };
+  return { status: 200, resource: ep.authz.read(freq, v.resource), headers: versionHeaders(v), shape: true };
 }
 
 /** The result of a write: 200 or 201, with Location and the version headers */
@@ -117,7 +119,8 @@ function writeResult(ep, freq, type, r, status) {
   } else {
     headers['Content-Location'] = loc;
   }
-  return { status, resource: r.resource, headers, write: true, location: `${type}/${r.id}/_history/${r.versionId}`, written: r };
+  // (what comes back is what the user may read of it: authorization scripts)
+  return { status, resource: ep.authz.read(freq, r.resource, { quiet: true }), headers, write: true, location: `${type}/${r.id}/_history/${r.versionId}`, written: r };
 }
 
 /**
@@ -155,6 +158,7 @@ async function create(ep, freq, ctx) {
         return { existing };
       }
     }
+    ep.authz.write(freq, { action: 'create', type: freq.type, id: null, resource: body, current: null });
     const r = await ep.store.put(q, {
       type: freq.type, id: null, resource: body, ifMatch: null, mustCreate: true, userId: ep.userId(freq),
       reservation: ctx.reservation, reserved: ctx.reserved, deferChecks: ctx.deferChecks
@@ -164,7 +168,7 @@ async function create(ep, freq, ctx) {
   });
   if (result.existing) {
     const e = result.existing;
-    return { status: 200, resource: e.resource, headers: versionHeaders(e), write: true, location: `${freq.type}/${e.id}/_history/${e.versionId}` };
+    return { status: 200, resource: ep.authz.read(freq, e.resource, { quiet: true }), headers: versionHeaders(e), write: true, location: `${freq.type}/${e.id}/_history/${e.versionId}` };
   }
   return writeResult(ep, freq, freq.type, result.r, 201);
 }
@@ -179,6 +183,8 @@ async function update(ep, freq, ctx) {
     if (cur) {
       await ep.checkCompartments(q, ctx.access, cur.resourceKey);
     }
+    const existing = cur && !cur.deleted ? cur.resource : null;
+    ep.authz.write(freq, { action: existing ? 'update' : 'create', type: freq.type, id: freq.id, resource, current: existing });
     const out = await ep.store.put(q, {
       type: freq.type, id: freq.id, resource, ifMatch: ifMatchVersion(freq), createOnUpdate: ep.settings.createOnUpdate,
       versionAware: settings.versionAware, userId: ep.userId(freq), reservation: ctx.reservation, reserved: ctx.reserved, deferChecks: ctx.deferChecks
@@ -203,16 +209,24 @@ async function conditionalUpdate(ep, freq, ctx) {
       throw preconditionFailed(`More than one ${freq.type} matches the criteria`);
     }
     let id;
+    let current = null;
     if (keys.length === 1) {
       const [existing] = await ep.store.byKeys(q, keys);
       id = existing.id;
+      current = existing.resource;
       if (resource.id && resource.id !== id) {
         throw badRequest(`The resource's id (${resource.id}) is not the id of the matching resource (${id})`);
       }
     } else {
       // no match: a create, with the client's id if it gave one
       id = resource.id || null;
+      if (id) {
+        // (which may be the id of a resource that is there: an update of it)
+        const cur = await ep.store.current(q, freq.type, id);
+        current = cur && !cur.deleted ? cur.resource : null;
+      }
     }
+    ep.authz.write(freq, { action: current ? 'update' : 'create', type: freq.type, id, resource, current });
     const body = { ...resource };
     let out;
     if (id) {
@@ -269,6 +283,7 @@ async function patchOne(ep, q, freq, ctx, type, id, settings) {
   if (!patched || patched.resourceType !== type || patched.id !== id) {
     throw unprocessable('A patch can\'t change the resource\'s type or id');
   }
+  ep.authz.write(freq, { action: 'patch', type, id, resource: patched, current: cur.resource });
   const out = await ep.store.put(q, {
     type, id, resource: patched, ifMatch: ifMatchVersion(freq), versionAware: settings.versionAware, userId: ep.userId(freq),
     reserved: ctx.reserved, deferChecks: ctx.deferChecks
@@ -316,6 +331,7 @@ async function remove(ep, freq, ctx) {
     if (cur && !cur.deleted) {
       await ep.checkCompartments(q, ctx.access, cur.resourceKey);
     }
+    ep.authz.write(freq, { action: 'delete', type: freq.type, id: freq.id, resource: null, current: cur && !cur.deleted ? cur.resource : null });
     const out = await ep.store.put(q, { type: freq.type, id: freq.id, resource: null, ifMatch: ifMatchVersion(freq), userId: ep.userId(freq) });
     if (!out.unchanged) {
       await ep.recordWrite(q, freq, 'delete', 200, `${freq.type}/${freq.id}/_history/${out.versionId}`, out.versionKey, ctx);
@@ -342,6 +358,8 @@ async function conditionalDelete(ep, freq, ctx) {
     }
     const found = await ep.store.byKeys(q, keys);
     for (const e of found) {
+      // (one the user may not delete stops them all: the transaction is undone)
+      ep.authz.write(freq, { action: 'delete', type: freq.type, id: e.id, resource: null, current: e.resource });
       const out = await ep.store.put(q, { type: freq.type, id: e.id, resource: null, ifMatch: null, userId: ep.userId(freq) });
       await ep.recordWrite(q, freq, 'delete', 200, `${freq.type}/${e.id}/_history/${out.versionId}`, out.versionKey, ctx);
     }

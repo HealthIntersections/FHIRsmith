@@ -58,6 +58,7 @@ const queueStatus = require('../queue/status');
 const terminologyProxy = require('../operations/terminology');
 const { RestWeb, wantsHtml } = require('../web');
 const { Maintenance } = require('../maintenance');
+const { Authorization } = require('../authorization/authorization');
 
 const GENERATION_CHECK_MS = 1000;
 const AUDIT_FLUSH_MS = 1000;

@@ -193,6 +193,16 @@ class Searcher {
       return this.page(freq, ctx);
     }
     const types = this.typesFor(freq);
+    // the endpoint's authorization scripts: whether the user may search, and what the search
+    // is limited to (more criteria, ANDed; compartments)
+    const limits = ep.authz.search(freq, types);
+    if (limits.params.length) {
+      freq = { ...freq, params: [...freq.params, ...limits.params] };
+    }
+    if (limits.compartments) {
+      const had = ctx.access && ctx.access.compartments;
+      ctx = { ...ctx, access: { ...(ctx.access || {}), compartments: had ? had.filter(c => limits.compartments.includes(c)) : limits.compartments } };
+    }
     const max = ep.settings.searchMaxResults;
     const lastn = options.lastn || null;
     const prepared = await ep.inRead(ctx, async (q) => {
@@ -319,11 +329,19 @@ class Searcher {
 
   async buildPage(freq, ctx, pg) {
     const ep = this.ep;
-    const { found, included } = await ep.inRead(ctx, async (q) => {
+    const loaded = await ep.inRead(ctx, async (q) => {
       const f = await this.byKeys(q, pg.keys);
       const inc = await this.includes(q, f, pg.control, ctx.access);
       return { found: f, included: inc };
     });
+    // the scripts that review what a search sends (authorization.js): a match or an include
+    // they refuse is left out, and one they redact goes as they leave it
+    const reviewed = (list) => list.map((r) => {
+      const resource = ep.authz.review(freq, r.resource);
+      return resource === r.resource ? r : resource ? { ...r, resource } : null;
+    }).filter(r => r);
+    const found = reviewed(loaded.found);
+    const included = reviewed(loaded.included);
     const bundle = { resourceType: 'Bundle', type: 'searchset' };
     if (pg.total !== null && pg.total !== undefined) {
       bundle.total = pg.total;
