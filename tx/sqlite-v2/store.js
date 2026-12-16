@@ -34,6 +34,9 @@ const USER_VERSION = 1;
 const KIND = Object.freeze({ all: 1, active: 2, leaf: 3, descendants: 4, prop: 5, hasProp: 6, refset: 7 });
 
 let ownerSeq = 0;
+// the stores that are open (not the ones over a connection of the caller's that say they are
+// unregistered: a supplement's layer), for the caches page - see storesOpen
+const openStores = new Set();
 
 const EMPTY = Object.freeze(new RoaringBitmap32());
 
@@ -165,9 +168,12 @@ class Store {
       if (!opts.db) this.db.close();
       throw e;
     }
+    // (for the caches page: what the files' stores keep in memory - see storesOpen)
+    if (!opts.unregistered) openStores.add(this);
   }
 
   close() {
+    openStores.delete(this);
     setCache.dropStore(this.uid);
     // (main's ECL results kept for the file; required here, as sct-main-ecl.js requires this module)
     if (this._mainEcl) require('./sct-main-ecl').keptResults.dropStore(this);
@@ -297,6 +303,29 @@ class Store {
     const index = runInBackgroundSync(this._historyIndexBuildG(refsetId));
     this._historyIndexes.set(refsetId, index);
     return index;
+  }
+
+  /**
+   * The history indexes kept for this file (historyIndexG), for the caches page
+   * @returns {{count: number, bytes: number}} how many, and about what they hold
+   */
+  historyIndexStats() {
+    let bytes = 0;
+    for (const ix of (this._historyIndexes || new Map()).values()) {
+      bytes += ix.keys.byteLength + ix.starts.byteLength + ix.sources.byteLength + ix.targets.getSerializationSizeInBytes('portable');
+    }
+    return { count: this._historyIndexes ? this._historyIndexes.size : 0, bytes };
+  }
+
+  /**
+   * Forget the history indexes: each is built again when {{ + HISTORY }} next needs it (a build
+   * in progress carries on, and is kept). An expression being evaluated keeps the one it has
+   * @returns {number} about the bytes released
+   */
+  dropHistoryIndexes() {
+    const { bytes } = this.historyIndexStats();
+    if (this._historyIndexes) this._historyIndexes.clear();
+    return bytes;
   }
 
   /** historyIndexG's build: the index, in ranges of concepts with a yield (a pause point) between */
@@ -1612,6 +1641,24 @@ class Store {
     return ix;
   }
 
+  /**
+   * The mapping indexes kept in memory for this file (_mappingIndex: only a file built before
+   * the mapping_system_code index has any), for the caches page
+   * @returns {{count: number, entries: number}} the target systems indexed, and the ids and codes held
+   */
+  mappingIndexStats() {
+    let entries = 0;
+    for (const ix of (this._mappingIndexBySystem || new Map()).values()) {
+      entries += ix.overflow ? ix.reverseCache.size : ix.conceptIds.size + ix.sourceCodes.size + ix.targetCodes.size;
+    }
+    return { count: this._mappingIndexBySystem ? this._mappingIndexBySystem.size : 0, entries };
+  }
+
+  /** Forget the mapping indexes: each is read again when a translation next needs it */
+  dropMappingIndexes() {
+    if (this._mappingIndexBySystem) this._mappingIndexBySystem.clear();
+  }
+
   _hasReverseMapUncached(ix, system, code) {
     const cached = ix.reverseCache.get(code);
     if (cached !== undefined) return cached;
@@ -1677,4 +1724,9 @@ function openStore(file, opts = {}) {
   return new Store(file, opts);
 }
 
-module.exports = { Store, openStore, checkFormat, FORMAT, KIND, EMPTY, VK, setKey, count, holdReadLock, primaryLang };
+/** @returns {Store[]} the stores that are open, for the caches page */
+function storesOpen() {
+  return [...openStores];
+}
+
+module.exports = { Store, openStore, storesOpen, checkFormat, FORMAT, KIND, EMPTY, VK, setKey, count, holdReadLock, primaryLang };

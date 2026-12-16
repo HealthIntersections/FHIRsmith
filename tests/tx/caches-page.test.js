@@ -97,7 +97,8 @@ describe('the caches page', () => {
     const report = txModule.caches.report();
     const names = report.map(r => r.name);
     for (const name of ['Expansion cache', 'Client caches (cache-ids)', 'Parsed language tags', 'Filter results on package value sets',
-      'Text index store (SQLite, kept between runs)']) {
+      'SNOMED CT history indexes (ECL history supplements)', 'Mapping indexes (terminology files without the mapping index)',
+      'Capability statements (/metadata)', 'Text index store (SQLite, kept between runs)']) {
       expect(names).toContain(name);
     }
     expect(report.find(r => r.name === 'Client caches (cache-ids)').entries).toBe(1);
@@ -116,6 +117,27 @@ describe('the caches page', () => {
     expect(page.text).toContain('Empty all but the client caches');
     expect(page.text).toContain('name="_csrf"');
     expect(page.text).not.toContain('type="password"');
+  });
+
+  test('the capability statements kept for /metadata are listed with their size, and emptied', async () => {
+    const entry = () => txModule.caches.report().find(r => r.name === 'Capability statements (/metadata)');
+    txModule.metadataHandler.clearCache();
+    expect(entry().entries).toBe(0);
+    expect((await request(app).get(`${R5}/metadata`).set('Accept', 'application/fhir+json')).status).toBe(200);
+    expect((await request(app).get(`${R5}/metadata`).set('Accept', 'application/fhir+xml')).status).toBe(200);
+    expect((await request(app).get(`${R5}/metadata?mode=terminology`).set('Accept', 'application/fhir+json')).status).toBe(200);
+    const after = entry();
+    expect(after.entries).toBe(2); // a CapabilityStatement and a TerminologyCapabilities
+    expect(after.held).toBeGreaterThan(0);
+    expect(after.heldUnit).toBe('KB');
+    expect(after.detail).toMatch(/^3 responses/);
+    expect(after.clearable).toBe(true);
+    const cache = txModule.caches.caches.find(c => c.name === 'Capability statements (/metadata)');
+    expect(cache.clear()).toBeGreaterThan(0);
+    expect(entry().entries).toBe(0);
+    // and it is made again when next asked for
+    expect((await request(app).get(`${R5}/metadata`).set('Accept', 'application/fhir+json')).status).toBe(200);
+    expect(entry().entries).toBe(1);
   });
 
   test('anyone but an administrator empties nothing', async () => {

@@ -121,6 +121,22 @@ describe('simple-cases', () => {
     await runTest({"suite":"simple-cases","test":"simple-validate-enum-invalid"}, "4.0");
   });
 
+  it("simple-validate-enum-invalid-other-code" + 'R5', async () => {
+    await runTest({"suite":"simple-cases","test":"simple-validate-enum-invalid-other-code"}, "5.0");
+  });
+
+  it("simple-validate-enum-invalid-other-code" + 'R4', async () => {
+    await runTest({"suite":"simple-cases","test":"simple-validate-enum-invalid-other-code"}, "4.0");
+  });
+
+  it("simple-validate-enum-invalid-other-system" + 'R5', async () => {
+    await runTest({"suite":"simple-cases","test":"simple-validate-enum-invalid-other-system"}, "5.0");
+  });
+
+  it("simple-validate-enum-invalid-other-system" + 'R4', async () => {
+    await runTest({"suite":"simple-cases","test":"simple-validate-enum-invalid-other-system"}, "4.0");
+  });
+
   it("simple-validate-isa-invalid" + 'R5', async () => {
     await runTest({"suite":"simple-cases","test":"simple-validate-isa-invalid"}, "5.0");
   });
@@ -6661,6 +6677,22 @@ describe('stored-expansion', () => {
     await runTest({"suite":"stored-expansion","test":"stored-expansion-compose-unavailable-refuse"}, "4.0");
   });
 
+  it("stored-expansion-import-unavailable" + 'R5', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-import-unavailable"}, "5.0");
+  });
+
+  it("stored-expansion-import-unavailable" + 'R4', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-import-unavailable"}, "4.0");
+  });
+
+  it("stored-expansion-validate-import-unavailable" + 'R5', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-validate-import-unavailable"}, "5.0");
+  });
+
+  it("stored-expansion-validate-import-unavailable" + 'R4', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-validate-import-unavailable"}, "4.0");
+  });
+
   it("stored-expansion-import" + 'R5', async () => {
     await runTest({"suite":"stored-expansion","test":"stored-expansion-import"}, "5.0");
   });
@@ -7924,6 +7956,155 @@ describe('case', () => {
 
   it("case-ci-not-in-filter-expand-other-case" + 'R4', async () => {
     await runTest({"suite":"case","test":"case-ci-not-in-filter-expand-other-case"}, "4.0");
+  });
+
+});
+
+describe('case-supplement', () => {
+  // Supplements and case sensitivity: a supplement has the case sensitivity of the code system it supplements, and if it states caseSensitive itself, it must be the same
+
+  it("case-supp-cs-lookup-upper" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-lookup-upper"}, "5.0");
+  });
+
+  it("case-supp-cs-lookup-upper" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-lookup-upper"}, "4.0");
+  });
+
+  it("case-supp-cs-lookup-lower" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-lookup-lower"}, "5.0");
+  });
+
+  it("case-supp-cs-lookup-lower" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-lookup-lower"}, "4.0");
+  });
+
+  it("case-supp-cs-expand" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-expand"}, "5.0");
+  });
+
+  it("case-supp-cs-expand" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-expand"}, "4.0");
+  });
+
+  it("case-supp-cs-validate" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-validate"}, "5.0");
+  });
+
+  it("case-supp-cs-validate" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-validate"}, "4.0");
+  });
+
+  it("case-supp-cs-validate-other-display" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-validate-other-display"}, "5.0");
+  });
+
+  it("case-supp-cs-validate-other-display" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-validate-other-display"}, "4.0");
+  });
+
+  it("case-supp-ci-lookup" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-lookup"}, "5.0");
+  });
+
+  it("case-supp-ci-lookup" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-lookup"}, "4.0");
+  });
+
+  it("case-supp-ci-lookup-other-case" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-lookup-other-case"}, "5.0");
+  });
+
+  it("case-supp-ci-lookup-other-case" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-lookup-other-case"}, "4.0");
+  });
+
+  it("case-supp-ci-expand" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-expand"}, "5.0");
+  });
+
+  it("case-supp-ci-expand" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-expand"}, "4.0");
+  });
+
+  it("case-supp-ci-validate" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-validate"}, "5.0");
+  });
+
+  it("case-supp-ci-validate" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-validate"}, "4.0");
+  });
+
+  it("case-supp-ci-validate-x" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-validate-x"}, "5.0");
+  });
+
+  it("case-supp-ci-validate-x" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-validate-x"}, "4.0");
+  });
+
+  it("case-supp-cs-stated-lookup" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-stated-lookup"}, "5.0");
+  });
+
+  it("case-supp-cs-stated-lookup" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-stated-lookup"}, "4.0");
+  });
+
+  it("case-supp-ci-stated-lookup" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-stated-lookup"}, "5.0");
+  });
+
+  it("case-supp-ci-stated-lookup" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-stated-lookup"}, "4.0");
+  });
+
+  it("case-supp-cs-wrong-lookup" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-wrong-lookup"}, "5.0");
+  });
+
+  it("case-supp-cs-wrong-lookup" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-wrong-lookup"}, "4.0");
+  });
+
+  it("case-supp-cs-wrong-expand" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-wrong-expand"}, "5.0");
+  });
+
+  it("case-supp-cs-wrong-expand" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-wrong-expand"}, "4.0");
+  });
+
+  it("case-supp-cs-wrong-validate" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-wrong-validate"}, "5.0");
+  });
+
+  it("case-supp-cs-wrong-validate" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-wrong-validate"}, "4.0");
+  });
+
+  it("case-supp-ci-wrong-lookup" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-wrong-lookup"}, "5.0");
+  });
+
+  it("case-supp-ci-wrong-lookup" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-wrong-lookup"}, "4.0");
+  });
+
+  it("case-supp-ci-wrong-expand" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-wrong-expand"}, "5.0");
+  });
+
+  it("case-supp-ci-wrong-expand" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-wrong-expand"}, "4.0");
+  });
+
+  it("case-supp-ci-wrong-validate" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-wrong-validate"}, "5.0");
+  });
+
+  it("case-supp-ci-wrong-validate" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-wrong-validate"}, "4.0");
   });
 
 });
@@ -18263,6 +18444,14 @@ describe('simple-cases', () => {
     await runTest({"suite":"simple-cases","test":"simple-validate-enum-invalid"}, "5.0");
   });
 
+  it("simple-validate-enum-invalid-other-code" + 'R5-cached', async () => {
+    await runTest({"suite":"simple-cases","test":"simple-validate-enum-invalid-other-code"}, "5.0");
+  });
+
+  it("simple-validate-enum-invalid-other-system" + 'R5-cached', async () => {
+    await runTest({"suite":"simple-cases","test":"simple-validate-enum-invalid-other-system"}, "5.0");
+  });
+
   it("simple-validate-isa-invalid" + 'R5-cached', async () => {
     await runTest({"suite":"simple-cases","test":"simple-validate-isa-invalid"}, "5.0");
   });
@@ -21583,6 +21772,14 @@ describe('stored-expansion', () => {
     await runTest({"suite":"stored-expansion","test":"stored-expansion-compose-unavailable-refuse"}, "5.0");
   });
 
+  it("stored-expansion-import-unavailable" + 'R5-cached', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-import-unavailable"}, "5.0");
+  });
+
+  it("stored-expansion-validate-import-unavailable" + 'R5-cached', async () => {
+    await runTest({"suite":"stored-expansion","test":"stored-expansion-validate-import-unavailable"}, "5.0");
+  });
+
   it("stored-expansion-import" + 'R5-cached', async () => {
     await runTest({"suite":"stored-expansion","test":"stored-expansion-import"}, "5.0");
   });
@@ -22226,6 +22423,83 @@ describe('case', () => {
 
   it("case-ci-not-in-filter-expand-other-case" + 'R5-cached', async () => {
     await runTest({"suite":"case","test":"case-ci-not-in-filter-expand-other-case"}, "5.0");
+  });
+
+});
+
+describe('case-supplement', () => {
+  // Supplements and case sensitivity: a supplement has the case sensitivity of the code system it supplements, and if it states caseSensitive itself, it must be the same
+
+  it("case-supp-cs-lookup-upper" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-lookup-upper"}, "5.0");
+  });
+
+  it("case-supp-cs-lookup-lower" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-lookup-lower"}, "5.0");
+  });
+
+  it("case-supp-cs-expand" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-expand"}, "5.0");
+  });
+
+  it("case-supp-cs-validate" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-validate"}, "5.0");
+  });
+
+  it("case-supp-cs-validate-other-display" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-validate-other-display"}, "5.0");
+  });
+
+  it("case-supp-ci-lookup" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-lookup"}, "5.0");
+  });
+
+  it("case-supp-ci-lookup-other-case" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-lookup-other-case"}, "5.0");
+  });
+
+  it("case-supp-ci-expand" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-expand"}, "5.0");
+  });
+
+  it("case-supp-ci-validate" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-validate"}, "5.0");
+  });
+
+  it("case-supp-ci-validate-x" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-validate-x"}, "5.0");
+  });
+
+  it("case-supp-cs-stated-lookup" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-stated-lookup"}, "5.0");
+  });
+
+  it("case-supp-ci-stated-lookup" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-stated-lookup"}, "5.0");
+  });
+
+  it("case-supp-cs-wrong-lookup" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-wrong-lookup"}, "5.0");
+  });
+
+  it("case-supp-cs-wrong-expand" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-wrong-expand"}, "5.0");
+  });
+
+  it("case-supp-cs-wrong-validate" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-cs-wrong-validate"}, "5.0");
+  });
+
+  it("case-supp-ci-wrong-lookup" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-wrong-lookup"}, "5.0");
+  });
+
+  it("case-supp-ci-wrong-expand" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-wrong-expand"}, "5.0");
+  });
+
+  it("case-supp-ci-wrong-validate" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-ci-wrong-validate"}, "5.0");
   });
 
 });

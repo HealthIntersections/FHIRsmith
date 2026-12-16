@@ -1,11 +1,12 @@
 'use strict';
 
-// meta grammar `cpt` (README.md "Grammar", tx/sqlite-v2/cpt.js): a code may be a base code followed
-// by `:`-separated modifiers, valid by upstream's rule set (tx/cs/cs-cpt.js, run through that
-// provider); `modified = true` selects no concept and admits expressions (an expansion stays open),
-// `modified = false` every concept; $lookup of an expression lists the copyright, the base code's
-// lookup, and each modifier with its first designation. The fixture is invented: its codes are not
-// CPT's (the rules name a few modifier codes, 25, 59 and 95, which it uses), its texts made up.
+// meta grammar `cpt` (README.md "Grammar", tx/sqlite-v2/cpt.js), as "Using CPT with HL7 Standards"
+// describes the code system: expressions (a 5-character code followed by `:`-separated modifiers
+// and further codes) and the rules they follow, an expression's display (` | ` between its parts'),
+// kind and inactive; the properties of codes and modifiers in $lookup; the filters kind (=, in,
+// not-in, with `expression`), mod-*, code in ranges, modifier and modified; designations with the
+// descriptor type as their use. The fixture is written by the importers' own writer
+// (tx/importers/cpt-v2-common.js) with invented texts: no CPT content is in this file.
 
 const fs = require('fs');
 const os = require('os');
@@ -13,66 +14,59 @@ const path = require('path');
 const request = require('supertest');
 const { getTestApp, getTxModule, shutdownTestApp } = require('./setup');
 const { TerminologyBuilder } = require('../../tx/importers/sqlite-v2/builder');
+const { CPT, USE_SYSTEM, writeCptTerminology, copyrightOf } = require('../../tx/importers/cpt-v2-common');
 const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
+const { OperationContext } = require('../../tx/operation-context');
 
-const URI = 'http://example.org/procedures';
-let app, tx, dir, factory;
+let app, tx, dir, factory, saved;
 
-function build(file) {
-  const b = new TerminologyBuilder(file, { overwrite: true, importer: 'test' });
-  b.codeSystem({ uri: URI, version: '2023', name: 'Procedures', resource: { resourceType: 'CodeSystem', id: 'procedures', copyright: 'Test copyright notice' } });
-  const kind = b.property({ code: 'kind', shape: 'literal', fhirType: 'string', lookupRank: 0 });
-  const tele = b.property({ code: 'telemedicine', shape: 'literal', fhirType: 'string' });
-  const modifier = b.property({ code: 'modifier', shape: 'literal', fhirType: 'string', lookup: 'never', expansion: 'never' });
-  const concepts = [
-    ['A0001', 'code', false, 'Visit of one kind', true],
-    ['A0002', 'code', false, 'Visit of another kind', false],
-    ['25', 'general', true, 'Separate service on the same day', false],
-    ['59', 'general', true, 'Distinct procedural service', false],
-    ['95', 'general', true, 'Service rendered remotely', false],
-  ];
-  for (const [code, k, mod, text, remote] of concepts) {
-    const c = b.concept(code, { display: text });
-    b.literal(c, kind, k);
-    b.literal(c, modifier, mod ? 'true' : 'false');
-    if (remote) b.literal(c, tele, 'true');
-    b.item(c, { language: 'en', text, use: { code: 'display', display: 'display' }, preferred: true });
-    b.item(c, { language: 'en', text: text.toUpperCase(), use: { code: 'upper', display: 'upper' } });
-  }
-  b.reading({
-    meta: {
-      conceptStatus: [{ property: 'kind', values: { metadata: ['notSelectable'] } }],
-      expansionLimits: { maxCodes: 1000 }, version: { match: 'prefix' }, grammar: 'cpt',
-      compatibility: { designationUse: 'none', typedDesignationsInLookup: true, lookupListsCopyright: true },
-    },
-    filters: [
-      { code: 'kind', operators: ['='], reads: 'kind', valueCase: 'exact' },
-      { code: 'modifier', operators: ['='], reads: 'modifier', allowedValues: ['true', 'false'] },
-      { code: 'modified', operators: ['='], reads: 'grammar', allowedValues: ['true', 'false'] },
-    ],
-  });
-  b.finish();
-}
+const CONCEPTS = [
+  { code: '00100', kind: 'cat-I', display: 'Anesthesia for something' },
+  { code: '23040', kind: 'cat-I', display: 'Opening a joint',
+    designations: [{ use: 'medium', text: 'OPEN JOINT' }, { use: 'short', text: 'OPN JNT' }, { use: 'consumer', text: 'Joint surgery' },
+      { use: 'consumer', language: 'es', text: 'Cirugía articular' }, { use: 'clinician', text: 'Arthrotomy one' }, { use: 'clinician', text: 'Arthrotomy two' }] },
+  { code: '43200', kind: 'cat-I', display: 'Looking down the throat' },
+  { code: '45378', kind: 'cat-I', display: 'Looking up the other way' },
+  { code: '0001F', kind: 'cat-II', display: 'A measure' },
+  { code: '0095T', kind: 'cat-III', display: 'A new procedure' },
+  { code: '0001U', kind: 'pla', display: 'A proprietary test' },
+  { code: '0002M', kind: 'amaaa', display: 'An algorithm' },
+  { code: '25', kind: 'mod', flags: ['mod-cat-I-and-III', 'mod-hou'], display: 'Separate Service', definition: 'It may be necessary.' },
+  { code: '51', kind: 'mod', flags: ['mod-cat-I-and-III'], display: 'Multiple Procedures', definition: 'When several are done.' },
+  { code: '52', kind: 'mod', flags: ['mod-cat-I-and-III', 'mod-hou'], display: 'Reduced Services', definition: 'When less is done.' },
+  { code: '59', kind: 'mod', flags: ['mod-cat-I-and-III', 'mod-hou'], display: 'Distinct Service', definition: 'When it is distinct.' },
+  { code: '73', kind: 'mod', flags: ['mod-hou'], display: 'Discontinued', definition: 'Before anesthesia.' },
+  { code: 'P1', kind: 'mod', flags: ['mod-aps'], display: 'A healthy patient' },
+  { code: '1P', kind: 'mod', flags: ['mod-cat-II'], display: 'Exclusion', definition: 'Medical reasons.' },
+  { code: 'LT', kind: 'mod-hcpcs', display: 'Left side' },
+  { code: '0001A', kind: 'cat-I', active: false, display: 'An old vaccination' },
+  { code: '0042T', kind: 'cat-III', active: false, display: 'An old new procedure' },
+];
 
 beforeAll(async () => {
   dir = fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), 'sqlite-v2-cpt-'));
-  const file = path.join(dir, 'procedures.db');
-  build(file);
+  const file = path.join(dir, 'cpt.db');
+  await writeCptTerminology(new TerminologyBuilder(file, { overwrite: true, importer: 'test', log: () => {} }), '2027-1', CONCEPTS);
   app = await getTestApp();
   tx = getTxModule();
   factory = await loadSqliteV2Factory(tx.i18n, file);
-  const p = tx.endpoints[0].provider;
-  p.codeSystemFactories.set(URI, factory);
-  p.codeSystemFactories.set(URI + '|2023', factory);
+  const factories = tx.endpoints[0].provider.codeSystemFactories;
+  saved = [CPT, CPT + '|2027-1'].map((k) => [k, factories.has(k), factories.get(k)]);
+  for (const [k] of saved) factories.set(k, factory);
 }, 60000);
 
 afterAll(async () => {
+  const factories = tx.endpoints[0].provider.codeSystemFactories;
+  for (const [k, had, f] of saved || []) {
+    if (had) factories.set(k, f);
+    else factories.delete(k);
+  }
   factory.store.close();
   await shutdownTestApp();
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-const vs = (include) => ({ resourceType: 'ValueSet', status: 'active', compose: { include: [{ system: URI, ...include }] } });
+const vs = (include) => ({ resourceType: 'ValueSet', status: 'active', compose: { include: [{ system: CPT, ...include }] } });
 const f = (property, op, value) => ({ property, op, value });
 
 async function post(op, parameter) {
@@ -80,106 +74,246 @@ async function post(op, parameter) {
   return request(app).post(`/tx/r5/${op}`).send({ resourceType: 'Parameters', parameter });
 }
 
-async function validate(code, include) {
-  const parameter = [{ name: 'system', valueUri: URI }, { name: 'code', valueCode: code }];
+async function validate(code, include, display, version) {
+  const parameter = [{ name: 'system', valueUri: CPT }, { name: 'code', valueCode: code }];
+  if (display) parameter.push({ name: 'display', valueString: display });
+  if (version) parameter.push({ name: 'version', valueString: version });
   if (include) parameter.push({ name: 'valueSet', resource: vs(include) });
   const res = await post(include ? 'ValueSet/$validate-code' : 'CodeSystem/$validate-code', parameter);
   expect(res.status).toBe(200);
   const p = (n) => (res.body.parameter.find((x) => x.name === n) || {});
   // (the locate message is one of the issues' texts)
-  return { result: p('result').valueBoolean, message: JSON.stringify(res.body) };
+  return { result: p('result').valueBoolean, display: p('display').valueString, inactive: p('inactive').valueBoolean, message: JSON.stringify(res.body) };
 }
 
-async function expand(include) {
-  const res = await post('ValueSet/$expand', [{ name: 'valueSet', resource: vs(include) }]);
+async function expand(include, extra = []) {
+  const res = await post('ValueSet/$expand', [{ name: 'valueSet', resource: vs(include) }, ...extra]);
   expect(res.status).toBe(200);
   const open = (res.body.expansion.extension || []).some((e) => /valueset-unclosed/.test(e.url) && e.valueBoolean);
-  return { codes: (res.body.expansion.contains || []).map((c) => c.code), open };
+  return { codes: (res.body.expansion.contains || []).map((c) => c.code).sort(), open };
 }
+
+async function lookup(code, extra = []) {
+  const res = await post('CodeSystem/$lookup', [{ name: 'system', valueUri: CPT }, { name: 'code', valueCode: code }, ...extra]);
+  expect(res.status).toBe(200);
+  const value = (x) => x.valueString ?? x.valueCode ?? x.valueBoolean ?? x.valueCoding;
+  const one = (n) => value(res.body.parameter.find((p) => p.name === n) || {});
+  return {
+    display: one('display'), definition: one('definition'), version: one('version'),
+    properties: res.body.parameter.filter((p) => p.name === 'property').map((p) => [p.part[0].valueCode, value(p.part[1])]),
+    designations: res.body.parameter.filter((p) => p.name === 'designation').map((p) => {
+      const part = (n) => p.part.find((x) => x.name === n);
+      const use = part('use') ? part('use').valueCoding : null;
+      return [use ? `${use.system}|${use.code}` : null, part('language') ? part('language').valueCode : null, part('value').valueString];
+    }),
+  };
+}
+
+const CODES = ['00100', '0001F', '0001U', '0002M', '0095T', '23040', '43200', '45378'];
+const INACTIVE = ['0001A', '0042T'];
+const MODS = ['1P', '25', '51', '52', '59', '73', 'P1'];
 
 test('the file loads: the grammar cpt is served', () => {
   expect(factory.constructor.grammar).toBe('cpt');
 });
 
-test('an expression the rules allow is a code; one they do not is not, with the rule\'s message', async () => {
-  expect((await validate('A0001:95')).result).toBe(true);
-  const remote = await validate('A0002:95');
-  expect(remote.result).toBe(false);
-  expect(remote.message).toMatch(/The modifier 95 cannot be used with the code A0002 as it is not designated for telemedicine/);
-  const both = await validate('A0001:25:59');
-  expect(both.result).toBe(false);
-  expect(both.message).toMatch(/There can only be one modifier in the set 25, 57, 59/);
-  expect((await validate('A0001:ZZ')).message).toMatch(/Modifier CPT code 'ZZ' not found/);
-  expect((await validate('ZZ:95')).message).toMatch(/Base CPT Code 'ZZ' not found/);
+describe('expressions', () => {
+  test('the forms the page gives: a modifier, a HCPCS modifier, several, further codes, a modifier for the second code', async () => {
+    for (const code of ['23040:52', '23040:LT', '23040:52:LT', '45378:43200', '45378:43200:51', '23040:0095T', '00100:P1', '0001F:1P']) {
+      expect([code, (await validate(code)).result]).toEqual([code, true]);
+    }
+  });
+
+  test('the display is the parts\' displays joined by " | ", and is accepted as the display', async () => {
+    expect((await validate('23040:52:LT')).display).toBe('Opening a joint | Reduced Services | Left side');
+    expect((await validate('45378:43200:51')).display).toBe('Looking up the other way | Looking down the throat | Multiple Procedures');
+    expect((await validate('23040:52:LT', null, 'Opening a joint | Reduced Services | Left side')).result).toBe(true);
+    expect((await validate('23040:52:LT', null, 'Opening a joint')).result).toBe(false);
+  });
+
+  test('the rules: what a modifier may follow, and modifiers of which a code takes one', async () => {
+    const no = async (code, re) => {
+      const r = await validate(code);
+      expect([code, r.result]).toEqual([code, false]);
+      expect(r.message).toMatch(re);
+    };
+    await no('0095T:1P', /The modifier 1P is a Category II modifier that can only be used with Category II codes/);
+    await no('23040:P1', /The modifier P1 is a physical status modifier that can only be used with codes in the range 00100 - 01999/);
+    await no('0001F:51', /The modifier 51 cannot be used with Category II codes/);
+    await no('23040:25:59', /There can only be one modifier in the set 25, 57, 59 but found 25, 59/);
+    await no('23040:52:73', /There can only be one modifier in the set 52, 53, 73, 74/);
+    await no('LT:52', /The modifier LT cannot start an expression/);
+    await no('23040:ZZ', /Modifier CPT code 'ZZ' not found/);
+    await no('23040:99999', /CPT code '99999' not found/);
+    await no('99999:52', /Base CPT Code '99999' not found/);
+    await no('23040::52', /has an empty part/);
+    await no('23040-52', /./);
+    // a modifier is about the code before it: one 25 for each code is no conflict, 1P follows the Category II code
+    expect((await validate('23040:25:43200:59')).result).toBe(true);
+    expect((await validate('23040:0001F:1P')).result).toBe(true);
+    await no('0001F:23040:1P', /Category II modifier/);
+  });
+
+  test('a long expression stops at its first unknown part', async () => {
+    const long = '23040:ZZ:' + Array.from({ length: 20000 }, (_, k) => (k % 2 ? '25' : '59')).join(':');
+    const t0 = Date.now();
+    expect((await validate(long)).message).toMatch(/Modifier CPT code 'ZZ' not found/);
+    expect(Date.now() - t0).toBeLessThan(10000);
+  });
+
+  test('an expression with an inactive part is inactive', async () => {
+    const r = await validate('0042T:52');
+    expect(r.result).toBe(true);
+    expect(r.inactive).toBe(true);
+    expect((await validate('23040:52')).inactive).toBeUndefined();
+  });
+
+  test('$lookup: the copyright, kind expression, each part and its display', async () => {
+    const r = await lookup('23040:52:LT');
+    expect(r.display).toBe('Opening a joint | Reduced Services | Left side');
+    expect(r.properties.filter((p) => p[0] !== 'inactive')).toEqual([['copyright', copyrightOf(2027)], ['kind', 'expression'],
+      ['code', '23040'], ['code-display', 'Opening a joint'], ['modifier', '52'], ['modifier-display', 'Reduced Services'],
+      ['modifier', 'LT'], ['modifier-display', 'Left side']]);
+    expect(r.designations.map((d) => d[2])).toEqual(['Opening a joint | Reduced Services | Left side']);
+    expect((await lookup('0042T:52')).properties).toContainEqual(['inactive', true]);
+  });
 });
 
-test('a long expression stops at its first unknown part, as upstream does', async () => {
-  // 20,000 modifiers after an unknown one: the message names the first unknown, and the parts after
-  // it are not read
-  const long = 'A0001:ZZ:' + Array.from({ length: 20000 }, (_, k) => (k % 2 ? '25' : '59')).join(':');
-  const t0 = Date.now();
-  expect((await validate(long)).message).toMatch(/Modifier CPT code 'ZZ' not found/);
-  expect(Date.now() - t0).toBeLessThan(10000);
-  expect((await validate('A0001::95')).message).toMatch(/Modifier CPT code '' not found/);
+describe('codes and modifiers', () => {
+  test('a code: its long descriptor as display, the other descriptors as designations with their type as use', async () => {
+    const r = await lookup('23040');
+    expect(r.display).toBe('Opening a joint');
+    expect(r.version).toBe('2027-1');
+    expect(r.properties.filter((p) => p[0] !== 'inactive')).toEqual([['copyright', copyrightOf(2027)], ['kind', 'cat-I']]);
+    expect(r.designations.filter((d) => d[0] && d[0].startsWith(USE_SYSTEM))).toEqual([[`${USE_SYSTEM}|medium`, 'en', 'OPEN JOINT'], [`${USE_SYSTEM}|short`, 'en', 'OPN JNT'],
+      [`${USE_SYSTEM}|consumer`, 'en', 'Joint surgery'], [`${USE_SYSTEM}|consumer`, 'es', 'Cirugía articular'],
+      [`${USE_SYSTEM}|clinician`, 'en', 'Arthrotomy one'], [`${USE_SYSTEM}|clinician`, 'en', 'Arthrotomy two']]);
+  });
+
+  test('any descriptor is a correct display; another code\'s is not', async () => {
+    for (const d of ['Opening a joint', 'OPEN JOINT', 'OPN JNT', 'Joint surgery', 'Arthrotomy two']) {
+      expect([d, (await validate('23040', null, d)).result]).toEqual([d, true]);
+    }
+    expect((await validate('23040', null, 'A measure')).result).toBe(false);
+  });
+
+  test('the kinds', async () => {
+    for (const [code, kind] of [['0001F', 'cat-II'], ['0095T', 'cat-III'], ['0001U', 'pla'], ['0002M', 'amaaa'], ['52', 'mod'], ['LT', 'mod-hcpcs']]) {
+      expect([code, (await lookup(code)).properties.find((p) => p[0] === 'kind')[1]]).toEqual([code, kind]);
+    }
+  });
+
+  test('a modifier: its name as display, its description as definition, the mod-* properties that are true', async () => {
+    const r = await lookup('25');
+    expect(r.display).toBe('Separate Service');
+    expect(r.definition).toBe('It may be necessary.');
+    expect(r.properties.filter((p) => p[0] !== 'inactive' && p[0] !== 'copyright')).toEqual([['kind', 'mod'], ['mod-cat-I-and-III', true], ['mod-hou', true]]);
+    expect((await lookup('P1')).properties).toContainEqual(['mod-aps', true]);
+    expect((await lookup('1P')).properties).toContainEqual(['mod-cat-II', true]);
+    expect((await lookup('LT')).properties.filter((p) => p[0].startsWith('mod-'))).toEqual([]);
+  });
+
+  test('a deleted code is a code, and inactive', async () => {
+    const r = await validate('0001A');
+    expect(r.result).toBe(true);
+    expect(r.inactive).toBe(true);
+    expect((await lookup('0001A')).properties).toContainEqual(['inactive', true]);
+    expect((await lookup('0001A')).properties).toContainEqual(['kind', 'cat-I']);
+  });
+
+  test('a version asked for by its year is the update of that year; another year is not', async () => {
+    // (the library registers a file under its version; the provider says which requested versions it answers)
+    const cs = await factory.build(new OperationContext('en', tx.i18n), []);
+    expect(cs.versionMatches('2027')).toBe(true);
+    expect(cs.versionMatches('2027-1')).toBe(true);
+    expect(cs.versionMatches('2026')).toBe(false);
+    expect(cs.versionMatches('2027-2')).toBe(false);
+    expect((await validate('23040', null, null, '2027-1')).result).toBe(true);
+  });
+
+  test('codes are case sensitive', async () => {
+    expect((await validate('0001f')).result).toBe(false);
+    expect((await validate('23040:lt')).result).toBe(false);
+  });
 });
 
-test('$lookup of an expression: the copyright, the base code\'s lookup (its copyright again), each modifier', async () => {
-  const res = await post('CodeSystem/$lookup', [{ name: 'system', valueUri: URI }, { name: 'code', valueCode: 'A0001:95' }]);
-  expect(res.status).toBe(200);
-  const props = res.body.parameter.filter((p) => p.name === 'property' && p.part[0].valueCode !== 'inactive').map((p) => [p.part[0].valueCode, p.part[1].valueString ?? p.part[1].valueCode]);
-  expect(props).toEqual([['copyright', 'Test copyright notice'], ['copyright', 'Test copyright notice'], ['kind', 'code'], ['telemedicine', 'true'],
-    ['modifier', '95'], ['modifier-definition', 'Service rendered remotely']]);
-  // the base code's typed designations
-  const typed = res.body.parameter.filter((p) => p.name === 'designation').map((p) => p.part.map((x) => x.valueCode ?? x.valueString));
-  expect(typed).toEqual([['display', 'Visit of one kind', 'en'], ['upper', 'VISIT OF ONE KIND', 'en']]);
-});
+describe('filters', () => {
+  test('kind =, in, not-in', async () => {
+    expect((await expand({ filter: [f('kind', '=', 'cat-I')] })).codes).toEqual(['0001A', '00100', '23040', '43200', '45378']);
+    expect((await expand({ filter: [f('kind', '=', 'mod')] })).codes).toEqual(MODS);
+    expect((await expand({ filter: [f('kind', '=', 'mod-hcpcs')] })).codes).toEqual(['LT']);
+    expect((await expand({ filter: [f('kind', 'in', 'pla, amaaa')] })).codes).toEqual(['0001U', '0002M']);
+    expect((await expand({ filter: [f('kind', 'not-in', 'mod,mod-hcpcs')] })).codes).toEqual([...CODES, ...INACTIVE].sort());
+    const bad = await post('ValueSet/$expand', [{ name: 'valueSet', resource: vs({ filter: [f('kind', '=', 'cat-1')] }) }]);
+    expect(bad.status).not.toBe(200);
+  });
 
-test('$lookup of an expression with property=*: the notSelectable of the expression after the modifiers, not the base code\'s', async () => {
-  const res = await post('CodeSystem/$lookup', [{ name: 'system', valueUri: URI }, { name: 'code', valueCode: 'A0001:95' }, { name: 'property', valueCode: '*' }]);
-  expect(res.status).toBe(200);
-  const props = res.body.parameter.filter((p) => p.name === 'property').map((p) => p.part[0].valueCode);
-  expect(props).toEqual(['inactive', 'copyright', 'copyright', 'kind', 'telemedicine', 'modifier', 'modifier-definition', 'notSelectable']);
-  expect(res.body.parameter.filter((p) => p.name === 'property' && p.part[0].valueCode === 'notSelectable')[0].part[1].valueBoolean).toBe(false);
-  // a plain code: its own notSelectable, after its properties
-  const plain = await post('CodeSystem/$lookup', [{ name: 'system', valueUri: URI }, { name: 'code', valueCode: 'A0001' }, { name: 'property', valueCode: '*' }]);
-  expect(plain.body.parameter.filter((p) => p.name === 'property').map((p) => p.part[0].valueCode).slice(-1)).toEqual(['notSelectable']);
-});
+  test('kind and expressions: expression is no concept and an open selection; not-in mod admits expressions', async () => {
+    expect(await expand({ filter: [f('kind', '=', 'expression')] })).toEqual({ codes: [], open: true });
+    expect((await expand({ filter: [f('kind', 'in', 'pla,expression')] }))).toEqual({ codes: ['0001U'], open: true });
+    expect((await expand({ filter: [f('kind', '=', 'cat-I')] })).open).toBe(false);
+    const notMod = await expand({ filter: [f('kind', 'not-in', 'mod')] });
+    expect(notMod.open).toBe(true);
+    expect(notMod.codes).toEqual([...CODES, ...INACTIVE, 'LT'].sort());
+    expect((await validate('23040:52', { filter: [f('kind', '=', 'expression')] })).result).toBe(true);
+    expect((await validate('23040:52', { filter: [f('kind', 'not-in', 'mod')] })).result).toBe(true);
+    expect((await validate('23040:52', { filter: [f('kind', 'in', 'cat-I,expression')] })).result).toBe(true);
+    expect((await validate('23040:52', { filter: [f('kind', '=', 'cat-I')] })).result).toBe(false);
+    expect((await validate('23040:52', { filter: [f('kind', 'not-in', 'expression')] })).result).toBe(false);
+    expect((await validate('23040', { filter: [f('kind', '=', 'expression')] })).result).toBe(false);
+  });
 
-test('modified = true: no concept, an open expansion; an expression is a member only of filters that are all modified = true', async () => {
-  expect(await expand({ filter: [f('modified', '=', 'true')] })).toEqual({ codes: [], open: true });
-  const all = await expand({ filter: [f('modified', '=', 'false')] });
-  expect(all.codes.sort()).toEqual(['25', '59', '95', 'A0001', 'A0002']);
-  expect(all.open).toBe(false);
-  expect((await expand({ filter: [f('modifier', '=', 'true')] })).codes.sort()).toEqual(['25', '59', '95']);
-  expect((await validate('A0001:95', { filter: [f('modified', '=', 'true')] })).result).toBe(true);
-  expect((await validate('A0001:95', { filter: [f('kind', '=', 'code')] })).result).toBe(false);
-  expect((await validate('A0001:95', { filter: [f('modified', '=', 'false')] })).result).toBe(false);
-  expect((await validate('A0001:95', { filter: [f('modifier', '=', 'true')] })).result).toBe(false);
-  expect((await validate('A0001:95', { filter: [f('modifier', '=', 'false')] })).result).toBe(false);
-  expect((await validate('A0001:95', { filter: [f('modified', '=', 'true'), f('kind', '=', 'code')] })).result).toBe(false);
-  expect((await validate('A0001', { filter: [f('modified', '=', 'true')] })).result).toBe(false);
-  expect((await validate('A0001', { filter: [f('modified', '=', 'false')] })).result).toBe(true);
-});
+  test('the mod-* filters: true the modifiers with the property, false every other concept', async () => {
+    expect((await expand({ filter: [f('mod-cat-I-and-III', '=', 'true')] })).codes).toEqual(['25', '51', '52', '59']);
+    expect((await expand({ filter: [f('mod-hou', '=', 'true')] })).codes).toEqual(['25', '52', '59', '73']);
+    expect((await expand({ filter: [f('mod-aps', '=', 'true')] })).codes).toEqual(['P1']);
+    expect((await expand({ filter: [f('mod-cat-II', '=', 'true')] })).codes).toEqual(['1P']);
+    expect((await expand({ filter: [f('mod-cat-II', '=', 'false')] })).codes).toEqual([...CODES, ...INACTIVE, ...MODS.filter((m) => m !== '1P'), 'LT'].sort());
+    expect((await expand({ filter: [f('kind', '=', 'mod'), f('mod-hou', '=', 'false')] })).codes).toEqual(['1P', '51', 'P1']);
+  });
 
-test('invalid expressions against open vs closed filters (#486): open reports the parse reason, closed does not', async () => {
-  // open filter (modified = true): expression parse error is reported
-  const badModOpen = await validate('A0001:ZZ', { filter: [f('modified', '=', 'true')] });
-  expect(badModOpen.result).toBe(false);
-  expect(badModOpen.message).toMatch(/Modifier CPT code 'ZZ' not found/);
-  const badBaseOpen = await validate('ZZ:95', { filter: [f('modified', '=', 'true')] });
-  expect(badBaseOpen.result).toBe(false);
-  expect(badBaseOpen.message).toMatch(/Base CPT Code 'ZZ' not found/);
-  const exclOpen = await validate('A0001:25:59', { filter: [f('modified', '=', 'true')] });
-  expect(exclOpen.result).toBe(false);
-  expect(exclOpen.message).toMatch(/There can only be one modifier in the set 25, 57, 59/);
+  test('code in: codes and ranges, alphabetical, over codes as long as the ends', async () => {
+    expect((await expand({ filter: [f('code', 'in', '23040')] })).codes).toEqual(['23040']);
+    // (25, 51, 52, 59 and 73 are between 20000 and 49999 alphabetically: they are not 5 characters)
+    expect((await expand({ filter: [f('code', 'in', '20000-49999')] })).codes).toEqual(['23040', '43200', '45378']);
+    expect((await expand({ filter: [f('code', 'in', '00100-00100, 43200-45378 ,0001A-0001U')] })).codes).toEqual(['0001A', '0001F', '0001U', '00100', '43200', '45378']);
+    expect((await expand({ filter: [f('code', 'in', '1P-52')] })).codes).toEqual(['1P', '25', '51', '52']);
+    expect((await expand({ filter: [f('code', 'in', '90000-99999')] })).codes).toEqual([]);
+    expect((await validate('23040', { filter: [f('code', 'in', '20000-29999')] })).result).toBe(true);
+    expect((await validate('43200', { filter: [f('code', 'in', '20000-29999')] })).result).toBe(false);
+    expect((await validate('23040:52', { filter: [f('code', 'in', '20000-29999')] })).result).toBe(false);
+    for (const bad of ['29999-20000', '20000-299', '1-2-3', '-']) {
+      const res = await post('ValueSet/$expand', [{ name: 'valueSet', resource: vs({ filter: [f('code', 'in', bad)] }) }]);
+      expect([bad, res.status === 200]).toEqual([bad, false]);
+    }
+  });
 
-  // closed filters (modified = false, kind = code, modifier = false): do not parse expressions
-  for (const flt of [f('modified', '=', 'false'), f('kind', '=', 'code'), f('modifier', '=', 'false')]) {
-    const badBaseClosed = await validate('ZZ:95', { filter: [flt] });
-    expect(badBaseClosed.result).toBe(false);
-    expect(badBaseClosed.message).not.toMatch(/Base CPT Code 'ZZ' not found/);
-    const badModClosed = await validate('A0001:ZZ', { filter: [flt] });
-    expect(badModClosed.result).toBe(false);
-    expect(badModClosed.message).not.toMatch(/Modifier CPT code 'ZZ' not found/);
-  }
+  test('modifier and modified: THO\'s value sets of base codes, modifiers and usable codes', async () => {
+    expect(await expand({ filter: [f('modified', '=', 'true')] })).toEqual({ codes: [], open: true });
+    // cpt-base: modified = false and modifier = false
+    const base = await expand({ filter: [f('modified', '=', 'false'), f('modifier', '=', 'false')] });
+    expect(base).toEqual({ codes: [...CODES, ...INACTIVE].sort(), open: false });
+    expect((await validate('23040:52', { filter: [f('modified', '=', 'false'), f('modifier', '=', 'false')] })).result).toBe(false);
+    // cpt-modifiers: modifier = true
+    expect((await expand({ filter: [f('modifier', '=', 'true')] })).codes).toEqual([...MODS, 'LT'].sort());
+    expect((await validate('23040:52', { filter: [f('modified', '=', 'true')] })).result).toBe(true);
+    expect((await validate('23040:52', { filter: [f('modifier', '=', 'false')] })).result).toBe(false);
+    expect((await validate('23040', { filter: [f('modified', '=', 'true')] })).result).toBe(false);
+  });
+
+  test('activeOnly leaves the deleted codes out', async () => {
+    expect((await expand({ filter: [f('kind', '=', 'cat-III')] })).codes).toEqual(['0042T', '0095T']);
+    expect((await expand({ filter: [f('kind', '=', 'cat-III')] }, [{ name: 'activeOnly', valueBoolean: true }])).codes).toEqual(['0095T']);
+  });
+
+  test('invalid expressions against open vs closed filters (#486): open reports the parse reason, closed does not', async () => {
+    const open = await validate('23040:ZZ', { filter: [f('modified', '=', 'true')] });
+    expect(open.result).toBe(false);
+    expect(open.message).toMatch(/Modifier CPT code 'ZZ' not found/);
+    for (const flt of [f('modified', '=', 'false'), f('kind', '=', 'cat-I'), f('modifier', '=', 'false')]) {
+      const closed = await validate('23040:ZZ', { filter: [flt] });
+      expect(closed.result).toBe(false);
+      expect(closed.message).not.toMatch(/Modifier CPT code 'ZZ' not found/);
+    }
+  });
 });

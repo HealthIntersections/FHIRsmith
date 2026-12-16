@@ -640,7 +640,7 @@ does not implement. There is no fallback by system URI.
 |---|---|---|---|
 | `snomed` | SNOMED CT | expressions and ECL; filters `constraint =` (ECL), `expressions =`; a `concept` or concept-valued attribute value that is not 6-18 digits is `VALUESET_BAD_FILTER_VALUE_CODE` (422), a concrete attribute's value (`#4000` or `4000`) is matched as a literal; `concept in` a language reference set is `SNOMED_REFSET_NOT_CONCEPTS` (422); an unknown concept on a `concept` row is `The SNOMED CT Concept {x} is not known`; the display ranking from `displayContexts`; the MRCM typing of concrete values; `?fhir_vs`; code links (a concept to snomed.info, in its edition when snomed.info knows it, `tx/sct/editions.js` snomedCodeLink; an expression of more than one concept to the browser's home page) | implemented (`snomed.js`) |
 | `icd11` | ICD-11 MMS, ICF | postcoordinated expressions over the record relations `postcoordinationAxis` (fields `axis`, `axisCode`, `required`, `allowMultiple`, `valueSet`; `seq` the axis) and `postcoordinationRoot` (target the root of an axis's values, field `axisSeq`); an expression's display (its parts' displays; its designation in their language where they share one, else the display designation's), `$lookup` (`stem`, `postcoordination`) and validation issues; a plain code's axes in `$lookup` with `post-coordination-metadata`; no filter selects an expression; the value set an axis row names in `valueSet` (a postcoordination scale: an include `concept is-a <root>` per root of the axis, upstream's names and texts); a located code an include of one filter does not select: `'<code>' is not in the value set`, the code in its `alias_parameter` form | implemented (`icd11.js`, with upstream's parser `tx/cs/icd11-expressions.js`) |
-| `cpt` | CPT | codes with modifiers (`<code>:<modifier>...`, valid by upstream's rules: `tx/cs/cs-cpt.js`, run over the parts' literals and items); `modified =` (`true`: no concept, an open selection; `false`: every concept); an expression is a member only of filters that are all `modified = true` | implemented (`cpt.js`) |
+| `cpt` | CPT | expressions: a 5-character code followed by `:`-separated modifiers and further codes (`<code>:<modifier>:<code>...`), valid by the rules in `cpt.js` (what a modifier may follow, modifiers of which a code takes one); an expression's display (its parts' displays joined by ` \| `), which is its one designation; it is inactive when a part is; `$lookup` of one (`kind` `expression`, each part as `code` or `modifier` with its display). Filters that read `grammar`: `kind` = / in `expression` (no concept, an open selection), `mod-*` (`true`: the concepts with the property; `false`: every other), `code in` ranges (alphabetical, over codes as long as the ends; the values are not codes for the server to check), `modified =` (`true`: no concept, an open selection; `false`: every concept). An expression is a member of a filtered include when each filter is `modified = true`, or `kind` naming `expression` (or `not-in` without it) | implemented (`cpt.js`) |
 
 ## Compatibility
 
@@ -657,8 +657,8 @@ refuses a file with a member it does not implement, and refuses an unknown membe
 | `wholeSystemIncludeActiveOnly` | bool | false | (optional) | an include of the whole system holds active concepts only, listed in the same order (the stored `walk` where there is one); `count=0` still counts every concept (the active ones with `activeOnly`) |
 | `wholeSystemIncludeEmpty` | bool | false | (optional) | an `$expand` include of the whole system has no codes |
 | `lookupOmitsTextDefinitions` | bool | false | (optional) | `$lookup` lists no `definition` |
-| `designationUse` | `source`, `none` | `source` | CPT `none` | designations report no use from the item's kind |
-| `typedDesignationsInLookup` | bool | false | CPT | `$lookup` lists each item with a use again as a designation with parts `code` (the use's code), `value`, `language` |
+| `designationUse` | `source`, `none` | `source` | (optional) `none` | designations report no use from the item's kind |
+| `typedDesignationsInLookup` | bool | false | (optional) | `$lookup` lists each item with a use again as a designation with parts `code` (the use's code), `value`, `language` |
 | `lookupListsCopyright` | bool | false | CPT | `$lookup` lists `code_system.resource.copyright` as a property `copyright` (refused without one) |
 | `lookupNameIsTitle` | bool | false | ICD-11, OMOP | `$lookup` `name` is the title (meta `titles` in the requested language, else `code_system.title`) |
 | `expansionDeclaresProperties` | bool | true | (optional) false | no `expansion.property` declarations |
@@ -714,7 +714,7 @@ UNII (above, `unii-v2-classic`) and the other systems are converted from the cla
 
 | | NDC | CPT | OMOP | ICD-11 MMS, ICF | ICD-11 Foundation |
 |---|---|---|---|---|---|
-| `conceptStatus` | `active`: false inactive | `kind`: metadata notSelectable | `invalid-reason`: D, U inactive | `classKind`: block, chapter, window notSelectable | none |
+| `conceptStatus` | `active`: false inactive | none (`concept.active` from the source: the deleted codes) | `invalid-reason`: D, U inactive | `classKind`: block, chapter, window notSelectable | none |
 | `order` | expansion stored; literals property-id, stored, value | literals stored | expansion stored; links stored, property-id, code | ties id; links property-id, stored, code | expansion stored (the classic order, and its whole-system walk); ties stored; links property-id, stored, code |
 | `search` | none | none | none | items: designations, uses none, indexTerm, inclusion, fullySpecifiedName | as MMS |
 | `version` | prefix | prefix | prefix | prefix | prefix |
@@ -722,8 +722,8 @@ UNII (above, `unii-v2-classic`) and the other systems are converted from the cla
 | `implicitValueSets` | none | none | `/ValueSet/{v}` per domain | none | none |
 | `implicitMaps` | none | none | the 11 vocabularies of `source-concept-code`, used `to-`, forwardOnly | none | none |
 | `grammar` | none | `cpt` | none | `icd11` | none |
-| `compatibility` | lookupRankWhenConceptHas (a package's own `ndc_exclude_flag`) | designationUse none, typedDesignationsInLookup, lookupListsCopyright | lookupNameIsTitle, translationDisplayIsSourceDisplay, filterUnknownCodeMessageId and filterRejectMessageId `FILTER_CODE_NOT_IN_VALUE_SET` | lookupNameIsTitle, expansionKeepsRepeatedDesignations | as MMS |
-| `filter` rows | 4 (inactive, kind, category `=` `in`, code-type) | 3 (kind, modifier, modified reads the grammar) | 1 (domain `=`, where standard-concept S) | 1 (concept is-a, descendent-of) | as MMS |
+| `compatibility` | lookupRankWhenConceptHas (a package's own `ndc_exclude_flag`) | lookupListsCopyright | lookupNameIsTitle, translationDisplayIsSourceDisplay, filterUnknownCodeMessageId and filterRejectMessageId `FILTER_CODE_NOT_IN_VALUE_SET` | lookupNameIsTitle, expansionKeepsRepeatedDesignations | as MMS |
+| `filter` rows | 4 (inactive, kind, category `=` `in`, code-type) | 8 (kind `=` `in` `not-in`; mod-cat-I-and-III, mod-cat-II, mod-aps, mod-hou, code `in`, modified read the grammar; modifier) | 1 (domain `=`, where standard-concept S) | 1 (concept is-a, descendent-of) | as MMS |
 | identifiers | the 11-digit code (`code11`, resolves 2: the package it means) | none | none | short codes (resolves 1, `alias_parameter` classificationCode) | none |
 
 ## What the JS reader serves
@@ -818,6 +818,7 @@ node tx/importers/tx-import.js loinc-v2 import -s <LOINC release dir> -d loinc-2
 node tx/importers/tx-import.js rxnorm-v2 import -s <RxNorm rrf dir> -d rxnorm-03022026.db -v 03022026 [--atom-relationships]
 node tx/importers/tx-import.js ndc-v2-classic import -s ndc-20261117.db -d ndc-v2-20261117.db
 node tx/importers/tx-import.js unii-v2-classic import -s unii_20240622.db -d unii-2024-06-22.db
+node tx/importers/tx-import.js cpt-v2 import -s <CPT release dir> -d cpt-2027.db -v 2027
 node tx/importers/tx-import.js cpt-v2-classic import -s CodeSystem-cpt-2023.db -d cpt-2023.db
 node tx/importers/tx-import.js omop-v2-classic import -s omop_v20240716.db -d omop-20240716.db
 node tx/importers/tx-import.js icd11-v2-classic import -s icd11-2026-01.db -d icd11-mms-2026-01.db --system mms|icf|foundation
@@ -826,7 +827,9 @@ node tx/importers/tx-import.js icd11-v2-classic import -s icd11-2026-01.db -d ic
 Every importer takes `-v, --version` for the release's version and `-y, --yes` to replace an existing destination; see
 [tx/importers/readme.md](../importers/readme.md#sqlite-v2-terminology-files) for all the options.
 
-The `-classic` importers reverse-load the files main's providers use: for NDC, UNII, CPT, OMOP and
+`cpt-v2` reads an AMA CPT release as it is distributed; `cpt-v2-classic` a classic CPT db. Both write CPT
+as "Using CPT with HL7 Standards" describes it (`tx/importers/cpt-v2-common.js`).
+The `-classic` importers reverse-load the files main's providers use: for NDC, UNII, OMOP and
 ICD-11, the only importers (the classic databases are what upstream builds or distributes for them). Every importer stages into `<dest>.stage` beside the destination,
 then numbers the concepts, writes the fact tables in key order into `<dest>.build`, builds the indexes,
 finishes the file (meta `complete` last) and VACUUMs; only then is `<dest>.build` renamed over the

@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { TerminologyBuilder } = require('../../tx/importers/sqlite-v2/builder');
-const { openStore } = require('../../tx/sqlite-v2/store');
+const { openStore, storesOpen } = require('../../tx/sqlite-v2/store');
 const { Compiler } = require('../../tx/sqlite-v2/engine/compile');
 const { Engine } = require('../../tx/sqlite-v2/engine/engine');
 const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
@@ -196,6 +196,20 @@ describe('SNOMED CT ECL member filters read only the rows they need', () => {
 describe('SNOMED CT ECL {{ + HISTORY }}', () => {
   test('adds the inactive concepts associated with the selection', async () => {
     expect(await ecl(engine, '<< 74400008 {{ + HISTORY }}')).toContain('307530000');
+  });
+
+  test('the indexes kept for a file are counted, with their size, and can be dropped (the caches page)', async () => {
+    const S = engine.store;
+    expect(storesOpen()).toContain(S);
+    const before = await ecl(engine, '<< 74400008 {{ + HISTORY }}');
+    const stats = S.historyIndexStats();
+    expect(stats.count).toBeGreaterThan(0);
+    expect(stats.bytes).toBeGreaterThan(0);
+    expect(S.dropHistoryIndexes()).toBe(stats.bytes);
+    expect(S.historyIndexStats()).toEqual({ count: 0, bytes: 0 });
+    // built again when next needed: the same answer
+    expect(await ecl(engine, '<< 74400008 {{ + HISTORY }}')).toEqual(before);
+    expect(S.historyIndexStats().count).toBe(stats.count);
   });
 
   test('each association refset is read once for the file, in ranges with a pause between; later evaluations use the index', async () => {

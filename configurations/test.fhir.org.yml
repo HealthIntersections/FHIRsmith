@@ -20,7 +20,7 @@ sources:
   - snomed:sct_nl_20260930.db
   - snomed:sct_uk_20261021.db
   - snomed:sct_us_20260901.db
-  - cpt:CodeSystem-cpt.db|cpt-2023-fragment-0.1.db
+  - cpt-v2:cpt-2027-1.db|cpt-2027-1-fragment.db
   - omop:omop_v20250227.db
   - npm:hl7.terminology=tho
   - npm:fhir.tx.support=tx

@@ -51,6 +51,25 @@ class MetadataHandler {
   }
 
   /**
+   * What is kept (for the caches page): the statements, and the bytes of the responses made
+   * from them (one for each endpoint, kind of statement and format that has been asked for)
+   * @returns {{statements: number, responses: number, bytes: number}}
+   */
+  cacheStats() {
+    let responses = 0;
+    let bytes = 0;
+    for (const cache of [this._capabilityCache, this._terminologyCache]) {
+      for (const entry of cache.values()) {
+        for (const rendered of entry.rendered.values()) {
+          responses++;
+          bytes += rendered.buf.length;
+        }
+      }
+    }
+    return { statements: this._capabilityCache.size + this._terminologyCache.size, responses, bytes };
+  }
+
+  /**
    * Build an invalidation stamp for a provider's codeSystem / factory sets, or null
    * when the provider does not expose a revisioned CodeSystemMap (e.g. plain test mocks).
    * @param {Object} provider

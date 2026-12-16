@@ -1,38 +1,34 @@
 'use strict';
 
-// FHIRsmith classic CPT db (the file tx/cs/cs-cpt.js serves; tx/data/cpt-fragment.db has its
-// shape) -> a terminology file, served by the sqlite-v2 reader with the grammar `cpt`
-// (tx/sqlite-v2/cpt.js). What is read, and how it maps:
-//   Information    `version` is the file's version (code_system.version).
-//   Concepts       concepts, in the table's row order (cs-cpt.js's conceptList: the order of the
-//                  whole system and of every filter, kept as concept id order). Every concept is
-//                  active. `modifier` = 1 is the literal modifier 'true', anything else 'false'
-//                  (cs-cpt.js's modifierList / baseList: the filter `modifier`); the literal is
-//                  never reported ($lookup does not list it).
-//   Properties     a literal per row, its property named by `name` (kind; telemedicine where the
-//                  file has it), in row order: literal.seq is the row's place, and meta
-//                  order.literals `stored` lists a concept's values in that order, as cs-cpt.js's
-//                  $lookup does (`25`: kind general before cat-1). `kind` = metadata is
-//                  notSelectable (cs-cpt.js isAbstract), through meta conceptStatus.
-//   Designations   an item per row, language en, use the row's `type` (display, upper, med,
-//                  short, consumer, clinician), in row order (cs-cpt.js's designation order);
-//                  the item of type display is the preferred one. The concept's display is the
-//                  text of its first row (cs-cpt.js display: designations[0], which is not a
-//                  `display` row for a code that has none), and that text is also the concept's
-//                  definition (a kind 1 item without a use: cs-cpt.js definition is display).
-// The reading reproduces cs-cpt.js: filters kind (exact), modifier and modified (the grammar),
-// expansions limited to 1000 codes, designations with no use, $lookup listing the copyright and
-// each typed designation, code_system.compositional (expressions: no expansion is closed).
+// FHIRsmith classic CPT db (the file tx/cs/cs-cpt.js serves, made by org.hl7.fhir.core's
+// CPTImporter; tx/data/cpt-fragment.db has its shape) -> a terminology file, served by the sqlite-v2
+// reader with the grammar `cpt` (tx/sqlite-v2/cpt.js). For a release whose AMA files aren't at hand:
+// the importer for a release is cpt-v2 (import-cpt-v2.module.js), and both write the code system as
+// "Using CPT with HL7 Standards" describes it (cpt-v2-common.js). What the classic db has is read
+// into that:
+//   Information    `version` is the file's version.
+//   Concepts       the concepts, in the table's row order; `modifier` = 1 is a modifier.
+//   Properties     `kind`, of a modifier: general -> mod-cat-I-and-III, cat-1 -> mod-hou,
+//                  physical-status -> mod-aps, cat-2 -> mod-cat-II, hcpcs -> the kind mod-hcpcs.
+//                  A code's kind is from its last character (the classic db knew only `code` and
+//                  `cat-2`); a concept of kind `metadata` is not a code, and is left out.
+//                  telemedicine and orthopox are not read (the page has nothing for them yet).
+//   Designations   `display` is the display (else the first row); med -> medium, short, consumer,
+//                  clinician; `upper` is not read. A modifier's display was its name, `: `, and its
+//                  description: it is split there into display and definition.
+// The classic db has no deleted codes and no Spanish descriptors, so neither has the file.
 
 const fs = require('fs');
 const { addCommonOptions, resolveCommonOptions, importAction } = require('./sqlite-v2/cli-options');
 const Database = require('../../library/sql/better-sqlite3');
 const { BaseTerminologyModule } = require('./tx-import-base');
 const { TerminologyBuilder } = require('./sqlite-v2/builder');
+const { kindOfCode, writeCptTerminology } = require('./cpt-v2-common');
 
-const CPT = 'http://www.ama-assn.org/go/cpt';
-// what cs-cpt.js's $lookup lists as the property `copyright`
-const COPYRIGHT = 'This response content from CPT, which is copyright © 2002+ American Medical Association, and distributed by agreement between AMA and HL7.';
+/** a classic modifier kind -> the mod-* property it means */
+const MODIFIER_FLAGS = new Map([['general', 'mod-cat-I-and-III'], ['cat-1', 'mod-hou'], ['physical-status', 'mod-aps'], ['cat-2', 'mod-cat-II']]);
+/** classic designation type -> descriptor type */
+const USES = new Map([['med', 'medium'], ['short', 'short'], ['consumer', 'consumer'], ['clinician', 'clinician']]);
 
 /** @param {object} cfg { source (classic .db), dest, version (default: Information version), overwrite, log } */
 async function importCptV2FromClassic(cfg) {
@@ -52,74 +48,37 @@ async function importCptV2FromClassic(cfg) {
 
     b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log, importer: 'cpt-v2-classic' });
     b.addSource(cfg.source);
-    b.codeSystem({ uri: CPT, version, name: 'CPT', defaultLanguage: 'en', caseSensitive: true, compositional: true,
-      resource: { resourceType: 'CodeSystem', id: 'x-cpt' + version, url: CPT, version, name: 'CPT', status: 'active',
-        content: 'complete', copyright: COPYRIGHT } });
-    const kind = b.property({ code: 'kind', shape: 'literal', fhirType: 'string' });
-    const modifier = b.property({ code: 'modifier', shape: 'literal', fhirType: 'string', lookup: 'never', expansion: 'never' });
-    const stats = { concepts: 0, modifiers: 0, propertyRowsSkipped: 0, designationRowsSkipped: 0, conceptsWithoutText: 0 };
-
-    // each code's first Designations row: its display (cs-cpt.js designations[0])
-    const first = new Map();
-    for (const r of src.prepare('SELECT code, value FROM Designations ORDER BY rowid').iterate()) {
-      if (!first.has(r.code)) first.set(r.code, r.value);
+    const kinds = new Map();
+    for (const r of src.prepare("SELECT code, value FROM Properties WHERE name = 'kind' ORDER BY rowid").iterate()) {
+      if (!kinds.has(r.code)) kinds.set(r.code, []);
+      kinds.get(r.code).push(r.value);
     }
-
-    await b.stage('read Concepts', async () => {
+    const rows = new Map();
+    for (const r of src.prepare('SELECT code, type, value FROM Designations ORDER BY rowid').iterate()) {
+      if (!rows.has(r.code)) rows.set(r.code, []);
+      rows.get(r.code).push(r);
+    }
+    const stats = { conceptsLeftOut: 0 };
+    const concepts = function* () {
       for (const r of src.prepare('SELECT code, modifier FROM Concepts ORDER BY rowid').iterate()) {
-        const text = first.get(r.code);
-        // sortKey: the row's place, so concept ids keep the table's order
-        const c = b.concept(r.code, { display: text ?? null, sortKey: stats.concepts });
-        const mod = r.modifier === 1;
-        b.literal(c, modifier, mod ? 'true' : 'false');
-        if (mod) stats.modifiers++;
-        if (text == null) stats.conceptsWithoutText++;
-        else b.item(c, { kind: 1, language: 'en', text, preferred: true });
-        stats.concepts++;
+        const old = kinds.get(r.code) || [];
+        const texts = rows.get(r.code) || [];
+        const text = (texts.find((d) => d.type === 'display') || texts[0] || {}).value;
+        // (metadata: the kinds and designation types as concepts; no text: nothing to show)
+        if (old.includes('metadata') || !text) { stats.conceptsLeftOut++; continue; }
+        const designations = texts.filter((d) => USES.has(d.type)).map((d) => ({ use: USES.get(d.type), language: 'en', text: d.value }));
+        if (r.modifier === 1) {
+          const at = old.includes('hcpcs') || old.includes('physical-status') ? -1 : text.indexOf(': ');
+          yield { code: r.code, kind: old.includes('hcpcs') ? 'mod-hcpcs' : 'mod', flags: old.filter((k) => MODIFIER_FLAGS.has(k)).map((k) => MODIFIER_FLAGS.get(k)),
+            display: at > 0 ? text.substring(0, at) : text, definition: at > 0 ? text.substring(at + 2).trim() : null, designations };
+        } else {
+          const kind = kindOfCode(r.code);
+          if (!kind) throw new Error(`${r.code} ends with a letter this importer has no kind for`);
+          yield { code: r.code, kind, display: text, designations };
+        }
       }
-      return stats.concepts;
-    });
-
-    await b.stage('read Properties', async () => {
-      let n = 0;
-      const props = new Map([['kind', kind]]);
-      for (const r of src.prepare('SELECT rowid, code, name, value FROM Properties ORDER BY rowid').iterate()) {
-        const c = b.idx(r.code);
-        if (c === undefined || !r.name) { stats.propertyRowsSkipped++; continue; }
-        if (!props.has(r.name)) props.set(r.name, b.property({ code: r.name, shape: 'literal', fhirType: 'string' }));
-        b.literal(c, props.get(r.name), r.value, { seq: r.rowid });
-        n++;
-      }
-      return n;
-    });
-
-    await b.stage('read Designations', async () => {
-      let n = 0;
-      for (const r of src.prepare('SELECT code, type, value FROM Designations ORDER BY rowid').iterate()) {
-        const c = b.idx(r.code);
-        if (c === undefined) { stats.designationRowsSkipped++; continue; }
-        b.item(c, { language: 'en', use: { code: r.type, display: r.type }, text: r.value, preferred: r.type === 'display' });
-        n++;
-      }
-      return n;
-    });
-
-    b.reading({
-      meta: {
-        conceptStatus: [{ property: 'kind', values: { metadata: ['notSelectable'] } }],
-        order: { literals: ['stored'] },
-        expansionLimits: { maxCodes: 1000 },
-        version: { match: 'prefix' },
-        grammar: 'cpt',
-        compatibility: { designationUse: 'none', typedDesignationsInLookup: true, lookupListsCopyright: true },
-      },
-      filters: [
-        { code: 'kind', operators: ['='], reads: 'kind', valueCase: 'exact' },
-        { code: 'modifier', operators: ['='], reads: 'modifier', allowedValues: ['true', 'false'] },
-        { code: 'modified', operators: ['='], reads: 'grammar', allowedValues: ['true', 'false'] },
-      ],
-    });
-    return b.finish(stats);
+    };
+    return await writeCptTerminology(b, version, concepts(), stats);
   } catch (e) {
     // the stage and build files go; an existing destination is left as it was
     if (b) b.abort();
