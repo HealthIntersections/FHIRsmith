@@ -21,14 +21,51 @@ class MetadataHandler {
     return content === 'complete' ? 2 : content === 'fragment' ? 1 : 0;
   }
 
-  host;
+  publicHost;
 
   /**
    * @param {Object} config - Server configuration
    */
   constructor(config = {}) {
     this.config = config;
-    this.host = config.host;
+    this.publicHost = config.publicHost || null;
+    // Exactly one CapabilityStatement and one TerminologyCapabilities per endpoint:
+    // baseUrl comes strictly from server hostName (publicHost) + endpoint path (never from client headers),
+    // so clients cannot vary the cached objects and no LRU eviction is needed.
+    // Nothing in CapabilityStatement changes while the server is running (every field is derived
+    // from startup config and endpoint metadata; date reflects server startup / first build),
+    // so it is built once per endpoint and cleared only on shutdown. TerminologyCapabilities
+    // invalidates whenever the provider's CodeSystemMap revision or factory count changes.
+    this._capabilityCache = new Map(); // endpointKey -> { jsonObj, rendered: Map<formatKey, { buf, etag }> }
+    this._terminologyCache = new Map(); // endpointKey -> { stamp, jsonObj, rendered: Map<formatKey, { buf, etag }> }
+    this._csEntriesCache = new WeakMap(); // provider -> { stamp, entries }
+  }
+
+  /**
+   * Clear cached CapabilityStatement / TerminologyCapabilities objects and rendered Buffers.
+   */
+  clearCache() {
+    this._capabilityCache.clear();
+    this._terminologyCache.clear();
+    this._csEntriesCache = new WeakMap();
+  }
+
+  /**
+   * Build an invalidation stamp for a provider's codeSystem / factory sets, or null
+   * when the provider does not expose a revisioned CodeSystemMap (e.g. plain test mocks).
+   * @param {Object} provider
+   * @returns {string|null}
+   */
+  _providerStamp(provider) {
+    if (!provider || !provider.codeSystems || typeof provider.codeSystems.revision !== 'number') {
+      return null;
+    }
+    const fSize = provider.codeSystemFactories ? provider.codeSystemFactories.size : 0;
+    return `${provider.codeSystems.revision}|${provider.codeSystems.size}|${fSize}`;
+  }
+
+  _endpointKey(endpoint) {
+    return `${(endpoint && endpoint.path) || ''}|${(endpoint && endpoint.fhirVersion) || ''}`;
   }
 
   /**
@@ -40,38 +77,53 @@ class MetadataHandler {
     const mode = req.query.mode;
     const endpoint = req.txEndpoint;
     const provider = req.txProvider;
+    const endpointKey = this._endpointKey(endpoint);
 
     if (mode === 'terminology') {
       this.logInfo = 'termcaps';
-      const tc = new TerminologyCapabilities(await this.buildTerminologyCapabilities(endpoint, provider, req));
+      const stamp = this._providerStamp(provider);
+      if (stamp !== null) {
+        let entry = this._terminologyCache.get(endpointKey);
+        if (!entry || entry.stamp !== stamp) {
+          const tc = new TerminologyCapabilities(await this.buildTerminologyCapabilities(endpoint, provider));
+          entry = { stamp, jsonObj: tc.jsonObj, rendered: new Map() };
+          this._terminologyCache.set(endpointKey, entry);
+        }
+        req.txImmutableMetadataEntry = entry;
+        return res.json(entry.jsonObj);
+      }
+      const tc = new TerminologyCapabilities(await this.buildTerminologyCapabilities(endpoint, provider));
       return res.json(tc.jsonObj);
     }
     this.logInfo = 'metadata';
 
-    // Default: return CapabilityStatement
-    const cs = new CapabilityStatement(this.buildCapabilityStatement(endpoint, provider, req));
-    return res.json(cs.jsonObj);
+    // Default: return CapabilityStatement (static for the lifetime of the process)
+    let entry = this._capabilityCache.get(endpointKey);
+    if (!entry) {
+      const cs = new CapabilityStatement(this.buildCapabilityStatement(endpoint, provider));
+      entry = { jsonObj: cs.jsonObj, rendered: new Map() };
+      this._capabilityCache.set(endpointKey, entry);
+    }
+    req.txImmutableMetadataEntry = entry;
+    return res.json(entry.jsonObj);
   }
 
   /**
-   * Resolve the public base URL for this request.
-   * Derived from what the client actually asked for (scheme + host) plus the
-   * endpoint path, so the server echoes the host the client used rather than a
-   * fixed, hardcoded value. Falls back to config/host only when no request is
-   * available (e.g. unit tests calling the build methods directly).
-   * @param {express.Request} [req] - Express request
-   * @param {Object} endpoint - Endpoint info {path, ...}
+   * Resolve the public base URL for an endpoint.
+   * Always derived from the server's configured hostName (this.publicHost,
+   * matching the syndication feed) plus the endpoint path — never from the
+   * client's Host header or legacy modules.tx.baseUrl/host — so
+   * CapabilityStatement and TerminologyCapabilities URLs are canonical and
+   * cannot be varied by request headers.
+   * @param {Object} endpoint - Endpoint info {path, ...} (or (req, endpoint) for legacy callers)
+   * @param {Object} [maybeEndpoint] - Endpoint info when called as (req, endpoint)
    * @returns {string} Base URL, e.g. https://tx.fhir.org/r4
    */
-  resolveBaseUrl(req, endpoint) {
-    if (!req) {
-      return this.config.baseUrl || `https://${this.host}${endpoint.path}`;
-    }
-    // Requires app.set('trust proxy', ...) and nginx forwarding X-Forwarded-Proto
-    // for the scheme to be correct behind the reverse proxy.
-    const proto = req.protocol || 'https';
-    const host = req.get('host') || this.host;
-    return `${proto}://${host}${endpoint.path}`;
+  resolveBaseUrl(endpoint, maybeEndpoint) {
+    const ep = maybeEndpoint !== undefined ? maybeEndpoint : endpoint;
+    const host = this.publicHost || 'localhost';
+    const epPath = (ep && ep.path) || '';
+    return `https://${host}${epPath}`;
   }
 
   /**
@@ -134,11 +186,11 @@ class MetadataHandler {
    * @param {Object} provider - Provider for code systems and resources
    * @returns {Object} CapabilityStatement resource
    */
-  buildCapabilityStatement(endpoint, provider, req) {
+  buildCapabilityStatement(endpoint) {
 
     const now = new Date().toISOString();
     const fhirVersion = this.mapFhirVersion(endpoint.fhirVersion);
-    const baseUrl = this.resolveBaseUrl(req, endpoint);
+    const baseUrl = this.resolveBaseUrl(endpoint);
     const serverVersion = this.config.serverVersion;
 
     return {
@@ -311,9 +363,9 @@ class MetadataHandler {
    * @param {Object} provider - Provider for code systems and resources
    * @returns {Object} TerminologyCapabilities resource
    */
-  async buildTerminologyCapabilities(endpoint, provider, req) {
+  async buildTerminologyCapabilities(endpoint, provider) {
     const now = new Date().toISOString();
-    const baseUrl = this.resolveBaseUrl(req, endpoint);
+    const baseUrl = this.resolveBaseUrl(endpoint);
     const serverVersion = this.config.serverVersion || '1.0.0';
 
     const tc = {
@@ -356,6 +408,13 @@ class MetadataHandler {
    * @returns {Object[]} Array of codeSystem entries
    */
   async buildCodeSystemEntries(provider) {
+    const stamp = this._providerStamp(provider);
+    if (stamp !== null) {
+      const cached = this._csEntriesCache.get(provider);
+      if (cached && cached.stamp === stamp) {
+        return cached.entries;
+      }
+    }
     const seenSystems = new Map(); // url -> entry for deduplication
 
     // Listing a code system (version) here says this server supports it: $validate-code works
@@ -394,7 +453,11 @@ class MetadataHandler {
     const entries = Array.from(seenSystems.values());
     entries.sort((a, b) => (a.uri || '').localeCompare(b.uri || ''));
 
-    return entries.length > 0 ? entries : undefined;
+    const result = entries.length > 0 ? entries : undefined;
+    if (stamp !== null) {
+      this._csEntriesCache.set(provider, { stamp, entries: result });
+    }
+    return result;
   }
 
   /**
