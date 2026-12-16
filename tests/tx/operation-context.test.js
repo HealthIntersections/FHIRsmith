@@ -52,6 +52,57 @@ describe('TimeTracker', () => {
     expect(linked.steps).toEqual(timeTracker.steps);
     expect(linked.steps).not.toBe(timeTracker.steps); // Should be copy, not reference
   });
+
+  test('evaluates lazy step thunks only when log() is called', () => {
+    const fn = jest.fn(() => 'expensive note');
+    timeTracker.step(fn, 'http://example.org/vs');
+    const linked = timeTracker.link();
+
+    expect(fn).not.toHaveBeenCalled();
+
+    const out = linked.log();
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(out).toMatch(/\d+ms http:\/\/example\.org\/vs: expensive note/);
+  });
+});
+
+describe('OperationContext lazy addNote', () => {
+  test('does not invoke lazy note thunks when diagnostics are not read, and evaluates them on diagnostics()', () => {
+    const ctx = new OperationContext(new Languages(), null, 'op-lazy-1', 20);
+    const fn = jest.fn(() => 'lazy detail');
+    ctx.addNote({ vurl: 'http://example.org/vs|1.0' }, fn);
+
+    expect(fn).not.toHaveBeenCalled();
+
+    const diag = ctx.diagnostics();
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(diag).toContain('http://example.org/vs|1.0: lazy detail');
+  });
+
+  test('evaluates lazy note thunks on deadCheck time-limit too-costly error', () => {
+    const ctx = new OperationContext(new Languages(), null, 'op-lazy-timeout', 0.001);
+    ctx.debugging = false;
+    ctx.operationName = 'ValueSet/$validate-code';
+    const fn = jest.fn(() => 'checking code 1234-5 in http://loinc.org');
+    ctx.addNote({ vurl: 'http://example.org/vs/slow|1.0' }, fn);
+
+    expect(fn).not.toHaveBeenCalled();
+
+    // Force compute elapsed past the 1ms limit and hit the check frequency threshold
+    ctx._clock.compute = 5000;
+    OperationContext._checkCounter = 1000;
+    let caught = null;
+    try {
+      ctx.deadCheck('test-timeout');
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).not.toBeNull();
+    expect(caught.cause).toBe('too-costly');
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(caught.diagnostics).toContain('http://example.org/vs/slow|1.0: checking code 1234-5 in http://loinc.org');
+  });
 });
 
 describe('OperationContext.copy()', () => {

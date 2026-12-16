@@ -57,13 +57,23 @@ class TimeTracker {
     this.steps = [];
   }
 
-  step(note) {
+  step(note, prefix = null) {
     const elapsed = Math.round(performance.now() - this.startTime);
-    this.steps.push(`${elapsed}ms ${note}`);
+    if (typeof note === 'function') {
+      this.steps.push({ elapsed, prefix, note });
+    } else {
+      this.steps.push(prefix ? `${elapsed}ms ${prefix}: ${note}` : `${elapsed}ms ${note}`);
+    }
   }
 
   log() {
-    return this.steps.join('\n');
+    return this.steps.map(s => {
+      if (typeof s === 'string') {
+        return s;
+      }
+      const text = typeof s.note === 'function' ? s.note() : s.note;
+      return s.prefix ? `${s.elapsed}ms ${s.prefix}: ${text}` : `${s.elapsed}ms ${text}`;
+    }).join('\n');
   }
 
   link() {
@@ -1816,12 +1826,18 @@ class OperationContext {
   }
 
   /**
-   * Add a note specific to a value set
+   * Add a note specific to a value set. `note` may be a string or a zero-arg function
+   * evaluated lazily only when the diagnostic log is read (e.g. `diagnostics=true` or
+   * a time-limit / too-costly error).
    * @param {Object} vs - Value set object (should have vurl property)
-   * @param {string} note - Note to add
+   * @param {string|function(): string} note - Note (or lazy thunk) to add
    */
   addNote(vs, note) {
     const vurl = vs && vs.vurl ? vs.vurl : 'unknown-valueset';
+    if (typeof note === 'function') {
+      this.timeTracker.step(note, vurl);
+      return;
+    }
     const elapsed = Math.round(performance.now() - this.startTime);
     const logEntry = `${elapsed}ms ${vurl}: ${note}`;
     this.logEntries.push(logEntry);

@@ -19,7 +19,6 @@
 
 const { TerminologyWorker } = require('./worker');
 const { OperationOutcome, Issue, buildOperationOutcome, outcomeFromError } = require('../library/operation-outcome');
-const {Parameters} = require("../library/parameters");
 const {ValidateWorker} = require("./validate");
 const {debugLog} = require("../operation-context");
 const {CodeSystemProvider} = require("../cs/cs-api");
@@ -116,6 +115,10 @@ class BatchValidateWorker extends TerminologyWorker {
       this.opContext.batchPrefetch = new BatchPrefetch(this.provider, this.opContext,
         this.batchCodes(params, globalParams, codeSystemRoute));
 
+      const effectiveGlobals = frontLoaded
+        ? globalParams.filter(gp => gp.name !== 'tx-resource')
+        : globalParams;
+
       let output = [];
 
       for (const p of params.parameter) {
@@ -127,29 +130,42 @@ class BatchValidateWorker extends TerminologyWorker {
               this.i18n.translate('TX_BATCH_VALIDATE_ENTRY_PARAMETERS_REQUIRED', this.opContext.langs), 'invalid-data', 400)));
           }
           const validationParams = p.resource.parameter || [];
-          let op = new Parameters();
-          op.jsonObj.parameter = [];
-          for (const gp of globalParams) {
-            if (gp.name == 'tx-resource') {
-              // Pass 2: when the batch was front-loaded into an unsealed cache, the
-              // tx-resources are already in the cache and every entry resolves them
-              // by reference - don't re-inject or re-process them per entry. Without
-              // front-loading (no cache, or a sealed cache) keep the original
-              // behaviour: the global tx-resources apply to every entry.
-              if (!frontLoaded) {
-                op.jsonObj.parameter.push(gp);
+          let entryParams = validationParams;
+          if (frontLoaded) {
+            for (let i = 0; i < validationParams.length; i++) {
+              if (validationParams[i].name === 'tx-resource') {
+                entryParams = validationParams.filter(pp => pp.name !== 'tx-resource');
+                break;
               }
-              continue;
-            }
-            let exists = validationParams.find(pp => gp.name == pp.name);
-            if (!exists) {
-              op.jsonObj.parameter.push(gp);
             }
           }
-          const entryParams = frontLoaded
-            ? validationParams.filter(pp => pp.name !== 'tx-resource')
-            : validationParams;
-          op.jsonObj.parameter.push(...entryParams);
+          let mergedParams;
+          if (effectiveGlobals.length === 0) {
+            mergedParams = entryParams;
+          } else {
+            mergedParams = [];
+            for (let i = 0; i < effectiveGlobals.length; i++) {
+              const gp = effectiveGlobals[i];
+              if (gp.name === 'tx-resource') {
+                mergedParams.push(gp);
+                continue;
+              }
+              let exists = false;
+              for (let j = 0; j < validationParams.length; j++) {
+                if (gp.name == validationParams[j].name) {
+                  exists = true;
+                  break;
+                }
+              }
+              if (!exists) {
+                mergedParams.push(gp);
+              }
+            }
+            for (let i = 0; i < entryParams.length; i++) {
+              mergedParams.push(entryParams[i]);
+            }
+          }
+          const opJson = { resourceType: 'Parameters', parameter: mergedParams };
 
           // Each entry gets its own provider list, closed as soon as the entry is
           // answered. Sharing the batch's list would keep every entry's providers
@@ -168,10 +184,10 @@ class BatchValidateWorker extends TerminologyWorker {
             // a disconnect is rethrown below and stops the whole batch.
             await this.opContext.checkAndYield('batch-validate');
             let p;
-            if (!codeSystemRoute && this.hasValueSet(op.jsonObj.parameter)) {
-              p = await worker.handleValueSetInner(op.jsonObj);
+            if (!codeSystemRoute && this.hasValueSet(opJson.parameter)) {
+              p = await worker.handleValueSetInner(opJson);
             } else {
-              p = await worker.handleCodeSystemInner(op.jsonObj);
+              p = await worker.handleCodeSystemInner(opJson);
             }
             output.push({name: "validation", resource : p});
           } catch (error) {
@@ -263,6 +279,8 @@ class BatchValidateWorker extends TerminologyWorker {
     if (pool.length > 0) {
       this.addToClientCache(cacheId, pool);
     }
+    this.opContext._cachedResourcesId = cacheId;
+    this.opContext._cachedResources = cache.get(cacheId);
     return true;
   }
 
@@ -287,43 +305,75 @@ class BatchValidateWorker extends TerminologyWorker {
    */
   batchCodes(params, globalParams, codeSystemRoute) {
     const bySystem = new Map();
-    const add = (system, code) => {
+    const hasDisplay = new Set();
+    let anyUnknownDisplay = false;
+    const add = (system, code, display) => {
       if (typeof system !== 'string' || !system || code == null || code === '') {
+        if (display) {
+          anyUnknownDisplay = true;
+        }
         return;
       }
-      system = system.split('|')[0];
+      const pipe = system.indexOf('|');
+      if (pipe >= 0) {
+        system = system.substring(0, pipe);
+      }
       let codes = bySystem.get(system);
       if (!codes) {
         bySystem.set(system, codes = new Set());
       }
       codes.add(String(code));
+      if (display) {
+        hasDisplay.add(system);
+      }
     };
     const value = (p) => p ? (p.valueUri ?? p.valueUrl ?? p.valueCanonical ?? p.valueString ?? null) : null;
-    for (const v of params.parameter) {
+    const topParams = params.parameter;
+    for (let i = 0; i < topParams.length; i++) {
+      const v = topParams[i];
       if (v.name != 'validation' || !Array.isArray(v.resource?.parameter)) {
         continue;
       }
       const own = v.resource.parameter;
       const named = (name) => own.find(pp => pp.name == name) || globalParams.find(gp => gp.name == name);
-      for (const p of own) {
-        if (p.name == 'coding' && p.valueCoding) {
-          add(p.valueCoding.system, p.valueCoding.code);
-        } else if (p.name == 'codeableConcept' && p.valueCodeableConcept) {
-          for (const c of p.valueCodeableConcept.coding || []) {
-            add(c?.system, c?.code);
+      let entryDisplayParam = false;
+      let entryCodeSystem = null;
+      for (let j = 0; j < own.length; j++) {
+        const p = own[j];
+        const name = p.name;
+        if (name == 'coding' && p.valueCoding) {
+          add(p.valueCoding.system, p.valueCoding.code, p.valueCoding.display);
+        } else if (name == 'codeableConcept' && p.valueCodeableConcept) {
+          const codings = p.valueCodeableConcept.coding;
+          if (codings) {
+            for (let k = 0; k < codings.length; k++) {
+              const c = codings[k];
+              add(c?.system, c?.code, c?.display);
+            }
           }
-        } else if (p.name == 'code') {
+        } else if (name == 'code') {
           // as ValidateWorker reads them: a value set validation (on the ValueSet route, an
           // entry with url or valueSet; see processBatch) names system; a code system
           // validation url (or system, or its codeSystem resource)
           const valueSetEntry = !codeSystemRoute && (named('url') || named('valueSet'));
           const system = valueSetEntry ? value(named('system'))
             : (value(named('url')) ?? value(named('system')) ?? named('codeSystem')?.resource?.url);
-          add(system, p.valueCode ?? p.valueString);
+          entryCodeSystem = system;
+          add(system, p.valueCode ?? p.valueString, false);
+        } else if (name == 'display' && (p.valueString || p.valueCode)) {
+          entryDisplayParam = true;
+        }
+      }
+      if (entryDisplayParam) {
+        if (typeof entryCodeSystem === 'string' && entryCodeSystem) {
+          const pipe = entryCodeSystem.indexOf('|');
+          hasDisplay.add(pipe >= 0 ? entryCodeSystem.substring(0, pipe) : entryCodeSystem);
+        } else {
+          anyUnknownDisplay = true;
         }
       }
     }
-    return bySystem;
+    return { bySystem, hasDisplay, anyUnknownDisplay };
   }
 
   hasValueSet(parameter) {
@@ -346,20 +396,29 @@ class BatchPrefetch {
   /**
    * @param {Provider} provider - the request's provider
    * @param {OperationContext} opContext - the batch's context (its providers last for the batch)
-   * @param {Map<string, Set<string>>} codes - code system url -> the codes the entries name
+   * @param {{bySystem: Map<string, Set<string>>, hasDisplay: Set<string>, anyUnknownDisplay: boolean}|Map<string, Set<string>>} info
    */
-  constructor(provider, opContext, codes) {
+  constructor(provider, opContext, info) {
     this.provider = provider;
     this.opContext = opContext;
-    this.codes = codes;
-    this.handles = new Map(); // system|version -> Promise of the handle (or null)
+    if (info instanceof Map) {
+      this.codes = info;
+      this.hasDisplay = new Set();
+      this.anyUnknownDisplay = true;
+    } else {
+      this.codes = info.bySystem;
+      this.hasDisplay = info.hasDisplay;
+      this.anyUnknownDisplay = info.anyUnknownDisplay;
+    }
+    this.handles = new Map(); // system|version[|display] -> Promise of the handle (or null)
   }
 
   /**
    * @param {CodeSystemProvider} cs - an entry's provider
+   * @param {Languages|null} [languages] - the entry's parsed working display languages
    * @returns {Promise<*>} the handle for cs's system and version, or null
    */
-  handleFor(cs) {
+  handleFor(cs, languages = null) {
     // a provider that doesn't prefetch: no provider built to read for it
     if (cs.prefetchCodes === CodeSystemProvider.prototype.prefetchCodes) {
       return null;
@@ -368,10 +427,21 @@ class BatchPrefetch {
     if (!codes) {
       return null;
     }
-    const key = cs.system() + '|' + cs.version();
+    const langs = languages || this.opContext.langs;
+    const displayOnly = !this.anyUnknownDisplay
+      && !this.hasDisplay.has(cs.system())
+      && cs.canUseDisplayOnly(langs);
+    const fullKey = cs.system() + '|' + cs.version();
+    if (displayOnly) {
+      const full = this.handles.get(fullKey);
+      if (full !== undefined) {
+        return full;
+      }
+    }
+    const key = displayOnly ? fullKey + '|display' : fullKey;
     let handle = this.handles.get(key);
     if (handle === undefined) {
-      handle = this.read(cs.system(), cs.version(), codes);
+      handle = this.read(cs.system(), cs.version(), codes, displayOnly);
       this.handles.set(key, handle);
       // a failure (the time limit, say) is the entry's; a later entry tries again
       handle.catch(() => this.handles.delete(key));
@@ -379,7 +449,7 @@ class BatchPrefetch {
     return handle;
   }
 
-  async read(system, version, codes) {
+  async read(system, version, codes, displayOnly = false) {
     const factory = this.provider.codeSystemFactory(system, version);
     if (!factory) {
       return null;
@@ -389,8 +459,9 @@ class BatchPrefetch {
     if (!cs || cs.system() !== system || cs.version() !== version) {
       return null;
     }
-    // the entries check displays, so designations are wanted
-    return cs.prefetchCodes([...codes], true);
+    // When no entry validates a display for this system and the provider reports that its
+    // stored base display suffices for the requested languages, leave designation rows unread.
+    return cs.prefetchCodes([...codes], true, displayOnly ? { displayOnly: true } : {});
   }
 }
 

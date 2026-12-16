@@ -941,6 +941,32 @@ class TerminologyWorker {
   async setupAdditionalResources(params) {
     if (!params || !params.parameter) return;
 
+    // Fast path for batch entries (and simple requests) that supply no inline
+    // resources and no cache-id parameter: reuse the batch's verified cache snapshot
+    // (or empty array when no cache is active) without re-scanning/re-checking.
+    const paramList = params.parameter;
+    let hasResourceOrCacheId = false;
+    for (let i = 0; i < paramList.length; i++) {
+      const p = paramList[i];
+      if (p && (p.resource || p.name === 'cache-id')) {
+        hasResourceOrCacheId = true;
+        break;
+      }
+    }
+    if (!hasResourceOrCacheId) {
+      const ctxCacheId = this.opContext ? this.opContext.cacheId : null;
+      if (!ctxCacheId || !this.opContext.resourceCache) {
+        this.additionalResources = [];
+        return;
+      }
+      const batch = this.opContext.batch;
+      if (batch && batch._cachedResourcesId === ctxCacheId && batch._cachedResources) {
+        this.additionalResources = batch._cachedResources;
+        this.additionalResourcesCacheId = ctxCacheId;
+        return;
+      }
+    }
+
     // Check for cache-id: the parameter applyCacheIdHeader made from the X-Cache-Id
     // header, or the cache-id the middleware lifted off the header onto the operation
     // context (a client's own cache-id parameter is refused before this). The context

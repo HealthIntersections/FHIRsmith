@@ -137,7 +137,7 @@ class SnomedV2Provider extends SqliteV2Provider {
   async _designations(context, displays, significantOnly = false) {
     const c = await this._ensure(context);
     if (!c) return;
-    if (!c.desigs && c.displayOnly && !this._displayOnlyNeedsDialects()) {
+    if (!c.desigs && c.displayOnly && !this._displayOnlyNeedsDialects() && !this._supplementCanConflictDisplayOnly(c.code)) {
       this._displayOnly(c, displays);
       return;
     }
@@ -293,6 +293,35 @@ class SnomedV2Provider extends SqliteV2Provider {
     if (!d || d === 'en-US') return false;
     const langs = this.opContext && this.opContext.langs;
     return !!langs && (langs.languages || []).some((l) => l.code && l.code !== '*' && l.code !== d.split('-')[0]);
+  }
+
+  /**
+   * SNOMED CT stores English descriptions under 'en' and derives dialect tags (en-US, en-GB, ...)
+   * from acceptability reference sets. The stored display matches the edition's display dialect
+   * (`this.f.displayDialect()`) and base language; any other dialect or language requires reading
+   * the concept's descriptions.
+   */
+  canUseDisplayOnly(languages) {
+    if (this._supplementsPreventDisplayOnly(languages)) {
+      return false;
+    }
+    const primary = this._primaryRequestedLanguage(languages);
+    if (primary === false) {
+      return false;
+    }
+    if (!primary || primary.code === '*') {
+      return true;
+    }
+    const defLang = String(this._displayLanguageOf(null) || 'en').toLowerCase();
+    const tag = String(primary.code).toLowerCase();
+    if (tag === defLang) {
+      return true;
+    }
+    const dialect = String(this.f.displayDialect() || '').toLowerCase();
+    if (dialect && tag === dialect) {
+      return true;
+    }
+    return false;
   }
 
   /** the generic properties, then the normal forms where asked for by name */

@@ -24,6 +24,7 @@ const {Parameters} = require("../library/parameters");
 const {Designations, DisplayCheckingStyle, DisplayDifference, SearchFilterText} = require("../library/designations");
 const ValueSet = require("../library/valueset");
 const {ValueSetExpander} = require("./expand");
+const {CodeSystemProvider} = require("../cs/cs-api");
 const {FhirCodeSystemProvider} = require("../cs/cs-cs");
 const {CodeSystem} = require("../library/codesystem");
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
@@ -261,12 +262,13 @@ class ValueSetChecker {
     validateParameter(messages, "messages", Array);
 
 
-    let result;
-    let csa = await this.worker.findCodeSystem(system, '', this.params, "*",  op,true, false, true, this.supplements());
-
-    result = this.worker.determineVersionBase(system, versionVS, this.params);
+    let result = this.worker.determineVersionBase(system, versionVS, this.params);
 
     if (versionCoding) {
+      let csa = null;
+      if (!result || versionCoding != result) {
+        csa = await this.worker.findCodeSystem(system, '', this.params, "*", op, true, false, true, this.supplements());
+      }
       if (result) {
         if (csa !== null) {
           if (versionCoding != result && csa.versionIsMoreDetailed(result, versionCoding)) {
@@ -457,12 +459,11 @@ class ValueSetChecker {
 
   async prepareSeen() {
     {
-      this.worker.opContext.addNote(this.valueSet, 'Analysing ' + this.valueSet.vurl + ' for validation purposes', this.indentCount);
+      this.worker.opContext.addNote(this.valueSet, () => 'Analysing ' + this.valueSet.vurl + ' for validation purposes', this.indentCount);
       if (this.indentCount === 0) {
-        this.worker.opContext.addNote(this.valueSet, 'Parameters: ' + this.params.summary(), this.indentCount);
-        let vrs = this.params.verSummary();
-        if (vrs) {
-          this.worker.opContext.addNote(this.valueSet, 'Version Rules: ' + vrs, this.indentCount);
+        this.worker.opContext.addNote(this.valueSet, () => 'Parameters: ' + this.params.summary(), this.indentCount);
+        if (this.params.versionRules.length > 0) {
+          this.worker.opContext.addNote(this.valueSet, () => 'Version Rules: ' + this.params.verSummary(), this.indentCount);
         }
       }
       if (this.supplements().size > 0) {
@@ -628,7 +629,7 @@ class ValueSetChecker {
       }
       noModifierExtensions(listed);
     }
-    this.worker.opContext.addNote(this.valueSet, 'Prepare ' + desc + ': "' + this.worker.renderer.displayValueSetInclude(cc) + '"', this.indentCount);
+    this.worker.opContext.addNote(this.valueSet, () => 'Prepare ' + desc + ': "' + this.worker.renderer.displayValueSetInclude(cc) + '"', this.indentCount);
     if (cc.valueSet) {
       for (let u of cc.valueSet) {
         let s = this.worker.pinValueSet(u);
@@ -654,7 +655,7 @@ class ValueSetChecker {
     let v = this.worker.determineVersionBase(cc.system, cc.version, this.params);
     let cs = await this.worker.findCodeSystem(cc.system, v, this.params, ['complete', 'fragment'], null, true, false, false, this.supplements());
     if (cs !== null) {
-      this.worker.opContext.addNote(this.valueSet, 'CodeSystem found: "' + this.worker.renderer.displayCoded(cs) + '"', this.indentCount);
+      this.worker.opContext.addNote(this.valueSet, () => 'CodeSystem found: "' + this.worker.renderer.displayCoded(cs) + '"', this.indentCount);
       for (const s of this.supplements()) {
         if (cs.hasSupplement(s)) {
           this.usedSupplements.add(s);
@@ -679,7 +680,7 @@ class ValueSetChecker {
         i++;
       }
     } else if (cc.system) {
-      this.worker.opContext.addNote(this.valueSet, 'CodeSystem version ' + v + ' not found: "' + this.worker.renderer.displayCoded(cc.system, cc.version) + '"', this.indentCount);
+      this.worker.opContext.addNote(this.valueSet, () => 'CodeSystem version ' + v + ' not found: "' + this.worker.renderer.displayCoded(cc.system, cc.version) + '"', this.indentCount);
     }
   }
 
@@ -719,9 +720,9 @@ class ValueSetChecker {
   async checkSimple(issuePath, system, version, code, op) {
     this.worker.opContext.clearContexts();
     if (this.params.inferSystem) {
-      this.worker.opContext.addNote(this.valueSet, 'Validate "' + code + '" and infer system', this.indentCount);
+      this.worker.opContext.addNote(this.valueSet, () => 'Validate "' + code + '" and infer system', this.indentCount);
     } else {
-      this.worker.opContext.addNote(this.valueSet, 'Validate "' + this.worker.renderer.displayCoded(system, version, code) + '"', this.indentCount);
+      this.worker.opContext.addNote(this.valueSet, () => 'Validate "' + this.worker.renderer.displayCoded(system, version, code) + '"', this.indentCount);
     }
     let unknownSystems = new Set();
     let ts = [];
@@ -739,7 +740,8 @@ class ValueSetChecker {
 
   async check(path, system, version, code, displays, unknownSystems, ver, inactive, normalForm, vstatus, cause, op, vcc, params, contentMode, impliedSystem, unkCodes, messages, defLang, display) {
     defLang.value = DEFAULT_LANG_EN;
-    this.worker.opContext.addNote(this.valueSet, 'Check "' + this.worker.renderer.displayCoded(system, version, code) + '"', this.indentCount);
+    const initialSystem = system;
+    this.worker.opContext.addNote(this.valueSet, () => 'Check "' + this.worker.renderer.displayCoded(initialSystem, version, code) + '"', this.indentCount);
 
     if (!system && !this.params.inferSystem) {
       let msg = this.worker.i18n.translate('Coding_has_no_system__cannot_validate', this.params.HTTPLanguages, []);
@@ -976,11 +978,12 @@ class ValueSetChecker {
 
       if (Extensions.checkNoModifiers(this.valueSet.jsonObj.compose, 'ValueSetChecker.prepare', 'ValueSet.compose', this.valueSet.vurl)) {
         result = false;
+        const rawIncludes = this.valueSet.jsonObj.compose.include || [];
         let determinedVersion = undefined;
-        if (!version) {
+        if (!version && rawIncludes.length > 1) {
           // if we don't have a fixed version, and we have more than one possible version, we have to pick the version
           // now, by looking to see which version we can find the value in, starting from the most revent.
-          let includes = (this.valueSet.jsonObj.compose.include || []).filter(inc => inc.system == system);
+          let includes = rawIncludes.filter(inc => inc.system == system);
           let vset = new Set(includes.map(inc => inc.version).filter(Boolean));
           if (vset.size > 1) {
             determinedVersion = await this.pickApplicableVersion(vset, system, code, display);
@@ -992,24 +995,32 @@ class ValueSetChecker {
         const reasons = [];
         // the versions (or none) of the code system asked about, named by includes, that this server doesn't have
         const unknownIncludes = [];
-        const includes = [...(this.valueSet.jsonObj.compose.include || [])];
-        includes.sort((a, b) => {
-          if (a.system === b.system && a.version && b.version) {
-            return -VersionUtilities.compareVersionsGeneral(a.version, b.version);
-          }
-          return 0;
-        });
+        const includes = rawIncludes.length > 1
+          ? [...rawIncludes].sort((a, b) => {
+            if (a.system === b.system && a.version && b.version) {
+              return -VersionUtilities.compareVersionsGeneral(a.version, b.version);
+            }
+            return 0;
+          })
+          : rawIncludes;
+        const singleDirectInclude = includes.length === 1 && !(includes[0].valueSet && includes[0].valueSet.length);
+        const reuseDisplays = !!(displays && singleDirectInclude
+          && displays.designations.length === 0
+          && !displays.source && !displays.baseLang
+          && !displays.userDefined && !displays.extensionCodeDisplay);
         for (let cc of includes) {
           this.worker.deadCheck('check#2');
           let incResult = false;
-          const includeDisplays = displays ? new Designations(this.worker.i18n.languageDefinitions) : null;
+          const includeDisplays = displays
+            ? (reuseDisplays ? displays : new Designations(this.worker.i18n.languageDefinitions))
+            : null;
           if (!cc.system) {
             incResult = true;
           } else if ((cc.system === system || system === '%%null%%') && (!determinedVersion || cc.version == determinedVersion) && this.useThisVersion(cc, version)) {
             let v = await this.determineVersion(path, cc.system, cc.version, version, op, unknownSystems, messages);
             let cs = await this.worker.findCodeSystem(system, v, this.params, ["complete", "fragment"], op,true, true, false, this.supplements());
             if (cs === null) {
-              this.worker.opContext.addNote(this.valueSet, 'CodeSystem not found: ' + this.worker.renderer.displayCoded(cc.system, v), this.indentCount);
+              this.worker.opContext.addNote(this.valueSet, () => 'CodeSystem not found: ' + this.worker.renderer.displayCoded(cc.system, v), this.indentCount);
               // whether the code is in this include can't be said, but another include may have it:
               // the includes are a union, so go on to the rest (as core's inComponent does), and
               // only say the code system is unknown if none of them has the code (below), so the
@@ -1021,7 +1032,7 @@ class ValueSetChecker {
               continue;
             }
             defLang.value = new Language(cs.defLang());
-            this.worker.opContext.addNote(this.valueSet, 'CodeSystem found: ' + this.worker.renderer.displayCoded(cs) + ' for ' + this.worker.renderer.displayCoded(cc.system, v), this.indentCount);
+            this.worker.opContext.addNote(this.valueSet, () => 'CodeSystem found: ' + this.worker.renderer.displayCoded(cs) + ' for ' + this.worker.renderer.displayCoded(cc.system, v), this.indentCount);
             await this.checkCanonicalStatusCS(path, op, cs, this.valueSet);
             this.worker.checkSupplements(cs, cc, this.supplements(), this.usedSupplements);
             contentMode.value = cs.contentMode();
@@ -1037,13 +1048,13 @@ class ValueSetChecker {
               messages.push(msg);
             }
           } else {
-            this.worker.opContext.addNote(this.valueSet, 'Include for ' + this.worker.renderer.displayCoded(cc.system, cc.version) + ' not considered for "' + this.worker.renderer.displayCoded(system, version) + '"', this.indentCount);
+            this.worker.opContext.addNote(this.valueSet, () => 'Include for ' + this.worker.renderer.displayCoded(cc.system, cc.version) + ' not considered for "' + this.worker.renderer.displayCoded(system, version) + '"', this.indentCount);
             incResult = false;
           }
           for (let u of cc.valueSet || []) {
             this.worker.deadCheck('check#3');
             let s = this.worker.pinValueSet(u);
-            this.worker.opContext.addNote(this.valueSet, 'Check included value set ' + s, this.indentCount);
+            this.worker.opContext.addNote(this.valueSet, () => 'Check included value set ' + s, this.indentCount);
             let checker = this.others.get(s);
             if (checker === null || checker === undefined) {
               throw new Issue('error', 'unknown', null, null, 'No Match for ' + s + ' in ' + Array.from(this.others.keys()).join(','));
@@ -1059,12 +1070,20 @@ class ValueSetChecker {
           }
           if (incResult === true) {
             result = true;
-            if (displays && includeDisplays) {
+            if (displays && includeDisplays && includeDisplays !== displays) {
               displays.merge(includeDisplays);
             }
             break;
-          } else if (incResult === null) {
-            result = null;
+          } else {
+            // If we collected directly into the caller's empty Designations and the include
+            // did not match (e.g. code found in CS but rejected as abstract/inactive), clear
+            // it so nothing leaks to callers that wasn't there before.
+            if (reuseDisplays) {
+              displays.clear();
+            }
+            if (incResult === null) {
+              result = null;
+            }
           }
         }
         if (result === true) {
@@ -1222,10 +1241,15 @@ class ValueSetChecker {
 
   async checkCodeableConcept(issuePath, code, mode) {
     this.worker.opContext.clearContexts();
+    // the codings as they were given: validating them fills in versions (for the codeableConcept
+    // that is returned), and what the ConceptMaps (and lazy diagnostic notes) say is about the
+    // codings as given
+    const codingsAsGiven = (code.coding || []).map(c => Object.assign({}, c));
+    const displayInput = () => this.worker.renderer.displayCoded(code && code.coding ? { ...code, coding: codingsAsGiven } : code);
     if (this.params.inferSystem) {
-      this.worker.opContext.addNote(this.valueSet, 'Validate "' + this.worker.renderer.displayCoded(code) + '" and infer system', this.indentCount);
+      this.worker.opContext.addNote(this.valueSet, () => 'Validate "' + displayInput() + '" and infer system', this.indentCount);
     } else {
-      this.worker.opContext.addNote(this.valueSet, 'Validate "' + this.worker.renderer.displayCoded(code) + '"', this.indentCount);
+      this.worker.opContext.addNote(this.valueSet, () => 'Validate "' + displayInput() + '"', this.indentCount);
     }
 
     let inactive = { value: false };
@@ -1246,9 +1270,6 @@ class ValueSetChecker {
     let tsys = '';
     let tcode = '';
     let tver = '';
-    // the codings as they were given: validating them fills in versions (for the codeableConcept
-    // that is returned), and what the ConceptMaps say is about the codings as given
-    const codingsAsGiven = (code.coding || []).map(c => Object.assign({}, c));
     let vcc = {}; // todo: VCC is an appendage, and useless. remove it
     if (code.text) {
       vcc.text = code.text;
@@ -1791,7 +1812,9 @@ class ValueSetChecker {
    */
   async batchPrefetched(cs) {
     const prefetched = this.worker.opContext?.batch?.batchPrefetch;
-    return prefetched && cs ? ((await prefetched.handleFor(cs)) ?? null) : null;
+    return prefetched && cs
+      ? ((await prefetched.handleFor(cs, this.params ? this.params.workingLanguages() : null)) ?? null)
+      : null;
   }
 
   /**
@@ -1818,7 +1841,7 @@ class ValueSetChecker {
    * values on an axis that takes one, say).
    */
   async checkCodeIssues(cs, c, path, op, msg) {
-    if (!cs || typeof cs.codeIssues !== 'function' || !c.code) {
+    if (!cs || typeof cs.codeIssues !== 'function' || cs.codeIssues === CodeSystemProvider.prototype.codeIssues || !c.code) {
       return;
     }
     const loc = await cs.locate(c.code, await this.batchPrefetched(cs));
@@ -2082,14 +2105,14 @@ class ValueSetChecker {
   }
 
   async checkConceptSet(path, role, cs, cset, code, displays, vs, message, inactive, normalForm, vstatus, op, vcc, messages) {
-    this.worker.opContext.addNote(vs, 'check code ' + role + ' ' + this.worker.renderer.displayValueSetInclude(cset) + ' at ' + path, this.indentCount);
+    this.worker.opContext.addNote(vs, () => 'check code ' + role + ' ' + this.worker.renderer.displayValueSetInclude(cset) + ' at ' + path, this.indentCount);
     let result = false;
     if (!hasConcepts(cset) && !cset.filter) {
       let loc = await cs.locate(code, await this.batchPrefetched(cs));
       result = false;
       if (loc.context == null) {
         let unknownMsg = null;
-        this.worker.opContext.addNote(this.valueSet, 'Code "' + code + '" not found in ' + this.worker.renderer.displayCoded(cs)+": "+loc.message, this.indentCount);
+        this.worker.opContext.addNote(this.valueSet, () => 'Code "' + code + '" not found in ' + this.worker.renderer.displayCoded(cs)+": "+loc.message, this.indentCount);
         if (cs.contentMode() !== 'complete') {
           if (!this.params.membershipOnly && role !== 'not in') {
             const [fid, fmsg] = this.unknownInFragment(code, cs.system(), cs.version());
@@ -2106,7 +2129,7 @@ class ValueSetChecker {
           op.addIssue(new Issue('information', 'code-invalid', addToPath(path, 'code'), null, loc.message, 'invalid-code'));
         }
       } else {
-        this.worker.opContext.addNote(this.valueSet, 'Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs), this.indentCount);
+        this.worker.opContext.addNote(this.valueSet, () => 'Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs), this.indentCount);
         const normalised = await cs.code(loc.context);
         if (normalised && normalised != code) {
           this.addNormalisationIssue(op, path, code, normalised, cs);
@@ -2120,12 +2143,12 @@ class ValueSetChecker {
         await this.worker.listDisplaysFromCodeSystem(displays, cs, loc.context);
 
         if (!(this.params.abstractOk || !(await cs.isAbstract(loc.context)))) {
-          this.worker.opContext.addNote(this.valueSet, 'Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs) + ' but is abstract', this.indentCount);
+          this.worker.opContext.addNote(this.valueSet, () => 'Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs) + ' but is abstract', this.indentCount);
           if (!this.params.membershipOnly && role !== 'not in') {
             op.addIssue(new Issue('error', 'business-rule', addToPath(path, 'code'), 'ABSTRACT_CODE_NOT_ALLOWED', this.worker.i18n.translate('ABSTRACT_CODE_NOT_ALLOWED', this.params.HTTPLanguages, [cs.system(), code]), 'code-rule'));
           }
         } else if (this.excludeInactives() && await cs.isInactive(loc.context)) {
-          this.worker.opContext.addNote(this.valueSet, 'Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs) + ' but is inactive', this.indentCount);
+          this.worker.opContext.addNote(this.valueSet, () => 'Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs) + ' but is inactive', this.indentCount);
           if (role !== 'not in') {
             let msg = this.worker.i18n.translate('STATUS_CODE_WARNING_CODE', this.params.HTTPLanguages, ['not active', code]);
             op.addIssue(new Issue('error', 'business-rule', addToPath(path, 'code'), 'STATUS_CODE_WARNING_CODE', msg, 'code-rule'));
@@ -2141,7 +2164,7 @@ class ValueSetChecker {
             }
           }
         } else if (this.params.activeOnly && await cs.isInactive(loc.context)) {
-          this.worker.opContext.addNote(this.valueSet, 'Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs) + ' but is inactive', this.indentCount);
+          this.worker.opContext.addNote(this.valueSet, () => 'Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs) + ' but is inactive', this.indentCount);
           result = false;
           await this.#excludedByActiveOnly(cs, loc.context, code, path, role, op, messages, inactive, vstatus);
         } else {
@@ -2188,7 +2211,7 @@ class ValueSetChecker {
         let loc = await cs.locate(code, await this.batchPrefetched(cs));
         if (loc.context !== null) {
           loc = loc.context;
-          this.worker.opContext.addNote(this.valueSet, 'Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs), this.indentCount);
+          this.worker.opContext.addNote(this.valueSet, () => 'Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs), this.indentCount);
           await this.worker.listDisplaysFromCodeSystem(displays, cs, loc);
           this.worker.listDisplaysFromIncludeConcept(displays, cc, vs);
           if (!(this.params.abstractOk || !(await cs.isAbstract(loc)))) {
@@ -2204,7 +2227,7 @@ class ValueSetChecker {
               vstatus.value = await cs.getStatus(loc);
             }
           } else if (this.params.activeOnly && await cs.isInactive(loc)) {
-            this.worker.opContext.addNote(this.valueSet, 'Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs) + ' but is inactive', this.indentCount);
+            this.worker.opContext.addNote(this.valueSet, () => 'Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs) + ' but is inactive', this.indentCount);
             result = false;
             await this.#excludedByActiveOnly(cs, loc, code, path, role, op, messages, inactive, vstatus);
           } else {
@@ -2231,7 +2254,7 @@ class ValueSetChecker {
             return result;
           }
         } else {
-          this.worker.opContext.addNote(this.valueSet, 'Code "' + code + '" in concept list, but not found in ' + this.worker.renderer.displayCoded(cs)+": "+loc.message, this.indentCount);
+          this.worker.opContext.addNote(this.valueSet, () => 'Code "' + code + '" in concept list, but not found in ' + this.worker.renderer.displayCoded(cs)+": "+loc.message, this.indentCount);
           if (cs.contentMode() !== 'complete') {
             if (!this.params.membershipOnly && role !== 'not in') {
               const [fid, fmsg] = this.unknownInFragment(code, cs.system(), cs.version());
@@ -2294,13 +2317,13 @@ class ValueSetChecker {
       if (loc != null && !(typeof loc === 'string')) {
         await this.worker.listDisplaysFromCodeSystem(displays, cs, loc);
         if (!(this.params.abstractOk || !(await cs.isAbstract(loc)))) {
-          this.worker.opContext.addNote(this.valueSet, 'Filter ' + this.filterSummary(cset) + ': Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs) + ' but is abstract', this.indentCount);
+          this.worker.opContext.addNote(this.valueSet, () => 'Filter ' + this.filterSummary(cset) + ': Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs) + ' but is abstract', this.indentCount);
           if (!this.params.membershipOnly) {
             op.addIssue(new Issue('error', 'business-rule', addToPath(path, 'code'), 'ABSTRACT_CODE_NOT_ALLOWED', this.worker.i18n.translate('ABSTRACT_CODE_NOT_ALLOWED', this.params.HTTPLanguages, [cs.system(), code]), 'code-rule'));
           }
         } else if (this.excludeInactives() && await cs.isInactive(loc)) {
           result = false;
-          this.worker.opContext.addNote(this.valueSet, 'Filter ' + this.filterSummary(cset) + ': Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs) + ' but is inactive', this.indentCount);
+          this.worker.opContext.addNote(this.valueSet, () => 'Filter ' + this.filterSummary(cset) + ': Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs) + ' but is inactive', this.indentCount);
           if (!this.params.membershipOnly) {
             inactive.value = true;
             inactive.path = path;
@@ -2309,10 +2332,10 @@ class ValueSetChecker {
           }
         } else if (this.params.activeOnly && await cs.isInactive(loc)) {
           result = false;
-          this.worker.opContext.addNote(this.valueSet, 'Filter ' + this.filterSummary(cset) + ': Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs) + ' but is inactive', this.indentCount);
+          this.worker.opContext.addNote(this.valueSet, () => 'Filter ' + this.filterSummary(cset) + ': Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs) + ' but is inactive', this.indentCount);
           await this.#excludedByActiveOnly(cs, loc, code, path, role, op, messages, inactive, vstatus);
         } else {
-          this.worker.opContext.addNote(this.valueSet, 'Filter ' + this.filterSummary(cset) + ': Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs), this.indentCount);
+          this.worker.opContext.addNote(this.valueSet, () => 'Filter ' + this.filterSummary(cset) + ': Code "' + code + '" found in ' + this.worker.renderer.displayCoded(cs), this.indentCount);
           if (vcc !== null) {
             if (!vcc.coding) { vcc.coding = []}
             vcc.coding.push( { system : cs.system(), version: cs.version(), code: await cs.code(loc), display: displays.preferredDisplay(this.params.workingLanguages())});
@@ -2345,13 +2368,13 @@ class ValueSetChecker {
           return result;
         }
       } else if (loc != null) {
-        this.worker.opContext.addNote(this.valueSet, 'Filter ' + this.filterSummary(cset) + ': Code "' + code + '" not found in ' + this.worker.renderer.displayCoded(cs)+ ": "+loc, this.indentCount);
+        this.worker.opContext.addNote(this.valueSet, () => 'Filter ' + this.filterSummary(cset) + ': Code "' + code + '" not found in ' + this.worker.renderer.displayCoded(cs)+ ": "+loc, this.indentCount);
         // why it's not in an include (see check()); an exclude that doesn't have the code is no news
         if (messages && role !== 'not in') {
           messages.push(loc);
         }
       } else {
-        this.worker.opContext.addNote(this.valueSet, 'Filter ' + this.filterSummary(cset) + ': Code "' + code + '" not found in ' + this.worker.renderer.displayCoded(cs), this.indentCount);
+        this.worker.opContext.addNote(this.valueSet, () => 'Filter ' + this.filterSummary(cset) + ': Code "' + code + '" not found in ' + this.worker.renderer.displayCoded(cs), this.indentCount);
       }
     }
     return result;

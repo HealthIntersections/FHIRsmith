@@ -1062,6 +1062,18 @@ class CodeSystemProvider {
   async prefetchCodes(codes, withDesignations, hints = {}) { return null; }
 
   /**
+   * Whether the concept's stored base display alone is sufficient to answer display
+   * selection for `languages`, allowing `prefetchCodes(..., { displayOnly: true })` to
+   * skip loading other designations (e.g. in `$batch-validate-code` when no entry
+   * validates a supplied display). Default: `false`.
+   *
+   * @param {Languages|null} languages - the request's parsed display languages, or null
+   * @returns {boolean}
+   */
+  // eslint-disable-next-line no-unused-vars
+  canUseDisplayOnly(languages) { return false; }
+  
+  /**
    * Synchronous lookup of a listed code against a handle that prefetchCodes() returned, used when
    * counting codes outside a requested page without awaiting locate() per code.
    *

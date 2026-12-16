@@ -15,7 +15,7 @@ const { Issue } = require('../library/operation-outcome');
 const { EclBudget } = require('./ecl-budget');
 const { CodeSystemFactoryProvider, CodeSystemProvider } = require('../cs/cs-api');
 const { BaseCSServices } = require('../cs/cs-base');
-const { Language } = require('../../library/i18n/languages');
+const { Language, LanguagePartType } = require('../../library/i18n/languages');
 const { englishMessage } = require('../../library/i18n/i18nsupport');
 const { openStore, KIND, primaryLang } = require('./store');
 const { Engine } = require('./engine/engine');
@@ -638,7 +638,11 @@ class SqliteV2Provider extends BaseCSServices {
       }
       for (const c of concepts) read.set(c.id, c);
       const displayOnly = !!(hints && hints.displayOnly);
-      if (displayOnly) for (const c of concepts) if (!c.desigs) c.displayOnly = true;
+      if (displayOnly) {
+        for (const c of concepts) {
+          if (!c.desigs && c.row && c.row.display && c.row.active) c.displayOnly = true;
+        }
+      }
       this._loadRows(concepts, withDesignations && !displayOnly);
     };
     if (this._trace) {
@@ -854,11 +858,134 @@ class SqliteV2Provider extends BaseCSServices {
    * marked; the display designation first, as for a CodeSystem resource (cs-cs.js). SNOMED CT's
    * provider (snomed.js) lists its own: its display is one of its descriptions, chosen by language
    */
+  /**
+   * Highest-quality positive-quality Language from a parsed Languages list, null when no
+   * language was requested, or false when every requested entry has quality <= 0.
+   */
+  _primaryRequestedLanguage(languages) {
+    if (!languages) return null;
+    const list = languages.languages || (Array.isArray(languages) ? languages : null);
+    if (!list || list.length === 0) return null;
+    let best = null;
+    let bestQ = -1;
+    let sawAny = false;
+    for (let i = 0; i < list.length; i++) {
+      const l = list[i];
+      if (!l || !l.code) continue;
+      sawAny = true;
+      const q = l.quality === undefined ? 1 : l.quality;
+      if (q <= 0) continue;
+      if (q > bestQ) {
+        bestQ = q;
+        best = l;
+      }
+    }
+    return best || (sawAny ? false : null);
+  }
+
+  /**
+   * Whether attached supplements prevent using the displayOnly shortcut for `languages`:
+   * explicitly attached (non-global) supplements, extension-codes supplements, or global
+   * supplements whose language can match the requested (or default) display language.
+   */
+  _supplementsPreventDisplayOnly(languages) {
+    if (!this.supplements || this.supplements.length === 0) return false;
+    const primary = this._primaryRequestedLanguage(languages);
+    if (primary === false) return true;
+    const reqPrimary = primary && primary.code !== '*'
+      ? String(primary.language || primary.code).toLowerCase().split('-')[0]
+      : String(this._displayLanguageOf(null) || 'en').toLowerCase().split('-')[0];
+    for (let i = 0; i < this.supplements.length; i++) {
+      const s = this.supplements[i];
+      if (!s.isGlobalSupplement()) {
+        return true;
+      }
+      if (s.isExtensionCodes()) {
+        return true;
+      }
+      const suppLang = s.jsonObj && s.jsonObj.language
+        ? String(s.jsonObj.language).toLowerCase().split('-')[0]
+        : null;
+      if (!suppLang || suppLang === reqPrimary || (primary && primary.code === '*')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Whether any attached supplement needs full base designations loaded for `code` rather than
+   * `_displayOnly`: non-global supplements, or a global supplement that declares a concept-level
+   * `display` for `code` (which `_listSupplementDesignations` deduplicates via `hasAnyDisplay`).
+   * An unrelated global language pack with only `designation` entries leaves `displayOnly` intact.
+   */
+  _supplementCanConflictDisplayOnly(code) {
+    if (!this.supplements || this.supplements.length === 0) return false;
+    const caseSensitive = this.isCaseSensitive();
+    for (let i = 0; i < this.supplements.length; i++) {
+      const s = this.supplements[i];
+      if (!s.isGlobalSupplement()) {
+        return true;
+      }
+      const concept = s.getConceptByCode(code, caseSensitive);
+      if (concept && concept.display) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Whether the concept's stored base display alone answers display selection for `languages`.
+   * True when no conflicting supplement is attached and the primary requested language resolves
+   * directly to the stored display's language without any more-specific designation language in
+   * the store matching it at region/script depth.
+   *
+   * @param {Languages|null} languages
+   * @returns {boolean}
+   */
+  canUseDisplayOnly(languages) {
+    if (this._supplementsPreventDisplayOnly(languages)) {
+      return false;
+    }
+    const primary = this._primaryRequestedLanguage(languages);
+    if (primary === false) {
+      return false;
+    }
+    if (!primary || primary.code === '*') {
+      return true;
+    }
+    const defLang = String(this._displayLanguageOf(null) || 'en').toLowerCase();
+    const tag = String(primary.code).toLowerCase();
+    if (tag === defLang) {
+      return true;
+    }
+    if (!defLang.includes('-') && primary.language && primary.language.toLowerCase() === defLang) {
+      const storeLangs = this.f.languages();
+      if (!storeLangs) {
+        return false;
+      }
+      let reqLang = null;
+      for (let i = 0; i < storeLangs.length; i++) {
+        const sl = storeLangs[i];
+        if (!sl) continue;
+        const slLower = String(sl).toLowerCase();
+        if (slLower === defLang || !slLower.startsWith(defLang + '-')) continue;
+        if (!reqLang) reqLang = new Language(primary.code, null, { caseInsensitive: true });
+        if (reqLang.matches(new Language(sl, null, { caseInsensitive: true }), LanguagePartType.REGION)) {
+          return false;
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
   async _designations(context, displays) {
     const c = await this._ensure(context);
     if (!c) return;
-    if (!c.desigs && c.displayOnly) {
-      // a page whose response shows displays only (see processSelection)
+    if (!c.desigs && c.displayOnly && !this._supplementCanConflictDisplayOnly(c.code)) {
+      // a page whose response shows displays only (see processSelection / prefetchCodes)
       this._displayOnly(c, displays);
       return;
     }
