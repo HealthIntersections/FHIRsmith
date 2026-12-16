@@ -589,14 +589,16 @@ describe('logging in with Google', () => {
 
   test('the login page: GitHub and Google first, then a line, then the password form', async () => {
     const page = (await request(app).get('/auth/login?return=%2Fips')).text;
-    const gh = page.indexOf('href="/auth/github?return=%2Fips">Log in with GitHub');
-    const go = page.indexOf('href="/auth/google?return=%2Fips">Log in with Google');
+    const gh = page.indexOf('href="/auth/github?return=%2Fips">');
+    const go = page.indexOf('href="/auth/google?return=%2Fips">');
     const hr = page.indexOf('<hr/>');
     const pw = page.indexOf('action="/auth/login"');
     expect(gh).toBeGreaterThan(0);
     expect(go).toBeGreaterThan(gh);
     expect(hr).toBeGreaterThan(go);
     expect(pw).toBeGreaterThan(hr);
+    expect(page).toContain('<span>Log in with GitHub</span>');
+    expect(page).toContain('<span>Log in with Google</span>');
     expect(page).toContain('an account you have been given');
     // with neither, just the form
     const plain = (await request(makeApp()).get('/auth/login')).text;
@@ -749,7 +751,9 @@ describe('logging in with HL7', () => {
 
   test('the login page offers HL7', async () => {
     const page = (await request(app).get('/auth/login?return=%2Fips')).text;
-    expect(page).toContain('href="/auth/hl7?return=%2Fips">Log in with HL7');
+    expect(page).toContain('href="/auth/hl7?return=%2Fips">');
+    expect(page).toContain('src="/assets/images/hl7-logo.png"');
+    expect(page).toContain('<span>Log in with HL7</span>');
   });
 
   test('the first login makes an account with no roles, tied to the Salesforce user id; the next finds it', async () => {
