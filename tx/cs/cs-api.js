@@ -1073,6 +1073,7 @@ class CodeSystemProvider {
   // eslint-disable-next-line no-unused-vars
   canUseDisplayOnly(languages) { return false; }
   
+  /**
    * Synchronous lookup of a listed code against a handle that prefetchCodes() returned, used when
    * counting codes outside a requested page without awaiting locate() per code.
    *
