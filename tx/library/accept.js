@@ -22,6 +22,12 @@
 
 const QVALUE_RE = /^(?:0(?:\.[0-9]*)?|1(?:\.0*)?)$/;
 
+// Bounded memo for pure Accept-header negotiation (no _format override); real clients send only
+// a few dozen distinct Accept strings, and the header-length cap bounds cache memory.
+const ACCEPT_CACHE_MAX_ENTRIES = 256;
+const ACCEPT_CACHE_MAX_HEADER_LEN = 256;
+const ACCEPT_FORMAT_CACHE = new Map();
+
 // Server candidates in default preference order when tied on the same wildcard range
 const CANDIDATES = [
   { type: 'application', subtype: 'fhir+json', kind: 'json', mime: 'application/fhir+json', exactOnly: false },
@@ -124,15 +130,31 @@ function rangeMatches(range, candidate) {
 }
 
 /**
+ * Read an explicit _format/format override from query or body without invoking Express's
+ * req.query getter when the request URL has no query string.
+ * @param {Object} req
+ * @returns {string|null}
+ */
+function explicitFormat(req) {
+  const url = req?.url;
+  let fmt = null;
+  if (url === undefined || url.indexOf('?') !== -1) {
+    const q = req?.query;
+    fmt = q?._format || q?.format || null;
+  }
+  if (!fmt) {
+    fmt = req?.body?._format || null;
+  }
+  return typeof fmt === 'string' && fmt ? fmt : null;
+}
+
+/**
  * Negotiate the response format from a request's _format/format parameter or Accept header.
  * @param {Object} req - Express request
  * @returns {{kind: 'html'|'xml'|'json'|'other', mime: string}}
  */
 function negotiateFormat(req) {
-  let fmt = req?.query?._format || req?.query?.format || req?.body?._format;
-  if (fmt && typeof fmt !== 'string') {
-    fmt = null;
-  }
+  const fmt = explicitFormat(req);
   if (fmt) {
     // Express decodes '+' in query strings as space; restore '+' for FHIR media types
     const base = fmt.trim().toLowerCase().replace(/ /g, '+').split(';')[0].trim();
@@ -160,49 +182,65 @@ function negotiateFormat(req) {
     return { kind: 'other', mime: base };
   }
 
-  const ranges = parseAcceptHeader(req?.headers?.accept || '');
-  if (ranges.length === 0) {
-    return { kind: 'json', mime: 'application/fhir+json' };
+  const accept = req?.headers?.accept || '';
+  const cacheable = typeof accept === 'string' && accept.length <= ACCEPT_CACHE_MAX_HEADER_LEN;
+  if (cacheable) {
+    const cached = ACCEPT_FORMAT_CACHE.get(accept);
+    if (cached) {
+      return cached;
+    }
   }
 
-  let best = null;
-  for (let priority = 0; priority < CANDIDATES.length; priority++) {
-    const candidate = CANDIDATES[priority];
-    // Per RFC 9110 §12.5.1, the most specific matching range determines this candidate's q
-    let matched = null;
-    for (const range of ranges) {
-      if (!rangeMatches(range, candidate)) {
+  const ranges = parseAcceptHeader(accept);
+  let result;
+  if (ranges.length === 0) {
+    result = { kind: 'json', mime: 'application/fhir+json' };
+  } else {
+    let best = null;
+    for (let priority = 0; priority < CANDIDATES.length; priority++) {
+      const candidate = CANDIDATES[priority];
+      // Per RFC 9110 §12.5.1, the most specific matching range determines this candidate's q
+      let matched = null;
+      for (const range of ranges) {
+        if (!rangeMatches(range, candidate)) {
+          continue;
+        }
+        if (!matched || range.specificity > matched.specificity ||
+            (range.specificity === matched.specificity && range.q > matched.q)) {
+          matched = range;
+        }
+      }
+      if (!matched || matched.q <= 0) {
         continue;
       }
-      if (!matched || range.specificity > matched.specificity ||
-          (range.specificity === matched.specificity && range.q > matched.q)) {
-        matched = range;
+      const score = {
+        kind: candidate.kind,
+        mime: candidate.mime,
+        q: matched.q,
+        specificity: matched.specificity,
+        index: matched.index,
+        priority
+      };
+      if (!best ||
+          score.q > best.q ||
+          (score.q === best.q && score.specificity > best.specificity) ||
+          (score.q === best.q && score.specificity === best.specificity && score.index < best.index) ||
+          (score.q === best.q && score.specificity === best.specificity && score.index === best.index && score.priority < best.priority)) {
+        best = score;
       }
     }
-    if (!matched || matched.q <= 0) {
-      continue;
-    }
-    const score = {
-      kind: candidate.kind,
-      mime: candidate.mime,
-      q: matched.q,
-      specificity: matched.specificity,
-      index: matched.index,
-      priority
-    };
-    if (!best ||
-        score.q > best.q ||
-        (score.q === best.q && score.specificity > best.specificity) ||
-        (score.q === best.q && score.specificity === best.specificity && score.index < best.index) ||
-        (score.q === best.q && score.specificity === best.specificity && score.index === best.index && score.priority < best.priority)) {
-      best = score;
-    }
+
+    result = best ? { kind: best.kind, mime: best.mime } : { kind: 'json', mime: 'application/fhir+json' };
   }
 
-  if (!best) {
-    return { kind: 'json', mime: 'application/fhir+json' };
+  if (cacheable) {
+    if (ACCEPT_FORMAT_CACHE.size >= ACCEPT_CACHE_MAX_ENTRIES) {
+      ACCEPT_FORMAT_CACHE.clear();
+    }
+    Object.freeze(result);
+    ACCEPT_FORMAT_CACHE.set(accept, result);
   }
-  return { kind: best.kind, mime: best.mime };
+  return result;
 }
 
 /**
@@ -214,8 +252,7 @@ function negotiateFormat(req) {
  * @returns {string|null}
  */
 function jsonAcceptable(req) {
-  const fmt = req?.query?._format || req?.query?.format || req?.body?._format;
-  if (fmt) {
+  if (explicitFormat(req)) {
     return null;
   }
   const ranges = parseAcceptHeader(req?.headers?.accept || '');
@@ -239,4 +276,10 @@ function jsonAcceptable(req) {
   return best ? best.mime : null;
 }
 
-module.exports = { parseAcceptHeader, negotiateFormat, jsonAcceptable };
+module.exports = {
+  parseAcceptHeader,
+  negotiateFormat,
+  jsonAcceptable,
+  ACCEPT_CACHE_MAX_ENTRIES,
+  ACCEPT_CACHE_MAX_HEADER_LEN
+};
