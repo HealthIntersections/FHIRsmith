@@ -19,6 +19,18 @@ const DEFAULT_ROOT_URL = 'https://build.fhir.org';
 const DEFAULT_CI_QUERY_INTERVAL = 1000 * 60 * 60; // 1 hour
 // fetching a package: how many redirects a request follows (and see CIBuildClient.FETCH_IDLE_MS)
 const MAX_REDIRECTS = 5;
+// a package server's list of versions that takes this long is logged, with where the time went
+const SLOW_LOOKUP_MS = 2000;
+
+// the server's log (library/server/logger), got when first used: this module is also used by tools
+// that run without a server
+let packagesLog = null;
+function log() {
+    if (!packagesLog) {
+        packagesLog = require('../server/logger').getInstance().child({ module: 'packages' });
+    }
+    return packagesLog;
+}
 
 class CIBuildClient {
     /**
@@ -467,18 +479,28 @@ class PackageManager {
             return version;
         }
 
-        // Need to get version list and find best match
+        // Need to get version list and find best match. What each server said is kept, for the log
+        // and the error if none of them can say
+        const asked = `${packageId}${version ? '#' + version : ''}`;
+        const said = [];
         for (const server of this.packageServers) {
+            const start = Date.now();
             try {
                 const versions = await this.getPackageVersions(server, packageId);
                 const resolvedVersion = this.selectBestVersion(versions, version);
                 if (resolvedVersion) {
                     return resolvedVersion;
                 }
+                // it answered, but has no version that matches: try the next server
+                const newest = this.selectBestVersion(versions, null);
+                said.push(`${server}: ${versions.length} versions, none matching${newest ? ` (newest ${newest})` : ''}`);
+                log().info(`Package lookup: ${server} has no version of ${packageId} matching ${version} ` +
+                    `(${versions.length} versions${newest ? `, newest ${newest}` : ''}; ${Date.now() - start} ms)`);
             } catch (error) {
                 // Try next server
-                console.info("Error looking for "+packageId+" on "+server+": "+error);
-                continue;
+                said.push(`${server}: ${error.message}`);
+                log().warn(`Package lookup: asking ${server} for the versions of ${packageId} failed after ` +
+                    `${Date.now() - start} ms: ${error.message}`);
             }
         }
 
@@ -486,11 +508,12 @@ class PackageManager {
         // has a version that matches): use the newest matching version already in the cache
         const cachedVersion = this.selectBestVersion(await this.cachedVersions(packageId), version);
         if (cachedVersion) {
-            console.warn(`No package server resolved ${packageId}${version ? '#' + version : ''}: using ${cachedVersion}, from the cache`);
+            log().warn(`Package lookup: no package server resolved ${asked}: using ${cachedVersion}, from the cache (${said.join('; ')})`);
             return cachedVersion;
         }
 
-        throw new Error(`Could not resolve version ${version} for package ${packageId}`);
+        log().error(`Package lookup: could not resolve ${asked}, and the cache has no version that matches (${said.join('; ')})`);
+        throw new Error(`Could not resolve version ${version} for package ${packageId} (${said.join('; ')})`);
     }
 
     /**
@@ -533,17 +556,40 @@ class PackageManager {
             const client = parsedUrl.protocol === 'https:' ? https : http;
 
             const options = { headers: { 'Accept': 'application/json' } };
-            if (this.lookupTimeoutMs) {
+            // A socket timeout only when one is configured. Node's global agents keep connections
+            // alive with a socket timeout of their own (5 s since Node 19): a 'timeout' listener
+            // on every request turned that into a failure, so a server that took 5 s to start
+            // answering was given up on, though no limit was set (and "no answer in NaN s")
+            const limited = this.lookupTimeoutMs > 0;
+            if (limited) {
                 options.timeout = this.lookupTimeoutMs;
             }
+            // where the time went, for the log and the errors: the name looked up (DNS), connected,
+            // TLS done, the response begun - or a connection kept alive from before, reused
+            const started = Date.now();
+            const at = {};
+            const timing = () => {
+                const parts = at.reused ? ['a kept-alive connection reused'] : [];
+                for (const [name, label] of [['lookup', 'DNS'], ['connect', 'connected'], ['tls', 'TLS'], ['response', 'response began']]) {
+                    if (at[name] !== undefined) {
+                        parts.push(`${label} ${at[name]} ms`);
+                    }
+                }
+                return `${parts.length ? parts.join(', ') : 'no connection made'}; ${Date.now() - started} ms in all`;
+            };
+            const fail = (error) => reject(new Error(`${error.message} (${timing()})`));
+
             const req = client.get(url, options, (res) => {
+                at.response = Date.now() - started;
                 if (res.statusCode === 404) {
-                    reject(new Error(`Package ${packageId} not found on ${server}`));
+                    res.resume();
+                    fail(new Error(`Package ${packageId} not found on ${server}`));
                     return;
                 }
 
                 if (res.statusCode !== 200) {
-                    reject(new Error(`HTTP ${res.statusCode} from ${server}`));
+                    res.resume();
+                    fail(new Error(`HTTP ${res.statusCode} from ${server}`));
                     return;
                 }
 
@@ -553,17 +599,31 @@ class PackageManager {
                     try {
                         const json = JSON.parse(data);
                         const versions = Object.keys(json.versions || {});
+                        if (Date.now() - started >= SLOW_LOOKUP_MS) {
+                            log().info(`Package lookup: ${server} took a while to list the versions of ${packageId} (${timing()})`);
+                        }
                         resolve(versions);
                     } catch (error) {
-                        reject(new Error(`Invalid JSON from ${server}: ${error.message}`));
+                        fail(new Error(`Invalid JSON from ${server}: ${error.message}`));
                     }
                 });
             });
 
-            req.on('error', reject);
+            req.on('socket', (socket) => {
+                if (!socket.connecting) {
+                    at.reused = true;
+                    return;
+                }
+                socket.once('lookup', () => { at.lookup = Date.now() - started; });
+                socket.once('connect', () => { at.connect = Date.now() - started; });
+                socket.once('secureConnect', () => { at.tls = Date.now() - started; });
+            });
+            req.on('error', fail);
             // the socket went lookupTimeoutMs without anything happening: connecting to a server
             // whose packets are dropped (no internet access), or one that has stopped answering
-            req.on('timeout', () => req.destroy(new Error(`no answer from ${server} in ${this.lookupTimeoutMs / 1000} s`)));
+            if (limited) {
+                req.on('timeout', () => req.destroy(new Error(`no answer from ${server} in ${this.lookupTimeoutMs / 1000} s`)));
+            }
             req.end();
         });
     }

@@ -386,6 +386,7 @@ const MODULES = {
     languageTagCacheSize: count(),
     filterMemoMaxConcepts: count(),
     eclCacheMaxConcepts: count(),
+    eclTimeLimit: num({ min: 0 }), // seconds of SNOMED CT ECL a request may use; 0 = no limit
     instanceCode: str({ pattern: /^[A-Za-z0-9]{1,16}$/, patternText: '1-16 letters and digits' }),
     syndication: obj({ enabled: bool() }),
     closure: obj({

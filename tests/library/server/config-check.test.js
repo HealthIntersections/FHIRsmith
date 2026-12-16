@@ -67,6 +67,16 @@ describe('config-check', () => {
     expect(where(check(txConfig({ expansionCacheMinMs: true })).errors)).toEqual(['modules.tx.expansionCacheMinMs']);
   });
 
+  test('modules.tx.eclTimeLimit: seconds, 0 or more (0 = no limit), known (it was warned about as unknown)', () => {
+    for (const ok of [10, 2.5, 0]) {
+      const r = check(txConfig({ eclTimeLimit: ok }));
+      expect(r.errors).toEqual([]);
+      expect(where(r.warnings)).not.toContain('modules.tx.eclTimeLimit');
+    }
+    expect(where(check(txConfig({ eclTimeLimit: -1 })).errors)).toEqual(['modules.tx.eclTimeLimit']);
+    expect(where(check(txConfig({ eclTimeLimit: 'ten' })).errors)).toEqual(['modules.tx.eclTimeLimit']);
+  });
+
   test('the command line flags', () => {
     expect(wantsCheck(['--check'])).toBe(true);
     expect(wantsCheck(['-t'])).toBe(true);
