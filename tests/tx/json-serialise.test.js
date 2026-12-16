@@ -124,9 +124,17 @@ describe('resourceToJsonParts', () => {
       expect(parts.join('')).toBe(json);
     }
     if (cache) {
-      // kept after twice, as the parts it was written in, and used after that, and by resourceToJson
-      expect(Array.isArray(cache.get(r.concept, 'json'))).toBe(true);
-      expect(cache.get(r.concept, 'json').join('')).toBe(JSON.stringify(r.concept));
+      // kept after twice, as the pre-encoded UTF-8 Buffer parts it was written in, and used after that, and by resourceToJson
+      const kept = cache.get(r.concept, 'json');
+      expect(Array.isArray(kept)).toBe(true);
+      expect(kept.every(p => Buffer.isBuffer(p))).toBe(true);
+      expect(kept.join('')).toBe(JSON.stringify(r.concept));
+      // exact UTF-8 byte count in cache (not UTF-16 character length)
+      expect(kept.reduce((n, b) => n + b.length, 0)).toBe(Buffer.byteLength(JSON.stringify(r.concept), 'utf8'));
+      const thirdParts = await resourceToJsonParts(r, cache);
+      const thirdBuffers = thirdParts.filter(p => Buffer.isBuffer(p));
+      expect(thirdBuffers.length).toBeGreaterThanOrEqual(kept.length);
+      expect(kept.every(b => thirdBuffers.includes(b))).toBe(true);
       expect(resourceToJson(r, cache)).toBe(json);
       cache.put(r.concept, 'json', ['["kept",', '"parts"]']);
       expect((await resourceToJsonParts(r, cache)).join('')).toContain('"concept":["kept","parts"]');

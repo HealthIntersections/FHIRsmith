@@ -8,6 +8,7 @@
  */
 const { CodeSystemMap, Provider } = require('../../tx/provider');
 const { CodeSystem } = require('../../tx/library/codesystem');
+const { getTestApp, getTxModule, shutdownTestApp } = require('./setup');
 
 const GLOBAL = [
   { url: 'http://hl7.org/fhir/StructureDefinition/codesystem-supplement-type', valueCode: 'lang-pack' },
@@ -85,6 +86,37 @@ describe('CodeSystemMap', () => {
     expect(m.delete('nope')).toBe(false);
     expect(m.delete('a')).toBe(true);
     expect(m.size).toBe(0);
+  });
+
+  test('getById tracks set, replace, delete, and clear in insertion order and bumps revision', () => {
+    const map = new CodeSystemMap();
+    const csA = { url: 'http://example.org/a', version: '1', jsonObj: { id: 'cs-a', url: 'http://example.org/a' } };
+    const csB = { url: 'http://example.org/b', version: '1', jsonObj: { id: 'cs-b', url: 'http://example.org/b' } };
+    const csA2 = { url: 'http://example.org/a', version: '2', jsonObj: { id: 'cs-a', url: 'http://example.org/a' } };
+
+    expect(map.revision).toBe(0);
+    map.set(csA.url, csA);
+    map.set(csA.url + '|1', csA);
+    map.set(csB.url, csB);
+    expect(map.revision).toBe(3);
+    expect(map.getById('cs-a')).toBe(csA);
+    expect(map.getById('cs-b')).toBe(csB);
+    expect(map.getById('missing')).toBeUndefined();
+
+    // Replacing key preserves insertion order and updates index
+    map.set(csA.url, csA2);
+    expect(map.getById('cs-a')).toBe(csA2);
+    expect(map.revision).toBe(4);
+    map.delete(csA.url);
+    expect(map.getById('cs-a')).toBe(csA);
+    expect(map.revision).toBe(5);
+    map.delete(csA.url + '|1');
+    expect(map.getById('cs-a')).toBeUndefined();
+
+    map.clear();
+    expect(map.getById('cs-b')).toBeUndefined();
+    expect(map.idIndex.size).toBe(0);
+    expect(map.idIndexedUnder.size).toBe(0);
   });
 });
 
@@ -222,4 +254,41 @@ describe('loadSupplements: the index gives what the scan gave', () => {
     expect(() => scan.loadSupplements('http://x/a', '', null)).toThrow(TypeError);
     expect(index.loadSupplements('http://x/a', '', null)).toEqual([good]);
   });
+});
+
+describe('getById on a loaded endpoint matches linear scan', () => {
+  test('every code system id on a loaded R5 endpoint gives the same answer from getById and getCodeSystemById as a full scan', async () => {
+    await getTestApp();
+    try {
+      const txModule = getTxModule();
+      expect(txModule.endpoints.length).toBeGreaterThan(0);
+      const endpointProvider = txModule.endpoints[0].provider;
+      expect(endpointProvider.codeSystems).toBeInstanceOf(CodeSystemMap);
+
+      const ids = new Set();
+      for (const cs of endpointProvider.codeSystems.values()) {
+        if (cs.jsonObj && cs.jsonObj.id !== undefined) {
+          ids.add(cs.jsonObj.id);
+        }
+      }
+      expect(ids.size).toBeGreaterThan(50);
+
+      const linearScan = (id) => {
+        for (const cs of endpointProvider.codeSystems.values()) {
+          if (cs.jsonObj && cs.jsonObj.id === id) {
+            return cs;
+          }
+        }
+        return undefined;
+      };
+
+      for (const id of [...ids, 'no-such-codesystem-id']) {
+        const expected = linearScan(id);
+        expect(endpointProvider.codeSystems.getById(id)).toBe(expected);
+        expect(endpointProvider.getCodeSystemById(null, id)).toBe(expected);
+      }
+    } finally {
+      await shutdownTestApp();
+    }
+  }, 60000);
 });

@@ -407,6 +407,7 @@ const MODULES = {
     expansionCacheMaxCodes: count(),
     xmlCacheMB: num({ min: 0 }),
     textIndexStore: either(bool(), str({ nonEmpty: true })), // false: not used; or the file to use
+    rawUploadCacheMB: num({ min: 0 }),
     xmlConverter: str({ values: ['legacy', 'model', 'compare'] }),
     // the caches page's actions (/caches) are for the server's administrators
     adminPassword: obsolete('is no longer used: the server\'s administrators, logged in, empty the caches'),

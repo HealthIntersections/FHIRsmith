@@ -82,6 +82,8 @@ class CodeSystemMap extends Map {
     super();
     this.supplementIndex = new Map(); // key used by supplementsOf -> Set of map keys
     this.indexedUnder = new Map();    // map key -> its key in supplementIndex
+    this.idIndex = new Map();         // jsonObj.id -> Set of map keys
+    this.idIndexedUnder = new Map();  // map key -> its id in idIndex
     this.position = new Map();        // map key -> insertion number, to keep the map's order
     this.nextPosition = 0;
     this._supplementsCache = new Map(); // indexKey -> cached sorted CodeSystem[]
@@ -112,6 +114,13 @@ class CodeSystemMap extends Map {
       keys.add(k);
       this.indexedUnder.set(k, u);
     }
+    const id = v && v.jsonObj ? v.jsonObj.id : null;
+    if (id !== undefined && id !== null) {
+      let idKeys = this.idIndex.get(id);
+      if (!idKeys) this.idIndex.set(id, idKeys = new Set());
+      idKeys.add(k);
+      this.idIndexedUnder.set(k, id);
+    }
     return this;
   }
 
@@ -120,6 +129,7 @@ class CodeSystemMap extends Map {
     this.position.delete(k);
     const deleted = super.delete(k);
     if (deleted) {
+      this.revision++;
       this._supplementsCache.clear();
     }
     return deleted;
@@ -128,6 +138,8 @@ class CodeSystemMap extends Map {
   clear() {
     this.supplementIndex.clear();
     this.indexedUnder.clear();
+    this.idIndex.clear();
+    this.idIndexedUnder.clear();
     this.position.clear();
     this._supplementsCache.clear();
     super.clear();
@@ -136,11 +148,39 @@ class CodeSystemMap extends Map {
   // removes k from the index under the key it was indexed under when it was set
   #unindex(k) {
     const u = this.indexedUnder.get(k);
-    if (u === undefined) return;
-    this.indexedUnder.delete(k);
-    const keys = this.supplementIndex.get(u);
-    keys.delete(k);
-    if (keys.size === 0) this.supplementIndex.delete(u);
+    if (u !== undefined) {
+      this.indexedUnder.delete(k);
+      const keys = this.supplementIndex.get(u);
+      if (keys) {
+        keys.delete(k);
+        if (keys.size === 0) this.supplementIndex.delete(u);
+      }
+    }
+    const id = this.idIndexedUnder.get(k);
+    if (id !== undefined) {
+      this.idIndexedUnder.delete(k);
+      const idKeys = this.idIndex.get(id);
+      if (idKeys) {
+        idKeys.delete(k);
+        if (idKeys.size === 0) this.idIndex.delete(id);
+      }
+    }
+  }
+
+  /** O(1) lookup by jsonObj.id in map insertion order (matching values() scan) */
+  getById(id) {
+    const keys = this.idIndex.get(id);
+    if (!keys || keys.size === 0) return undefined;
+    let bestKey = null;
+    let bestPos = Infinity;
+    for (const k of keys) {
+      const pos = this.position.get(k);
+      if (pos < bestPos) {
+        bestPos = pos;
+        bestKey = k;
+      }
+    }
+    return bestKey !== null ? super.get(bestKey) : undefined;
   }
 
   /** the values that may supplement url (any version), in the order values() gives them */
@@ -490,8 +530,11 @@ class Provider {
   }
 
   getCodeSystemById(opContext, id) {
-
-    // Search through codeSystems map for matching id
+    if (opContext) opContext.deadCheck('getCodeSystemById');
+    if (this.codeSystems instanceof CodeSystemMap) {
+      return this.codeSystems.getById(id);
+    }
+    // Search through codeSystems map for matching id (plain Map test fixtures)
     for (const cs of this.codeSystems.values()) {
       if (opContext) opContext.deadCheck('getCodeSystemById');
       if (cs.jsonObj.id === id) {

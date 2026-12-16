@@ -26,6 +26,8 @@ function equivalenceOf(target) {
   return ext ? (ext.valueCode ?? ext.valueString) : undefined;
 }
 
+const FROM_CACHED = Symbol('ConceptMap.fromCached');
+
 class ConceptMap extends CanonicalResource {
 
 
@@ -34,7 +36,13 @@ class ConceptMap extends CanonicalResource {
    * @param {Object} jsonObj - The JSON object containing ConceptMap data
    * @param {string} [version='R5'] - FHIR version ('R3', 'R4', or 'R5')
    */
-  constructor(jsonObj, fhirVersion = 'R5') {
+  constructor(jsonObj, fhirVersion = 'R5', cachedSentinel = null) {
+    if (cachedSentinel === FROM_CACHED) {
+      super(jsonObj.jsonObj, fhirVersion);
+      this.id = jsonObj.id;
+      this._conceptCount = jsonObj._conceptCount;
+      return;
+    }
     super(jsonObj, fhirVersion);
     // Convert to R5 format internally (modifies input for performance)
     this.jsonObj = conceptMapToR5(jsonObj, fhirVersion);
@@ -44,6 +52,16 @@ class ConceptMap extends CanonicalResource {
     // Precalculated at construction so callers (e.g. the resource cache) have a
     // cheap O(1) sense of how large this resource is.
     this._conceptCount = ConceptMap._countConcepts(this.jsonObj);
+  }
+
+  /**
+   * Create a fresh ConceptMap wrapper shell sharing this instance's immutable prebuilt
+   * JSON and precounted size in O(1), with no per-request flags copied.
+   * @param {string} [fhirVersion]
+   * @returns {ConceptMap}
+   */
+  cloneFromCached(fhirVersion = this.fhirVersion) {
+    return new ConceptMap(this, fhirVersion, FROM_CACHED);
   }
 
   /**

@@ -11,6 +11,7 @@ const {Languages} = require("../../library/i18n/languages");
 const {ConceptMap} = require("../library/conceptmap");
 const {Renderer} = require("../library/renderer");
 const {editionName} = require("../sct/editions");
+const { getCachedWrapper, setCachedWrapper } = require("../library/raw-upload-cache");
 
 // The cache-id travels as an HTTP header (not an operation parameter) so proxies /
 // load-balancers can act on it and the server can reject it before parsing the body.
@@ -1158,9 +1159,19 @@ class TerminologyWorker {
    * A code system is always hashed: its supplements' layers are kept by it (CodeSystem.createAsync)
    */
   async #wrapRawResourceNow(resource, hash) {
+    const fhirVersion = this.provider.getFhirVersion();
     const pause = () => this.checkAndYield('tx-resource');
+    const cached = getCachedWrapper(resource, fhirVersion);
+    if (cached) {
+      if (hash && typeof cached.prepareExpansionKeyHash === 'function') {
+        await cached.prepareExpansionKeyHash(pause);
+      }
+      return cached;
+    }
     if (resource.resourceType === 'CodeSystem') {
-      return CodeSystem.createAsync(resource, this.provider.getFhirVersion(), pause);
+      const cs = await CodeSystem.createAsync(resource, fhirVersion, pause);
+      setCachedWrapper(resource, cs);
+      return cs;
     }
     const res = this.wrapRawResource(resource);
     if (hash && res && typeof res.prepareExpansionKeyHash === 'function') {
@@ -1172,19 +1183,26 @@ class TerminologyWorker {
   /**
    * Wrap a raw resource in its appropriate class wrapper
    * @param {Object} resource - Raw resource object
-   * @returns {CodeSystem|ValueSet|null} Wrapped resource or null
+   * @returns {CodeSystem|ValueSet|ConceptMap|null} Wrapped resource or null
    */
   wrapRawResource(resource) {
+    const fhirVersion = this.provider.getFhirVersion();
+    const cached = getCachedWrapper(resource, fhirVersion);
+    if (cached) {
+      return cached;
+    }
+    let wrapped = null;
     if (resource.resourceType === 'CodeSystem') {
-      return new CodeSystem(resource, this.provider.getFhirVersion());
+      wrapped = new CodeSystem(resource, fhirVersion);
+    } else if (resource.resourceType === 'ValueSet') {
+      wrapped = new ValueSet(resource, fhirVersion);
+    } else if (resource.resourceType === 'ConceptMap') {
+      wrapped = new ConceptMap(resource, fhirVersion);
     }
-    if (resource.resourceType === 'ValueSet') {
-      return new ValueSet(resource, this.provider.getFhirVersion());
+    if (wrapped) {
+      setCachedWrapper(resource, wrapped);
     }
-    if (resource.resourceType === 'ConceptMap') {
-      return new ConceptMap(resource, this.provider.getFhirVersion());
-    }
-    return null;
+    return wrapped;
   }
 
   // ========== Parameters Handling ==========
