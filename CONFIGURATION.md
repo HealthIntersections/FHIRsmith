@@ -95,7 +95,7 @@ cookie on a request whose `Origin` is another site.) `node server.js --check` wa
 |---|---|---|
 | `server.administratorEmail` | (none) | The email address of the server's administrator. **Required to run the tx module**, which names it to a client it refuses for sending a code system the server supports itself (tx/README.md, *Code systems the server supports itself*). `node server.js --check` says if it is missing. It is also sent to the server tracker, solely so the FHIRsmith team can contact the administrator about operational or security problems (see [Server tracker](#server-tracker)) |
 | `server.maxBodyMB` | `50` | Largest request body accepted, in MB. A body is read whole into memory before it is parsed, so this bounds what one request can take. A bigger body gets a 413: an OperationOutcome (too-costly) on a tx endpoint, and the module's own handling elsewhere. The largest IG Publisher request seen on build.fhir.org was 1.39 MB, so 50 leaves plenty of room. The ips module reads its own bodies, with its own limit, and so does the mappings module (`modules.mappings.maxUploadMB`, [mappings/readme.md](mappings/readme.md#configuration)) |
-| `server.staticMaxAge` | `3600` | How long, in seconds, a browser may keep the server's static files (CSS, scripts, images) before asking for them again. Their URLs carry no version, so after an upgrade a changed file takes up to this long to reach a browser that has the old one. 0 = browsers ask each time whether the file has changed. Behind nginx, nginx can serve them itself (nginx.md, *Static files*) |
+| `server.staticMaxAge` | `3600` | How long, in seconds, a browser may keep the server's static files (CSS, scripts, images) before asking for them again. Their URLs carry no version, so after an upgrade a changed file takes up to this long to reach a browser that has the old one. 0 = browsers ask each time whether the file has changed. Behind nginx, nginx can serve them itself (nginx.md, *Static files*). Placing a `robots.txt` in `server.webBase` overrides FHIRsmith's built-in default `/robots.txt` |
 | `server.unavailablePages` | (none) | A folder for the pages nginx shows while the server isn't answering: `unavailable.html` for people and `unavailable.json` (an OperationOutcome) for software. Any folder of your choosing, used for nothing else, given as an absolute path (e.g. `/var/www/fhirsmith-unavailable`): the server must be able to write to it (it is made if it isn't there), nginx must be able to read it, and the nginx configuration names the same folder. Not in the code folder (an upgrade replaces it). The server writes the pages: *isn't working at the moment* once it is listening (seen only if it stops without meaning to), *is restarting* as it shuts down. `node server.js --unavailable=upgrading` writes *is being upgraded*, for an upgrade script to run once it has stopped the server; they stay until the new version is listening. Under the cluster launcher the master writes them. They name `hostName` and `server.administratorEmail`. nginx must be set up to show them: nginx.md, *While FHIRsmith is starting* |
 
 Behind nginx, nginx's `client_max_body_size` is checked first. If it is lower than `maxBodyMB`, nginx refuses a bigger body with its own 413 HTML page before FHIRsmith sees it, so set it at or above `maxBodyMB` to get FHIRsmith's OperationOutcome; if it is higher, `maxBodyMB` applies. Requests of over 100 MB have been seen, caused by client-side issues: choose `maxBodyMB` (default 50) and the nginx limit with that in mind. See [nginx.md](nginx.md).
@@ -139,6 +139,56 @@ with a role, against the whole cgroup's private memory (see [cluster.md](cluster
 | `server.memory.rejectFraction` | `0.85` | Above this, new requests get 503 + `Retry-After` |
 | `server.memory.abortFraction` | `0.92` | Above this, running operations are aborted with 422 too-costly |
 | `server.memory.trimAllocator` | `false`; `true` with a role | Whether the server returns the C allocator's free memory (`malloc_trim`, Linux) while refusing, and, with a role, once after loading. Without a role it is off unless set `true`; with one, `false` is for diagnosis. See [cluster.md](cluster.md#memory) |
+
+### HTML crawler protection
+
+`server.htmlBotChallenge` enables an optional, stateless proof-of-work gate for HTML views of
+terminology operations. It is **off by default**.
+
+**What it is (and is not):** this gate is a **lightweight JavaScript speed bump** meant to stop
+automated HTML scrapers that do not run JavaScript. It does **not** stop a bot that adapts: solving
+the default difficulty (`16`) takes ~20 ms in Node, the clearance cookie is not bound to an IP
+address or client (so one solve works from any address for its TTL, 24 hours by default), and a
+solved challenge token is accepted repeatedly until it expires (5 minutes). Do not rely on it as a
+strong security boundary.
+
+**Browser requirements:** when enabled, protected HTML operation pages **require JavaScript and
+cookies**. A browser that does not keep cookies (including a page shown in a frame on another site,
+since the clearance cookie is `SameSite=Lax`) stops after the first round and displays a message
+explaining that cookies are required (and to open the page in a new tab if embedded in a frame).
+
+When enabled, unauthenticated `GET`/`HEAD` requests that negotiate HTML (`Accept: text/html` or
+`_format=html`) on matching paths receive a small self-contained page (~9 KB uncompressed, including
+a pure-JS SHA-256 fallback for plain-HTTP origins and cookie-loop detection) that solves a brief
+WebCrypto SHA-256 challenge (~50–150 ms in a browser at default difficulty `16`), sets a signed
+`HttpOnly` clearance cookie, and reloads automatically. FHIR JSON/XML API requests, wildcard `Accept: */*`, `POST` requests, resource reads
+(`/r5/CodeSystem/my-id`, `/r5/ValueSet/my-id`, `/r5/ConceptMap/my-id`), endpoint landing pages
+(`/`, `/r4`, `/r5`), static assets, `/robots.txt`, `/auth`, `/dashboard`, and other modules bypass
+the check completely.
+
+The signing key is derived from `auth.sessionSecret` (there is no separate challenge secret). Under
+multiple processes (the cluster launcher or `--role=master`/`--role=tx-worker`), `auth.sessionSecret`
+is **required**: without it, `node server.js --check` / `node cluster.js --check` reports an error
+and the gate refuses to enable at startup so visitors are not broken across workers.
+
+```json
+"server": {
+  "htmlBotChallenge": {
+    "enabled": true,
+    "difficulty": 16,
+    "cookieTtlSeconds": 86400
+  }
+}
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `server.htmlBotChallenge.enabled` | `false` | Set `true` to enable the browser JavaScript/cookie speed bump on protected HTML operation paths. **Protected pages require JavaScript and cookies** when enabled. Requires `auth.sessionSecret` in multi-process / cluster deployments |
+| `server.htmlBotChallenge.difficulty` | `16` | Required leading zero bits in the SHA-256 digest (`1`–`28`). `16` (~65k hashes) takes ~50–150 ms in a browser (~20 ms in Node) |
+| `server.htmlBotChallenge.cookieTtlSeconds` | `86400` | How long (in seconds, minimum `60`) a solved clearance cookie remains valid (default 24 hours) |
+| `server.htmlBotChallenge.cookieName` | `fhirsmith_html_clearance` | Name of the signed `HttpOnly; SameSite=Lax` clearance cookie (`Secure` is added automatically on HTTPS / `X-Forwarded-Proto: https`) |
+| `server.htmlBotChallenge.protectedPathPattern` | derived from `modules.tx.endpoints` (operations only) | Optional regular expression override matching URL paths subject to the HTML check. By default, matches FHIR operations (`$lookup`, `$expand`, `$validate-code`, `$subsumes`, `$closure`, `$translate`, etc.) under each configured `modules.tx.endpoints[].path` (e.g. `/tx/r5/CodeSystem/$lookup`), leaving resource reads, landing pages, and other modules untouched |
+| `server.htmlBotChallenge.exemptPaths` | built-in list | Array of path prefixes always exempt from the challenge (default includes `/robots.txt`, `/favicon.ico`, `/dashboard`, `/health`, `/fhirsmith`, `/auth`, `/login`, `/logout`, and static asset prefixes) |
 
 ### Cluster
 

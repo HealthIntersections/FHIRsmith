@@ -303,7 +303,7 @@ class TxHtmlRenderer {
   /**
    * Render a page with the TX template
    */
-  renderPage(title, content, endpoint, startTime) {
+  renderPage(title, content, endpoint, startTime, { noindex = false } = {}) {
     const options = {
       version: packageJson.version,
       endpointpath: endpoint.path,
@@ -313,7 +313,8 @@ class TxHtmlRenderer {
       processingTime: Number.isFinite(startTime) ? Date.now() - startTime : 0,
       libraryLink: publishLibrarySource
         ? '<a href="' + escape(endpoint.path) + '/library" style="color: gold">Library</a>  &nbsp;|&nbsp;'
-        : ''
+        : '',
+      robotsMeta: noindex ? '<meta name="robots" content="noindex, nofollow"/>' : ''
     };
     // the OpenAPI description, on the endpoints it describes (R5)
     if (txOpenApi.describes(endpoint.fhirVersion)) {
@@ -951,7 +952,7 @@ class TxHtmlRenderer {
     if (!link) {
       return plain;
     }
-    return `<a href="${escape(link)}"${display ? ` title="${escape(display)}"` : ''}>${plain}</a>`;
+    return `<a href="${escape(link)}" rel="nofollow"${display ? ` title="${escape(display)}"` : ''}>${plain}</a>`;
   }
 
   /**
@@ -1148,7 +1149,7 @@ class TxHtmlRenderer {
     }
     const text = display ? escape(display) : `<code>${escape(coding.code)}</code>`;
     return link
-      ? `<a href="${escape(link)}" title="${escape(id)}">${text}</a>`
+      ? `<a href="${escape(link)}" rel="nofollow" title="${escape(id)}">${text}</a>`
       : `<span title="${escape(id)}">${text}</span>`;
   }
 
@@ -1659,7 +1660,7 @@ class TxHtmlRenderer {
     html += '<table class="grid"><tr><th>Id</th><th>URL</th><th>Version</th><th>Title</th><th>Source</th></tr>';
     for (const m of matches) {
       // relative to /{type}/{id}, like the redirect when there is only one
-      html += `<tr><td><a href="${escape(encodeURIComponent(m.id))}">${escape(m.id)}</a></td>` +
+      html += `<tr><td><a href="${escape(encodeURIComponent(m.id))}" rel="nofollow">${escape(m.id)}</a></td>` +
         `<td>${escape(m.url || '')}</td><td>${escape(m.version || '')}</td>` +
         `<td>${escape(m.title || '')}</td><td>${escape(m.source || '')}</td></tr>`;
     }
@@ -1947,7 +1948,7 @@ class TxHtmlRenderer {
       // ID column with link
       const id = resource.id || '';
       const resourceType = resource.resourceType || '';
-      html += `<td><a href="${escape(req.baseUrl)}/${escape(resourceType)}/${escape(id)}">${escape(id)}</a></td>`;
+      html += `<td><a href="${escape(req.baseUrl)}/${escape(resourceType)}/${escape(id)}" rel="nofollow">${escape(id)}</a></td>`;
 
       // Other element columns
       for (const elem of elements) {
@@ -2030,7 +2031,7 @@ class TxHtmlRenderer {
         if (isDisabled) {
           html += `<li class="page-item active"><span class="page-link">${escape(label)}</span></li>`;
         } else {
-          html += `<li class="page-item"><a class="page-link" href="${escape(href)}">${escape(label)}</a></li>`;
+          html += `<li class="page-item"><a class="page-link" rel="nofollow" href="${escape(href)}">${escape(label)}</a></li>`;
         }
       }
     }

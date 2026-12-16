@@ -61,8 +61,10 @@ const memoryGuard = require('./library/monitor/memory-guard');
 const { applyKeepAliveTimeouts } = require('./library/server/keep-alive');
 const { countStaticResponses } = require('./library/server/static-response-stats');
 const { staticFiles: staticFilesRouter, staticMaxAge } = require('./library/server/static-files');
+const { defaultRobotsTxt } = require('./library/server/robots');
 const { trimNativeMemory } = require('./library/monitor/native-memory');
 const { NpmAudit } = require('./library/security/npm-audit');
+const { createHtmlBotChallenge } = require('./library/security/html-bot-challenge');
 const Mailer = require('./library/utils/mailer');
 const DailyReport = require('./library/server/daily-report');
 const BlockMonitor = require('./library/server/block-monitor');
@@ -242,7 +244,7 @@ app.use(require('./library/server/pre-body').preBodyMiddleware());
 // limits and checks (the ips module: a document is read only once its submitter's token has
 // been checked, and no bigger than the module's maxSize; the tracker module: 8 KB; the mappings
 // module: an upload is streamed to a file once the uploader's permissions have been checked)
-const OWN_BODIES = ['/ips', '/tracker', '/mappings'];
+const OWN_BODIES = ['/ips', '/tracker', '/mappings', '/_html-challenge'];
 const ownsBody = (req) => OWN_BODIES.some(p => req.path === p || req.path.startsWith(p + '/'));
 const unlessOwnBody = (parser) => (req, res, next) => (ownsBody(req) ? next() : parser(req, res, next));
 // Bodies up to server.maxBodyMB (default 50); a bigger one gets a 413
@@ -280,6 +282,25 @@ app.use(cors(config.server.cors));
 // else is counted here
 app.use(rateLimit(auth.credentialLimits({ sessionOnly: true })));
 app.use(auth.pages);
+
+// Opt-in invisible HTML proof-of-work gate for terminology HTML operation crawlers
+// (off by default; library/security/html-bot-challenge.js). Derives its secret from
+// auth.sessionSecret and defaults to operations on configured TX endpoints only.
+// Never touches FHIR JSON/XML API requests or resource reads.
+const txChallengeEndpoints = config.modules?.tx?.enabled && Array.isArray(config.modules.tx.endpoints)
+  ? config.modules.tx.endpoints.map(e => e && e.path).filter(p => typeof p === 'string' && p.length > 0)
+  : [];
+const htmlChallengeMultiProcess = Boolean(
+  (role && role.role === 'tx-worker')
+  || (role && role.role === 'master' && config.server?.cluster?.workers !== 0)
+  || (typeof config.server?.cluster?.workers === 'number' && config.server.cluster.workers > 0)
+);
+app.use(createHtmlBotChallenge(config.server.htmlBotChallenge, {
+  sessionSecret: config.auth?.sessionSecret,
+  txEndpoints: txChallengeEndpoints,
+  multiProcess: htmlChallengeMultiProcess,
+  log: serverLog
+}));
 
 // Module instances
 const modules = {};
@@ -993,6 +1014,8 @@ app.get('/fhirsmith', (req, res) => serveFhirsmithHome(req, res));
 const staticFiles = staticFilesRouter(path.join(__dirname, 'static'),
   config.server?.webBase ? path.resolve(config.server.webBase) : null, staticMaxAge(config.server));
 app.use(countStaticResponses(staticFiles, () => { stats.staticRequestCount++; }));
+// Default /robots.txt (after staticFiles so server.webBase/robots.txt overrides it)
+app.get('/robots.txt', defaultRobotsTxt(staticMaxAge(config.server)));
 
 // The status panel's figures, machine-readable (cluster.md, "Status"). Under /dashboard, so the
 // memory guard never refuses it. On the master under the launcher: the launcher's snapshot of

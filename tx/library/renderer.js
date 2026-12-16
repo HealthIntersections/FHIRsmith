@@ -1805,7 +1805,7 @@ class Renderer {
       const link = this.linkResolver?.lookupLink
         ? this.linkResolver.lookupLink(contains.system, version, contains.code) : null;
       if (link) {
-        codeTd.ah(link, 'Look this code up').code().tx(contains.code);
+        codeTd.ah(link, 'Look this code up').setAttribute('rel', 'nofollow').code().tx(contains.code);
       } else {
         codeTd.code().tx(contains.code);
       }

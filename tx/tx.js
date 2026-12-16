@@ -1049,10 +1049,20 @@ class TXModule {
             // has to handle separately.
             const content = await txhtml.render(data, req);
             const fragment = (req.query._format || req.query.format) === 'html/fragment';
+            // Keep endpoint landing pages and resource reads indexable; mark operation
+            // results and search results noindex, nofollow so crawlers don't index
+            // combinatorial outputs.
+            const isOperation = /\/\$[^/]+/.test(req.path);
+            const isSearch = (data && data.resourceType === 'Bundle' && data.type === 'searchset')
+              || /^\/(CodeSystem|ValueSet|ConceptMap)(\/_search)?\/?$/.test(req.path);
+            const noindex = isOperation || isSearch;
             const html = fragment ? content
-              : await txhtml.renderPage(txhtml.buildTitle(data, req), content, req.txEndpoint, req.txStartTime);
+              : await txhtml.renderPage(txhtml.buildTitle(data, req), content, req.txEndpoint, req.txStartTime, { noindex });
             responseSize = Buffer.byteLength(html, 'utf8');
             res.setHeader('Content-Type', 'text/html');
+            if (noindex) {
+              res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+            }
             result = res.send(html);
           } else if (xmlFmt) {
             try {
@@ -2676,9 +2686,10 @@ class TXModule {
   async renderIdChoices(req, res, resourceType, id, matches) {
     const txhtml = new TxHtmlRenderer(new Renderer(req.txOpContext, req.txEndpoint.provider), this.liquid, this.languages, this.i18n, req.txEndpoint.path);
     const content = txhtml.renderIdChoices(resourceType, id, matches);
-    const html = await txhtml.renderPage(`${resourceType}/${id}`, content, req.txEndpoint, req.txStartTime);
+    const html = await txhtml.renderPage(`${resourceType}/${id}`, content, req.txEndpoint, req.txStartTime, { noindex: true });
     res.status(300);
     res.setHeader('Content-Type', 'text/html');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     return res.send(html);
   }
 
