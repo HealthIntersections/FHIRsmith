@@ -521,6 +521,27 @@ class TXModule {
   }
 
   /**
+   * expansionCacheMinMs: minimum duration (ms) an expansion must take to be cached.
+   * Default ExpansionCache.MIN_CACHE_TIME_MS (250); 0 = cache every expansion.
+   * @param {Object} [config] - Module configuration
+   * @returns {number}
+   */
+  static expansionCacheMinMs(config = {}) {
+    const v = config.expansionCacheMinMs;
+    if (v === undefined || v === null) {
+      return ExpansionCache.MIN_CACHE_TIME_MS;
+    }
+    if (typeof v === 'boolean' || (typeof v === 'string' && !v.trim())) {
+      return ExpansionCache.MIN_CACHE_TIME_MS;
+    }
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0) {
+      return ExpansionCache.MIN_CACHE_TIME_MS;
+    }
+    return n;
+  }
+
+  /**
    * The expansion limits, from the configuration or the defaults: external (the most codes an
    * $expand returns; externalLimit, default 10000), internal (the most an expansion builds, an
    * imported value set's for one; internalLimit, default 100000) and walk (the furthest a paged
@@ -848,6 +869,7 @@ class TXModule {
     const cacheTimeoutMinutes = this.config.cacheTimeout || 30;
     const expansionCacheSize = this.config.expansionCacheSize || 1000;
     const expansionCacheMemoryThreshold = this.config.expansionCacheMemoryThreshold || 0;
+    const expansionCacheMinMs = TXModule.expansionCacheMinMs(this.config);
     // one budget of codes for the expansion caches of all the endpoints
     if (!this.expansionCacheBudget) {
       this.expansionCacheBudget = new ExpansionCacheBudget(this.config.expansionCacheMaxCodes || 0);
@@ -871,7 +893,7 @@ class TXModule {
       // server.cluster.sharedCache (cluster.md, "Options"; set only with a role): one SQLite
       // file that every process shares. Otherwise this process's memory, as ever
       resourceCache: this.config.sharedCache ? this.createSharedResourceCache(endpointPath) : new ResourceCache(this.stats),
-      expansionCache: new ExpansionCache(this.stats, expansionCacheSize, expansionCacheMemoryThreshold, this.expansionCacheBudget)
+      expansionCache: new ExpansionCache(this.stats, expansionCacheSize, expansionCacheMemoryThreshold, this.expansionCacheBudget, expansionCacheMinMs)
     };
     // the model-driven XML converter's model for this FHIR version (null: the tx/xml classes)
     endpointInfo.xmlModel = this.xmlConverter === 'legacy' ? null : await this.xmlModelFor(fhirVersion);
@@ -929,9 +951,9 @@ class TXModule {
           this.log.info(`Expansion cache memory pressure detected for ${endpointPath}, evicted oldest half`);
         }
       }, pruneIntervalMs));
-      this.log.info(`Expansion cache for ${endpointPath}: max ${expansionCacheSize} entries, memory threshold ${expansionCacheMemoryThreshold}MB`);
+      this.log.info(`Expansion cache for ${endpointPath}: max ${expansionCacheSize} entries, min ${expansionCacheMinMs}ms, memory threshold ${expansionCacheMemoryThreshold}MB`);
     } else {
-      this.log.info(`Expansion cache for ${endpointPath}: max ${expansionCacheSize} entries, no memory threshold`);
+      this.log.info(`Expansion cache for ${endpointPath}: max ${expansionCacheSize} entries, min ${expansionCacheMinMs}ms, no memory threshold`);
     }
 
     // Middleware to attach provider, context, and timing to request, and wrap res.json for HTML

@@ -405,6 +405,7 @@ const MODULES = {
     expansionCacheSize: count(),
     expansionCacheMemoryThreshold: num({ min: 0 }),
     expansionCacheMaxCodes: count(),
+    expansionCacheMinMs: num({ min: 0 }),
     xmlCacheMB: num({ min: 0 }),
     textIndexStore: either(bool(), str({ nonEmpty: true })), // false: not used; or the file to use
     xmlConverter: str({ values: ['legacy', 'model', 'compare'] }),

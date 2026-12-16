@@ -31,6 +31,7 @@ Add the `tx` section to your `config.json`:
       "externalLimit" : 10000,
       "expansionCacheSize": 1000,
       "expansionCacheMemoryThreshold": 0,
+      "expansionCacheMinMs": 250,
       "endpoints": [
         {
           "path": "/tx/r5",
@@ -80,6 +81,7 @@ Add the `tx` section to your `config.json`:
 | `languageTagCacheSize`          | integer | No       | Parsed language tags kept (least recently used dropped). Default: 1000; an 8 KB private use tag takes about 46 KB parsed, so at most about 46 MB. Clients see nothing but a re-parse. 0 = no limit (unique tags in requests then grow the heap forever) |
 | `expansionCacheSize`            | integer | No       | Maximum number of expanded ValueSets to cache. Default: 1000                                            |
 | `expansionCacheMemoryThreshold` | integer | No       | Heap memory usage in MB that triggers evicting oldest half of expansion cache. 0 = disabled. Default: 0 |
+| `expansionCacheMinMs`           | number  | No       | Minimum duration (in milliseconds) an `$expand` must take before its result is kept in the expansion cache. 0 = cache every expansion. Default: 250 |
 | `expansionCacheMaxCodes`        | integer | No       | Most codes the expansion caches of all the endpoints hold between them; the least recently used expansions are dropped to stay under it. Default: a quarter of the heap limit at 1 KB a code (about 1 million codes with a 4 GB heap) |
 | (`adminPassword`)               |         |          | No longer used: the server's administrators, logged in ([library/security/auth](../library/security/auth/README.md)), empty the caches on the caches page (`/{path}/caches`) |
 | `xmlCacheMB`                    | integer | No       | Most XML and JSON, in MB, kept per process for large resources (a CodeSystem's concepts, an expansion's contains), so a resource asked for again isn't serialised again. An array is kept when it took at least 50 ms to serialise, the second time it does; the least recently used are dropped to stay under this, and all of it while the memory guard is refusing requests. XML is kept encoded (UTF-8), as it is sent, so the budget counts its bytes; JSON is kept as text, and the budget counts its characters (two bytes each, when the text is outside Latin-1). 0: none. Default: 256 |

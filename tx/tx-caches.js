@@ -165,7 +165,7 @@ function registerCaches(tx) {
       held: () => ec.codeCount(),
       heldUnit: 'codes',
       detail: () => `${ec.codeCount()} codes` + (showBudget ? `; all endpoints together: ${ec.budget.total} of ${ec.budget.maxCodes} codes` : ''),
-      limit: `${ec.maxSize} entries; a budget of codes shared by every endpoint (expansionCacheSize, expansionCacheMaxCodes)`,
+      limit: `${ec.maxSize} entries, min ${ec.minCacheTimeMs} ms; a budget of codes shared by every endpoint (expansionCacheSize, expansionCacheMinMs, expansionCacheMaxCodes)`,
       clear: () => { ec.clearAll(); return null; }
     });
     const rc = e.resourceCache;

@@ -990,17 +990,22 @@ class ExpansionCache {
   static DEFAULT_MAX_SIZE = 1000;
 
   /**
-   * @param {number} maxSize - Maximum number of entries to keep (default 1000)
-   * @param {number} memoryThresholdMB - Heap usage in MB that triggers dropping oldest half (0 = disabled)
+   * @param {Object} stats - ServerStats instance (or null)
+   * @param {number} [maxSize] - Maximum number of entries to keep (default 1000)
+   * @param {number} [memoryThresholdMB] - Heap usage in MB that triggers dropping oldest half (0 = disabled)
    * @param {ExpansionCacheBudget} [budget] - the budget of codes, shared with other caches (default: one of its own)
+   * @param {number} [minCacheTimeMs] - Minimum expansion time (ms) to cache (default 250; 0 = cache every expansion)
    */
-  constructor(stats, maxSize = ExpansionCache.DEFAULT_MAX_SIZE, memoryThresholdMB = 0, budget = null) {
+  constructor(stats, maxSize = ExpansionCache.DEFAULT_MAX_SIZE, memoryThresholdMB = 0, budget = null, minCacheTimeMs = ExpansionCache.MIN_CACHE_TIME_MS) {
     this.stats = stats;
     this.budget = budget || new ExpansionCacheBudget();
     // least recently used first (get moves an entry to the end)
     this.cache = new Map();
     this.maxSize = maxSize;
     this.memoryThresholdBytes = memoryThresholdMB * 1024 * 1024;
+    this.minCacheTimeMs = (typeof minCacheTimeMs === 'number' && Number.isFinite(minCacheTimeMs) && minCacheTimeMs >= 0)
+      ? minCacheTimeMs
+      : ExpansionCache.MIN_CACHE_TIME_MS;
     // When true, every expansion is cached regardless of how long it took
     // (bypasses MIN_CACHE_TIME_MS). Used by the test runner to force the cache
     // path so cache correctness (e.g. language in the key) is exercised.
@@ -1170,7 +1175,7 @@ class ExpansionCache {
   set(key, expansion, durationMs) {
     // Only cache if expansion took significant time, unless forceCaching is on
     // (in which case everything is cached regardless of duration).
-    if (!this.forceCaching && durationMs < ExpansionCache.MIN_CACHE_TIME_MS) {
+    if (!this.forceCaching && durationMs < this.minCacheTimeMs) {
       return false;
     }
 
@@ -1312,6 +1317,7 @@ class ExpansionCache {
     return {
       size: this.cache.size,
       maxSize: this.maxSize,
+      minCacheTimeMs: this.minCacheTimeMs,
       codes,
       budgetCodes: this.budget.total,
       budgetMaxCodes: this.budget.maxCodes,

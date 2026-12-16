@@ -10,6 +10,7 @@ const { ExpansionCache, ExpansionCacheBudget, countExpansionCodes } = require('.
 describe('ExpansionCache duration threshold', () => {
   test('does not cache fast expansions by default', () => {
     const c = new ExpansionCache(null);
+    expect(c.minCacheTimeMs).toBe(250);
     expect(c.set('k', { v: 1 }, 10)).toBe(false);
     expect(c.get('k')).toBeFalsy();
   });
@@ -18,6 +19,23 @@ describe('ExpansionCache duration threshold', () => {
     const c = new ExpansionCache(null);
     expect(c.set('k', { v: 1 }, ExpansionCache.MIN_CACHE_TIME_MS)).toBe(true);
     expect(c.get('k')).toEqual({ v: 1 });
+  });
+
+  test('honours a configured minCacheTimeMs (including 0)', () => {
+    const c10 = new ExpansionCache(null, 1000, 0, null, 10);
+    expect(c10.minCacheTimeMs).toBe(10);
+    expect(c10.set('fast', { v: 1 }, 9)).toBe(false);
+    expect(c10.set('mid', { v: 2 }, 10)).toBe(true);
+    expect(c10.get('mid')).toEqual({ v: 2 });
+    expect(c10.getStats().minCacheTimeMs).toBe(10);
+
+    const c0 = new ExpansionCache(null, 1000, 0, null, 0);
+    expect(c0.minCacheTimeMs).toBe(0);
+    expect(c0.set('zero', { v: 3 }, 0)).toBe(true);
+    expect(c0.get('zero')).toEqual({ v: 3 });
+
+    expect(new ExpansionCache(null, 1000, 0, null, null).minCacheTimeMs).toBe(250);
+    expect(new ExpansionCache(null, 1000, 0, null, -5).minCacheTimeMs).toBe(250);
   });
 });
 

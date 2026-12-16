@@ -58,6 +58,15 @@ describe('config-check', () => {
     expect(where(check(txConfig({ packageServerTimeout: 'soon' })).errors)).toEqual(['modules.tx.packageServerTimeout']);
   });
 
+  test('modules.tx.expansionCacheMinMs: non-negative number (0 caches every expansion)', () => {
+    expect(check(txConfig({ expansionCacheMinMs: 250 })).errors).toEqual([]);
+    expect(check(txConfig({ expansionCacheMinMs: 10 })).errors).toEqual([]);
+    expect(check(txConfig({ expansionCacheMinMs: 0 })).errors).toEqual([]);
+    expect(where(check(txConfig({ expansionCacheMinMs: -1 })).errors)).toEqual(['modules.tx.expansionCacheMinMs']);
+    expect(where(check(txConfig({ expansionCacheMinMs: 'fast' })).errors)).toEqual(['modules.tx.expansionCacheMinMs']);
+    expect(where(check(txConfig({ expansionCacheMinMs: true })).errors)).toEqual(['modules.tx.expansionCacheMinMs']);
+  });
+
   test('the command line flags', () => {
     expect(wantsCheck(['--check'])).toBe(true);
     expect(wantsCheck(['-t'])).toBe(true);
