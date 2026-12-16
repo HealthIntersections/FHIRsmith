@@ -410,6 +410,9 @@
       // concepts the filter results remembered on package value sets hold between them (a
       // resolved ECL expression, the concepts a full scan found); least recently used dropped
       "filterMemoMaxConcepts": 10000000,
+      // the compute time (seconds) one request may spend on SNOMED CT ECL, compiling and evaluating
+      // it; over it, 422 too-costly (ECL_TOO_COSTLY_TIME). 0 = no limit. Optional; this is the default
+      // "eclTimeLimit": 10,
       // (the caches page, /{path}/caches, lists the caches; the server's administrators, logged in, can empty them)
       // distinct codes, and longest code (characters), counted for usage-count; others aren't counted
       "usageTrackerMaxCodes": 1000000,

@@ -3072,6 +3072,14 @@ describe('validation', () => {
     await runTest({"suite":"validation","test":"validation-include-unknown-last-bad"}, "4.0");
   });
 
+  it("validation-include-unknown-twice-bad" + 'R5', async () => {
+    await runTest({"suite":"validation","test":"validation-include-unknown-twice-bad"}, "5.0");
+  });
+
+  it("validation-include-unknown-twice-bad" + 'R4', async () => {
+    await runTest({"suite":"validation","test":"validation-include-unknown-twice-bad"}, "4.0");
+  });
+
   it("validation-simple-coding-bad-system2" + 'R5', async () => {
     await runTest({"suite":"validation","test":"validation-simple-coding-bad-system2"}, "5.0");
   });
@@ -5672,6 +5680,30 @@ describe('overload', () => {
 
   it("validate-good2a" + 'R4', async () => {
     await runTest({"suite":"overload","test":"validate-good2a"}, "4.0");
+  });
+
+  it("expand-exclude-enum-merged" + 'R5', async () => {
+    await runTest({"suite":"overload","test":"expand-exclude-enum-merged"}, "5.0");
+  });
+
+  it("expand-exclude-enum-merged" + 'R4', async () => {
+    await runTest({"suite":"overload","test":"expand-exclude-enum-merged"}, "4.0");
+  });
+
+  it("validate-bad-exclude-enum-merged-code2" + 'R5', async () => {
+    await runTest({"suite":"overload","test":"validate-bad-exclude-enum-merged-code2"}, "5.0");
+  });
+
+  it("validate-bad-exclude-enum-merged-code2" + 'R4', async () => {
+    await runTest({"suite":"overload","test":"validate-bad-exclude-enum-merged-code2"}, "4.0");
+  });
+
+  it("validate-good-exclude-versioned-code1" + 'R5', async () => {
+    await runTest({"suite":"overload","test":"validate-good-exclude-versioned-code1"}, "5.0");
+  });
+
+  it("validate-good-exclude-versioned-code1" + 'R4', async () => {
+    await runTest({"suite":"overload","test":"validate-good-exclude-versioned-code1"}, "4.0");
   });
 
 });
@@ -19947,6 +19979,10 @@ describe('validation', () => {
     await runTest({"suite":"validation","test":"validation-include-unknown-last-bad"}, "5.0");
   });
 
+  it("validation-include-unknown-twice-bad" + 'R5-cached', async () => {
+    await runTest({"suite":"validation","test":"validation-include-unknown-twice-bad"}, "5.0");
+  });
+
   it("validation-simple-coding-bad-system2" + 'R5-cached', async () => {
     await runTest({"suite":"validation","test":"validation-simple-coding-bad-system2"}, "5.0");
   });
@@ -21251,6 +21287,18 @@ describe('overload', () => {
 
   it("validate-good2a" + 'R5-cached', async () => {
     await runTest({"suite":"overload","test":"validate-good2a"}, "5.0");
+  });
+
+  it("expand-exclude-enum-merged" + 'R5-cached', async () => {
+    await runTest({"suite":"overload","test":"expand-exclude-enum-merged"}, "5.0");
+  });
+
+  it("validate-bad-exclude-enum-merged-code2" + 'R5-cached', async () => {
+    await runTest({"suite":"overload","test":"validate-bad-exclude-enum-merged-code2"}, "5.0");
+  });
+
+  it("validate-good-exclude-versioned-code1" + 'R5-cached', async () => {
+    await runTest({"suite":"overload","test":"validate-good-exclude-versioned-code1"}, "5.0");
   });
 
 });
