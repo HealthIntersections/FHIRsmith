@@ -10,7 +10,7 @@
 
 const { ECLLexer, ECLParser } = require('../../sct/ecl');
 const { requiredLiterals } = require('./regex-literals');
-const { Unsupported, Evaluator } = require('./evaluate');
+const { Unsupported } = require('./evaluate');
 const { KIND } = require('../store');
 
 // an ECL wild: term: main's matcher (cs-snomed.js wildTermMatcher), linear with no regex
@@ -54,6 +54,28 @@ function uniqSorted(ids) {
   return Array.from(new Set(ids)).sort((a, b) => a - b);
 }
 
+// how many concepts X may be for X AND ^ R {{ M ... }} to read R's rows about them alone
+const MEMBER_FILTER_SUBJECTS = 1000;
+
+/**
+ * The `column = "string"` member filters that SQL can choose rows by (store.refsetMemberRows
+ * fieldEquals): on a string column other than the target, with values that SQL compares as the
+ * filter does (ASCII, not looking like a number: a value stored as a number compares as text in the
+ * filter, not in SQL). The filters still test the rows SQL returns
+ */
+function stringEquals(S, rid, filters) {
+  const out = [];
+  if (typeof S.refsetFieldIndex !== 'function') return out;
+  for (const fl of filters) {
+    if (fl.valueType !== 'string' || fl.operator !== '=' || !Array.isArray(fl.values) || !fl.values.length) continue;
+    if (!fl.values.every((v) => typeof v === 'string' && /^[\x20-\x7e]*$/.test(v) && !/^\s*[-+.]?\d/.test(v))) continue;
+    const col = S.refsetFieldIndex(rid, fl.field);
+    if (!col || col.type !== 's') continue;
+    out.push({ index: col.index, values: fl.values });
+  }
+  return out;
+}
+
 class Compiler {
   /**
    * @param {object} term { store, grammar (the grammar's filter rules, or none), layers: [{store, ...}] }
@@ -67,6 +89,13 @@ class Compiler {
     // then_link rows over an ordered list property in the list's order (implicitValueSets enumerate)
     this.listOrder = !!opts.listOrder;
     this.codeMap = new Map(); // codes resolved while compiling this request (one statement for all)
+    // the request's ECL time budget (ecl-budget.js), when there is a request
+    this.eclBudget = term.eclBudget || null;
+  }
+
+  /** over the request's ECL time? (compiling is synchronous, so it checks for itself) */
+  eclCheck(place) {
+    if (this.eclBudget) this.eclBudget.check(place);
   }
 
   // ---- codes -------------------------------------------------------------------------------
@@ -123,7 +152,7 @@ class Compiler {
       // translated into this file's ids by code (tx/sqlite-v2/store.js translateFrom)
       const other = inc.provider && inc.provider.store;
       if (!other || other.system !== this.store.system) throw new Unsupported('other-version', inc.version);
-      const oc = new Compiler({ store: other, grammar: inc.provider.grammarRules }, { stats: this.stats });
+      const oc = new Compiler({ store: other, grammar: inc.provider.grammarRules, eclBudget: this.eclBudget }, { stats: this.stats });
       oc.prefetch([inc]);
       const parts = oc.include({ ...inc, otherVersion: false }, path);
       return { parts: parts.parts.map((p) => ({ node: { t: 'xlate', from: other, node: p.node, label: 'from ' + other.version }, order: null })) };
@@ -597,23 +626,39 @@ class Compiler {
     } catch (e) {
       throw new FilterError(e.message, { eclSyntax: true });
     }
-    const pre = new Set();
-    collectIds(ast, pre);
-    if (pre.size) this.ids([...pre]);
+    const budget = this.eclBudget;
+    if (budget) budget.begin(text);
     try {
-      return this.eclNode(ast);
+      const pre = new Set();
+      collectIds(ast, pre);
+      if (pre.size) this.ids([...pre]);
+      const node = this.eclNode(ast);
+      // what an ECL expression compiled to: its evaluation counts as ECL time too (Evaluator.matG);
+      // not enumerable, so not in the node's key
+      if (node && typeof node === 'object' && !Object.isFrozen(node) && !node.eclText) {
+        Object.defineProperty(node, 'eclText', { value: String(text), enumerable: false });
+      }
+      return node;
     } catch (e) {
       // a feature the engine does not evaluate: the grammar may hand the expression on (SNOMED CT:
       // main's ECL over this file); otherwise the error stands
       if (e.unsupported && this.grammar.eclFallback) return this.grammar.eclFallback(this, text, e);
       throw e;
+    } finally {
+      if (budget) budget.end();
     }
   }
 
   eclNode(n) {
+    this.eclCheck('compiling ECL');
     switch (n.type) {
       case 'SubExpressionConstraint': return this.eclSub(n);
       case 'CompoundExpressionConstraint': {
+        if (n.operator === 'Conjunction') {
+          // X AND ^ R {{ M ... }}, X a few concepts: R's rows about X alone are read
+          const restricted = this.eclConjunctionWithMemberFilter(n);
+          if (restricted) return restricted;
+        }
         const l = this.eclNode(n.left);
         const r = this.eclNode(n.right);
         // eclOrder: the order cs-snomed.js lists the result in (engine.js _eclOrdered)
@@ -633,6 +678,35 @@ class Compiler {
       default:
         throw new Unsupported('ecl-feature', n.type);
     }
+  }
+
+  /**
+   * X AND ^ R {{ M ... }} (or the other way round), where X compiles to a list of concepts no longer
+   * than MEMBER_FILTER_SUBJECTS: the member filter is evaluated on R's rows about those concepts
+   * only (read by subject), not on all of R's rows: the same answer, for a few rows read rather
+   * than all of a map with 100,000s of rows (an expression ORing 50 of these, one per code mapped
+   * to, held tx.fhir.org for 175 s, 2026-12). Null when the expression isn't like that
+   */
+  eclConjunctionWithMemberFilter(n) {
+    const memberFilterOf = (x) => {
+      // (brackets with nothing else in them are what they hold, as in eclSub)
+      let f = x;
+      while (f && f.type === 'SubExpressionConstraint' && !f.operator && !(f.filters && f.filters.length)) f = f.focus;
+      return f && f.type === 'MemberOf' && !f.fields && f.memberFilters && f.memberFilters.length
+        && f.refSet.type === 'ConceptReference' ? f : null;
+    };
+    const rf = memberFilterOf(n.right);
+    const lf = memberFilterOf(n.left);
+    if (!rf === !lf) return null;
+    const mf = rf || lf;
+    const other = this.eclNode(rf ? n.left : n.right);
+    if (other.t !== 'ids' || other.ids.length > MEMBER_FILTER_SUBJECTS) {
+      const filtered = this.eclMemberFilter(this.eclConcept(mf.refSet.conceptId), mf.refSet.conceptId, mf.memberFilters);
+      return rf ? { t: 'and', items: [other, filtered], eclOrder: 'conj' } : { t: 'and', items: [filtered, other], eclOrder: 'conj' };
+    }
+    const subjects = [...new Set(other.ids)].sort((a, b) => a - b);
+    const filtered = this.eclMemberFilter(this.eclConcept(mf.refSet.conceptId), mf.refSet.conceptId, mf.memberFilters, { subjects });
+    return rf ? { t: 'and', items: [other, filtered], eclOrder: 'conj' } : { t: 'and', items: [filtered, other], eclOrder: 'conj' };
   }
 
   eclConcept(code) {
@@ -768,10 +842,11 @@ class Compiler {
       if (f.valueType === 'term') out.matchers = f.values.map((v) => termMatcher(v));
       else if (field === 'language') out.values = f.values.map((v) => String(v).toLowerCase());
       else if (field === 'type') out.uses = f.values.map((t) => ({ syn: '900000000000013009', fsn: '900000000000003001', def: '900000000000550004' })[t]);
-      else if (field === 'typeid') out.uses = this.eclCodes(f.value);
+      else if (field === 'typeid') Object.assign(out, this.eclIdsNode(f.value, 'uses'));
       else if (field === 'dialect' || field === 'dialectid') {
         out.dialects = f.dialects.map((d) => ({
-          refsets: d.alias ? [this.id(DIALECT_ALIASES[d.alias] || '')].filter((x) => x != null) : this.eclIds(d.expression),
+          // an expression's reference sets are evaluated with the filter (evaluate.js _descFilter)
+          ...(d.alias ? { refsets: [this.id(DIALECT_ALIASES[d.alias] || '')].filter((x) => x != null) } : this.eclIdsNode(d.expression, 'refsets')),
           acceptability: d.acceptability ? d.acceptability.map((a) => this.id(a === 'preferred' ? '900000000000548007' : a === 'acceptable' ? '900000000000549004' : a)) : null
         }));
       } else if (field === 'active') out.value = f.value;
@@ -792,26 +867,30 @@ class Compiler {
     return { t: 'descFilter', filters: prepared, words, ...(byId ? { ids: byId.ids } : {}), label: 'description filter' };
   }
 
-  eclIds(expr) {
-    if (!expr) return null;
-    return new Evaluator(this.store).mat(this.eclNode(expr)).toArray();
-  }
-
-  eclCodes(expr) {
-    const ids = this.eclIds(expr);
-    if (!ids) return null;
-    return [...this.store.conceptRows(ids, this.stats).values()].map((r) => r.code);
+  /**
+   * An expression whose concepts a filter uses (a dialect's reference sets, a description type, a
+   * history profile's associations), as { [name + 'Node']: the node it compiles to }, for the
+   * evaluator to evaluate (it pauses: compiling doesn't), or {} for none
+   */
+  eclIdsNode(expr, name) {
+    if (!expr) return {};
+    return { [name + 'Node']: this.eclNode(expr) };
   }
 
   /** {{ + HISTORY-x }}: add the inactive concepts associated with members of the result */
   eclHistory(node, hs) {
     const PROFILES = { MIN: ['900000000000527005'], MOD: ['900000000000527005', '900000000000528000', '900000000000526001', '1186924009'] };
-    let refsets;
-    if (hs.profile === 'EXPLICIT') refsets = this.eclIds(hs.refsets) || [];
-    else if (hs.profile === 'MAX' || !hs.profile) {
+    // the association reference sets: listed, or a node the evaluator evaluates (evaluate.js history)
+    if (hs.profile === 'EXPLICIT') {
+      return hs.refsets ? { t: 'history', of: node, refsetsNode: this.eclNode(hs.refsets), eclOrder: 'history' }
+        : { t: 'history', of: node, refsets: [], eclOrder: 'history' };
+    }
+    if (hs.profile === 'MAX' || !hs.profile) {
       const root = this.id('900000000000522004');
-      refsets = root == null ? [] : this.store.getSet(KIND.descendants, 0, root, this.stats).toArray();
-    } else refsets = (PROFILES[hs.profile] || []).map((c) => this.id(c)).filter((x) => x != null);
+      return root == null ? { t: 'history', of: node, refsets: [], eclOrder: 'history' }
+        : { t: 'history', of: node, refsetsNode: { t: 'set', kind: KIND.descendants, pid: 0, value: root }, eclOrder: 'history' };
+    }
+    const refsets = (PROFILES[hs.profile] || []).map((c) => this.id(c)).filter((x) => x != null);
     return { t: 'history', of: node, refsets, eclOrder: 'history' };
   }
 
@@ -918,90 +997,49 @@ class Compiler {
    * ^ X {{ M ... }}: the members whose row passes every member filter (refset_member rows: active
    * only, with effectiveTime and moduleId when the file has them, and the refset's own fields)
    */
-  eclMemberFilter(rid, code, filters) {
+  /**
+   * ^ R {{ M ... }}: a member node (evaluate.js _member), which the evaluator reads R's rows for, a
+   * piece at a time: compiling reads none (a map with 100,000s of rows, read for each term of an
+   * expression while compiling, held tx.fhir.org for 175 s, 2026-12). Here the filters are checked
+   * (the fields R has, their types, the operators) and prepared: an expression's value compiled to a
+   * node; `column = "string"` filters SQL can choose rows by (stringEquals); `target = <expression>`
+   * on the target column, whose concepts (when few) SQL can choose rows by. opts.subjects (sorted
+   * concept ids: eclConjunctionWithMemberFilter): only their rows are read.
+   */
+  eclMemberFilter(rid, code, filters, opts = {}) {
     const S = this.store;
-    // the filters' value sets, each evaluated once
-    const sets = new Map();
-    const setFor = (fl) => {
-      if (fl.valueType !== 'expression') return null;
-      if (!sets.has(fl)) sets.set(fl, new Evaluator(S).mat(this.eclNode(fl.value)));
-      return sets.get(fl);
-    };
-    // `target = <expression>` on the column held in record.target_id: only those rows are read (SQL)
-    const target = (S.refsetTargetField(rid) || '').toLowerCase();
-    const onTarget = target && filters.find((fl) => String(fl.field).toLowerCase() === target && fl.operator === '=' && fl.valueType === 'expression');
-    const targetIn = onTarget && setFor(onTarget).size <= 10000 ? setFor(onTarget).toArray() : null;
-    // the rows as stored: a node column's value is its node id, compared with the filter's set
-    // without looking codes up (a code only where a string/boolean comparison names a node column)
-    const rows = S.refsetMemberRows(rid, null, targetIn ? { raw: true, targetIn } : { raw: true });
     const def = S.refsetDef(rid);
     const names = def ? def.names.map((n) => String(n).toLowerCase()) : [];
     const types = def ? def.types : [];
-    // Batch-resolve node ids for any non-expression/non-numeric filter columns upfront
-    const needCodeCols = [];
-    for (const fl of filters) {
-      if (fl.valueType === 'expression' || fl.valueType === 'numeric') continue;
+    const target = (S.refsetTargetField(rid) || '').toLowerCase();
+    const OPS = new Set(['=', '!=', '<', '<=', '>', '>=']);
+    const prepared = filters.map((fl) => {
+      if (!OPS.has(fl.operator)) throw new Unsupported('ecl-feature', 'member filter operator ' + fl.operator);
       const field = String(fl.field).toLowerCase();
-      if (field === 'active' || field === 'effectivetime' || field === 'moduleid') continue;
-      const idx = names.indexOf(field);
-      if (idx >= 0) needCodeCols.push(idx);
-    }
-    let codeCache = null;
-    if (needCodeCols.length) {
-      const nodeIds = new Set();
-      for (const r of rows) {
-        for (const idx of needCodeCols) if (typeof r.f[idx] === 'number') nodeIds.add(r.f[idx]);
-      }
-      codeCache = nodeIds.size ? S.codesOfNodes([...nodeIds]) : new Map();
-    }
-    const codeOf = (v) => (typeof v === 'number' ? ((codeCache && codeCache.get(v)) ?? '') : v);
-    const cmp = (actual, op, values, c) => {
-      switch (op) {
-        case '=': return values.some((v) => c(actual, v) === 0);
-        case '!=': return !values.some((v) => c(actual, v) === 0);
-        case '<': return c(actual, values[0]) < 0;
-        case '<=': return c(actual, values[0]) <= 0;
-        case '>': return c(actual, values[0]) > 0;
-        case '>=': return c(actual, values[0]) >= 0;
-        default: throw new Unsupported('ecl-feature', 'member filter operator ' + op);
-      }
-    };
-    const str = (a, b) => String(a).localeCompare(String(b));
-    const tests = filters.map((fl) => {
-      const field = String(fl.field).toLowerCase();
-      const setOf = () => setFor(fl);
-      if (field === 'active') return () => (fl.operator === '=') === fl.value;
-      if (field === 'effectivetime') return (r) => r.effective_time != null && cmp(String(r.effective_time), fl.operator, fl.values, str);
-      if (field === 'moduleid') {
-        const bm = setOf();
-        return (r) => r.module_id != null && (fl.operator === '=' ? bm.has(r.module_id) : !bm.has(r.module_id));
-      }
+      const out = { field, op: fl.operator, valueType: fl.valueType };
+      if (fl.value !== undefined && fl.valueType !== 'expression') out.value = fl.value;
+      if (fl.values !== undefined) out.values = fl.values;
+      if (fl.valueType === 'expression') out.node = this.eclNode(fl.value);
+      if (field === 'active' || field === 'effectivetime' || field === 'moduleid') return out;
       const i = names.indexOf(field);
       if (i < 0) throw new FilterError(`Reference set ${code} has no field named ${fl.field}`);
+      out.i = i;
       const t = types[i];
-      if (fl.valueType === 'expression') {
-        if (t !== 'c') throw new FilterError(`Reference set field ${fl.field} is not a concept field`);
-        const bm = setOf();
-        return (r) => {
-          const v = r.f[i];
-          if (v == null || v === '') return false;
-          // a node id; a string is a code that is no node of the file
-          const id = typeof v === 'number' ? v : this.id(String(v));
-          const inSet = id != null && bm.has(id);
-          return fl.operator === '=' ? inSet : !inSet;
-        };
-      }
-      if (fl.valueType === 'numeric') {
-        if (t !== 'i') throw new FilterError(`Reference set field ${fl.field} is not a numeric field`);
-        return (r) => r.f[i] != null && r.f[i] !== '' && cmp(Number(r.f[i]), fl.operator, [Number(fl.value)], (a, b) => a - b);
-      }
-      if (fl.valueType === 'boolean') return (r) => (fl.operator === '=') === ((String(codeOf(r.f[i])) === '1' || String(codeOf(r.f[i])).toLowerCase() === 'true') === fl.value);
-      // string / time
-      return (r) => r.f[i] != null && r.f[i] !== '' && cmp(String(codeOf(r.f[i])), fl.operator, fl.values, str);
+      if (fl.valueType === 'expression' && t !== 'c') throw new FilterError(`Reference set field ${fl.field} is not a concept field`);
+      if (fl.valueType === 'numeric' && t !== 'i') throw new FilterError(`Reference set field ${fl.field} is not a numeric field`);
+      // a node column compared as text (a string or boolean filter): its codes are looked up
+      if (fl.valueType !== 'expression' && fl.valueType !== 'numeric') out.needCode = true;
+      return out;
     });
-    const ids = new Set();
-    for (const r of rows) if (tests.every((t) => t(r))) ids.add(r.concept_id);
-    return { t: 'ids', ids: [...ids].sort((a, b) => a - b), label: `^ ${code} {{ M ... }}` };
+    const node = { t: 'member', rid, filters: prepared, label: `^ ${code} {{ M ... }}` };
+    // `target = <expression>` on the column held in record.target_id: SQL chooses the rows with
+    // those targets, when they are few (evaluate.js)
+    const onTarget = target ? prepared.findIndex((f) => f.field === target && f.op === '=' && f.valueType === 'expression') : -1;
+    if (onTarget >= 0) node.targetFilter = onTarget;
+    const fieldEquals = stringEquals(S, rid, filters);
+    if (fieldEquals.length) node.fieldEquals = fieldEquals;
+    if (opts.subjects) node.subjects = opts.subjects;
+    return node;
   }
 
   /**

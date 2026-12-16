@@ -3146,7 +3146,6 @@ class ValueSetExpander {
   }
 
   checkCanonicalStatus(exp, vurl, status, standardsStatus, experimental, source) {
-    let sourceStatus = source ? source.status : undefined;
     let sourceStandardsStatus= source ? Extensions.readString(source, 'http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status') : undefined;
     if (standardsStatus == 'deprecated') {
       if (sourceStandardsStatus != 'deprecated') {
@@ -3157,7 +3156,10 @@ class ValueSetExpander {
         this.addParamUri(exp, 'warning-withdrawn', vurl);
       }
     } else if (status == 'retired') {
-      if (sourceStatus != 'retired') {
+      // the same check as for withdrawn, so that retired content is reported wherever withdrawn
+      // content is (it used to be compared with the source's status, and a retired value set
+      // said nothing about itself where a withdrawn one did)
+      if (sourceStandardsStatus != 'withdrawn' && vurl) {
         this.addParamUri(exp, 'warning-retired', vurl);
       }
     } else if (experimental) {

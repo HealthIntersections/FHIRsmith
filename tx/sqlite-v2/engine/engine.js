@@ -104,7 +104,8 @@ class Engine {
     // every request plans and evaluates: the design keeps no caches
     const trace = opts.trace || null;
     const want = opts.count >= 0 ? Math.max(opts.offset, 0) + opts.count : -1;
-    const ev = new Evaluator(this.store, { trace });
+    // (the request's ECL time budget comes with its pause: provider.js _pause)
+    const ev = new Evaluator(this.store, { trace, budget: opts.pause ? opts.pause.eclBudget : null });
     if (!trace) return yield* this._evaluate(ev, sel, want);
     const s = trace.open('evaluate selection', 'set', this.store.system);
     try {
@@ -401,7 +402,7 @@ class Engine {
 
   /** evaluate(), pausing (see runAsync) */
   evaluateAsync(node, trace, pause = null) {
-    const ev = new Evaluator(this.store, { trace });
+    const ev = new Evaluator(this.store, { trace, budget: pause ? pause.eclBudget : null });
     ev.prefetch([node]);
     return ev.matAsync(node, pause);
   }

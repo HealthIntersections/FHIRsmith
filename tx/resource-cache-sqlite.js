@@ -360,6 +360,7 @@ class SqliteResourceCache extends ResourceCache {
           CASE WHEN kind = 'wrapper' THEN NULL ELSE json END AS json
         FROM resources WHERE scope = ? AND cache_id = ? ORDER BY id`),
       content: db.prepare('SELECT json, fhir_version, hash FROM resources WHERE scope = ? AND cache_id = ? AND key = ?'),
+      list: db.prepare('SELECT resource_type, url, version FROM resources WHERE scope = ? AND cache_id = ? ORDER BY id'),
       resourceHash: db.prepare('SELECT hash, concepts FROM resources WHERE scope = ? AND cache_id = ? AND key = ?'),
       touch: db.prepare('UPDATE sessions SET last_used = ? WHERE scope = ? AND cache_id = ? AND last_used < ?'),
       insertSession: db.prepare('INSERT INTO sessions (scope, cache_id, created_at, last_used, sealed) VALUES (?, ?, ?, ?, ?)'),
@@ -497,6 +498,26 @@ class SqliteResourceCache extends ResourceCache {
     if (!this._isCurrentGeneration(cacheId)) return false;
     const s = this.q.sealed.get(this.scope, cacheId);
     return s ? !!s.sealed : false;
+  }
+
+  /**
+   * What a cache holds, for $cache-control?mode=list: the type, url and version of each
+   * resource, in the order they were added. Only the index is read - no content, and nothing
+   * is built. The session and its rows are read in one read transaction, so the list is what
+   * the cache held at one moment, whatever other processes are adding. Null if there is no
+   * such cache.
+   * @param {string} cacheId
+   * @returns {{resourceType: string|null, url: string|null, version: string|null}[]|null}
+   */
+  list(cacheId) {
+    if (!this._isCurrentGeneration(cacheId)) return null;
+    let rows = null;
+    this.db.transaction(() => {
+      if (this.q.sessionExists.get(this.scope, cacheId)) {
+        rows = this.q.list.all(this.scope, cacheId);
+      }
+    }).deferred();
+    return rows === null ? null : rows.map(r => ({ resourceType: r.resource_type, url: r.url, version: r.version }));
   }
 
   /**

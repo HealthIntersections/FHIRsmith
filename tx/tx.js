@@ -338,6 +338,23 @@ class TXModule {
   static DEFAULT_ASYNC_PARSE_MB = 10;
 
   /**
+   * eclTimeLimit in ms: the compute time one request may spend on SNOMED CT ECL, compiling and
+   * evaluating (tx/sqlite-v2/ecl-budget.js). Seconds in the configuration; default 10; 0 = no limit
+   * (Infinity)
+   * @param {Object} config - Module configuration
+   * @returns {number}
+   */
+  static eclTimeLimitMs(config) {
+    let s = Number(config.eclTimeLimit ?? TXModule.DEFAULT_ECL_TIME_LIMIT);
+    if (!Number.isFinite(s) || s < 0) {
+      s = TXModule.DEFAULT_ECL_TIME_LIMIT;
+    }
+    return s === 0 ? Infinity : Math.round(s * 1000);
+  }
+
+  static DEFAULT_ECL_TIME_LIMIT = 10;
+
+  /**
    * Is the duplicate property check left out for this client? For the FHIR validator and the IG
    * Publisher (by their User-Agent, library/security/client-identity.js), which don't send JSON with
    * a property twice: the check took a second or more of a big upload, and they make most of them.
@@ -561,6 +578,8 @@ class TXModule {
     // a JSON body at least this big is parsed a piece at a time (asyncParseMB), read as it came
     // for that (keepJsonRaw)
     this.asyncParseBytes = TXModule.asyncParseBytes(config);
+    // the compute time one request may spend on SNOMED CT ECL (eclTimeLimit)
+    require('./sqlite-v2/settings').settings.eclTimeLimitMs = TXModule.eclTimeLimitMs(config);
     // who to ask about sending a code system the server supports itself (server.administratorEmail,
     // which server.js requires to run this module), and the code systems, besides the server's own
     // providers, that are treated so (TerminologyWorker.refuseSpecialCodeSystem)

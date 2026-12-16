@@ -115,6 +115,27 @@ function checkFormat(db, file, opts = {}) {
   throw Object.assign(new Error(`${name} is not a sqlite-v2 terminology file (no meta format ${FORMAT})`), { notV2File: true });
 }
 
+
+/**
+ * Drive a generator (yield = a pause point) outside any request: with a turn for the event loop at
+ * each yield, and no request's time limits (store.historyIndexG)
+ */
+async function runInBackground(g) {
+  let r = g.next();
+  while (!r.done) {
+    await new Promise((resolve) => setImmediate(resolve));
+    r = g.next();
+  }
+  return r.value;
+}
+
+/** the same, straight through (for a synchronous caller) */
+function runInBackgroundSync(g) {
+  let r = g.next();
+  while (!r.done) r = g.next();
+  return r.value;
+}
+
 class Store {
   /**
    * @param {string} file path, or ':memory:' style handle for a layer
@@ -242,12 +263,44 @@ class Store {
    * the range of its sources: typed arrays, outside the JS heap. Concept-valued association
    * reference sets only (as cs-snomed.js _historyIndex: concept subjects with a concept target);
    * description-level ones such as 900000000000531004 |REFERS TO| give an empty index.
+   *
+   * The build is the process's, not a request's: one build of each index, which every request that
+   * needs it waits for (it yields the build's promise: evaluate.js runAsync waits for it with the
+   * request's opContext.waitFor, which doesn't charge the wait to the request's time or ECL budget).
+   * A build charged to the request that started it could be stopped part way by its time limits, and
+   * thrown away, again and again: on a slow machine, {{ + HISTORY }} would never work. Driven
+   * synchronously (runSync), the index is built there and then.
    * @returns {{targets: RoaringBitmap32, keys: Uint32Array, starts: Uint32Array, sources: Uint32Array}}
    */
   * historyIndexG(refsetId) {
     if (!this._historyIndexes) this._historyIndexes = new Map();
     const kept = this._historyIndexes.get(refsetId);
     if (kept) return kept;
+    if (!this._historyBuilds) this._historyBuilds = new Map();
+    let build = this._historyBuilds.get(refsetId);
+    if (!build) {
+      build = runInBackground(this._historyIndexBuildG(refsetId)).then((index) => {
+        if (!this._historyIndexes) this._historyIndexes = new Map();
+        this._historyIndexes.set(refsetId, index);
+        return index;
+      }).finally(() => {
+        if (this._historyBuilds) this._historyBuilds.delete(refsetId);
+      });
+      // (a failure goes to those who wait for it)
+      build.catch(() => {});
+      this._historyBuilds.set(refsetId, build);
+    }
+    yield build;
+    const built = this._historyIndexes && this._historyIndexes.get(refsetId);
+    if (built) return built;
+    // driven synchronously: built here
+    const index = runInBackgroundSync(this._historyIndexBuildG(refsetId));
+    this._historyIndexes.set(refsetId, index);
+    return index;
+  }
+
+  /** historyIndexG's build: the index, in ranges of concepts with a yield (a pause point) between */
+  * _historyIndexBuildG(refsetId) {
     const byTarget = new Map();
     const unresolved = []; // [code, source]: a target that isn't a node (as refsetMemberRows gives it)
     const add = (t, s) => {
@@ -287,9 +340,7 @@ class Store {
     starts[keys.length] = at;
     const targets = new RoaringBitmap32(keys);
     targets.freeze();
-    const index = { targets, keys, starts, sources };
-    this._historyIndexes.set(refsetId, index);
-    return index;
+    return { targets, keys, starts, sources };
   }
 
   getSet(kind, pid, value, stats, local, vk = 0) {
@@ -1260,6 +1311,37 @@ class Store {
         rows = rows.concat(this.stmt(`SELECT i.concept_id, r.target_id, r.fields FROM main.item i JOIN main.record r ON r.relation_id = ? AND r.subject_id = i.id
           WHERE i.concept_id = ? AND r.active = 1 ORDER BY i.id, r.seq`).raw().all(rel.id, subjectId));
       }
+    } else if (opts.subjects || (opts.fieldEquals && opts.fieldEquals.length) || (opts.concepts && opts.targetIn)) {
+      // the rows of some concepts (opts.subjects, sorted ids), and/or whose string columns have one
+      // of some values (opts.fieldEquals: [{index, values}], index the column's place in the fields
+      // JSON, refsetFieldIndex), with opts.targetIn too: chosen in SQL, so only those are decoded (a
+      // member filter on a map with 100,000s of rows, {{ M mapTarget = "I10" }}, read and decoded
+      // them all, for each term of an expression: 175 s, tx.fhir.org, 2026-12); with opts.concepts, the
+      // rows about concepts [lo, hi] alone (the evaluator reads a long reference set a range at a time)
+      const where = [];
+      const args = [];
+      if (opts.targetIn) {
+        where.push('target_id IN (SELECT value FROM json_each(?))');
+        args.push(JSON.stringify(opts.targetIn));
+      }
+      for (const fe of opts.fieldEquals || []) {
+        if (!Number.isInteger(fe.index) || fe.index < 0) throw new Error('fieldEquals: a column index is required');
+        where.push(`json_extract(fields, '$[${fe.index}]') IN (SELECT value FROM json_each(?))`);
+        args.push(JSON.stringify(fe.values.map(String)));
+      }
+      const subjects = opts.subjects ? JSON.stringify(opts.subjects) : null;
+      const range = opts.concepts || null;
+      const and = (prefix) => where.map((w) => ' AND ' + w.replace(/\b(target_id|fields)\b/g, prefix + '$1')).join('');
+      const which = (col) => (subjects ? ` AND ${col} IN (SELECT value FROM json_each(?))` : '') + (range ? ` AND ${col} BETWEEN ? AND ?` : '');
+      const whichArgs = [...(subjects ? [subjects] : []), ...(range ? [range[0], Math.min(range[1], this.hi)] : [])];
+      rows = this.stmt(`SELECT subject_id, target_id, fields FROM main.record WHERE relation_id = ? AND active = 1 AND subject_id <= ?
+        ${which('subject_id')}${and('')} ORDER BY subject_id, seq`)
+        .raw().all(rel.id, this.hi, ...whichArgs, ...args);
+      if (onItems) {
+        rows = rows.concat(this.stmt(`SELECT i.concept_id, r.target_id, r.fields FROM main.record r JOIN main.item i ON i.id = r.subject_id
+          WHERE r.relation_id = ? AND r.active = 1 AND r.subject_id > ? ${which('i.concept_id')}${and('r.')}
+          ORDER BY i.concept_id, r.subject_id, r.seq`).raw().all(rel.id, this.hi, ...whichArgs, ...args));
+      }
     } else if (opts.targetIn) {
       const t = JSON.stringify(opts.targetIn);
       rows = this.stmt(`SELECT subject_id, target_id, fields FROM main.record WHERE relation_id = ? AND active = 1 AND subject_id <= ?
@@ -1344,6 +1426,23 @@ class Store {
   }
 
   refsetDef(rid) { return this._ownColumns(this.relations.get(rid)); }
+
+  /**
+   * Where a reference set's column is kept: { index, type } with index its place in record.fields
+   * (the columns other than the target, in order), or null for the target column (record.target_id)
+   * or a column the reference set doesn't have
+   */
+  refsetFieldIndex(rid, name) {
+    const d = this.relations.get(rid);
+    const lower = String(name).toLowerCase();
+    let index = 0;
+    for (const c of (d && d.fields) || []) {
+      if (c.target) continue;
+      if (c.name.toLowerCase() === lower) return { index, type: c.type };
+      index++;
+    }
+    return null;
+  }
 
   /** the name of a reference set's target column (record.target_id), or null */
   refsetTargetField(rid) {

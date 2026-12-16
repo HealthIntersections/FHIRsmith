@@ -49,7 +49,11 @@ async function runAsync(g, pause) {
   let r = g.next();
   while (!r.done) {
     try {
-      await pause();
+      // a step can yield something to wait for that isn't the request's work (a shared structure
+      // being built: store.historyIndexG), which the request waits for without its time being charged
+      // (the pause's waitFor: opContext.waitFor)
+      if (r.value && typeof r.value.then === 'function') await (pause && pause.waitFor ? pause.waitFor(r.value) : r.value);
+      else await pause();
     } catch (e) {
       g.return();
       throw e;
@@ -107,6 +111,7 @@ function label(node) {
   switch (node.t) {
     case 'set': return ['', 'all', 'active', 'leaf', 'descendants', 'prop', 'hasProp', 'refset'][node.kind] + (node.pid ? ' p' + node.pid : '') + (node.kind > 3 ? ' ' + node.value : '');
     case 'ids': return node.ids.length + ' codes';
+    case 'member': return node.label || 'member filter';
     case 'and': case 'or': return node.t + '(' + node.items.length + ')';
     case 'text': return node.field + ' ~ /' + node.re + '/';
     case 'litMatch': return 'p' + node.pid + ' ~ /' + node.re + '/';
@@ -127,10 +132,14 @@ class Evaluator {
     this.memo = new Map();
     this.local = new Map(); // stored sets read in this evaluation (read once, used by every step)
     this.spent = 0; // planner estimate of fact rows this evaluation reads
+    // the request's ECL time budget (ecl-budget.js): the evaluation of what an ECL expression compiled
+    // to counts against it (matG), and is checked at each planned read (spend)
+    this.budget = opts.budget || null;
   }
 
   /** account for an estimated read before doing it; refuse when over the budget */
   spend(rows, what) {
+    if (this.budget) this.budget.check(what);
     this.spent += rows;
     if (this.spent > settings.maxScanRows) {
       throw new TooCostly(`estimated cost ${Math.round(this.spent).toLocaleString('en-US')} rows (${what}) > ${settings.maxScanRows.toLocaleString('en-US')}`);
@@ -191,6 +200,20 @@ class Evaluator {
     const k = key(node);
     let b = this.memo.get(k);
     if (b) return b;
+    if (node.eclText && this.budget) {
+      // what an ECL expression compiled to: ECL time, while it is evaluated (pauses check it:
+      // OperationContext.deadCheck)
+      this.budget.begin(node.eclText);
+      try {
+        this.budget.check('evaluating ECL');
+        if (this.trace && !FREE.has(node.t)) b = yield* spanG(this.trace, label(node), 'set', this.store.system, this._mat(node));
+        else b = yield* this._mat(node);
+      } finally {
+        this.budget.end();
+      }
+      this.memo.set(k, b);
+      return b;
+    }
     if (this.trace && !FREE.has(node.t)) b = yield* spanG(this.trace, label(node), 'set', this.store.system, this._mat(node));
     else b = yield* this._mat(node);
     this.memo.set(k, b);
@@ -267,10 +290,13 @@ class Evaluator {
         this.spend(S.conceptCount * 3, 'description scan');
         return yield* this._descFilter(node, S.all(st, this.local));
       }
+      case 'member': return yield* this._member(node, null);
       case 'history': {
         const base = yield* this.matG(node.of);
         const add = new RoaringBitmap32();
-        for (const rs of node.refsets) {
+        // the association reference sets: listed, or an expression's (compile.js eclHistory)
+        const refsets = node.refsetsNode ? (yield* this.matG(node.refsetsNode)).toArray() : node.refsets;
+        for (const rs of refsets) {
           // the index is the file's, built once (store.historyIndexG): only the targets in the base
           const { targets, keys, starts, sources } = yield* S.historyIndexG(rs);
           const hit = RoaringBitmap32.and(base, targets).toArray();
@@ -458,6 +484,8 @@ class Evaluator {
       case 'group': return yield* this._group(node, cand);
       case 'attrCard': return RoaringBitmap32.and(cand, yield* this.matG(node));
       case 'descFilter': return yield* this._descFilter(node, cand);
+      // R's rows about the candidates alone
+      case 'member': return yield* this._member(node, cand);
       case 'desigRegex': return yield* this._desigRegex(node, cand);
       case 'text': return yield* this._textScan(node, cand);
       case 'litMatch': {
@@ -476,6 +504,8 @@ class Evaluator {
     const S = this.store;
     const out = new RoaringBitmap32();
     const ids = cand.toArray();
+    const filters = yield* this._descFilters(node.filters);
+    node = { ...node, filters };
     const activeFilter = node.filters.find((f) => f.field === 'active');
     // a dialect filter reads the acceptability rows (a file with designation.rank does not read them
     // otherwise)
@@ -486,6 +516,83 @@ class Evaluator {
       for (const [id, list] of rows) {
         if (list.some((d) => (activeFilter || d.active) && node.filters.every((f) => descMatches(d, f)))) out.add(id);
       }
+    }
+    return out;
+  }
+
+  /**
+   * A description filter's filters with what expressions they name evaluated (compile.js
+   * eclIdsNode): a dialect's reference sets (refsetsNode -> refsets), a description type
+   * (usesNode -> uses, as codes). The node's own filters are left as they are (it can be evaluated again)
+   */
+  * _descFilters(filters) {
+    if (!filters.some((f) => f.usesNode || (f.dialects && f.dialects.some((d) => d.refsetsNode)))) return filters;
+    const out = [];
+    for (const f of filters) {
+      let g = f;
+      if (f.usesNode) {
+        const ids = (yield* this.matG(f.usesNode)).toArray();
+        g = { ...g, uses: [...this.store.conceptRows(ids, this.stats).values()].map((r) => r.code) };
+      }
+      if (f.dialects && f.dialects.some((d) => d.refsetsNode)) {
+        const dialects = [];
+        for (const d of f.dialects) dialects.push(d.refsetsNode ? { ...d, refsets: (yield* this.matG(d.refsetsNode)).toArray() } : d);
+        g = { ...g, dialects };
+      }
+      out.push(g);
+    }
+    return out;
+  }
+
+  /**
+   * ^ R {{ M ... }} (compile.js eclMemberFilter): the concepts with a row in R that passes every
+   * filter. R's rows are read here, a piece at a time with a pause between: those about the
+   * candidates (cand, a probe) or node.subjects, settings.memberSubjectsChunk to a statement;
+   * otherwise all of them, settings.memberRangeChunk concept ids to a statement. SQL chooses the rows where it can: string columns
+   * (node.fieldEquals), the targets of `target = <expression>` when there are 10,000 or fewer.
+   */
+  * _member(node, cand) {
+    const S = this.store;
+    // the filters' expressions
+    const sets = [];
+    for (let k = 0; k < node.filters.length; k++) sets.push(node.filters[k].node ? yield* this.matG(node.filters[k].node) : null);
+    const base = { raw: true };
+    if (node.fieldEquals) base.fieldEquals = node.fieldEquals;
+    if (node.targetFilter != null && sets[node.targetFilter].size <= 10000) base.targetIn = sets[node.targetFilter].toArray();
+    const tests = node.filters.map((f, k) => memberTest(S, f, sets[k]));
+    const needCode = [...new Set(node.filters.filter((f) => f.needCode).map((f) => f.i))];
+    const out = new RoaringBitmap32();
+    const take = function* (rows) {
+      let codes = null;
+      if (needCode.length) {
+        const nodeIds = new Set();
+        for (const r of rows) for (const i of needCode) if (typeof r.f[i] === 'number') nodeIds.add(r.f[i]);
+        codes = nodeIds.size ? S.codesOfNodes([...nodeIds]) : new Map();
+      }
+      for (let k = 0; k < rows.length; k++) {
+        if (k && k % ROW_CHUNK === 0) yield;
+        const r = rows[k];
+        if (tests.every((t) => t(r, codes))) out.add(r.concept_id);
+      }
+    };
+    // the concepts whose rows are read: the candidates, or node.subjects, or all of them
+    let subjects = null;
+    if (cand) subjects = node.subjects ? RoaringBitmap32.and(cand, new RoaringBitmap32(node.subjects)).toArray() : cand.toArray();
+    else if (node.subjects) subjects = node.subjects;
+    if (subjects) {
+      const n = settings.memberSubjectsChunk;
+      for (let i = 0; i < subjects.length; i += n) {
+        if (i) yield;
+        if (this.budget) this.budget.check('member filter');
+        yield* take(S.refsetMemberRows(node.rid, null, { ...base, subjects: subjects.slice(i, i + n) }));
+      }
+      return out;
+    }
+    const range = settings.memberRangeChunk;
+    for (let lo = 0; lo <= S.hi; lo += range) {
+      if (lo) yield;
+      if (this.budget) this.budget.check('member filter');
+      yield* take(S.refsetMemberRows(node.rid, null, { ...base, concepts: [lo, lo + range - 1] }));
     }
     return out;
   }
@@ -713,6 +820,47 @@ function attrNode(a) {
   if (a.values.t !== 'all') return { t: 'propIn', pids: a.pids, values: a.values };
   const items = a.pids.map((pid) => ({ t: 'set', kind: KIND.hasProp, pid, value: 0 }));
   return items.length === 1 ? items[0] : { t: 'or', items };
+}
+
+/**
+ * a member filter (compile.js eclMemberFilter) as a test of a row (store.refsetMemberRows raw: f, the
+ * columns other than effectiveTime and moduleId, node ids for node columns), given the filter's
+ * expression's concepts (set) and the codes of the rows' node ids (for a node column compared as text)
+ */
+function memberTest(S, f, set) {
+  const cmp = (actual, op, values, c) => {
+    switch (op) {
+      case '=': return values.some((v) => c(actual, v) === 0);
+      case '!=': return !values.some((v) => c(actual, v) === 0);
+      case '<': return c(actual, values[0]) < 0;
+      case '<=': return c(actual, values[0]) <= 0;
+      case '>': return c(actual, values[0]) > 0;
+      case '>=': return c(actual, values[0]) >= 0;
+      default: return false;
+    }
+  };
+  const str = (a, b) => String(a).localeCompare(String(b));
+  const codeOf = (v, codes) => (typeof v === 'number' ? ((codes && codes.get(v)) ?? '') : v);
+  if (f.field === 'active') return () => (f.op === '=') === f.value;
+  if (f.field === 'effectivetime') return (r) => r.effective_time != null && cmp(String(r.effective_time), f.op, f.values, str);
+  if (f.field === 'moduleid') return (r) => r.module_id != null && (f.op === '=' ? set.has(r.module_id) : !set.has(r.module_id));
+  const i = f.i;
+  if (f.valueType === 'expression') {
+    return (r) => {
+      const v = r.f[i];
+      if (v == null || v === '') return false;
+      // a node id; a string is a code that is no node of the file
+      const id = typeof v === 'number' ? v : S.idOf(String(v));
+      const inSet = id != null && set.has(id);
+      return f.op === '=' ? inSet : !inSet;
+    };
+  }
+  if (f.valueType === 'numeric') return (r) => r.f[i] != null && r.f[i] !== '' && cmp(Number(r.f[i]), f.op, [Number(f.value)], (a, b) => a - b);
+  if (f.valueType === 'boolean') {
+    return (r, codes) => (f.op === '=') === ((String(codeOf(r.f[i], codes)) === '1' || String(codeOf(r.f[i], codes)).toLowerCase() === 'true') === f.value);
+  }
+  // string / time
+  return (r, codes) => r.f[i] != null && r.f[i] !== '' && cmp(String(codeOf(r.f[i], codes)), f.op, f.values, str);
 }
 
 function descMatches(d, f) {
