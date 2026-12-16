@@ -1832,9 +1832,10 @@ class ValueSetExpander {
         // the first value set's codes are this include's; the others' only test membership
         const expanded = await this.expandValueSet(s, '', vs, filter, notClosed, valueSets.length > 0 || this.#importDefers(), valueSets.length === 0 ? importBound : null);
         const ivs = new ImportedValueSet(expanded, { index: valueSets.length > 0 });
-        this. checkResourceCanonicalStatus(expansion, ivs.valueSet, this.valueSet);
-        if (!vs.isContained) {
-          this.addParamUri(expansion, 'used-valueset', this.worker.makeVurl(ivs.valueSet));
+        this.checkResourceCanonicalStatus(expansion, ivs.valueSet, this.valueSet);
+        const ivsVurl = this.worker.makeVurl(ivs.valueSet);
+        if (!vs.isContained && ivsVurl) {
+          this.addParamUri(expansion, 'used-valueset', ivsVurl);
         }
         valueSets.push(ivs);
       }
@@ -1866,8 +1867,9 @@ class ValueSetExpander {
           // (only for which codes it has: the include's codes come from the code system)
           const ivs = new ImportedValueSet(await this.expandValueSet(s, '', vs, filter, notClosed, true));
           this.checkResourceCanonicalStatus(expansion, ivs.valueSet, this.valueSet);
-          if (!vs.isContained) {
-            this.addParamUri(expansion, 'used-valueset', this.worker.makeVurl(ivs.valueSet));
+          const ivsVurl = this.worker.makeVurl(ivs.valueSet);
+          if (!vs.isContained && ivsVurl) {
+            this.addParamUri(expansion, 'used-valueset', ivsVurl);
           }
           valueSets.push(ivs);
         }
@@ -2496,8 +2498,9 @@ class ValueSetExpander {
           let vs = await this.worker.findValueSet(s, '', vsSrc);
           const ivs = new ImportedValueSet(await this.expandValueSet(s, '', vs, filter, notClosed, true));
           this.checkResourceCanonicalStatus(expansion, ivs.valueSet, this.valueSet);
-          if (!vs.isContained) {
-            this.addParamUri(expansion, 'used-valueset', this.worker.makeVurl(ivs.valueSet));
+          const ivsVurl = this.worker.makeVurl(ivs.valueSet);
+          if (!vs.isContained && ivsVurl) {
+            this.addParamUri(expansion, 'used-valueset', ivsVurl);
           }
           valueSets.push(ivs);
         }
@@ -3367,7 +3370,10 @@ class ValueSetExpander {
   }
 
   checkCanonicalStatus(exp, vurl, status, standardsStatus, experimental, source) {
-    let sourceStandardsStatus= source ? Extensions.readString(source, 'http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status') : undefined;
+    if (!vurl) {
+      return;
+    }
+    let sourceStandardsStatus = source ? Extensions.readString(source, 'http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status') : undefined;
     if (standardsStatus == 'deprecated') {
       if (sourceStandardsStatus != 'deprecated') {
         this.addParamUri(exp, 'warning-deprecated', vurl);
@@ -3384,12 +3390,12 @@ class ValueSetExpander {
         this.addParamUri(exp, 'warning-retired', vurl);
       }
     } else if (experimental) {
-      if (!source.experimental) {
+      if (!source || !source.experimental) {
         this.addParamUri(exp, 'warning-experimental', vurl);
       }
     } else if (((status == 'draft') || (standardsStatus == 'draft'))) {
-      if (!((source.status == 'draft') || (Extensions.readString(source, 'http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status') == 'draft'))) {
-        this.addParamUri(exp, 'warning-draft', vurl)
+      if (!source || !((source.status == 'draft') || (Extensions.readString(source, 'http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status') == 'draft'))) {
+        this.addParamUri(exp, 'warning-draft', vurl);
       }
     }
   }
