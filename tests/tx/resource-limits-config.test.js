@@ -56,6 +56,19 @@ describe('TXModule.resourceLimits', () => {
   });
 });
 
+describe('TXModule.expansionCacheMinMs', () => {
+  test('left out or null = 250; set values (including 0) are used; invalid falls back to 250', () => {
+    expect(TXModule.expansionCacheMinMs({})).toBe(250);
+    expect(TXModule.expansionCacheMinMs({ expansionCacheMinMs: null })).toBe(250);
+    expect(TXModule.expansionCacheMinMs({ expansionCacheMinMs: undefined })).toBe(250);
+    expect(TXModule.expansionCacheMinMs({ expansionCacheMinMs: 10 })).toBe(10);
+    expect(TXModule.expansionCacheMinMs({ expansionCacheMinMs: 0 })).toBe(0);
+    expect(TXModule.expansionCacheMinMs({ expansionCacheMinMs: -1 })).toBe(250);
+    expect(TXModule.expansionCacheMinMs({ expansionCacheMinMs: 'fast' })).toBe(250);
+    expect(TXModule.expansionCacheMinMs({ expansionCacheMinMs: false })).toBe(250);
+  });
+});
+
 describe('the tx module applies the configured limits, and logs them', () => {
   let tx;
   let logged;
@@ -68,7 +81,8 @@ describe('the tx module applies the configured limits, and logs them', () => {
       librarySource: path.join(__dirname, 'fixtures', 'test-library.yaml'),
       endpoints: [{ path: '/tx/r5', fhirVersion: '5.0', context: null }],
       cacheMaxConcepts: 7, cacheMaxTotalConcepts: 0,
-      usageTrackerMaxCodes: 3, usageTrackerMaxCodeLength: 0, languageTagCacheSize: 5, cacheResendPrimary: true
+      usageTrackerMaxCodes: 3, usageTrackerMaxCodeLength: 0, languageTagCacheSize: 5, cacheResendPrimary: true,
+      expansionCacheMinMs: 10
     }, express());
     logged = spy.mock.calls.map(c => String(c[1]));
     spy.mockRestore();
@@ -81,6 +95,7 @@ describe('the tx module applies the configured limits, and logs them', () => {
     expect(cache.maxTotalConcepts).toBe(Infinity);
     expect(cache.maxResendConcepts).toBe(20000);
     expect(cache.resendCheckPrimary).toBe(true);
+    expect(tx.endpoints[0].expansionCache.minCacheTimeMs).toBe(10);
     expect(tx.usageTracker.maxCodes).toBe(3);
     expect(tx.usageTracker.maxCodeLength).toBe(Infinity);
     expect(tx.languages.maxParsed).toBe(5);
@@ -90,5 +105,8 @@ describe('the tx module applies the configured limits, and logs them', () => {
     expect(logged.filter(m => m.includes('Limits: '))).toEqual([expect.stringContaining(
       'Limits: operationTimeLimit=20s, cacheTimeout=30min, cacheMaxConcepts=7, cacheMaxConceptsLoggedIn=7, cacheMaxTotalConcepts=unlimited, cacheResendMaxConcepts=20000, ' +
       'usageTrackerMaxCodes=3, usageTrackerMaxCodeLength=unlimited, languageTagCacheSize=5')]);
+    expect(logged.filter(m => m.includes('Expansion cache for /tx/r5:'))).toEqual([
+      expect.stringContaining('Expansion cache for /tx/r5: max 1000 entries, min 10ms, no memory threshold')
+    ]);
   });
 });
