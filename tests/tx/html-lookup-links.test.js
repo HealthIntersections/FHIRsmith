@@ -250,7 +250,7 @@ describe('$lookup codings in other code systems, and the name parameter', () => 
     const { html } = build();
     const out = await html.renderParameters(lookupResponse(use(THO, 'preferredForLanguage')));
     expect(out).toContain('<a href="/tx/r4/CodeSystem/$lookup?system=' + encodeURIComponent(THO)
-      + '&amp;code=preferredForLanguage" title="' + THO + '#preferredForLanguage">Preferred For Language</a>');
+      + '&amp;code=preferredForLanguage" rel="nofollow" title="' + THO + '#preferredForLanguage">Preferred For Language</a>');
   });
 
   test('a designation use is shown as its display, linked, with the system and code in its title', async () => {

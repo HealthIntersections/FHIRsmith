@@ -35,6 +35,16 @@
     // with trimAllocator it also returns the C allocator's free memory (malloc_trim, Linux):
     // off by default, on by default with a role (cluster.md). Optional; these are the defaults.
     // "memory": { "rejectFraction": 0.85, "abortFraction": 0.92, "trimAllocator": false }
+    // Opt-in invisible JavaScript speed bump for HTML terminology operation crawlers (off by
+    // default). Stops non-JS scrapers without affecting FHIR JSON/XML API clients or resource
+    // reads; protected operation pages require JavaScript and cookies. Derives its signing key
+    // from auth.sessionSecret (required in multi-worker / cluster deployments). See CONFIGURATION.md.
+    // "htmlBotChallenge": {
+    //   "enabled": false,
+    //   "difficulty": 16,
+    //   "cookieTtlSeconds": 86400,
+    //   "cookieName": "fhirsmith_html_clearance"
+    // }
   },
   // Usage statistics. Request counts are kept per module, per endpoint and per
   // operation, and written to a SQLite database every intervalMinutes so they

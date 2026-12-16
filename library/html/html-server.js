@@ -122,6 +122,7 @@ class HtmlServer {
       // module has one
       ['context-link', () => renderOptions.contextLink || ''],
       ['api-head', () => renderOptions.apiHead || ''],
+      ['robots-meta', () => renderOptions.robotsMeta || ''],
       // raw HTML: the right-most item of the top menu, the user's name or Login (library/security/auth)
       ['account', () => require('../security/auth').accountLink()]
     ]);
