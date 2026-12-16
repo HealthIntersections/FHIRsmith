@@ -533,6 +533,40 @@ class SqliteV2Provider extends BaseCSServices {
   }
 
   /**
+   * cs-api: synchronous lookup against a prefetchCodes handle for the same store, used when
+   * counting codes outside a requested page without awaiting locate() per code.
+   * Returns undefined if the handle doesn't cover this code or full locate() is needed
+   * (hasCodeIdentifiers, non-plain codes such as expressions, or missing row on a full handle);
+   * null if the handle proves the code does not exist;
+   * { context, inactive } if the code exists (context is null and inactive is undefined for an
+   * idsOnly handle).
+   */
+  locatePrefetchedSync(code, prefetched) {
+    if (code == null || code === '' || !prefetched || prefetched.store !== this.store || !prefetched.ids) {
+      return undefined;
+    }
+    if (this.store.hasCodeIdentifiers || !this._plainListedCode(code)) {
+      return undefined;
+    }
+    const n = this.normaliseCode(code);
+    if (!prefetched.ids.has(n)) {
+      return undefined;
+    }
+    const id = prefetched.ids.get(n);
+    if (id == null) {
+      return null;
+    }
+    if (prefetched.idsOnly) {
+      return { context: null, inactive: undefined };
+    }
+    const c = this._fromHandle(prefetched, id);
+    if (!c || !c.row) {
+      return undefined;
+    }
+    return { context: c, inactive: !c.row.active };
+  }
+
+  /**
    * cs-api: the worker is about to locate these listed codes one by one. Resolve them and read
    * their rows in one statement (and designations, and LOINC STATUS, in one more each), and return the handle the worker passes
    * back to locate(): { store, ids, concepts }, ids a map of normalised code -> id (or null),
@@ -544,6 +578,9 @@ class SqliteV2Provider extends BaseCSServices {
    * hints.displayOnly: the response shows each code's display only (expand.js, the rule
    * processSelection applies itself), so the designation rows aren't read; designations()
    * reports the display.
+   * hints.idsOnly: the worker only needs to check existence (counting codes outside a page when
+   * no status/inactive/filter checks apply); resolve via covering index unless code identifiers
+   * require full resolution.
    */
   async prefetchCodes(codes, withDesignations = true, hints = {}) {
     const norm = [];
@@ -552,6 +589,29 @@ class SqliteV2Provider extends BaseCSServices {
       norm.push(this.normaliseCode(c));
     }
     if (!norm.length) return null;
+    if (hints && hints.idsOnly && !withDesignations && !this.store.hasCodeIdentifiers) {
+      const ids = new Map();
+      const all = [...new Set(norm)];
+      const chunk = Math.max(1, settings.prefetchChunk);
+      const pause = this._pause();
+      const runIdsChunk = (slice) => {
+        const resolved = this.store.resolveCodes(slice, this._stats());
+        for (const [k, v] of resolved) ids.set(k, v);
+      };
+      if (this._trace) {
+        this._trace.span('prefetch enumerated codes idsOnly (' + norm.length + ')', 'rows', this.system(), () => {
+          for (let i = 0; i < all.length; i += chunk) {
+            runIdsChunk(i === 0 && all.length <= chunk ? all : all.slice(i, i + chunk));
+          }
+        });
+      } else {
+        for (let i = 0; i < all.length; i += chunk) {
+          if (i > 0 && pause) await pause();
+          runIdsChunk(i === 0 && all.length <= chunk ? all : all.slice(i, i + chunk));
+        }
+      }
+      return { store: this.store, ids, concepts: null, idsOnly: true };
+    }
     const ids = new Map();
     const read = new Map();
     const all = [...new Set(norm)];
@@ -623,27 +683,42 @@ class SqliteV2Provider extends BaseCSServices {
     const s = this._displayFromSupplements(c.code);
     if (s) return { term: s, language: null };
     const uses = this.store.languageDisplayUses;
-    const displayLangs = this.displayLanguages();
-    const langs = ((displayLangs && displayLangs.languages) || []).filter((l) => l && l.code !== '*');
-    if (uses.length && langs.length) {
-      this._needDesigs(c);
-      const own = primary(this._displayLanguageOf(c));
-      if (langs.some((l) => primary(l.language || l.code) !== own)) {
-        const rank = new Map(uses.map((u, i) => [u.id, i]));
-        const cands = [{ language: this._displayLanguageOf(c), term: c.row.display }]
-          .concat(this._ordered(c.desigs).filter((d) => d.use && rank.has(d.use.id)).sort((a, b) => rank.get(a.use.id) - rank.get(b.use.id)));
-        // exact tag matches first, then by primary subtag
-        const tag = (l) => String(l.code || l.language || '').toLowerCase();
-        for (const exact of [true, false]) {
-          for (const l of langs) {
-            for (const d of cands) {
-              if (d.language && (exact ? String(d.language).toLowerCase() === tag(l) : primary(d.language) === primary(tag(l)))) return { term: d.term, language: d.language };
+    const ownLang = this._displayLanguageOf(c);
+    if (uses.length) {
+      const displayLangs = this.displayLanguages();
+      const rawLangs = displayLangs && displayLangs.languages;
+      if (rawLangs && rawLangs.length) {
+        const own = primary(ownLang);
+        let needsForeign = false;
+        let langs = null;
+        for (let i = 0; i < rawLangs.length; i++) {
+          const l = rawLangs[i];
+          if (l && l.code !== '*') {
+            if (!langs) langs = [];
+            langs.push(l);
+            if (primary(l.language || l.code) !== own) {
+              needsForeign = true;
+            }
+          }
+        }
+        if (needsForeign) {
+          this._needDesigs(c);
+          const rank = this.store._languageDisplayRank || (this.store._languageDisplayRank = new Map(uses.map((u, i) => [u.id, i])));
+          const cands = [{ language: ownLang, term: c.row.display }]
+            .concat(this._ordered(c.desigs).filter((d) => d.use && rank.has(d.use.id)).sort((a, b) => rank.get(a.use.id) - rank.get(b.use.id)));
+          // exact tag matches first, then by primary subtag
+          const tag = (l) => String(l.code || l.language || '').toLowerCase();
+          for (const exact of [true, false]) {
+            for (const l of langs) {
+              for (const d of cands) {
+                if (d.language && (exact ? String(d.language).toLowerCase() === tag(l) : primary(d.language) === primary(tag(l)))) return { term: d.term, language: d.language };
+              }
             }
           }
         }
       }
     }
-    return { term: (c.row && c.row.display) || '', language: this._displayLanguageOf(c) };
+    return { term: (c.row && c.row.display) || '', language: ownLang };
   }
 
   async definition(context) {

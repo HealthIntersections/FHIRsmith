@@ -161,7 +161,8 @@ describe('valueSetFromR5', () => {
 });
 
 const { conceptMapFromR5 } = require('../../tx/xversion/xv-conceptmap');
-const { parametersFromR5 } = require('../../tx/xversion/xv-parameters');
+const { parametersFromR5, parametersToR5, parametersToR5G } = require('../../tx/xversion/xv-parameters');
+const { drain } = require('../../tx/xversion/xv-shared');
 
 function conceptMap() {
   return {
@@ -252,6 +253,53 @@ describe('parametersFromR5', () => {
     const p = deepFreeze(translateParameters());
     expect(parametersFromR5(p, '4.0.1').parameter[0]).toBe(p.parameter[0]);
     expect(parametersFromR5(p, '3.0.2').parameter[0]).toBe(p.parameter[0]);
+  });
+
+  test('returns the original Parameters unchanged (copy-on-write) when no entry changes', () => {
+    const nested = deepFreeze({
+      resourceType: 'Parameters',
+      parameter: [
+        { name: 'validation', resource: { resourceType: 'Parameters', parameter: [
+          { name: 'result', valueBoolean: true },
+          { name: 'display', valueString: 'OK' }
+        ] } }
+      ]
+    });
+    expect(parametersFromR5(nested, '4.0.1')).toBe(nested);
+    expect(parametersFromR5(nested, '3.0.2')).toBe(nested);
+    const empty = deepFreeze({ resourceType: 'Parameters' });
+    expect(parametersFromR5(empty, '4.0.1')).toBe(empty);
+    expect(parametersFromR5(empty, '3.0.2')).toBe(empty);
+  });
+});
+
+describe('parametersToR5 / parametersToR5G', () => {
+  test('fast-paths nested Parameters without inner resources and converts nested inner resources', () => {
+    const makeBatch = () => ({
+      resourceType: 'Parameters',
+      parameter: [
+        { name: 'validation', resource: { resourceType: 'Parameters', parameter: [
+          { name: 'coding', valueCoding: { system: 'http://example.org/cs', code: 'a' } }
+        ] } },
+        { name: 'validation', resource: { resourceType: 'Parameters', parameter: [
+          { name: 'valueSet', resource: {
+            resourceType: 'ValueSet',
+            url: 'http://example.org/vs',
+            status: 'active',
+            compose: {
+              extension: [{ url: 'http://hl7.org/fhir/5.0/StructureDefinition/extension-ValueSet.compose.property', valueString: 'status' }],
+              include: [{ system: 'http://example.org/cs' }]
+            }
+          } }
+        ] } }
+      ]
+    });
+
+    const syncOut = parametersToR5(makeBatch(), '4.0.1');
+    const genOut = drain(parametersToR5G(makeBatch(), '4.0.1'));
+    expect(syncOut).toEqual(genOut);
+    expect(syncOut.parameter[1].resource.parameter[0].resource.compose.property).toEqual(['status']);
+    expect(syncOut.parameter[1].resource.parameter[0].resource.compose.extension).toBeUndefined();
   });
 });
 

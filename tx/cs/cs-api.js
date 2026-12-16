@@ -1051,6 +1051,11 @@ class CodeSystemProvider {
    *   designations (TxParameters.showsDisplayOnly, and there is no text filter). A provider
    *   whose display doesn't depend on its other designations may then have designations() report
    *   the display alone for these codes, and leave the rest unread. Absent or false: no such promise.
+   *   `idsOnly: true` - the worker only needs to know whether each code exists (for counting codes
+   *   outside a requested page when no inactive/status or filter checks apply) and will not read
+   *   concept details from this handle. A provider may resolve the codes with a lighter lookup
+   *   when that is enough for its code system, or ignore the hint and read full rows (for example,
+   *   when code identifiers or aliases require full resolution). Absent or false: full rows may be needed.
    * @returns {Promise<*>} the handle, or null: this provider does no prefetching (the default)
    */
   // eslint-disable-next-line no-unused-vars
@@ -1067,6 +1072,23 @@ class CodeSystemProvider {
    */
   // eslint-disable-next-line no-unused-vars
   canUseDisplayOnly(languages) { return false; }
+  
+   * Synchronous lookup of a listed code against a handle that prefetchCodes() returned, used when
+   * counting codes outside a requested page without awaiting locate() per code.
+   *
+   * @param {string} code
+   * @param {*} prefetched - a handle returned by prefetchCodes(), or null
+   * @returns {{context: CodeSystemProviderContext|null, inactive: boolean|undefined}|null|undefined}
+   *   `undefined` (the default) when not supported, when `prefetched` is not one of this provider's
+   *   handles or does not cover `code`, or when the code needs full async `locate()` (for example,
+   *   expressions or aliases whose `expansionCode` may differ from `code`);
+   *   `null` when the handle proves `code` does not exist;
+   *   `{ context, inactive }` when `code` exists, where `context` is the CodeSystemProviderContext
+   *   (or `null` for an ids-only handle) and `inactive` is `true`/`false` (or `undefined` when an
+   *   ids-only handle did not read concept status).
+   */
+  // eslint-disable-next-line no-unused-vars
+  locatePrefetchedSync(code, prefetched) { return undefined; }
 
   /**
    * returns true if a filter is supported

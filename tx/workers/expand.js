@@ -36,6 +36,16 @@ const INTERNAL_DEFAULT_LIMIT = 100000;
 // internal limit when not configured (modules.tx.walkLimit). Only the page is built: the codes
 // before it are kept as keys, so walking costs time (bounded by the operation limit), not memory
 const WALK_LIMIT_FACTOR = 10;
+// Above this enumerated concept count on a paged expansion without a text filter,
+// prefetch in bounded windows (before-page, on-page with designations, after-page up to
+// limitCount) rather than reading the entire list upfront.
+const PAGED_PREFETCH_WINDOW_THRESHOLD = 2000;
+// Maximum codes resolved per SQLite/provider chunk when counting codes outside the requested page.
+const PAGED_PREFETCH_COUNT_CHUNK = 4096;
+// Hand a paged single-include pure-enumerated compose directly to includeCodes (bypassing
+// processSelection's full-list resolution) when its concept list exceeds this multiple of the
+// page/limit window (max(limitCount, offset + count)).
+const SELECTION_BYPASS_WINDOW_FACTOR = 2;
 const CACHE_WHEN_DEBUGGING = false;
 const STANDARDS_STATUS_EXT_URL = 'http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status';
 const COPIED_CS_EXT_URLS = new Set([
@@ -1068,6 +1078,22 @@ class ValueSetExpander {
   }
 
   /**
+   * Synchronous fast path for #beforePage when excludedProviders is empty.
+   * @returns {boolean|null}
+   */
+  #beforePageSync(cs, system, version, code, isInactive, excludeInactive, imports) {
+    if (!this.paging || (this.walked >= this.offset && !this.pageFilled())) {
+      return null;
+    }
+    if (!this.passesImports(imports, system, code, 0) || (isInactive && excludeInactive)
+        || this.#isExcludedSync(system, version, code)
+        || this.#overSystemCap(cs)) {
+      return false;
+    }
+    return this.#walk(this.keyS(system, version, code));
+  }
+
+  /**
    * Before the page of a paged expansion (count and offset, see handleCompose), a code that would
    * be included is only counted: its key is kept, for deduplication, and nothing is read or built.
    * The tests are includeCode's, in the same order, so a code counts here exactly when it would be
@@ -1549,6 +1575,17 @@ class ValueSetExpander {
     if (includes.some(cset => cset.concept && this.#listedCodesOverLimit(cset.concept.length))) {
       // more codes listed than the response may have, and not a page of them: the usual path
       // counts them and refuses before it reads or builds one
+      return false;
+    }
+    // On a paged expansion of a large pure-enumerated concept list whose size far exceeds the
+    // page/limit window (e.g. >100k listed codes with count=1000, offset=0), processSelection()
+    // would resolve all listed codes upfront in SQLite (only to fall back to includeCodes if
+    // any code is unknown, or drop total >= limitCount). Hand directly to includeCodes so
+    // windowed prefetch reads only the page plus up to limitCount codes.
+    if (this.paging && this.limitCount > 0 && excludes.length === 0
+        && includes.length === 1 && includes[0].concept
+        && !(includes[0].filter && includes[0].filter.length)
+        && includes[0].concept.length > Math.max(this.limitCount, this.offset + this.count) * SELECTION_BYPASS_WINDOW_FACTOR) {
       return false;
     }
     if ([...includes, ...excludes].some(cset => (cset.filter || []).some(fc => !fc.value))) {
@@ -2094,23 +2131,94 @@ class ValueSetExpander {
           // a text filter matches designations in one language (see CodeSystemProvider.searchLanguage)
           const searchLang = filter.isNull ? null : cs.searchLanguage(this.params.requestedLanguages());
 
-          // each listed code is located next: a provider may read them together, and hand back what it read
-          // (paging: most of them may only be counted, and those on the page are read at locate -
-          // unless the page holds the whole list, when every one is built. And not when their
-          // details are left to be read later: see deferDetails)
-          const prefetched = await cs.prefetchCodes(cset.concept.map(cc => cc.code),
-            !this.noDetails && !(filter.isNull && this.#defers(cs)) && (!this.paging || this.#pageHolds(cset.concept.length)),
-            { displayOnly: this.#showsDisplayOnly(filter) });
-          const csSystem = cs.system();
-          const csVersion = cs.version();
+          const concepts = cset.concept;
+          const totalListed = concepts.length;
+          const displayOnlyHint = { displayOnly: this.#showsDisplayOnly(filter) };
           const needStatusCheck = !!(this.params.activeOnly || this.params.excludeNotForUI);
           const hasFilters = filters.length > 0;
           const syncInclude = this.excludedProviders.length === 0;
-          for (const [ci, cc] of cset.concept.entries()) {
+          const canIdsOnlyCount = !needStatusCheck && !excludeInactive && !hasFilters;
+          const countHint = canIdsOnlyCount ? { ...displayOnlyHint, idsOnly: true } : displayOnlyHint;
+          const wantDesigsBase = !this.noDetails && !(filter.isNull && this.#defers(cs));
+          const useWindowedPrefetch = this.paging && filter.isNull
+            && !this.#pageHolds(totalListed)
+            && totalListed > PAGED_PREFETCH_WINDOW_THRESHOLD;
+          const canFastCountSync = useWindowedPrefetch && syncInclude && !hasFilters && !needStatusCheck;
+
+          // each listed code is located next: a provider may read them together, and hand back what it read
+          // (paging: most of them may only be counted, and those on the page are read at locate -
+          // unless the page holds the whole list, when every one is built. For very large paged
+          // lists, prefetch in bounded windows so codes past limitCount are never read and the
+          // page itself gets batched designations. And not when details are deferred: see deferDetails)
+          let prefetched = null;
+          let prefetchEnd = 0;
+          let prefetchHasDesigs = false;
+          let prefetchRequestedIdsOnly = false;
+          if (!useWindowedPrefetch) {
+            prefetched = await cs.prefetchCodes(concepts.map(cc => cc.code),
+              wantDesigsBase && (!this.paging || this.#pageHolds(totalListed)),
+              displayOnlyHint);
+            prefetchEnd = totalListed;
+          }
+          const csSystem = cs.system();
+          const csVersion = cs.version();
+          for (let ci = 0; ci < totalListed; ci++) {
             const _y = this.worker.maybeYield('processCodes#3');
             if (_y) await _y;
+            const inPage = this.paging && this.walked >= this.offset && !this.pageFilled();
+            if (useWindowedPrefetch) {
+              if (ci >= prefetchEnd || (inPage && (prefetchRequestedIdsOnly || (wantDesigsBase && !prefetchHasDesigs)))) {
+                let winSize;
+                let winDesigs;
+                let winHint;
+                if (this.walked < this.offset) {
+                  winSize = Math.min(totalListed - ci, Math.min(this.offset - this.walked, PAGED_PREFETCH_COUNT_CHUNK));
+                  winDesigs = false;
+                  winHint = countHint;
+                } else if (inPage) {
+                  const remainingInPage = Math.max(1, this.count - this.fullList.length);
+                  winSize = Math.min(totalListed - ci, remainingInPage);
+                  winDesigs = wantDesigsBase;
+                  winHint = displayOnlyHint;
+                } else {
+                  const remainingToLimit = this.limitCount > 0
+                    ? Math.max(1, this.limitCount - (this.walked + this.fullList.length + this.counted))
+                    : PAGED_PREFETCH_COUNT_CHUNK;
+                  winSize = Math.min(totalListed - ci, Math.min(remainingToLimit, PAGED_PREFETCH_COUNT_CHUNK));
+                  winDesigs = false;
+                  winHint = countHint;
+                }
+                const winCodes = new Array(winSize);
+                for (let wi = 0; wi < winSize; wi++) {
+                  winCodes[wi] = concepts[ci + wi].code;
+                }
+                prefetched = await cs.prefetchCodes(winCodes, winDesigs, winHint);
+                prefetchEnd = ci + winSize;
+                prefetchHasDesigs = winDesigs;
+                prefetchRequestedIdsOnly = !!(winHint && winHint.idsOnly);
+              }
+            }
+            const cc = concepts[ci];
+            if (cc.modifierExtension) {
+              Extensions.checkNoModifiers(cc, 'ValueSetExpander.processCodes', path + '.concept[' + ci + ']', vsSrc.vurl);
+            }
+            if (canFastCountSync && !inPage) {
+              const fast = cs.locatePrefetchedSync(cc.code, prefetched);
+              if (fast === null) {
+                this.#unknownListedCode(cs, cc.code);
+                continue;
+              }
+              if (fast !== undefined && (!excludeInactive || fast.inactive !== undefined)) {
+                const walked = this.#beforePageSync(cs, csSystem, csVersion, cc.code, !!fast.inactive, excludeInactive, valueSets);
+                if (walked !== null) {
+                  if (walked) {
+                    this.addToTotal();
+                  }
+                  continue;
+                }
+              }
+            }
             cds.clear();
-            Extensions.checkNoModifiers(cc, 'ValueSetExpander.processCodes', path + '.concept[' + ci + ']', vsSrc.vurl);
             const cctxt = await cs.locate(cc.code, prefetched);
             if (!cctxt || !cctxt.context) {
               this.#unknownListedCode(cs, cc.code);
@@ -2121,9 +2229,12 @@ class ValueSetExpander {
               let added;
               const ecode = await cs.expansionCode(ctx, cc.code);
               const isInactive = await cs.isInactive(ctx);
-              const walked = this.paging && (this.walked < this.offset || this.pageFilled())
-                ? await this.#beforePage(cs, csSystem, csVersion, ecode, isInactive, excludeInactive, valueSets)
-                : null;
+              let walked = null;
+              if (this.paging && (this.walked < this.offset || this.pageFilled())) {
+                walked = syncInclude
+                  ? this.#beforePageSync(cs, csSystem, csVersion, ecode, isInactive, excludeInactive, valueSets)
+                  : await this.#beforePage(cs, csSystem, csVersion, ecode, isInactive, excludeInactive, valueSets);
+              }
               if (walked !== null) {
                 if (walked) {
                   this.addToTotal();

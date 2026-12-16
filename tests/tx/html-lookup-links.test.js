@@ -346,4 +346,76 @@ describe('$lookup output with very many properties', () => {
     expect(out).not.toContain('The first');
     expect(out).not.toContain('Only the properties');
   });
+
+  test('memoizes repeated code checks per page', async () => {
+    const { html, asked } = build();
+    const repeated = Array.from({ length: 50 }, () => property('child', 'valueCode', '64572001'));
+    const out = await html.renderParameters(lookupResponse(...repeated), GET);
+    expect(out).toContain('64572001');
+    expect(asked).toEqual(['64572001']);
+  });
+
+  test('cooperatively yields and stops on abort while rendering many property rows', async () => {
+    const { html } = build();
+    let yields = 0;
+    html.renderer.opContext = {
+      checkAndYield: async () => {
+        yields++;
+      }
+    };
+    await html.renderParameters(lookupResponse(...many(200)), GET);
+    expect(yields).toBeGreaterThanOrEqual(6);
+
+    // Abort mid-render stops further row lookups immediately
+    let checksBeforeAbort = 0;
+    const abortErr = new Error('client disconnected');
+    html.renderer.opContext = {
+      checkAndYield: async () => {
+        checksBeforeAbort++;
+        if (checksBeforeAbort === 2) {
+          throw abortErr;
+        }
+      }
+    };
+    await expect(html.renderParameters(lookupResponse(...many(500)), GET)).rejects.toThrow('client disconnected');
+    expect(checksBeforeAbort).toBe(2);
+  });
+});
+
+describe('SqliteV2Provider._displayOf avoids designation queries for default language', () => {
+  const { SqliteV2Provider } = require('../../tx/sqlite-v2/provider');
+  const { Languages } = require('../../library/i18n/languages');
+
+  function makeFakeProvider(langsStr) {
+    let desigCalls = 0;
+    const provider = Object.create(SqliteV2Provider.prototype);
+    provider.store = {
+      defaultLanguage: 'en',
+      languageDisplayUses: [{ id: 1, code: 'display' }]
+    };
+    provider.supplements = [];
+    provider._displayFromSupplements = () => null;
+    provider.defLang = () => 'en';
+    provider.displayLanguages = () => Languages.fromAcceptLanguage(langsStr);
+    provider._needDesigs = (c) => {
+      desigCalls++;
+      c.desigs = [{ language: 'de', term: 'Krankheit', use: { id: 1 } }];
+    };
+    provider._ordered = (d) => d;
+    return { provider, getDesigCalls: () => desigCalls };
+  }
+
+  test('skips _needDesigs when requested languages match default primary language', () => {
+    const { provider, getDesigCalls } = makeFakeProvider('en-US,en;q=0.9');
+    const res = provider._displayOf({ code: '1', row: { display: 'Disease' } });
+    expect(res).toEqual({ term: 'Disease', language: 'en' });
+    expect(getDesigCalls()).toBe(0);
+  });
+
+  test('loads designations when a non-default language is requested', () => {
+    const { provider, getDesigCalls } = makeFakeProvider('de,en;q=0.5');
+    const res = provider._displayOf({ code: '1', row: { display: 'Disease' } });
+    expect(res).toEqual({ term: 'Krankheit', language: 'de' });
+    expect(getDesigCalls()).toBe(1);
+  });
 });
