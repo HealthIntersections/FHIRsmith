@@ -479,6 +479,25 @@ class ResourceCache {
   }
 
   /**
+   * What a cache holds, for $cache-control?mode=list: the type, url and version of each
+   * resource, in the order they were added (the key a later request names them by is the url
+   * and version). Nothing is built or read but the index. Null if there is no such cache.
+   * @param {string} cacheId
+   * @returns {{resourceType: string|null, url: string|null, version: string|null}[]|null}
+   */
+  list(cacheId) {
+    const entry = this.cache.get(cacheId);
+    if (!entry) {
+      return null;
+    }
+    return entry.resources.filter(r => !!r).map(r => ({
+      resourceType: r.resourceType || null,
+      url: r.url ?? null,
+      version: r.version ?? null
+    }));
+  }
+
+  /**
    * Reset a cache's idle clock without reading or changing its contents - the
    * keepalive behind $cache-control?mode=check. A client whose traffic is absorbed
    * by its own local cache can otherwise let a cache it is still relying on go idle
@@ -1586,6 +1605,10 @@ class OperationContext {
       error.place = place;
       error.diagnostics = this.diagnostics();
       throw error;
+    }
+    // while ECL is being worked on, its own budget too (tx/sqlite-v2/ecl-budget.js)
+    if (this.eclBudget && this.eclBudget.active) {
+      this.eclBudget.check(place);
     }
 
     // Memory check (piggyback on same sample). Threshold and limit: library/monitor/memory-guard.js
