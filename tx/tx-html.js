@@ -39,6 +39,8 @@ const MAX_CODES_IN_BUNDLE = 20;
 // hierarchy node has a child property for each of tens of thousands of children, and its page
 // (25 MB, a display looked up for each) held the event loop for 2-4 s on tx.fhir.org (2026-12)
 const MAX_RENDERED_PARTS_ROWS = 1000;
+// Yield to the event loop and check cancellation/deadlines every N rows when rendering $lookup tables
+const RENDER_PARTS_YIELD_STRIDE = 32;
 
 // Search parameters for the search form
 const SEARCH_PARAMS = [
@@ -812,7 +814,13 @@ class TxHtmlRenderer {
       html += `<th scope="col">${escape(col)}</th>`;
     }
     html += '</tr></thead><tbody>';
-    for (const row of rows) {
+    const opContext = this.renderer?.opContext;
+    const canYield = opContext && typeof opContext.checkAndYield === 'function';
+    for (let i = 0; i < rows.length; i++) {
+      if (canYield && ((i + 1) % RENDER_PARTS_YIELD_STRIDE === 0)) {
+        await opContext.checkAndYield('tx-html:renderPartsTable');
+      }
+      const row = rows[i];
       html += '<tr>';
       for (const col of columns) {
         const values = [];
@@ -908,7 +916,21 @@ class TxHtmlRenderer {
     if (!codes.checkers.has(key)) {
       codes.checkers.set(key, (async () => {
         try {
-          return (await this.renderer.linkResolver.codeChecker(this.renderer.opContext, system, version)) || null;
+          const checker = (await this.renderer.linkResolver.codeChecker(this.renderer.opContext, system, version)) || null;
+          if (!checker) {
+            return null;
+          }
+          // Memoize per-page code existence/display checks so repeated codes across
+          // properties or designation uses only hit the provider once.
+          const seen = new Map();
+          return async (code) => {
+            if (seen.has(code)) {
+              return seen.get(code);
+            }
+            const res = await checker(code);
+            seen.set(code, res);
+            return res;
+          };
         } catch (e) {
           // A link is a courtesy; failing to work out whether to offer one is not a reason
           // to fail the page.

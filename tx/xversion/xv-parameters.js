@@ -1,5 +1,5 @@
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
-const { drain, mapShared } = require("./xv-shared");
+const { mapShared } = require("./xv-shared");
 
 // Lazy cached reference to break circular dependency with xv-resource without
 // invoking require() inside hot per-parameter conversion loops.
@@ -20,7 +20,30 @@ function xvResource() {
  */
 
 function parametersToR5(jsonObj, sourceVersion) {
-  return drain(parametersToR5G(jsonObj, sourceVersion));
+  if (VersionUtilities.isR5Ver(sourceVersion)) {
+    return jsonObj; // No conversion needed
+  }
+
+  const params = jsonObj.parameter;
+  if (!params || params.length === 0) {
+    return jsonObj;
+  }
+  let convertResourceToR5 = null;
+  for (let i = 0; i < params.length; i++) {
+    const p = params[i];
+    if (p && p.resource) {
+      const r = p.resource;
+      if (r.resourceType === 'Parameters') {
+        parametersToR5(r, sourceVersion);
+      } else {
+        if (!convertResourceToR5) {
+          convertResourceToR5 = xvResource().convertResourceToR5;
+        }
+        p.resource = convertResourceToR5(r, sourceVersion);
+      }
+    }
+  }
+  return jsonObj;
 }
 
 /** parametersToR5, as a generator (see convertResourceToR5G) @private */
@@ -34,12 +57,30 @@ function* parametersToR5G(jsonObj, sourceVersion) {
     return jsonObj;
   }
   let convertResourceToR5G = null;
-  for (let p of params) {
-    if (p.resource) {
+  for (let i = 0; i < params.length; i++) {
+    const p = params[i];
+    if (p && p.resource) {
+      const r = p.resource;
+      if (r.resourceType === 'Parameters') {
+        const inner = r.parameter;
+        if (!inner || inner.length === 0) {
+          continue;
+        }
+        let hasNestedResource = false;
+        for (let j = 0; j < inner.length; j++) {
+          if (inner[j] && inner[j].resource) {
+            hasNestedResource = true;
+            break;
+          }
+        }
+        if (!hasNestedResource) {
+          continue;
+        }
+      }
       if (!convertResourceToR5G) {
         convertResourceToR5G = xvResource().convertResourceToR5G;
       }
-      p.resource = yield* convertResourceToR5G(p.resource, sourceVersion);
+      p.resource = yield* convertResourceToR5G(r, sourceVersion);
     }
   }
   return jsonObj;
@@ -85,19 +126,22 @@ function parametersFromR5(r5Obj, targetVersion) {
   } else {
     throw new Error(`Unsupported target FHIR version: ${targetVersion}`);
   }
-  const out = { ...r5Obj };
-  if (Array.isArray(r5Obj.parameter)) {
-    out.parameter = mapShared(r5Obj.parameter, convert);
+  if (!Array.isArray(r5Obj.parameter)) {
+    return r5Obj;
   }
-  return out;
+  const parameter = mapShared(r5Obj.parameter, convert);
+  return parameter === r5Obj.parameter ? r5Obj : { ...r5Obj, parameter };
 }
 
 /** A parameter, for R4 (the same object if nothing changes) @private */
 function parameterR5ToR4(p) {
   let copy = p;
   if (p.resource) {
-    const resource = xvResource().convertResourceFromR5(p.resource, "R4");
-    if (resource !== p.resource) {
+    const r = p.resource;
+    const resource = r.resourceType === 'Parameters'
+      ? parametersFromR5(r, "R4")
+      : xvResource().convertResourceFromR5(r, "R4");
+    if (resource !== r) {
       copy = { ...copy, resource };
     }
   }
