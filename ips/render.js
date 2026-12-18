@@ -1183,6 +1183,10 @@ function renderAnalysisDocumentation(ctx) {
       ['<span class="ips-an-attention">An entry recorded after the document\'s date</span> (the structure view\'s "after document")', 'A section\'s entries', 'Yes'],
       ['<span class="ips-an-attention">Values given as an extension instead</span> (a data-absent-reason, say)', 'Anywhere', 'Yes'],
       ['<span class="ips-an-attention">A Patient\'s links; a Composition that is not final</span>', 'Patient, Composition', 'Yes'],
+      ['<span class="ips-an-attention">Contact details that may reach a real person</span>: an email address not at a domain reserved for examples (example.org, example.com, example.net, .example, .test, .invalid); ' +
+        'a phone, fax, SMS or pager number not among those its country reserves for fiction - for the countries that reserve some: Australia (ACMA), North America (NANPA: 555-0100 to 555-0199), the United Kingdom (Ofcom), ' +
+        'France (ARCEP), Germany (Bundesnetzagentur), Ireland (ComReg) and Sweden (PTS). A number\'s country is its own (+61...), else the address\'s, else the document\'s jurisdiction; ' +
+        'numbers from other countries, or from an unknown one, are not checked', 'Anywhere', 'Yes'],
       ['<span class="ips-an-attention">Entries that nothing in the document refers to</span> (not Provenances)', 'The Composition', 'Yes'],
       ['<span class="ips-an-attention">An emptyReason that says the section is empty, when the document has entries of its kind that nothing refers to</span>', 'Sections', 'Yes'],
       ['Why a section is empty (its emptyReason)', 'Sections', 'No'],

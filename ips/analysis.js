@@ -51,6 +51,7 @@
  * @module ips/analysis
  */
 
+const { contactFindings } = require('./contact-check');
 const { structureTree, flatten, isObject, text, recordedOf, conceptWords, whatOf, whenOf } = require('./structure');
 const { typeOf } = require('./terminology');
 const { parseDate, documentDate, documentDateSource, isAfter } = require('./age');
@@ -456,6 +457,10 @@ async function analyseResource(node, ctx, parent = null) {
       const target = isObject(link.other) && text(link.other.reference) ? ctx.resolve(node.entry, link.other.reference) : null;
       findings.push({ kind: 'attention', text: `Linked${text(link.type) ? ` (${link.type})` : ''} to ${referenceWords(link.other)}${target ? '' : ' - not in the document'}` });
     }
+  }
+  // email addresses and phone numbers that may reach a real person (contact-check.js)
+  for (const t of contactFindings(r, prefix, skip, ctx.options.jurisdiction || null)) {
+    findings.push({ kind: 'attention', text: t });
   }
   await common(findings, r, type || 'Resource', prefix, skip, ctx.options, ctx.cache);
   if (node.kind !== 'root' && !mayBeFuture(r)) {
