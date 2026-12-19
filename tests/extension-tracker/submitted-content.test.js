@@ -42,7 +42,7 @@ describe('extension tracker: submitted content', () => {
     await module.initialize({ database: path.join(dir, 'ext.db') }, app);
     // straight into the database: submissions are checked (see below), but the pages must
     // be safe whatever is in it
-    module.ingestData({
+    await module.ingestData({
       package: 'evil' + EVIL_ATTR, version: '1.0.0' + EVIL, fhirVersion: '4.0.1', jurisdiction: EVIL_ATTR,
       extensions: [{ url: 'http://x/ext' + EVIL, title: EVIL_ATTR, types: [EVIL] }],
       profiles: { [EVIL]: [{ url: 'http://x/p' + EVIL_ATTR, title: EVIL }] },
@@ -179,7 +179,7 @@ describe('extension tracker: usage of one extension', () => {
     module = new ExtensionTrackerModule({ countRequest() {} });
     jest.spyOn(console, 'log').mockImplementation(() => {});
     await module.initialize({ database: path.join(dir, 'ext.db') }, app);
-    module.ingestData({
+    await module.ingestData({
       package: 'a.b', version: '1.0.0', fhirVersion: '4.0.1', extensions: [], profiles: {},
       usage: { 'http://x/one': ['Patient', 'Observation'], 'http://x/two': ['Patient'] }
     });
@@ -203,7 +203,7 @@ describe('extension tracker: usage of one extension', () => {
   test('all of them, kept until the next submission', async () => {
     expect(count((await request(app).get('/ext-tracker/usage')).text)).toBe(3);
     expect(module.usageCache).not.toBeNull();
-    module.ingestData({
+    await module.ingestData({
       package: 'c.d', version: '1.0.0', fhirVersion: '4.0.1', extensions: [], profiles: {},
       usage: { 'http://x/three': ['Encounter'] }
     });
@@ -213,10 +213,10 @@ describe('extension tracker: usage of one extension', () => {
 
   test('not kept when a submission arrives while the page is being built', async () => {
     module.usageCache = null;
-    const realAll = module.all.bind(module);
-    jest.spyOn(module, 'all').mockImplementationOnce(async (...args) => {
-      const rows = await realAll(...args);
-      module.ingestData({
+    const realRows = module.rowsForUsage.bind(module);
+    jest.spyOn(module, 'rowsForUsage').mockImplementationOnce(async (...args) => {
+      const rows = await realRows(...args);
+      await module.ingestData({
         package: 'e.f', version: '1.0.0', fhirVersion: '4.0.1', extensions: [], profiles: {},
         usage: { 'http://x/four': ['Encounter'] }
       });
@@ -239,7 +239,7 @@ describe('extension tracker: long values wrap', () => {
     module = new ExtensionTrackerModule({ countRequest() {} });
     jest.spyOn(console, 'log').mockImplementation(() => {});
     await module.initialize({ database: path.join(dir, 'ext.db') }, app);
-    module.ingestData({
+    await module.ingestData({
       package: 'a.b', version: '1.0.0', fhirVersion: '4.0.1', profiles: {},
       extensions: [{ url: LONG, title: 'T', types: ['string', 'CodeableConcept'] }],
       usage: { [LONG]: [LOCATION] }

@@ -1,0 +1,2144 @@
+{
+  "resourceType": "Bundle",
+  "id": "90",
+  "meta": {
+    "lastUpdated": "2026-12-15T06:24:45.757Z"
+  },
+  "identifier": {
+    "system": "urn:ietf:rfc:3986",
+    "value": "urn:uuid:5a5b0c11-92a9-4523-ac4a-3dea4cd0d692"
+  },
+  "type": "document",
+  "timestamp": "2026-12-15T06:17:17.916Z",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:138a77c6-1121-4e11-920c-672e7b46f833",
+      "resource": {
+        "resourceType": "Composition",
+        "id": "85165c66-8c6f-4035-a913-c0e7dcb1fb32",
+        "status": "final",
+        "type": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "60591-5",
+              "display": "Patient summary Document"
+            }
+          ]
+        },
+        "date": "2025-01-14",
+        "title": "Patient Summary - William McKenzie",
+        "section": [
+          {
+            "title": "Problem List",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "11450-4",
+                  "display": "Problem list - Reported"
+                }
+              ]
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:c8ebab89-6cb9-4bc6-a54a-15629c7b0295"
+              },
+              {
+                "reference": "urn:uuid:4eace6e8-2e47-4a20-bdc2-e4f509a0aa82"
+              },
+              {
+                "reference": "urn:uuid:a4246fb8-91f8-4f3d-8e03-5f76d145be8e"
+              },
+              {
+                "reference": "urn:uuid:37db3c31-65b7-4452-a518-0720d88616d1"
+              },
+              {
+                "reference": "urn:uuid:530a3585-b581-4823-86bb-2c813aa78c43"
+              }
+            ],
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table class=\"ips-section\"><thead><tr><th>Problem</th><th>Category</th><th>Severity</th><th>Status</th><th>Onset</th><th>Recorded</th></tr></thead><tbody><tr><td>Osteoarthritis of knee</td><td>Problem List Item</td><td>Moderate severity</td><td>Active / Confirmed</td><td>2012</td><td>15-Dec 26 06:17 (UTC)</td></tr><tr class=\"ips-follow\"><td></td><td colspan=\"5\"><b>Notes</b><ul><li>Bilateral, right worse than left. X-ray 2023: moderate medial tibiofemoral joint space narrowing both knees. Orthopaedic review 2023: elected conservative management; knee replacement to be reconsidered if walking tolerance falls below 500 m.</li></ul></td></tr><tr><td>Chronic low back pain</td><td>Problem List Item</td><td>Mild</td><td>Active / Confirmed</td><td>2008</td><td>15-Dec 26 06:17 (UTC)</td></tr><tr class=\"ips-follow\"><td></td><td colspan=\"5\"><b>Notes</b><ul><li>Mechanical, no red flags. CT 2021: lumbar spondylosis L4-5, L5-S1, no canal stenosis.</li></ul></td></tr><tr><td>Sensorineural hearing loss</td><td>Problem List Item</td><td>Moderate severity</td><td>Active / Confirmed</td><td>2010</td><td>15-Dec 26 06:17 (UTC)</td></tr><tr class=\"ips-follow\"><td></td><td colspan=\"5\"><b>Notes</b><ul><li>Bilateral noise-induced (occupational) loss. Audiogram Sept 2024: moderate to severe high-frequency loss. Bilateral hearing aids fitted Oct 2024.</li></ul></td></tr><tr><td>Hypertensive disorder, systemic arterial</td><td>Problem List Item</td><td>--</td><td>Active / Confirmed</td><td>2016</td><td>15-Dec 26 06:17 (UTC)</td></tr><tr class=\"ips-follow\"><td></td><td colspan=\"5\"><b>Notes</b><ul><li>Controlled on amlodipine. Home BP average 132/80.</li></ul></td></tr><tr><td>Hyperlipidemia</td><td>Problem List Item</td><td>--</td><td>Active / Confirmed</td><td>2016</td><td>15-Dec 26 06:17 (UTC)</td></tr></tbody></table></div>"
+            }
+          },
+          {
+            "title": "Allergies and Intolerances",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "48765-2",
+                  "display": "Allergies and adverse reactions Document"
+                }
+              ]
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:081488ef-9a80-4772-970d-9571e7c9ea66"
+              }
+            ],
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table class=\"ips-section\"><thead><tr><th>Allergy / intolerance</th><th>Type</th><th>Category</th><th>Criticality</th><th>Status</th><th>Onset</th></tr></thead><tbody><tr><td>Allergy to penicillin</td><td>allergy</td><td>medication</td><td>low</td><td>Active / Confirmed</td><td>1985</td></tr><tr class=\"ips-follow\"><td></td><td colspan=\"5\"><b>Reactions</b><ul><li>Urticaria (moderate) - Generalised urticarial rash 2 days into a course of amoxicillin, 1985. No angioedema or anaphylaxis.</li></ul></td></tr></tbody></table></div>"
+            }
+          },
+          {
+            "title": "Medication Summary",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "10160-0",
+                  "display": "History of Medication use Narrative"
+                }
+              ]
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:4d9b27eb-4c56-4c1a-9a0d-3583927b205b"
+              },
+              {
+                "reference": "urn:uuid:ca7236c3-4727-4435-8171-aaae60c2a3ec"
+              },
+              {
+                "reference": "urn:uuid:6e474194-a38f-488e-a094-266352664c81"
+              },
+              {
+                "reference": "urn:uuid:6567bbc3-4185-4d82-b20a-d945961c0522"
+              }
+            ],
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table class=\"ips-section\"><thead><tr><th>Medication</th><th>Status</th><th>Reason</th><th>Effective</th><th>Dosage</th></tr></thead><tbody><tr><td>Paracetamol</td><td>active</td><td>Osteoarthritis of knee</td><td>from 01-Mar 15</td><td>1 g twice daily, up to 4 g a day</td></tr><tr><td>Ibuprofen</td><td>active</td><td>Osteoarthritis of knee</td><td>from 01-Jun 18</td><td>400 mg three times daily with food when needed, for no more than 5 days at a time</td></tr><tr class=\"ips-follow\"><td></td><td colspan=\"4\"><b>Notes</b><ul><li>Intermittent use only: watch blood pressure and renal function.</li></ul></td></tr><tr><td>Amlodipine</td><td>active</td><td>Hypertensive disorder, systemic arterial</td><td>from 10-May 16</td><td>5 mg once daily</td></tr><tr><td>Atorvastatin</td><td>active</td><td>Hyperlipidemia</td><td>from 10-May 16</td><td>20 mg at night</td></tr></tbody></table></div>"
+            }
+          },
+          {
+            "title": "Immunizations",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "11369-6",
+                  "display": "History of Immunization note"
+                }
+              ]
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:a211b2d5-e4f6-43c3-82c5-2bf0988b7edc"
+              },
+              {
+                "reference": "urn:uuid:4ed44b27-2c3b-4ea7-895d-ff8a968c0a0a"
+              },
+              {
+                "reference": "urn:uuid:bfb0f440-b4a6-4e2c-a50a-0e9b8e7eaa99"
+              },
+              {
+                "reference": "urn:uuid:5878471e-59eb-45d9-9ada-39eb3b365f80"
+              },
+              {
+                "reference": "urn:uuid:002197b8-8ca4-4ba2-925b-a0afa980b692"
+              }
+            ],
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table class=\"ips-section\"><thead><tr><th>Vaccine</th><th>Status</th><th>Date</th><th>Target disease</th><th>Dose</th></tr></thead><tbody><tr><td>Influenza virus antigen-containing vaccine product</td><td>completed</td><td>16-Apr 24</td><td>Influenza</td><td>--</td></tr><tr><td>SARS-CoV-2 mRNA vaccine</td><td>completed</td><td>20-May 24</td><td>Disease caused by severe acute respiratory syndrome coronavirus 2</td><td>6</td></tr><tr><td>Streptococcus pneumoniae antigen-containing vaccine product</td><td>completed</td><td>02-Jun 20</td><td>Pneumococcal infectious disease</td><td>--</td></tr><tr><td>Zoster vaccine, recombinant (Shingrix)</td><td>completed</td><td>11-May 23</td><td>Herpes zoster</td><td>2</td></tr><tr><td>Diphtheria, tetanus and pertussis vaccine (dTpa)</td><td>completed</td><td>03-Sep 19</td><td>Tetanus</td><td>--</td></tr></tbody></table></div>"
+            }
+          },
+          {
+            "title": "History of Procedures",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "47519-4",
+                  "display": "History of Procedures Document"
+                }
+              ]
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:02189033-4483-4329-bf9f-a1ad54c651eb"
+              },
+              {
+                "reference": "urn:uuid:ead2b1bd-c19a-4de7-8de0-6fc22fff541d"
+              }
+            ],
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table class=\"ips-section\"><thead><tr><th>Procedure</th><th>Status</th><th>Performed</th></tr></thead><tbody><tr><td>Amputation of left ring and little fingers</td><td>completed</td><td>12-Jun 78</td></tr><tr class=\"ips-follow\"><td></td><td colspan=\"2\"><b>Notes</b><ul><li>Crush injury at work: completion amputation of the left ring and little fingers at the proximal phalanges.</li></ul></td></tr><tr><td>Excision of appendix</td><td>completed</td><td>12-Jun 78</td></tr><tr class=\"ips-follow\"><td></td><td colspan=\"2\"><b>Notes</b><ul><li>Same admission: laparotomy for blunt abdominal trauma, appendix removed.</li></ul></td></tr></tbody></table></div>"
+            }
+          },
+          {
+            "title": "Medical Devices",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "46264-8",
+                  "display": "History of medical device use"
+                }
+              ]
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:eb5fff50-743e-4785-a11e-b8c850a77743"
+              }
+            ],
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table class=\"ips-section\"><thead><tr><th>Device</th><th>Status</th><th>Period</th></tr></thead><tbody><tr><td>Behind-the-ear hearing aids, both ears</td><td>active</td><td>from 08-Oct 24</td></tr></tbody></table></div>"
+            }
+          },
+          {
+            "title": "Results",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "30954-2",
+                  "display": "Relevant diagnostic tests/laboratory data note"
+                }
+              ]
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:df163dc9-b622-488d-811a-43eb24508ef6"
+              },
+              {
+                "reference": "urn:uuid:8354bd3d-6cfa-492b-b7a1-432572012f86"
+              },
+              {
+                "reference": "urn:uuid:e558d853-d51b-4a40-8903-20d7a6be3e04"
+              },
+              {
+                "reference": "urn:uuid:915b43ea-46c3-486d-9f1f-e6f5df4a2129"
+              }
+            ],
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table class=\"ips-section\"><thead><tr><th>Observation</th><th>Value</th><th>Interpretation</th><th>Reference range</th><th>Date</th><th>Status</th><th>Category</th></tr></thead><tbody><tr><td>Glomerular filtration rate [Volume Rate/Area] in Serum, Plasma or Blood by Creatinine-based formula (CKD-EPI)/1.73 sq M</td><td>78 mL/min/{1.73_m2}</td><td>Normal</td><td>&gt;60</td><td>02-Dec 24</td><td>final</td><td>Laboratory</td></tr><tr><td>Creatinine [Moles/volume] in Serum or Plasma</td><td>88 umol/L</td><td>Normal</td><td>60-110</td><td>02-Dec 24</td><td>final</td><td>Laboratory</td></tr><tr><td>Cholesterol [Moles/volume] in Serum or Plasma</td><td>4.6 mmol/L</td><td>--</td><td>&lt;5.5</td><td>02-Dec 24</td><td>final</td><td>Laboratory</td></tr><tr><td>Cholesterol in LDL [Moles/volume] in Serum or Plasma</td><td>2.4 mmol/L</td><td>High</td><td>&lt;2.0 (treatment target)</td><td>02-Dec 24</td><td>final</td><td>Laboratory</td></tr></tbody></table></div>"
+            }
+          },
+          {
+            "title": "Vital Signs",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8716-3",
+                  "display": "Vital Signs"
+                }
+              ]
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:320c9c6e-8d7a-4841-814f-80795b4b6c30"
+              },
+              {
+                "reference": "urn:uuid:ba329baa-31cb-4b80-bcd5-f4a17e0f60de"
+              },
+              {
+                "reference": "urn:uuid:1bb62305-eff4-46f1-bdfa-7e512abed701"
+              },
+              {
+                "reference": "urn:uuid:81764ee7-ea70-4d97-96a5-5d1cf3d01bae"
+              },
+              {
+                "reference": "urn:uuid:0a6c9290-3e94-4bbe-9cde-5287df78c180"
+              }
+            ],
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table class=\"ips-section\"><thead><tr><th>Observation</th><th>Value</th><th>Date</th><th>Status</th><th>Category</th></tr></thead><tbody><tr><td>Blood pressure</td><td>138/84 mm[Hg]</td><td>14-Jan 25</td><td>final</td><td>Vital Signs</td></tr><tr><td>Heart rate</td><td>72 /min</td><td>14-Jan 25</td><td>final</td><td>Vital Signs</td></tr><tr><td>Body weight</td><td>96 kg</td><td>14-Jan 25</td><td>final</td><td>Vital Signs</td></tr><tr><td>Body height</td><td>178 cm</td><td>14-Jan 25</td><td>final</td><td>Vital Signs</td></tr><tr><td>Body mass index</td><td>30.3 kg/m2</td><td>14-Jan 25</td><td>final</td><td>Vital Signs</td></tr></tbody></table></div>"
+            }
+          },
+          {
+            "title": "History of Past Problems",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "11348-0",
+                  "display": "History of Past illness note"
+                }
+              ]
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:ee9d291a-8545-4291-9f73-00154d8bd410"
+              },
+              {
+                "reference": "urn:uuid:812a1b0c-9b14-49e7-87a0-359f40ce594a"
+              }
+            ],
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table class=\"ips-section\"><thead><tr><th>Problem</th><th>Status</th><th>Onset</th><th>Abatement</th></tr></thead><tbody><tr><td>Crush injury of left hand with traumatic amputation of fingers</td><td>Resolved</td><td>12-Jun 78</td><td>Sep 78</td></tr><tr><td>Blunt abdominal trauma</td><td>Resolved</td><td>12-Jun 78</td><td>Jul 78</td></tr></tbody></table></div>"
+            }
+          },
+          {
+            "title": "Social History",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "29762-2",
+                  "display": "Social history note"
+                }
+              ]
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:fdff0503-ce7e-4929-87b5-c503747710a1"
+              },
+              {
+                "reference": "urn:uuid:b6d79651-6f34-4961-86fc-74a3bc21c25b"
+              }
+            ],
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table class=\"ips-section\"><thead><tr><th>Observation</th><th>Value</th><th>Date</th><th>Status</th><th>Category</th></tr></thead><tbody><tr><td>Tobacco smoking status</td><td>Ex-smoker</td><td>14-Jan 25</td><td>final</td><td>Social History</td></tr><tr class=\"ips-follow\"><td></td><td colspan=\"4\"><b>Notes</b><ul><li>Stopped 2005; about 30 pack-years before that.</li></ul></td></tr><tr><td>Alcoholic drinks per day</td><td>1.5 /d</td><td>14-Jan 25</td><td>final</td><td>Social History</td></tr><tr class=\"ips-follow\"><td></td><td colspan=\"4\"><b>Notes</b><ul><li>About 10 standard drinks a week, mostly beer at weekends.</li></ul></td></tr></tbody></table></div>"
+            }
+          },
+          {
+            "title": "Functional Status",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "47420-5",
+                  "display": "Functional Status Assessment Note"
+                }
+              ]
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:fe375bc0-c0b0-4275-a05e-9839f4d817d7"
+              },
+              {
+                "reference": "urn:uuid:d0574e3e-32b4-4e77-b4c1-71b7de1ed11f"
+              },
+              {
+                "reference": "urn:uuid:62824e17-2b53-4ccb-907f-7bb691d9fd9d"
+              },
+              {
+                "reference": "urn:uuid:1ca1ba9f-0476-4e15-bf24-ab56d2df0c0d"
+              },
+              {
+                "reference": "urn:uuid:38e95b0b-fd1b-4464-81dc-c25992d09b89"
+              },
+              {
+                "reference": "urn:uuid:e6c1afca-e074-4da8-8345-ef35e87559a8"
+              }
+            ],
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table class=\"ips-section\"><thead><tr><th>Problem</th><th>Status</th><th>Onset</th></tr></thead><tbody><tr><td>Hearing functions: MODERATE impairment</td><td>Active</td><td>2010</td></tr><tr class=\"ips-follow\"><td></td><td colspan=\"2\"><b>Notes</b><ul><li>With hearing aids. Face him, speak clearly, and confirm complex information in writing.</li></ul></td></tr><tr><td>Sensation of pain: MODERATE impairment</td><td>Active</td><td>--</td></tr><tr class=\"ips-follow\"><td></td><td colspan=\"2\"><b>Notes</b><ul><li>Knees and lower back; worse on stairs and after standing.</li></ul></td></tr><tr><td>Walking: performance MILD problem, capacity MODERATE problem</td><td>Active</td><td>--</td></tr><tr class=\"ips-follow\"><td></td><td colspan=\"2\"><b>Notes</b><ul><li>Walks about 1 km before knee pain stops him; no walking aid.</li></ul></td></tr><tr><td>Lifting and carrying objects: performance MODERATE problem</td><td>Active</td><td>--</td></tr><tr><td>Fine hand use: performance MILD problem</td><td>Active</td><td>--</td></tr><tr class=\"ips-follow\"><td></td><td colspan=\"2\"><b>Notes</b><ul><li>Partial loss of the left ring and little fingers.</li></ul></td></tr><tr><td>Immediate family: SUBSTANTIAL facilitator</td><td>Active</td><td>--</td></tr><tr class=\"ips-follow\"><td></td><td colspan=\"2\"><b>Notes</b><ul><li>Wife Margaret manages his medications.</li></ul></td></tr></tbody></table></div>"
+            }
+          },
+          {
+            "title": "Plan of Care",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "18776-5",
+                  "display": "Plan of Care Note"
+                }
+              ]
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:9f527fc2-ed63-46b3-80be-7a5eefe8aa4a"
+              }
+            ],
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table class=\"ips-section\"><thead><tr><th>Title</th><th>Status</th><th>Intent</th><th>Period</th><th>Description</th></tr></thead><tbody><tr><td>GP chronic disease management plan</td><td>active</td><td>plan</td><td>14-Jan 25 - 14-Jan 26</td><td>Recently retired (45 years in construction and heavy industry). Main problems are bilateral knee osteoarthritis and chronic mechanical low back pain, limiting walking and lifting, and noise-induced hearing loss, now aided. Cardiovascular risk: treated hypertension and hyperlipidaemia, ex-smoker, BMI 30; LDL above target.\n\nPlan: exercise physiology and physiotherapy under a GP management plan; weight loss to 90 kg; keep NSAID use intermittent (blood pressure, renal function); increase atorvastatin to 40 mg if LDL still above 2.0 in 3 months; annual audiology review; review in 3 months with blood pressure, lipids and renal function. He wants to stay active for his grandchildren and his garden.</td></tr></tbody></table></div>"
+            }
+          },
+          {
+            "title": "Advance Directives",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "42348-3",
+                  "display": "Advance Healthcare Directives"
+                }
+              ]
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:5a613fae-11d4-4928-a3d9-37d41d8bda2b"
+              },
+              {
+                "reference": "urn:uuid:36a379dc-60f9-4e54-865a-b09228e47790"
+              }
+            ],
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table class=\"ips-section\"><thead><tr><th>Scope</th><th>Category</th><th>Status</th><th>Date</th></tr></thead><tbody><tr><td>Advanced Care Directive</td><td>Enduring power of attorney (medical treatment)</td><td>active</td><td>20-Aug 19</td></tr><tr><td>Advanced Care Directive</td><td>Advance care plan</td><td>active</td><td>02-Dec 24</td></tr></tbody></table></div>"
+            }
+          },
+          {
+            "title": "Alerts",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "104605-1",
+                  "display": "Alert"
+                }
+              ]
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:12222192-f7e8-451a-9474-3c262026d09f"
+              }
+            ],
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table class=\"ips-section\"><thead><tr><th>Flag</th><th>Status</th><th>Period</th></tr></thead><tbody><tr><td>Hearing impaired: face the patient, speak clearly, and give written instructions</td><td>active</td><td>from 08-Oct 24</td></tr></tbody></table></div>"
+            }
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c",
+          "display": "William Robert McKenzie"
+        },
+        "author": [
+          {
+            "reference": "urn:uuid:67b69597-5a34-4a51-b4ec-bdc0d72fe422",
+            "display": "Dr Helen Fraser"
+          }
+        ],
+        "custodian": {
+          "reference": "urn:uuid:16670891-c2bf-44be-bfd1-d1cca28b2304",
+          "display": "Belmont Family Medical Centre"
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p class=\"ips-patient\"><b>William Robert McKenzie</b>, male, DoB: 15-Mar 55</p><table class=\"ips-facts\"><tr><td><b>Contact details</b></td><td>phone: 0491570156; email: bill.mckenzie@example.org</td></tr><tr><td><b>Address</b></td><td>14 Banksia Street, Belmont, 3216, AU</td></tr></table><table class=\"ips-facts\"><tr><td><b>Date</b></td><td>14-Jan 25</td></tr><tr><td><b>Status</b></td><td>final</td></tr><tr><td><b>Type</b></td><td>Patient summary Document</td></tr><tr><td><b>Author</b></td><td>Dr Helen Fraser</td></tr><tr><td><b>Custodian</b></td><td>Belmont Family Medical Centre</td></tr></table></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "431b2af9-cd83-4265-af3b-b551794b9071",
+        "name": [
+          {
+            "family": "McKenzie",
+            "given": [
+              "William",
+              "Robert"
+            ]
+          }
+        ],
+        "gender": "male",
+        "birthDate": "1955-03-15",
+        "telecom": [
+          {
+            "system": "phone",
+            "value": "0491570156"
+          },
+          {
+            "system": "email",
+            "value": "bill.mckenzie@example.org"
+          }
+        ],
+        "address": [
+          {
+            "text": "14 Banksia Street, Belmont, 3216, AU"
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:67b69597-5a34-4a51-b4ec-bdc0d72fe422",
+      "resource": {
+        "resourceType": "Practitioner",
+        "id": "8191c409-98b6-42e1-abcf-731f42fe0a51",
+        "name": [
+          {
+            "text": "Dr Helen Fraser"
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:16670891-c2bf-44be-bfd1-d1cca28b2304",
+      "resource": {
+        "resourceType": "Organization",
+        "id": "c0e86db9-c57f-47ab-a199-12d32a1f52f8",
+        "name": "Belmont Family Medical Centre"
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:c8ebab89-6cb9-4bc6-a54a-15629c7b0295",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "767e1ceb-85fb-4ffa-8957-2801a5dcea5c",
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "239873007",
+              "display": "Osteoarthritis of knee"
+            }
+          ]
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed",
+              "display": "Confirmed"
+            }
+          ]
+        },
+        "severity": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "6736007",
+              "display": "Moderate severity"
+            }
+          ]
+        },
+        "onsetDateTime": "2012",
+        "note": [
+          {
+            "text": "Bilateral, right worse than left. X-ray 2023: moderate medial tibiofemoral joint space narrowing both knees. Orthopaedic review 2023: elected conservative management; knee replacement to be reconsidered if walking tolerance falls below 500 m."
+          }
+        ],
+        "recordedDate": "2026-12-15T06:17:17.916Z",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+                "code": "problem-list-item",
+                "display": "Problem List Item"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:4eace6e8-2e47-4a20-bdc2-e4f509a0aa82",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "36130016-86b6-4315-b471-a30a19eb132c",
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "278860009",
+              "display": "Chronic low back pain"
+            }
+          ]
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed",
+              "display": "Confirmed"
+            }
+          ]
+        },
+        "severity": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "255604002",
+              "display": "Mild"
+            }
+          ]
+        },
+        "onsetDateTime": "2008",
+        "note": [
+          {
+            "text": "Mechanical, no red flags. CT 2021: lumbar spondylosis L4-5, L5-S1, no canal stenosis."
+          }
+        ],
+        "recordedDate": "2026-12-15T06:17:17.916Z",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+                "code": "problem-list-item",
+                "display": "Problem List Item"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:a4246fb8-91f8-4f3d-8e03-5f76d145be8e",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "09c0b806-476e-4b2b-b270-2ef0ab317400",
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "60700002",
+              "display": "Sensorineural hearing loss"
+            }
+          ]
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed",
+              "display": "Confirmed"
+            }
+          ]
+        },
+        "severity": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "6736007",
+              "display": "Moderate severity"
+            }
+          ]
+        },
+        "onsetDateTime": "2010",
+        "note": [
+          {
+            "text": "Bilateral noise-induced (occupational) loss. Audiogram Sept 2024: moderate to severe high-frequency loss. Bilateral hearing aids fitted Oct 2024."
+          }
+        ],
+        "recordedDate": "2026-12-15T06:17:17.917Z",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+                "code": "problem-list-item",
+                "display": "Problem List Item"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:37db3c31-65b7-4452-a518-0720d88616d1",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "59fae5ad-2aa6-4811-a04c-7e33c5ad4b18",
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "38341003",
+              "display": "Hypertensive disorder, systemic arterial"
+            }
+          ]
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed",
+              "display": "Confirmed"
+            }
+          ]
+        },
+        "onsetDateTime": "2016",
+        "note": [
+          {
+            "text": "Controlled on amlodipine. Home BP average 132/80."
+          }
+        ],
+        "recordedDate": "2026-12-15T06:17:17.917Z",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+                "code": "problem-list-item",
+                "display": "Problem List Item"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:530a3585-b581-4823-86bb-2c813aa78c43",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "67ccaa63-08d6-4853-9a2f-b75901534ebf",
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "55822004",
+              "display": "Hyperlipidemia"
+            }
+          ]
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed",
+              "display": "Confirmed"
+            }
+          ]
+        },
+        "onsetDateTime": "2016",
+        "recordedDate": "2026-12-15T06:17:17.917Z",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+                "code": "problem-list-item",
+                "display": "Problem List Item"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:081488ef-9a80-4772-970d-9571e7c9ea66",
+      "resource": {
+        "resourceType": "AllergyIntolerance",
+        "id": "c8aba8fb-e512-487b-9eff-f1a0bdb9bcb6",
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "91936005",
+              "display": "Allergy to penicillin"
+            }
+          ]
+        },
+        "type": "allergy",
+        "category": [
+          "medication"
+        ],
+        "criticality": "low",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification",
+              "code": "confirmed",
+              "display": "Confirmed"
+            }
+          ]
+        },
+        "onsetDateTime": "1985",
+        "reaction": [
+          {
+            "manifestation": [
+              {
+                "coding": [
+                  {
+                    "system": "http://snomed.info/sct",
+                    "code": "126485001",
+                    "display": "Urticaria"
+                  }
+                ]
+              }
+            ],
+            "severity": "moderate",
+            "description": "Generalised urticarial rash 2 days into a course of amoxicillin, 1985. No angioedema or anaphylaxis."
+          }
+        ],
+        "patient": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:4d9b27eb-4c56-4c1a-9a0d-3583927b205b",
+      "resource": {
+        "resourceType": "MedicationStatement",
+        "id": "565477bd-6160-4614-af0e-b70cafceff77",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "387517004",
+              "display": "Paracetamol"
+            }
+          ]
+        },
+        "status": "active",
+        "effectivePeriod": {
+          "start": "2015-03-01"
+        },
+        "reasonCode": [
+          {
+            "coding": [
+              {
+                "system": "http://snomed.info/sct",
+                "code": "239873007",
+                "display": "Osteoarthritis of knee"
+              }
+            ]
+          }
+        ],
+        "dosage": [
+          {
+            "text": "1 g twice daily, up to 4 g a day",
+            "route": {
+              "coding": [
+                {
+                  "system": "http://snomed.info/sct",
+                  "code": "26643006",
+                  "display": "Oral route"
+                }
+              ]
+            }
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:ca7236c3-4727-4435-8171-aaae60c2a3ec",
+      "resource": {
+        "resourceType": "MedicationStatement",
+        "id": "eaee9ca0-d293-4437-8452-8e834a46a382",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "387207008",
+              "display": "Ibuprofen"
+            }
+          ]
+        },
+        "status": "active",
+        "effectivePeriod": {
+          "start": "2018-06-01"
+        },
+        "reasonCode": [
+          {
+            "coding": [
+              {
+                "system": "http://snomed.info/sct",
+                "code": "239873007",
+                "display": "Osteoarthritis of knee"
+              }
+            ]
+          }
+        ],
+        "dosage": [
+          {
+            "text": "400 mg three times daily with food when needed, for no more than 5 days at a time",
+            "route": {
+              "coding": [
+                {
+                  "system": "http://snomed.info/sct",
+                  "code": "26643006",
+                  "display": "Oral route"
+                }
+              ]
+            }
+          }
+        ],
+        "note": [
+          {
+            "text": "Intermittent use only: watch blood pressure and renal function."
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:6e474194-a38f-488e-a094-266352664c81",
+      "resource": {
+        "resourceType": "MedicationStatement",
+        "id": "802b4b0a-aa76-4a47-9174-6409dc9a0a9c",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "386864001",
+              "display": "Amlodipine"
+            }
+          ]
+        },
+        "status": "active",
+        "effectivePeriod": {
+          "start": "2016-05-10"
+        },
+        "reasonCode": [
+          {
+            "coding": [
+              {
+                "system": "http://snomed.info/sct",
+                "code": "38341003",
+                "display": "Hypertensive disorder, systemic arterial"
+              }
+            ]
+          }
+        ],
+        "dosage": [
+          {
+            "text": "5 mg once daily",
+            "route": {
+              "coding": [
+                {
+                  "system": "http://snomed.info/sct",
+                  "code": "26643006",
+                  "display": "Oral route"
+                }
+              ]
+            }
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:6567bbc3-4185-4d82-b20a-d945961c0522",
+      "resource": {
+        "resourceType": "MedicationStatement",
+        "id": "f1064676-c993-4d97-8143-1570ec8d64e0",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "373444002",
+              "display": "Atorvastatin"
+            }
+          ]
+        },
+        "status": "active",
+        "effectivePeriod": {
+          "start": "2016-05-10"
+        },
+        "reasonCode": [
+          {
+            "coding": [
+              {
+                "system": "http://snomed.info/sct",
+                "code": "55822004",
+                "display": "Hyperlipidemia"
+              }
+            ]
+          }
+        ],
+        "dosage": [
+          {
+            "text": "20 mg at night",
+            "route": {
+              "coding": [
+                {
+                  "system": "http://snomed.info/sct",
+                  "code": "26643006",
+                  "display": "Oral route"
+                }
+              ]
+            }
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:a211b2d5-e4f6-43c3-82c5-2bf0988b7edc",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "808a6565-a5d0-41fd-be53-ca3fb4306332",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "836377006",
+              "display": "Influenza virus antigen-containing vaccine product"
+            }
+          ]
+        },
+        "status": "completed",
+        "occurrenceDateTime": "2024-04-16",
+        "protocolApplied": [
+          {
+            "targetDisease": [
+              {
+                "coding": [
+                  {
+                    "system": "http://snomed.info/sct",
+                    "code": "6142004",
+                    "display": "Influenza"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "patient": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:4ed44b27-2c3b-4ea7-895d-ff8a968c0a0a",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "0594a6ca-e0a8-4d04-9cdc-d6144dc8a6c1",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "1119349007",
+              "display": "SARS-CoV-2 mRNA vaccine"
+            }
+          ]
+        },
+        "status": "completed",
+        "occurrenceDateTime": "2024-05-20",
+        "protocolApplied": [
+          {
+            "targetDisease": [
+              {
+                "coding": [
+                  {
+                    "system": "http://snomed.info/sct",
+                    "code": "840539006",
+                    "display": "Disease caused by severe acute respiratory syndrome coronavirus 2"
+                  }
+                ]
+              }
+            ],
+            "doseNumberString": "6"
+          }
+        ],
+        "patient": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:bfb0f440-b4a6-4e2c-a50a-0e9b8e7eaa99",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "c6ada01f-dac2-45ac-ac2b-577008254ee9",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "836398006",
+              "display": "Streptococcus pneumoniae antigen-containing vaccine product"
+            }
+          ]
+        },
+        "status": "completed",
+        "occurrenceDateTime": "2020-06-02",
+        "protocolApplied": [
+          {
+            "targetDisease": [
+              {
+                "coding": [
+                  {
+                    "system": "http://snomed.info/sct",
+                    "code": "16814004",
+                    "display": "Pneumococcal infectious disease"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "patient": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:5878471e-59eb-45d9-9ada-39eb3b365f80",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "dbb88c15-cca1-4a9b-8acf-d100c5dce69a",
+        "vaccineCode": {
+          "text": "Zoster vaccine, recombinant (Shingrix)"
+        },
+        "status": "completed",
+        "occurrenceDateTime": "2023-05-11",
+        "protocolApplied": [
+          {
+            "targetDisease": [
+              {
+                "coding": [
+                  {
+                    "system": "http://snomed.info/sct",
+                    "code": "4740000",
+                    "display": "Herpes zoster"
+                  }
+                ]
+              }
+            ],
+            "doseNumberString": "2"
+          }
+        ],
+        "patient": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:002197b8-8ca4-4ba2-925b-a0afa980b692",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "debbb321-a31c-4a61-bd5a-2a32670ae313",
+        "vaccineCode": {
+          "text": "Diphtheria, tetanus and pertussis vaccine (dTpa)"
+        },
+        "status": "completed",
+        "occurrenceDateTime": "2019-09-03",
+        "protocolApplied": [
+          {
+            "targetDisease": [
+              {
+                "coding": [
+                  {
+                    "system": "http://snomed.info/sct",
+                    "code": "76902006",
+                    "display": "Tetanus"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "patient": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:02189033-4483-4329-bf9f-a1ad54c651eb",
+      "resource": {
+        "resourceType": "Procedure",
+        "id": "7934eb67-f375-4040-ba6b-3723ead3c22b",
+        "code": {
+          "text": "Amputation of left ring and little fingers"
+        },
+        "status": "completed",
+        "performedDateTime": "1978-06-12",
+        "note": [
+          {
+            "text": "Crush injury at work: completion amputation of the left ring and little fingers at the proximal phalanges."
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:ead2b1bd-c19a-4de7-8de0-6fc22fff541d",
+      "resource": {
+        "resourceType": "Procedure",
+        "id": "56ae3845-460d-4230-906d-6af776da69cd",
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "80146002",
+              "display": "Excision of appendix"
+            }
+          ]
+        },
+        "status": "completed",
+        "performedDateTime": "1978-06-12",
+        "note": [
+          {
+            "text": "Same admission: laparotomy for blunt abdominal trauma, appendix removed."
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:bf19da92-c9ca-4c81-80af-dbe2337d384b",
+      "resource": {
+        "resourceType": "Device",
+        "id": "a08ec25d-2fec-4d09-84d7-5fce604fe314",
+        "deviceName": [
+          {
+            "name": "Behind-the-ear hearing aids, both ears",
+            "type": "user-friendly-name"
+          }
+        ],
+        "type": {
+          "text": "Hearing aid"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:eb5fff50-743e-4785-a11e-b8c850a77743",
+      "resource": {
+        "resourceType": "DeviceUseStatement",
+        "id": "52311e47-d898-45bf-b363-e4edadd71056",
+        "status": "active",
+        "timingPeriod": {
+          "start": "2024-10-08"
+        },
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        },
+        "device": {
+          "reference": "urn:uuid:bf19da92-c9ca-4c81-80af-dbe2337d384b",
+          "display": "Behind-the-ear hearing aids, both ears"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:df163dc9-b622-488d-811a-43eb24508ef6",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "f57453d7-148c-4f69-ab3d-17eed8a02076",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "62238-1",
+              "display": "Glomerular filtration rate [Volume Rate/Area] in Serum, Plasma or Blood by Creatinine-based formula (CKD-EPI)/1.73 sq M"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 78,
+          "unit": "mL/min/{1.73_m2}",
+          "system": "http://unitsofmeasure.org",
+          "code": "mL/min/{1.73_m2}"
+        },
+        "interpretation": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
+                "code": "N",
+                "display": "Normal"
+              }
+            ]
+          }
+        ],
+        "effectiveDateTime": "2024-12-02",
+        "referenceRange": [
+          {
+            "text": ">60"
+          }
+        ],
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:8354bd3d-6cfa-492b-b7a1-432572012f86",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "e7fccb21-86a8-44a6-9604-71a0326f53a5",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "14682-9",
+              "display": "Creatinine [Moles/volume] in Serum or Plasma"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 88,
+          "unit": "umol/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "umol/L"
+        },
+        "interpretation": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
+                "code": "N",
+                "display": "Normal"
+              }
+            ]
+          }
+        ],
+        "effectiveDateTime": "2024-12-02",
+        "referenceRange": [
+          {
+            "text": "60-110"
+          }
+        ],
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:e558d853-d51b-4a40-8903-20d7a6be3e04",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "1c2e92b1-1e79-4763-a20b-5fcc9075972c",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "14647-2",
+              "display": "Cholesterol [Moles/volume] in Serum or Plasma"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 4.6,
+          "unit": "mmol/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "mmol/L"
+        },
+        "effectiveDateTime": "2024-12-02",
+        "referenceRange": [
+          {
+            "text": "<5.5"
+          }
+        ],
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:915b43ea-46c3-486d-9f1f-e6f5df4a2129",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "8b03ff0e-afee-4eb1-8cbc-94669e1f3ba9",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "22748-8",
+              "display": "Cholesterol in LDL [Moles/volume] in Serum or Plasma"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 2.4,
+          "unit": "mmol/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "mmol/L"
+        },
+        "interpretation": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation",
+                "code": "H",
+                "display": "High"
+              }
+            ]
+          }
+        ],
+        "effectiveDateTime": "2024-12-02",
+        "referenceRange": [
+          {
+            "text": "<2.0 (treatment target)"
+          }
+        ],
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:320c9c6e-8d7a-4841-814f-80795b4b6c30",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "b65aa278-506f-4b74-a971-a0235b954737",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "85354-9",
+              "display": "Blood pressure panel with all children optional"
+            }
+          ],
+          "text": "Blood pressure"
+        },
+        "effectiveDateTime": "2025-01-14",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        },
+        "component": [
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8480-6",
+                  "display": "Systolic blood pressure"
+                }
+              ]
+            },
+            "valueQuantity": {
+              "value": 138,
+              "unit": "mm[Hg]",
+              "system": "http://unitsofmeasure.org",
+              "code": "mm[Hg]"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8462-4",
+                  "display": "Diastolic blood pressure"
+                }
+              ]
+            },
+            "valueQuantity": {
+              "value": 84,
+              "unit": "mm[Hg]",
+              "system": "http://unitsofmeasure.org",
+              "code": "mm[Hg]"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:ba329baa-31cb-4b80-bcd5-f4a17e0f60de",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "7e9cac98-8560-4692-8bf0-c5ddfe6c021e",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "8867-4",
+              "display": "Heart rate"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 72,
+          "unit": "/min",
+          "system": "http://unitsofmeasure.org",
+          "code": "/min"
+        },
+        "effectiveDateTime": "2025-01-14",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:1bb62305-eff4-46f1-bdfa-7e512abed701",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "1e2af3e8-812e-48dc-b4d4-68acc29c9e74",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "29463-7",
+              "display": "Body weight"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 96,
+          "unit": "kg",
+          "system": "http://unitsofmeasure.org",
+          "code": "kg"
+        },
+        "effectiveDateTime": "2025-01-14",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:81764ee7-ea70-4d97-96a5-5d1cf3d01bae",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "a2d72f0f-dac2-45ba-be09-82f39559e3b3",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "8302-2",
+              "display": "Body height"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 178,
+          "unit": "cm",
+          "system": "http://unitsofmeasure.org",
+          "code": "cm"
+        },
+        "effectiveDateTime": "2025-01-14",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:0a6c9290-3e94-4bbe-9cde-5287df78c180",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "9e2b67c5-4d20-4a55-84fc-e9ed12dbf91a",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "39156-5",
+              "display": "Body mass index"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 30.3,
+          "unit": "kg/m2",
+          "system": "http://unitsofmeasure.org",
+          "code": "kg/m2"
+        },
+        "effectiveDateTime": "2025-01-14",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:ee9d291a-8545-4291-9f73-00154d8bd410",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "47b9a8d2-299b-446a-a89f-7c4d2f1531d8",
+        "code": {
+          "text": "Crush injury of left hand with traumatic amputation of fingers"
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "resolved",
+              "display": "Resolved"
+            }
+          ]
+        },
+        "onsetDateTime": "1978-06-12",
+        "abatementDateTime": "1978-09",
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:812a1b0c-9b14-49e7-87a0-359f40ce594a",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "b0316d0f-5a44-45c2-9d59-e626c4d48d8a",
+        "code": {
+          "text": "Blunt abdominal trauma"
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "resolved",
+              "display": "Resolved"
+            }
+          ]
+        },
+        "onsetDateTime": "1978-06-12",
+        "abatementDateTime": "1978-07",
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:fdff0503-ce7e-4929-87b5-c503747710a1",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "33a1a3c4-03ff-4495-ae53-8d4a9c19d624",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "72166-2",
+              "display": "Tobacco smoking status"
+            }
+          ]
+        },
+        "valueCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "8517006",
+              "display": "Ex-smoker"
+            }
+          ]
+        },
+        "effectiveDateTime": "2025-01-14",
+        "note": [
+          {
+            "text": "Stopped 2005; about 30 pack-years before that."
+          }
+        ],
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "social-history",
+                "display": "Social History"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:b6d79651-6f34-4961-86fc-74a3bc21c25b",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "d7aadbd2-5e62-4bc7-9821-05ab336481e6",
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "74013-4",
+              "display": "Alcoholic drinks per day"
+            }
+          ]
+        },
+        "valueQuantity": {
+          "value": 1.5,
+          "unit": "/d",
+          "system": "http://unitsofmeasure.org",
+          "code": "/d"
+        },
+        "effectiveDateTime": "2025-01-14",
+        "note": [
+          {
+            "text": "About 10 standard drinks a week, mostly beer at weekends."
+          }
+        ],
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "social-history",
+                "display": "Social History"
+              }
+            ]
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:fe375bc0-c0b0-4275-a05e-9839f4d817d7",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "21a52b40-699c-4d87-bec9-d359153d4bd8",
+        "code": {
+          "coding": [
+            {
+              "system": "http://hl7.org/fhir/sid/icf",
+              "code": "b230.2",
+              "version": "2017a",
+              "display": "Hearing functions: MODERATE impairment"
+            }
+          ]
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "onsetDateTime": "2010",
+        "note": [
+          {
+            "text": "With hearing aids. Face him, speak clearly, and confirm complex information in writing."
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:d0574e3e-32b4-4e77-b4c1-71b7de1ed11f",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "c2f0b3d7-5ee7-4bf9-a56f-8ab20d6af786",
+        "code": {
+          "coding": [
+            {
+              "system": "http://hl7.org/fhir/sid/icf",
+              "code": "b280.2",
+              "version": "2017a",
+              "display": "Sensation of pain: MODERATE impairment"
+            }
+          ]
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "note": [
+          {
+            "text": "Knees and lower back; worse on stairs and after standing."
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:62824e17-2b53-4ccb-907f-7bb691d9fd9d",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "791ba95b-01a6-4d23-b0ce-ee635068b7b3",
+        "code": {
+          "coding": [
+            {
+              "system": "http://hl7.org/fhir/sid/icf",
+              "code": "d450.12",
+              "version": "2017a",
+              "display": "Walking: performance MILD problem, capacity MODERATE problem"
+            }
+          ]
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "note": [
+          {
+            "text": "Walks about 1 km before knee pain stops him; no walking aid."
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:1ca1ba9f-0476-4e15-bf24-ab56d2df0c0d",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "bd76ab98-009f-42c9-b223-70e30cb657e5",
+        "code": {
+          "coding": [
+            {
+              "system": "http://hl7.org/fhir/sid/icf",
+              "code": "d430.2",
+              "version": "2017a",
+              "display": "Lifting and carrying objects: performance MODERATE problem"
+            }
+          ]
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:38e95b0b-fd1b-4464-81dc-c25992d09b89",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "9007c996-464f-4d0d-8f6d-11a250888525",
+        "code": {
+          "coding": [
+            {
+              "system": "http://hl7.org/fhir/sid/icf",
+              "code": "d440.1",
+              "version": "2017a",
+              "display": "Fine hand use: performance MILD problem"
+            }
+          ]
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "note": [
+          {
+            "text": "Partial loss of the left ring and little fingers."
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:e6c1afca-e074-4da8-8345-ef35e87559a8",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "26d7e35e-597c-4611-99d8-09d20d4429d6",
+        "code": {
+          "coding": [
+            {
+              "system": "http://hl7.org/fhir/sid/icf",
+              "code": "e310+3",
+              "version": "2017a",
+              "display": "Immediate family: SUBSTANTIAL facilitator"
+            }
+          ]
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "note": [
+          {
+            "text": "Wife Margaret manages his medications."
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:9f527fc2-ed63-46b3-80be-7a5eefe8aa4a",
+      "resource": {
+        "resourceType": "CarePlan",
+        "id": "692ac912-c6ca-414a-8029-74d1312e7fde",
+        "title": "GP chronic disease management plan",
+        "description": "Recently retired (45 years in construction and heavy industry). Main problems are bilateral knee osteoarthritis and chronic mechanical low back pain, limiting walking and lifting, and noise-induced hearing loss, now aided. Cardiovascular risk: treated hypertension and hyperlipidaemia, ex-smoker, BMI 30; LDL above target.\n\nPlan: exercise physiology and physiotherapy under a GP management plan; weight loss to 90 kg; keep NSAID use intermittent (blood pressure, renal function); increase atorvastatin to 40 mg if LDL still above 2.0 in 3 months; annual audiology review; review in 3 months with blood pressure, lipids and renal function. He wants to stay active for his grandchildren and his garden.",
+        "status": "active",
+        "period": {
+          "start": "2025-01-14",
+          "end": "2026-01-14"
+        },
+        "intent": "plan",
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:5a613fae-11d4-4928-a3d9-37d41d8bda2b",
+      "resource": {
+        "resourceType": "Consent",
+        "id": "099cfb1e-51aa-49b1-8dd6-86fa396ece1f",
+        "category": [
+          {
+            "text": "Enduring power of attorney (medical treatment)"
+          }
+        ],
+        "status": "active",
+        "dateTime": "2019-08-20",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Medical treatment decision maker: Margaret McKenzie (wife).</p></div>"
+        },
+        "scope": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/consentscope",
+              "code": "adr",
+              "display": "Advanced Care Directive"
+            }
+          ]
+        },
+        "patient": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:36a379dc-60f9-4e54-865a-b09228e47790",
+      "resource": {
+        "resourceType": "Consent",
+        "id": "a9a5373a-55e1-4a1a-93da-a72bf079e9c9",
+        "category": [
+          {
+            "text": "Advance care plan"
+          }
+        ],
+        "status": "active",
+        "dateTime": "2024-12-02",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>For full active treatment, including resuscitation. Registered organ donor. Accepts blood transfusion.</p></div>"
+        },
+        "scope": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/consentscope",
+              "code": "adr",
+              "display": "Advanced Care Directive"
+            }
+          ]
+        },
+        "patient": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:12222192-f7e8-451a-9474-3c262026d09f",
+      "resource": {
+        "resourceType": "Flag",
+        "id": "6b5d5338-d7c3-4dfe-899f-12eed9e74c4e",
+        "code": {
+          "text": "Hearing impaired: face the patient, speak clearly, and give written instructions"
+        },
+        "status": "active",
+        "period": {
+          "start": "2024-10-08"
+        },
+        "subject": {
+          "reference": "urn:uuid:179a76d8-23a7-47b7-be83-6ae428ba524c"
+        }
+      }
+    }
+  ]
+}

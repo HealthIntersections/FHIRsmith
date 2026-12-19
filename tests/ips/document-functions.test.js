@@ -182,8 +182,8 @@ describe('entryIn() and resourcesIn()', () => {
   const members = { [PROBLEMS]: ['38341003', '44054006'], [MEDS]: ['774421004'] };
   /** A terminology service that knows those value sets, and notes what it was asked */
   const terminology = (asked = []) => ({
-    resolveValueSet: (engine, appContext, url) => ({ resourceType: 'ValueSet', url }),
-    validateCode: async (engine, appContext, coded, vs) => {
+    resolveValueSet: (engine, appContext, frame, url) => ({ resourceType: 'ValueSet', url }),
+    validateCode: async (engine, appContext, frame, coded, vs) => {
       const codes = coded.json.coding.map(c => c.code);
       asked.push(`${vs.url}:${codes.join(',')}`);
       return { ok: (members[vs.url.split('|')[0]] || []).some(c => codes.includes(c)) };

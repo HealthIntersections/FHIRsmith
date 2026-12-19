@@ -23,6 +23,8 @@ const ENDPOINT_DEFAULTS = {
   fhirVersion: null,
   // packages beyond the core, 'id#version'
   packages: [],
+  // the CapabilityStatements the endpoint says it instantiates (canonical URLs), such as IPA's
+  instantiates: [],
   // server-assigned ids: 'key' (the resource key) or 'uuid'
   idStrategy: 'key',
   createOnUpdate: true,
@@ -81,7 +83,7 @@ function parseValue(name, text) {
     const n = Number(text);
     return Number.isFinite(n) ? n : ENDPOINT_DEFAULTS[name];
   }
-  if (name === 'packages') {
+  if (name === 'packages' || name === 'instantiates') {
     try {
       const v = JSON.parse(text);
       return Array.isArray(v) ? v : [];

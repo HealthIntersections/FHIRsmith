@@ -6,7 +6,8 @@
 
 /**
  * The operations: $meta, $meta-add, $meta-delete, $everything on Patient, $lastn and $stats
- * on Observation (observations.js), and $expunge (expunge.js).
+ * on Observation (observations.js), $docref on DocumentReference (documents.js), and $expunge
+ * (expunge.js).
  *
  * @module rest/operations/operations
  */
@@ -17,6 +18,7 @@ const { versionHeaders } = require('../interactions/crud');
 const { param } = require('../request');
 const observations = require('./observations');
 const { expunge } = require('./expunge');
+const { docref } = require('./documents');
 
 const OPERATIONS = [
   { name: 'meta', definition: 'http://hl7.org/fhir/OperationDefinition/Resource-meta', types: null, system: true, type: true, instance: true, read: true, run: meta },
@@ -27,6 +29,9 @@ const OPERATIONS = [
     run: (ep, freq, ctx) => observations.lastn(ep, freq, ctx) },
   { name: 'stats', definition: 'http://hl7.org/fhir/OperationDefinition/Observation-stats', types: ['Observation'], system: false, type: true, instance: false, read: true,
     run: (ep, freq, ctx) => observations.stats(ep, freq, ctx) },
+  // IPA's: the references to a patient's documents (documents.js)
+  { name: 'docref', definition: 'http://hl7.org/fhir/uv/ipa/OperationDefinition/docref', types: ['DocumentReference'], system: false, type: true, instance: false, read: true,
+    run: docref },
   // HAPI's: removes versions for good (expunge.js); needs the manage role. version: on [type]/[id]/_history/[vid]
   { name: 'expunge', definition: 'http://healthintersections.com.au/fhir/OperationDefinition/expunge', types: null, system: true, type: true, instance: true, version: true, read: false, manage: true, run: expunge }
 ];

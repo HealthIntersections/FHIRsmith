@@ -20,6 +20,8 @@ const TEST_SCRIPT = 'https://github.com/HealthIntersections/FHIRsmith/tester';
 const NAME = 'FHIRsmith RESTful API tests';
 const NPM_TEST_SCRIPT = TEST_SCRIPT + '/npm';
 const NPM_NAME = 'FHIRsmith npm registry tests';
+const IPA_TEST_SCRIPT = TEST_SCRIPT + '/ipa';
+const IPA_NAME = 'FHIRsmith IPA tests';
 // as tx/tests/test-runner.js names its report
 const TX_NAME = 'TxEcosystemTests';
 const TX_ENGINE = 'https://github.com/hapifhir/org.hl7.fhir.core';
@@ -39,15 +41,16 @@ function counts(results) {
 /**
  * The run as a TestReport (R4 and R5 alike: testScript as a canonical)
  * @param {Object} run - { id, server, status (completed, cancelled, error...), message, software,
- *   fhirVersion, started, finished, results, tester, kind ('fhir', or 'npm': the npm registry
- *   checks), pkg and version (npm) }
+ *   fhirVersion, started, finished, results, tester, kind ('fhir'; 'npm': the npm registry
+ *   checks; 'ipa': the IPA tests), pkg and version (npm) }
  */
 function testReport(run) {
   if (run.kind === 'tx') {
     return txReport(run);
   }
   const npm = run.kind === 'npm';
-  const name = npm ? NPM_NAME : NAME;
+  const ipa = run.kind === 'ipa';
+  const name = npm ? NPM_NAME : ipa ? IPA_NAME : NAME;
   const c = counts(run.results || []);
   const counted = c.pass + c.warning + c.fail + c.error;
   const report = {
@@ -55,7 +58,7 @@ function testReport(run) {
     identifier: { system: 'urn:ietf:rfc:3986', value: `urn:uuid:${run.id}` },
     name,
     status: run.status === 'completed' ? 'completed' : 'stopped',
-    testScript: `${npm ? NPM_TEST_SCRIPT : TEST_SCRIPT}|${packageJson.version}`,
+    testScript: `${npm ? NPM_TEST_SCRIPT : ipa ? IPA_TEST_SCRIPT : TEST_SCRIPT}|${packageJson.version}`,
     result: run.status !== 'completed' ? 'pending' : (c.fail || c.error ? 'fail' : 'pass'),
     score: counted ? Math.round(((c.pass + c.warning) / counted) * 10000) / 100 : 0,
     tester: run.tester || 'FHIRsmith tester',
@@ -131,6 +134,23 @@ function txReport(run) {
 }
 
 /**
+ * A report without what the tests found (the messages): what is sent on for a private run,
+ * whose messages can say things about the patient
+ * @param {Object} report - a TestReport
+ */
+function withoutMessages(report) {
+  const copy = JSON.parse(JSON.stringify(report));
+  for (const t of copy.test || []) {
+    for (const a of t.action || []) {
+      if (a.operation && a.operation.message && t.name !== 'The run') {
+        a.operation.message = 'Not shown: the run is private';
+      }
+    }
+  }
+  return copy;
+}
+
+/**
  * Send a report to a repository
  * @param {Object} report - a TestReport
  * @param {Object} repo - { server, token, header }
@@ -166,4 +186,4 @@ async function upload(report, repo) {
   return res.headers.location || 'sent';
 }
 
-module.exports = { testReport, upload, counts, NAME, TEST_SCRIPT, NPM_NAME, NPM_TEST_SCRIPT, TX_NAME };
+module.exports = { testReport, withoutMessages, upload, counts, NAME, TEST_SCRIPT, NPM_NAME, NPM_TEST_SCRIPT, IPA_NAME, IPA_TEST_SCRIPT, TX_NAME };

@@ -58,11 +58,11 @@ class TestTerminology {
     }
   }
 
-  resolveValueSet(engine, appContext, url) {
+  resolveValueSet(engine, appContext, frame, url) {
     return this.valueSets.get(url) || null;
   }
 
-  resolveConceptMap(engine, appContext, url) {
+  resolveConceptMap(engine, appContext, frame, url) {
     return this.conceptMaps.get(url) || null;
   }
 
@@ -87,7 +87,7 @@ class TestTerminology {
     return !((vs.compose && vs.compose.include) || []).some(inc => inc.filter || inc.valueSet || !inc.system);
   }
 
-  expand(engine, appContext, vs) {
+  expand(engine, appContext, frame, vs) {
     if (!this.canTell(vs)) {
       return { ok: false, errorClass: 'TOO_COSTLY', message: 'The test terminology service can\'t expand this' };
     }
@@ -105,7 +105,7 @@ class TestTerminology {
   }
 
   /** coded: a code, Coding or CodeableConcept (an Element) */
-  validateCode(engine, appContext, coded, vs) {
+  validateCode(engine, appContext, frame, coded, vs) {
     const value = (e, n) => {
       const c = e.getChildrenByName(n)[0];
       return c ? c.primitiveValue() : null;
@@ -136,7 +136,7 @@ class TestTerminology {
   }
 
   /** coded: a code or Coding (an Element): the concept map's targets for it, as $translate gives them */
-  translate(engine, appContext, coded, cm) {
+  translate(engine, appContext, frame, coded, cm) {
     const value = (n) => {
       const c = coded.getChildrenByName(n)[0];
       return c ? c.primitiveValue() : null;
@@ -188,7 +188,7 @@ class PortEvaluator {
     engine.services.ucum = ucum();
     // as Java's FHIRPathTests host services: two profiles it knows; references it can't resolve
     engine.services.conformance = {
-      conformsTo: (eng, appContext, item, url) => {
+      conformsTo: (eng, appContext, frame, item, url) => {
         if (url === 'http://hl7.org/fhir/StructureDefinition/Patient') {
           return true;
         }
@@ -205,7 +205,7 @@ class PortEvaluator {
       },
       findContainingResource: () => null
     };
-    engine.setAllowPolymorphicNames(!!settings.allowPolymorphicNames);
+    engine.getSettings().allowPolymorphicNames = !!settings.allowPolymorphicNames;
     return engine;
   }
 
@@ -224,7 +224,7 @@ class PortEvaluator {
     const engine = this.makeEngine(settings);
     const resource = this.root(settings.resource);
     const base = focus == null ? null : focus instanceof Element ? focus : this.root(focus);
-    return engine.evaluate(base, node, { focusResource: resource, rootResource: resource });
+    return engine.evaluate(engine.newFrame(), base, node, { focusResource: resource, rootResource: resource });
   }
 
   outcomes(items) {

@@ -7,8 +7,9 @@ tests run against it in the background. Everyone can see every run's results. It
 
 It also runs the npm registry protocol checks against a package registry (`/tester?kind=npm`;
 see [npm registries](#npm-registries) below), and the HL7 terminology service tests against a
-terminology server (`/tester?kind=tx`; see [terminology servers](#terminology-servers)): the
-same queue, pages and reports.
+terminology server (`/tester?kind=tx`; see [terminology servers](#terminology-servers)), and
+the International Patient Access (IPA) tests against a server and one of its patients
+(`/tester?kind=ipa`; see [IPA servers](#ipa-servers)): the same queue, pages and reports.
 
 The same tests run in jest against this server's own rest endpoint
 (`tests/tester/suite.test.js`), so the server is held to what it tests others for.
@@ -48,6 +49,14 @@ The same tests run in jest against this server's own rest endpoint
 | `tx.idleMinutes` | 15 | The validator is stopped when no terminology run has wanted it for this long |
 | `tx.limitMinutes` | 30 | The most a terminology run takes |
 | `tx.testsVersion` | `current` | The build of the tests (`hl7.fhir.uv.tx-ecosystem`) |
+| `ipa.enabled` | true | The IPA tests: off anyway when there's no Java to run the FHIR validator in |
+| `ipa.jar` | as `tx.jar` | A validator of your own (used as it is) |
+| `ipa.port` | 8084 | The IPA tests' validator's port (on 127.0.0.1) |
+| `ipa.idleMinutes` | 15 | The validator is stopped when no IPA run has wanted it for this long |
+| `ipa.limitMinutes` | 20 | The most an IPA run takes |
+| `ipa.timeout` | 120000 | Milliseconds the validator has for each resource |
+| `ipa.txServer` | `http://tx.fhir.org/r4` | The terminology server the validator uses |
+| `ipa.packages` | `hl7.fhir.uv.ipa#1.1.0`, `hl7.fhir.uv.ips#2.0.1` | The packages the validator loads (IPA's profiles, and IPS's for summary documents) |
 
 ## Running the tests
 
@@ -183,6 +192,97 @@ The checks must all pass against registry.npmjs.org: npm is the reference. The m
 against it once a day (`npm.control`), and the npm pages say if any fail there, since those
 checks may then be out of date. `tests/packages/npm-registry*.test.js` run the same checks in
 jest. `/packages/npm-check`, where they used to be, redirects here.
+
+## IPA servers
+
+`/tester?kind=ipa` has the form for testing a server against the
+[International Patient Access](https://hl7.org/fhir/uv/ipa/STU1.1/) IG (1.1.0, FHIR R4): the
+server's base, a bearer token if it needs one, and the id of a patient on it whose data is
+tested. Without the id, **Look for the patient** searches the server's Patients (with the token,
+by IPA's Patient search parameters: identifier, family, given, birthdate...) as the IPS module
+does when fetching an IPS, and **Use** puts the one found in the form.
+
+The tests only read: nothing is made, changed or deleted. They are in groups:
+
+- **Server**: the CapabilityStatement instantiates IPA's (either
+  `http://hl7.org/fhir/uv/ipa/CapabilityStatement/ipa-server`, its url, or `.../ipa`, what the
+  Conformance page says), and lists what IPA servers SHALL (Patient read and search by `_id`
+  and `identifier`; a warning for SHOULDs, `$docref` among them); the CapabilityStatement and
+  `.well-known/smart-configuration` can be read without the token, and the SMART configuration
+  has the endpoints and capabilities IPA requires; a request without the token is refused
+  (401, 403 or 404: skipped when there's no token)
+- **Patient**: read; the patient conforms to `ipa-patient`; each of IPA's Patient search
+  parameters (by a value from the patient) finds the patient, and only Patients that match
+- **AllergyIntolerance, Condition, DocumentReference, Immunization, MedicationRequest,
+  MedicationStatement, Observation**: listed in the CapabilityStatement (a warning if not: IPA
+  says SHOULD); search by patient (Observation by subject, when the server refuses patient: IPA
+  says MAY), every match the patient's; read (up to 5); each conforms to its IPA profile (and a
+  problem list Condition to `ipa-problem-list-item`, a vital sign to `vitalsigns`); and each of
+  IPA's search parameters for the type, with a value taken from the patient's data, finds that
+  resource, and only resources that match
+- **Referenced resources**: the Medications, Practitioners and PractitionerRoles the patient's
+  data refers to (on the server): read (up to 10) and conform to their IPA profiles
+- **Documents**: `DocumentReference/$docref?patient=` (IPA: SHALL) returns the patient's
+  DocumentReferences; the summary document one refers to is fetched (the attachment's data, or
+  its url: with the token only when the url is on the server tested; a Binary is unwrapped) and
+  validated, as an IPS document (`Bundle-uv-ips`) when it is one; and `Patient/[id]/$summary`
+  (IPS, not IPA: skipped when refused)
+
+Outcomes, for IPA:
+
+| | |
+|---|---|
+| fail | What IPA says SHALL isn't done: a search IPA says the server SHALL support is refused; a resource the validator finds errors in; a search that finds another patient's data, or misses the resource its value came from |
+| warning | What IPA says SHOULD isn't done (a type not in the CapabilityStatement); a search parameter that seems to have been ignored (all the patient's resources returned) where IPA says MAY or SHOULD |
+| skip | The patient has nothing of a type (said so: "The patient has no MedicationRequest on the server"), and the tests of that type that need data; a search parameter for which none of the patient's resources has a value; a search IPA says MAY or SHOULD for that the server refuses |
+| note | Must Support elements that none of the patient's resources of a type have: allowed (the server may have no data for them), so not a failure |
+
+The FHIR validator checks the resources: the module starts one of its own for the IPA tests
+(`ipa.port`, with the IPA and IPS packages) the first time a run wants it, and stops it once it
+has been idle for `ipa.idleMinutes`. At most 200 resources of a type are read (20 pages), and 50
+validated. The run has 20 minutes (`ipa.limitMinutes`).
+
+**SMART App Launch.** When the server has `smart` turned on
+([library/security/smart](../library/security/smart/README.md)), the form offers three ways to
+authorize the run: a token you have (or none); **SMART App Launch** with a server this server is
+registered with (the known servers an administrator set up); or with **your own registration**.
+For your own, you give the client_id, its kind (public, asymmetric or symmetric) and the client
+secret. Asymmetric clients sign with your own key pair, at the JWKS URL the form shows. You are
+sent to the server to log in and choose the patient, and the patient's id can be left out: the
+run uses the one chosen. The tokens stay on this server, with the refresh token, the id_token
+and a secret given on the form. All of them are gone once the run ends. A token that expired
+while the run waited is refreshed first. The **SMART App Launch** group then tests
+what the launch showed, as a client sees it:
+
+- the standalone launch, and the kind of client (`launch-standalone`, `client-*`)
+- the token response's `patient` (`context-standalone-patient`)
+- the scopes granted: patient scopes, and no `user/` or `system/` scopes (a warning)
+  (`permission-patient`)
+- the `id_token`, when `openid` was asked for: signed by its issuer (its `jwks_uri`), for this
+  client, with the nonce sent, and with a `fhirUser` that can be read (`sso-openid-connect`)
+- the refresh token, when `offline_access` was asked for: a refresh, then the patient read with
+  the new token (`permission-offline`)
+
+A run with a token given skips these tests.
+
+**A private run.** The form has a **Private** checkbox: then the run's
+messages, test details (requests and responses) and report can be seen only by who asked for
+it and the administrators; everyone else sees the run's server and each test's outcome, with
+"a patient (the run is private)" for the patient. The TestReport sent to `reportServer` has the
+outcomes and none of the messages. Without it, as for the other runs, everything but the token
+is public. The tests are meant for test servers and test patients either way.
+
+Data to test with: on this server's rest module, an R4 endpoint can load six IPA test patients
+in one go (the built-in package `fhirsmith.ipa-sample`: the Packages page's **Load test data**, or
+`initialSettings.loadPackages`); utilities/ips-to-ipa.js puts the record in any IPS document on
+a server (see the rest module's [IPA](../rest/README.md#ipa)).
+The jest tests (`tests/tester/ipa.test.js`) run the IPA tests against this server's rest
+endpoint with the IPS IG's "all sections" example, with four IPS documents from the December 2026
+connectathons (test patients, from healthintersections.com.au/ips: Australian and general IPSs,
+as real systems make them), and against a server that gets things wrong. `tests/tester/smart.test.js`
+runs them authorized with SMART App Launch, through a fake authorization server in front of the
+rest endpoint. It checks PKCE, the redirect URI and each kind of client's authentication, the
+client assertions against the JWKS registered.
 
 ## Terminology servers
 
