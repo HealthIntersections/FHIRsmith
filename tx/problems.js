@@ -1,8 +1,11 @@
 const escape = require('escape-html');
 
 // How long a problems report is kept (scanValueSets). The page reads every value set the
-// server has - 18,000 from VSAC on tx.fhir.org - so it isn't worked out again for each view;
-// it is sooner, if a value set provider says its content has changed (scanSignature)
+// server has, so it isn't worked out again for each view; it is sooner, if a value set provider
+// says its content has changed (scanSignature). Providers whose value sets are served without
+// their include versions (ignoresIncludeVersions: VSAC) aren't read at all: nothing they ask for
+// is a problem. (VSAC was: 18,000 value sets, 200 MB of JSON parsed on the main thread, per
+// process, every 15 minutes the page was asked for on tx.fhir.org, all for an empty section.)
 const PROBLEMS_CACHE_MS = 15 * 60 * 1000;
 
 // provider -> { signature, at, report: Promise<string> }. A request that comes while the report
@@ -36,10 +39,15 @@ class ProblemFinder {
     return entry.report;
   }
 
+  /** The value set providers whose include versions are looked at */
+  static scanned(provider) {
+    return provider.valueSetProviders.filter(vsp => !(typeof vsp.ignoresIncludeVersions === 'function' && vsp.ignoresIncludeVersions()));
+  }
+
   /** What the value set providers say about their content (scanSignature), together */
   static async signature(provider) {
     const parts = [];
-    for (const vsp of provider.valueSetProviders) {
+    for (const vsp of ProblemFinder.scanned(provider)) {
       parts.push(typeof vsp.scanSignature === 'function' ? await vsp.scanSignature() : '');
     }
     return parts.join('\n');
@@ -47,7 +55,7 @@ class ProblemFinder {
 
   async buildReport(provider) {
     let unknownVersions = {};  // system -> Set of versions not known to the server
-    for (let vsp of provider.valueSetProviders) {
+    for (let vsp of ProblemFinder.scanned(provider)) {
       let sourceUnknownVersions = unknownVersions[vsp.sourcePackage()];
       if (!sourceUnknownVersions) {
         sourceUnknownVersions = {};

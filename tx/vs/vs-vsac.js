@@ -886,6 +886,11 @@ class VSACValueSetProvider extends AbstractValueSetProvider {
     return vs;
   }
 
+  /** VSAC's value sets are served without their include and exclude versions (_prepare) */
+  ignoresIncludeVersions() {
+    return true;
+  }
+
   _prepare(vs) {
     if (vs.jsonObj.compose) {
       for (const inc of vs.jsonObj.compose.include || []) {
