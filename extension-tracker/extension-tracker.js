@@ -59,12 +59,63 @@ function breakable(value) {
   return parts.join('<wbr>');
 }
 
-// the pages can be thousands of rows: building one gives the event loop a turn every ROWS_PER_TURN
-const ROWS_PER_TURN = 500;
+// where a page's content goes in the filled-in template (sendHtmlResponse): the page is written
+// a piece at a time around it
+const CONTENT_MARK = '\u0000ext-tracker-content\u0000';
 
-async function breather(i) {
-  if (i > 0 && i % ROWS_PER_TURN === 0) {
-    await new Promise(resolve => setImmediate(resolve));
+// rows inserted in one message to the worker (ingestData)
+const INGEST_BATCH = 2000;
+
+// a submission's statements, run on a worker's connection (ingestData)
+const SQL = {
+  deletePackage: 'DELETE FROM packages WHERE package = ?',
+  countSubmission: 'INSERT INTO submissions (package, n, since, last_at) VALUES (?, 1, ?, ?) ' +
+    'ON CONFLICT (package) DO UPDATE SET n = n + 1, last_at = excluded.last_at',
+  insertPackage: 'INSERT INTO packages (package, version, fhir_version, jurisdiction, submitted_at) VALUES (?, ?, ?, ?, ?)',
+  insertExtension: 'INSERT INTO extensions (package_id, url, title) VALUES (?, ?, ?)',
+  insertExtensionType: 'INSERT INTO extension_types (extension_id, type) VALUES (?, ?)',
+  insertProfile: 'INSERT INTO profiles (package_id, resource_type, url, title) VALUES (?, ?, ?, ?)',
+  insertUsage: 'INSERT INTO usages (package_id, extension_url, location) VALUES (?, ?, ?)'
+};
+
+/** rows inserted by t.runMany, INGEST_BATCH at a time */
+async function runBatches(t, sql, rows) {
+  for (let i = 0; i < rows.length; i += INGEST_BATCH) {
+    await t.runMany(sql, rows.slice(i, i + INGEST_BATCH));
+  }
+}
+
+/** until the connection takes more (drain), or has gone (close) */
+function drained(res) {
+  return new Promise(resolve => {
+    const done = () => {
+      res.off('drain', done);
+      res.off('close', done);
+      resolve();
+    };
+    res.on('drain', done);
+    res.on('close', done);
+  });
+}
+
+/**
+ * A response's pieces, in order, then the end: a turn of the event loop after each piece, and a
+ * wait whenever the connection hasn't taken the last (so a slow client doesn't have the whole page
+ * buffered for it). Each piece is turned into bytes as it is written, not the whole page at once.
+ */
+async function writePieces(res, pieces) {
+  for (let i = 0; i < pieces.length - 1; i++) {
+    if (res.destroyed) {
+      return;
+    }
+    if (!res.write(pieces[i])) {
+      await drained(res);
+    } else {
+      await new Promise(resolve => setImmediate(resolve));
+    }
+  }
+  if (!res.destroyed) {
+    res.end(pieces[pieces.length - 1]);
   }
 }
 
@@ -159,12 +210,13 @@ class ExtensionTrackerModule {
   }
 
   /**
-   * Submissions are written through one connection on this thread (library/sql/node-sqlite.js
-   * SqliteDatabase: a transaction, and quick). The pages read through a pool of worker threads
-   * (SqliteWorkerPool), so their queries - the unfiltered ones read whole tables - run off the
-   * event loop: node:sqlite is synchronous, and a page's query on this thread would hold the
-   * whole server while it ran. Read-write connections that only read, so they see what the
-   * writer commits (WAL).
+   * Nothing the module does with its database holds the event loop. The pages read through a
+   * pool of worker threads (SqliteWorkerPool): node:sqlite is synchronous, and the unfiltered
+   * pages' queries read whole tables. Their rows come back a chunk at a time (tableRows), and
+   * the pages go out a piece at a time (sendHtmlResponse). Submissions are written through the
+   * same pool, in a transaction on one of its connections (ingestData), with foreign keys on, so
+   * that replacing a package cascades. The connection on this thread (this.db) only makes the
+   * schema at startup and counts packages for the server's status.
    */
   async initialize(config, app) {
     this.config = config;
@@ -173,10 +225,11 @@ class ExtensionTrackerModule {
     this.db = new SqliteDatabase(dbPath, { enableForeignKeyConstraints: true });
     this.db.exec('PRAGMA journal_mode = WAL');
     this.createSchema();
-    this.prepareStatements();
     this.readDb = await SqliteWorkerPool.open(dbPath, {
       size: Number.isInteger(config.connections) && config.connections > 0 ? config.connections : 2,
-      readOnly: false
+      readOnly: false,
+      // a submission (ingestData) deletes the package's old rows by cascade
+      options: { enableForeignKeyConstraints: true }
     });
 
     this.urlBase = config.url || '/ext-tracker';
@@ -188,8 +241,9 @@ class ExtensionTrackerModule {
     const router = express.Router();
 
     // POST - submit extension data
-    router.post(this.urlBase, express.json({ limit: '5mb' }), (req, res) => {
-      this.handleSubmission(req, res);
+    router.post(this.urlBase, express.json({ limit: '5mb' }), (req, res, next) => {
+      // (handleSubmission answers its own errors; anything else is express's)
+      this.handleSubmission(req, res).catch(err => next(err));
     });
 
     // GET - HTML views
@@ -263,30 +317,6 @@ class ExtensionTrackerModule {
     `);
   }
 
-  prepareStatements() {
-    this.stmts = {
-      deletePackage: this.db.statement('DELETE FROM packages WHERE package = ?'),
-      countSubmission: this.db.statement(
-        'INSERT INTO submissions (package, n, since, last_at) VALUES (?, 1, ?, ?) ' +
-        'ON CONFLICT (package) DO UPDATE SET n = n + 1, last_at = excluded.last_at'
-      ),
-      insertPackage: this.db.statement(
-        'INSERT INTO packages (package, version, fhir_version, jurisdiction, submitted_at) VALUES (?, ?, ?, ?, ?)'
-      ),
-      insertExtension: this.db.statement(
-        'INSERT INTO extensions (package_id, url, title) VALUES (?, ?, ?)'
-      ),
-      insertExtensionType: this.db.statement(
-        'INSERT INTO extension_types (extension_id, type) VALUES (?, ?)'
-      ),
-      insertProfile: this.db.statement(
-        'INSERT INTO profiles (package_id, resource_type, url, title) VALUES (?, ?, ?, ?)'
-      ),
-      insertUsage: this.db.statement(
-        'INSERT INTO usages (package_id, extension_url, location) VALUES (?, ?, ?)'
-      )
-    };
-  }
 
   // ---- Client-side column filtering ----
 
@@ -398,6 +428,30 @@ class ExtensionTrackerModule {
     return this.readDb.get(sql, params);
   }
 
+  /**
+   * A table's rows, as HTML: the query's rows a chunk at a time (pool.iterate), each chunk's
+   * rows one piece of the page. Neither the rows nor the page reach the main thread whole: a
+   * page of every usage by package (130,000 rows, 35 MB) taken as one result and built as one
+   * string held the event loop for seconds on tx.fhir.org.
+   * @param {string} sql
+   * @param {Array} params
+   * @param {function(Object): string} renderRow - one row's <tr>
+   * @returns {Promise<{pieces: string[], count: number}>}
+   */
+  async tableRows(sql, params, renderRow) {
+    const pieces = [];
+    let count = 0;
+    for await (const rows of this.readDb.iterate(sql, params)) {
+      let html = '';
+      for (const r of rows) {
+        html += renderRow(r);
+      }
+      pieces.push(html);
+      count += rows.length;
+    }
+    return { pieces, count };
+  }
+
   // ---- Template rendering ----
 
   renderPage(title, content, processingTime, count) {
@@ -413,16 +467,34 @@ class ExtensionTrackerModule {
     return htmlServer.renderPage(TEMPLATE_NAME, title, content, stats);
   }
 
+  /**
+   * The page, written a piece at a time: the template is filled in around a marker, not around
+   * the content (a big page is never one string, nor searched by the template's replace), and
+   * each piece is written when the connection has taken the last.
+   * @param {string|string[]} content - the content, or its pieces in order
+   */
   async sendHtmlResponse(res, title, content, startTime) {
     const count = (await this.get('SELECT COUNT(*) as count FROM packages')).count;
-    const html = this.renderPage(title, content, Date.now() - startTime, count);
-    res.setHeader('Content-Type', 'text/html');
-    res.send(html);
+    const page = this.renderPage(title, CONTENT_MARK, Date.now() - startTime, count);
+    const at = page.indexOf(CONTENT_MARK);
+    res.status(200);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    await writePieces(res, [page.substring(0, at), ...(Array.isArray(content) ? content : [content]), page.substring(at + CONTENT_MARK.length)]);
+  }
+
+  /** an error building a page: its error page, or (once some of the page has gone) the end of the connection */
+  pageError(res, what, error) {
+    console.log(`Extension tracker: error rendering ${what}:`, error);
+    if (res.headersSent) {
+      res.destroy();
+    } else {
+      htmlServer.sendErrorResponse(res, TEMPLATE_NAME, error);
+    }
   }
 
   // ---- POST handler ----
 
-  handleSubmission(req, res) {
+  async handleSubmission(req, res) {
     const startTime = Date.now();
     const data = req.body;
 
@@ -444,7 +516,7 @@ class ExtensionTrackerModule {
     }
 
     try {
-      this.ingestData(data);
+      await this.ingestData(data);
       this.stats.countRequest('handleSubmission', Date.now() - startTime);
       return res.status(200).json({ status: 'ok', package: data.package, version: data.version });
     } catch (err) {
@@ -453,60 +525,63 @@ class ExtensionTrackerModule {
     }
   }
 
-  ingestData(data) {
-    this.db.transaction(() => {
+  /**
+   * A submission replaces what the package had: one transaction, on a worker's connection
+   * (pool.transaction), its rows inserted INGEST_BATCH at a time (runMany). On this thread, a
+   * big package's delete (cascading to thousands of rows), inserts and COMMIT (an fsync, and a
+   * WAL checkpoint now and then) held the event loop.
+   */
+  async ingestData(data) {
+    await this.readDb.transaction(async (t) => {
       // delete any existing entry for this package (cascade cleans children)
-      this.stmts.deletePackage.run([data.package]);
+      await t.run(SQL.deletePackage, [data.package]);
 
-      // insert package
       const now = new Date().toISOString();
-      const result = this.stmts.insertPackage.run([
+      const { lastID: packageId } = await t.run(SQL.insertPackage, [
         data.package, data.version, data.fhirVersion,
         data.jurisdiction || null, now
       ]);
-      this.stmts.countSubmission.run([data.package, now, now]);
-      const packageId = result.lastID;
+      await t.run(SQL.countSubmission, [data.package, now, now]);
 
-      // insert extensions
-      if (Array.isArray(data.extensions)) {
-        for (const ext of data.extensions) {
-          const extResult = this.stmts.insertExtension.run([packageId, ext.url, ext.title || null]);
-          const extId = extResult.lastID;
-
-          // deduplicate types
+      // extensions, and each one's types (without repeats)
+      const extensions = Array.isArray(data.extensions) ? data.extensions : [];
+      for (let i = 0; i < extensions.length; i += INGEST_BATCH) {
+        const batch = extensions.slice(i, i + INGEST_BATCH);
+        const { lastIDs } = await t.runMany(SQL.insertExtension, batch.map(ext => [packageId, ext.url, ext.title || null]));
+        const types = [];
+        batch.forEach((ext, j) => {
           if (Array.isArray(ext.types)) {
-            const seen = new Set();
-            for (const type of ext.types) {
-              if (!seen.has(type)) {
-                seen.add(type);
-                this.stmts.insertExtensionType.run([extId, type]);
-              }
+            for (const type of new Set(ext.types)) {
+              types.push([lastIDs[j], type]);
             }
           }
-        }
+        });
+        await runBatches(t, SQL.insertExtensionType, types);
       }
 
-      // insert profiles
+      const profiles = [];
       if (data.profiles && typeof data.profiles === 'object') {
         for (const [resourceType, profileList] of Object.entries(data.profiles)) {
           if (Array.isArray(profileList)) {
             for (const profile of profileList) {
-              this.stmts.insertProfile.run([packageId, resourceType, profile.url, profile.title || null]);
+              profiles.push([packageId, resourceType, profile.url, profile.title || null]);
             }
           }
         }
       }
+      await runBatches(t, SQL.insertProfile, profiles);
 
-      // insert usage
+      const usages = [];
       if (data.usage && typeof data.usage === 'object') {
         for (const [extUrl, locations] of Object.entries(data.usage)) {
           if (Array.isArray(locations)) {
             for (const location of locations) {
-              this.stmts.insertUsage.run([packageId, extUrl, location]);
+              usages.push([packageId, extUrl, location]);
             }
           }
         }
       }
+      await runBatches(t, SQL.insertUsage, usages);
     });
 
     this.usageCache = null; // the aggregated usage page (handleUsage) is out of date now
@@ -529,42 +604,37 @@ class ExtensionTrackerModule {
       const profileCount = (await this.get('SELECT COUNT(*) as count FROM profiles')).count;
       const usageCount = (await this.get('SELECT COUNT(*) as count FROM usages')).count;
 
-      const packages = await this.all('SELECT p.package, p.version, p.fhir_version, p.jurisdiction, p.submitted_at, s.n AS submissions ' +
-        'FROM packages p LEFT JOIN submissions s ON s.package = p.package ORDER BY p.package');
+      const packages = await this.tableRows('SELECT p.package, p.version, p.fhir_version, p.jurisdiction, p.submitted_at, s.n AS submissions ' +
+        'FROM packages p LEFT JOIN submissions s ON s.package = p.package ORDER BY p.package', [], p =>
+        '<tr>' +
+        `<td><a href="${this.urlBase}/package/${encodeURIComponent(p.package)}">${escape(p.package)}</a></td>` +
+        `<td>${escape(p.version)}</td>` +
+        `<td>${escape(p.fhir_version)}</td>` +
+        `<td>${escape(p.jurisdiction || '')}</td>` +
+        `<td>${escape(p.submitted_at.substring(0, 10))}</td>` +
+        `<td>${p.submissions || ''}</td>` +
+        '</tr>');
 
-      let content = '<table class="grid">';
-      content += `<tr><td><b>Packages</b></td><td>${summary.packageCount}</td></tr>`;
-      content += `<tr><td><b>FHIR Versions</b></td><td>${summary.fhirVersionCount}</td></tr>`;
-      content += `<tr><td><b>Extensions defined</b></td><td>${extCount}</td></tr>`;
-      content += `<tr><td><b>Profiles defined</b></td><td>${profileCount}</td></tr>`;
-      content += `<tr><td><b>Extension usages tracked</b></td><td>${usageCount}</td></tr>`;
-      content += '</table>';
+      let head = '<table class="grid">';
+      head += `<tr><td><b>Packages</b></td><td>${summary.packageCount}</td></tr>`;
+      head += `<tr><td><b>FHIR Versions</b></td><td>${summary.fhirVersionCount}</td></tr>`;
+      head += `<tr><td><b>Extensions defined</b></td><td>${extCount}</td></tr>`;
+      head += `<tr><td><b>Profiles defined</b></td><td>${profileCount}</td></tr>`;
+      head += `<tr><td><b>Extension usages tracked</b></td><td>${usageCount}</td></tr>`;
+      head += '</table>';
 
-      content += '<h3>Packages</h3>';
-      content += `<p><span id="pkg-table-count">${packages.length}</span> packages</p>`;
-      content += '<table class="grid" id="pkg-table"><tr><th>Package</th><th>Version</th><th>FHIR</th><th>Jurisdiction</th><th>Submitted</th><th>Submissions</th></tr>';
-      for (const [i, p] of packages.entries()) {
-        await breather(i);
-        content += '<tr>';
-        content += `<td><a href="${this.urlBase}/package/${encodeURIComponent(p.package)}">${escape(p.package)}</a></td>`;
-        content += `<td>${escape(p.version)}</td>`;
-        content += `<td>${escape(p.fhir_version)}</td>`;
-        content += `<td>${escape(p.jurisdiction || '')}</td>`;
-        content += `<td>${escape(p.submitted_at.substring(0, 10))}</td>`;
-        content += `<td>${p.submissions || ''}</td>`;
-        content += '</tr>';
-      }
-      content += '</table>';
+      head += '<h3>Packages</h3>';
+      head += `<p><span id="pkg-table-count">${packages.count}</span> packages</p>`;
+      head += '<table class="grid" id="pkg-table"><tr><th>Package</th><th>Version</th><th>FHIR</th><th>Jurisdiction</th><th>Submitted</th><th>Submissions</th></tr>';
 
-      content += this.buildColumnFilters('pkg-table', [
+      const content = [head, ...packages.pieces, '</table>' + this.buildColumnFilters('pkg-table', [
         { type: 'text' }, { type: 'text' }, { type: 'text' }, { type: 'text' }, { type: 'text' }, { type: 'text' }
-      ], 'pkgf');
+      ], 'pkgf')];
 
       this.stats.countRequest('handleHome', Date.now() - startTime);
       await this.sendHtmlResponse(res, 'Extension Tracker', content, startTime);
     } catch (error) {
-      console.log('Extension tracker: error rendering home:', error);
-      htmlServer.sendErrorResponse(res, TEMPLATE_NAME, error);
+      this.pageError(res, 'home', error);
     }
   }
 
@@ -572,7 +642,7 @@ class ExtensionTrackerModule {
     const startTime = Date.now();
     try {
       // Aggregate by extension URL: combine types across all occurrences, count packages
-      const rows = await this.all(`
+      const table = await this.tableRows(`
         SELECT e.url,
           MAX(e.title) as title,
           GROUP_CONCAT(DISTINCT et.type) as types,
@@ -581,30 +651,24 @@ class ExtensionTrackerModule {
         LEFT JOIN extension_types et ON et.extension_id = e.id
         GROUP BY e.url
         ORDER BY e.url
-      `);
+      `, [], r =>
+        '<tr>' +
+        `<td>${breakable(r.url)}</td>` +
+        `<td>${escape(r.title || '')}</td>` +
+        `<td>${typeList(r.types)}</td>` +
+        `<td><a href="${this.urlBase}/extensions/packages?url=${encodeURIComponent(r.url)}">${r.package_count}</a></td>` +
+        '</tr>');
 
-      let content = `<p><span id="ext-table-count">${rows.length}</span> extensions</p>`;
-      content += '<table class="grid" id="ext-table"><tr><th>Extension</th><th>Title</th><th>Types</th><th>Packages</th></tr>';
-      for (const [i, r] of rows.entries()) {
-        await breather(i);
-        content += '<tr>';
-        content += `<td>${breakable(r.url)}</td>`;
-        content += `<td>${escape(r.title || '')}</td>`;
-        content += `<td>${typeList(r.types)}</td>`;
-        content += `<td><a href="${this.urlBase}/extensions/packages?url=${encodeURIComponent(r.url)}">${r.package_count}</a></td>`;
-        content += '</tr>';
-      }
-      content += '</table>';
-
-      content += this.buildColumnFilters('ext-table', [
+      const head = `<p><span id="ext-table-count">${table.count}</span> extensions</p>` +
+        '<table class="grid" id="ext-table"><tr><th>Extension</th><th>Title</th><th>Types</th><th>Packages</th></tr>';
+      const content = [head, ...table.pieces, '</table>' + this.buildColumnFilters('ext-table', [
         { type: 'text' }, { type: 'text' }, { type: 'text' }, { type: 'text' }
-      ], 'extf');
+      ], 'extf')];
 
       this.stats.countRequest('handleExtensions', Date.now() - startTime);
       await this.sendHtmlResponse(res, 'Extensions', content, startTime);
     } catch (error) {
-      console.log('Extension tracker: error rendering extensions:', error);
-      htmlServer.sendErrorResponse(res, TEMPLATE_NAME, error);
+      this.pageError(res, 'extensions', error);
     }
   }
 
@@ -627,76 +691,63 @@ class ExtensionTrackerModule {
       }
       query += ' GROUP BY e.id ORDER BY p.package, e.url';
 
-      const rows = await this.all(query, params);
+      const table = await this.tableRows(query, params, r =>
+        '<tr>' +
+        `<td>${breakable(r.url)}</td>` +
+        `<td>${escape(r.title || '')}</td>` +
+        `<td>${typeList(r.types)}</td>` +
+        `<td><a href="${this.urlBase}/package/${encodeURIComponent(r.package)}">${breakable(r.package + '#' + r.version)}</a></td>` +
+        '</tr>');
 
-      let content = '<p><a href="' + this.urlBase + '/extensions">&laquo; Back to extensions</a></p>';
+      let head = '<p><a href="' + this.urlBase + '/extensions">&laquo; Back to extensions</a></p>';
       if (filterUrl) {
-        content += `<p>Extension: <b>${escape(filterUrl)}</b></p>`;
+        head += `<p>Extension: <b>${escape(filterUrl)}</b></p>`;
       }
-
-      content += `<p><span id="extpkg-table-count">${rows.length}</span> entries by package</p>`;
-      content += '<table class="grid" id="extpkg-table"><tr><th>Extension</th><th>Title</th><th>Types</th><th>Package</th></tr>';
-      for (const [i, r] of rows.entries()) {
-        await breather(i);
-        content += '<tr>';
-        content += `<td>${breakable(r.url)}</td>`;
-        content += `<td>${escape(r.title || '')}</td>`;
-        content += `<td>${typeList(r.types)}</td>`;
-        content += `<td><a href="${this.urlBase}/package/${encodeURIComponent(r.package)}">${breakable(r.package + '#' + r.version)}</a></td>`;
-        content += '</tr>';
-      }
-      content += '</table>';
-
-      content += this.buildColumnFilters('extpkg-table', [
+      head += `<p><span id="extpkg-table-count">${table.count}</span> entries by package</p>`;
+      head += '<table class="grid" id="extpkg-table"><tr><th>Extension</th><th>Title</th><th>Types</th><th>Package</th></tr>';
+      const content = [head, ...table.pieces, '</table>' + this.buildColumnFilters('extpkg-table', [
         { type: 'text' }, { type: 'text' }, { type: 'text' }, { type: 'text' }
-      ], 'extpkgf');
+      ], 'extpkgf')];
 
       this.stats.countRequest('handleExtensionsByPackage', Date.now() - startTime);
       await this.sendHtmlResponse(res, 'Extensions by Package', content, startTime);
     } catch (error) {
-      console.log('Extension tracker: error rendering extensions by package:', error);
-      htmlServer.sendErrorResponse(res, TEMPLATE_NAME, error);
+      this.pageError(res, 'extensions by package', error);
     }
   }
 
   async handleProfiles(req, res) {
     const startTime = Date.now();
     try {
-      const rows = await this.all(`
+      const table = await this.tableRows(`
         SELECT pr.resource_type, pr.url, pr.title, p.package, p.version
         FROM profiles pr
         JOIN packages p ON p.id = pr.package_id
         ORDER BY pr.resource_type, p.package, pr.url
-      `);
+      `, [], r =>
+        '<tr>' +
+        `<td>${escape(r.resource_type)}</td>` +
+        `<td>${breakable(r.url)}</td>` +
+        `<td>${escape(r.title || '')}</td>` +
+        `<td><a href="${this.urlBase}/package/${encodeURIComponent(r.package)}">${breakable(r.package + '#' + r.version)}</a></td>` +
+        '</tr>');
 
       // get distinct resource types for the select filter
       const resourceTypes = (await this.all('SELECT DISTINCT resource_type FROM profiles ORDER BY resource_type')).map(r => r.resource_type);
 
-      let content = `<p><span id="prof-table-count">${rows.length}</span> profiles</p>`;
-      content += '<table class="grid" id="prof-table"><tr><th>Resource</th><th>Profile</th><th>Title</th><th>Package</th></tr>';
-      for (const [i, r] of rows.entries()) {
-        await breather(i);
-        content += '<tr>';
-        content += `<td>${escape(r.resource_type)}</td>`;
-        content += `<td>${breakable(r.url)}</td>`;
-        content += `<td>${escape(r.title || '')}</td>`;
-        content += `<td><a href="${this.urlBase}/package/${encodeURIComponent(r.package)}">${breakable(r.package + '#' + r.version)}</a></td>`;
-        content += '</tr>';
-      }
-      content += '</table>';
-
-      content += this.buildColumnFilters('prof-table', [
+      const head = `<p><span id="prof-table-count">${table.count}</span> profiles</p>` +
+        '<table class="grid" id="prof-table"><tr><th>Resource</th><th>Profile</th><th>Title</th><th>Package</th></tr>';
+      const content = [head, ...table.pieces, '</table>' + this.buildColumnFilters('prof-table', [
         { type: 'select', options: resourceTypes },
         { type: 'text' },
         { type: 'text' },
         { type: 'text' }
-      ], 'proff');
+      ], 'proff')];
 
       this.stats.countRequest('handleProfiles', Date.now() - startTime);
       await this.sendHtmlResponse(res, 'Profiles', content, startTime);
     } catch (error) {
-      console.log('Extension tracker: error rendering profiles:', error);
-      htmlServer.sendErrorResponse(res, TEMPLATE_NAME, error);
+      this.pageError(res, 'profiles', error);
     }
   }
 
@@ -705,7 +756,7 @@ class ExtensionTrackerModule {
    * to), or of all of them. All of them is the whole table: 2 s and 800 KB on tx.fhir.org (when
    * the query still ran on the main thread, holding the server), which a spider following the
    * package pages' links asked for 500 times a day, as the url was ignored. All of them is kept
-   * until the next submission (usageCache).
+   * (as the page's pieces) until the next submission (usageCache).
    */
   async handleUsage(req, res) {
     const startTime = Date.now();
@@ -718,34 +769,29 @@ class ExtensionTrackerModule {
       }
       const generation = this.generation;
       // Aggregate usages by extension_url + location, counting distinct packages
-      const rows = await this.all(`
+      const table = await this.rowsForUsage(`
         SELECT u.extension_url, u.location, COUNT(DISTINCT u.package_id) as package_count
         FROM usages u
         ${filterUrl ? 'WHERE u.extension_url = ?' : ''}
         GROUP BY u.extension_url, u.location
         ORDER BY u.extension_url, u.location
-      `, filterUrl ? [filterUrl] : []);
+      `, filterUrl ? [filterUrl] : [], r =>
+        '<tr>' +
+        `<td>${breakable(r.extension_url)}</td>` +
+        `<td>${breakable(r.location)}</td>` +
+        `<td><a href="${this.urlBase}/usage/packages?url=${encodeURIComponent(r.extension_url)}&location=${encodeURIComponent(r.location)}">${r.package_count}</a></td>` +
+        '</tr>');
 
-      let content = '';
+      let head = '';
       if (filterUrl) {
-        content += `<p><a href="${this.urlBase}/usage">&laquo; All extensions</a></p>`;
-        content += `<p>Where <code>${escape(filterUrl)}</code> is used</p>`;
+        head += `<p><a href="${this.urlBase}/usage">&laquo; All extensions</a></p>`;
+        head += `<p>Where <code>${escape(filterUrl)}</code> is used</p>`;
       }
-      content += `<p><span id="usage-table-count">${rows.length}</span> usage entries (aggregated across packages)</p>`;
-      content += '<table class="grid" id="usage-table"><tr><th>Extension</th><th>Used on</th><th>Packages</th></tr>';
-      for (const [i, r] of rows.entries()) {
-        await breather(i);
-        content += '<tr>';
-        content += `<td>${breakable(r.extension_url)}</td>`;
-        content += `<td>${breakable(r.location)}</td>`;
-        content += `<td><a href="${this.urlBase}/usage/packages?url=${encodeURIComponent(r.extension_url)}&location=${encodeURIComponent(r.location)}">${r.package_count}</a></td>`;
-        content += '</tr>';
-      }
-      content += '</table>';
-
-      content += this.buildColumnFilters('usage-table', [
+      head += `<p><span id="usage-table-count">${table.count}</span> usage entries (aggregated across packages)</p>`;
+      head += '<table class="grid" id="usage-table"><tr><th>Extension</th><th>Used on</th><th>Packages</th></tr>';
+      const content = [head, ...table.pieces, '</table>' + this.buildColumnFilters('usage-table', [
         { type: 'text' }, { type: 'text' }, { type: 'text' }
-      ], 'usagef');
+      ], 'usagef')];
       if (!filterUrl && generation === this.generation) {
         this.usageCache = content;
       }
@@ -753,9 +799,13 @@ class ExtensionTrackerModule {
       this.stats.countRequest('handleUsage', Date.now() - startTime);
       await this.sendHtmlResponse(res, 'Extension Usage', content, startTime);
     } catch (error) {
-      console.log('Extension tracker: error rendering usage:', error);
-      htmlServer.sendErrorResponse(res, TEMPLATE_NAME, error);
+      this.pageError(res, 'usage', error);
     }
+  }
+
+  /** the usage page's rows (tableRows; apart so that a test can submit while the page is being built) */
+  rowsForUsage(sql, params, renderRow) {
+    return this.tableRows(sql, params, renderRow);
   }
 
   async handleUsageByPackage(req, res) {
@@ -784,37 +834,30 @@ class ExtensionTrackerModule {
       }
       query += ' ORDER BY p.package, u.extension_url, u.location';
 
-      const rows = await this.all(query, params);
+      const table = await this.tableRows(query, params, r =>
+        '<tr>' +
+        `<td>${breakable(r.extension_url)}</td>` +
+        `<td>${breakable(r.location)}</td>` +
+        `<td><a href="${this.urlBase}/package/${encodeURIComponent(r.package)}">${breakable(r.package + '#' + r.version)}</a></td>` +
+        '</tr>');
 
-      let content = '<p><a href="' + this.urlBase + '/usage">&laquo; Back to aggregated usage</a></p>';
+      let head = '<p><a href="' + this.urlBase + '/usage">&laquo; Back to aggregated usage</a></p>';
       if (filterUrl || filterLocation) {
         const parts = [];
         if (filterUrl) parts.push(`extension: <b>${escape(filterUrl)}</b>`);
         if (filterLocation) parts.push(`location: <b>${escape(filterLocation)}</b>`);
-        content += `<p>Filtered to ${parts.join(', ')}</p>`;
+        head += `<p>Filtered to ${parts.join(', ')}</p>`;
       }
-
-      content += `<p><span id="usagepkg-table-count">${rows.length}</span> usage entries by package</p>`;
-      content += '<table class="grid" id="usagepkg-table"><tr><th>Extension</th><th>Used on</th><th>Package</th></tr>';
-      for (const [i, r] of rows.entries()) {
-        await breather(i);
-        content += '<tr>';
-        content += `<td>${breakable(r.extension_url)}</td>`;
-        content += `<td>${breakable(r.location)}</td>`;
-        content += `<td><a href="${this.urlBase}/package/${encodeURIComponent(r.package)}">${breakable(r.package + '#' + r.version)}</a></td>`;
-        content += '</tr>';
-      }
-      content += '</table>';
-
-      content += this.buildColumnFilters('usagepkg-table', [
+      head += `<p><span id="usagepkg-table-count">${table.count}</span> usage entries by package</p>`;
+      head += '<table class="grid" id="usagepkg-table"><tr><th>Extension</th><th>Used on</th><th>Package</th></tr>';
+      const content = [head, ...table.pieces, '</table>' + this.buildColumnFilters('usagepkg-table', [
         { type: 'text' }, { type: 'text' }, { type: 'text' }
-      ], 'usagepkgf');
+      ], 'usagepkgf')];
 
       this.stats.countRequest('handleUsageByPackage', Date.now() - startTime);
       await this.sendHtmlResponse(res, 'Usage by Package', content, startTime);
     } catch (error) {
-      console.log('Extension tracker: error rendering usage by package:', error);
-      htmlServer.sendErrorResponse(res, TEMPLATE_NAME, error);
+      this.pageError(res, 'usage by package', error);
     }
   }
 
@@ -827,76 +870,62 @@ class ExtensionTrackerModule {
         return res.status(404).send('Package not found');
       }
 
-      const extensions = await this.all(`
+      const extensions = await this.tableRows(`
         SELECT e.url, e.title, GROUP_CONCAT(DISTINCT et.type) as types
         FROM extensions e
         LEFT JOIN extension_types et ON et.extension_id = e.id
         WHERE e.package_id = ?
         GROUP BY e.id ORDER BY e.url
-      `, [pkg.id]);
+      `, [pkg.id], e =>
+        '<tr>' +
+        `<td>${breakable(e.url)}</td>` +
+        `<td>${escape(e.title || '')}</td>` +
+        `<td>${typeList(e.types)}</td>` +
+        '</tr>');
 
-      const profiles = await this.all('SELECT resource_type, url, title FROM profiles WHERE package_id = ? ORDER BY resource_type, url', [pkg.id]);
+      const profiles = await this.tableRows('SELECT resource_type, url, title FROM profiles WHERE package_id = ? ORDER BY resource_type, url', [pkg.id], p =>
+        '<tr>' +
+        `<td>${escape(p.resource_type)}</td>` +
+        `<td>${breakable(p.url)}</td>` +
+        `<td>${escape(p.title || '')}</td>` +
+        '</tr>');
 
-      const usages = await this.all('SELECT extension_url, location FROM usages WHERE package_id = ? ORDER BY extension_url, location', [pkg.id]);
+      const usages = await this.tableRows('SELECT extension_url, location FROM usages WHERE package_id = ? ORDER BY extension_url, location', [pkg.id], u =>
+        '<tr>' +
+        `<td><a href="${this.urlBase}/usage?url=${encodeURIComponent(u.extension_url)}">${breakable(u.extension_url)}</a></td>` +
+        `<td>${breakable(u.location)}</td>` +
+        '</tr>');
 
-      let content = '<table class="grid">';
-      content += `<tr><td><b>Package</b></td><td>${escape(pkg.package)}</td></tr>`;
-      content += `<tr><td><b>Version</b></td><td>${escape(pkg.version)}</td></tr>`;
-      content += `<tr><td><b>FHIR Version</b></td><td>${escape(pkg.fhir_version)}</td></tr>`;
-      content += `<tr><td><b>Jurisdiction</b></td><td>${escape(pkg.jurisdiction || '')}</td></tr>`;
-      content += `<tr><td><b>Submitted</b></td><td>${escape(pkg.submitted_at)}</td></tr>`;
+      let head = '<table class="grid">';
+      head += `<tr><td><b>Package</b></td><td>${escape(pkg.package)}</td></tr>`;
+      head += `<tr><td><b>Version</b></td><td>${escape(pkg.version)}</td></tr>`;
+      head += `<tr><td><b>FHIR Version</b></td><td>${escape(pkg.fhir_version)}</td></tr>`;
+      head += `<tr><td><b>Jurisdiction</b></td><td>${escape(pkg.jurisdiction || '')}</td></tr>`;
+      head += `<tr><td><b>Submitted</b></td><td>${escape(pkg.submitted_at)}</td></tr>`;
       const submissions = await this.get('SELECT n, since FROM submissions WHERE package = ?', [pkg.package]);
       if (submissions) {
-        content += `<tr><td><b>Submissions</b></td><td>${submissions.n} since ${escape(submissions.since.substring(0, 10))}</td></tr>`;
+        head += `<tr><td><b>Submissions</b></td><td>${submissions.n} since ${escape(submissions.since.substring(0, 10))}</td></tr>`;
       }
-      content += '</table>';
+      head += '</table>';
 
-      if (extensions.length > 0) {
-        content += `<h3>Extensions Defined (${extensions.length})</h3>`;
-        content += '<table class="grid"><tr><th>URL</th><th>Title</th><th>Types</th></tr>';
-        for (const [i, e] of extensions.entries()) {
-          await breather(i);
-          content += '<tr>';
-          content += `<td>${breakable(e.url)}</td>`;
-          content += `<td>${escape(e.title || '')}</td>`;
-          content += `<td>${typeList(e.types)}</td>`;
-          content += '</tr>';
-        }
-        content += '</table>';
+      const content = [head];
+      if (extensions.count > 0) {
+        content.push(`<h3>Extensions Defined (${extensions.count})</h3><table class="grid"><tr><th>URL</th><th>Title</th><th>Types</th></tr>`,
+          ...extensions.pieces, '</table>');
       }
-
-      if (profiles.length > 0) {
-        content += `<h3>Profiles Defined (${profiles.length})</h3>`;
-        content += '<table class="grid"><tr><th>Resource</th><th>URL</th><th>Title</th></tr>';
-        for (const [i, p] of profiles.entries()) {
-          await breather(i);
-          content += '<tr>';
-          content += `<td>${escape(p.resource_type)}</td>`;
-          content += `<td>${breakable(p.url)}</td>`;
-          content += `<td>${escape(p.title || '')}</td>`;
-          content += '</tr>';
-        }
-        content += '</table>';
+      if (profiles.count > 0) {
+        content.push(`<h3>Profiles Defined (${profiles.count})</h3><table class="grid"><tr><th>Resource</th><th>URL</th><th>Title</th></tr>`,
+          ...profiles.pieces, '</table>');
       }
-
-      if (usages.length > 0) {
-        content += `<h3>Extension Usage (${usages.length})</h3>`;
-        content += '<table class="grid"><tr><th>Extension</th><th>Used on</th></tr>';
-        for (const [i, u] of usages.entries()) {
-          await breather(i);
-          content += '<tr>';
-          content += `<td><a href="${this.urlBase}/usage?url=${encodeURIComponent(u.extension_url)}">${breakable(u.extension_url)}</a></td>`;
-          content += `<td>${breakable(u.location)}</td>`;
-          content += '</tr>';
-        }
-        content += '</table>';
+      if (usages.count > 0) {
+        content.push(`<h3>Extension Usage (${usages.count})</h3><table class="grid"><tr><th>Extension</th><th>Used on</th></tr>`,
+          ...usages.pieces, '</table>');
       }
       this.stats.countRequest('packageDetail', Date.now() - startTime);
 
       await this.sendHtmlResponse(res, `${escape(pkgName)}#${escape(pkg.version)}`, content, startTime);
     } catch (error) {
-      console.log('Extension tracker: error rendering package detail:', error);
-      htmlServer.sendErrorResponse(res, TEMPLATE_NAME, error);
+      this.pageError(res, 'package detail', error);
     }
   }
 
