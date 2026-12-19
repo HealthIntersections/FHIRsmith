@@ -190,9 +190,10 @@ describe('the stored models in the repository', () => {
     for (const [pkg, version] of [['hl7.fhir.r4.core#4.0.1', '4.0.1'], ['hl7.fhir.r5.core#5.0.0', '5.0.0']]) {
       const structures = await loadStructures({ packages: [pkg], packageManager: noPackages });
       const engine = new FHIRPathEngine(structures, { version });
-      const td = engine.check(null, 'Patient', 'Patient', 'Patient', engine.parse('name.given.first()'));
+      const frame = engine.newFrame();
+      const td = engine.check(null, frame, 'Patient', 'Patient', 'Patient', engine.parse(frame, 'name.given.first()'));
       expect(td.describe()).toContain('string');
-      expect(() => engine.check(null, 'Patient', 'Patient', 'Patient', engine.parse('name.givn'))).toThrow();
+      expect(() => engine.check(null, frame, 'Patient', 'Patient', 'Patient', engine.parse(frame, 'name.givn'))).toThrow();
     }
   });
 

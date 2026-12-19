@@ -67,10 +67,11 @@ function makeEngine() {
 
 /** As FHIRPathTests: check the test: {parse} (the error), or {check} (the error) or {types}, and {warnings} */
 function checkTest(engine, t) {
-  engine.setAllowPolymorphicNames(t.mode === 'lenient/polymorphics');
+  engine.getSettings().allowPolymorphicNames = t.mode === 'lenient/polymorphics';
+  const frame = engine.newFrame();
   let node;
   try {
-    node = engine.parse(t.expression);
+    node = engine.parse(frame, t.expression);
   } catch (e) {
     return { parse: e };
   }
@@ -79,16 +80,16 @@ function checkTest(engine, t) {
     const res = t.inputfile ? { resourceType: rt } : null;
     let types;
     if (t.contextType) {
-      types = engine.checkOnTypes(res, rt, rt, t.contextType.split('|'), node, []);
+      types = engine.checkOnTypes(res, frame, rt, rt, t.contextType.split('|'), node, []);
     } else if (t.context) {
-      types = engine.check(res, rt, rt, t.context, node);
+      types = engine.check(res, frame, rt, rt, t.context, node);
     } else if (res == null) {
-      types = engine.check(null, null, null, node);
+      types = engine.check(null, frame, null, null, node);
     } else {
-      types = engine.check(res, rt, rt, rt, node);
+      types = engine.check(res, frame, rt, rt, rt, node);
     }
-    // the warnings from any form of the check (the engine is new for each test)
-    return { types, warnings: engine.getTypeWarnings() };
+    // the warnings from any form of the check
+    return { types, warnings: frame.getTypeWarnings() };
   } catch (e) {
     return { check: e, warnings: [] };
   }
@@ -184,7 +185,7 @@ describe('TypeDetails', () => {
 describe('the check', () => {
   const check = (context, expr, host = true) => {
     const engine = host ? makeEngine() : new FHIRPathEngine(ctx);
-    return engine.check(null, 'Patient', 'Patient', context, expr);
+    return engine.check(null, engine.newFrame(), 'Patient', 'Patient', context, expr);
   };
 
   test('the types of paths', () => {
@@ -208,7 +209,8 @@ describe('the check', () => {
       return;
     }
     // positiveInt specialises integer, so it is a System.Integer: a legal parameter to substring()
-    expect(makeEngine().check(null, 'Appointment', 'Appointment', 'Appointment', '\'abcdef\'.substring(Appointment.minutesDuration)').toString())
+    const engine = makeEngine();
+    expect(engine.check(null, engine.newFrame(), 'Appointment', 'Appointment', 'Appointment', '\'abcdef\'.substring(Appointment.minutesDuration)').toString())
       .toBe('SINGLETON[http://hl7.org/fhirpath/System.String]');
   });
 
@@ -226,7 +228,8 @@ describe('the check', () => {
     if (!ctx) {
       return;
     }
-    const td = makeEngine().check(null, 'Parameters', 'Parameters', 'Parameters', 'Parameters.parameter.value.ofType(Reference).where(resolve() is Patient)');
+    const engine = makeEngine();
+    const td = engine.check(null, engine.newFrame(), 'Parameters', 'Parameters', 'Parameters', 'Parameters.parameter.value.ofType(Reference).where(resolve() is Patient)');
     expect(td.toString()).toBe('SINGLETON[' + SD + 'Reference]');
     expect([...td.getTargets()]).toEqual(['Patient']);
   });
@@ -257,9 +260,9 @@ describe('the check', () => {
     expect(() => check(null, 'name', false)).toThrow(/No host services are provided/);
     const engine = new FHIRPathEngine(ctx);
     engine.setHostServices({
-      resolveConstantType: (e, app, name, mode) => (name === 'answer' && mode === FHIRPathConstantEvaluationMode.EXPLICIT ? new TypeDetails(CollectionStatus.SINGLETON, FP_Integer) : null)
+      resolveConstantType: (e, app, frame, name, mode) => (name === 'answer' && mode === FHIRPathConstantEvaluationMode.EXPLICIT ? new TypeDetails(CollectionStatus.SINGLETON, FP_Integer) : null)
     });
-    expect(engine.check(null, 'Patient', 'Patient', 'Patient', '%answer + 1').toString()).toBe('SINGLETON[http://hl7.org/fhirpath/System.Integer]');
+    expect(engine.check(null, engine.newFrame(), 'Patient', 'Patient', 'Patient', '%answer + 1').toString()).toBe('SINGLETON[http://hl7.org/fhirpath/System.Integer]');
   });
 
   test('warnings', () => {
@@ -267,8 +270,9 @@ describe('the check', () => {
       return;
     }
     const engine = makeEngine();
+    const frame = engine.newFrame();
     const warnings = [];
-    engine.checkOnTypes(null, 'Patient', 'Patient', ['Patient'], engine.parse('name.given = \'x\''), warnings);
+    engine.checkOnTypes(null, frame, 'Patient', 'Patient', ['Patient'], engine.parse(frame, 'name.given = \'x\''), warnings);
     expect(warnings.map(w => w.id)).toEqual(['FHIRPATH_COLLECTION_STATUS_OPERATION_LEFT']);
     expect(warnings[0].message).toBe('The left side is inherently a collection, and so the expression \'name.given = \'x\'\' may fail or return false if there is more than one item in the content being evaluated');
   });
@@ -278,7 +282,9 @@ describe('the check', () => {
       return;
     }
     const deps = new Set();
-    makeEngine().check(null, 'Patient', 'Patient', 'Patient', makeEngine().parse('name.given'), deps);
+    const engine = makeEngine();
+    const frame = engine.newFrame();
+    engine.check(null, frame, 'Patient', 'Patient', 'Patient', engine.parse(frame, 'name.given'), deps);
     expect([...deps].map(ed => ed.path)).toEqual(['Patient.name', 'HumanName.given']);
   });
 });

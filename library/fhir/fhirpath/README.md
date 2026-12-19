@@ -60,7 +60,7 @@ async function main() {
     name: [{ use: 'official', family: 'Chalmers', given: ['Peter', 'James'] }, { use: 'usual', given: ['Jim'] }]
   }, structures);
 
-  const given = await engine.evaluate(patient, "name.where(use = 'official').given");
+  const given = await engine.evaluate(engine.newFrame(), patient, "name.where(use = 'official').given");
   console.log(given.map(e => e.primitiveValue())); // [ 'Peter', 'James' ]
 }
 
@@ -68,6 +68,53 @@ main();
 ```
 
 `evaluate` is async (terminology and the host's functions may be), and gives a list of `Element`s.
+Its first argument is a frame: see below.
+
+## Settings and frames
+
+The engine keeps nothing about a use of it. Everything a parse, a check or an evaluation needs that
+can change is in the frame it is given (`FHIRPathEvaluationFrame`, from `fhirpath-settings.js`):
+
+- a copy of the settings (`frame.settings`, frozen when the frame is made)
+- the location (`frame.setLocation('Patient.inv-1')`), added to every error message
+- the type warnings of the last check (`frame.getTypeWarnings()`)
+- what `trace()` logged (`frame.getTraceLog()`, `frame.clearTraceLog()`): the engine never clears it
+
+`engine.newFrame()` makes one from the engine's settings (`engine.getSettings()`, made for the FHIR
+version, with `maxExecutionMillis` from the constructor's options). Change those before making
+frames, or make a frame from settings of your own:
+
+```js
+const { FHIRPathEvaluationFrame } = require('fhirsmith/library/fhir/fhirpath/fhirpath-engine');
+
+engine.getSettings().allowPolymorphicNames = true; // every frame made from now on
+
+const settings = engine.getSettings().copy();
+settings.terminologyServiceOptions = { displayLanguage: 'de' };
+const frame = new FHIRPathEvaluationFrame(settings); // just this one
+```
+
+Evaluation is async, so two evaluations on one engine run at the same time even on one thread: give
+each its own frame. A frame can be reused for one evaluation after another, and an evaluation inside
+another one (a service that evaluates FHIRPath) can use the same frame. A call without a frame is a
+`TypeError`.
+
+The settings (as Java's `FHIRPathEngineSettings`, except that there is no `regexTimeoutMillis`, since
+regexes run in linear time here, and no `liquidMode`):
+
+| Setting | |
+|---|---|
+| `allowPolymorphicNames` | `Observation.valueString` as `(Observation.value as String)`, as authors write it |
+| `doImplicitStringConversion` | the string functions work on things that aren't strings |
+| `doNotEnforceAsSingletonRule` | `as` on a collection filters it; set for versions before R5 |
+| `fhirPathTypesCaseInsensitive` | FHIR type names in `is`, `as` and `ofType` match whatever their case |
+| `allowUnknownFunctions` | parse functions nobody knows |
+| `legacyMode` | `!=` is true when one side is empty, as some R2 and R3 constraints assume |
+| `maxExecutionMillis` | how long an evaluation can take (a minute) |
+| `checkWithHostServicesBeforeHand` | ask the services about a name before looking for an element |
+| `allowDoubleQuotes` | strings in double quotes too |
+| `emitSQLonFHIRWarning` | the type check's SQL on FHIR warnings |
+| `terminologyServiceOptions` | passed to the terminology service (see Services) |
 
 ## The definitions: R4 and R5
 
@@ -137,8 +184,8 @@ result of `count()`, `=`, `+`, `today()`...), which FHIRPath calls a System valu
 Two helpers on the engine turn a result into the usual single answer:
 
 ```js
-engine.convertToBoolean(await engine.evaluate(patient, 'name.exists()')); // true
-engine.convertToString(await engine.evaluate(patient, 'name.given'));     // 'Peter,James,Jim'
+engine.convertToBoolean(await engine.evaluate(engine.newFrame(), patient, 'name.exists()')); // true
+engine.convertToString(await engine.evaluate(engine.newFrame(), patient, 'name.given'));     // 'Peter,James,Jim'
 ```
 
 ## Parsing once
@@ -147,9 +194,9 @@ An expression used many times should be parsed once; `evaluate` and `check` take
 expression as well as text:
 
 ```js
-const expr = engine.parse('name.given.first()');
+const expr = engine.parse(engine.newFrame(), 'name.given.first()');
 for (const p of patients) {
-  const result = await engine.evaluate(Element.fromResource(p, structures), expr);
+  const result = await engine.evaluate(engine.newFrame(), Element.fromResource(p, structures), expr);
 }
 ```
 
@@ -159,17 +206,18 @@ for (const p of patients) {
 it could apply to, and returns the types the expression can give.
 
 ```js
-// check(appContext, rootResourceType, resourceType, context, expression)
-const types = engine.check(null, 'Patient', 'Patient', 'Patient', 'name.given.first()');
+// check(appContext, frame, rootResourceType, resourceType, context, expression)
+const frame = engine.newFrame();
+const types = engine.check(null, frame, 'Patient', 'Patient', 'Patient', 'name.given.first()');
 types.describe(); // '[http://hl7.org/fhir/StructureDefinition/string]'
 
-engine.check(null, 'Patient', 'Patient', 'Patient', 'name.givn');
+engine.check(null, frame, 'Patient', 'Patient', 'Patient', 'name.givn');
 // throws PathEngineException, id FHIRPATH_UNKNOWN_NAME:
 // The name 'givn' is not valid for any of the possible types: [...HumanName] (@char 6)
 ```
 
 The context is a type or a path in one (`'Patient.name'`); a list of types checks against any of
-them. After a check, `engine.typeWarnings` has what is legal but probably a mistake (comparing a
+them. After a check, `frame.getTypeWarnings()` has what is legal but probably a mistake (comparing a
 collection with a single value, say): each has `getMessage()` and `getId()`.
 
 ## Errors
@@ -179,15 +227,16 @@ collection with a single value, say): each has `getMessage()` and `getId()`.
   function given the wrong thing, a limit passed). It has the message `id` (the ids are the Java
   library's) and where in the expression it happened.
 
-Evaluation is limited to a minute by default (`new FHIRPathEngine(structures, { maxExecutionMillis })`),
-since expressions can come from content you don't control.
+Evaluation is limited to a minute by default (the setting `maxExecutionMillis`, or
+`new FHIRPathEngine(structures, { maxExecutionMillis })`), since expressions can come from content
+you don't control.
 
 ## Variables and constants
 
 Values for `%name` can be given with the call, as lists of elements:
 
 ```js
-await engine.evaluate(patient, 'name.given.first() = %expected', {
+await engine.evaluate(engine.newFrame(), patient, 'name.given.first() = %expected', {
   variables: { expected: [Element.system('String', 'Peter')] }
 });
 ```
@@ -224,15 +273,15 @@ const engine = new FHIRPathEngine({
   ucum: sharedUcumService(),
   constants: {
     // the type of %name, for check(): a TypeDetails, or null
-    resolveType: (engine, appContext, name, mode) => null,
+    resolveType: (engine, appContext, frame, name, mode) => null,
     // the value of %name, for evaluate(): a list of elements, or null
-    resolve: async (engine, appContext, name, mode) => (name === 'limit' ? [Element.system('Integer', 2)] : null)
+    resolve: async (engine, appContext, frame, name, mode) => (name === 'limit' ? [Element.system('Integer', 2)] : null)
   }
 }, { version: '4.0.1' });
 
-await engine.evaluate(patient, "gender.memberOf('http://hl7.org/fhir/ValueSet/administrative-gender')");
-await engine.evaluate(patient, "1 'kg' = 1000 'g'"); // true (without UCUM: nothing, since the units can't be compared)
-await engine.evaluate(patient, 'name.given.count() > %limit');
+await engine.evaluate(engine.newFrame(), patient, "gender.memberOf('http://hl7.org/fhir/ValueSet/administrative-gender')");
+await engine.evaluate(engine.newFrame(), patient, "1 'kg' = 1000 'g'"); // true (without UCUM: nothing, since the units can't be compared)
+await engine.evaluate(engine.newFrame(), patient, 'name.given.count() > %limit');
 ```
 
 Each service is optional:
@@ -241,14 +290,23 @@ Each service is optional:
 |---|---|---|
 | `terminology` | `memberOf()`, `%terminologies.expand()`, `.validateVS()`, `.translate()` | `TxServerTerminology`, over any FHIR terminology server |
 | `ucum` | quantities in different units | `sharedUcumService()` |
-| `constants` | `%name` | `resolveType(engine, appContext, name, mode)`, `resolve(...)` (async) |
-| `functions` | functions of your own | `details(engine, name)`, `check(engine, appContext, name, focus, parameterTypes)`, `execute(engine, appContext, focus, name, parameters)` (async) |
-| `resources` | `resolve()` | `resolveReference(engine, appContext, url, identifier, refContext)` (async), `findContainingResource(appContext, item)` |
-| `conformance` | `conformsTo()` | `conformsTo(engine, appContext, item, url)` (async) |
-| `logger` | `trace()` | `log(name, items)` |
+| `constants` | `%name` | `resolveType(engine, appContext, frame, name, mode)`, `resolve(...)` (async) |
+| `functions` | functions of your own | `details(engine, name)`, `check(engine, appContext, frame, name, focus, parameterTypes)`, `execute(engine, appContext, frame, focus, name, parameters)` (async) |
+| `resources` | `resolve()` | `resolveReference(engine, appContext, frame, url, identifier, refContext)` (async), `findContainingResource(appContext, item)` |
+| `conformance` | `conformsTo()` | `conformsTo(engine, appContext, frame, item, url)` (async) |
+| `logger` | `trace()` | `log(name, items)`: return true to take the output, else it goes to the frame's trace log |
 
 The `appContext` they are given is whatever was passed as `options.appContext` to `evaluate` (or as
-the first argument to `check`): the engine doesn't look at it.
+the first argument to `check`): the engine doesn't look at it. The `frame` is the one the use of the
+engine was given; a service that evaluates FHIRPath itself can use it.
+
+The terminology service's methods are `resolveValueSet(engine, appContext, frame, url)`,
+`resolveConceptMap(...)`, `validateCode(engine, appContext, frame, coded, valueSet, options)`,
+`expand(engine, appContext, frame, valueSet, options)` and `translate(engine, appContext, frame,
+coded, conceptMap, options)`. The options are the frame's `terminologyServiceOptions`, with
+`guessSystem` where the engine adds it. `TxServerTerminology` sends `displayLanguage`, `activeOnly`,
+`membershipOnly`, `versionFlexible` and `lenientDisplayValidation` to the server as the parameters of
+`$validate-code` (and the first, second and fourth to `$expand`).
 
 If you are porting code written for the Java engine, `engine.setHostServices(hostServices)` takes an
 object with the methods of Java's `IHostApplicationServices`; `base-host-services.js` is Java's
@@ -258,7 +316,8 @@ object with the methods of Java's `IHostApplicationServices`; `base-host-service
 
 | | |
 |---|---|
-| `fhirpath-engine.js` | what to require: `FHIRPathEngine`, `PathEngineException` |
+| `fhirpath-engine.js` | what to require: `FHIRPathEngine`, `PathEngineException`, `FHIRPathEngineSettings`, `FHIRPathEvaluationFrame` |
+| `fhirpath-settings.js` | the settings and the frame |
 | `parser.js`, `expression-node.js` | the parser and the parsed expression |
 | `fhirpath-checker.js`, `type-details.js` | the class, the services, and type checking |
 | `fhirpath-execute.js`, `fhirpath-operators.js`, `fhirpath-functions.js`, `fhirpath-strings.js`, `fhirpath-conversions.js`, `fhirpath-documents.js` | evaluation |

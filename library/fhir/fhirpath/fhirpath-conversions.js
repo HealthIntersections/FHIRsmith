@@ -423,7 +423,7 @@ const methods = {
       }
     }
     if (result.length > 1) {
-      throw this.makeException(exp, 'FHIRPATH_NO_COLLECTION', 'toString', result.length);
+      throw this.makeException(context.frame, exp, 'FHIRPATH_NO_COLLECTION', 'toString', result.length);
     }
     return result;
   },
@@ -467,7 +467,7 @@ const methods = {
 
   funcToDateTime(context, focus, exp) {
     if (focus.length > 1) {
-      throw this.makeException(exp, 'FHIRPATH_NO_COLLECTION', 'toDateTime', focus.length);
+      throw this.makeException(context.frame, exp, 'FHIRPATH_NO_COLLECTION', 'toDateTime', focus.length);
     }
     if (focus.length === 0) {
       return [];
@@ -506,7 +506,7 @@ const methods = {
 
   funcToDate(context, focus, exp) {
     if (focus.length > 1) {
-      throw this.makeException(exp, 'FHIRPATH_NO_COLLECTION', 'toDate', focus.length);
+      throw this.makeException(context.frame, exp, 'FHIRPATH_NO_COLLECTION', 'toDate', focus.length);
     }
     if (focus.length === 1) {
       const s = asFHIRPathDate(focus[0]);
@@ -523,7 +523,7 @@ const methods = {
 
   /** Not implemented in Java either: an error */
   funcToTime(context, focus, exp) {
-    throw this.makeException(exp, 'FHIRPATH_NOT_IMPLEMENTED', 'toTime');
+    throw this.makeException(context.frame, exp, 'FHIRPATH_NOT_IMPLEMENTED', 'toTime');
   },
 
   funcConvertsToTime(context, focus) {
@@ -543,41 +543,48 @@ const methods = {
   // ---- maths ----------------------------------------------------------------------------------
 
   /** The single number the maths functions work on, or null (empty); an error for more than one */
-  mathFocus(focus, exp, name) {
+  mathFocus(context, focus, exp, name) {
     if (focus.length === 0) {
       return null;
     }
     if (focus.length !== 1) {
-      throw this.makeExceptionPlural(focus.length, exp, 'FHIRPATH_FOCUS', name, focus.length);
+      throw this.makeExceptionPlural(context.frame, focus.length, exp, 'FHIRPATH_FOCUS', name, focus.length);
     }
     return focus[0];
   },
 
+  /** The error for a focus the function can't work on (a string, say: the type check can't always tell) */
+  wrongFocusType(context, exp, name, base, expected = 'integer or decimal') {
+    return this.makeException(context.frame, exp, 'FHIRPATH_WRONG_PARAM_TYPE', name, '(focus)', base.fhirType(), expected);
+  },
+
   /** A function of a double, giving a decimal (sqrt, exp, ln) */
-  doubleFunction(focus, exp, name, fn) {
-    const base = this.mathFocus(focus, exp, name);
-    if (base == null || !NUMBER_TYPES.includes(base.fhirType())) {
-      // (Java makes an exception for any other type, but doesn't throw it)
+  doubleFunction(context, focus, exp, name, fn) {
+    const base = this.mathFocus(context, focus, exp, name);
+    if (base == null) {
       return [];
+    }
+    if (!NUMBER_TYPES.includes(base.fhirType())) {
+      throw this.wrongFocusType(context, exp, name, base);
     }
     const r = decimalOfDouble(fn(parseDouble(base.primitiveValue())));
     return r == null ? [] : [r];
   },
 
   funcSqrt(context, focus, exp) {
-    return this.doubleFunction(focus, exp, 'sqrt', Math.sqrt);
+    return this.doubleFunction(context, focus, exp, 'sqrt', Math.sqrt);
   },
 
   funcExp(context, focus, exp) {
-    return this.doubleFunction(focus, exp, 'exp', Math.exp);
+    return this.doubleFunction(context, focus, exp, 'exp', Math.exp);
   },
 
   funcLn(context, focus, exp) {
-    return this.doubleFunction(focus, exp, 'ln', Math.log);
+    return this.doubleFunction(context, focus, exp, 'ln', Math.log);
   },
 
   funcAbs(context, focus, exp) {
-    const base = this.mathFocus(focus, exp, 'abs');
+    const base = this.mathFocus(context, focus, exp, 'abs');
     if (base == null) {
       return [];
     }
@@ -588,38 +595,44 @@ const methods = {
       const q = makeQuantity(base);
       return [Element.system('Quantity', { ...q, value: q.value == null ? null : q.value.abs() })];
     }
-    return [];
+    throw this.wrongFocusType(context, exp, 'abs', base);
   },
 
   /** ceiling, floor: an integer */
-  intFunction(focus, exp, name, fn) {
-    const base = this.mathFocus(focus, exp, name);
-    if (base == null || !NUMBER_TYPES.includes(base.fhirType())) {
+  intFunction(context, focus, exp, name, fn) {
+    const base = this.mathFocus(context, focus, exp, name);
+    if (base == null) {
       return [];
+    }
+    if (!NUMBER_TYPES.includes(base.fhirType())) {
+      throw this.wrongFocusType(context, exp, name, base);
     }
     return [Element.system('Integer', javaIntCast(fn(parseDouble(base.primitiveValue()))))];
   },
 
   funcCeiling(context, focus, exp) {
-    return this.intFunction(focus, exp, 'ceiling', Math.ceil);
+    return this.intFunction(context, focus, exp, 'ceiling', Math.ceil);
   },
 
   funcFloor(context, focus, exp) {
-    return this.intFunction(focus, exp, 'floor', Math.floor);
+    return this.intFunction(context, focus, exp, 'floor', Math.floor);
   },
 
   /** log and power: a double parameter too */
   async doubleFunction2(context, focus, exp, name, fn) {
-    const base = this.mathFocus(focus, exp, name);
-    if (base == null || !NUMBER_TYPES.includes(base.fhirType())) {
+    const base = this.mathFocus(context, focus, exp, name);
+    if (base == null) {
       return [];
+    }
+    if (!NUMBER_TYPES.includes(base.fhirType())) {
+      throw this.wrongFocusType(context, exp, name, base);
     }
     const n1 = await this.execute(context, this.thisList(context), exp.parameters[0], true);
     if (n1.length === 0) {
       return [];
     }
     if (n1.length !== 1) {
-      throw this.makeException(exp, 'FHIRPATH_WRONG_PARAM_TYPE', name, '0', 'Multiple Values', 'integer or decimal');
+      throw this.makeException(context.frame, exp, 'FHIRPATH_WRONG_PARAM_TYPE', name, '0', 'Multiple Values', 'integer or decimal');
     }
     const r = decimalOfDouble(fn(parseDouble(base.primitiveValue()), parseDouble(n1[0].primitiveValue())));
     return r == null ? [] : [r];
@@ -634,9 +647,12 @@ const methods = {
   },
 
   funcTruncate(context, focus, exp) {
-    const base = this.mathFocus(focus, exp, 'truncate');
-    if (base == null || !NUMBER_TYPES.includes(base.fhirType())) {
+    const base = this.mathFocus(context, focus, exp, 'truncate');
+    if (base == null) {
       return [];
+    }
+    if (!NUMBER_TYPES.includes(base.fhirType())) {
+      throw this.wrongFocusType(context, exp, 'truncate', base);
     }
     let s = base.primitiveValue();
     if (s.includes('.')) {
@@ -647,15 +663,18 @@ const methods = {
   },
 
   async funcRound(context, focus, exp) {
-    const base = this.mathFocus(focus, exp, 'round');
-    if (base == null || !NUMBER_TYPES.includes(base.fhirType())) {
+    const base = this.mathFocus(context, focus, exp, 'round');
+    if (base == null) {
       return [];
+    }
+    if (!NUMBER_TYPES.includes(base.fhirType())) {
+      throw this.wrongFocusType(context, exp, 'round', base);
     }
     let i = 0;
     if (exp.parameters.length === 1) {
       const n1 = await this.execute(context, this.thisList(context), exp.parameters[0], true);
       if (n1.length !== 1) {
-        throw this.makeException(exp, 'FHIRPATH_WRONG_PARAM_TYPE', 'round', '0', 'Multiple Values', 'integer');
+        throw this.makeException(context.frame, exp, 'FHIRPATH_WRONG_PARAM_TYPE', 'round', '0', 'Multiple Values', 'integer');
       }
       const p = n1[0].primitiveValue();
       i = isInteger(p) || /^\+\d+$/.test(p || '') ? Number(p) : -1;
@@ -676,13 +695,13 @@ const methods = {
       return [];
     }
     if (focus.length > 1) {
-      throw this.makeExceptionPlural(focus.length, exp, 'FHIRPATH_FOCUS', name, focus.length);
+      throw this.makeExceptionPlural(context.frame, focus.length, exp, 'FHIRPATH_FOCUS', name, focus.length);
     }
     let precision = null;
     if (exp.parameters.length > 0) {
       const n1 = await this.execute(context, this.thisList(context), exp.parameters[0], true);
       if (n1.length !== 1) {
-        throw this.makeException(exp, 'FHIRPATH_WRONG_PARAM_TYPE', 'lowBoundary', '0', 'Multiple Values', 'integer');
+        throw this.makeException(context.frame, exp, 'FHIRPATH_WRONG_PARAM_TYPE', 'lowBoundary', '0', 'Multiple Values', 'integer');
       }
       precision = parseJavaInt(n1[0].primitiveValue());
     }
@@ -706,8 +725,9 @@ const methods = {
       if (okPrecision && isNormalSizeDecimal(value)) {
         return [Element.system('Quantity', { ...q, value: BigDecimal.parse(dec(value)) })];
       }
+      return [];
     }
-    return [];
+    throw this.wrongFocusType(context, exp, name, base, 'decimal or date');
   },
 
   funcLowBoundary(context, focus, exp) {
@@ -723,7 +743,7 @@ const methods = {
       return [];
     }
     if (focus.length !== 1) {
-      throw this.makeExceptionPlural(focus.length, exp, 'FHIRPATH_FOCUS', 'highBoundary', focus.length);
+      throw this.makeExceptionPlural(context.frame, focus.length, exp, 'FHIRPATH_FOCUS', 'highBoundary', focus.length);
     }
     const base = focus[0];
     const t = base.fhirType();
@@ -734,7 +754,7 @@ const methods = {
     } else if (t === 'time') {
       return [Element.system('Integer', DateTimeUtil.getTimePrecision(base.primitiveValue()))];
     }
-    return [];
+    throw this.wrongFocusType(context, exp, 'precision', base, 'decimal or date');
   },
 
   // ---- dates ----------------------------------------------------------------------------------
@@ -792,11 +812,11 @@ const methods = {
     const result = [];
     for (const item of focus) {
       const ext = [];
-      this.getChildrenByName(item, 'extension', ext);
-      this.getChildrenByName(item, 'modifierExtension', ext);
+      this.getChildrenByName(context.frame, item, 'extension', ext);
+      this.getChildrenByName(context.frame, item, 'modifierExtension', ext);
       for (const ex of ext) {
         const vl = [];
-        this.getChildrenByName(ex, 'url', vl);
+        this.getChildrenByName(context.frame, ex, 'url', vl);
         if (this.convertToString(vl) === url) {
           result.push(ex);
         }
@@ -820,7 +840,7 @@ const methods = {
         }
         const r = await this.execute(this.changeThis(context, item), [item], pf, true);
         if (r.length > 1) {
-          throw this.makeException(null, 'FHIRPATH_MUTIPLE_VALUES_IN_SORT', String(pf));
+          throw this.makeException(context.frame, null, 'FHIRPATH_MUTIPLE_VALUES_IN_SORT', String(pf));
         }
         k.push({ value: r.length === 0 ? null : r[0], reversed, sorter: String(pf) });
       }
@@ -828,10 +848,10 @@ const methods = {
     }
     const compare = (a, b) => {
       if (exp.parameters.length === 0) {
-        return this.compareNatural(a.item, b.item, null);
+        return this.compareNatural(context, a.item, b.item, null);
       }
       for (let i = 0; i < a.k.length; i++) {
-        const res = this.compareNatural(a.k[i].value, b.k[i].value, a.k[i].sorter);
+        const res = this.compareNatural(context, a.k[i].value, b.k[i].value, a.k[i].sorter);
         if (res !== 0) {
           return a.k[i].reversed ? -res : res;
         }
@@ -842,7 +862,7 @@ const methods = {
     return keys.sort(compare).map(k => k.item);
   },
 
-  compareNatural(o1, o2, sorter) {
+  compareNatural(context, o1, o2, sorter) {
     if (o1 == null && o2 == null) {
       return 0;
     }
@@ -853,7 +873,7 @@ const methods = {
       return -1;
     }
     if (!isComparableTypes(o1.fhirType(), o2.fhirType())) {
-      throw this.makeException(null, sorter == null ? 'FHIRPATH_MUTIPLE_SORT_TYPE_PROBLEM_NATURAL' : 'FHIRPATH_MUTIPLE_SORT_TYPE_PROBLEM',
+      throw this.makeException(context.frame, null, sorter == null ? 'FHIRPATH_MUTIPLE_SORT_TYPE_PROBLEM_NATURAL' : 'FHIRPATH_MUTIPLE_SORT_TYPE_PROBLEM',
         o1.fhirType(), o2.fhirType(), sorter);
     }
     const s1 = o1.primitiveValue();

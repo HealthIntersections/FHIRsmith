@@ -108,14 +108,14 @@ class IndexingHost {
     return HOST_FUNCTIONS[name] || null;
   }
 
-  checkFunction(engine, appContext, name) {
+  checkFunction(engine, appContext, frame, name) {
     if (name === 'hasExtension') {
       return new TypeDetails(CollectionStatus.SINGLETON, 'boolean');
     }
     throw new Error('Unknown function ' + name);
   }
 
-  async executeFunction(engine, appContext, focus, name, parameters) {
+  async executeFunction(engine, appContext, frame, focus, name, parameters) {
     if (name !== 'hasExtension') {
       throw new Error('Unknown function ' + name);
     }
@@ -129,7 +129,7 @@ class IndexingHost {
   }
 
   /** a stub of the target's type: from Reference.type, else from the reference */
-  async resolveReference(engine, appContext, url, identifier, refContext) {
+  async resolveReference(engine, appContext, frame, url, identifier, refContext) {
     const typeEl = refContext && !refContext.isSystem() && !refContext.isPrimitive() ? refContext.getChildrenByName('type')[0] : null;
     const t = (typeEl && typeEl.primitiveValue()) || referenceType(url);
     const sd = t ? this.structures.fetchTypeDefinition(t) : null;
@@ -338,7 +338,7 @@ class Definitions {
       this.engine.setHostServices(new IndexingHost(structures));
       // the specification's search parameters use "x as T" on paths that can repeat
       // (Observation.component.value as Quantity): as ofType(T) there
-      this.engine.doNotEnforceAsSingletonRule = true;
+      this.engine.getSettings().doNotEnforceAsSingletonRule = true;
     }
     this.resourceTypes = new Set(derived.resourceTypes);
     // converting to and from XML (null: definitions derived before XML was supported)
@@ -470,7 +470,8 @@ class Definitions {
     const root = this.elementOf(resource);
     const out = [];
     for (const part of parts) {
-      addAll(out, await engine.evaluate(root, part, { focusResource: root, rootResource: root }));
+      // a frame per evaluation: resources are indexed at the same time
+      addAll(out, await engine.evaluate(engine.newFrame(), root, part, { focusResource: root, rootResource: root }));
     }
     return out;
   }
@@ -489,7 +490,8 @@ class Definitions {
       this.compiled.set(expression, parsed);
     }
     const root = node.isSystem() ? null : node.getRoot();
-    return this.evaluator().evaluate(node, parsed, { focusResource: root, rootResource: root });
+    const engine = this.evaluator();
+    return engine.evaluate(engine.newFrame(), node, parsed, { focusResource: root, rootResource: root });
   }
 
   /**

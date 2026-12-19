@@ -10,14 +10,17 @@
  * the functions registered by name, and the %terminologies constant.
  *
  * A function definition (Java's FHIRPathFunctionDefinition):
- *   { name, details: {description, minParameters, maxParameters}, check(engine, appContext, focus, parameters),
- *     execute(engine, appContext, focus, parameters) (async; optional - a function only checked has none) }
+ *   { name, details: {description, minParameters, maxParameters}, check(engine, appContext, frame, focus, parameters),
+ *     execute(engine, appContext, frame, focus, parameters) (async; optional - a function only checked has none) }
+ * where frame is the FHIRPathEvaluationFrame of the use of the engine (as for every host service
+ * that is given the app context)
  *
  * TERMINOLOGY_FUNCTIONS are Java's TerminologyFunctions (expand, validateVS, translate), the
  * functions of %terminologies. They use the engine's terminology service (see the design,
  * claude/js-validator-design.md 3.6.1): resolveValueSet, expand and validateCode for expand() and
- * validateVS(), resolveConceptMap and translate for translate(). What the service gives back (a
- * ValueSet, a Parameters) is a resource as JSON, which they give as the function's result.
+ * validateVS(), resolveConceptMap and translate for translate(), each given the frame after the app
+ * context, and the frame's terminology service options. What the service gives back (a ValueSet, a
+ * Parameters) is a resource as JSON, which they give as the function's result.
  *
  * @module library/fhir/fhirpath/base-host-services
  */
@@ -27,6 +30,7 @@ const { TypeDetails } = require('./type-details');
 const { PathEngineException, FHIRPathConstantEvaluationMode } = require('./fhirpath-checker');
 const { englishMessage } = require('../../i18n/i18nsupport');
 const { Element } = require('../element-model');
+const { terminologyOptions } = require('./fhirpath-documents');
 
 class BaseHostServices {
   /**
@@ -44,15 +48,15 @@ class BaseHostServices {
     return fd ? fd.details : null;
   }
 
-  checkFunction(engine, appContext, functionName, focus, parameters) {
+  checkFunction(engine, appContext, frame, functionName, focus, parameters) {
     const fd = this.functions.get(functionName);
-    return fd ? fd.check(engine, appContext, focus, parameters) : null;
+    return fd ? fd.check(engine, appContext, frame, focus, parameters) : null;
   }
 
   /** @returns {Promise<Element[]|null>} */
-  async executeFunction(engine, appContext, focus, functionName, parameters) {
+  async executeFunction(engine, appContext, frame, focus, functionName, parameters) {
     const fd = this.functions.get(functionName);
-    return fd && fd.execute ? fd.execute(engine, appContext, focus, parameters) : null;
+    return fd && fd.execute ? fd.execute(engine, appContext, frame, focus, parameters) : null;
   }
 
   /** @returns {BaseHostServices} */
@@ -61,7 +65,7 @@ class BaseHostServices {
     return this;
   }
 
-  resolveConstantType(engine, appContext, name, mode) {
+  resolveConstantType(engine, appContext, frame, name, mode) {
     if (mode === FHIRPathConstantEvaluationMode.EXPLICIT && name === 'terminologies') {
       return new TypeDetails(CollectionStatus.SINGLETON, 'TerminologyServices');
     }
@@ -69,7 +73,7 @@ class BaseHostServices {
   }
 
   /** %terminologies: the focus of the terminology functions */
-  async resolveConstant(engine, appContext, name, mode) {
+  async resolveConstant(engine, appContext, frame, name, mode) {
     if (mode === FHIRPathConstantEvaluationMode.EXPLICIT && name === 'terminologies') {
       return [Element.system('TerminologyServices', {})];
     }
@@ -90,12 +94,12 @@ class BaseHostServices {
  * is %terminologies; and the first parameter, a single url, resolved by the service's method. Gives
  * { base, resource } (base null when the focus is empty or isn't %terminologies)
  */
-async function terminologyFocus(engine, appContext, focus, parameters, name, minParameters, resolverName, paramName) {
+async function terminologyFocus(engine, appContext, frame, focus, parameters, name, minParameters, resolverName, paramName) {
   if (focus.length === 0) {
     return { base: null };
   }
   if (focus.length !== 1) {
-    throw engine.makeExceptionPlural(focus.length, null, 'FHIRPATH_FOCUS', name, focus.length);
+    throw engine.makeExceptionPlural(frame, focus.length, null, 'FHIRPATH_FOCUS', name, focus.length);
   }
   const base = focus[0];
   if (base.fhirType() !== 'TerminologyServices' || parameters.length < minParameters) {
@@ -103,15 +107,15 @@ async function terminologyFocus(engine, appContext, focus, parameters, name, min
   }
   const param1 = parameters[0];
   if (param1.length !== 1) {
-    throw engine.makeExceptionPlural(param1.length, null, 'FHIRPATH_PARAMETER_CARD', paramName, focus.length);
+    throw engine.makeExceptionPlural(frame, param1.length, null, 'FHIRPATH_PARAMETER_CARD', paramName, focus.length);
   }
   let resource = null;
   if (param1[0].isPrimitive()) {
     const resolve = engine.service('terminology', resolverName);
     if (!resolve) {
-      throw engine.makeException(null, 'FHIRPATH_HO_HOST_SERVICES', name + '()');
+      throw engine.makeException(frame, null, 'FHIRPATH_HO_HOST_SERVICES', name + '()');
     }
-    resource = await resolve(engine, appContext, param1[0].primitiveValue());
+    resource = await resolve(engine, appContext, frame, param1[0].primitiveValue());
   }
   return { base, resource };
 }
@@ -143,8 +147,8 @@ const TERMINOLOGY_FUNCTIONS = [
     name: 'expand',
     details: { description: 'Perform a value set expansion', minParameters: 1, maxParameters: 2 },
     check: () => new TypeDetails(CollectionStatus.SINGLETON, 'Resource'),
-    async execute(engine, appContext, focus, parameters) {
-      const { base, resource: vs } = await terminologyFocus(engine, appContext, focus, parameters, 'expand', 1, 'resolveValueSet', 'valueSet');
+    async execute(engine, appContext, frame, focus, parameters) {
+      const { base, resource: vs } = await terminologyFocus(engine, appContext, frame, focus, parameters, 'expand', 1, 'resolveValueSet', 'valueSet');
       if (base == null) {
         return [];
       }
@@ -153,9 +157,9 @@ const TERMINOLOGY_FUNCTIONS = [
       }
       const expand = engine.service('terminology', 'expand');
       if (!expand) {
-        throw engine.makeException(null, 'FHIRPATH_HO_HOST_SERVICES', 'expand()');
+        throw engine.makeException(frame, null, 'FHIRPATH_HO_HOST_SERVICES', 'expand()');
       }
-      const exp = await expand(engine, appContext, vs);
+      const exp = await expand(engine, appContext, frame, vs, terminologyOptions(frame));
       return exp && exp.ok && exp.valueSet ? asResult(engine, exp.valueSet) : [];
     }
   },
@@ -163,14 +167,14 @@ const TERMINOLOGY_FUNCTIONS = [
     name: 'validateVS',
     details: { description: 'Validate a code against a ValueSet', minParameters: 2, maxParameters: 3 },
     check: () => new TypeDetails(CollectionStatus.SINGLETON, 'Parameters'),
-    async execute(engine, appContext, focus, parameters) {
-      const { base, resource: vs } = await terminologyFocus(engine, appContext, focus, parameters, 'validateVS', 2, 'resolveValueSet', 'valueSet');
+    async execute(engine, appContext, frame, focus, parameters) {
+      const { base, resource: vs } = await terminologyFocus(engine, appContext, frame, focus, parameters, 'validateVS', 2, 'resolveValueSet', 'valueSet');
       if (base == null || vs == null) {
         return [];
       }
       const param2 = parameters[1];
       if (param2.length !== 1) {
-        throw engine.makeExceptionPlural(parameters[0].length, null, 'FHIRPATH_PARAMETER_CARD', 'coded', focus.length);
+        throw engine.makeExceptionPlural(frame, parameters[0].length, null, 'FHIRPATH_PARAMETER_CARD', 'coded', focus.length);
       }
       const coded = param2[0];
       if (!coded.isPrimitive() && !['Coding', 'CodeableConcept'].includes(coded.fhirType())) {
@@ -178,10 +182,10 @@ const TERMINOLOGY_FUNCTIONS = [
       }
       const validate = engine.service('terminology', 'validateCode');
       if (!validate) {
-        throw engine.makeException(null, 'FHIRPATH_HO_HOST_SERVICES', 'validateVS()');
+        throw engine.makeException(frame, null, 'FHIRPATH_HO_HOST_SERVICES', 'validateVS()');
       }
       // (Java passes a Coding or CodeableConcept's primitive value - null - here: the coded item is what's meant)
-      const vr = await validate(engine, appContext, coded, vs, { guessSystem: coded.isPrimitive() });
+      const vr = await validate(engine, appContext, frame, coded, vs, terminologyOptions(frame, { guessSystem: coded.isPrimitive() }));
       return vr == null ? [] : asResult(engine, validationParameters(vr));
     }
   },
@@ -189,14 +193,14 @@ const TERMINOLOGY_FUNCTIONS = [
     name: 'translate',
     details: { description: 'Translate from terminology to another', minParameters: 2, maxParameters: 3 },
     check: () => new TypeDetails(CollectionStatus.SINGLETON, 'Parameters'),
-    async execute(engine, appContext, focus, parameters) {
-      const { base, resource: cm } = await terminologyFocus(engine, appContext, focus, parameters, 'translate', 2, 'resolveConceptMap', 'valueSet');
+    async execute(engine, appContext, frame, focus, parameters) {
+      const { base, resource: cm } = await terminologyFocus(engine, appContext, frame, focus, parameters, 'translate', 2, 'resolveConceptMap', 'valueSet');
       if (base == null || cm == null) {
         return [];
       }
       const param2 = parameters[1];
       if (param2.length !== 1) {
-        throw engine.makeExceptionPlural(parameters[0].length, null, 'FHIRPATH_PARAMETER_CARD', 'coded', focus.length);
+        throw engine.makeExceptionPlural(frame, parameters[0].length, null, 'FHIRPATH_PARAMETER_CARD', 'coded', focus.length);
       }
       const coded = param2[0];
       if (!coded.isPrimitive() && coded.fhirType() !== 'Coding') {
@@ -204,9 +208,9 @@ const TERMINOLOGY_FUNCTIONS = [
       }
       const translate = engine.service('terminology', 'translate');
       if (!translate) {
-        throw engine.makeException(null, 'FHIRPATH_HO_HOST_SERVICES', 'translate()');
+        throw engine.makeException(frame, null, 'FHIRPATH_HO_HOST_SERVICES', 'translate()');
       }
-      return asResult(engine, await translate(engine, appContext, coded, cm));
+      return asResult(engine, await translate(engine, appContext, frame, coded, cm, terminologyOptions(frame)));
     }
   }
 ];

@@ -12,14 +12,16 @@
  * org.hl7.fhir.services.fhirpath, core commit 51c48e6c9c), as methods on the engine's class. See
  * DocumentFunctions.java for what the document functions do.
  *
- * The host services they use (claude/js-validator-design.md 3.6.1), all optional:
- *  - resources.resolveReference(engine, appContext, url, identifier, refContext), and
+ * The host services they use (claude/js-validator-design.md 3.6.1), all optional, given the
+ * evaluation's frame after the app context:
+ *  - resources.resolveReference(engine, appContext, frame, url, identifier, refContext), and
  *    resources.findContainingResource(appContext, item)
- *  - conformance.conformsTo(engine, appContext, item, url)
- *  - terminology.resolveValueSet(engine, appContext, url): the ValueSet, or null; and
- *    terminology.validateCode(engine, appContext, item, valueSet, { guessSystem }), for a code, Coding
+ *  - conformance.conformsTo(engine, appContext, frame, item, url)
+ *  - terminology.resolveValueSet(engine, appContext, frame, url): the ValueSet, or null; and
+ *    terminology.validateCode(engine, appContext, frame, item, valueSet, options), for a code, Coding
  *    or CodeableConcept (an Element): { ok, errorClass, unknownSystems, message }, where errorClass is
- *    the name of Java's TerminologyServiceErrorClass
+ *    the name of Java's TerminologyServiceErrorClass. The options are the frame's
+ *    settings.terminologyServiceOptions, with guessSystem where Java adds it (see terminologyOptions)
  *
  * @module library/fhir/fhirpath/fhirpath-documents
  */
@@ -36,6 +38,14 @@ const MEMBERSHIP_UNDECIDED = [...INFRASTRUCTURE_ERRORS, 'CODESYSTEM_UNSUPPORTED'
 const DOCUMENT_UNDECIDED = [...INFRASTRUCTURE_ERRORS, 'VALUESET_UNKNOWN', 'TOO_COSTLY', 'INTERNAL_ERROR'];
 
 const CODE_ELEMENTS = ['code', 'vaccineCode', 'medication'];
+
+/**
+ * The options for the terminology service: the frame's settings.terminologyServiceOptions, with what
+ * the function adds (as Java's ValidationOptions.withGuessSystem()), in a new object
+ */
+function terminologyOptions(frame, extra = {}) {
+  return { ...frame.settings.terminologyServiceOptions, ...extra };
+}
 const LIST_EMPTY_REASON = 'http://terminology.hl7.org/CodeSystem/list-empty-reason';
 
 const isEmptyString = (s) => s == null || s === '';
@@ -176,7 +186,7 @@ class DocumentFunctions {
   }
 
   error(id, ...args) {
-    return this.engine.makeException(null, id, ...args);
+    return this.engine.makeException(this.context.frame, null, id, ...args);
   }
 
   // ---- parameters ---------------------------------------------------------------------------
@@ -551,7 +561,7 @@ class DocumentFunctions {
       } else if (resolveReference) {
         try {
           this.checkNow();
-          res = await resolveReference(this.engine, appInfo, reference, null, ref);
+          res = await resolveReference(this.engine, appInfo, this.context.frame, reference, null, ref);
         } catch (e) {
           res = null;
         }
@@ -664,7 +674,7 @@ class DocumentFunctions {
   async findValueSet(appInfo, fn, url) {
     this.checkNow();
     const resolve = this.engine.service('terminology', 'resolveValueSet');
-    const vs = resolve ? await resolve(this.engine, appInfo, url) : null;
+    const vs = resolve ? await resolve(this.engine, appInfo, this.context.frame, url) : null;
     if (vs == null) {
       throw this.error('FHIRPATH_DOC_VALUESET_UNKNOWN', fn, url);
     }
@@ -682,7 +692,7 @@ class DocumentFunctions {
         throw this.error('FHIRPATH_DOC_VALUESET_NO_ANSWER', fn, url, 'No terminology service');
       }
       this.checkNow();
-      const vr = await validate(this.engine, appInfo, cc, vs, {});
+      const vr = await validate(this.engine, appInfo, this.context.frame, cc, vs, terminologyOptions(this.context.frame));
       if (vr && vr.ok) {
         return true;
       }
@@ -856,7 +866,7 @@ const methods = {
         } else if (resolveReference) {
           try {
             this.checkLimitsNow(context, exp);
-            res = await resolveReference(this, context.appInfo, url, id, item);
+            res = await resolveReference(this, context.appInfo, context.frame, url, id, item);
           } catch (e) {
             res = null;
           }
@@ -872,14 +882,14 @@ const methods = {
   async funcConformsTo(context, focus, exp) {
     const conformsTo = this.service('conformance', 'conformsTo');
     if (!conformsTo) {
-      throw this.makeException(exp, 'FHIRPATH_HO_HOST_SERVICES', 'conformsTo');
+      throw this.makeException(context.frame, exp, 'FHIRPATH_HO_HOST_SERVICES', 'conformsTo');
     }
     if (focus.length !== 1) {
       return this.makeBoolean(false);
     }
     const url = this.convertToString(await this.execute(context, this.thisList(context), exp.parameters[0], true));
     this.checkLimitsNow(context, exp);
-    return this.makeBoolean(!!(await conformsTo(this, context.appInfo, focus[0], url)));
+    return this.makeBoolean(!!(await conformsTo(this, context.appInfo, context.frame, focus[0], url)));
   },
 
   async funcMemberOf(context, focus, exp) {
@@ -890,7 +900,7 @@ const methods = {
     const url = nl[0].primitiveValue();
     const resolveValueSet = this.service('terminology', 'resolveValueSet');
     this.checkLimitsNow(context, exp);
-    const vs = resolveValueSet ? await resolveValueSet(this, context.appInfo, url) : null;
+    const vs = resolveValueSet ? await resolveValueSet(this, context.appInfo, context.frame, url) : null;
     if (vs == null) {
       return [];
     }
@@ -909,7 +919,7 @@ const methods = {
       return null;
     }
     this.checkLimitsNow(context, null);
-    const vr = await validate(this, context.appInfo, l, vs, { guessSystem: ['code', 'string', 'uri'].includes(l.fhirType()) });
+    const vr = await validate(this, context.appInfo, context.frame, l, vs, terminologyOptions(context.frame, { guessSystem: ['code', 'string', 'uri'].includes(l.fhirType()) }));
     if (vr == null || vr.errorClass === 'BLOCKED_BY_OPTIONS') {
       return null;
     }
@@ -1079,4 +1089,5 @@ function install(FHIRPathEngine) {
   Object.assign(FHIRPathEngine.prototype, methods);
 }
 
-module.exports = { install, DocumentFunctions, isCanonical, isTypeName, restfulBase, isAbsoluteUrl, parseXhtml, checkHtmlNames, checkForContent };
+module.exports = {
+  install, DocumentFunctions, terminologyOptions, isCanonical, isTypeName, restfulBase, isAbsoluteUrl, parseXhtml, checkHtmlNames, checkForContent };

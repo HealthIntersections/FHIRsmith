@@ -15,7 +15,7 @@ Tracks extensions, profiles, and extension usage across FHIR Implementation Guid
 - **database**: path to the SQLite database file (auto-created if missing)
 - **url** (optional): URL base to mount at (defaults to `/ext-tracker`)
 - **token** (optional): the token a submission must carry, as `Authorization: Bearer <token>`. The IG Publisher sends `9D1C23C0-3915-4542-882E-2BCC55645DF8`. It is in the publisher's source, so it is not a secret, but it keeps out submissions that aren't from the publisher. Without it, submissions need no token
-- **connections** (optional): how many SQLite connections the pages read through (default 2). Submissions are written through one synchronous connection; the pages' queries run off the event loop, on these
+- **connections** (optional): how many SQLite connections the module uses, each on a worker thread (default 2). The pages read through them, a chunk of rows at a time, and each submission is written through one of them, as a transaction; nothing the module does with its database holds the event loop. A page is written to the client a piece at a time
 
 ## POST — Submit IG Data
 

@@ -254,7 +254,7 @@ function jsonValue(e) {
 
 async function evaluate(engine, root, expression) {
   try {
-    return (await engine.evaluate(root, parsedExpression(expression))).map(jsonValue).filter(v => v !== undefined && v !== null);
+    return (await engine.evaluate(engine.newFrame(), root, parsedExpression(expression))).map(jsonValue).filter(v => v !== undefined && v !== null);
   } catch {
     // an expression that fails on this resource indexes nothing; the document is still stored
     return [];

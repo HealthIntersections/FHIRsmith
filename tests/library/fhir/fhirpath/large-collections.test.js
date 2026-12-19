@@ -40,7 +40,7 @@ describe('FHIRPath: large collections', () => {
     ['Patient.identifier.value.aggregate($total + 1, 0)', N]
   ])('%s', async (expression, expected) => {
     const engine = new FHIRPathEngine(structures);
-    const result = await engine.evaluate(root, expression);
+    const result = await engine.evaluate(engine.newFrame(), root, expression);
     expect(result.map(e => e.value)).toEqual([expected]);
   }, 60000);
 });

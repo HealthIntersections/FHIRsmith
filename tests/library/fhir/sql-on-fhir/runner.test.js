@@ -153,7 +153,7 @@ describe('library/fhir/sql-on-fhir runner', () => {
     const functions = [{
       name: 'shout',
       details: { minParameters: 0, maxParameters: 0 },
-      execute: async (engine, appContext, focus) => focus.map(e => Element.system('String', e.primitiveValue().toUpperCase()))
+      execute: async (engine, appContext, frame, focus) => focus.map(e => Element.system('String', e.primitiveValue().toUpperCase()))
     }];
     const result = await rows(provider, view('Patient', [{ name: 'id', path: 'id.shout()' }]), { functions });
     expect(result).toEqual([{ id: 'P1' }]);
