@@ -366,6 +366,128 @@ describe('SqliteWorkerPool', () => {
     });
   });
 
+  describe('iterate: a big result in chunks', () => {
+    test('every row, in order, in chunks of at most the size asked for', async () => {
+      pool = await SqliteWorkerPool.open(file, { size: 1 });
+      const sizes = [];
+      const ids = [];
+      for await (const rows of pool.iterate('SELECT id, a, b FROM t WHERE id > ? ORDER BY id', [10], { chunk: 30 })) {
+        sizes.push(rows.length);
+        for (const r of rows) ids.push(r.id);
+      }
+      expect(sizes).toEqual([30, 30, 30]);
+      expect(ids).toEqual(Array.from({ length: 90 }, (_, i) => i + 11));
+      // ordinary rows, and the worker is free again
+      expect((await pool.get('SELECT COUNT(*) AS n FROM t')).n).toBe(100);
+    });
+
+    test('an empty result is no chunks', async () => {
+      pool = await SqliteWorkerPool.open(file, { size: 1 });
+      const chunks = [];
+      for await (const rows of pool.iterate('SELECT id FROM t WHERE id > 1000')) chunks.push(rows);
+      expect(chunks).toEqual([]);
+    });
+
+    test('each chunk is sent when asked for: the worker waits while the loop works', async () => {
+      pool = await SqliteWorkerPool.open(file, { size: 1 });
+      const posted = [];
+      const worker = pool.slots[0].worker;
+      const post = worker.postMessage.bind(worker);
+      worker.postMessage = (m, t) => { posted.push(m.method); return post(m, t); };
+      let chunks = 0;
+      for await (const rows of pool.iterate('SELECT id FROM t ORDER BY id', [], { chunk: 25 })) {
+        chunks++;
+        // asked for once per chunk taken: never ahead of the loop
+        expect(posted.filter(m => m === 'next').length).toBe(chunks - 1);
+        expect(rows.length).toBe(25);
+      }
+      expect(chunks).toBe(4);
+    });
+
+    test('stopping early ends the iteration, and frees the worker', async () => {
+      pool = await SqliteWorkerPool.open(file, { size: 1 });
+      let seen = 0;
+      for await (const rows of pool.iterate('SELECT id FROM t ORDER BY id', [], { chunk: 10 })) {
+        seen += rows.length;
+        if (seen >= 20) break;
+      }
+      expect(seen).toBe(20);
+      expect(pool.pending).toBe(0);
+      expect((await pool.get('SELECT a FROM t WHERE id = 7')).a).toBe('row7');
+    });
+
+    test('a throw in the loop ends the iteration too', async () => {
+      pool = await SqliteWorkerPool.open(file, { size: 1 });
+      await expect((async () => {
+        for await (const rows of pool.iterate('SELECT id FROM t', [], { chunk: 10 })) {
+          if (rows.length) throw new Error('stop');
+        }
+      })()).rejects.toThrow('stop');
+      expect((await pool.all('SELECT id FROM t WHERE id < 3')).length).toBe(2);
+    });
+
+    test('an error in the SQL is thrown from the loop', async () => {
+      pool = await SqliteWorkerPool.open(file, { size: 1 });
+      await expect((async () => {
+        for await (const rows of pool.iterate('SELECT missing_column FROM t')) void rows;
+      })()).rejects.toThrow(/no such column/);
+      expect((await pool.get('SELECT a FROM t WHERE id = 1')).a).toBe('row1');
+    });
+
+    test('a worker that dies between chunks fails the iteration, and is replaced', async () => {
+      pool = await SqliteWorkerPool.open(file, { size: 1 });
+      await expect((async () => {
+        for await (const rows of pool.iterate('SELECT id FROM t', [], { chunk: 10 })) {
+          void rows;
+          await pool.slots[0].worker.terminate();
+        }
+      })()).rejects.toThrow(/stopped during the iteration/);
+      expect((await pool.get('SELECT a FROM t WHERE id = 2')).a).toBe('row2');
+    });
+  });
+
+  test('runMany: one statement for many rows, in one message, with the ids it made', async () => {
+    const f = path.join(dir, 'many.db');
+    const db = new SqliteDatabase(f);
+    db.exec('CREATE TABLE m (id INTEGER PRIMARY KEY, v TEXT, flag INTEGER)');
+    db.close();
+    pool = await SqliteWorkerPool.open(f, { size: 1, readOnly: false });
+    const r = await pool.transaction(async (t) => t.runMany('INSERT INTO m (v, flag) VALUES (?, ?)', [['a', true], ['b', undefined], ['c', false]]));
+    expect(r).toEqual({ lastIDs: [1, 2, 3], changes: 3 });
+    expect(await pool.all('SELECT v, flag FROM m ORDER BY id')).toEqual([{ v: 'a', flag: 1 }, { v: 'b', flag: null }, { v: 'c', flag: 0 }]);
+    expect(await pool.runMany('DELETE FROM m WHERE v = ?', [['a'], ['c']])).toEqual({ lastIDs: [3, 3], changes: 2 });
+  });
+
+  test('a big result taken whole, or one slow to reach the main thread, is logged with its SQL', async () => {
+    const logger = require('../../../library/server/logger').getInstance();
+    const warnings = [];
+    const spy = jest.spyOn(logger, '_log').mockImplementation((level, m) => { if (level === 'warn') warnings.push(String(m)); });
+    try {
+      const f = path.join(dir, 'big.db');
+      const db = new SqliteDatabase(f);
+      db.exec('CREATE TABLE big (id INTEGER PRIMARY KEY)');
+      db.exec('WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000) INSERT INTO big SELECT i FROM n');
+      db.close();
+      pool = await SqliteWorkerPool.open(f, { size: 1 });
+      expect((await pool.all('SELECT id FROM big')).length).toBe(20000);
+      expect(warnings.some(w => /20000 rows came back in one message \(use iterate\(\)\): SELECT id FROM big/.test(w))).toBe(true);
+      // the same rows by iterate: nothing to say
+      warnings.length = 0;
+      let n = 0;
+      for await (const rows of pool.iterate('SELECT id FROM big')) n += rows.length;
+      expect(n).toBe(20000);
+      expect(warnings).toEqual([]);
+      // a result the main thread was too busy to take for a while
+      const busy = pool.get('SELECT COUNT(*) AS n FROM big');
+      const until = Date.now() + 400;
+      while (Date.now() < until) { /* holding the main thread */ }
+      expect((await busy).n).toBe(20000);
+      expect(warnings.some(w => /took \d+ ms to reach the main thread \(get\): SELECT COUNT/.test(w))).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test('a database that cannot be opened fails open()', async () => {
     await expect(SqliteWorkerPool.open(path.join(dir, 'missing', 'nothing.db'))).rejects.toThrow(/unable to open/i);
   });

@@ -251,6 +251,14 @@ const TOP = obj({
     createsPerDay: count(),
     rsaBits: int({ values: [2048, 3072, 4096] })
   }),
+  // FHIRsmith as a SMART on FHIR client (library/security/smart)
+  smart: obj({
+    enabled: bool(),
+    database: str({ nonEmpty: true }),
+    allowPrivateAddresses: bool(),
+    timeout: count(),
+    scope: str({ nonEmpty: true })
+  }),
   accessibility: obj({ checkPanel: bool() }),
   // posting this server's existence to the server tracker (library/server/tracker-post.js)
   tracker: obj({ post: bool(), url: url() }),
@@ -525,6 +533,16 @@ const MODULES = {
       limitMinutes: positive(),
       timeout: positive(),
       testsVersion: str({ nonEmpty: true })
+    }),
+    ipa: obj({
+      enabled: bool(),
+      jar: str({ nonEmpty: true }),
+      port: int({ min: 1 }),
+      idleMinutes: positive(),
+      limitMinutes: positive(),
+      timeout: positive(),
+      txServer: url(),
+      packages: arr(str({ nonEmpty: true }))
     })
   }),
   ips: obj({
@@ -979,7 +997,7 @@ function checkFile(file, where, report, what) {
   return true;
 }
 
-const SOURCE_TYPES = ['internal', 'ucum', 'ndc', 'unii', 'cpt', 'omop', 'icd11',
+const SOURCE_TYPES = ['internal', 'ucum', 'ndc', 'unii', 'omop', 'icd11',
   'sqlite-v2', 'snomed-v2', 'loinc-v2', 'rxnorm-v2', 'ndc-v2', 'unii-v2', 'cpt-v2',
   // the same as snomed-v2, loinc-v2, rxnorm-v2
   'snomed', 'loinc', 'rxnorm',
@@ -1051,6 +1069,11 @@ function checkLibrary(file, where, report, cacheDir = null) {
     }
     const type = source.substring(0, colon).replace(/!$/, '');
     let details = source.substring(colon + 1);
+    if (type === 'cpt') {
+      report.error(here, '\'cpt\' is no longer a source type: the classic CPT database isn\'t served any more. Use a cpt-v2: source '
+        + '(tx-import cpt-v2 makes the file from an AMA release; tx-import cpt-v2-classic converts a classic CPT .db)');
+      continue;
+    }
     if (!SOURCE_TYPES.includes(type)) {
       report.error(here, `'${type}' is not a source type (${SOURCE_TYPES.join(', ')})`);
       continue;
