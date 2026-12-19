@@ -86,6 +86,10 @@ const DESIGNATION_USE_DISPLAY_PAIR = 'http://terminology.hl7.org/CodeSystem/desi
 // Cached designation/language summary per supplement jsonObj so global supplements (e.g.
 // language packs with tens of thousands of concepts) are scanned at most once per server lifetime.
 const SUPPLEMENT_DESIG_SUMMARY = new WeakMap();
+// expansion (as kept in the expansion cache) -> the statements to make to the client
+// (OperationContext.addClientStatement) when it is given out: answered from the cache, an operation
+// builds none of the providers that would ask for them
+const EXPANSION_STATEMENTS = new WeakMap();
 
 function getSupplementDesigSummary(sp, langDefs) {
   const json = sp && sp.jsonObj;
@@ -4538,6 +4542,7 @@ class ExpandWorker extends TerminologyWorker {
     const cached = expansionCache.getScoped(baseKey, resources);
     if (cached) {
       this.log.debug('Using cached expansion');
+      this.restoreStatements(cached);
       return cached;
     }
     const page = await this.pageOfRows(expansionCache, valueSet, params, logExtraOutput);
@@ -4553,6 +4558,20 @@ class ExpandWorker extends TerminologyWorker {
   }
 
   /**
+   * An expansion from the expansion cache: the statements the providers that made it asked for
+   * are made to this client too (see EXPANSION_STATEMENTS)
+   * @param {Object} expansion
+   */
+  restoreStatements(expansion) {
+    const statements = EXPANSION_STATEMENTS.get(expansion);
+    if (statements) {
+      for (const s of statements) {
+        this.opContext.addClientStatement(s);
+      }
+    }
+  }
+
+  /**
    * performExpansion, logging what it looks for in the request's resources (tx/library/scope-log.js):
    * the workers it makes (for imported value sets) are handed the same view, so what they look
    * for is logged too
@@ -4564,7 +4583,11 @@ class ExpandWorker extends TerminologyWorker {
     this.additionalResources = log.view;
     const startTime = performance.now();
     try {
-      const result = await this.performExpansion(valueSet, params, logExtraOutput);
+      const { result, statements } = await this.opContext.recordClientStatements(
+        () => this.performExpansion(valueSet, params, logExtraOutput));
+      if (result && typeof result === 'object' && statements.length > 0) {
+        EXPANSION_STATEMENTS.set(result, statements);
+      }
       return { result, dependencies: log.dependencies(), durationMs: performance.now() - startTime };
     } finally {
       this.additionalResources = raw;
@@ -4587,6 +4610,9 @@ class ExpandWorker extends TerminologyWorker {
     }
     const key = expansionCache.computeKey(valueSet, params, [], this.externalLimit, true);
     let first = expansionCache.getScoped(key, this.additionalResources || []);
+    if (first) {
+      this.restoreStatements(first);
+    }
     if (!first && isUnsliced(key)) {
       return null;
     }

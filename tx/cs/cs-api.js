@@ -289,6 +289,31 @@ class CodeSystemProvider {
   sourcePackage() { return null; }
 
   /**
+   * A statement to be made to the client whenever an operation's output has content from this code
+   * system (a licence or copyright notice), in plain text: the server sends it in an
+   * X-Copyright-Statement header, and at the foot of the page when the response is a page
+   * (tx/library/client-statements.js). Null (the default): none. A provider that has one calls
+   * _noteContent() each time it hands out a concept: a provider that was only consulted (a code
+   * that isn't there, a value set include for another code system) makes no statement
+   * @returns {string|null}
+   */
+  clientStatement() { return null; }
+
+  /**
+   * This provider is handing out a concept (located, iterated, in a filter): its clientStatement,
+   * if any, is to be made to the client. Every time, not once: the operation may be recording the
+   * statements of part of its work (OperationContext.recordClientStatements, the expansion cache)
+   */
+  _noteContent() {
+    if (this._clientStatement === undefined) {
+      this._clientStatement = this.clientStatement();
+    }
+    if (this._clientStatement) {
+      this.opContext.addClientStatement(this._clientStatement);
+    }
+  }
+
+  /**
    * @returns {integer} total number of concepts in the code system
    */
   totalCount() { throw new Error("Must override"); }

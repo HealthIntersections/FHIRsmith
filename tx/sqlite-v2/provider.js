@@ -256,6 +256,8 @@ class SqliteV2Provider extends BaseCSServices {
   // ---- concepts ---------------------------------------------------------------------------
 
   _concept(id, row) {
+    // a concept from this code system is being used: its statement, if it has one (SNOMED CT, CPT)
+    this._noteContent();
     let c = this.concepts.get(id);
     if (!c) {
       c = new V2Concept(id, row ? row.code : null, row || null);

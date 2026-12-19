@@ -1,6 +1,6 @@
 'use strict';
 
-// FHIRsmith classic CPT db (the file tx/cs/cs-cpt.js serves, made by org.hl7.fhir.core's
+// FHIRsmith classic CPT db (the file the retired cpt: source served, made by org.hl7.fhir.core's
 // CPTImporter; tx/data/cpt-fragment.db has its shape) -> a terminology file, served by the sqlite-v2
 // reader with the grammar `cpt` (tx/sqlite-v2/cpt.js). For a release whose AMA files aren't at hand:
 // the importer for a release is cpt-v2 (import-cpt-v2.module.js), and both write the code system as

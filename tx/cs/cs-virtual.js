@@ -63,6 +63,8 @@ class VirtualCodeSystemProvider extends CodeSystemProvider {
   isCaseSensitive() { return true; }
   contentMode() { return 'complete'; }
   sourcePackage() { return null; }
+  // what the other server asks to be said about it (its X-Copyright-Statement headers) isn't passed on yet
+  clientStatement() { return null; }
   status() { return {}; }
   versionNeeded() { return false; }
   versionAlgorithm() { return null; }

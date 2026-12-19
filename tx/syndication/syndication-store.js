@@ -42,7 +42,6 @@ const BINARY_TERMS = {
   unii: 'UNII_DB',
   omop: 'OMOP_DB',
   icd11: 'ICD11_DB',
-  cpt: 'CPT_DB',
   // one format for every terminology (tx/sqlite-v2, tx-terminology/1): the entry's identifier
   // says which code system a file holds
   'sqlite-v2': 'TX_TERMINOLOGY_DB',
@@ -360,7 +359,7 @@ class SyndicationStore {
     }
     // the full CPT database is licensed content, and is never distributed; the public
     // fragment is
-    if ((bin.sourceType === 'cpt' || bin.sourceType === 'cpt-v2' || bin.system === CPT_SYSTEM)
+    if ((bin.sourceType === 'cpt-v2' || bin.system === CPT_SYSTEM)
         && !fileName.toLowerCase().includes('fragment')) {
       return this.queue;
     }

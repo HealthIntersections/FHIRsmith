@@ -13,6 +13,7 @@ const { KIND } = require('./store');
 const { Issue } = require('../library/operation-outcome');
 const { ECLLexer, ECLParser } = require('../sct/ecl');
 const { ConceptMap } = require('../library/conceptmap');
+const { SNOMED_CT_STATEMENT } = require('../library/client-statements');
 const { editionName, snomedCodeLink, noteLoadedRelease, heldReleaseVersion, sctCatalogName } = require('../sct/editions');
 const { formatDateMMDDYYYY } = require('../../library/utils/utilities');
 
@@ -69,6 +70,7 @@ class NativeExprContext {
 
 class SnomedV2Provider extends SqliteV2Provider {
   name() { return `SNOMED CT ${editionName(this.f.edition()) || 'Unknown Edition'}`; }
+  clientStatement() { return SNOMED_CT_STATEMENT; }
   isNotClosed() { return true; }
   hasMultiHierarchy() { return true; }
 

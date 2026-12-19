@@ -20,6 +20,7 @@
 const { SqliteV2Provider, SqliteV2Factory } = require('./provider');
 const { uniqSorted } = require('./engine/compile');
 const { CodeSystem } = require('../library/codesystem');
+const { CPT_STATEMENT } = require('../library/client-statements');
 
 const CODE_KINDS = new Set(['cat-I', 'cat-II', 'cat-III', 'pla', 'amaaa']);
 const FLAGS = ['mod-cat-I-and-III', 'mod-cat-II', 'mod-aps', 'mod-hou'];
@@ -119,6 +120,8 @@ function admitsExpressions(f) {
 }
 
 class CptV2Provider extends SqliteV2Provider {
+  clientStatement() { return CPT_STATEMENT; }
+
   _plainListedCode(code) { return super._plainListedCode(code) && !isExpression(code); }
 
   async _locate(code, prefetched = null) {

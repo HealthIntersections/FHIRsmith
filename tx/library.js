@@ -19,7 +19,6 @@ const https = require('https');
 const http = require('http');
 const {NdcServicesFactory} = require("./cs/cs-ndc");
 const {UniiServicesFactory} = require("./cs/cs-unii");
-const {CPTServicesFactory} = require("./cs/cs-cpt");
 const {OMOPServicesFactory} = require("./cs/cs-omop");
 const {ICD11ServicesFactory} = require("./cs/cs-icd11");
 const {PackageValueSetProvider} = require("./vs/vs-package");
@@ -516,8 +515,7 @@ class Library {
         break;
 
       case 'cpt':
-        await this.loadCpt(details, isDefault, mode);
-        break;
+        throw new Error(`The library source '${type}:${details}' is no longer used: the classic CPT database isn't served any more. Use a cpt-v2: source (tx-import cpt-v2 makes the file from an AMA release; tx-import cpt-v2-classic converts a classic CPT .db)`);
 
       case 'omop':
         await this.loadOmop(details, isDefault, mode);
@@ -900,18 +898,6 @@ class Library {
     await unii.load();
     this.registerProvider(uniFN, unii, isDefault);
     this.#syndicateBinary('unii', uniFN, unii);
-  }
-
-  async loadCpt(details, isDefault, mode) {
-    const cptFN = await this.getOrDownloadFile(details);
-    if (mode === "fetch" || mode === "npm") {
-      return;
-    }
-    const cpt = new CPTServicesFactory(this.i18n, cptFN, { readOnly: this.terminologyDatabasesReadOnly });
-    await cpt.load();
-    this.registerProvider(cptFN, cpt, isDefault);
-    // the store syndicates the public fragment only, never the full (licensed) database
-    this.#syndicateBinary('cpt', cptFN, cpt);
   }
 
   async loadOmop(details, isDefault, mode) {
