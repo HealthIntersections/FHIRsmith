@@ -1,0 +1,195 @@
+/**
+ * Statements a code system provider asks to be made to the client (CodeSystemProvider.clientStatement:
+ * licence notices for SNOMED CT and CPT): collected on the operation, sent in X-Copyright-Statement
+ * headers, and put at the foot of a page (tx/library/client-statements.js).
+ *
+ * A provider makes its statement when it hands out a concept (CodeSystemProvider._noteContent), not
+ * when it is only consulted. Over HTTP: SNOMED CT, the test edition (tx/data/snomed).
+ */
+const fs = require('fs');
+const request = require('supertest');
+const { getTestApp, getTxModule, shutdownTestApp } = require('./setup');
+const { OperationContext } = require('../../tx/operation-context');
+const { TestUtilities } = require('../test-utilities');
+const { CodeSystemProvider } = require('../../tx/cs/cs-api');
+const { SnomedV2Factory } = require('../../tx/sqlite-v2/snomed');
+const { ExpandWorker } = require('../../tx/workers/expand');
+const { tmpDir, importSnomedTestEdition } = require('../helpers/sqlite-v2-test-helpers');
+const { headerValue, statementsHtml, SNOMED_CT_STATEMENT, CPT_STATEMENT } = require('../../tx/library/client-statements');
+
+describe('client statements: encoding', () => {
+  test('a header value is printable ASCII, and decodes to the statement', () => {
+    const s = 'Content © 2002+ SNOMED International, 100% licensed\nsee: https://snomed.org';
+    const v = headerValue(s);
+    expect(v).toMatch(/^[\x20-\x7e]*$/);
+    expect(v).not.toContain(',');
+    expect(decodeURIComponent(v)).toBe(s.replace('\n', ' '));
+    expect(decodeURIComponent(headerValue(SNOMED_CT_STATEMENT))).toBe(SNOMED_CT_STATEMENT);
+    expect(decodeURIComponent(headerValue(CPT_STATEMENT))).toBe(CPT_STATEMENT);
+  });
+
+  test('statements on a page are escaped; none, no html', () => {
+    expect(statementsHtml([])).toBe('');
+    const html = statementsHtml(['a <b> & c', 'second']);
+    expect(html).toContain('a &lt;b&gt; &amp; c');
+    expect(html).toContain('<p style="font-size: smaller">second</p>');
+  });
+});
+
+describe('client statements: the providers that make them', () => {
+  test('SNOMED CT and CPT', () => {
+    const { SnomedV2Provider } = require('../../tx/sqlite-v2/snomed');
+    const { CptV2Provider } = require('../../tx/sqlite-v2/cpt');
+    expect(SnomedV2Provider.prototype.clientStatement()).toBe(SNOMED_CT_STATEMENT);
+    expect(CptV2Provider.prototype.clientStatement()).toBe(CPT_STATEMENT);
+  });
+});
+
+describe('client statements: the operation context', () => {
+  let i18n;
+  beforeAll(async () => {
+    i18n = await TestUtilities.loadTranslations(await TestUtilities.loadLanguageDefinitions());
+  });
+
+  test('each statement once, in order; shared with copies (a batch\'s entries)', () => {
+    const op = new OperationContext('en', i18n);
+    op.addClientStatement('one');
+    op.addClientStatement(null);
+    const entry = op.copy({ ownProviders: true });
+    entry.addClientStatement('two');
+    entry.addClientStatement('one');
+    expect(op.clientStatements()).toEqual(['one', 'two']);
+  });
+
+  test('_noteContent makes the provider\'s statement, every time; none by default', async () => {
+    const op = new OperationContext('en', i18n);
+    const none = Object.assign(Object.create(CodeSystemProvider.prototype), { opContext: op });
+    expect(none.clientStatement()).toBeNull();
+    none._noteContent();
+    expect(op.clientStatements()).toEqual([]);
+    const licensed = Object.assign(Object.create(CodeSystemProvider.prototype), { opContext: op, clientStatement: () => 'licensed' });
+    licensed._noteContent();
+    // again, while part of the work is recorded: it is recorded too
+    const { statements } = await op.recordClientStatements(async () => licensed._noteContent());
+    expect(statements).toEqual(['licensed']);
+    expect(op.clientStatements()).toEqual(['licensed']);
+  });
+
+  test('recordClientStatements has what was asked for while it ran, including what was asked for before', async () => {
+    const op = new OperationContext('en', i18n);
+    op.addClientStatement('before');
+    const { result, statements } = await op.recordClientStatements(async () => {
+      op.addClientStatement('during');
+      op.addClientStatement('before');
+      return 42;
+    });
+    op.addClientStatement('after');
+    expect(result).toBe(42);
+    expect(statements).toEqual(['during', 'before']);
+    expect(op.clientStatements()).toEqual(['before', 'during', 'after']);
+  });
+});
+
+const SCT = 'http://snomed.info/sct';
+const LOCAL = 'http://example.org/fhir/CodeSystem/client-statements';
+const LOCAL_CS = {
+  resourceType: 'CodeSystem', url: LOCAL, version: '1.0.0', status: 'active', content: 'complete',
+  concept: [{ code: 'a', display: 'Alpha' }, { code: 'b', display: 'Beta' }]
+};
+let n = 0;
+const valueSet = (...include) => ({ resourceType: 'ValueSet', url: 'http://example.org/fhir/ValueSet/client-statements-' + (++n),
+  version: '1', status: 'active', compose: { include } });
+const statementsOf = (res) => (res.headers['x-copyright-statement'] || '').split(',').filter(Boolean).map(s => decodeURIComponent(s.trim()));
+
+describe('client statements over HTTP (SNOMED CT)', () => {
+  let app, tx, dir, factory, cache;
+  beforeAll(async () => {
+    app = await getTestApp();
+    tx = getTxModule();
+    dir = tmpDir('client-statements-');
+    factory = new SnomedV2Factory(tx.i18n, await importSnomedTestEdition(dir));
+    await factory.load();
+    const p = tx.endpoints[0].provider;
+    for (const key of [...p.codeSystemFactories.keys()]) if (key === SCT || key.startsWith(SCT + '|')) p.codeSystemFactories.delete(key);
+    p.codeSystemFactories.set(SCT, factory);
+    p.codeSystemFactories.set(SCT + '|' + factory.version(), factory);
+    cache = tx.endpoints[0].expansionCache;
+    cache.clearAll();
+  }, 180000);
+  afterAll(async () => {
+    await shutdownTestApp();
+    if (factory && factory.store) factory.store.close();
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    cache.forceCaching = false;
+  });
+
+  const post = (path, parameter, accept = 'application/fhir+json') => request(app).post('/tx/r5/' + path)
+    .set('Content-Type', 'application/json').set('Accept', accept)
+    .send({ resourceType: 'Parameters', parameter: [{ name: 'tx-resource', resource: LOCAL_CS }, ...parameter] });
+  const sctIsA = { system: SCT, filter: [{ property: 'concept', op: 'is-a', value: '64572001' }] };
+
+  test('$expand with SNOMED CT content: the statement, once', async () => {
+    const res = await post('ValueSet/$expand', [{ name: 'valueSet', resource: valueSet(sctIsA) }]);
+    expect(res.status).toBe(200);
+    expect(res.body.expansion.contains.length).toBeGreaterThan(0);
+    expect(statementsOf(res)).toEqual([SNOMED_CT_STATEMENT]);
+  });
+
+  test('$expand with no SNOMED CT content: none', async () => {
+    const res = await post('ValueSet/$expand', [{ name: 'valueSet', resource: valueSet({ system: LOCAL }) }]);
+    expect(res.status).toBe(200);
+    expect(res.headers['x-copyright-statement']).toBeUndefined();
+  });
+
+  test('$validate-code of a SNOMED CT code: the statement', async () => {
+    const res = await post('CodeSystem/$validate-code', [{ name: 'url', valueUri: SCT }, { name: 'code', valueCode: '40468003' }]);
+    expect(res.status).toBe(200);
+    expect(res.body.parameter.find(p => p.name === 'result').valueBoolean).toBe(true);
+    expect(statementsOf(res)).toEqual([SNOMED_CT_STATEMENT]);
+  });
+
+  test('$lookup of a SNOMED CT code: the statement', async () => {
+    const res = await post('CodeSystem/$lookup', [{ name: 'system', valueUri: SCT }, { name: 'code', valueCode: '40468003' }]);
+    expect(res.status).toBe(200);
+    expect(statementsOf(res)).toEqual([SNOMED_CT_STATEMENT]);
+  });
+
+  test('SNOMED CT consulted for nothing: a code that isn\'t there, none', async () => {
+    const res = await post('CodeSystem/$validate-code', [{ name: 'url', valueUri: SCT }, { name: 'code', valueCode: '999999999999' }]);
+    expect(res.status).toBe(200);
+    expect(res.body.parameter.find(p => p.name === 'result').valueBoolean).toBe(false);
+    expect(res.headers['x-copyright-statement']).toBeUndefined();
+  });
+
+  test('SNOMED CT consulted for nothing: a value set that includes it, validating a code from another code system, none', async () => {
+    const vs = valueSet(sctIsA, { system: LOCAL });
+    const res = await post('ValueSet/$validate-code', [{ name: 'valueSet', resource: vs },
+      { name: 'coding', valueCoding: { system: LOCAL, code: 'a' } }]);
+    expect(res.status).toBe(200);
+    expect(res.body.parameter.find(p => p.name === 'result').valueBoolean).toBe(true);
+    expect(res.headers['x-copyright-statement']).toBeUndefined();
+  });
+
+  test('an expansion answered from the expansion cache still has the statement', async () => {
+    cache.forceCaching = true;
+    const vs = valueSet(sctIsA);
+    const first = await post('ValueSet/$expand', [{ name: 'valueSet', resource: vs }]);
+    expect(statementsOf(first)).toEqual([SNOMED_CT_STATEMENT]);
+    const spy = jest.spyOn(ExpandWorker.prototype, 'performExpansion');
+    const second = await post('ValueSet/$expand', [{ name: 'valueSet', resource: vs }]);
+    expect(second.status).toBe(200);
+    expect(spy).not.toHaveBeenCalled();
+    expect(statementsOf(second)).toEqual([SNOMED_CT_STATEMENT]);
+  });
+
+  test('a page: the statement at its foot, and in the header', async () => {
+    const res = await post('ValueSet/$expand', [{ name: 'valueSet', resource: valueSet(sctIsA) }], 'text/html');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/text\/html/);
+    expect(statementsOf(res)).toEqual([SNOMED_CT_STATEMENT]);
+    expect(res.text).toContain(statementsHtml([SNOMED_CT_STATEMENT]));
+  });
+});

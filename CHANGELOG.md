@@ -5,6 +5,42 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.2] - 2026-mm-dd
+
+### Security
+
+- 
+
+### Added
+
+- library: `SqliteWorkerPool.iterate()` reads a query's rows a chunk at a time (1,000), each chunk sent by the worker when the main thread asks for it, and `runMany()` (also in a transaction) runs one statement for many sets of parameters in one message. A result taken whole by `all()` reaches the main thread as one message, unpacked there in one go; a result of 20,000 rows or more taken that way, or one that took 250 ms or more to reach the main thread, is now logged (`{sqlite}`) with its SQL
+- tester: International Patient Access (IPA 1.1.0) tests (`/tester?kind=ipa`): a server, an optional token and one of its patients (found with the form's lookup, as the IPS module finds one), tested type by type: search parameters (results checked against the query), conformance to the IPA profiles (the FHIR validator), Must Support, `$docref` and the summary document (validated as an IPS). A run can be private: its details only for who asked for it and the administrators. Replaces core's unfinished `IPAValidator`
+- rest: `DocumentReference/$docref` (IPA), and an endpoint setting `instantiates` (the CapabilityStatement's `instantiates`, to say the endpoint is an IPA server)
+- ips: the analysis warns about contact details that may reach a real person: email addresses not at a domain reserved for examples (example.org, .test...), and phone numbers that aren't among those their country reserves for fiction (Australia, North America, the UK, France, Germany, Ireland and Sweden)
+- rest: IPA test data: the built-in package `fhirsmith.ipa-sample` (R4) loads six test patients, made from IPS documents, with their summary documents for `$docref`: a **Load test data** button on the Packages page, or `initialSettings.loadPackages`. `utilities/ips-to-ipa.js` puts the record in any IPS document on an endpoint the same way
+- library: FHIRsmith as a SMART on FHIR client (`smart` in config.json): standalone launch as a confidential server-side client, with servers an administrator registered it with (`/smart/admin`; public, asymmetric signed with a system key, or symmetric with the secret in an environment variable or file) or a user's own registration (an asymmetric one signed with the user's own key pair, published at their own JWKS URL). `/smart` says what to register
+- tester: IPA runs can be authorized with SMART App Launch, and then test the launch: the patient in context, patient scopes, the id_token (OpenID Connect, fhirUser) and refreshing the token
+- tx: a code system can ask for a statement to be made to whoever receives its content (SNOMED CT and CPT do: their licence notices). A response with content from such a code system carries the statements in `X-Copyright-Statement` headers (one each, percent-encoded UTF-8), and a page shows them at its foot
+
+### Changed
+
+- ext-tracker: nothing the extension tracker does holds the event loop. Its pages read their rows a chunk at a time (`iterate()`) and are written a piece at a time, without the page ever being one string; submissions are written in a transaction on one of the module's worker connections, in batches, instead of on the main thread. On tx.fhir.org its unfiltered pages (133,000 usages by package: 35 MB) were taken from the worker as one result and built and sent as one string, which held the event loop for seconds (two stalls in two days). The pages are the same
+- tx: the problems page no longer reads VSAC's value sets: they are served without the code system versions they ask for, so none of those versions is a problem. It was 18,000 value sets (200 MB of JSON parsed on the main thread) in each process, every 15 minutes the page was asked for on tx.fhir.org, for a section that was always empty
+- server: the stall watchdog writes its heartbeat, and looks at it, every tenth of `logging.stallReportSeconds` (every 200 ms with 2 s), instead of every quarter of it and once a second: it missed most blocks only a little longer than the threshold (a 2.1 s block on tx.fhir.org had no stall file), which the block monitor logged
+- library: the FHIRPath engine takes a frame (`FHIRPathEvaluationFrame`, `engine.newFrame()`) in every parse, check and evaluation, with the settings, the location, the type warnings and the `trace()` log, as the Java engine now does: evaluations at the same time on one engine no longer share them. The settings are a `FHIRPathEngineSettings` (`engine.getSettings()`), replacing the engine's setters; the host services are given the frame after the app context; the terminology service options (`terminologyServiceOptions`) are passed to the terminology service, and `TxServerTerminology` sends them to the server. Code that uses the engine has to change: see `library/fhir/fhirpath/README.md`
+
+### Fixed
+
+- library: the FHIRPath maths functions (`sqrt()`, `abs()`, `ceiling()`, `floor()`, `exp()`, `ln()`, `log()`, `power()`, `truncate()`, `round()`, `lowBoundary()`, `highBoundary()`, `precision()`) are an error on something that isn't a number (or a date, for the boundaries and `precision()`), as in the Java engine, instead of giving nothing
+
+### Removed
+
+- tx: the classic CPT database (the `cpt:` library source) is no longer served: a library with a `cpt:` source doesn't load, and `--check` says so. Use a `cpt-v2:` source (`tx-import cpt-v2` imports an AMA release; `tx-import cpt-v2-classic` converts a classic CPT `.db`)
+
+### Tx Conformance Statement
+
+(paste)
+
 ## [1.2.1] - 2026-12-17
 
 ### Added

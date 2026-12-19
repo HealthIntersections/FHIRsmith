@@ -1,5 +1,5 @@
 /**
- * The problems page reads every value set the server has (18,000 from VSAC on tx.fhir.org), so
+ * The problems page reads every value set the server has (but VSAC's: ignoresIncludeVersions), so
  * its report is kept: for PROBLEMS_CACHE_MS, or until a value set provider's scanSignature()
  * changes. Requests that come while it is being made wait for that one.
  */
@@ -89,5 +89,32 @@ describe('the problems report is kept', () => {
     await new ProblemFinder().scanValueSets(a);
     await new ProblemFinder().scanValueSets(b);
     expect([a.vsp.scans, b.vsp.scans]).toEqual([1, 1]);
+  });
+});
+
+describe('value sets served without their include versions', () => {
+  test('are not read for the report: what they ask for is not a problem', async () => {
+    const provider = fakeProvider();
+    const vsac = {
+      sourcePackage: () => 'vsac',
+      ignoresIncludeVersions: () => true,
+      scanSignature: jest.fn(async () => 'v1'),
+      scanAllValueSets: jest.fn(async () => {})
+    };
+    provider.valueSetProviders.push(vsac);
+    provider.listValueSetSourceCodes = () => ['example.pkg#1.0', 'vsac'];
+    const html = await new ProblemFinder().scanValueSets(provider);
+    expect(vsac.scanAllValueSets).not.toHaveBeenCalled();
+    // nor does a change of its content make the report again
+    expect(vsac.scanSignature).not.toHaveBeenCalled();
+    expect(html).toContain('example.pkg#1.0');
+    expect(html).not.toContain('<h4>vsac</h4>');
+  });
+
+  test('VSAC\'s are (it drops them), other providers\' are not', () => {
+    const { VSACValueSetProvider } = require('../../tx/vs/vs-vsac');
+    const { AbstractValueSetProvider } = require('../../tx/vs/vs-api');
+    expect(VSACValueSetProvider.prototype.ignoresIncludeVersions()).toBe(true);
+    expect(AbstractValueSetProvider.prototype.ignoresIncludeVersions()).toBe(false);
   });
 });

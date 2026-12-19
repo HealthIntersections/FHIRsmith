@@ -159,6 +159,20 @@
     // the size of the RSA keys the server makes (2048, 3072 or 4096)
     "rsaBits": 3072
   },
+  // FHIRsmith as a SMART on FHIR client (library/security/smart): the known servers it is
+  // registered with (/smart/admin), and the authorization flow for modules that use other
+  // servers' data (the tester's IPA runs). Confidential asymmetric clients need the key store
+  "smart": {
+    "enabled": false,
+    // the known servers and the users' JWKS handles, in the databases folder
+    "database": "smart.db",
+    // servers on private addresses too: only on a server that isn't public
+    "allowPrivateAddresses": false,
+    // seconds for each request to a server (its configuration, token endpoint, keys)
+    "timeout": 20,
+    // what a standalone patient launch asks for, unless a known server says otherwise
+    "scope": "launch/patient openid fhirUser offline_access patient/*.rs"
+  },
   // A markdown report on the server - its uptime since the last report, restarts and
   // upgrades, a paragraph from any module with something to say, and the version, logs
   // and free disk space - emailed at midnight (local time), or as soon as the server is
@@ -615,6 +629,16 @@
         "idleMinutes": 15,
         "limitMinutes": 30,
         "testsVersion": "current"
+      },
+      // the IPA tests (/tester?kind=ipa), with the FHIR validator (the IPA and IPS packages loaded)
+      // checking the profiles: on when there's Java to run it in; these are the defaults
+      "ipa": {
+        "enabled": true,
+        "port": 8084,
+        "idleMinutes": 15,
+        "limitMinutes": 20,
+        "txServer": "http://tx.fhir.org/r4",
+        "packages": ["hl7.fhir.uv.ipa#1.1.0", "hl7.fhir.uv.ips#2.0.1"]
       }
       // where each run's TestReport is sent (a /testing module, say), and the API token for it:
       // the name of an environment variable that holds it, or a file (never the token itself)

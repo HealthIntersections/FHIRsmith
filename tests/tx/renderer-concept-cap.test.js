@@ -76,17 +76,21 @@ describe('the HTML concept table', () => {
   });
 
   test('building a large table lets other work run', async () => {
-    const r = renderer();
-    r.conceptLimit = null;
-    let ticks = 0;
-    const timer = setInterval(() => ticks++, 1);
+    // a clock that moves 1 ms each time it is read, so the renderer's yields (every
+    // RENDER_YIELD_MS) are due however fast this machine builds the table
+    let now = performance.now();
+    const clock = jest.spyOn(performance, 'now').mockImplementation(() => (now += 1));
+    const immediates = jest.spyOn(global, 'setImmediate');
     try {
+      const r = renderer();
+      r.conceptLimit = null;
       await r.renderCodeSystem(codeSystem(20000));
+      // each yield is a real turn of the event loop (setImmediate)
+      expect(immediates).toHaveBeenCalled();
     } finally {
-      clearInterval(timer);
+      clock.mockRestore();
+      immediates.mockRestore();
     }
-    // a table this size takes well over 25 ms to build; without yielding the timer never runs
-    expect(ticks).toBeGreaterThan(0);
   });
 });
 

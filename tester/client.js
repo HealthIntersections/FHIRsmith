@@ -155,6 +155,7 @@ class FhirClient {
    * @param {string} [options.contentType] - for a raw body
    * @param {string} [options.accept] - instead of the format's
    * @param {Object} [options.headers]
+   * @param {boolean} [options.anonymous] - without the run's token
    * @returns {Promise<{status: number, headers: Object, text: string, data: Buffer, resource: Object|null,
    *   format: string|null, parseError: string|null, ms: number}>}
    */
@@ -165,7 +166,7 @@ class FhirClient {
     }
     const url = this.url(path);
     const headers = { Accept: options.accept || (format === 'xml' ? FHIR_XML : FHIR_JSON), ...(options.headers || {}) };
-    if (this.token && !Object.keys(headers).some(h => h.toLowerCase() === 'authorization')) {
+    if (this.token && !options.anonymous && !Object.keys(headers).some(h => h.toLowerCase() === 'authorization')) {
       headers.Authorization = `Bearer ${this.token}`;
     }
     let data;

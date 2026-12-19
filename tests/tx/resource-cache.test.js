@@ -991,7 +991,8 @@ describe('SqliteResourceCache', () => {
       // Run the real cache lookup/compute/store path, with the replacement between
       // the lookup and the first use of the lazy resource's JSON.
       const worker = Object.assign(Object.create(ExpandWorker.prototype), {
-        deadCheck() {}, log: { debug() {} }, opContext: { expansionCache: ec },
+        deadCheck() {}, log: { debug() {} },
+        opContext: { expansionCache: ec, recordClientStatements: async (fn) => ({ result: await fn(), statements: [] }) },
         additionalResources: resources,
         async performExpansion() {
           c[method]('c1', [replacement]);
