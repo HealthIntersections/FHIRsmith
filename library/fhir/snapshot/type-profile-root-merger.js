@@ -5,7 +5,7 @@
 //
 
 /**
- * A port of org.hl7.fhir.services.conformance.profile.TypeProfileRootMerger (core 4f65eba80a).
+ * A port of org.hl7.fhir.services.conformance.profile.TypeProfileRootMerger (core 225518545f).
  * See README.md for how the Java is carried across.
  *
  * Also has the value comparison helpers the snapshot generator's other ports share (Java's

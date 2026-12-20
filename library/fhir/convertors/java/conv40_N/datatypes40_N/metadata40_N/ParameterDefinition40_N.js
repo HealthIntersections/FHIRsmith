@@ -11,6 +11,7 @@ const CrossVersionElements40_N = require('../special40_N/CrossVersionElements40_
 const Integer40_N = require('../primitive40_N/Integer40_N');
 const String40_N = require('../primitive40_N/String40_N');
 const Utilities40_N = require('../Utilities40_N');
+const VersionConvertorConstants = require('../../../VersionConvertorConstants');
 
 
 function convertParameterDefinition$1(src) {
@@ -65,7 +66,7 @@ function convertParameterDefinition$2(src) {
     tgt.setDocumentationElement(String40_N.convertString$2(src.getDocumentationElement()));
   }
   if (src.hasType()) {
-    Utilities40_N.convertType$2(src.getTypeElement(), tgt.getTypeElement());
+    Utilities40_N.convertType$2(src.getTypeElement(), tgt.getTypeElement(), VersionConvertorConstants.EXT_PARAMDEF_TYPE_R5);
   }
   if (src.hasProfile()) {
     tgt.setProfileElement(Canonical40_N.convertCanonical$2(src.getProfileElement()));

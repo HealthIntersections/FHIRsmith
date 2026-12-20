@@ -5,7 +5,7 @@
 //
 
 /**
- * A port of org.hl7.fhir.services.conformance.profile.ProfileUtilities (core commit 4f65eba80a),
+ * A port of org.hl7.fhir.services.conformance.profile.ProfileUtilities (core commit 225518545f),
  * lines 1-2408: the class header (fields, constructor, settings), the inner classes, and the
  * methods snapshot generation uses from that part of the file. The rest of the class is in
  * profile-utilities-2.js, which adds its methods to ProfileUtilities.prototype. See README.md for
@@ -169,6 +169,42 @@ const GENERATED = new WeakSet();
 // Resource.getWebPath(): a Java field set by the publisher; here it's user data
 const WEB_PATH = 'webPath';
 
+/**
+ * Java ProfileUtilities.TargetPageSet: the urls and pages associated with an IG. This set of information is used when
+ * generating snapshots to process relative page references correctly
+ */
+class TargetPageSet {
+  constructor(webBase = null, urls = new Set(), targets = new Set()) {
+    this.webBase = webBase;
+    this.urls = urls;
+    this.targets = targets;
+  }
+
+  getWebBase() {
+    return this.webBase;
+  }
+
+  setWebBase(webBase) {
+    this.webBase = webBase;
+  }
+
+  getUrls() {
+    return this.urls;
+  }
+
+  setUrls(urls) {
+    this.urls = urls;
+  }
+
+  getTargets() {
+    return this.targets;
+  }
+
+  setTargets(targets) {
+    this.targets = targets;
+  }
+}
+
 const BASE_FILENAMES = new Set([
   'async', 'ballot-intro', 'best-practices', 'bindings-list', 'biologically-derived-product-module', 'broken-link', 'cda-intro', 'change', 'clinicalreasoning-cds-on-fhir',
   'clinicalreasoning-evidence-and-statistics', 'clinicalreasoning-knowledge-artifact-distribution', 'clinicalreasoning-knowledge-artifact-representation', 'clinicalreasoning-module',
@@ -191,7 +227,8 @@ const BASE_FILENAMES = new Set([
   'sid-icd-9', 'sid-us-ssn', 'signatures', 'snomedct', 'snomedct-usage', 'storage', 'subscriptions', 'summary', 'terminologies', 'terminologies-binding-examples', 'terminologies-conceptmaps',
   'terminologies-systems', 'terminologies-valuesets', 'terminology-module', 'terminology-service', 'toc', 'types', 'types-definitions', 'types-mappings', 'types-profiles', 'uml',
   'updates', 'usecases', 'validation', 'versioning', 'versions', 'w5', 'wglist', 'workflow', 'workflow-ad-hoc', 'workflow-communications', 'workflow-examples', 'workflow-management',
-  'workflow-module', 'workflow-extensions', 'xml'
+  'workflow-module', 'workflow-extensions', 'xml',
+  'bundle-definitions'
 ]);
 
 // ---- inner classes ---------------------------------------------------------------------------
@@ -495,8 +532,11 @@ class ProfileUtilities {
     this.autoFixSliceNames = false;
     this.xver = null;
     this.wantFixDifferentialFirstElementType = false;
-    this.masterSourceFileNames = null;
+    /** the urls and pages of the packages in scope, for resolving relative links in markdown (see TargetPageSet) */
+    this.targetPageSets = [];
     this.localFileNames = null;
+    // we don't ever make URLs absolute when building the core spec
+    this.coreBuild = false;
     this.childMapCache = new Map();
     this.allowUnknownProfile = AllowUnknownProfile.ALL_TYPES;
     this.mappingMergeMode = 'APPEND'; // MappingMergeModeOption.APPEND
@@ -618,12 +658,16 @@ class ProfileUtilities {
     return this;
   }
 
-  getMasterSourceFileNames() {
-    return this.masterSourceFileNames;
+  getTargetPageSets() {
+    return this.targetPageSets;
   }
 
-  setMasterSourceFileNames(masterSourceFileNames) {
-    this.masterSourceFileNames = masterSourceFileNames;
+  isCoreBuild() {
+    return this.coreBuild;
+  }
+
+  setCoreBuild(coreBuild) {
+    this.coreBuild = coreBuild;
   }
 
   getLocalFileNames() {
@@ -1094,7 +1138,7 @@ class ProfileUtilities {
                 this.updateFromDefinition(existing, e, profileName, false, url, base, derived, 'StructureDefinition.differential.element[' + i + ']', mappingDetails, false);
               } else {
                 const insertionPoint = this.findLastChildForParent(e.path, snapshotList());
-                const outcome = this.updateURLs(url, webUrl, M.copy(e), true);
+                const outcome = this.updateURLs(url, webUrl, M.copy(e), derived, true);
                 M.setUserData(e, M.UserDataNames.SNAPSHOT_GENERATED_IN_SNAPSHOT, outcome);
                 ProfileUtilities.markExtensions(outcome, true, derived);
                 snapshotList().splice(insertionPoint, 0, outcome);
@@ -1597,7 +1641,7 @@ class ProfileUtilities {
     const tv = M.getTyped(next, 'value');
     if (tv && tv.type === 'markdown') {
       const md = M.el(next, 'valueMarkdown');
-      md.value = ProfileUtilities.processRelativeUrls(md.value, webUrl, this.context.getSpecUrl(), this.context.getResourceNames(), this.masterSourceFileNames, this.localFileNames, false);
+      md.value = this.processRelativeUrls(md.value, webUrl, this.context.getSpecUrl(), this.context.getResourceNames(), this.localFileNames, null, false);
     }
   }
 
@@ -1615,7 +1659,7 @@ class ProfileUtilities {
       // don't do this. should already be in snapshot ... addInheritedElementsForSpecialization(snapshot, focus, sd.getBaseDefinition(), path, url, weburl);
       for (const ed of M.items(sd.snapshot, 'element')) {
         if (ed.path.includes('.')) {
-          const outcome = this.updateURLs(url, weburl, M.copy(ed), true);
+          const outcome = this.updateURLs(url, weburl, M.copy(ed), sd, true);
           outcome.path = replaceAll(outcome.path, M.sdTypeName(sd), path);
           ProfileUtilities.markExtensions(outcome, false, sd);
           M.list(snapshot, 'element').push(outcome);
@@ -2710,9 +2754,11 @@ ProfileUtilities.SourcedChildDefinitions = SourcedChildDefinitions;
 ProfileUtilities.ElementDefinitionResolution = ElementDefinitionResolution;
 ProfileUtilities.ElementChoiceGroup = ElementChoiceGroup;
 ProfileUtilities.ExtensionContext = ExtensionContext;
+ProfileUtilities.TargetPageSet = TargetPageSet;
 
 module.exports = {
   ProfileUtilities,
+  TargetPageSet,
   ElementDefinitionCounter,
   AllowUnknownProfile,
   SourcedChildDefinitions,

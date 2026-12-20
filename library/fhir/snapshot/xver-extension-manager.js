@@ -6,7 +6,7 @@
 
 /**
  * A port of org.hl7.fhir.services.xver XVerExtensionManager and XVerExtensionManagerNew (core
- * 4f65eba80a): cross-version extensions (http://hl7.org/fhir/[ver]/StructureDefinition/extension-[path]),
+ * 225518545f): cross-version extensions (http://hl7.org/fhir/[ver]/StructureDefinition/extension-[path]),
  * from the hl7.fhir.uv.xver-* packages. See README.md for how the Java is carried across.
  *
  * Differences from the Java:

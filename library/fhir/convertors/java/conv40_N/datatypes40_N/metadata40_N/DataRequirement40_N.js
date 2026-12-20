@@ -11,6 +11,7 @@ const CrossVersionElements40_N = require('../special40_N/CrossVersionElements40_
 const PositiveInt40_N = require('../primitive40_N/PositiveInt40_N');
 const String40_N = require('../primitive40_N/String40_N');
 const Utilities40_N = require('../Utilities40_N');
+const VersionConvertorConstants = require('../../../VersionConvertorConstants');
 
 
 function convertDataRequirement$1(src) {
@@ -53,7 +54,7 @@ function convertDataRequirement$2(src) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
   CrossVersionElements40_N.elementsToExtensions(src, tgt.getExtension(), "5.0", "valueFilter");
   if (src.hasType()) {
-    Utilities40_N.convertType$2(src.getTypeElement(), tgt.getTypeElement());
+    Utilities40_N.convertType$2(src.getTypeElement(), tgt.getTypeElement(), VersionConvertorConstants.EXT_DATAREQ_TYPE_R5);
   }
   for (let t of $J.iter(src.getProfileList())) {
     $J.m(tgt.getProfile(), "add", Canonical40_N.convertCanonical$2(t));

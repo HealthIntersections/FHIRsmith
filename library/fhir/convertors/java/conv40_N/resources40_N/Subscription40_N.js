@@ -364,7 +364,7 @@ function headerToParameter(header) {
 }
 
 function parameterHasMore(p) {
-  return (((((p.hasId() || p.hasExtension()) || p.hasModifierExtension()) || (p.hasNameElement() && (p.getNameElement().hasId() || p.getNameElement().hasExtension()))) || (p.hasValueElement() && (p.getValueElement().hasId() || p.getValueElement().hasExtension()))) || (headerToParameter(parameterToHeader(p)) == null)) || !headerToParameter(parameterToHeader(p)).equalsDeep(p);
+  return ((((p.hasId() || p.hasExtension()) || p.hasModifierExtension()) || (p.hasNameElement() && (p.getNameElement().hasId() || p.getNameElement().hasExtension()))) || (p.hasValueElement() && (p.getValueElement().hasId() || p.getValueElement().hasExtension()))) || !p.equalsDeep(headerToParameter(parameterToHeader(p)));
 }
 
 function parameterToHeader(p) {

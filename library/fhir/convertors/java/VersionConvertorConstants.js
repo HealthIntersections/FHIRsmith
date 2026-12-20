@@ -44,6 +44,10 @@ const EXT_NAMINGSYSTEM_VERSION = "http://hl7.org/fhir/5.0/StructureDefinition/ex
 const EXT_OLD_CONCEPTMAP_EQUIVALENCE = "http://hl7.org/fhir/1.0/StructureDefinition/extension-ConceptMap.element.target.equivalence";
 const CONCEPTMAP_EQUIVALENCES_KEPT_BY_RELATIONSHIP = $J.SetStatic.of("relatedto", "equivalent", "wider", "narrower", "disjoint");
 const EXT_OPDEF_ORIGINAL_TYPE = "http://hl7.org/fhir/4.0/StructureDefinition/extension-OperationDefinition.parameter.type";
+const EXT_PARAMDEF_TYPE_R5 = "http://hl7.org/fhir/5.0/StructureDefinition/extension-ParameterDefinition.type";
+const EXT_DATAREQ_TYPE_R5 = "http://hl7.org/fhir/5.0/StructureDefinition/extension-DataRequirement.type";
+const EXT_OPDEF_PARAM_TYPE_R5 = "http://hl7.org/fhir/5.0/StructureDefinition/extension-OperationDefinition.parameter.type";
+const EXT_BASE_TYPE_MARKERS = [EXT_PARAMDEF_TYPE_R5, EXT_DATAREQ_TYPE_R5, EXT_OPDEF_PARAM_TYPE_R5];
 const EXT_PAT_ANIMAL = "http://hl7.org/fhir/StructureDefinition/patient-animal";
 const EXT_QUESTIONNAIRE_ITEM_TYPE_ORIGINAL = $J.Extensions.EXT_QUESTIONNAIRE_ITEM_TYPE_ORIGINAL;
 const EXT_VALUE_ALT = "http://hl7.org/fhir/5.0/StructureDefinition/extension-ElementDefinition.valueAlternatives";
@@ -183,6 +187,10 @@ Object.assign(module.exports, {
   EXT_OLD_CONCEPTMAP_EQUIVALENCE,
   CONCEPTMAP_EQUIVALENCES_KEPT_BY_RELATIONSHIP,
   EXT_OPDEF_ORIGINAL_TYPE,
+  EXT_PARAMDEF_TYPE_R5,
+  EXT_DATAREQ_TYPE_R5,
+  EXT_OPDEF_PARAM_TYPE_R5,
+  EXT_BASE_TYPE_MARKERS,
   EXT_PAT_ANIMAL,
   EXT_QUESTIONNAIRE_ITEM_TYPE_ORIGINAL,
   EXT_VALUE_ALT,
