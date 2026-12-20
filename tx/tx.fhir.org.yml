@@ -32,6 +32,7 @@ sources:
   - snomed:sct_us_20260901.db
   - snomed:sct_loinc_20261021.db
   - snomed:sct_test_20250909.db
+  - snomed:sct_uz_20261021.db
   - cpt-v2:cpt-2027-1.db|cpt-2027-1-fragment.db
   - omop:omop_v20250227.db
   - npm:hl7.terminology=tho

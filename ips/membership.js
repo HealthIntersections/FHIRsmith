@@ -100,8 +100,8 @@ class MembershipSession {
    */
   terminology() {
     return {
-      resolveValueSet: (engine, appContext, url) => ({ resourceType: 'ValueSet', url }),
-      validateCode: async (engine, appContext, coded, vs) => {
+      resolveValueSet: (engine, appContext, frame, url) => ({ resourceType: 'ValueSet', url }),
+      validateCode: async (engine, appContext, frame, coded, vs) => {
         let concept;
         if (coded.fhirType() === 'CodeableConcept') {
           concept = coded.json;

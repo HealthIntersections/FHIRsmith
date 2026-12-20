@@ -6,7 +6,7 @@
 
 /**
  * The second half of Java's ProfileUtilities (org.hl7.fhir.services conformance/profile, from line
- * 2409, core commit 4f65eba80a): more methods on the ProfileUtilities class of
+ * 2409, core commit 225518545f): more methods on the ProfileUtilities class of
  * profile-utilities.js, added by install(ProfileUtilities). See README.md for how the Java is
  * carried across.
  *
@@ -410,7 +410,7 @@ class ProfileUtilitiesPart2 {
    * @param element - the Element to update
    * @return - the updated Element
    */
-  updateURLs(url, webUrl, element, processRelatives) {
+  updateURLs(url, webUrl, element, sd, processRelatives) {
     if (element) {
       const defn = element;
       if (M.has(defn, 'binding') && M.has(defn.binding, 'valueSet') && defn.binding.valueSet.startsWith('#')) {
@@ -444,31 +444,32 @@ class ProfileUtilitiesPart2 {
         }
       }
       if (webUrl !== null && webUrl !== undefined) {
+        const sourceDefinitionUrl = sd ? sd.url : null;
         // also, must touch up the markdown
         if (M.has(element, 'definition')) {
           const original = element.definition;
-          element.definition = PUC.processRelativeUrls(element.definition, webUrl, this.context.getSpecUrl(), this.context.getResourceNames(), this.masterSourceFileNames, this.localFileNames, processRelatives);
+          element.definition = this.processRelativeUrls(element.definition, webUrl, this.context.getSpecUrl(), this.context.getResourceNames(), this.localFileNames, sourceDefinitionUrl, processRelatives);
           this.keepOriginalMarkdown(M.el(element, 'definition'), original);
         }
         if (M.has(element, 'comment')) {
           const original = element.comment;
-          element.comment = PUC.processRelativeUrls(element.comment, webUrl, this.context.getSpecUrl(), this.context.getResourceNames(), this.masterSourceFileNames, this.localFileNames, processRelatives);
+          element.comment = this.processRelativeUrls(element.comment, webUrl, this.context.getSpecUrl(), this.context.getResourceNames(), this.localFileNames, sourceDefinitionUrl, processRelatives);
           this.keepOriginalMarkdown(M.el(element, 'comment'), original);
         }
         if (M.has(element, 'requirements')) {
           const original = element.requirements;
-          element.requirements = PUC.processRelativeUrls(element.requirements, webUrl, this.context.getSpecUrl(), this.context.getResourceNames(), this.masterSourceFileNames, this.localFileNames, processRelatives);
+          element.requirements = this.processRelativeUrls(element.requirements, webUrl, this.context.getSpecUrl(), this.context.getResourceNames(), this.localFileNames, sourceDefinitionUrl, processRelatives);
           this.keepOriginalMarkdown(M.el(element, 'requirements'), original);
         }
         if (M.has(element, 'meaningWhenMissing')) {
-          element.meaningWhenMissing = PUC.processRelativeUrls(element.meaningWhenMissing, webUrl, this.context.getSpecUrl(), this.context.getResourceNames(), this.masterSourceFileNames, this.localFileNames, processRelatives);
+          element.meaningWhenMissing = this.processRelativeUrls(element.meaningWhenMissing, webUrl, this.context.getSpecUrl(), this.context.getResourceNames(), this.localFileNames, sourceDefinitionUrl, processRelatives);
         }
         if (M.has(element, 'binding') && M.has(element.binding, 'description')) {
-          element.binding.description = PUC.processRelativeUrls(element.binding.description, webUrl, this.context.getSpecUrl(), this.context.getResourceNames(), this.masterSourceFileNames, this.localFileNames, processRelatives);
+          element.binding.description = this.processRelativeUrls(element.binding.description, webUrl, this.context.getSpecUrl(), this.context.getResourceNames(), this.localFileNames, sourceDefinitionUrl, processRelatives);
         }
         for (const ext of M.items(element, 'extension')) {
           if (ext.valueMarkdown !== undefined || ext._valueMarkdown !== undefined) {
-            ext.valueMarkdown = PUC.processRelativeUrls(ext.valueMarkdown ?? null, webUrl, this.context.getSpecUrl(), this.context.getResourceNames(), this.masterSourceFileNames, this.localFileNames, processRelatives);
+            ext.valueMarkdown = this.processRelativeUrls(ext.valueMarkdown ?? null, webUrl, this.context.getSpecUrl(), this.context.getResourceNames(), this.localFileNames, sourceDefinitionUrl, processRelatives);
           }
         }
       }
@@ -849,7 +850,7 @@ class ProfileUtilitiesPart2 {
     if (elist.length === 2) {
       dest.extension.splice(dest.extension.indexOf(elist[1]), 1);
     }
-    this.mergeTypeSpecifiers(dest, source, path, srcSD);
+    this.mergeTypeSpecifiers(dest, source, path, derivedSrc, srcSD);
     this.updateExtensionsFromDefinition(dest, source, derivedSrc, srcSD);
 
     for (const ed of obligationProfileElements) {
@@ -904,10 +905,10 @@ class ProfileUtilitiesPart2 {
       const webroot = M.getUserString(profile, UDN.render_webroot);
 
       if (M.has(e, 'definition')) {
-        base.definition = PUC.processRelativeUrls(e.definition, webroot, this.context.getSpecUrl(), this.context.getResourceNames(), this.masterSourceFileNames, this.localFileNames, true);
+        base.definition = this.processRelativeUrls(e.definition, webroot, this.context.getSpecUrl(), this.context.getResourceNames(), this.localFileNames, null, true);
       }
       if (M.has(e.binding, 'description')) {
-        M.obj(base, 'binding').description = PUC.processRelativeUrls(e.binding.description, webroot, this.context.getSpecUrl(), this.context.getResourceNames(), this.masterSourceFileNames, this.localFileNames, true);
+        M.obj(base, 'binding').description = this.processRelativeUrls(e.binding.description, webroot, this.context.getSpecUrl(), this.context.getResourceNames(), this.localFileNames, null, true);
       }
       if (e.short === undefined || e.short === null) {
         delete base.short;
@@ -1466,16 +1467,24 @@ class ProfileUtilitiesPart2 {
 
   /**
    * A type-specifier decides how an instance is read, and a profile can't change that, so a type-specifier in a
-   * differential doesn't override the base's (NON_OVERRIDING_ED_URLS). But a profile can constrain the type the base
-   * reads: for a condition the base has, the differential's type-specifier can name a profile derived from the base's
-   * type, which is then the type for that condition (the instance is read the same way, and the profile's rules apply
-   * too). Da Vinci CRD's CRDHooksRequest does this for CDSHooksRequest.context: for the order-sign hook, CRDOrderSignContext,
-   * a profile of CDSHookOrderSignContext that profiles draftOrders. Anything else is ignored, with a warning
+   * differential doesn't override the base's (NON_OVERRIDING_ED_URLS). But a profile can narrow the type the base
+   * reads: for a condition the base has, the differential's type-specifier can name a type derived from the base's
+   * type - a profile of it, or a specialization of it (anything whose baseDefinition chain reaches it) - which is then
+   * the type for that condition. Da Vinci CRD's CRDHooksRequest does this for CDSHooksRequest.context: for the
+   * order-sign hook, CRDOrderSignContext, a profile of CDSHookOrderSignContext that profiles draftOrders.
+   *
+   * Where the base has type-specifiers, anything else in the differential - a condition the base doesn't have, a type
+   * that can't be found or isn't derived from the base's, or no type at all - is ignored, with a warning.
+   *
+   * Where the base has none, a profile can't have any either: that's how type-specifiers work (they belong to the
+   * definition of the type, since they decide how an instance is read). Nothing is merged here in that case; the
+   * validator reports it as an error (SD_TYPE_SPEC_NOT_IN_BASE)
    */
-  mergeTypeSpecifiers(dest, source, path, srcSD) {
+  mergeTypeSpecifiers(dest, source, path, destSD, srcSD) {
     if (!M.hasExtension(source, EXT.EXT_TYPE_SPEC) || !M.hasExtension(dest, EXT.EXT_TYPE_SPEC)) {
-      return; // where the base has none, the differential's are added as any other extension is
+      return; // where the base has none, the differential can't have any: the validator reports that
     }
+    const replaced = new Set();
     for (const sext of M.getExtensionsByUrl(source, EXT.EXT_TYPE_SPEC)) {
       const condition = M.readStringExtension(sext, 'condition');
       const type = M.readStringExtension(sext, 'type');
@@ -1492,7 +1501,12 @@ class ProfileUtilitiesPart2 {
         continue;
       }
       const baseType = M.readStringExtension(dext, 'type');
-      if (type === null || type === baseType) {
+      if (type === null) {
+        this.addMessage(vm('ProfileValidator', 'business-rule', path,
+          this.context.formatMessage(I18nConstants.SD_TYPE_SPEC_NO_TYPE, condition, dest.path, baseType), 'warning'));
+        continue;
+      }
+      if (type === baseType) {
         continue;
       }
       const sd = this.context.fetchResource('StructureDefinition', type);
@@ -1505,11 +1519,19 @@ class ProfileUtilitiesPart2 {
       } else {
         M.setTyped(M.getExtensionByUrl(dext, 'type'), 'value', M.getTyped(M.getExtensionByUrl(sext, 'type'), 'value'));
         PUC.markExtensionSource(dext, true, srcSD);
+        replaced.add(dext);
+      }
+    }
+    // the base's type-specifiers that stand are marked as any other extension the differential can't override is
+    // (updateExtensionsFromDefinition, NON_OVERRIDING_ED_URLS)
+    for (const t of M.getExtensionsByUrl(dest, EXT.EXT_TYPE_SPEC)) {
+      if (!replaced.has(t)) {
+        PUC.markExtensionSource(t, true, destSD);
       }
     }
   }
 
-  /** whether sd is the type url, or derives from it (by its baseDefinition chain) */
+  /** whether sd is the type url, or derives from it (by its baseDefinition chain: as a profile or as a specialization) */
   derivesFromType(sd, url) {
     if (url === null || url === undefined) {
       return false;
@@ -2209,7 +2231,7 @@ class ProfileUtilitiesPart2 {
     pu.forPublication = this.forPublication;
     pu.suppressedMappings = this.suppressedMappings;
     pu.localFileNames = this.localFileNames;
-    pu.masterSourceFileNames = this.masterSourceFileNames;
+    pu.targetPageSets.push(...this.targetPageSets);
     pu.xver = this.getXver();
     if (sd.derivation === 'constraint') {
       pu.sortDifferential(sd, p, p.url, errors, true);
@@ -2410,47 +2432,15 @@ class ProfileUtilitiesPart2 {
   }
 
 
-}
-
-// ---- the static methods (installed on ProfileUtilities) ---------------------------------------
-
-class ProfileUtilitiesStatics {
 
   /**
-   * whether the documentation of a differential element (definition, comment, requirements, label, meaningWhenMissing,
-   * orderMeaning, isModifierReason, alias) says anything that the base doesn't. When the snapshot is generated, values in
-   * the (processed copy of the) differential that are the same as the base are marked SNAPSHOT_DERIVATION_EQUALS, and
-   * don't count; otherwise, anything stated counts (#616)
+   * Java processRelativeUrls(markdown, webUrl, basePath, resourceNames, localFilenames, [sourceDefinitionUrl,] processRelatives)
+   * (the Java overload without sourceDefinitionUrl is this with null)
+   *
+   * @param sourceDefinitionUrl the url of the StructureDefinition the markdown comes from, if known: relative links are
+   *   resolved against the pages of the package it comes from first (see TargetPageSet)
    */
-  static hasDocumentationChanges(ed) {
-    const vc = (n) => M.has(ed, n) && PUC.valueChanged(M.el(ed, n));
-    return vc('definition') || vc('comment') || vc('requirements') || vc('label') || vc('meaningWhenMissing') || vc('orderMeaning') ||
-      vc('isModifierReason') || (M.has(ed, 'alias') && PUC.listChanged(M.el(ed, 'alias')));
-  }
-
-  /** true if the value is present, and not marked as the same as the base (SNAPSHOT_DERIVATION_EQUALS) */
-  static valueChanged(value) {
-    return !!value && value.hasValue() && !M.hasUserData(value, UDN.SNAPSHOT_DERIVATION_EQUALS);
-  }
-
-  /**
-   * true if any of the values is not marked as the same as the base (SNAPSHOT_DERIVATION_EQUALS)
-   * @param values - objects, or the PrimitiveElement of a repeating primitive (whose items have no object of their own,
-   *   so updateFromDefinition marks the list)
-   */
-  static listChanged(values) {
-    if (values instanceof M.PrimitiveElement) {
-      return !M.hasUserData(values, UDN.SNAPSHOT_DERIVATION_EQUALS);
-    }
-    for (const v of values) {
-      if (!M.hasUserData(v, UDN.SNAPSHOT_DERIVATION_EQUALS)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  static processRelativeUrls(markdown, webUrl, basePath, resourceNames, baseFilenames, localFilenames, processRelatives) {
+  processRelativeUrls(markdown, webUrl, basePath, resourceNames, localFilenames, sourceDefinitionUrl, processRelatives) {
     if (markdown === null || markdown === undefined) {
       return '';
     }
@@ -2493,9 +2483,10 @@ class ProfileUtilitiesStatics {
           if (isWhitespace(ch)) {
             // found the end of the processible link:
             const url = markdown.substring(linkLeft, i);
-            if (PUC.isLikelySourceURLReference(url, resourceNames, baseFilenames, localFilenames, webUrl)) {
-              b += basePath;
-              if (!M.noString(basePath) && !basePath.endsWith('/')) {
+            const baseUrl = this.likelyPathForSourceURLReference(url, resourceNames, localFilenames, sourceDefinitionUrl);
+            if (baseUrl !== null) {
+              b += baseUrl;
+              if (!M.noString(baseUrl) && !baseUrl.endsWith('/')) {
                 b += '/';
               }
             }
@@ -2524,10 +2515,11 @@ class ProfileUtilitiesStatics {
               // This code is trying to guess which relative references are actually to the
               // base specification.
               //
-              if (PUC.isLikelySourceURLReference(url, resourceNames, baseFilenames, localFilenames, webUrl)) {
+              const baseUrl = this.likelyPathForSourceURLReference(url, resourceNames, localFilenames, sourceDefinitionUrl);
+              if (baseUrl !== null) {
                 b += '](';
-                b += basePath;
-                if (!M.noString(basePath) && !basePath.endsWith('/')) {
+                b += baseUrl;
+                if (!M.noString(baseUrl) && !baseUrl.endsWith('/')) {
                   b += '/';
                 }
                 i = i + 1;
@@ -2562,6 +2554,113 @@ class ProfileUtilitiesStatics {
     return rightTrim(b);
   }
 
+  /**
+   * Java likelyPathForSourceURLReference: where a plain relative url in markdown probably points, as the base to put in
+   * front of it: '' for a local page, the web base of a package's pages (TargetPageSet), the spec url, or null to
+   * leave it alone
+   */
+  likelyPathForSourceURLReference(url, resourceNames, localFilenames, baseUrl) {
+    if (url === null || url === undefined) {
+      return null;
+    }
+    // we never make URLs relative when doing the core build.
+    if (this.isCoreBuild()) {
+      return null;
+    }
+    if (url.includes('?')) {
+      url = url.substring(0, url.indexOf('?'));
+    }
+    if (url.includes('#')) {
+      url = url.substring(0, url.indexOf('#'));
+    }
+    // what's going on here is complicated. We have a plain relative url. but relative to what?
+    // we're guessing here. If we know the source - we don't always, and sometimes it's because editors copy and paste and expect magic to happen
+    // then we try to go by the source URL
+    for (const pageSet of this.targetPageSets) {
+      // see if it's the page set for the context where this URL comes from
+      if (baseUrl !== null && baseUrl !== undefined && pageSet.getUrls().has(baseUrl)) {
+        if (pageSet.getTargets().has(url)) {
+          return pageSet.getWebBase();
+        }
+      }
+    }
+    // still here? then, if we can point to a local page, we do.
+    if (localFilenames) {
+      for (const n of localFilenames) {
+        if (n !== null && n !== undefined && url.startsWith(n.toLowerCase())) {
+          return '';
+        }
+      }
+    }
+    // no? Well, we'll try to find any page in the packages in order of loading. Fingers crossed!
+    for (const pageSet of this.targetPageSets) {
+      if (pageSet.getTargets().has(url)) {
+        return pageSet.getWebBase();
+      }
+    }
+    // still here? it's probably a mistake, but we'll have one last go
+    if (resourceNames) {
+      for (const n of resourceNames) {
+        if (n !== null && n !== undefined && url.startsWith(n.toLowerCase() + '.html')) {
+          return this.context.getSpecUrl();
+        }
+        if (n !== null && n !== undefined && url.startsWith(n.toLowerCase() + '-definitions.html')) {
+          return this.context.getSpecUrl();
+        }
+      }
+    }
+    // still? well, we can still try something
+    if (url.includes('.html')) {
+      const base = url.substring(0, url.indexOf('.html'));
+      if (baseFilenamesContains(base) || url.startsWith('extension-')) {
+        return this.context.getSpecUrl();
+      } else {
+        return null;
+      }
+    } else {
+      return null;
+    }
+  }
+}
+
+// ---- the static methods (installed on ProfileUtilities) ---------------------------------------
+
+class ProfileUtilitiesStatics {
+
+  /**
+   * whether the documentation of a differential element (definition, comment, requirements, label, meaningWhenMissing,
+   * orderMeaning, isModifierReason, alias) says anything that the base doesn't. When the snapshot is generated, values in
+   * the (processed copy of the) differential that are the same as the base are marked SNAPSHOT_DERIVATION_EQUALS, and
+   * don't count; otherwise, anything stated counts (#616)
+   */
+  static hasDocumentationChanges(ed) {
+    const vc = (n) => M.has(ed, n) && PUC.valueChanged(M.el(ed, n));
+    return vc('definition') || vc('comment') || vc('requirements') || vc('label') || vc('meaningWhenMissing') || vc('orderMeaning') ||
+      vc('isModifierReason') || (M.has(ed, 'alias') && PUC.listChanged(M.el(ed, 'alias')));
+  }
+
+  /** true if the value is present, and not marked as the same as the base (SNAPSHOT_DERIVATION_EQUALS) */
+  static valueChanged(value) {
+    return !!value && value.hasValue() && !M.hasUserData(value, UDN.SNAPSHOT_DERIVATION_EQUALS);
+  }
+
+  /**
+   * true if any of the values is not marked as the same as the base (SNAPSHOT_DERIVATION_EQUALS)
+   * @param values - objects, or the PrimitiveElement of a repeating primitive (whose items have no object of their own,
+   *   so updateFromDefinition marks the list)
+   */
+  static listChanged(values) {
+    if (values instanceof M.PrimitiveElement) {
+      return !M.hasUserData(values, UDN.SNAPSHOT_DERIVATION_EQUALS);
+    }
+    for (const v of values) {
+      if (!M.hasUserData(v, UDN.SNAPSHOT_DERIVATION_EQUALS)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   static issLocalFileName(url, localFilenames) {
     if (localFilenames) {
       for (const n of localFilenames) {
@@ -2571,44 +2670,6 @@ class ProfileUtilitiesStatics {
       }
     }
     return false;
-  }
-
-  static isLikelySourceURLReference(url, resourceNames, baseFilenames, localFilenames, baseUrl) {
-    if (url === null || url === undefined) {
-      return false;
-    }
-    if (baseUrl !== null && baseUrl !== undefined && !baseUrl.startsWith('http://hl7.org/fhir/R')) {
-      if (resourceNames) {
-        for (const n of resourceNames) {
-          if (n !== null && n !== undefined && url.startsWith(n.toLowerCase() + '.html')) {
-            return true;
-          }
-          if (n !== null && n !== undefined && url.startsWith(n.toLowerCase() + '-definitions.html')) {
-            return true;
-          }
-        }
-      }
-      if (localFilenames) {
-        for (const n of localFilenames) {
-          if (n !== null && n !== undefined && url.startsWith(n.toLowerCase())) {
-            return false;
-          }
-        }
-      }
-      if (baseFilenames) {
-        for (const n of baseFilenames) {
-          if (n !== null && n !== undefined && url.startsWith(n.toLowerCase())) {
-            return true;
-          }
-        }
-      }
-    }
-    if (url.includes('.html')) {
-      const base = url.substring(0, url.indexOf('.html'));
-      return baseFilenamesContains(base) || (url.startsWith('extension-'));
-    } else {
-      return false;
-    }
   }
 
   static markExtensionSource(extension, overrideSource, srcSD) {

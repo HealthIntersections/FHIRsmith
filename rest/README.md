@@ -28,6 +28,7 @@ run it.
 - `$meta`, `$meta-add`, `$meta-delete`, `Patient/[id]/$everything`, and `Observation/$lastn`
   and `Observation/$stats` (see Observations)
 - `$expunge`, to remove history for good (see Expunge)
+- `DocumentReference/$docref` (IPA; see IPA)
 - AuditEvents for writes (and, if set, reads and failures), stored on the endpoint
 - the `X-Provenance` header (see Provenance)
 - async requests (`Prefer: respond-async`; see Async requests)
@@ -82,6 +83,7 @@ when it changes).
 |---|---|---|
 | `name`, `description` | | For the CapabilityStatement. |
 | `packages` | `[]` | IG packages (`id#version`, JSON list) whose search parameters and compartments are loaded, after the core package. |
+| `instantiates` | `[]` | The CapabilityStatements the endpoint says it conforms to (canonical URLs, JSON list): the CapabilityStatement's `instantiates`. An IPA server: `["http://hl7.org/fhir/uv/ipa/CapabilityStatement/ipa"]` (see [IPA](#ipa)). |
 | `idStrategy` | `key` | Server-assigned ids: `key` (the resource's database key: short) or `uuid`. |
 | `createOnUpdate` | true | PUT to a new id creates. |
 | `checkReferences` | true | A write whose references to this endpoint don't resolve gets 422. |
@@ -311,6 +313,53 @@ at most `limit`.
 UCUM is the terminology server's own UCUM service (tx/library), for these and for searching
 quantities (a temperature in Cel or [degF] is in kelvin in canonical form).
 
+## IPA
+
+`DocumentReference/$docref` (GET, or POST with a Parameters) is the
+[IPA](https://hl7.org/fhir/uv/ipa/STU1.1/) operation (rest/operations/documents.js): the
+DocumentReferences of one `patient` (required: a 400 without), as a searchset. With `type`,
+`start` or `end` it is a DocumentReference search by those (`type`, and `period` from `start`
+and `end`); with none of them, the patient's most recent summary document: a DocumentReference of
+type LOINC 60591-5 (Patient summary Document, as IPS documents are) or 34133-9 (Summary of
+episode note, a CCD), the latest by `date`. Nothing is generated: the documents are the ones the
+endpoint has. `on-demand` and `profile` are accepted and ignored (there is nothing to generate).
+
+An endpoint that is an IPA server says so with `instantiates` (Settings). The tester module's
+IPA tests ([tester/README.md](../tester/README.md#ipa-servers)) test it; it fails the SMART
+tests (the endpoint isn't a SMART on FHIR server).
+
+**Test data.** The quickest way: the built-in package `fhirsmith.ipa-sample` (R4 endpoints),
+loaded like any package (Loading packages): the **Load test data** button on the Packages page,
+or in config.json, so a new (or reset) endpoint starts with it:
+
+```json
+"initialSettings": { "name": "IPA test server", "anonymous": "read",
+  "instantiates": ["http://hl7.org/fhir/uv/ipa/CapabilityStatement/ipa"],
+  "loadPackages": ["fhirsmith.ipa-sample"] }
+```
+
+It is six test patients, from the IPS documents in `rest/samples/ipa`: the IPS IG's two
+examples (CC0) and four documents from the December 2026 connectathons (Australian and general
+IPSs, as real systems make them). Each patient's record is at ids that don't change
+(`[file name]-[id]`: `Patient/ips-au-66-8003608000324947`), with the document as
+`Binary/[file name]-document` and its DocumentReference `DocumentReference/[file name]-summary`,
+so `$docref?patient=` finds it. Types the endpoint doesn't have are skipped. `GET [base]/Patient`
+lists the patients, for the IPA tests' patient id. No package manager is needed.
+
+Other documents: `node utilities/ips-to-ipa.js -server [base] -token [token] document.json...` puts
+the record in each IPS document (a Bundle of type document) on the endpoint, as IPA data, in a
+transaction (rest/library/ips-to-ipa.js; `-out folder` writes the transactions instead): each
+resource but the Composition at a new id (`[file name]-[its id]`), references between them
+kept, a reference to anything not in the document left as its display only, Conditions with no
+category made problem list items, a Patient with no identifier given one, and the document
+itself as a Binary with a DocumentReference (60591-5) that refers to it, so `$docref` finds it.
+Only use documents that are test data: the
+[IPS IG's examples](https://hl7.org/fhir/uv/ips/STU2/artifacts.html#example-example-instances)
+(CC0) are, and so are the connectathon documents in `rest/samples/ipa` (`ips-au-*`,
+`ips-general-*`); anything else uploaded to a public IPS viewer isn't known to be. Look at the
+contact details even in test data: a test patient can have a real person's email or phone
+number.
+
 ## Binary
 
 A Binary is also its content (rest/binary.js). A `POST` to `[base]/Binary`, or a `PUT` to
@@ -452,6 +501,10 @@ resource that can't be stored is reported, without stopping the rest.
 
 Loading is administrative: the ids are worked out when it starts, on the assumption that the
 endpoint isn't being changed at the same time.
+
+Some packages are built in: test data made by the server, loaded the same way, with no package
+manager. The Packages page has a **Load test data** button for each one for the endpoint's FHIR
+version. So far there's one, `fhirsmith.ipa-sample` (R4): IPA test patients (see [IPA](#ipa)).
 
 ## Resetting the database
 

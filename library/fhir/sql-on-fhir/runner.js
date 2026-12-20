@@ -61,7 +61,7 @@ class Runner {
    * @param {Object} options.storage - see storage-json.js
    * @param {Object[]} [options.functions] - more FHIRPath functions, as the engine's host functions
    *   (library/fhir/fhirpath/base-host-services.js): { name, details: {minParameters, maxParameters},
-   *   check(engine, appContext, focus, parameters) (optional), execute(engine, appContext, focus, parameters) (async) }
+   *   check(engine, appContext, frame, focus, parameters) (optional), execute(engine, appContext, frame, focus, parameters) (async) }
    * @param {Object} [options.terminology] - the engine's terminology service (claude/js-validator-design.md 3.6.1)
    * @param {Object} [options.ucum] - the UCUM service (tx/library/ucum-service.js)
    * @param {{log: function(string, Element[])}} [options.logger] - where trace() goes (default: the console)
@@ -94,7 +94,7 @@ class Runner {
 
     this.engine = new FHIRPathEngine(this.structures, { maxExecutionMillis: options.maxExecutionMillis });
     this.engine.setHostServices(this);
-    this.engine.setEmitSQLonFHIRWarning(true);
+    this.engine.getSettings().emitSQLonFHIRWarning = true;
     if (options.terminology) {
       this.engine.services.terminology = options.terminology;
     }
@@ -208,7 +208,7 @@ class Runner {
     // The resource is row 0 of its own scope: %rowIndex is 0 until a select starts iterating.
     const ctx = this.newContext(view, root, 0);
     for (const w of view.where) {
-      const result = await this.engine.evaluate(root, w.fn, { appContext: ctx, focusResource: root, rootResource: root });
+      const result = await this.engine.evaluate(this.engine.newFrame(), root, w.fn, { appContext: ctx, focusResource: root, rootResource: root });
       if (!this.asBoolean(w, result)) {
         return;
       }
@@ -244,8 +244,9 @@ class Runner {
 
   async evaluate(ctx, focus, fn) {
     // focus is the resource, a node from an earlier evaluation, or null for the synthetic row of an
-    // empty forEachOrNull - which still evaluates, so %rowIndex resolves and paths give nothing
-    return this.engine.evaluate(focus, fn, { appContext: ctx });
+    // empty forEachOrNull - which still evaluates, so %rowIndex resolves and paths give nothing.
+    // A frame per evaluation: a runner can process resources at the same time
+    return this.engine.evaluate(this.engine.newFrame(), focus, fn, { appContext: ctx });
   }
 
   /**
@@ -376,7 +377,7 @@ class Runner {
 
   // --- the engine's host services (Java's Runner implements IHostApplicationServices) --------
 
-  resolveConstantType(engine, appContext, name, mode) {
+  resolveConstantType(engine, appContext, frame, name, mode) {
     if (mode === FHIRPathConstantEvaluationMode.EXPLICIT) {
       if (name === 'rowIndex') {
         return new TypeDetails(CollectionStatus.SINGLETON, 'integer');
@@ -389,7 +390,7 @@ class Runner {
     return null;
   }
 
-  async resolveConstant(engine, appContext, name, mode) {
+  async resolveConstant(engine, appContext, frame, name, mode) {
     if (mode === FHIRPathConstantEvaluationMode.EXPLICIT) {
       if (name === 'rowIndex') {
         return [Element.system('Integer', appContext ? appContext.rowIndex : 0)];
@@ -399,7 +400,7 @@ class Runner {
         return [c];
       }
       if (name === 'terminologies' && this.terminologyHost) {
-        return this.terminologyHost.resolveConstant(engine, appContext, name, mode);
+        return this.terminologyHost.resolveConstant(engine, appContext, frame, name, mode);
       }
     }
     return [];
@@ -421,18 +422,18 @@ class Runner {
     return f ? f.details : null;
   }
 
-  checkFunction(engine, appContext, functionName, focus, parameters) {
+  checkFunction(engine, appContext, frame, functionName, focus, parameters) {
     if (SOF_FUNCTIONS[functionName]) {
       return new TypeDetails(CollectionStatus.SINGLETON, 'string');
     }
     const f = this.hostFunction(functionName);
     if (f && f.check) {
-      return f.check(engine, appContext, focus, parameters);
+      return f.check(engine, appContext, frame, focus, parameters);
     }
     throw new Error('Unknown function ' + functionName);
   }
 
-  async executeFunction(engine, appContext, focus, functionName, parameters) {
+  async executeFunction(engine, appContext, frame, focus, functionName, parameters) {
     switch (functionName) {
       case 'getResourceKey':
         return this.executeResourceKey(appContext, focus);
@@ -441,7 +442,7 @@ class Runner {
       default: {
         const f = this.hostFunction(functionName);
         if (f && f.execute) {
-          return f.execute(engine, appContext, focus, parameters);
+          return f.execute(engine, appContext, frame, focus, parameters);
         }
         throw new Error('Unknown function ' + functionName);
       }
@@ -457,7 +458,7 @@ class Runner {
    * reference is in (so a relative reference in a Bundle entry resolves against the entry's
    * fullUrl), with no stub targets. Nothing when there's no provider, or no target.
    */
-  async resolveReference(engine, appContext, url, identifier, refContext) {
+  async resolveReference(engine, appContext, frame, url, identifier, refContext) {
     if (!url || !this.provider) {
       return null;
     }

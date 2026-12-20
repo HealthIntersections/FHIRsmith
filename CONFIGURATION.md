@@ -76,7 +76,8 @@ Create a `config.json` file in your data directory (use `config-template.json` a
   "server": {
     "port": 3000,
     "cors": {
-      "origin": "*"
+      "origin": "*",
+      "exposedHeaders": ["X-Copyright-Statement"]
     }
   },
   "modules": {
@@ -90,6 +91,9 @@ Create a `config.json` file in your data directory (use `config-template.json` a
 such as `build.fhir.org` for `tx.fhir.org` - read what the logged in user sees. API clients send
 their token in a header, which needs no credentials mode. (The server also ignores a login
 cookie on a request whose `Origin` is another site.) `node server.js --check` warns about it.
+A script on another site can only read the response headers the CORS package names in
+`exposedHeaders`: the tx module's licence notices (`X-Copyright-Statement`, tx/cs/cs-api.md) need to
+be there for browser clients to see them.
 
 | Option | Default | Description |
 |---|---|---|
@@ -415,6 +419,22 @@ and holds for users and for itself, to sign with when a module asks. See
 
 The private keys are in a database of their own (`keystore-private.db`, mode 0600) in the
 databases folder.
+
+## SMART on FHIR
+
+The top-level `smart` block lets FHIRsmith use other servers as a SMART App Launch client. It
+uses the servers that administrators register it with (`/smart/admin`), and the users' own
+registrations. The tester's IPA runs use it. See
+[library/security/smart/README.md](library/security/smart/README.md).
+
+```json
+"smart": { "enabled": true }
+```
+
+Confidential asymmetric clients sign with the key store's key pairs, so turn on `keystore` too.
+A symmetric client's secret goes in an environment variable named `FHIRSMITH_SMART_...`, or in a
+file in the data folder's `smart-secrets/`, never in config.json. Set `auth.publicUrl` (or
+`hostName`): the redirect URI, `[publicUrl]/smart/callback`, is made from it.
 
 ## Modules
 

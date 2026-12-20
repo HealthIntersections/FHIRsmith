@@ -1371,6 +1371,11 @@ class OperationContext {
     // it's counted as an external request (ServerStats.countExternalRequest). Shared with the
     // copies (a batch's entries), so what they send counts against the request
     this._external = { requests: 0 };
+    // Statements the code system providers used by this operation ask to be made to the client
+    // (addClientStatement, from CodeSystemProvider._noteContent: licence notices, sent in X-Copyright-Statement headers and at the foot
+    // of a page). Shared with the copies: a batch's entries are the same response. recorders: the
+    // sets recordClientStatements is collecting into
+    this._statements = { list: [], recorders: [] };
     // On a $batch-validate-code entry's context: the batch's own context (the request's),
     // which outlives the entry. Kept by copy(). Null outside a batch, and on the batch's own
     // context. What the batch knows before its entries run hangs off it (batchPrefetch).
@@ -1493,6 +1498,58 @@ class OperationContext {
   }
 
   /**
+   * A code system provider handed out content to this operation, and asks for a statement to be made
+   * to the client (a licence or copyright notice: CodeSystemProvider._noteContent, and see
+   * tx/library/client-statements.js). Each statement once, in
+   * the order first asked for
+   *
+   * @param {string} text - plain text
+   */
+  addClientStatement(text) {
+    if (!text) {
+      return;
+    }
+    if (!this._statements.list.includes(text)) {
+      this._statements.list.push(text);
+    }
+    for (const r of this._statements.recorders) {
+      r.add(text);
+    }
+  }
+
+  /**
+   * The statements to make to the client (addClientStatement), in order
+   * @returns {string[]}
+   */
+  clientStatements() {
+    return [...this._statements.list];
+  }
+
+  /**
+   * Run fn, noting the statements asked for while it runs (including ones this operation had asked
+   * for already), so that a result kept for later operations (the expansion cache) can carry them:
+   * a later operation answered from the cache builds no providers. Work running alongside fn in the
+   * same operation can add to them too; a statement too many is better than one missing
+   *
+   * @template T
+   * @param {function(): Promise<T>} fn
+   * @returns {Promise<{result: T, statements: string[]}>}
+   */
+  async recordClientStatements(fn) {
+    const recorder = new Set();
+    this._statements.recorders.push(recorder);
+    try {
+      const result = await fn();
+      return { result, statements: [...recorder] };
+    } finally {
+      const i = this._statements.recorders.indexOf(recorder);
+      if (i >= 0) {
+        this._statements.recorders.splice(i, 1);
+      }
+    }
+  }
+
+  /**
    * Create a copy of this operation context
    * @param {Object} [options]
    * @param {boolean} [options.ownProviders=false] - give the copy its own provider
@@ -1525,6 +1582,7 @@ class OperationContext {
     newContext.cacheMaxConceptsLoggedIn = this.cacheMaxConceptsLoggedIn;
     newContext.anonymousMaxRows = this.anonymousMaxRows;
     newContext._external = this._external;
+    newContext._statements = this._statements;
     newContext.batch = this.batch;
     // Share the same provider-cleanup list so providers opened by the copy
     // are released when the parent operation ends - unless the caller will

@@ -20,6 +20,11 @@
  * out at the start. References aren't checked (a package refers to others), and a resource
  * that can't be stored is reported without stopping the rest.
  *
+ * Some packages are built in (SAMPLES): test data made here, loaded the same way, without the
+ * package manager. fhirsmith.ipa-sample is the IPS documents in rest/samples/ipa (test patients
+ * only) as IPA data (rest/library/ips-to-ipa.js): each document's patient record, at ids that
+ * don't change ([file name]-[id]), so loading it again changes nothing.
+ *
  * @module rest/packages
  */
 
@@ -27,6 +32,7 @@ const fs = require('fs');
 const path = require('path');
 const fhirJson = require('../library/fhir/fhir-json');
 const { ID_RE } = require('./store');
+const { ipsToIpa } = require('./library/ips-to-ipa');
 
 const QUEUED = 0;
 const RUNNING = 1;
@@ -38,6 +44,30 @@ const STATUS_NAMES = ['queued', 'loading', 'loaded', 'failed'];
 const BATCH = 50;
 // the most renamed resources and errors kept in a load's report
 const REPORT_MAX = 500;
+
+/**
+ * The built-in packages: id -> { version, fhirVersions, title, resources() }. resources() gives
+ * [name, resource] pairs, as a package's files would be.
+ */
+const SAMPLES = {
+  'fhirsmith.ipa-sample': {
+    version: '1.0.0',
+    fhirVersions: ['4.0.1'],
+    title: 'IPA test data: six test patients, from IPS documents (the IPS IG\'s examples, and documents from the December 2026 connectathons)',
+    resources() {
+      const folder = path.join(__dirname, 'samples', 'ipa');
+      const out = [];
+      for (const file of jsonFiles(folder)) {
+        const name = path.basename(file, '.json');
+        const { bundle } = ipsToIpa(JSON.parse(fs.readFileSync(file, 'utf8')), { prefix: name });
+        for (const e of bundle.entry) {
+          out.push([`${name}/${e.request.url}`, e.resource]);
+        }
+      }
+      return out;
+    }
+  }
+};
 
 class PackageLoader {
   /**
@@ -146,23 +176,19 @@ class PackageLoader {
    */
   async load(key, p) {
     const ep = this.ep;
-    const folder = await this.fetch(p);
-    const manifest = readJson(path.join(folder, 'package.json'));
+    const src = await this.source(p);
+    const manifest = src.manifest;
     const version = manifest && manifest.version ? String(manifest.version) : p.version;
     this.checkFhirVersion(p.package, manifest);
-
-    // the files: the package's own folder, and its examples if asked for
-    const files = jsonFiles(folder);
-    if (p.examples) {
-      files.push(...jsonFiles(path.join(folder, 'example')));
-    }
+    const files = src.files;
+    const readJson = src.read;
 
     const report = { package: p.package, version, examples: p.examples,
       counts: { created: 0, renamed: 0, unchanged: 0, skipped: 0, failed: 0 }, skippedTypes: {}, renamed: [], errors: [] };
     const fail = (file, message) => {
       report.counts.failed++;
       if (report.errors.length < REPORT_MAX) {
-        report.errors.push({ file: path.relative(folder, file), message });
+        report.errors.push({ file: src.name(file), message });
       }
     };
 
@@ -205,7 +231,7 @@ class PackageLoader {
     const PENDING = '~new';
     for (const item of plan) {
       // a resource with no id is known by its file
-      item.key = item.id ? item.type + '/' + item.id : item.type + '/~' + path.relative(folder, item.file);
+      item.key = item.id ? item.type + '/' + item.id : item.type + '/~' + src.name(item.file);
       if (prior.has(item.key)) {
         item.prior = prior.get(item.key);
         renames.set(item.key, item.prior);
@@ -338,6 +364,25 @@ class PackageLoader {
     return out;
   }
 
+  /**
+   * What a load reads: { manifest, files, read(file) -> resource, name(file) -> for reports }.
+   * A package's own folder, and its examples if asked for; or a built-in one's resources
+   */
+  async source(p) {
+    const sample = Object.prototype.hasOwnProperty.call(SAMPLES, p.package) ? SAMPLES[p.package] : null;
+    if (sample) {
+      const resources = new Map(sample.resources());
+      return { manifest: { name: p.package, version: sample.version, fhirVersions: sample.fhirVersions }, files: [...resources.keys()],
+        read: (name) => JSON.parse(JSON.stringify(resources.get(name))), name: (name) => name };
+    }
+    const folder = await this.fetch(p);
+    const files = jsonFiles(folder);
+    if (p.examples) {
+      files.push(...jsonFiles(path.join(folder, 'example')));
+    }
+    return { manifest: readJson(path.join(folder, 'package.json')), files, read: readJson, name: (file) => path.relative(folder, file) };
+  }
+
   async fetch(p) {
     const pm = this.ep.options.packageManager;
     if (!pm) {
@@ -446,4 +491,4 @@ function majorMinor(v) {
   return String(v || '').split('.').slice(0, 2).join('.');
 }
 
-module.exports = { PackageLoader, rewriteReferences, sameContent, QUEUED, RUNNING, DONE, FAILED, STATUS_NAMES };
+module.exports = { PackageLoader, rewriteReferences, sameContent, SAMPLES, QUEUED, RUNNING, DONE, FAILED, STATUS_NAMES };

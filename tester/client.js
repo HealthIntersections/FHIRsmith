@@ -21,6 +21,7 @@
 const axios = require('axios');
 const { createGuardedAgents } = require('../library/security/ssrf-guard');
 const { toXml, fromXml } = require('../library/fhir/fhir-xml');
+const { withoutTrailingSlashes } = require('../library/utils/utilities');
 
 const REQUEST_TIMEOUT_MS = 30000;
 // what is kept of a body, in an exchange
@@ -65,7 +66,7 @@ class FhirClient {
    * @param {number} [options.timeoutMs]
    */
   constructor(options) {
-    this.base = String(options.base).replace(/\/+$/, '');
+    this.base = withoutTrailingSlashes(String(options.base));
     this.origin = new URL(this.base).origin;
     this.token = options.token || null;
     this.signal = options.signal || null;
@@ -100,7 +101,7 @@ class FhirClient {
   alias(url) {
     try {
       const u = new URL(url);
-      const a = u.toString().replace(/\/+$/, '');
+      const a = withoutTrailingSlashes(u.toString());
       if (a !== this.base && /^https?:$/.test(u.protocol)) {
         this.aliases.push(a);
       }
@@ -155,6 +156,7 @@ class FhirClient {
    * @param {string} [options.contentType] - for a raw body
    * @param {string} [options.accept] - instead of the format's
    * @param {Object} [options.headers]
+   * @param {boolean} [options.anonymous] - without the run's token
    * @returns {Promise<{status: number, headers: Object, text: string, data: Buffer, resource: Object|null,
    *   format: string|null, parseError: string|null, ms: number}>}
    */
@@ -165,7 +167,7 @@ class FhirClient {
     }
     const url = this.url(path);
     const headers = { Accept: options.accept || (format === 'xml' ? FHIR_XML : FHIR_JSON), ...(options.headers || {}) };
-    if (this.token && !Object.keys(headers).some(h => h.toLowerCase() === 'authorization')) {
+    if (this.token && !options.anonymous && !Object.keys(headers).some(h => h.toLowerCase() === 'authorization')) {
       headers.Authorization = `Bearer ${this.token}`;
     }
     let data;

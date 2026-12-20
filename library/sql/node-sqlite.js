@@ -5,8 +5,8 @@
  * ways in:
  *
  *  - SqliteDatabase: on the calling thread. For databases whose queries are always small
- *    (publisher, shl), and for writes that must be one transaction (extension-tracker's
- *    submissions): a transaction needs one connection, and a pool can't promise that.
+ *    (publisher, shl), and for small writes that must be one transaction (a big one is better
+ *    in pool.transaction(): the extension tracker's submissions held the event loop here).
  *
  *  - SqliteWorkerPool: several connections, each on its own worker thread, each running one
  *    query at a time; a query waits in a queue for the first that is free. For queries that
@@ -16,6 +16,17 @@
  *    very big result). And for writes that mustn't hold the event loop (a COMMIT's fsync, a
  *    wait for another writer's lock): pool.transaction() holds one worker's connection for a
  *    transaction, across awaits; a pool of one is a writer.
+ *
+ *    A big result is read with pool.iterate(): ITERATE_CHUNK rows at a time, each chunk sent
+ *    when the main thread asks for it. A result taken whole by all() reaches the main thread as
+ *    one message, which is unpacked there in one go, before any of it can be used: 130,000
+ *    rows held tx.fhir.org's event loop for seconds. (Chunks the worker sent all at once, without
+ *    being asked, would be no better: Node delivers the messages waiting on a port one after
+ *    another, in one turn of the event loop.) A result of LOG_ROWS rows or more from all(), or
+ *    one that took LOG_DELIVERY_MS or more to reach the main thread, is logged with its SQL: the
+ *    first in full, and the rest in the next SUMMARY_MS counted, in one line when that's over
+ *    (SummarisedWarning). While the main thread is held (a stall), every result that arrives in
+ *    the meantime is late, and a line for each would bury the stall watchdog's own.
  *
  * Both keep what sqlite3 did where node:sqlite differs, so a module moves without changing what
  * it stores or reads:
@@ -48,6 +59,93 @@ const DEFAULT_BUSY_TIMEOUT = 5000;
 
 // prepared statements kept per connection; past this many (dynamic SQL) the cache starts again
 const STATEMENT_CACHE_SIZE = 200;
+
+// rows in each message of pool.iterate()
+const ITERATE_CHUNK = 1000;
+
+// a result of all() this many rows or more is logged (it reached the main thread as one message:
+// use iterate())
+const LOG_ROWS = 20000;
+
+// a result that took this long from the worker to the main thread is logged: the time is mostly
+// the main thread unpacking it (or busy with something else)
+const LOG_DELIVERY_MS = 250;
+
+// after a warning is logged, the same warning is only counted for this long, then summarised
+const SUMMARY_MS = 10000;
+
+/**
+ * A warning that can come many times at once (every result that was late while the main thread
+ * was held): the first is logged as it is; the ones in the next windowMs are counted, with the
+ * largest figure, and logged as one line when the window is over. Then the next is logged as it
+ * is again.
+ */
+class SummarisedWarning {
+  /**
+   * @param {function(number, number, number): string} summary - (count, largest, seconds): the line for the ones counted
+   * @param {Object} [options]
+   * @param {function(): Object} [options.log] - the logger (warn)
+   * @param {number} [options.windowMs]
+   * @param {function(): number} [options.now]
+   * @param {function(function(), number): void} [options.schedule] - runs a function later (a timer that doesn't keep the process alive)
+   */
+  constructor(summary, options = {}) {
+    this.summary = summary;
+    this.log = options.log || poolLog;
+    this.windowMs = options.windowMs || SUMMARY_MS;
+    this.now = options.now || Date.now;
+    this.schedule = options.schedule || ((fn, ms) => setTimeout(fn, ms).unref());
+    this.until = 0;
+    this.count = 0;
+    this.largest = 0;
+  }
+
+  /**
+   * @param {string} text - the warning, logged as it is when it's the first for a while
+   * @param {number} figure - what's summarised for the rest (the largest is given)
+   */
+  warn(text, figure) {
+    if (this.now() < this.until) {
+      this.count++;
+      this.largest = Math.max(this.largest, figure);
+      return;
+    }
+    this.log().warn(text);
+    this.until = this.now() + this.windowMs;
+    this.schedule(() => this.flush(), this.windowMs);
+  }
+
+  /** The line for the ones counted, if there were any */
+  flush() {
+    if (this.count > 0) {
+      this.log().warn(this.summary(this.count, this.largest, Math.round(this.windowMs / 1000)));
+    }
+    this.count = 0;
+    this.largest = 0;
+  }
+}
+
+const bigResults = new SummarisedWarning((n, rows, s) => `and ${n} more results of ${LOG_ROWS} rows or more came back in one message in the ${s} s after that (the largest ${rows} rows)`);
+const lateResults = new SummarisedWarning((n, ms, s) => `and ${n} more query results took ${LOG_DELIVERY_MS} ms or more to reach the main thread in the ${s} s after that ` +
+  `(the longest ${ms} ms): the main thread was busy`);
+
+let sqlLog = null;
+function poolLog() {
+  if (!sqlLog) {
+    try {
+      sqlLog = require('../server/logger').getInstance().child({ module: 'sqlite' });
+    } catch {
+      sqlLog = { warn: () => {} };
+    }
+  }
+  return sqlLog;
+}
+
+/** a statement, short enough for a log line */
+function sqlForLog(sql) {
+  const one = String(sql || '').replace(/\s+/g, ' ').trim();
+  return one.length > 200 ? one.substring(0, 200) + '...' : one;
+}
 
 function bindable(value) {
   if (value === undefined) {
@@ -308,9 +406,49 @@ class SqliteWorkerPool {
   }
 
   /**
+   * One statement run once for each set of parameters, in one message (a batch of inserts): on
+   * whichever connection is free, so in a transaction (t.runMany) for anything that must be one
+   * @param {string} sql
+   * @param {Array[]} paramsList
+   * @returns {Promise<{lastIDs: number[], changes: number}>}
+   */
+  runMany(sql, paramsList) {
+    return this._query('runMany', sql, (paramsList || []).map(bindAll), null, true);
+  }
+
+  /**
+   * The rows of a query, in chunks: an async iterator of arrays of rows (at most chunk each).
+   * The worker sends each chunk when the one before has been taken, so the main thread never
+   * unpacks a big result in one go. The worker's connection is held until the last chunk has
+   * been taken, or the iteration is stopped (break, return, or a throw in the loop).
+   * @param {string} sql
+   * @param {Array} [params]
+   * @param {{chunk?: number}} [options]
+   */
+  async* iterate(sql, params, { chunk = ITERATE_CHUNK } = {}) {
+    const size = Number.isInteger(chunk) && chunk > 0 ? chunk : ITERATE_CHUNK;
+    let part = await this._query('iterate', sql, params, null, false, size);
+    try {
+      for (;;) {
+        if (part.rows.length > 0) {
+          yield part.rows;
+        }
+        if (part.done) {
+          return;
+        }
+        part = await this._more(part.cursor, 'next');
+      }
+    } finally {
+      if (!part.done) {
+        await this._more(part.cursor, 'cancel').catch(() => {});
+      }
+    }
+  }
+
+  /**
    * Run fn in a transaction (BEGIN IMMEDIATE) on one connection, which is held for it until it
    * ends, across fn's awaits: the pool's other queries go to its other workers, or wait. fn gets
-   * t, with get, all, run and exec on that connection; t's queries are the transaction's, and
+   * t, with get, all, run, runMany and exec on that connection; t's queries are the transaction's, and
    * one asked for after the transaction has ended is an error. Committed if fn resolves, rolled
    * back if it rejects (and its error thrown on), or if the COMMIT fails. Transactions don't nest:
    * fn mustn't wait for a query on the pool itself when the pool has one worker (it would wait for
@@ -323,8 +461,8 @@ class SqliteWorkerPool {
     const hold = slot.reserved;
     const q = (method) => (sql, params) => hold.over
       ? Promise.reject(new Error('The transaction has ended'))
-      : this._query(method, sql, method === 'exec' ? null : params, slot);
-    const t = { get: q('get'), all: q('all'), run: q('run'), exec: q('exec') };
+      : this._query(method, sql, method === 'exec' ? null : method === 'runMany' ? (params || []).map(bindAll) : params, slot, method === 'runMany');
+    const t = { get: q('get'), all: q('all'), run: q('run'), exec: q('exec'), runMany: q('runMany') };
     const end = async (sql) => {
       if (!hold.lost) {
         await this._query('exec', sql, null, slot);
@@ -376,7 +514,7 @@ class SqliteWorkerPool {
     await Promise.all(this.slots.map(slot => this._stop(slot)));
   }
 
-  _query(method, sql, params, slot = null) {
+  _query(method, sql, params, slot = null, bound = false, chunk = undefined) {
     if (this.closed && !slot) {
       return Promise.reject(new Error('The database is closed'));
     }
@@ -384,8 +522,22 @@ class SqliteWorkerPool {
       return Promise.reject(new Error('The SQLite worker stopped during the transaction'));
     }
     return new Promise((resolve, reject) => {
-      this.queue.push({ id: this.nextId++, method, sql, params: params === null ? null : bindAll(params), resolve, reject, slot });
+      this.queue.push({ id: this.nextId++, method, sql, params: params === null || bound ? params : bindAll(params), chunk, resolve, reject, slot });
       this._dispatch();
+    });
+  }
+
+  /** an iteration's next chunk (what 'next'), or its end ('cancel'): its worker is still its own */
+  _more(cursor, what) {
+    const { slot, job } = cursor;
+    if (slot.job !== job || !slot.worker) {
+      return Promise.reject(new Error('The SQLite worker stopped during the iteration'));
+    }
+    return new Promise((resolve, reject) => {
+      job.resolve = resolve;
+      job.reject = reject;
+      job.sentAt = Date.now();
+      slot.worker.postMessage({ id: job.id, method: what });
     });
   }
 
@@ -452,14 +604,32 @@ class SqliteWorkerPool {
     if (!job || job.id !== msg.id) {
       return;
     }
+    const delivery = job.sentAt ? Date.now() - job.sentAt - (msg.took || 0) : 0;
+    if (job.method === 'iterate' && !msg.error && !msg.done) {
+      // a chunk: the worker stays with the iteration, for the next one
+      const resolve = job.resolve;
+      job.resolve = null;
+      job.reject = null;
+      resolve({ rows: msg.result.map(plain), done: false, cursor: { slot, job } });
+      return;
+    }
     slot.job = null;
     slot.state = 'idle';
     worker.unref();
     if (msg.error) {
       job.reject(rebuildError(msg.error, job.sql));
     } else {
+      if (job.method === 'all' && msg.result.length >= LOG_ROWS) {
+        bigResults.warn(`a query's ${msg.result.length} rows came back in one message (use iterate()): ${sqlForLog(job.sql)}`, msg.result.length);
+      }
+      if (delivery >= LOG_DELIVERY_MS) {
+        lateResults.warn(`a query's result took ${delivery} ms to reach the main thread (${job.method}${Array.isArray(msg.result) ? ', ' + msg.result.length + ' rows' : ''}): ${sqlForLog(job.sql)}`, delivery);
+      }
       // rows arrive as ordinary objects (structured clone); a BLOB arrives as a Uint8Array
-      job.resolve(job.method === 'get' ? plain(msg.result) : job.method === 'all' ? msg.result.map(plain) : msg.result);
+      job.resolve(job.method === 'get' ? plain(msg.result)
+        : job.method === 'all' ? msg.result.map(plain)
+        : job.method === 'iterate' ? { rows: msg.result.map(plain), done: true }
+        : msg.result);
     }
     if (slot.onIdle) {
       slot.onIdle();
@@ -476,7 +646,10 @@ class SqliteWorkerPool {
     if (slot.job) {
       const job = slot.job;
       slot.job = null;
-      job.reject(new Error(`The SQLite worker stopped while running the query (${why})`));
+      // (an iteration between chunks has nothing waiting: its next _more() finds the worker gone)
+      if (job.reject) {
+        job.reject(new Error(`The SQLite worker stopped while running the query (${why})`));
+      }
     }
     if (slot.reserved) {
       // its transaction went with the connection: the rest of its queries can't run on a new one
@@ -541,7 +714,8 @@ class SqliteWorkerPool {
         slot.job = job;
         slot.state = 'busy';
         slot.worker.ref(); // a query in hand keeps the process alive until it's answered
-        slot.worker.postMessage({ id: job.id, method: job.method, sql: job.sql, params: job.params });
+        job.sentAt = Date.now();
+        slot.worker.postMessage({ id: job.id, method: job.method, sql: job.sql, params: job.params, chunk: job.chunk });
       }
     }
   }
@@ -602,8 +776,51 @@ function runWorker({ path, options, pragmas }) {
     }
     return statement;
   };
-  parentPort.on('message', ({ id, method, sql, params }) => {
+  // the iteration in hand (pool.iterate): one at a time, as the connection is the iteration's
+  let cursor = null;
+  const sendChunk = () => {
+    const rows = [];
+    let done = false;
+    const started = Date.now();
+    while (rows.length < cursor.chunk) {
+      const r = cursor.it.next();
+      if (r.done) {
+        done = true;
+        break;
+      }
+      rows.push(r.value);
+    }
+    const id = cursor.id;
+    if (done) {
+      cursor = null;
+    }
+    parentPort.postMessage({ id, result: rows, done, took: Date.now() - started });
+  };
+  parentPort.on('message', ({ id, method, sql, params, chunk }) => {
+    if (method === 'next' || method === 'cancel') {
+      if (!cursor || cursor.id !== id) {
+        parentPort.postMessage({ id, result: [], done: true });
+        return;
+      }
+      try {
+        if (method === 'cancel') {
+          const it = cursor.it;
+          cursor = null;
+          if (typeof it.return === 'function') {
+            it.return();
+          }
+          parentPort.postMessage({ id, result: [], done: true });
+        } else {
+          sendChunk();
+        }
+      } catch (err) {
+        cursor = null;
+        parentPort.postMessage({ id, error: errorInfo(err) });
+      }
+      return;
+    }
     if (method === 'close') {
+      cursor = null;
       statements.clear();
       try {
         db.close();
@@ -620,14 +837,30 @@ function runWorker({ path, options, pragmas }) {
         return;
       }
       const statement = prepared(sql);
+      if (method === 'iterate') {
+        cursor = { id, it: statement.iterate(...params), chunk };
+        sendChunk();
+        return;
+      }
+      const started = Date.now();
       let result;
       if (method === 'get') {
         result = statement.get(...params);
       } else if (method === 'all') {
         result = statement.all(...params);
+      } else if (method === 'runMany') {
+        const lastIDs = [];
+        let changes = 0;
+        for (const p of params) {
+          const r = statement.run(...p);
+          lastIDs.push(Number(r.lastInsertRowid));
+          changes += Number(r.changes);
+        }
+        result = { lastIDs, changes };
       } else {
         result = runResult(statement.run(...params));
       }
+      const took = Date.now() - started;
       // rows without a prototype arrive as ordinary objects (structured clone);
       // transfer standalone BLOB ArrayBuffers zero-copy when present
       const transfer = [];
@@ -650,11 +883,12 @@ function runWorker({ path, options, pragmas }) {
         }
       }
       if (transfer.length > 0) {
-        parentPort.postMessage({ id, result }, transfer);
+        parentPort.postMessage({ id, result, took }, transfer);
       } else {
-        parentPort.postMessage({ id, result });
+        parentPort.postMessage({ id, result, took });
       }
     } catch (err) {
+      cursor = null;
       parentPort.postMessage({ id, error: errorInfo(err) });
     }
   });
@@ -665,4 +899,4 @@ if (!isMainThread && workerData && workerData[WORKER_MARK]) {
   runWorker(workerData);
 }
 
-module.exports = { SqliteDatabase, SqliteStatement, SqliteWorkerPool };
+module.exports = { SqliteDatabase, SqliteStatement, SqliteWorkerPool, ITERATE_CHUNK, SummarisedWarning, bigResults, lateResults };

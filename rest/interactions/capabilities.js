@@ -108,6 +108,9 @@ function capabilities(ep, freq) {
   if (s.description) {
     cs.description = s.description;
   }
+  if (Array.isArray(s.instantiates) && s.instantiates.length) {
+    cs.instantiates = s.instantiates.filter(u => typeof u === 'string' && u);
+  }
   return { status: 200, resource: cs };
 }
 

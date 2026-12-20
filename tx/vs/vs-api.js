@@ -162,6 +162,16 @@ class AbstractValueSetProvider {
   }
 
   /**
+   * Whether this provider's value sets are served without the code system versions they ask for
+   * (compose.include/exclude version): the versions are dropped, so nothing about them (the
+   * problems page) need be looked for
+   * @returns {boolean}
+   */
+  ignoresIncludeVersions() {
+    return false;
+  }
+
+  /**
    * The package this provider's value sets come from (a package id such as "hl7.terminology#7.5.0"),
    * or null. Used for search's source parameter and for THO precedence (Provider.applyTHOPrecedence)
    * @returns {string|null}

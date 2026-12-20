@@ -101,6 +101,7 @@ const { SyndicationStore } = require('./syndication/syndication-store');
 const syndicationFeed = require('./syndication/syndication-feed');
 const { EcosystemResolver, FORWARDED_HEADER } = require('./ecosystem-resolver');
 const { summariseBody } = require('./library/request-summary');
+const { setStatementHeaders, statementsHtml } = require('./library/client-statements');
 // const {writeFileSync} = require("fs");
 
 // Per-Express-app state so guarded urlencoded and endpoint trailing-slash redirect install once
@@ -1117,6 +1118,9 @@ class TXModule {
           if (opContext.clientGone) {
             return abandon();
           }
+          // what the code system providers the operation used ask to be said to the client
+          // (licence notices: tx/library/client-statements.js)
+          setStatementHeaders(res, opContext.clientStatements());
           // a stored resource that was read: its ETag, from where it came from (library/fhir/etags.js),
           // and a 304 at once if the client has it already. Not for HTML, where the page around
           // the resource varies
@@ -1197,7 +1201,12 @@ class TXModule {
             // panel does this). The rendering is the same either way, so an error comes
             // back as the rendered OperationOutcome rather than as something the caller
             // has to handle separately.
-            const content = await txhtml.render(data, req);
+            // the statements after rendering: the page can show codes from more code systems
+            // than the operation used
+            const rendered = await txhtml.render(data, req);
+            const statements = opContext.clientStatements();
+            setStatementHeaders(res, statements);
+            const content = rendered + statementsHtml(statements);
             const htmlQuery = (req.url === undefined || req.url.indexOf('?') !== -1) ? req.query : null;
             const fragment = (htmlQuery?._format || htmlQuery?.format) === 'html/fragment';
             // Keep endpoint landing pages and resource reads indexable; mark operation

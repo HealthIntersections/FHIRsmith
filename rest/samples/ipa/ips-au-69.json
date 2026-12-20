@@ -1,0 +1,4312 @@
+{
+  "resourceType": "Bundle",
+  "id": "69",
+  "meta": {
+    "profile": [
+      "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-bundle"
+    ],
+    "lastUpdated": "2026-12-10T05:28:25.328Z"
+  },
+  "identifier": {
+    "system": "urn:ietf:rfc:3986",
+    "value": "urn:uuid:e6f810e5-9bc9-4681-a8b7-27d0cd042149"
+  },
+  "type": "document",
+  "timestamp": "2026-12-10T05:24:31Z",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:36c56ae0-ba85-4aff-a7ec-237aeae5486c",
+      "resource": {
+        "resourceType": "Composition",
+        "id": "36c56ae0-ba85-4aff-a7ec-237aeae5486c",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-composition"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p><b>Patient Summary for Alex Example as of 10 Dec 2026</b></p><p>Alex Example. Born 12 Apr 1968. Sex: Male.</p><p>Ferguson record number: 101</p><p>Produced on 10 Dec 2026 by Alex Example from their own health record, kept in Ferguson. It has not been reviewed by a clinician.</p></div>"
+        },
+        "identifier": {
+          "system": "urn:ietf:rfc:3986",
+          "value": "urn:uuid:36c56ae0-ba85-4aff-a7ec-237aeae5486c"
+        },
+        "status": "final",
+        "type": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "60591-5",
+              "display": "Patient summary Document"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b",
+          "display": "Alex Example"
+        },
+        "date": "2026-12-10T05:24:31Z",
+        "author": [
+          {
+            "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b",
+            "display": "Alex Example"
+          },
+          {
+            "reference": "urn:uuid:a11bdff2-deaa-42ed-acc8-d1be6924d53d",
+            "display": "Ferguson"
+          }
+        ],
+        "title": "Patient Summary for Alex Example as of 10 Dec 2026",
+        "attester": [
+          {
+            "mode": "personal",
+            "time": "2026-12-10T05:24:31Z",
+            "party": {
+              "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b",
+              "display": "Alex Example"
+            }
+          }
+        ],
+        "section": [
+          {
+            "title": "Problems",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "11450-4",
+                  "display": "Problem list - Reported"
+                }
+              ]
+            },
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table><thead><tr><th>Problem</th><th>Since</th><th>Status</th><th>Diagnosed by</th></tr></thead><tbody><tr><td>Lung nodule</td><td>16 Oct 2024</td><td>Active</td><td>Dr Sam Sample</td></tr><tr><td>Iron deficiency</td><td>18 Jun 2021</td><td>Active</td><td>Dr Sam Sample</td></tr><tr><td>Obstructive sleep apnoea</td><td>14 Aug 2019</td><td>Active</td><td>Dr Priya Placeholder</td></tr><tr><td>Gastro-oesophageal reflux</td><td>9 Nov 2018</td><td>Active</td><td>Dr Sam Sample</td></tr><tr><td>High cholesterol</td><td>20 May 2017</td><td>Active</td><td>Dr Sam Sample</td></tr><tr><td>High blood pressure</td><td>2 Mar 2016</td><td>Active</td><td>Dr Sam Sample</td></tr><tr><td>Seasonal hay fever</td><td>1995</td><td>Active</td><td>Dr Sam Sample</td></tr></tbody></table></div>"
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:99f9a162-e835-410d-b355-2991c46d2399",
+                "display": "Lung nodule"
+              },
+              {
+                "reference": "urn:uuid:be378360-25f1-42fe-b7e1-476b30e0c128",
+                "display": "Iron deficiency"
+              },
+              {
+                "reference": "urn:uuid:76c058fb-7af3-4200-993b-f02572b3e77f",
+                "display": "Obstructive sleep apnoea"
+              },
+              {
+                "reference": "urn:uuid:a7b4ac5f-54d5-4d84-985c-352699965a16",
+                "display": "Gastro-oesophageal reflux"
+              },
+              {
+                "reference": "urn:uuid:fe619eff-ce31-4735-9fd1-9450b467211d",
+                "display": "High cholesterol"
+              },
+              {
+                "reference": "urn:uuid:e07c998b-e094-4a3a-9281-546d21e50aa2",
+                "display": "High blood pressure"
+              },
+              {
+                "reference": "urn:uuid:f2e0576f-6109-454d-bd18-07f9136abe69",
+                "display": "Seasonal hay fever"
+              }
+            ]
+          },
+          {
+            "title": "Allergies and intolerances",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "48765-2",
+                  "display": "Allergies and adverse reactions Document"
+                }
+              ]
+            },
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table><thead><tr><th>Substance</th><th>Reaction</th><th>Type</th><th>Recorded</th></tr></thead><tbody><tr><td>Sulfonamide antibiotics</td><td>Rash</td><td>allergy, low criticality</td><td>14 May 2009</td></tr></tbody></table></div>"
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:17be9740-dacf-4504-a354-c3f34e5ee25a",
+                "display": "Sulfonamide antibiotics"
+              }
+            ]
+          },
+          {
+            "title": "Medicines",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "10160-0",
+                  "display": "History of Medication use Narrative"
+                }
+              ]
+            },
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table><thead><tr><th>Medicine</th><th>Dose</th><th>Since</th><th>For</th></tr></thead><tbody><tr><td>Perindopril 5 mg tablet</td><td>One tablet each morning</td><td>10 Mar 2016</td><td>High blood pressure</td></tr><tr><td>Atorvastatin 20 mg tablet</td><td>One tablet at night</td><td>1 Jun 2017</td><td>High cholesterol</td></tr><tr><td>Omeprazole 20 mg capsule</td><td>One capsule before breakfast</td><td>15 Nov 2018</td><td>Gastro-oesophageal reflux</td></tr><tr><td>Ferrous sulfate 325 mg modified release tablet</td><td>One tablet every second day with orange juice</td><td>25 Jun 2021</td><td>Iron deficiency</td></tr></tbody></table><p><b>Stopped recently</b></p><table><thead><tr><th>Medicine</th><th>Dose</th><th>Stopped</th><th>For</th></tr></thead><tbody><tr><td>Prednisolone 25 mg tablet</td><td>One tablet each morning for 5 days</td><td>11 Oct 2026</td><td></td></tr></tbody></table></div>"
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:fa2c0dcb-e14c-499d-b122-919f178b055c"
+              },
+              {
+                "reference": "urn:uuid:657e8b75-2143-456c-ae7f-26adc6a22fa4"
+              },
+              {
+                "reference": "urn:uuid:019b713e-5965-4532-a7bd-facaca3e7e8f"
+              },
+              {
+                "reference": "urn:uuid:b5a9979b-0eea-49b8-a52c-73d71c56fdc8"
+              },
+              {
+                "reference": "urn:uuid:f3017222-8769-433a-9b29-d901199133e6"
+              }
+            ]
+          },
+          {
+            "title": "Immunisations",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "11369-6",
+                  "display": "History of Immunization note"
+                }
+              ]
+            },
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table><thead><tr><th>Vaccine</th><th>Date</th></tr></thead><tbody><tr><td>Influenza vaccine</td><td>14 Apr 2026</td></tr><tr><td>COVID-19 vaccine</td><td>19 Apr 2025</td></tr><tr><td>COVID-19 vaccine</td><td>1 Nov 2022</td></tr><tr><td>Tetanus and diphtheria booster</td><td>23 Aug 2020</td></tr></tbody></table></div>"
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:001d57e0-85db-4d74-b68e-083b6fbdb094",
+                "display": "Influenza vaccine"
+              },
+              {
+                "reference": "urn:uuid:b9451d51-94a3-423c-af97-e32185f939a7",
+                "display": "COVID-19 vaccine"
+              },
+              {
+                "reference": "urn:uuid:0608106c-920a-42e7-862f-19a1ce2bd408",
+                "display": "COVID-19 vaccine"
+              },
+              {
+                "reference": "urn:uuid:a87d1bce-1689-4256-83b6-bc3241a3cd94",
+                "display": "Tetanus and diphtheria booster"
+              }
+            ]
+          },
+          {
+            "title": "Results",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "30954-2",
+                  "display": "Relevant diagnostic tests/laboratory data note"
+                }
+              ]
+            },
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p><b>Latest result of each test since 10 Dec 2025</b></p><table><thead><tr><th>Test</th><th>Result</th><th>Range</th><th>Flag</th><th>Date</th></tr></thead><tbody><tr><td>ALT</td><td>25 U/L</td><td>5 to 40 U/L</td><td></td><td>2 May 2026</td></tr><tr><td>Creatinine</td><td>87 umol/L</td><td>60 to 110 umol/L</td><td></td><td>2 May 2026</td></tr><tr><td>CRP</td><td>1.3 mg/L</td><td>5 or less mg/L</td><td></td><td>2 May 2026</td></tr><tr><td>Ferritin</td><td>74 ug/L</td><td>30 to 300 ug/L</td><td></td><td>2 May 2026</td></tr><tr><td>GGT</td><td>37 U/L</td><td>5 to 50 U/L</td><td></td><td>2 May 2026</td></tr><tr><td>Haemoglobin</td><td>147 g/L</td><td>130 to 180 g/L</td><td></td><td>2 May 2026</td></tr><tr><td>HbA1c</td><td>5.5 %</td><td>6 or less %</td><td></td><td>2 May 2026</td></tr><tr><td>HDL cholesterol</td><td>1.3 mmol/L</td><td>1 or more mmol/L</td><td></td><td>2 May 2026</td></tr><tr><td>Iron</td><td>17 umol/L</td><td>10 to 30 umol/L</td><td></td><td>2 May 2026</td></tr><tr><td>LDL cholesterol</td><td>2.5 mmol/L</td><td>3.5 or less mmol/L</td><td></td><td>2 May 2026</td></tr><tr><td>Platelets</td><td>248 x10^9/L</td><td>150 to 450 x10^9/L</td><td></td><td>2 May 2026</td></tr><tr><td>Potassium</td><td>4.4 mmol/L</td><td>3.5 to 5.2 mmol/L</td><td></td><td>2 May 2026</td></tr><tr><td>Sodium</td><td>139 mmol/L</td><td>135 to 145 mmol/L</td><td></td><td>2 May 2026</td></tr><tr><td>Total cholesterol</td><td>4.5 mmol/L</td><td>5.5 or less mmol/L</td><td></td><td>2 May 2026</td></tr><tr><td>Transferrin saturation</td><td>24 %</td><td>15 to 45 %</td><td></td><td>2 May 2026</td></tr><tr><td>Triglycerides</td><td>1.4 mmol/L</td><td>2 or less mmol/L</td><td></td><td>2 May 2026</td></tr><tr><td>TSH</td><td>1.9 mIU/L</td><td>0.4 to 4 mIU/L</td><td></td><td>2 May 2026</td></tr><tr><td>Vitamin B12</td><td>344 pmol/L</td><td>135 to 650 pmol/L</td><td></td><td>2 May 2026</td></tr><tr><td>Vitamin D</td><td>70 nmol/L</td><td>50 to 150 nmol/L</td><td></td><td>2 May 2026</td></tr><tr><td>White cell count</td><td>7.1 x10^9/L</td><td>4 to 11 x10^9/L</td><td></td><td>2 May 2026</td></tr></tbody></table><p><b>Genomic results</b></p><table><thead><tr><th>Gene</th><th>Result</th><th>Meaning</th><th>Date</th></tr></thead><tbody><tr><td>CYP2C19</td><td>*1/*17</td><td>Rapid Metabolizer</td><td>13 Feb 2026</td></tr><tr><td>CYP2C9</td><td>*1/*1</td><td>Normal Metabolizer</td><td>13 Feb 2026</td></tr><tr><td>CYP2D6</td><td>*1/*4</td><td>Intermediate Metabolizer</td><td>13 Feb 2026</td></tr><tr><td>SLCO1B1</td><td>*1/*5</td><td>Decreased Function</td><td>13 Feb 2026</td></tr></tbody></table><p><b>Prescribing guidance from genomic results</b></p><table><thead><tr><th>Medicine</th><th>Guidance</th><th>Action</th></tr></thead><tbody><tr><td>Omeprazole</td><td>Possible Reduced Response to Omeprazole</td><td>Use with caution</td></tr><tr><td>Simvastatin</td><td>Increased Simvastatin Exposure</td><td>Consider alternatives</td></tr><tr><td>Atorvastatin</td><td>Increased Atorvastatin Exposure</td><td>Use with caution</td></tr><tr><td>Codeine</td><td>Possible Reduced Response to Codeine</td><td>Use with caution</td></tr></tbody></table></div>"
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:764f99b0-fede-4747-9a3c-4fafca1535a5",
+                "display": "ALT"
+              },
+              {
+                "reference": "urn:uuid:1cf18d42-e485-4ed8-b81b-193462cd7a2f",
+                "display": "Creatinine"
+              },
+              {
+                "reference": "urn:uuid:ef2fcc65-6588-4c3f-b55e-059e35cafbfc",
+                "display": "CRP"
+              },
+              {
+                "reference": "urn:uuid:1655114a-738a-45d7-96c7-a824d295bebe",
+                "display": "Ferritin"
+              },
+              {
+                "reference": "urn:uuid:baa6033a-89ef-4514-a04c-fba1e870453a",
+                "display": "GGT"
+              },
+              {
+                "reference": "urn:uuid:4560ba30-bdb8-4566-8318-a7554fd08dae",
+                "display": "Haemoglobin"
+              },
+              {
+                "reference": "urn:uuid:bdfef52e-b37a-44f8-9ac4-fe7e27333143",
+                "display": "HbA1c"
+              },
+              {
+                "reference": "urn:uuid:ca131d88-a279-4111-adfd-c13841c17258",
+                "display": "HDL cholesterol"
+              },
+              {
+                "reference": "urn:uuid:11175afd-8598-415e-9531-2e7de9f22b07",
+                "display": "Iron"
+              },
+              {
+                "reference": "urn:uuid:93a83653-f6b9-45ec-a753-46dd5b7cd972",
+                "display": "LDL cholesterol"
+              },
+              {
+                "reference": "urn:uuid:190afd41-450a-4319-a616-e85abf75a7dc",
+                "display": "Platelets"
+              },
+              {
+                "reference": "urn:uuid:96fe1194-b16f-479a-93bd-632ff97f0f8f",
+                "display": "Potassium"
+              },
+              {
+                "reference": "urn:uuid:d8e5c544-2663-4d9b-84d7-a339c4bc94f6",
+                "display": "Sodium"
+              },
+              {
+                "reference": "urn:uuid:61b642f4-eea2-4727-8a30-f00c7b112fe6",
+                "display": "Total cholesterol"
+              },
+              {
+                "reference": "urn:uuid:5366a4a5-a5b7-4de2-9985-752041855181",
+                "display": "Transferrin saturation"
+              },
+              {
+                "reference": "urn:uuid:ed0257c8-0e83-441f-98c6-5a9295d4a387",
+                "display": "Triglycerides"
+              },
+              {
+                "reference": "urn:uuid:a58b6d07-cc06-4706-952c-941b2785427e",
+                "display": "TSH"
+              },
+              {
+                "reference": "urn:uuid:6c03cd89-7622-426e-8203-cf4b13ad11bc",
+                "display": "Vitamin B12"
+              },
+              {
+                "reference": "urn:uuid:abcdb88c-85a4-44ea-99e5-99f73870da9b",
+                "display": "Vitamin D"
+              },
+              {
+                "reference": "urn:uuid:3f494918-76e1-4014-bf4b-901bd675dfcb",
+                "display": "White cell count"
+              },
+              {
+                "reference": "urn:uuid:35f118be-5f2e-422a-8f41-1d7a1564877f",
+                "display": "CYP2C19"
+              },
+              {
+                "reference": "urn:uuid:249fcb10-d023-4ea8-91ba-e384177ef682",
+                "display": "CYP2C9"
+              },
+              {
+                "reference": "urn:uuid:ee457953-8f44-4818-b8f7-5f418c938926",
+                "display": "CYP2D6"
+              },
+              {
+                "reference": "urn:uuid:c66f2efc-8bca-4c86-80ce-814a3685c782",
+                "display": "SLCO1B1"
+              },
+              {
+                "reference": "urn:uuid:a7d6f367-d55c-4611-adab-3dc901db4105",
+                "display": "Prescribing guidance: Omeprazole"
+              },
+              {
+                "reference": "urn:uuid:02a12899-8561-4ea6-b05b-c929d84c4f38",
+                "display": "Prescribing guidance: Simvastatin"
+              },
+              {
+                "reference": "urn:uuid:c3e6c0f0-e7f1-4639-867f-a95d880adca8",
+                "display": "Prescribing guidance: Atorvastatin"
+              },
+              {
+                "reference": "urn:uuid:6e8c791b-7747-4e13-b3f4-e3d8027c6b8f",
+                "display": "Prescribing guidance: Codeine"
+              }
+            ]
+          },
+          {
+            "title": "Procedures",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "47519-4",
+                  "display": "History of Procedures Document"
+                }
+              ]
+            },
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table><thead><tr><th>Procedure</th><th>Date</th><th>Notes</th></tr></thead><tbody><tr><td>Colonoscopy</td><td>15 Apr 2022</td><td>Normal. Repeat in ten years.</td></tr></tbody></table></div>"
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:d1d2e390-681d-4f98-9b47-6438c99224db",
+                "display": "Colonoscopy"
+              }
+            ]
+          },
+          {
+            "title": "Medical devices",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "46264-8",
+                  "display": "History of medical device use"
+                }
+              ]
+            },
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table><thead><tr><th>Device</th><th>Since</th><th>Settings and notes</th><th>For</th></tr></thead><tbody><tr><td>CPAP machine</td><td>16 Oct 2025</td><td>Nights on record from 16 Oct 2025 to 9 Dec 2026. Latest settings: APAP 8 to 13 cmH2O, EPR level 2, nasal mask.</td><td>Obstructive sleep apnoea</td></tr></tbody></table></div>"
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:1ffdc020-333e-41f6-8798-b88984ea9e7d",
+                "display": "CPAP machine"
+              }
+            ]
+          },
+          {
+            "title": "Vital signs",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8716-3",
+                  "display": "Vital signs note"
+                }
+              ]
+            },
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table><thead><tr><th>Measurement</th><th>Value</th><th>Date</th><th>Measured by</th></tr></thead><tbody><tr><td>Blood pressure</td><td>128/79 mmHg</td><td>5 Nov 2026</td><td>Northside Family Practice</td></tr><tr><td>Heart rate</td><td>68 beats/min</td><td>5 Nov 2026</td><td>Northside Family Practice</td></tr><tr><td>Breathing rate during sleep, daily average</td><td>14.3 breaths/min</td><td>9 Dec 2026</td><td>Watch</td></tr><tr><td>Blood oxygen, daily average (oxygen saturation)</td><td>95.7 %</td><td>9 Dec 2026</td><td>Watch</td></tr><tr><td>Height</td><td>178 cm</td><td>5 Nov 2026</td><td>Northside Family Practice</td></tr><tr><td>Weight</td><td>82.8 kg</td><td>5 Nov 2026</td><td>Northside Family Practice</td></tr><tr><td>Body mass index</td><td>26.1 kg/m2</td><td>5 Nov 2026</td><td>Northside Family Practice</td></tr></tbody></table></div>"
+            },
+            "entry": [
+              {
+                "reference": "urn:uuid:d7c44871-8bd8-46b7-abab-dfde88f8f297",
+                "display": "Blood pressure"
+              },
+              {
+                "reference": "urn:uuid:46b0c2eb-37fb-43ca-a8d3-86ba3fa709b1",
+                "display": "Heart rate"
+              },
+              {
+                "reference": "urn:uuid:733b4476-33e8-444d-97f4-ac5db79b9fd1",
+                "display": "Breathing rate during sleep, daily average"
+              },
+              {
+                "reference": "urn:uuid:05cfd28f-d60a-4a2d-a17c-f98ca1617c86",
+                "display": "Blood oxygen, daily average"
+              },
+              {
+                "reference": "urn:uuid:24c3ea21-a4ce-4383-86eb-d1f57a6d37b3",
+                "display": "Height"
+              },
+              {
+                "reference": "urn:uuid:046dd9ae-a29c-4a19-9b17-4a7109814009",
+                "display": "Weight"
+              },
+              {
+                "reference": "urn:uuid:5d36e26f-076f-4748-aab3-e298d7bb195d",
+                "display": "Body mass index"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b",
+      "resource": {
+        "resourceType": "Patient",
+        "name": [
+          {
+            "text": "Alex Example",
+            "family": "Example",
+            "given": [
+              "Alex"
+            ]
+          }
+        ],
+        "gender": "male",
+        "birthDate": "1968-04-12",
+        "id": "a61b92af-0c69-4892-a030-68eaabc48a6b",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-patient"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Alex Example. born 12 Apr 1968</p></div>"
+        },
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "MR",
+                  "display": "Medical record number"
+                }
+              ],
+              "text": "Ferguson record number"
+            },
+            "system": "urn:x-ferguson:patient",
+            "value": "101"
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:99f9a162-e835-410d-b355-2991c46d2399",
+      "resource": {
+        "resourceType": "Condition",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed"
+            }
+          ]
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+                "code": "problem-list-item",
+                "display": "Problem List Item"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "427359005",
+              "display": "Solitary nodule of lung"
+            }
+          ],
+          "text": "Lung nodule"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "onsetDateTime": "2024-10-16",
+        "recordedDate": "2024-10-16",
+        "asserter": {
+          "display": "Dr Sam Sample",
+          "reference": "urn:uuid:b4dca5c0-d5fb-4a5f-885a-c866725fc1b2"
+        },
+        "id": "99f9a162-e835-410d-b355-2991c46d2399",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-condition"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Lung nodule. Active. 16 Oct 2024</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:be378360-25f1-42fe-b7e1-476b30e0c128",
+      "resource": {
+        "resourceType": "Condition",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed"
+            }
+          ]
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+                "code": "problem-list-item",
+                "display": "Problem List Item"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "35240004",
+              "display": "Iron deficiency"
+            }
+          ],
+          "text": "Iron deficiency"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "onsetDateTime": "2021-06-18",
+        "recordedDate": "2021-06-18",
+        "asserter": {
+          "display": "Dr Sam Sample",
+          "reference": "urn:uuid:b4dca5c0-d5fb-4a5f-885a-c866725fc1b2"
+        },
+        "id": "be378360-25f1-42fe-b7e1-476b30e0c128",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-condition"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Iron deficiency. Active. 18 Jun 2021</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:76c058fb-7af3-4200-993b-f02572b3e77f",
+      "resource": {
+        "resourceType": "Condition",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed"
+            }
+          ]
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+                "code": "problem-list-item",
+                "display": "Problem List Item"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "78275009",
+              "display": "Obstructive sleep apnoea syndrome"
+            }
+          ],
+          "text": "Obstructive sleep apnoea"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "onsetDateTime": "2019-08-14",
+        "recordedDate": "2019-08-14",
+        "asserter": {
+          "display": "Dr Priya Placeholder",
+          "reference": "urn:uuid:a59b640e-6f4c-4285-b828-774247c22c3c"
+        },
+        "id": "76c058fb-7af3-4200-993b-f02572b3e77f",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-condition"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Obstructive sleep apnoea. Active. 14 Aug 2019</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:a7b4ac5f-54d5-4d84-985c-352699965a16",
+      "resource": {
+        "resourceType": "Condition",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed"
+            }
+          ]
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+                "code": "problem-list-item",
+                "display": "Problem List Item"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "235595009",
+              "display": "Gastro-oesophageal reflux disease"
+            }
+          ],
+          "text": "Gastro-oesophageal reflux"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "onsetDateTime": "2018-11-09",
+        "recordedDate": "2018-11-09",
+        "asserter": {
+          "display": "Dr Sam Sample",
+          "reference": "urn:uuid:b4dca5c0-d5fb-4a5f-885a-c866725fc1b2"
+        },
+        "id": "a7b4ac5f-54d5-4d84-985c-352699965a16",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-condition"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Gastro-oesophageal reflux. Active. 9 Nov 2018</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:fe619eff-ce31-4735-9fd1-9450b467211d",
+      "resource": {
+        "resourceType": "Condition",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed"
+            }
+          ]
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+                "code": "problem-list-item",
+                "display": "Problem List Item"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "13644009",
+              "display": "Hypercholesterolaemia"
+            }
+          ],
+          "text": "High cholesterol"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "onsetDateTime": "2017-05-20",
+        "recordedDate": "2017-05-20",
+        "asserter": {
+          "display": "Dr Sam Sample",
+          "reference": "urn:uuid:b4dca5c0-d5fb-4a5f-885a-c866725fc1b2"
+        },
+        "id": "fe619eff-ce31-4735-9fd1-9450b467211d",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-condition"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>High cholesterol. Active. 20 May 2017</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:e07c998b-e094-4a3a-9281-546d21e50aa2",
+      "resource": {
+        "resourceType": "Condition",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed"
+            }
+          ]
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+                "code": "problem-list-item",
+                "display": "Problem List Item"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "38341003",
+              "display": "Hypertension"
+            }
+          ],
+          "text": "High blood pressure"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "onsetDateTime": "2016-03-02",
+        "recordedDate": "2016-03-02",
+        "asserter": {
+          "display": "Dr Sam Sample",
+          "reference": "urn:uuid:b4dca5c0-d5fb-4a5f-885a-c866725fc1b2"
+        },
+        "id": "e07c998b-e094-4a3a-9281-546d21e50aa2",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-condition"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>High blood pressure. Active. 2 Mar 2016</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:f2e0576f-6109-454d-bd18-07f9136abe69",
+      "resource": {
+        "resourceType": "Condition",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed"
+            }
+          ]
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+                "code": "problem-list-item",
+                "display": "Problem List Item"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "367498001",
+              "display": "Seasonal allergic rhinitis"
+            }
+          ],
+          "text": "Seasonal hay fever"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "onsetDateTime": "1995",
+        "recordedDate": "1995",
+        "asserter": {
+          "display": "Dr Sam Sample",
+          "reference": "urn:uuid:b4dca5c0-d5fb-4a5f-885a-c866725fc1b2"
+        },
+        "id": "f2e0576f-6109-454d-bd18-07f9136abe69",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-condition"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Seasonal hay fever. Active. 1995</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:17be9740-dacf-4504-a354-c3f34e5ee25a",
+      "resource": {
+        "resourceType": "AllergyIntolerance",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification",
+              "code": "confirmed"
+            }
+          ]
+        },
+        "type": "allergy",
+        "criticality": "low",
+        "recordedDate": "2009-05-14",
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "387406002",
+              "display": "Sulfonamide"
+            }
+          ],
+          "text": "Sulfonamide antibiotics"
+        },
+        "patient": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "reaction": [
+          {
+            "manifestation": [
+              {
+                "coding": [
+                  {
+                    "system": "http://snomed.info/sct",
+                    "code": "271807003",
+                    "display": "Rash"
+                  }
+                ],
+                "text": "Rash"
+              }
+            ]
+          }
+        ],
+        "id": "17be9740-dacf-4504-a354-c3f34e5ee25a",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-allergyintolerance"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Sulfonamide antibiotics. Rash. 14 May 2009</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:fa2c0dcb-e14c-499d-b122-919f178b055c",
+      "resource": {
+        "resourceType": "MedicationStatement",
+        "status": "active",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "21966011000036105",
+              "display": "Perindopril arginine 5 mg tablet",
+              "version": "http://snomed.info/sct/32506021000036107"
+            }
+          ],
+          "text": "Perindopril 5 mg tablet"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "dateAsserted": "2026-11-10",
+        "informationSource": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectivePeriod": {
+          "start": "2016-03-10"
+        },
+        "dosage": [
+          {
+            "text": "One tablet each morning"
+          }
+        ],
+        "reasonReference": [
+          {
+            "display": "High blood pressure",
+            "reference": "urn:uuid:e07c998b-e094-4a3a-9281-546d21e50aa2"
+          }
+        ],
+        "id": "fa2c0dcb-e14c-499d-b122-919f178b055c",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-medicationstatement"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Perindopril 5 mg tablet. One tablet each morning. 10 Mar 2016</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:657e8b75-2143-456c-ae7f-26adc6a22fa4",
+      "resource": {
+        "resourceType": "MedicationStatement",
+        "status": "active",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "22784011000036109",
+              "display": "Atorvastatin 20 mg tablet",
+              "version": "http://snomed.info/sct/32506021000036107"
+            }
+          ],
+          "text": "Atorvastatin 20 mg tablet"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "dateAsserted": "2026-11-10",
+        "informationSource": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectivePeriod": {
+          "start": "2017-06-01"
+        },
+        "dosage": [
+          {
+            "text": "One tablet at night"
+          }
+        ],
+        "reasonReference": [
+          {
+            "display": "High cholesterol",
+            "reference": "urn:uuid:fe619eff-ce31-4735-9fd1-9450b467211d"
+          }
+        ],
+        "id": "657e8b75-2143-456c-ae7f-26adc6a22fa4",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-medicationstatement"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Atorvastatin 20 mg tablet. One tablet at night. 1 Jun 2017</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:019b713e-5965-4532-a7bd-facaca3e7e8f",
+      "resource": {
+        "resourceType": "MedicationStatement",
+        "status": "active",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "75861000036107",
+              "display": "Omeprazole 20 mg enteric capsule",
+              "version": "http://snomed.info/sct/32506021000036107"
+            }
+          ],
+          "text": "Omeprazole 20 mg capsule"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "dateAsserted": "2026-11-10",
+        "informationSource": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectivePeriod": {
+          "start": "2018-11-15"
+        },
+        "dosage": [
+          {
+            "text": "One capsule before breakfast"
+          }
+        ],
+        "reasonReference": [
+          {
+            "display": "Gastro-oesophageal reflux",
+            "reference": "urn:uuid:a7b4ac5f-54d5-4d84-985c-352699965a16"
+          }
+        ],
+        "id": "019b713e-5965-4532-a7bd-facaca3e7e8f",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-medicationstatement"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Omeprazole 20 mg capsule. One capsule before breakfast. 15 Nov 2018</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:b5a9979b-0eea-49b8-a52c-73d71c56fdc8",
+      "resource": {
+        "resourceType": "MedicationStatement",
+        "status": "active",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "62023011000036106",
+              "display": "Ferrous sulfate 325 mg (iron 105 mg) modified release tablet",
+              "version": "http://snomed.info/sct/32506021000036107"
+            }
+          ],
+          "text": "Ferrous sulfate 325 mg modified release tablet"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "dateAsserted": "2026-11-10",
+        "informationSource": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectivePeriod": {
+          "start": "2021-06-25"
+        },
+        "dosage": [
+          {
+            "text": "One tablet every second day with orange juice"
+          }
+        ],
+        "reasonReference": [
+          {
+            "display": "Iron deficiency",
+            "reference": "urn:uuid:be378360-25f1-42fe-b7e1-476b30e0c128"
+          }
+        ],
+        "id": "b5a9979b-0eea-49b8-a52c-73d71c56fdc8",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-medicationstatement"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Ferrous sulfate 325 mg modified release tablet. One tablet every second day with orange juice. 25 Jun 2021</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:f3017222-8769-433a-9b29-d901199133e6",
+      "resource": {
+        "resourceType": "MedicationStatement",
+        "status": "completed",
+        "medicationCodeableConcept": {
+          "text": "Prednisolone 25 mg tablet"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "dateAsserted": "2026-11-10",
+        "informationSource": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectivePeriod": {
+          "start": "2026-10-06",
+          "end": "2026-10-11"
+        },
+        "dosage": [
+          {
+            "text": "One tablet each morning for 5 days"
+          }
+        ],
+        "id": "f3017222-8769-433a-9b29-d901199133e6",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-medicationstatement"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Prednisolone 25 mg tablet. One tablet each morning for 5 days. 6 Oct 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:001d57e0-85db-4d74-b68e-083b6fbdb094",
+      "resource": {
+        "resourceType": "Immunization",
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "1181000221105",
+              "display": "Influenza virus antigen only vaccine product"
+            }
+          ],
+          "text": "Influenza vaccine"
+        },
+        "patient": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "occurrenceDateTime": "2026-04-14",
+        "primarySource": true,
+        "performer": [
+          {
+            "actor": {
+              "display": "Dr Sam Sample",
+              "reference": "urn:uuid:b4dca5c0-d5fb-4a5f-885a-c866725fc1b2"
+            }
+          }
+        ],
+        "id": "001d57e0-85db-4d74-b68e-083b6fbdb094",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-immunization"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Influenza vaccine. 14 Apr 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:b9451d51-94a3-423c-af97-e32185f939a7",
+      "resource": {
+        "resourceType": "Immunization",
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "1119349007",
+              "display": "SARS-CoV-2 mRNA vaccine"
+            }
+          ],
+          "text": "COVID-19 vaccine"
+        },
+        "patient": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "occurrenceDateTime": "2025-04-19",
+        "primarySource": true,
+        "performer": [
+          {
+            "actor": {
+              "display": "Dr Sam Sample",
+              "reference": "urn:uuid:b4dca5c0-d5fb-4a5f-885a-c866725fc1b2"
+            }
+          }
+        ],
+        "id": "b9451d51-94a3-423c-af97-e32185f939a7",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-immunization"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>COVID-19 vaccine. 19 Apr 2025</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:0608106c-920a-42e7-862f-19a1ce2bd408",
+      "resource": {
+        "resourceType": "Immunization",
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "1119349007",
+              "display": "SARS-CoV-2 mRNA vaccine"
+            }
+          ],
+          "text": "COVID-19 vaccine"
+        },
+        "patient": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "occurrenceDateTime": "2022-11-01",
+        "primarySource": true,
+        "performer": [
+          {
+            "actor": {
+              "display": "Dr Sam Sample",
+              "reference": "urn:uuid:b4dca5c0-d5fb-4a5f-885a-c866725fc1b2"
+            }
+          }
+        ],
+        "id": "0608106c-920a-42e7-862f-19a1ce2bd408",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-immunization"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>COVID-19 vaccine. 1 Nov 2022</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:a87d1bce-1689-4256-83b6-bc3241a3cd94",
+      "resource": {
+        "resourceType": "Immunization",
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "871826000",
+              "display": "Clostridium tetani and Corynebacterium diphtheriae antigens only vaccine product"
+            }
+          ],
+          "text": "Tetanus and diphtheria booster"
+        },
+        "patient": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "occurrenceDateTime": "2020-08-23",
+        "primarySource": true,
+        "performer": [
+          {
+            "actor": {
+              "display": "Dr Sam Sample",
+              "reference": "urn:uuid:b4dca5c0-d5fb-4a5f-885a-c866725fc1b2"
+            }
+          }
+        ],
+        "id": "a87d1bce-1689-4256-83b6-bc3241a3cd94",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-immunization"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Tetanus and diphtheria booster. 23 Aug 2020</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:764f99b0-fede-4747-9a3c-4fafca1535a5",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "1742-6",
+              "display": "Alanine aminotransferase [Enzymatic activity/volume] in Serum or Plasma"
+            }
+          ],
+          "text": "ALT"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 25,
+          "unit": "U/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "U/L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 5,
+              "unit": "U/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "U/L"
+            },
+            "high": {
+              "value": 40,
+              "unit": "U/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "U/L"
+            }
+          }
+        ],
+        "id": "764f99b0-fede-4747-9a3c-4fafca1535a5",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>ALT. 25 U/L. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:1cf18d42-e485-4ed8-b81b-193462cd7a2f",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "14682-9",
+              "display": "Creatinine [Moles/volume] in Serum or Plasma"
+            }
+          ],
+          "text": "Creatinine"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 87,
+          "unit": "umol/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "umol/L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 60,
+              "unit": "umol/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "umol/L"
+            },
+            "high": {
+              "value": 110,
+              "unit": "umol/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "umol/L"
+            }
+          }
+        ],
+        "id": "1cf18d42-e485-4ed8-b81b-193462cd7a2f",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Creatinine. 87 umol/L. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:ef2fcc65-6588-4c3f-b55e-059e35cafbfc",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "1988-5",
+              "display": "C reactive protein [Mass/volume] in Serum or Plasma"
+            }
+          ],
+          "text": "CRP"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 1.3,
+          "unit": "mg/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "mg/L"
+        },
+        "referenceRange": [
+          {
+            "high": {
+              "value": 5,
+              "unit": "mg/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "mg/L"
+            }
+          }
+        ],
+        "id": "ef2fcc65-6588-4c3f-b55e-059e35cafbfc",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>CRP. 1.3 mg/L. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:1655114a-738a-45d7-96c7-a824d295bebe",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "2276-4",
+              "display": "Ferritin [Mass/volume] in Serum or Plasma"
+            }
+          ],
+          "text": "Ferritin"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 74,
+          "unit": "ug/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "ug/L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 30,
+              "unit": "ug/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "ug/L"
+            },
+            "high": {
+              "value": 300,
+              "unit": "ug/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "ug/L"
+            }
+          }
+        ],
+        "id": "1655114a-738a-45d7-96c7-a824d295bebe",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Ferritin. 74 ug/L. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:baa6033a-89ef-4514-a04c-fba1e870453a",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "2324-2",
+              "display": "Gamma glutamyl transferase [Enzymatic activity/volume] in Serum or Plasma"
+            }
+          ],
+          "text": "GGT"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 37,
+          "unit": "U/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "U/L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 5,
+              "unit": "U/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "U/L"
+            },
+            "high": {
+              "value": 50,
+              "unit": "U/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "U/L"
+            }
+          }
+        ],
+        "id": "baa6033a-89ef-4514-a04c-fba1e870453a",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>GGT. 37 U/L. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:4560ba30-bdb8-4566-8318-a7554fd08dae",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "718-7",
+              "display": "Hemoglobin [Mass/volume] in Blood"
+            }
+          ],
+          "text": "Haemoglobin"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 147,
+          "unit": "g/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "g/L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 130,
+              "unit": "g/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "g/L"
+            },
+            "high": {
+              "value": 180,
+              "unit": "g/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "g/L"
+            }
+          }
+        ],
+        "id": "4560ba30-bdb8-4566-8318-a7554fd08dae",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Haemoglobin. 147 g/L. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:bdfef52e-b37a-44f8-9ac4-fe7e27333143",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "4548-4",
+              "display": "Hemoglobin A1c/Hemoglobin.total in Blood"
+            }
+          ],
+          "text": "HbA1c"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 5.5,
+          "unit": "%",
+          "system": "http://unitsofmeasure.org",
+          "code": "%"
+        },
+        "referenceRange": [
+          {
+            "high": {
+              "value": 6,
+              "unit": "%",
+              "system": "http://unitsofmeasure.org",
+              "code": "%"
+            }
+          }
+        ],
+        "id": "bdfef52e-b37a-44f8-9ac4-fe7e27333143",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>HbA1c. 5.5 %. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:ca131d88-a279-4111-adfd-c13841c17258",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "14646-4",
+              "display": "Cholesterol in HDL [Moles/volume] in Serum or Plasma"
+            }
+          ],
+          "text": "HDL cholesterol"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 1.3,
+          "unit": "mmol/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "mmol/L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 1,
+              "unit": "mmol/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "mmol/L"
+            }
+          }
+        ],
+        "id": "ca131d88-a279-4111-adfd-c13841c17258",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>HDL cholesterol. 1.3 mmol/L. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:11175afd-8598-415e-9531-2e7de9f22b07",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "14798-3",
+              "display": "Iron [Moles/volume] in Serum or Plasma"
+            }
+          ],
+          "text": "Iron"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 17,
+          "unit": "umol/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "umol/L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 10,
+              "unit": "umol/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "umol/L"
+            },
+            "high": {
+              "value": 30,
+              "unit": "umol/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "umol/L"
+            }
+          }
+        ],
+        "id": "11175afd-8598-415e-9531-2e7de9f22b07",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Iron. 17 umol/L. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:93a83653-f6b9-45ec-a753-46dd5b7cd972",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "22748-8",
+              "display": "Cholesterol in LDL [Moles/volume] in Serum or Plasma"
+            }
+          ],
+          "text": "LDL cholesterol"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 2.5,
+          "unit": "mmol/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "mmol/L"
+        },
+        "referenceRange": [
+          {
+            "high": {
+              "value": 3.5,
+              "unit": "mmol/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "mmol/L"
+            }
+          }
+        ],
+        "id": "93a83653-f6b9-45ec-a753-46dd5b7cd972",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>LDL cholesterol. 2.5 mmol/L. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:190afd41-450a-4319-a616-e85abf75a7dc",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "777-3",
+              "display": "Platelets [#/volume] in Blood by Automated count"
+            }
+          ],
+          "text": "Platelets"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 248,
+          "unit": "x10^9/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "10*9/L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 150,
+              "unit": "x10^9/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "10*9/L"
+            },
+            "high": {
+              "value": 450,
+              "unit": "x10^9/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "10*9/L"
+            }
+          }
+        ],
+        "id": "190afd41-450a-4319-a616-e85abf75a7dc",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Platelets. 248 x10^9/L. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:96fe1194-b16f-479a-93bd-632ff97f0f8f",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "2823-3",
+              "display": "Potassium [Moles/volume] in Serum or Plasma"
+            }
+          ],
+          "text": "Potassium"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 4.4,
+          "unit": "mmol/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "mmol/L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 3.5,
+              "unit": "mmol/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "mmol/L"
+            },
+            "high": {
+              "value": 5.2,
+              "unit": "mmol/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "mmol/L"
+            }
+          }
+        ],
+        "id": "96fe1194-b16f-479a-93bd-632ff97f0f8f",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Potassium. 4.4 mmol/L. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:d8e5c544-2663-4d9b-84d7-a339c4bc94f6",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "2951-2",
+              "display": "Sodium [Moles/volume] in Serum or Plasma"
+            }
+          ],
+          "text": "Sodium"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 139,
+          "unit": "mmol/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "mmol/L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 135,
+              "unit": "mmol/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "mmol/L"
+            },
+            "high": {
+              "value": 145,
+              "unit": "mmol/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "mmol/L"
+            }
+          }
+        ],
+        "id": "d8e5c544-2663-4d9b-84d7-a339c4bc94f6",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Sodium. 139 mmol/L. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:61b642f4-eea2-4727-8a30-f00c7b112fe6",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "14647-2",
+              "display": "Cholesterol [Moles/volume] in Serum or Plasma"
+            }
+          ],
+          "text": "Total cholesterol"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 4.5,
+          "unit": "mmol/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "mmol/L"
+        },
+        "referenceRange": [
+          {
+            "high": {
+              "value": 5.5,
+              "unit": "mmol/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "mmol/L"
+            }
+          }
+        ],
+        "id": "61b642f4-eea2-4727-8a30-f00c7b112fe6",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Total cholesterol. 4.5 mmol/L. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:5366a4a5-a5b7-4de2-9985-752041855181",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "2502-3",
+              "display": "Iron saturation [Mass Fraction] in Serum or Plasma"
+            }
+          ],
+          "text": "Transferrin saturation"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 24,
+          "unit": "%",
+          "system": "http://unitsofmeasure.org",
+          "code": "%"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 15,
+              "unit": "%",
+              "system": "http://unitsofmeasure.org",
+              "code": "%"
+            },
+            "high": {
+              "value": 45,
+              "unit": "%",
+              "system": "http://unitsofmeasure.org",
+              "code": "%"
+            }
+          }
+        ],
+        "id": "5366a4a5-a5b7-4de2-9985-752041855181",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Transferrin saturation. 24 %. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:ed0257c8-0e83-441f-98c6-5a9295d4a387",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "14927-8",
+              "display": "Triglyceride [Moles/volume] in Serum or Plasma"
+            }
+          ],
+          "text": "Triglycerides"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 1.4,
+          "unit": "mmol/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "mmol/L"
+        },
+        "referenceRange": [
+          {
+            "high": {
+              "value": 2,
+              "unit": "mmol/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "mmol/L"
+            }
+          }
+        ],
+        "id": "ed0257c8-0e83-441f-98c6-5a9295d4a387",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Triglycerides. 1.4 mmol/L. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:a58b6d07-cc06-4706-952c-941b2785427e",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "3016-3",
+              "display": "Thyrotropin [Units/volume] in Serum or Plasma"
+            }
+          ],
+          "text": "TSH"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 1.9,
+          "unit": "mIU/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "m[IU]/L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 0.4,
+              "unit": "mIU/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "m[IU]/L"
+            },
+            "high": {
+              "value": 4,
+              "unit": "mIU/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "m[IU]/L"
+            }
+          }
+        ],
+        "id": "a58b6d07-cc06-4706-952c-941b2785427e",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>TSH. 1.9 mIU/L. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:6c03cd89-7622-426e-8203-cf4b13ad11bc",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "14685-2",
+              "display": "Cobalamin (Vitamin B12) [Moles/volume] in Serum or Plasma"
+            }
+          ],
+          "text": "Vitamin B12"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 344,
+          "unit": "pmol/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "pmol/L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 135,
+              "unit": "pmol/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "pmol/L"
+            },
+            "high": {
+              "value": 650,
+              "unit": "pmol/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "pmol/L"
+            }
+          }
+        ],
+        "id": "6c03cd89-7622-426e-8203-cf4b13ad11bc",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Vitamin B12. 344 pmol/L. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:abcdb88c-85a4-44ea-99e5-99f73870da9b",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "68438-1",
+              "display": "25-Hydroxyvitamin D3+25-Hydroxyvitamin D2 [Moles/volume] in Serum or Plasma"
+            }
+          ],
+          "text": "Vitamin D"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 70,
+          "unit": "nmol/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "nmol/L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 50,
+              "unit": "nmol/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "nmol/L"
+            },
+            "high": {
+              "value": 150,
+              "unit": "nmol/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "nmol/L"
+            }
+          }
+        ],
+        "id": "abcdb88c-85a4-44ea-99e5-99f73870da9b",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Vitamin D. 70 nmol/L. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:3f494918-76e1-4014-bf4b-901bd675dfcb",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "6690-2",
+              "display": "Leukocytes [#/volume] in Blood by Automated count"
+            }
+          ],
+          "text": "White cell count"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-05-02",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueQuantity": {
+          "value": 7.1,
+          "unit": "x10^9/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "10*9/L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 4,
+              "unit": "x10^9/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "10*9/L"
+            },
+            "high": {
+              "value": 11,
+              "unit": "x10^9/L",
+              "system": "http://unitsofmeasure.org",
+              "code": "10*9/L"
+            }
+          }
+        ],
+        "id": "3f494918-76e1-4014-bf4b-901bd675dfcb",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>White cell count. 7.1 x10^9/L. 2 May 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:35f118be-5f2e-422a-8f41-1d7a1564877f",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory"
+              }
+            ]
+          },
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/v2-0074",
+                "code": "GE",
+                "display": "Genetics"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "84413-4",
+              "display": "Genotype display name"
+            }
+          ],
+          "text": "CYP2C19"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-02-13",
+        "issued": "2026-02-27T09:00:00+10:00",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueCodeableConcept": {
+          "text": "*1/*17"
+        },
+        "method": {
+          "text": "Targeted genotyping panel"
+        },
+        "specimen": {
+          "display": "EDTA blood"
+        },
+        "component": [
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "48018-6",
+                  "display": "Gene studied [ID]"
+                }
+              ]
+            },
+            "valueCodeableConcept": {
+              "coding": [
+                {
+                  "system": "http://www.genenames.org/geneId",
+                  "code": "HGNC:2621",
+                  "display": "CYP2C19"
+                }
+              ],
+              "text": "CYP2C19 (cytochrome P450 family 2 subfamily C member 19)"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "79714-2",
+                  "display": "CYP2C19 gene product metabolic activity interpretation in Blood or Tissue Qualitative by Molecular genetics method"
+                }
+              ],
+              "text": "Phenotype"
+            },
+            "valueCodeableConcept": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "LA25390-8",
+                  "display": "Rapid metabolizer"
+                }
+              ],
+              "text": "Rapid Metabolizer"
+            }
+          },
+          {
+            "code": {
+              "text": "Alleles or variant tested"
+            },
+            "valueString": "*2, *3, *17 (*1 when none of these is found)"
+          }
+        ],
+        "id": "35f118be-5f2e-422a-8f41-1d7a1564877f",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>CYP2C19. *1/*17. 13 Feb 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:249fcb10-d023-4ea8-91ba-e384177ef682",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory"
+              }
+            ]
+          },
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/v2-0074",
+                "code": "GE",
+                "display": "Genetics"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "84413-4",
+              "display": "Genotype display name"
+            }
+          ],
+          "text": "CYP2C9"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-02-13",
+        "issued": "2026-02-27T09:00:00+10:00",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueCodeableConcept": {
+          "text": "*1/*1"
+        },
+        "method": {
+          "text": "Targeted genotyping panel"
+        },
+        "specimen": {
+          "display": "EDTA blood"
+        },
+        "component": [
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "48018-6",
+                  "display": "Gene studied [ID]"
+                }
+              ]
+            },
+            "valueCodeableConcept": {
+              "coding": [
+                {
+                  "system": "http://www.genenames.org/geneId",
+                  "code": "HGNC:2623",
+                  "display": "CYP2C9"
+                }
+              ],
+              "text": "CYP2C9 (cytochrome P450 family 2 subfamily C member 9)"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "79716-7",
+                  "display": "CYP2C9 gene product metabolic activity interpretation in Blood or Tissue Qualitative by Molecular genetics method"
+                }
+              ],
+              "text": "Phenotype"
+            },
+            "valueCodeableConcept": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "LA25391-6",
+                  "display": "Normal metabolizer"
+                }
+              ],
+              "text": "Normal Metabolizer"
+            }
+          },
+          {
+            "code": {
+              "text": "Alleles or variant tested"
+            },
+            "valueString": "*2, *3 (*1 when none of these is found)"
+          }
+        ],
+        "id": "249fcb10-d023-4ea8-91ba-e384177ef682",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>CYP2C9. *1/*1. 13 Feb 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:ee457953-8f44-4818-b8f7-5f418c938926",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory"
+              }
+            ]
+          },
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/v2-0074",
+                "code": "GE",
+                "display": "Genetics"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "84413-4",
+              "display": "Genotype display name"
+            }
+          ],
+          "text": "CYP2D6"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-02-13",
+        "issued": "2026-02-27T09:00:00+10:00",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueCodeableConcept": {
+          "text": "*1/*4"
+        },
+        "method": {
+          "text": "Targeted genotyping panel"
+        },
+        "specimen": {
+          "display": "EDTA blood"
+        },
+        "component": [
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "48018-6",
+                  "display": "Gene studied [ID]"
+                }
+              ]
+            },
+            "valueCodeableConcept": {
+              "coding": [
+                {
+                  "system": "http://www.genenames.org/geneId",
+                  "code": "HGNC:2625",
+                  "display": "CYP2D6"
+                }
+              ],
+              "text": "CYP2D6 (cytochrome P450 family 2 subfamily D member 6)"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "79715-9",
+                  "display": "CYP2D6 gene product metabolic activity interpretation in Blood or Tissue Qualitative by Molecular genetics method"
+                }
+              ],
+              "text": "Phenotype"
+            },
+            "valueCodeableConcept": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "LA10317-8",
+                  "display": "Intermediate metabolizer"
+                }
+              ],
+              "text": "Intermediate Metabolizer"
+            }
+          },
+          {
+            "code": {
+              "text": "Alleles or variant tested"
+            },
+            "valueString": "*3, *4, *5 (gene deletion), *6, *10, *17, *41 (*1 when none of these is found)"
+          }
+        ],
+        "id": "ee457953-8f44-4818-b8f7-5f418c938926",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>CYP2D6. *1/*4. 13 Feb 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:c66f2efc-8bca-4c86-80ce-814a3685c782",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory"
+              }
+            ]
+          },
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/v2-0074",
+                "code": "GE",
+                "display": "Genetics"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "84413-4",
+              "display": "Genotype display name"
+            }
+          ],
+          "text": "SLCO1B1"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-02-13",
+        "issued": "2026-02-27T09:00:00+10:00",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueCodeableConcept": {
+          "text": "*1/*5"
+        },
+        "method": {
+          "text": "Targeted genotyping panel"
+        },
+        "specimen": {
+          "display": "EDTA blood"
+        },
+        "component": [
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "48018-6",
+                  "display": "Gene studied [ID]"
+                }
+              ]
+            },
+            "valueCodeableConcept": {
+              "coding": [
+                {
+                  "system": "http://www.genenames.org/geneId",
+                  "code": "HGNC:10959",
+                  "display": "SLCO1B1"
+                }
+              ],
+              "text": "SLCO1B1 (solute carrier organic anion transporter family member 1B1)"
+            }
+          },
+          {
+            "code": {
+              "text": "Phenotype"
+            },
+            "valueCodeableConcept": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "LA25395-7",
+                  "display": "Decreased function"
+                }
+              ],
+              "text": "Decreased Function"
+            }
+          },
+          {
+            "code": {
+              "text": "Alleles or variant tested"
+            },
+            "valueString": "*5, *15 (*1 when none of these is found)"
+          }
+        ],
+        "id": "c66f2efc-8bca-4c86-80ce-814a3685c782",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>SLCO1B1. *1/*5. 13 Feb 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:a7d6f367-d55c-4611-adab-3dc901db4105",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory"
+              }
+            ]
+          },
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/v2-0074",
+                "code": "GE",
+                "display": "Genetics"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Prescribing guidance: Omeprazole"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-02-13",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueString": "Possible Reduced Response to Omeprazole",
+        "derivedFrom": [
+          {
+            "display": "CYP2C19 *1/*17: Rapid Metabolizer",
+            "reference": "urn:uuid:35f118be-5f2e-422a-8f41-1d7a1564877f"
+          }
+        ],
+        "note": [
+          {
+            "text": "This genotype is associated with faster clearance of omeprazole, which may reduce its effect at standard doses. If the response is not adequate, the prescriber may consider a higher dose."
+          },
+          {
+            "text": "Made-up guidance for the Ferguson demo. Not clinical advice."
+          }
+        ],
+        "component": [
+          {
+            "code": {
+              "text": "Recommended action"
+            },
+            "valueCodeableConcept": {
+              "text": "Use with caution"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "51963-7",
+                  "display": "Medication assessed [ID]"
+                }
+              ]
+            },
+            "valueCodeableConcept": {
+              "text": "Omeprazole"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "93044-6",
+                  "display": "Level of evidence"
+                }
+              ]
+            },
+            "valueCodeableConcept": {
+              "text": "ACTIONABLE"
+            }
+          }
+        ],
+        "id": "a7d6f367-d55c-4611-adab-3dc901db4105",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Prescribing guidance: Omeprazole. Possible Reduced Response to Omeprazole. 13 Feb 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:02a12899-8561-4ea6-b05b-c929d84c4f38",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory"
+              }
+            ]
+          },
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/v2-0074",
+                "code": "GE",
+                "display": "Genetics"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Prescribing guidance: Simvastatin"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-02-13",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueString": "Increased Simvastatin Exposure",
+        "derivedFrom": [
+          {
+            "display": "SLCO1B1 *1/*5: Decreased Function",
+            "reference": "urn:uuid:c66f2efc-8bca-4c86-80ce-814a3685c782"
+          }
+        ],
+        "note": [
+          {
+            "text": "This genotype is associated with higher simvastatin levels and a higher risk of muscle side effects. The prescriber may consider a lower dose or a different statin."
+          },
+          {
+            "text": "Made-up guidance for the Ferguson demo. Not clinical advice."
+          }
+        ],
+        "component": [
+          {
+            "code": {
+              "text": "Recommended action"
+            },
+            "valueCodeableConcept": {
+              "text": "Consider alternatives"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "51963-7",
+                  "display": "Medication assessed [ID]"
+                }
+              ]
+            },
+            "valueCodeableConcept": {
+              "text": "Simvastatin"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "93044-6",
+                  "display": "Level of evidence"
+                }
+              ]
+            },
+            "valueCodeableConcept": {
+              "text": "ACTIONABLE"
+            }
+          }
+        ],
+        "id": "02a12899-8561-4ea6-b05b-c929d84c4f38",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Prescribing guidance: Simvastatin. Increased Simvastatin Exposure. 13 Feb 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:c3e6c0f0-e7f1-4639-867f-a95d880adca8",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory"
+              }
+            ]
+          },
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/v2-0074",
+                "code": "GE",
+                "display": "Genetics"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Prescribing guidance: Atorvastatin"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-02-13",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueString": "Increased Atorvastatin Exposure",
+        "derivedFrom": [
+          {
+            "display": "SLCO1B1 *1/*5: Decreased Function",
+            "reference": "urn:uuid:c66f2efc-8bca-4c86-80ce-814a3685c782"
+          }
+        ],
+        "note": [
+          {
+            "text": "This genotype is associated with somewhat higher atorvastatin levels and a small rise in the risk of muscle side effects. The prescriber may keep to a lower dose and review if muscle aches appear."
+          },
+          {
+            "text": "Made-up guidance for the Ferguson demo. Not clinical advice."
+          }
+        ],
+        "component": [
+          {
+            "code": {
+              "text": "Recommended action"
+            },
+            "valueCodeableConcept": {
+              "text": "Use with caution"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "51963-7",
+                  "display": "Medication assessed [ID]"
+                }
+              ]
+            },
+            "valueCodeableConcept": {
+              "text": "Atorvastatin"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "93044-6",
+                  "display": "Level of evidence"
+                }
+              ]
+            },
+            "valueCodeableConcept": {
+              "text": "ACTIONABLE"
+            }
+          }
+        ],
+        "id": "c3e6c0f0-e7f1-4639-867f-a95d880adca8",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Prescribing guidance: Atorvastatin. Increased Atorvastatin Exposure. 13 Feb 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:6e8c791b-7747-4e13-b3f4-e3d8027c6b8f",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory"
+              }
+            ]
+          },
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/v2-0074",
+                "code": "GE",
+                "display": "Genetics"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Prescribing guidance: Codeine"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-02-13",
+        "performer": [
+          {
+            "display": "Riverside Pathology",
+            "reference": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da"
+          }
+        ],
+        "valueString": "Possible Reduced Response to Codeine",
+        "derivedFrom": [
+          {
+            "display": "CYP2D6 *1/*4: Intermediate Metabolizer",
+            "reference": "urn:uuid:ee457953-8f44-4818-b8f7-5f418c938926"
+          }
+        ],
+        "note": [
+          {
+            "text": "This genotype is associated with reduced conversion of codeine to its active form, so pain relief may be less than expected."
+          },
+          {
+            "text": "Made-up guidance for the Ferguson demo. Not clinical advice."
+          }
+        ],
+        "component": [
+          {
+            "code": {
+              "text": "Recommended action"
+            },
+            "valueCodeableConcept": {
+              "text": "Use with caution"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "51963-7",
+                  "display": "Medication assessed [ID]"
+                }
+              ]
+            },
+            "valueCodeableConcept": {
+              "text": "Codeine"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "93044-6",
+                  "display": "Level of evidence"
+                }
+              ]
+            },
+            "valueCodeableConcept": {
+              "text": "ACTIONABLE"
+            }
+          }
+        ],
+        "id": "6e8c791b-7747-4e13-b3f4-e3d8027c6b8f",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Prescribing guidance: Codeine. Possible Reduced Response to Codeine. 13 Feb 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:d1d2e390-681d-4f98-9b47-6438c99224db",
+      "resource": {
+        "resourceType": "Procedure",
+        "status": "completed",
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "73761001",
+              "display": "Colonoscopy"
+            }
+          ],
+          "text": "Colonoscopy"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "performedDateTime": "2022-04-15",
+        "note": [
+          {
+            "text": "Normal. Repeat in ten years."
+          }
+        ],
+        "id": "d1d2e390-681d-4f98-9b47-6438c99224db",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-procedure"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Colonoscopy. 15 Apr 2022</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:1ffdc020-333e-41f6-8798-b88984ea9e7d",
+      "resource": {
+        "resourceType": "DeviceUseStatement",
+        "id": "1ffdc020-333e-41f6-8798-b88984ea9e7d",
+        "status": "active",
+        "subject": {
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "timingPeriod": {
+          "start": "2025-10-16"
+        },
+        "device": {
+          "display": "CPAP machine",
+          "reference": "urn:uuid:1dcfd5a7-adf4-4430-9c66-3e67a88584c4"
+        },
+        "reasonReference": [
+          {
+            "display": "Obstructive sleep apnoea",
+            "reference": "urn:uuid:76c058fb-7af3-4200-993b-f02572b3e77f"
+          }
+        ],
+        "note": [
+          {
+            "text": "Nights on record from 16 Oct 2025 to 9 Dec 2026. Latest settings: APAP 8 to 13 cmH2O, EPR level 2, nasal mask."
+          }
+        ],
+        "meta": {
+          "profile": [
+            "http://hl7.org/fhir/uv/ips/StructureDefinition/DeviceUseStatement-uv-ips"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>CPAP machine. 16 Oct 2025</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:d7c44871-8bd8-46b7-abab-dfde88f8f297",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "85354-9",
+              "display": "Blood pressure panel with all children optional"
+            }
+          ],
+          "text": "Blood pressure"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-11-05",
+        "performer": [
+          {
+            "display": "Northside Family Practice",
+            "reference": "urn:uuid:da1c4f5e-13c7-42d6-b45b-d7d5c1ceb734"
+          }
+        ],
+        "component": [
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8480-6",
+                  "display": "Systolic blood pressure"
+                }
+              ],
+              "text": "Systolic"
+            },
+            "valueQuantity": {
+              "value": 128,
+              "unit": "mmHg",
+              "system": "http://unitsofmeasure.org",
+              "code": "mm[Hg]"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8462-4",
+                  "display": "Diastolic blood pressure"
+                }
+              ],
+              "text": "Diastolic"
+            },
+            "valueQuantity": {
+              "value": 79,
+              "unit": "mmHg",
+              "system": "http://unitsofmeasure.org",
+              "code": "mm[Hg]"
+            }
+          }
+        ],
+        "id": "d7c44871-8bd8-46b7-abab-dfde88f8f297",
+        "meta": {
+          "profile": [
+            "http://hl7.org/fhir/StructureDefinition/vitalsigns"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Blood pressure. 128/79 mmHg. 5 Nov 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:46b0c2eb-37fb-43ca-a8d3-86ba3fa709b1",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "8867-4",
+              "display": "Heart rate"
+            }
+          ],
+          "text": "Heart rate"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-11-05",
+        "performer": [
+          {
+            "display": "Northside Family Practice",
+            "reference": "urn:uuid:da1c4f5e-13c7-42d6-b45b-d7d5c1ceb734"
+          }
+        ],
+        "valueQuantity": {
+          "value": 68,
+          "unit": "beats/min",
+          "system": "http://unitsofmeasure.org",
+          "code": "/min"
+        },
+        "id": "46b0c2eb-37fb-43ca-a8d3-86ba3fa709b1",
+        "meta": {
+          "profile": [
+            "http://hl7.org/fhir/StructureDefinition/vitalsigns"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Heart rate. 68 beats/min. 5 Nov 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:733b4476-33e8-444d-97f4-ac5db79b9fd1",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "9279-1",
+              "display": "Respiratory rate"
+            }
+          ],
+          "text": "Breathing rate during sleep, daily average"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-12-09",
+        "valueQuantity": {
+          "value": 14.3,
+          "unit": "breaths/min",
+          "system": "http://unitsofmeasure.org",
+          "code": "/min"
+        },
+        "device": {
+          "display": "Watch"
+        },
+        "id": "733b4476-33e8-444d-97f4-ac5db79b9fd1",
+        "meta": {
+          "profile": [
+            "http://hl7.org/fhir/StructureDefinition/vitalsigns"
+          ]
+        },
+        "performer": [
+          {
+            "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b",
+            "display": "Alex Example"
+          }
+        ],
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Breathing rate during sleep, daily average. 14.3 breaths/min. 9 Dec 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:05cfd28f-d60a-4a2d-a17c-f98ca1617c86",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "2708-6",
+              "display": "Oxygen saturation in Arterial blood"
+            },
+            {
+              "system": "http://loinc.org",
+              "code": "59408-5",
+              "display": "Oxygen saturation in Arterial blood by Pulse oximetry"
+            }
+          ],
+          "text": "Blood oxygen, daily average"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-12-09",
+        "valueQuantity": {
+          "value": 95.7,
+          "unit": "%",
+          "system": "http://unitsofmeasure.org",
+          "code": "%"
+        },
+        "device": {
+          "display": "Watch"
+        },
+        "id": "05cfd28f-d60a-4a2d-a17c-f98ca1617c86",
+        "meta": {
+          "profile": [
+            "http://hl7.org/fhir/StructureDefinition/vitalsigns"
+          ]
+        },
+        "performer": [
+          {
+            "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b",
+            "display": "Alex Example"
+          }
+        ],
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Blood oxygen, daily average. 95.7 %. 9 Dec 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:24c3ea21-a4ce-4383-86eb-d1f57a6d37b3",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "8302-2",
+              "display": "Body height"
+            }
+          ],
+          "text": "Height"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-11-05",
+        "performer": [
+          {
+            "display": "Northside Family Practice",
+            "reference": "urn:uuid:da1c4f5e-13c7-42d6-b45b-d7d5c1ceb734"
+          }
+        ],
+        "valueQuantity": {
+          "value": 178,
+          "unit": "cm",
+          "system": "http://unitsofmeasure.org",
+          "code": "cm"
+        },
+        "id": "24c3ea21-a4ce-4383-86eb-d1f57a6d37b3",
+        "meta": {
+          "profile": [
+            "http://hl7.org/fhir/StructureDefinition/vitalsigns"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Height. 178 cm. 5 Nov 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:046dd9ae-a29c-4a19-9b17-4a7109814009",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "29463-7",
+              "display": "Body weight"
+            }
+          ],
+          "text": "Weight"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-11-05",
+        "performer": [
+          {
+            "display": "Northside Family Practice",
+            "reference": "urn:uuid:da1c4f5e-13c7-42d6-b45b-d7d5c1ceb734"
+          }
+        ],
+        "valueQuantity": {
+          "value": 82.8,
+          "unit": "kg",
+          "system": "http://unitsofmeasure.org",
+          "code": "kg"
+        },
+        "id": "046dd9ae-a29c-4a19-9b17-4a7109814009",
+        "meta": {
+          "profile": [
+            "http://hl7.org/fhir/StructureDefinition/vitalsigns"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Weight. 82.8 kg. 5 Nov 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:5d36e26f-076f-4748-aab3-e298d7bb195d",
+      "resource": {
+        "resourceType": "Observation",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "39156-5",
+              "display": "Body mass index (BMI) [Ratio]"
+            }
+          ],
+          "text": "Body mass index"
+        },
+        "subject": {
+          "display": "Alex Example",
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "effectiveDateTime": "2026-11-05",
+        "performer": [
+          {
+            "display": "Northside Family Practice",
+            "reference": "urn:uuid:da1c4f5e-13c7-42d6-b45b-d7d5c1ceb734"
+          }
+        ],
+        "valueQuantity": {
+          "value": 26.1,
+          "unit": "kg/m2",
+          "system": "http://unitsofmeasure.org",
+          "code": "kg/m2"
+        },
+        "id": "5d36e26f-076f-4748-aab3-e298d7bb195d",
+        "meta": {
+          "profile": [
+            "http://hl7.org/fhir/StructureDefinition/vitalsigns"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Body mass index. 26.1 kg/m2. 5 Nov 2026</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:1dcfd5a7-adf4-4430-9c66-3e67a88584c4",
+      "resource": {
+        "resourceType": "Device",
+        "id": "1dcfd5a7-adf4-4430-9c66-3e67a88584c4",
+        "status": "active",
+        "deviceName": [
+          {
+            "name": "CPAP machine",
+            "type": "user-friendly-name"
+          }
+        ],
+        "type": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "702172008",
+              "display": "Home continuous positive airway pressure unit"
+            }
+          ],
+          "text": "CPAP machine"
+        },
+        "patient": {
+          "reference": "urn:uuid:a61b92af-0c69-4892-a030-68eaabc48a6b"
+        },
+        "meta": {
+          "profile": [
+            "http://hl7.org/fhir/uv/ips/StructureDefinition/Device-uv-ips"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>CPAP machine</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:b4dca5c0-d5fb-4a5f-885a-c866725fc1b2",
+      "resource": {
+        "resourceType": "Practitioner",
+        "active": true,
+        "name": [
+          {
+            "text": "Dr Sam Sample",
+            "family": "Sample",
+            "given": [
+              "Sam"
+            ],
+            "prefix": [
+              "Dr"
+            ]
+          }
+        ],
+        "qualification": [
+          {
+            "code": {
+              "text": "General practitioner"
+            }
+          }
+        ],
+        "id": "b4dca5c0-d5fb-4a5f-885a-c866725fc1b2",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-practitioner"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Dr Sam Sample</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:a59b640e-6f4c-4285-b828-774247c22c3c",
+      "resource": {
+        "resourceType": "Practitioner",
+        "active": true,
+        "name": [
+          {
+            "text": "Dr Priya Placeholder",
+            "family": "Placeholder",
+            "given": [
+              "Priya"
+            ],
+            "prefix": [
+              "Dr"
+            ]
+          }
+        ],
+        "qualification": [
+          {
+            "code": {
+              "text": "Sleep and respiratory physician"
+            }
+          }
+        ],
+        "id": "a59b640e-6f4c-4285-b828-774247c22c3c",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-practitioner"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Dr Priya Placeholder</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da",
+      "resource": {
+        "resourceType": "Organization",
+        "active": true,
+        "name": "Riverside Pathology",
+        "id": "f3157b88-a3d7-4bfa-bdcb-edf9e42dd1da",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-organization"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Riverside Pathology</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:da1c4f5e-13c7-42d6-b45b-d7d5c1ceb734",
+      "resource": {
+        "resourceType": "Organization",
+        "active": true,
+        "name": "Northside Family Practice",
+        "id": "da1c4f5e-13c7-42d6-b45b-d7d5c1ceb734",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-organization"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Northside Family Practice</p></div>"
+        }
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:a11bdff2-deaa-42ed-acc8-d1be6924d53d",
+      "resource": {
+        "resourceType": "Device",
+        "id": "a11bdff2-deaa-42ed-acc8-d1be6924d53d",
+        "deviceName": [
+          {
+            "name": "Ferguson",
+            "type": "user-friendly-name"
+          }
+        ],
+        "type": {
+          "text": "Personal health record software"
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>Ferguson</p></div>"
+        }
+      }
+    }
+  ]
+}

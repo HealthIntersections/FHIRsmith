@@ -25,7 +25,7 @@ const escape = require('escape-html');
 const auth = require('../library/security/auth');
 const access = require('./access');
 const { FhirError, badRequest } = require('./library/errors');
-const { PackageLoader, STATUS_NAMES, QUEUED, RUNNING } = require('./packages');
+const { PackageLoader, SAMPLES, STATUS_NAMES, QUEUED, RUNNING } = require('./packages');
 
 const VALUESETS = '/_admin/valuesets';
 const PACKAGES = '/_admin/packages';
@@ -223,6 +223,18 @@ class RestAdmin {
       '<label for="pkg-version">Version</label> <input type="text" id="pkg-version" name="version" size="12" placeholder="the latest"/> ' +
       '<label><input type="checkbox" name="examples" value="1"/> with its examples</label> ' +
       '<button type="submit" class="btn btn-primary btn-sm">Load</button></form>';
+    // test data made here, for this endpoint's FHIR version
+    const mine = String(ep.settings.fhirVersion || '').split('.').slice(0, 2).join('.');
+    const samples = Object.entries(SAMPLES).filter(([, s]) => s.fhirVersions.some(v => v.split('.').slice(0, 2).join('.') === mine));
+    if (samples.length) {
+      html += '<h3>Load test data</h3><p>Made-up patients, loaded like a package (loading again changes nothing).</p><ul>';
+      for (const [id, s] of samples) {
+        html += `<li><form method="post" action="${escape(page)}" style="display: inline">${this.csrfField(res)}<input type="hidden" name="action" value="load"/>` +
+          `<input type="hidden" name="package" value="${escape(id)}"/><button type="submit" class="btn btn-secondary btn-sm">Load</button></form> ` +
+          `<code>${escape(id)}</code>: ${escape(s.title)}</li>`;
+      }
+      html += '</ul>';
+    }
     html += '<h3>Loads</h3>';
     if (!loads.length) {
       html += '<p>No packages have been loaded.</p>';

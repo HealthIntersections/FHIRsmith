@@ -5,7 +5,7 @@
 //
 
 /**
- * A port of org.hl7.fhir.services.utilities.DefinitionNavigator (core 4f65eba80a): walks the
+ * A port of org.hl7.fhir.services.utilities.DefinitionNavigator (core 225518545f): walks the
  * element tree of a StructureDefinition's snapshot or differential. See README.md for how the Java
  * is carried across.
  *

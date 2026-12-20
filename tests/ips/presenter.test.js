@@ -30,7 +30,7 @@ function doc() {
         ] } },
       { fullUrl: 'urn:uuid:pat', resource: { resourceType: 'Patient', id: 'pat', identifier: [{ system: 'urn:oid:1.2.36.146.595.217.0.1', value: 'MRN-1' }, { type: { text: 'Passport' }, value: 'P1' }],
         name: [{ use: 'nickname', given: ['Janie'] }, { use: 'official', family: 'Smith', given: ['Jane', 'A'], prefix: ['Ms'] }], gender: 'female', birthDate: '1970-05-06',
-        telecom: [{ system: 'phone', value: '+61 3 9999 0000', use: 'home' }], address: [{ line: ['1 Collins St'], city: 'Melbourne', postalCode: '3000', country: 'AU' }],
+        telecom: [{ system: 'phone', value: '+61 3 5550 0000', use: 'home' }], address: [{ line: ['1 Collins St'], city: 'Melbourne', postalCode: '3000', country: 'AU' }],
         maritalStatus: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/v3-MaritalStatus', code: 'M' }] },
         communication: [{ language: { coding: [{ system: 'urn:ietf:bcp:47', code: 'en-AU', display: 'English (Australia)' }] }, preferred: true }],
         generalPractitioner: [{ reference: 'urn:uuid:pract' }], managingOrganization: { reference: 'urn:uuid:org' },
@@ -63,7 +63,7 @@ describe('the IPS presenter', () => {
     // the patient, as the Java renderer puts it
     expect(out.html).toContain('<p class="ips-patient"><b>Ms Jane A Smith</b>, female, DoB: 06-May 70, ( 1.2.36.146.595.217.0.1: MRN-1, Passport: P1 )</p>');
     expect(out.html).toContain('<tr><td><b>Other names</b></td><td>Janie (nickname)</td></tr>');
-    expect(out.html).toContain('<tr><td><b>Contact details</b></td><td>phone: +61 3 9999 0000 (home)</td></tr>');
+    expect(out.html).toContain('<tr><td><b>Contact details</b></td><td>phone: +61 3 5550 0000 (home)</td></tr>');
     expect(out.html).toContain('<tr><td><b>Address</b></td><td>1 Collins St, Melbourne, 3000, AU</td></tr>');
     expect(out.html).toContain('<tr><td><b>Marital status</b></td><td>M</td></tr>'); // no display, the lookup had none: the code
     expect(out.html).toContain('<tr><td><b>Language</b></td><td>English (Australia) (preferred)</td></tr>');

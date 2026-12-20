@@ -400,6 +400,18 @@ Composition itself without its sections), keeps a list of findings, by the node'
   entries a section lists are looked at, not what they refer to, and not when the document
   has no date;
 - a Patient's `link`s; a Composition whose status isn't `final`;
+- contact details that may reach a real person (`ips/contact-check.js`): test documents have
+  made-up patients, but their email addresses and phone numbers can belong to someone. An email
+  address whose domain isn't reserved for examples (RFC 2606 and 6761: example.org,
+  example.com, example.net and their subdomains, and the .example, .test, .invalid and
+  .localhost top level domains); a phone, fax, SMS or pager number that isn't one its country
+  reserves for fiction, for the countries that reserve some: Australia (ACMA's list), North
+  America (NANPA: 555-0100 to 555-0199 in any area code), the United Kingdom (Ofcom), France
+  (ARCEP), Germany (the Bundesnetzagentur), Ireland (ComReg) and Sweden (PTS). A number's
+  country is its own (`+61 ...`, `0044 ...`), else the nearest address's (its `country`, else the
+  end of its `text` when that names one: "..., 3216, AU"), else the document's jurisdiction; a
+  number from another country, or whose country isn't known, isn't checked. The ranges are in
+  `PHONE_RANGES`, with where each came from;
 - for a section: its `emptyReason`, and an author other than that of what contains it (the
   Composition, or the containing section - which may have inherited its own);
 - whether there is narrative.

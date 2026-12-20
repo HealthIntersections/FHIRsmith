@@ -442,7 +442,7 @@ separate from the importers above, whose files the other providers read.
 | `ndc-v2-classic` | a classic NDC `.db` (made by `ndc` above) | `ndc-v2:` file |
 | `unii-v2-classic` | a classic UNII `.db` (made by `unii` above) | `unii-v2:` file |
 | `icd11-v2-classic` | a classic ICD-11 `.db` (made by `import-icd11.js`), one of its code systems | `sqlite-v2:` file |
-| `cpt-v2-classic` | a classic CPT `.db` (the file the `cpt:` source reads; `tx/data/cpt-fragment.db` has its shape) | `cpt-v2:` file |
+| `cpt-v2-classic` | a classic CPT `.db` (the file the retired `cpt:` source read; `tx/data/cpt-fragment.db` has its shape) | `cpt-v2:` file |
 | `omop-v2-classic` | a classic OMOP `.db` (the vocabulary tables the `omop:` provider reads; FHIRsmith has no importer for it) | `sqlite-v2:` file |
 
 The `-classic` importers rebuild a sqlite-v2 file from a file the other

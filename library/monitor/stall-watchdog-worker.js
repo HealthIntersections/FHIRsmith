@@ -17,7 +17,11 @@ const { readProcState, describeProcState } = require('./proc-state');
 const MAX_PROC_LINES = 60;
 
 const beat = new BigInt64Array(workerData.buffer);
-const { thresholdMs, dir, label, maxSamples, sampleTimeoutMs, stackExpression } = workerData;
+const { thresholdMs, checkMs, dir, label, maxSamples, sampleTimeoutMs, stackExpression } = workerData;
+// how often the heartbeat is looked at (stall-watchdog.js: as often as it is written)
+const CHECK_MS = Number.isInteger(checkMs) && checkMs > 0 ? checkMs : 1000;
+// the kernel's view of the thread goes in the file once a second of the stall
+const PROC_EVERY_MS = 1000;
 
 let stall = null; // { since, samples, file }
 let busy = false;
@@ -82,9 +86,10 @@ setInterval(() => {
   if (!stall) {
     const stamp = new Date(last).toISOString().replace(/[:.]/g, '-');
     const procBase = readProcState(process.pid);
-    stall = { since: last, samples: [], file: path.join(dir, 'stall-' + label + '-' + stamp + '.txt'), next: now, procBase, procPrev: procBase, procLines: 0 };
+    stall = { since: last, samples: [], file: path.join(dir, 'stall-' + label + '-' + stamp + '.txt'), next: now, procBase, procPrev: procBase, procLines: 0, procNext: now + PROC_EVERY_MS };
     write('The event loop of process ' + process.pid + ' (' + label + ') has not run since ' + new Date(last).toISOString() + '\n');
-  } else if (stall.procPrev && stall.procLines < MAX_PROC_LINES) {
+  } else if (stall.procPrev && stall.procLines < MAX_PROC_LINES && now >= stall.procNext) {
+    stall.procNext = now + PROC_EVERY_MS;
     // what the kernel says, each second of the stall
     const cur = readProcState(process.pid);
     if (cur) {
@@ -104,4 +109,4 @@ setInterval(() => {
     write('\n' + new Date(at).toISOString() + ' blocked ' + Math.round(s.blockedMs / 1000) + 's' +
       (frames ? ':\n  at ' + frames.join('\n  at ') : ': no stack (' + error + ')') + '\n');
   });
-}, 1000);
+}, CHECK_MS);

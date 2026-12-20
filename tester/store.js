@@ -8,7 +8,12 @@
  * The tester's database (SQLite): the runs, queued and done, and each test's result. A run is
  * of a FHIR server (Kind 'fhir': the RESTful API tests) or of an npm registry (Kind 'npm': the
  * npm registry protocol checks, of a package and version it holds) or of a terminology server
- * (Kind 'tx': the HL7 terminology service tests, in the Modes chosen).
+ * (Kind 'tx': the HL7 terminology service tests, in the Modes chosen) or of a FHIR R4 server for
+ * one Patient (Kind 'ipa': the International Patient Access tests).
+ *
+ * An IPA run reads a patient's record, so whoever asks for it can make it Private: its results'
+ * messages and step details, the patient's id, and its report are then only for them and the
+ * server's administrators (tester.js says who can see what).
  *
  * A run's bearer token is kept only while the run is queued or running (Token), and is set to
  * NULL as it ends, however it ends. It is never read but by the queue. The database has
@@ -65,7 +70,10 @@ class TesterStore {
         Package TEXT,
         Version TEXT,
         Modes TEXT,
-        DetailsCleared INTEGER
+        DetailsCleared INTEGER,
+        Patient TEXT,
+        Private INTEGER NOT NULL DEFAULT 0,
+        Smart TEXT
       );
       CREATE INDEX IF NOT EXISTS RunsRequested ON Runs (Requested);
       CREATE INDEX IF NOT EXISTS RunsStatus ON Runs (Status);
@@ -99,6 +107,15 @@ class TesterStore {
     if (!this.db.prepare('PRAGMA table_info(Runs)').all().some(c => c.name === 'Modes')) {
       this.db.exec('ALTER TABLE Runs ADD COLUMN Modes TEXT');
     }
+    // (a database from before IPA runs)
+    if (!this.db.prepare('PRAGMA table_info(Runs)').all().some(c => c.name === 'Patient')) {
+      this.db.exec('ALTER TABLE Runs ADD COLUMN Patient TEXT');
+      this.db.exec('ALTER TABLE Runs ADD COLUMN Private INTEGER NOT NULL DEFAULT 0');
+    }
+    // (a database from before SMART authorizations)
+    if (!this.db.prepare('PRAGMA table_info(Runs)').all().some(c => c.name === 'Smart')) {
+      this.db.exec('ALTER TABLE Runs ADD COLUMN Smart TEXT');
+    }
     // (a database from before step details were cleared)
     if (!this.db.prepare('PRAGMA table_info(Runs)').all().some(c => c.name === 'DetailsCleared')) {
       this.db.exec('ALTER TABLE Runs ADD COLUMN DetailsCleared INTEGER');
@@ -109,11 +126,16 @@ class TesterStore {
     this.db.close();
   }
 
-  /** Queue a run: kind 'fhir' (the default), 'npm' (with pkg and version), or 'tx' (with modes, a list) */
-  queue({ id, server, token, userId, userName, kind, pkg, version, modes }) {
-    this.db.prepare('INSERT INTO Runs (Id, Server, UserId, UserName, Requested, Status, Token, Kind, Package, Version, Modes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, server, userId, userName, Date.now(), 'queued', token || null, ['npm', 'tx'].includes(kind) ? kind : 'fhir', pkg || null, version || null,
-        modes ? JSON.stringify(modes) : null);
+  /**
+   * Queue a run: kind 'fhir' (the default), 'npm' (with pkg and version), 'tx' (with modes, a
+   * list), or 'ipa' (with patient, and private; and smart, when it was authorized here). smart
+   * has secrets in it (the refresh token, the id_token, a client secret): like the token, it is
+   * kept only while the run waits or runs
+   */
+  queue({ id, server, token, userId, userName, kind, pkg, version, modes, patient, private: priv, smart }) {
+    this.db.prepare('INSERT INTO Runs (Id, Server, UserId, UserName, Requested, Status, Token, Kind, Package, Version, Modes, Patient, Private, Smart) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, server, userId, userName, Date.now(), 'queued', token || null, ['npm', 'tx', 'ipa'].includes(kind) ? kind : 'fhir', pkg || null, version || null,
+        modes ? JSON.stringify(modes) : null, patient || null, priv ? 1 : 0, smart ? JSON.stringify(smart) : null);
   }
 
   /** A user's run that is queued or running, or null */
@@ -123,7 +145,7 @@ class TesterStore {
 
   /** The next queued run, with its token (for the queue only) */
   nextQueued() {
-    return this.db.prepare("SELECT Id, Server, Token, Kind, Package, Version, Modes FROM Runs WHERE Status = 'queued' AND CancelAsked = 0 ORDER BY Requested LIMIT 1").get() || null;
+    return this.db.prepare("SELECT Id, Server, UserId, Token, Kind, Package, Version, Modes, Patient, Private, Smart FROM Runs WHERE Status = 'queued' AND CancelAsked = 0 ORDER BY Requested LIMIT 1").get() || null;
   }
 
   /** The runs queued (oldest first), for a run's place in the queue */
@@ -157,7 +179,7 @@ class TesterStore {
 
   /** The run is over: its status, why, what was cleaned up, the report; the token is gone */
   finished(id, { status, message, cleanup, report }) {
-    this.db.prepare('UPDATE Runs SET Status = ?, Message = ?, Finished = ?, Cleanup = ?, Report = ?, Token = NULL, Progress = NULL WHERE Id = ?')
+    this.db.prepare('UPDATE Runs SET Status = ?, Message = ?, Finished = ?, Cleanup = ?, Report = ?, Token = NULL, Smart = NULL, Progress = NULL WHERE Id = ?')
       .run(STATUSES.includes(status) ? status : 'error', message || null, Date.now(), cleanup ? JSON.stringify(cleanup) : null,
         report ? JSON.stringify(report) : null, id);
   }
@@ -173,7 +195,7 @@ class TesterStore {
       return false;
     }
     if (r.Status === 'queued') {
-      this.db.prepare("UPDATE Runs SET Status = 'cancelled', Message = 'Cancelled before it started', Finished = ?, Token = NULL WHERE Id = ? AND Status = 'queued'")
+      this.db.prepare("UPDATE Runs SET Status = 'cancelled', Message = 'Cancelled before it started', Finished = ?, Token = NULL, Smart = NULL WHERE Id = ? AND Status = 'queued'")
         .run(Date.now(), id);
     } else {
       this.db.prepare('UPDATE Runs SET CancelAsked = 1 WHERE Id = ?').run(id);
@@ -192,7 +214,7 @@ class TesterStore {
    * @returns {number} how many
    */
   interrupted() {
-    return this.db.prepare("UPDATE Runs SET Status = 'interrupted', Message = ?, Finished = ?, Token = NULL, Progress = NULL WHERE Status = 'running'")
+    return this.db.prepare("UPDATE Runs SET Status = 'interrupted', Message = ?, Finished = ?, Token = NULL, Smart = NULL, Progress = NULL WHERE Status = 'running'")
       .run('The server stopped during the run: what the run made may be left on the server, tagged with the run\'s id', Date.now()).changes;
   }
 
@@ -203,6 +225,7 @@ class TesterStore {
       return null;
     }
     delete r.Token;
+    delete r.Smart;
     return r;
   }
 
@@ -220,7 +243,7 @@ class TesterStore {
   /** The runs, newest first (without tokens) */
   list(offset = 0, limit = 50) {
     return this.db.prepare(`SELECT Id, Server, UserName, Requested, Started, Finished, Status, Message, Progress, FhirVersion, Software,
-      Pass, Fail, Warning, Skip, Error, Uploaded, UploadError, Kind, Package, Version, Modes FROM Runs ORDER BY Requested DESC LIMIT ? OFFSET ?`).all(limit, offset);
+      Pass, Fail, Warning, Skip, Error, Uploaded, UploadError, Kind, Package, Version, Modes, Patient, Private, UserId FROM Runs ORDER BY Requested DESC LIMIT ? OFFSET ?`).all(limit, offset);
   }
 
   count() {

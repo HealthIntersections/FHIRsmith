@@ -1,0 +1,4642 @@
+{
+  "resourceType": "Bundle",
+  "id": "66",
+  "meta": {
+    "lastUpdated": "2026-12-10T04:26:03.124Z"
+  },
+  "language": "en-AU",
+  "identifier": {
+    "system": "urn:ietf:rfc:4122",
+    "value": "00c5b30e-48a3-4462-8e1b-9fc0834b5440"
+  },
+  "type": "document",
+  "timestamp": "2026-12-10T14:09:49.1087754+11:00",
+  "entry": [
+    {
+      "fullUrl": "urn:oid:2.25.65855677171880165924324911258253346669",
+      "resource": {
+        "resourceType": "Composition",
+        "id": "2.25.65855677171880165924324911258253346669",
+        "language": "en-AU",
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\" lang=\"en-AU\" xml:lang=\"en-AU\">International Patient Summary Document</div>"
+        },
+        "status": "final",
+        "type": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "60591-5"
+            }
+          ],
+          "text": "Patient summary Document"
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://loinc.org",
+                "code": "60591-5"
+              }
+            ],
+            "text": "Patient Summary Document"
+          }
+        ],
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "date": "2026-12-10T14:09:49.1175393+11:00",
+        "author": [
+          {
+            "reference": "urn:uuid:21bde9a8-57fd-4913-8724-97ff01506fc4"
+          }
+        ],
+        "title": "Patient Summary generated from MHR medicines and medical conditions views",
+        "event": [
+          {
+            "code": [
+              {
+                "coding": [
+                  {
+                    "system": "http://terminology.hl7.org/CodeSystem/v3-ActClass",
+                    "code": "PCPR"
+                  }
+                ]
+              }
+            ],
+            "period": {
+              "end": "2024-10-28T11:57:10+11:00"
+            }
+          }
+        ],
+        "section": [
+          {
+            "title": "Allergies",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "48765-2"
+                }
+              ],
+              "text": "Allergies and adverse reactions Document"
+            },
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><ul><li>Penicillin (Phenoxymethylpenicillin) - Atopic IgE-mediated allergic disorder - Anaphylaxis</li></ul></div>"
+            },
+            "mode": "snapshot",
+            "entry": [
+              {
+                "reference": "https://accenture.com/fhir/AllergyIntolerance/c6c82ff4-bb6f-3951-a17f-ee6f85235677",
+                "display": "[substance-agent]Penicillin (Phenoxymethylpenicillin)[/substance-agent][reaction-type]Atopic IgE-mediated allergic disorder[/reaction-type][manifestations]Anaphylaxis[/manifestations]"
+              }
+            ]
+          },
+          {
+            "title": "Medications",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "10160-0"
+                }
+              ],
+              "text": "History of Medication use Narrative"
+            },
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table><thead><tr><th>Ingredient(s)</th><th>Brand</th><th>Directions</th><th>Source</th><th>Date</th></tr></thead><tbody><tr><td>Sertraline </td><td>Sertraline 50mg tablets </td><td>Take one tablet at night. </td><td>Dr </td><td>07-Jun-2025</td></tr><tr><td>Denosumab </td><td>Denosumab 60mg injection, 60 mg/mL injection, 1 mL syringe  </td><td>Prior Dispense Record [was] Denosumab 60mg injection, [dose] For injection by the doctor. </td><td>PBS </td><td>07-Jun-2025</td></tr><tr><td>Glyceryl trinitrate </td><td>Glyceryl Trinitrate 400mcg sublingual spray 400 microgram/actuation spray, 200 actuations  </td><td>Dose is unavailable.<br />Prescribed 07-Jun-2025 (18 months ago). </td><td>PBS </td><td>07-Jun-2025</td></tr><tr><td>Valsartan </td><td>Valsartan 40mg tablets 40 mg tablet, 28  </td><td>Dose is unavailable.<br />Prescribed 07-Jun-2025 (18 months ago). </td><td>PBS </td><td>07-Jun-2025</td></tr><tr><td style=\"color: #00F;\"></td><td style=\"color: #00F;\">Denosumab 60mg injection </td><td style=\"color: #00F;\">1 injection every six months. </td><td style=\"color: #00F;\">SHS </td><td>20-Mar-2025</td></tr><tr><td style=\"color: #00F;\"></td><td style=\"color: #00F;\">Furosemide 40mg tablet </td><td style=\"color: #00F;\">1 tablet in the morning </td><td style=\"color: #00F;\">SHS </td><td>20-Mar-2025</td></tr><tr><td style=\"color: #00F;\"></td><td style=\"color: #00F;\">Glyceryl Trinitrate 400mcg spray </td><td style=\"color: #00F;\">1 spray under the tongue when required. </td><td style=\"color: #00F;\">SHS </td><td>20-Mar-2025</td></tr><tr><td style=\"color: #00F;\"></td><td style=\"color: #00F;\">Sertraline 50mg tablet </td><td style=\"color: #00F;\">1 tablet at night. </td><td style=\"color: #00F;\">SHS </td><td>20-Mar-2025</td></tr><tr><td style=\"color: #00F;\"></td><td style=\"color: #00F;\">Valsartan 40mg tablet </td><td style=\"color: #00F;\">1 tablet daily. </td><td style=\"color: #00F;\">SHS </td><td>20-Mar-2025</td></tr><tr><td style=\"color: #00F;\"></td><td style=\"color: #00F;\">Ibuprofen 400mg </td><td style=\"color: #00F;\">TDS CC PRN </td><td style=\"color: #00F;\">SHS </td><td>18-Jun-2023</td></tr><tr><td style=\"color: #00F;\"></td><td style=\"color: #00F;\">Paracetamol 1g </td><td style=\"color: #00F;\">QID PRN </td><td style=\"color: #00F;\">SHS </td><td>18-Jun-2023</td></tr></tbody></table></div>"
+            },
+            "mode": "snapshot",
+            "entry": [
+              {
+                "reference": "https://accenture.com/fhir/MedicationDispense/58e0970f-30b4-3f74-922c-49a8f170132f",
+                "display": "[date]6 dispenses in 6 months[/date][brand]Sertraline 50mg tablets[/brand][active-ingredients]Sertraline[/active-ingredients][direction]Take one tablet at night.[/direction]"
+              },
+              {
+                "reference": "https://accenture.com/fhir/MedicationDispense/1.2.36.1.2001.1007.11.8003640002000019.20251020134614377",
+                "display": "[date]3 dispenses in 6 months[/date][brand]Denosumab 60mg injection, 60 mg/mL injection, 1 mL syringe [/brand][active-ingredients]Denosumab[/active-ingredients][direction]Prior Dispense Record [was] Denosumab 60mg injection, [dose] For injection by the doctor.[/direction]"
+              },
+              {
+                "reference": "https://accenture.com/fhir/MedicationDispense/1.2.36.1.2001.1007.11.8003640002000019.20251020134614981",
+                "display": "[date]1 dispense[/date][brand]Glyceryl Trinitrate 400mcg sublingual spray 400 microgram/actuation spray, 200 actuations [/brand][active-ingredients]Glyceryl trinitrate[/active-ingredients][direction]Dose is unavailable.<br/>Prescribed 07-Jun-2025 (18 months ago).[/direction]"
+              },
+              {
+                "reference": "https://accenture.com/fhir/MedicationDispense/1.2.36.1.2001.1007.11.8003640002000019.20251020134615048",
+                "display": "[date]1 dispense[/date][brand]Valsartan 40mg tablets 40 mg tablet, 28 [/brand][active-ingredients]Valsartan[/active-ingredients][direction]Dose is unavailable.<br/>Prescribed 07-Jun-2025 (18 months ago).[/direction]"
+              },
+              {
+                "reference": "https://accenture.com/fhir/MedicationStatement/ac4e24a7-f0df-374d-b242-07ad8092ff22",
+                "display": "[brand]Denosumab 60mg injection[/brand]  [direction]1 injection every six months.[/direction]  <source>SHS</source>  <documentDate>2025-03-20</documentDate>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/MedicationStatement/3168ba8b-be97-3bfc-8bd8-fdceab85a421",
+                "display": "[brand]Furosemide 40mg tablet[/brand]  [direction]1 tablet in the morning[/direction]  <source>SHS</source>  <documentDate>2025-03-20</documentDate>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/MedicationStatement/81b2bfe6-573e-3ea0-814c-6664bf528a01",
+                "display": "[brand]Glyceryl Trinitrate 400mcg spray[/brand]  [direction]1 spray under the tongue when required.[/direction]  <source>SHS</source>  <documentDate>2025-03-20</documentDate>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/MedicationStatement/8704dd99-6851-3037-84e9-457e95e0d6b5",
+                "display": "[brand]Sertraline 50mg tablet[/brand]  [direction]1 tablet at night.[/direction]  <source>SHS</source>  <documentDate>2025-03-20</documentDate>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/MedicationStatement/3bdaf758-ef3b-3c8a-94d0-28d7416c8c6c",
+                "display": "[brand]Valsartan 40mg tablet[/brand]  [direction]1 tablet daily.[/direction]  <source>SHS</source>  <documentDate>2025-03-20</documentDate>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/MedicationStatement/3ebed478-70ce-3df6-b97a-77a12d5b3e94",
+                "display": "[brand]Ibuprofen 400mg[/brand]  [direction]TDS CC PRN[/direction]  <source>SHS</source>  <documentDate>2023-06-18</documentDate>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/MedicationStatement/14f4fda1-9550-39ba-b12e-a50678a31248",
+                "display": "[brand]Paracetamol 1g[/brand]  [direction]QID PRN[/direction]  <source>SHS</source>  <documentDate>2023-06-18</documentDate>"
+              }
+            ]
+          },
+          {
+            "title": "Problem List",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "11450-4"
+                }
+              ],
+              "text": "Problem List - Reported"
+            },
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table><thead><tr><th>Condition</th><th>Category</th><th>Source</th><th>Date</th></tr></thead><tbody><tr><td>Decompensated heart failure </td><td></td><td>SHS </td><td>20-Mar-2025</td></tr><tr><td>Pulmonary Hyptertension </td><td></td><td>SHS </td><td>20-Mar-2025</td></tr><tr><td>Depression </td><td></td><td>SHS </td><td>20-Mar-2025</td></tr><tr><td>Right Ankle Sprain (Emergency Department) </td><td></td><td>SHS </td><td>20-Mar-2025</td></tr><tr><td>Osteoporosis </td><td></td><td>SHS </td><td>20-Mar-2025</td></tr><tr><td>Heart Failure </td><td></td><td>SPLTR </td><td>15-Mar-2025</td></tr><tr><td>Heart Failure. </td><td>Response Narrative </td><td>SPLTR </td><td>15-Mar-2025</td></tr><tr><td>Right Ankle Sprain </td><td>Clinical Synopsis </td><td>EDS </td><td>18-Jun-2023</td></tr><tr><td>Primary Diagnosis </td><td>Diagnosis interpretation </td><td>EDS </td><td>18-Jun-2023</td></tr></tbody></table></div>"
+            },
+            "mode": "snapshot",
+            "entry": [
+              {
+                "reference": "https://accenture.com/fhir/Condition/b7f6ac8d-8079-3de8-acc0-2343b575fca4",
+                "display": "\"name\" : \"Decompensated heart failure\",\"date\" : \"2025-05-15\",\"date-advisory\" : \"(19 months ago)\",\"source\" : \"Latest Shared Health Summary\",\"repo-id\" : \"1.2.36.1.2001.1007.10.8003640002000050\",\"doc-id\" : \"1.3.16.1.38818.449459763.20260327101517748\",\"doc-type\" : \"60591-5\",\"author\" : \"Grant Hospital Accessing Organisation\",\"category\" : \"\",\"document-date\" : \"2025-03-20\",\"document-date-advisory\" : \"(21 months ago)\""
+              },
+              {
+                "reference": "https://accenture.com/fhir/Condition/139b5efc-7e53-3275-8078-afd7d26945a6",
+                "display": "\"name\" : \"Pulmonary Hyptertension\",\"date\" : \"2025-05-15\",\"date-advisory\" : \"(19 months ago)\",\"source\" : \"Latest Shared Health Summary\",\"repo-id\" : \"1.2.36.1.2001.1007.10.8003640002000050\",\"doc-id\" : \"1.3.16.1.38818.449459763.20260327101517748\",\"doc-type\" : \"60591-5\",\"author\" : \"Grant Hospital Accessing Organisation\",\"category\" : \"\",\"document-date\" : \"2025-03-20\",\"document-date-advisory\" : \"(21 months ago)\""
+              },
+              {
+                "reference": "https://accenture.com/fhir/Condition/0fdbb54b-67fd-3c80-ac52-8809e6dfda68",
+                "display": "\"name\" : \"Depression\",\"date\" : \"2024-06-03\",\"date-advisory\" : \"(2 years ago)\",\"source\" : \"Latest Shared Health Summary\",\"repo-id\" : \"1.2.36.1.2001.1007.10.8003640002000050\",\"doc-id\" : \"1.3.16.1.38818.449459763.20260327101517748\",\"doc-type\" : \"60591-5\",\"author\" : \"Grant Hospital Accessing Organisation\",\"category\" : \"\",\"document-date\" : \"2025-03-20\",\"document-date-advisory\" : \"(21 months ago)\""
+              },
+              {
+                "reference": "https://accenture.com/fhir/Condition/11765c32-af48-3386-a92c-b0ba53f44383",
+                "display": "\"name\" : \"Right Ankle Sprain (Emergency Department)\",\"date\" : \"2020-06-06\",\"date-advisory\" : \"(6 years ago)\",\"source\" : \"Latest Shared Health Summary\",\"repo-id\" : \"1.2.36.1.2001.1007.10.8003640002000050\",\"doc-id\" : \"1.3.16.1.38818.449459763.20260327101517748\",\"doc-type\" : \"60591-5\",\"author\" : \"Grant Hospital Accessing Organisation\",\"category\" : \"\",\"document-date\" : \"2025-03-20\",\"document-date-advisory\" : \"(21 months ago)\""
+              },
+              {
+                "reference": "https://accenture.com/fhir/Condition/73ef4805-22f5-3a7d-8aac-818150dd4537",
+                "display": "\"name\" : \"Osteoporosis\",\"date\" : \"2016-04-19\",\"date-advisory\" : \"(11 years ago)\",\"source\" : \"Latest Shared Health Summary\",\"repo-id\" : \"1.2.36.1.2001.1007.10.8003640002000050\",\"doc-id\" : \"1.3.16.1.38818.449459763.20260327101517748\",\"doc-type\" : \"60591-5\",\"author\" : \"Grant Hospital Accessing Organisation\",\"category\" : \"\",\"document-date\" : \"2025-03-20\",\"document-date-advisory\" : \"(21 months ago)\""
+              },
+              {
+                "reference": "https://accenture.com/fhir/Condition/90bcad1a-ab95-3671-ba5d-7d3492282548",
+                "display": "\"name\" : \"Heart Failure\",\"date\" : \"2025-05-15\",\"date-advisory\" : \"(19 months ago)\",\"source\" : \"Specialist Letter\",\"repo-id\" : \"1.2.36.1.2001.1007.10.8003640002000050\",\"doc-id\" : \"1.3.16.1.38818.449459763.20251117215145445\",\"doc-type\" : \"51852-2\",\"author\" : \"Mornington Cardiology Clinic\",\"category\" : \"\",\"document-date\" : \"2025-03-15\",\"document-date-advisory\" : \"(21 months ago)\""
+              },
+              {
+                "reference": "https://accenture.com/fhir/Condition/2f093a4e-5f9c-3a35-97ee-d85884e78080",
+                "display": "\"name\" : \"Heart Failure.\",\"date\" : \"\",\"date-advisory\" : \"\",\"source\" : \"Specialist Letter\",\"repo-id\" : \"1.2.36.1.2001.1007.10.8003640002000050\",\"doc-id\" : \"1.3.16.1.38818.449459763.20251117215145445\",\"doc-type\" : \"51852-2\",\"author\" : \"Mornington Cardiology Clinic\",\"category\" : \"Response Narrative\",\"document-date\" : \"2025-03-15\",\"document-date-advisory\" : \"(21 months ago)\""
+              },
+              {
+                "reference": "https://accenture.com/fhir/Condition/da4092b0-0c6c-3866-b0ac-8793d9944466",
+                "display": "\"name\" : \"Right Ankle Sprain\",\"date\" : \"\",\"date-advisory\" : \"\",\"source\" : \"Discharge Summary\",\"repo-id\" : \"1.2.36.1.2001.1007.10.8003640002000050\",\"doc-id\" : \"1.3.16.1.38818.449459763.20251118103546797\",\"doc-type\" : \"18842-5\",\"author\" : \"Grant Hospital Accessing Organisation\",\"category\" : \"Clinical Synopsis\",\"document-date\" : \"2023-06-18\",\"document-date-advisory\" : \"(3 years ago)\""
+              },
+              {
+                "reference": "https://accenture.com/fhir/Condition/c179f035-4666-33e3-9338-20427262a315",
+                "display": "\"name\" : \"Primary Diagnosis\",\"date\" : \"\",\"date-advisory\" : \"\",\"source\" : \"Discharge Summary\",\"repo-id\" : \"1.2.36.1.2001.1007.10.8003640002000050\",\"doc-id\" : \"1.3.16.1.38818.449459763.20251118103546797\",\"doc-type\" : \"18842-5\",\"author\" : \"Grant Hospital Accessing Organisation\",\"category\" : \"Diagnosis interpretation\",\"document-date\" : \"2023-06-18\",\"document-date-advisory\" : \"(3 years ago)\""
+              }
+            ]
+          },
+          {
+            "title": "History of Procedures",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "47519-4"
+                }
+              ],
+              "text": "History of Procedures Document"
+            },
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table><thead><tr><th>Intervention</th><th>Category</th><th>Source</th><th>Date</th></tr></thead><tbody><tr><td>Left Repair Fractured Neck of Femur (Fall at home, hip fracture) </td><td></td><td>SHS </td><td>20-Mar-2025</td></tr><tr><td>Left Inguinal Hernia Repair (Hospitalised) </td><td></td><td>SHS </td><td>20-Mar-2025</td></tr><tr><td>Appendicectomy </td><td></td><td>SHS </td><td>20-Mar-2025</td></tr></tbody></table></div>"
+            },
+            "mode": "snapshot",
+            "entry": [
+              {
+                "reference": "https://accenture.com/fhir/Procedure/f682053a-2e2d-3860-b451-7c14708ad502",
+                "display": "\"name\" : \"Left Repair Fractured Neck of Femur (Fall at home, hip fracture)\",\"date\" : \"2017-02-02\",\"date-advisory\" : \"(10 years ago)\",\"source\" : \"Latest Shared Health Summary\",\"repo-id\" : \"1.2.36.1.2001.1007.10.8003640002000050\",\"doc-id\" : \"1.3.16.1.38818.449459763.20260327101517748\",\"doc-type\" : \"60591-5\",\"author\" : \"Grant Hospital Accessing Organisation\",\"category\" : \"\",\"document-date\" : \"2025-03-20\",\"document-date-advisory\" : \"(21 months ago)\""
+              },
+              {
+                "reference": "https://accenture.com/fhir/Procedure/2f5b755c-eca7-3116-8d65-656f7df4c00e",
+                "display": "\"name\" : \"Left Inguinal Hernia Repair (Hospitalised)\",\"date\" : \"2007-03-10\",\"date-advisory\" : \"(20 years ago)\",\"source\" : \"Latest Shared Health Summary\",\"repo-id\" : \"1.2.36.1.2001.1007.10.8003640002000050\",\"doc-id\" : \"1.3.16.1.38818.449459763.20260327101517748\",\"doc-type\" : \"60591-5\",\"author\" : \"Grant Hospital Accessing Organisation\",\"category\" : \"\",\"document-date\" : \"2025-03-20\",\"document-date-advisory\" : \"(21 months ago)\""
+              },
+              {
+                "reference": "https://accenture.com/fhir/Procedure/beb099ae-3fc8-3ba0-9e94-63f717d35050",
+                "display": "\"name\" : \"Appendicectomy\",\"date\" : \"1965-08-02\",\"date-advisory\" : \"(61 years ago)\",\"source\" : \"Latest Shared Health Summary\",\"repo-id\" : \"1.2.36.1.2001.1007.10.8003640002000050\",\"doc-id\" : \"1.3.16.1.38818.449459763.20260327101517748\",\"doc-type\" : \"60591-5\",\"author\" : \"Grant Hospital Accessing Organisation\",\"category\" : \"\",\"document-date\" : \"2025-03-20\",\"document-date-advisory\" : \"(21 months ago)\""
+              }
+            ]
+          },
+          {
+            "title": "Results",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "30954-2"
+                }
+              ],
+              "text": "Patient Summary Results"
+            },
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table><thead><tr><th>GSC_FBC3_QML</th><th>13-Feb-2024</th><th>31-Oct-2025</th><th>11-Feb-2026</th><th>Units</th><th>Reference</th></tr><tr><th /><th>08:55</th><th>09:14</th><th>09:27</th><th /><th>range</th></tr></thead><tbody><tr><td>Hb</td><td>152 </td><td>157 </td><td>156 </td><td>g/L</td><td>(130 - 180)</td></tr><tr><td>RCC</td><td>5.0 </td><td>5.1 </td><td>5.0 </td><td>x10^12 /L</td><td>(4.0 - 6.0)</td></tr><tr><td>Hct</td><td>0.46   </td><td>0.46   </td><td>0.46   </td><td /><td>(0.36 - 0.52)</td></tr><tr><td>MCV</td><td>93 </td><td>91 </td><td>91 </td><td>fL</td><td>(80 - 98)</td></tr><tr><td>MCH</td><td>31 </td><td>31 </td><td>31 </td><td>pg</td><td>(27 - 35)</td></tr><tr><td>Plats</td><td>311 </td><td>317 </td><td>314 </td><td>x10^9 /L</td><td>(150 - 450)</td></tr><tr><td>WCC</td><td>8.0 </td><td>8.6 </td><td>9.0 </td><td>x10^9 /L</td><td>(4.0 - 11.0)</td></tr><tr><td>Neuts</td><td>4.6 </td><td>4.6 </td><td>5.3 </td><td>x10^9 /L</td><td>(2.0 - 7.5)</td></tr><tr><td>Lymphs</td><td>2.4 </td><td>2.7 </td><td>2.6 </td><td>x10^9 /L</td><td>(1.1 - 4.0)</td></tr><tr><td>Monos</td><td>0.7 </td><td>0.9 </td><td>0.9 </td><td>x10^9 /L</td><td>(0.2 - 1.0)</td></tr><tr><td>Eos</td><td>0.24 </td><td>0.26 </td><td>0.18 </td><td>x10^9 /L</td><td>(0.04 - 0.40)</td></tr><tr><td>Basos</td><td>0.08 </td><td>0.09 </td><td>0.00 </td><td>x10^9 /L</td><td>(&lt; 0.21)</td></tr><tr><td>E.S.R</td><td /><td>2 </td><td /><td>mm/hr</td><td>(1 - 20)</td></tr></tbody></table></div>"
+            },
+            "entry": [
+              {
+                "reference": "https://accenture.com/fhir/Observation/7b2eb432-43d9-4c6f-89e5-23c9f352c9c1"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/01ce65c8-9c39-4117-84f7-7a82adc4abf0"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/db46ef1b-936e-4cce-9b64-f5303b3dcd30"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/d65a2356-df3c-4502-a42d-1ebf798a416f"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/e05a5f11-8df9-4753-89b8-0665116fd160"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/50e4133f-6bc7-4e15-bd8c-a19bb9899d52"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/9f5a7d89-7788-4e77-95af-715d22117b8f"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/0de08847-9534-4541-89dc-288817b8be11"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/f0a02e14-deb9-4bd4-8e3e-195c837e3d75"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/376cb012-5ff3-4fc3-9127-20eca33492b4"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/c0a49ea3-88d6-4fb6-846b-626386dbade1"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/14e337c4-2c2b-4cae-b692-f87f1d8edc8e"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/bd363467-7b2d-45f4-889e-6a201b05f538"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/4b71414f-a246-4786-b11d-4bae69404db3"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/1a6d9c57-8b1b-4b29-82ac-b6e71ecf7555"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/e7ce6a1d-be85-4bcb-bda4-7de8f823287c"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/2650a9e9-bbc9-4d16-9657-1cfb7324b9a6"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/8516468f-d0ee-4601-815b-c5d602f0d1e2"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/9d942d88-6044-4493-b09e-094a9622ae2d"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/b72e55f1-4340-464a-856f-e5e831dda61e"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/4c365a68-2546-485d-bd98-2503d1e08e5e"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/e64505e8-ee58-4eca-b477-04beb68a02ca"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/300d3255-4953-4813-973a-80254c69e4b6"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/902d61f6-6449-419e-bb44-6ecdfdb0c38a"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/fa5df48d-67ed-42be-8e5a-dfaf21e77359"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/cfb7d825-357c-4c31-8a96-d2c002d5058f"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/518dc31b-302b-4e37-917e-ae7e795c3d32"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/f3559639-a060-473c-9e86-e909bc062c90"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/68b729b6-cbd0-4ff7-bf6a-13f492274cb7"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/b422e323-4361-4fd4-a44c-3440986f751e"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/dd0c6517-54e3-419e-91bf-add94fa6d90a"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/043a74b6-1f79-43d3-8270-e6e55e1716e2"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/f5656769-e060-48b1-bdcf-b6781e0dd474"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/e48a6755-8179-423b-af66-3eea60a40476"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/d3320ad5-b21b-4c66-8fa8-2cdbd8d969b8"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/ed4ad7fa-ca79-48ec-9f3b-43338b2943e7"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Observation/950d7f72-f6e5-48b4-a6a4-8fd141849d0f"
+              }
+            ]
+          },
+          {
+            "title": "Immunisations",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "11369-6"
+                }
+              ],
+              "text": "Patient Summary Immunizations"
+            },
+            "text": {
+              "status": "generated",
+              "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><table><thead> <tr><th>Vaccine brand</th><th>Date</th><th>Target disease</th><th>AIR Code</th></tr></thead><tbody><tr><td>H-B-VAX II (paediatric) </td><td>22-Jan-2001 </td><td>Hepatitis B </td><td>HBVP </td></tr><tr><td>Rotarix </td><td>23-Mar-2001 </td><td>Rotavirus </td><td>ROTRIX </td></tr><tr><td>Prevenar 13 </td><td>23-Mar-2001 </td><td>Pneumococcal </td><td>PRVTH </td></tr><tr><td>Infanrix Hexa </td><td>23-Mar-2001 </td><td>Diphtheria,Tetanus,Pertussis,Hepatitis B,Polio,Hib </td><td>IFHX </td></tr><tr><td>Rotarix </td><td>23-May-2001 </td><td>Rotavirus </td><td>ROTRIX </td></tr><tr><td>Prevenar 13 </td><td>23-May-2001 </td><td>Pneumococcal </td><td>PRVTH </td></tr><tr><td>Infanrix Hexa </td><td>23-May-2001 </td><td>Diphtheria,Tetanus,Pertussis,Hepatitis B,Polio,Hib </td><td>IFHX </td></tr><tr><td>Prevenar 13 </td><td>23-Jul-2001 </td><td>Pneumococcal </td><td>PRVTH </td></tr><tr><td>Infanrix Hexa </td><td>23-Jul-2001 </td><td>Diphtheria,Tetanus,Pertussis,Hepatitis B,Polio,Hib </td><td>IFHX </td></tr><tr><td>Prevenar 13 </td><td>22-Jan-2002 </td><td>Pneumococcal </td><td>PRVTH </td></tr><tr><td>MMR II </td><td>22-Jan-2002 </td><td>Measles,Mumps,Rubella </td><td>MMRCSL </td></tr><tr><td>Menitorix </td><td>22-Jan-2002 </td><td>Meningococcal C,Hib </td><td>MNTRX </td></tr><tr><td>Priorix-Tetra </td><td>23-Jul-2002 </td><td>Measles,Mumps,Rubella,Varicella </td><td>PRXTET </td></tr><tr><td>Infanrix </td><td>23-Jul-2002 </td><td>Diphtheria,tetanus,pertussis </td><td>IFX </td></tr><tr><td>ActHIB </td><td>23-Jul-2002 </td><td>Haemophilus influenzae type B </td><td>PRPT </td></tr><tr><td>Prevenar 13 </td><td>22-Jan-2005 </td><td>Pneumococcal </td><td>PRVTH </td></tr><tr><td>FluQuadri </td><td>22-Jan-2006 </td><td>Influenza </td><td>FQUAD </td></tr><tr><td>Gardasil </td><td>22-Jan-2013 </td><td>HPV </td><td>HPV </td></tr><tr><td>Boostrix </td><td>22-Jan-2013 </td><td>diphtheria,tetanus and pertussis </td><td>BOOST </td></tr><tr><td>Nimenrix </td><td>22-Jan-2015 </td><td>Meningococcal ACWY </td><td>NIMRIX </td></tr><tr><td>Jynneos 0.5ml Subcutaneous </td><td>30-Jan-2024 </td><td>Smallpox </td><td>JYNNEO </td></tr></tbody></table></div>"
+            },
+            "entry": [
+              {
+                "reference": "https://accenture.com/fhir/Immunization/953b9e2c-275e-4c48-a79d-fc98138f3331",
+                "display": "[brand]H-B-VAX II (paediatric)[/brand][date]22-Jan-2001[/date]<target-disease>Hepatitis B</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/4c5c5d5a-e308-4b0a-967c-ef8e712fbc17",
+                "display": "[brand]Rotarix[/brand][date]23-Mar-2001[/date]<target-disease>Rotavirus</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/11826384-a656-4032-b231-43fc556a8638",
+                "display": "[brand]Prevenar 13[/brand][date]23-Mar-2001[/date]<target-disease>Pneumococcal</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/b909e686-3392-43d4-84e6-bb03fa21dc77",
+                "display": "[brand]Infanrix Hexa[/brand][date]23-Mar-2001[/date]<target-disease>Diphtheria,Tetanus,Pertussis,Hepatitis B,Polio,Hib</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/4bab3217-c2a5-403f-9d9e-7087abd10203",
+                "display": "[brand]Rotarix[/brand][date]23-May-2001[/date]<target-disease>Rotavirus</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/0b1f2179-9760-43e4-b5f3-ceda655d5324",
+                "display": "[brand]Prevenar 13[/brand][date]23-May-2001[/date]<target-disease>Pneumococcal</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/08ae7724-cae5-4ec4-a47b-073c66b7be77",
+                "display": "[brand]Infanrix Hexa[/brand][date]23-May-2001[/date]<target-disease>Diphtheria,Tetanus,Pertussis,Hepatitis B,Polio,Hib</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/c43d4515-ed72-4fdc-8be3-96025a02245a",
+                "display": "[brand]Prevenar 13[/brand][date]23-Jul-2001[/date]<target-disease>Pneumococcal</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/5da88032-e98e-46d2-a8c5-ac9b7050cdeb",
+                "display": "[brand]Infanrix Hexa[/brand][date]23-Jul-2001[/date]<target-disease>Diphtheria,Tetanus,Pertussis,Hepatitis B,Polio,Hib</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/458b8cac-a2bd-4bdb-bdc6-fc385cb07652",
+                "display": "[brand]Prevenar 13[/brand][date]22-Jan-2002[/date]<target-disease>Pneumococcal</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/88d022ef-4e9f-4ec9-8447-f8bea8094243",
+                "display": "[brand]MMR II[/brand][date]22-Jan-2002[/date]<target-disease>Measles,Mumps,Rubella</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/12a97909-4137-47ef-be5e-7352bd48273d",
+                "display": "[brand]Menitorix[/brand][date]22-Jan-2002[/date]<target-disease>Meningococcal C,Hib</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/f3543788-2551-4642-8083-522c205e82e4",
+                "display": "[brand]Priorix-Tetra[/brand][date]23-Jul-2002[/date]<target-disease>Measles,Mumps,Rubella,Varicella</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/46456a58-0842-4957-9c82-baca15e9f63a",
+                "display": "[brand]Infanrix[/brand][date]23-Jul-2002[/date]<target-disease>Diphtheria,tetanus,pertussis</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/91dedb57-26df-43e9-8229-e128f1f52f58",
+                "display": "[brand]ActHIB[/brand][date]23-Jul-2002[/date]<target-disease>Haemophilus influenzae type B</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/5ade9b4e-3b00-481f-8bce-452309505798",
+                "display": "[brand]Prevenar 13[/brand][date]22-Jan-2005[/date]<target-disease>Pneumococcal</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/7db1afdb-b883-4d0d-8f7c-a46b296c676d",
+                "display": "[brand]FluQuadri[/brand][date]22-Jan-2006[/date]<target-disease>Influenza</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/caffee08-a60e-4f73-b9ae-2b5aec1535ff",
+                "display": "[brand]Gardasil[/brand][date]22-Jan-2013[/date]<target-disease>HPV</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/dcd84616-da9a-45df-be16-f1bc0f1b638e",
+                "display": "[brand]Boostrix[/brand][date]22-Jan-2013[/date]<target-disease>diphtheria,tetanus and pertussis</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/5678b208-c681-4f0d-ad30-e5b1f772ab91",
+                "display": "[brand]Nimenrix[/brand][date]22-Jan-2015[/date]<target-disease>Meningococcal ACWY</target-disease>"
+              },
+              {
+                "reference": "https://accenture.com/fhir/Immunization/11933de1-bdf3-4bdb-8131-7dc2c58b5c18",
+                "display": "[brand]Jynneos 0.5ml Subcutaneous[/brand][date]30-Jan-2024[/date]<target-disease>Smallpox</target-disease>"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "urn:uuid:21bde9a8-57fd-4913-8724-97ff01506fc4",
+      "resource": {
+        "resourceType": "Device",
+        "id": "21bde9a8-57fd-4913-8724-97ff01506fc4",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Device My Health Record</div>"
+        },
+        "identifier": [
+          {
+            "type": {
+              "text": "PAI-D"
+            },
+            "system": "http://ns.electronichealth.net.au/id/pcehr/paid/1.0",
+            "value": "8003640003000026"
+          }
+        ],
+        "manufacturer": "My Health Record",
+        "type": {
+          "text": "My Health Record"
+        }
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Patient/8003608000324947",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "8003608000324947",
+        "meta": {
+          "versionId": "1",
+          "lastUpdated": "2026-12-10T14:09:49.1200503+11:00",
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-patient"
+          ]
+        },
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Patient 8003608000324947</div>"
+        },
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "NI",
+                  "display": "National unique individual identifier"
+                }
+              ],
+              "text": "IHI"
+            },
+            "system": "http://ns.electronichealth.net.au/id/hi/ihi/1.0",
+            "value": "8003608000324947"
+          }
+        ],
+        "active": true,
+        "name": [
+          {
+            "family": "PASCOE",
+            "given": [
+              "CISSY"
+            ]
+          }
+        ],
+        "gender": "female",
+        "birthDate": "1935-05-02",
+        "address": [
+          {
+            "line": [
+              "18 NEWFOUNDLAND DR"
+            ],
+            "city": "ARMIDALE",
+            "state": "NSW",
+            "postalCode": "2350",
+            "country": "AU"
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/AllergyIntolerance/c6c82ff4-bb6f-3951-a17f-ee6f85235677",
+      "resource": {
+        "resourceType": "AllergyIntolerance",
+        "id": "c6c82ff4-bb6f-3951-a17f-ee6f85235677",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-allergyintolerance"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">[substance-agent]Penicillin (Phenoxymethylpenicillin)[/substance-agent][reaction-type]Atopic IgE-mediated allergic disorder[/reaction-type][manifestations]Anaphylaxis[/manifestations]</div>"
+        },
+        "extension": [
+          {
+            "url": "http://ns.electronichealth.net.au/fhir/v1.3.0/StructureDefinition/au-allergyintolerance-detailed-type",
+            "valueCoding": {
+              "system": "http://snomed.info/sct",
+              "version": "http://snomed.info/sct/32506021000036107/version/20250930",
+              "code": "421871004",
+              "display": "Atopic IgE-mediated allergic disorder"
+            }
+          }
+        ],
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
+              "code": "active"
+            }
+          ],
+          "text": "Active"
+        },
+        "type": "allergy",
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "version": "http://snomed.info/sct/32506021000036107/version/20250930",
+              "code": "764146007",
+              "display": "Penicillin"
+            }
+          ],
+          "text": "Penicillin (Phenoxymethylpenicillin)"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "recordedDate": "2025-03-20",
+        "reaction": [
+          {
+            "substance": {
+              "coding": [
+                {
+                  "system": "http://snomed.info/sct",
+                  "version": "http://snomed.info/sct/32506021000036107/version/20250930",
+                  "code": "764146007",
+                  "display": "Penicillin"
+                }
+              ],
+              "text": "Penicillin (Phenoxymethylpenicillin)"
+            },
+            "manifestation": [
+              {
+                "coding": [
+                  {
+                    "system": "http://snomed.info/sct",
+                    "version": "http://snomed.info/sct/32506021000036107/version/20250930",
+                    "code": "39579001",
+                    "display": "Anaphylaxis"
+                  }
+                ],
+                "text": "Anaphylaxis"
+              }
+            ],
+            "note": [
+              {
+                "text": "Atopic IgE-mediated allergic disorder"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/MedicationDispense/58e0970f-30b4-3f74-922c-49a8f170132f",
+      "resource": {
+        "resourceType": "MedicationDispense",
+        "id": "58e0970f-30b4-3f74-922c-49a8f170132f",
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Generated: Source Dispense [date]6 dispenses in 6 months[/date][brand]Sertraline 50mg tablets[/brand][active-ingredients]Sertraline[/active-ingredients][direction]Take one tablet at night.[/direction]</div>"
+        },
+        "contained": [
+          {
+            "resourceType": "Medication",
+            "id": "8628f986-40c3-4e7c-aa7f-10a02350ed49",
+            "meta": {
+              "profile": [
+                "http://digitalhealth.gov.au/fhir/mhr/StructureDefinition/mhr-medication-coexist"
+              ]
+            },
+            "extension": [
+              {
+                "url": "http://hl7.org.au/fhir/StructureDefinition/medication-generic-name",
+                "valueString": "Sertraline"
+              }
+            ],
+            "code": {
+              "coding": [
+                {
+                  "system": "http://snomed.info/sct",
+                  "code": "23599011000036100"
+                }
+              ],
+              "text": "Sertraline 50mg tablets"
+            },
+            "status": "active",
+            "manufacturer": {
+              "identifier": {
+                "system": "http://pbs.gov.au/code/manufacturer",
+                "value": "ZZ"
+              }
+            },
+            "ingredient": [
+              {
+                "itemCodeableConcept": {
+                  "coding": [
+                    {
+                      "system": "http://snomed.info/sct",
+                      "code": "321958004"
+                    }
+                  ],
+                  "text": "Sertraline"
+                }
+              }
+            ]
+          },
+          {
+            "resourceType": "Encounter",
+            "id": "4736f3e9-8360-42b4-970e-98aef95e86d3",
+            "meta": {
+              "profile": [
+                "http://digitalhealth.gov.au/fhir/mhr/StructureDefinition/mhr-encounter-coexist"
+              ]
+            },
+            "status": "finished",
+            "class": {
+              "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+              "code": "AMB",
+              "display": "ambulatory"
+            },
+            "serviceType": {
+              "coding": [
+                {
+                  "system": "http://digitalhealth.gov.au/fhir/mhr/CodeSystem/mhr-clinical-specialty-code-cs",
+                  "code": "4271-2"
+                }
+              ],
+              "text": "Community Pharmacy"
+            },
+            "subject": {
+              "identifier": {
+                "type": {
+                  "coding": [
+                    {
+                      "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                      "code": "NI"
+                    }
+                  ]
+                },
+                "system": "http://ns.electronichealth.net.au/id/hi/ihi/1.0",
+                "value": "8003608000324947"
+              }
+            },
+            "serviceProvider": {
+              "reference": "#e2ab4b94-f5ae-4075-a78a-55c9b2d8c5a2"
+            }
+          },
+          {
+            "resourceType": "Organization",
+            "id": "e2ab4b94-f5ae-4075-a78a-55c9b2d8c5a2",
+            "meta": {
+              "profile": [
+                "http://digitalhealth.gov.au/fhir/mhr/StructureDefinition/mhr-organization-coexist"
+              ]
+            },
+            "type": [
+              {
+                "coding": [
+                  {
+                    "system": "http://digitalhealth.gov.au/fhir/mhr/CodeSystem/mhr-healthcare-facility-type-cs",
+                    "code": "4271"
+                  }
+                ],
+                "text": "Retail Pharmacy"
+              }
+            ],
+            "name": "Better Health Pharmacy"
+          }
+        ],
+        "extension": [
+          {
+            "url": "http://digitalhealth.gov.au/fhir/cc/StructureDefinition/medicationdispense-unique-prescription-number-string",
+            "valueString": "P_202511180918_CS_20250607"
+          },
+          {
+            "url": "http://hl7.org.au/fhir/StructureDefinition/dispense-number",
+            "valueInteger": 6
+          },
+          {
+            "url": "http://digitalhealth.gov.au/fhir/cc/StructureDefinition/medicationdispense-maximum-number-of-repeats",
+            "valueUnsignedInt": 5
+          }
+        ],
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "PLAC"
+                }
+              ],
+              "text": "Placer Identifier"
+            },
+            "system": "urn:oid:1.2.36.1.2001.1005.27.1.1",
+            "value": "Sertraline2"
+          },
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org.au/CodeSystem/v2-0203",
+                  "code": "LDI"
+                }
+              ],
+              "text": "Local Dispense Identifier"
+            },
+            "system": "urn:oid:1.2.36.1.2001.1005.27.1.2",
+            "value": "Sertraline2_D6"
+          },
+          {
+            "system": "urn:ietf:rfc:3986",
+            "value": "urn:oid:2.25.2024102916205236"
+          },
+          {
+            "system": "http://ns.electronichealth.net.au/id/medicare-number",
+            "value": "2635675801"
+          },
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://hl7.org.au",
+                  "code": "PAN"
+                }
+              ],
+              "text": "Pharmacy Approval Number"
+            },
+            "system": "http://hl7.org.au",
+            "value": "1234567892"
+          },
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "NI",
+                  "display": "National unique individual identifier"
+                }
+              ],
+              "text": "IHI"
+            },
+            "system": "http://ns.electronichealth.net.au/id/hi/ihi/1.0",
+            "value": "8003608000324947"
+          }
+        ],
+        "status": "completed",
+        "medicationReference": {
+          "reference": "#8628f986-40c3-4e7c-aa7f-10a02350ed49"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "context": {
+          "reference": "#4736f3e9-8360-42b4-970e-98aef95e86d3"
+        },
+        "performer": [
+          {
+            "function": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v3-ParticipationType",
+                  "code": "PRF"
+                }
+              ],
+              "text": "Performer"
+            },
+            "actor": {
+              "identifier": {
+                "system": "http://ns.electronichealth.net.au/id/hi/hpii/1.0",
+                "value": "8003613233348408"
+              },
+              "display": "Mr Jerry Davidson"
+            }
+          }
+        ],
+        "quantity": {
+          "value": 1,
+          "system": "http://hl7.org"
+        },
+        "whenHandedOver": "2025-06-07",
+        "note": [
+          {
+            "text": "No comment supplied"
+          }
+        ],
+        "dosageInstruction": [
+          {
+            "text": "Take one tablet at night."
+          }
+        ],
+        "substitution": {
+          "wasSubstituted": false,
+          "type": {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/v3-substanceAdminSubstitution",
+                "code": "N"
+              }
+            ],
+            "text": "none"
+          }
+        }
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/MedicationDispense/1.2.36.1.2001.1007.11.8003640002000019.20251020134614377",
+      "resource": {
+        "resourceType": "MedicationDispense",
+        "id": "1.2.36.1.2001.1007.11.8003640002000019.20251020134614377",
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Generated: Source PBS [date]3 dispenses in 6 months[/date][brand]Denosumab 60mg injection, 60 mg/mL injection, 1 mL syringe [/brand][active-ingredients]Denosumab[/active-ingredients][direction]Prior Dispense Record [was] Denosumab 60mg injection, [dose] For injection by the doctor.[/direction]</div>"
+        },
+        "contained": [
+          {
+            "resourceType": "Medication",
+            "id": "35e25939-ea00-480b-8ea6-f61800e1bb26",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://pbs.gov.au/code/item",
+                  "version": "v1.0",
+                  "code": "05457F",
+                  "display": "Denosumab"
+                }
+              ]
+            },
+            "manufacturer": {
+              "reference": "#f293a5af-c96d-46f3-a12d-8ca1b593a437"
+            },
+            "form": {
+              "text": "60 mg/mL injection, 1 mL syringe"
+            },
+            "ingredient": [
+              {
+                "itemCodeableConcept": {
+                  "coding": [
+                    {
+                      "system": "http://snomed.info/sct",
+                      "code": "446457007"
+                    }
+                  ],
+                  "text": "Denosumab"
+                }
+              }
+            ]
+          },
+          {
+            "resourceType": "Organization",
+            "id": "f293a5af-c96d-46f3-a12d-8ca1b593a437",
+            "identifier": [
+              {
+                "system": "http://pbs.gov.au/code/manufacturer",
+                "value": "AB"
+              }
+            ]
+          }
+        ],
+        "status": "completed",
+        "medicationReference": {
+          "reference": "#35e25939-ea00-480b-8ea6-f61800e1bb26"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "whenHandedOver": "2025-06-07",
+        "dosageInstruction": [
+          {
+            "text": "Generated: Prior Dispense Record [was] Denosumab 60mg injection, [dose] For injection by the doctor."
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/MedicationDispense/1.2.36.1.2001.1007.11.8003640002000019.20251020134614981",
+      "resource": {
+        "resourceType": "MedicationDispense",
+        "id": "1.2.36.1.2001.1007.11.8003640002000019.20251020134614981",
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Generated: Source PBS [date]1 dispense[/date][brand]Glyceryl Trinitrate 400mcg sublingual spray 400 microgram/actuation spray, 200 actuations [/brand][active-ingredients]Glyceryl trinitrate[/active-ingredients][direction]Dose is unavailable.<br/>Prescribed 07-Jun-2025 (18 months ago).[/direction]</div>"
+        },
+        "contained": [
+          {
+            "resourceType": "Medication",
+            "id": "8e9e160f-6327-4b14-ab28-3938b83419b6",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://pbs.gov.au/code/item",
+                  "version": "v1.0",
+                  "code": "08171C",
+                  "display": "Glyceryl trinitrate"
+                }
+              ]
+            },
+            "manufacturer": {
+              "reference": "#3161b4ba-46a4-44cf-9c1c-7c3118fc1602"
+            },
+            "form": {
+              "text": "400 microgram/actuation spray, 200 actuations"
+            },
+            "ingredient": [
+              {
+                "itemCodeableConcept": {
+                  "coding": [
+                    {
+                      "system": "http://snomed.info/sct",
+                      "code": "71759000"
+                    }
+                  ],
+                  "text": "Glyceryl trinitrate"
+                }
+              }
+            ]
+          },
+          {
+            "resourceType": "Organization",
+            "id": "3161b4ba-46a4-44cf-9c1c-7c3118fc1602",
+            "identifier": [
+              {
+                "system": "http://pbs.gov.au/code/manufacturer",
+                "value": "AB"
+              }
+            ]
+          }
+        ],
+        "status": "completed",
+        "medicationReference": {
+          "reference": "#8e9e160f-6327-4b14-ab28-3938b83419b6"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "whenHandedOver": "2025-06-07",
+        "dosageInstruction": [
+          {
+            "text": "Generated: Dose is unavailable."
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/MedicationDispense/1.2.36.1.2001.1007.11.8003640002000019.20251020134615048",
+      "resource": {
+        "resourceType": "MedicationDispense",
+        "id": "1.2.36.1.2001.1007.11.8003640002000019.20251020134615048",
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Generated: Source PBS [date]1 dispense[/date][brand]Valsartan 40mg tablets 40 mg tablet, 28 [/brand][active-ingredients]Valsartan[/active-ingredients][direction]Dose is unavailable.<br/>Prescribed 07-Jun-2025 (18 months ago).[/direction]</div>"
+        },
+        "contained": [
+          {
+            "resourceType": "Medication",
+            "id": "bd7ae4bd-34de-463b-a13d-2bf6a823f9ff",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://pbs.gov.au/code/item",
+                  "version": "v1.0",
+                  "code": "09368C",
+                  "display": "Valsartan"
+                }
+              ]
+            },
+            "manufacturer": {
+              "reference": "#835fdeeb-4720-44f7-8468-22afc89e559c"
+            },
+            "form": {
+              "text": "40 mg tablet, 28"
+            },
+            "ingredient": [
+              {
+                "itemCodeableConcept": {
+                  "coding": [
+                    {
+                      "system": "http://snomed.info/sct",
+                      "code": "108581009"
+                    }
+                  ],
+                  "text": "Valsartan"
+                }
+              }
+            ]
+          },
+          {
+            "resourceType": "Organization",
+            "id": "835fdeeb-4720-44f7-8468-22afc89e559c",
+            "identifier": [
+              {
+                "system": "http://pbs.gov.au/code/manufacturer",
+                "value": "AB"
+              }
+            ]
+          }
+        ],
+        "status": "completed",
+        "medicationReference": {
+          "reference": "#bd7ae4bd-34de-463b-a13d-2bf6a823f9ff"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "whenHandedOver": "2025-06-07",
+        "dosageInstruction": [
+          {
+            "text": "Generated: Dose is unavailable."
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/MedicationStatement/ac4e24a7-f0df-374d-b242-07ad8092ff22",
+      "resource": {
+        "resourceType": "MedicationStatement",
+        "id": "ac4e24a7-f0df-374d-b242-07ad8092ff22",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-medicationstatement"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Generated: Source SHS  [brand]Denosumab 60mg injection[/brand]  [direction]1 injection every six months.[/direction]  [source]SHS[/source]  [documentDate]2025-03-20[/documentDate]</div>"
+        },
+        "contained": [
+          {
+            "resourceType": "Medication",
+            "id": "2b30486c-b6a7-4936-a490-5085c9c053bc",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://snomed.info/sct",
+                  "version": "http://snomed.info/sct/32506021000036107/version/20260131",
+                  "code": "923985011000036108"
+                },
+                {
+                  "system": "http://snomed.info/sct",
+                  "code": "446457007"
+                }
+              ],
+              "text": "Denosumab 60mg injection"
+            }
+          }
+        ],
+        "status": "active",
+        "medicationReference": {
+          "reference": "#2b30486c-b6a7-4936-a490-5085c9c053bc"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectivePeriod": {
+          "start": "2025-03-20"
+        },
+        "dateAsserted": "2025-03-20",
+        "reasonCode": [
+          {
+            "text": "Osteoporosis"
+          }
+        ],
+        "dosage": [
+          {
+            "text": "1 injection every six months."
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/MedicationStatement/3168ba8b-be97-3bfc-8bd8-fdceab85a421",
+      "resource": {
+        "resourceType": "MedicationStatement",
+        "id": "3168ba8b-be97-3bfc-8bd8-fdceab85a421",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-medicationstatement"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Generated: Source SHS  [brand]Furosemide 40mg tablet[/brand]  [direction]1 tablet in the morning[/direction]  [source]SHS[/source]  [documentDate]2025-03-20[/documentDate]</div>"
+        },
+        "contained": [
+          {
+            "resourceType": "Medication",
+            "id": "bd7d17b9-6017-450d-8c43-7aa7a0a3199d",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://snomed.info/sct",
+                  "version": "http://snomed.info/sct/32506021000036107/version/20260131",
+                  "code": "661321000168100"
+                },
+                {
+                  "system": "http://snomed.info/sct",
+                  "code": "81609008"
+                }
+              ],
+              "text": "Furosemide 40mg tablet"
+            }
+          }
+        ],
+        "status": "active",
+        "medicationReference": {
+          "reference": "#bd7d17b9-6017-450d-8c43-7aa7a0a3199d"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectivePeriod": {
+          "start": "2025-03-20"
+        },
+        "dateAsserted": "2025-03-20",
+        "reasonCode": [
+          {
+            "text": "Heart Failure"
+          }
+        ],
+        "dosage": [
+          {
+            "text": "1 tablet in the morning"
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/MedicationStatement/81b2bfe6-573e-3ea0-814c-6664bf528a01",
+      "resource": {
+        "resourceType": "MedicationStatement",
+        "id": "81b2bfe6-573e-3ea0-814c-6664bf528a01",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-medicationstatement"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Generated: Source SHS  [brand]Glyceryl Trinitrate 400mcg spray[/brand]  [direction]1 spray under the tongue when required.[/direction]  [source]SHS[/source]  [documentDate]2025-03-20[/documentDate]</div>"
+        },
+        "contained": [
+          {
+            "resourceType": "Medication",
+            "id": "f1a9dc11-2447-4141-8d3b-78fa34b0d457",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://snomed.info/sct",
+                  "version": "http://snomed.info/sct/32506021000036107/version/20260131",
+                  "code": "161451000036105"
+                },
+                {
+                  "system": "http://snomed.info/sct",
+                  "code": "71759000"
+                }
+              ],
+              "text": "Glyceryl Trinitrate 400mcg spray"
+            }
+          }
+        ],
+        "status": "active",
+        "medicationReference": {
+          "reference": "#f1a9dc11-2447-4141-8d3b-78fa34b0d457"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectivePeriod": {
+          "start": "2025-03-20"
+        },
+        "dateAsserted": "2025-03-20",
+        "reasonCode": [
+          {
+            "text": "Chest pain"
+          }
+        ],
+        "dosage": [
+          {
+            "text": "1 spray under the tongue when required."
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/MedicationStatement/8704dd99-6851-3037-84e9-457e95e0d6b5",
+      "resource": {
+        "resourceType": "MedicationStatement",
+        "id": "8704dd99-6851-3037-84e9-457e95e0d6b5",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-medicationstatement"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Generated: Source SHS  [brand]Sertraline 50mg tablet[/brand]  [direction]1 tablet at night.[/direction]  [source]SHS[/source]  [documentDate]2025-03-20[/documentDate]</div>"
+        },
+        "contained": [
+          {
+            "resourceType": "Medication",
+            "id": "64b70de9-ca15-4e9f-9288-be1576082332",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://snomed.info/sct",
+                  "version": "http://snomed.info/sct/32506021000036107/version/20260131",
+                  "code": "23599011000036100"
+                },
+                {
+                  "system": "http://snomed.info/sct",
+                  "code": "321958004"
+                }
+              ],
+              "text": "Sertraline 50mg tablet"
+            }
+          }
+        ],
+        "status": "active",
+        "medicationReference": {
+          "reference": "#64b70de9-ca15-4e9f-9288-be1576082332"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectivePeriod": {
+          "start": "2025-03-20"
+        },
+        "dateAsserted": "2025-03-20",
+        "reasonCode": [
+          {
+            "text": "Depression"
+          }
+        ],
+        "dosage": [
+          {
+            "text": "1 tablet at night."
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/MedicationStatement/3bdaf758-ef3b-3c8a-94d0-28d7416c8c6c",
+      "resource": {
+        "resourceType": "MedicationStatement",
+        "id": "3bdaf758-ef3b-3c8a-94d0-28d7416c8c6c",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-medicationstatement"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Generated: Source SHS  [brand]Valsartan 40mg tablet[/brand]  [direction]1 tablet daily.[/direction]  [source]SHS[/source]  [documentDate]2025-03-20[/documentDate]</div>"
+        },
+        "contained": [
+          {
+            "resourceType": "Medication",
+            "id": "01c1adeb-90c7-489d-9cb3-4def750e58e0",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://snomed.info/sct",
+                  "version": "http://snomed.info/sct/32506021000036107/version/20260131",
+                  "code": "62091011000036102"
+                },
+                {
+                  "system": "http://snomed.info/sct",
+                  "code": "108581009"
+                }
+              ],
+              "text": "Valsartan 40mg tablet"
+            }
+          }
+        ],
+        "status": "active",
+        "medicationReference": {
+          "reference": "#01c1adeb-90c7-489d-9cb3-4def750e58e0"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectivePeriod": {
+          "start": "2025-03-20"
+        },
+        "dateAsserted": "2025-03-20",
+        "reasonCode": [
+          {
+            "text": "Hypertension/heart failure"
+          }
+        ],
+        "dosage": [
+          {
+            "text": "1 tablet daily."
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/MedicationStatement/3ebed478-70ce-3df6-b97a-77a12d5b3e94",
+      "resource": {
+        "resourceType": "MedicationStatement",
+        "id": "3ebed478-70ce-3df6-b97a-77a12d5b3e94",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-medicationstatement"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Generated: Source EDS  [brand]Ibuprofen 400mg[/brand]  [direction]TDS CC PRN[/direction]  [source]SHS[/source]  [documentDate]2023-06-18[/documentDate]</div>"
+        },
+        "status": "active",
+        "medicationCodeableConcept": {
+          "text": "Ibuprofen 400mg"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectivePeriod": {
+          "start": "2023-06-18"
+        },
+        "dateAsserted": "2023-06-18",
+        "dosage": [
+          {
+            "text": "TDS CC PRN"
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/MedicationStatement/14f4fda1-9550-39ba-b12e-a50678a31248",
+      "resource": {
+        "resourceType": "MedicationStatement",
+        "id": "14f4fda1-9550-39ba-b12e-a50678a31248",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-medicationstatement"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Generated: Source EDS  [brand]Paracetamol 1g[/brand]  [direction]QID PRN[/direction]  [source]SHS[/source]  [documentDate]2023-06-18[/documentDate]</div>"
+        },
+        "status": "active",
+        "medicationCodeableConcept": {
+          "text": "Paracetamol 1g"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectivePeriod": {
+          "start": "2023-06-18"
+        },
+        "dateAsserted": "2023-06-18",
+        "dosage": [
+          {
+            "text": "QID PRN"
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Condition/b7f6ac8d-8079-3de8-acc0-2343b575fca4",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "b7f6ac8d-8079-3de8-acc0-2343b575fca4",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-condition"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">condition TODO</div>"
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+                "code": "problem-list-item",
+                "display": "Problem List Item"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "version": "http://snomed.info/sct/32506021000036107/version/20260131",
+              "code": "56675007",
+              "display": "Acute heart failure"
+            }
+          ],
+          "text": "Decompensated heart failure"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "onsetDateTime": "2025-05-15",
+        "recordedDate": "2025-03-20"
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Condition/139b5efc-7e53-3275-8078-afd7d26945a6",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "139b5efc-7e53-3275-8078-afd7d26945a6",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-condition"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">condition TODO</div>"
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+                "code": "problem-list-item",
+                "display": "Problem List Item"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "version": "http://snomed.info/sct/32506021000036107/version/20260131",
+              "code": "70995007",
+              "display": "Pulmonary hypertension"
+            }
+          ],
+          "text": "Pulmonary Hyptertension"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "onsetDateTime": "2025-05-15",
+        "recordedDate": "2025-03-20"
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Condition/0fdbb54b-67fd-3c80-ac52-8809e6dfda68",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "0fdbb54b-67fd-3c80-ac52-8809e6dfda68",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-condition"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">condition TODO</div>"
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+                "code": "problem-list-item",
+                "display": "Problem List Item"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "version": "http://snomed.info/sct/32506021000036107/version/20260131",
+              "code": "35489007",
+              "display": "Depression"
+            }
+          ],
+          "text": "Depression"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "onsetDateTime": "2024-06-03",
+        "recordedDate": "2025-03-20"
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Condition/11765c32-af48-3386-a92c-b0ba53f44383",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "11765c32-af48-3386-a92c-b0ba53f44383",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-condition"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">condition TODO</div>"
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+                "code": "problem-list-item",
+                "display": "Problem List Item"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "version": "http://snomed.info/sct/32506021000036107/version/20260131",
+              "code": "44465007",
+              "display": "Sprain of ankle"
+            }
+          ],
+          "text": "Right Ankle Sprain"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "onsetDateTime": "2020-06-06",
+        "recordedDate": "2025-03-20",
+        "note": [
+          {
+            "text": "Emergency Department"
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Condition/73ef4805-22f5-3a7d-8aac-818150dd4537",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "73ef4805-22f5-3a7d-8aac-818150dd4537",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-condition"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">condition TODO</div>"
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+                "code": "problem-list-item",
+                "display": "Problem List Item"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "version": "http://snomed.info/sct/32506021000036107/version/20260131",
+              "code": "64859006",
+              "display": "Osteoporosis"
+            }
+          ],
+          "text": "Osteoporosis"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "onsetDateTime": "2016-04-19",
+        "recordedDate": "2025-03-20"
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Condition/90bcad1a-ab95-3671-ba5d-7d3492282548",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "90bcad1a-ab95-3671-ba5d-7d3492282548",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-condition"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">condition TODO</div>"
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+                "code": "problem-list-item"
+              }
+            ],
+            "text": "Problem List Item"
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "version": "http://snomed.info/sct/32506021000036107/version/20250930",
+              "code": "42343007",
+              "display": "Congestive heart failure"
+            }
+          ],
+          "text": "Heart Failure"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "onsetDateTime": "2025-05-15",
+        "recordedDate": "2025-03-15"
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Condition/2f093a4e-5f9c-3a35-97ee-d85884e78080",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "2f093a4e-5f9c-3a35-97ee-d85884e78080",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-condition"
+          ]
+        },
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Condition: Heart Failure.</div>"
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "urn:oid:1.2.36.1.2001.1001.101",
+                "version": "v1.0",
+                "code": "102.15513.132.1.2",
+                "display": "Response Narrative"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Observation in Note"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "note": [
+          {
+            "text": "Heart Failure."
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Condition/da4092b0-0c6c-3866-b0ac-8793d9944466",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "da4092b0-0c6c-3866-b0ac-8793d9944466",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-condition"
+          ]
+        },
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Condition: Right Ankle Sprain</div>"
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "urn:oid:1.2.36.1.2001.1001.101",
+                "code": "102.15513",
+                "display": "Clinical Synopsis"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Observation in Note"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "note": [
+          {
+            "text": "Right Ankle Sprain"
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Condition/c179f035-4666-33e3-9338-20427262a315",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "c179f035-4666-33e3-9338-20427262a315",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-condition"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">condition TODO</div>"
+        },
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://snomed.info/sct",
+                "version": "http://snomed.info/sct/32506021000036107/version/20250930",
+                "code": "282291009",
+                "display": "Diagnosis interpretation"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "version": "http://snomed.info/sct/32506021000036107/version/20250930",
+              "code": "282291009",
+              "display": "Diagnosis interpretation"
+            }
+          ],
+          "text": "Primary Diagnosis"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "recordedDate": "2023-06-18"
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Procedure/f682053a-2e2d-3860-b451-7c14708ad502",
+      "resource": {
+        "resourceType": "Procedure",
+        "id": "f682053a-2e2d-3860-b451-7c14708ad502",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Procedure: Left Repair Fractured Neck of Femur</div>"
+        },
+        "status": "completed",
+        "code": {
+          "text": "Left Repair Fractured Neck of Femur"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "performedDateTime": "2017-02-02",
+        "note": [
+          {
+            "text": "Fall at home, hip fracture"
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Procedure/2f5b755c-eca7-3116-8d65-656f7df4c00e",
+      "resource": {
+        "resourceType": "Procedure",
+        "id": "2f5b755c-eca7-3116-8d65-656f7df4c00e",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Procedure: Left Inguinal Hernia Repair</div>"
+        },
+        "status": "completed",
+        "code": {
+          "text": "Left Inguinal Hernia Repair"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "performedDateTime": "2007-03-10",
+        "note": [
+          {
+            "text": "Hospitalised"
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Procedure/beb099ae-3fc8-3ba0-9e94-63f717d35050",
+      "resource": {
+        "resourceType": "Procedure",
+        "id": "beb099ae-3fc8-3ba0-9e94-63f717d35050",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Procedure: Appendicectomy</div>"
+        },
+        "status": "completed",
+        "code": {
+          "text": "Appendicectomy"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "performedDateTime": "1965-08-02"
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/953b9e2c-275e-4c48-a79d-fc98138f3331",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "953b9e2c-275e-4c48-a79d-fc98138f3331",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: H-B-VAX II (paediatric), 22-Jan-2001, Hepatitis B</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "HBVP"
+            }
+          ],
+          "text": "H-B-VAX II (paediatric)"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2001-01-22T00:00:00+11:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/4c5c5d5a-e308-4b0a-967c-ef8e712fbc17",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "4c5c5d5a-e308-4b0a-967c-ef8e712fbc17",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: Rotarix, 23-Mar-2001, Rotavirus</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "ROTRIX"
+            }
+          ],
+          "text": "Rotarix"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2001-03-23T00:00:00+11:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/11826384-a656-4032-b231-43fc556a8638",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "11826384-a656-4032-b231-43fc556a8638",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: Prevenar 13, 23-Mar-2001, Pneumococcal</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "PRVTH"
+            }
+          ],
+          "text": "Prevenar 13"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2001-03-23T00:00:00+11:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/b909e686-3392-43d4-84e6-bb03fa21dc77",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "b909e686-3392-43d4-84e6-bb03fa21dc77",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: Infanrix Hexa, 23-Mar-2001, Diphtheria,Tetanus,Pertussis,Hepatitis B,Polio,Hib</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "IFHX"
+            }
+          ],
+          "text": "Infanrix Hexa"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2001-03-23T00:00:00+11:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/4bab3217-c2a5-403f-9d9e-7087abd10203",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "4bab3217-c2a5-403f-9d9e-7087abd10203",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: Rotarix, 23-May-2001, Rotavirus</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "ROTRIX"
+            }
+          ],
+          "text": "Rotarix"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2001-05-23T00:00:00+10:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/0b1f2179-9760-43e4-b5f3-ceda655d5324",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "0b1f2179-9760-43e4-b5f3-ceda655d5324",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: Prevenar 13, 23-May-2001, Pneumococcal</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "PRVTH"
+            }
+          ],
+          "text": "Prevenar 13"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2001-05-23T00:00:00+10:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/08ae7724-cae5-4ec4-a47b-073c66b7be77",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "08ae7724-cae5-4ec4-a47b-073c66b7be77",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: Infanrix Hexa, 23-May-2001, Diphtheria,Tetanus,Pertussis,Hepatitis B,Polio,Hib</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "IFHX"
+            }
+          ],
+          "text": "Infanrix Hexa"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2001-05-23T00:00:00+10:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/c43d4515-ed72-4fdc-8be3-96025a02245a",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "c43d4515-ed72-4fdc-8be3-96025a02245a",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: Prevenar 13, 23-Jul-2001, Pneumococcal</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "PRVTH"
+            }
+          ],
+          "text": "Prevenar 13"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2001-07-23T00:00:00+10:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/5da88032-e98e-46d2-a8c5-ac9b7050cdeb",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "5da88032-e98e-46d2-a8c5-ac9b7050cdeb",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: Infanrix Hexa, 23-Jul-2001, Diphtheria,Tetanus,Pertussis,Hepatitis B,Polio,Hib</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "IFHX"
+            }
+          ],
+          "text": "Infanrix Hexa"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2001-07-23T00:00:00+10:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/458b8cac-a2bd-4bdb-bdc6-fc385cb07652",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "458b8cac-a2bd-4bdb-bdc6-fc385cb07652",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: Prevenar 13, 22-Jan-2002, Pneumococcal</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "PRVTH"
+            }
+          ],
+          "text": "Prevenar 13"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2002-01-22T00:00:00+11:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/88d022ef-4e9f-4ec9-8447-f8bea8094243",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "88d022ef-4e9f-4ec9-8447-f8bea8094243",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: MMR II, 22-Jan-2002, Measles,Mumps,Rubella</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "MMRCSL"
+            }
+          ],
+          "text": "MMR II"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2002-01-22T00:00:00+11:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/12a97909-4137-47ef-be5e-7352bd48273d",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "12a97909-4137-47ef-be5e-7352bd48273d",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: Menitorix, 22-Jan-2002, Meningococcal C,Hib</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "MNTRX"
+            }
+          ],
+          "text": "Menitorix"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2002-01-22T00:00:00+11:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/f3543788-2551-4642-8083-522c205e82e4",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "f3543788-2551-4642-8083-522c205e82e4",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: Priorix-Tetra, 23-Jul-2002, Measles,Mumps,Rubella,Varicella</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "PRXTET"
+            }
+          ],
+          "text": "Priorix-Tetra"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2002-07-23T00:00:00+10:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/46456a58-0842-4957-9c82-baca15e9f63a",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "46456a58-0842-4957-9c82-baca15e9f63a",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: Infanrix, 23-Jul-2002, Diphtheria,tetanus,pertussis</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "IFX"
+            }
+          ],
+          "text": "Infanrix"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2002-07-23T00:00:00+10:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/91dedb57-26df-43e9-8229-e128f1f52f58",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "91dedb57-26df-43e9-8229-e128f1f52f58",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: ActHIB, 23-Jul-2002, Haemophilus influenzae type B</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "PRPT"
+            }
+          ],
+          "text": "ActHIB"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2002-07-23T00:00:00+10:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/5ade9b4e-3b00-481f-8bce-452309505798",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "5ade9b4e-3b00-481f-8bce-452309505798",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: Prevenar 13, 22-Jan-2005, Pneumococcal</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "PRVTH"
+            }
+          ],
+          "text": "Prevenar 13"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2005-01-22T00:00:00+11:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/7db1afdb-b883-4d0d-8f7c-a46b296c676d",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "7db1afdb-b883-4d0d-8f7c-a46b296c676d",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: FluQuadri, 22-Jan-2006, Influenza</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "FQUAD"
+            }
+          ],
+          "text": "FluQuadri"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2006-01-22T00:00:00+11:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/caffee08-a60e-4f73-b9ae-2b5aec1535ff",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "caffee08-a60e-4f73-b9ae-2b5aec1535ff",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: Gardasil, 22-Jan-2013, HPV</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "HPV"
+            }
+          ],
+          "text": "Gardasil"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2013-01-22T00:00:00+11:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/dcd84616-da9a-45df-be16-f1bc0f1b638e",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "dcd84616-da9a-45df-be16-f1bc0f1b638e",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: Boostrix, 22-Jan-2013, diphtheria,tetanus and pertussis</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "BOOST"
+            }
+          ],
+          "text": "Boostrix"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2013-01-22T00:00:00+11:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/5678b208-c681-4f0d-ad30-e5b1f772ab91",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "5678b208-c681-4f0d-ad30-e5b1f772ab91",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: Nimenrix, 22-Jan-2015, Meningococcal ACWY</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "NIMRIX"
+            }
+          ],
+          "text": "Nimenrix"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2015-01-22T00:00:00+11:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Immunization/11933de1-bdf3-4bdb-8131-7dc2c58b5c18",
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "11933de1-bdf3-4bdb-8131-7dc2c58b5c18",
+        "text": {
+          "status": "additional",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Immunisation: Jynneos 0.5ml Subcutaneous, 30-Jan-2024, Smallpox</div>"
+        },
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code-formats",
+              "code": "JYNNEO"
+            }
+          ],
+          "text": "Jynneos 0.5ml Subcutaneous"
+        },
+        "patient": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "occurrenceDateTime": "2024-01-30T00:00:00+11:00",
+        "protocolApplied": [
+          {
+            "doseNumberPositiveInt": 1
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/7b2eb432-43d9-4c6f-89e5-23c9f352c9c1",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "7b2eb432-43d9-4c6f-89e5-23c9f352c9c1",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Hb 152   g/L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Hb"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2024-02-13T09:55:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 152,
+          "unit": "g/L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 130,
+              "unit": "g/L"
+            },
+            "high": {
+              "value": 180,
+              "unit": "g/L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/01ce65c8-9c39-4117-84f7-7a82adc4abf0",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "01ce65c8-9c39-4117-84f7-7a82adc4abf0",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">RCC 5.0   x10^12 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "RCC"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2024-02-13T09:55:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 5.0,
+          "unit": "x10^12 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 4.0,
+              "unit": "x10^12 /L"
+            },
+            "high": {
+              "value": 6.0,
+              "unit": "x10^12 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/db46ef1b-936e-4cce-9b64-f5303b3dcd30",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "db46ef1b-936e-4cce-9b64-f5303b3dcd30",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Hct 0.46  </div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Hct"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2024-02-13T09:55:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 0.46
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 0.36
+            },
+            "high": {
+              "value": 0.52
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/d65a2356-df3c-4502-a42d-1ebf798a416f",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "d65a2356-df3c-4502-a42d-1ebf798a416f",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">MCV 93    fL</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "MCV"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2024-02-13T09:55:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 93,
+          "unit": "fL"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 80,
+              "unit": "fL"
+            },
+            "high": {
+              "value": 98,
+              "unit": "fL"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/e05a5f11-8df9-4753-89b8-0665116fd160",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "e05a5f11-8df9-4753-89b8-0665116fd160",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">MCH 31    pg</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "MCH"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2024-02-13T09:55:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 31,
+          "unit": "pg"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 27,
+              "unit": "pg"
+            },
+            "high": {
+              "value": 35,
+              "unit": "pg"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/50e4133f-6bc7-4e15-bd8c-a19bb9899d52",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "50e4133f-6bc7-4e15-bd8c-a19bb9899d52",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Plats 311   x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Plats"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2024-02-13T09:55:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 311,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 150,
+              "unit": "x10^9 /L"
+            },
+            "high": {
+              "value": 450,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/9f5a7d89-7788-4e77-95af-715d22117b8f",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "9f5a7d89-7788-4e77-95af-715d22117b8f",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">WCC 8.0   x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "WCC"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2024-02-13T09:55:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 8.0,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 4.0,
+              "unit": "x10^9 /L"
+            },
+            "high": {
+              "value": 11.0,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/0de08847-9534-4541-89dc-288817b8be11",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "0de08847-9534-4541-89dc-288817b8be11",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Neuts 4.6   x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Neuts"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2024-02-13T09:55:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 4.6,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 2.0,
+              "unit": "x10^9 /L"
+            },
+            "high": {
+              "value": 7.5,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/f0a02e14-deb9-4bd4-8e3e-195c837e3d75",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "f0a02e14-deb9-4bd4-8e3e-195c837e3d75",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Lymphs 2.4   x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Lymphs"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2024-02-13T09:55:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 2.4,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 1.1,
+              "unit": "x10^9 /L"
+            },
+            "high": {
+              "value": 4.0,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/376cb012-5ff3-4fc3-9127-20eca33492b4",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "376cb012-5ff3-4fc3-9127-20eca33492b4",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Monos 0.7   x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Monos"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2024-02-13T09:55:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 0.7,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 0.2,
+              "unit": "x10^9 /L"
+            },
+            "high": {
+              "value": 1.0,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/c0a49ea3-88d6-4fb6-846b-626386dbade1",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "c0a49ea3-88d6-4fb6-846b-626386dbade1",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Eos 0.24  x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Eos"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2024-02-13T09:55:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 0.24,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 0.04,
+              "unit": "x10^9 /L"
+            },
+            "high": {
+              "value": 0.4,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/14e337c4-2c2b-4cae-b692-f87f1d8edc8e",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "14e337c4-2c2b-4cae-b692-f87f1d8edc8e",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Basos 0.08  x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Basos"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2024-02-13T09:55:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 0.08,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "high": {
+              "value": 0.21,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/bd363467-7b2d-45f4-889e-6a201b05f538",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "bd363467-7b2d-45f4-889e-6a201b05f538",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Hb 157   g/L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Hb"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2025-10-31T10:14:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 157,
+          "unit": "g/L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 130,
+              "unit": "g/L"
+            },
+            "high": {
+              "value": 180,
+              "unit": "g/L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/4b71414f-a246-4786-b11d-4bae69404db3",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "4b71414f-a246-4786-b11d-4bae69404db3",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">RCC 5.1   x10^12 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "RCC"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2025-10-31T10:14:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 5.1,
+          "unit": "x10^12 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 4.0,
+              "unit": "x10^12 /L"
+            },
+            "high": {
+              "value": 6.0,
+              "unit": "x10^12 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/1a6d9c57-8b1b-4b29-82ac-b6e71ecf7555",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "1a6d9c57-8b1b-4b29-82ac-b6e71ecf7555",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Hct 0.46  </div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Hct"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2025-10-31T10:14:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 0.46
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 0.36
+            },
+            "high": {
+              "value": 0.52
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/e7ce6a1d-be85-4bcb-bda4-7de8f823287c",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "e7ce6a1d-be85-4bcb-bda4-7de8f823287c",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">MCV 91    fL</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "MCV"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2025-10-31T10:14:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 91,
+          "unit": "fL"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 80,
+              "unit": "fL"
+            },
+            "high": {
+              "value": 98,
+              "unit": "fL"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/2650a9e9-bbc9-4d16-9657-1cfb7324b9a6",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "2650a9e9-bbc9-4d16-9657-1cfb7324b9a6",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">MCH 31    pg</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "MCH"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2025-10-31T10:14:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 31,
+          "unit": "pg"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 27,
+              "unit": "pg"
+            },
+            "high": {
+              "value": 35,
+              "unit": "pg"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/8516468f-d0ee-4601-815b-c5d602f0d1e2",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "8516468f-d0ee-4601-815b-c5d602f0d1e2",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Plats 317   x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Plats"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2025-10-31T10:14:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 317,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 150,
+              "unit": "x10^9 /L"
+            },
+            "high": {
+              "value": 450,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/9d942d88-6044-4493-b09e-094a9622ae2d",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "9d942d88-6044-4493-b09e-094a9622ae2d",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">WCC 8.6   x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "WCC"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2025-10-31T10:14:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 8.6,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 4.0,
+              "unit": "x10^9 /L"
+            },
+            "high": {
+              "value": 11.0,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/b72e55f1-4340-464a-856f-e5e831dda61e",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "b72e55f1-4340-464a-856f-e5e831dda61e",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Neuts 4.6   x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Neuts"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2025-10-31T10:14:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 4.6,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 2.0,
+              "unit": "x10^9 /L"
+            },
+            "high": {
+              "value": 7.5,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/4c365a68-2546-485d-bd98-2503d1e08e5e",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "4c365a68-2546-485d-bd98-2503d1e08e5e",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Lymphs 2.7   x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Lymphs"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2025-10-31T10:14:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 2.7,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 1.1,
+              "unit": "x10^9 /L"
+            },
+            "high": {
+              "value": 4.0,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/e64505e8-ee58-4eca-b477-04beb68a02ca",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "e64505e8-ee58-4eca-b477-04beb68a02ca",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Monos 0.9   x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Monos"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2025-10-31T10:14:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 0.9,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 0.2,
+              "unit": "x10^9 /L"
+            },
+            "high": {
+              "value": 1.0,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/300d3255-4953-4813-973a-80254c69e4b6",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "300d3255-4953-4813-973a-80254c69e4b6",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Eos 0.26  x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Eos"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2025-10-31T10:14:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 0.26,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 0.04,
+              "unit": "x10^9 /L"
+            },
+            "high": {
+              "value": 0.4,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/902d61f6-6449-419e-bb44-6ecdfdb0c38a",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "902d61f6-6449-419e-bb44-6ecdfdb0c38a",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Basos 0.09  x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Basos"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2025-10-31T10:14:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 0.09,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "high": {
+              "value": 0.21,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/fa5df48d-67ed-42be-8e5a-dfaf21e77359",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "fa5df48d-67ed-42be-8e5a-dfaf21e77359",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">E.S.R 2     mm/hr</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "E.S.R"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2025-10-31T10:14:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 2,
+          "unit": "mm/hr"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 1,
+              "unit": "mm/hr"
+            },
+            "high": {
+              "value": 20,
+              "unit": "mm/hr"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/cfb7d825-357c-4c31-8a96-d2c002d5058f",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "cfb7d825-357c-4c31-8a96-d2c002d5058f",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Hb 156   g/L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Hb"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2026-02-11T10:27:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 156,
+          "unit": "g/L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 130,
+              "unit": "g/L"
+            },
+            "high": {
+              "value": 180,
+              "unit": "g/L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/518dc31b-302b-4e37-917e-ae7e795c3d32",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "518dc31b-302b-4e37-917e-ae7e795c3d32",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">RCC 5.0   x10^12 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "RCC"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2026-02-11T10:27:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 5.0,
+          "unit": "x10^12 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 4.0,
+              "unit": "x10^12 /L"
+            },
+            "high": {
+              "value": 6.0,
+              "unit": "x10^12 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/f3559639-a060-473c-9e86-e909bc062c90",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "f3559639-a060-473c-9e86-e909bc062c90",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Hct 0.46  </div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Hct"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2026-02-11T10:27:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 0.46
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 0.36
+            },
+            "high": {
+              "value": 0.52
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/68b729b6-cbd0-4ff7-bf6a-13f492274cb7",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "68b729b6-cbd0-4ff7-bf6a-13f492274cb7",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">MCV 91    fL</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "MCV"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2026-02-11T10:27:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 91,
+          "unit": "fL"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 80,
+              "unit": "fL"
+            },
+            "high": {
+              "value": 98,
+              "unit": "fL"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/b422e323-4361-4fd4-a44c-3440986f751e",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "b422e323-4361-4fd4-a44c-3440986f751e",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">MCH 31    pg</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "MCH"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2026-02-11T10:27:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 31,
+          "unit": "pg"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 27,
+              "unit": "pg"
+            },
+            "high": {
+              "value": 35,
+              "unit": "pg"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/dd0c6517-54e3-419e-91bf-add94fa6d90a",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "dd0c6517-54e3-419e-91bf-add94fa6d90a",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Plats 314   x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Plats"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2026-02-11T10:27:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 314,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 150,
+              "unit": "x10^9 /L"
+            },
+            "high": {
+              "value": 450,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/043a74b6-1f79-43d3-8270-e6e55e1716e2",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "043a74b6-1f79-43d3-8270-e6e55e1716e2",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">WCC 9.0   x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "WCC"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2026-02-11T10:27:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 9.0,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 4.0,
+              "unit": "x10^9 /L"
+            },
+            "high": {
+              "value": 11.0,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/f5656769-e060-48b1-bdcf-b6781e0dd474",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "f5656769-e060-48b1-bdcf-b6781e0dd474",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Neuts 5.3   x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Neuts"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2026-02-11T10:27:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 5.3,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 2.0,
+              "unit": "x10^9 /L"
+            },
+            "high": {
+              "value": 7.5,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/e48a6755-8179-423b-af66-3eea60a40476",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "e48a6755-8179-423b-af66-3eea60a40476",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Lymphs 2.6   x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Lymphs"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2026-02-11T10:27:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 2.6,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 1.1,
+              "unit": "x10^9 /L"
+            },
+            "high": {
+              "value": 4.0,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/d3320ad5-b21b-4c66-8fa8-2cdbd8d969b8",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "d3320ad5-b21b-4c66-8fa8-2cdbd8d969b8",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Monos 0.9   x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Monos"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2026-02-11T10:27:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 0.9,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 0.2,
+              "unit": "x10^9 /L"
+            },
+            "high": {
+              "value": 1.0,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/ed4ad7fa-ca79-48ec-9f3b-43338b2943e7",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "ed4ad7fa-ca79-48ec-9f3b-43338b2943e7",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Eos 0.18  x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Eos"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2026-02-11T10:27:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 0.18,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "low": {
+              "value": 0.04,
+              "unit": "x10^9 /L"
+            },
+            "high": {
+              "value": 0.4,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "fullUrl": "https://accenture.com/fhir/Observation/950d7f72-f6e5-48b4-a6a4-8fd141849d0f",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "950d7f72-f6e5-48b4-a6a4-8fd141849d0f",
+        "meta": {
+          "profile": [
+            "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path"
+          ]
+        },
+        "text": {
+          "status": "generated",
+          "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Basos 0.00  x10^9 /L</div>"
+        },
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Basos"
+        },
+        "subject": {
+          "reference": "https://accenture.com/fhir/Patient/8003608000324947"
+        },
+        "effectiveDateTime": "2026-02-11T10:27:00+11:00",
+        "performer": [
+          {
+            "display": "GSC_FBC3_QML"
+          }
+        ],
+        "valueQuantity": {
+          "value": 0.0,
+          "unit": "x10^9 /L"
+        },
+        "referenceRange": [
+          {
+            "high": {
+              "value": 0.21,
+              "unit": "x10^9 /L"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

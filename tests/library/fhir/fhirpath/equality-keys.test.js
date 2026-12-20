@@ -56,7 +56,7 @@ async function both(expression) {
   pairwise.equalityKeys = () => null;
   const run = async (engine) => {
     try {
-      return show(await engine.evaluate(root, expression));
+      return show(await engine.evaluate(engine.newFrame(), root, expression));
     } catch (e) {
       return `error: ${e.message}`;
     }
@@ -89,7 +89,7 @@ describe('FHIRPath: equality keys give the same answers as comparing pairs', () 
     const big = Element.fromResource({ resourceType: 'Patient', name: [{ given }] }, structures);
     const engine = new FHIRPathEngine(structures);
     const started = Date.now();
-    const result = await engine.evaluate(big, 'Patient.name.given.distinct().count() | Patient.name.given.isDistinct() | ' +
+    const result = await engine.evaluate(engine.newFrame(), big, 'Patient.name.given.distinct().count() | Patient.name.given.isDistinct() | ' +
       "(Patient.name.given | Patient.name.given).count() | Patient.name.given.intersect(Patient.name.given).count() | " +
       "Patient.name.given.exclude('1').count()");
     expect(result.map(e => e.value)).toEqual([10000, false, 19998]);

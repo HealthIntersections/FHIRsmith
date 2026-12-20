@@ -29,6 +29,7 @@ const crypto = require('crypto');
 const { FhirClient, ClientError } = require('./client');
 const { Capabilities } = require('./capabilities');
 const { suite } = require('./suite');
+const { withoutTrailingSlashes } = require('../library/utils/utilities');
 
 // the most a run takes, and the time cleaning up gets after that
 const RUN_LIMIT_MS = 15 * 60 * 1000;
@@ -449,7 +450,7 @@ class TestRun {
         this.client.alias(own);
       }
       // the server's own address, as it knows it: for absolute references to it
-      this.serverBase = own && /^https?:\/\//.test(own) ? String(own).replace(/\/+$/, '') : this.client.base;
+      this.serverBase = own && /^https?:\/\//.test(own) ? withoutTrailingSlashes(String(own)) : this.client.base;
       if (!this.cap.release) {
         return this.finish('error', `The server is FHIR ${this.cap.fhirVersion || '(no fhirVersion)'}: only R4 and R5 servers are tested`);
       }

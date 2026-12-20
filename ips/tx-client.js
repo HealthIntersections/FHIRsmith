@@ -27,6 +27,7 @@ const { Duplex } = require('stream');
 
 const FHIR_JSON = 'application/fhir+json';
 const fhirJson = require('../library/fhir/fhir-json');
+const { withoutTrailingSlashes } = require('../library/utils/utilities');
 
 /**
  * Send a request into an Express app without a network: a real http.IncomingMessage and
@@ -113,7 +114,7 @@ class TxClient {
     if (typeof server !== 'string' || server.trim() === '') {
       throw new Error('A terminology server is required: an http(s) URL, or a path on this server such as /tx/r4');
     }
-    const s = server.trim().replace(/\/+$/, '');
+    const s = withoutTrailingSlashes(server.trim());
     if (/^https?:\/\//i.test(s)) {
       this.internal = false;
       this.base = s;

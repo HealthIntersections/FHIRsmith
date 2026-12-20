@@ -406,3 +406,74 @@ describe('the analysis', () => {
     });
   });
 });
+
+describe('contact details that may be real', () => {
+  const { checkPhone, reservedEmail, contactPoints } = require('../../ips/contact-check');
+
+  test('email: only the domains reserved for examples are made up', () => {
+    for (const e of ['pat@example.org', 'pat@mail.example.com', 'mailto:pat@EXAMPLE.NET', 'pat@clinic.test', 'pat@x.example', 'pat@nowhere.invalid', 'pat@host.localhost']) {
+      expect([e, reservedEmail(e)]).toEqual([e, true]);
+    }
+    for (const e of ['pat@clinic.com.au', 'pat@example.org.au', 'pat@exampleorg.com', 'pat@test.com']) {
+      expect([e, reservedEmail(e)]).toEqual([e, false]);
+    }
+    expect(reservedEmail('not an address')).toBeNull();
+  });
+
+  test('phones: the number\'s own country, else the one given; national and international forms', () => {
+    // Australia: ACMA's numbers, a geographic block and specific mobiles
+    expect(checkPhone('0491 570 156', 'AU')).toEqual({ country: 'AU', fictional: true });
+    expect(checkPhone('+61 491 570 156', null)).toEqual({ country: 'AU', fictional: true });
+    expect(checkPhone('+61 (0)491 570 156', null)).toEqual({ country: 'AU', fictional: true });
+    expect(checkPhone('(02) 7010 1234', 'AU')).toEqual({ country: 'AU', fictional: true });
+    expect(checkPhone('tel:1800-975-709', 'AU')).toEqual({ country: 'AU', fictional: true });
+    expect(checkPhone('0491 570 155', 'AU')).toEqual({ country: 'AU', fictional: false });
+    expect(checkPhone('0400 000 000', 'AU')).toEqual({ country: 'AU', fictional: false });
+    // North America: 555-0100 to 555-0199 in any area code
+    expect(checkPhone('(312) 555-0142', 'NANP')).toEqual({ country: 'NANP', fictional: true });
+    expect(checkPhone('+1 312 555 0142', null)).toEqual({ country: 'NANP', fictional: true });
+    expect(checkPhone('1-312-555-0200', 'NANP')).toEqual({ country: 'NANP', fictional: false });
+    // (without the area code: still the fiction range)
+    expect(checkPhone('555-0123', 'NANP')).toEqual({ country: 'NANP', fictional: true });
+    expect(checkPhone('555-0200', 'NANP')).toEqual({ country: 'NANP', fictional: false });
+    // the UK, Ireland (+353, not +33), Sweden (a range)
+    expect(checkPhone('020 7946 0123', 'GB')).toEqual({ country: 'GB', fictional: true });
+    expect(checkPhone('+44 7700 900123', null)).toEqual({ country: 'GB', fictional: true });
+    expect(checkPhone('+353 89 011 0123', null)).toEqual({ country: 'IE', fictional: true });
+    expect(checkPhone('0033 6 39 98 12 34', null)).toEqual({ country: 'FR', fictional: true });
+    expect(checkPhone('070-174 06 50', 'SE')).toEqual({ country: 'SE', fictional: true });
+    expect(checkPhone('070-174 07 00', 'SE')).toEqual({ country: 'SE', fictional: false });
+    // an extension isn't part of the number
+    expect(checkPhone('+61 2 5550 1234 ext 12', null)).toEqual({ country: 'AU', fictional: true });
+    // can't be checked: no country, a country with no numbers reserved, or not a number
+    expect(checkPhone('0400 000 000', null)).toBeNull();
+    expect(checkPhone('+64 21 123 4567', null)).toBeNull();
+    expect(checkPhone('ask at the desk', 'AU')).toBeNull();
+  });
+
+  test('where the country comes from: the nearest address, its country or the end of its text', () => {
+    const cps = contactPoints({ resourceType: 'Patient', address: [{ text: '14 Some Street, Belmont, 3216, AU' }],
+      telecom: [{ system: 'phone', value: '1' }, { system: 'url', value: 'http://x' }],
+      contact: [{ address: { country: 'United Kingdom' }, telecom: [{ system: 'email', value: 'a@b' }] }] }, 'Patient');
+    expect(cps).toEqual([
+      { path: 'Patient.telecom[0]', system: 'phone', value: '1', country: 'AU' },
+      { path: 'Patient.contact[0].telecom[0]', system: 'email', value: 'a@b', country: 'GB' }
+    ]);
+  });
+
+  test('the analysis says so, on the resource; the document\'s jurisdiction when nothing else says', async () => {
+    const d = doc();
+    d.entry[1].resource.telecom = [{ system: 'email', value: 'pat@clinic.com.au' }, { system: 'email', value: 'pat@example.org' },
+      { system: 'phone', value: '0400 000 000' }, { system: 'phone', value: '0491 570 156' }];
+    const mention = (out) => texts(out.items.e1).filter(t => t.includes('may be real'));
+    const au = await analyseDocument(d, { structures, now: NOW, jurisdiction: 'AU' });
+    expect(mention(au)).toEqual([
+      'An email address that may be real: Patient.telecom[0] = pat@clinic.com.au. Test data should use a domain reserved for examples (example.org, example.com, example.net, or .example, .test, .invalid)',
+      'A phone number that may be real: Patient.telecom[2] = 0400 000 000 is not one of the numbers ACMA reserves for fiction in Australia. Test data should use one of those'
+    ]);
+    expect(au.items.e1.find(f => f.text.startsWith('A phone')).kind).toBe('attention');
+    // jurisdiction unknown, and no address: the numbers can't be checked; the email can
+    const unknown = await analyseDocument(d, { structures, now: NOW, jurisdiction: null });
+    expect(mention(unknown).map(t => t.substring(0, 15))).toEqual(['An email addres']);
+  });
+});

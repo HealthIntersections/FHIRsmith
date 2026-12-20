@@ -472,28 +472,28 @@ const methods = {
   // ---- arithmetic -----------------------------------------------------------------------------
 
   /** The size checks of + and -: one item each side, of types that can go together */
-  checkAddOperands(left, right, expr, op, leftOk) {
+  checkAddOperands(context, left, right, expr, op, leftOk) {
     if (left.length > 1) {
-      throw this.makeExceptionPlural(left.length, expr, 'FHIRPATH_LEFT_VALUE', op, this.convertToString(left));
+      throw this.makeExceptionPlural(context.frame, left.length, expr, 'FHIRPATH_LEFT_VALUE', op, this.convertToString(left));
     }
     if (!left[0].isPrimitive() && !leftOk(left[0])) {
-      throw this.makeException(expr, 'FHIRPATH_LEFT_VALUE_WRONG_TYPE', op, left[0].fhirType());
+      throw this.makeException(context.frame, expr, 'FHIRPATH_LEFT_VALUE_WRONG_TYPE', op, left[0].fhirType());
     }
     if (right.length > 1) {
-      throw this.makeExceptionPlural(right.length, expr, 'FHIRPATH_RIGHT_VALUE', op);
+      throw this.makeExceptionPlural(context.frame, right.length, expr, 'FHIRPATH_RIGHT_VALUE', op);
     }
     const l = left[0];
     if (!right[0].isPrimitive() && !((l.isPrimitive() && hasType(l, 'date', 'dateTime', 'instant', 'time', 'integer', 'decimal')
       || hasType(l, 'Quantity')) && hasType(right[0], 'Quantity'))) {
-      throw this.makeException(expr, 'FHIRPATH_RIGHT_VALUE_WRONG_TYPE', op, right[0].fhirType());
+      throw this.makeException(context.frame, expr, 'FHIRPATH_RIGHT_VALUE_WRONG_TYPE', op, right[0].fhirType());
     }
   },
 
-  opPlus(left, right, expr, context) {
+  opPlus(context, left, right, expr) {
     if (left.length === 0 || right.length === 0) {
       return [];
     }
-    this.checkAddOperands(left, right, expr, '+', isQuantityValue);
+    this.checkAddOperands(context, left, right, expr, '+', isQuantityValue);
     const l = left[0];
     const r = right[0];
     if (isQuantityArithmetic(l, r)) {
@@ -504,14 +504,14 @@ const methods = {
       this.checkLength(context, expr, l.primitiveValue().length + r.primitiveValue().length);
       return [Element.system('String', l.primitiveValue() + r.primitiveValue())];
     }
-    return this.addOther(l, r, expr, '+', false);
+    return this.addOther(context, l, r, expr, '+', false);
   },
 
-  opMinus(left, right, expr) {
+  opMinus(context, left, right, expr) {
     if (left.length === 0 || right.length === 0) {
       return [];
     }
-    this.checkAddOperands(left, right, expr, '-', (b) => hasType(b, 'Quantity'));
+    this.checkAddOperands(context, left, right, expr, '-', (b) => hasType(b, 'Quantity'));
     const l = left[0];
     const r = right[0];
     if (isQuantityArithmetic(l, r)) {
@@ -519,11 +519,11 @@ const methods = {
       const rq = this.asArithmeticQuantity(r);
       return lq != null && rq != null ? listOf(toQuantityElement(this.addQuantities(lq, rq, true))) : [];
     }
-    return this.addOther(l, r, expr, '-', true);
+    return this.addOther(context, l, r, expr, '-', true);
   },
 
   /** The rest of + and -: numbers, and dates and times moved by a quantity */
-  addOther(l, r, expr, op, subtract) {
+  addOther(context, l, r, expr, op, subtract) {
     if (hasType(l, 'integer') && hasType(r, 'integer')) {
       const a = parseInt32(l.primitiveValue());
       const b = parseInt32(r.primitiveValue());
@@ -539,25 +539,25 @@ const methods = {
       return [Element.system('Decimal', subtract ? a.subtract(b) : a.add(b))];
     } else if (hasType(l, 'date') && hasType(r, 'Quantity')) {
       const dl = l.isSystem() && l.value instanceof DateType ? l.value : new DateType(l.primitiveValue());
-      return this.moveDate(dl, makeQuantity(r), subtract, expr, 'Date');
+      return this.moveDate(context, dl, makeQuantity(r), subtract, expr, 'Date');
     } else if (hasType(l, 'dateTime', 'instant') && hasType(r, 'Quantity')) {
-      return this.moveDate(asDateTime(l), makeQuantity(r), subtract, expr, 'DateTime');
+      return this.moveDate(context, asDateTime(l), makeQuantity(r), subtract, expr, 'DateTime');
     } else if (hasType(l, 'time') && hasType(r, 'Quantity')) {
       const rq = makeQuantity(r);
       if (!isNormalSizeBigDecimal(rq.value)) {
         return [];
       }
-      const t = this.timeAdd(asTime(l), rq, subtract, expr);
+      const t = this.timeAdd(context, asTime(l), rq, subtract, expr);
       return t == null ? [] : [Element.system('Time', t)];
     }
-    throw this.makeException(expr, 'FHIRPATH_OP_INCOMPATIBLE', op, l.fhirType(), r.fhirType());
+    throw this.makeException(context.frame, expr, 'FHIRPATH_OP_INCOMPATIBLE', op, l.fhirType(), r.fhirType());
   },
 
-  moveDate(d, q, negate, expr, type) {
+  moveDate(context, d, q, negate, expr, type) {
     if (!isNormalSizeBigDecimal(q.value)) {
       return [];
     }
-    const res = this.dateAdd(d, q, negate, expr);
+    const res = this.dateAdd(context, d, q, negate, expr);
     return res == null ? [] : [Element.system(type, res)];
   },
 
@@ -650,7 +650,7 @@ const methods = {
   },
 
   /** a date or date-time moved by a calendar duration (null: empty) */
-  dateAdd(d, q, negate, holder) {
+  dateAdd(context, d, q, negate, holder) {
     const result = d.copy();
     if (q.value.abs().compareTo(MAX_DATE_ARITHMETIC) > 0) {
       return null;
@@ -673,7 +673,7 @@ const methods = {
         ok = add(CalendarField.MONTH, value);
         break;
       case 'a': case 'mo':
-        throw this.makeException(holder, 'FHIRPATH_ARITHMETIC_QTY', q.code);
+        throw this.makeException(context.frame, holder, 'FHIRPATH_ARITHMETIC_QTY', q.code);
       case 'weeks': case 'week': case 'wk':
         ok = add(CalendarField.DATE, value * 7);
         break;
@@ -681,7 +681,7 @@ const methods = {
         ok = add(CalendarField.DATE, value);
         break;
       default:
-        ok = this.addTimeUnit(result, unit, q, negate, value, holder, add);
+        ok = this.addTimeUnit(context, result, unit, q, negate, value, holder, add);
     }
     if (!ok) {
       return null;
@@ -691,7 +691,7 @@ const methods = {
   },
 
   /** a time moved by a duration (null: empty) */
-  timeAdd(d, q, negate, holder) {
+  timeAdd(context, d, q, negate, holder) {
     const result = d.copy();
     if (q.value.abs().compareTo(MAX_DATE_ARITHMETIC) > 0) {
       return null;
@@ -704,11 +704,11 @@ const methods = {
       result.add(field, v);
       return true;
     };
-    return this.addTimeUnit(result, hasCode(q) ? q.code : q.unit, q, negate, value, holder, add) ? result : null;
+    return this.addTimeUnit(context, result, hasCode(q) ? q.code : q.unit, q, negate, value, holder, add) ? result : null;
   },
 
   /** hours, minutes, seconds (with any fraction, in milliseconds) and milliseconds */
-  addTimeUnit(result, unit, q, negate, value, holder, add) {
+  addTimeUnit(context, result, unit, q, negate, value, holder, add) {
     switch (unit) {
       case 'hours': case 'hour': case 'h':
         return add(CalendarField.HOUR, value);
@@ -728,31 +728,31 @@ const methods = {
       case 'milliseconds': case 'millisecond': case 'ms':
         return add(CalendarField.MILLISECOND, value);
       default:
-        throw this.makeException(holder, 'FHIRPATH_ARITHMETIC_UNIT', q.code);
+        throw this.makeException(context.frame, holder, 'FHIRPATH_ARITHMETIC_UNIT', q.code);
     }
   },
 
   /** The size checks of *, /, div and mod */
-  checkMultiplyOperands(left, right, expr, op, quantities) {
+  checkMultiplyOperands(context, left, right, expr, op, quantities) {
     if (left.length > 1) {
-      throw this.makeExceptionPlural(left.length, expr, 'FHIRPATH_LEFT_VALUE', op, this.convertToString(left));
+      throw this.makeExceptionPlural(context.frame, left.length, expr, 'FHIRPATH_LEFT_VALUE', op, this.convertToString(left));
     }
     if (!left[0].isPrimitive() && !(quantities && makeQuantity(left[0]) != null)) {
-      throw this.makeException(expr, 'FHIRPATH_LEFT_VALUE_WRONG_TYPE', op, left[0].fhirType());
+      throw this.makeException(context.frame, expr, 'FHIRPATH_LEFT_VALUE_WRONG_TYPE', op, left[0].fhirType());
     }
     if (right.length > 1) {
-      throw this.makeExceptionPlural(right.length, expr, 'FHIRPATH_RIGHT_VALUE', op);
+      throw this.makeExceptionPlural(context.frame, right.length, expr, 'FHIRPATH_RIGHT_VALUE', op);
     }
     if (!right[0].isPrimitive() && !(quantities && makeQuantity(right[0]) != null)) {
-      throw this.makeException(expr, 'FHIRPATH_RIGHT_VALUE_WRONG_TYPE', op, right[0].fhirType());
+      throw this.makeException(context.frame, expr, 'FHIRPATH_RIGHT_VALUE_WRONG_TYPE', op, right[0].fhirType());
     }
   },
 
-  opTimes(left, right, expr) {
+  opTimes(context, left, right, expr) {
     if (left.length === 0 || right.length === 0) {
       return [];
     }
-    this.checkMultiplyOperands(left, right, expr, '*', true);
+    this.checkMultiplyOperands(context, left, right, expr, '*', true);
     const l = left[0];
     const r = right[0];
     if (hasType(l, 'integer') && hasType(r, 'integer')) {
@@ -778,17 +778,17 @@ const methods = {
       try {
         return [toQuantityElement(pairToQty(this.services.ucum.multiply(this.qtyToPair(lq), this.qtyToPair(rq))))];
       } catch (e) {
-        throw this.makeException(expr, 'FHIRPATH_OP_INCOMPATIBLE', '*', l.fhirType(), r.fhirType());
+        throw this.makeException(context.frame, expr, 'FHIRPATH_OP_INCOMPATIBLE', '*', l.fhirType(), r.fhirType());
       }
     }
-    throw this.makeException(expr, 'FHIRPATH_OP_INCOMPATIBLE', '*', l.fhirType(), r.fhirType());
+    throw this.makeException(context.frame, expr, 'FHIRPATH_OP_INCOMPATIBLE', '*', l.fhirType(), r.fhirType());
   },
 
-  opDivideBy(left, right, expr) {
+  opDivideBy(context, left, right, expr) {
     if (left.length === 0 || right.length === 0) {
       return [];
     }
-    this.checkMultiplyOperands(left, right, expr, '/', true);
+    this.checkMultiplyOperands(context, left, right, expr, '/', true);
     const l = left[0];
     const r = right[0];
     if (hasType(l, ...NUMBER_TYPES) && hasType(r, ...NUMBER_TYPES)) {
@@ -819,14 +819,14 @@ const methods = {
         return [];
       }
     }
-    throw this.makeException(expr, 'FHIRPATH_OP_INCOMPATIBLE', '/', l.fhirType(), r.fhirType());
+    throw this.makeException(context.frame, expr, 'FHIRPATH_OP_INCOMPATIBLE', '/', l.fhirType(), r.fhirType());
   },
 
-  opDiv(left, right, expr) {
+  opDiv(context, left, right, expr) {
     if (left.length === 0 || right.length === 0) {
       return [];
     }
-    this.checkMultiplyOperands(left, right, expr, 'div', false);
+    this.checkMultiplyOperands(context, left, right, expr, 'div', false);
     const l = left[0];
     const r = right[0];
     if (hasType(l, 'integer') && hasType(r, 'integer')) {
@@ -847,14 +847,14 @@ const methods = {
         return []; // not a number, or a quotient too big for an Integer
       }
     }
-    throw this.makeException(expr, 'FHIRPATH_OP_INCOMPATIBLE', 'div', l.fhirType(), r.fhirType());
+    throw this.makeException(context.frame, expr, 'FHIRPATH_OP_INCOMPATIBLE', 'div', l.fhirType(), r.fhirType());
   },
 
-  opMod(left, right, expr) {
+  opMod(context, left, right, expr) {
     if (left.length === 0 || right.length === 0) {
       return [];
     }
-    this.checkMultiplyOperands(left, right, expr, 'mod', false);
+    this.checkMultiplyOperands(context, left, right, expr, 'mod', false);
     const l = left[0];
     const r = right[0];
     if (hasType(l, 'integer') && hasType(r, 'integer')) {
@@ -873,21 +873,21 @@ const methods = {
         return [];
       }
     }
-    throw this.makeException(expr, 'FHIRPATH_OP_INCOMPATIBLE', 'mod', l.fhirType(), r.fhirType());
+    throw this.makeException(context.frame, expr, 'FHIRPATH_OP_INCOMPATIBLE', 'mod', l.fhirType(), r.fhirType());
   },
 
-  opConcatenate(left, right, expr, context) {
+  opConcatenate(context, left, right, expr) {
     if (left.length > 1) {
-      throw this.makeExceptionPlural(left.length, expr, 'FHIRPATH_LEFT_VALUE', '&', this.convertToString(left));
+      throw this.makeExceptionPlural(context.frame, left.length, expr, 'FHIRPATH_LEFT_VALUE', '&', this.convertToString(left));
     }
     if (left.length > 0 && !hasType(left[0], ...FHIR_TYPES_STRING)) {
-      throw this.makeException(expr, 'FHIRPATH_LEFT_VALUE_WRONG_TYPE', '&', left[0].fhirType());
+      throw this.makeException(context.frame, expr, 'FHIRPATH_LEFT_VALUE_WRONG_TYPE', '&', left[0].fhirType());
     }
     if (right.length > 1) {
-      throw this.makeExceptionPlural(right.length, expr, 'FHIRPATH_RIGHT_VALUE', '&');
+      throw this.makeExceptionPlural(context.frame, right.length, expr, 'FHIRPATH_RIGHT_VALUE', '&');
     }
     if (right.length > 0 && !hasType(right[0], ...FHIR_TYPES_STRING)) {
-      throw this.makeException(expr, 'FHIRPATH_RIGHT_VALUE_WRONG_TYPE', '&', right[0].fhirType());
+      throw this.makeException(context.frame, expr, 'FHIRPATH_RIGHT_VALUE_WRONG_TYPE', '&', right[0].fhirType());
     }
     const l = left.length === 0 ? '' : left[0].primitiveValue() || '';
     const r = right.length === 0 ? '' : right[0].primitiveValue() || '';
@@ -924,14 +924,14 @@ const methods = {
 
   // ---- types ----------------------------------------------------------------------------------
 
-  opIs(left, right) {
+  opIs(context, left, right) {
     if (left.length === 0 || right.length === 0) {
       return [];
     }
     if (left.length !== 1 || right.length !== 1) {
       return this.makeBoolean(false);
     }
-    const rtn = this.resolveTypeName(this.convertToString(right));
+    const rtn = this.resolveTypeName(context.frame, this.convertToString(right));
     const b = left[0];
     let is;
     if (rtn == null) {
@@ -944,17 +944,17 @@ const methods = {
     return this.makeBoolean(is);
   },
 
-  opAs(left, right, expr) {
+  opAs(context, left, right, expr) {
     if (right.length !== 1) {
       return [];
     }
     const tn = this.convertToString(right);
-    const rtn = this.resolveTypeName(tn);
+    const rtn = this.resolveTypeName(context.frame, tn);
     if (rtn == null) {
-      throw this.makeException(null, 'FHIRPATH_INVALID_TYPE', tn);
+      throw this.makeException(context.frame, null, 'FHIRPATH_INVALID_TYPE', tn);
     }
-    if (!this.doNotEnforceAsSingletonRule && left.length > 1) {
-      throw this.makeException(null, 'FHIRPATH_AS_COLLECTION', left.length, String(expr));
+    if (!context.frame.settings.doNotEnforceAsSingletonRule && left.length > 1) {
+      throw this.makeException(context.frame, null, 'FHIRPATH_AS_COLLECTION', left.length, String(expr));
     }
     return left.filter(b => this.isOfResolvedType(b, rtn, false));
   },
@@ -999,7 +999,7 @@ const methods = {
 
   // ---- collections ----------------------------------------------------------------------------
 
-  opUnion(left, right, expr, context) {
+  opUnion(context, left, right, expr) {
     return this.union(context, expr, left, right);
   },
 
@@ -1029,7 +1029,7 @@ const methods = {
     return result;
   },
 
-  opIn(left, right, expr) {
+  opIn(context, left, right, expr) {
     if (left.length === 0) {
       return [];
     }
@@ -1037,12 +1037,12 @@ const methods = {
       return this.makeBoolean(false);
     }
     if (left.length > 1) {
-      throw this.makeExceptionPlural(left.length, expr, 'FHIRPATH_LEFT_VALUE', 'in', this.convertToString(left));
+      throw this.makeExceptionPlural(context.frame, left.length, expr, 'FHIRPATH_LEFT_VALUE', 'in', this.convertToString(left));
     }
     return this.makeBoolean(left.every(l => right.some(r => this.doEquals(l, r) === true)));
   },
 
-  opContains(left, right, expr, context) {
+  opContains(context, left, right, expr) {
     if (right.length === 0) {
       return [];
     }
@@ -1060,7 +1060,7 @@ const methods = {
 
   // ---- equality -------------------------------------------------------------------------------
 
-  opEquals(left, right) {
+  opEquals(context, left, right) {
     if (left.length === 0 || right.length === 0) {
       return [];
     }
@@ -1079,8 +1079,8 @@ const methods = {
     return nil ? [] : this.makeBoolean(true);
   },
 
-  opNotEquals(left, right) {
-    if (!this.legacyMode && (left.length === 0 || right.length === 0)) {
+  opNotEquals(context, left, right) {
+    if (!context.frame.settings.legacyMode && (left.length === 0 || right.length === 0)) {
       return [];
     }
     if (left.length !== right.length) {
@@ -1206,11 +1206,11 @@ const methods = {
 
   // ---- equivalence ----------------------------------------------------------------------------
 
-  opEquivalent(left, right, expr, context) {
+  opEquivalent(context, left, right, expr) {
     return this.makeBoolean(this.allEquivalent(left, right, expr, context));
   },
 
-  opNotEquivalent(left, right, expr, context) {
+  opNotEquivalent(context, left, right, expr) {
     return this.makeBoolean(!this.allEquivalent(left, right, expr, context));
   },
 
@@ -1305,24 +1305,24 @@ const methods = {
 
   // ---- comparison -----------------------------------------------------------------------------
 
-  opLessThan(left, right, expr) {
-    return this.compareOp(left, right, expr, (c) => c < 0);
+  opLessThan(context, left, right, expr) {
+    return this.compareOp(context, left, right, expr, (c) => c < 0);
   },
 
-  opGreater(left, right, expr) {
-    return this.compareOp(left, right, expr, (c) => c > 0);
+  opGreater(context, left, right, expr) {
+    return this.compareOp(context, left, right, expr, (c) => c > 0);
   },
 
-  opLessOrEqual(left, right, expr) {
-    return this.compareOp(left, right, expr, (c) => c <= 0);
+  opLessOrEqual(context, left, right, expr) {
+    return this.compareOp(context, left, right, expr, (c) => c <= 0);
   },
 
-  opGreaterOrEqual(left, right, expr) {
-    return this.compareOp(left, right, expr, (c) => c >= 0);
+  opGreaterOrEqual(context, left, right, expr) {
+    return this.compareOp(context, left, right, expr, (c) => c >= 0);
   },
 
   /** Java's opLessThan etc, which differ only in how they read the comparison */
-  compareOp(left, right, expr, test) {
+  compareOp(context, left, right, expr, test) {
     if (left.length === 0 || right.length === 0) {
       return [];
     }
@@ -1346,7 +1346,7 @@ const methods = {
       } else if (hasType(l, 'time') && hasType(r, 'time')) {
         return result(compareTimeElements(l, r));
       }
-      throw this.makeException(expr, 'FHIRPATH_CANT_COMPARE', l.fhirType(), r.fhirType());
+      throw this.makeException(context.frame, expr, 'FHIRPATH_CANT_COMPARE', l.fhirType(), r.fhirType());
     } else if (left.length === 1 && right.length === 1 && left[0].fhirType() === 'Quantity' && right[0].fhirType() === 'Quantity') {
       return result(this.compareQuantities(left[0], right[0]));
     }

@@ -24,24 +24,33 @@
  * Expressions are ExpressionNode trees (library/fhir/fhirpath/expression-node.js), from
  * library/fhir/fhirpath/parser.js (parse() here passes it the host's functions).
  *
- * Host services, as Java's IHostApplicationServices (any can be left out):
- *  - resolveConstantType(engine, appContext, name, mode): the TypeDetails of a %constant (or a
+ * Every use of the engine is given a frame (FHIRPathEvaluationFrame, library/fhir/fhirpath/
+ * fhirpath-settings.js: engine.newFrame()), with the settings, the location, the type warnings and
+ * the trace log: the engine itself keeps nothing about a use. Java's order: the frame comes after
+ * the app context (check(appContext, frame, ...)), or first where there is none (parse(frame, ...),
+ * evaluate(frame, ...)).
+ *
+ * Host services, as Java's IHostApplicationServices (any can be left out). Every service that is
+ * given the app context is given the frame after it:
+ *  - resolveConstantType(engine, appContext, frame, name, mode): the TypeDetails of a %constant (or a
  *    name the host knows), or null; may throw a PathEngineException
  *  - resolveFunction(engine, name): {minParameters, maxParameters} for a function the host has
- *  - checkFunction(engine, appContext, name, focus, parameters): the TypeDetails a host function
+ *  - checkFunction(engine, appContext, frame, name, focus, parameters): the TypeDetails a host function
  *    returns
  *  - paramIsType(name, index): whether a host function's parameter is a type name
  * library/fhir/fhirpath/base-host-services.js is a start.
  *
  * Differences from Java:
  *  - elementDependencies is a Set of the ElementDefinitions (JSON objects) the check used
+ *  - there are no methods without a frame (Java keeps them, deprecated, for the API): a missing
+ *    frame is a TypeError
  *
  * @module library/fhir/fhirpath/fhirpath-checker
  */
 
 const { englishMessage } = require('../../i18n/i18nsupport');
-const { VersionUtilities } = require('../version-utilities');
 const { parse } = require('./parser');
+const { FHIRPathEngineSettings, FHIRPathEvaluationFrame, IssueMessage, requireFrame } = require('./fhirpath-settings');
 const { Kind, Function, Operation, CollectionStatus, functionToCode, operationToCode } = require('./expression-node');
 const {
   TypeDetails, ProfiledType, FHIR_NS, FP_NS, FP_String, FP_Boolean, FP_Integer, FP_Decimal, FP_Quantity, FP_DateTime,
@@ -85,22 +94,6 @@ class PathEngineException extends Error {
       return ` (@~${expr})`;
     }
     return '';
-  }
-}
-
-/** A warning from the type checking (Java's IssueMessage) */
-class IssueMessage {
-  constructor(message, id) {
-    this.message = message;
-    this.id = id;
-  }
-
-  getMessage() {
-    return this.message;
-  }
-
-  getId() {
-    return this.id;
   }
 }
 
@@ -238,8 +231,9 @@ const isSystemVariable = (name) => ['sct', 'loinc', 'ucum', 'resource', 'rootRes
 // ---- the type contexts --------------------------------------------------------------------------
 
 class ExecutionTypeContext {
-  constructor(appInfo, rootResource, resource, context, thisItem) {
+  constructor(appInfo, frame, rootResource, resource, context, thisItem) {
     this.appInfo = appInfo;
+    this.frame = frame;
     this.rootResource = rootResource;
     this.resource = resource;
     this.context = context;
@@ -333,25 +327,26 @@ const setsEqual = (a, b) => a.size === b.size && [...a].every(x => b.has(x));
 
 class FHIRPathEngine {
   /**
-   * @param {import('../structure-definition-context').StructureDefinitionContext} worker - the StructureDefinitions
-   * @param {Object} [options]
-   * @param {string} [options.version] - the FHIR version (default 5.0.0): before R5, 'as' isn't
-   *   case sensitive and doesn't need a singleton
-   * @param {{formatMessage: function(string, ...*): string, formatMessagePlural: function(number, string, ...*): string}} [options.messages]
-   *   - the messages (default: English, from translations/Messages.properties)
-   */
-  /**
    * @param {Object} host - the StructureDefinition context (library/fhir/structure-definition-context.js),
    *   or the host object: { structures (required), constants, functions, resources, conformance,
    *   terminology, ucum, logger, clock } (see setServices)
-   * @param {Object} [options] - version, messages, maxExecutionMillis
+   * @param {Object} [options]
+   * @param {string} [options.version] - the FHIR version (default 5.0.0): the default settings are
+   *   FHIRPathEngineSettings.forVersion(version)
+   * @param {number} [options.maxExecutionMillis] - the default settings' maxExecutionMillis
+   * @param {{formatMessage: function(string, ...*): string, formatMessagePlural: function(number, string, ...*): string}} [options.messages]
+   *   - the messages (default: English, from translations/Messages.properties)
    */
   constructor(host, options = {}) {
     const worker = host && host.structures ? host.structures : host;
     this.worker = worker;
     this.services = {};
-    this.maxExecutionMillis = options.maxExecutionMillis || 60000;
     this.version = options.version || '5.0.0';
+    /** the default settings, that newFrame() copies (Java's getSettings()) */
+    this.settings = FHIRPathEngineSettings.forVersion(this.version);
+    if (options.maxExecutionMillis) {
+      this.settings.maxExecutionMillis = options.maxExecutionMillis;
+    }
     this.messages = options.messages || {
       formatMessage: (id, ...args) => englishMessage(id, args.map(a => String(a))),
       formatMessagePlural: (n, id, ...args) => englishMessage(id + (n === 1 ? '_one' : '_other'), [n, ...args].map(a => String(a)))
@@ -360,16 +355,6 @@ class FHIRPathEngine {
     if (host && host.structures) {
       this.setServices(host);
     }
-    this.location = null; // for error messages
-    this.allowPolymorphicNames = false;
-    this.allowUnknownFunctions = false;
-    this.checkWithHostServicesBeforeHand = false;
-    this.emitSQLonFHIRWarning = false;
-    this.typeWarnings = [];
-    // FHIR type names in is, as and ofType match whatever their case (see resolveTypeName). Strongly
-    // discouraged, and off by default in every version: FHIRPath type names are case sensitive
-    this.fhirPathTypesCaseInsensitive = false;
-    this.doNotEnforceAsSingletonRule = false;
     // what Java keeps as its FHIRPathAnalysis
     this.allTypes = new Map();
     this.primitiveTypes = new Set();
@@ -384,13 +369,16 @@ class FHIRPathEngine {
     // in Java's HashSet / HashMap order, since it shows in messages and in the order of types
     this.primitiveTypes = new Set(javaHashSetOrder(this.primitiveTypes));
     this.allTypeNames = javaHashSetOrder(this.allTypes.keys());
-    this.initFlags();
   }
 
-  initFlags() {
-    if (!VersionUtilities.isR5Plus(this.version)) {
-      this.doNotEnforceAsSingletonRule = true;
-    }
+  /** @returns {FHIRPathEngineSettings} the default settings, that newFrame() copies: change them before making frames */
+  getSettings() {
+    return this.settings;
+  }
+
+  /** @returns {FHIRPathEvaluationFrame} a new frame, with a copy of the engine's settings, for one use of the engine */
+  newFrame() {
+    return new FHIRPathEvaluationFrame(this.settings);
   }
 
   getWorker() {
@@ -402,14 +390,18 @@ class FHIRPathEngine {
   }
 
   /**
-   * The host's services (design: claude/js-validator-design.md 3.6.1), each optional:
-   *  - constants: { resolveType(engine, appContext, name, mode) (sync), resolve(engine, appContext, name, mode) (async) }
-   *  - functions: { details(engine, name), check(engine, appContext, name, focus, parameterTypes),
-   *    paramIsType(name, index) (sync), execute(engine, appContext, focus, name, parameters) (async) }
-   *  - resources: { resolveReference(engine, appContext, url, identifier, refContext) (async),
+   * The host's services (design: claude/js-validator-design.md 3.6.1), each optional. Each one that
+   * is given the app context is given the frame of the use of the engine after it:
+   *  - constants: { resolveType(engine, appContext, frame, name, mode) (sync), resolve(engine, appContext, frame, name, mode) (async) }
+   *  - functions: { details(engine, name), check(engine, appContext, frame, name, focus, parameterTypes),
+   *    paramIsType(name, index) (sync), execute(engine, appContext, frame, focus, name, parameters) (async) }
+   *  - resources: { resolveReference(engine, appContext, frame, url, identifier, refContext) (async),
    *    findContainingResource(appContext, item) }
-   *  - conformance: { conformsTo(engine, appContext, item, url) (async) }
-   *  - terminology: { resolveValueSet(engine, appContext, url), validateCode(...), ... (async) }
+   *  - conformance: { conformsTo(engine, appContext, frame, item, url) (async) }
+   *  - terminology: { resolveValueSet(engine, appContext, frame, url), resolveConceptMap(engine, appContext, frame, url),
+   *    validateCode(engine, appContext, frame, coded, valueSet, options), expand(engine, appContext, frame, valueSet, options),
+   *    translate(engine, appContext, frame, coded, conceptMap, options) (async); options are the frame's
+   *    settings.terminologyServiceOptions, with guessSystem where Java adds it
    *  - ucum (the UCUM service), logger: { log(name, items) }, clock: () => ms
    * @param {Object} services
    */
@@ -445,48 +437,19 @@ class FHIRPathEngine {
     return s && typeof s[method] === 'function' ? s[method].bind(s) : undefined;
   }
 
-  getLocation() {
-    return this.location;
-  }
-
-  setLocation(location) {
-    this.location = location;
-  }
-
-  isAllowPolymorphicNames() {
-    return this.allowPolymorphicNames;
-  }
-
-  setAllowPolymorphicNames(value) {
-    this.allowPolymorphicNames = value;
-  }
-
-  isEmitSQLonFHIRWarning() {
-    return this.emitSQLonFHIRWarning;
-  }
-
-  setEmitSQLonFHIRWarning(value) {
-    this.emitSQLonFHIRWarning = value;
-  }
-
-  isCheckWithHostServicesBeforeHand() {
-    return this.checkWithHostServicesBeforeHand;
-  }
-
-  setCheckWithHostServicesBeforeHand(value) {
-    this.checkWithHostServicesBeforeHand = value;
-  }
-
   /**
    * Parse an expression, knowing the host's functions (FHIRPathParseError when it isn't FHIRPath).
+   * @param {FHIRPathEvaluationFrame} frame - for the settings allowUnknownFunctions and allowDoubleQuotes
    * @param {string} path
    * @returns {import('./expression-node').ExpressionNode}
    */
-  parse(path) {
+  parse(frame, path) {
+    requireFrame(frame, 'parse');
     const details = this.service('functions', 'details');
     return parse(path, {
       resolveFunction: details ? (name) => details(this, name) : null,
-      allowUnknownFunctions: this.allowUnknownFunctions
+      allowUnknownFunctions: frame.settings.allowUnknownFunctions,
+      allowDoubleQuotes: frame.settings.allowDoubleQuotes
     });
   }
 
@@ -494,34 +457,36 @@ class FHIRPathEngine {
 
   /**
    * Check that the paths in an expression are valid, and return the types it can have. Java's
-   * check overloads:
-   *  - check(appContext, rootResourceType, resourceType, context, expr[, elementDependencies]):
+   * check overloads, all with a frame after the app context, whose type warnings are cleared first:
+   *  - check(appContext, frame, rootResourceType, resourceType, context, expr[, elementDependencies]):
    *    context is a type name, or a path in one (Patient.name), or null for none (the first name
    *    has to be a constant the host knows); expr is an ExpressionNode or text
-   *  - check(appContext, rootResourceType, resourceType, [types], expr[, elementDependencies]):
+   *  - check(appContext, frame, rootResourceType, resourceType, [types], expr[, elementDependencies]):
    *    on any of the types
-   *  - check(appContext, rootResourceType, sd, context, expr), check(appContext, rootResourceType, sd, expr):
+   *  - check(appContext, frame, rootResourceType, sd, context, expr), check(appContext, frame, rootResourceType, sd, expr):
    *    on a StructureDefinition (an object), at the path context (or none)
    * @returns {TypeDetails}
    * @throws {PathEngineException}
    */
-  check(appContext, rootResourceType, a, b, c, d) {
+  check(appContext, frame, rootResourceType, a, b, c, d) {
+    requireFrame(frame, 'check');
+    frame.typeWarnings = [];
     if (a !== null && typeof a === 'object' && a.resourceType === 'StructureDefinition') {
-      return c === undefined ? this.checkOnStructure(appContext, rootResourceType, a, b) : this.checkOnStructurePath(appContext, rootResourceType, a, b, c);
+      return c === undefined ? this.checkOnStructure(appContext, frame, rootResourceType, a, b) : this.checkOnStructurePath(appContext, frame, rootResourceType, a, b, c);
     }
     if (a === null && c === undefined && b != null && typeof b === 'object' && !Array.isArray(b)) {
-      // check(appContext, rootResourceType, null, expr): Java's check(.., StructureDefinition sd = null, expr)
-      return this.checkOnStructure(appContext, rootResourceType, null, b);
+      // check(appContext, frame, rootResourceType, null, expr): Java's check(.., StructureDefinition sd = null, expr)
+      return this.checkOnStructure(appContext, frame, rootResourceType, null, b);
     }
-    const expr = typeof c === 'string' ? this.parse(c) : c;
+    const expr = typeof c === 'string' ? this.parse(frame, c) : c;
     if (Array.isArray(b)) {
-      return this.checkOnResourceTypes(appContext, rootResourceType, a, b, expr, d || null);
+      return this.checkOnResourceTypes(appContext, frame, rootResourceType, a, b, expr, d || null);
     }
-    return this.checkOnContext(appContext, rootResourceType, a, b, expr, d || null);
+    return this.checkOnContext(appContext, frame, rootResourceType, a, b, expr, d || null);
   }
 
-  // check(appContext, rootResourceType, resourceType, context, expr, elementDependencies)
-  checkOnContext(appContext, rootResourceType, resourceType, context, expr, elementDependencies) {
+  // check(appContext, frame, rootResourceType, resourceType, context, expr, elementDependencies)
+  checkOnContext(appContext, frame, rootResourceType, resourceType, context, expr, elementDependencies) {
     // if context is a path that refers to a type, do that conversion now
     let types;
     if (context == null) {
@@ -529,7 +494,7 @@ class FHIRPathEngine {
     } else if (!context.includes('.')) {
       const sd = this.worker.fetchTypeDefinition(context);
       if (sd == null) {
-        throw this.makeException(expr, 'FHIRPATH_UNKNOWN_CONTEXT', context);
+        throw this.makeException(frame, expr, 'FHIRPATH_UNKNOWN_CONTEXT', context);
       }
       types = new TypeDetails(CollectionStatus.SINGLETON, sd.url);
     } else {
@@ -539,11 +504,11 @@ class FHIRPathEngine {
       }
       const sd = this.worker.findType(ctxt);
       if (sd == null) {
-        throw this.makeException(expr, 'FHIRPATH_UNKNOWN_CONTEXT', context);
+        throw this.makeException(frame, expr, 'FHIRPATH_UNKNOWN_CONTEXT', context);
       }
-      const edl = this.getElementDefinition(sd, context, true, expr);
+      const edl = this.getElementDefinition(frame, sd, context, true, expr);
       if (edl.length === 0) {
-        throw this.makeException(expr, 'FHIRPATH_UNKNOWN_CONTEXT_ELEMENT', context);
+        throw this.makeException(frame, expr, 'FHIRPATH_UNKNOWN_CONTEXT_ELEMENT', context);
       }
       if (edl.length > 1) {
         throw new Error('Not handled here yet');
@@ -560,20 +525,21 @@ class FHIRPathEngine {
         }
       }
     }
-    return this.executeType(new ExecutionTypeContext(appContext, rootResourceType, resourceType, types, types), types, expr, elementDependencies, true, false, expr);
+    return this.executeType(new ExecutionTypeContext(appContext, frame, rootResourceType, resourceType, types, types), types, expr, elementDependencies, true, false, expr);
   }
 
   /**
    * Check an expression on a list of types (Java's checkOnTypes overloads):
-   *  - checkOnTypes(appContext, rootResourceType, resourceType, typeList, expr, warnings): typeList
+   *  - checkOnTypes(appContext, frame, rootResourceType, resourceType, typeList, expr, warnings): typeList
    *    are type names, paths (Patient.name), {url}#{path} or urls
-   *  - checkOnTypes(appContext, rootResourceType, resourceType, types, expr, warnings[, canBeNone]):
+   *  - checkOnTypes(appContext, frame, rootResourceType, resourceType, types, expr, warnings[, canBeNone]):
    *    types is a TypeDetails
-   * The warnings are added to the warnings array.
+   * The frame's type warnings are cleared first; they are also added to the warnings array, if there is one.
    * @returns {TypeDetails}
    */
-  checkOnTypes(appContext, rootResourceType, resourceType, typeList, expr, warnings, canBeNone = false) {
-    this.typeWarnings = [];
+  checkOnTypes(appContext, frame, rootResourceType, resourceType, typeList, expr, warnings, canBeNone = false) {
+    requireFrame(frame, 'checkOnTypes');
+    frame.typeWarnings = [];
     let types;
     if (typeList instanceof TypeDetails) {
       types = typeList;
@@ -584,7 +550,7 @@ class FHIRPathEngine {
         if (!t.includes('.')) {
           const sd = this.worker.fetchTypeDefinition(t);
           if (sd == null) {
-            throw this.makeException(expr, 'FHIRPATH_UNKNOWN_CONTEXT', t);
+            throw this.makeException(frame, expr, 'FHIRPATH_UNKNOWN_CONTEXT', t);
           }
           types.addType(sd.url);
         } else {
@@ -602,12 +568,12 @@ class FHIRPathEngine {
           }
           const sd = this.worker.findType(ctxt);
           if (sd == null) {
-            throw this.makeException(expr, 'FHIRPATH_UNKNOWN_CONTEXT', t);
+            throw this.makeException(frame, expr, 'FHIRPATH_UNKNOWN_CONTEXT', t);
           }
           const tn = checkTypeName ? snapshotElements(sd)[0]?.path : t;
-          const edl = this.getElementDefinition(sd, tn, true, expr);
+          const edl = this.getElementDefinition(frame, sd, tn, true, expr);
           if (edl.length === 0) {
-            throw this.makeException(expr, 'FHIRPATH_UNKNOWN_CONTEXT_ELEMENT', t);
+            throw this.makeException(frame, expr, 'FHIRPATH_UNKNOWN_CONTEXT_ELEMENT', t);
           }
           if (edl.length > 1) {
             throw new Error('not handled here either');
@@ -625,15 +591,15 @@ class FHIRPathEngine {
         }
       }
     }
-    const res = this.executeType(new ExecutionTypeContext(appContext, rootResourceType, resourceType, types, types), types, expr, null, true, canBeNone, expr);
+    const res = this.executeType(new ExecutionTypeContext(appContext, frame, rootResourceType, resourceType, types, types), types, expr, null, true, canBeNone, expr);
     if (warnings) {
-      warnings.push(...this.typeWarnings);
+      warnings.push(...frame.typeWarnings);
     }
     return res;
   }
 
-  // check(appContext, rootResourceType, resourceType, List<String> resourceTypes, expr, elementDependencies)
-  checkOnResourceTypes(appContext, rootResourceType, resourceType, resourceTypes, expr, elementDependencies) {
+  // check(appContext, frame, rootResourceType, resourceType, List<String> resourceTypes, expr, elementDependencies)
+  checkOnResourceTypes(appContext, frame, rootResourceType, resourceType, resourceTypes, expr, elementDependencies) {
     // if context is a path that refers to a type, do that conversion now
     let types = null;
     for (const rt of resourceTypes) {
@@ -643,20 +609,20 @@ class FHIRPathEngine {
         types.addType(rt);
       }
     }
-    return this.executeType(new ExecutionTypeContext(appContext, rootResourceType, resourceType, types, types), types, expr, elementDependencies, true, false, expr);
+    return this.executeType(new ExecutionTypeContext(appContext, frame, rootResourceType, resourceType, types, types), types, expr, elementDependencies, true, false, expr);
   }
 
-  // check(appContext, rootResourceType, StructureDefinition sd, String context, expr)
-  checkOnStructurePath(appContext, rootResourceType, sd, context, expr) {
-    expr = typeof expr === 'string' ? this.parse(expr) : expr;
+  // check(appContext, frame, rootResourceType, StructureDefinition sd, String context, expr)
+  checkOnStructurePath(appContext, frame, rootResourceType, sd, context, expr) {
+    expr = typeof expr === 'string' ? this.parse(frame, expr) : expr;
     // if context is a path that refers to a type, do that conversion now
     let types;
     if (!context.includes('.')) {
       types = new TypeDetails(CollectionStatus.SINGLETON, sd.url);
     } else {
-      const edl = this.getElementDefinition(sd, context, true, expr);
+      const edl = this.getElementDefinition(frame, sd, context, true, expr);
       if (edl.length === 0) {
-        throw this.makeException(expr, 'FHIRPATH_UNKNOWN_CONTEXT_ELEMENT', context);
+        throw this.makeException(frame, expr, 'FHIRPATH_UNKNOWN_CONTEXT_ELEMENT', context);
       }
       if (edl.length > 1) {
         throw new Error('Unhandled case?');
@@ -673,26 +639,21 @@ class FHIRPathEngine {
         }
       }
     }
-    return this.executeType(new ExecutionTypeContext(appContext, rootResourceType, sd.url, types, types), types, expr, null, true, false, expr);
+    return this.executeType(new ExecutionTypeContext(appContext, frame, rootResourceType, sd.url, types, types), types, expr, null, true, false, expr);
   }
 
-  // check(appContext, rootResourceType, StructureDefinition sd, expr)
-  checkOnStructure(appContext, rootResourceType, sd, expr) {
-    expr = typeof expr === 'string' ? this.parse(expr) : expr;
+  // check(appContext, frame, rootResourceType, StructureDefinition sd, expr)
+  checkOnStructure(appContext, frame, rootResourceType, sd, expr) {
+    expr = typeof expr === 'string' ? this.parse(frame, expr) : expr;
     // if context is a path that refers to a type, do that conversion now
     const types = null; // this is a special case; the first path reference will have to resolve to something in the context
-    return this.executeType(new ExecutionTypeContext(appContext, rootResourceType, sd == null ? null : sd.url, null, types), types, expr, null, true, false, expr);
+    return this.executeType(new ExecutionTypeContext(appContext, frame, rootResourceType, sd == null ? null : sd.url, null, types), types, expr, null, true, false, expr);
   }
 
-  /** The warnings from the last checkOnTypes (and any check since) */
-  getTypeWarnings() {
-    return this.typeWarnings;
-  }
-
-  makeExceptionPlural(num, holder, constName, ...args) {
+  makeExceptionPlural(frame, num, holder, constName, ...args) {
     let fmt = this.messages.formatMessagePlural(num, constName, ...args);
-    if (this.location != null) {
-      fmt = fmt + ' ' + this.messages.formatMessagePlural(num, 'FHIRPATH_LOCATION', this.location);
+    if (frame != null && frame.location != null) {
+      fmt = fmt + ' ' + this.messages.formatMessagePlural(num, 'FHIRPATH_LOCATION', frame.location);
     }
     if (holder != null) {
       return new PathEngineException(fmt, constName, holder.start, holder.toString());
@@ -700,10 +661,10 @@ class FHIRPathEngine {
     return new PathEngineException(fmt, constName);
   }
 
-  makeException(holder, constName, ...args) {
+  makeException(frame, holder, constName, ...args) {
     let fmt = this.messages.formatMessage(constName, ...args);
-    if (this.location != null) {
-      fmt = fmt + ' ' + this.messages.formatMessage('FHIRPATH_LOCATION', this.location);
+    if (frame != null && frame.location != null) {
+      fmt = fmt + ' ' + this.messages.formatMessage('FHIRPATH_LOCATION', frame.location);
     }
     if (holder != null) {
       return new PathEngineException(fmt, constName, holder.start, holder.toString());
@@ -711,8 +672,8 @@ class FHIRPathEngine {
     return new PathEngineException(fmt, constName);
   }
 
-  warn(id, ...args) {
-    this.typeWarnings.push(new IssueMessage(this.messages.formatMessage(id, ...args), id));
+  warn(frame, id, ...args) {
+    frame.typeWarnings.push(new IssueMessage(this.messages.formatMessage(id, ...args), id));
   }
 
   // ---- the type walk --------------------------------------------------------------------------
@@ -740,11 +701,11 @@ class FHIRPathEngine {
           }
           if (result.hasNoTypes()) {
             if (!canBeNone) {
-              throw this.makeException(exp, 'FHIRPATH_UNKNOWN_NAME', exp.name, focus.describe());
+              throw this.makeException(context.frame, exp, 'FHIRPATH_UNKNOWN_NAME', exp.name, focus.describe());
             }
           }
         }
-        this.doSQLOnFHIRCheck(result, exp);
+        this.doSQLOnFHIRCheck(context, result, exp);
         break;
       case Kind.Function:
         result.update(this.evaluateFunctionType(context, focus, exp, elementDependencies, container));
@@ -789,7 +750,7 @@ class FHIRPathEngine {
             work = this.executeType(this.changeThis(context, nThis), this.isSameTypes(focus, context.thisItem) ? nThis : focus, next, elementDependencies, atEntry, canBeNone, exp);
           }
         }
-        result = this.operateTypes(result, last.operation, work, last);
+        result = this.operateTypes(context, result, last.operation, work, last);
         if (guardSubject != null) {
           guard = this.combineTypeGuards(last.operation, guard, this.typeGuardForOperand(next, guardSubject, focus), guardSubject);
         }
@@ -1022,15 +983,15 @@ class FHIRPathEngine {
     return res;
   }
 
-  doSQLOnFHIRCheck(focus, expr) {
-    if (this.emitSQLonFHIRWarning) {
+  doSQLOnFHIRCheck(context, focus, expr) {
+    if (context.frame.settings.emitSQLonFHIRWarning) {
       // special Logic for SQL-on-FHIR:
       if (focus.isChoice()) {
         if (expr.inner == null || expr.inner.function !== Function.OfType) {
-          this.warn('FHIRPATH_CHOICE_NO_TYPE_SPECIFIER', expr.toString());
+          this.warn(context.frame, 'FHIRPATH_CHOICE_NO_TYPE_SPECIFIER', expr.toString());
         }
       } else if (expr.inner != null && expr.inner.function === Function.OfType) {
-        this.warn('FHIRPATH_CHOICE_SPURIOUS_TYPE_SPECIFIER', expr.toString());
+        this.warn(context.frame, 'FHIRPATH_CHOICE_SPURIOUS_TYPE_SPECIFIER', expr.toString());
       }
     }
   }
@@ -1044,13 +1005,13 @@ class FHIRPathEngine {
    *
    * @returns {string|null} the qualified name (System.X, FHIR.x, CDA.x), or null if there's no such type
    */
-  resolveTypeName(tn) {
+  resolveTypeName(frame, tn) {
     if (tn == null) {
       return null;
     }
     const i = tn.indexOf('.');
     if (i < 0) {
-      const f = this.fhirTypeName(tn);
+      const f = this.fhirTypeName(frame, tn);
       if (f != null) {
         return 'FHIR.' + f;
       }
@@ -1061,7 +1022,7 @@ class FHIRPathEngine {
     if (ns === 'System') {
       return SYSTEM_TYPE_NAMES.includes(n) ? tn : null;
     } else if (ns === 'FHIR') {
-      const f = this.fhirTypeName(n);
+      const f = this.fhirTypeName(frame, n);
       return f == null ? null : 'FHIR.' + f;
     } else if (ns === 'CDA') {
       return this.isKnownType(tn) ? tn : null;
@@ -1070,7 +1031,7 @@ class FHIRPathEngine {
   }
 
   /** The FHIR type with the name n (whatever its case, if fhirPathTypesCaseInsensitive is set), or null */
-  fhirTypeName(n) {
+  fhirTypeName(frame, n) {
     if (!n || n.includes('.')) {
       return null;
     }
@@ -1082,7 +1043,7 @@ class FHIRPathEngine {
     } catch (e) {
       // not a type
     }
-    if (!this.fhirPathTypesCaseInsensitive) {
+    if (!frame.settings.fhirPathTypesCaseInsensitive) {
       return null;
     }
     if (this.fhirTypeNamesByLowerCase == null) {
@@ -1123,20 +1084,20 @@ class FHIRPathEngine {
     return false;
   }
 
-  checkCardinalityForComparabilitySame(left, operation, right, expr) {
+  checkCardinalityForComparabilitySame(context, left, operation, right, expr) {
     if (left.isList() && !right.isList()) {
-      this.warn('FHIRPATH_COLLECTION_STATUS_OPERATION_LEFT', expr.toString());
+      this.warn(context.frame, 'FHIRPATH_COLLECTION_STATUS_OPERATION_LEFT', expr.toString());
     } else if (!left.isList() && right.isList()) {
-      this.warn('FHIRPATH_COLLECTION_STATUS_OPERATION_RIGHT', expr.toString());
+      this.warn(context.frame, 'FHIRPATH_COLLECTION_STATUS_OPERATION_RIGHT', expr.toString());
     }
   }
 
-  checkCardinalityForSingle(left, operation, right, expr) {
+  checkCardinalityForSingle(context, left, operation, right, expr) {
     if (left.isList()) {
-      this.warn('FHIRPATH_COLLECTION_STATUS_OPERATION_LEFT', expr.toString());
+      this.warn(context.frame, 'FHIRPATH_COLLECTION_STATUS_OPERATION_LEFT', expr.toString());
     }
     if (right.isList()) {
-      this.warn('FHIRPATH_COLLECTION_STATUS_OPERATION_RIGHT', expr.toString());
+      this.warn(context.frame, 'FHIRPATH_COLLECTION_STATUS_OPERATION_RIGHT', expr.toString());
     }
   }
 
@@ -1214,24 +1175,24 @@ class FHIRPathEngine {
     return FHIR_ARITHMETIC_CATEGORIES[sd.type] || 'other';
   }
 
-  operateTypes(left, operation, right, expr) {
+  operateTypes(context, left, operation, right, expr) {
     const boolean = () => new TypeDetails(CollectionStatus.SINGLETON, FP_Boolean);
     switch (operation) {
       case Operation.Equals:
       case Operation.Equivalent:
       case Operation.NotEquals:
       case Operation.NotEquivalent:
-        this.checkCardinalityForComparabilitySame(left, operation, right, expr);
+        this.checkCardinalityForComparabilitySame(context, left, operation, right, expr);
         return boolean();
       case Operation.LessThan:
       case Operation.Greater:
       case Operation.LessOrEqual:
       case Operation.GreaterOrEqual:
       case Operation.Is:
-        this.checkCardinalityForSingle(left, operation, right, expr);
+        this.checkCardinalityForSingle(context, left, operation, right, expr);
         return boolean();
       case Operation.As: {
-        this.checkCardinalityForSingle(left, operation, right, expr);
+        this.checkCardinalityForSingle(context, left, operation, right, expr);
         const td = new TypeDetails(CollectionStatus.SINGLETON, right.getTypes());
         if (td.typesHaveTargets()) {
           td.addTargets(left.getTargets());
@@ -1252,7 +1213,7 @@ class FHIRPathEngine {
       case Operation.Minus:
       case Operation.Div:
       case Operation.Mod:
-        this.checkCardinalityForSingle(left, operation, right, expr);
+        this.checkCardinalityForSingle(context, left, operation, right, expr);
         return this.arithmeticTypes(left, operation, right, expr);
       case Operation.In:
       case Operation.MemberOf:
@@ -1293,12 +1254,12 @@ class FHIRPathEngine {
       return new TypeDetails(CollectionStatus.SINGLETON, FP_String);
     } else if (s === '%resource') {
       if (context.resource == null) {
-        throw this.makeException(expr, 'FHIRPATH_CANNOT_USE', '%resource', 'no focus resource');
+        throw this.makeException(context.frame, expr, 'FHIRPATH_CANNOT_USE', '%resource', 'no focus resource');
       }
       return new TypeDetails(CollectionStatus.SINGLETON, context.resource);
     } else if (s === '%rootResource') {
       if (context.rootResource == null) {
-        throw this.makeException(expr, 'FHIRPATH_CANNOT_USE', '%rootResource', 'no focus rootResource');
+        throw this.makeException(context.frame, expr, 'FHIRPATH_CANNOT_USE', '%rootResource', 'no focus rootResource');
       }
       return new TypeDetails(CollectionStatus.SINGLETON, context.rootResource);
     } else if (s === '%context') {
@@ -1312,37 +1273,37 @@ class FHIRPathEngine {
       if (context.hasDefinedVariable(varName)) {
         return context.getDefinedVariable(varName);
       }
-      throw this.makeException(expr, 'FHIRPATH_UNKNOWN_CONSTANT', s);
+      throw this.makeException(context.frame, expr, 'FHIRPATH_UNKNOWN_CONSTANT', s);
     } else {
       const varName = s.substring(1);
       if (context.hasDefinedVariable(varName)) {
         return context.getDefinedVariable(varName);
       }
-      const v = this.hostResolveConstantType(context.appInfo, mode === FHIRPathConstantEvaluationMode.EXPLICIT ? s.substring(1) : s, mode);
+      const v = this.hostResolveConstantType(context.appInfo, context.frame, mode === FHIRPathConstantEvaluationMode.EXPLICIT ? s.substring(1) : s, mode);
       if (v == null) {
-        throw this.makeException(expr, 'FHIRPATH_UNKNOWN_CONSTANT', s);
+        throw this.makeException(context.frame, expr, 'FHIRPATH_UNKNOWN_CONSTANT', s);
       }
       return v;
     }
   }
 
-  hostResolveConstantType(appInfo, name, mode) {
+  hostResolveConstantType(appInfo, frame, name, mode) {
     const resolveType = this.service('constants', 'resolveType');
-    return resolveType ? resolveType(this, appInfo, name, mode) : null;
+    return resolveType ? resolveType(this, appInfo, frame, name, mode) : null;
   }
 
   executeContextType(context, name, expr, mode) {
     if (this.hostServices == null) {
-      throw this.makeException(expr, 'FHIRPATH_HO_HOST_SERVICES', 'Context Reference');
+      throw this.makeException(context.frame, expr, 'FHIRPATH_HO_HOST_SERVICES', 'Context Reference');
     }
-    return this.hostResolveConstantType(context.appInfo, name, mode);
+    return this.hostResolveConstantType(context.appInfo, context.frame, name, mode);
   }
 
   // Java: executeType(String type, ExpressionNode exp, boolean atEntry, TypeDetails focus, ...)
   executeTypeOnType(type, exp, atEntry, focus, elementDependencies, inContext) {
-    if (atEntry && inContext.appInfo != null && this.hostServices != null && this.checkWithHostServicesBeforeHand) {
+    if (atEntry && inContext.appInfo != null && this.hostServices != null && inContext.frame.settings.checkWithHostServicesBeforeHand) {
       // we'll see if the name matches a constant known by the context.
-      const td = this.hostResolveConstantType(inContext.appInfo, exp.name, FHIRPathConstantEvaluationMode.IMPLICIT_BEFORE);
+      const td = this.hostResolveConstantType(inContext.appInfo, inContext.frame, exp.name, FHIRPathConstantEvaluationMode.IMPLICIT_BEFORE);
       if (td != null && !td.hasNoTypes()) {
         return td;
       }
@@ -1352,11 +1313,11 @@ class FHIRPathEngine {
       return new TypeDetails(CollectionStatus.SINGLETON, type);
     }
     const result = new TypeDetails(focus.getCollectionStatus());
-    this.getChildTypesByName(type, exp.name, result, exp, focus, elementDependencies);
+    this.getChildTypesByName(inContext.frame, type, exp.name, result, exp, focus, elementDependencies);
     if (atEntry && inContext.appInfo != null && this.hostServices != null && result.hasNoTypes()) {
       // well, we didn't get a match on the name - we'll see if the name matches a constant known by the context.
       // (if the name does match, and the user wants to get the constant value, they'll have to try harder...
-      const td = this.hostResolveConstantType(inContext.appInfo, exp.name, FHIRPathConstantEvaluationMode.IMPLICIT_AFTER);
+      const td = this.hostResolveConstantType(inContext.appInfo, inContext.frame, exp.name, FHIRPathConstantEvaluationMode.IMPLICIT_AFTER);
       if (td != null && !td.hasNoTypes()) {
         return td;
       }
@@ -1450,7 +1411,7 @@ class FHIRPathEngine {
     }
     if ([Function.First, Function.Last, Function.Tail, Function.Skip, Function.Take].includes(fn)) {
       if (focus.getCollectionStatus() === CollectionStatus.SINGLETON) {
-        this.warn('FHIRPATH_NOT_A_COLLECTION', container.toString());
+        this.warn(context.frame, 'FHIRPATH_NOT_A_COLLECTION', container.toString());
       }
     }
     switch (fn) {
@@ -1458,13 +1419,13 @@ class FHIRPathEngine {
       case Function.Not:
         return S(FP_Boolean);
       case Function.Exists:
-        this.checkParamTypes(exp, code, paramTypes, S(FP_Boolean));
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_Boolean));
         return S(FP_Boolean);
       case Function.SubsetOf:
-        this.checkParamTypes(exp, code, paramTypes, this.comparableTypes(focus.toUnordered()));
+        this.checkParamTypes(context, exp, code, paramTypes, this.comparableTypes(focus.toUnordered()));
         return S(FP_Boolean);
       case Function.SupersetOf:
-        this.checkParamTypes(exp, code, paramTypes, this.comparableTypes(focus));
+        this.checkParamTypes(context, exp, code, paramTypes, this.comparableTypes(focus));
         return S(FP_Boolean);
       case Function.IsDistinct:
         return S(FP_Boolean);
@@ -1473,7 +1434,7 @@ class FHIRPathEngine {
       case Function.Count:
         return S(FP_Integer);
       case Function.Where:
-        this.checkParamTypes(exp, code, paramTypes, S(FP_Boolean));
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_Boolean));
         // special case: where the focus is Reference, and the parameter to where is resolve() "is", we will suck up the target types
         if (focus.hasType('Reference')) {
           let canRestrictTargets = exp.parameters.length > 0;
@@ -1497,20 +1458,20 @@ class FHIRPathEngine {
       case Function.Select:
         return paramTypes[0];
       case Function.All:
-        this.checkParamTypes(exp, code, paramTypes, S(FP_Boolean));
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_Boolean));
         return S(FP_Boolean);
       case Function.Repeat:
         return paramTypes[0];
       case Function.Aggregate:
         return this.anything(focus.getCollectionStatus());
       case Function.Item:
-        this.checkOrdered(focus, 'item', exp);
-        this.checkParamTypes(exp, code, paramTypes, S(FP_Integer));
+        this.checkOrdered(context, focus, 'item', exp);
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_Integer));
         return focus.toSingleton();
       case Function.As:
       case Function.OfType: {
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String));
-        const tn = this.checkType(focus, exp);
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String));
+        const tn = this.checkType(context, focus, exp);
         const td = S(tn);
         if (td.typesHaveTargets()) {
           td.addTargets(focus.getTargets());
@@ -1530,26 +1491,26 @@ class FHIRPathEngine {
         return S(s ? FP_SimpleTypeInfo : FP_ClassInfo);
       }
       case Function.Is:
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String));
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String));
         return S(FP_Boolean);
       case Function.Single:
         return focus.toSingleton();
       case Function.First:
-        this.checkOrdered(focus, 'first', exp);
+        this.checkOrdered(context, focus, 'first', exp);
         return focus.toSingleton();
       case Function.Last:
-        this.checkOrdered(focus, 'last', exp);
+        this.checkOrdered(context, focus, 'last', exp);
         return focus.toSingleton();
       case Function.Tail:
-        this.checkOrdered(focus, 'tail', exp);
+        this.checkOrdered(context, focus, 'tail', exp);
         return focus;
       case Function.Skip:
-        this.checkOrdered(focus, 'skip', exp);
-        this.checkParamTypes(exp, code, paramTypes, S(FP_Integer));
+        this.checkOrdered(context, focus, 'skip', exp);
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_Integer));
         return focus;
       case Function.Take:
-        this.checkOrdered(focus, 'take', exp);
-        this.checkParamTypes(exp, code, paramTypes, S(FP_Integer));
+        this.checkOrdered(context, focus, 'take', exp);
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_Integer));
         return focus;
       case Function.Union:
       case Function.Combine:
@@ -1560,8 +1521,8 @@ class FHIRPathEngine {
         return focus;
       case Function.Iif: {
         const types = new TypeDetails(null);
-        this.checkSingleton(focus, 'iif', exp);
-        this.checkParamTypes(exp, code, paramTypes, S(FP_Boolean));
+        this.checkSingleton(context, focus, 'iif', exp);
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_Boolean));
         types.update(paramTypes[1]);
         if (paramTypes.length > 2) {
           types.update(paramTypes[2]);
@@ -1569,63 +1530,63 @@ class FHIRPathEngine {
         return types;
       }
       case Function.Lower:
-        this.checkContextString(focus, 'lower', exp, true);
+        this.checkContextString(context, focus, 'lower', exp, true);
         return S(FP_String);
       case Function.Upper:
-        this.checkContextString(focus, 'upper', exp, true);
+        this.checkContextString(context, focus, 'upper', exp, true);
         return S(FP_String);
       case Function.ToChars:
-        this.checkContextString(focus, 'toChars', exp, true);
+        this.checkContextString(context, focus, 'toChars', exp, true);
         return new TypeDetails(CollectionStatus.ORDERED, FP_String);
       case Function.IndexOf:
-        this.checkContextString(focus, 'indexOf', exp, true);
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String));
+        this.checkContextString(context, focus, 'indexOf', exp, true);
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String));
         return S(FP_Integer);
       case Function.Substring:
-        this.checkContextString(focus, 'subString', exp, true);
-        this.checkParamTypes(exp, code, paramTypes, S(FP_Integer), S(FP_Integer));
+        this.checkContextString(context, focus, 'subString', exp, true);
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_Integer), S(FP_Integer));
         return S(FP_String);
       case Function.StartsWith:
-        this.checkContextString(focus, 'startsWith', exp, true);
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String));
+        this.checkContextString(context, focus, 'startsWith', exp, true);
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String));
         return S(FP_Boolean);
       case Function.EndsWith:
-        this.checkContextString(focus, 'endsWith', exp, true);
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String));
+        this.checkContextString(context, focus, 'endsWith', exp, true);
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String));
         return S(FP_Boolean);
       case Function.Matches:
       case Function.MatchesFull:
-        this.checkContextString(focus, 'matches', exp, true);
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String));
+        this.checkContextString(context, focus, 'matches', exp, true);
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String));
         return S(FP_Boolean);
       case Function.ReplaceMatches:
-        this.checkContextString(focus, 'replaceMatches', exp, true);
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String), S(FP_String));
+        this.checkContextString(context, focus, 'replaceMatches', exp, true);
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String), S(FP_String));
         return S(FP_String);
       case Function.Contains:
-        this.checkContextString(focus, 'contains', exp, true);
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String));
+        this.checkContextString(context, focus, 'contains', exp, true);
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String));
         return S(FP_Boolean);
       case Function.Replace:
-        this.checkContextString(focus, 'replace', exp, true);
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String), S(FP_String));
+        this.checkContextString(context, focus, 'replace', exp, true);
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String), S(FP_String));
         return S(FP_String);
       case Function.Length:
-        this.checkContextPrimitive(focus, 'length', false, exp);
+        this.checkContextPrimitive(context, focus, 'length', false, exp);
         return S(FP_Integer);
       case Function.Children:
-        return this.childTypes(focus, '*', exp);
+        return this.childTypes(context, focus, '*', exp);
       case Function.Descendants:
-        return this.childTypes(focus, '**', exp);
+        return this.childTypes(context, focus, '**', exp);
       case Function.MemberOf:
-        this.checkContextCoded(focus, 'memberOf', exp);
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String));
+        this.checkContextCoded(context, focus, 'memberOf', exp);
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String));
         return S(FP_Boolean);
       case Function.Trace:
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String));
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String));
         return focus;
       case Function.DefineVariable: {
-        this.checkParamTypes(exp, code, paramTypes, new TypeDetails(CollectionStatus.UNORDERED, FP_String));
+        this.checkParamTypes(context, exp, code, paramTypes, new TypeDetails(CollectionStatus.UNORDERED, FP_String));
         // set the type of the variable
         // Actually evaluate the value of the first parameter (to get the name of the variable if possible)
         // and if have that, set it into the context
@@ -1640,16 +1601,16 @@ class FHIRPathEngine {
         return focus;
       }
       case Function.Check:
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String));
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String));
         return focus;
       case Function.Today:
       case Function.Now:
         return S(FP_DateTime);
       case Function.Resolve:
-        this.checkContextReference(focus, 'resolve', exp);
+        this.checkContextReference(context, focus, 'resolve', exp);
         return new TypeDetails(focus.getCollectionStatus(), 'Resource');
       case Function.Extension: {
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String));
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String));
         const p = exp.parameters[0];
         if (p.kind === Kind.Constant && p.constant != null) {
           // (a %constant as it was written, as Java has it - for the warning when it isn't known)
@@ -1672,7 +1633,7 @@ class FHIRPathEngine {
               }
             }
             if (res.isEmpty()) {
-              this.warn('FHIRPATH_UNKNOWN_EXTENSION', url);
+              this.warn(context.frame, 'FHIRPATH_UNKNOWN_EXTENSION', url);
             } else {
               return res;
             }
@@ -1681,7 +1642,7 @@ class FHIRPathEngine {
             if (ed != null) {
               return new TypeDetails(CollectionStatus.ORDERED, new ProfiledType(ed.sd.url));
             }
-            this.warn('FHIRPATH_UNKNOWN_EXTENSION', url);
+            this.warn(context.frame, 'FHIRPATH_UNKNOWN_EXTENSION', url);
           }
           return new TypeDetails(CollectionStatus.ORDERED, 'Extension');
         }
@@ -1701,44 +1662,44 @@ class FHIRPathEngine {
       case Function.Decode:
       case Function.Escape:
       case Function.Unescape:
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String));
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String));
         return S(FP_String);
       case Function.Trim:
         return S(FP_String);
       case Function.Split:
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String));
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String));
         return new TypeDetails(CollectionStatus.ORDERED, FP_String);
       case Function.Join:
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String));
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String));
         return S(FP_String);
       case Function.ToInteger:
-        this.checkContextPrimitive(focus, 'toInteger', true, exp);
+        this.checkContextPrimitive(context, focus, 'toInteger', true, exp);
         return S(FP_Integer);
       case Function.ToDecimal:
-        this.checkContextPrimitive(focus, 'toDecimal', true, exp);
+        this.checkContextPrimitive(context, focus, 'toDecimal', true, exp);
         return S(FP_Decimal);
       case Function.ToString:
-        this.checkContextPrimitive(focus, 'toString', true, exp);
+        this.checkContextPrimitive(context, focus, 'toString', true, exp);
         return S(FP_String);
       case Function.ToQuantity:
-        this.checkContextPrimitive(focus, 'toQuantity', true, exp);
+        this.checkContextPrimitive(context, focus, 'toQuantity', true, exp);
         return S(FP_Quantity);
       case Function.ToBoolean:
-        this.checkContextPrimitive(focus, 'toBoolean', false, exp);
+        this.checkContextPrimitive(context, focus, 'toBoolean', false, exp);
         return S(FP_Boolean);
       case Function.ToDate:
         // the engines have no Date type of their own: a date is a DateTime, as @2015 and today() are
-        this.checkContextPrimitive(focus, 'toDate', false, exp);
+        this.checkContextPrimitive(context, focus, 'toDate', false, exp);
         return S(FP_DateTime);
       case Function.ToDateTime:
-        this.checkContextPrimitive(focus, 'ToDateTime', false, exp);
+        this.checkContextPrimitive(context, focus, 'ToDateTime', false, exp);
         return S(FP_DateTime);
       case Function.ToTime:
-        this.checkContextPrimitive(focus, 'ToTime', false, exp);
+        this.checkContextPrimitive(context, focus, 'ToTime', false, exp);
         return S(FP_Time);
       case Function.ConvertsToString:
       case Function.ConvertsToQuantity:
-        this.checkContextPrimitive(focus, code, true, exp);
+        this.checkContextPrimitive(context, focus, code, true, exp);
         return S(FP_Boolean);
       case Function.ConvertsToInteger:
       case Function.ConvertsToDecimal:
@@ -1746,19 +1707,19 @@ class FHIRPathEngine {
       case Function.ConvertsToDate:
       case Function.ConvertsToTime:
       case Function.ConvertsToBoolean:
-        this.checkContextPrimitive(focus, code, false, exp);
+        this.checkContextPrimitive(context, focus, code, false, exp);
         return S(FP_Boolean);
       case Function.ConformsTo:
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String));
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String));
         return S(FP_Boolean);
       case Function.Abs:
-        this.checkContextNumerical(focus, 'abs', exp);
+        this.checkContextNumerical(context, focus, 'abs', exp);
         return S(focus.getTypes());
       case Function.Sort:
         return new TypeDetails(CollectionStatus.ORDERED, focus.getTypes());
       case Function.Coalesce: {
         const types = new TypeDetails(null);
-        this.checkParamTypes(exp, code, paramTypes);
+        this.checkParamTypes(context, exp, code, paramTypes);
         for (const t of paramTypes) {
           types.update(t);
         }
@@ -1767,32 +1728,32 @@ class FHIRPathEngine {
       case Function.Truncate:
       case Function.Floor:
       case Function.Ceiling:
-        this.checkContextDecimal(focus, code, exp);
+        this.checkContextDecimal(context, focus, code, exp);
         return S(FP_Integer);
       case Function.Round:
-        this.checkContextDecimal(focus, 'round', exp);
+        this.checkContextDecimal(context, focus, 'round', exp);
         if (paramTypes.length > 0) {
-          this.checkParamTypes(exp, code, paramTypes, S(FP_Integer));
+          this.checkParamTypes(context, exp, code, paramTypes, S(FP_Integer));
         }
         return S(FP_Decimal);
       case Function.Exp:
       case Function.Ln:
       case Function.Sqrt:
-        this.checkContextNumerical(focus, code, exp);
+        this.checkContextNumerical(context, focus, code, exp);
         return S(FP_Decimal);
       case Function.Log:
-        this.checkContextNumerical(focus, code, exp);
-        this.checkParamTypes(exp, code, paramTypes, S(FP_NUMBERS));
+        this.checkContextNumerical(context, focus, code, exp);
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_NUMBERS));
         return S(FP_Decimal);
       case Function.Power:
-        this.checkContextNumerical(focus, code, exp);
-        this.checkParamTypes(exp, code, paramTypes, S(FP_NUMBERS));
+        this.checkContextNumerical(context, focus, code, exp);
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_NUMBERS));
         return S(focus.getTypes());
       case Function.LowBoundary:
       case Function.HighBoundary:
-        this.checkContextContinuous(focus, code, exp, true);
+        this.checkContextContinuous(context, focus, code, exp, true);
         if (paramTypes.length > 0) {
-          this.checkParamTypes(exp, code, paramTypes, S(FP_Integer));
+          this.checkParamTypes(context, exp, code, paramTypes, S(FP_Integer));
         }
         if (focus.hasType('date') || focus.hasType('datetime') || focus.hasType('instant')) {
           return S(FP_Decimal, FP_DateTime);
@@ -1803,40 +1764,40 @@ class FHIRPathEngine {
         }
         return S(FP_DateTime);
       case Function.Precision:
-        this.checkContextContinuous(focus, code, exp, false);
+        this.checkContextContinuous(context, focus, code, exp, false);
         return S(FP_Integer);
       case Function.hasTemplateIdOf:
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String));
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String));
         return S(FP_Boolean);
       case Function.Debug:
         return focus;
       case Function.Section:
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String), S(FP_String), S(FP_Integer), S(FP_Integer, FP_String));
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String), S(FP_String), S(FP_Integer), S(FP_Integer, FP_String));
         return new TypeDetails(CollectionStatus.ORDERED, FHIR_NS + 'Composition#Composition.section');
       case Function.Entry:
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String), S(FP_String), S(FP_Integer), S(FP_Integer, FP_String));
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String), S(FP_String), S(FP_Integer), S(FP_Integer, FP_String));
         return new TypeDetails(CollectionStatus.ORDERED, 'Resource');
       case Function.EntryIn:
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String), S(FP_Integer), S(FP_Integer, FP_String));
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String), S(FP_Integer), S(FP_Integer, FP_String));
         return new TypeDetails(CollectionStatus.ORDERED, 'Resource');
       case Function.Resources:
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String), S(FP_String), S(FP_String));
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String), S(FP_String), S(FP_String));
         return new TypeDetails(CollectionStatus.ORDERED, this.documentResourceType(exp, 2));
       case Function.ResourcesIn:
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String), S(FP_String));
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String), S(FP_String));
         return new TypeDetails(CollectionStatus.ORDERED, this.documentResourceType(exp, 1));
       case Function.SameSubject:
       case Function.IsKnown:
       case Function.HasData:
         return S(FP_Boolean);
       case Function.HasCoding:
-        this.checkParamTypes(exp, code, paramTypes, S(FP_String), S(FP_String), S(FP_String));
+        this.checkParamTypes(context, exp, code, paramTypes, S(FP_String), S(FP_String), S(FP_String));
         if (!focus.hasNoTypes() && !focus.hasType(this.worker, 'Coding') && !focus.hasType(this.worker, 'CodeableConcept')) {
-          throw this.makeException(exp, 'FHIRPATH_DOC_CODING_ONLY', code, focus.describe());
+          throw this.makeException(context.frame, exp, 'FHIRPATH_DOC_CODING_ONLY', code, focus.describe());
         }
         return S(FP_Boolean);
       case Function.Custom:
-        return this.service('functions', 'check')(this, context.appInfo, exp.name, focus, paramTypes);
+        return this.service('functions', 'check')(this, context.appInfo, context.frame, exp.name, focus, paramTypes);
       default:
         break;
     }
@@ -1870,7 +1831,7 @@ class FHIRPathEngine {
     return null;
   }
 
-  checkType(focus, exp) {
+  checkType(context, focus, exp) {
     let tn;
     const p = exp.parameters[0];
     if (p.inner != null) {
@@ -1879,7 +1840,7 @@ class FHIRPathEngine {
       tn = p.name;
     }
     // resolved as is, as and ofType resolve it (resolveTypeName): an unknown name is left as a FHIR type name
-    const rtn = this.resolveTypeName(tn);
+    const rtn = this.resolveTypeName(context.frame, tn);
     tn = rtn != null ? rtn : tn.includes('.') ? tn : 'FHIR.' + tn;
     if (tn.startsWith('System.')) {
       tn = FP_NS + tn; // as TypeDetails names System types (http://hl7.org/fhirpath/System.String)
@@ -1889,7 +1850,7 @@ class FHIRPathEngine {
       tn = pathURL(NS_CDA_ROOT, 'StructureDefinition', tn.substring(4));
     }
     if (this.typeCastIsImpossible(focus, tn)) {
-      this.warn('FHIRPATH_OFTYPE_IMPOSSIBLE', focus.describeMin(), tn, exp.toString());
+      this.warn(context.frame, 'FHIRPATH_OFTYPE_IMPOSSIBLE', focus.describeMin(), tn, exp.toString());
     }
     return tn;
   }
@@ -1932,7 +1893,7 @@ class FHIRPathEngine {
     return res;
   }
 
-  checkParamTypes(expr, funcName, paramTypes, ...typeSet) {
+  checkParamTypes(context, expr, funcName, paramTypes, ...typeSet) {
     let i = 0;
     for (const pt of typeSet) {
       if (i === paramTypes.length) {
@@ -1942,84 +1903,84 @@ class FHIRPathEngine {
       i++;
       for (const a of actual.getTypes()) {
         if (!pt.hasType(this.worker, a)) {
-          throw this.makeException(expr, 'FHIRPATH_WRONG_PARAM_TYPE', funcName, i, a, pt.toString());
+          throw this.makeException(context.frame, expr, 'FHIRPATH_WRONG_PARAM_TYPE', funcName, i, a, pt.toString());
         }
       }
       if (actual.getCollectionStatus() !== CollectionStatus.SINGLETON && pt.getCollectionStatus() === CollectionStatus.SINGLETON) {
-        this.warn('FHIRPATH_COLLECTION_STATUS_PARAMETER', funcName, i, expr.toString());
+        this.warn(context.frame, 'FHIRPATH_COLLECTION_STATUS_PARAMETER', funcName, i, expr.toString());
       }
     }
   }
 
-  checkSingleton(focus, name, expr) {
+  checkSingleton(context, focus, name, expr) {
     if (focus.getCollectionStatus() !== CollectionStatus.SINGLETON) {
-      this.warn('FHIRPATH_COLLECTION_STATUS_CONTEXT', name, expr.toString());
+      this.warn(context.frame, 'FHIRPATH_COLLECTION_STATUS_CONTEXT', name, expr.toString());
     }
   }
 
-  checkOrdered(focus, name, expr) {
+  checkOrdered(context, focus, name, expr) {
     if (focus.getCollectionStatus() === CollectionStatus.UNORDERED) {
-      throw this.makeException(expr, 'FHIRPATH_ORDERED_ONLY', name);
+      throw this.makeException(context.frame, expr, 'FHIRPATH_ORDERED_ONLY', name);
     }
   }
 
-  checkContextReference(focus, name, expr) {
+  checkContextReference(context, focus, name, expr) {
     const w = this.worker;
     if (!focus.hasType(w, 'string') && !focus.hasType(w, 'uri') && !focus.hasType(w, 'url') && !focus.hasType(w, 'Reference') && !focus.hasType(w, 'canonical')) {
-      throw this.makeException(expr, 'FHIRPATH_REFERENCE_ONLY', name, focus.describe());
+      throw this.makeException(context.frame, expr, 'FHIRPATH_REFERENCE_ONLY', name, focus.describe());
     }
   }
 
-  checkContextCoded(focus, name, expr) {
+  checkContextCoded(context, focus, name, expr) {
     const w = this.worker;
     if (!focus.hasType(w, 'string') && !focus.hasType(w, 'code') && !focus.hasType(w, 'uri') && !focus.hasType(w, 'Coding') && !focus.hasType(w, 'CodeableConcept')) {
-      throw this.makeException(expr, 'FHIRPATH_CODED_ONLY', name, focus.describe());
+      throw this.makeException(context.frame, expr, 'FHIRPATH_CODED_ONLY', name, focus.describe());
     }
   }
 
-  checkContextString(focus, name, expr, sing) {
+  checkContextString(context, focus, name, expr, sing) {
     const w = this.worker;
     if (!focus.hasNoTypes() && !focus.hasType(w, 'string') && !focus.hasType(w, 'code') && !focus.hasType(w, 'uri') && !focus.hasType(w, 'url') &&
       !focus.hasType(w, 'canonical') && !focus.hasType(w, 'id')) {
-      throw this.makeException(expr, sing ? 'FHIRPATH_STRING_SING_ONLY' : 'FHIRPATH_STRING_ORD_ONLY', name, focus.describe());
+      throw this.makeException(context.frame, expr, sing ? 'FHIRPATH_STRING_SING_ONLY' : 'FHIRPATH_STRING_ORD_ONLY', name, focus.describe());
     }
   }
 
-  checkContextPrimitive(focus, name, canQty, expr) {
+  checkContextPrimitive(context, focus, name, canQty, expr) {
     if (!focus.hasNoTypes()) {
       if (canQty) {
         if (!focus.hasType(this.primitiveTypes) && !focus.hasType('Quantity')) {
-          throw this.makeExceptionPlural(focus.getTypes().size, expr, 'FHIRPATH_PRIMITIVE_ONLY', name, focus.describe(), 'Quantity, ' + javaListString(this.primitiveTypes));
+          throw this.makeExceptionPlural(context.frame, focus.getTypes().size, expr, 'FHIRPATH_PRIMITIVE_ONLY', name, focus.describe(), 'Quantity, ' + javaListString(this.primitiveTypes));
         }
       } else if (!focus.hasType(this.primitiveTypes)) {
-        throw this.makeExceptionPlural(focus.getTypes().size, expr, 'FHIRPATH_PRIMITIVE_ONLY', name, focus.describe(), javaListString(this.primitiveTypes));
+        throw this.makeExceptionPlural(context.frame, focus.getTypes().size, expr, 'FHIRPATH_PRIMITIVE_ONLY', name, focus.describe(), javaListString(this.primitiveTypes));
       }
     }
   }
 
-  checkContextNumerical(focus, name, expr) {
+  checkContextNumerical(context, focus, name, expr) {
     if (!focus.hasNoTypes() && !focus.hasType('integer') && !focus.hasType('decimal') && !focus.hasType('Quantity')) {
-      throw this.makeException(expr, 'FHIRPATH_NUMERICAL_ONLY', name, focus.describe());
+      throw this.makeException(context.frame, expr, 'FHIRPATH_NUMERICAL_ONLY', name, focus.describe());
     }
   }
 
-  checkContextDecimal(focus, name, expr) {
+  checkContextDecimal(context, focus, name, expr) {
     if (!focus.hasNoTypes() && !focus.hasType('decimal') && !focus.hasType('integer')) {
-      throw this.makeException(expr, 'FHIRPATH_DECIMAL_ONLY', name, focus.describe());
+      throw this.makeException(context.frame, expr, 'FHIRPATH_DECIMAL_ONLY', name, focus.describe());
     }
   }
 
-  checkContextContinuous(focus, name, expr, allowInteger) {
+  checkContextContinuous(context, focus, name, expr, allowInteger) {
     if (!focus.hasNoTypes() && !focus.hasType('decimal') && !focus.hasType('date') && !focus.hasType('dateTime') && !focus.hasType('time') &&
       !focus.hasType('Quantity') && !(allowInteger && focus.hasType('integer'))) {
-      throw this.makeException(expr, 'FHIRPATH_CONTINUOUS_ONLY', name, focus.describe());
+      throw this.makeException(context.frame, expr, 'FHIRPATH_CONTINUOUS_ONLY', name, focus.describe());
     }
   }
 
-  childTypes(focus, mask, expr) {
+  childTypes(context, focus, mask, expr) {
     const result = new TypeDetails(CollectionStatus.UNORDERED);
     for (const f of focus.getTypes()) {
-      this.getChildTypesByName(f, mask, result, expr, null, null);
+      this.getChildTypesByName(context.frame, f, mask, result, expr, null, null);
     }
     return result;
   }
@@ -2029,7 +1990,7 @@ class FHIRPathEngine {
   }
 
   changeThis(context, newThis) {
-    const newContext = new ExecutionTypeContext(context.appInfo, context.rootResource, context.resource, context.context, newThis);
+    const newContext = new ExecutionTypeContext(context.appInfo, context.frame, context.rootResource, context.resource, context.context, newThis);
     // append all of the defined variables from the context into the new context
     if (context.definedVariables != null) {
       for (const [s, v] of context.definedVariables) {
@@ -2040,7 +2001,7 @@ class FHIRPathEngine {
   }
 
   contextForParameter(context) {
-    const newContext = new ExecutionTypeContext(context.appInfo, context.rootResource, context.resource, context.context, context.thisItem);
+    const newContext = new ExecutionTypeContext(context.appInfo, context.frame, context.rootResource, context.resource, context.context, context.thisItem);
     // append all of the defined variables from the context into the new context
     if (context.definedVariables != null) {
       for (const [s, v] of context.definedVariables) {
@@ -2052,14 +2013,14 @@ class FHIRPathEngine {
 
   // ---- the types of names ---------------------------------------------------------------------
 
-  getChildTypesByName(type, name, result, expr, focus, elementDependencies) {
+  getChildTypesByName(frame, type, name, result, expr, focus, elementDependencies) {
     const addDep = (ed) => {
       if (elementDependencies != null) {
         elementDependencies.add(ed);
       }
     };
     if (noString(type)) {
-      throw this.makeException(expr, 'FHIRPATH_NO_TYPE', '', 'getChildTypesByName');
+      throw this.makeException(frame, expr, 'FHIRPATH_NO_TYPE', '', 'getChildTypesByName');
     }
     if (type === 'http://hl7.org/fhir/StructureDefinition/xhtml') {
       return;
@@ -2093,26 +2054,26 @@ class FHIRPathEngine {
       if (url.startsWith(FP_NS)) {
         return;
       }
-      throw this.makeException(expr, 'FHIRPATH_UNKNOWN_TYPE', url, 'getChildTypesByName#1');
+      throw this.makeException(frame, expr, 'FHIRPATH_UNKNOWN_TYPE', url, 'getChildTypesByName#1');
     }
     const sdl = [];
     let m = null;
     if (type.includes('#')) {
-      const list = this.getElementDefinition(sd, type.substring(type.indexOf('#') + 1), false, expr);
+      const list = this.getElementDefinition(frame, sd, type.substring(type.indexOf('#') + 1), false, expr);
       m = list.length === 1 ? list[0] : null;
     }
     if (m != null && this.hasDataType(m.definition)) {
       if (m.fixedType != null) {
         const dt = this.worker.findProfileStr(sdNs(m.fixedType, null));
         if (dt == null) {
-          throw this.makeException(expr, 'FHIRPATH_UNKNOWN_TYPE', sdNs(m.fixedType, null), 'getChildTypesByName#2');
+          throw this.makeException(frame, expr, 'FHIRPATH_UNKNOWN_TYPE', sdNs(m.fixedType, null), 'getChildTypesByName#2');
         }
         sdl.push(dt);
       } else {
         for (const t of edTypes(m.definition)) {
           const dt = this.worker.findProfileStr(sdNs(t.code, null)); // #TODO: Version correctness
           if (dt == null) {
-            throw this.makeException(expr, 'FHIRPATH_UNKNOWN_TYPE', sdNs(t.code, null), 'getChildTypesByName#3');
+            throw this.makeException(frame, expr, 'FHIRPATH_UNKNOWN_TYPE', sdNs(t.code, null), 'getChildTypesByName#3');
           }
           this.addTypeAndDescendents(sdl, dt, this.worker.allStructures());
           // also add any descendant types
@@ -2142,7 +2103,7 @@ class FHIRPathEngine {
               const tn = sdi.type + cpath;
               if (!result.hasType(this.worker, tn)) {
                 addDep(ed);
-                this.getChildTypesByName(result.addType(tn), '**', result, expr, null, elementDependencies);
+                this.getChildTypesByName(frame, result.addType(tn), '**', result, expr, null, elementDependencies);
               }
             } else {
               for (const t of edTypes(ed)) {
@@ -2157,12 +2118,12 @@ class FHIRPathEngine {
                     for (const rn of this.worker.getResourceNames()) {
                       if (!result.hasType(this.worker, rn)) {
                         addDep(ed);
-                        this.getChildTypesByName(result.addType(rn), '**', result, expr, null, elementDependencies);
+                        this.getChildTypesByName(frame, result.addType(rn), '**', result, expr, null, elementDependencies);
                       }
                     }
                   } else if (!result.hasType(this.worker, tn)) {
                     addDep(ed);
-                    this.getChildTypesByName(result.addType(tn), '**', result, expr, null, elementDependencies);
+                    this.getChildTypesByName(frame, result.addType(tn), '**', result, expr, null, elementDependencies);
                   }
                 }
               }
@@ -2192,7 +2153,7 @@ class FHIRPathEngine {
         }
       } else {
         path = elements[0].path + tail + '.' + name;
-        const edl = this.getElementDefinition(sdi, path, this.isAllowPolymorphicNames(), expr);
+        const edl = this.getElementDefinition(frame, sdi, path, frame.settings.allowPolymorphicNames, expr);
         for (const ed of edl) {
           if (ed.getDefinition().path.endsWith('[x]')) {
             result.setChoice(true);
@@ -2284,7 +2245,7 @@ class FHIRPathEngine {
    * content references.
    * @returns {ElementDefinitionMatch[]}
    */
-  getElementDefinition(sd, path, allowTypedName, expr) {
+  getElementDefinition(frame, sd, path, allowTypedName, expr) {
     for (const ed of snapshotElements(sd)) {
       if (ed.path === path) {
         if (ed.contentReference) {
@@ -2315,17 +2276,17 @@ class FHIRPathEngine {
           for (const tr of edTypes(ed)) {
             const nsd = this.worker.findProfileStr(sdNs(tr.code, null));
             if (nsd == null) {
-              throw this.makeException(expr, 'FHIRPATH_NO_TYPE', edTypes(ed)[0].code, 'getElementDefinition');
+              throw this.makeException(frame, expr, 'FHIRPATH_NO_TYPE', edTypes(ed)[0].code, 'getElementDefinition');
             }
-            list.push(...this.getElementDefinition(nsd, nsd.id + path.substring(ed.path.length), allowTypedName, expr));
+            list.push(...this.getElementDefinition(frame, nsd, nsd.id + path.substring(ed.path.length), allowTypedName, expr));
           }
           return list;
         }
         const nsd = this.worker.findProfileStr(sdNs(edTypes(ed)[0].code, null));
         if (nsd == null) {
-          throw this.makeException(expr, 'FHIRPATH_NO_TYPE', edTypes(ed)[0].code, 'getElementDefinition');
+          throw this.makeException(frame, expr, 'FHIRPATH_NO_TYPE', edTypes(ed)[0].code, 'getElementDefinition');
         }
-        return this.getElementDefinition(nsd, nsd.id + path.substring(ed.path.length), allowTypedName, expr);
+        return this.getElementDefinition(frame, nsd, nsd.id + path.substring(ed.path.length), allowTypedName, expr);
       }
       if (ed.contentReference && path.startsWith(ed.path + '.')) {
         const m = this.getElementDefinitionById(sd, ed.contentReference);
@@ -2334,7 +2295,7 @@ class FHIRPathEngine {
         }
         // the path continues past the element that holds the content reference, so the match is a child of the
         // referenced element and keeps its own cardinality; sourceDefinition is only for the referring element itself
-        return this.getElementDefinition(sd, m.definition.path + path.substring(ed.path.length), allowTypedName, expr);
+        return this.getElementDefinition(frame, sd, m.definition.path + path.substring(ed.path.length), allowTypedName, expr);
       }
     }
     return [];
@@ -2377,6 +2338,8 @@ module.exports = {
   FHIRPathEngine,
   PathEngineException,
   IssueMessage,
+  FHIRPathEngineSettings,
+  FHIRPathEvaluationFrame,
   FHIRPathConstantEvaluationMode,
   ExecutionTypeContext
 };

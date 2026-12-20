@@ -1219,7 +1219,7 @@ async function evaluateRule(structures, doc, expression, options = {}) {
   if (options.terminology) {
     engine.services.terminology = options.terminology;
   }
-  return engine.evaluate(doc instanceof Element ? doc : Element.fromResource(doc, structures), expression);
+  return engine.evaluate(engine.newFrame(), doc instanceof Element ? doc : Element.fromResource(doc, structures), expression);
 }
 
 /**

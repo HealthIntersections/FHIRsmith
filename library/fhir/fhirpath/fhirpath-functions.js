@@ -67,7 +67,7 @@ const methods = {
     let empty = true;
     for (const f of focus) {
       if (exp.parameters.length === 1) {
-        const v = this.asBool(await this.execute(this.changeThis(context, f), [f], exp.parameters[0], true), exp);
+        const v = this.asBool(context, await this.execute(this.changeThis(context, f), [f], exp.parameters[0], true), exp);
         if (v === 'True') {
           empty = false;
         }
@@ -79,7 +79,7 @@ const methods = {
   },
 
   funcNot(context, focus, exp) {
-    const v = this.asBool(focus, exp);
+    const v = this.asBool(context, focus, exp);
     return v === 'Null' ? [] : this.makeBoolean(v !== 'True');
   },
 
@@ -90,7 +90,7 @@ const methods = {
   async funcAll(context, focus, exp) {
     for (const item of focus) {
       const eq = exp.parameters.length === 1
-        ? this.asBool(await this.execute(this.changeThis(context, item), [item], exp.parameters[0], true), exp)
+        ? this.asBool(context, await this.execute(this.changeThis(context, item), [item], exp.parameters[0], true), exp)
         : this.asBoolItem(item, true);
       if (eq !== 'True') {
         return this.makeBoolean(false);
@@ -105,7 +105,7 @@ const methods = {
       let v;
       if (exp.parameters.length === 1) {
         // (as Java, the parameter is evaluated with the context's $this)
-        v = this.asBool(await this.execute(context, [item], exp.parameters[0], true), exp);
+        v = this.asBool(context, await this.execute(context, [item], exp.parameters[0], true), exp);
       } else {
         if (!this.isBooleanPrimitive(item)) {
           throw new Error(`Unable to convert '${this.convertItemToString(item)}' to a boolean`);
@@ -201,7 +201,7 @@ const methods = {
   async funcWhere(context, focus, exp) {
     const result = [];
     for (const item of focus) {
-      const v = this.asBool(await this.execute(this.changeThis(context, item), [item], exp.parameters[0], true), exp);
+      const v = this.asBool(context, await this.execute(this.changeThis(context, item), [item], exp.parameters[0], true), exp);
       if (v === 'True') {
         result.push(item);
       }
@@ -228,7 +228,7 @@ const methods = {
     while (more) {
       rounds++;
       if (rounds > MAX_REPEAT_ROUNDS) {
-        throw this.makeException(exp, 'FHIRPATH_REPEAT_TOO_MANY_ROUNDS', String(MAX_REPEAT_ROUNDS));
+        throw this.makeException(context.frame, exp, 'FHIRPATH_REPEAT_TOO_MANY_ROUNDS', String(MAX_REPEAT_ROUNDS));
       }
       const added = [];
       for (const item of current) {
@@ -265,10 +265,10 @@ const methods = {
 
   async funcIif(context, focus, exp) {
     if (focus.length > 1) {
-      throw this.makeException(exp, 'FHIRPATH_NO_COLLECTION', 'iif', focus.length);
+      throw this.makeException(context.frame, exp, 'FHIRPATH_NO_COLLECTION', 'iif', focus.length);
     }
     const n1 = await this.execute(focus.length === 0 ? context : this.changeThis(context, focus[0]), focus, exp.parameters[0], true);
-    if (this.asBool(n1, exp) === 'True') {
+    if (this.asBool(context, n1, exp) === 'True') {
       return this.execute(context, focus, exp.parameters[1], true);
     } else if (exp.parameters.length < 3) {
       return [];
@@ -303,7 +303,7 @@ const methods = {
     if (focus.length === 1) {
       return focus;
     }
-    throw this.makeException(exp, 'FHIRPATH_NO_COLLECTION', 'single', focus.length);
+    throw this.makeException(context.frame, exp, 'FHIRPATH_NO_COLLECTION', 'single', focus.length);
   },
 
   funcFirst(context, focus) {
@@ -453,12 +453,12 @@ const methods = {
     }
     const texp = exp.parameters[0];
     if (texp.kind !== 'Name') {
-      throw this.makeException(exp, 'FHIRPATH_PARAM_WRONG', texp.kind, '0', 'is');
+      throw this.makeException(context.frame, exp, 'FHIRPATH_PARAM_WRONG', texp.kind, '0', 'is');
     }
     if (texp.inner != null && texp.inner.kind !== 'Name') {
-      throw this.makeException(exp, 'FHIRPATH_PARAM_WRONG', texp.kind, '1', 'is');
+      throw this.makeException(context.frame, exp, 'FHIRPATH_PARAM_WRONG', texp.kind, '1', 'is');
     }
-    const rtn = this.resolveTypeName(this.typeNameParameter(exp));
+    const rtn = this.resolveTypeName(context.frame, this.typeNameParameter(exp));
     if (rtn == null) {
       return this.makeBoolean(false);
     }
@@ -480,21 +480,21 @@ const methods = {
 
   funcAs(context, focus, exp) {
     const tn = this.typeNameParameter(exp);
-    const rtn = this.resolveTypeName(tn);
+    const rtn = this.resolveTypeName(context.frame, tn);
     if (rtn == null) {
-      throw this.makeException(null, 'FHIRPATH_INVALID_TYPE', tn);
+      throw this.makeException(context.frame, null, 'FHIRPATH_INVALID_TYPE', tn);
     }
-    if (!this.doNotEnforceAsSingletonRule && focus.length > 1) {
-      throw this.makeException(null, 'FHIRPATH_AS_COLLECTION', focus.length, String(exp));
+    if (!context.frame.settings.doNotEnforceAsSingletonRule && focus.length > 1) {
+      throw this.makeException(context.frame, null, 'FHIRPATH_AS_COLLECTION', focus.length, String(exp));
     }
     return focus.filter(b => (rtn.startsWith('System.') || rtn.startsWith('FHIR.')) && this.isOfResolvedType(b, rtn, false));
   },
 
   funcOfType(context, focus, exp) {
     const tn = this.typeNameParameter(exp);
-    const rtn = this.resolveTypeName(tn);
+    const rtn = this.resolveTypeName(context.frame, tn);
     if (rtn == null) {
-      throw this.makeException(null, 'FHIRPATH_INVALID_TYPE', tn);
+      throw this.makeException(context.frame, null, 'FHIRPATH_INVALID_TYPE', tn);
     }
     return focus.filter(b => this.isOfResolvedType(b, rtn, false));
   },
@@ -511,7 +511,7 @@ const methods = {
   funcChildren(context, focus) {
     const result = [];
     for (const b of focus) {
-      this.getChildrenByName(b, '*', result);
+      this.getChildrenByName(context.frame, b, '*', result);
     }
     return result;
   },
@@ -522,7 +522,7 @@ const methods = {
     while (current.length > 0) {
       const added = [];
       for (const item of current) {
-        this.getChildrenByName(item, '*', added);
+        this.getChildrenByName(context.frame, item, '*', added);
         this.checkLimits(context, exp, added);
       }
       addAll(result, added);
@@ -557,14 +557,14 @@ const methods = {
     const n1 = await this.execute(context, focus, exp.parameters[0], true);
     if (!this.convertToBoolean(n1)) {
       const n2 = await this.execute(context, focus, exp.parameters[1], true);
-      throw this.makeException(exp, 'FHIRPATH_CHECK_FAILED', n2[0].primitiveValue());
+      throw this.makeException(context.frame, exp, 'FHIRPATH_CHECK_FAILED', n2[0].primitiveValue());
     }
     return focus;
   },
 
   /**
-   * trace() output: to the host's logger, if it takes it (log returns true), else to the engine's
-   * trace log (traceLog), cut off at the string length limit
+   * trace() output: to the host's logger, if it takes it (log returns true), else to the frame's
+   * trace log (frame.getTraceLog()), cut off at the string length limit
    */
   addToLog(context, name, contents) {
     const log = this.service('logger', 'log');
@@ -572,7 +572,7 @@ const methods = {
       return;
     }
     const max = context.getExecutionLimits().getMaxStringLength();
-    let s = this.traceLog || '';
+    let s = context.frame.traceLog;
     if (max > 0 && s.length >= max) {
       return;
     }
@@ -580,7 +580,7 @@ const methods = {
     if (max > 0 && s.length > max) {
       s = s.substring(0, max) + '...';
     }
-    this.traceLog = s;
+    context.frame.traceLog = s;
   }
 };
 

@@ -293,30 +293,22 @@ describe('binaries', () => {
     expect(store.entries).toHaveLength(0);
   });
 
-  test('the full CPT database is never syndicated; the fragment is (classic, cpt-v2, and sqlite-v2)', async () => {
-    const full = binary('CodeSystem-cpt.db', 'full');
-    const frag = binary('cpt-2023-fragment-0.1.db', 'frag');
+  test('the full CPT database is never syndicated; the fragment is (cpt-v2, and sqlite-v2)', async () => {
     const fullV2 = binary('cpt-2023.v2.db', 'fullv2');
     const fragV2 = binary('cpt-2023-fragment.v2.db', 'fragv2');
     const fullGen = binary('cpt-2023-gen.db', 'fullgen');
     const fetch = fakeFetch({
-      [`${base}/CodeSystem-cpt.db`]: { length: 4 },
-      [`${base}/cpt-2023-fragment-0.1.db`]: { length: 4 },
       [`${base}/cpt-2023.v2.db`]: { length: 6 },
       [`${base}/cpt-2023-fragment.v2.db`]: { length: 6 },
       [`${base}/cpt-2023-gen.db`]: { length: 7 }
     });
     const store = makeStore(fetch);
-    await store.inductBinary({ sourceType: 'cpt', filePath: full, baseUrl: base, system: 'http://www.ama-assn.org/go/cpt', version: '2023' });
-    await store.inductBinary({ sourceType: 'cpt', filePath: frag, baseUrl: base, system: 'http://www.ama-assn.org/go/cpt', version: '2023' });
     await store.inductBinary({ sourceType: 'cpt-v2', filePath: fullV2, baseUrl: base, system: 'http://www.ama-assn.org/go/cpt', version: '2023' });
     await store.inductBinary({ sourceType: 'cpt-v2', filePath: fragV2, baseUrl: base, system: 'http://www.ama-assn.org/go/cpt', version: '2023' });
     await store.inductBinary({ sourceType: 'sqlite-v2', filePath: fullGen, baseUrl: base, system: 'http://www.ama-assn.org/go/cpt', version: '2023' });
     expect(store.entries.map(e => e.link.href)).toEqual([
-      `${base}/cpt-2023-fragment-0.1.db`,
       `${base}/cpt-2023-fragment.v2.db`
     ]);
-    expect(fetch.calls.map(c => c.url)).not.toContain(`${base}/CodeSystem-cpt.db`);
     expect(fetch.calls.map(c => c.url)).not.toContain(`${base}/cpt-2023.v2.db`);
     expect(fetch.calls.map(c => c.url)).not.toContain(`${base}/cpt-2023-gen.db`);
   });

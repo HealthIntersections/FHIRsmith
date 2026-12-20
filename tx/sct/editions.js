@@ -41,6 +41,7 @@ const EDITIONS = {
   '999000021000000109': { name: 'UK Clinical Edition', code: 'UK-Clinical' },
   '5631000179106': { name: 'Uruguay Edition', code: 'UY' },
   '731000124108': { name: 'US Edition', code: 'US' },
+  '11000339101': { name: 'Uzbekistan Edition', code: 'UZ' },
   '21000325107': { name: 'Chilean Edition', code: 'CL' },
   '5991000124107': { name: 'US Edition (with ICD-10-CM maps)', code: 'US+' },
   '11010000107' : { name: 'LOINC Module', code: 'LOINC' }

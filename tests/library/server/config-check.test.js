@@ -274,6 +274,11 @@ describe('config-check', () => {
     expect(report.errors.length).toBe(5);
   });
 
+  test('the library: the classic cpt: source is retired, and the error says what to use', () => {
+    const report = check(txConfig({ librarySource: library('base:\n  url: https://example.org\nsources:\n  - cpt:cpt-2023-fragment-0.1.db\n  - cpt-v2:cpt-2027-1-fragment.db\n') }));
+    expect(report.errors.map(e => e.message)).toEqual([expect.stringMatching(/^'cpt' is no longer a source type: .*cpt-v2-classic/)]);
+  });
+
   test('the library: snomed, loinc and rxnorm are the same source types as snomed-v2, loinc-v2 and rxnorm-v2', () => {
     const report = check(txConfig({ librarySource: library('base:\n  url: https://example.org\nsources:\n  - rxnorm:rxnorm-11022026-v2.db\n  - loinc!:Loinc_2.83-v2.db\n  - snomed:sct_intl-v2.db\n  - snomed-v2:sct_us-v2.db\n') }));
     expect(report.errors).toEqual([]);

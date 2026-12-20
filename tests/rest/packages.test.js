@@ -238,6 +238,45 @@ describe.each(engines())('loading packages (%s)', (engine) => {
     }
   });
 
+  test('the IPA test data: built in, from the page or initialSettings, with no package manager; loading it again changes nothing', async () => {
+    let t = await makeApp(engine, { settings: { loadPackages: ['fhirsmith.ipa-sample'] } });
+    try {
+      const page = await request(t.app).get('/r4/_admin/packages').set('Accept', 'text/html');
+      expect(page.text).toContain('<h3>Load test data</h3>');
+      expect(page.text).toContain('<input type="hidden" name="package" value="fhirsmith.ipa-sample"/>');
+      expect(await t.ep.packages.runQueued()).toBe(true);
+      const [load] = await loads(t);
+      expect([load.Status, load.Version, load.RequestedBy]).toEqual([2, '1.0.0', 'initialSettings']);
+      // the types the test endpoint has are loaded (tests/data/rest/r4-definitions.json); the others are skipped
+      const report = JSON.parse(load.Report);
+      expect(report.counts.failed).toBe(0);
+      expect(report.counts.renamed).toBe(0);
+      expect(report.counts.created).toBeGreaterThan(150);
+      expect(Object.keys(report.skippedTypes)).toContain('Procedure');
+      // six patients, each with its summary document, for $docref
+      const patients = await request(t.app).get('/r4/Patient?_count=50');
+      expect(patients.body.total).toBe(6);
+      const id = 'ips-au-66-8003608000324947';
+      expect((await read(t, `/r4/Patient/${id}`)).name[0].family).toBe('PASCOE');
+      const docref = await request(t.app).get(`/r4/DocumentReference/$docref?patient=${id}`);
+      expect(docref.body.entry.map(e => e.resource.id)).toEqual(['ips-au-66-summary']);
+      expect((await read(t, '/r4/Binary/ips-au-66-document'))).not.toBe(null);
+      // again, from the page: nothing changes
+      expect((await request(t.app).post('/r4/_admin/packages').type('form').send({ action: 'load', package: 'fhirsmith.ipa-sample' })).status).toBe(303);
+      expect(await t.ep.packages.runQueued()).toBe(true);
+      const again = (await loads(t))[1];
+      expect(again.Message).toBe(`0 created, 0 given new ids, ${report.counts.created} unchanged, ${report.counts.skipped} skipped, 0 failed`);
+      // an R5 endpoint: not offered, and refused
+      t.ep.settings.fhirVersion = '5.0.0';
+      expect((await request(t.app).get('/r4/_admin/packages').set('Accept', 'text/html')).text).not.toContain('Load test data');
+      await expect(t.ep.packages.load(null, { package: 'fhirsmith.ipa-sample', version: null, examples: false }))
+        .rejects.toThrow('The package fhirsmith.ipa-sample is for FHIR 4.0.1, and this endpoint is FHIR 5.0.0');
+      t.ep.settings.fhirVersion = '4.0.1';
+    } finally {
+      await t.close();
+    }
+  }, 120000);
+
   test('a load running when the server stopped is marked as failed at the start', async () => {
     let t = await makeApp(engine, { packageManager: packageManager(dir) });
     try {

@@ -68,7 +68,7 @@ function ips(overrides = {}) {
           identifier: [{ system: 'urn:oid:1.2.36.146.595.217.0.1', value: 'MRN-12345' }],
           active: true,
           name: [{ use: 'official', family: 'Smith', given: ['Jane', 'Alexandra'] }, { use: 'nickname', given: ['Janie'] }],
-          telecom: [{ system: 'phone', value: '+61 3 9999 0000' }, { system: 'email', value: 'jane@example.org' }],
+          telecom: [{ system: 'phone', value: '+61 3 5550 0000' }, { system: 'email', value: 'jane@example.org' }],
           gender: 'female',
           birthDate: '1970-05-06',
           address: [{ line: ['1 Collins St'], city: 'Melbourne', state: 'VIC', postalCode: '3000', country: 'AU' }],
@@ -5039,7 +5039,7 @@ describe('patients: matching, the Patient endpoint, $summary', () => {
     const r = await json('/ips/demo/Patient/1');
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ resourceType: 'Patient', id: '1', gender: 'female', birthDate: '1970-05-06' });
-    expect(r.body.telecom.map(t => t.value)).toEqual(['0400 000 000', '+61 3 9999 0000', 'jane@example.org']);
+    expect(r.body.telecom.map(t => t.value)).toEqual(['0400 000 000', '+61 3 5550 0000', 'jane@example.org']);
     expect(r.body.identifier.map(i => i.value)).toEqual(['MRN-12345', 'X1']);
     expect(r.body.generalPractitioner).toBeUndefined();
     expect(r.body.text).toBeUndefined();
@@ -5111,7 +5111,7 @@ describe('patients: matching, the Patient endpoint, $summary', () => {
     await post(app, 'demo', withPatient(p => { p.telecom = [{ system: 'phone', value: '0400 000 000' }]; }));
     expect(mod.store.patient(1, 1).resource.telecom).toHaveLength(3);
     mod.store.delete(2, 1);
-    expect(mod.store.patient(1, 1).resource.telecom.map(t => t.value)).toEqual(['+61 3 9999 0000', 'jane@example.org']);
+    expect(mod.store.patient(1, 1).resource.telecom.map(t => t.value)).toEqual(['+61 3 5550 0000', 'jane@example.org']);
     mod.store.delete(1, 1);
     expect(mod.store.patient(1, 1)).toBeNull();
     // documents with no patient yet (stored before patients were matched)

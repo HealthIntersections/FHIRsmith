@@ -17,7 +17,9 @@ const path = require('path');
 const { deriveDefinitions } = require('../../rest/indexing/definitions');
 
 const TYPES = ['Patient', 'Observation', 'Encounter', 'Practitioner', 'Organization', 'List', 'AuditEvent', 'Condition',
-  'SearchParameter', 'ValueSet', 'Group', 'Device', 'RelatedPerson', 'MedicationRequest', 'Provenance', 'Binary', 'CodeSystem', 'ConceptMap'];
+  'SearchParameter', 'ValueSet', 'Group', 'Device', 'RelatedPerson', 'MedicationRequest', 'Provenance', 'Binary', 'CodeSystem', 'ConceptMap',
+  // the rest of IPA's (tests/tester/ipa.test.js)
+  'AllergyIntolerance', 'DocumentReference', 'Immunization', 'MedicationStatement', 'Medication', 'PractitionerRole'];
 const BASES = new Set(['Resource', 'DomainResource', ...TYPES]);
 const XML_RESOURCES = new Set([...TYPES, 'Resource', 'DomainResource', 'Bundle', 'OperationOutcome', 'Parameters', 'CapabilityStatement', 'Binary']);
 

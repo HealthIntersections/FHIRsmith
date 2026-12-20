@@ -9,9 +9,11 @@ const VersionConvertorConstants = require('../../VersionConvertorConstants');
 
 
 function convertType$1(src, tgt) {
-  $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
+  $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt, VersionConvertorConstants.EXT_BASE_TYPE_MARKERS);
   let code = src.primitiveValue();
-  if ($J.Utilities.existsInList(code, "Media")) {
+  if (hasBaseMarker(src)) {
+    tgt.setValue("Base");
+  } else if ($J.Utilities.existsInList(code, "Media")) {
     setType(tgt, code, "DocumentReference");
   } else if ($J.Utilities.existsInList(code, "DeviceUseStatement")) {
     setType(tgt, code, "DeviceUsage");
@@ -44,17 +46,17 @@ function convertType$1(src, tgt) {
   }
 }
 
-function convertType$2(src, tgt) {
+function convertType$2(src, tgt, baseMarker) {
   $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt, VersionConvertorConstants.EXT_OPDEF_ORIGINAL_TYPE);
   if (src.hasExtension(VersionConvertorConstants.EXT_OPDEF_ORIGINAL_TYPE)) {
     tgt.setValueAsString(src.getExtensionString(VersionConvertorConstants.EXT_OPDEF_ORIGINAL_TYPE));
-  } else {
-    tgt.setValue(src.asStringValue());
+  } else if (src.hasValue()) {
+    setR4TypeCode(tgt, src.asStringValue(), baseMarker);
   }
 }
 
 function convertType(...a) {
-  if (a.length === 2 && (a[0] == null || $J.isInstance(a[0], 'r6', 'PrimitiveType')) && (a[1] == null || $J.isInstance(a[1], 'r4', 'CodeType'))) {
+  if (a.length === 3 && (a[0] == null || $J.isInstance(a[0], 'r6', 'PrimitiveType')) && (a[1] == null || $J.isInstance(a[1], 'r4', 'CodeType')) && (a[2] == null || typeof a[2] === 'string')) {
     return convertType$2(...a);
   }
   if (a.length === 2 && (a[0] == null || $J.isInstance(a[0], 'r4', 'PrimitiveType')) && (a[1] == null || $J.isInstance(a[1], 'r6', 'PrimitiveType'))) {
@@ -67,10 +69,30 @@ function setType(tgt, original, value) {
   tgt.addExtension($J.create('r6', 'Extension').setUrl(VersionConvertorConstants.EXT_OPDEF_ORIGINAL_TYPE).setValue($J.prim('r6', 'code', original)));
 }
 
+function setR4TypeCode(tgt, code, baseMarker) {
+  if ($J.m("Base", "equals", code)) {
+    tgt.setValueAsString("Type");
+    tgt.addExtension($J.create('r4', 'Extension').setUrl(baseMarker).setValue($J.prim('r4', 'code', "Base")));
+  } else {
+    tgt.setValueAsString(code);
+  }
+}
+
+function hasBaseMarker(src) {
+  for (let url of $J.iter(VersionConvertorConstants.EXT_BASE_TYPE_MARKERS)) {
+    if (src.hasExtension(url) && $J.m("Base", "equals", src.getExtensionByUrl(url).getValue().primitiveValue())) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function convertParameterType$1(src) {
   let tgt = src.hasValue() ? $J.prim('r6', 'uri', src.getValueAsString()) : $J.prim('r6', 'uri');
-  $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt);
-  if ($J.m("Any", "equals", src.getValueAsString())) {
+  $J.context('40_N').getVersionConvertor_40_N().copyElement(src, tgt, VersionConvertorConstants.EXT_BASE_TYPE_MARKERS);
+  if (hasBaseMarker(src)) {
+    tgt.setValue("Base");
+  } else if ($J.m("Any", "equals", src.getValueAsString())) {
     tgt.setValue("Resource");
     tgt.addExtension($J.create('r6', 'Extension').setUrl(VersionConvertorConstants.EXT_OPDEF_ORIGINAL_TYPE).setValue($J.prim('r6', 'code', "Any")));
   }
@@ -83,7 +105,7 @@ function convertParameterType$2(src) {
   if (src.hasExtension(VersionConvertorConstants.EXT_OPDEF_ORIGINAL_TYPE)) {
     tgt.setValueAsString(src.getExtensionString(VersionConvertorConstants.EXT_OPDEF_ORIGINAL_TYPE));
   } else if (src.hasValue()) {
-    tgt.setValueAsString(src.getValueAsString());
+    setR4TypeCode(tgt, src.getValueAsString(), VersionConvertorConstants.EXT_OPDEF_PARAM_TYPE_R5);
   }
   return tgt;
 }
@@ -203,6 +225,8 @@ Object.assign(module.exports, {
   convertType$1,
   convertType$2,
   setType,
+  setR4TypeCode,
+  hasBaseMarker,
   convertParameterType,
   convertParameterType$1,
   convertParameterType$2,

@@ -400,7 +400,7 @@ from the IG). One store serves all the endpoints.
 |--------|-------|------|----------|
 | `npm:` / `url:` packages, and each endpoint's core package | the package | `https://npm.fhir.org/web/{id}-{version}.tgz` (a `url:` source: its url) | `FHIR_Package` |
 | `file:` / `folder:` | each resource that has a version | a copy in the store | `FHIR_CodeSystem` / `FHIR_ValueSet` / `FHIR_ConceptMap` |
-| `ndc`, `unii`, `omop`, `icd11`, `cpt` (fragment only), and the sqlite-v2 files (`sqlite-v2`, `snomed-v2`, `loinc-v2`, `rxnorm-v2`, `ndc-v2`, `unii-v2`, `cpt-v2` (fragment only)) | the file | `base.url` + file name | `NDC_DB`, `UNII_DB` ... (`TX_TERMINOLOGY_DB` for a sqlite-v2 file) in `http://healthintersections.com.au/syndication/fhirsmith/1.0.0` |
+| `ndc`, `unii`, `omop`, `icd11`, and the sqlite-v2 files (`sqlite-v2`, `snomed-v2`, `loinc-v2`, `rxnorm-v2`, `ndc-v2`, `unii-v2`, `cpt-v2` (fragment only)) | the file | `base.url` + file name | `NDC_DB`, `UNII_DB` ... (`TX_TERMINOLOGY_DB` for a sqlite-v2 file) in `http://healthintersections.com.au/syndication/fhirsmith/1.0.0` |
 
 Not syndicated: `internal:` sources (including VSAC), OCL, `#current`/build packages, resources
 without a version, the full CPT database, and binaries that are not published at `base.url`
@@ -616,20 +616,9 @@ CPT is licensed, so the full file is never published or syndicated. `a|b` serves
 it is in the terminology cache folder (a server whose operator has a CPT licence puts it there),
 else the second, which is downloaded: the public fragment, a few codes (built with
 `tx-import cpt-v2 import --fragment`; its name must say `fragment`). CPT in a sqlite-v2 file is as
-[Using CPT with HL7 Standards](https://terminology.hl7.org/CPT.html) describes it; the classic `cpt:`
-source below is the earlier reading of it.
-
-#### `cpt` - CPT (Current Procedural Terminology)
-
-Loads CPT codes from a SQLite database file.
-
-```yaml
-- cpt:cpt-2023-fragment-0.1.db
-```
-
-**Note:** CPT is copyrighted by the American Medical Association. Ensure you have appropriate licensing.
-
-The file is built by importing CPT (see [documentation](importers/readme.md))
+[Using CPT with HL7 Standards](https://terminology.hl7.org/CPT.html) describes it. The classic `cpt:`
+source is no longer served (a library that has one doesn't load): `tx-import cpt-v2-classic` converts
+a classic CPT `.db` to a `cpt-v2:` file.
 
 #### `omop` - OMOP Vocabularies
 

@@ -177,6 +177,7 @@ const RestModule = require('./rest/rest.js');
 const htmlServer = require('./library/html/html-server');
 const auth = require('./library/security/auth');
 const keystore = require('./library/security/keystore');
+const smart = require('./library/security/smart');
 const ServerStats = require("./stats");
 const { connectMetrics, graphData, externalSummary } = require('./library/cluster/cluster-metrics');
 const { connectCounts } = require('./library/cluster/cluster-counts');
@@ -377,6 +378,21 @@ async function initializeModules() {
     auth.addAccountPage('keystore', { label: 'Your keys', path: '/keys/mine', description: 'upload your public keys, or have the server make key pairs for you' });
     auth.addAdminPage('keystore', { label: 'Keys', path: '/keys/admin', description: 'the system\'s key pairs; revoking and deleting keys' });
     app.use('/keys', keystore.router());
+  }
+
+  // FHIRsmith as a SMART on FHIR client, after the key store (its asymmetric clients sign with
+  // it): the known servers, the JWKS, the authorization callback (library/security/smart)
+  if (config.smart?.enabled) {
+    smart.initialize(config.smart, {
+      log: Logger.getInstance().child({ module: 'smart' }),
+      databasesDir: folders.databasesDir(),
+      dataDir: folders.dataDir(),
+      auth,
+      keystore
+    });
+    auth.defineModule('smart', { title: 'SMART on FHIR', path: '/smart' });
+    auth.addAdminPage('smart', { label: 'SMART servers', path: '/smart/admin', description: 'the servers FHIRsmith is registered with as a SMART on FHIR client' });
+    app.use('/smart', smart.router());
   }
 
   // Initialize SHL module
@@ -1321,6 +1337,7 @@ async function shutdown() {
       serverLog.error(`Error shutting down ${moduleName} module:`, error);
     }
   }
+  smart.shutdown();
   keystore.shutdown();
   auth.shutdown();
   stats.finishStats();

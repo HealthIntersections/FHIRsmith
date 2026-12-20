@@ -250,12 +250,13 @@ class FhirPathSling {
     }
     const engine = makeCheckEngine(this.structures);
     const allowPolymorphicNames = t.mode === 'lenient/polymorphics';
-    engine.setAllowPolymorphicNames(allowPolymorphicNames);
+    engine.getSettings().allowPolymorphicNames = allowPolymorphicNames;
+    const frame = engine.newFrame();
 
     // 1. parse
     let node;
     try {
-      node = engine.parse(t.expression);
+      node = engine.parse(frame, t.expression);
     } catch (e) {
       return t.invalid === 'syntax' ? pass(t) : fail(t, 'parse', `Unexpected exception parsing: ${e.message}`);
     }
@@ -277,13 +278,13 @@ class FhirPathSling {
       try {
         const rt = input ? input.resourceType : null;
         if (t.contextType) {
-          engine.checkOnTypes(input, rt, rt, t.contextType.split('|'), node, []);
+          engine.checkOnTypes(input, frame, rt, rt, t.contextType.split('|'), node, []);
         } else if (t.context) {
-          engine.check(input, rt, rt, t.context, node);
+          engine.check(input, frame, rt, rt, t.context, node);
         } else if (input == null) {
-          engine.check(null, null, null, node);
+          engine.check(null, frame, null, null, node);
         } else {
-          engine.check(input, rt, rt, rt, node);
+          engine.check(input, frame, rt, rt, rt, node);
         }
       } catch (e) {
         return t.invalid === 'semantic' ? pass(t) : fail(t, 'check', `Unexpected exception checking: ${e.message}`);
@@ -293,7 +294,7 @@ class FhirPathSling {
       }
       if (!t.hacker) {
         const expected = this.typeWarnings.get(t.testName) || [];
-        const got = engine.getTypeWarnings().map(w => w.message);
+        const got = frame.getTypeWarnings().map(w => w.message);
         if (JSON.stringify(expected) !== JSON.stringify(got)) {
           return fail(t, 'check', `The type warnings should be ${JSON.stringify(expected)} but were ${JSON.stringify(got)}`);
         }
@@ -352,7 +353,8 @@ class FhirPathSling {
     if (!t.context) {
       return this.evaluator.evaluate(input, t.expression, node, settings);
     }
-    const focus = await this.evaluator.evaluate(input, t.context, makeCheckEngine(this.structures).parse(t.context), settings);
+    const checkEngine = makeCheckEngine(this.structures);
+    const focus = await this.evaluator.evaluate(input, t.context, checkEngine.parse(checkEngine.newFrame(), t.context), settings);
     if (focus.length !== 1) {
       throw new Error(`Context '${t.context}' selected ${focus.length} items, but must select exactly one`);
     }

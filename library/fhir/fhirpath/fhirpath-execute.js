@@ -31,6 +31,7 @@ const { ExecutionLimits, LimitedExecutionContext } = require('../../utils/execut
 const { DateType, DateTimeType, TimeType, TemporalPrecision } = require('./date-time');
 const { Kind, Function, Operation, operationToCode, functionToCode } = require('./expression-node');
 const { addAll } = require('../../utils/utilities');
+const { requireFrame } = require('./fhirpath-settings');
 
 /** Java's Equality: true, false, or empty (null) */
 const Equality = Object.freeze({ Null: 'Null', True: 'True', False: 'False' });
@@ -47,13 +48,14 @@ class NotImplementedError extends Error {
 }
 
 /**
- * Java's ExecutionContext: the app context, %resource, %rootResource, %context, $this, $total,
- * $index, the defined variables, and the run's limits
+ * Java's ExecutionContext: the frame, the app context, %resource, %rootResource, %context, $this,
+ * $total, $index, the defined variables, and the run's limits
  */
 class ExecutionContext extends LimitedExecutionContext {
-  constructor(engine, appInfo, focusResource, rootResource, context, thisItem, limits = null) {
-    super(limits != null ? limits : engine.limitsFor(appInfo));
+  constructor(engine, frame, appInfo, focusResource, rootResource, context, thisItem, limits = null) {
+    super(limits != null ? limits : engine.limitsFor(appInfo, frame));
     this.engine = engine;
+    this.frame = frame;
     this.appInfo = appInfo;
     this.focusResource = focusResource;
     this.rootResource = rootResource;
@@ -103,7 +105,7 @@ class ExecutionContext extends LimitedExecutionContext {
 
   setDefinedVariable(name, value) {
     if (this.engine.isSystemVariable(name) || (this.definedVariables != null && this.definedVariables.has(name))) {
-      throw this.engine.makePathEngineException('FHIRPATH_REDEFINE_VARIABLE', name);
+      throw this.engine.makePathEngineException(this.frame, 'FHIRPATH_REDEFINE_VARIABLE', name);
     }
     if (this.definedVariables == null) {
       this.definedVariables = new Map();
@@ -117,19 +119,19 @@ const methods = {
 
   // ---- limits ---------------------------------------------------------------------------------
 
-  /** A budget for a run, from this engine's settings */
-  makeExecutionLimits() {
-    return new ExecutionLimits(this.maxExecutionMillis);
+  /** A budget for a run, from the frame's settings */
+  makeExecutionLimits(frame) {
+    return new ExecutionLimits(frame.settings.maxExecutionMillis);
   },
 
   /**
    * The limits of an evaluation: those of the app context, if it's the context of a run of another
    * engine, so the whole run has one budget; otherwise new ones
    */
-  limitsFor(appInfo) {
+  limitsFor(appInfo, frame) {
     const limits = LimitedExecutionContext.limitsOf(appInfo);
     if (limits == null) {
-      return this.makeExecutionLimits();
+      return this.makeExecutionLimits(frame);
     }
     limits.isOutOfTimeNow();
     return limits;
@@ -139,36 +141,38 @@ const methods = {
   checkLimits(context, exp, list, work = 1) {
     const limits = context.getExecutionLimits();
     if (limits.isOutOfTime(work)) {
-      throw this.makeException(exp, 'FHIRPATH_TIMEOUT', limits.maxSeconds());
+      throw this.makeException(context.frame, exp, 'FHIRPATH_TIMEOUT', limits.maxSeconds());
     }
     if (list != null && limits.isTooManyItems(list.length)) {
-      throw this.makeException(exp, 'FHIRPATH_TOO_MANY_ITEMS', String(limits.getMaxItems()));
+      throw this.makeException(context.frame, exp, 'FHIRPATH_TOO_MANY_ITEMS', String(limits.getMaxItems()));
     }
   },
 
   checkLimitsNow(context, exp) {
     const limits = context.getExecutionLimits();
     if (limits.isOutOfTimeNow()) {
-      throw this.makeException(exp, 'FHIRPATH_TIMEOUT', limits.maxSeconds());
+      throw this.makeException(context.frame, exp, 'FHIRPATH_TIMEOUT', limits.maxSeconds());
     }
   },
 
   /** checks the length of a string about to be made */
   checkLength(context, exp, length) {
     if (context.getExecutionLimits().isTooLong(length)) {
-      throw this.makeException(exp, 'FHIRPATH_STRING_TOO_LONG', String(context.getExecutionLimits().getMaxStringLength()));
+      throw this.makeException(context.frame, exp, 'FHIRPATH_STRING_TOO_LONG', String(context.getExecutionLimits().getMaxStringLength()));
     }
   },
 
   /** a PathEngineException with no expression (for the context) */
-  makePathEngineException(id, ...args) {
-    return this.makeException(null, id, ...args);
+  makePathEngineException(frame, id, ...args) {
+    return this.makeException(frame, null, id, ...args);
   },
 
   // ---- evaluate -------------------------------------------------------------------------------
 
   /**
    * Evaluate an expression (Java's evaluate overloads)
+   * @param {import('./fhirpath-settings').FHIRPathEvaluationFrame} frame - for this evaluation only (engine.newFrame()):
+   *   evaluations are async, so two at the same time can't share one
    * @param {Element|null} base - the focus
    * @param {string|import('./expression-node').ExpressionNode} expr
    * @param {Object} [options]
@@ -178,13 +182,14 @@ const methods = {
    * @param {Map<string, Element[]>|Object} [options.variables] - defined variables
    * @returns {Promise<Element[]>}
    */
-  async evaluate(base, expr, options = {}) {
-    const node = typeof expr === 'string' ? this.parse(expr) : expr;
+  async evaluate(frame, base, expr, options = {}) {
+    requireFrame(frame, 'evaluate');
+    const node = typeof expr === 'string' ? this.parse(frame, expr) : expr;
     const list = base != null ? [base] : [];
     const isResource = base != null && !base.isSystem() && base.isResource();
     const focusResource = options.focusResource !== undefined ? options.focusResource : isResource ? base : null;
     const rootResource = options.rootResource !== undefined ? options.rootResource : isResource ? base : null;
-    const context = new ExecutionContext(this, options.appContext === undefined ? null : options.appContext, focusResource, rootResource, base, base);
+    const context = new ExecutionContext(this, frame, options.appContext === undefined ? null : options.appContext, focusResource, rootResource, base, base);
     if (options.variables) {
       const entries = options.variables instanceof Map ? options.variables.entries() : Object.entries(options.variables);
       for (const [k, v] of entries) {
@@ -238,7 +243,7 @@ const methods = {
   },
 
   contextForParameter(context) {
-    const c = new ExecutionContext(this, context.appInfo, context.focusResource, context.rootResource, context.context, context.thisItem, context.getExecutionLimits());
+    const c = new ExecutionContext(this, context.frame, context.appInfo, context.focusResource, context.rootResource, context.context, context.thisItem, context.getExecutionLimits());
     c.total = context.total;
     c.index = context.index;
     if (context.definedVariables != null) {
@@ -248,7 +253,7 @@ const methods = {
   },
 
   changeThis(context, newThis) {
-    const c = new ExecutionContext(this, context.appInfo, context.focusResource, context.rootResource, context.context, newThis, context.getExecutionLimits());
+    const c = new ExecutionContext(this, context.frame, context.appInfo, context.focusResource, context.rootResource, context.context, newThis, context.getExecutionLimits());
     if (context.definedVariables != null) {
       c.definedVariables = new Map(context.definedVariables);
     }
@@ -308,7 +313,7 @@ const methods = {
       let last = exp;
       while (next != null) {
         context = this.contextForParameter(inContext);
-        const work2 = this.preOperate(work, last.operation, exp);
+        const work2 = this.preOperate(context, work, last.operation, exp);
         if (work2 != null) {
           work = work2;
         } else if (last.operation === Operation.Is || last.operation === Operation.As) {
@@ -330,7 +335,7 @@ const methods = {
   },
 
   /** and, or and implies, decided by their left side alone */
-  preOperate(left, operation, expr) {
+  preOperate(context, left, operation, expr) {
     if (left.length === 0) {
       return null;
     }
@@ -340,7 +345,7 @@ const methods = {
       case Operation.Or:
         return this.isBoolean(left, true) ? this.makeBoolean(true) : null;
       case Operation.Implies:
-        return this.asBool(left, expr) === Equality.False ? this.makeBoolean(true) : null;
+        return this.asBool(context, left, expr) === Equality.False ? this.makeBoolean(true) : null;
       default:
         return null;
     }
@@ -364,7 +369,7 @@ const methods = {
   },
 
   /** As Java's asBool(List): empty is Null, a boolean its value, anything else single is True */
-  asBool(items, expr) {
+  asBool(context, items, expr) {
     if (items.length === 0) {
       return Equality.Null;
     } else if (items.length === 1 && this.isBooleanPrimitive(items[0])) {
@@ -372,7 +377,7 @@ const methods = {
     } else if (items.length === 1) {
       return Equality.True;
     }
-    throw this.makeException(expr, 'FHIRPATH_UNABLE_BOOLEAN', this.convertToString(items));
+    throw this.makeException(context.frame, expr, 'FHIRPATH_UNABLE_BOOLEAN', this.convertToString(items));
   },
 
   /** As Java's asBool(Base, narrow) */
@@ -423,9 +428,9 @@ const methods = {
   async executeName(context, item, exp, atEntry) {
     const result = [];
     const resolve = this.service('constants', 'resolve');
-    if (atEntry && context.appInfo != null && resolve && this.checkWithHostServicesBeforeHand) {
+    if (atEntry && context.appInfo != null && resolve && context.frame.settings.checkWithHostServicesBeforeHand) {
       // we'll see if the name matches a constant known by the context
-      const temp = await resolve(this, context.appInfo, exp.name, 'IMPLICIT_BEFORE');
+      const temp = await resolve(this, context.appInfo, context.frame, exp.name, 'IMPLICIT_BEFORE');
       if (temp && temp.length > 0) {
         return [...temp];
       }
@@ -449,17 +454,17 @@ const methods = {
         }
       }
     } else {
-      this.getChildrenByName(item, exp.name, result);
+      this.getChildrenByName(context.frame, item, exp.name, result);
     }
     if (atEntry && context.appInfo != null && resolve && result.length === 0) {
       // well, we didn't get a match on the name - we'll see if the name matches a constant known by the context
-      addAll(result, await resolve(this, context.appInfo, exp.name, 'IMPLICIT_AFTER'));
+      addAll(result, await resolve(this, context.appInfo, context.frame, exp.name, 'IMPLICIT_AFTER'));
     }
     return result;
   },
 
   /** The children of an item with a name ("*": all of them) */
-  getChildrenByName(item, name, result) {
+  getChildrenByName(frame, item, name, result) {
     if (item.type === 'System.ClassInfo') {
       // what type() gives: its name and namespace (Java's ClassTypeInfo.getNamedValue)
       if (name === 'name' || name === 'namespace') {
@@ -482,7 +487,7 @@ const methods = {
     if (item.isSystem()) {
       return;
     }
-    const children = name === '*' ? item.getChildren() : item.getChildrenByName(name, this.allowPolymorphicNames);
+    const children = name === '*' ? item.getChildren() : item.getChildrenByName(name, frame.settings.allowPolymorphicNames);
     addAll(result, children);
   },
 
@@ -518,12 +523,12 @@ const methods = {
           }
           return this.resolveConstantByName(context, v, mode, expr);
         } else if (v.startsWith('@')) {
-          return [this.processDateConstant(context.appInfo, v.substring(1), expr)];
+          return [this.processDateConstant(context, v.substring(1), expr)];
         }
-        throw this.makeException(expr, 'FHIRPATH_UNKNOWN_CONSTANT', v);
+        throw this.makeException(context.frame, expr, 'FHIRPATH_UNKNOWN_CONSTANT', v);
       }
       default:
-        throw this.makeException(expr, 'FHIRPATH_UNKNOWN_CONSTANT', String(constant.value));
+        throw this.makeException(context.frame, expr, 'FHIRPATH_UNKNOWN_CONSTANT', String(constant.value));
     }
   },
 
@@ -538,12 +543,12 @@ const methods = {
       return str('http://unitsofmeasure.org');
     } else if (s === '%resource') {
       if (context.focusResource == null) {
-        throw this.makeException(expr, 'FHIRPATH_CANNOT_USE', '%resource', 'no focus resource');
+        throw this.makeException(context.frame, expr, 'FHIRPATH_CANNOT_USE', '%resource', 'no focus resource');
       }
       return [context.focusResource];
     } else if (s === '%rootResource') {
       if (context.rootResource == null) {
-        throw this.makeException(expr, 'FHIRPATH_CANNOT_USE', '%rootResource', 'no focus rootResource');
+        throw this.makeException(context.frame, expr, 'FHIRPATH_CANNOT_USE', '%rootResource', 'no focus rootResource');
       }
       return [context.rootResource];
     } else if (s === '%context') {
@@ -559,13 +564,13 @@ const methods = {
     }
     const resolve = this.service('constants', 'resolve');
     if (!resolve) {
-      throw this.makeException(expr, 'FHIRPATH_UNKNOWN_CONSTANT', s);
+      throw this.makeException(context.frame, expr, 'FHIRPATH_UNKNOWN_CONSTANT', s);
     }
-    return (await resolve(this, context.appInfo, mode === 'EXPLICIT' ? s.substring(1) : s, mode)) || [];
+    return (await resolve(this, context.appInfo, context.frame, mode === 'EXPLICIT' ? s.substring(1) : s, mode)) || [];
   },
 
   /** A date, date-time or time literal (after the @) */
-  processDateConstant(appInfo, value, expr) {
+  processDateConstant(context, value, expr) {
     let date = null;
     let time = null;
     let tz = null;
@@ -608,7 +613,7 @@ const methods = {
     }
     if (date == null) {
       if (tz != null) {
-        throw this.makeException(expr, 'FHIRPATH_UNKNOWN_CONTEXT', value);
+        throw this.makeException(context.frame, expr, 'FHIRPATH_UNKNOWN_CONTEXT', value);
       }
       return Element.system('Time', new TimeType(time).setPrecision(temp));
     } else if (time != null) {
@@ -624,12 +629,12 @@ const methods = {
     if (!op || typeof this[op] !== 'function') {
       throw new NotImplementedError(`the operator ${operationToCode(operation)}`);
     }
-    return this[op](left, right, holder, context);
+    return this[op](context, left, right, holder);
   },
 
-  opAnd(left, right, expr) {
-    const l = this.asBool(left, expr);
-    const r = this.asBool(right, expr);
+  opAnd(context, left, right, expr) {
+    const l = this.asBool(context, left, expr);
+    const r = this.asBool(context, right, expr);
     if (l === Equality.False) {
       return this.makeBoolean(false);
     }
@@ -639,9 +644,9 @@ const methods = {
     return r === Equality.False ? this.makeBoolean(false) : r === Equality.Null ? this.makeNull() : this.makeBoolean(true);
   },
 
-  opOr(left, right, expr) {
-    const l = this.asBool(left, expr);
-    const r = this.asBool(right, expr);
+  opOr(context, left, right, expr) {
+    const l = this.asBool(context, left, expr);
+    const r = this.asBool(context, right, expr);
     if (l === Equality.True) {
       return this.makeBoolean(true);
     }
@@ -651,23 +656,23 @@ const methods = {
     return r === Equality.False ? this.makeBoolean(false) : r === Equality.Null ? this.makeNull() : this.makeBoolean(true);
   },
 
-  opXor(left, right, expr) {
-    const l = this.asBool(left, expr);
-    const r = this.asBool(right, expr);
+  opXor(context, left, right, expr) {
+    const l = this.asBool(context, left, expr);
+    const r = this.asBool(context, right, expr);
     if (l === Equality.Null || r === Equality.Null) {
       return this.makeNull();
     }
     return this.makeBoolean((l === Equality.True) !== (r === Equality.True));
   },
 
-  opImplies(left, right, expr) {
-    const eq = this.asBool(left, expr);
+  opImplies(context, left, right, expr) {
+    const eq = this.asBool(context, left, expr);
     if (eq === Equality.False) {
       return this.makeBoolean(true);
     } else if (right.length === 0) {
       return this.makeNull();
     }
-    switch (this.asBool(right, expr)) {
+    switch (this.asBool(context, right, expr)) {
       case Equality.False:
         return eq === Equality.Null ? this.makeNull() : this.makeBoolean(false);
       case Equality.True:
@@ -683,7 +688,7 @@ const methods = {
     if (exp.function === Function.Custom) {
       const execute = this.service('functions', 'execute');
       if (!execute) {
-        throw this.makeException(exp, 'FHIRPATH_HO_HOST_SERVICES', 'Custom function ' + exp.name);
+        throw this.makeException(context.frame, exp, 'FHIRPATH_HO_HOST_SERVICES', 'Custom function ' + exp.name);
       }
       const params = [];
       const paramIsType = this.service('functions', 'paramIsType');
@@ -698,7 +703,7 @@ const methods = {
           params.push(await this.execute(context, this.thisList(context), p, true));
         }
       }
-      return (await execute(this, context.appInfo, focus, exp.name, params)) || [];
+      return (await execute(this, context.appInfo, context.frame, focus, exp.name, params)) || [];
     }
     const name = 'func' + exp.function;
     if (typeof this[name] !== 'function') {

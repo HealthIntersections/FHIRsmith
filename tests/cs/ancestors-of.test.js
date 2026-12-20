@@ -22,7 +22,6 @@ const { TestUtilities } = require('../test-utilities');
 const { FhirCodeSystemFactory, FhirCodeSystemProvider } = require('../../tx/cs/cs-cs');
 const { CodeSystem } = require('../../tx/library/codesystem');
 const { ICD11ServicesFactory } = require('../../tx/cs/cs-icd11');
-const { CPTServicesFactory } = require('../../tx/cs/cs-cpt');
 const { OMOPServicesFactory } = require('../../tx/cs/cs-omop');
 const { SnomedV2Factory } = require('../../tx/sqlite-v2/snomed');
 const { tmpDir, importSnomedTestEdition } = require('../helpers/sqlite-v2-test-helpers');
@@ -252,8 +251,6 @@ describe('ICD-11 ancestorsOf', () => {
 // -- code systems without a hierarchy: every known code sits under nothing ------------------
 
 const flat = [
-  ['CPT', () => new CPTServicesFactory(opContext.i18n, path.resolve(__dirname, '../../tx/data/cpt-fragment.db')),
-    path.resolve(__dirname, '../../tx/data/cpt-fragment.db'), 'SELECT code FROM Concepts LIMIT 20'],
   ['OMOP', () => new OMOPServicesFactory(opContext.i18n, path.resolve(__dirname, '../../tx/data/omop-fragment.db')),
     path.resolve(__dirname, '../../tx/data/omop-fragment.db'), 'SELECT concept_id AS code FROM Concepts LIMIT 20']
 ].filter(([, , file]) => file && fs.existsSync(file));

@@ -14,6 +14,8 @@
  *  - fhirpath-execute.js: evaluation (evaluate(), the execution context, execute(), constants, the
  *    boolean operators, function dispatch), which installs the rest: fhirpath-operators.js,
  *    fhirpath-functions.js, fhirpath-strings.js, fhirpath-conversions.js, fhirpath-documents.js
+ *  - fhirpath-settings.js: the settings (FHIRPathEngineSettings) and the frame
+ *    (FHIRPathEvaluationFrame) that every use of the engine is given (engine.newFrame())
  *
  * See claude/js-validator-design.md 3.6 for the design, and 3.6.1 for the host services.
  *

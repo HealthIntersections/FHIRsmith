@@ -46,6 +46,23 @@ should therefore:
 - treat a code the handle doesn't hold as usual (an entry may resolve to another version, or
   name codes the batch didn't collect), and ignore a handle that isn't one of its own.
 
+### Statements to the client
+
+Some code systems may only be distributed with a statement to whoever receives their content
+(SNOMED CT, CPT). A provider returns it from `clientStatement()`, and calls `_noteContent()` each
+time it hands out a concept (`locate` finds one, iteration or a filter yields one), which adds the
+statement to the `OperationContext` (`addClientStatement`), each statement once. A provider that is
+only consulted - a code it doesn't have, a value set include it isn't asked about - makes no
+statement. `SqliteV2Provider` does this in `_concept()`, for every sqlite-v2 code system. The response
+carries the statements in `X-Copyright-Statement` headers, one per statement, percent-encoded UTF-8
+(also `%` and `,`, so headers a proxy joins with `,` still split): `decodeURIComponent` gives the
+text back. A page has them at its foot as well. An expansion kept in the expansion cache keeps the
+statements made while it was expanded, and they are made again when it is given out from the cache.
+The texts are in `tx/library/client-statements.js`.
+
+A browser script can read the header only if the server's CORS settings expose it
+(`server.cors.exposedHeaders`).
+
 ### Supplements
 
 A provider may be constructed with an array of `CodeSystem` supplement resources. These are
@@ -86,6 +103,7 @@ These methods describe the code system as a whole. All are synchronous.
 | `contentMode()` | `CodeSystemContentMode.Complete` | Whether the code system is complete, a fragment, etc. |
 | `expandLimitation()` | `0` | A cap on expansion size (e.g. for CPT). `0` means no limit. |
 | `sourcePackage()` | `null` | The NPM package that contributed this code system, if known. |
+| `clientStatement()` | `null` | A statement (plain text: a licence or copyright notice) to make to the client whenever the output has content from this code system. See *Statements to the client*. |
 | `propertyDefinitions()` | `null` | The set of defined properties; override to expose them. |
 | `isNotClosed()` | `false` | Return `true` for grammar-based systems (e.g. UCUM) that cannot be fully enumerated. |
 | `openCodeSpaceReason()` | `null` | Why an expansion of all of the code system isn't closed although it lists every code the system defines - e.g. the system reserves code spaces for user-defined codes (`codesystem-reservedCodeSpace`). The expansion is marked unclosed with this as the reason. |

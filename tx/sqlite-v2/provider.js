@@ -256,6 +256,8 @@ class SqliteV2Provider extends BaseCSServices {
   // ---- concepts ---------------------------------------------------------------------------
 
   _concept(id, row) {
+    // a concept from this code system is being used: its statement, if it has one (SNOMED CT, CPT)
+    this._noteContent();
     let c = this.concepts.get(id);
     if (!c) {
       c = new V2Concept(id, row ? row.code : null, row || null);
@@ -421,6 +423,9 @@ class SqliteV2Provider extends BaseCSServices {
         const row = this.store.rowForCode(n, this._stats());
         c = row ? this._concept(row.concept_id, row) : (this.store.hasCodeIdentifiers ? this._locateIdentifier(n) : null);
         this.byCode.set(n, c);
+      } else if (c) {
+        // handed out again: the statement again too, for a recording that started since (_noteContent)
+        this._noteContent();
       }
     }
     // compatibility.unknownCodeMessageId: the reason for a code the system does not have

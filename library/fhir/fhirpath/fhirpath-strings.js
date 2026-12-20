@@ -271,8 +271,8 @@ const methods = {
   },
 
   /** Whether the item is one string functions work on (or implicit string conversion is on) */
-  isStringish(item) {
-    return isStringType(item) || this.doImplicitStringConversion;
+  isStringish(context, item) {
+    return isStringType(item) || context.frame.settings.doImplicitStringConversion;
   },
 
   async funcEncode(context, focus, exp) {
@@ -397,7 +397,7 @@ const methods = {
     if (focus.length === 0 || tB.length === 0 || rB.length === 0) {
       return [];
     } else if (focus.length === 1) {
-      if (this.isStringish(focus[0])) {
+      if (this.isStringish(context, focus[0])) {
         const f = this.convertItemToString(focus[0]);
         if (noString(f)) {
           return [Element.system('String', '')];
@@ -407,7 +407,7 @@ const methods = {
       }
       return [];
     }
-    throw this.makeException(exp, 'FHIRPATH_NO_COLLECTION', 'replace', focus.length);
+    throw this.makeException(context.frame, exp, 'FHIRPATH_NO_COLLECTION', 'replace', focus.length);
   },
 
   async funcReplaceMatches(context, focus, exp) {
@@ -419,11 +419,11 @@ const methods = {
       return [];
     } else if (focus.length === 1 && !noString(regex)) {
       const f = this.convertItemToString(focus[0]);
-      if (this.isStringish(focus[0]) && f != null) {
+      if (this.isStringish(context, focus[0]) && f != null) {
         const max = context.getExecutionLimits().getMaxStringLength();
         const replaced = regexUtilities.compile(regex).replaceAll(f, repl);
         if (max > 0 && replaced.length > max) {
-          throw this.makeException(exp, 'FHIRPATH_STRING_TOO_LONG', String(max));
+          throw this.makeException(context.frame, exp, 'FHIRPATH_STRING_TOO_LONG', String(max));
         }
         return [Element.system('String', replaced)];
       }
@@ -438,7 +438,7 @@ const methods = {
     if (focus.length === 0 || swb.length === 0) {
       return [];
     } else if (focus.length === 1 && !noString(sw)) {
-      if (this.isStringish(focus[0])) {
+      if (this.isStringish(context, focus[0])) {
         const st = this.convertItemToString(focus[0]);
         return this.makeBoolean(!noString(st) && regexUtilities.compile(sw, 's').test(st));
       }
@@ -450,7 +450,7 @@ const methods = {
   async funcMatchesFull(context, focus, exp) {
     const sw = this.convertToString(await this.stringParameter(context, exp));
     if (focus.length === 1 && !noString(sw)) {
-      if (this.isStringish(focus[0])) {
+      if (this.isStringish(context, focus[0])) {
         const st = this.convertItemToString(focus[0]);
         return this.makeBoolean(!noString(st) && regexUtilities.compile(sw, 's').matches(st));
       }
@@ -466,7 +466,7 @@ const methods = {
       return [];
     } else if (noString(sw)) {
       return this.makeBoolean(true);
-    } else if (this.isStringish(focus[0])) {
+    } else if (this.isStringish(context, focus[0])) {
       const st = this.convertItemToString(focus[0]);
       return this.makeBoolean(!noString(st) && st.includes(sw));
     }
@@ -480,7 +480,7 @@ const methods = {
       return [];
     } else if (noString(sw)) {
       return this.makeBoolean(true);
-    } else if (this.isStringish(focus[0])) {
+    } else if (this.isStringish(context, focus[0])) {
       const s = this.convertItemToString(focus[0]);
       return this.makeBoolean(s != null && s.startsWith(sw));
     }
@@ -494,7 +494,7 @@ const methods = {
       return [];
     } else if (noString(sw)) {
       return this.makeBoolean(true);
-    } else if (this.isStringish(focus[0])) {
+    } else if (this.isStringish(context, focus[0])) {
       const s = this.convertItemToString(focus[0]);
       return this.makeBoolean(focus.length === 1 && s != null && s.endsWith(sw));
     }
@@ -502,7 +502,7 @@ const methods = {
   },
 
   funcLength(context, focus) {
-    if (focus.length === 1 && this.isStringish(focus[0])) {
+    if (focus.length === 1 && this.isStringish(context, focus[0])) {
       const s = this.convertItemToString(focus[0]);
       if (s != null) {
         return [Element.system('Integer', s.length)];
@@ -512,7 +512,7 @@ const methods = {
   },
 
   funcLower(context, focus) {
-    if (focus.length === 1 && this.isStringish(focus[0])) {
+    if (focus.length === 1 && this.isStringish(context, focus[0])) {
       const s = this.convertItemToString(focus[0]);
       if (!noString(s)) {
         return [Element.system('String', s.toLowerCase())];
@@ -522,7 +522,7 @@ const methods = {
   },
 
   funcUpper(context, focus) {
-    if (focus.length === 1 && this.isStringish(focus[0])) {
+    if (focus.length === 1 && this.isStringish(context, focus[0])) {
       const s = this.convertItemToString(focus[0]);
       if (!noString(s)) {
         return [Element.system('String', s.toUpperCase())];
@@ -532,7 +532,7 @@ const methods = {
   },
 
   funcToChars(context, focus) {
-    if (focus.length === 1 && this.isStringish(focus[0])) {
+    if (focus.length === 1 && this.isStringish(context, focus[0])) {
       const s = this.convertItemToString(focus[0]);
       if (s != null) {
         // (Java's chars: UTF-16 code units)
@@ -552,7 +552,7 @@ const methods = {
       return [];
     } else if (noString(sw)) {
       return [Element.system('Integer', 0)];
-    } else if (this.isStringish(focus[0])) {
+    } else if (this.isStringish(context, focus[0])) {
       const s = this.convertItemToString(focus[0]);
       return [Element.system('Integer', s == null ? 0 : s.indexOf(sw))];
     }
@@ -579,7 +579,7 @@ const methods = {
         i2 = Number(n2[0].primitiveValue());
       }
     }
-    if (focus.length === 1 && this.isStringish(focus[0])) {
+    if (focus.length === 1 && this.isStringish(context, focus[0])) {
       const sw = this.convertItemToString(focus[0]);
       if (sw == null || i1 < 0 || i1 >= sw.length) {
         return [];

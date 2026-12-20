@@ -8139,6 +8139,22 @@ describe('case-supplement', () => {
     await runTest({"suite":"case-supplement","test":"case-supp-ci-wrong-validate"}, "4.0");
   });
 
+  it("case-supp-unstated-false-lookup" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-unstated-false-lookup"}, "5.0");
+  });
+
+  it("case-supp-unstated-false-lookup" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-unstated-false-lookup"}, "4.0");
+  });
+
+  it("case-supp-unstated-true-lookup" + 'R5', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-unstated-true-lookup"}, "5.0");
+  });
+
+  it("case-supp-unstated-true-lookup" + 'R4', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-unstated-true-lookup"}, "4.0");
+  });
+
 });
 
 describe('translate', () => {
@@ -22548,6 +22564,14 @@ describe('case-supplement', () => {
 
   it("case-supp-ci-wrong-validate" + 'R5-cached', async () => {
     await runTest({"suite":"case-supplement","test":"case-supp-ci-wrong-validate"}, "5.0");
+  });
+
+  it("case-supp-unstated-false-lookup" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-unstated-false-lookup"}, "5.0");
+  });
+
+  it("case-supp-unstated-true-lookup" + 'R5-cached', async () => {
+    await runTest({"suite":"case-supplement","test":"case-supp-unstated-true-lookup"}, "5.0");
   });
 
 });

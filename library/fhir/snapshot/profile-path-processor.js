@@ -6,7 +6,7 @@
 
 /**
  * Port of org.hl7.fhir.services.conformance.profile ProfilePathProcessor, ProfilePathProcessorState,
- * PathSlicingParams, TypeSlice and BaseTypeSlice (core commit 4f65eba80a). See README.md for how
+ * PathSlicingParams, TypeSlice and BaseTypeSlice (core commit 225518545f). See README.md for how
  * the Java is carried across.
  *
  * @module library/fhir/snapshot/profile-path-processor
@@ -658,7 +658,7 @@ class ProfilePathProcessor {
       start++;
     } else {
       // we're just going to accept the differential slicing at face value
-      let outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(currentBase), true);
+      let outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(currentBase), cursors.baseSource, true);
       setOrDelete(outcome, 'path', pu.fixedPathDest(this.getContextPathTarget(), outcome.path, this.getRedirector(), this.getContextPathSource()));
       pu.updateFromBase(outcome, currentBase, this.getSourceStructureDefinition().url);
 
@@ -734,7 +734,7 @@ class ProfilePathProcessor {
             const bend = pu.findEndOfElementNoSlices(cursors.base, bstart);
             for (let i = bstart + 1; i <= bend; i++) {
               const src = els(cursors.base)[i];
-              outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(src), true);
+              outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(src), cursors.baseSource, true);
               delete outcome.id;
               let path = outcome.path;
               path = this.fixForRedirect(path, currentBase.path, currentBase.contentReference.substring(currentBase.contentReference.indexOf('#') + 1));
@@ -1068,7 +1068,7 @@ class ProfilePathProcessor {
         if (currentBasePath.includes('xtension.value') && shortCut) {
           removeWhere(M.list(elementDefinition, 'type'), tr => allowedTypes.has(tr.code));
         } else {
-          this.addImpliedTypeSlices(elementDefinition, impliedSliceBase, currentBasePath, allowedTypes);
+          this.addImpliedTypeSlices(elementDefinition, impliedSliceBase, cursors.baseSource, currentBasePath, allowedTypes);
         }
       }
     }
@@ -1268,14 +1268,14 @@ class ProfilePathProcessor {
       template = pu.fillOutFromBase(template, APPLY_PROPERTIES_FROM_SLICER && slicerElement ? slicerElement : currentBase);
     }
 
-    const outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), template, true);
+    const outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), template, templateSD, true);
     setOrDelete(outcome, 'path', pu.fixedPathDest(this.getContextPathTarget(), outcome.path, this.getRedirector(), this.getContextPathSource()));
 
     const res = outcome;
     pu.updateFromBase(outcome, currentBase, this.getSourceStructureDefinition().url);
     if (M.has(d0, 'sliceName')) {
       template = this.merge(currentBase, slicerElement);
-      template = pu.updateURLs(this.getUrl(), this.getWebUrl(), template, true);
+      template = pu.updateURLs(this.getUrl(), this.getWebUrl(), template, cursors.baseSource, true);
       setOrDelete(template, 'path', pu.fixedPathDest(this.getContextPathTarget(), template.path, this.getRedirector(), this.getContextPathSource()));
 
       this.checkToSeeIfSlicingExists(d0, template);
@@ -1692,14 +1692,14 @@ class ProfilePathProcessor {
   processSimplePathWithEmptyDiffMatches(currentBase, currentBasePath, diffMatches, cursors, mapHelper) {
     const pu = this.profileUtilities;
     const diffEls = this.diffEls();
-    const outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(currentBase), true);
+    const outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(currentBase), cursors.baseSource, true);
     setOrDelete(outcome, 'path', pu.fixedPathDest(this.getContextPathTarget(), outcome.path, this.getRedirector(), this.getContextPathSource()));
     pu.updateFromBase(outcome, currentBase, this.getSourceStructureDefinition().url);
     pu.updateConstraintSources(outcome, this.getSourceStructureDefinition().url);
     pu.checkExtensions(outcome);
     PUClass().markExtensions(outcome, false, cursors.baseSource);
     pu.updateFromObligationProfiles(outcome);
-    pu.updateURLs(this.url, this.webUrl, outcome, true);
+    pu.updateURLs(this.url, this.webUrl, outcome, cursors.baseSource, true);
     pu.markDerived(outcome);
     if (cursors.resultPathBase === null || cursors.resultPathBase === undefined)
       cursors.resultPathBase = outcome.path;
@@ -1862,7 +1862,7 @@ class ProfilePathProcessor {
       if (!M.isChoice(currentBase) && !pu.ruleMatches(dSlice.rules, bSlice.rules))
         throw new M.DefinitionException(pu.getContext().formatMessage(I18nConstants.SLICING_RULES_ON_DIFFERENTIAL__DO_NOT_MATCH_THOSE_ON_BASE___RULE___, PU.summarizeSlicing(dSlice), PU.summarizeSlicing(bSlice), path, cursors.contextName));
     }
-    let outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(currentBase), true);
+    let outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(currentBase), cursors.baseSource, true);
     setOrDelete(outcome, 'path', pu.fixedPathDest(this.getContextPathTarget(), outcome.path, this.getRedirector(), this.getContextPathSource()));
     pu.updateFromBase(outcome, currentBase, this.getSourceStructureDefinition().url);
     if (M.has(diffMatches[0], 'slicing') || !M.has(diffMatches[0], 'sliceName')) {
@@ -1934,7 +1934,7 @@ class ProfilePathProcessor {
       // We need to copy children of the backbone element before we start messing around with slices
       const newBaseLimit = pu.findEndOfElement(cursors.base, cursors.baseCursor);
       for (let i = cursors.baseCursor + 1; i <= newBaseLimit; i++) {
-        outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(els(cursors.base)[i]), true);
+        outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(els(cursors.base)[i]), cursors.baseSource, true);
         setOrDelete(outcome, 'path', pu.fixedPathDest(this.getContextPathTarget(), outcome.path, this.getRedirector(), this.getContextPathSource()));
         PU.markExtensions(outcome, false, this.sourceStructureDefinition);
         this.addToResult(outcome);
@@ -1946,7 +1946,7 @@ class ProfilePathProcessor {
     for (let baseIndex = 0; baseIndex < baseMatches.length; baseIndex++) {
       const baseItem = baseMatches[baseIndex];
       cursors.baseCursor = els(cursors.base).indexOf(baseItem);
-      outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(baseItem), true);
+      outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(baseItem), cursors.baseSource, true);
       pu.updateFromBase(outcome, currentBase, this.getSourceStructureDefinition().url);
       setOrDelete(outcome, 'path', pu.fixedPathDest(this.getContextPathTarget(), outcome.path, this.getRedirector(), this.getContextPathSource()));
       delete outcome.slicing;
@@ -1980,7 +1980,7 @@ class ProfilePathProcessor {
         // just copy any children on the base
         const baseEls = els(cursors.base);
         while (cursors.baseCursor < baseEls.length && baseEls[cursors.baseCursor].path.startsWith(path) && baseEls[cursors.baseCursor].path !== path) {
-          outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(baseEls[cursors.baseCursor]), true);
+          outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(baseEls[cursors.baseCursor]), cursors.baseSource, true);
           setOrDelete(outcome, 'path', pu.fixedPathDest(this.getContextPathTarget(), outcome.path, this.getRedirector(), this.getContextPathSource()));
           if (!outcome.path.startsWith(cursors.resultPathBase))
             throw new M.DefinitionException(pu.getContext().formatMessage(I18nConstants.ADDING_WRONG_PATH));
@@ -1998,7 +1998,7 @@ class ProfilePathProcessor {
       if (!closed && this.isLastOfSliceGroup(baseMatches, baseIndex)) {
         const group = this.sliceGroup(baseItem.sliceName);
         while (diffpos < diffMatches.length && this.isNewResliceOf(diffMatches[diffpos], group, baseMatches)) {
-          outcome = this.processNewSlice(diffMatches[diffpos], currentBase, currentBasePath, cursors, mapHelper);
+          this.processNewSlice(diffMatches[diffpos], currentBase, currentBasePath, cursors, mapHelper);
           diffpos++;
         }
       }
@@ -2017,11 +2017,8 @@ class ProfilePathProcessor {
           if (baseItem.sliceName === diffItem.sliceName)
             throw new M.DefinitionException(pu.getContext().formatMessage(I18nConstants.NAMED_ITEMS_ARE_OUT_OF_ORDER_IN_THE_SLICE));
 
-        outcome = this.processNewSlice(diffItem, currentBase, currentBasePath, cursors, mapHelper);
+        this.processNewSlice(diffItem, currentBase, currentBasePath, cursors, mapHelper);
         diffpos++;
-      }
-      if (M.has(outcome, 'contentReference') && M.has(outcome, 'type')) {
-        M.list(outcome, 'type').length = 0;
       }
     }
     cursors.baseCursor++;
@@ -2030,7 +2027,7 @@ class ProfilePathProcessor {
   /**
    * Builds a new slice from the differential and adds it, with its children, to the result. A reslice (phone/work) is
    * built from its parent slice (phone), which must already be in the result; any other new slice is built from what
-   * the inherited slices were built from (see findSliceTemplate). Returns the new slice
+   * the inherited slices were built from (see findSliceTemplate)
    */
   processNewSlice(diffItem, currentBase, currentBasePath, cursors, mapHelper) {
     const pu = this.profileUtilities;
@@ -2038,19 +2035,22 @@ class ProfilePathProcessor {
     const id = diffItem.id;
     const lid = pu.tail(id);
     let template = currentBase;
+    let templateSD = cursors.baseSource;
     let sliceTemplate = null;
     if (lid.includes('/')) {
       pu.generateIds(els(this.getResult()), this.getUrl(), this.getSourceStructureDefinition().type, this.getSourceStructureDefinition());
       const baseId = id.substring(0, id.length - lid.length) + lid.substring(0, lid.indexOf('/')); // this is wrong if there's more than one reslice (todo: one thing at a time)
       template = pu.getById(els(this.getResult()), baseId);
+      templateSD = this.getSourceStructureDefinition();
     } else {
       // the new slice is built from what the other slices were built from, not from the slicer (see findSliceTemplate)
       sliceTemplate = this.findSliceTemplate(cursors.baseSource, currentBase);
       if (sliceTemplate !== null) {
         template = sliceTemplate.ed;
+        templateSD = sliceTemplate.sd;
       }
     }
-    const outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(template), true);
+    const outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(template), templateSD, true);
     if (sliceTemplate !== null) {
       setOrDelete(outcome, 'path', currentBase.path);
       setOrDelete(outcome, 'id', currentBase.id);
@@ -2103,7 +2103,10 @@ class ProfilePathProcessor {
     // more than one profile: any of them may apply, so nothing is merged (marked 'none' below)
     this.markTypeProfileConstraints(outcome, template, typeProfileStatus);
     cursors.diffCursor = diffEls.indexOf(diffItem) + 1;
-    if ((M.items(outcome, 'type').length > 0) && (/*outcome.getTypeList().get(0).getCode().equals("Extension") || */diffEls.length > cursors.diffCursor) && outcome.path.includes('.')/* && isDataType(outcome.getTypeList())*/) {  // don't want to do this for the root, since that's base, and we're already processing it
+    // a new slice of a content reference has no type unless the differential states one. The differential can walk into it
+    // either way, as it can in the profile that introduced the slicing, if the element that it refers to is found
+    const contentReferenceTarget = this.findContentReferenceTarget(sliceTemplate, currentBase);
+    if ((M.items(outcome, 'type').length > 0 || contentReferenceTarget !== null) && (/*outcome.getTypeList().get(0).getCode().equals("Extension") || */diffEls.length > cursors.diffCursor) && outcome.path.includes('.')/* && isDataType(outcome.getTypeList())*/) {  // don't want to do this for the root, since that's base, and we're already processing it
       if (!pu.baseWalksInto(els(cursors.base), cursors.baseCursor)) {
         if (diffEls.length > cursors.diffCursor && pu.pathStartsWith(diffEls[cursors.diffCursor].path, diffItem.path + '.')) {
           if (M.items(outcome, 'type').length > 1)
@@ -2111,8 +2114,7 @@ class ProfilePathProcessor {
               if (t.code !== 'Reference')
                 throw new M.DefinitionException(pu.getContext().formatMessage(I18nConstants._HAS_CHILDREN__AND_MULTIPLE_TYPES__IN_PROFILE_, diffItem.path, diffEls[cursors.diffCursor].path, PUClass().typeCode(M.items(outcome, 'type')), this.getProfileName()));
             }
-          const t = M.items(outcome, 'type')[0];
-          if (M.existsInList(t.code, 'Base', 'Element', 'BackboneElement')) {
+          if (M.items(outcome, 'type').length === 0 || M.existsInList(M.items(outcome, 'type')[0].code, 'Base', 'Element', 'BackboneElement')) {
             // the children come from the same place as the slice itself (see findSliceTemplate), if that's the same structure.
             // If the template is a content reference, the children are those of the element it refers to
             let childSource = cursors.baseSource;
@@ -2122,18 +2124,18 @@ class ProfilePathProcessor {
             let contextPathTarget = contextPathSource;
             let viaContentReference = false;
             if (sliceTemplate !== null && sliceTemplate.ed.path === currentBase.path) {
-              const tl = els(snap(sliceTemplate.sd));
-              const ti = tl.indexOf(sliceTemplate.ed);
-              const hasChildren = ti + 1 < tl.length && tl[ti + 1].path.startsWith(sliceTemplate.ed.path + '.');
-              if (!hasChildren && M.has(sliceTemplate.ed, 'contentReference')) {
-                const target = pu.getElementById(sliceTemplate.sd, tl, M.el(sliceTemplate.ed, 'contentReference'));
-                if (target) {
-                  childSource = target.getSource();
-                  childBase = snap(target.getSource());
-                  childParent = target.getElement();
-                  contextPathSource = target.getElement().path;
+              if (!this.templateHasChildren(sliceTemplate) && M.has(sliceTemplate.ed, 'contentReference')) {
+                if (contentReferenceTarget !== null) {
+                  childSource = contentReferenceTarget.getSource();
+                  childBase = snap(contentReferenceTarget.getSource());
+                  childParent = contentReferenceTarget.getElement();
+                  contextPathSource = contentReferenceTarget.getElement().path;
                   contextPathTarget = currentBase.path;
                   viaContentReference = true;
+                  // the slice is expanded, so it takes the type and the invariants of the element it refers to in place of the
+                  // content reference, like a slice in the profile that introduced the slicing
+                  // (see processSimplePathWithOneMatchingElementInDifferential)
+                  pu.replaceFromContentReference(outcome, contentReferenceTarget.getElement());
                 }
               } else {
                 childSource = sliceTemplate.sd;
@@ -2192,7 +2194,32 @@ class ProfilePathProcessor {
         }
       }
     }
-    return outcome;
+    // if the slice is still a content reference, it can't have the type that the differential states for it (eld-5)
+    if (M.has(outcome, 'contentReference') && M.has(outcome, 'type')) {
+      M.list(outcome, 'type').length = 0;
+    }
+  }
+
+  /**
+   * The element that a new slice refers to, if the element that the slice is built from (see findSliceTemplate) is a
+   * content reference with no children of its own. Returns null if it isn't, or if that element can't be found
+   */
+  findContentReferenceTarget(sliceTemplate, currentBase) {
+    if (sliceTemplate === null || sliceTemplate === undefined || sliceTemplate.ed.path !== currentBase.path
+      || !M.has(sliceTemplate.ed, 'contentReference') || this.templateHasChildren(sliceTemplate)) {
+      return null;
+    }
+    const pu = this.profileUtilities;
+    return pu.getElementById(sliceTemplate.sd, els(snap(sliceTemplate.sd)), M.el(sliceTemplate.ed, 'contentReference')) || null;
+  }
+
+  /**
+   * True if the element has children in the snapshot that it comes from (Java hasChildren(SliceTemplate))
+   */
+  templateHasChildren(sliceTemplate) {
+    const list = els(snap(sliceTemplate.sd));
+    const index = list.indexOf(sliceTemplate.ed);
+    return index + 1 < list.length && list[index + 1].path.startsWith(sliceTemplate.ed.path + '.');
   }
 
   /**
@@ -2322,11 +2349,11 @@ class ProfilePathProcessor {
    * They are not inherited as such: when a profile is derived from this one, they're regenerated for
    * whatever types are still uncovered (see processPathWithSlicedBaseWhereDiffsConstrainTypes)
    */
-  addImpliedTypeSlices(slicer, base, currentBasePath, missingTypes) {
+  addImpliedTypeSlices(slicer, base, baseSD, currentBasePath, missingTypes) {
     const pu = this.profileUtilities;
     for (const tr of M.items(slicer, 'type')) {
       if (missingTypes.has(tr.code)) {
-        const slice = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(base), true);
+        const slice = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(base), baseSD, true);
         pu.updateFromBase(slice, base, this.getSourceStructureDefinition().url);
         setOrDelete(slice, 'path', slicer.path);
         delete slice.slicing;
@@ -2538,7 +2565,7 @@ class ProfilePathProcessor {
       for (const t of coveredTypes) {
         missingTypes.delete(t);
       }
-      this.addImpliedTypeSlices(e, impliedSliceBase, currentBasePath, missingTypes);
+      this.addImpliedTypeSlices(e, impliedSliceBase, impliedSliceTemplate !== null ? impliedSliceTemplate.sd : cursors.baseSource, currentBasePath, missingTypes);
     }
     // ok, done with that - next in the base list. A base snapshot from an older generator can have a type slicer with
     // no slices under it (no implied type slices), and then the slicer's own scope is what has been dealt with (#2662)
@@ -2552,7 +2579,7 @@ class ProfilePathProcessor {
     const diffEls = this.diffEls();
     if (pu.hasInnerDiffMatches(this.getDifferential(), path, cursors.diffCursor, this.getDiffLimit(), els(cursors.base), true)) {
       // so we just copy it in
-      const outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(currentBase), true);
+      const outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(currentBase), cursors.baseSource, true);
       setOrDelete(outcome, 'path', pu.fixedPathDest(this.getContextPathTarget(), outcome.path, this.getRedirector(), this.getContextPathSource()));
       pu.updateFromBase(outcome, currentBase, this.getSourceStructureDefinition().url);
       pu.markDerived(outcome);
@@ -2601,7 +2628,7 @@ class ProfilePathProcessor {
       // copy across the currentbase, and all of its children and siblings
       const baseEls = els(cursors.base);
       while (cursors.baseCursor < baseEls.length && baseEls[cursors.baseCursor].path.startsWith(path)) {
-        const outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(baseEls[cursors.baseCursor]), true);
+        const outcome = pu.updateURLs(this.getUrl(), this.getWebUrl(), M.copy(baseEls[cursors.baseCursor]), cursors.baseSource, true);
         setOrDelete(outcome, 'path', pu.fixedPathDest(this.getContextPathTarget(), outcome.path, this.getRedirector(), this.getContextPathSource()));
         if (!outcome.path.startsWith(cursors.resultPathBase))
           throw new M.DefinitionException(pu.getContext().formatMessage(I18nConstants.ADDING_WRONG_PATH_IN_PROFILE___VS_, this.getProfileName(), outcome.path, cursors.resultPathBase));

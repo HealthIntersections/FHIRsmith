@@ -6,7 +6,7 @@
 
 /**
  * A port of org.hl7.fhir.services.conformance.profile.SnapshotGenerationPreProcessor (core
- * 4f65eba80a). See README.md for how the Java is carried across.
+ * 225518545f). See README.md for how the Java is carried across.
  *
  * Not ported (snapshot generation doesn't use them): supplementMissingDiffElements, trimSnapshot.
  *

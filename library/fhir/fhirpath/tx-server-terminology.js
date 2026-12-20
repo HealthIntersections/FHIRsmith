@@ -22,6 +22,12 @@
  * Definite answers to $validate-code (in, not in) are kept, up to maxCached, so the same code
  * in the next resource isn't asked again; an answer the server couldn't give isn't kept.
  *
+ * Each method is given the engine, the app context and the frame (as every host service), and
+ * validateCode, expand and translate the options: the frame's settings.terminologyServiceOptions
+ * (FHIRPathEngineSettings), with what the engine adds. The options this knows, and the parameter each
+ * becomes (see OPTION_PARAMETERS): displayLanguage, activeOnly, membershipOnly, versionFlexible,
+ * lenientDisplayValidation, and guessSystem (inferSystem, for a plain code).
+ *
  * @module library/fhir/fhirpath/tx-server-terminology
  */
 
@@ -33,6 +39,35 @@ const ERROR_CLASSES = {
   'too-costly': 'TOO_COSTLY',
   'not-supported': 'VALUESET_UNSUPPORTED'
 };
+
+/**
+ * The terminology service options this knows: the parameter each becomes, its type, and the
+ * operations that take it
+ */
+const OPTION_PARAMETERS = {
+  displayLanguage: { name: 'displayLanguage', type: 'valueCode', operations: ['validate-code', 'expand'] },
+  activeOnly: { name: 'activeOnly', type: 'valueBoolean', operations: ['validate-code', 'expand'] },
+  membershipOnly: { name: 'valueset-membership-only', type: 'valueBoolean', operations: ['validate-code'] },
+  versionFlexible: { name: 'default-to-latest-version', type: 'valueBoolean', operations: ['validate-code', 'expand'] },
+  lenientDisplayValidation: { name: 'lenient-display-validation', type: 'valueBoolean', operations: ['validate-code'] }
+};
+
+/**
+ * The parameters the options give for an operation. A boolean only when it's true, as Java's
+ * BaseWorkerContext.setTerminologyOptions: false is each one's default. (activeOnly goes to
+ * $validate-code as well, which Java leaves out: without it a server's answer would differ from
+ * checking the value set here.)
+ */
+function optionParameters(options, operation) {
+  const result = [];
+  for (const [key, def] of Object.entries(OPTION_PARAMETERS)) {
+    const v = options ? options[key] : undefined;
+    if (v !== undefined && v !== null && (def.type !== 'valueBoolean' || v === true) && def.operations.includes(operation)) {
+      result.push({ name: def.name, [def.type]: v });
+    }
+  }
+  return result;
+}
 
 class TxServerTerminology {
   /**
@@ -54,7 +89,7 @@ class TxServerTerminology {
     this.answers = new Map(); // key -> a definite validateCode answer
   }
 
-  resolveValueSet(engine, appContext, url) {
+  resolveValueSet(engine, appContext, frame, url) {
     const [canonical, version] = splitVersion(url);
     const own = this.valueSets ? this.valueSets.valueSet(canonical) : null;
     if (own && (!version || own.version === version)) {
@@ -63,7 +98,7 @@ class TxServerTerminology {
     return this.stub('ValueSet', canonical, version);
   }
 
-  resolveConceptMap(engine, appContext, url) {
+  resolveConceptMap(engine, appContext, frame, url) {
     const [canonical, version] = splitVersion(url);
     return this.stub('ConceptMap', canonical, version);
   }
@@ -108,8 +143,9 @@ class TxServerTerminology {
 
   /**
    * @param {import('../element-model').Element} coded - a code (or string, uri), Coding or CodeableConcept
+   * @param {Object} [options] - the terminology service options (see OPTION_PARAMETERS)
    */
-  async validateCode(engine, appContext, coded, vs, options = {}) {
+  async validateCode(engine, appContext, frame, coded, vs, options = {}) {
     const parameter = this.valueSetParameters(vs);
     if (coded.isPrimitive()) {
       parameter.push({ name: 'code', valueCode: coded.primitiveValue() });
@@ -121,6 +157,7 @@ class TxServerTerminology {
     } else {
       parameter.push({ name: 'coding', valueCoding: coded.json });
     }
+    parameter.push(...optionParameters(options, 'validate-code'));
     const key = JSON.stringify(parameter.filter(p => p.name !== 'tx-resource'));
     if (this.answers.has(key)) {
       return this.answers.get(key);
@@ -136,15 +173,15 @@ class TxServerTerminology {
     return answer;
   }
 
-  async expand(engine, appContext, vs) {
-    const r = await this.post('/ValueSet/$expand', this.valueSetParameters(vs));
+  async expand(engine, appContext, frame, vs, options = {}) {
+    const r = await this.post('/ValueSet/$expand', [...this.valueSetParameters(vs), ...optionParameters(options, 'expand')]);
     if (r && r.status < 300 && r.resource && r.resource.resourceType === 'ValueSet') {
       return { ok: true, valueSet: r.resource };
     }
     return { ok: false, ...failure(r) };
   }
 
-  async translate(engine, appContext, coded, cm) {
+  async translate(engine, appContext, frame, coded, cm, options = {}) { // eslint-disable-line no-unused-vars
     const parameter = this.stubs.has(cm) ? [{ name: 'url', valueUri: cm.url }] : [{ name: 'conceptMap', resource: cm }];
     if (this.stubs.has(cm) && cm.version) {
       parameter.push({ name: 'conceptMapVersion', valueString: cm.version });
@@ -211,4 +248,4 @@ function validationResult(r) {
   };
 }
 
-module.exports = { TxServerTerminology };
+module.exports = { TxServerTerminology, OPTION_PARAMETERS };

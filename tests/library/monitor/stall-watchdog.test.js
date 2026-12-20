@@ -54,6 +54,28 @@ describe('stall watchdog', () => {
     }
   }, 40000);
 
+  test('a block only a little over the threshold is seen too', async () => {
+    // a beat and a look once a second missed most of these: the beat is a threshold old for only
+    // the last part of the block (tx.fhir.org: a 2.1 s block, with a 2 s threshold, had no file)
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-'));
+    const warnings = [];
+    const log = { warn: (m) => warnings.push(m), error: (m) => warnings.push('ERROR ' + m) };
+    const wd = startStallWatchdog({ thresholdSeconds: 1, dir, label: 'tx8', log });
+    try {
+      for (let round = 0; round < 3; round++) {
+        await new Promise(r => setTimeout(r, 1200)); // the worker starts; the loop runs between blocks
+        const until = Date.now() + 1300;
+        while (Date.now() < until) { /* held for 1.3 s */ }
+      }
+      await new Promise(r => setTimeout(r, 1000));
+      // (each block is seen; a hiccup on a busy machine can add one, so at least three)
+      expect(fs.readdirSync(dir).filter(f => f.startsWith('stall-tx8-')).length).toBeGreaterThanOrEqual(3);
+    } finally {
+      await wd.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 40000);
+
   test('what /proc says, and what changed (Linux only)', () => {
     const before = readProcState(process.pid);
     if (!before) {

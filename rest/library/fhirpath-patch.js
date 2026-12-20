@@ -160,7 +160,7 @@ class Patcher {
     this.engine = new FHIRPathEngine(this.structures, context.fhirVersion ? { version: context.fhirVersion } : {});
     this.engine.setHostServices(this.host);
     // a choice element by its JSON name too (Observation.valueQuantity), as clients write paths
-    this.engine.setAllowPolymorphicNames(true);
+    this.engine.getSettings().allowPolymorphicNames = true;
     this.xml = context.xml;
     this.places = new Map();
   }
@@ -173,7 +173,7 @@ class Patcher {
     let root;
     try {
       root = Element.fromResource(this.resource, this.structures);
-      nodes = await this.engine.evaluate(root, path, { focusResource: root, rootResource: root });
+      nodes = await this.engine.evaluate(this.engine.newFrame(), root, path, { focusResource: root, rootResource: root });
     } catch (e) {
       if (e instanceof PatchError) {
         throw e;
