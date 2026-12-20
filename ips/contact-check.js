@@ -45,8 +45,8 @@ const PHONE_RANGES = {
   },
   NANP: {
     name: 'North America (the NANP: the US, Canada...)', code: '1', regulator: 'NANPA',
-    // any area code, 555-0100 to 555-0199
-    numbers: ['xxx55501xx']
+    // any area code, 555-0100 to 555-0199; and so also written without the area code
+    numbers: ['xxx55501xx', '55501xx']
   },
   GB: {
     name: 'the United Kingdom', code: '44', regulator: 'Ofcom',

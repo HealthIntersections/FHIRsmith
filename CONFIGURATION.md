@@ -76,7 +76,8 @@ Create a `config.json` file in your data directory (use `config-template.json` a
   "server": {
     "port": 3000,
     "cors": {
-      "origin": "*"
+      "origin": "*",
+      "exposedHeaders": ["X-Copyright-Statement"]
     }
   },
   "modules": {
@@ -90,6 +91,9 @@ Create a `config.json` file in your data directory (use `config-template.json` a
 such as `build.fhir.org` for `tx.fhir.org` - read what the logged in user sees. API clients send
 their token in a header, which needs no credentials mode. (The server also ignores a login
 cookie on a request whose `Origin` is another site.) `node server.js --check` warns about it.
+A script on another site can only read the response headers the CORS package names in
+`exposedHeaders`: the tx module's licence notices (`X-Copyright-Statement`, tx/cs/cs-api.md) need to
+be there for browser clients to see them.
 
 | Option | Default | Description |
 |---|---|---|

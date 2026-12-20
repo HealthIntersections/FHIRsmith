@@ -21,9 +21,11 @@
     // (down, restarting, or upgrading: node server.js --unavailable=upgrading). See nginx.md
     // "unavailablePages": "/var/www/fhirsmith-unavailable",
     // Any site's scripts may call the APIs. Not "credentials": true - that lets other sites'
-    // scripts read what a logged in user sees; API clients send tokens in a header instead
+    // scripts read what a logged in user sees; API clients send tokens in a header instead.
+    // exposedHeaders: the headers other sites' scripts may read (the tx module's licence notices)
     "cors": {
-      "origin": true
+      "origin": true,
+      "exposedHeaders": ["X-Copyright-Statement"]
     }
     // The largest request body accepted, in MB (bigger: 413). Optional; this is the default.
     // "maxBodyMB": 50,
@@ -637,7 +639,7 @@
         "port": 8084,
         "idleMinutes": 15,
         "limitMinutes": 20,
-        "txServer": "http://tx.fhir.org/r4",
+        "txServer": "https://tx.fhir.org/r4",
         "packages": ["hl7.fhir.uv.ipa#1.1.0", "hl7.fhir.uv.ips#2.0.1"]
       }
       // where each run's TestReport is sent (a /testing module, say), and the API token for it:

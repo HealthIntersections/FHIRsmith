@@ -26,10 +26,8 @@
 
 const { badRequest } = require('../library/errors');
 const { param } = require('../request');
-
-const LOINC = 'http://loinc.org';
-// the summary document types: IPS, and C-CDA's CCD
-const SUMMARY_TYPES = ['60591-5', '34133-9'];
+const { ID_RE } = require('../store');
+const { LOINC, SUMMARY_TYPES } = require('../../library/fhir/summary-documents');
 const NAMES = ['patient', 'type', 'start', 'end', 'on-demand', 'profile'];
 
 /** The operation's parameters, from the query and (for a POST) a Parameters body: [[name, text]] */
@@ -71,7 +69,7 @@ async function docref(ep, freq, ctx) {
     throw badRequest('$docref needs one patient (the patient\'s id)');
   }
   const id = patients[0].replace(/^Patient\//, '');
-  if (!/^[A-Za-z0-9\-.]{1,64}$/.test(id)) {
+  if (!ID_RE.test(id)) {
     throw badRequest(`'${patients[0]}' isn't a patient's id`);
   }
   const types = all('type').flatMap(t => t.split(',')).map(t => t.trim()).filter(t => t);

@@ -23,7 +23,10 @@
  *    rows held tx.fhir.org's event loop for seconds. (Chunks the worker sent all at once, without
  *    being asked, would be no better: Node delivers the messages waiting on a port one after
  *    another, in one turn of the event loop.) A result of LOG_ROWS rows or more from all(), or
- *    one that took LOG_DELIVERY_MS or more to reach the main thread, is logged with its SQL.
+ *    one that took LOG_DELIVERY_MS or more to reach the main thread, is logged with its SQL: the
+ *    first in full, and the rest in the next SUMMARY_MS counted, in one line when that's over
+ *    (SummarisedWarning). While the main thread is held (a stall), every result that arrives in
+ *    the meantime is late, and a line for each would bury the stall watchdog's own.
  *
  * Both keep what sqlite3 did where node:sqlite differs, so a module moves without changing what
  * it stores or reads:
@@ -67,6 +70,64 @@ const LOG_ROWS = 20000;
 // a result that took this long from the worker to the main thread is logged: the time is mostly
 // the main thread unpacking it (or busy with something else)
 const LOG_DELIVERY_MS = 250;
+
+// after a warning is logged, the same warning is only counted for this long, then summarised
+const SUMMARY_MS = 10000;
+
+/**
+ * A warning that can come many times at once (every result that was late while the main thread
+ * was held): the first is logged as it is; the ones in the next windowMs are counted, with the
+ * largest figure, and logged as one line when the window is over. Then the next is logged as it
+ * is again.
+ */
+class SummarisedWarning {
+  /**
+   * @param {function(number, number, number): string} summary - (count, largest, seconds): the line for the ones counted
+   * @param {Object} [options]
+   * @param {function(): Object} [options.log] - the logger (warn)
+   * @param {number} [options.windowMs]
+   * @param {function(): number} [options.now]
+   * @param {function(function(), number): void} [options.schedule] - runs a function later (a timer that doesn't keep the process alive)
+   */
+  constructor(summary, options = {}) {
+    this.summary = summary;
+    this.log = options.log || poolLog;
+    this.windowMs = options.windowMs || SUMMARY_MS;
+    this.now = options.now || Date.now;
+    this.schedule = options.schedule || ((fn, ms) => setTimeout(fn, ms).unref());
+    this.until = 0;
+    this.count = 0;
+    this.largest = 0;
+  }
+
+  /**
+   * @param {string} text - the warning, logged as it is when it's the first for a while
+   * @param {number} figure - what's summarised for the rest (the largest is given)
+   */
+  warn(text, figure) {
+    if (this.now() < this.until) {
+      this.count++;
+      this.largest = Math.max(this.largest, figure);
+      return;
+    }
+    this.log().warn(text);
+    this.until = this.now() + this.windowMs;
+    this.schedule(() => this.flush(), this.windowMs);
+  }
+
+  /** The line for the ones counted, if there were any */
+  flush() {
+    if (this.count > 0) {
+      this.log().warn(this.summary(this.count, this.largest, Math.round(this.windowMs / 1000)));
+    }
+    this.count = 0;
+    this.largest = 0;
+  }
+}
+
+const bigResults = new SummarisedWarning((n, rows, s) => `and ${n} more results of ${LOG_ROWS} rows or more came back in one message in the ${s} s after that (the largest ${rows} rows)`);
+const lateResults = new SummarisedWarning((n, ms, s) => `and ${n} more query results took ${LOG_DELIVERY_MS} ms or more to reach the main thread in the ${s} s after that ` +
+  `(the longest ${ms} ms): the main thread was busy`);
 
 let sqlLog = null;
 function poolLog() {
@@ -559,10 +620,10 @@ class SqliteWorkerPool {
       job.reject(rebuildError(msg.error, job.sql));
     } else {
       if (job.method === 'all' && msg.result.length >= LOG_ROWS) {
-        poolLog().warn(`a query's ${msg.result.length} rows came back in one message (use iterate()): ${sqlForLog(job.sql)}`);
+        bigResults.warn(`a query's ${msg.result.length} rows came back in one message (use iterate()): ${sqlForLog(job.sql)}`, msg.result.length);
       }
       if (delivery >= LOG_DELIVERY_MS) {
-        poolLog().warn(`a query's result took ${delivery} ms to reach the main thread (${job.method}${Array.isArray(msg.result) ? ', ' + msg.result.length + ' rows' : ''}): ${sqlForLog(job.sql)}`);
+        lateResults.warn(`a query's result took ${delivery} ms to reach the main thread (${job.method}${Array.isArray(msg.result) ? ', ' + msg.result.length + ' rows' : ''}): ${sqlForLog(job.sql)}`, delivery);
       }
       // rows arrive as ordinary objects (structured clone); a BLOB arrives as a Uint8Array
       job.resolve(job.method === 'get' ? plain(msg.result)
@@ -838,4 +899,4 @@ if (!isMainThread && workerData && workerData[WORKER_MARK]) {
   runWorker(workerData);
 }
 
-module.exports = { SqliteDatabase, SqliteStatement, SqliteWorkerPool, ITERATE_CHUNK };
+module.exports = { SqliteDatabase, SqliteStatement, SqliteWorkerPool, ITERATE_CHUNK, SummarisedWarning, bigResults, lateResults };

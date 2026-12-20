@@ -80,16 +80,21 @@ describe('the HTML concept table', () => {
     // RENDER_YIELD_MS) are due however fast this machine builds the table
     let now = performance.now();
     const clock = jest.spyOn(performance, 'now').mockImplementation(() => (now += 1));
-    const immediates = jest.spyOn(global, 'setImmediate');
     try {
       const r = renderer();
       r.conceptLimit = null;
+      // other work, queued before the table is built: it only runs before the table is done if
+      // building it gives the event loop a turn (a render that only awaits promises doesn't)
+      let done = false;
+      let ranWhileBuilding = false;
+      setImmediate(() => {
+        ranWhileBuilding = !done;
+      });
       await r.renderCodeSystem(codeSystem(20000));
-      // each yield is a real turn of the event loop (setImmediate)
-      expect(immediates).toHaveBeenCalled();
+      done = true;
+      expect(ranWhileBuilding).toBe(true);
     } finally {
       clock.mockRestore();
-      immediates.mockRestore();
     }
   });
 });

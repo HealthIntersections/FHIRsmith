@@ -392,6 +392,8 @@ class SnomedV2Provider extends SqliteV2Provider {
         // a subtype of X, not X: its normal form keeps the <<<
         return super._locate(exp.concepts[0].code);
       }
+      // an expression is SNOMED CT content too (its concepts, and their displays): the statement
+      this._noteContent();
       return { context: new NativeExprContext(code, exp), message: null };
     } catch (e) {
       return { context: null, message: `Not a valid expression: ${e.message}` };

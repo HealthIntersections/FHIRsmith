@@ -28,6 +28,8 @@ const crypto = require('crypto');
 const axios = require('axios');
 const jose = require('jose');
 const { createGuardedAgents } = require('../security/ssrf-guard');
+const { requestDeadline, describeRequestFailure } = require('../server/http-limits');
+const { withoutTrailingSlashes } = require('../utils/utilities');
 
 const TIMEOUT_MS = 20000;
 const MAX_BYTES = 1024 * 1024;
@@ -37,6 +39,11 @@ const ASSERTION_SECONDS = 300;
 const ASSERTION_ALGS = ['ES384', 'RS384'];
 // how far an id_token's times may be from ours
 const CLOCK_TOLERANCE_SECONDS = 120;
+// what an id_token may be signed with: asymmetric only (not none, not HS*: the client has no shared key)
+const ID_TOKEN_ALGS = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512', 'EdDSA'];
+const ID_TOKEN_CLAIMS = ['iss', 'sub', 'aud', 'exp', 'iat'];
+// the SSRF guard's refusal names the host and its address: the user is told less
+const GUARD_REFUSAL = 'Blocked request to non-public address';
 
 /** A SMART step that didn't work: what happened, for the user (and a test's message) */
 class SmartError extends Error {
@@ -51,6 +58,7 @@ class SmartError extends Error {
   }
 }
 
+/** A string, or '' for anything else (what came in a form or a JSON body) */
 function str(v) {
   return typeof v === 'string' ? v : '';
 }
@@ -67,7 +75,7 @@ function challengeOf(verifier) {
 
 /** A FHIR base without a trailing slash */
 function baseOf(url) {
-  return String(url || '').replace(/\/+$/, '');
+  return withoutTrailingSlashes(String(url || ''));
 }
 
 /** Scopes as a list */
@@ -81,6 +89,7 @@ class SmartClient {
    * @param {boolean} [options.allowPrivateAddresses] - servers on private addresses too (tests)
    * @param {number} [options.timeoutMs]
    * @param {number} [options.maxBytes]
+   * @param {Object} [options.agents] - guarded agents ({httpAgent, httpsAgent}) to share; made here otherwise
    * @param {function(Object)} [options.onExchange] - each request and response, with secrets and
    *   tokens left out: { what, method, url, status, request, response } (a test's record)
    */
@@ -89,10 +98,10 @@ class SmartClient {
     this.timeoutMs = options.timeoutMs || TIMEOUT_MS;
     this.maxBytes = options.maxBytes || MAX_BYTES;
     this.onExchange = typeof options.onExchange === 'function' ? options.onExchange : null;
-    this.agents = createGuardedAgents({ allowPrivate: this.allowPrivate });
+    this.agents = options.agents || createGuardedAgents({ allowPrivate: this.allowPrivate });
   }
 
-  /** An address the client may use: https, or http on a private address when they're allowed */
+  /** An address the client may use: https, or (when private addresses are allowed, for tests) http */
   checkAddress(url, what) {
     let u;
     try {
@@ -111,15 +120,19 @@ class SmartClient {
 
   async request(what, config) {
     const started = Date.now();
+    // axios's timeout is only the wait for the headers: the deadline is for the whole response
+    const deadline = requestDeadline(this.timeoutMs);
     let res;
     try {
       res = await axios.request({
         timeout: this.timeoutMs, maxRedirects: 0, maxContentLength: this.maxBytes, maxBodyLength: this.maxBytes,
         responseType: 'text', transformResponse: x => x, validateStatus: () => true,
-        httpAgent: this.agents.httpAgent, httpsAgent: this.agents.httpsAgent, ...config
+        httpAgent: this.agents.httpAgent, httpsAgent: this.agents.httpsAgent, ...config, signal: deadline.signal
       });
     } catch (e) {
-      const why = e.code === 'ECONNABORTED' || /timeout/i.test(e.message) ? `no answer in ${this.timeoutMs / 1000} seconds` : e.message;
+      const message = (e && e.message) || '';
+      const why = message.includes(GUARD_REFUSAL) ? 'the address isn\'t a public one'
+        : describeRequestFailure(e, { timeoutMs: this.timeoutMs, maxBytes: this.maxBytes, deadline });
       throw new SmartError(`${what}: ${why}`, { what });
     }
     let body = null;
@@ -187,13 +200,14 @@ class SmartClient {
    * @param {string} args.clientId
    * @param {string} args.redirectUri
    * @param {string} args.scope
-   * @returns {{url: string, state: string, verifier: string, nonce: string}}
+   * @returns {{url: string, state: string, verifier: string, nonce: string|null}} nonce: null when
+   *   it isn't sent (no openid in the scope)
    */
   begin({ config, base, clientId, redirectUri, scope }) {
     const endpoint = this.checkAddress(str(config.authorization_endpoint), 'authorization endpoint');
     const state = random(24);
     const verifier = random(48);
-    const nonce = random(24);
+    const nonce = scopesOf(scope).includes('openid') ? random(24) : null;
     const url = new URL(endpoint.href);
     url.searchParams.set('response_type', 'code');
     url.searchParams.set('client_id', clientId);
@@ -203,7 +217,7 @@ class SmartClient {
     url.searchParams.set('aud', baseOf(base));
     url.searchParams.set('code_challenge', challengeOf(verifier));
     url.searchParams.set('code_challenge_method', 'S256');
-    if (scopesOf(scope).includes('openid')) {
+    if (nonce) {
       url.searchParams.set('nonce', nonce);
     }
     return { url: url.toString(), state, verifier, nonce };
@@ -277,7 +291,8 @@ class SmartClient {
 
   /**
    * Check an OpenID Connect id_token: signed by its issuer (the keys from the issuer's
-   * openid-configuration jwks_uri), for this client, not expired, with the nonce sent
+   * openid-configuration jwks_uri, which names the same issuer), with an asymmetric algorithm,
+   * for this client, with iss, sub, aud, exp and iat, not expired, with the nonce sent
    * @param {string} idToken
    * @param {{clientId: string, nonce?: string, issuer?: string}} expected - issuer: the
    *   SMART configuration's, when it gives one
@@ -295,13 +310,20 @@ class SmartClient {
     if (!iss) {
       return { claims, problems: ['The id_token has no iss'] };
     }
-    if (expected.issuer && baseOf(expected.issuer) !== baseOf(iss)) {
+    if (!expected.issuer) {
+      // the token's own iss picks the keys it's checked with: that proves nothing about who made it
+      problems.push('The SMART configuration has no issuer, so the id_token\'s iss can\'t be checked against the server');
+    } else if (baseOf(expected.issuer) !== baseOf(iss)) {
       problems.push(`The id_token's iss (${iss}) isn't the SMART configuration's issuer (${expected.issuer})`);
     }
     try {
       const oidc = await this.getJson(`${baseOf(iss)}/.well-known/openid-configuration`, 'The issuer\'s OpenID configuration');
+      if (baseOf(str(oidc.issuer)) !== baseOf(iss)) {
+        problems.push(`The OpenID configuration at ${baseOf(iss)} names another issuer (${str(oidc.issuer).substring(0, 200) || 'none'})`);
+      }
       const jwks = await this.getJson(str(oidc.jwks_uri), 'The issuer\'s keys (jwks_uri)');
-      await jose.jwtVerify(idToken, jose.createLocalJWKSet(jwks), { issuer: iss, audience: expected.clientId, clockTolerance: CLOCK_TOLERANCE_SECONDS });
+      await jose.jwtVerify(idToken, jose.createLocalJWKSet(jwks), { issuer: iss, audience: expected.clientId, clockTolerance: CLOCK_TOLERANCE_SECONDS,
+        algorithms: ID_TOKEN_ALGS, requiredClaims: ID_TOKEN_CLAIMS });
     } catch (e) {
       problems.push(e instanceof SmartError ? e.message : `The id_token doesn't check out: ${e.message}`);
     }
@@ -323,4 +345,4 @@ function redactTokens(body) {
   return out;
 }
 
-module.exports = { SmartClient, SmartError, ASSERTION_ALGS, ASSERTION_TYPE, scopesOf, baseOf, challengeOf, redactTokens };
+module.exports = { SmartClient, SmartError, ASSERTION_ALGS, ASSERTION_TYPE, scopesOf, baseOf, challengeOf, redactTokens, str };

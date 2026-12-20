@@ -55,7 +55,7 @@ The same tests run in jest against this server's own rest endpoint
 | `ipa.idleMinutes` | 15 | The validator is stopped when no IPA run has wanted it for this long |
 | `ipa.limitMinutes` | 20 | The most an IPA run takes |
 | `ipa.timeout` | 120000 | Milliseconds the validator has for each resource |
-| `ipa.txServer` | `http://tx.fhir.org/r4` | The terminology server the validator uses |
+| `ipa.txServer` | `https://tx.fhir.org/r4` | The terminology server the validator uses |
 | `ipa.packages` | `hl7.fhir.uv.ipa#1.1.0`, `hl7.fhir.uv.ips#2.0.1` | The packages the validator loads (IPA's profiles, and IPS's for summary documents) |
 
 ## Running the tests

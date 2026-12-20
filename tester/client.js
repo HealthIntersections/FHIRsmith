@@ -21,6 +21,7 @@
 const axios = require('axios');
 const { createGuardedAgents } = require('../library/security/ssrf-guard');
 const { toXml, fromXml } = require('../library/fhir/fhir-xml');
+const { withoutTrailingSlashes } = require('../library/utils/utilities');
 
 const REQUEST_TIMEOUT_MS = 30000;
 // what is kept of a body, in an exchange
@@ -65,7 +66,7 @@ class FhirClient {
    * @param {number} [options.timeoutMs]
    */
   constructor(options) {
-    this.base = String(options.base).replace(/\/+$/, '');
+    this.base = withoutTrailingSlashes(String(options.base));
     this.origin = new URL(this.base).origin;
     this.token = options.token || null;
     this.signal = options.signal || null;
@@ -100,7 +101,7 @@ class FhirClient {
   alias(url) {
     try {
       const u = new URL(url);
-      const a = u.toString().replace(/\/+$/, '');
+      const a = withoutTrailingSlashes(u.toString());
       if (a !== this.base && /^https?:$/.test(u.protocol)) {
         this.aliases.push(a);
       }

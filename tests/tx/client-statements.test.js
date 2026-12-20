@@ -15,7 +15,11 @@ const { CodeSystemProvider } = require('../../tx/cs/cs-api');
 const { SnomedV2Factory } = require('../../tx/sqlite-v2/snomed');
 const { ExpandWorker } = require('../../tx/workers/expand');
 const { tmpDir, importSnomedTestEdition } = require('../helpers/sqlite-v2-test-helpers');
-const { headerValue, statementsHtml, SNOMED_CT_STATEMENT, CPT_STATEMENT } = require('../../tx/library/client-statements');
+const path = require('path');
+const express = require('express');
+const cors = require('cors');
+const { parseConfig } = require('../../library/utils/config-reader');
+const { headerValue, setStatementHeaders, statementsHtml, SNOMED_CT_STATEMENT, CPT_STATEMENT, HEADER_NAME } = require('../../tx/library/client-statements');
 
 describe('client statements: encoding', () => {
   test('a header value is printable ASCII, and decodes to the statement', () => {
@@ -26,6 +30,25 @@ describe('client statements: encoding', () => {
     expect(decodeURIComponent(v)).toBe(s.replace('\n', ' '));
     expect(decodeURIComponent(headerValue(SNOMED_CT_STATEMENT))).toBe(SNOMED_CT_STATEMENT);
     expect(decodeURIComponent(headerValue(CPT_STATEMENT))).toBe(CPT_STATEMENT);
+  });
+
+  test('a lone surrogate (a statement passed on from another server) is a replacement character, not an error', () => {
+    const v = headerValue('SNOMED \ud800 CT \udfff');
+    expect(v).toMatch(/^[\x20-\x7e]*$/);
+    expect(decodeURIComponent(v)).toBe('SNOMED \ufffd CT \ufffd');
+  });
+
+  test('the configuration template lets other sites\' scripts read the header', async () => {
+    const config = parseConfig(fs.readFileSync(path.join(__dirname, '..', '..', 'config-template.json'), 'utf8'));
+    const app = express();
+    app.use(cors(config.server.cors));
+    app.get('/x', (req, res) => {
+      setStatementHeaders(res, [SNOMED_CT_STATEMENT]);
+      res.json({});
+    });
+    const r = await request(app).get('/x').set('Origin', 'https://other.example');
+    expect(r.headers['access-control-expose-headers']).toContain(HEADER_NAME);
+    expect(decodeURIComponent(r.headers[HEADER_NAME.toLowerCase()])).toBe(SNOMED_CT_STATEMENT);
   });
 
   test('statements on a page are escaped; none, no html', () => {
@@ -157,6 +180,17 @@ describe('client statements over HTTP (SNOMED CT)', () => {
     expect(statementsOf(res)).toEqual([SNOMED_CT_STATEMENT]);
   });
 
+  test('$validate-code and $lookup of a post-coordinated SNOMED CT expression: the statement', async () => {
+    const expression = '=== 40468003 + 64572001';
+    const v = await post('CodeSystem/$validate-code', [{ name: 'url', valueUri: SCT }, { name: 'code', valueCode: expression }]);
+    expect(v.status).toBe(200);
+    expect(v.body.parameter.find(p => p.name === 'result').valueBoolean).toBe(true);
+    expect(statementsOf(v)).toEqual([SNOMED_CT_STATEMENT]);
+    const l = await post('CodeSystem/$lookup', [{ name: 'system', valueUri: SCT }, { name: 'code', valueCode: expression }]);
+    expect(l.status).toBe(200);
+    expect(statementsOf(l)).toEqual([SNOMED_CT_STATEMENT]);
+  });
+
   test('SNOMED CT consulted for nothing: a code that isn\'t there, none', async () => {
     const res = await post('CodeSystem/$validate-code', [{ name: 'url', valueUri: SCT }, { name: 'code', valueCode: '999999999999' }]);
     expect(res.status).toBe(200);
@@ -185,11 +219,61 @@ describe('client statements over HTTP (SNOMED CT)', () => {
     expect(statementsOf(second)).toEqual([SNOMED_CT_STATEMENT]);
   });
 
+  test('a code located again (the provider\'s byCode cache) makes the statement again, for a recording that started since', async () => {
+    const op = new OperationContext('en', tx.i18n);
+    const p = await factory.build(op, []);
+    expect((await p.locate('40468003')).context).toBeTruthy();
+    const again = await op.recordClientStatements(async () => p.locate('40468003'));
+    expect(again.statements).toEqual([SNOMED_CT_STATEMENT]);
+    // (a code that isn't there, located again: none)
+    await p.locate('99999999');
+    expect((await op.recordClientStatements(async () => p.locate('99999999'))).statements).toEqual([]);
+    expect(op.clientStatements()).toEqual([SNOMED_CT_STATEMENT]);
+  });
+
   test('a page: the statement at its foot, and in the header', async () => {
     const res = await post('ValueSet/$expand', [{ name: 'valueSet', resource: valueSet(sctIsA) }], 'text/html');
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toMatch(/text\/html/);
     expect(statementsOf(res)).toEqual([SNOMED_CT_STATEMENT]);
     expect(res.text).toContain(statementsHtml([SNOMED_CT_STATEMENT]));
+  });
+});
+
+describe('client statements over HTTP (CPT)', () => {
+  const { importCptV2FromClassic } = require('../../tx/importers/import-cpt-v2-classic.module');
+  const { CptV2Factory } = require('../../tx/sqlite-v2/cpt');
+  const CPT = 'http://www.ama-assn.org/go/cpt';
+  let app, dir, factory;
+  beforeAll(async () => {
+    app = await getTestApp();
+    dir = tmpDir('client-statements-cpt-');
+    const dest = path.join(dir, 'cpt-fragment.v2.db');
+    await importCptV2FromClassic({ source: path.join(__dirname, '..', '..', 'tx', 'data', 'cpt-fragment.db'), dest, overwrite: true, log: () => {} });
+    factory = new CptV2Factory(getTxModule().i18n, dest);
+    await factory.load();
+    getTxModule().endpoints[0].provider.codeSystemFactories.set(CPT, factory);
+  }, 60000);
+  afterAll(async () => {
+    await shutdownTestApp();
+    if (factory && factory.store) factory.store.close();
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const post = (p, parameter) => request(app).post('/tx/r5/' + p).set('Content-Type', 'application/json').set('Accept', 'application/fhir+json')
+    .send({ resourceType: 'Parameters', parameter });
+
+  test('$lookup and $validate-code of a CPT code: the CPT statement', async () => {
+    for (const op of ['CodeSystem/$lookup', 'CodeSystem/$validate-code']) {
+      const res = await post(op, [{ name: op.endsWith('lookup') ? 'system' : 'url', valueUri: CPT }, { name: 'code', valueCode: '99202' }]);
+      expect(res.status).toBe(200);
+      expect(statementsOf(res)).toEqual([CPT_STATEMENT]);
+    }
+  });
+
+  test('a CPT code that isn\'t there: none', async () => {
+    const res = await post('CodeSystem/$validate-code', [{ name: 'url', valueUri: CPT }, { name: 'code', valueCode: '00000' }]);
+    expect(res.status).toBe(200);
+    expect(res.headers['x-copyright-statement']).toBeUndefined();
   });
 });

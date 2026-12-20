@@ -243,6 +243,97 @@ describe('the SMART client', () => {
     expect(redactTokens({ access_token: 'a', refresh_token: 'b', id_token: 'c', scope: 'x' })).toEqual(
       { access_token: '(not shown)', refresh_token: '(not shown)', id_token: '(not shown)', scope: 'x' });
   });
+
+  test('no nonce is kept when none is sent (no openid)', () => {
+    const b = new SmartClient().begin({ config: { authorization_endpoint: 'https://a/authorize' }, base: 'https://b', clientId: 'me', redirectUri: 'https://c', scope: 'patient/*.rs' });
+    expect(b.nonce).toBeNull();
+  });
+
+  test('a server that sends its headers, then trickles: the deadline is for the whole response', async () => {
+    const slow = await listen((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.write('{');
+      const t = setInterval(() => res.write(' '), 100);
+      res.on('close', () => clearInterval(t));
+    });
+    try {
+      const started = Date.now();
+      await expect(new SmartClient({ allowPrivateAddresses: true, timeoutMs: 500 }).getJson(`http://127.0.0.1:${slow.address().port}/x`, 'The configuration'))
+        .rejects.toThrow('The configuration: no complete response within 0.5 s');
+      expect(Date.now() - started).toBeLessThan(3000);
+    } finally {
+      await close(slow);
+    }
+  });
+
+  test('a private address: refused, without naming what the host resolves to', async () => {
+    const e = await new SmartClient().getJson('https://localhost:1/x', 'The configuration').catch(x => x);
+    expect(e).toBeInstanceOf(SmartError);
+    expect(e.message).toBe('The configuration: the address isn\'t a public one');
+  });
+});
+
+describe('checking an id_token', () => {
+  let issuer;
+  let origin;
+  let keys;
+  let oidcIssuer;
+  const client = new SmartClient({ allowPrivateAddresses: true });
+
+  beforeAll(async () => {
+    keys = await jose.generateKeyPair('ES256');
+    const jwk = { ...(await jose.exportJWK(keys.publicKey)), kid: 'k1', alg: 'ES256', use: 'sig' };
+    const app = express();
+    app.get('/.well-known/openid-configuration', (req, res) => res.json({ issuer: oidcIssuer, jwks_uri: `${origin}/jwks` }));
+    app.get('/jwks', (req, res) => res.json({ keys: [jwk] }));
+    issuer = await listen(app);
+    origin = `http://127.0.0.1:${issuer.address().port}`;
+  });
+
+  afterAll(() => close(issuer));
+
+  beforeEach(() => {
+    oidcIssuer = origin;
+  });
+
+  function token(claims, { exp = true, iat = true } = {}) {
+    let t = new jose.SignJWT({ nonce: 'n', ...claims }).setProtectedHeader({ alg: 'ES256', kid: 'k1' }).setIssuer(origin).setAudience('me').setSubject('user-1');
+    if (iat) {
+      t = t.setIssuedAt();
+    }
+    if (exp) {
+      t = t.setExpirationTime('5m');
+    }
+    return t.sign(keys.privateKey);
+  }
+
+  test('a good one: no problems', async () => {
+    expect((await client.checkIdToken(await token({}), { clientId: 'me', nonce: 'n', issuer: origin })).problems).toEqual([]);
+  });
+
+  test('no exp: refused', async () => {
+    const { problems } = await client.checkIdToken(await token({}, { exp: false }), { clientId: 'me', nonce: 'n', issuer: origin });
+    expect(problems).toEqual([expect.stringContaining('"exp"')]);
+  });
+
+  test('HS256 (a key the client doesn\'t share): refused', async () => {
+    const t = await new jose.SignJWT({ nonce: 'n' }).setProtectedHeader({ alg: 'HS256', kid: 'k1' }).setIssuer(origin).setAudience('me').setSubject('u')
+      .setIssuedAt().setExpirationTime('5m').sign(crypto.randomBytes(32));
+    const { problems } = await client.checkIdToken(t, { clientId: 'me', nonce: 'n', issuer: origin });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/^The id_token doesn't check out/);
+  });
+
+  test('no issuer in the SMART configuration: said, since the token\'s own iss chose the keys', async () => {
+    const { problems } = await client.checkIdToken(await token({}), { clientId: 'me', nonce: 'n' });
+    expect(problems).toEqual(['The SMART configuration has no issuer, so the id_token\'s iss can\'t be checked against the server']);
+  });
+
+  test('an OpenID configuration that names another issuer: said', async () => {
+    oidcIssuer = 'https://elsewhere.example.org';
+    const { problems } = await client.checkIdToken(await token({}), { clientId: 'me', nonce: 'n', issuer: origin });
+    expect(problems).toEqual([`The OpenID configuration at ${origin} names another issuer (https://elsewhere.example.org)`]);
+  });
 });
 
 describe('IPA runs authorized with SMART App Launch', () => {
@@ -350,7 +441,7 @@ describe('IPA runs authorized with SMART App Launch', () => {
     expect(page.status).toBe(200);
     expect(page.text).toContain(`${origin}/smart/callback`);
     expect(page.text).toContain(`${origin}/smart/jwks/system.json`);
-    const add = (fields) => agent.post('/smart/admin/add').type('form').send({ _csrf: csrf, label: 'Test IdP', base: fhirBase, clientId: 'fhirsmith', clientType: 'asymmetric', ...fields });
+    const add = (fields) => agent.post('/smart/admin/add').type('form').send({ _csrf: csrf, label: 'Test IdP', base: fhirBase, clientId: 'fhirsmith', clientType: 'asymmetric', enabled: '1', ...fields });
     // refused: no label; a secret from anywhere; a base with a query
     for (const [fields, message] of [[{ label: '' }, 'needs a label'], [{ clientType: 'symmetric', secretEnv: 'HOME' }, 'must start FHIRSMITH_SMART_'],
       [{ clientType: 'symmetric', secretFile: '../config.json' }, 'is a name in the data folder'], [{ base: `${fhirBase}?x=1` }, 'no user name, password, query']]) {
@@ -372,6 +463,26 @@ describe('IPA runs authorized with SMART App Launch', () => {
     expect((await c.post('/smart/admin/add').type('form').send({ _csrf: await csrfOf(c, '/smart'), label: 'x', base: fhirBase, clientId: 'x', clientType: 'public' })).status).toBe(403);
   });
 
+  test('an administrator withdraws a known server by unticking "Available to users" (an unticked box isn\'t sent)', async () => {
+    const { agent } = await login(server, 'admin', ADMIN_PASSWORD);
+    const csrf = await csrfOf(agent, '/smart/admin');
+    const id = smart.servers()[0].id;
+    const fields = { _csrf: csrf, label: 'Test IdP', base: fhirBase, clientId: 'fhirsmith', clientType: 'asymmetric' };
+    expect((await agent.post(`/smart/admin/${id}/save`).type('form').send(fields)).status).toBe(302);
+    expect(smart.server(id).enabled).toBeFalsy();
+    const c = await as('carol', 'carol-password-long-enough');
+    const r = await c.agent.post('/tester/run').type('form').send({ kind: 'ipa', server: fhirBase, _csrf: c.csrf, authorize: 'known', smartServer: id, patient });
+    expect(r.status).toBe(400);
+    expect(r.text).toContain('That known server isn&#39;t available');
+    // the administrator can still check it (it gets as far as the system's keys)
+    await agent.post(`/smart/admin/${id}/check`).type('form').send({ _csrf: csrf });
+    const page = (await agent.get('/smart/admin')).text;
+    expect(page).toContain('the system has no EC P-384 or RSA key pair');
+    expect(page).not.toContain('isn&#39;t available');
+    expect((await agent.post(`/smart/admin/${id}/save`).type('form').send({ ...fields, enabled: '1' })).status).toBe(302);
+    expect(smart.server(id).enabled).toBeTruthy();
+  });
+
   test('the JWKS: system keys for known servers, a user\'s own keys at their own URL; standard members only', async () => {
     await keystore.create(auth.principalById(admin), 'EC-P384', { system: true });
     // (a key type SMART doesn't sign with isn't listed)
@@ -379,7 +490,7 @@ describe('IPA runs authorized with SMART App Launch', () => {
     await keystore.create(auth.principalById(carol), 'EC-P384');
     const system = (await request(server).get('/smart/jwks/system.json')).body;
     expect(system.keys.map(k => [k.kty, k.crv, k.alg])).toEqual([['EC', 'P-384', 'ES384']]);
-    expect(Object.keys(system.keys[0]).sort()).toEqual(['alg', 'crv', 'key_ops', 'kid', 'kty', 'use', 'x', 'y']);
+    expect(Object.keys(system.keys[0]).sort()).toEqual(['alg', 'crv', 'kid', 'kty', 'use', 'x', 'y']);
     const mine = (await request(server).get(new URL(smart.jwksUrl(origin, carol)).pathname)).body;
     expect(mine.keys).toHaveLength(1);
     expect(mine.keys[0].kid).not.toBe(system.keys[0].kid);
@@ -400,6 +511,8 @@ describe('IPA runs authorized with SMART App Launch', () => {
     expect(page.text).toContain(`${origin}/smart/callback`);
     expect(page.text).toContain(smart.jwksUrl(origin, carol));
     expect(page.text).toContain('(your keys: ES384)');
+    expect(page.text).toContain('The run can be authorized with SMART App Launch');
+    expect(page.text).not.toContain('(yet)');
   });
 
   test('a known server (asymmetric, the system key): the run uses the tokens; the SMART tests pass; nothing secret is kept or shown', async () => {
@@ -448,8 +561,20 @@ describe('IPA runs authorized with SMART App Launch', () => {
   test('the user\'s own registration: symmetric, with the secret given on the form', async () => {
     idp.clients.set('carol-symmetric', { type: 'symmetric', secret: 'carol-s-client-secret', redirectUri: `${origin}/smart/callback` });
     const { agent, csrf } = await as('carol', 'carol-password-long-enough');
-    const r = await launch(agent, csrf, { authorize: 'own', clientId: 'carol-symmetric', clientType: 'symmetric', clientSecret: 'carol-s-client-secret', patient });
-    expect(r.done.status).toBe(303);
+    // the secret waits sealed: in the session until the callback, then with the queued run
+    const start = await agent.post('/tester/run').type('form').send({ kind: 'ipa', server: fhirBase, _csrf: csrf, authorize: 'own', clientId: 'carol-symmetric',
+      clientType: 'symmetric', clientSecret: 'carol-s-client-secret', patient });
+    expect(start.status).toBe(303);
+    const sessions = () => JSON.stringify(auth.store.db.prepare('SELECT * FROM sessions').all());
+    expect(sessions()).toContain('sealedSecret');
+    expect(sessions()).not.toContain('carol-s-client-secret');
+    const back = new URL((await fetch(start.headers.location, { redirect: 'manual' })).headers.get('location'));
+    const done = await agent.get(back.pathname + back.search);
+    expect(done.status).toBe(303);
+    const r = { runId: done.headers.location.split('/').pop() };
+    const queued = tester.store.db.prepare('SELECT Smart FROM Runs WHERE Id = ?').get(r.runId).Smart;
+    expect(queued).toContain('sealedSecret');
+    expect(queued).not.toContain('carol-s-client-secret');
     await finish();
     expectAllPass(r.runId);
     const all = tester.store.results(r.runId).map(x => tester.store.result(r.runId, x.Seq));
@@ -487,8 +612,9 @@ describe('IPA runs authorized with SMART App Launch', () => {
     // someone else, with carol's code and state
     const d = await as('dave', 'dave-password-long-enough');
     expect((await d.agent.get(back.pathname + back.search)).status).toBe(400);
-    // a state that isn't the one sent
+    // a state that isn't the one sent; one of the same length in characters, but not in bytes
     expect((await agent.get(`/smart/callback?code=x&state=${'y'.repeat(32)}`)).status).toBe(400);
+    expect((await agent.get(`/smart/callback?code=x&state=${encodeURIComponent('é'.repeat(32))}`)).status).toBe(400);
     // (that used up carol's pending authorization too)
     expect((await agent.get(back.pathname + back.search)).status).toBe(400);
     expect(tester.store.activeFor(carol)).toBeNull();
@@ -502,6 +628,31 @@ describe('IPA runs authorized with SMART App Launch', () => {
       idp.deny = false;
     }
   }, 60000);
+
+  test('two callbacks at once with the same code and state: one run', async () => {
+    const { agent, csrf } = await as('carol', 'carol-password-long-enough');
+    const start = await agent.post('/tester/run').type('form').send({ kind: 'ipa', server: fhirBase, _csrf: csrf, authorize: 'known', smartServer: smart.servers()[0].id, patient });
+    const back = new URL((await fetch(start.headers.location, { redirect: 'manual' })).headers.get('location'));
+    const both = await Promise.all([agent.get(back.pathname + back.search), agent.get(back.pathname + back.search)]);
+    expect(both.map(x => x.status).sort()).toEqual([303, 400]);
+    await finish();
+  }, 120000);
+
+  test('a private run authorized with SMART: its launch, and the token exchange, are only for who asked', async () => {
+    const { agent, csrf } = await as('carol', 'carol-password-long-enough');
+    const r = await launch(agent, csrf, { authorize: 'known', smartServer: smart.servers()[0].id, patient, private: 'on' });
+    expect(r.done.status).toBe(303);
+    await finish();
+    expect(Number(tester.store.get(r.runId).Private)).toBe(1);
+    const seq = tester.store.results(r.runId).find(x => x.Name === 'A standalone launch (launch-standalone)').Seq;
+    const path = `/tester/runs/${r.runId}/tests/${seq}`;
+    expect((await agent.get(path)).text).toContain(`POST ${idp.origin}/auth/token`);
+    const d = await as('dave', 'dave-password-long-enough');
+    for (const page of [await d.agent.get(path), await request(server).get(path)]) {
+      expect(page.text).toContain('The run is private');
+      expect(page.text).not.toContain('/auth/token');
+    }
+  }, 120000);
 
   test('a run with a token given: the SMART tests are skipped', async () => {
     const { agent, csrf } = await as('carol', 'carol-password-long-enough');

@@ -37,7 +37,8 @@ const HEADER_NAME = 'X-Copyright-Statement';
  */
 function headerValue(text) {
   let out = '';
-  for (const ch of String(text)) {
+  // (a lone surrogate, which encodeURIComponent refuses, becomes U+FFFD)
+  for (const ch of String(text).toWellFormed()) {
     const c = ch.codePointAt(0);
     if (c < 0x20 || c >= 0x7f || ch === '%' || ch === ',') {
       out += encodeURIComponent(ch === '%' || ch === ',' || c >= 0x20 ? ch : ' ');

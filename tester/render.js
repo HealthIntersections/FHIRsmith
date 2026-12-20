@@ -278,7 +278,9 @@ function form(o) {
       ipaLookupHtml(o) +
       '<div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="private" value="on" id="private"/> ' +
       '<label class="form-check-label" for="private">Private: what the run finds (the messages, the requests and responses, the patient\'s id, and the report) ' +
-      'is only for you and the server\'s administrators. Otherwise anyone can see it - which is fine for a test patient, and nothing else.</label></div>';
+      'is only for you and the server\'s administrators' +
+      (o.reportServer ? ` (the report sent to ${escape(o.reportServer)} has each test's outcome, but not the messages or the patient's id)` : '') +
+      '. Otherwise anyone can see it - which is fine for a test patient, and nothing else.</label></div>';
   }
   html += `<button type="submit" class="btn btn-primary">${npm ? 'Run the checks' : 'Run the tests'}</button></form>`;
   return html;
@@ -309,7 +311,8 @@ function renderHome(o) {
       'every search parameter IPA lists, with values from the patient\'s own data (the results must have them, and be the patient\'s), and every resource checked against its IPA profile by the FHIR validator. ' +
       'A kind of data the patient has none of is skipped, and says so. Then the patient\'s summary document: <code>DocumentReference/$docref</code>, the document it refers to (validated as an IPS, when it is one), ' +
       'and <code>Patient/$summary</code>. Nothing is changed on the server.</p>' +
-      '<p>FHIRsmith doesn\'t do the SMART on FHIR launch (yet): get a token for the patient with an app of your own, and give it here.</p>';
+      (o.smart ? '<p>The run can be authorized with SMART App Launch (a server registered here, or your own registration), and then tests the launch too; or give a token for the patient, from an app of your own.</p>'
+        : '<p>SMART App Launch isn\'t turned on on this server: get a token for the patient with an app of your own, and give it here.</p>');
   } else if (tx) {
     html += '<p>Runs the HL7 terminology service tests (the test cases of the <a href="https://build.fhir.org/ig/HL7/fhir-tx-ecosystem-ig/">terminology ecosystem IG</a>, ' +
       `<code>hl7.fhir.uv.tx-ecosystem#${escape(o.txTestsVersion || 'current')}</code>) against a terminology server, through the FHIR validator, which makes the requests and compares the answers with the expected ones. ` +

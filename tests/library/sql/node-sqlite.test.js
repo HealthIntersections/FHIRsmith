@@ -1,7 +1,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { SqliteDatabase, SqliteWorkerPool } = require('../../../library/sql/node-sqlite');
+const { SqliteDatabase, SqliteWorkerPool, SummarisedWarning, bigResults, lateResults } = require('../../../library/sql/node-sqlite');
 
 // a good part of a second of work for SQLite, on one connection
 const SLOW_COUNT = 12000000;
@@ -462,6 +462,9 @@ describe('SqliteWorkerPool', () => {
     const logger = require('../../../library/server/logger').getInstance();
     const warnings = [];
     const spy = jest.spyOn(logger, '_log').mockImplementation((level, m) => { if (level === 'warn') warnings.push(String(m)); });
+    // (the first of each for a while is logged in full: as if there had been none before)
+    bigResults.until = 0;
+    lateResults.until = 0;
     try {
       const f = path.join(dir, 'big.db');
       const db = new SqliteDatabase(f);
@@ -486,6 +489,30 @@ describe('SqliteWorkerPool', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  test('a warning that comes many at once (results late while the main thread was held): the first in full, then one line for the rest', () => {
+    let now = 1000;
+    const logged = [];
+    const timers = [];
+    const w = new SummarisedWarning((n, ms, s) => `and ${n} more, the longest ${ms} ms, in ${s} s`, {
+      log: () => ({ warn: (m) => logged.push(m) }), windowMs: 10000, now: () => now, schedule: (fn, ms) => timers.push({ fn, at: now + ms }) });
+    const fire = () => {
+      for (const t of timers.splice(0).filter(x => x.at <= now)) t.fn();
+    };
+    // a stall: 300 late results as the main thread frees up
+    w.warn('late 1 (SELECT a)', 31000);
+    for (let i = 2; i <= 300; i++) w.warn(`late ${i}`, 31000 - i);
+    expect(logged).toEqual(['late 1 (SELECT a)']);
+    now += 10000;
+    fire();
+    expect(logged).toEqual(['late 1 (SELECT a)', 'and 299 more, the longest 30998 ms, in 10 s']);
+    // later, one on its own: in full, and nothing to summarise after it
+    now += 60000;
+    w.warn('late again (SELECT b)', 400);
+    now += 10000;
+    fire();
+    expect(logged.slice(2)).toEqual(['late again (SELECT b)']);
   });
 
   test('a database that cannot be opened fails open()', async () => {

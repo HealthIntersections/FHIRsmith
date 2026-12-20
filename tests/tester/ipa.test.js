@@ -101,10 +101,23 @@ describe('matching search results', () => {
     expect(m.stringMatches(['Smith'], 'mith')).toBe(false);
   });
 
+  test('an attachment the client can\'t fetch (not http or https): a fail that says so', async () => {
+    const run = new IpaRun({ base: 'https://example.org/fhir', patient: 'p' });
+    const ctx = { fail: (m) => { throw new Error(m); }, note: () => {} };
+    for (const url of ['file:///etc/passwd', 'data:text/plain;base64,aGk=', 'ftp://example.org/doc']) {
+      await expect(run.fetchAttachment(ctx, { url }, 'DocumentReference/d')).rejects.toThrow(/a client can only fetch the document with http or https/);
+    }
+  });
+
   test('references: to the patient, and to a type on the server', () => {
-    expect(m.refersTo({ reference: 'Patient/1' }, 'Patient', '1')).toBe(true);
-    expect(m.refersTo({ reference: 'http://x/fhir/Patient/1/_history/2' }, 'Patient', '1')).toBe(true);
-    expect(m.refersTo({ reference: 'Patient/10' }, 'Patient', '1')).toBe(false);
+    const bases = ['http://x/fhir'];
+    expect(m.refersTo({ reference: 'Patient/1' }, 'Patient', '1', bases)).toBe('yes');
+    expect(m.refersTo({ reference: 'http://x/fhir/Patient/1/_history/2' }, 'Patient', '1', bases)).toBe('yes');
+    expect(m.refersTo({ reference: 'https://other.example/fhir/Patient/1' }, 'Patient', '1', bases)).toBe('elsewhere');
+    expect(m.refersTo({ reference: 'https://x/fhir/Patient/1' }, 'Patient', '1', bases)).toBe('elsewhere');
+    expect(m.refersTo({ reference: 'Patient/10' }, 'Patient', '1', bases)).toBe('no');
+    expect(m.refersTo({ reference: 'http://x/fhir/Patient/10' }, 'Patient', '1', bases)).toBe('no');
+    expect(m.refersTo({ reference: 'urn:uuid:Patient/1' }, 'Patient', '1', bases)).toBe('no');
     expect(m.targetOf({ reference: 'http://x/fhir/Medication/m' }, ['Medication'], 'http://x/fhir')).toEqual({ type: 'Medication', id: 'm' });
     expect(m.targetOf({ reference: 'http://y/fhir/Medication/m' }, ['Medication'], 'http://x/fhir')).toBeNull();
     expect(m.targetOf({ reference: '#med' }, ['Medication'], 'http://x/fhir')).toBeNull();
@@ -321,7 +334,7 @@ describe('the IPA tests against connectathon IPS documents', () => {
  * A server in front of the rest endpoint that gets things wrong: rewrite(url) gives the URL to
  * pass on, or { status } to answer with
  */
-async function misbehaving(target, rewrite) {
+async function misbehaving(target, rewrite, alter = (url, text) => text) {
   const server = http.createServer(async (req, res) => {
     const r = rewrite(req.url);
     if (r && r.status) {
@@ -331,7 +344,7 @@ async function misbehaving(target, rewrite) {
     }
     const up = await fetch(target + (r || req.url), { headers: { Accept: req.headers.accept || FHIR_JSON, ...(req.headers.authorization ? { Authorization: req.headers.authorization } : {}) } });
     res.writeHead(up.status, { 'Content-Type': up.headers.get('content-type') || FHIR_JSON });
-    res.end(Buffer.from(await up.arrayBuffer()));
+    res.end(alter(req.url, await up.text()));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   return server;
@@ -369,6 +382,9 @@ describe('the IPA tests against a server that gets things wrong', () => {
         return { status: 404 };
       }
       return url;
+    }, (url, text) => {
+      // the MedicationStatements' subject: the patient's id, but on another server
+      return url.startsWith('/r4/MedicationStatement') ? text.split(`"Patient/${patient}"`).join(`"https://other.example/fhir/Patient/${patient}"`) : text;
     });
     // the validator finds an error in every Immunization
     const validator = {
@@ -407,6 +423,11 @@ describe('the IPA tests against a server that gets things wrong', () => {
 
   test('someone else\'s data: a fail', () => {
     expect(result('Observation / Search by patient (MAY)')).toMatch(/^fail: Observation\?patient=.* found Observation that aren't the patient's \(by subject\): Observation\/other-/);
+  });
+
+  test('the patient\'s id on another server: a warning, as the test can\'t tell whether it\'s the patient', () => {
+    expect(result('MedicationStatement / Search by patient (SHALL)'))
+      .toMatch(/^warning: MedicationStatement\?patient=.* found MedicationStatement whose subject is Patient\/.* at another address \(https:\/\/other\.example\/fhir\/Patient\/.*\), not http:\/\/test\.example\/r4: the test can't tell whether that's this patient/);
   });
 
   test('a SHALL search parameter refused: a fail; a MAY one: a skip', () => {
@@ -505,6 +526,11 @@ describe('IPA runs in the tester module', () => {
     expect(page.text).toContain('Look for the patient');
     expect(page.text).toContain('name="private"');
     expect(page.text).toContain('hl7.fhir.uv.ipa#1.1.0');
+    expect(page.text).toContain('SMART App Launch isn\'t turned on on this server');
+    // (the patient's id from the address, as the server's)
+    expect((await agent.get('/tester?kind=ipa&patient=pat-1')).text).toContain('name="patient" required="required" maxlength="64" pattern="[A-Za-z0-9\\-.]{1,64}" value="pat-1"');
+    // (what private means for the report sent to the repository)
+    expect(page.text).toContain('has each test\'s outcome, but not the messages or the patient\'s id');
   });
 
   test('looking for a patient: with the token, IPA\'s search parameters', async () => {
@@ -525,9 +551,48 @@ describe('IPA runs in the tester module', () => {
     expect((await request(app).post('/tester/ipa/patients').send({ server: restBase, search: { family: 'Doe' } })).status).toBe(403);
   });
 
+  test('looking for a patient: one search at a time for each user', async () => {
+    // a server that answers once it's told to
+    let answer;
+    const held = new Promise(resolve => {
+      answer = resolve;
+    });
+    const slow = http.createServer(async (req, res) => {
+      await held;
+      res.writeHead(200, { 'Content-Type': FHIR_JSON });
+      res.end(JSON.stringify({ resourceType: 'Bundle', type: 'searchset', total: 0, entry: [] }));
+    });
+    await new Promise(resolve => slow.listen(0, '127.0.0.1', resolve));
+    try {
+      const base = `http://127.0.0.1:${slow.address().port}/r4`;
+      const carol = await as('carol', 'carol-password-long-enough');
+      const look = (who) => who.agent.post('/tester/ipa/patients').set('X-CSRF-Token', who.csrf).send({ server: base, search: { family: 'Doe' } });
+      const first = look(carol).then(r => r);
+      // (the first is on its way: tester.lookups has carol)
+      for (let i = 0; i < 50 && !tester.lookups.size; i++) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      const second = await look(carol);
+      expect(second.status).toBe(429);
+      expect(second.body.error).toContain('already have a search for a patient going');
+      // someone else isn't held up by carol's
+      const dave = await as('dave', 'dave-password-long-enough');
+      const other = look(dave).then(r => r);
+      answer();
+      expect((await first).status).toBe(200);
+      expect((await other).status).toBe(200);
+      // and once it's done, carol can search again
+      expect((await look(carol)).status).toBe(200);
+    } finally {
+      slow.closeAllConnections();
+      await new Promise(resolve => slow.close(resolve));
+    }
+  });
+
   test('a run needs the patient\'s id', async () => {
     const { agent, csrf } = await as('carol', 'carol-password-long-enough');
-    for (const p of ['', 'a/b', 'x'.repeat(65)]) {
+    // (. and .. are made of id characters, but Patient/. is the base, and Patient/.. above it)
+    for (const p of ['', 'a/b', 'x'.repeat(65), '.', '..']) {
       const r = await agent.post('/tester/run').type('form').send({ kind: 'ipa', server: restBase, patient: p, _csrf: csrf });
       expect(r.status).toBe(400);
       expect(r.text).toContain('the patient');

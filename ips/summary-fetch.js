@@ -27,19 +27,8 @@
  */
 
 const { PatientLookup, patientSummary, failed, SEARCH_COUNT, MAX_VALUE_LENGTH, isObject, str } = require('../library/fhir/patient-lookup');
-const { Trace, IPS_CODE } = require('./viewer');
-
-const LOINC = 'http://loinc.org';
-
-/** Whether a Bundle is an IPS document: a document whose Composition has the IPS type (LOINC 60591-5). */
-function isIpsDocument(bundle) {
-  if (!isObject(bundle) || bundle.resourceType !== 'Bundle' || bundle.type !== 'document') {
-    return false;
-  }
-  const comp = Array.isArray(bundle.entry) ? bundle.entry[0]?.resource : null;
-  return isObject(comp) && comp.resourceType === 'Composition' &&
-    (Array.isArray(comp.type?.coding) ? comp.type.coding : []).some(c => isObject(c) && c.system === LOINC && c.code === IPS_CODE);
-}
+const { Trace } = require('./viewer');
+const { isIpsDocument } = require('../library/fhir/summary-documents');
 
 /**
  * The patient lookup (library/fhir/patient-lookup.js: the server's CapabilityStatement, the

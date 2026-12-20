@@ -15,7 +15,9 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { SmartDb } = require('./store');
-const { SmartClient, SmartError, baseOf } = require('../../fhir/smart-client');
+const { SmartClient, SmartError, baseOf, str } = require('../../fhir/smart-client');
+const { createGuardedAgents } = require('../ssrf-guard');
+const { tokenMatches } = require('../request-token');
 
 const DEFAULT_DATABASE = 'smart.db';
 const CLIENT_TYPES = { public: 'public', asymmetric: 'confidential asymmetric (private_key_jwt)', symmetric: 'confidential symmetric (client secret)' };
@@ -27,9 +29,14 @@ const STATE_MS = 10 * 60 * 1000;
 const SECRET_ENV_PREFIX = 'FHIRSMITH_SMART_';
 const SECRET_FOLDER = 'smart-secrets';
 const LABEL_MAX = 100;
+// a user's own client secret is kept sealed (AES-256-GCM, a key derived from auth.sessionSecret)
+// wherever it waits - the session until the callback, a run's record until the run ends - and
+// opened only to make a request
+const SEAL_INFO = 'fhirsmith smart client secret';
 
-function str(v) {
-  return typeof v === 'string' ? v.trim() : '';
+/** A string, trimmed; '' for anything else */
+function trimmed(v) {
+  return str(v).trim();
 }
 
 class SmartRegistry {
@@ -60,7 +67,11 @@ class SmartRegistry {
     this.db = new SmartDb(this.dbPath);
     this.allowPrivate = !!this.config.allowPrivateAddresses;
     this.timeoutMs = (typeof this.config.timeout === 'number' && this.config.timeout > 0 ? this.config.timeout : 20) * 1000;
-    this.defaultScope = str(this.config.scope) || DEFAULT_SCOPE;
+    this.defaultScope = trimmed(this.config.scope) || DEFAULT_SCOPE;
+    // one set of guarded agents for every SMART request (not a keep-alive pool per flow)
+    this.agents = createGuardedAgents({ allowPrivate: this.allowPrivate });
+    const secret = typeof this.auth.cookieSecret === 'string' && this.auth.cookieSecret ? this.auth.cookieSecret : crypto.randomBytes(64).toString('hex');
+    this.sealKey = Buffer.from(crypto.hkdfSync('sha256', secret, Buffer.alloc(0), SEAL_INFO, 32));
     this.initialized = true;
     this.log.info(`SMART: known servers in ${this.dbPath}`);
   }
@@ -69,6 +80,11 @@ class SmartRegistry {
     if (this.db) {
       this.db.close();
       this.db = null;
+    }
+    if (this.agents) {
+      this.agents.httpAgent.destroy();
+      this.agents.httpsAgent.destroy();
+      this.agents = null;
     }
     this.initialized = false;
   }
@@ -81,16 +97,35 @@ class SmartRegistry {
 
   /** A SMART client, with the registry's settings; onExchange records the requests (a test's) */
   client(onExchange) {
-    return new SmartClient({ allowPrivateAddresses: this.allowPrivate, timeoutMs: this.timeoutMs, onExchange });
+    return new SmartClient({ allowPrivateAddresses: this.allowPrivate, timeoutMs: this.timeoutMs, agents: this.agents, onExchange });
+  }
+
+  /** A secret, sealed: base64url(iv | tag | ciphertext) */
+  seal(text) {
+    const iv = crypto.randomBytes(12);
+    const c = crypto.createCipheriv('aes-256-gcm', this.sealKey, iv);
+    const out = Buffer.concat([c.update(String(text), 'utf8'), c.final()]);
+    return Buffer.concat([iv, c.getAuthTag(), out]).toString('base64url');
+  }
+
+  /** A sealed secret, opened; throws SmartError when it can't be (another server's, or tampered with) */
+  unseal(sealed) {
+    try {
+      const b = Buffer.from(String(sealed), 'base64url');
+      if (b.length < 29) {
+        throw new Error('too short');
+      }
+      const d = crypto.createDecipheriv('aes-256-gcm', this.sealKey, b.subarray(0, 12));
+      d.setAuthTag(b.subarray(12, 28));
+      return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8');
+    } catch (e) {
+      throw new SmartError('Your registration\'s secret can\'t be read here: start again');
+    }
   }
 
   /** The server's address for links and the redirect URI */
   publicUrl(req) {
     return this.auth.publicUrl(req);
-  }
-
-  redirectUri(req) {
-    return `${this.publicUrl(req)}/smart/callback`;
   }
 
   /** The JWKS URL for an owner's client assertions: the system's, or the user's (by their handle) */
@@ -113,9 +148,11 @@ class SmartRegistry {
   /** A known server's fields from a form, checked; throws SmartError */
   checkServerFields(input) {
     const s = {
-      label: str(input.label).substring(0, LABEL_MAX), base: baseOf(str(input.base)), clientId: str(input.clientId), clientType: str(input.clientType),
-      secretEnv: str(input.secretEnv), secretFile: str(input.secretFile), scope: str(input.scope), enabled: input.enabled !== false && input.enabled !== '' && input.enabled !== '0',
-      notes: str(input.notes).substring(0, 2000)
+      label: trimmed(input.label).substring(0, LABEL_MAX), base: baseOf(trimmed(input.base)), clientId: trimmed(input.clientId), clientType: trimmed(input.clientType),
+      secretEnv: trimmed(input.secretEnv), secretFile: trimmed(input.secretFile), scope: trimmed(input.scope),
+      // (an unticked checkbox isn't sent at all: only a ticked one, or true, is enabled)
+      enabled: input.enabled === true || input.enabled === '1' || input.enabled === 'on',
+      notes: trimmed(input.notes).substring(0, 2000)
     };
     if (!s.label) {
       throw new SmartError('A known server needs a label');
@@ -243,7 +280,8 @@ class SmartRegistry {
     return {
       keys: this.assertionKeys(owner).map(({ alg, row }) => {
         const j = this.keystore.jwk(row);
-        const out = { kty: j.kty, kid: j.kid, use: 'sig', alg, key_ops: ['verify'] };
+        // (use, not key_ops as well: RFC 7517 says they SHOULD NOT both be there)
+        const out = { kty: j.kty, kid: j.kid, use: 'sig', alg };
         for (const k of ['crv', 'x', 'y', 'n', 'e']) {
           if (j[k]) {
             out[k] = j[k];
@@ -278,8 +316,22 @@ class SmartRegistry {
   // ---- registrations ----
 
   /**
+   * A known server's registration as the client the flow uses, whether or not it's available to users
+   * (the admin page's Check); clientFor() for a flow
+   */
+  knownClient(s, userId, publicUrl) {
+    const owner = this.keystore.SYSTEM;
+    return {
+      known: s, owner, label: s.label, scope: s.scope || this.defaultScope,
+      client: { clientId: s.client_id, type: s.client_type, secret: s.client_type === 'symmetric' ? this.secretOf(s) : undefined,
+        sign: s.client_type === 'asymmetric' ? this.signer(owner, this.jwksUrl(publicUrl, owner), userId) : undefined }
+    };
+  }
+
+  /**
    * A registration, as the client the flow uses.
-   * @param {Object} registration - { server: id } (a known server), or { clientId, type, secret? } (the user's own)
+   * @param {Object} registration - { server: id } (a known server), or { clientId, type, secret?,
+   *   sealedSecret? } (the user's own: secret as typed, or sealedSecret as begin() keeps it)
    * @param {number} userId - who it's for (an own registration's key is theirs)
    * @param {string} publicUrl - this server's, for the JWKS URL (jku)
    * @returns {{client: Object, label: string, scope: string, known: Object|null, owner: number|string}}
@@ -291,35 +343,26 @@ class SmartRegistry {
       if (!s || !s.enabled) {
         throw new SmartError('That known server isn\'t available');
       }
-      const owner = this.keystore.SYSTEM;
-      return {
-        known: s, owner, label: s.label, scope: s.scope || this.defaultScope,
-        client: { clientId: s.client_id, type: s.client_type, secret: s.client_type === 'symmetric' ? this.secretOf(s) : undefined,
-          sign: s.client_type === 'asymmetric' ? this.signer(owner, this.jwksUrl(publicUrl, owner), userId) : undefined }
-      };
+      return this.knownClient(s, userId, publicUrl);
     }
-    const clientId = str(registration.clientId);
-    const type = str(registration.type);
+    const clientId = trimmed(registration.clientId);
+    const type = trimmed(registration.type);
     if (!clientId || clientId.length > 256) {
       throw new SmartError('Your registration needs the client_id the server gave you');
     }
     if (!Object.prototype.hasOwnProperty.call(CLIENT_TYPES, type)) {
       throw new SmartError('Which kind of client did you register: public, asymmetric or symmetric?');
     }
-    if (type === 'symmetric' && !str(registration.secret)) {
+    const secret = type !== 'symmetric' ? undefined
+      : (registration.sealedSecret ? trimmed(this.unseal(registration.sealedSecret)) : trimmed(registration.secret));
+    if (type === 'symmetric' && !secret) {
       throw new SmartError('A symmetric client needs its secret');
     }
     return {
-      known: null, owner: userId, label: 'your registration', scope: str(registration.scope) || this.defaultScope,
-      client: { clientId, type, secret: type === 'symmetric' ? str(registration.secret) : undefined,
+      known: null, owner: userId, label: 'your registration', scope: trimmed(registration.scope) || this.defaultScope,
+      client: { clientId, type, secret,
         sign: type === 'asymmetric' ? this.signer(userId, this.jwksUrl(publicUrl, userId), userId) : undefined }
     };
-  }
-
-  /** A known server's registration for a FHIR base, if there is one (the first enabled) */
-  knownFor(base) {
-    const b = baseOf(base);
-    return this.servers({ enabledOnly: true }).filter(s => s.base === b);
   }
 
   // ---- the flow ----
@@ -364,7 +407,9 @@ class SmartRegistry {
     const b = sc.begin({ config, base, clientId: reg.client.clientId, redirectUri, scope: reg.scope });
     req.session.smart = {
       state: b.state, verifier: b.verifier, nonce: b.nonce, at: Date.now(), userId: user.id, module, base: baseOf(base), redirectUri, publicUrl,
-      scope: reg.scope, registration: reg.known ? { server: reg.known.id } : { clientId: reg.client.clientId, type: reg.client.type, secret: reg.client.secret, scope: registration.scope },
+      scope: reg.scope,
+      registration: reg.known ? { server: reg.known.id } : { clientId: reg.client.clientId, type: reg.client.type, scope: registration.scope,
+        ...(reg.client.secret ? { sealedSecret: this.seal(reg.client.secret) } : {}) },
       config: { issuer: config.issuer, authorization_endpoint: config.authorization_endpoint, token_endpoint: config.token_endpoint,
         token_endpoint_auth_signing_alg_values_supported: config.token_endpoint_auth_signing_alg_values_supported, capabilities: config.capabilities },
       data
@@ -380,13 +425,14 @@ class SmartRegistry {
   async callback(req, res) {
     this.requireInitialized();
     const kept = req.session && req.session.smart;
-    if (req.session) {
+    if (kept) {
+      // used up whatever happens next, and saved now: two callbacks at once don't both get it
       delete req.session.smart;
+      await new Promise((resolve, reject) => req.session.save(e => (e ? reject(e) : resolve())));
     }
     const state = typeof req.query.state === 'string' ? req.query.state : '';
     const user = this.auth.currentUser(req);
-    if (!kept || !state || typeof kept.state !== 'string' || state.length !== kept.state.length ||
-      !crypto.timingSafeEqual(Buffer.from(state), Buffer.from(kept.state)) || Date.now() - kept.at > STATE_MS) {
+    if (!kept || typeof kept.state !== 'string' || !tokenMatches(kept.state, state) || Date.now() - kept.at > STATE_MS) {
       throw new SmartError('That authorization didn\'t start here, or took too long: start again', { status: 400 });
     }
     if (!user || user.id !== kept.userId) {

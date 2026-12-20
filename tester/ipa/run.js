@@ -42,6 +42,8 @@ const { FhirClient } = require('../client');
 const { Capabilities } = require('../capabilities');
 const m = require('./matching');
 const P = require('./profiles');
+const { withoutTrailingSlashes } = require('../../library/utils/utilities');
+const { LOINC, SUMMARY_TYPES, isIpsDocument } = require('../../library/fhir/summary-documents');
 
 // the most a run takes
 const IPA_RUN_LIMIT_MS = 20 * 60 * 1000;
@@ -54,9 +56,6 @@ const MAX_REFERENCED = 10;
 // what the messages list, at most
 const MAX_LISTED = 10;
 const REFUSED = [400, 404, 405, 422, 501];
-const LOINC = 'http://loinc.org';
-// summary document types: IPS, and C-CDA's CCD
-const SUMMARY_TYPES = ['60591-5', '34133-9'];
 
 /** A query string from [name, value] pairs */
 function query(params) {
@@ -77,12 +76,6 @@ function matched(bundle, type) {
 /** A list, at most MAX_LISTED, and how many more */
 function list(items) {
   return items.slice(0, MAX_LISTED).join(', ') + (items.length > MAX_LISTED ? ` and ${items.length - MAX_LISTED} more` : '');
-}
-
-/** Whether a Bundle is an IPS document: a document whose Composition's type is LOINC 60591-5 */
-function isIpsDocument(b) {
-  const comp = b && b.type === 'document' && Array.isArray(b.entry) && b.entry[0] ? b.entry[0].resource : null;
-  return !!(comp && comp.resourceType === 'Composition' && m.codingsOf(comp.type).some(c => c.system === LOINC && c.code === '60591-5'));
 }
 
 /** The profile's name, from its url */
@@ -136,7 +129,7 @@ class IpaRun extends TestRun {
       if (own) {
         this.client.alias(own);
       }
-      this.serverBase = own && /^https?:\/\//.test(own) ? String(own).replace(/\/+$/, '') : this.client.base;
+      this.serverBase = own && /^https?:\/\//.test(own) ? withoutTrailingSlashes(String(own)) : this.client.base;
       if (this.cap.release !== 'R4') {
         return this.finish('error', `IPA is a FHIR R4 specification, and the server is FHIR ${this.cap.fhirVersion || '(no fhirVersion)'}`);
       }
@@ -543,10 +536,30 @@ class IpaRun extends TestRun {
 
   // ---- the patient's data ----
 
+  /**
+   * Whose the references (a resource's subject) say it is: 'yes' (the patient, here), 'elsewhere' (only
+   * Patient/[the id] on another base) or 'no'
+   */
+  whose(refs) {
+    const bases = [...new Set([this.serverBase, this.client.base].filter(Boolean))];
+    const kinds = refs.map(ref => m.refersTo(ref, 'Patient', this.patientId, bases));
+    return kinds.includes('yes') ? 'yes' : kinds.includes('elsewhere') ? 'elsewhere' : 'no';
+  }
+
+  /** The warning for resources whose subject is Patient/[the id] on another server's base */
+  elsewhereMessage(what, type, path, resources) {
+    const refs = [...new Set(resources.flatMap(x => m.valuesAt(x, path)).map(r => (r && typeof r === 'object' ? r.reference : r))
+      .filter(r => typeof r === 'string' && m.refersTo(r, 'Patient', this.patientId, []) === 'elsewhere'))];
+    return `${what} found ${type} whose ${path} is Patient/${this.patientId} at another address (${list(refs)}), not ${this.serverBase}: ` +
+      `the test can't tell whether that's this patient (${list(resources.map(x => `${type}/${x.id}`))})`;
+  }
+
   clinicalTests(def) {
     const type = def.type;
     const pid = this.patientId;
-    const owned = (r) => m.valuesAt(r, def.subject).some(ref => m.refersTo(ref, 'Patient', pid));
+    const owned = (r) => this.whose(m.valuesAt(r, def.subject)) === 'yes';
+    // (the patient's id on another base: a warning, once, in the search by patient)
+    const elsewhere = (r) => this.whose(m.valuesAt(r, def.subject)) === 'elsewhere';
     const tests = [{
       name: 'In the CapabilityStatement',
       run: async (ctx) => {
@@ -587,8 +600,9 @@ class IpaRun extends TestRun {
         d.scope = scope;
         d.resources = r.resources;
         d.truncated = r.truncated;
-        const others = r.resources.filter(x => !owned(x)).map(x => `${type}/${x.id}`);
+        const others = r.resources.filter(x => !owned(x) && !elsewhere(x)).map(x => `${type}/${x.id}`);
         ctx.must(!others.length, `${shown(type, scope)} found ${type} that aren't the patient's (by ${def.subject}): ${list(others)}`);
+        ctx.should(!r.resources.some(elsewhere), this.elsewhereMessage(shown(type, scope), type, def.subject, r.resources.filter(elsewhere)));
         if (!r.resources.length) {
           ctx.skip(`The patient has no ${type} on the server: nothing more of ${type} can be tested`);
         }
@@ -644,7 +658,7 @@ class IpaRun extends TestRun {
             ctx.skip(`The server refused ${what} (${r.refused}): IPA says ${param.expectation} for this search parameter`);
           }
           ctx.must(r.resources.some(x => x.id === source.id), `${what} didn't find ${type}/${source.id}, which has that ${param.name}`);
-          const wrong = r.resources.filter(x => !s.matches(x) || !owned(x)).map(x => `${type}/${x.id}`);
+          const wrong = r.resources.filter(x => !s.matches(x) || !(owned(x) || elsewhere(x))).map(x => `${type}/${x.id}`);
           if (!wrong.length) {
             return;
           }
@@ -738,8 +752,10 @@ class IpaRun extends TestRun {
         const bundle = ctx.body(res, 'Bundle', what);
         ctx.must(bundle.type === 'searchset', `${what}: the Bundle is a ${bundle.type}, not a searchset`);
         const docs = matched(bundle, 'DocumentReference');
-        const others = docs.filter(x => !m.valuesAt(x, 'subject').some(ref => m.refersTo(ref, 'Patient', pid))).map(x => `DocumentReference/${x.id}`);
+        const others = docs.filter(x => this.whose(m.valuesAt(x, 'subject')) === 'no').map(x => `DocumentReference/${x.id}`);
         ctx.must(!others.length, `${what} returned DocumentReferences that aren't the patient's: ${list(others)}`);
+        const away = docs.filter(x => this.whose(m.valuesAt(x, 'subject')) === 'elsewhere');
+        ctx.should(!away.length, this.elsewhereMessage(what, 'DocumentReference', 'subject', away));
         ctx.must(docs.length > 0, `${what} returned no DocumentReference: with only the patient, the server SHALL return a reference to the patient's most current summary document`);
         this.data.docrefs = docs;
         ctx.note(`${docs.length} DocumentReference${docs.length === 1 ? '' : 's'} returned`);
@@ -804,6 +820,10 @@ class IpaRun extends TestRun {
       url = new URL(att.url, this.client.base + '/').toString();
     } catch (e) {
       ctx.fail(`${what}: the attachment's url (${att.url}) isn't a URL`);
+    }
+    const scheme = new URL(url).protocol;
+    if (scheme !== 'http:' && scheme !== 'https:') {
+      ctx.fail(`${what}: the attachment's url (${String(att.url).substring(0, 100)}) is a ${scheme} URL: a client can only fetch the document with http or https`);
     }
     const onServer = url.startsWith(this.client.base + '/') || this.client.aliases.some(a => url.startsWith(a + '/')) || new URL(url).origin === this.client.origin;
     const accept = att.contentType || '*/*';

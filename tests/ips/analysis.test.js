@@ -433,6 +433,9 @@ describe('contact details that may be real', () => {
     expect(checkPhone('(312) 555-0142', 'NANP')).toEqual({ country: 'NANP', fictional: true });
     expect(checkPhone('+1 312 555 0142', null)).toEqual({ country: 'NANP', fictional: true });
     expect(checkPhone('1-312-555-0200', 'NANP')).toEqual({ country: 'NANP', fictional: false });
+    // (without the area code: still the fiction range)
+    expect(checkPhone('555-0123', 'NANP')).toEqual({ country: 'NANP', fictional: true });
+    expect(checkPhone('555-0200', 'NANP')).toEqual({ country: 'NANP', fictional: false });
     // the UK, Ireland (+353, not +33), Sweden (a range)
     expect(checkPhone('020 7946 0123', 'GB')).toEqual({ country: 'GB', fictional: true });
     expect(checkPhone('+44 7700 900123', null)).toEqual({ country: 'GB', fictional: true });

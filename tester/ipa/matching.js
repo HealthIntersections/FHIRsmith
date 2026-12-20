@@ -191,14 +191,29 @@ function stringMatches(values, value) {
   return values.some(x => typeof x === 'string' && normal(x).startsWith(v));
 }
 
-/** Whether a reference (a Reference, or its reference string) is to Patient/[id] */
-function refersTo(ref, type, id) {
+/**
+ * Whether a reference (a Reference, or its reference string) is to [type]/[id] on the server under test:
+ * 'yes' (relative, or absolute on one of the server's bases), 'elsewhere' (an absolute [type]/[id] on
+ * another base: another server's resource with the same id, or this server behind another address - the
+ * test can't tell which), or 'no'
+ *
+ * @param {Object|string} ref
+ * @param {string} type
+ * @param {string} id
+ * @param {string[]} bases - the server's bases (no trailing slash)
+ * @returns {'yes'|'elsewhere'|'no'}
+ */
+function refersTo(ref, type, id, bases) {
   const r = ref && typeof ref === 'object' ? ref.reference : ref;
   if (typeof r !== 'string') {
-    return false;
+    return 'no';
   }
   const clean = r.split(/[?#]/)[0].replace(/\/_history\/[^/]+$/, '');
-  return clean === `${type}/${id}` || clean.endsWith(`/${type}/${id}`);
+  const tail = `${type}/${id}`;
+  if (clean === tail || (bases || []).some(b => clean === `${b}/${tail}`)) {
+    return 'yes';
+  }
+  return /^https?:\/\//.test(clean) && clean.endsWith(`/${tail}`) ? 'elsewhere' : 'no';
 }
 
 /** The Type/id a reference is to, if it's to one of the types on this server (relative, or absolute on base) */

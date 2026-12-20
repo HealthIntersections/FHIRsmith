@@ -63,6 +63,7 @@ const { IpaRun, IPA_RUN_LIMIT_MS } = require('./ipa/run');
 const { IPA_PACKAGE, IPS_PACKAGE, PATIENT } = require('./ipa/profiles');
 const { ValidatorService } = require('./validator-service');
 const { PatientLookup } = require('../library/fhir/patient-lookup');
+const { withoutTrailingSlashes } = require('../library/utils/utilities');
 const { PACKAGE_ID: TX_PACKAGE, txTestsSource } = require('../tx/tests/tx-tests-package');
 const { testReport, withoutMessages, upload } = require('./report');
 const { suite, count } = require('./suite');
@@ -102,11 +103,16 @@ const IPA_DEFAULTS = {
   port: 8084,
   idleMinutes: 15,
   // the terminology server the validator checks codes with
-  txServer: 'http://tx.fhir.org/r4',
+  txServer: 'https://tx.fhir.org/r4',
   packages: [IPA_PACKAGE, IPS_PACKAGE]
 };
 // a FHIR id (a patient's)
 const ID_PATTERN = /^[A-Za-z0-9\-.]{1,64}$/;
+
+/** Whether a patient's id is a FHIR id, and not . or .. (which make Patient/[id] the base, or above it) */
+function isPatientId(id) {
+  return typeof id === 'string' && ID_PATTERN.test(id) && id !== '.' && id !== '..';
+}
 // the patient search parameters the IPA form offers (IPA's), and the longest value
 const LOOKUP_PARAMS = PATIENT.params.map(p => p.name);
 const MAX_LOOKUP_VALUE = 200;
@@ -190,11 +196,13 @@ class TesterModule {
     this.ipa = this.ipaConfig();
     this.ipaService = new ValidatorService({ name: 'the IPA tests', jar: this.ipa.jar, idleMinutes: this.ipa.idleMinutes, given: this.options.ipaValidator, log: this.log,
       settings: { version: '4.0.1', txServer: this.ipa.txServer, txLog: folders.filePath('logs', 'tester-validator-ipa.log'), port: this.ipa.port,
-        igs: this.ipa.packages, timeout: this.ipa.timeout || 120000, autoLoadPackages: true,
+        igs: this.ipa.packages, timeout: this.ipa.timeout || 120000,
         // it validates what the run fetched, and never connects to the server tested: whatever
         // URLs those resources hold, it only goes to public addresses
         ssrfProtection: true } });
     this.lookup = new PatientLookup({ allowPrivateAddresses: this.allowPrivate });
+    // the users with a patient search going: one at a time each (each is a request to an address they chose)
+    this.lookups = new Set();
     // SMART App Launch for IPA runs, when the server has it (library/security/smart)
     this.smart = this.options.smart || require('../library/security/smart');
     if (this.smart.initialized) {
@@ -599,7 +607,7 @@ class TesterModule {
       base: req.baseUrl, runs: this.store.list(page * PAGE_SIZE, PAGE_SIZE), total: this.store.count(), page, pageSize: PAGE_SIZE,
       user, csrf: res.locals && res.locals._csrf, active: active && active.Id, loginUrl: auth.loginUrl(req),
       testCount: count(), groups: suite().map(g => g.name), reportServer: this.repository ? this.repository.server : null,
-      kind, npmEnabled: this.npm.enabled, values: { server: text(req.query.server), package: text(req.query.package), version: text(req.query.version) },
+      kind, npmEnabled: this.npm.enabled, values: { server: text(req.query.server), package: text(req.query.package), version: text(req.query.version), patient: text(req.query.patient).substring(0, 64) },
       control: this.npm.control, controlReport: this.npmControl.report,
       txEnabled: this.tx.enabled, txModes: TX_MODES, txTestsVersion: this.tx.testsVersion, allowPrivate: this.allowPrivate,
       ipaEnabled: this.ipa.enabled, ipaPackage: IPA_PACKAGE, lookupParams: LOOKUP_PARAMS, canSee: (r) => canSee(r, user),
@@ -629,7 +637,7 @@ class TesterModule {
       patient = String(body.patient || '').trim();
       // (authorized with SMART, the patient can be the one chosen in the launch)
       const smart = this.smart.initialized && ['known', 'own'].includes(body.authorize);
-      if (!(smart && !patient) && !ID_PATTERN.test(patient)) {
+      if (!(smart && !patient) && !isPatientId(patient)) {
         throw httpError(400, 'Give the id of the patient to test with (a FHIR id: letters, digits, - and ., up to 64), or look for the patient');
       }
       priv = ['on', 'true', '1'].includes(String(body.private || ''));
@@ -675,7 +683,7 @@ class TesterModule {
     }
     const id = crypto.randomUUID();
     const name = String(user.login || user.name || user.id).substring(0, 128);
-    this.store.queue({ id, server: server.replace(/\/+$/, ''), token: token || null, userId: user.id, userName: name, kind, pkg, version, modes, patient, private: priv });
+    this.store.queue({ id, server: withoutTrailingSlashes(server), token: token || null, userId: user.id, userName: name, kind, pkg, version, modes, patient, private: priv });
     this.log.info(`Tester: ${name} asked for a run of ${describeRun({ Kind: kind, Server: server, Package: pkg, Version: version, Modes: modes && JSON.stringify(modes),
       Patient: patient, Private: priv })} (${id})`);
     if (this.options.autoStart !== false) {
@@ -713,7 +721,7 @@ class TesterModule {
       : { clientId: text(body.clientId, 256), type: text(body.clientType, 20), secret: text(body.clientSecret, 2000), scope: text(body.scope, 1000) };
     let url;
     try {
-      url = await this.smart.begin(req, { module: 'tester', base: run.server, registration, data: { server: run.server.replace(/\/+$/, ''), patient: run.patient, private: run.private, mount: req.baseUrl } });
+      url = await this.smart.begin(req, { module: 'tester', base: run.server, registration, data: { server: withoutTrailingSlashes(run.server), patient: run.patient, private: run.private, mount: req.baseUrl } });
     } catch (e) {
       if (e.name === 'SmartError') {
         throw httpError(400, e.message);
@@ -726,12 +734,12 @@ class TesterModule {
   /**
    * The SMART callback, for a run begun here (library/security/smart has checked the state and
    * exchanged the code): queue the run with the tokens. They, and the registration (with a secret
-   * given on the form), are kept only while the run waits or runs
+   * given on the form, sealed by the registry), are kept only while the run waits or runs
    */
   async authorized({ res, user, kept, token, idToken, exchanges, registration }) {
     const run = kept.data || {};
     const patient = run.patient || (typeof token.patient === 'string' ? token.patient : '');
-    if (!ID_PATTERN.test(patient)) {
+    if (!isPatientId(patient)) {
       return this.sendError(res, 400, run.patient ? 'The patient\'s id isn\'t a FHIR id'
         : 'The server didn\'t say which patient was chosen (no patient in the token response), and none was given on the form');
     }
@@ -792,13 +800,19 @@ class TesterModule {
     if (!search.length) {
       return res.status(400).json({ error: `Give something to search for: ${LOOKUP_PARAMS.join(', ')}` });
     }
+    if (this.lookups.has(user.id)) {
+      return res.status(429).json({ error: 'You already have a search for a patient going: wait for it to finish' });
+    }
     // (the lookup's trace isn't shown: what went wrong is in the error)
     const trace = { add() {}, info() {}, ok() {}, warning() {} };
+    this.lookups.add(user.id);
     try {
-      const r = await this.lookup.searchPatients(server.replace(/\/+$/, ''), search, trace, bearer.bearer);
+      const r = await this.lookup.searchPatients(withoutTrailingSlashes(server), search, trace, bearer.bearer);
       res.json({ patients: r.patients, total: r.total, more: r.more });
     } catch (e) {
       res.status(502).json({ error: e.message });
+    } finally {
+      this.lookups.delete(user.id);
     }
   }
 

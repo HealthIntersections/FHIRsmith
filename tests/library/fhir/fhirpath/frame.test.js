@@ -242,8 +242,9 @@ describe('the host services are given the frame, after the app context', () => {
     await tx.validateCode(engine, null, frame, Element.system('String', 'x'), vs, { ...options, guessSystem: true });
     await tx.expand(engine, null, frame, vs, options);
     const names = (i) => posted[i][1].map(p => p.name);
-    expect(names(0)).toEqual(['url', 'code', 'inferSystem', 'displayLanguage', 'activeOnly', 'valueset-membership-only', 'default-to-latest-version', 'lenient-display-validation']);
-    expect(posted[0][1].find(p => p.name === 'default-to-latest-version').valueBoolean).toBe(false);
-    expect(names(1)).toEqual(['url', 'displayLanguage', 'activeOnly', 'default-to-latest-version']);
+    // (a boolean only when it's true, as Java: versionFlexible is false, so no default-to-latest-version)
+    expect(names(0)).toEqual(['url', 'code', 'inferSystem', 'displayLanguage', 'activeOnly', 'valueset-membership-only', 'lenient-display-validation']);
+    expect(posted[0][1].filter(p => 'valueBoolean' in p && p.name !== 'inferSystem').every(p => p.valueBoolean === true)).toBe(true);
+    expect(names(1)).toEqual(['url', 'displayLanguage', 'activeOnly']);
   });
 });

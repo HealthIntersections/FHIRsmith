@@ -9,12 +9,8 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const escape = require('escape-html');
-const { SmartError } = require('../../fhir/smart-client');
+const { SmartError, str } = require('../../fhir/smart-client');
 const { CLIENT_TYPES, DEFAULT_SCOPE, SECRET_ENV_PREFIX, SECRET_FOLDER } = require('./registry');
-
-function str(v) {
-  return typeof v === 'string' ? v : '';
-}
 
 function csrfField(res) {
   return `<input type="hidden" name="_csrf" value="${escape(res.locals._csrf || '')}"/>`;
@@ -192,7 +188,8 @@ function buildRouter(reg) {
     if (config.problems.length) {
       throw new SmartError(`${s.label}: ${config.problems.join('; ')}`);
     }
-    const c = reg.clientFor({ server: s.id }, auth.currentUser(req).id, reg.publicUrl(req));
+    // (a server that isn't available to users can be checked too: before it's made available, or after it's withdrawn)
+    const c = reg.knownClient(s, auth.currentUser(req).id, reg.publicUrl(req));
     if (s.client_type === 'asymmetric' && !reg.assertionKeys(reg.keystore.SYSTEM).length) {
       throw new SmartError(`${s.label}: the SMART configuration is fine, but the system has no EC P-384 or RSA key pair to sign client assertions with`);
     }

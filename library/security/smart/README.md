@@ -47,7 +47,9 @@ system key is there. Every user who is logged in can use a known server.
 
 **A user's own registration.** A user who registered with a server themselves gives the
 client_id, and the client secret if there is one, when they start. The secret is kept only until
-the run ends. For an asymmetric client the assertions are signed with the **user's own** key pair
+the run ends, and sealed wherever it waits (in the session until the callback, then with the run):
+AES-256-GCM, with a key derived from `auth.sessionSecret`, so a copy of the databases alone doesn't
+give it away. For an asymmetric client the assertions are signed with the **user's own** key pair
 (made on `/keys/mine`). The JWKS registered with the server is the user's own:
 `[server]/smart/jwks/{handle}.json`, where the handle is random, made the first time it's asked
 for. Their JWKS has only their keys, and the system's has only the system's. So a user who gives

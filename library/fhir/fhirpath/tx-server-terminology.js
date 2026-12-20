@@ -52,12 +52,17 @@ const OPTION_PARAMETERS = {
   lenientDisplayValidation: { name: 'lenient-display-validation', type: 'valueBoolean', operations: ['validate-code'] }
 };
 
-/** The parameters the options give for an operation */
+/**
+ * The parameters the options give for an operation. A boolean only when it's true, as Java's
+ * BaseWorkerContext.setTerminologyOptions: false is each one's default. (activeOnly goes to
+ * $validate-code as well, which Java leaves out: without it a server's answer would differ from
+ * checking the value set here.)
+ */
 function optionParameters(options, operation) {
   const result = [];
   for (const [key, def] of Object.entries(OPTION_PARAMETERS)) {
     const v = options ? options[key] : undefined;
-    if (v !== undefined && v !== null && def.operations.includes(operation)) {
+    if (v !== undefined && v !== null && (def.type !== 'valueBoolean' || v === true) && def.operations.includes(operation)) {
       result.push({ name: def.name, [def.type]: v });
     }
   }
