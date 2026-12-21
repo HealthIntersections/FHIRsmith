@@ -297,7 +297,9 @@ class PatientLookup {
           method: 'GET', url: target, headers,
           responseType: 'text', transformResponse: x => x, validateStatus: () => true, maxRedirects: 0,
           maxContentLength: this.maxBytes, signal: deadline.signal,
-          httpAgent: this.agents.httpAgent, httpsAgent: this.agents.httpsAgent
+          httpAgent: this.agents.httpAgent, httpsAgent: this.agents.httpsAgent,
+          // never through an HTTP(S)_PROXY from the environment: the SSRF guard would only see the proxy's address
+          proxy: false
         });
       } catch (e) {
         throw failed(trace, `${what}: ${describeRequestFailure(e, { timeoutMs: this.timeoutMs, maxBytes: this.maxBytes, deadline })}`);

@@ -246,6 +246,34 @@ describe('the rest source on its own', () => {
     }
   });
 
+  test('a value set the source leaves out doesn\'t make the others be read again on every lookup', async () => {
+    const { RestValueSetProvider } = require('../../tx/rest/rest-source');
+    const entries = new Map([
+      ['a', { versionKey: 1, json: { resourceType: 'ValueSet', id: 'a', url: 'http://example.org/vs/a', status: 'active' } }],
+      ['b', { versionKey: 2, json: { resourceType: 'ValueSet', id: 'b', url: 'http://example.org/vs/b', status: 'active', contained: [{ resourceType: 'CodeSystem' }] } }]
+    ]);
+    let made = 0;
+    const source = {
+      name: 'test',
+      snapshots: new Map([['ValueSet', { signature: 's1' }]]),
+      current: async () => entries,
+      make: (type, json) => {
+        made++;
+        return json.contained ? null : { url: json.url, id: json.id, jsonObj: json };
+      }
+    };
+    const vsp = new RestValueSetProvider(source);
+    expect((await vsp.fetchValueSet('http://example.org/vs/a')).id).toBe('a');
+    expect(made).toBe(2);
+    await vsp.fetchValueSet('http://example.org/vs/a');
+    await vsp.listAllValueSets();
+    expect(made).toBe(2);
+    // read again by the source: made again
+    source.current = async () => new Map(entries);
+    await vsp.fetchValueSet('http://example.org/vs/a');
+    expect(made).toBe(4);
+  });
+
   test('search matches as the package providers do', () => {
     const vs = { url: 'http://a/vs', version: '1.2.0', name: 'Warm', status: 'active', compose: { include: [{ system: 'http://a/cs' }] } };
     expect(matches(vs, [{ name: 'url', value: 'http://a/vs' }])).toBe(true);

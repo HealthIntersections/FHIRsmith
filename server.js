@@ -858,11 +858,14 @@ function modulePanels() {
   add('ext-tracker', config.modules?.['ext-tracker']?.enabled, 'extension-tracker', 'Extension Tracker', 'View of Extension Usage',
     [link('/ext-tracker', 'Extension Tracker')]);
   add('mappings', config.modules?.mappings?.enabled, 'search', 'Mappings', 'Code systems across their versions, and the mappings between them',
-    [link('/mappings', 'Code Systems')]);
+    [link('/mappings', 'Code Systems'), link('/mappings/maps', 'Concept Maps'), link('/mappings/proposals', 'Proposals')]);
   add('testing', config.modules?.testing?.enabled, 'testing', 'Test Reports', 'TestReports submitted by TxTester and other test tools',
-    [link('/testing', 'Test Reports'), link('/testing/openapi', 'API')]);
+    [link('/testing', 'Test Reports'), link('/testing/summary', 'Summary'), link('/testing/openapi', 'API')]);
   if (config.modules?.tester?.enabled) {
     const links = [link('/tester', 'FHIR servers')];
+    if (modules.tester && modules.tester.ipa.enabled) {
+      links.push(link('/tester?kind=ipa', 'IPA servers'));
+    }
     if (modules.tester && modules.tester.npm.enabled) {
       links.push(link('/tester?kind=npm', 'npm registries'));
     }
@@ -870,10 +873,10 @@ function modulePanels() {
       links.push(link('/tester?kind=tx', 'terminology servers'));
     }
     add('tester', true, 'tester', 'Tester',
-      'Run tests against a server: the FHIRsmith RESTful API tests, the npm registry checks, or the HL7 terminology service tests', links);
+      'Run tests against a server: the FHIRsmith RESTful API tests, the IPA tests, the npm registry checks, or the HL7 terminology service tests', links);
   }
-  add('ips', config.modules?.ips?.enabled, 'ips', 'IPS', 'Collections of International Patient Summary documents, each with its own FHIR endpoint',
-    [link('/ips', 'IPS')]);
+  add('ips', config.modules?.ips?.enabled, 'ips', 'IPS Projects', 'Collections of International Patient Summary documents, each with its own FHIR endpoint',
+    [link('/ips', 'IPS Projects'), link('/ips/view', 'SHL Viewer')]);
   add('rest', config.modules?.rest?.enabled, 'rest', 'FHIR REST', 'Database-backed FHIR servers',
     (config.modules?.rest?.endpoints || []).map(e => link(String(e.path), `${e.path} (FHIR v${e.fhirVersion})`)));
   add('tracker', config.modules?.tracker?.enabled, 'tracker', 'FHIRsmith Servers', 'The FHIRsmith servers that have said they exist in the last two days',
