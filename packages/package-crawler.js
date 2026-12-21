@@ -6,6 +6,7 @@
 
 const axios = require('axios');
 const { requestDeadline, describeRequestFailure } = require('../library/server/http-limits');
+const { guardedAxiosOptions } = require('../library/security/ssrf-guard');
 const { parseXmlOffThread } = require('../library/utils/xml-off-thread');
 const crypto = require('crypto');
 const zlib = require('zlib');
@@ -394,8 +395,7 @@ class PackageCrawler {
         headers: {
           'User-Agent': 'FHIR Package Crawler/1.0'
         },
-        httpAgent: this.guardedAgents().httpAgent,
-        httpsAgent: this.guardedAgents().httpsAgent
+        ...guardedAxiosOptions(this.guardedAgents())
       });
     } catch (e) {
       if (deadline.expired()) {

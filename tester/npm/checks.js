@@ -29,6 +29,7 @@
 
 const crypto = require('crypto');
 const { requestDeadline } = require('../../library/server/http-limits');
+const { guardedAxiosOptions } = require('../../library/security/ssrf-guard');
 const zlib = require('zlib');
 const axios = require('axios');
 const { verifySignature } = require('../../packages/npm-signing');
@@ -626,8 +627,7 @@ function makeGetter(options = {}) {
         maxContentLength: options.maxBytes || 100 * 1024 * 1024,
         maxRedirects: 5,
         validateStatus: () => true,
-        httpAgent: options.httpAgent,
-        httpsAgent: options.httpsAgent
+        ...guardedAxiosOptions(options)
       });
       return { url, accept, status: res.status, contentType: String(res.headers['content-type'] || ''), headers: { ...res.headers },
         body: Buffer.from(res.data), ms: Date.now() - started };

@@ -486,7 +486,7 @@ const STEPS = [
       KEY user_score_user (user_id, at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci`,
     // what was done before scores were kept
-    async (q) => require('./scores').backfillScores(q, { load: 'cs-load', loadFile: 'cs-load-file', loadPackage: 'pkg-load' })
+    async (q) => require('./scores').backfillScores(q, require('./tasks').TASK_KINDS)
   ]
 ];
 

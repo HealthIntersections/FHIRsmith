@@ -203,7 +203,8 @@ different maps), and `concept_map.defined_by` is the code system version. Such a
 - applies, on each side that is that code system, to that version only (from and to it); its other
   systems are scoped as an uploaded map's are
 - is read-only: it has no owners (not even an administrator can delete it or add owners), and no
-  proposals can be made about it. It is visible as its code system is (and follows changes to that)
+  proposals can be made about it. It is visible as its code system is (and follows changes to that):
+  when that is `managers`, to the code system's managers, not to the mappers who see other maps
 - says what defined it: "defined by X version" on its page, in the list of maps, and on its cards
 - goes when that version is deleted, and doesn't stop the version being deleted
 - isn't loaded if a map with its url and version already is (the task's result says so)

@@ -4567,18 +4567,24 @@ describe('Fetch Summary', () => {
       res.end('{"resourceType":"CapabilityStatement"}');
     });
     await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
-    const saved = process.env.HTTP_PROXY;
-    process.env.HTTP_PROXY = `http://127.0.0.1:${proxy.address().port}`;
+    // (proxy-from-env reads http_proxy before HTTP_PROXY, and honours NO_PROXY: set and clear them all)
+    const NAMES = ['HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy'];
+    const saved = Object.fromEntries(NAMES.map(n => [n, process.env[n]]));
+    process.env.HTTP_PROXY = process.env.http_proxy = `http://127.0.0.1:${proxy.address().port}`;
+    delete process.env.NO_PROXY;
+    delete process.env.no_proxy;
     try {
       const lookup = new PatientLookup({ allowPrivateAddresses: true, timeout: 5 });
       // .invalid never resolves: only a proxy could answer
       await expect(lookup.get('http://fhir.invalid/fhir/metadata', new Trace(), 'metadata')).rejects.toThrow();
       expect(proxied).toBe(0);
     } finally {
-      if (saved === undefined) {
-        delete process.env.HTTP_PROXY;
-      } else {
-        process.env.HTTP_PROXY = saved;
+      for (const n of NAMES) {
+        if (saved[n] === undefined) {
+          delete process.env[n];
+        } else {
+          process.env[n] = saved[n];
+        }
       }
       await new Promise(resolve => proxy.close(resolve));
     }

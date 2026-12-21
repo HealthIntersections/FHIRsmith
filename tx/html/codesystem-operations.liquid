@@ -112,6 +112,10 @@ function txOpBuildValueSet(form, filters) {
   };
 }
 
+// The request each panel is waiting for, by panel id: a newer one (going back and forward
+// re-runs the expansion) cancels it, so a late answer can't overwrite the newer one
+var txOpPending = {};
+
 // The value set goes in the body; anything that is an expansion parameter rather than
 // part of the value set goes on the query, which $expand reads either way.
 function txOpExpand(id, form, valueSet, params) {
@@ -131,16 +135,28 @@ function txOpExpand(id, form, valueSet, params) {
     }
   });
   txOpMessage(id, 'Expanding...');
+  if (txOpPending[id]) {
+    txOpPending[id].abort();
+  }
+  var controller = new AbortController();
+  txOpPending[id] = controller;
   fetch(url.toString(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/fhir+json', 'Accept': 'text/html' },
-    body: JSON.stringify(valueSet)
+    body: JSON.stringify(valueSet),
+    signal: controller.signal
   }).then(function (response) {
     return response.text();
   }).then(function (html) {
     document.getElementById(id + '_preview').innerHTML = html;
   }).catch(function (err) {
-    txOpMessage(id, 'Expansion failed: ' + err.message);
+    if (err.name !== 'AbortError') {
+      txOpMessage(id, 'Expansion failed: ' + err.message);
+    }
+  }).then(function () {
+    if (txOpPending[id] === controller) {
+      delete txOpPending[id];
+    }
   });
   return false;
 }
@@ -229,6 +245,11 @@ function txFilterSubmit(id, fromUrl) {
 // submit it. With none (back to the page as it was first opened), clear the results.
 function txOpFromUrl(searchId, filterId) {
   var q = new URLSearchParams(window.location.hash.substring(1));
+  // what was asked before isn't what the page is now
+  for (var pending in txOpPending) {
+    txOpPending[pending].abort();
+  }
+  txOpPending = {};
   var searchForm = document.getElementById(searchId + '_form');
   document.getElementById(searchId + '_preview').style.display = 'none';
   document.getElementById(filterId + '_preview').style.display = 'none';

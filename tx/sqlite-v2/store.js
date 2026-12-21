@@ -595,12 +595,8 @@ class Store {
   }
 
   /**
-   * conceptStatus (README.md "conceptStatus"): for each entry, the property and the meanings of each
-   * value, without the readings compatibility.statusReadingsIgnored removes
-   */
-  /**
    * implicitMaps.within and .through name mapping-shape catalog rows: their ids, by property code
-   * (implicitMapProperty)
+   * (implicitMapProperties)
    */
   _loadImplicitMapProperties() {
     const im = this.implicitMapsSpec || {};
@@ -612,6 +608,10 @@ class Store {
     }
   }
 
+  /**
+   * conceptStatus (README.md "conceptStatus"): for each entry, the property and the meanings of each
+   * value, without the readings compatibility.statusReadingsIgnored removes
+   */
   _loadStatus() {
     validateStatusAndCompat(this.catalog, this.conceptStatus, this.compat, (m) => this._fail(m));
     const ignored = new Map(this.compat.statusReadingsIgnored.map((e) => [e.property, e.values]));

@@ -2,7 +2,10 @@
  * Users' scores in the mappings module: points for what they do (making a proposal, commenting on
  * one, uploading a code system or concept map, a proposal of theirs accepted), kept as a ledger
  * (user_score: one row per action that scored, so a user can see what they scored for), and the
- * totals, held in memory so a page shows a name's score without asking the database.
+ * totals, held in memory so a page shows a name's score without asking the database. Several
+ * processes share the database, and each awards points on its own, so the totals are read again
+ * when they are older than REFRESH_MS (fresh(), before each request): another process's awards
+ * show within that time.
  *
  * An action scores once: the row is keyed by what it was about (user, action, subject), so an
  * award made again (a proposal approved, sent back, and approved again) is ignored.
@@ -15,7 +18,10 @@ const POINTS = Object.freeze({
   proposal: 5,
   comment: 1,
   upload: 10,
-  accepted: 10
+  accepted: 10,
+  // an editor removed the user's comment (subject 'event:<the comment's event id>', as the comment
+  // scored). Comments can't be removed yet: the removal awards this to the comment's author
+  commentRemoved: -2
 });
 
 /** what each action is called on the user's page */
@@ -23,8 +29,12 @@ const ACTION_LABELS = Object.freeze({
   proposal: 'Made a proposal',
   comment: 'Commented on a proposal',
   upload: 'Uploaded',
-  accepted: 'A proposal accepted'
+  accepted: 'A proposal accepted',
+  commentRemoved: 'A comment removed by an editor'
 });
+
+/** how old the totals may be before a request reads them again */
+const REFRESH_MS = 15 * 1000;
 
 /** the statuses that mean a proposal was accepted (approved by an editor, or applied) */
 const ACCEPTED_STATUSES = Object.freeze(['approved', 'applied']);
@@ -35,12 +45,40 @@ class Scores {
     this.db = db;
     /** user_id -> total */
     this.totals = new Map();
+    this.loadedAt = 0;
+    this.loading = null;
   }
 
-  /** Read every user's total (at start up) */
+  /** Read every user's total (at start up, and when they are old: fresh) */
   async load() {
+    const started = Date.now();
     const rows = await this.db.read(q => q.all('SELECT user_id, SUM(points) AS total FROM user_score GROUP BY user_id'));
     this.totals = new Map(rows.map(r => [Number(r.user_id), Number(r.total)]));
+    this.loadedAt = started;
+  }
+
+  /**
+   * Read the totals again if they are older than maxAgeMs (one read at a time: requests that
+   * arrive while it runs wait for it)
+   */
+  async fresh(maxAgeMs = REFRESH_MS) {
+    if (Date.now() - this.loadedAt < maxAgeMs) {
+      return;
+    }
+    if (!this.loading) {
+      this.loading = this.load().finally(() => {
+        this.loading = null;
+      });
+    }
+    await this.loading;
+  }
+
+  /** A user's score as the database has it now (their own score page) */
+  async currentTotal(userId) {
+    const row = await this.db.read(q => q.get('SELECT SUM(points) AS total FROM user_score WHERE user_id = ?', [userId]));
+    const total = row && row.total != null ? Number(row.total) : 0;
+    this.totals.set(Number(userId), total);
+    return total;
   }
 
   /** A user's score (0: none) */
@@ -108,4 +146,4 @@ async function backfillScores(q, tasks) {
   [POINTS.upload, tasks.load, tasks.loadFile, tasks.loadPackage]);
 }
 
-module.exports = { Scores, POINTS, ACTION_LABELS, ACCEPTED_STATUSES, backfillScores };
+module.exports = { Scores, POINTS, ACTION_LABELS, ACCEPTED_STATUSES, REFRESH_MS, backfillScores };

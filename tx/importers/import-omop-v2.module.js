@@ -21,7 +21,7 @@
 // With a seed list (--seeds), the file is a cut of the release: the seeds, closed as the OMOP test
 // extract's generator closes them (make-omop-subset.py in the tx-ecosystem IG's tx-source/omop;
 // cutStage below), so the file is the one the extract's Athena bundle makes. Its version is then a
-// label (-v: 20240716 for the tx-ecosystem tests), not the release's.
+// label (-v: 20260829-test for the tx-ecosystem tests), not the release's.
 //
 // The file is built from the stage (buildOmopV2) so that it answers as cs-omop.js, the classic OMOP
 // provider it replaced (removed in 1.2.2; `cs-omop.js` below is how that provider answered), did.

@@ -613,9 +613,10 @@ So `http://loinc.org/vs/LL6136-7` is the list's answers, enumerated in sequence;
   systems only; a `$translate` of a code of another system into this one finds nothing (OMOP).
 - `used` (text): the maps are offered for a translation between this system and the map's system
   whether or not they translate the code (both ways; with `forwardOnly` a translation into this
-  system still finds nothing, so it answers no match), are not resolved by URL (matched by systems
-  only, as `cs-omop.js`), and a translation names the map it used (`used-conceptmap`)
-  `{base}{used}{key}|{version}` (OMOP: `.../ConceptMap/to-44819097|20240716`).
+  system still finds nothing, so it answers no match), and each map is `{base}{used}{key}` in
+  place of `{base}{key}`: the url a translation names (`used-conceptmap`, OMOP:
+  `.../ConceptMap/to-44819097|20260829`), the url it is resolved by, and the url the mappings
+  module loads it as.
 - `within` (`[{key, property}]`, OMOP): the map `{base}{key}` from this system to itself, over the
   mapping rows to this system of that property (a mapping-shape catalog row, usually `internal`, so
   `$lookup` does not list them), forward only, each target Coding with its own display; resolved by

@@ -55,8 +55,10 @@ class ProposalStore {
   async group(groupId) {
     return this.db.read(async (q) => {
       const g = await q.get(`SELECT g.*, m.url AS map_url, m.version AS map_version, m.title AS map_title, m.name AS map_name, m.visibility AS map_visibility,
-          m.defined_by
-        FROM cm_group g JOIN concept_map m ON m.map_id = g.map_id WHERE g.group_id = ? AND m.state = ?`, [groupId, STATE.READY]);
+          m.defined_by, dl.uri AS defined_by_uri
+        FROM cm_group g JOIN concept_map m ON m.map_id = g.map_id
+        LEFT JOIN cs_version dv ON dv.version_id = m.defined_by LEFT JOIN cs_line dl ON dl.line_id = dv.line_id
+        WHERE g.group_id = ? AND m.state = ?`, [groupId, STATE.READY]);
       if (!g) {
         return null;
       }
@@ -215,8 +217,10 @@ class ProposalStore {
   async get(id) {
     return this.db.read(async (q) => {
       const p = await q.get(`SELECT p.*, u.login AS user_login, c.name AS category_name, m.url AS map_url, m.version AS map_version,
-          m.title AS map_title, m.name AS map_name, m.visibility AS map_visibility, g.seq AS group_seq, g.source_uri, g.target_uri
+          m.title AS map_title, m.name AS map_name, m.visibility AS map_visibility, m.defined_by AS map_defined_by, dl.uri AS map_defined_by_uri,
+          g.seq AS group_seq, g.source_uri, g.target_uri
         FROM cm_proposal p JOIN app_user u ON u.user_id = p.user_id JOIN concept_map m ON m.map_id = p.map_id
+        LEFT JOIN cs_version dv ON dv.version_id = m.defined_by LEFT JOIN cs_line dl ON dl.line_id = dv.line_id
         JOIN cm_group g ON g.group_id = p.group_id LEFT JOIN cm_category c ON c.category_id = p.category_id
         WHERE p.proposal_id = ? AND m.state = ?`, [id, STATE.READY]);
       if (p) {

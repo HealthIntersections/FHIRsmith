@@ -76,7 +76,7 @@ async function folderSize(dir) {
 // the code system each sqlite-v2 source type's file must hold (loadSqliteV2); `sqlite-v2`: any,
 // the one the file names
 const memoryGuard = require('../library/monitor/memory-guard');
-const { SQLITE_V2_SYSTEMS, SQLITE_V2_ALIASES, classicFileHint, isNotV2FileError } = require('./library/terminology-file-sources');
+const { SQLITE_V2_SYSTEMS, SQLITE_V2_ALIASES, classicFileHint, isNotV2FileError, parseSourceType } = require('./library/terminology-file-sources');
 
 class Library {
   /**
@@ -465,20 +465,10 @@ class Library {
       throw new Error(`Invalid source format: ${source}`);
     }
 
-    let type = source.substring(0, colonIndex);
-    let details = source.substring(colonIndex + 1);
-
-    // Handle special markers (! for default, ? for only when named)
-    let isDefault = false;
-    let namedOnly = false;
-    if (type.endsWith('!')) {
-      type = type.slice(0, -1);
-      isDefault = true;
-    } else if (type.endsWith('?')) {
-      type = type.slice(0, -1);
-      namedOnly = true;
-    }
-    if (type.endsWith('!') || type.endsWith('?')) {
+    // the markers: ! for the default, ? for only when named
+    const { type, details: rest, isDefault, namedOnly, bothMarkers } = parseSourceType(source);
+    let details = rest;
+    if (bothMarkers) {
       throw new Error(`Invalid source '${source}': a source is either the default (!) or used only when named (?), not both`);
     }
     if (namedOnly && type === 'internal') {

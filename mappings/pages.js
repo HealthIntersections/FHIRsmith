@@ -227,9 +227,11 @@ function userLabel(r) {
  * @param {Array} history
  */
 function scorePage(name, total, history) {
-  const { ACTION_LABELS } = require('./scores');
+  const { POINTS, ACTION_LABELS } = require('./scores');
   let h = `<p><b>${escape(name)}</b> ${scoreBadge(total) || '<span class="mappings-hint">no score yet</span>'}</p>` +
-    '<p class="mappings-hint">Points come from: making a proposal (5), commenting on a proposal (1), uploading a code system or concept map (10), and a proposal of yours being accepted by an editor (10).</p>';
+    `<p class="mappings-hint">Points come from: making a proposal (${POINTS.proposal}), commenting on a proposal (${POINTS.comment}), ` +
+    `uploading a code system or concept map (${POINTS.upload}), and a proposal of yours being accepted by an editor (${POINTS.accepted}); ` +
+    `an editor removing a comment of yours takes ${-POINTS.commentRemoved} away.</p>`;
   if (!history.length) {
     return h + '<p><i>Nothing has scored yet.</i></p>';
   }
@@ -241,7 +243,7 @@ function scorePage(name, total, history) {
     } else if (e.task_id) {
       about = `<a href="${BASE}/tasks/${Number(e.task_id)}">${escape(e.text || `Task ${e.task_id}`)}</a>`;
     }
-    h += `<tr><td>${when(e.at)}</td><td>${escape(ACTION_LABELS[e.action] || e.action)}</td><td>${about}</td><td data-sort="${Number(e.points)}">+${Number(e.points)}</td></tr>`;
+    h += `<tr><td>${when(e.at)}</td><td>${escape(ACTION_LABELS[e.action] || e.action)}</td><td>${about}</td><td data-sort="${Number(e.points)}">${Number(e.points) > 0 ? '+' : ''}${Number(e.points)}</td></tr>`;
   }
   return h + '</table>';
 }

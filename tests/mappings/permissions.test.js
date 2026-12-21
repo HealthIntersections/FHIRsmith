@@ -140,6 +140,30 @@ describe('mappings: who may see what', () => {
     expect(m.ownerGroupChoices(member)).toEqual([{ id: 3, name: 'Team' }]);
   });
 
+  test('a map a terminology file defines is visible as its code system is, not as other maps are', async () => {
+    const mapper = user(5, [{ module: 'mappings', role: 'mapper', scope: '' }]);
+    const sctManager = user(6, [manager('http://snomed.info/sct')]);
+    const otherManager = user(7, [manager('http://loinc.org')]);
+    const fileMap = (visibility, uri = 'http://snomed.info/sct') => ({ map_id: 1, visibility, defined_by: 4, defined_by_uri: uri });
+    // managers only: the code system's managers (and administrators), not mappers, who see every other managers-only map
+    expect(m.canViewMap(mapper, fileMap('managers'), [])).toBe(false);
+    expect(m.canViewMap(mapper, { map_id: 2, visibility: 'managers' }, [])).toBe(true);
+    expect(m.canViewMap(sctManager, fileMap('managers'), [])).toBe(true);
+    expect(m.canViewMap(otherManager, fileMap('managers'), [])).toBe(false);
+    expect(m.canViewMap(user(9, [], true), fileMap('managers'), [])).toBe(true);
+    expect(m.canViewMap(null, fileMap('login'), [])).toBe(false);
+    expect(m.canViewMap(otherManager, fileMap('login'), [])).toBe(true);
+    expect(m.canViewMap(null, fileMap('public'), [])).toBe(true);
+    // without the code system's uri, a managers-only file map is no one's (not every manager's)
+    expect(m.canViewMap(sctManager, { map_id: 1, visibility: 'managers', defined_by: 4 }, [])).toBe(false);
+    // the proposal panel's check goes the same way
+    const pm = new MappingsModule(null);
+    pm.maps = { owners: async () => [] };
+    const group = { map_id: 1, map_visibility: 'managers', defined_by: 4, defined_by_uri: 'http://snomed.info/sct' };
+    expect(await new Proposals(pm).canSeeGroup(mapper, group)).toBe(false);
+    expect(await new Proposals(pm).canSeeGroup(sctManager, group)).toBe(true);
+  });
+
   test('a map a terminology file defined is read-only: no deleting it or changing its owners, even for an administrator', async () => {
     const fm = new MappingsModule(null);
     fm.maps = { map: async () => ({ map_id: 5, url: 'http://loinc.org/cm/sct', visibility: 'public', state: 'ready', defined_by: 12 }), owners: async () => [] };
@@ -209,7 +233,11 @@ describe('mappings: who may see what', () => {
       const loaded = [];
       fm.loadFileMaps = async (task, ctx, source, result) => {
         loaded.push([source.header.version, result.versionId]);
-        return [...source.maps()].map(mc => ({ url: mc.header.url, loaded: true }));
+        const out = [];
+        for await (const mc of source.maps()) {
+          out.push({ url: mc.header.url, loaded: true });
+        }
+        return out;
       };
       const ctx = (versionId) => ({ progress: async () => {}, params: { versionId, name: 'ex-v2.db' } });
       // (no user id: auth.principalById needs the auth store; isManager stands in for it)

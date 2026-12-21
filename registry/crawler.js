@@ -11,7 +11,7 @@ const {
 const { UptimeHistory } = require('./uptime');
 const { ServerCredentials } = require('../library/security/server-credentials');
 const { requestDeadline, describeRequestFailure } = require('../library/server/http-limits');
-const { createGuardedAgents } = require('../library/security/ssrf-guard');
+const { createGuardedAgents, guardedAxiosOptions } = require('../library/security/ssrf-guard');
 const {Extensions} = require("../tx/library/extensions");
 const {debugLog} = require("../tx/operation-context");
 
@@ -691,8 +691,7 @@ class RegistryCrawler {
       validateStatus: (status) => status < 500, // Don't throw on 4xx
       // counted as it is unzipped, so a small response that unzips to a lot is stopped too
       maxContentLength: this.config.maxResponseBytes,
-      httpAgent: this.guardedAgents().httpAgent,
-      httpsAgent: this.guardedAgents().httpsAgent,
+      ...guardedAxiosOptions(this.guardedAgents()),
       // a server's credentials go only to it: a redirect to another host goes on without them
       // (axios drops Authorization there itself, but not Api-Key)
       beforeRedirect: (options) => dropCredentialsOffHost(options, fetchUrl, credentials)

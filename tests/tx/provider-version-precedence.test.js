@@ -102,6 +102,40 @@ describe('Provider.addCodeSystem - precedence for url|version only (the mappings
     }
   });
 
+  test('a rest endpoint\'s code system that takes the version from it gives it back when it goes', () => {
+    const m = mapped('http://example.org/cs', '1');
+    const r = rest('http://example.org/cs', '1');
+    const p = newProvider(m, r);
+    expect(p.codeSystems.get('http://example.org/cs|1')).toBe(r);
+    p.deleteCodeSystem(r);
+    expect(p.codeSystems.get('http://example.org/cs|1')).toBe(m);
+    expect(p.codeSystems.get('http://example.org/cs')).toBe(m);
+  });
+
+  test('with a package copy kept aside behind it too, each comes back in turn', () => {
+    const other = cs('http://example.org/cs', '1', 'some.package#1.0.0');
+    const m = mapped('http://example.org/cs', '1');
+    const r = rest('http://example.org/cs', '1');
+    const p = newProvider(other, m, r);
+    expect(p.codeSystems.get('http://example.org/cs|1')).toBe(r);
+    p.deleteCodeSystem(r);
+    expect(p.codeSystems.get('http://example.org/cs|1')).toBe(m);
+    p.deleteCodeSystem(m);
+    expect(p.codeSystems.get('http://example.org/cs|1')).toBe(other);
+    expect(p.codeSystems.get('http://example.org/cs')).toBe(other);
+  });
+
+  test('the mappings version under a rest endpoint\'s can go first', () => {
+    const m = mapped('http://example.org/cs', '1');
+    const r = rest('http://example.org/cs', '1');
+    const p = newProvider(m, r);
+    p.deleteCodeSystem(m);
+    expect(p.codeSystems.get('http://example.org/cs|1')).toBe(r);
+    p.deleteCodeSystem(r);
+    expect(p.codeSystems.get('http://example.org/cs|1')).toBeUndefined();
+    expect(p.codeSystems.get('http://example.org/cs')).toBeUndefined();
+  });
+
   test('deleting a copy of that version from elsewhere leaves it where it is', () => {
     const core = cs(GENDER, '5.0.0', 'hl7.fhir.r5.core#5.0.0');
     const other = cs(GENDER, '5.0.0', 'some.package#1.0.0');

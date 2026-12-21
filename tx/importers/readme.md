@@ -465,7 +465,7 @@ extract's generator (`make-omop-subset.py`) closes them: their ancestors (`CONCE
 a cut needs), their `Maps to` targets and `Mapped from` sources, to a fixed point, and the concepts
 behind every domain, vocabulary, concept class, relationship and synonym language; less placeholder
 `Mapped from` sources and SPL and NDC concepts no seed names. `-v` is then the cut's label (the
-tx-ecosystem tests use `20240716`), not checked against the release. A seed the release doesn't have
+tx-ecosystem tests use `20260829-test`: the release's date, marked as the tests' cut), not checked against the release. A seed the release doesn't have
 is refused: the extract needs CVX, ICD10, ICD10PCS, PCORNet, EORTC QLQ and Specimen Type in the
 Athena download, besides the default vocabularies. CPT is imported from the AMA's release
 by `cpt-v2`; `cpt-v2-classic` is for the classic CPT files made before it (by org.hl7.fhir.core's
@@ -481,7 +481,7 @@ tx-import cpt-v2 import -s "/path/to/2027 CPT Standard Annual Update" -d ./data/
 tx-import cpt-v2 import -s "/path/to/2027 CPT Standard Annual Update" -d ./data/cpt-2027-fragment.db -v 2027 --fragment
 tx-import cpt-v2-classic import -s ./data/CodeSystem-cpt-2023.db -d ./data/cpt-2023.db
 tx-import omop-v2 import -s /path/to/athena/vocabulary_download_v5 -d ./data/omop-20260829.db
-tx-import omop-v2 import -s /path/to/athena/vocabulary_download_v5 -d ./data/omop-fragment.db --seeds omop-seeds.txt -v 20240716
+tx-import omop-v2 import -s /path/to/athena/vocabulary_download_v5 -d ./data/omop-20260829-test.db --seeds omop-seeds.txt -v 20260829-test
 tx-import unii-v2-classic import -s ./data/unii_20240622.db -d ./data/unii-2024-06-22.db
 tx-import icd11-v2-classic import -s ./data/icd11-2026-01.db -d ./data/icd11-mms-2026-01.db --system mms
 tx-import ndc-v2-classic import -s ./data/ndc-20261117.db -d ./data/ndc-v2-20261117.db

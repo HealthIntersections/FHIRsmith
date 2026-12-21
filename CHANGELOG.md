@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- 
+- library: requests to addresses users give (the IPS viewer, the SMART client, the tx server's other ecosystem servers and their credentials, the package and registry crawlers, the npm registry checks) no longer go through an HTTP(S)_PROXY set in the server's environment, where the SSRF guard would only check the proxy's address
 
 ### Added
 
@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- tx: a sqlite-v2 file's concept maps to other code systems where meta `implicitMaps.used` is set (OMOP's `.../ConceptMap/to-44819102`) are found by that URL (a `$translate` that names one), and carry the file's version
 - tx: `$translate` with a version on the target system (`targetSystem` as `system|version`) uses the implicit maps of that version of the target code system, not of whichever version the library lists first; within one code system, a source version still decides
 - ext-tracker: nothing the extension tracker does holds the event loop. Its pages read their rows a chunk at a time (`iterate()`) and are written a piece at a time, without the page ever being one string; submissions are written in a transaction on one of the module's worker connections, in batches, instead of on the main thread. On tx.fhir.org its unfiltered pages (133,000 usages by package: 35 MB) were taken from the worker as one result and built and sent as one string, which held the event loop for seconds (two stalls in two days). The pages are the same
 - tx: the problems page no longer reads VSAC's value sets: they are served without the code system versions they ask for, so none of those versions is a problem. It was 18,000 value sets (200 MB of JSON parsed on the main thread) in each process, every 15 minutes the page was asked for on tx.fhir.org, for a section that was always empty

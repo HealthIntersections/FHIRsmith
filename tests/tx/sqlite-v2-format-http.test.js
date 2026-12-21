@@ -615,17 +615,28 @@ describe('meta implicitMaps.used and fhir_type date', () => {
     expect(back.matches).toEqual([]);
   });
 
-  test('with used: findImplicitConceptMap refuses URL lookup ($translate by url: the map is unknown)', async () => {
+  test('with used: the map is resolved by {base}{used}{key} (the url a translation names), not by {base}{key}', async () => {
     expect(await factory.findImplicitConceptMap(BASE + '777', null)).toBeNull();
-    expect(await factory.findImplicitConceptMap(BASE + '777', '20240101')).toBeNull();
-    expect(await factory.findImplicitConceptMap(BASE + 'to-777', null)).toBeNull();
+    const cm = await factory.findImplicitConceptMap(BASE + 'to-777', null);
+    expect(cm && cm.url).toBe(BASE + 'to-777');
+    expect((await factory.findImplicitConceptMap(BASE + 'to-777', '20240101')).url).toBe(BASE + 'to-777');
+    expect(await factory.findImplicitConceptMap(BASE + 'to-777', '19990101')).toBeNull();
+    const named = await post('ConceptMap/$translate', [
+      { name: 'url', valueUri: BASE + 'to-777' },
+      { name: 'system', valueUri: URI },
+      { name: 'sourceCode', valueCode: '100' },
+    ]);
+    expect(named.status).toBe(200);
+    const np = named.body.parameter || [];
+    expect(np.find((p) => p.name === 'result').valueBoolean).toBe(true);
+    expect(np.filter((p) => p.name === 'used-conceptmap').map((p) => p.valueUri)).toEqual([BASE + 'to-777|20240101']);
     const res = await post('ConceptMap/$translate', [
       { name: 'url', valueUri: BASE + '777' },
       { name: 'system', valueUri: URI },
       { name: 'sourceCode', valueCode: '100' },
     ]);
-    // a named map the server doesn't know: no translation, and the issue says why (upstream's
-    // translate.js, tx-ecosystem translate-map-unknown)
+    // {base}{key} is a map the server doesn't know: no translation, and the issue says why
+    // (upstream's translate.js, tx-ecosystem translate-map-unknown)
     expect(res.status).toBe(200);
     const ps = res.body.parameter || [];
     expect(ps.find((p) => p.name === 'result').valueBoolean).toBe(false);

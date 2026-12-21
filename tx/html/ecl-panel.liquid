@@ -49,6 +49,10 @@ function eclMessage(id, text) {
 // The value set is posted, so the expression goes in this page's URL after the '#'
 // (#ecl=...&version=...), and the page runs it again when it is opened with one: an
 // expansion can be bookmarked, linked to, and gone back to.
+// The request each panel is waiting for, by panel id: a newer one (going back and forward
+// re-runs the expansion) cancels it, so a late answer can't overwrite the newer one
+var eclPending = {};
+
 function eclRun(id, fromUrl) {
   var form = document.getElementById(id + '_form');
   var ecl = document.getElementById(id + '_ecl').value.trim();
@@ -81,18 +85,30 @@ function eclRun(id, fromUrl) {
 
   eclMessage(id, 'Expanding...');
   go.disabled = true;
+  if (eclPending[id]) {
+    eclPending[id].abort();
+  }
+  var controller = new AbortController();
+  eclPending[id] = controller;
   fetch(form.getAttribute('action'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/fhir+json', 'Accept': 'text/html' },
-    body: JSON.stringify(valueSet)
+    body: JSON.stringify(valueSet),
+    signal: controller.signal
   }).then(function (response) {
     return response.text();
   }).then(function (html) {
     document.getElementById(id + '_results').innerHTML = html;
   }).catch(function (err) {
-    eclMessage(id, 'Expansion failed: ' + err.message);
+    if (err.name !== 'AbortError') {
+      eclMessage(id, 'Expansion failed: ' + err.message);
+    }
   }).then(function () {
-    go.disabled = false;
+    // (the newer request, if there is one, turns the button back on when it is done)
+    if (eclPending[id] === controller) {
+      delete eclPending[id];
+      go.disabled = false;
+    }
   });
   return false;
 }
@@ -101,6 +117,11 @@ function eclRun(id, fromUrl) {
 function eclFromUrl(id) {
   var q = new URLSearchParams(window.location.hash.substring(1));
   if (!q.has('ecl')) {
+    if (eclPending[id]) {
+      eclPending[id].abort();
+      delete eclPending[id];
+      document.getElementById(id + '_go').disabled = false;
+    }
     document.getElementById(id + '_results').innerHTML = '';
     return;
   }

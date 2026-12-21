@@ -149,6 +149,32 @@ test('the maps are found by URL', async () => {
   expect(r.matches.map((m) => m.code)).toEqual(['266894000']);
   const w = await translate([{ name: 'url', valueUri: `${CM}maps-to` }, { name: 'sourceSystem', valueUri: URI }, { name: 'sourceCode', valueCode: LOINC_42570 }]);
   expect(w.matches.map((m) => m.code)).toEqual(['4208938']);
+  // a map to another vocabulary (implicitMaps.used: {base}to-{key}), as the mappings module publishes it
+  const to = await translate([{ name: 'url', valueUri: `${CM}to-44819097` }, { name: 'sourceSystem', valueUri: URI }, { name: 'sourceCode', valueCode: '4208938' }]);
+  expect(to.matches.map((m) => [m.system, m.code, m.map])).toEqual([[SCT, '312469006', `${CM}to-44819097|20240716`]]);
+});
+
+test('the mappings module loads the maps with the url, name and description the tx server gives them', async () => {
+  const { v2Source } = require('../../mappings/cs-v2');
+  const s = v2Source(path.join(dir, 'omop.db'));
+  const seen = [];
+  try {
+    for await (const m of s.maps()) {
+      const h = m.header;
+      seen.push(h.url);
+      // each is found by its url (the to- maps too: implicitMaps.used)
+      const cm = await v2.findImplicitConceptMap(h.url, h.version);
+      expect(cm && cm.url).toBe(h.url);
+      expect({ name: h.name, description: h.description }).toEqual({ name: cm.jsonObj.name, description: cm.jsonObj.description });
+    }
+  } finally {
+    s.close();
+  }
+  // the count the terminology files page shows is the maps there are
+  expect(require('../../mappings/cs-v2').readV2Header(path.join(dir, 'omop.db')).fileMaps).toBe(seen.length);
+  // the maps, within and through kinds are all there
+  expect(seen).toEqual(expect.arrayContaining([`${CM}maps-to`, `${CM}44819098-maps-to-44819097`]));
+  expect(seen.some((u) => u.startsWith(`${CM}to-`))).toBe(true);
 });
 
 describe('a cut of the release from a seed list (--seeds)', () => {

@@ -31,7 +31,7 @@ const htmlServer = require('../library/html/html-server');
 const folders = require('../library/server/folder-setup');
 const { MappingsDatabase } = require('./db');
 const { migrate } = require('./schema');
-const { TaskManager } = require('./tasks');
+const { TaskManager, TASK_KINDS } = require('./tasks');
 const { CodeSystemStore, VISIBILITY, SEARCH_LIMIT } = require('./cs-store');
 const { parseResource, readCodeSystem, extractVersion, contentSource, FHIR_VERSIONS } = require('./cs-content');
 const { v2Source } = require('./cs-v2');
@@ -47,12 +47,12 @@ const MODULE = 'mappings';
 const TEMPLATE = 'mappings';
 const ROLE_MANAGER = 'manager';
 const ROLE_MAPPER = 'mapper';
-const TASK_LOAD = 'cs-load';
-const TASK_DELETE = 'cs-delete';
-const TASK_LOAD_FILE = 'cs-load-file';
-const TASK_MAP_DELETE = 'cm-delete';
-const TASK_LOAD_PACKAGE = 'pkg-load';
-const TASK_LOAD_FILE_MAPS = 'cm-load-file-maps';
+const TASK_LOAD = TASK_KINDS.load;
+const TASK_DELETE = TASK_KINDS.delete;
+const TASK_LOAD_FILE = TASK_KINDS.loadFile;
+const TASK_MAP_DELETE = TASK_KINDS.mapDelete;
+const TASK_LOAD_PACKAGE = TASK_KINDS.loadPackage;
+const TASK_LOAD_FILE_MAPS = TASK_KINDS.loadFileMaps;
 const UPLOAD_NAME = /^[0-9a-f]{32}\.upload$/;
 // a CodeSystem is kept (gzipped) for the tx server: one bigger than this isn't loaded (MySQL's
 // max_allowed_packet is 64 MB by default)
@@ -307,6 +307,12 @@ class MappingsModule {
   }
 
   canViewMap(user, map, owners) {
+    if (map.defined_by != null) {
+      // a map a terminology file defines is that code system's (its codes and displays are the
+      // file's): visible as the code system is, whose managers are not the map's owners and mappers
+      return map.defined_by_uri ? this.canView(user, { visibility: map.visibility, uri: map.defined_by_uri })
+        : map.visibility === 'public' || (map.visibility === 'login' && !!user);
+    }
     if (map.visibility === 'public') {
       return true;
     }
@@ -362,6 +368,17 @@ class MappingsModule {
 
     r.use('/assets', express.static(path.join(__dirname, 'assets'), { maxAge: '1h' }));
     r.use(auth.session);
+    // the score totals, read again when old (other processes award points too: scores.js)
+    r.use(async (req, res, next) => {
+      try {
+        if (this.scores) {
+          await this.scores.fresh();
+        }
+      } catch (e) {
+        this.log.warn(`mappings: can't read the scores: ${e.message}`);
+      }
+      next();
+    });
 
     r.get('/', h(this.home));
     r.get('/upload', auth.csrfIfLoggedIn, uploader, h(this.uploadPage));
@@ -448,7 +465,8 @@ class MappingsModule {
       return this.sendError(res, 401, 'Log in to see your score');
     }
     const history = await this.scores.history(user.id);
-    this.render(res, 'Your Score', pages.scorePage(this.userName(user.id, user.login), this.scores.totalOf(user.id), history), { contextLink: this.navFor(user) });
+    const total = await this.scores.currentTotal(user.id);
+    this.render(res, 'Your Score', pages.scorePage(this.userName(user.id, user.login), total, history), { contextLink: this.navFor(user) });
   }
 
   sendError(res, status, message) {
@@ -1097,10 +1115,11 @@ class MappingsModule {
     const line = await this.store.line(result.lineId);
     const h = source.header;
     const definedBy = { versionId: result.versionId, lineId: result.lineId, edition: line.edition, url: h.url, version: h.version };
-    for (const content of source.maps()) {
+    // (an async generator: it builds each map a batch of rows at a time, giving the event loop back)
+    for await (const content of source.maps()) {
       const entry = { url: content.header.url, version: content.header.version };
       try {
-        await ctx.progress(`Loading the concept map ${entry.url}: ${content.counts.elements.toLocaleString()} elements`);
+        await ctx.progress(`Loading the concept map ${entry.url}`);
         const r = await this.maps.loadMap(content, {
           taskId: task.task_id, user: { id: task.user_id, login: task.user_login }, visibility: line.visibility, definedBy,
           progress: (text) => ctx.progress(`${entry.url}: ${text}`)
@@ -1291,14 +1310,20 @@ class MappingsModule {
 
   async runDelete(task, ctx) {
     const versionId = Number(ctx.params.versionId);
-    // the maps its terminology file defined go with it
+    // the maps its terminology file defined go with it, each in a transaction of its own (OMOP's
+    // hold millions of elements). If one fails, the version is still there: deleting it again
+    // finishes the job, and keeping it, "Load the file's concept maps" puts back the ones that went
     const maps = await this.maps.mapsDefinedBy(versionId);
-    for (const m of maps) {
-      await ctx.progress(`Deleting the concept map ${m.url}`);
-      await this.maps.discardMap(m.map_id);
-    }
-    if (maps.length) {
-      await this.refreshMapList();
+    try {
+      for (const m of maps) {
+        await ctx.progress(`Deleting the concept map ${m.url}`);
+        await this.maps.discardMap(m.map_id);
+      }
+    } finally {
+      // (the maps that did go aren't listed, whatever happened after)
+      if (maps.length) {
+        await this.refreshMapList();
+      }
     }
     await ctx.progress('Deleting');
     await this.store.discardVersion(versionId);

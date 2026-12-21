@@ -1071,17 +1071,14 @@ function checkLibrary(file, where, report, cacheDir = null) {
       report.error(here, 'a source is type:details (e.g. npm:hl7.terminology=tho)');
       continue;
     }
-    let type = source.substring(0, colon);
-    const marker = type.endsWith('!') || type.endsWith('?') ? type.substring(type.length - 1) : '';
-    if (marker) {
-      type = type.substring(0, type.length - 1);
-    }
-    let details = source.substring(colon + 1);
-    if (type.endsWith('!') || type.endsWith('?')) {
+    const parsed = require('../../tx/library/terminology-file-sources').parseSourceType(source);
+    const type = parsed.type;
+    let details = parsed.details;
+    if (parsed.bothMarkers) {
       report.error(here, 'a source is either the default (!) or used only when named (?), not both');
       continue;
     }
-    if (marker === '?' && NOT_NAMED_ONLY.includes(type)) {
+    if (parsed.namedOnly && NOT_NAMED_ONLY.includes(type)) {
       report.error(here, `? (used only when named) applies to a source that loads a code system version (a terminology file), not to ${type}:`);
       continue;
     }

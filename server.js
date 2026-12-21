@@ -875,8 +875,9 @@ function modulePanels() {
     add('tester', true, 'tester', 'Tester',
       'Run tests against a server: the FHIRsmith RESTful API tests, the IPA tests, the npm registry checks, or the HL7 terminology service tests', links);
   }
+  // (the SHL viewer can be turned off: modules.ips.viewer.enabled false, and then /ips/view isn't there)
   add('ips', config.modules?.ips?.enabled, 'ips', 'IPS Projects', 'Collections of International Patient Summary documents, each with its own FHIR endpoint',
-    [link('/ips', 'IPS Projects'), link('/ips/view', 'SHL Viewer')]);
+    [link('/ips', 'IPS Projects'), ...(config.modules?.ips?.viewer?.enabled !== false ? [link('/ips/view', 'SHL Viewer')] : [])]);
   add('rest', config.modules?.rest?.enabled, 'rest', 'FHIR REST', 'Database-backed FHIR servers',
     (config.modules?.rest?.endpoints || []).map(e => link(String(e.path), `${e.path} (FHIR v${e.fhirVersion})`)));
   add('tracker', config.modules?.tracker?.enabled, 'tracker', 'FHIRsmith Servers', 'The FHIRsmith servers that have said they exist in the last two days',

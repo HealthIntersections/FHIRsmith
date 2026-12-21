@@ -53,9 +53,29 @@ function classicFileHint(type) {
     `import the release again with ${command} (tx/importers/readme.md), and name the new file in the library`;
 }
 
+/**
+ * The type of a library source (`type[!|?]:details`) and its marker: `!` the default version of its
+ * code system, `?` used only when a request names its version (tx/README.md). The library, the
+ * configuration check and the mappings module all read sources through this.
+ * @param {string} source - the whole source, or the part before its ':'
+ * @returns {{type: string, details: string, isDefault: boolean, namedOnly: boolean, bothMarkers: boolean}}
+ *   bothMarkers: the type ends with two markers (`!?`), which is an error
+ */
+function parseSourceType(source) {
+  const colon = source.indexOf(':');
+  let type = colon < 0 ? source : source.substring(0, colon);
+  const details = colon < 0 ? '' : source.substring(colon + 1);
+  const marker = type.endsWith('!') || type.endsWith('?') ? type.substring(type.length - 1) : '';
+  if (marker) {
+    type = type.substring(0, type.length - 1);
+  }
+  const bothMarkers = type.endsWith('!') || type.endsWith('?');
+  return { type, details, isDefault: marker === '!', namedOnly: marker === '?', bothMarkers };
+}
+
 /** whether an error opening a file as a sqlite-v2 terminology file says it isn't one at all */
 function isNotV2FileError(e) {
   return !!e && (e.notV2File === true || e.code === 'SQLITE_NOTADB');
 }
 
-module.exports = { classicFileHint, isNotV2FileError, SQLITE_V2_SYSTEMS, SQLITE_V2_ALIASES, SQLITE_V2_IMPORT_COMMANDS, sqliteV2SourceType };
+module.exports = { classicFileHint, isNotV2FileError, parseSourceType, SQLITE_V2_SYSTEMS, SQLITE_V2_ALIASES, SQLITE_V2_IMPORT_COMMANDS, sqliteV2SourceType };

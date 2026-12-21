@@ -1123,12 +1123,30 @@ class Provider {
       return 'provider';
     }
     // a code system held only in versions used when named (library `?`) has no default entry
-    for (const csp of this.codeSystemFactories ? this.codeSystemFactories.values() : []) {
-      if (csp.namedOnly && csp.system() === u) {
-        return 'provider';
-      }
+    return this.namedOnlySystems().has(u) ? 'provider' : null;
+  }
+
+  /**
+   * The systems of the versions used only when named (library `?`): worked out again only when the
+   * factories change (this is asked for every code system a request sends)
+   * @returns {Set<string>}
+   */
+  namedOnlySystems() {
+    const factories = this.codeSystemFactories;
+    if (!factories) {
+      return new Set();
     }
-    return null;
+    if (this._namedOnlySystems === undefined || this._namedOnlySystemsSize !== factories.size) {
+      const systems = new Set();
+      for (const csp of factories.values()) {
+        if (csp.namedOnly) {
+          systems.add(csp.system());
+        }
+      }
+      this._namedOnlySystems = systems;
+      this._namedOnlySystemsSize = factories.size;
+    }
+    return this._namedOnlySystems;
   }
 
   /**
@@ -1250,8 +1268,23 @@ class Provider {
     }
     if (v && v !== cs && !v.takesPrecedence && !v.versionPrecedence) {
       Provider.#shadowed(p).set(cs.vurl, v);
+    } else if (v && v !== cs && cs.takesPrecedence && Provider.#versionOnly(v)) {
+      // a mappings module version under a rest endpoint's: back when that goes. (Kept apart
+      // from the shadowed entries: one may be there already, kept aside by v itself)
+      Provider.#shadowedVersionOnly(p).set(cs.vurl, v);
     }
     p.codeSystems.set(cs.vurl, cs);
+  }
+
+  /**
+   * The code systems that take precedence for their version only (the mappings module's) that one
+   * that takes precedence took their url|version from: Map(vurl -> cs), back when that one goes
+   */
+  static #shadowedVersionOnly(p) {
+    if (!p.shadowedVersionOnlyCodeSystems) {
+      p.shadowedVersionOnlyCodeSystems = new Map();
+    }
+    return p.shadowedVersionOnlyCodeSystems;
   }
 
   /**
@@ -1281,7 +1314,15 @@ class Provider {
 
   deleteCodeSystem(cs) {
     const shadowed = this.shadowedCodeSystems;
-    if (shadowed && shadowed.get(cs.vurl) === cs) {
+    const versionOnlyAside = this.shadowedVersionOnlyCodeSystems;
+    if (versionOnlyAside && versionOnlyAside.get(cs.vurl) === cs) {
+      // a mappings module version under a rest endpoint's (see #takeVersion): that one stays
+      versionOnlyAside.delete(cs.vurl);
+    } else if (versionOnlyAside && versionOnlyAside.has(cs.vurl) && this.codeSystems.get(cs.vurl) === cs) {
+      // the rest endpoint's goes: the mappings module version it was over is back
+      this.codeSystems.set(cs.vurl, versionOnlyAside.get(cs.vurl));
+      versionOnlyAside.delete(cs.vurl);
+    } else if (shadowed && shadowed.get(cs.vurl) === cs) {
       // one kept aside for its version (see addCodeSystem): the one that has the version stays
       shadowed.delete(cs.vurl);
     } else if (Provider.#versionOnly(this.codeSystems.get(cs.vurl)) && !cs.versionPrecedence) {
@@ -1302,9 +1343,12 @@ class Provider {
     // THO precedence (see addCodeSystem): while a THO version survives, a core one
     // can't become the default, however recent its (reset) version looks
     const survivors = [...new Set(this.codeSystems.values())].filter(t => t.url === cs.url && t !== cs);
-    if (shadowed) {
+    for (const aside of [shadowed, versionOnlyAside]) {
+      if (!aside) {
+        continue;
+      }
       // (one kept aside for its version is still there to be the default)
-      for (const t of shadowed.values()) {
+      for (const t of aside.values()) {
         if (t.url === cs.url && !survivors.includes(t)) {
           survivors.push(t);
         }

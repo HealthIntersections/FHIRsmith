@@ -46,6 +46,7 @@ const path = require('path');
 const Database = require('../library/sql/better-sqlite3');
 const { VersionUtilities } = require('../library/fhir/version-utilities');
 const { mapRelationship } = require('../tx/sqlite-v2/implicit-resources');
+const N = require('../tx/sqlite-v2/implicit-map-names');
 
 const FORMAT = 'tx-terminology/1';
 const SNOMED = 'http://snomed.info/sct';
@@ -80,8 +81,10 @@ function jsonOr(text, fallback) {
  * and source); throws if the file isn't a terminology file this reads
  * @param {Database} db
  * @param {string} file
+ * @param {{countMaps?: boolean}} [options] - countMaps false: fileMaps is null (counting the maps a
+ *   big file defines takes seconds: see readV2HeaderOffThread)
  */
-function headerOf(db, file) {
+function headerOf(db, file, { countMaps = true } = {}) {
   const meta = metaOf(db);
   if (meta.get('format') !== FORMAT) {
     throw new Error(`${path.basename(file)} is not a terminology file (format ${meta.get('format') || 'none'}, not ${FORMAT})`);
@@ -106,6 +109,8 @@ function headerOf(db, file) {
     versionAlgorithm: typeof versionAlgorithm === 'string' ? versionAlgorithm : null,
     name: cs.name || null,
     title: cs.title || cs.name || null,
+    // the name the tx server's provider gives it (tx/sqlite-v2/provider.js name()): its maps are named by it
+    mapsName: (resource && typeof resource.name === 'string' && resource.name) || cs.name || cs.uri,
     status: (resource && typeof resource.status === 'string') ? resource.status : 'active',
     releaseDate: cs.release_date || null,
     hierarchyMeaning,
@@ -113,7 +118,7 @@ function headerOf(db, file) {
     resource: cs.resource || null,
     conceptCount: Number(cs.concept_count),
     // how many concept maps the file defines (maps() gives them)
-    fileMaps: fileMapCount(db, cs.cs_id, cs.uri, meta),
+    fileMaps: countMaps ? fileMapCount(db, cs.cs_id, cs.uri, meta) : null,
     source: path.basename(file)
   };
 }
@@ -125,24 +130,34 @@ function headerOf(db, file) {
  * of a scheme that names a code system
  */
 function fileMapCount(db, csId, url, meta) {
+  // (the same entries mapPlansOf makes maps of: mapsEntriesOf, associationsOf, withinOf, throughPairsOf)
   let n = identifierModulesOf(db, meta).length;
   const spec = jsonOr(meta.get('implicitMaps'), null);
   if (!spec || typeof spec !== 'object') {
     return n;
   }
-  if (typeof spec.base === 'string' && Array.isArray(spec.maps)) {
-    const q = db.prepare('SELECT 1 FROM mapping m JOIN concept c ON c.id = m.concept_id WHERE m.system = ? AND c.cs_id = ? LIMIT 1');
-    n += spec.maps.filter(e => Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'string' && q.get(e[0], csId)).length;
-  }
-  if (Array.isArray(spec.associations)) {
-    const q = db.prepare(`SELECT 1 FROM property p JOIN concept c ON c.id = p.concept_id
+  const mq = db.prepare('SELECT 1 FROM mapping m JOIN concept c ON c.id = m.concept_id WHERE m.system = ? AND c.cs_id = ? LIMIT 1');
+  n += mapsEntriesOf(spec).filter(([system]) => mq.get(system, csId)).length;
+  const aq = db.prepare(`SELECT 1 FROM property p JOIN concept c ON c.id = p.concept_id
       WHERE p.cs_id = ? AND p.shape = 'record' AND c.code = ?
       AND EXISTS (SELECT 1 FROM record r WHERE r.relation_id = p.id AND r.active = 1 AND r.target_id IS NOT NULL)`);
-    n += spec.associations.filter(a => a && typeof a.relation === 'string' && typeof a.relationship === 'string' && q.get(csId, a.relation)).length;
-  }
+  n += associationsOf(spec).filter(a => aq.get(csId, a.relation)).length;
   const q = db.prepare('SELECT 1 FROM mapping m JOIN concept c ON c.id = m.concept_id WHERE m.system = ? AND m.property_id = ? AND c.cs_id = ? LIMIT 1');
   n += withinOf(db, csId, spec).filter(w => q.get(url, w.propertyId, csId)).length;
   return n + throughPairsOf(db, csId, url, spec).length;
+}
+
+/** implicitMaps.maps: its well formed [system, key] entries */
+function mapsEntriesOf(spec) {
+  if (typeof spec.base !== 'string' || !Array.isArray(spec.maps)) {
+    return [];
+  }
+  return spec.maps.filter(e => Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'string');
+}
+
+/** implicitMaps.associations: its well formed entries */
+function associationsOf(spec) {
+  return Array.isArray(spec.associations) ? spec.associations.filter(a => a && typeof a.relation === 'string' && typeof a.relationship === 'string') : [];
 }
 
 /** implicitMaps.within: [{key, property, propertyId}] for the mapping properties the file has */
@@ -198,7 +213,34 @@ function readV2Header(file) {
 }
 
 /**
- * A v2 file as a source for CodeSystemStore.loadVersion. Call close() when done.
+ * readV2Header in a worker thread: counting the maps a file defines (fileMapCount) is a query over
+ * its mapping rows, which takes seconds on a big file (OMOP's), and would hold up the server's
+ * requests if it ran on the main thread
+ * @param {string} file
+ * @returns {Promise<Object|null>} the header (null: not a terminology file this reads)
+ */
+function readV2HeaderOffThread(file) {
+  const { Worker } = require('worker_threads');
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (header) => {
+      if (!done) {
+        done = true;
+        resolve(header);
+      }
+    };
+    const worker = new Worker(
+      'const { parentPort, workerData } = require(\'worker_threads\'); parentPort.postMessage(require(workerData.module).readV2Header(workerData.file));',
+      { eval: true, workerData: { module: __filename, file } });
+    worker.once('message', finish);
+    worker.once('error', () => finish(null));
+    worker.once('exit', () => finish(null));
+  });
+}
+
+/**
+ * A v2 file as a source for CodeSystemStore.loadVersion. Call close() when done. Its header doesn't
+ * count the file's maps (fileMaps is null): maps() gives them.
  * @param {string} file
  * @param {string} [name] - the file's name, when it isn't file's own (a copy downloaded to load it):
  *   the header's source, which says which terminology file the version was loaded from
@@ -206,7 +248,7 @@ function readV2Header(file) {
 function v2Source(file, name) {
   const db = open(file);
   try {
-    const header = headerOf(db, file);
+    const header = headerOf(db, file, { countMaps: false });
     if (name) {
       header.source = name;
     }
@@ -318,7 +360,8 @@ function v2Source(file, name) {
 
     return {
       header,
-      maps: () => implicitMapsOf(db, header, metaOf(db)),
+      // (read in a worker thread, from the file: fileMapsOffThread)
+      maps: () => fileMapsOffThread(file),
       properties: props.map(p => ({ code: p.code, uri: p.uri || null, type: p.shape === 'literal' ? (p.fhir_type || 'string') : 'code',
         description: p.display || null })),
       conceptCount: header.conceptCount,
@@ -337,38 +380,11 @@ function v2Source(file, name) {
 
 const cut = (text, n) => (text === null || text === undefined ? null : String(text).slice(0, n));
 
-/** A map's content as extractMap gives it (one group per entry of groups: {source, target, elements}) */
-function mapContent(header, { url, name, description }, groups) {
+/** a map's header, as cm-content.js extractMap gives it */
+function mapHeader(header, { url, name, description }) {
   const resource = { resourceType: 'ConceptMap', url, version: header.version, name, status: 'active', description };
-  const counts = { groups: groups.length, elements: 0, targets: 0, noMap: 0, merged: 0 };
-  groups.forEach((g, i) => {
-    g.seq = i;
-    g.unmapped = null;
-    counts.elements += g.elements.length;
-    counts.targets += g.elements.reduce((n, e) => n + e.targets.length, 0);
-  });
-  return {
-    header: { url, version: header.version, name: cut(name, 1024), title: null, status: 'active', publisher: null, description,
-      sourceScope: null, targetScope: null, resource: JSON.stringify(resource) },
-    attributes: [], groups, counts
-  };
-}
-
-/**
- * Elements from rows sorted by source code: [{code, display, targets: [{code, display, relationship}]}]
- * @param {Iterable<{s: string, sd: string|null, t: string, td: string|null, rel: string}>} rows
- */
-function elementsOf(rows) {
-  const elements = [];
-  let e = null;
-  for (const r of rows) {
-    if (!e || e.code !== String(r.s)) {
-      e = { code: String(r.s), display: cut(r.sd, 2048), valueSet: null, noMap: false, comment: null, targets: [] };
-      elements.push(e);
-    }
-    e.targets.push({ code: String(r.t), display: cut(r.td, 2048), valueSet: null, relationship: r.rel, comment: null, attrs: [] });
-  }
-  return elements;
+  return { url, version: header.version, name: cut(name, 1024), title: null, status: 'active', publisher: null, description,
+    sourceScope: null, targetScope: null, resource: JSON.stringify(resource) };
 }
 
 /**
@@ -394,136 +410,268 @@ function identifierModulesOf(db, meta) {
 
 /**
  * The concept maps a v2 file defines (meta implicitMaps; and a SNOMED CT file's maps from alternate
- * identifiers), one at a time
+ * identifiers), one at a time, as plans: {url, name, description, groups: [{source, target, rows}]},
+ * rows() giving the group's rows sorted by source code ({s, sd, t, td, rel}). A map's groups (one
+ * for each version or system its rows name) are found by a query of their own first, so they are
+ * known before any element is read; a plan with one group may have no rows (then it is no map).
+ * The plans are made one at a time: each one's queries run once the one before has been read.
  * @param {Database} db
  * @param {Object} header - headerOf
  * @param {Map<string, string>} meta
  */
-function* implicitMapsOf(db, header, meta) {
+function* mapPlansOf(db, header, meta) {
+  const me = { uri: header.url, version: header.version };
   // SNOMED CT: <version>?fhir_cm=<module>, the module's concepts to the codes their alternate
   // identifiers are (equivalent), a group for each system; the tx server translates both ways
   for (const m of identifierModulesOf(db, meta)) {
-    const q = db.prepare(`SELECT p.value_system AS system, c.code AS s, c.display AS sd, i.value AS t FROM identifier i
+    const from = `FROM identifier i
         JOIN property p ON p.id = i.property_id AND p.shape = 'identifier' AND p.value_system IS NOT NULL
         JOIN concept c ON c.id = i.subject_id
-        JOIN link l ON l.subject_id = i.subject_id AND l.property_id = ? AND l.active = 1 AND l.target_id = ?
-      ORDER BY p.value_system, c.code, i.value`);
-    const bySystem = new Map();
-    for (const r of q.iterate(m.moduleProp, m.moduleConcept)) {
-      if (!bySystem.has(r.system)) {
-        bySystem.set(r.system, []);
-      }
-      bySystem.get(r.system).push({ s: r.s, sd: r.sd, t: r.t, td: null, rel: 'equivalent' });
-    }
+        JOIN link l ON l.subject_id = i.subject_id AND l.property_id = ? AND l.active = 1 AND l.target_id = ?`;
+    const systems = db.prepare(`SELECT DISTINCT p.value_system AS system ${from} ORDER BY 1`).all(m.moduleProp, m.moduleConcept).map(r => r.system);
+    const q = db.prepare(`SELECT c.code AS s, c.display AS sd, i.value AS t ${from} AND p.value_system = ? ORDER BY c.code, i.value`);
     const name = m.display || m.module;
-    yield mapContent(header, {
-      url: `${header.version}?fhir_cm=${m.module}`, name: `SNOMED CT ${name} Concept Map`,
-      description: `The concept map implied by the alternate identifiers (${[...bySystem.keys()].join(', ')}) of the module ${m.module} |${name}| in ${header.version}`
-    }, [...bySystem.entries()].map(([system, rows]) => ({
-      source: { uri: header.url, version: header.version }, target: { uri: system, version: null }, elements: elementsOf(rows)
-    })));
+    yield {
+      url: N.identifierUrl(header.version, m.module), name: N.identifierName(name),
+      description: N.identifierDescription(header.version, m.module, name, systems),
+      groups: systems.map(system => ({ source: me, target: { uri: system, version: null },
+        rows: () => rowsOf(q, [m.moduleProp, m.moduleConcept, system], r => ({ s: r.s, sd: r.sd, t: r.t, td: null, rel: 'equivalent' })) }))
+    };
   }
   const spec = jsonOr(meta.get('implicitMaps'), null);
   if (!spec || typeof spec !== 'object') {
     return;
   }
-  const title = header.title || header.name || header.url;
-  if (typeof spec.base === 'string' && Array.isArray(spec.maps)) {
-    const q = db.prepare(`SELECT c.code AS s, c.display AS sd, m.version AS v, m.code AS t, m.display AS td, m.relationship AS eq
-      FROM mapping m JOIN concept c ON c.id = m.concept_id WHERE m.system = ? AND c.cs_id = ? ORDER BY m.version, c.code, m.code`);
-    for (const entry of spec.maps) {
-      if (!Array.isArray(entry) || typeof entry[0] !== 'string' || typeof entry[1] !== 'string') {
-        continue;
-      }
-      const [system, key] = entry;
+  const csName = header.mapsName;
+  const mapped = (r) => ({ s: r.s, sd: r.sd, t: r.t, td: r.td, rel: mapRelationship(r.eq, true) });
+  {
+    const from = 'FROM mapping m JOIN concept c ON c.id = m.concept_id WHERE m.system = ? AND c.cs_id = ?';
+    const versions = db.prepare(`SELECT DISTINCT COALESCE(m.version, '') AS v ${from} ORDER BY 1`);
+    const q = db.prepare(`SELECT c.code AS s, c.display AS sd, m.code AS t, m.display AS td, m.relationship AS eq
+      ${from} AND COALESCE(m.version, '') = ? ORDER BY c.code, m.code`);
+    for (const [system, key] of mapsEntriesOf(spec)) {
       // a group for each version the rows name (none first)
-      const byVersion = new Map();
-      for (const r of q.iterate(system, header.csId)) {
-        const v = r.v || '';
-        if (!byVersion.has(v)) {
-          byVersion.set(v, []);
-        }
-        byVersion.get(v).push({ s: r.s, sd: r.sd, t: r.t, td: r.td, rel: mapRelationship(r.eq, true) });
-      }
-      if (!byVersion.size) {
+      const vs = versions.all(system, header.csId).map(r => r.v);
+      if (!vs.length) {
         continue;
       }
-      const groups = [...byVersion.entries()].map(([v, rows]) => ({
-        source: { uri: header.url, version: header.version }, target: { uri: system, version: v || null }, elements: elementsOf(rows)
-      }));
-      yield mapContent(header, {
-        url: `${spec.base}${typeof spec.used === 'string' ? spec.used : ''}${key}`,
-        name: `${header.name || title} ${key} Concept Map`,
-        description: `The mappings between ${title} ${header.version} and ${system}, as published by ${title}`
-      }, groups);
+      yield {
+        url: N.mapsUsedUrl(spec, key),
+        name: N.mapsName(csName, key),
+        description: N.mapsDescription(csName, header.version, system),
+        groups: vs.map(v => ({ source: me, target: { uri: system, version: v || null }, rows: () => rowsOf(q, [system, header.csId, v], mapped) }))
+      };
     }
   }
   for (const w of withinOf(db, header.csId, spec)) {
     const q = db.prepare(`SELECT c.code AS s, c.display AS sd, m.code AS t, m.display AS td, m.relationship AS eq
       FROM mapping m JOIN concept c ON c.id = m.concept_id WHERE m.system = ? AND m.property_id = ? AND c.cs_id = ? ORDER BY c.code, m.code`);
-    const rows = [];
-    for (const r of q.iterate(header.url, w.propertyId, header.csId)) {
-      rows.push({ s: r.s, sd: r.sd, t: r.t, td: r.td, rel: mapRelationship(r.eq, true) });
-    }
-    if (!rows.length) {
-      continue;
-    }
-    yield mapContent(header, {
-      url: `${spec.base}${w.key}`, name: `${header.name || title} ${w.key} Concept Map`,
-      description: `The ${w.property} mappings of ${title} ${header.version}, between its own concepts`
-    }, [{ source: { uri: header.url, version: header.version }, target: { uri: header.url, version: header.version }, elements: elementsOf(rows) }]);
+    yield {
+      url: N.withinUrl(spec, w.key), name: N.withinName(csName, w.key),
+      description: N.withinDescription(csName, header.version, w.property),
+      groups: [{ source: me, target: me, rows: () => rowsOf(q, [header.url, w.propertyId, header.csId], mapped) }]
+    };
   }
   for (const p of throughPairsOf(db, header.csId, header.url, spec)) {
-    const q = db.prepare(`SELECT DISTINCT a.code AS s, sc.display AS sd, b.code AS t, b.version AS v, tc.display AS td, m.relationship AS eq
-      FROM mapping m JOIN concept sc ON sc.id = m.concept_id
+    const from = `FROM mapping m JOIN concept sc ON sc.id = m.concept_id
         JOIN mapping a ON a.concept_id = m.concept_id AND a.system = ?
         JOIN concept tc ON tc.cs_id = ? AND tc.code = m.code
         JOIN mapping b ON b.concept_id = tc.id AND b.system = ?
-      WHERE m.system = ? AND m.property_id = ? ORDER BY b.version, a.code, b.code`);
-    const byVersion = new Map();
-    for (const r of q.iterate(p.from[0], header.csId, p.to[0], header.url, p.propertyId)) {
-      const v = r.v || '';
-      if (!byVersion.has(v)) {
-        byVersion.set(v, []);
-      }
-      byVersion.get(v).push({ s: r.s, sd: r.sd, t: r.t, td: r.td, rel: mapRelationship(r.eq, true) });
-    }
-    yield mapContent(header, {
-      url: `${spec.base}${p.from[1]}-${spec.through.key}-${p.to[1]}`,
-      name: `${header.name || title} ${p.from[1]} ${spec.through.key} ${p.to[1]} Concept Map`,
-      description: `The mappings from ${p.from[0]} to ${p.to[0]} that follow from the ${spec.through.property} mappings of ${title} ${header.version}`
-    }, [...byVersion.entries()].map(([v, rows]) => ({
-      source: { uri: p.from[0], version: null }, target: { uri: p.to[0], version: v || null }, elements: elementsOf(rows)
-    })));
+      WHERE m.system = ? AND m.property_id = ?`;
+    const params = [p.from[0], header.csId, p.to[0], header.url, p.propertyId];
+    const vs = db.prepare(`SELECT DISTINCT COALESCE(b.version, '') AS v ${from} ORDER BY 1`).all(...params).map(r => r.v);
+    const q = db.prepare(`SELECT DISTINCT a.code AS s, sc.display AS sd, b.code AS t, tc.display AS td, m.relationship AS eq
+      ${from} AND COALESCE(b.version, '') = ? ORDER BY a.code, b.code`);
+    yield {
+      url: N.throughUrl(spec, p.from[1], p.to[1]),
+      name: N.throughName(csName, spec, p.from[1], p.to[1]),
+      description: N.throughDescription(csName, header.version, spec, p.from[0], p.to[0]),
+      groups: vs.map(v => ({ source: { uri: p.from[0], version: null }, target: { uri: p.to[0], version: v || null }, rows: () => rowsOf(q, [...params, v], mapped) }))
+    };
   }
-  if (Array.isArray(spec.associations)) {
+  {
     const relation = db.prepare(`SELECT p.id, c.display FROM property p JOIN concept c ON c.id = p.concept_id
       WHERE p.cs_id = ? AND p.shape = 'record' AND c.code = ?`);
     const q = db.prepare(`SELECT s.code AS s, s.display AS sd, t.code AS t, t.display AS td FROM record r
       JOIN concept s ON s.id = r.subject_id JOIN concept t ON t.id = r.target_id
       WHERE r.relation_id = ? AND r.active = 1 AND r.target_id IS NOT NULL ORDER BY s.code, r.seq`);
-    for (const a of spec.associations) {
-      if (!a || typeof a.relation !== 'string' || typeof a.relationship !== 'string') {
-        continue;
-      }
+    for (const a of associationsOf(spec)) {
       const rel = relation.get(header.csId, a.relation);
       if (!rel) {
         continue;
       }
-      const rows = [];
-      for (const r of q.iterate(rel.id)) {
-        rows.push({ ...r, rel: a.relationship });
-      }
-      if (!rows.length) {
-        continue;
-      }
       const what = rel.display || a.relation;
-      yield mapContent(header, {
-        url: `${header.url}?fhir_cm=${a.relation}`, name: `${header.name || title} ${what} Concept Map`,
-        description: `The concept map implicitly defined by ${what}`
-      }, [{ source: { uri: header.url, version: header.version }, target: { uri: header.url, version: header.version }, elements: elementsOf(rows) }]);
+      yield {
+        url: N.associationUrl(header.url, a.relation), name: N.associationName(csName, what),
+        description: N.associationDescription(what),
+        groups: [{ source: me, target: me, rows: () => rowsOf(q, [rel.id], r => ({ ...r, rel: a.relationship })) }]
+      };
     }
   }
 }
 
-module.exports = { readV2Header, v2Source, FORMAT };
+/** a query's rows, each as shape gives it */
+function* rowsOf(statement, params, shape) {
+  for (const r of statement.iterate(...params)) {
+    yield shape(r);
+  }
+}
+
+// how many elements go from the worker to the loader at a time
+const ELEMENT_BATCH = 5000;
+
+/**
+ * The items of one of a file's maps, one at a time, as the worker sends them (fileMapsOffThread):
+ *   {kind: 'map', header, groups: [{source, target}]}, then the map's elements group by group,
+ *   {kind: 'batch', group, elements} (sorted by code; an element is never split between two), then
+ *   {kind: 'mapEnd'}; a map with no rows isn't given. What next() is given back for an item is what
+ *   to do: 'skip' leaves the rest of that map unread (and gives nothing for it, not even mapEnd).
+ * @param {Object} plan - mapPlansOf's, with the file's header
+ */
+function* planItems(plan) {
+  if (!plan.groups.length) {
+    return;
+  }
+  const first = plan.groups[0].rows();
+  const head = first.next();
+  if (head.done) {
+    return; // (one group, no rows: no map. Groups found by a query of their own always have rows)
+  }
+  if ((yield { kind: 'map', header: mapHeader(plan.header, plan), groups: plan.groups.map(g => ({ source: g.source, target: g.target })) }) === 'skip') {
+    first.return();
+    return;
+  }
+  for (let gi = 0; gi < plan.groups.length; gi++) {
+    const rows = gi === 0 ? first : plan.groups[gi].rows();
+    let row = gi === 0 ? head : rows.next();
+    let batch = [];
+    let e = null;
+    while (!row.done) {
+      const r = row.value;
+      if (!e || e.code !== String(r.s)) {
+        if (batch.length >= ELEMENT_BATCH) {
+          if ((yield { kind: 'batch', group: gi, elements: batch }) === 'skip') {
+            rows.return();
+            return;
+          }
+          batch = [];
+        }
+        e = { code: String(r.s), display: cut(r.sd, 2048), valueSet: null, noMap: false, comment: null, targets: [] };
+        batch.push(e);
+      }
+      e.targets.push({ code: String(r.t), display: cut(r.td, 2048), valueSet: null, relationship: r.rel, comment: null, attrs: [] });
+      row = rows.next();
+    }
+    if (batch.length && (yield { kind: 'batch', group: gi, elements: batch }) === 'skip') {
+      return;
+    }
+  }
+  yield { kind: 'mapEnd' };
+}
+
+/**
+ * The worker's side of fileMapsOffThread: open the file, and answer each request ('next', 'skip')
+ * with the next item of fileMapItems ({kind: 'done'} after the last; {kind: 'error', message})
+ */
+function serveFileMaps(port, file) {
+  let db = null;
+  let items = null;
+  port.on('message', (op) => {
+    try {
+      if (!items) {
+        db = open(file);
+        const header = headerOf(db, file, { countMaps: false });
+        const plans = mapPlansOf(db, header, metaOf(db));
+        items = (function* () {
+          for (const plan of plans) {
+            yield* planItems({ ...plan, header });
+          }
+        })();
+      }
+      const r = items.next(op);
+      port.postMessage(r.done ? { kind: 'done' } : r.value);
+      if (r.done) {
+        db.close();
+      }
+    } catch (e) {
+      port.postMessage({ kind: 'error', message: e.message });
+    }
+  });
+}
+
+/**
+ * The concept maps a file defines (mapPlansOf), read in a worker thread: their queries take seconds on
+ * a big file (OMOP's maps have millions of rows), and would hold up the server's requests on its
+ * main thread. Each map is given as cm-store.js loadMap takes it, with each group's elements an
+ * async iterable of batches (read from the worker as they are used: a whole map is never held).
+ * Use each map's groups in order, before asking for the next map; what isn't used of a map is
+ * skipped (the worker doesn't read it). counts is null: loadMap counts what it loads.
+ * @param {string} file
+ */
+async function* fileMapsOffThread(file) {
+  const { Worker } = require('worker_threads');
+  const worker = new Worker(
+    'const { parentPort, workerData } = require(\'worker_threads\'); require(workerData.module).serveFileMaps(parentPort, workerData.file);',
+    { eval: true, workerData: { module: __filename, file } });
+  let pending = null;
+  let failure = null;
+  const settle = (fn) => {
+    const p = pending;
+    pending = null;
+    if (p) {
+      fn(p);
+    }
+  };
+  worker.on('message', (m) => settle(p => (m.kind === 'error' ? p.reject(new Error(m.message)) : p.resolve(m))));
+  worker.on('error', (e) => {
+    failure = e;
+    settle(p => p.reject(e));
+  });
+  worker.on('exit', () => {
+    failure = failure || new Error('the worker reading the concept maps stopped');
+    settle(p => p.reject(failure));
+  });
+  const request = (op) => new Promise((resolve, reject) => {
+    if (failure) {
+      reject(failure);
+      return;
+    }
+    pending = { resolve, reject };
+    worker.postMessage(op);
+  });
+  try {
+    let item = await request('next');
+    while (item.kind === 'map') {
+      // the item read past the end of a group (the next group's first batch, or mapEnd)
+      let ahead = null;
+      let ended = false;
+      const groups = item.groups.map((g, gi) => ({
+        seq: gi, source: g.source, target: g.target, unmapped: null,
+        elements: {
+          async* [Symbol.asyncIterator]() {
+            for (;;) {
+              const r = ahead || await request('next');
+              ahead = null;
+              if (r.kind === 'batch' && r.group === gi) {
+                yield r.elements;
+                continue;
+              }
+              if (r.kind === 'mapEnd') {
+                ended = true;
+              } else {
+                ahead = r;
+              }
+              return;
+            }
+          }
+        }
+      }));
+      yield { header: item.header, attributes: [], groups, counts: null };
+      item = await request(ended ? 'next' : 'skip');
+    }
+  } finally {
+    await worker.terminate();
+  }
+}
+
+module.exports = { readV2Header, readV2HeaderOffThread, v2Source, serveFileMaps, FORMAT };

@@ -27,7 +27,7 @@
 const crypto = require('crypto');
 const axios = require('axios');
 const jose = require('jose');
-const { createGuardedAgents } = require('../security/ssrf-guard');
+const { createGuardedAgents, guardedAxiosOptions } = require('../security/ssrf-guard');
 const { requestDeadline, describeRequestFailure } = require('../server/http-limits');
 const { withoutTrailingSlashes } = require('../utils/utilities');
 
@@ -127,7 +127,7 @@ class SmartClient {
       res = await axios.request({
         timeout: this.timeoutMs, maxRedirects: 0, maxContentLength: this.maxBytes, maxBodyLength: this.maxBytes,
         responseType: 'text', transformResponse: x => x, validateStatus: () => true,
-        httpAgent: this.agents.httpAgent, httpsAgent: this.agents.httpsAgent, ...config, signal: deadline.signal
+        ...config, ...guardedAxiosOptions(this.agents), signal: deadline.signal
       });
     } catch (e) {
       const message = (e && e.message) || '';

@@ -1,7 +1,7 @@
 const auth = require('../../library/security/auth');
 const MappingsModule = require('../../mappings/mappings');
 const { Proposals } = require('../../mappings/proposals');
-const { Scores, POINTS } = require('../../mappings/scores');
+const { Scores, POINTS, REFRESH_MS } = require('../../mappings/scores');
 const pages = require('../../mappings/pages');
 
 /** a database that keeps user_score rows (the unique key: user, action, subject) */
@@ -27,7 +27,14 @@ function fakeDb(rows = []) {
     }
     return rows.filter(r => r.user_id === params[0]).reverse();
   };
-  return { rows, read: async (fn) => fn({ all, run }), write: async (fn) => fn({ all, run }) };
+  const get = async (sql, params) => {
+    if (!sql.startsWith('SELECT SUM(points) AS total FROM user_score WHERE user_id = ?')) {
+      throw new Error('unexpected ' + sql);
+    }
+    const mine = rows.filter(r => r.user_id === params[0]);
+    return { total: mine.length ? String(mine.reduce((n, r) => n + r.points, 0)) : null };
+  };
+  return { rows, read: async (fn) => fn({ all, run, get }), write: async (fn) => fn({ all, run, get }) };
 }
 
 describe('mappings: scores', () => {
@@ -47,7 +54,34 @@ describe('mappings: scores', () => {
     expect(await s.award(null, 'upload', 'task:2')).toBe(false);
     expect(await s.award(7, 'nothing', 'x')).toBe(false);
     expect(db.rows.length).toBe(3);
-    expect(POINTS).toEqual({ proposal: 5, comment: 1, upload: 10, accepted: 10 });
+    // an editor removing the comment takes points away, once
+    expect(await s.award(7, 'commentRemoved', 'event:9')).toBe(true);
+    expect(await s.award(7, 'commentRemoved', 'event:9')).toBe(false);
+    expect(s.totalOf(7)).toBe(10 + POINTS.proposal + POINTS.comment - 2);
+    expect(POINTS).toEqual({ proposal: 5, comment: 1, upload: 10, accepted: 10, commentRemoved: -2 });
+  });
+
+  test('another process\'s awards: the totals are read again once they are old, and a user\'s own page reads theirs now', async () => {
+    const db = fakeDb();
+    const here = new Scores(db);
+    const there = new Scores(db); // another process, on the same database
+    await here.load();
+    await there.load();
+    await there.award(7, 'upload', 'task:1');
+    expect(here.totalOf(7)).toBe(0);
+    // not yet old: not read again
+    await here.fresh();
+    expect(here.totalOf(7)).toBe(0);
+    // old: read again, once, however many requests ask at the same time
+    const reads = jest.spyOn(db, 'read');
+    here.loadedAt = Date.now() - REFRESH_MS - 1;
+    await Promise.all([here.fresh(), here.fresh(), here.fresh()]);
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(here.totalOf(7)).toBe(POINTS.upload);
+    await there.award(7, 'comment', 'event:2');
+    expect(await here.currentTotal(7)).toBe(POINTS.upload + POINTS.comment);
+    expect(here.totalOf(7)).toBe(POINTS.upload + POINTS.comment);
+    expect(await here.currentTotal(8)).toBe(0);
   });
 
   test('uploads score when they load something; a package that loads nothing does not', async () => {

@@ -3,6 +3,7 @@
 // by the tx module when it asks other servers in the ecosystem (tx/ecosystem-resolver.js)
 
 const axios = require('axios');
+const { guardedAxiosOptions } = require('./ssrf-guard');
 
 class ServerCredentials {
   /**
@@ -140,8 +141,7 @@ class ServerCredentials {
         validateStatus: () => true,
         maxContentLength: 1024 * 1024,
         maxRedirects: 0, // the form carries the secret: it goes where it was configured to, or nowhere
-        httpAgent: this.agents().httpAgent,
-        httpsAgent: this.agents().httpsAgent
+        ...guardedAxiosOptions(this.agents())
       });
     } catch (error) {
       throw fail(error.response ? `HTTP ${error.response.status}` : `no response (${error.code || error.message})`);

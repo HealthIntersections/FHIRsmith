@@ -83,7 +83,7 @@ class Proposals {
     const p = Number.isInteger(id) && id > 0 ? await this.store.get(id) : null;
     const user = req.user || auth.currentUser(req);
     const owners = p ? await this.m.maps.owners(p.map_id) : [];
-    const map = p ? { map_id: p.map_id, url: p.map_url, visibility: p.map_visibility } : null;
+    const map = p ? { map_id: p.map_id, url: p.map_url, visibility: p.map_visibility, defined_by: p.map_defined_by, defined_by_uri: p.map_defined_by_uri } : null;
     const editor = !!p && this.isEditor(user, map, owners);
     if (!p || !this.m.canViewMap(user, map, owners) || (p.hidden && !editor && !(user && user.id === p.user_id))) {
       if (missing) {
@@ -149,7 +149,7 @@ class Proposals {
   /** Whether the user may see a group's map */
   async canSeeGroup(user, group) {
     const owners = group.map_visibility === 'public' ? [] : await this.m.maps.owners(group.map_id);
-    return this.m.canViewMap(user, { map_id: group.map_id, url: group.map_url, visibility: group.map_visibility }, owners);
+    return this.m.canViewMap(user, { map_id: group.map_id, url: group.map_url, visibility: group.map_visibility, defined_by: group.defined_by, defined_by_uri: group.defined_by_uri }, owners);
   }
 
   /**
