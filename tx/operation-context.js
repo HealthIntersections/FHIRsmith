@@ -20,6 +20,13 @@ const MEMO_CONCEPTS = Symbol('memoConcepts');
 const PROCESS_START = Math.round(performance.timeOrigin);
 const PROCESS_START_TOKEN = PROCESS_START.toString(36);
 
+// The response header that tells a client whether a request it sent with a cache-id (X-Cache-Id)
+// added the resources it supplied to that cache: "true" (all of them are in the cache now) or
+// "false" (none of them were added). Every response to such a request has it, so a client can
+// tell this from a response that didn't come from the server (a proxy's), which has none. See
+// "Knowing what a request added" in the tools IG's terminology-caching page
+const CACHE_ADDED_HEADER = 'X-Cache-Added';
+
 function debugLog(error, message) {
   if (isDebugging()) {
     console.log(error, message);
@@ -1371,6 +1378,10 @@ class OperationContext {
     // it's counted as an external request (ServerStats.countExternalRequest). Shared with the
     // copies (a batch's entries), so what they send counts against the request
     this._external = { requests: 0 };
+    // Whether this request added the resources it supplied to its client side cache, and what to
+    // tell when it does (tx.js: the X-Cache-Added response header). Shared with the copies: a batch
+    // entry that adds to the cache adds for the request
+    this._cacheAdded = { added: false, onAdded: null };
     // Statements the code system providers used by this operation ask to be made to the client
     // (addClientStatement, from CodeSystemProvider._noteContent: licence notices, sent in X-Copyright-Statement headers and at the foot
     // of a page). Shared with the copies: a batch's entries are the same response. recorders: the
@@ -1457,6 +1468,23 @@ class OperationContext {
   /** another request sent to another server for this operation */
   countExternalRequest() {
     this._external.requests++;
+  }
+
+  /** whether this request added the resources it supplied to its client side cache */
+  get cacheAdded() {
+    return this._cacheAdded.added;
+  }
+
+  /**
+   * The resources this request supplied are in its client side cache now (all of them: the cache
+   * adds a request's resources all together, or none of them). Said to the client in the
+   * X-Cache-Added response header (see terminology-caching in the tools IG)
+   */
+  markCacheAdded() {
+    this._cacheAdded.added = true;
+    if (this._cacheAdded.onAdded) {
+      this._cacheAdded.onAdded();
+    }
   }
 
   /**
@@ -1582,6 +1610,7 @@ class OperationContext {
     newContext.cacheMaxConceptsLoggedIn = this.cacheMaxConceptsLoggedIn;
     newContext.anonymousMaxRows = this.anonymousMaxRows;
     newContext._external = this._external;
+    newContext._cacheAdded = this._cacheAdded;
     newContext._statements = this._statements;
     newContext.batch = this.batch;
     // Share the same provider-cleanup list so providers opened by the copy
@@ -2041,5 +2070,6 @@ module.exports = {
   isDebugging,
   debugLog,
   formatDuration,
-  PROCESS_START
+  PROCESS_START,
+  CACHE_ADDED_HEADER
 };

@@ -1137,11 +1137,21 @@ describe('SqliteResourceCache', () => {
     expect(c.get('c1').map(r => r.url)).toEqual(['http://b']);
   });
 
-  test('add() does not bring back a cache that has been closed', () => {
+  test('add() does not bring back a cache that has been closed, and fails as a cache that is gone', () => {
     const c = make();
     c.set('c1', [CS('http://a', '1')]);
     c.clear('c1');
-    c.add('c1', [CS('http://b', '1')]);
+    // not a quiet return: the client would be told its resources were added (X-Cache-Added)
+    let err;
+    try {
+      c.add('c1', [CS('http://b', '1')]);
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeDefined();
+    expect(err.statusCode).toBe(404);
+    expect(err.msgId).toBe('CACHE_ID_CLOSED');
+    expect(err.msgParams[0]).toBe('c1');
     expect(c.has('c1')).toBe(false);
     expect(c.tombstone('c1').reason).toBe('closed');
   });

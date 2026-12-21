@@ -137,9 +137,14 @@ const isTemplate = (t) => isPlainObject(t) && (Object.keys(t).length === 1 && is
     && opt(t.name, isTemplateText) && opt(t.title, isTemplateText) && opt(t.description, isTemplateText)));
 const isImplicitValueSets = (v) => Array.isArray(v) && v.every(isTemplate);
 
-/** implicitMaps: {base?, maps?, used?, forwardOnly?, associations?} */
-const isImplicitMaps = (v) => isPlainObject(v) && onlyKeys(v, ['base', 'maps', 'used', 'forwardOnly', 'associations'])
+/** implicitMaps: {base?, maps?, used?, forwardOnly?, associations?, within?, through?} */
+const isImplicitMaps = (v) => isPlainObject(v) && onlyKeys(v, ['base', 'maps', 'used', 'forwardOnly', 'associations', 'within', 'through'])
   && ((v.base === undefined) === (v.maps === undefined))
+  // within: maps from this system to itself over the mapping rows of a property; through: maps
+  // between two systems of maps, through this system's concepts and the rows of a property
+  && opt(v.within, (w) => v.base !== undefined && Array.isArray(w) && w.every((x) => isPlainObject(x) && onlyKeys(x, ['key', 'property'])
+    && isText(x.key) && isText(x.property)))
+  && opt(v.through, (t) => v.base !== undefined && isPlainObject(t) && onlyKeys(t, ['key', 'property']) && isText(t.key) && isText(t.property))
   && opt(v.base, isText)
   && opt(v.maps, (m) => Array.isArray(m) && m.every((x) => Array.isArray(x) && x.length === 2 && isText(x[0]) && isText(x[1])))
   && opt(v.used, isText) && opt(v.forwardOnly, isBool)

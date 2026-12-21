@@ -245,6 +245,7 @@ class Catalogue {
     this.type = type;
     this.spaceOf = spaceOf;
     this.signature = null;
+    this.entries = null;
     this.byId = new Map();
     this.byUrl = new Map();
   }
@@ -253,7 +254,10 @@ class Catalogue {
     const entries = await this.source.current(this.type);
     const sig = this.source.snapshots.get(this.type);
     const signature = sig ? sig.signature : null;
-    if (signature === this.signature && this.byId.size === entries.size) {
+    // made again only when the source read its resources again (current() gives a new Map),
+    // not by comparing sizes: byId leaves out what make() refuses, so a source with one of those
+    // would be made again on every lookup (all of it copied and converted, each time)
+    if (signature === this.signature && entries === this.entries) {
       return;
     }
     const byId = new Map();
@@ -285,6 +289,7 @@ class Catalogue {
     this.byId = byId;
     this.byUrl = byUrl;
     this.signature = signature;
+    this.entries = entries;
   }
 
   async fetch(url, version) {

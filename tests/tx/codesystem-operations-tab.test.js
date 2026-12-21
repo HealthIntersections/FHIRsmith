@@ -81,6 +81,13 @@ describe('CodeSystem Operations tab', () => {
     expect(html).toMatch(/data-version="[^"]+"/);
   });
 
+  test('a search or filter shows its result in the tab, and is put in the URL so it can be bookmarked', () => {
+    expect(html).toContain("url.searchParams.set('_format', 'html/result')");
+    expect(html).not.toContain('document.write');
+    expect(html).toContain("history.pushState(null, '', '#' + hash)");
+    expect(html).toMatch(/txOpFromUrl\('[^']+', '[^']+'\);/);
+  });
+
   test('every R5 filter operation is offered', () => {
     const select = html.substring(html.indexOf('<select name="op"'));
     for (const op of FILTER_OPS) {
@@ -139,5 +146,30 @@ describe('the value set the filter form builds', () => {
 
     expect(response.status).toBe(200);
     expect((response.body.expansion.contains || []).map((c) => c.code)).toEqual(['female']);
+  });
+  // The operations tab shows the result inside itself (html/result): no page around it,
+  // but the summary of what was asked is kept. The ECL panel's html/fragment drops it.
+  test('html/result is the rendering with its summary and no page; html/fragment has no summary', async () => {
+    const transient = (format) => request(app)
+      .post(`/tx/r5/ValueSet/$expand?includeDefinition=true&filter=female&_format=${format}`)
+      .set('Content-Type', 'application/json')
+      .set('Accept', 'text/html')
+      .send({
+        resourceType: 'ValueSet',
+        extension: [{ url: 'http://healthintersections.com.au/fhirsmith/StructureDefinition/valueset-transient', valueBoolean: true }],
+        url: 'urn:uuid:5c7f1d0e-3a1b-4e7e-9a55-0f7f2b7d2c11',
+        status: 'active',
+        compose: { include: [{ system: 'http://hl7.org/fhir/administrative-gender' }] }
+      });
+
+    const result = await transient('html/result');
+    expect(result.status).toBe(200);
+    expect(result.text).not.toContain('<html');
+    expect(result.text).toContain('<b>Text Search</b></td><td>female</td>');
+
+    const fragment = await transient('html/fragment');
+    expect(fragment.status).toBe(200);
+    expect(fragment.text).not.toContain('<html');
+    expect(fragment.text).not.toContain('<b>Text Search</b>');
   });
 });

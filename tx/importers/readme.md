@@ -63,7 +63,7 @@ additional terminologies.
 | **RxNorm Subset** | `rxnorm-subset` | Create RxNorm subsets for testing | 10-30 min |
 | **UNII** | `unii` | Unique Ingredient Identifier (FDA) | 15-45 min |
 | **NDC** | `ndc` | National Drug Code Directory | 30-90 min |
-| **sqlite-v2 files** | `loinc-v2`, `snomed-v2`, `rxnorm-v2`, `cpt-v2`, `cpt-v2-classic`, `icd11-v2-classic`, `ndc-v2-classic`, `omop-v2-classic`, `unii-v2-classic` | LOINC, SNOMED CT, RxNorm, CPT, ICD-11, NDC, OMOP and UNII as sqlite-v2 terminology files - see [sqlite-v2 Terminology Files](#sqlite-v2-terminology-files) | varies |
+| **sqlite-v2 files** | `loinc-v2`, `snomed-v2`, `rxnorm-v2`, `cpt-v2`, `cpt-v2-classic`, `icd11-v2-classic`, `ndc-v2-classic`, `omop-v2`, `omop-v2-classic`, `unii-v2-classic` | LOINC, SNOMED CT, RxNorm, CPT, ICD-11, NDC, OMOP and UNII as sqlite-v2 terminology files - see [sqlite-v2 Terminology Files](#sqlite-v2-terminology-files) | varies |
 
 ## Common Commands
 
@@ -443,11 +443,31 @@ separate from the importers above, whose files the other providers read.
 | `unii-v2-classic` | a classic UNII `.db` (made by `unii` above) | `unii-v2:` file |
 | `icd11-v2-classic` | a classic ICD-11 `.db` (made by `import-icd11.js`), one of its code systems | `sqlite-v2:` file |
 | `cpt-v2-classic` | a classic CPT `.db` (the file the retired `cpt:` source read; `tx/data/cpt-fragment.db` has its shape) | `cpt-v2:` file |
+| `omop-v2` | an unzipped OMOP vocabulary download from Athena (CDM v5: `CONCEPT.csv`, `CONCEPT_RELATIONSHIP.csv`...) | `sqlite-v2:` file |
 | `omop-v2-classic` | a classic OMOP `.db` (the vocabulary tables the `omop:` provider reads; FHIRsmith has no importer for it) | `sqlite-v2:` file |
 
 The `-classic` importers rebuild a sqlite-v2 file from a file the other
-providers use, for a release that isn't at hand any more. OMOP is distributed only as that classic
-file, so `omop-v2-classic` is how its sqlite-v2 file is made. CPT is imported from the AMA's release
+providers use, for a release that isn't at hand any more. `omop-v2` reads the Athena download:
+it stages the files as the classic OMOP db (`<dest>.athena-stage`, beside the destination, removed
+when the import ends) and builds the file from that as `omop-v2-classic` does, so the two give the
+same file for the same release. Besides the code system, the file has OMOP's own maps, from the
+`Maps to` and `Maps to value` relationships (with the predicates of
+`CONCEPT_RELATIONSHIP_METADATA`): `.../ConceptMap/maps-to` and `maps-to-value`, OMOP concept to
+OMOP concept, and `.../ConceptMap/<vocabulary>-maps-to-<vocabulary>` between two of the
+vocabularies OMOP has a URI for (ICD-10-CM to SNOMED CT, say: `44819098-maps-to-44819097`); see
+[tx/sqlite-v2/README.md](../sqlite-v2/README.md) "Implicit maps". CPT4 concepts are in the
+download without their names until Athena's `cpt.sh` is run with a UMLS API key (which adds them to
+`CONCEPT.csv`); without that, the file has no CPT4 concepts.
+
+`omop-v2 --seeds <file>` imports a cut of the release instead of all of it: the concept_ids in the
+file (one a line, `#` starts a comment: the OMOP test extract's `omop-seeds.txt`), closed as the
+extract's generator (`make-omop-subset.py`) closes them: their ancestors (`CONCEPT_ANCESTOR`, which
+a cut needs), their `Maps to` targets and `Mapped from` sources, to a fixed point, and the concepts
+behind every domain, vocabulary, concept class, relationship and synonym language; less placeholder
+`Mapped from` sources and SPL and NDC concepts no seed names. `-v` is then the cut's label (the
+tx-ecosystem tests use `20240716`), not checked against the release. A seed the release doesn't have
+is refused: the extract needs CVX, ICD10, ICD10PCS, PCORNet, EORTC QLQ and Specimen Type in the
+Athena download, besides the default vocabularies. CPT is imported from the AMA's release
 by `cpt-v2`; `cpt-v2-classic` is for the classic CPT files made before it (by org.hl7.fhir.core's
 `CPTImporter`), which have no deleted codes and no Spanish descriptors. Both write CPT as
 [Using CPT with HL7 Standards](https://terminology.hl7.org/CPT.html) describes it (see `cpt-v2` below).
@@ -460,6 +480,8 @@ tx-import rxnorm-v2 import -s /path/to/RxNorm_full/rrf -d ./data/rxnorm-03022026
 tx-import cpt-v2 import -s "/path/to/2027 CPT Standard Annual Update" -d ./data/cpt-2027.db -v 2027
 tx-import cpt-v2 import -s "/path/to/2027 CPT Standard Annual Update" -d ./data/cpt-2027-fragment.db -v 2027 --fragment
 tx-import cpt-v2-classic import -s ./data/CodeSystem-cpt-2023.db -d ./data/cpt-2023.db
+tx-import omop-v2 import -s /path/to/athena/vocabulary_download_v5 -d ./data/omop-20260202.db
+tx-import omop-v2 import -s /path/to/athena/vocabulary_download_v5 -d ./data/omop-fragment.db --seeds omop-seeds.txt -v 20240716
 tx-import omop-v2-classic import -s ./data/omop_v20240716.db -d ./data/omop-20240716.db
 tx-import unii-v2-classic import -s ./data/unii_20240622.db -d ./data/unii-2024-06-22.db
 tx-import icd11-v2-classic import -s ./data/icd11-2026-01.db -d ./data/icd11-mms-2026-01.db --system mms
@@ -525,7 +547,7 @@ Importer-specific options:
   - the copyright statement of the page, with the year before the release's
   - not imported, until the page has something for them: the telemedicine codes (Appendix P, which
     a release has only as a PDF) and the orthopoxvirus codes
-- `cpt-v2-classic`, `omop-v2-classic`: none
+- `cpt-v2-classic`, `omop-v2`, `omop-v2-classic`: none
 
 Each importer keeps its working tables in `<dest>.stage` and writes the new file as `<dest>.build`,
 both beside the destination (so the disk needs room for them and the existing file). Only once the

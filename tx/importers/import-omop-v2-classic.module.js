@@ -34,8 +34,19 @@
 // The FHIR reading: the filter `domain =` (standard concepts of the domain, exact name); implicit
 // value sets `.../ValueSet` and `.../ValueSet/<domain>`; whole-system expansion refused; no text
 // search; $lookup name is the title; filter messages as cs-omop.js.
+//   Maps to, Maps to value  (ConceptRelationships rows of those relationships, other than a concept to
+//                  itself; not in cs-omop.js): mapping rows to this system under the internal
+//                  properties maps-to and maps-to-value, the target's display stored; the
+//                  equivalence from ConceptRelationshipMetadata's relationship_predicate_id where the
+//                  db has that table (exactMatch equivalent, broadMatch wider, narrowMatch narrower),
+//                  else relatedto. They are the maps `maps-to` and `maps-to-value` (OMOP to OMOP,
+//                  implicitMaps.within), and the maps `<key>-maps-to-<key>` between two of the
+//                  vocabularies above (implicitMaps.through: a code to the concept it is the
+//                  source-concept-code of, its Maps to targets, and their codes in the other one).
 // Not in the file: the ConceptMap resources cs-omop.js lists (`to-<key>`, `from-<key>`; the file
 // offers the maps by system only, as cs-omop.js's implicit maps).
+// The build reads an open classic db (buildOmopV2), so omop-v2 (import-omop-v2.module.js) uses it
+// too, on a classic db it stages from the Athena CSV download.
 
 const fs = require('fs');
 const { addCommonOptions, resolveCommonOptions, importAction } = require('./sqlite-v2/cli-options');
@@ -64,6 +75,11 @@ const VOCAB_URI = {
 /** the maps cs-omop.js offers (findImplicitConceptMaps): every vocabulary above but ICD-9-Proc */
 const MAP_KEYS = [5046, 44819097, 44819098, 44819100, 44819101, 44819102, 44819104, 44819105, 44819107, 44819137, 44819117];
 
+/** the relationships that are OMOP's own maps, and the (internal) mapping property of each */
+const MAPS_TO = [['Maps to', 'maps-to'], ['Maps to value', 'maps-to-value']];
+/** ConceptRelationshipMetadata relationship_predicate_id -> the R4 equivalence of a mapping row */
+const PREDICATE = { exactMatch: 'equivalent', broadMatch: 'wider', narrowMatch: 'narrower' };
+
 /** cs-omop.js getLang */
 const langOf = (name) => (name === 'Spanish language' ? 'es' : 'en');
 
@@ -87,7 +103,11 @@ function omopReading(invalidReasons) {
         domainVs(`${OMOP}/ValueSet`, 'OMOPDomain', 'OMOP value set for domain ', ''),
         domainVs(`${OMOP}/ValueSet/{v}`, 'OMOPDomain{v}', 'OMOP value set for domain {v}', '{v}'),
       ],
-      implicitMaps: { base: `${OMOP}/ConceptMap/`, maps: MAP_KEYS.map((k) => [VOCAB_URI[k], String(k)]), used: 'to-', forwardOnly: true },
+      implicitMaps: {
+        base: `${OMOP}/ConceptMap/`, maps: MAP_KEYS.map((k) => [VOCAB_URI[k], String(k)]), used: 'to-', forwardOnly: true,
+        within: MAPS_TO.map(([, code]) => ({ key: code, property: code })),
+        through: { key: 'maps-to', property: 'maps-to' },
+      },
       compatibility: {
         lookupNameIsTitle: true,
         translationDisplayIsSourceDisplay: true,
@@ -101,9 +121,24 @@ function omopReading(invalidReasons) {
 
 /** @param {object} cfg { source (classic .db), dest, version (default: the db's), overwrite, log } */
 async function importOmopV2FromClassic(cfg) {
-  const log = cfg.log || console.log;
   if (!fs.existsSync(cfg.source)) throw new Error(`classic OMOP db not found: ${cfg.source}`);
   const src = new Database(cfg.source, { readonly: true, fileMustExist: true });
+  try {
+    return await buildOmopV2(src, cfg, 'omop-v2-classic', [cfg.source]);
+  } finally {
+    src.close();
+  }
+}
+
+/**
+ * The terminology file from an open classic OMOP db
+ * @param {Database} src - the classic db
+ * @param {object} cfg { dest, version (default: the db's), versionIsLabel (the version is not checked against the db's: a cut's label), overwrite, log }
+ * @param {string} importer - the importer named in the file
+ * @param {string[]} sources - the files the release was read from
+ */
+async function buildOmopV2(src, cfg, importer, sources) {
+  const log = cfg.log || console.log;
   let b = null;
   try {
     const tables = new Set(src.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r => r.name));
@@ -114,13 +149,13 @@ async function importOmopV2FromClassic(cfg) {
     const dbVersion = vrow && vrow.v ? String(vrow.v).substring(String(vrow.v).lastIndexOf(' ') + 1) : null;
     const version = cfg.version || dbVersion;
     if (!version) throw new Error('no version: pass one (the classic db has no OMOP Extension vocabulary)');
-    if (cfg.version && dbVersion && cfg.version !== dbVersion) {
+    if (cfg.version && dbVersion && cfg.version !== dbVersion && !cfg.versionIsLabel) {
       throw new Error(`version ${cfg.version} given, but the classic db says ${dbVersion}`);
     }
     const invalidReasons = src.prepare("SELECT DISTINCT invalid_reason FROM Concepts WHERE invalid_reason IS NOT NULL AND invalid_reason <> '' ORDER BY 1").pluck().all().map(String);
 
-    b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log, importer: 'omop-v2-classic' });
-    b.addSource(cfg.source);
+    b = new TerminologyBuilder(cfg.dest, { overwrite: cfg.overwrite, log, importer });
+    for (const f of sources) b.addSource(f);
     const title = 'OMOP Unified Vocabularies';
     b.codeSystem({
       uri: OMOP, version, name: 'OMOP_Concepts', title, description: `OMOP Concepts, release ${version}`,
@@ -138,7 +173,9 @@ async function importOmopV2FromClassic(cfg) {
     P.source = b.property({ code: 'source-concept-code', shape: 'mapping', fhirType: 'Coding', lookupRank: rank++ });
     P.vocabKey = lit('vocabulary-concept-id', 'code');
     P.invalid = lit('invalid-reason', 'string');
-    const stats = { notLocatable: 0, synonymsWithoutLanguage: 0, relationshipsSkipped: 0, reverseWithoutName: 0, mappings: 0 };
+    // OMOP's own maps: storage only ($lookup lists them as the relationships they are)
+    const mapsProp = new Map(MAPS_TO.map(([name, code]) => [name, b.property({ code, shape: 'mapping', fhirType: 'Coding', internal: true })]));
+    const stats = { notLocatable: 0, synonymsWithoutLanguage: 0, relationshipsSkipped: 0, reverseWithoutName: 0, mappings: 0, mapsTo: 0, mapsToSkipped: 0 };
 
     // concept_id -> handle; handle -> rowid order
     const idx = new Map();
@@ -222,6 +259,34 @@ async function importOmopV2FromClassic(cfg) {
       return n;
     });
 
+    await b.stage('read Maps to', async () => {
+      const hasMetadata = tables.has('ConceptRelationshipMetadata');
+      const pred = hasMetadata
+        ? `(SELECT m.relationship_predicate_id FROM ConceptRelationshipMetadata m WHERE m.concept_id_1 = r.concept_id_1
+            AND m.concept_id_2 = r.concept_id_2 AND m.relationship_id = l.relationship_id AND m.relationship_predicate_id IS NOT NULL
+            AND m.relationship_predicate_id <> '' ORDER BY m.relationship_predicate_id LIMIT 1)`
+        : 'NULL';
+      let n = 0, last = null, targets = new Set();
+      for (const r of src.prepare(`SELECT r.concept_id_1 s, r.concept_id_2 t, l.relationship_id name, c.concept_name td, ${pred} pred
+          FROM ConceptRelationships r JOIN Relationships l ON l.relationship_concept_id = r.relationship_id
+          JOIN Concepts c ON c.concept_id = r.concept_id_2
+          WHERE l.relationship_id IN (${MAPS_TO.map(() => '?').join(', ')}) AND r.concept_id_1 <> r.concept_id_2
+            AND (r.invalid_reason IS NULL OR r.invalid_reason = '')
+          ORDER BY r.concept_id_1, r.concept_id_2, l.relationship_id`).iterate(...MAPS_TO.map(([name]) => name))) {
+        const s = idx.get(String(r.s)), t = idx.get(String(r.t));
+        if (s === undefined || t === undefined) { stats.mapsToSkipped++; continue; }
+        // a concept has one mapping row for each target (Maps to, then Maps to value)
+        if (s !== last) { last = s; targets = new Set(); }
+        if (targets.has(t)) { stats.mapsToSkipped++; continue; }
+        targets.add(t);
+        b.mapping(s, { property: mapsProp.get(r.name), system: OMOP, code: String(r.t), display: r.td == null || r.td === '' ? null : String(r.td),
+          relationship: PREDICATE[r.pred] || 'relatedto' });
+        n++;
+      }
+      stats.mapsTo = n;
+      return n;
+    });
+
     b.setMeta('derived-by-importer', [{ table: 'ix_order', name: 'rank' }, { table: 'ix_order', name: 'ids' }]);
     b.deriveIndexes((db, { n, idOf }) => {
       const rankOf = new Uint32Array(n + 1), ids = new Uint32Array(n + 1);
@@ -238,8 +303,6 @@ async function importOmopV2FromClassic(cfg) {
     // the stage and build files go; an existing destination is left as it was
     if (b) b.abort();
     throw e;
-  } finally {
-    src.close();
   }
 }
 
@@ -263,4 +326,4 @@ class OmopV2ClassicModule extends BaseTerminologyModule {
   }
 }
 
-module.exports = { OmopV2ClassicModule, importOmopV2FromClassic, omopReading };
+module.exports = { OmopV2ClassicModule, importOmopV2FromClassic, buildOmopV2, omopReading };

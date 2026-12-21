@@ -20,7 +20,11 @@
  *    being public
  *  - ids: mappings-<the version's id in the module>
  *  - precedence: one of these wins over a code system with the same url and version from
- *    anywhere else (takesPrecedence), as a rest endpoint's do
+ *    anywhere else (versionPrecedence), but is what a reference with no version gets only where
+ *    nothing else provides its url: the module can hold old versions (the code systems of
+ *    hl7.fhir.r4.core, or an old hl7.terminology, loaded from a package) that must not replace
+ *    the endpoint's own (tx/provider.js addCodeSystem). (A rest endpoint's take precedence for
+ *    their urls as well)
  *  - FHIR version: each is read as the FHIR version it was uploaded as, and converted to R5
  *
  * Every tx process reads the database itself (it's MySQL: mappings/db.js); until the mappings
@@ -140,7 +144,7 @@ class MappingsSource {
       entry.json.id = String(id);
       const cs = new CodeSystem(entry.json, entry.fhirVersion);
       cs.sourcePackage = this.name;
-      cs.takesPrecedence = true;
+      cs.versionPrecedence = true;
       return cs;
     } catch (e) {
       this.warn(`version ${id} (${entry.json && entry.json.url}) is left out: ${e.message}`);
@@ -160,7 +164,6 @@ class MappingsCodeSystemProvider extends AbstractCodeSystemProvider {
   constructor(source) {
     super();
     this.source = source;
-    this.takesPrecedence = true;
     // what each endpoint (fhirVersion|context) was last given: Map(version id -> cs)
     this.given = new Map();
   }

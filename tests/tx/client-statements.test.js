@@ -55,7 +55,8 @@ describe('client statements: encoding', () => {
     expect(statementsHtml([])).toBe('');
     const html = statementsHtml(['a <b> & c', 'second']);
     expect(html).toContain('a &lt;b&gt; &amp; c');
-    expect(html).toContain('<p style="font-size: smaller">second</p>');
+    expect(html).toContain('<span style="font-size: smaller">second</span></div>');
+    expect(html.split('class="copyright-statement"').length - 1).toBe(2);
   });
 });
 

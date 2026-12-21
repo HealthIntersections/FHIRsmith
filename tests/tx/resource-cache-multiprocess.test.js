@@ -97,6 +97,19 @@ describe('shared SQLite resource cache across processes', () => {
     expect(d.params[0]).toBe(id);
   });
 
+  test('an add to a cache another process has ended fails as a cache that is gone, and doesn\'t bring it back', async () => {
+    const a = await spawn();
+    const b = await spawn();
+    const id = await a.call('start', { resources: [cs('http://example.org/one', '1', ['a'])] });
+    await b.call('end', { id });
+    // (A's request had found the cache before B ended it: add is what it calls next.) Returning
+    // quietly would have had the client told its resources were added (X-Cache-Added: true)
+    await expect(a.call('add', { id, resources: [cs('http://example.org/two', '2', ['x'])] }))
+      .rejects.toThrow(new RegExp(`^The cache '${id.replace(/\./g, '\\.')}' .*closed`));
+    expect(await a.call('has', { id })).toBe(false);
+    expect(await b.call('has', { id })).toBe(false);
+  });
+
   test('the idle sweep run by either process is seen by both, and running it twice is harmless', async () => {
     const a = await spawn();
     const b = await spawn();

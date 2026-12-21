@@ -871,7 +871,8 @@ function createLauncher(settings) {
     const id = String(w.req.headers['x-cache-id']);
     const messageId = 'CACHE_ID_LOST_TO_RESTART';
     const text = englishMessage(messageId, [id, formatDuration(Date.now() - (owner.exitedAt || Date.now()))]);
-    w.res.writeHead(404, { 'Content-Type': 'application/fhir+json', ...(stopping ? { Connection: 'close' } : {}) });
+    // (not sent on to a process, so nothing was added to the cache: see X-Cache-Added in tx/operation-context.js)
+    w.res.writeHead(404, { 'Content-Type': 'application/fhir+json', 'X-Cache-Added': 'false', ...(stopping ? { Connection: 'close' } : {}) });
     w.res.end(JSON.stringify({
       resourceType: 'OperationOutcome',
       issue: [{
@@ -1199,8 +1200,13 @@ function createLauncher(settings) {
   // The launcher's own refusals (503: busy, stopping, no process ready; 504: no response in
   // time) are tx-issue-type too-costly, as CLOSURE_TABLE_BUSY is: the code system has none for
   // a server that can't take the request now. A 502 (the process failed) has none that fits
+  //
+  // A 503 is a request not sent on to a process, so one with a cache-id added nothing to the cache,
+  // and says so (X-Cache-Added: see tx/operation-context.js). A 502 or 504 was sent on, and the
+  // process may have added to the cache before it failed or the launcher gave up: these don't say
   function fail(res, status, text, close = false, code = 'transient') {
-    res.writeHead(status, { 'Content-Type': 'application/fhir+json', 'Retry-After': '5', ...(stopping || close ? { Connection: 'close' } : {}) });
+    const notAdded = status === 503 && res.req && res.req.headers['x-cache-id'] ? { 'X-Cache-Added': 'false' } : {};
+    res.writeHead(status, { 'Content-Type': 'application/fhir+json', 'Retry-After': '5', ...notAdded, ...(stopping || close ? { Connection: 'close' } : {}) });
     const details = status === 503 || status === 504 ? { text, coding: [{ system: TX_ISSUE_TYPE, code: 'too-costly' }] } : { text };
     res.end(JSON.stringify({
       resourceType: 'OperationOutcome',

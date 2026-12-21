@@ -45,7 +45,11 @@ function eclMessage(id, text) {
 // the inputs. An error arrives the same way - as the rendered OperationOutcome - which is
 // the point: an ECL is usually wrong several times before it is right, and the message
 // belongs next to the expression that caused it.
-function eclRun(id) {
+//
+// The value set is posted, so the expression goes in this page's URL after the '#'
+// (#ecl=...&version=...), and the page runs it again when it is opened with one: an
+// expansion can be bookmarked, linked to, and gone back to.
+function eclRun(id, fromUrl) {
   var form = document.getElementById(id + '_form');
   var ecl = document.getElementById(id + '_ecl').value.trim();
   var version = document.getElementById(id + '_version').value;
@@ -53,6 +57,12 @@ function eclRun(id) {
 
   if (ecl === '') {
     return eclMessage(id, 'Enter an expression constraint.');
+  }
+  if (!fromUrl) {
+    var hash = '#' + new URLSearchParams({ ecl: ecl, version: version }).toString();
+    if (window.location.hash !== hash) {
+      history.pushState(null, '', hash);
+    }
   }
 
   var valueSet = {
@@ -86,6 +96,29 @@ function eclRun(id) {
   });
   return false;
 }
+
+// Run the expression in the page's URL, if it has one; with none, clear the results
+function eclFromUrl(id) {
+  var q = new URLSearchParams(window.location.hash.substring(1));
+  if (!q.has('ecl')) {
+    document.getElementById(id + '_results').innerHTML = '';
+    return;
+  }
+  document.getElementById(id + '_ecl').value = q.get('ecl');
+  var select = document.getElementById(id + '_version');
+  if (q.has('version')) {
+    select.value = q.get('version');
+    if (select.selectedIndex < 0) {
+      select.selectedIndex = 0;
+    }
+  }
+  eclRun(id, true);
+}
+
+eclFromUrl('{{ eclId }}');
+window.addEventListener('popstate', function () {
+  eclFromUrl('{{ eclId }}');
+});
 </script>
 {% else %}
 <p><em>This endpoint has no SNOMED CT editions loaded, so there is nothing to run an

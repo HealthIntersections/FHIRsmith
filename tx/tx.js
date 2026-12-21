@@ -29,7 +29,7 @@ const Logger = require('../library/server/logger');
 const { addPreBodyCheck } = require('../library/server/pre-body');
 const { requestMessage } = require('../library/i18n/i18nsupport');
 const { Library } = require('./library');
-const { OperationContext, ResourceCache, ExpansionCache, ExpansionCacheBudget, debugLog, isDebugging } = require('./operation-context');
+const { OperationContext, ResourceCache, ExpansionCache, ExpansionCacheBudget, debugLog, isDebugging, CACHE_ADDED_HEADER } = require('./operation-context');
 const { LanguageDefinitions, Languages } = require('../library/i18n/languages');
 const { I18nSupport } = require('../library/i18n/i18nsupport');
 const { duplicatesOutcomeAsync, outcomeForDuplicates } = require('../library/fhir/json-duplicates');
@@ -496,6 +496,27 @@ class TXModule {
   }
 
   /**
+   * A request to a tx endpoint with a client side cache (X-Cache-Id) is answered with X-Cache-Added:
+   * false, unless the cache takes the resources it supplied, which makes it true
+   * (OperationContext.markCacheAdded). Set before the body is read, so that the answers made before
+   * the operation runs - an unknown cache, a body too big, one that can't be read - have it too: a
+   * client can tell an answer from this server, which always says, from one that isn't (a proxy's)
+   * @param {import('express').Request} req
+   * @param {import('express').Response} res
+   * @returns {boolean} false: it answers nothing
+   */
+  noteCacheNotAdded(req, res) {
+    if (!req.get('X-Cache-Id')) {
+      return false;
+    }
+    const fullPath = (req.baseUrl || '') + req.path;
+    if ((this.endpoints || []).some(e => fullPath.startsWith(e.path + '/'))) {
+      res.setHeader(CACHE_ADDED_HEADER, 'false');
+    }
+    return false;
+  }
+
+  /**
    * A POST or PUT to a tx endpoint for a client side cache (X-Cache-Id) that this process doesn't
    * have - lost to a restart, closed, idle too long, or never issued here - is answered at once, as
    * the operation would answer it once its body was read and parsed (404 cache-id-unknown, saying
@@ -660,6 +681,9 @@ class TXModule {
       description: 'Send, as a tx-resource, a code system that this server supports itself (LOINC, SNOMED CT, ' +
         'those listed in modules.tx.specialCodeSystems): only for someone who has convinced the administrator they need to'
     }], { title: 'Terminology' });
+    // first: every answer to a request with a cache-id says whether it added to the cache, the
+    // ones made before its body is read too
+    addPreBodyCheck((req, res) => this.noteCacheNotAdded(req, res));
     if (this.uncachedMaxBody < Infinity) {
       addPreBodyCheck((req, res) => this.refuseUncachedBody(req, res, Number(req.get('Content-Length'))));
     }
@@ -1051,6 +1075,15 @@ class TXModule {
       // others read req.body / query directly). The cache-id parameter is
       // withdrawn: a request with one is refused (parameter-types.js).
       opContext.cacheId = req.get('X-Cache-Id') || null;
+      // the answer says whether the request added the resources it supplied to its cache: false
+      // (noteCacheNotAdded) until the cache takes them
+      if (opContext.cacheId) {
+        opContext._cacheAdded.onAdded = () => {
+          if (!res.headersSent) {
+            res.setHeader(CACHE_ADDED_HEADER, 'true');
+          }
+        };
+      }
       // named in the message if the operation runs out of time
       opContext.operationName = OperationContext.operationNameFor(req.path);
       // a request another server sent on while resolving a code system through the ecosystem
@@ -1200,7 +1233,9 @@ class TXModule {
             // page that runs an operation and puts the result inside itself (the ECL
             // panel does this). The rendering is the same either way, so an error comes
             // back as the rendered OperationOutcome rather than as something the caller
-            // has to handle separately.
+            // has to handle separately. _format=html/result is the same, but the
+            // rendering is the one a page of its own has (a transient expansion keeps its
+            // summary of what was asked: the code system operations tab).
             // the statements after rendering: the page can show codes from more code systems
             // than the operation used
             const rendered = await txhtml.render(data, req);
@@ -1208,7 +1243,7 @@ class TXModule {
             setStatementHeaders(res, statements);
             const content = rendered + statementsHtml(statements);
             const htmlQuery = (req.url === undefined || req.url.indexOf('?') !== -1) ? req.query : null;
-            const fragment = (htmlQuery?._format || htmlQuery?.format) === 'html/fragment';
+            const fragment = ['html/fragment', 'html/result'].includes(htmlQuery?._format || htmlQuery?.format);
             // Keep endpoint landing pages and resource reads indexable; mark operation
             // results and search results noindex, nofollow so crawlers don't index
             // combinatorial outputs.
