@@ -4,15 +4,17 @@
 
 const { Compiler } = require('./engine/compile');
 const { ConceptMap } = require('../library/conceptmap');
+const N = require('./implicit-map-names');
 
 /**
  * The file's implicit ConceptMaps over mapping rows (meta implicitMaps base and maps): [{system,
- * key, url}], each map `{base}{key}` translating to the target system.
+ * key, url}], each map `{base}{key}` translating to the target system (`{base}{used}{key}` where
+ * implicitMaps.used is set: OMOP's `.../ConceptMap/to-44819102`).
  */
 function implicitMaps(store) {
   if (store._implicitMaps !== undefined) return store._implicitMaps;
   const im = store.implicitMapsSpec;
-  const maps = im && im.maps ? im.maps.map(([system, key]) => ({ system, key, url: im.base + key })) : [];
+  const maps = im && im.maps ? im.maps.map(([system, key]) => ({ system, key, url: N.mapsUsedUrl(im, key) })) : [];
   store._implicitMaps = maps;
   return maps;
 }
@@ -103,8 +105,10 @@ function buildImplicitMap(factory, lm) {
   if (lm.system !== me && !factory.store.implicitMapsSpec.forwardOnly) groups.push({ source: lm.system, target: me });
   return new ConceptMap({
     resourceType: 'ConceptMap', internalSource: factory, loincMap: lm, url: lm.url,
-    name: `${factory.name()} ${lm.key} Concept Map`,
-    description: `The mappings between ${factory.name()} ${factory.version()} and ${lm.system}, as published by ${factory.name()}`,
+    // (versioned where implicitMaps.used is set, as a translation names it: OMOP; LOINC's maps are not)
+    ...(factory.store.implicitMapsSpec.used !== undefined ? { version: factory.version() } : {}),
+    name: N.mapsName(factory.name(), lm.key),
+    description: N.mapsDescription(factory.name(), factory.version(), lm.system),
     status: 'active', group: groups
   });
 }
@@ -117,8 +121,8 @@ function buildAssociationMap(factory, a) {
   const r = factory._resource();
   return new ConceptMap({
     resourceType: 'ConceptMap', internalSource: factory, association: a, id: a.relation,
-    url: `${factory.system()}?fhir_cm=${a.relation}`, version: factory.version(),
-    name: `${factory.name()} ${what} Concept Map`, description: `The concept map implicitly defined by ${what}`,
+    url: N.associationUrl(factory.system(), a.relation), version: factory.version(),
+    name: N.associationName(factory.name(), what), description: N.associationDescription(what),
     ...(r && r.copyright ? { copyright: r.copyright } : {}),
     status: 'active',
     sourceScopeUri: `${factory.system()}?fhir_vs`,
@@ -127,39 +131,121 @@ function buildAssociationMap(factory, a) {
   });
 }
 
+/** an implicitMaps.within map ({base}{key}): this system to itself over one property's mapping rows */
+function buildWithinMap(factory, w) {
+  const spec = factory.store.implicitMapsSpec;
+  const me = factory.system();
+  return new ConceptMap({
+    resourceType: 'ConceptMap', internalSource: factory, withinMap: w, url: N.withinUrl(spec, w.key), version: factory.version(),
+    name: N.withinName(factory.name(), w.key),
+    description: N.withinDescription(factory.name(), factory.version(), w.property),
+    status: 'active', group: [{ source: me, target: me }]
+  });
+}
+
+/** the url of the implicitMaps.through map from one system of maps to another: {base}{from key}-{key}-{to key} */
+function throughUrl(spec, from, to) {
+  return N.throughUrl(spec, from.key, to.key);
+}
+
 /**
- * Offer the file's implicit concept maps over mapping rows (meta implicitMaps: {base}{key}) for
- * a translation between this system and another.
+ * an implicitMaps.through map: from one system of implicitMaps.maps to another, through this
+ * system's concepts (their mapping rows to each system) and the property's rows between them
+ */
+function buildThroughMap(factory, from, to) {
+  const spec = factory.store.implicitMapsSpec;
+  return new ConceptMap({
+    resourceType: 'ConceptMap', internalSource: factory, throughMap: { from, to }, url: throughUrl(spec, from, to), version: factory.version(),
+    name: N.throughName(factory.name(), spec, from.key, to.key),
+    description: N.throughDescription(factory.name(), factory.version(), spec, from.system, to.system),
+    status: 'active', group: [{ source: from.system, target: to.system }]
+  });
+}
+
+/** the two systems of an implicitMaps.through map between source and destSystem, or null */
+function throughPair(store, source, destSystem) {
+  const spec = store.implicitMapsSpec;
+  if (!spec.through || source === destSystem) return null;
+  const bySystem = implicitMapsBySystem(store);
+  const from = bySystem.get(source), to = bySystem.get(destSystem);
+  return from && to ? { from, to } : null;
+}
+
+/** whether the file has an implicit map for a translation from source into targetBase */
+function hasImplicitConceptMaps(store, me, source, targetBase) {
+  if (!targetBase) return false;
+  const spec = store.implicitMapsSpec;
+  if (source === me && targetBase === me && (spec.within || []).length) return true;
+  if (throughPair(store, source, targetBase)) return true;
+  const bySystem = implicitMapsBySystem(store);
+  const other = source === me ? targetBase : targetBase === me && (spec.used !== undefined || !spec.forwardOnly) ? source : null;
+  return other != null && bySystem.has(other);
+}
+
+/**
+ * Offer the file's implicit concept maps for a translation: over mapping rows (meta implicitMaps:
+ * {base}{key}) between this system and another; within this system (implicitMaps.within); between
+ * two other systems through this one (implicitMaps.through)
  */
 function findImplicitConceptMaps(factory, conceptMaps, source, sourceVersion, dest, code = null) {
-  const bySystem = implicitMapsBySystem(factory.store);
-  if (bySystem.size === 0 || !dest) return;
+  if (!dest) return;
+  const S = factory.store;
   const me = factory.system();
   const bar = dest.indexOf('|');
   const destSystem = bar < 0 ? dest : dest.substring(0, bar);
-  const spec = factory.store.implicitMapsSpec;
+  const spec = S.implicitMapsSpec;
+  const offer = (cm) => { if (!conceptMaps.some((m) => m.url === cm.url)) conceptMaps.push(cm); };
+  if (source === me && destSystem === me) {
+    const id = code ? S.idOf(code) : null;
+    for (const w of spec.within || []) {
+      if (code && (id == null || !S.withinMaps(id, S.implicitMapProperties.get(w.property)).length)) continue;
+      offer(buildWithinMap(factory, w));
+    }
+    return;
+  }
+  const pair = throughPair(S, source, destSystem);
+  if (pair) {
+    if (!code || S.throughMaps(pair.from.system, code, S.implicitMapProperties.get(spec.through.property), pair.to.system, true).length) {
+      offer(buildThroughMap(factory, pair.from, pair.to));
+    }
+    return;
+  }
+  const bySystem = implicitMapsBySystem(S);
+  if (bySystem.size === 0) return;
   const always = spec.used !== undefined;
   const other = source === me ? destSystem : destSystem === me && (always || !spec.forwardOnly) ? source : null;
   const lm = other != null ? bySystem.get(other) : undefined;
   if (!lm || conceptMaps.some((m) => m.url === lm.url)) return;
   if (code && !always) {
-    if (typeof factory.store.hasMapForCode === 'function') {
-      if (!factory.store.hasMapForCode(lm.system, code)) return;
+    if (typeof S.hasMapForCode === 'function') {
+      if (!S.hasMapForCode(lm.system, code)) return;
     } else {
-      const id = factory.store.idOf(code);
-      if (!factory.store.hasMap(id, lm.system, code)) return;
+      const id = S.idOf(code);
+      if (!S.hasMap(id, lm.system, code)) return;
     }
   }
   conceptMaps.push(buildImplicitMap(factory, lm));
 }
 
-/** Look up an implicit map by URL: one of implicitMaps.maps (unless implicitMaps.used is set), or an association (`<system>?fhir_cm=<relation>`). */
+/**
+ * Look up an implicit map by URL: one of implicitMaps.maps ({base}{used}{key} where used is set), of
+ * implicitMaps.within or .through, or an association (`<system>?fhir_cm=<relation>`).
+ */
 function findImplicitConceptMap(factory, url, version) {
   if (!url) return null;
   if (version && version !== factory.version()) return null;
-  if (factory.store.implicitMapsSpec.used === undefined) {
-    const lm = implicitMaps(factory.store).find((m) => m.url === url);
-    if (lm) return buildImplicitMap(factory, lm);
+  const spec = factory.store.implicitMapsSpec;
+  const lm = implicitMaps(factory.store).find((m) => m.url === url);
+  if (lm) return buildImplicitMap(factory, lm);
+  const w = (spec.within || []).find((x) => N.withinUrl(spec, x.key) === url);
+  if (w) return buildWithinMap(factory, w);
+  if (spec.through && url.startsWith(spec.base)) {
+    const maps = implicitMaps(factory.store);
+    for (const from of maps) {
+      for (const to of maps) {
+        if (from.system !== to.system && throughUrl(spec, from, to) === url) return buildThroughMap(factory, from, to);
+      }
+    }
   }
   const prefix = factory.system() + '?fhir_cm=';
   if (url.startsWith(prefix)) {
@@ -190,10 +276,30 @@ function getTranslations(provider, map, coding, target, reverse) {
       ...(assoc.equivalence ? { equivalence: assoc.equivalence } : {})
     }));
   }
+  const within = map && map.jsonObj && map.jsonObj.withinMap;
+  if (within) {
+    // forward only: this system's concept to this system's concepts, the target's own display
+    if (reverse || coding.system !== provider.system() || (targetSystem && targetSystem !== provider.system())) return [];
+    const id = S.idOf(coding.code);
+    if (id == null) return [];
+    return S.withinMaps(id, S.implicitMapProperties.get(within.property)).map((r) => ({
+      map: map.vurl, system: provider.system(), version: provider.version(), code: r.code,
+      ...(r.display ? { display: r.display } : {}), relationship: mapRelationship(r.equivalence, true)
+    }));
+  }
+  const through = map && map.jsonObj && map.jsonObj.throughMap;
+  if (through) {
+    // forward only: a code of one system to the codes of another
+    if (reverse || coding.system !== through.from.system || (targetSystem && targetSystem !== through.to.system)) return [];
+    return S.throughMaps(through.from.system, coding.code, S.implicitMapProperties.get(S.implicitMapsSpec.through.property), through.to.system).map((r) => ({
+      map: map.vurl, system: through.to.system, ...(r.version ? { version: r.version } : {}), code: r.code,
+      ...(r.display ? { display: r.display } : {}), relationship: mapRelationship(r.equivalence, true)
+    }));
+  }
   const lm = map && map.jsonObj && map.jsonObj.loincMap;
   if (!lm) return [];
   const out = [];
-  const usedMap = S.implicitMapsSpec.used !== undefined ? `${S.implicitMapsSpec.base}${S.implicitMapsSpec.used}${lm.key}|${provider.version()}` : map.vurl;
+  const usedMap = map.vurl;
   if (coding.system === provider.system() && (!targetSystem || targetSystem === lm.system)) {
     const id = S.idOf(coding.code);
     if (id == null) return [];
@@ -216,5 +322,6 @@ function getTranslations(provider, map, coding, target, reverse) {
 
 module.exports = {
   implicitMaps, implicitMapsBySystem, mapRelationship, substitute, compileTemplates, templateValueSet,
-  buildImplicitMap, buildAssociationMap, findImplicitConceptMaps, findImplicitConceptMap, getTranslations,
+  buildImplicitMap, buildAssociationMap, buildWithinMap, buildThroughMap, hasImplicitConceptMaps,
+  findImplicitConceptMaps, findImplicitConceptMap, getTranslations,
 };

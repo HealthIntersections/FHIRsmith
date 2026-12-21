@@ -274,6 +274,16 @@ describe('config-check', () => {
     expect(report.errors.length).toBe(5);
   });
 
+  test('the library: ? marks a terminology file used only when named; not with !, nor on sources of resources', () => {
+    expect(check(txConfig({ librarySource: library('base:\n  url: https://example.org\nsources:\n  - omop:omop-20260829.db\n  - omop?:omop-20260829-test.db\n') })).errors).toEqual([]);
+    const report = check(txConfig({ librarySource: library('base:\n  url: https://example.org\nsources:\n  - omop!?:omop-test.db\n  - npm?:hl7.terminology\n  - internal?:lang\n') }));
+    expect(report.errors.map(e => e.message)).toEqual([
+      'a source is either the default (!) or used only when named (?), not both',
+      expect.stringContaining('? (used only when named) applies to a source that loads a code system version (a terminology file), not to npm:'),
+      expect.stringContaining('not to internal:')
+    ]);
+  });
+
   test('the library: the classic cpt: source is retired, and the error says what to use', () => {
     const report = check(txConfig({ librarySource: library('base:\n  url: https://example.org\nsources:\n  - cpt:cpt-2023-fragment-0.1.db\n  - cpt-v2:cpt-2027-1-fragment.db\n') }));
     expect(report.errors.map(e => e.message)).toEqual([expect.stringMatching(/^'cpt' is no longer a source type: .*cpt-v2-classic/)]);

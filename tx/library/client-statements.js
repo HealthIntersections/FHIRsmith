@@ -72,8 +72,11 @@ function statementsHtml(statements) {
   if (!statements || statements.length === 0) {
     return '';
   }
-  return '<div class="copyright-statements"><hr/>'
-    + statements.map(s => '<p style="font-size: smaller">' + escape(s) + '</p>').join('')
+  return '<div class="copyright-statements" style="margin-top: 1em">'
+    + statements.map(s => '<div class="copyright-statement" style="display: flex; align-items: center; gap: 0.75em; '
+      + 'margin: 0.5em 0; padding: 0.5em 0.9em; border: 1px solid #f0c8a0; border-radius: 8px; background-color: #fff8f2">'
+      + '<span aria-hidden="true" style="flex: none; color: #e8700a; font-size: 20pt; font-weight: bold; line-height: 1">&copy;</span>'
+      + '<span style="font-size: smaller">' + escape(s) + '</span></div>').join('')
     + '</div>';
 }
 

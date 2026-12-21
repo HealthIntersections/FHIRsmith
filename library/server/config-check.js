@@ -997,14 +997,18 @@ function checkFile(file, where, report, what) {
   return true;
 }
 
-const SOURCE_TYPES = ['internal', 'ucum', 'ndc', 'unii', 'omop', 'icd11',
-  'sqlite-v2', 'snomed-v2', 'loinc-v2', 'rxnorm-v2', 'ndc-v2', 'unii-v2', 'cpt-v2',
-  // the same as snomed-v2, loinc-v2, rxnorm-v2
-  'snomed', 'loinc', 'rxnorm',
+const SOURCE_TYPES = ['internal', 'ucum', 'ndc', 'unii', 'icd11',
+  'sqlite-v2', 'snomed-v2', 'loinc-v2', 'rxnorm-v2', 'ndc-v2', 'unii-v2', 'cpt-v2', 'omop-v2',
+  // the same as snomed-v2, loinc-v2, rxnorm-v2, omop-v2
+  'snomed', 'loinc', 'rxnorm', 'omop',
   'npm', 'npm/cs', 'url', 'url/cs', 'ocl', 'folder', 'file'];
 
+// the source types that load no code system version of their own (resources, or the internal
+// code systems), which ? (used only when named) can't mark
+const NOT_NAMED_ONLY = ['internal', 'npm', 'npm/cs', 'url', 'url/cs', 'folder', 'file'];
+
 /**
- * The tx library yml: it parses, has a base url, and its sources are type[!]:details[=prefix]
+ * The tx library yml: it parses, has a base url, and its sources are type[!|?]:details[=prefix]
  * with a known type and a valid, unique prefix (as Library.load checks them, before it loads
  * anything); folder: and file: sources exist
  */
@@ -1067,8 +1071,17 @@ function checkLibrary(file, where, report, cacheDir = null) {
       report.error(here, 'a source is type:details (e.g. npm:hl7.terminology=tho)');
       continue;
     }
-    const type = source.substring(0, colon).replace(/!$/, '');
-    let details = source.substring(colon + 1);
+    const parsed = require('../../tx/library/terminology-file-sources').parseSourceType(source);
+    const type = parsed.type;
+    let details = parsed.details;
+    if (parsed.bothMarkers) {
+      report.error(here, 'a source is either the default (!) or used only when named (?), not both');
+      continue;
+    }
+    if (parsed.namedOnly && NOT_NAMED_ONLY.includes(type)) {
+      report.error(here, `? (used only when named) applies to a source that loads a code system version (a terminology file), not to ${type}:`);
+      continue;
+    }
     if (type === 'cpt') {
       report.error(here, '\'cpt\' is no longer a source type: the classic CPT database isn\'t served any more. Use a cpt-v2: source '
         + '(tx-import cpt-v2 makes the file from an AMA release; tx-import cpt-v2-classic converts a classic CPT .db)');

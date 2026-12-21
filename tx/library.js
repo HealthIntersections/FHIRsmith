@@ -19,7 +19,6 @@ const https = require('https');
 const http = require('http');
 const {NdcServicesFactory} = require("./cs/cs-ndc");
 const {UniiServicesFactory} = require("./cs/cs-unii");
-const {OMOPServicesFactory} = require("./cs/cs-omop");
 const {ICD11ServicesFactory} = require("./cs/cs-icd11");
 const {PackageValueSetProvider} = require("./vs/vs-package");
 const {PackageConceptMapProvider} = require("./cm/cm-package");
@@ -77,7 +76,7 @@ async function folderSize(dir) {
 // the code system each sqlite-v2 source type's file must hold (loadSqliteV2); `sqlite-v2`: any,
 // the one the file names
 const memoryGuard = require('../library/monitor/memory-guard');
-const { SQLITE_V2_SYSTEMS, SQLITE_V2_ALIASES, classicFileHint, isNotV2FileError } = require('./library/terminology-file-sources');
+const { SQLITE_V2_SYSTEMS, SQLITE_V2_ALIASES, classicFileHint, isNotV2FileError, parseSourceType } = require('./library/terminology-file-sources');
 
 class Library {
   /**
@@ -113,6 +112,18 @@ class Library {
    * {Set<string>} every id prefix the library YAML gives - autonumbered prefixes skip them
    */
   #givenPrefixes = new Set();
+
+  /**
+   * {boolean} the source being loaded is marked `?` (#parseSource): the code system versions it
+   * registers are used only when a request names their version
+   */
+  #loadingNamedOnly = false;
+
+  /**
+   * {number} the code system versions registered so far - processSource checks that a `?` source
+   * registered some
+   */
+  #registered = 0;
 
   /**
    * {Set<string>} the folder-source-* cache folders this load used - the rest are pruned
@@ -185,7 +196,7 @@ class Library {
   mimeTypesReadOnly = false;
 
   /**
-   * {boolean} a tx-worker (cluster.md): the NDC, UNII, CPT and OMOP databases are the master's,
+   * {boolean} a tx-worker (cluster.md): the NDC and UNII databases are the master's,
    * which sets them up before the workers start. This process opens them read-only
    */
   terminologyDatabasesReadOnly = false;
@@ -202,9 +213,24 @@ class Library {
    */
   syndication = null;
 
+  /**
+   * Register a code system version under its system (when it is the default: the first listed,
+   * or the one marked `!`), its system|version and its partial version (a SNOMED CT edition, a
+   * semver major.minor).
+   *
+   * A version from a source marked `?` (namedOnly) is used only when a request names it: it is
+   * never registered under the bare system, so a request without a version never reaches it,
+   * and it doesn't take a partial version from a version that isn't named-only. The factory is
+   * marked (factory.namedOnly) for the places that walk every version (Provider: implicit maps
+   * and implicit value sets)
+   */
   registerProvider(source, factory, isDefault = false) {
-    this.#logSystem(factory.system(), factory.version(), source);
-    if (isDefault || !this.codeSystemFactories.has(factory.system())) {
+    const namedOnly = this.#loadingNamedOnly;
+    this.#logSystem(factory.system(), factory.version(), namedOnly ? source + ' (only when named)' : source);
+    this.#registered++;
+    if (namedOnly) {
+      factory.namedOnly = true;
+    } else if (isDefault || !this.codeSystemFactories.has(factory.system())) {
       this.codeSystemFactories.set(factory.system(), factory);
     }
     const ver = factory.version() ?? "";
@@ -212,7 +238,13 @@ class Library {
     const verMin = factory.getPartialVersion();
     if (verMin) {
       const key = factory.system() + "|" + verMin;
-      this.#warnIfOlder(key, this.codeSystemFactories.get(key), factory);
+      const previous = this.codeSystemFactories.get(key);
+      if (namedOnly && previous && !previous.namedOnly) {
+        return;
+      }
+      if (!(previous && previous.namedOnly)) {
+        this.#warnIfOlder(key, previous, factory);
+      }
       this.codeSystemFactories.set(key, factory);
     }
   }
@@ -421,10 +453,11 @@ class Library {
   }
 
   /**
-   * Parse a source entry from the library YAML: type[!]:details[=prefix]
+   * Parse a source entry from the library YAML: type[!|?]:details[=prefix]. `!`: the default
+   * version of its code system; `?`: used only when a request names its version
    *
    * @param {string} source
-   * @returns {{type: string, details: string, isDefault: boolean, prefix: string|null}}
+   * @returns {{type: string, details: string, isDefault: boolean, namedOnly: boolean, prefix: string|null}}
    */
   #parseSource(source) {
     const colonIndex = source.indexOf(':');
@@ -432,14 +465,14 @@ class Library {
       throw new Error(`Invalid source format: ${source}`);
     }
 
-    let type = source.substring(0, colonIndex);
-    let details = source.substring(colonIndex + 1);
-
-    // Handle special markers (like ! for default)
-    let isDefault = false;
-    if (type.endsWith('!')) {
-      type = type.slice(0, -1);
-      isDefault = true;
+    // the markers: ! for the default, ? for only when named
+    const { type, details: rest, isDefault, namedOnly, bothMarkers } = parseSourceType(source);
+    let details = rest;
+    if (bothMarkers) {
+      throw new Error(`Invalid source '${source}': a source is either the default (!) or used only when named (?), not both`);
+    }
+    if (namedOnly && type === 'internal') {
+      throw new Error(`Invalid source '${source}': ? (used only when named) doesn't apply to the internal code systems`);
     }
 
     // the id prefix for the resources the source provides: everything after the last '='
@@ -453,7 +486,7 @@ class Library {
         throw new Error(`Invalid source '${source}': ${problem}`);
       }
     }
-    return { type, details, isDefault, prefix };
+    return { type, details, isDefault, namedOnly, prefix };
   }
 
   /**
@@ -476,14 +509,23 @@ class Library {
   }
 
   async processSource(source, packageManager, mode) {
-    const { type, details, isDefault, prefix } = this.#parseSource(source);
+    const { type, details, isDefault, namedOnly, prefix } = this.#parseSource(source);
 
     // the providers this source adds, so they can be given its id prefix
     const csCount = this.codeSystemProviders.length;
     const vsCount = this.valueSetProviders.length;
     const cmCount = this.conceptMapProviders.length;
 
-    await this.#loadSource(type, details, isDefault, mode, packageManager);
+    const registered = this.#registered;
+    this.#loadingNamedOnly = namedOnly;
+    try {
+      await this.#loadSource(type, details, isDefault, mode, packageManager);
+    } finally {
+      this.#loadingNamedOnly = false;
+    }
+    if (namedOnly && mode === 'cs' && this.#registered === registered) {
+      throw new Error(`Invalid source '${source}': ? (used only when named) applies to a source that loads a code system version (a terminology file), and this one loads none`);
+    }
 
     if (prefix) {
       this.#givenPrefixes.add(prefix);
@@ -517,10 +559,6 @@ class Library {
       case 'cpt':
         throw new Error(`The library source '${type}:${details}' is no longer used: the classic CPT database isn't served any more. Use a cpt-v2: source (tx-import cpt-v2 makes the file from an AMA release; tx-import cpt-v2-classic converts a classic CPT .db)`);
 
-      case 'omop':
-        await this.loadOmop(details, isDefault, mode);
-        break;
-
       case 'icd11':
         await this.loadIcd11(details, isDefault, mode);
         break;
@@ -532,12 +570,14 @@ class Library {
       case 'ndc-v2':
       case 'unii-v2':
       case 'cpt-v2':
+      case 'omop-v2':
         await this.loadSqliteV2(type, details, isDefault, mode);
         break;
 
       case 'snomed':
       case 'loinc':
       case 'rxnorm':
+      case 'omop':
         await this.loadSqliteV2(SQLITE_V2_ALIASES[type], details, isDefault, mode);
         break;
 
@@ -898,17 +938,6 @@ class Library {
     await unii.load();
     this.registerProvider(uniFN, unii, isDefault);
     this.#syndicateBinary('unii', uniFN, unii);
-  }
-
-  async loadOmop(details, isDefault, mode) {
-    const omopFN = await this.getOrDownloadFile(details);
-    if (mode === "fetch" || mode === "npm") {
-      return;
-    }
-    const omop = new OMOPServicesFactory(this.i18n, omopFN, { readOnly: this.terminologyDatabasesReadOnly });
-    await omop.load();
-    this.registerProvider(omopFN, omop, isDefault);
-    this.#syndicateBinary('omop', omopFN, omop);
   }
 
   /**
@@ -1668,7 +1697,11 @@ class Library {
       for (const [key, factory] of provider.codeSystemFactories) {
         if (factory instanceof UcumCodeSystemFactory) {
           if (!copies.has(factory)) {
-            copies.set(factory, factory.cloneWithCommonUnits(vs));
+            const copy = factory.cloneWithCommonUnits(vs);
+            if (factory.namedOnly) {
+              copy.namedOnly = true;
+            }
+            copies.set(factory, copy);
           }
           provider.codeSystemFactories.set(key, copies.get(factory));
         }

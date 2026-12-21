@@ -24,8 +24,8 @@ const path = require('path');
 const { pipeline } = require('stream/promises');
 const { Readable, Transform } = require('stream');
 const yaml = require('yaml');
-const { readV2Header } = require('./cs-v2');
-const { SQLITE_V2_SYSTEMS, SQLITE_V2_ALIASES } = require('../tx/library/terminology-file-sources');
+const { readV2HeaderOffThread } = require('./cs-v2');
+const { SQLITE_V2_SYSTEMS, SQLITE_V2_ALIASES, parseSourceType } = require('../tx/library/terminology-file-sources');
 
 // the code systems of the library's sqlite-v2 source types that mappings loads from: SNOMED CT,
 // LOINC and RxNorm, under their -v2 names or their plain ones (snomed:, loinc:, rxnorm: - the
@@ -78,13 +78,10 @@ class ServerFiles {
       if (typeof source !== 'string' || !source.includes(':')) {
         continue;
       }
-      let type = source.substring(0, source.indexOf(':'));
-      let details = source.substring(source.indexOf(':') + 1);
-      if (type.endsWith('!')) {
-        type = type.slice(0, -1);
-      }
-      // (snomed: is snomed-v2:, and so on)
-      type = SQLITE_V2_ALIASES[type] || type;
+      // (a ! or ? marker says how tx uses the version, not whether it's loaded: snomed: is snomed-v2:, and so on)
+      const parsed = parseSourceType(source);
+      let details = parsed.details;
+      const type = SQLITE_V2_ALIASES[parsed.type] || parsed.type;
       if (!TYPE_URIS[type]) {
         continue;
       }
@@ -102,14 +99,19 @@ class ServerFiles {
     return { baseUrl, sources };
   }
 
-  /** The header of a file in the cache (null: not a terminology file), read again only if the file changed */
+  /**
+   * The header of a file in the cache (null: not a terminology file), read again only if the file
+   * changed; read in a worker thread (counting a big file's maps takes seconds), once however many
+   * requests ask while it is read
+   * @returns {Promise<Object|null>}
+   */
   headerOf(name, stat) {
     const key = `${stat.size}|${stat.mtimeMs}`;
     const known = this.headers.get(name);
     if (known && known.key === key) {
       return known.header;
     }
-    const header = readV2Header(path.join(this.cacheDir, name));
+    const header = readV2HeaderOffThread(path.join(this.cacheDir, name));
     this.headers.set(name, { key, header });
     return header;
   }
@@ -136,7 +138,7 @@ class ServerFiles {
       }
       if (stat && stat.isFile()) {
         // (one changed this recently may still be being written: a tx download)
-        const header = now - stat.mtimeMs < SETTLE_MS ? null : this.headerOf(s.name, stat);
+        const header = now - stat.mtimeMs < SETTLE_MS ? null : await this.headerOf(s.name, stat);
         if (header) {
           out.push({ name: s.name, present: true, size: stat.size, uri: header.url, header });
         }

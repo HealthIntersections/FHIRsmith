@@ -131,6 +131,12 @@ describe('mappings: pages escape what they show', () => {
     const rows = [1, 2].map(n => ({ code_id: n, code: 'C' + n, display: '', in_current: 1 }));
     expect(pages.resultsFragment(1, rows, { q: '', version: '', all: false }, 2)).toContain('The first 2 codes');
     expect(pages.resultsFragment(1, rows, { q: 'C', version: '', all: false }, 2)).toContain('The first 2 matches');
+    // how many mappings each code has (none: nothing)
+    const counted = pages.resultsFragment(1, rows, { q: '', version: '', all: false, mappingCounts: new Map([['C1', { asSource: 2, asTarget: 1 }]]) }, 10);
+    expect(counted).toContain('<code>C1</code> </a><span class="mappings-code-count" title="3 mappings: 2 from this code, 1 to it">3</span></li>');
+    expect(counted.match(/mappings-code-count/g).length).toBe(1);
+    expect(pages.resultsFragment(1, rows, { q: '', version: '', all: false, mappingCounts: new Map([['C2', { asSource: 0, asTarget: 1 }]]) }, 10))
+      .toContain('title="1 mapping: 1 to it">1</span>');
     const detail = pages.detailFragment({
       line: { line_id: 1, current_version_id: 2 },
       code: { code: '<c>', display: 'old' },

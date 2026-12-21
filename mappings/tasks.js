@@ -200,4 +200,9 @@ class TaskManager {
   }
 }
 
-module.exports = { TaskManager, STATES };
+/** the kinds of task the mappings module runs (scores.js backfillScores names the uploads among them) */
+const TASK_KINDS = Object.freeze({
+  load: 'cs-load', delete: 'cs-delete', loadFile: 'cs-load-file', mapDelete: 'cm-delete', loadPackage: 'pkg-load', loadFileMaps: 'cm-load-file-maps'
+});
+
+module.exports = { TaskManager, STATES, TASK_KINDS };

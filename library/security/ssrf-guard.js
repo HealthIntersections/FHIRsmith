@@ -97,4 +97,16 @@ function createGuardedAgents({ allowPrivate = false } = {}) {
   };
 }
 
-module.exports = { isNonPublicAddress, guardedLookup, createGuardedAgents };
+/**
+ * The axios options for a request through guarded agents: the agents, and no proxy. axios uses
+ * HTTP_PROXY / HTTPS_PROXY (and http_proxy...) from the environment unless told not to, and through
+ * a proxy the agents only see the proxy's address: the guard would check that, not the target's
+ * @param {{httpAgent: http.Agent, httpsAgent: https.Agent}} agents - createGuardedAgents (or the
+ *   package crawler's guardedAgents)
+ * @returns {{httpAgent: http.Agent, httpsAgent: https.Agent, proxy: false}}
+ */
+function guardedAxiosOptions(agents) {
+  return { httpAgent: agents.httpAgent, httpsAgent: agents.httpsAgent, proxy: false };
+}
+
+module.exports = { isNonPublicAddress, guardedLookup, createGuardedAgents, guardedAxiosOptions };

@@ -1115,6 +1115,9 @@ class TerminologyWorker {
     try {
       // a client logged in may have a bigger cache (cacheMaxConceptsLoggedIn: see tx.js checkLogin)
       cache.withConceptLimit(this.opContext.cacheMaxConcepts, () => cache.add(cacheId, resources));
+      // all of them are in the cache now (add takes them all or none): the client is told so
+      // (X-Cache-Added), and doesn't have to guess from the status
+      this.opContext.markCacheAdded();
       if (this.opContext.batch && this.opContext.batch._cachedResourcesId === cacheId) {
         this.opContext.batch._cachedResources = null;
       }

@@ -613,13 +613,42 @@ So `http://loinc.org/vs/LL6136-7` is the list's answers, enumerated in sequence;
   systems only; a `$translate` of a code of another system into this one finds nothing (OMOP).
 - `used` (text): the maps are offered for a translation between this system and the map's system
   whether or not they translate the code (both ways; with `forwardOnly` a translation into this
-  system still finds nothing, so it answers no match), are not resolved by URL (matched by systems
-  only, as `cs-omop.js`), and a translation names the map it used (`used-conceptmap`)
-  `{base}{used}{key}|{version}` (OMOP: `.../ConceptMap/to-44819097|20240716`).
+  system still finds nothing, so it answers no match), and each map is `{base}{used}{key}` in
+  place of `{base}{key}`: the url a translation names (`used-conceptmap`, OMOP:
+  `.../ConceptMap/to-44819097|20260829`), the url it is resolved by, and the url the mappings
+  module loads it as.
+- `within` (`[{key, property}]`, OMOP): the map `{base}{key}` from this system to itself, over the
+  mapping rows to this system of that property (a mapping-shape catalog row, usually `internal`, so
+  `$lookup` does not list them), forward only, each target Coding with its own display; resolved by
+  URL even when `used` is set. OMOP: `.../ConceptMap/maps-to` (and `maps-to-value`) translates
+  `1576196` (ICD10CM Z82.4) to `4148407`.
+- `through` (`{key, property}`, OMOP): for each two systems of `maps`, the map
+  `{base}{from key}-{key}-{to key}` from a code of the first to the codes of the second, through
+  this system: the concepts with a mapping row to (first, code), their mapping rows of that
+  property to this system, and those concepts' mapping rows to the second. Forward only; the
+  relationship is the `property` row's; the target display is its concept's here; resolved by URL.
+  OMOP: `.../ConceptMap/44819098-maps-to-44819097` translates ICD-10-CM `Z82.4` to SNOMED CT
+  `266894000`. A file that names a property `within` or `through` does not have as a mapping row
+  is refused at load.
 - `associations` (SNOMED CT): each entry is the map `<system>?fhir_cm=<relation>` over the active
   `record` rows of that relation (subject -> target, in seq order), forward only, with R4
   `equivalence` and R5 `relationship`. `$translate` of `307530000` with
   `http://snomed.info/sct?fhir_cm=900000000000526001` gives its REPLACED BY target.
+
+The `snomed` grammar also has maps that no meta key names (`snomed.js`), from the content:
+
+- `<edition version>?fhir_cm=<module>`: for each module whose concepts have alternate identifiers
+  of a scheme whose values are codes of another system (`property.value_system`), its concepts and
+  those codes, `equivalent`, both ways. The LOINC Extension's LOINC codes:
+  `http://snomed.info/sct/11010000107/version/20261021?fhir_cm=11010000107` translates
+  `480081010000105` to LOINC `1-8`, and back.
+- `<edition version>?fhir_cm=edition/<module>`: to an edition this one depends on, from the
+  concept definitions.
+
+The mappings module loads a file's maps with the code system (`mappings/cs-v2.js` `maps()`): those
+of `implicitMaps` (`within` and `through` included: a `through` map for each two systems a code maps
+between), and the alternate identifier maps (not the edition translations: they are computed, not
+rows).
 
 ## Code links
 
@@ -710,7 +739,8 @@ concept-level rows: the subject is the second concept), and `in` may mix `CUI:`
 and `AUI:` values. A file built without the option has no `AUI:` rows: such values are not understood.
 
 UNII (above, `unii-v2-classic`) and the other systems are converted from the classic databases upstream's providers read
-(`ndc-v2-classic`, `cpt-v2-classic`, `omop-v2-classic`, `icd11-v2-classic`; see "Importers"):
+(`ndc-v2-classic`, `cpt-v2-classic`, `icd11-v2-classic`; see "Importers"), or, for OMOP, imported from the Athena download
+as the classic OMOP provider reads it (`omop-v2`):
 
 | | NDC | CPT | OMOP | ICD-11 MMS, ICF | ICD-11 Foundation |
 |---|---|---|---|---|---|
@@ -720,7 +750,7 @@ UNII (above, `unii-v2-classic`) and the other systems are converted from the cla
 | `version` | prefix | prefix | prefix | prefix | prefix |
 | `expansionLimits` | none | maxCodes 1000 | wholeSystem refuse | none | none |
 | `implicitValueSets` | none | none | `/ValueSet/{v}` per domain | none | none |
-| `implicitMaps` | none | none | the 11 vocabularies of `source-concept-code`, used `to-`, forwardOnly | none | none |
+| `implicitMaps` | none | none | the 11 vocabularies of `source-concept-code`, used `to-`, forwardOnly; within `maps-to`, `maps-to-value`; through `maps-to` | none | none |
 | `grammar` | none | `cpt` | none | `icd11` | none |
 | `compatibility` | lookupRankWhenConceptHas (a package's own `ndc_exclude_flag`) | lookupListsCopyright | lookupNameIsTitle, translationDisplayIsSourceDisplay, filterUnknownCodeMessageId and filterRejectMessageId `FILTER_CODE_NOT_IN_VALUE_SET` | lookupNameIsTitle, expansionKeepsRepeatedDesignations | as MMS |
 | `filter` rows | 4 (inactive, kind, category `=` `in`, code-type) | 8 (kind `=` `in` `not-in`; mod-cat-I-and-III, mod-cat-II, mod-aps, mod-hou, code `in`, modified read the grammar; modifier) | 1 (domain `=`, where standard-concept S) | 1 (concept is-a, descendent-of) | as MMS |
@@ -742,7 +772,7 @@ naming it; no file of the installed editions has one.
 | ICD-11 Foundation | `alias_extension` on `shortCode` (no `alias_parameter`, no identifier rows: every extension is `ICD11_CLASSIFICATION_CODE_SYSTEM`); `compatibility.expansionKeepsRepeatedDesignations` | "Alternate codes" |
 | CPT | `grammar` `cpt` | `cpt.js` |
 | NDC | `alias_literals` on `code11` (11-digit codes as codes in their own right) | "Alternate codes" |
-| OMOP | `implicitMaps.used`, with `forwardOnly` and `compatibility.translationDisplayIsSourceDisplay` | "Implicit maps" |
+| OMOP | `implicitMaps.used`, with `forwardOnly` and `compatibility.translationDisplayIsSourceDisplay`; `implicitMaps.within` and `.through` | "Implicit maps" |
 
 ## Reader notes
 
@@ -820,7 +850,7 @@ node tx/importers/tx-import.js ndc-v2-classic import -s ndc-20261117.db -d ndc-v
 node tx/importers/tx-import.js unii-v2-classic import -s unii_20240622.db -d unii-2024-06-22.db
 node tx/importers/tx-import.js cpt-v2 import -s <CPT release dir> -d cpt-2027.db -v 2027
 node tx/importers/tx-import.js cpt-v2-classic import -s CodeSystem-cpt-2023.db -d cpt-2023.db
-node tx/importers/tx-import.js omop-v2-classic import -s omop_v20240716.db -d omop-20240716.db
+node tx/importers/tx-import.js omop-v2 import -s <Athena download dir> -d omop-20260829.db [--seeds <seed list> -v <label>]
 node tx/importers/tx-import.js icd11-v2-classic import -s icd11-2026-01.db -d icd11-mms-2026-01.db --system mms|icf|foundation
 ```
 

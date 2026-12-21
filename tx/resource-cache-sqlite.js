@@ -854,9 +854,14 @@ class SqliteResourceCache extends ResourceCache {
       if (!this.q.sessionExists.get(this.scope, cacheId)) {
         if (this.q.tombstone.get(this.scope, cacheId)) {
           // Ended or expired (by another process) between the caller's check and
-          // now: don't bring it back from the dead.
+          // now: don't bring it back from the dead. And fail the request, as one on a
+          // cache that is gone fails (404 cache-id-unknown, saying which fate it met):
+          // returning would have the client told the resources were added (X-Cache-Added)
+          // to a cache that isn't there. (An Issue thrown here isn't retried by _write,
+          // and the transaction has written nothing)
           this.log.info(`cache-id '${cacheId}': not adding ${rows.length} resource(s), the cache is gone`);
-          return;
+          const { messageId, params } = this.describeMissing(cacheId);
+          throw cacheIssue('error', 'not-found', messageId, params, 'cache-id-unknown', 404);
         }
         this.q.insertSession.run(this.scope, cacheId, now, now, 0);
       }

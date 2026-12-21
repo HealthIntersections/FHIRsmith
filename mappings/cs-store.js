@@ -118,8 +118,9 @@ class CodeSystemStore {
   /** The line's ready versions, in release order (oldest first) */
   async versions(lineId) {
     const rows = await this.db.read(q => q.all(`SELECT version_id, line_id, version, version_algorithm, name, title, status, release_date,
-        hierarchy_meaning, is_a, concept_count, pin_count, source, user_id, user_login, loaded
-      FROM cs_version WHERE line_id = ? AND state = ?`, [lineId, STATE.READY]));
+        hierarchy_meaning, is_a, concept_count, pin_count, source, user_id, user_login, loaded,
+        (SELECT COUNT(*) FROM concept_map m WHERE m.defined_by = cs_version.version_id AND m.state = ?) AS file_map_count
+      FROM cs_version WHERE line_id = ? AND state = ?`, [STATE.READY, lineId, STATE.READY]));
     return releaseOrder(rows);
   }
 
@@ -290,6 +291,9 @@ class CodeSystemStore {
     await this.db.write(async (q) => {
       if (changes.visibility !== undefined) {
         await q.run('UPDATE cs_line SET visibility = ? WHERE line_id = ?', [changes.visibility, lineId]);
+        // the maps its terminology files defined are visible as it is
+        await q.run(`UPDATE concept_map m JOIN cs_version v ON v.version_id = m.defined_by SET m.visibility = ? WHERE v.line_id = ?`,
+          [changes.visibility, lineId]);
       }
       if (changes.title !== undefined) {
         await q.run('UPDATE cs_line SET title = ? WHERE line_id = ?', [changes.title || null, lineId]);
@@ -551,8 +555,9 @@ class CodeSystemStore {
 
   /** Every version (loading or ready), with its line's URL and edition */
   async allVersions() {
-    return this.db.read(q => q.all(`SELECT l.uri, l.edition, l.line_id, v.version_id, v.version, v.state, v.source
-      FROM cs_version v JOIN cs_line l ON l.line_id = v.line_id`));
+    return this.db.read(q => q.all(`SELECT l.uri, l.edition, l.line_id, v.version_id, v.version, v.state, v.source,
+        (SELECT COUNT(*) FROM concept_map m WHERE m.defined_by = v.version_id AND m.state = ?) AS file_map_count
+      FROM cs_version v JOIN cs_line l ON l.line_id = v.line_id`, [STATE.READY]));
   }
 
   /** The versions left in state loading by a task that never finished */

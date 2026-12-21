@@ -1,7 +1,7 @@
 const axios = require('axios');
 const Logger = require('../library/server/logger');
 const { ServerCredentials } = require('../library/security/server-credentials');
-const { createGuardedAgents } = require('../library/security/ssrf-guard');
+const { createGuardedAgents, guardedAxiosOptions } = require('../library/security/ssrf-guard');
 const { requestDeadline, describeRequestFailure } = require('../library/server/http-limits');
 
 /**
@@ -519,6 +519,8 @@ class EcosystemResolver {
     try {
       return await axios.request({
         ...config,
+        // (whatever config says: the guarded agents, no proxy)
+        ...guardedAxiosOptions(this.agents),
         timeout: headerTimeoutMs,
         signal: deadline.signal,
         maxContentLength: MAX_RESPONSE_BYTES,
@@ -554,9 +556,7 @@ class EcosystemResolver {
       url,
       method: 'GET',
       headers: { 'Accept': 'application/json', [FORWARDED_HEADER]: 'true' },
-      validateStatus: () => true,
-      httpAgent: this.agents.httpAgent,
-      httpsAgent: this.agents.httpsAgent
+      validateStatus: () => true
     });
     if (response.status !== 200 || !response.data || typeof response.data !== 'object') {
       throw new Error(`${url} returned ${response.status}`);
@@ -587,9 +587,7 @@ class EcosystemResolver {
         method: body ? 'POST' : 'GET',
         headers,
         data: body ? JSON.stringify(body) : undefined,
-        validateStatus: () => true,
-        httpAgent: this.agents.httpAgent,
-        httpsAgent: this.agents.httpsAgent
+        validateStatus: () => true
       }, Object.keys(credentials || {}).length > 0); // with credentials, a redirect is only followed on the same host
     };
     let response = await attempt(false);

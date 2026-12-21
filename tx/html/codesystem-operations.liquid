@@ -35,7 +35,7 @@
 
 
 <!-- Filter: builds a throwaway ValueSet (uuid url, one include for this code system carrying
-     every filter row) and posts it to $expand, replacing the page with the rendered expansion. -->
+     every filter row) and posts it to $expand, showing the rendered expansion below the form. -->
 <div class="operation-form" style="margin-bottom: 15px;">
   <strong>Filter</strong>
   <form method="post" action="{{ expandUrl }}" id="{{ filterId }}_form"
@@ -64,8 +64,13 @@
 <script>
 // The two forms on this tab that expand something both do the same thing: build an
 // anonymous value set over the code system being viewed and post it to $expand, then
-// replace the page with whatever comes back. They differ only in what they put on the
+// show what comes back under the form. They differ only in what they put on the
 // include (nothing, for a text search) and what they put on the request (the filter).
+//
+// The value set is posted, so the request isn't in the URL of the result. Instead the
+// question goes in this page's URL, after the '#' (#search=text, or a property, op and
+// value for each filter row, in order), and the page asks it again when it is opened
+// with one: the result can be bookmarked, linked to, and gone back to.
 
 function txOpMessage(id, text) {
   var preview = document.getElementById(id + '_preview');
@@ -107,38 +112,70 @@ function txOpBuildValueSet(form, filters) {
   };
 }
 
+// The request each panel is waiting for, by panel id: a newer one (going back and forward
+// re-runs the expansion) cancels it, so a late answer can't overwrite the newer one
+var txOpPending = {};
+
 // The value set goes in the body; anything that is an expansion parameter rather than
 // part of the value set goes on the query, which $expand reads either way.
 function txOpExpand(id, form, valueSet, params) {
   var url = new URL(form.getAttribute('action'), window.location.href);
+  // the rendering without a page around it, but with its summary of what was asked
+  url.searchParams.set('_format', 'html/result');
   // The definition has to come back for the transient marker and the filters to survive
   // the expansion - $expand drops both along with the rest of the definition otherwise.
   url.searchParams.set('includeDefinition', 'true');
   for (var name in params || {}) {
     url.searchParams.set(name, params[name]);
   }
+  // only this question's answer shows: the page is what its URL asks
+  document.querySelectorAll('.operation-form [id$="_preview"]').forEach(function (p) {
+    if (p.id !== id + '_preview') {
+      p.style.display = 'none';
+    }
+  });
   txOpMessage(id, 'Expanding...');
+  if (txOpPending[id]) {
+    txOpPending[id].abort();
+  }
+  var controller = new AbortController();
+  txOpPending[id] = controller;
   fetch(url.toString(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/fhir+json', 'Accept': 'text/html' },
-    body: JSON.stringify(valueSet)
+    body: JSON.stringify(valueSet),
+    signal: controller.signal
   }).then(function (response) {
     return response.text();
   }).then(function (html) {
-    document.open();
-    document.write(html);
-    document.close();
+    document.getElementById(id + '_preview').innerHTML = html;
   }).catch(function (err) {
-    txOpMessage(id, 'Expansion failed: ' + err.message);
+    if (err.name !== 'AbortError') {
+      txOpMessage(id, 'Expansion failed: ' + err.message);
+    }
+  }).then(function () {
+    if (txOpPending[id] === controller) {
+      delete txOpPending[id];
+    }
   });
   return false;
 }
 
-function txSearchSubmit(id) {
+// Put the question in the page's URL (a new history entry, unless it is already there)
+function txOpRemember(hash) {
+  if (window.location.hash !== '#' + hash) {
+    history.pushState(null, '', '#' + hash);
+  }
+}
+
+function txSearchSubmit(id, fromUrl) {
   var form = document.getElementById(id + '_form');
   var text = form.querySelector('input[name="filter"]').value.trim();
   if (text === '') {
     return txOpMessage(id, 'Enter some text to search for.');
+  }
+  if (!fromUrl) {
+    txOpRemember(new URLSearchParams({ search: text }).toString());
   }
   return txOpExpand(id, form, txOpBuildValueSet(form, null), { filter: text });
 }
@@ -181,7 +218,7 @@ function txFilterCollect(id) {
   return filters;
 }
 
-function txFilterSubmit(id) {
+function txFilterSubmit(id, fromUrl) {
   var form = document.getElementById(id + '_form');
   var filters = txFilterCollect(id);
   if (filters.length === 0) {
@@ -192,6 +229,61 @@ function txFilterSubmit(id) {
       return txOpMessage(id, 'Filter ' + filters[i].row + ' needs both a property and a value.');
     }
   }
+  if (!fromUrl) {
+    var q = new URLSearchParams();
+    filters.forEach(function (f) {
+      q.append('property', f.property);
+      q.append('op', f.op);
+      q.append('value', f.value);
+    });
+    txOpRemember(q.toString());
+  }
   return txOpExpand(id, form, txOpBuildValueSet(form, filters), null);
 }
+
+// Ask the question in the page's URL, if it has one: fill in the form it came from and
+// submit it. With none (back to the page as it was first opened), clear the results.
+function txOpFromUrl(searchId, filterId) {
+  var q = new URLSearchParams(window.location.hash.substring(1));
+  // what was asked before isn't what the page is now
+  for (var pending in txOpPending) {
+    txOpPending[pending].abort();
+  }
+  txOpPending = {};
+  var searchForm = document.getElementById(searchId + '_form');
+  document.getElementById(searchId + '_preview').style.display = 'none';
+  document.getElementById(filterId + '_preview').style.display = 'none';
+  if (q.has('search')) {
+    searchForm.querySelector('input[name="filter"]').value = q.get('search');
+    txSearchSubmit(searchId, true);
+  } else if (q.has('property')) {
+    var properties = q.getAll('property');
+    var ops = q.getAll('op');
+    var values = q.getAll('value');
+    var rows = document.getElementById(filterId + '_rows');
+    while (rows.rows.length > 1) {
+      rows.removeChild(rows.rows[rows.rows.length - 1]);
+    }
+    txFilterClearRow(rows.rows[0]);
+    for (var i = 0; i < properties.length; i++) {
+      if (i > 0) {
+        txFilterAddRow(filterId);
+      }
+      var row = rows.rows[i];
+      row.querySelector('input[name="property"]').value = properties[i];
+      var select = row.querySelector('select[name="op"]');
+      select.value = ops[i] || '';
+      if (select.selectedIndex < 0) {
+        select.selectedIndex = 0;
+      }
+      row.querySelector('input[name="value"]').value = values[i] || '';
+    }
+    txFilterSubmit(filterId, true);
+  }
+}
+
+txOpFromUrl('{{ searchId }}', '{{ filterId }}');
+window.addEventListener('popstate', function () {
+  txOpFromUrl('{{ searchId }}', '{{ filterId }}');
+});
 </script>

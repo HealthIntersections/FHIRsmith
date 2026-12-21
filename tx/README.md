@@ -400,7 +400,7 @@ from the IG). One store serves all the endpoints.
 |--------|-------|------|----------|
 | `npm:` / `url:` packages, and each endpoint's core package | the package | `https://npm.fhir.org/web/{id}-{version}.tgz` (a `url:` source: its url) | `FHIR_Package` |
 | `file:` / `folder:` | each resource that has a version | a copy in the store | `FHIR_CodeSystem` / `FHIR_ValueSet` / `FHIR_ConceptMap` |
-| `ndc`, `unii`, `omop`, `icd11`, and the sqlite-v2 files (`sqlite-v2`, `snomed-v2`, `loinc-v2`, `rxnorm-v2`, `ndc-v2`, `unii-v2`, `cpt-v2` (fragment only)) | the file | `base.url` + file name | `NDC_DB`, `UNII_DB` ... (`TX_TERMINOLOGY_DB` for a sqlite-v2 file) in `http://healthintersections.com.au/syndication/fhirsmith/1.0.0` |
+| `ndc`, `unii`, `icd11`, and the sqlite-v2 files (`sqlite-v2`, `snomed-v2`, `loinc-v2`, `rxnorm-v2`, `ndc-v2`, `unii-v2`, `cpt-v2` (fragment only), `omop-v2` and `omop`) | the file | `base.url` + file name | `NDC_DB`, `UNII_DB` ... (`TX_TERMINOLOGY_DB` for a sqlite-v2 file) in `http://healthintersections.com.au/syndication/fhirsmith/1.0.0` |
 
 Not syndicated: `internal:` sources (including VSAC), OCL, `#current`/build packages, resources
 without a version, the full CPT database, and binaries that are not published at `base.url`
@@ -517,11 +517,12 @@ shouldn't be - too big. Note that that files in the list below are considered to
 Each source entry follows the format:
 
 ```
-type[!]:details[=prefix]
+type[!|?]:details[=prefix]
 ```
 
 - **type**: The source type (see Source Types below)
 - **!** (optional): Append to type to mark this source as the default for its code system. When multiple versions of the same code system are loaded, the default is used when no version is specified.
+- **?** (optional): Append to type to mark the code system version this source loads as used only when a request names it - see [Used Only When Named](#used-only-when-named-). Not with `!`.
 - **details**: Type-specific configuration (filename, package name, or internal provider name)
 - **prefix** (optional): The id prefix for the resources the source provides - see [Resource Ids](#resource-ids). Everything after the last `=` in the entry is the prefix, so a `url` source whose url contains a `=` must give one.
 
@@ -593,11 +594,12 @@ The file is built by importing UNII (see [documentation](importers/readme.md))
 
 Serve one release of a code system from a sqlite-v2 terminology file: `sqlite-v2:` takes a file
 of any code system (SNOMED CT, LOINC, RxNorm, UNII, NDC, OMOP, CPT, ICD-11: the file names its
-system); `snomed-v2:`, `loinc-v2:`, `rxnorm-v2:`, `ndc-v2:`, `unii-v2:` and `cpt-v2:` also check
-that the file holds that system. NDC, UNII and CPT files are served instead of the classic file of the
-same release. SNOMED CT, LOINC and RxNorm are only served this way, so `snomed:`, `loinc:` and
-`rxnorm:` are the same as `snomed-v2:`, `loinc-v2:` and `rxnorm-v2:` (they take a sqlite-v2 file,
-built with `tx-import snomed-v2`, `loinc-v2` or `rxnorm-v2`). Each line is chosen on its own, and `!` works as on the other
+system); `snomed-v2:`, `loinc-v2:`, `rxnorm-v2:`, `ndc-v2:`, `unii-v2:`, `cpt-v2:` and `omop-v2:`
+also check that the file holds that system. NDC, UNII and CPT files are served instead of the classic
+file of the same release. SNOMED CT, LOINC, RxNorm and OMOP are only served this way, so `snomed:`,
+`loinc:`, `rxnorm:` and `omop:` are the same as `snomed-v2:`, `loinc-v2:`, `rxnorm-v2:` and
+`omop-v2:` (they take a sqlite-v2 file, built with `tx-import snomed-v2`, `loinc-v2`, `rxnorm-v2` or
+`omop-v2`). Each line is chosen on its own, and `!` works as on the other
 types. The format, the importers that build the files
 (from the release, or for some code systems from the `.db` a server already has) and the known
 differences from the built-in providers are in [sqlite-v2/README.md](sqlite-v2/README.md).
@@ -609,7 +611,7 @@ differences from the built-in providers are in [sqlite-v2/README.md](sqlite-v2/R
 - ndc-v2:ndc-20261117.db
 - unii-v2:unii-2024-06-22.db
 - cpt-v2:cpt-2027-1.db|cpt-2027-1-fragment.db
-- sqlite-v2:omop-20240716.db
+- omop:omop-20260829.db
 ```
 
 CPT is licensed, so the full file is never published or syndicated. `a|b` serves the first file when
@@ -622,12 +624,22 @@ a classic CPT `.db` to a `cpt-v2:` file.
 
 #### `omop` - OMOP Vocabularies
 
-Loads OMOP (Observational Medical Outcomes Partnership) vocabulary mappings from a SQLite database file.
+OMOP (Observational Medical Outcomes Partnership) vocabularies, from a sqlite-v2 terminology file:
+`omop:` is the same as `omop-v2:`. The file is built from an Athena vocabulary download with
+`tx-import omop-v2` (see [importers/readme.md](importers/readme.md)); `--seeds` makes a cut of the
+release, such as the one the tx-ecosystem tests use.
 
 ```yaml
-- omop:omop_v20250227.db
+- omop:omop-20260829.db
+- omop?:omop-20260829-test.db   # the tests' cut, -v 20260829-test
 ```
-The file is built by importing OMOP (see [documentation](importers/readme.md))
+
+The `?` keeps the tests' cut for the requests that name its version (see
+[Used Only When Named](#used-only-when-named-)): it is never the default, and its maps never
+answer a request that doesn't name it.
+
+The classic OMOP database (the vocabulary tables the old `omop:` provider read) is no longer read: a
+library that names one doesn't load, and says to import the release with `tx-import omop-v2`.
 
 #### `icd11` - ICD-11
 
@@ -735,6 +747,39 @@ When multiple versions of the same code system are loaded, append `!` to mark on
 ```
 
 When a terminology operation doesn't specify a version, the default version is used. Only one source per code system should be marked as default.
+With no `!`, the default is the first source listed for the code system.
+
+### Used Only When Named (`?`)
+
+Append `?` to a source that loads a code system version (a terminology file: `omop`, `snomed`,
+`loinc`, `ndc`, `ucum`...) to use that version only when a request names it:
+
+```yaml
+- omop:omop-20260829.db
+- omop?:omop-20260829-test.db  # the tx-ecosystem tests' cut, version 20260829-test
+```
+
+That is for a version that is there for the requests that ask for it, and should never answer
+anything else - the cut of a release the tx-ecosystem tests are written against, beside the full
+release. Such a version:
+
+- is never the default, wherever it is listed: a request that gives no version never gets it.
+  With no other version of the code system loaded, a request without a version is answered as
+  for a code system the server doesn't have: from a CodeSystem resource, or the ecosystem
+- offers its implicit concept maps (sqlite-v2 `implicitMaps`: OMOP's Maps to, SNOMED CT's
+  alternate identifiers and the like) to `$translate` only when the source version, or the target
+  version (`targetSystem` as `system|version`), names it; and a map read by URL only when the
+  map's version is given
+- builds an implicit value set (`?fhir_vs`, OMOP's domain value sets) only when the request asks
+  for that version: the value set's version, or `system-version` for the code system (which
+  also makes that version's value set the one a request gets when several versions have it);
+  for SNOMED CT, the edition form names an edition, and answers from this version only when no
+  other version of the edition is loaded
+- is otherwise the same as any other version: it is listed (`$versions`, CodeSystem search, the
+  versions a message says are valid), and a request that names it gets it for everything
+
+`?` applies to sources that load a code system version: not to `internal`, nor to the sources of
+resources (`npm`, `url`, `folder`, `file`), which the library refuses.
 
 ### File Caching
 

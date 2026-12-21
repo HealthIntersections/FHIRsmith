@@ -439,6 +439,8 @@ describe('the launcher, with fake processes', () => {
     // Messages.properties' text; which instance, in the diagnostics
     expect(lost.json.issue[0].details.text).toMatch(/^The cache 'tx1\.x' was lost to a server restart \d+ seconds? ago\. Caches are not carried over a restart/);
     expect(lost.json.issue[0].diagnostics).toBe('instance \'tx1\', which issued it, is restarting');
+    // not sent on to a process, so it added nothing to the cache, and says so
+    expect(lost.headers['x-cache-added']).toBe('false');
     // an unknown prefix still goes to any tx process, which says it doesn't know it
     expect(['m0', 'tx1', 'tx2']).toContain((await get(PORT, '/r4/metadata', { 'X-Cache-Id': 'zz9.x' })).json.code);
     await until(() => tx1.ready && tx1.child !== old);
@@ -934,10 +936,17 @@ describe('the launcher, with fake processes', () => {
       await until(() => launcher.procs.every(p => p.ready));
       const slow = await busy(2);
       const waiting = get(PORT, '/r4/ValueSet/$expand');
+      // with a cache-id (one no process issued: it waits as any other does)
+      const waitingCached = get(PORT, '/r4/ValueSet/$expand', { 'X-Cache-Id': 'zz9.x' });
       await sleep(100);
       const stopped = launcher.stop();
       const r = await waiting;
       expect(r.status).toBe(503);
+      // not sent on to a process: it added nothing to the cache, and says so when the request has one
+      expect(r.headers['x-cache-added']).toBeUndefined();
+      const rc = await waitingCached;
+      expect(rc.status).toBe(503);
+      expect(rc.headers['x-cache-added']).toBe('false');
       expect((await Promise.all(slow)).map(x => x.status)).toEqual([200, 200]);
       await stopped;
       launcher = null;

@@ -49,7 +49,8 @@ the code systems do. It is at `/mappings`.
   module's cache), and removed once loaded. A request names a file, and only a name on that list
   is opened or downloaded. What is read from a file is in `cs-v2.js`: concepts, definitions,
   designations, active link and literal properties (with SNOMED CT role groups), the hierarchy, and
-  the closure where the file has it (LOINC); not yet reference sets, identifiers or its mappings.
+  the closure where the file has it (LOINC); not yet reference sets or identifiers. A file's own
+  concept maps are loaded with it: see "Maps a terminology file defines" below.
 - **Editions.** A code system is a URL and an edition: each SNOMED CT edition (its module id, from
   the file) is a code system of its own, with its own versions. SNOMED CT versions are ordered by
   their dates.
@@ -169,6 +170,58 @@ A map is held as the R5 resource has it (`concept_map`, `cm_group`, `cm_element`
   commit. Codes are held as text: with the group's lines they find the code systems' codes (a code
   id is per line, and one side can have several lines).
 
+### Maps a terminology file defines
+
+A sqlite-v2 terminology file can define concept maps (meta `implicitMaps`: the maps the tx server
+serves from it, tx/sqlite-v2/README.md "Implicit maps"). Loading a version from the file loads
+them too, after the code system (`cs-v2.js` `maps()`), and the task's result lists them:
+
+- `{base}{key}` for each system the file maps to (LOINC: `http://loinc.org/cm/sct`,
+  `http://loinc.org/cm/rxnorm`...): this code system to that one, over the file's mapping rows for
+  that system, a group for each version the rows name. Each R4 equivalence becomes the R5
+  relationship the tx server's `$translate` gives from this code system's side. One group, this
+  system to the other: the tx server translates the other way too, and here the same elements are
+  the maps to a code of the other system
+- `<system>?fhir_cm=<relation>` for each association (SNOMED CT's historical associations:
+  REPLACED BY, SAME AS, POSSIBLY EQUIVALENT TO, ALTERNATIVE): the code system to itself, over the
+  active reference set rows that have a target
+
+- `<edition version>?fhir_cm=<module>` (SNOMED CT) for each module whose concepts have alternate
+  identifiers that are codes of another system (the LOINC Extension's LOINC codes): the module's
+  concepts to those codes, `equivalent`, a group for each system. The tx server serves these from
+  the content (`tx/sqlite-v2/snomed.js`), not from `implicitMaps`
+- `{base}{key}` for each of `implicitMaps.within` (OMOP's `maps-to` and `maps-to-value`): the code
+  system to itself, over its mapping rows of that property
+- `{base}{from}-{key}-{to}` for `implicitMaps.through` (OMOP's `maps-to`), one for each two
+  systems of `maps` that a code maps between (ICD-10-CM to SNOMED CT: `44819098-maps-to-44819097`):
+  the first system's codes to the second's, through the code system's concepts. These are big: an
+  OMOP release's `maps-to` has about 1.8 million mappings
+
+Each has the file's version (a SNOMED CT version URI names the edition, so the editions' maps are
+different maps), and `concept_map.defined_by` is the code system version. Such a map:
+
+- applies, on each side that is that code system, to that version only (from and to it); its other
+  systems are scoped as an uploaded map's are
+- is read-only: it has no owners (not even an administrator can delete it or add owners), and no
+  proposals can be made about it. It is visible as its code system is (and follows changes to that):
+  when that is `managers`, to the code system's managers, not to the mappers who see other maps
+- says what defined it: "defined by X version" on its page, in the list of maps, and on its cards
+- goes when that version is deleted, and doesn't stop the version being deleted
+- isn't loaded if a map with its url and version already is (the task's result says so)
+
+A version loaded from a file before its maps came with it gets them from the terminology files
+page (`/mappings/files`, beside the file the version came from) or its code system's Manage page:
+"Load the file's concept maps" on the version (a task, `cm-load-file-maps`, for a manager of
+the code system). The file is the one the version was loaded from (`cs_version.source`), from the
+terminology cache or downloaded as for loading it, and must still be that version; the maps
+already there are skipped, so it also loads any that are missing. Both pages say how many of the
+file's maps are loaded (the file's header counts the maps it defines: `fileMaps`), and offer the
+load only while some are missing; a file that defines none (RxNorm) says so.
+
+Each version loaded has its own maps, so a code's page shows one version's: its own code system's
+from the version shown (by default, the current one), and another code system's from that code
+system's current version. The map pages and the list show every version's.
+
 Loading reports, per group and side, how many codes the map uses, how many no line in the scope has,
 and how many a line has but not in every version of the range. Users who change maps are copied
 into `app_user` (id, login, name), so the rows that say who did something keep meaning it.
@@ -209,6 +262,30 @@ element of a group (the unit of editing), at `/mappings/proposals/{id}`:
   filtered by status (open by default), code system, category and who proposed them. A code's
   page flags each element card with its open proposals, and says how many open proposals for new
   mappings use the code (from it, or to it), with links to them.
+
+## Scores
+
+Users score points for what they do (`mappings/scores.js`):
+
+| Action | Points |
+|---|---|
+| making a proposal | 5 |
+| commenting on a proposal (an editor's note with no change of status is a comment) | 1 |
+| uploading a code system or concept map: a load task that loads something (an upload, a server file, a package that loads at least one resource) | 10 |
+| a proposal accepted: an editor moves it to approved (or it is applied); the proposer scores, not for accepting their own | 10 |
+
+Each action scores once for what it is about (a proposal approved, sent back and approved again
+scores once). The points are a ledger, `user_score`, one row for each action that scored, and a
+user's score is the sum; the totals are held in memory, so a page shows a score without a query.
+Nothing takes points back yet (a hidden comment, a deleted map, a proposal rejected after it was
+approved keep what they scored).
+
+A score above 0 shows after the user's name: in the navbar (their own, linked to `/mappings/score`,
+the list of what they scored for), and wherever the mappings pages name a user (proposals and
+their history, map owners, tasks, the versions a code system's Manage page lists).
+
+Schema version 10 makes the table and scores what was done before: proposals made, comments,
+proposals accepted, and the load tasks that finished.
 
 ## Tasks
 

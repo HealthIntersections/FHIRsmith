@@ -84,6 +84,8 @@ class CodeSystemMap extends Map {
     this.indexedUnder = new Map();    // map key -> its key in supplementIndex
     this.idIndex = new Map();         // jsonObj.id -> Set of map keys
     this.idIndexedUnder = new Map();  // map key -> its id in idIndex
+    this.urlIndex = new Map();        // the value's url -> Set of map keys
+    this.urlIndexedUnder = new Map(); // map key -> its url in urlIndex
     this.position = new Map();        // map key -> insertion number, to keep the map's order
     this.nextPosition = 0;
     this.revision = 0;
@@ -123,6 +125,13 @@ class CodeSystemMap extends Map {
       idKeys.add(k);
       this.idIndexedUnder.set(k, id);
     }
+    const url = v ? v.url : null;
+    if (url !== undefined && url !== null) {
+      let urlKeys = this.urlIndex.get(url);
+      if (!urlKeys) this.urlIndex.set(url, urlKeys = new Set());
+      urlKeys.add(k);
+      this.urlIndexedUnder.set(k, url);
+    }
     return this;
   }
 
@@ -142,6 +151,8 @@ class CodeSystemMap extends Map {
     this.indexedUnder.clear();
     this.idIndex.clear();
     this.idIndexedUnder.clear();
+    this.urlIndex.clear();
+    this.urlIndexedUnder.clear();
     this.position.clear();
     this.revision++;
     this._supplementsCache.clear();
@@ -168,6 +179,24 @@ class CodeSystemMap extends Map {
         if (idKeys.size === 0) this.idIndex.delete(id);
       }
     }
+    const url = this.urlIndexedUnder.get(k);
+    if (url !== undefined) {
+      this.urlIndexedUnder.delete(k);
+      const urlKeys = this.urlIndex.get(url);
+      if (urlKeys) {
+        urlKeys.delete(k);
+        if (urlKeys.size === 0) this.urlIndex.delete(url);
+      }
+    }
+  }
+
+  /**
+   * The values whose url is url (each version, and the entry for the url itself, which is one
+   * of them again), in the order values() gives them: what a scan of values() for that url finds
+   */
+  ofUrl(url) {
+    const keys = this.urlIndex.get(url);
+    return keys ? [...keys].sort((a, b) => this.position.get(a) - this.position.get(b)).map(k => super.get(k)) : [];
   }
 
   /** O(1) lookup by jsonObj.id in map insertion order (matching values() scan) */
@@ -602,10 +631,14 @@ class Provider {
     }
 
     // Ask each code system version once: an implicit map can belong to one version
-    // only (a SNOMED CT edition's maps are named by its edition URI)
+    // only (a SNOMED CT edition's maps are named by its edition URI). A version used only
+    // when named (library `?`) answers only when the map's version is given
     let uris = new Set();
     for (let csp of this.codeSystemFactories.values()) {
       const key = csp.system() + '|' + csp.version();
+      if (csp.namedOnly && !version) {
+        continue;
+      }
       if (!uris.has(key)) {
         uris.add(key);
         let cm = await csp.findImplicitConceptMap(url, version);
@@ -633,7 +666,7 @@ class Provider {
    */
   unusableCodeSystemVersions(url) {
     const result = new Map();
-    for (const cs of this.codeSystems.values()) {
+    for (const cs of this.codeSystemsWithUrl(url)) {
       if (cs.url == url && cs.version && ['example', 'not-present'].includes(cs.content)) {
         result.set(cs.version, cs.content);
       }
@@ -641,9 +674,19 @@ class Provider {
     return result;
   }
 
+  /**
+   * The code systems in codeSystems that may have url as their url (from the CodeSystemMap's
+   * index; every one, for the plain Maps of test fixtures): callers still check the url
+   * @param {string} url
+   * @returns {Iterable<CodeSystem>}
+   */
+  codeSystemsWithUrl(url) {
+    return this.codeSystems instanceof CodeSystemMap ? this.codeSystems.ofUrl(url) : this.codeSystems.values();
+  }
+
   async listCodeSystemVersions(url) {
     let result = new Set();
-    for (let cs of this.codeSystems.values()) {
+    for (let cs of this.codeSystemsWithUrl(url)) {
       if (cs.url == url && cs.version) {
         result.add(cs.version);
       }
@@ -668,7 +711,15 @@ class Provider {
       const vs = await chosen.buildKnownValueSet(url, version);
       return vs != null ? new ValueSet(vs) : null;
     }
-    for (let csp of this.codeSystemFactories.values()) {
+    // A version the request names for its system (system-version and the like) is asked first,
+    // so the value set is that version's (an OMOP domain value set, say); a version used only
+    // when named (library `?`) answers only when the value set's version or system-version names it
+    const named = (csp) => systemVersionFor != null && systemVersionFor(csp.system()) === csp.version();
+    const factories = [...new Set(this.codeSystemFactories.values())];
+    for (let csp of [...factories.filter(named), ...factories.filter(csp => !named(csp))]) {
+      if (csp.namedOnly && version !== csp.version() && !named(csp)) {
+        continue;
+      }
       let vs = await csp.buildKnownValueSet(url, version);
       if (vs != null) {
         return new ValueSet(vs);
@@ -698,12 +749,25 @@ class Provider {
       // matches every version of it the server holds; it means the one it resolves to, as it
       // does everywhere else - asking each would give the same translation once per release
       const chosen = sourceVersion ? this.codeSystemFactories.get(sourceSystem + '|' + sourceVersion) : null;
+      // the same for a version given with the target system (targetSystem|version) - except
+      // within one system when the source names a version: the source's version answers, and
+      // says what it has in the target version (one SNOMED CT edition to another)
+      const targetVersion = bar < 0 ? null : targetSystem.substring(bar + 1);
+      const chosenTarget = targetVersion && !(chosen && targetBase === sourceSystem)
+        ? this.codeSystemFactories.get(targetBase + '|' + targetVersion) : null;
       const baseFindImplicit = CodeSystemFactoryProvider.prototype.findImplicitConceptMaps;
       for (let csp of this.codeSystemFactories.values()) {
         if (asked.has(csp) || csp.findImplicitConceptMaps === baseFindImplicit) {
           continue;
         }
         if (chosen && csp !== chosen && csp.system() === sourceSystem) {
+          continue;
+        }
+        if (chosenTarget && csp !== chosenTarget && csp.system() === targetBase) {
+          continue;
+        }
+        // a version used only when named (library `?`): only when the source or target names it
+        if (csp.namedOnly && csp !== chosen && csp !== chosenTarget) {
           continue;
         }
         if (csp.system() === sourceSystem || csp.system() === targetBase || !uris.has(csp.system())) {
@@ -1002,7 +1066,7 @@ class Provider {
   }
 
   async hasCsVersion(system, version) {
-    for (let cs of this.codeSystems.values()) {
+    for (let cs of this.codeSystemsWithUrl(system)) {
       if (cs.url == system && cs.version == version) {
         return true;
       }
@@ -1058,7 +1122,31 @@ class Provider {
     if (this.codeSystemFactories && this.codeSystemFactories.has(u)) {
       return 'provider';
     }
-    return null;
+    // a code system held only in versions used when named (library `?`) has no default entry
+    return this.namedOnlySystems().has(u) ? 'provider' : null;
+  }
+
+  /**
+   * The systems of the versions used only when named (library `?`): worked out again only when the
+   * factories change (this is asked for every code system a request sends)
+   * @returns {Set<string>}
+   */
+  namedOnlySystems() {
+    const factories = this.codeSystemFactories;
+    if (!factories) {
+      return new Set();
+    }
+    if (this._namedOnlySystems === undefined || this._namedOnlySystemsSize !== factories.size) {
+      const systems = new Set();
+      for (const csp of factories.values()) {
+        if (csp.namedOnly) {
+          systems.add(csp.system());
+        }
+      }
+      this._namedOnlySystems = systems;
+      this._namedOnlySystemsSize = factories.size;
+    }
+    return this._namedOnlySystems;
   }
 
   /**
@@ -1080,17 +1168,39 @@ class Provider {
     // one that takes precedence (a rest: source's, tx/rest/rest-source.js) is the default for
     // its url, and its url|version, whatever else provides them; the others only fill gaps
     const current = this.codeSystems.get(cs.url);
+    if (cs.versionPrecedence && !cs.takesPrecedence) {
+      // one that takes precedence for its version only (the mappings module's,
+      // tx/mappings/mappings-source.js) wins its url|version (unless one that takes precedence
+      // has it), but is the default for its url only where nothing else provides the url: the
+      // mappings module may hold old versions (hl7.fhir.r4.core's on an R5 endpoint, an old
+      // hl7.terminology) that must not change what a reference with no version gets
+      if (!current || (current.versionPrecedence && !current.takesPrecedence && (current.vurl === cs.vurl || cs.isMoreRecent(current)))) {
+        this.codeSystems.set(cs.url, cs);
+      }
+      if (cs.version) {
+        Provider.#takeVersion(this, cs, this.codeSystems.get(cs.vurl));
+      }
+      return;
+    }
     if (cs.takesPrecedence || (current && current.takesPrecedence)) {
       if (cs.takesPrecedence && (!current || !current.takesPrecedence || current.vurl === cs.vurl || cs.isMoreRecent(current))) {
         this.codeSystems.set(cs.url, cs);
       }
       if (cs.version) {
         const v = this.codeSystems.get(cs.vurl);
-        if (cs.takesPrecedence || !v) {
+        if (cs.takesPrecedence) {
+          Provider.#takeVersion(this, cs, v);
+        } else if (!v) {
           this.codeSystems.set(cs.vurl, cs);
+        } else if (Provider.#versionOnly(v)) {
+          Provider.#shadow(this, cs);
         }
       }
       return;
+    }
+    if (Provider.#versionOnly(current)) {
+      // the default only while nothing else provided the url: this one does
+      this.codeSystems.delete(cs.url);
     }
     if (Provider.#isTHOPackage(cs.sourcePackage)) {
       // THO's code system takes over the default from a core one; the core versions stay
@@ -1107,14 +1217,74 @@ class Provider {
       this.codeSystems.set(cs.url, cs);
     }
     if (cs.version) {
+      // where one that takes precedence for its version has that version, this one is kept
+      // aside (shadowed), and is back if that one goes
+      const held = this.codeSystems.get(cs.vurl);
+      const aside = Provider.#versionOnly(held);
       // a versioned entry only yields to THO when THO itself provides that exact version
-      const vExisting = this.codeSystems.get(cs.vurl);
+      const vExisting = aside ? Provider.#shadowed(this).get(cs.vurl) : held;
       const vYieldsToTHO = vExisting && Provider.#isTHOPackage(vExisting.sourcePackage)
         && VersionUtilities.isCorePackage(cs.sourcePackage);
       if (!vYieldsToTHO) {
-        this.codeSystems.set(cs.vurl, cs);
+        if (aside) {
+          Provider.#shadowed(this).set(cs.vurl, cs);
+        } else {
+          this.codeSystems.set(cs.vurl, cs);
+        }
       }
     }
+  }
+
+  /** takes precedence for its url|version only (see addCodeSystem) */
+  static #versionOnly(cs) {
+    return !!(cs && cs.versionPrecedence && !cs.takesPrecedence);
+  }
+
+  /**
+   * The code systems an url|version entry was taken from by one that takes precedence (as
+   * addCodeSystem would have it if that one weren't there): back when that one is deleted.
+   * Map(vurl -> cs). (A property and static methods, not private members: tests make providers
+   * with Object.create)
+   */
+  static #shadowed(p) {
+    if (!p.shadowedCodeSystems) {
+      p.shadowedCodeSystems = new Map();
+    }
+    return p.shadowedCodeSystems;
+  }
+
+  /** keep cs aside for its url|version, unless something is there already */
+  static #shadow(p, cs) {
+    if (!Provider.#shadowed(p).has(cs.vurl)) {
+      Provider.#shadowed(p).set(cs.vurl, cs);
+    }
+  }
+
+  /** cs, which takes precedence, takes its url|version from v (what has it now, if anything) */
+  static #takeVersion(p, cs, v) {
+    if (v && v.takesPrecedence && !cs.takesPrecedence) {
+      // one that takes precedence for its version yields to one that takes precedence
+      return;
+    }
+    if (v && v !== cs && !v.takesPrecedence && !v.versionPrecedence) {
+      Provider.#shadowed(p).set(cs.vurl, v);
+    } else if (v && v !== cs && cs.takesPrecedence && Provider.#versionOnly(v)) {
+      // a mappings module version under a rest endpoint's: back when that goes. (Kept apart
+      // from the shadowed entries: one may be there already, kept aside by v itself)
+      Provider.#shadowedVersionOnly(p).set(cs.vurl, v);
+    }
+    p.codeSystems.set(cs.vurl, cs);
+  }
+
+  /**
+   * The code systems that take precedence for their version only (the mappings module's) that one
+   * that takes precedence took their url|version from: Map(vurl -> cs), back when that one goes
+   */
+  static #shadowedVersionOnly(p) {
+    if (!p.shadowedVersionOnlyCodeSystems) {
+      p.shadowedVersionOnlyCodeSystems = new Map();
+    }
+    return p.shadowedVersionOnlyCodeSystems;
   }
 
   /**
@@ -1143,18 +1313,54 @@ class Provider {
   }
 
   deleteCodeSystem(cs) {
-    this.codeSystems.delete(cs.vurl);
+    const shadowed = this.shadowedCodeSystems;
+    const versionOnlyAside = this.shadowedVersionOnlyCodeSystems;
+    if (versionOnlyAside && versionOnlyAside.get(cs.vurl) === cs) {
+      // a mappings module version under a rest endpoint's (see #takeVersion): that one stays
+      versionOnlyAside.delete(cs.vurl);
+    } else if (versionOnlyAside && versionOnlyAside.has(cs.vurl) && this.codeSystems.get(cs.vurl) === cs) {
+      // the rest endpoint's goes: the mappings module version it was over is back
+      this.codeSystems.set(cs.vurl, versionOnlyAside.get(cs.vurl));
+      versionOnlyAside.delete(cs.vurl);
+    } else if (shadowed && shadowed.get(cs.vurl) === cs) {
+      // one kept aside for its version (see addCodeSystem): the one that has the version stays
+      shadowed.delete(cs.vurl);
+    } else if (Provider.#versionOnly(this.codeSystems.get(cs.vurl)) && !cs.versionPrecedence) {
+      // not the one that has the version (that one takes precedence for it): nothing to do there
+    } else {
+      // what it took the url|version from (see addCodeSystem) is back
+      const back = shadowed && shadowed.get(cs.vurl);
+      if (back) {
+        shadowed.delete(cs.vurl);
+        this.codeSystems.set(cs.vurl, back);
+      } else {
+        this.codeSystems.delete(cs.vurl);
+      }
+    }
     this.codeSystems.delete(cs.url);
     // If other versions of the SAME url survive, re-point the unversioned [url]
     // entry at the most-recent surviving version. Otherwise leave it deleted.
     // THO precedence (see addCodeSystem): while a THO version survives, a core one
     // can't become the default, however recent its (reset) version looks
-    const survivors = [...new Set(this.codeSystems.values())].filter(t => t.url === cs.url);
-    // (one that takes precedence first: see addCodeSystem)
+    const survivors = [...new Set(this.codeSystems.values())].filter(t => t.url === cs.url && t !== cs);
+    for (const aside of [shadowed, versionOnlyAside]) {
+      if (!aside) {
+        continue;
+      }
+      // (one kept aside for its version is still there to be the default)
+      for (const t of aside.values()) {
+        if (t.url === cs.url && !survivors.includes(t)) {
+          survivors.push(t);
+        }
+      }
+    }
+    // (one that takes precedence first: see addCodeSystem; one that takes precedence for its
+    // version only, last)
     const first = survivors.filter(t => t.takesPrecedence);
     const tho = survivors.filter(t => Provider.#isTHOPackage(t.sourcePackage));
+    const others = survivors.filter(t => !Provider.#versionOnly(t));
     let existing = null;
-    for (let t of (first.length > 0 ? first : tho.length > 0 ? tho : survivors)) {
+    for (let t of (first.length > 0 ? first : tho.length > 0 ? tho : others.length > 0 ? others : survivors)) {
       if (!existing || t.isMoreRecent(existing)) {
         existing = t;
       }

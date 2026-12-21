@@ -13,6 +13,7 @@ const { KIND } = require('./store');
 const { Issue } = require('../library/operation-outcome');
 const { ECLLexer, ECLParser } = require('../sct/ecl');
 const { ConceptMap } = require('../library/conceptmap');
+const N = require('./implicit-map-names');
 const { SNOMED_CT_STATEMENT } = require('../library/client-statements');
 const { editionName, snomedCodeLink, noteLoadedRelease, heldReleaseVersion, sctCatalogName } = require('../sct/editions');
 const { formatDateMMDDYYYY } = require('../../library/utils/utilities');
@@ -1047,8 +1048,8 @@ class SnomedV2Factory extends SqliteV2Factory {
     const moduleName = mid != null ? (this.store.conceptRows([mid]).get(mid).display || moduleId) : moduleId;
     return new ConceptMap({
       resourceType: 'ConceptMap', internalSource: this, identifierMap: { module: moduleId, schemes },
-      url: `${this.version()}?fhir_cm=${moduleId}`, name: `SNOMED CT ${moduleName} Concept Map`,
-      description: `The concept map implied by the alternate identifiers (${systems.join(', ')}) of the module ${moduleId} |${moduleName}| in ${this.version()}`,
+      url: N.identifierUrl(this.version(), moduleId), name: N.identifierName(moduleName),
+      description: N.identifierDescription(this.version(), moduleId, moduleName, systems),
       status: 'active',
       group: [...systems.map((x) => ({ source: SCT, target: x })), ...systems.map((x) => ({ source: x, target: SCT }))]
     });

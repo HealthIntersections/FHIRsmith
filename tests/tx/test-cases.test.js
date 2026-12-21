@@ -13799,6 +13799,38 @@ describe('omop', () => {
     await runTest({"suite":"omop","test":"translate-loinc-implicit-bad"}, "4.0");
   });
 
+  it("translate-loinc-explicit" + 'R5', async () => {
+    await runTest({"suite":"omop","test":"translate-loinc-explicit"}, "5.0");
+  });
+
+  it("translate-loinc-explicit" + 'R4', async () => {
+    await runTest({"suite":"omop","test":"translate-loinc-explicit"}, "4.0");
+  });
+
+  it("translate-loinc-explicit-bad" + 'R5', async () => {
+    await runTest({"suite":"omop","test":"translate-loinc-explicit-bad"}, "5.0");
+  });
+
+  it("translate-loinc-explicit-bad" + 'R4', async () => {
+    await runTest({"suite":"omop","test":"translate-loinc-explicit-bad"}, "4.0");
+  });
+
+  it("translate-maps-to" + 'R5', async () => {
+    await runTest({"suite":"omop","test":"translate-maps-to"}, "5.0");
+  });
+
+  it("translate-maps-to" + 'R4', async () => {
+    await runTest({"suite":"omop","test":"translate-maps-to"}, "4.0");
+  });
+
+  it("translate-through" + 'R5', async () => {
+    await runTest({"suite":"omop","test":"translate-through"}, "5.0");
+  });
+
+  it("translate-through" + 'R4', async () => {
+    await runTest({"suite":"omop","test":"translate-through"}, "4.0");
+  });
+
 });
 
 describe('UCUM', () => {
@@ -25492,6 +25524,22 @@ describe('omop', () => {
 
   it("translate-loinc-implicit-bad" + 'R5-cached', async () => {
     await runTest({"suite":"omop","test":"translate-loinc-implicit-bad"}, "5.0");
+  });
+
+  it("translate-loinc-explicit" + 'R5-cached', async () => {
+    await runTest({"suite":"omop","test":"translate-loinc-explicit"}, "5.0");
+  });
+
+  it("translate-loinc-explicit-bad" + 'R5-cached', async () => {
+    await runTest({"suite":"omop","test":"translate-loinc-explicit-bad"}, "5.0");
+  });
+
+  it("translate-maps-to" + 'R5-cached', async () => {
+    await runTest({"suite":"omop","test":"translate-maps-to"}, "5.0");
+  });
+
+  it("translate-through" + 'R5-cached', async () => {
+    await runTest({"suite":"omop","test":"translate-through"}, "5.0");
   });
 
 });

@@ -33,7 +33,7 @@ const zlib = require('zlib');
 const axios = require('axios');
 const CBOR = require('cbor');
 const base45 = require('base45');
-const { createGuardedAgents } = require('../library/security/ssrf-guard');
+const { createGuardedAgents, guardedAxiosOptions } = require('../library/security/ssrf-guard');
 const { requestDeadline, describeRequestFailure } = require('../library/server/http-limits');
 
 const LOINC = 'http://loinc.org';
@@ -502,7 +502,7 @@ class ShlViewer {
           method, url: target, data: body, headers: sent,
           responseType: 'text', transformResponse: x => x, validateStatus: () => true, maxRedirects: 0,
           maxContentLength: this.maxBytes, signal: deadline.signal,
-          httpAgent: this.agents.httpAgent, httpsAgent: this.agents.httpsAgent
+          ...guardedAxiosOptions(this.agents)
         });
       } catch (e) {
         trace.fail(`${what}: ${describeRequestFailure(e, { timeoutMs: this.timeoutMs, maxBytes: this.maxBytes, deadline })}`);

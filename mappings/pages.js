@@ -14,10 +14,22 @@
 
 const escape = require('escape-html');
 const { versionKey } = require('./cs-store');
+const { EDITIONS } = require('../tx/sct/editions');
 
 const BASE = '/mappings';
-// on the asset links, so a browser fetches them again after an upgrade (they are cached for an hour)
-const ASSET_VERSION = encodeURIComponent(require('../package.json').version);
+// on the asset links, so a browser fetches them again when they change (they are cached for an
+// hour): the version, and a digest of the assets (a snapshot's change them without a new version)
+const ASSET_VERSION = encodeURIComponent(require('../package.json').version + '.' + assetsDigest());
+
+function assetsDigest() {
+  const dir = require('path').join(__dirname, 'assets');
+  const hash = require('crypto').createHash('sha256');
+  const fs = require('fs');
+  for (const f of fs.readdirSync(dir).sort()) {
+    hash.update(f).update(fs.readFileSync(require('path').join(dir, f)));
+  }
+  return hash.digest('hex').substring(0, 8);
+}
 
 /**
  * What a code system (a line) is called: its title. The edition (a SNOMED CT module id) only
@@ -32,6 +44,21 @@ function csUrl(lineId, params = {}) {
   const qs = Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
   return `${BASE}/cs/${lineId}${qs ? '?' + qs : ''}`;
+}
+
+/**
+ * 'defined by X version': the code system version whose terminology file defined a map (read-only)
+ * @param {{lineId: number, versionId: number, uri: string, edition: string, title: string|null, version: string}} d
+ */
+function definedByText(d) {
+  return `defined by <a href="${escape(csUrl(d.lineId, { version: d.versionId }))}">${escape(lineLabel({ title: d.title, uri: d.uri, edition: d.edition }))}</a>` +
+    ` <span class="mappings-hint">${escape(versionKey(d.version || ''))}</span>`;
+}
+
+/** What defined a map, from a row of ConceptMapStore.maps() or codeMappings() (defined_by_*), or null */
+function rowDefinedBy(m) {
+  return m.defined_by ? { lineId: m.defined_by_line, versionId: m.defined_by, uri: m.defined_by_uri, edition: m.defined_by_edition,
+    title: m.defined_by_title, version: m.defined_by_version } : null;
 }
 
 function when(d) {
@@ -74,11 +101,12 @@ function homePage(lines, { canUpload, isManagerOf }) {
   if (!lines.length) {
     h += '<p><i>No code systems have been loaded yet.</i></p>';
   } else {
-    h += '<table class="grid mappings-sortable" data-filter="code-systems"><tr><th>Code System</th><th>URL</th><th>Current version</th><th>Versions</th><th>Codes</th><th>Visible to</th><th data-nosort></th></tr>';
+    h += '<table class="grid mappings-sortable" data-filter="code-systems"><tr><th>Code System</th><th>URL</th><th>Current version</th><th>Versions</th><th>Codes</th><th>Concept maps</th><th>Visible to</th><th data-nosort></th></tr>';
     for (const l of lines) {
-      h += `<tr><td><a href="${csUrl(l.line_id)}">${escape(l.title || l.uri)}</a></td><td><code>${escape(l.uri)}</code></td>` +
-        `<td>${escape(versionKey(l.current_version || ''))}</td><td data-sort="${Number(l.version_count)}">${Number(l.version_count)}</td>` +
+      h += `<tr data-filter-text="${escape(l.uri)}"><td><a href="${csUrl(l.line_id)}">${escape(l.title || l.uri)}</a></td><td>${contractedUrl(l.uri)}</td>` +
+        `<td>${contractedVersion(l.current_version || '')}</td><td data-sort="${Number(l.version_count)}">${Number(l.version_count)}</td>` +
         (l.concept_count === null || l.concept_count === undefined ? '<td data-sort=""></td>' : `<td data-sort="${Number(l.concept_count)}">${Number(l.concept_count).toLocaleString()}</td>`) +
+        mapCountCell(l) +
         `<td>${escape(VISIBILITY_LABELS[l.visibility] || l.visibility)}</td>` +
         `<td>${isManagerOf(l.uri) ? `<a href="${BASE}/cs/${l.line_id}/settings">Manage</a>` : ''}</td></tr>`;
     }
@@ -87,19 +115,162 @@ function homePage(lines, { canUpload, isManagerOf }) {
   return h;
 }
 
+/** How many concept maps go from and to a code system (the home page) */
+function mapCountCell(l) {
+  const n = Number(l.map_count || 0);
+  if (!n) {
+    return '<td data-sort="0"></td>';
+  }
+  const url = (side) => `${BASE}/maps?cs=${l.line_id}${side ? `&amp;side=${side}` : ''}`;
+  const parts = [];
+  if (l.maps_from) {
+    parts.push(`<a href="${url('source')}">${Number(l.maps_from).toLocaleString()} from</a>`);
+  }
+  if (l.maps_to) {
+    parts.push(`<a href="${url('target')}">${Number(l.maps_to).toLocaleString()} to</a>`);
+  }
+  return `<td data-sort="${n}" title="Concept maps with this code system as a source (from) or target (to)"><a href="${url(null)}">${n.toLocaleString()}</a> <span class="mappings-hint">${parts.join(', ')}</span></td>`;
+}
+
+/**
+ * Well known URL beginnings, shown contracted in the code system and concept map lists (longest
+ * first). One that doesn't end with / or = only stands for a whole path segment (http://hl7.org/fhir
+ * is not the start of http://hl7.org/fhirpath)
+ */
+const URL_CONTRACTIONS = [
+  ['http://terminology.hl7.org/CodeSystem/', 'THO'],
+  ['http://terminology.hl7.org/ConceptMap/', 'THO'],
+  ['http://terminology.hl7.org/fhir/CodeSystem', 'THO'],
+  ['https://www.cms.gov/Medicare/Coding', 'CMS'],
+  ['http://snomed.info/sct?fhir_cm=', 'SCT'],
+  ['http://hl7.org/fhir/ConceptMap', 'FHIR'],
+  ['https://www.cms.gov/Medicare', 'CMS'],
+  ['http://loinc.org/cm/', 'LOINC'],
+  ['http://snomed.info/sct', 'SCT'],
+  ['http://hl7.org/fhir', 'FHIR'],
+  ['http://loinc.org', 'LOINC']
+];
+
+/** a SNOMED CT edition's version URI and ?fhir_cm= (a map an edition defines): its length, and the edition's short code */
+function sctEditionMapPrefix(url) {
+  const m = /^http:\/\/snomed\.info\/x?sct\/(\d{1,18})\/version\/\d{8}\?fhir_cm=/.exec(url);
+  if (!m) {
+    return null;
+  }
+  const e = EDITIONS[m[1]];
+  return { length: m[0].length, label: `SCT/${e ? e.code.toLowerCase() : m[1]}` };
+}
+
+/**
+ * A URL as a list shows it: a well known beginning contracted to [ABBR] (the whole URL in the
+ * title), else as it is. HTML, escaped
+ * @param {string} url
+ */
+function contractedUrl(url) {
+  const u = String(url || '');
+  let found = sctEditionMapPrefix(u);
+  if (!found) {
+    for (const [prefix, label] of URL_CONTRACTIONS) {
+      const rest = u.substring(prefix.length);
+      if (u.startsWith(prefix) && (prefix.endsWith('/') || prefix.endsWith('=') || !rest || '/?|#'.includes(rest[0]))) {
+        found = { length: prefix.length, label };
+        break;
+      }
+    }
+  }
+  if (!found) {
+    return `<code>${escape(u)}</code>`;
+  }
+  return `<code title="${escape(u)}"><span class="mappings-abbr" title="${escape(u.substring(0, found.length))}">[${escape(found.label)}]</span>${escape(u.substring(found.length))}</code>`;
+}
+
+/**
+ * A version as a list shows it: a SNOMED CT version URI as [<edition's short code>]/<date> (the
+ * module when the edition isn't known; the whole URI in the title), else as it is. HTML, escaped
+ * @param {string|null} version
+ */
+function contractedVersion(version) {
+  const v = String(version || '');
+  const m = /^http:\/\/snomed\.info\/x?sct\/(\d{1,18})\/version\/(\d{8})$/.exec(v);
+  if (!m) {
+    return escape(v);
+  }
+  const e = EDITIONS[m[1]];
+  return `<span title="${escape(v)}"><span class="mappings-abbr">[${escape(e ? e.code.toLowerCase() : m[1])}]</span>/${m[2]}</span>`;
+}
+
+/**
+ * A user's score, as a badge (nothing at 0)
+ * @param {number} n
+ * @param {{href?: string, nav?: boolean}} [options] - href: a link (their own, to what they scored for); nav: in the navbar
+ */
+function scoreBadge(n, { href = null, nav = false } = {}) {
+  const score = Number(n) || 0;
+  if (score <= 0) {
+    return '';
+  }
+  const cls = `mappings-score${nav ? ' mappings-score-nav' : ''}`;
+  const text = score.toLocaleString('en-US');
+  return href ? `<a class="${cls}" href="${escape(href)}" title="Your score: what you scored for">${text}</a>`
+    : `<span class="${cls}" title="Score">${text}</span>`;
+}
+
+/** A user's name (from withUserNames: userName, userScore), and their score */
+function userLabel(r) {
+  return `${escape(r.userName || r.user_login || '')}${r.userScore > 0 ? ' ' + scoreBadge(r.userScore) : ''}`;
+}
+
+/**
+ * The user's own score page: the total, and what they scored for (scores.js history)
+ * @param {string} name
+ * @param {number} total
+ * @param {Array} history
+ */
+function scorePage(name, total, history) {
+  const { POINTS, ACTION_LABELS } = require('./scores');
+  let h = `<p><b>${escape(name)}</b> ${scoreBadge(total) || '<span class="mappings-hint">no score yet</span>'}</p>` +
+    `<p class="mappings-hint">Points come from: making a proposal (${POINTS.proposal}), commenting on a proposal (${POINTS.comment}), ` +
+    `uploading a code system or concept map (${POINTS.upload}), and a proposal of yours being accepted by an editor (${POINTS.accepted}); ` +
+    `an editor removing a comment of yours takes ${-POINTS.commentRemoved} away.</p>`;
+  if (!history.length) {
+    return h + '<p><i>Nothing has scored yet.</i></p>';
+  }
+  h += '<table class="grid mappings-sortable"><tr><th>When</th><th>What</th><th>About</th><th>Points</th></tr>';
+  for (const e of history) {
+    let about = escape(e.text || '');
+    if (e.proposal_id) {
+      about = `<a href="${BASE}/proposals/${Number(e.proposal_id)}">Proposal ${Number(e.proposal_id)}</a>${e.text ? ` <code>${escape(e.text)}</code>` : ''}`;
+    } else if (e.task_id) {
+      about = `<a href="${BASE}/tasks/${Number(e.task_id)}">${escape(e.text || `Task ${e.task_id}`)}</a>`;
+    }
+    h += `<tr><td>${when(e.at)}</td><td>${escape(ACTION_LABELS[e.action] || e.action)}</td><td>${about}</td><td data-sort="${Number(e.points)}">${Number(e.points) > 0 ? '+' : ''}${Number(e.points)}</td></tr>`;
+  }
+  return h + '</table>';
+}
+
 /** The concept maps */
-function mapsPage(maps, { canUpload }) {
+function mapsPage(maps, { canUpload, filter = null }) {
   let h = '<p>Concept maps between the code systems: choose one to see its groups and elements.</p>';
   if (canUpload) {
     h += `<p><a class="btn btn-primary" href="${BASE}/upload">Upload a concept map</a> <a class="btn btn-default" href="${BASE}/tasks">Tasks</a></p>`;
   }
-  if (!maps.length) {
+  if (filter) {
+    const l = filter.line;
+    const dir = filter.side === 'source' ? 'from' : filter.side === 'target' ? 'to' : 'from or to';
+    h += `<p class="mappings-filter">The concept maps ${dir} <a href="${csUrl(l.line_id)}">${escape(l.title || l.uri)}</a>` +
+      `${l.edition ? ` <span class="mappings-hint">${escape(l.edition)}</span>` : ''} &middot; <a href="${BASE}/maps">all concept maps</a></p>`;
+    if (!maps.length) {
+      return h + '<p><i>None.</i></p>';
+    }
+  } else if (!maps.length) {
     return h + '<p><i>No concept maps have been loaded yet.</i></p>';
   }
   h += '<table class="grid mappings-sortable" data-filter="concept-maps"><tr><th>Concept Map</th><th>URL</th><th>Version</th><th>Status</th><th>Groups</th><th>Elements</th><th>Visible to</th></tr>';
   for (const m of maps) {
-    h += `<tr><td><a href="${BASE}/maps/${m.map_id}">${escape(m.title || m.name || m.url)}</a></td><td><code>${escape(m.url)}</code></td>` +
-      `<td>${escape(m.version || '')}</td><td>${escape(m.status || '')}</td><td data-sort="${Number(m.group_count)}">${Number(m.group_count)}</td>` +
+    const by = rowDefinedBy(m);
+    h += `<tr data-filter-text="${escape(m.url)}"><td><a href="${BASE}/maps/${m.map_id}">${escape(m.title || m.name || m.url)}</a>${by ? `<div class="mappings-hint">${definedByText(by)}</div>` : ''}</td>` +
+      `<td>${contractedUrl(m.url)}</td>` +
+      `<td>${contractedVersion(m.version)}</td><td>${escape(m.status || '')}</td><td data-sort="${Number(m.group_count)}">${Number(m.group_count)}</td>` +
       `<td data-sort="${Number(m.element_count)}">${Number(m.element_count).toLocaleString()}</td><td>${escape(MAP_VISIBILITY_LABELS[m.visibility] || m.visibility)}</td></tr>`;
   }
   return h + '</table>';
@@ -130,12 +301,20 @@ const RELATIONSHIP_LABELS = {
 };
 
 /** A concept map: its groups (with their scopes), and a page of one group's elements */
-function mapPage(map, groups, { group, elements, q, owners, ownerGroups = [], groupChoices = [], canDelete, csrf, canPropose = false }) {
+function mapPage(map, groups, { group, elements, q, owners, ownerGroups = [], groupChoices = [], canDelete, csrf, canPropose = false,
+  definedBy = null, readOnly = false }) {
   // the owners: users, then groups of users (one that is turned off gives its members nothing)
-  const owned = owners.map(o => escape(o.userName))
+  const owned = owners.map(o => userLabel(o))
     .concat(ownerGroups.map(g => `the group ${escape(g.name)}${g.enabled ? '' : ' (turned off)'}`));
   let h = `<p><code>${escape(map.url)}</code>${map.version ? ` version ${escape(map.version)}` : ''}${map.status ? ` <span class="label label-default">${escape(map.status)}</span>` : ''}` +
     `${owned.length ? ` &nbsp; owned by ${owned.join(', ')}` : ''}</p>`;
+  if (readOnly) {
+    // a terminology file's map: it changes only with that code system version
+    const by = definedBy ? definedByText({ lineId: definedBy.line_id, versionId: definedBy.version_id, uri: definedBy.uri, edition: definedBy.edition,
+      title: definedBy.line_title, version: definedBy.version }) : 'defined by a code system\'s terminology file';
+    h += `<p class="mappings-defined-by"><span class="label label-default">read-only</span> ${by[0].toUpperCase()}${by.slice(1)}: ` +
+      'it changes only with that version of the code system, and is deleted with it.</p>';
+  }
   if (map.description) {
     h += `<p class="mappings-definition">${escape(map.description)}</p>`;
   }
@@ -214,7 +393,7 @@ function took(t, now = Date.now()) {
  * The search results (left): the first codes, with no search text
  * @param {number} limit - the most results the search returns (to say when there are more)
  */
-function resultsFragment(lineId, results, { q, version, all, code, focus, axis, focusInfo }, limit) {
+function resultsFragment(lineId, results, { q, version, all, code, focus, axis, focusInfo, mappingCounts = null }, limit) {
   let h = focusInfo ? focusBar(lineId, focusInfo, { version, current: code }) : '';
   if (focusInfo && (!focusInfo.isA || !focusInfo.present)) {
     return h;
@@ -230,9 +409,27 @@ function resultsFragment(lineId, results, { q, version, all, code, focus, axis, 
     const href = csUrl(lineId, { q, all: all ? '1' : '', version, focus, axis: focus && axis === 'ancestors' ? axis : '', code: r.code });
     h += `<li${r.in_current ? '' : ' class="mappings-old"'} title="${escape(r.code + (r.display ? ' ' + r.display : ''))}">` +
       `<a class="cs-code-link" data-code="${escape(r.code)}" href="${escape(href)}">` +
-      `<code>${escape(r.code)}</code> ${escape(r.display || '')}</a>${r.in_current ? '' : ' <span class="label label-default">not current</span>'}</li>`;
+      `<code>${escape(r.code)}</code> ${escape(r.display || '')}</a>${r.in_current ? '' : ' <span class="label label-default">not current</span>'}` +
+      `${codeMappingBadge(mappingCounts && mappingCounts.get(String(r.code)))}</li>`;
   }
   return h + '</ul>';
+}
+
+/** How many mappings a code has (none: nothing): the results list's number; the code's heading's, with the word */
+function codeMappingBadge(c, words = false) {
+  const n = c ? c.asSource + c.asTarget : 0;
+  if (!n) {
+    return '';
+  }
+  const parts = [];
+  if (c.asSource) {
+    parts.push(`${c.asSource.toLocaleString('en-US')} from this code`);
+  }
+  if (c.asTarget) {
+    parts.push(`${c.asTarget.toLocaleString('en-US')} to it`);
+  }
+  const said = n === 1 ? '1 mapping' : `${n.toLocaleString('en-US')} mappings`;
+  return `<span class="mappings-code-count" title="${said}: ${parts.join(', ')}">${words ? said : n.toLocaleString('en-US')}</span>`;
 }
 
 /** A link that sets (or, with no code, clears) the search's focus; browser.js follows it in place */
@@ -303,6 +500,12 @@ function detailFragment(d, { version, canPropose = false }) {
       h += ' <span class="mappings-focus-buttons">' + button('descendants', 'Descendants', d.descendantCount) + ' ' +
         button('ancestors', 'Ancestors', d.ancestorCount) + '</span>';
     }
+  }
+  if (d.mappings) {
+    // how many mappings (as the results list shows it), a link to them
+    const c = { asSource: d.mappings.asSource.total, asTarget: d.mappings.asTarget.total };
+    h += c.asSource + c.asTarget ? ` <a class="mappings-code-head-count" href="#mappings-maps">${codeMappingBadge(c, true)}</a>`
+      : ' <span class="mappings-hint mappings-code-head-count">no mappings</span>';
   }
   h += '</div>';
 
@@ -396,7 +599,7 @@ function detailFragment(d, { version, canPropose = false }) {
 function mappingsSection(d, versionParam, canPropose) {
   const m = d.mappings;
   const at = { lineId: d.line.line_id, code: d.code.code, version: d.version, versions: d.versions, versionParam, canPropose };
-  let h = '<div class="mappings-maps">';
+  let h = '<div class="mappings-maps" id="mappings-maps">';
   if (canPropose) {
     h += `<p class="mappings-propose-new"><button type="button" class="btn btn-xs mappings-btn mappings-propose" data-line="${d.line.line_id}" data-code="${escape(d.code.code)}">` +
       'Propose a new mapping from this code</button></p>';
@@ -484,6 +687,10 @@ function elementCard(e, side, at, { head = true } = {}) {
     if (!inScopeRange(e.scope[side], at)) {
       h += ` <span class="label label-warning" title="The group's range of versions doesn't include this version">not for ${escape(versionKey(at.version.version))}</span>`;
     }
+    const by = rowDefinedBy(e);
+    if (by) {
+      h += ` <span class="mappings-card-defined-by">${definedByText(by)}</span>`;
+    }
     h += cardActions(e, at) + '</div>';
   }
   h += '<table class="mappings-card-element">';
@@ -514,7 +721,8 @@ function cardActions(e, at) {
     h += `<a class="label label-info mappings-proposal-flag" href="${escape(`${BASE}/proposals?group=${e.group_id}&code=${encodeURIComponent(e.code)}`)}" title="Open proposals about this mapping">` +
       `${e.proposals.toLocaleString()} proposal${e.proposals === 1 ? '' : 's'}</a> `;
   }
-  if (at.canPropose && e.element_id) {
+  // (not to a map a terminology file defined: read-only)
+  if (at.canPropose && e.element_id && !e.defined_by) {
     h += `<button type="button" class="btn btn-xs mappings-btn mappings-propose" data-element="${e.element_id}">Propose a change</button>`;
   }
   return h + '</span>';
@@ -637,12 +845,15 @@ function filesPage(files, { csrf, canDownload }) {
   if (!files.length) {
     return h + '<p><i>No terminology files.</i></p>';
   }
-  h += '<table class="grid"><tr><th>File</th><th>Code system</th><th>Version</th><th>Concepts</th><th>Size</th><th></th></tr>';
+  h += '<table class="grid"><tr><th>File</th><th>Code system</th><th>Version</th><th>Concepts</th><th>Size</th><th></th><th>Concept maps</th></tr>';
   for (const f of files) {
     const x = f.header;
     let action;
+    let maps = '';
     if (f.loaded) {
       action = f.loaded.state === 'ready' ? `<a href="${csUrl(f.loaded.line_id, { version: f.loaded.version_id })}">Loaded</a>` : '<i>loading</i>';
+      // the concept maps the file defines, for the version loaded from it (as on the code system's Manage page)
+      maps = f.loaded.state === 'ready' ? fileMapsCell({ line_id: f.loaded.line_id }, f.loaded, csrf, f.header ? f.header.fileMaps : null) : '';
     } else {
       action = `<form method="post" action="${BASE}/files/load" class="mappings-delete">${csrfField(csrf)}` +
         `<input type="hidden" name="name" value="${escape(f.name)}">` +
@@ -650,8 +861,8 @@ function filesPage(files, { csrf, canDownload }) {
     }
     h += `<tr><td><code>${escape(f.name)}</code></td>` +
       `<td>${x ? `${escape(x.title || '')}<br><span class="mappings-system">${escape(x.url)}</span>` : `<span class="mappings-system">${escape(f.uri)}</span>`}</td>` +
-      `<td${x ? ` title="${escape(x.version)}"` : ''}>${x ? escape(versionKey(x.version)) : '<i>not downloaded</i>'}</td>` +
-      `<td>${x ? Number(x.conceptCount).toLocaleString() : ''}</td><td>${size(f.size)}</td><td>${action}</td></tr>`;
+      `<td${x ? ` title="${escape(x.version)}"` : ''}>${x ? escape(versionKey(x.version)) : f.loaded ? escape(versionKey(f.loaded.version)) : '<i>not downloaded</i>'}</td>` +
+      `<td>${x ? Number(x.conceptCount).toLocaleString() : ''}</td><td>${size(f.size)}</td><td>${action}</td><td>${maps}</td></tr>`;
   }
   return h + '</table>';
 }
@@ -666,7 +877,7 @@ function tasksPage(tasks) {
   for (const t of tasks) {
     h += `<tr><td><a href="${BASE}/tasks/${t.task_id}">${t.task_id}</a></td><td>${escape(t.title)}</td>` +
       `<td><span class="label ${STATE_LABELS[t.state] || 'label-default'}">${escape(t.state)}</span></td>` +
-      `<td>${escape(t.state === 'failed' ? t.message || '' : t.progress || '')}</td><td>${escape(t.userName || '')}</td>` +
+      `<td>${escape(t.state === 'failed' ? t.message || '' : t.progress || '')}</td><td>${userLabel(t)}</td>` +
       `<td>${when(t.created)}</td><td>${when(t.finished)}</td><td>${escape(took(t))}</td></tr>`;
   }
   return h + '</table>';
@@ -683,7 +894,7 @@ function taskPage(t) {
   if (t.message) {
     row('Message', escape(t.message));
   }
-  row('Queued', `${when(t.created)} by ${escape(t.userName || '')}`);
+  row('Queued', `${when(t.created)} by ${userLabel(t)}`);
   row('Started', when(t.started));
   row('Finished', when(t.finished));
   row('Took', escape(took(t)));
@@ -696,10 +907,13 @@ function taskPage(t) {
     }
     if (result && result.package) {
       row('Result', packageResult(result));
+    } else if (result && result.fileMaps) {
+      row('Result', `The concept maps of <a href="${csUrl(result.lineId, { version: result.versionId })}">version ${escape(versionKey(result.version || ''))}</a>` +
+        ((result.conceptMaps || []).length ? fileMapsResult(result.conceptMaps) : ': the file defines none'));
     } else if (result && result.lineId) {
       row('Result', `${Number(result.concepts).toLocaleString()} concepts, ${Number(result.edges).toLocaleString()} relationships, ` +
         `${Number(result.closure).toLocaleString()} closure rows${result.current ? '; now the current version' : ''}. ` +
-        `<a href="${csUrl(result.lineId, { version: result.versionId })}">Browse it</a>`);
+        `<a href="${csUrl(result.lineId, { version: result.versionId })}">Browse it</a>` + fileMapsResult(result.conceptMaps));
     } else {
       row('Result', escape(t.result));
     }
@@ -709,6 +923,46 @@ function taskPage(t) {
     h += '<p class="mappings-hint">This page refreshes every few seconds while the task runs.</p>';
   }
   return h;
+}
+
+/** The concept maps a terminology file defined, loaded with its version (or skipped, and why) */
+function fileMapsResult(maps) {
+  if (!Array.isArray(maps) || !maps.length) {
+    return '';
+  }
+  let h = '<table class="grid mappings-package-result"><tr><th>Concept map the file defines</th><th>Elements</th><th>Loaded</th></tr>';
+  for (const m of maps) {
+    h += `<tr><td>${m.loaded && m.mapId ? `<a href="${BASE}/maps/${Number(m.mapId)}">${escape(m.url)}</a>` : escape(m.url)}</td>` +
+      `<td>${m.loaded ? Number(m.elements).toLocaleString() : ''}</td>` +
+      `<td>${m.loaded ? 'yes' + (m.notes && m.notes.length ? `<div class="mappings-hint">${m.notes.map(n => escape(n)).join('<br>')}</div>` : '')
+        : `no: ${escape(m.reason || '')}`}</td></tr>`;
+  }
+  return h + '</table>';
+}
+
+/**
+ * A version's concept maps from its terminology file: how many are loaded (of how many the file
+ * defines), and loading those that aren't (a version loaded before they came with it)
+ * @param {Object} line
+ * @param {{version_id: number, source: string|null, file_map_count: number}} v
+ * @param {string} csrf
+ * @param {number|null} defined - how many the file defines (its header's fileMaps); null: not known (the file isn't here)
+ */
+function fileMapsCell(line, v, csrf, defined = null) {
+  if (!v.source) {
+    return '';
+  }
+  if (defined === 0) {
+    return '<span class="mappings-hint">The file defines none</span>';
+  }
+  const n = Number(v.file_map_count || 0);
+  const of = defined === null ? '' : ` of ${defined.toLocaleString()}`;
+  if (defined !== null && n >= defined) {
+    return `${n.toLocaleString()}${of} loaded`;
+  }
+  return `${n ? `${n.toLocaleString()}${of} loaded ` : ''}<form method="post" action="${BASE}/cs/${line.line_id}/versions/${v.version_id}/file-maps" class="mappings-inline">` +
+    `${csrfField(csrf)}<button class="btn btn-default btn-xs" type="submit" title="Load the concept maps ${escape(v.source)} defines (those not loaded already)">` +
+    `${n ? 'Load the missing ones' : `Load the file's ${defined === null ? '' : defined.toLocaleString() + ' '}concept map${defined === 1 ? '' : 's'}`}</button></form>`;
 }
 
 function settingsPage(line, versions, { csrf }) {
@@ -723,11 +977,11 @@ function settingsPage(line, versions, { csrf }) {
     h += `<option value="${v.version_id}"${line.current_fixed && line.current_version_id === v.version_id ? ' selected' : ''}>${escape(versionKey(v.version))}</option>`;
   }
   h += '</select></td></tr></table><p><button class="btn btn-primary" type="submit">Save</button></p></form>';
-  h += '<h3>Versions</h3><table class="grid"><tr><th>Version</th><th>Status</th><th>Codes</th><th>Pins</th><th>Loaded</th><th></th></tr>';
+  h += '<h3>Versions</h3><table class="grid"><tr><th>Version</th><th>Status</th><th>Codes</th><th>Pins</th><th>Loaded</th><th>Concept maps</th><th></th></tr>';
   for (const v of [...versions].reverse()) {
     h += `<tr><td title="${escape(v.version)}">${escape(versionKey(v.version))}${v.version_id === line.current_version_id ? ' (current)' : ''}</td><td>${escape(v.status || '')}</td>` +
       `<td>${Number(v.concept_count).toLocaleString()}</td><td>${Number(v.pin_count)}</td>` +
-      `<td>${when(v.loaded)} ${escape(v.userName || '')}</td>` +
+      `<td>${when(v.loaded)} ${userLabel(v)}</td><td>${fileMapsCell(line, v, csrf, v.file_maps_defined === undefined ? null : v.file_maps_defined)}</td>` +
       `<td><form method="post" action="${BASE}/cs/${line.line_id}/versions/${v.version_id}/delete" class="mappings-delete">${csrfField(csrf)}` +
       `<button class="btn btn-danger btn-xs" type="submit"${v.pin_count > 0 ? ' disabled title="maps are pinned to it"' : ''}>Delete</button></form></td></tr>`;
   }
@@ -736,5 +990,5 @@ function settingsPage(line, versions, { csrf }) {
 
 module.exports = {
   elementCard, RELATIONSHIP_LABELS, took, homePage, mapsPage, mapPage, filesPage, browserHeading, browserPage, resultsFragment, detailFragment,
-  uploadPage, tasksPage, taskPage, settingsPage, csUrl, lineLabel, BASE
+  uploadPage, tasksPage, taskPage, settingsPage, csUrl, lineLabel, contractedUrl, contractedVersion, scoreBadge, userLabel, scorePage, ASSET_VERSION, BASE
 };

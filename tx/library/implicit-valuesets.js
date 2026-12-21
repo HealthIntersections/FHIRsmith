@@ -11,6 +11,11 @@
  *            edition the server has
  *   version  (.../version/<date>?fhir_vs...) - that version; only it matches
  *
+ * A version used only when named (library `?`, factory.namedOnly) is chosen for the generic form
+ * only when the request asks for it, and for the edition form only when no other version of
+ * the edition is loaded (the edition is how a SNOMED CT version is named, as in the library's
+ * partial versions)
+ *
  * @param {Iterable<object>} factories - the registered code system factories (duplicates are ignored)
  * @param {function(string): object} defaultFor - the default factory for a system url
  * @param {string} url - the value set url
@@ -43,12 +48,19 @@ function chooseImplicitValueSetFactory(factories, defaultFor, url, systemVersion
         return asked[0].csp;
       }
     }
-    const preferred = defaultFor(matches[0].csp.system());
-    return matches.some(m => m.csp === preferred) ? preferred : matches[0].csp;
+    const usable = matches.filter(m => !m.csp.namedOnly);
+    if (usable.length === 0) {
+      return null;
+    }
+    const preferred = defaultFor(usable[0].csp.system());
+    return usable.some(m => m.csp === preferred) ? preferred : usable[0].csp;
   }
   // edition or version form: the latest version that matches. Version URIs of one edition
   // differ only in their date, so they order as strings.
-  const specific = matches.filter(m => m.form !== 'generic');
+  let specific = matches.filter(m => m.form !== 'generic');
+  if (specific.some(m => m.form === 'edition' && !m.csp.namedOnly)) {
+    specific = specific.filter(m => m.form !== 'edition' || !m.csp.namedOnly);
+  }
   specific.sort((a, b) => (b.csp.version() || '').localeCompare(a.csp.version() || ''));
   return specific[0].csp;
 }

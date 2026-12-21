@@ -34,7 +34,8 @@ sources:
   - snomed:sct_test_20250909.db
   - snomed:sct_uz_20261021.db
   - cpt-v2:cpt-2027-1.db|cpt-2027-1-fragment.db
-  - omop:omop_v20250227.db
+  - omop:omop-20260829.db
+  - omop?:omop-20260829-test.db
   - npm:hl7.terminology=tho
   - npm:fhir.tx.support=tx
   - npm:fhir.tx.support.tests

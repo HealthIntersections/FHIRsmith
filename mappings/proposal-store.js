@@ -54,8 +54,11 @@ class ProposalStore {
    */
   async group(groupId) {
     return this.db.read(async (q) => {
-      const g = await q.get(`SELECT g.*, m.url AS map_url, m.version AS map_version, m.title AS map_title, m.name AS map_name, m.visibility AS map_visibility
-        FROM cm_group g JOIN concept_map m ON m.map_id = g.map_id WHERE g.group_id = ? AND m.state = ?`, [groupId, STATE.READY]);
+      const g = await q.get(`SELECT g.*, m.url AS map_url, m.version AS map_version, m.title AS map_title, m.name AS map_name, m.visibility AS map_visibility,
+          m.defined_by, dl.uri AS defined_by_uri
+        FROM cm_group g JOIN concept_map m ON m.map_id = g.map_id
+        LEFT JOIN cs_version dv ON dv.version_id = m.defined_by LEFT JOIN cs_line dl ON dl.line_id = dv.line_id
+        WHERE g.group_id = ? AND m.state = ?`, [groupId, STATE.READY]);
       if (!g) {
         return null;
       }
@@ -69,12 +72,13 @@ class ProposalStore {
     });
   }
 
-  /** The groups whose source scope has a line (a new mapping from one of its codes) */
+  /** The groups whose source scope has a line (a new mapping from one of its codes): not of the maps terminology files defined (read-only) */
   async groupsFrom(lineId) {
     return this.db.read(q => q.all(`SELECT g.group_id, g.seq, g.map_id, g.source_uri, g.target_uri, m.url AS map_url, m.version AS map_version,
         m.title AS map_title, m.name AS map_name, m.visibility AS map_visibility
       FROM cm_group_scope s JOIN cm_group g ON g.group_id = s.group_id JOIN concept_map m ON m.map_id = g.map_id
-      WHERE s.line_id = ? AND s.side = 'source' AND m.state = ? ORDER BY COALESCE(m.title, m.name, m.url), m.version, g.seq`, [lineId, STATE.READY]));
+      WHERE s.line_id = ? AND s.side = 'source' AND m.state = ? AND m.defined_by IS NULL ORDER BY COALESCE(m.title, m.name, m.url), m.version, g.seq`,
+    [lineId, STATE.READY]));
   }
 
   /**
@@ -144,17 +148,21 @@ class ProposalStore {
     });
   }
 
-  /** A comment, added to the history */
+  /**
+   * A comment, added to the history
+   * @returns {Promise<number>} the event's id
+   */
   async comment(id, text, user) {
-    await this.event(id, user, { kind: 'comment', text });
+    return this.event(id, user, { kind: 'comment', text });
   }
 
   /**
    * An event: the history, and the proposal's updated time
    * @param {{kind: string, text?: string, from?: string, to?: string}} e
+   * @returns {Promise<number>} the event's id
    */
   async event(id, user, e, change = null) {
-    await this.db.write(async (q) => {
+    return this.db.write(async (q) => {
       const userId = await this.maps.noteUser(q, user);
       const now = new Date();
       if (change) {
@@ -162,8 +170,9 @@ class ProposalStore {
       } else {
         await q.run('UPDATE cm_proposal SET updated = ? WHERE proposal_id = ?', [now, id]);
       }
-      await q.run('INSERT INTO cm_proposal_event (proposal_id, kind, user_id, at, text, from_value, to_value) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      const r = await q.run('INSERT INTO cm_proposal_event (proposal_id, kind, user_id, at, text, from_value, to_value) VALUES (?, ?, ?, ?, ?, ?, ?)',
         [id, e.kind, userId, now, e.text || null, e.from === undefined ? null : e.from, e.to === undefined ? null : e.to]);
+      return r.lastId;
     });
   }
 
@@ -208,8 +217,10 @@ class ProposalStore {
   async get(id) {
     return this.db.read(async (q) => {
       const p = await q.get(`SELECT p.*, u.login AS user_login, c.name AS category_name, m.url AS map_url, m.version AS map_version,
-          m.title AS map_title, m.name AS map_name, m.visibility AS map_visibility, g.seq AS group_seq, g.source_uri, g.target_uri
+          m.title AS map_title, m.name AS map_name, m.visibility AS map_visibility, m.defined_by AS map_defined_by, dl.uri AS map_defined_by_uri,
+          g.seq AS group_seq, g.source_uri, g.target_uri
         FROM cm_proposal p JOIN app_user u ON u.user_id = p.user_id JOIN concept_map m ON m.map_id = p.map_id
+        LEFT JOIN cs_version dv ON dv.version_id = m.defined_by LEFT JOIN cs_line dl ON dl.line_id = dv.line_id
         JOIN cm_group g ON g.group_id = p.group_id LEFT JOIN cm_category c ON c.category_id = p.category_id
         WHERE p.proposal_id = ? AND m.state = ?`, [id, STATE.READY]);
       if (p) {

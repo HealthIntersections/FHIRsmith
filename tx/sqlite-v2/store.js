@@ -510,6 +510,7 @@ class Store {
     this._loadUses();
     this._loadFilters();
     this._loadStatus();
+    this._loadImplicitMapProperties();
     this._checkReading();
     this.hasFts = true;
     this.hasAcceptability = this.langRelations.size > 0;
@@ -591,6 +592,20 @@ class Store {
       }
     }
     return [];
+  }
+
+  /**
+   * implicitMaps.within and .through name mapping-shape catalog rows: their ids, by property code
+   * (implicitMapProperties)
+   */
+  _loadImplicitMapProperties() {
+    const im = this.implicitMapsSpec || {};
+    this.implicitMapProperties = new Map();
+    for (const e of [...(im.within || []), ...(im.through ? [im.through] : [])]) {
+      const d = this.catalog.get(e.property);
+      if (!d || d.shape !== 'mapping') this._fail(`implicitMaps names ${e.property}, which is not a mapping property of the file`);
+      this.implicitMapProperties.set(e.property, d.id);
+    }
   }
 
   /**
@@ -1600,6 +1615,31 @@ class Store {
     return system == null
       ? this.stmt('SELECT system, version, code, display, relationship AS equivalence FROM main.mapping WHERE concept_id = ? ORDER BY system, code').all(id)
       : this.stmt('SELECT system, version, code, display, relationship AS equivalence FROM main.mapping WHERE concept_id = ? AND system = ? ORDER BY code').all(id, system);
+  }
+
+  /**
+   * The mapping rows of a concept to this system under one property (implicitMaps.within)
+   * @returns {Array<{code, display, equivalence}>}
+   */
+  withinMaps(id, propertyId) {
+    return this.stmt('SELECT code, display, relationship AS equivalence FROM main.mapping WHERE concept_id = ? AND system = ? AND property_id = ? ORDER BY code')
+      .all(id, this.system, propertyId);
+  }
+
+  /**
+   * A code of system `from` to the codes of system `to`, through this system (implicitMaps.through):
+   * the concepts with a mapping row (from, code), their mapping rows to this system under the
+   * property, and those concepts' mapping rows to `to`; the target's display is its concept's here
+   * @param {boolean} [any] - only whether there is one (LIMIT 1)
+   * @returns {Array<{code, version, display, equivalence}>}
+   */
+  throughMaps(from, code, propertyId, to, any = false) {
+    return this.stmt(`SELECT DISTINCT b.code, b.version, t.display, m.relationship AS equivalence FROM main.mapping a
+        JOIN main.mapping m ON m.concept_id = a.concept_id AND m.system = ? AND m.property_id = ?
+        JOIN main.concept t ON t.cs_id = ? AND t.code = m.code
+        JOIN main.mapping b ON b.concept_id = t.id AND b.system = ?
+      WHERE a.system = ? AND a.code = ? ORDER BY b.code${any ? ' LIMIT 1' : ''}`)
+      .all(this.system, propertyId, this.csId, to, from, String(code));
   }
 
   mapsTo(system, code) {

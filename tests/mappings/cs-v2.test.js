@@ -6,7 +6,29 @@ const os = require('os');
 const path = require('path');
 const Database = require('../../library/sql/better-sqlite3');
 const { makeV2File } = require('./v2-file');
-const { v2Source, readV2Header } = require('../../mappings/cs-v2');
+const { v2Source, readV2Header, readV2HeaderOffThread } = require('../../mappings/cs-v2');
+
+/**
+ * The maps a file source gives (maps(): an async generator, each group's elements batches read from a
+ * worker as they are used), with each group's elements read into an array, and counted
+ */
+async function allOf(generator) {
+  const out = [];
+  for await (const m of generator) {
+    const counts = { groups: m.groups.length, elements: 0, targets: 0, noMap: 0, merged: 0 };
+    for (const g of m.groups) {
+      const elements = [];
+      for await (const batch of g.elements) {
+        elements.push(...batch);
+      }
+      g.elements = elements;
+      counts.elements += elements.length;
+      counts.targets += elements.reduce((n, e) => n + e.targets.length, 0);
+    }
+    out.push({ ...m, counts });
+  }
+  return out;
+}
 const { closureOf } = require('../../mappings/cs-content');
 const { ServerFiles, safeName } = require('../../mappings/server-files');
 const { releaseOrder } = require('../../mappings/cs-store');
@@ -45,6 +67,100 @@ describe('mappings: reading a terminology file', () => {
     } finally {
       s.close();
     }
+  });
+
+  test('the concept maps the file defines (meta implicitMaps)', async () => {
+    const plain = path.join(dir, 'no-maps-v2.db');
+    makeV2File(plain);
+    const none = v2Source(plain);
+    try {
+      expect(await allOf(none.maps())).toEqual([]);
+      expect(readV2Header(plain).fileMaps).toBe(0);
+    } finally {
+      none.close();
+    }
+
+    const file = path.join(dir, 'maps-v2.db');
+    makeV2File(file, { maps: true });
+    // a copy downloaded to load it says the file's own name
+    const copy = v2Source(file, 'ex-v2.db');
+    try {
+      expect(copy.header.source).toBe('ex-v2.db');
+    } finally {
+      copy.close();
+    }
+    const s = v2Source(file);
+    try {
+      const maps = await allOf(s.maps());
+      // the header counts the maps it gives (not 'none' or Q: no rows)
+      // (the load's source doesn't count them: maps() gives them; the header read for the pages does, off the main thread)
+      expect(s.header.fileMaps).toBeNull();
+      expect(readV2Header(file).fileMaps).toBe(maps.length);
+      expect((await readV2HeaderOffThread(file)).fileMaps).toBe(2);
+      expect(await readV2HeaderOffThread(path.join(dir, 'missing.db'))).toBeNull();
+      // a map whose elements aren't read (it is loaded already) is skipped: the next one comes whole
+      const urls = [];
+      let second = null;
+      for await (const m of s.maps()) {
+        urls.push(m.header.url);
+        if (urls.length === 2) {
+          second = [];
+          for (const g of m.groups) {
+            for await (const batch of g.elements) {
+              second.push(...batch.map(e => e.code));
+            }
+          }
+        }
+      }
+      expect(urls).toEqual(maps.map(m => m.header.url));
+      expect(second).toEqual(maps[1].groups.flatMap(g => g.elements.map(e => e.code)));
+      // {base}{key} with mapping rows (not 'none': it has none), then A's association map (not Q: no such relation)
+      expect(maps.map(m => [m.header.url, m.header.version, m.header.name])).toEqual([
+        ['http://example.org/cm/other', '1.0', 'Ex other Concept Map'],
+        ['http://example.org/v2?fhir_cm=A', '1.0', 'Ex Alpha Concept Map']]);
+      const [other, assoc] = maps;
+      // a group for each version the rows name; the file's equivalences as R5 relationships from its side
+      expect(other.groups.map(g => [g.seq, g.source, g.target])).toEqual([
+        [0, { uri: 'http://example.org/v2', version: '1.0' }, { uri: 'http://other.org', version: null }],
+        [1, { uri: 'http://example.org/v2', version: '1.0' }, { uri: 'http://other.org', version: 'v9' }]]);
+      expect(other.groups.map(g => g.elements.map(e => [e.code, e.display, e.targets.map(t => [t.code, t.display, t.relationship])]))).toEqual([
+        [['A', 'Alpha', [['o1', 'Other one', 'equivalent']]]],
+        [['B', 'Bravo', [['o2', null, 'source-is-broader-than-target']]]]]);
+      expect(other.counts).toEqual({ groups: 2, elements: 2, targets: 2, noMap: 0, merged: 0 });
+      expect(other.attributes).toEqual([]);
+      expect(JSON.parse(other.header.resource)).toMatchObject({ resourceType: 'ConceptMap', url: 'http://example.org/cm/other', version: '1.0' });
+      // the active records with a target, this system to itself, with the relationship the file gives
+      expect(assoc.groups.map(g => [g.source, g.target])).toEqual([[{ uri: 'http://example.org/v2', version: '1.0' }, { uri: 'http://example.org/v2', version: '1.0' }]]);
+      expect(assoc.groups[0].elements.map(e => [e.code, e.targets.map(t => [t.code, t.display, t.relationship])])).toEqual([['D', [['B', 'Bravo', 'equivalent']]]]);
+    } finally {
+      s.close();
+    }
+  });
+
+  test('SNOMED CT: the maps from alternate identifiers that are codes of another system', async () => {
+    const file = path.join(dir, 'ids-v2.db');
+    makeV2File(file, { url: 'http://snomed.info/sct', version: 'http://snomed.info/sct/M/version/20260101', edition: 'M', identifiers: true });
+    expect(readV2Header(file).fileMaps).toBe(1);
+    const s = v2Source(file);
+    try {
+      const maps = await allOf(s.maps());
+      // as the tx server serves it (tx/sqlite-v2/snomed.js _identifierMap): <version>?fhir_cm=<module>
+      expect(maps.map(m => [m.header.url, m.header.version, m.header.name])).toEqual([
+        ['http://snomed.info/sct/M/version/20260101?fhir_cm=M', 'http://snomed.info/sct/M/version/20260101', 'SNOMED CT Mod Concept Map']]);
+      // the module's concepts only (not B), the scheme with a system only (not D's), equivalent
+      expect(maps[0].groups.map(g => [g.source, g.target, g.elements.map(e => [e.code, e.targets.map(t => [t.code, t.relationship])])])).toEqual([
+        [{ uri: 'http://snomed.info/sct', version: 'http://snomed.info/sct/M/version/20260101' }, { uri: 'http://other.org', version: null },
+          [['A', [['x-1', 'equivalent']]], ['C', [['x-3', 'equivalent']]]]]]);
+    } finally {
+      s.close();
+    }
+    // not a SNOMED CT file: none
+    const plain = path.join(dir, 'ids-plain-v2.db');
+    makeV2File(plain, { identifiers: true });
+    const db = new Database(plain);
+    db.prepare("DELETE FROM meta WHERE key = 'grammar'").run();
+    db.close();
+    expect(readV2Header(plain).fileMaps).toBe(0);
   });
 
   test('a file the sqlite-v2 builder writes', () => {
@@ -94,6 +210,37 @@ describe('mappings: reading a terminology file', () => {
     expect(() => v2Source(part)).toThrow(/incomplete terminology file/);
     fs.writeFileSync(path.join(dir, 'junk.cache'), 'not sqlite at all');
     expect(readV2Header(path.join(dir, 'junk.cache'))).toBeNull();
+  });
+
+  test('OMOP: the Maps to maps, within OMOP and between two vocabularies through it', async () => {
+    const { importOmopV2FromAthena } = require('../../tx/importers/import-omop-v2.module');
+    const { FIXTURE, writeAthena } = require('../helpers/omop-athena');
+    const file = path.join(dir, 'omop-v2.db');
+    writeAthena(FIXTURE, path.join(dir, 'omop-athena'));
+    await importOmopV2FromAthena({ source: path.join(dir, 'omop-athena'), dest: file, overwrite: true, log: () => {} });
+    const CM = 'https://fhir-terminology.ohdsi.org/ConceptMap/';
+    const s = v2Source(file);
+    try {
+      const maps = await allOf(s.maps());
+      expect(readV2Header(file).fileMaps).toBe(maps.length);
+      const byUrl = new Map(maps.map(m => [m.header.url, m]));
+      // within: OMOP -> OMOP (the fixture: 18 Maps to rows and 1 Maps to value row between two concepts)
+      const within = byUrl.get(`${CM}maps-to`);
+      expect(within.groups.map(g => [g.source.uri, g.target.uri])).toEqual([['https://fhir-terminology.ohdsi.org', 'https://fhir-terminology.ohdsi.org']]);
+      expect(within.groups[0].elements.reduce((n, e) => n + e.targets.length, 0)).toBe(18);
+      expect(within.groups[0].elements.find(e => e.code === '1576196').targets.map(t => [t.code, t.display, t.relationship]))
+        .toEqual([['4148407', 'FH: Cardiovascular disease', 'related-to']]);
+      expect(byUrl.get(`${CM}maps-to-value`).groups[0].elements.map(e => [e.code, e.targets.map(t => t.code)])).toEqual([['4077225', ['4265600']]]);
+      // through: ICD-10-CM -> SNOMED CT and LOINC -> SNOMED CT, as the tx server serves them
+      const through = maps.filter(m => m.header.url.includes('-maps-to-')).map(m => m.header.url).sort();
+      expect(through).toEqual([`${CM}44819098-maps-to-44819097`, `${CM}44819102-maps-to-44819097`]);
+      const icd = byUrl.get(`${CM}44819098-maps-to-44819097`);
+      expect(icd.groups.map(g => [g.source, g.target, g.elements.map(e => [e.code, e.targets.map(t => [t.code, t.display, t.relationship])])])).toEqual([
+        [{ uri: 'http://hl7.org/fhir/sid/icd-10-cm', version: null }, { uri: 'http://snomed.info/sct', version: null },
+          [['Z82.4', [['266894000', 'FH: Cardiovascular disease', 'related-to']]]]]]);
+    } finally {
+      s.close();
+    }
   });
 });
 
@@ -168,6 +315,12 @@ describe('mappings: terminology files on the server', () => {
       { name: 'loinc-9.db', type: 'loinc-v2', uri: 'http://loinc.org' },
       { name: 'rxnorm-9.db', type: 'rxnorm-v2', uri: 'http://www.nlm.nih.gov/research/umls/rxnorm' }
     ]);
+    // a version used only when named (?) is loaded all the same: its file is in the library
+    const named = path.join(dir, 'library4.yml');
+    fs.writeFileSync(named, ['sources:', '  - omop:omop-1.db', '  - omop?:omop-1-test.db', '  - omop!?:omop-bad.db', ''].join('\n'));
+    expect((await new ServerFiles({ cacheDir: dir, librarySource: named }).library()).sources.map(s => [s.name, s.type])).toEqual([
+      ['omop-1.db', 'omop-v2'], ['omop-1-test.db', 'omop-v2']]);
+    await expect(check(['omop-1-test.db'], named)).resolves.toBeUndefined();
     await expect(check(['sct_a-v2.cache'], null)).rejects.toThrow(/no tx library/);
     await expect(check(['sct_a-v2.cache'], path.join(dir, 'missing.yml'))).rejects.toThrow(/Can't read the tx library/);
   });

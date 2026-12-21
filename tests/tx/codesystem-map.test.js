@@ -256,6 +256,44 @@ describe('loadSupplements: the index gives what the scan gave', () => {
   });
 });
 
+describe('the versions of a url: the index gives what the scan gave', () => {
+  // the problems page and the expansions ask these for each system: by the index, not a scan
+  function rng(seed) {
+    let s = seed >>> 0;
+    return (n) => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s >>> 16) % n; };
+  }
+  const URLS = ['http://v/1', 'http://v/2', 'http://v/3'];
+  const VERSIONS = [undefined, '1.0.0', '2.0.0', '3.0.0'];
+
+  test('listCodeSystemVersions, hasCsVersion and unusableCodeSystemVersions, through adds and deletes', async () => {
+    for (let seed = 1; seed <= 30; seed++) {
+      const r = rng(seed);
+      const scan = provider(new Map());
+      const index = provider(new CodeSystemMap());
+      const added = [];
+      for (let step = 0; step < 40; step++) {
+        if (added.length > 0 && r(4) === 0) {
+          const cs = added.splice(r(added.length), 1)[0];
+          scan.deleteCodeSystem(cs);
+          index.deleteCodeSystem(cs);
+        } else {
+          const cs = codeSystem({ url: URLS[r(URLS.length)], version: VERSIONS[r(VERSIONS.length)], content: ['complete', 'example', 'not-present'][r(3)] });
+          added.push(cs);
+          scan.addCodeSystem(cs);
+          index.addCodeSystem(cs);
+        }
+        for (const url of [...URLS, 'http://v/none']) {
+          expect([...await index.listCodeSystemVersions(url)].sort()).toEqual([...await scan.listCodeSystemVersions(url)].sort());
+          expect([...index.unusableCodeSystemVersions(url)].sort()).toEqual([...scan.unusableCodeSystemVersions(url)].sort());
+          for (const version of VERSIONS.filter(Boolean)) {
+            expect(await index.hasCsVersion(url, version)).toBe(await scan.hasCsVersion(url, version));
+          }
+        }
+      }
+    }
+  });
+});
+
 describe('getById on a loaded endpoint matches linear scan', () => {
   test('every code system id on a loaded R5 endpoint gives the same answer from getById and getCodeSystemById as a full scan', async () => {
     await getTestApp();

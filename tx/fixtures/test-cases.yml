@@ -15,7 +15,7 @@ sources:
   - loinc!:loinc-2.83.db
   - snomed!:sct_intl_20260701.db
   - snomed:sct_test_20250909.db
-  - omop:omop_v20250227.db
+  - omop:omop-20260829-test.db
   - icd11:icd11-2026-01-c.db
   - npm:hl7.terminology=tho
   - npm:fhir.tx.support=tx

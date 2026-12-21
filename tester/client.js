@@ -19,7 +19,7 @@
  */
 
 const axios = require('axios');
-const { createGuardedAgents } = require('../library/security/ssrf-guard');
+const { createGuardedAgents, guardedAxiosOptions } = require('../library/security/ssrf-guard');
 const { toXml, fromXml } = require('../library/fhir/fhir-xml');
 const { withoutTrailingSlashes } = require('../library/utils/utilities');
 
@@ -75,15 +75,13 @@ class FhirClient {
     this.xmlModelFor = options.xmlModel || null;
     const agents = createGuardedAgents({ allowPrivate: !!options.allowPrivate });
     this.http = axios.create({
-      httpAgent: agents.httpAgent,
-      httpsAgent: agents.httpsAgent,
+      // (the server's own proxy settings aren't for this)
+      ...guardedAxiosOptions(agents),
       maxRedirects: 0,
       validateStatus: () => true,
       responseType: 'arraybuffer',
       transformResponse: [(d) => d],
-      maxContentLength: MAX_RESPONSE_BYTES,
-      // the server's own proxy settings aren't for this
-      proxy: false
+      maxContentLength: MAX_RESPONSE_BYTES
     });
     // the exchanges since the last take()
     this.exchanges = [];
