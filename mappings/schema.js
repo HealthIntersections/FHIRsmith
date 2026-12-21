@@ -40,7 +40,10 @@
  *                element's valid_from / valid_to refer to (so any past state can be rebuilt)
  *   concept_map  one per map (url + version); state 'ready' once its load has finished.
  *                snomed_edition: the SNOMED CT edition the uploader chose for groups that name
- *                no version (kept, to work out the scope again when code systems are loaded)
+ *                no version (kept, to work out the scope again when code systems are loaded).
+ *                defined_by: the code system version (cs_version) whose terminology file defined
+ *                the map (its implicit maps): such a map is read-only, has no owners, and goes
+ *                when that version does
  *   cm_owner     who owns a map (the uploader, to begin with)
  *   cm_owner_group  the groups of users that own a map: auth_group_id is the id of a group in
  *                the server's auth store (an id there is never used again, and a group is never
@@ -65,6 +68,9 @@
  *   cm_proposal_event  a proposal's history: created, revised, comments, status and category
  *                changes, withdrawn, hidden and shown (in order)
  *   cm_category  the editors' list of categories for proposals
+ *   user_score   the points a user scored, one row for each action that scored (mappings/scores.js):
+ *                what (action), about what (subject: an action scores once for it), and links to
+ *                the proposal, map or task. A user's score is the sum
  *
  * Codes in maps are text (with the line, they find the code row: code ids are per line, and a
  * side of a group can have more than one line).
@@ -74,7 +80,7 @@
  * @module mappings/schema
  */
 
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 10;
 
 /** whether a table has a column (MySQL can't add or drop a column only if it is or isn't there) */
 async function hasColumn(q, table, column) {
@@ -455,6 +461,32 @@ const STEPS = [
       auth_group_id INT NOT NULL,
       PRIMARY KEY (map_id, auth_group_id)
     ) ENGINE=InnoDB`
+  ],
+  [
+    async (q) => {
+      // the code system version whose terminology file defined the map (read-only maps)
+      if (!await hasColumn(q, 'concept_map', 'defined_by')) {
+        await q.run('ALTER TABLE concept_map ADD COLUMN defined_by INT NULL AFTER snomed_edition, ADD KEY concept_map_defined_by (defined_by)');
+      }
+    }
+  ],
+  [
+    `CREATE TABLE IF NOT EXISTS user_score (
+      score_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      user_id INT NOT NULL,
+      action VARCHAR(24) NOT NULL,
+      subject VARCHAR(64) NOT NULL,
+      points INT NOT NULL,
+      at DATETIME(3) NOT NULL,
+      text VARCHAR(1024) NULL,
+      proposal_id INT NULL,
+      map_id INT NULL,
+      task_id BIGINT NULL,
+      UNIQUE KEY user_score_once (user_id, action, subject),
+      KEY user_score_user (user_id, at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci`,
+    // what was done before scores were kept
+    async (q) => require('./scores').backfillScores(q, { load: 'cs-load', loadFile: 'cs-load-file', loadPackage: 'pkg-load' })
   ]
 ];
 

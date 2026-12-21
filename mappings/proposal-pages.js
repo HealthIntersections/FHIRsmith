@@ -13,7 +13,7 @@
  */
 
 const escape = require('escape-html');
-const { elementCard, lineLabel, RELATIONSHIP_LABELS, BASE } = require('./pages');
+const { elementCard, lineLabel, userLabel, scoreBadge, RELATIONSHIP_LABELS, BASE } = require('./pages');
 const {
   renderMarkdown, ACTION_LABELS, KIND_LABELS, KINDS, DELETE_KINDS, STATUSES, STATUS_LABELS, EDITOR_STATUSES
 } = require('./proposal-content');
@@ -86,7 +86,7 @@ function proposalPage(p, events, cards, { user, editor, csrf, categories, revisa
   h += `<p class="mappings-proposal-head">${statusLabel(p.status)} <span class="label label-default">${escape(KIND_LABELS[p.kind] || p.kind)}</span>` +
     `${p.category_name ? ` <span class="label label-info">${escape(p.category_name)}</span>` : ''}` +
     `${p.hidden ? ' <span class="label label-danger">hidden</span>' : ''} &nbsp; ${summary(p)}</p>` +
-    `<p class="mappings-hint">${escape(p.userName || p.user_login)} proposed this ${when(p.created)}, in ` +
+    `<p class="mappings-hint">${userLabel(p)} proposed this ${when(p.created)}, in ` +
     `<a href="${BASE}/maps/${p.map_id}?group=${p.group_id}&amp;q=${encodeURIComponent(p.code)}">${escape(mapName(p))}</a>, group ${Number(p.group_seq) + 1} ` +
     `(<code>${escape(p.source_uri || '')}</code> → <code>${escape(p.target_uri || '')}</code>)</p>`;
   if (cards.now) {
@@ -146,7 +146,7 @@ const EVENT_TEXT = {
 };
 
 function historyItem(p, e, { editor, csrf }) {
-  const who = `<b>${escape(e.userName || e.user_login)}</b>`;
+  const who = `<b>${escape(e.userName || e.user_login)}</b>${e.userScore > 0 ? ' ' + scoreBadge(e.userScore) : ''}`;
   let what;
   if (e.kind === 'comment') {
     what = 'commented';
@@ -214,7 +214,7 @@ function listPage({ total, offset, limit, rows }, f, { lines, categories, propos
       `<td><a href="${BASE}/proposals/${p.proposal_id}">${summary(p)}</a></td>` +
       `<td><a href="${BASE}/maps/${p.map_id}?group=${p.group_id}">${escape(mapName(p))}</a> <span class="mappings-hint">group ${Number(p.group_seq) + 1}</span></td>` +
       `<td>${escape(KIND_LABELS[p.kind] || p.kind)}</td><td>${statusLabel(p.status)}</td><td>${escape(p.category_name || '')}</td>` +
-      `<td>${escape(p.userName || p.user_login)}</td><td>${when(p.updated)}</td><td data-sort="${Number(p.comments) || 0}">${Number(p.comments) || ''}</td></tr>`;
+      `<td>${userLabel(p)}</td><td>${when(p.updated)}</td><td data-sort="${Number(p.comments) || 0}">${Number(p.comments) || ''}</td></tr>`;
   }
   h += '</table>';
   const link = (o) => {

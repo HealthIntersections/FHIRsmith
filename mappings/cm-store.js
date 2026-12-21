@@ -125,6 +125,23 @@ class ConceptMapStore {
   }
 
   /**
+   * Which of the maps terminology files defined a code's page shows (with m: concept_map, and dl:
+   * the cs_line of the version that defined it, joined). Each version loaded has its own, so
+   * only one version's: this code system's, the version shown (default: its current one);
+   * another's, its current one. Uploaded maps all show
+   * @param {number} lineId - the code system shown
+   * @param {number|null} shownVersionId - the version shown
+   * @returns {{sql: string, params: Array}} an AND clause, and its parameters
+   */
+  static fileMapsShown(lineId, shownVersionId) {
+    return {
+      sql: `AND (m.defined_by IS NULL OR (dl.line_id = ? AND m.defined_by = COALESCE(?, (SELECT current_version_id FROM cs_line WHERE line_id = ?)))
+        OR (dl.line_id <> ? AND m.defined_by = dl.current_version_id))`,
+      params: [lineId, shownVersionId || null, lineId, lineId]
+    };
+  }
+
+  /**
    * The versions of a line a scope's range covers, in release order
    * @param {Object[]} versions - the line's ready versions (releaseOrder)
    * @param {number|null} from
@@ -148,18 +165,25 @@ class ConceptMapStore {
   /**
    * Load a map: its first commit
    * @param {{header: Object, attributes: Object[], groups: Object[], counts: Object}} content - extractMap
-   * @param {{taskId?: number, user?: Object, visibility?: string, snomedEdition?: string, canView?: function, progress?: function}} info
+   * @param {{taskId?: number, user?: Object, visibility?: string, snomedEdition?: string, canView?: function, progress?: function,
+   *   definedBy?: {versionId: number, lineId: number, edition: string, url: string, version: string}}} info - definedBy: the
+   *   code system version whose terminology file defines the map (cs-v2.js maps()): the map is read-only, has no owners, and
+   *   a side that is that code system version applies to that version only
    * @returns {Promise<Object>} the map's id, what was loaded, and notes
    */
   async loadMap(content, info = {}) {
     const progress = info.progress || (async () => {});
     const h = content.header;
     const visibility = VISIBILITY.includes(info.visibility) ? info.visibility : 'public';
+    const by = info.definedBy || null;
+    const side = async (x) => (by && x && x.uri === by.url && x.version === by.version
+      ? { lines: [{ line_id: by.lineId, edition: by.edition, from: by.versionId, to: by.versionId }], note: null }
+      : this.resolveSide(x, info));
     // the scopes first: they only read
     const scopes = [];
     const notes = new Set();
     for (const g of content.groups) {
-      const s = { source: await this.resolveSide(g.source, info), target: await this.resolveSide(g.target, info) };
+      const s = { source: await side(g.source), target: await side(g.target) };
       for (const side of ['source', 'target']) {
         if (s[side].note) {
           notes.add(s[side].note);
@@ -175,12 +199,13 @@ class ConceptMapStore {
       }
       const now = new Date();
       const r = await q.run(`INSERT INTO concept_map (url, version, name, title, status, publisher, description, source_scope, target_scope,
-          snomed_edition, resource, visibility, state, task_id, user_id, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [h.url, h.version, h.name, h.title, h.status, h.publisher, h.description, h.sourceScope, h.targetScope, info.snomedEdition || null, h.resource, visibility,
-        STATE.LOADING, info.taskId || null, userId, now]);
+          snomed_edition, defined_by, resource, visibility, state, task_id, user_id, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [h.url, h.version, h.name, h.title, h.status, h.publisher, h.description, h.sourceScope, h.targetScope, info.snomedEdition || null,
+        by ? by.versionId : null, h.resource, visibility, STATE.LOADING, info.taskId || null, userId, now]);
       const c = await q.run('INSERT INTO cm_commit (map_id, kind, user_id, task_id, comment, at) VALUES (?, ?, ?, ?, ?, ?)',
-        [r.lastId, 'upload', userId, info.taskId || null, null, now]);
-      if (userId) {
+        [r.lastId, by ? 'file' : 'upload', userId, info.taskId || null, null, now]);
+      // (one a file defines has no owners: it changes only with the file's code system version)
+      if (userId && !by) {
         await q.run('INSERT INTO cm_owner (map_id, user_id) VALUES (?, ?)', [r.lastId, userId]);
       }
       return { mapId: r.lastId, commitId: c.lastId };
@@ -357,9 +382,33 @@ class ConceptMapStore {
    * @param {number} versionId
    */
   async versionInScope(versionId) {
+    // (not the maps the version's own file defines: they go with it, mapsDefinedBy)
     const r = await this.db.read(q => q.get(`SELECT COUNT(*) AS n FROM cm_group_scope s JOIN cm_group g ON g.group_id = s.group_id
-      JOIN concept_map m ON m.map_id = g.map_id WHERE s.from_version_id = ? OR s.to_version_id = ?`, [versionId, versionId]));
+      JOIN concept_map m ON m.map_id = g.map_id WHERE (s.from_version_id = ? OR s.to_version_id = ?) AND (m.defined_by IS NULL OR m.defined_by <> ?)`,
+    [versionId, versionId, versionId]));
     return Number(r.n) > 0;
+  }
+
+  /**
+   * The maps a code system version's terminology file defined (any state)
+   * @param {number} versionId
+   * @returns {Promise<Array<{map_id: number, url: string, version: string}>>}
+   */
+  async mapsDefinedBy(versionId) {
+    return this.db.read(q => q.all('SELECT map_id, url, version FROM concept_map WHERE defined_by = ? ORDER BY map_id', [versionId]));
+  }
+
+  /**
+   * What defined a map: the code system version (its line, title and version), or null for one
+   * that was uploaded
+   * @param {Object} map - with defined_by
+   */
+  async definedBy(map) {
+    if (!map || !map.defined_by) {
+      return null;
+    }
+    return this.db.read(q => q.get(`SELECT v.version_id, v.version, l.line_id, l.uri, l.edition, l.title AS line_title, l.visibility
+      FROM cs_version v JOIN cs_line l ON l.line_id = v.line_id WHERE v.version_id = ?`, [map.defined_by]));
   }
 
   // ---- checks ----
@@ -418,10 +467,18 @@ class ConceptMapStore {
 
   /** Every ready map, with how many groups and current elements it has */
   async maps() {
-    return this.db.read(q => q.all(`SELECT m.map_id, m.url, m.version, m.name, m.title, m.status, m.visibility, m.created,
+    return this.db.read(q => q.all(`SELECT m.map_id, m.url, m.version, m.name, m.title, m.status, m.visibility, m.created, m.defined_by,
+        dl.line_id AS defined_by_line, dl.uri AS defined_by_uri, dl.edition AS defined_by_edition, dl.title AS defined_by_title, dv.version AS defined_by_version,
         (SELECT COUNT(*) FROM cm_group g WHERE g.map_id = m.map_id) AS group_count,
         (SELECT COUNT(*) FROM cm_element e JOIN cm_group g ON g.group_id = e.group_id WHERE g.map_id = m.map_id AND e.valid_to IS NULL) AS element_count
-      FROM concept_map m WHERE m.state = ? ORDER BY LOWER(COALESCE(NULLIF(m.title, ''), NULLIF(m.name, ''), m.url)), m.url, m.version`, [STATE.READY]));
+      FROM concept_map m LEFT JOIN cs_version dv ON dv.version_id = m.defined_by LEFT JOIN cs_line dl ON dl.line_id = dv.line_id
+      WHERE m.state = ? ORDER BY LOWER(COALESCE(NULLIF(m.title, ''), NULLIF(m.name, ''), m.url)), m.url, m.version`, [STATE.READY]));
+  }
+
+  /** Which code systems (lines) each ready map's groups have on each side: [{map_id, line_id, side}] */
+  async mapLines() {
+    return this.db.read(q => q.all(`SELECT DISTINCT g.map_id, s.line_id, s.side FROM cm_group_scope s
+      JOIN cm_group g ON g.group_id = s.group_id JOIN concept_map m ON m.map_id = g.map_id WHERE m.state = ?`, [STATE.READY]));
   }
 
   async map(mapId) {
@@ -634,7 +691,8 @@ class ConceptMapStore {
    * @param {{canView?: function, canViewMap?: function, limit?: number, versionId?: number|null}} options - canView(line):
    *   lines the viewer may see (only they give displays, or say a code exists); canViewMap(map,
    *   owners): maps the viewer may see; versionId: a version with an is-a hierarchy, for the
-   *   code's ancestors that have maps (in that version's closure)
+   *   code's ancestors that have maps (in that version's closure); shownVersionId: the version
+   *   shown, for the maps terminology files defined (fileMapsShown)
    * @returns {Promise<{asSource: {total: number, elements: Object[]}, asTarget: {total: number, elements: Object[]},
    *   ancestors: Array<{code: string, display: string, asSource: number, asTarget: number}>, newProposals: {asSource: number, asTarget: number}}>}
    */
@@ -645,14 +703,18 @@ class ConceptMapStore {
     return this.db.read(async (q) => {
       const head = `SELECT DISTINCT e.element_id, e.group_id, e.seq, e.code, e.display, e.value_set, e.no_map, e.comment,
           g.map_id, g.seq AS group_seq, g.source_uri, g.source_version, g.target_uri, g.target_version,
-          m.url AS map_url, m.version AS map_version, m.title AS map_title, m.name AS map_name, m.status AS map_status, m.visibility AS map_visibility
-        FROM cm_group_scope s JOIN cm_group g ON g.group_id = s.group_id JOIN concept_map m ON m.map_id = g.map_id`;
+          m.url AS map_url, m.version AS map_version, m.title AS map_title, m.name AS map_name, m.status AS map_status, m.visibility AS map_visibility,
+          m.defined_by, dl.line_id AS defined_by_line, dl.uri AS defined_by_uri, dl.edition AS defined_by_edition, dl.title AS defined_by_title,
+          dv.version AS defined_by_version
+        FROM cm_group_scope s JOIN cm_group g ON g.group_id = s.group_id JOIN concept_map m ON m.map_id = g.map_id
+        LEFT JOIN cs_version dv ON dv.version_id = m.defined_by LEFT JOIN cs_line dl ON dl.line_id = dv.line_id`;
+      const { sql: fileMaps, params: inShown } = ConceptMapStore.fileMapsShown(lineId, options.shownVersionId);
       const found = {
         asSource: await q.all(`${head} JOIN cm_element e ON e.group_id = g.group_id AND e.code = ? AND e.valid_to IS NULL
-          WHERE s.line_id = ? AND s.side = 'source' AND m.state = ? ORDER BY m.url, m.version, g.seq, e.seq`, [code, lineId, STATE.READY]),
+          WHERE s.line_id = ? AND s.side = 'source' AND m.state = ? ${fileMaps} ORDER BY m.url, m.version, g.seq, e.seq`, [code, lineId, STATE.READY, ...inShown]),
         asTarget: await q.all(`${head} JOIN cm_element e ON e.group_id = g.group_id AND e.valid_to IS NULL
           JOIN cm_target t ON t.element_id = e.element_id AND t.code = ?
-          WHERE s.line_id = ? AND s.side = 'target' AND m.state = ? ORDER BY m.url, m.version, g.seq, e.seq`, [code, lineId, STATE.READY])
+          WHERE s.line_id = ? AND s.side = 'target' AND m.state = ? ${fileMaps} ORDER BY m.url, m.version, g.seq, e.seq`, [code, lineId, STATE.READY, ...inShown])
       };
       // the maps the viewer may see
       const mapOk = new Map();
@@ -670,8 +732,57 @@ class ConceptMapStore {
         shown.push(...out[key].elements);
       }
       await this.fillElements(q, shown, canView);
-      out.ancestors = options.versionId ? await this.ancestorsWithMaps(q, lineId, code, options.versionId, mapOk, canViewMap) : [];
+      out.ancestors = options.versionId ? await this.ancestorsWithMaps(q, lineId, code, options.versionId, mapOk, canViewMap, options.shownVersionId) : [];
       out.newProposals = await this.newProposals(q, lineId, code, mapOk, canViewMap);
+      return out;
+    });
+  }
+
+  /**
+   * How many mappings each of some codes has, in the maps the viewer may see: as the source of an
+   * element (in groups whose source scope has the line), and as a target (whose target scope has
+   * it), counted as codeMappings counts them (the maps a terminology file defined: the version
+   * shown's)
+   * @param {number} lineId
+   * @param {string[]} codes - at most a search's results
+   * @param {{canViewMap?: Function, shownVersionId?: number|null}} options
+   * @returns {Promise<Map<string, {asSource: number, asTarget: number}>>} only the codes that have some
+   */
+  async codeMappingCounts(lineId, codes, options = {}) {
+    const out = new Map();
+    const list = [...new Set(codes.map(String))];
+    if (!list.length) {
+      return out;
+    }
+    const canViewMap = options.canViewMap || (() => true);
+    return this.db.read(async (q) => {
+      const from = `FROM cm_group_scope s JOIN cm_group g ON g.group_id = s.group_id JOIN concept_map m ON m.map_id = g.map_id
+        LEFT JOIN cs_version dv ON dv.version_id = m.defined_by LEFT JOIN cs_line dl ON dl.line_id = dv.line_id`;
+      const { sql: fileMaps, params: inShown } = ConceptMapStore.fileMapsShown(lineId, options.shownVersionId);
+      const marks = list.map(() => '?').join(',');
+      const rows = [
+        ...(await q.all(`SELECT e.code, g.map_id, m.visibility, COUNT(DISTINCT e.element_id) AS n, 'asSource' AS way ${from}
+          JOIN cm_element e ON e.group_id = g.group_id AND e.valid_to IS NULL AND e.code IN (${marks})
+          WHERE s.line_id = ? AND s.side = 'source' AND m.state = ? ${fileMaps} GROUP BY e.code, g.map_id, m.visibility`, [...list, lineId, STATE.READY, ...inShown])),
+        ...(await q.all(`SELECT t.code, g.map_id, m.visibility, COUNT(DISTINCT e.element_id) AS n, 'asTarget' AS way ${from}
+          JOIN cm_element e ON e.group_id = g.group_id AND e.valid_to IS NULL
+          JOIN cm_target t ON t.element_id = e.element_id AND t.code IN (${marks})
+          WHERE s.line_id = ? AND s.side = 'target' AND m.state = ? ${fileMaps} GROUP BY t.code, g.map_id, m.visibility`, [...list, lineId, STATE.READY, ...inShown]))
+      ];
+      const mapOk = new Map();
+      for (const r of rows) {
+        if (!mapOk.has(r.map_id)) {
+          const owners = r.visibility === 'public' ? [] : await this.ownerIds(q, r.map_id);
+          mapOk.set(r.map_id, !!canViewMap({ map_id: r.map_id, visibility: r.visibility }, owners));
+        }
+        if (mapOk.get(r.map_id)) {
+          const code = String(r.code);
+          if (!out.has(code)) {
+            out.set(code, { asSource: 0, asTarget: 0 });
+          }
+          out.get(code)[r.way] += Number(r.n);
+        }
+      }
       return out;
     });
   }
@@ -711,7 +822,7 @@ class ConceptMapStore {
    * nearest first: only how many, for links to them
    * @param {Map<number, boolean>} mapOk - maps already known to be visible or not (added to)
    */
-  async ancestorsWithMaps(q, lineId, code, versionId, mapOk, canViewMap) {
+  async ancestorsWithMaps(q, lineId, code, versionId, mapOk, canViewMap, shownVersionId = null) {
     const ancestors = await q.all(`SELECT a.code_id, a.code, a.display,
         (SELECT COUNT(*) FROM cs_closure y WHERE y.version_id = x.version_id AND y.descendant_id = a.code_id) AS depth
       FROM code c JOIN cs_closure x ON x.version_id = ? AND x.descendant_id = c.code_id JOIN code a ON a.code_id = x.ancestor_id
@@ -722,13 +833,15 @@ class ConceptMapStore {
     const codes = ancestors.map(a => a.code);
     const list = codes.map(() => '?').join(',');
     const scoped = (side) => `JOIN cm_group_scope s ON s.group_id = e.group_id AND s.side = '${side}' AND s.line_id = ?
-      JOIN cm_group g ON g.group_id = e.group_id JOIN concept_map m ON m.map_id = g.map_id AND m.state = ?`;
+      JOIN cm_group g ON g.group_id = e.group_id JOIN concept_map m ON m.map_id = g.map_id AND m.state = ?
+      LEFT JOIN cs_version dv ON dv.version_id = m.defined_by LEFT JOIN cs_line dl ON dl.line_id = dv.line_id`;
+    const { sql: fileMaps, params: shown } = ConceptMapStore.fileMapsShown(lineId, shownVersionId);
     const counts = [
       ...(await q.all(`SELECT e.code, g.map_id, m.visibility, COUNT(DISTINCT e.element_id) AS n, 'asSource' AS way FROM cm_element e ${scoped('source')}
-        WHERE e.code IN (${list}) AND e.valid_to IS NULL GROUP BY e.code, g.map_id, m.visibility`, [lineId, STATE.READY, ...codes])),
+        WHERE e.code IN (${list}) AND e.valid_to IS NULL ${fileMaps} GROUP BY e.code, g.map_id, m.visibility`, [lineId, STATE.READY, ...codes, ...shown])),
       ...(await q.all(`SELECT t.code, g.map_id, m.visibility, COUNT(DISTINCT e.element_id) AS n, 'asTarget' AS way FROM cm_target t
         JOIN cm_element e ON e.element_id = t.element_id ${scoped('target')}
-        WHERE t.code IN (${list}) AND e.valid_to IS NULL GROUP BY t.code, g.map_id, m.visibility`, [lineId, STATE.READY, ...codes]))
+        WHERE t.code IN (${list}) AND e.valid_to IS NULL ${fileMaps} GROUP BY t.code, g.map_id, m.visibility`, [lineId, STATE.READY, ...codes, ...shown]))
     ];
     const byCode = new Map();
     for (const r of counts) {

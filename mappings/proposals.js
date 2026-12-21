@@ -26,6 +26,7 @@ const auth = require('../library/security/auth');
 const pp = require('./proposal-pages');
 const { lineLabel } = require('./pages');
 const { ProposalStore } = require('./proposal-store');
+const { ACCEPTED_STATUSES } = require('./scores');
 const {
   ProposalError, checkProposal, checkText, elementJson, cardElement, sameElement,
   STATUSES, EDITOR_STATUSES, CLOSED_STATUSES, REVISABLE_STATUSES
@@ -33,6 +34,8 @@ const {
 
 const MODULE = 'mappings';
 const ROLE_EDITOR = 'editor';
+// a map a terminology file defined (concept_map.defined_by) changes only with that code system version
+const READ_ONLY = 'This concept map is defined by a code system\'s terminology file: changes to it can\'t be proposed.';
 
 class Proposals {
   /**
@@ -173,6 +176,9 @@ class Proposals {
         return send(403, 'Only the proposer can revise a proposal, while it is proposed or waiting on input.');
       }
       const group = await this.store.group(p.group_id);
+      if (!group || group.defined_by) {
+        return send(403, READ_ONLY);
+      }
       const g = await this.panelGroup(group, user, null);
       g.base = p.base;
       g.elementId = p.element_id;
@@ -184,6 +190,9 @@ class Proposals {
       if (!group || !await this.canSeeGroup(user, group)) {
         return send(404, 'That mapping isn\'t there any more: reload the page.');
       }
+      if (group.defined_by) {
+        return send(403, READ_ONLY);
+      }
       data.groups = [await this.panelGroup(group, user, e.code)];
       data.action = 'revise';
       data.proposed = data.groups[0].base;
@@ -191,6 +200,9 @@ class Proposals {
       const group = await this.store.group(n(req.query.group));
       if (!group || !await this.canSeeGroup(user, group)) {
         return send(404, 'No such group');
+      }
+      if (group.defined_by) {
+        return send(403, READ_ONLY);
       }
       data.groups = [await this.panelGroup(group, user, null)];
     } else if (n(req.query.line) && code) {
@@ -234,6 +246,9 @@ class Proposals {
     if (!group || !await this.canSeeGroup(req.user, group)) {
       return res.status(404).json({ error: 'not-found', message: 'No such group' });
     }
+    if (group.defined_by) {
+      return res.status(403).json({ error: 'forbidden', message: READ_ONLY });
+    }
     try {
       let current = null;
       if (b.elementId !== undefined && b.elementId !== null) {
@@ -250,6 +265,7 @@ class Proposals {
           `${code} already has a mapping in this group: propose a change to it`);
       }
       const id = await this.store.create({ mapId: group.map_id, groupId, elementId: current ? current.element_id : null, base, ...checked }, req.user);
+      await this.m.score(req.user.id, 'proposal', `proposal:${id}`, { text: code, proposalId: id, mapId: group.map_id });
       res.status(201).json({ id, url: `/mappings/proposals/${id}` });
     } catch (e) {
       if (e instanceof ProposalError) {
@@ -306,8 +322,13 @@ class Proposals {
     } catch (e) {
       return this.m.sendError(res, 400, e.message);
     }
-    await this.store.comment(p.proposal_id, text, req.user);
+    await this.scoreComment(p, await this.store.comment(p.proposal_id, text, req.user), req.user);
     this.back(res, p);
+  }
+
+  /** a comment scores its writer */
+  async scoreComment(p, eventId, user) {
+    await this.m.score(user.id, 'comment', `event:${eventId}`, { text: p.code, proposalId: p.proposal_id, mapId: p.map_id });
   }
 
   /** An editor: the status and the category (each only if changed), with a note */
@@ -342,8 +363,12 @@ class Proposals {
     }
     if (status !== p.status) {
       await this.store.setStatus(p.proposal_id, status, req.user, { note });
+      // accepted: the proposer scores (once; not for accepting their own)
+      if (ACCEPTED_STATUSES.includes(status) && p.user_id !== req.user.id) {
+        await this.m.score(p.user_id, 'accepted', `proposal:${p.proposal_id}`, { text: p.code, proposalId: p.proposal_id, mapId: p.map_id });
+      }
     } else if (note) {
-      await this.store.comment(p.proposal_id, note, req.user);
+      await this.scoreComment(p, await this.store.comment(p.proposal_id, note, req.user), req.user);
     }
     this.back(res, p);
   }

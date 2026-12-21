@@ -110,6 +110,11 @@ describe('mappings: a code\'s maps, as cards', () => {
     };
     const html = pages.detailFragment(d, { version: '' });
     expect(html).toContain('Maps from this code <span class="mappings-count">3</span>');
+    // the heading: how many, a link to them
+    expect(html).toContain('<a class="mappings-code-head-count" href="#mappings-maps"><span class="mappings-code-count" title="3 mappings: 3 from this code">3 mappings</span></a></div>');
+    expect(html).toContain('<div class="mappings-maps" id="mappings-maps">');
+    const none = pages.detailFragment({ ...d, mappings: { ...d.mappings, asSource: { total: 0, elements: [] } } }, { version: '' });
+    expect(none).toContain('<span class="mappings-hint mappings-code-head-count">no mappings</span>');
     expect(html).toContain('The first 1 of 3.');
     expect(html).toContain('No map has this code as a target.');
     expect(html).toContain('The &lt;map&gt;');
@@ -128,6 +133,96 @@ describe('mappings: a code\'s maps, as cards', () => {
     const old = pages.detailFragment({ ...d, version: { version_id: 10, version: '1' } }, { version: '10' });
     expect(old).toContain('mappings-card mappings-card-out');
     expect(old).toContain('not for 1');
+  });
+});
+
+describe('mappings: the maps a terminology file defined, on the pages', () => {
+  const by = { defined_by: 12, defined_by_line: 3, defined_by_uri: 'http://loinc.org', defined_by_edition: '', defined_by_title: 'LO<INC', defined_by_version: '2.83' };
+
+  test('a card says what defined it, and offers no change', () => {
+    const card = (extra) => ({ element_id: 1, group_id: 7, map_id: 2, group_seq: 0, code: 'A', display: 'a', value_set: null, no_map: 0, comment: null,
+      map_url: 'http://loinc.org/cm/sct', map_version: '2.83', map_title: null, map_name: 'LOINC sct Concept Map', map_status: 'active',
+      source_uri: 'http://loinc.org', target_uri: 'http://snomed.info/sct', line: { line_id: 3, display: 'a' },
+      scope: { source: [{ group_id: 7, side: 'source', line_id: 3, from_version_id: 12, to_version_id: 12 }], target: [] },
+      targets: [{ seq: 0, code: 'X', display: null, relationship: 'equivalent', attrs: [], line: null }], ...extra });
+    const d = {
+      line: { line_id: 3, current_version_id: 12 }, code: { code: 'A', display: 'a' }, versions: [{ version_id: 12, version: '2.83', present: 1 }],
+      version: { version_id: 12, version: '2.83' }, facts: { display: 'a' }, designations: [], properties: [], parents: [], children: [], childCount: 0,
+      mappings: { asSource: { total: 2, elements: [card(by), card({ element_id: 2, map_id: 4 })] }, asTarget: { total: 0, elements: [] }, ancestors: [] }
+    };
+    const html = pages.detailFragment(d, { version: '', canPropose: true });
+    expect(html).toContain('<span class="mappings-card-defined-by">defined by <a href="/mappings/cs/3?version=12">LO&lt;INC</a> <span class="mappings-hint">2.83</span></span>');
+    // a change can be proposed to the uploaded map's element, not the file's
+    expect(html).not.toContain('data-element="1"');
+    expect(html).toContain('data-element="2"');
+  });
+
+  test('the map page, the list of maps, and the load task\'s result', () => {
+    const map = { map_id: 5, url: 'http://loinc.org/cm/sct', version: '2.83', status: 'active', defined_by: 12 };
+    const html = pages.mapPage(map, [], { group: null, elements: null, q: '', owners: [], canDelete: false, csrf: 'c', canPropose: false, readOnly: true,
+      definedBy: { version_id: 12, version: '2.83', line_id: 3, uri: 'http://loinc.org', edition: '', line_title: 'LOINC' } });
+    expect(html).toContain('<span class="label label-default">read-only</span> Defined by <a href="/mappings/cs/3?version=12">LOINC</a>');
+    expect(html).not.toContain('/delete');
+    // one the user can't see the code system of: not named
+    expect(pages.mapPage(map, [], { group: null, elements: null, q: '', owners: [], readOnly: true, definedBy: null }))
+      .toContain('Defined by a code system\'s terminology file');
+
+    const list = pages.mapsPage([{ map_id: 5, url: 'http://loinc.org/cm/sct', version: '2.83', name: 'LOINC sct Concept Map', status: 'active',
+      group_count: 1, element_count: 3, visibility: 'public', ...by }], { canUpload: false });
+    expect(list).toContain('<div class="mappings-hint">defined by <a href="/mappings/cs/3?version=12">LO&lt;INC</a>');
+
+    const result = { lineId: 3, versionId: 12, concepts: 4, edges: 2, closure: 3, current: true, conceptMaps: [
+      { url: 'http://loinc.org/cm/sct', version: '2.83', loaded: true, mapId: 5, elements: 6987, notes: ['http://x is not held here: its codes are not checked'] },
+      { url: 'http://loinc.org/cm/rxnorm', version: '2.83', loaded: false, reason: 'http://loinc.org/cm/rxnorm|2.83 is already loaded' }] };
+    const line = { line_id: 3, uri: 'http://loinc.org', title: 'LOINC', visibility: 'public', current_version_id: 12 };
+    const settings = pages.settingsPage(line, [{ version_id: 11, version: '2.82', source: 'loinc-2.82.db', file_map_count: 0, file_maps_defined: 12, concept_count: 1, pin_count: 0 },
+      { version_id: 12, version: '2.83', source: 'loinc-2.83.db', file_map_count: 3, file_maps_defined: 12, concept_count: 1, pin_count: 0 },
+      { version_id: 13, version: 'x', source: null, concept_count: 1, pin_count: 0 },
+      { version_id: 14, version: '2.84', source: 'loinc-2.84.db', file_map_count: 12, file_maps_defined: 12, concept_count: 1, pin_count: 0 },
+      { version_id: 15, version: '2.85', source: 'loinc-2.85.db', file_map_count: 0, file_maps_defined: 0, concept_count: 1, pin_count: 0 },
+      // its file isn't here: how many it defines isn't known
+      { version_id: 16, version: '2.86', source: 'loinc-2.86.db', file_map_count: 0, concept_count: 1, pin_count: 0 }], { csrf: 'c' });
+    expect(settings).toContain('action="/mappings/cs/3/versions/11/file-maps"');
+    expect(settings).toContain('Load the file\'s 12 concept maps</button>');
+    expect(settings).toContain('3 of 12 loaded <form method="post" action="/mappings/cs/3/versions/12/file-maps"');
+    expect(settings).toContain('Load the missing ones</button>');
+    // an uploaded version has no file; all loaded, or the file defines none: nothing to load
+    expect(settings).not.toContain('/versions/13/file-maps');
+    expect(settings).toContain('<td>12 of 12 loaded</td>');
+    expect(settings).not.toContain('/versions/14/file-maps');
+    expect(settings).toContain('<span class="mappings-hint">The file defines none</span>');
+    expect(settings).not.toContain('/versions/15/file-maps');
+    expect(settings).toContain('action="/mappings/cs/3/versions/16/file-maps"');
+    expect(settings).toContain('Load the file\'s concept maps</button>');
+    const backfill = pages.taskPage({ title: 'Load', state: 'done', result: JSON.stringify({ fileMaps: true, lineId: 3, versionId: 12, version: '2.83', conceptMaps: result.conceptMaps }) });
+    expect(backfill).toContain('The concept maps of <a href="/mappings/cs/3?version=12">version 2.83</a>');
+    expect(backfill).toContain('<a href="/mappings/maps/5">http://loinc.org/cm/sct</a>');
+    expect(pages.taskPage({ title: 'Load', state: 'done', result: JSON.stringify({ fileMaps: true, lineId: 3, versionId: 12, version: '2.83', conceptMaps: [] }) }))
+      .toContain('version 2.83</a>: the file defines none');
+
+    // the files page: the version loaded from each, and its concept maps
+    const files = pages.filesPage([
+      { name: 'loinc-2.83.db', present: true, size: 10, uri: 'http://loinc.org', header: { url: 'http://loinc.org', title: 'LOINC', version: '2.83', conceptCount: 5, fileMaps: 12 },
+        loaded: { state: 'ready', line_id: 3, version_id: 12, version: '2.83', source: 'loinc-2.83.db', file_map_count: 11 } },
+      { name: 'sct_loinc_20261021.db', present: true, size: 10, uri: 'http://snomed.info/sct', header: { url: 'http://snomed.info/sct', title: 'LOINC ext', version: '20261021', conceptCount: 5, fileMaps: 0 },
+        loaded: { state: 'ready', line_id: 5, version_id: 30, version: '20261021', source: 'sct_loinc_20261021.db', file_map_count: 0 } },
+      // downloaded to load it, and removed after: the version loaded from it
+      { name: 'sct_intl_20260701.db', present: false, size: null, uri: 'http://snomed.info/sct', header: null,
+        loaded: { state: 'ready', line_id: 4, version_id: 20, version: 'http://snomed.info/sct/900000000000207008/version/20260701', source: 'sct_intl_20260701.db', file_map_count: 0 } },
+      { name: 'rxnorm.db', present: true, size: 10, uri: 'http://rx', header: { url: 'http://rx', title: 'Rx', version: '1', conceptCount: 5 }, loaded: null }
+    ], { csrf: 'c', canDownload: true });
+    expect(files).toContain('11 of 12 loaded <form method="post" action="/mappings/cs/3/versions/12/file-maps"');
+    // a file that defines none: no button
+    expect(files).toContain('The file defines none');
+    expect(files).not.toContain('/versions/30/file-maps');
+    expect(files).toContain('action="/mappings/cs/4/versions/20/file-maps"');
+    expect(files).toContain('>20260701</td>');
+    expect(files).not.toContain('not downloaded');
+    expect((files.match(/file-maps/g) || []).length).toBe(2);
+
+    const task = pages.taskPage({ title: 'Load', state: 'done', result: JSON.stringify(result) });
+    expect(task).toContain('<a href="/mappings/maps/5">http://loinc.org/cm/sct</a></td><td>6,987</td>');
+    expect(task).toContain('no: http://loinc.org/cm/rxnorm|2.83 is already loaded');
   });
 });
 
@@ -157,5 +252,51 @@ describe('mappings: map pages escape what they show', () => {
     expect(html).not.toContain('mappings-card-head');
     expect(html).not.toContain('mappings-this');
     expect(html).toContain('Delete this map');
+  });
+});
+
+describe('mappings: URLs contracted in the lists', () => {
+  const pagesModule = require('../../mappings/pages');
+  const shown = (u) => pagesModule.contractedUrl(u);
+  test('well known beginnings', () => {
+    expect(shown('http://terminology.hl7.org/CodeSystem/v3-ActCode')).toBe('<code title="http://terminology.hl7.org/CodeSystem/v3-ActCode">' +
+      '<span class="mappings-abbr" title="http://terminology.hl7.org/CodeSystem/">[THO]</span>v3-ActCode</code>');
+    const text = (u) => shown(u).replace(/<[^>]*>/g, '');
+    expect(text('http://hl7.org/fhir/administrative-gender')).toBe('[FHIR]/administrative-gender');
+    expect(text('http://loinc.org')).toBe('[LOINC]');
+    expect(text('http://snomed.info/sct')).toBe('[SCT]');
+    expect(text('http://loinc.org/cm/sct')).toBe('[LOINC]sct');
+    expect(text('http://snomed.info/sct?fhir_cm=900000000000526001')).toBe('[SCT]900000000000526001');
+    // a map an edition defines: [SCT/<the edition's short code>], or its module when it isn't known
+    expect(text('http://snomed.info/sct/11010000107/version/20261021?fhir_cm=11010000107')).toBe('[SCT/loinc]11010000107');
+    expect(text('http://snomed.info/sct/731000124108/version/20260901?fhir_cm=900000000000526001')).toBe('[SCT/us]900000000000526001');
+    expect(text('http://snomed.info/sct/999/version/20260101?fhir_cm=1')).toBe('[SCT/999]1');
+    expect(text('https://www.cms.gov/Medicare/Coding/ICD10')).toBe('[CMS]/ICD10');
+    expect(text('https://www.cms.gov/Medicare/x')).toBe('[CMS]/x');
+    expect(text('http://terminology.hl7.org/fhir/CodeSystem/x')).toBe('[THO]/x');
+    expect(text('http://hl7.org/fhir/ConceptMap/sc-account-status')).toBe('[FHIR]/sc-account-status');
+    // only a whole path segment; others as they are (escaped)
+    expect(shown('http://hl7.org/fhirpath/x')).toBe('<code>http://hl7.org/fhirpath/x</code>');
+    expect(shown('urn:x<y')).toBe('<code>urn:x&lt;y</code>');
+  });
+
+  test('SNOMED CT version URIs', () => {
+    const text = (v) => pagesModule.contractedVersion(v).replace(/<[^>]*>/g, '');
+    expect(pagesModule.contractedVersion('http://snomed.info/sct/900000000000207008/version/20260701'))
+      .toBe('<span title="http://snomed.info/sct/900000000000207008/version/20260701"><span class="mappings-abbr">[intl]</span>/20260701</span>');
+    expect(text('http://snomed.info/sct/731000124108/version/20260901')).toBe('[us]/20260901');
+    expect(text('http://snomed.info/xsct/31000003106/version/20250909')).toBe('[test]/20250909');
+    expect(text('http://snomed.info/sct/999/version/20260101')).toBe('[999]/20260101');
+    expect(text('2.83')).toBe('2.83');
+    expect(text(null)).toBe('');
+  });
+
+  test('the lists keep the whole URL for their filter', () => {
+    const home = pagesModule.homePage([{ line_id: 1, uri: 'http://loinc.org', title: 'LOINC', visibility: 'public', version_count: 1 }], { canUpload: false, isManagerOf: () => false });
+    expect(home).toContain('<tr data-filter-text="http://loinc.org">');
+    expect(home).toContain('[LOINC]</span></code>');
+    const maps = pagesModule.mapsPage([{ map_id: 4, url: 'http://loinc.org/cm/sct', name: 'X', visibility: 'public', group_count: 1, element_count: 1 }], { canUpload: false });
+    expect(maps).toContain('<tr data-filter-text="http://loinc.org/cm/sct">');
+    expect(maps).toContain('[LOINC]</span>sct</code>');
   });
 });

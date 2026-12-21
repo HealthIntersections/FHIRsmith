@@ -23,6 +23,73 @@ describe('mappings: who may see what', () => {
     expect(m.canSeeTask(null, task(9, null))).toBe(false);
   });
 
+  test('the code systems page counts the maps from and to each code system that the user may see', async () => {
+    const hm = new MappingsModule(null);
+    hm.store = { lines: async () => [
+      { line_id: 1, uri: 'http://example.org/a', title: 'A', visibility: 'public', version_count: 1 },
+      { line_id: 2, uri: 'http://example.org/b', title: 'B', visibility: 'public', version_count: 1 },
+      { line_id: 3, uri: 'http://example.org/c', title: 'C', visibility: 'public', version_count: 1 }] };
+    hm.maps = {
+      maps: async () => [{ map_id: 10, visibility: 'public' }, { map_id: 11, visibility: 'public' }, { map_id: 12, visibility: 'login' }, { map_id: 13, visibility: 'managers' }],
+      owners: async () => [],
+      // 10: A -> B (two groups); 11: B -> A; 12 (logged in users): A -> C; 13 (owners and mappers): C -> A
+      mapLines: async () => [{ map_id: 10, line_id: 1, side: 'source' }, { map_id: 10, line_id: 2, side: 'target' },
+        { map_id: 10, line_id: 1, side: 'target' }, { map_id: 11, line_id: 2, side: 'source' }, { map_id: 11, line_id: 1, side: 'target' },
+        { map_id: 12, line_id: 1, side: 'source' }, { map_id: 12, line_id: 3, side: 'target' }, { map_id: 13, line_id: 3, side: 'source' }, { map_id: 13, line_id: 1, side: 'target' }]
+    };
+    let shown = null;
+    hm.render = (r, title, html) => {
+      shown = html;
+    };
+    hm.navFor = () => '';
+    const row = (title) => shown.substring(shown.indexOf(`>${title}</a>`), shown.indexOf('</tr>', shown.indexOf(`>${title}</a>`)));
+    await hm.home({}, {});
+    // each count links to the concept maps list, filtered
+    expect(row('A')).toContain('<td data-sort="2" title="Concept maps with this code system as a source (from) or target (to)"><a href="/mappings/maps?cs=1">2</a> ' +
+      '<span class="mappings-hint"><a href="/mappings/maps?cs=1&amp;side=source">1 from</a>, <a href="/mappings/maps?cs=1&amp;side=target">2 to</a></span></td>');
+    expect(row('B')).toContain('>2</a> <span class="mappings-hint"><a href="/mappings/maps?cs=2&amp;side=source">1 from</a>, <a href="/mappings/maps?cs=2&amp;side=target">1 to</a></span>');
+    expect(row('C')).toContain('<td data-sort="0"></td>');
+    // a mapper sees them all
+    const current = jest.spyOn(auth, 'currentUser').mockReturnValue(user(5, [{ module: 'mappings', role: 'mapper', scope: '' }]));
+    try {
+      await hm.home({}, {});
+    } finally {
+      current.mockRestore();
+    }
+    expect(row('A')).toContain('>4</a> <span class="mappings-hint"><a href="/mappings/maps?cs=1&amp;side=source">2 from</a>, <a href="/mappings/maps?cs=1&amp;side=target">3 to</a></span>');
+    expect(row('C')).toContain('>2</a> <span class="mappings-hint"><a href="/mappings/maps?cs=3&amp;side=source">1 from</a>, <a href="/mappings/maps?cs=3&amp;side=target">1 to</a></span>');
+
+    // the list they link to
+    hm.maps.maps = async () => [{ map_id: 10, url: 'http://x/10', visibility: 'public' }, { map_id: 11, url: 'http://x/11', visibility: 'public' },
+      { map_id: 12, url: 'http://x/12', visibility: 'login' }, { map_id: 13, url: 'http://x/13', visibility: 'managers' }];
+    hm.store.line = async (id) => (await hm.store.lines()).find(l => l.line_id === id) || null;
+    const listed = async (query) => {
+      shown = null;
+      await hm.mapsList({ query }, {});
+      return ['10', '11', '12', '13'].filter(id => shown.includes(`href="/mappings/maps/${id}"`));
+    };
+    expect(await listed({ cs: '1' })).toEqual(['10', '11']);
+    expect(await listed({ cs: '1', side: 'source' })).toEqual(['10']);
+    expect(await listed({ cs: '1', side: 'target' })).toEqual(['10', '11']);
+    expect(shown).toContain('The concept maps to <a href="/mappings/cs/1">A</a>');
+    expect(await listed({ cs: '3', side: 'source' })).toEqual([]);
+    expect(shown).toContain('<i>None.</i>');
+    // a mapper's: all of them
+    const mapper = jest.spyOn(auth, 'currentUser').mockReturnValue(user(5, [{ module: 'mappings', role: 'mapper', scope: '' }]));
+    try {
+      expect(await listed({ cs: '1' })).toEqual(['10', '11', '12', '13']);
+    } finally {
+      mapper.mockRestore();
+    }
+    expect(await listed({})).toEqual(['10', '11']);
+    // no such code system
+    const errors = [];
+    hm.sendError = (r, status) => errors.push(status);
+    await hm.mapsList({ query: { cs: '99' } }, {});
+    await hm.mapsList({ query: { cs: 'x' } }, {});
+    expect(errors).toEqual([404, 404]);
+  });
+
   test('a code system, by its visibility', () => {
     const line = (visibility) => ({ uri: 'http://example.org/a', visibility });
     const scoped = user(2, [manager('http://example.org/a')]);
@@ -71,6 +138,94 @@ describe('mappings: who may see what', () => {
     expect(proposals.isEditor(elsewhere, hidden, owners)).toBe(false);
     // a user offers the groups they are in
     expect(m.ownerGroupChoices(member)).toEqual([{ id: 3, name: 'Team' }]);
+  });
+
+  test('a map a terminology file defined is read-only: no deleting it or changing its owners, even for an administrator', async () => {
+    const fm = new MappingsModule(null);
+    fm.maps = { map: async () => ({ map_id: 5, url: 'http://loinc.org/cm/sct', visibility: 'public', state: 'ready', defined_by: 12 }), owners: async () => [] };
+    const errors = [];
+    fm.sendError = (res, status, message) => errors.push([status, message]);
+    const submitted = [];
+    fm.tasks = { submit: async (...args) => submitted.push(args) };
+    const req = { params: { map: '5', group: '3' }, body: { group: '3' }, user: user(9, [], true) };
+    const res = { redirect: () => submitted.push('redirect') };
+    await fm.deleteMap(req, res);
+    await fm.addOwnerGroup(req, res);
+    await fm.removeOwnerGroup(req, res);
+    expect(errors.map(e => e[0])).toEqual([403, 403, 403]);
+    expect(errors[0][1]).toMatch(/defined by a code system's terminology file/);
+    expect(submitted).toEqual([]);
+  });
+
+  test('loading the concept maps of a version loaded from a terminology file before they came with it', async () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const { makeV2File } = require('./v2-file');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mappings-backfill-'));
+    try {
+      const file = path.join(dir, 'ex-v2.db');
+      makeV2File(file, { maps: true });
+      const fm = new MappingsModule(null);
+      const line = { line_id: 3, uri: 'http://example.org/v2', edition: '', visibility: 'public' };
+      const versions = { 7: { version_id: 7, line_id: 3, version: '1.0', source: 'ex-v2.db' }, 8: { version_id: 8, line_id: 3, version: '2.0', source: 'ex-v2.db' },
+        9: { version_id: 9, line_id: 3, version: '1.0', source: null } };
+      fm.store = { line: async () => line, version: async (id) => versions[id] || null };
+      const errors = [];
+      fm.sendError = (res, status, message) => errors.push([status, message]);
+      const submitted = [];
+      fm.tasks = { submit: async (...args) => { submitted.push(args); return 42; } };
+      const res = { redirect: (status, to) => submitted.push(to) };
+      const managerOf = user(2, [manager('http://example.org/v2')]);
+
+      // the route: a manager of the code system, a version from a file
+      await fm.loadVersionFileMaps({ params: { line: '3', version: '9' }, user: managerOf }, res);
+      expect(errors).toEqual([[409, 'Version 1.0 wasn\'t loaded from a terminology file']]);
+      await fm.loadVersionFileMaps({ params: { line: '3', version: '7' }, user: user(5, [manager('http://example.org/b')]) }, res);
+      expect(errors[1][0]).toBe(403);
+      await fm.loadVersionFileMaps({ params: { line: '3', version: '7' }, user: managerOf }, res);
+      expect(submitted).toEqual([['cm-load-file-maps', 'Load the concept maps of ex-v2.db (http://example.org/v2|1.0)', { versionId: 7, name: 'ex-v2.db' },
+        { id: 2, login: 'u2' }, 'http://example.org/v2'], '/mappings/tasks/42']);
+
+      // the files page: each file's version, also one downloaded to load it and removed after (by its name)
+      fm.serverFiles = { list: async () => [
+        { name: 'ex-v2.db', present: true, uri: 'http://example.org/v2', header: { url: 'http://example.org/v2', edition: '', version: '1.0', title: 'Ex', conceptCount: 4 } },
+        { name: 'gone-v2.db', present: false, uri: 'http://example.org/v2', header: null }], librarySource: 'x' };
+      fm.store.allVersions = async () => [{ uri: 'http://example.org/v2', edition: '', line_id: 3, version_id: 7, version: '1.0', state: 'ready', source: 'ex-v2.db', file_map_count: 0 },
+        { uri: 'http://example.org/v2', edition: '', line_id: 3, version_id: 8, version: '2.0', state: 'ready', source: 'gone-v2.db', file_map_count: 2 }];
+      let shown = null;
+      fm.render = (r, title, html) => {
+        shown = html;
+      };
+      fm.navFor = () => '';
+      await fm.filesPage({ user: managerOf }, { locals: { _csrf: 'c' } });
+      expect(shown).toContain('action="/mappings/cs/3/versions/7/file-maps"');
+      // (gone-v2.db isn't here: how many it defines isn't known)
+      expect(shown).toContain('2 loaded <form method="post" action="/mappings/cs/3/versions/8/file-maps"');
+
+      // the task: the file must still be that version
+      fm.serverFiles = { find: async (name) => ({ name, present: true }), pathOf: () => file };
+      fm.isManager = () => true;
+      const loaded = [];
+      fm.loadFileMaps = async (task, ctx, source, result) => {
+        loaded.push([source.header.version, result.versionId]);
+        return [...source.maps()].map(mc => ({ url: mc.header.url, loaded: true }));
+      };
+      const ctx = (versionId) => ({ progress: async () => {}, params: { versionId, name: 'ex-v2.db' } });
+      // (no user id: auth.principalById needs the auth store; isManager stands in for it)
+      const task = { task_id: 1, user_id: null, user_login: 'u2' };
+      await expect(fm.runLoadFileMaps(task, ctx(8))).rejects.toThrow(/is now http:\/\/example.org\/v2\|1.0, not http:\/\/example.org\/v2\|2.0/);
+      await expect(fm.runLoadFileMaps(task, ctx(99))).rejects.toThrow(/no longer loaded/);
+      const r = await fm.runLoadFileMaps(task, ctx(7));
+      expect(r).toEqual({ fileMaps: true, lineId: 3, versionId: 7, version: '1.0', conceptMaps: [
+        { url: 'http://example.org/cm/other', loaded: true }, { url: 'http://example.org/v2?fhir_cm=A', loaded: true }] });
+      expect(loaded).toEqual([['1.0', 7]]);
+      // not someone who manages it (any more)
+      fm.isManager = () => false;
+      await expect(fm.runLoadFileMaps(task, ctx(7))).rejects.toThrow(/does not manage http:\/\/example.org\/v2/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('the map page: the groups that own it, and the owner\'s form to change them', () => {

@@ -229,7 +229,7 @@ describe('mappings: the database', () => {
     const list = await provider.listCodeSystems('5.0', null);
     expect(list.map(cs => [cs.url, cs.version, cs.id]).sort()).toEqual([
       ['http://example.org/pub', '1.0.0', `mappings-${r1.versionId}`], ['http://example.org/pub', '2.0.0', `mappings-${r2.versionId}`]]);
-    expect(list.every(cs => cs.takesPrecedence)).toBe(true);
+    expect(list.every(cs => cs.versionPrecedence && !cs.takesPrecedence)).toBe(true);
     expect(await provider.getCodeSystemChanges(5, null)).toBeNull();
 
     // no longer public: taken away; public again: back
@@ -320,6 +320,11 @@ describe('mappings: the database', () => {
     expect((await maps.codeMappings(s1.lineId, 'A', { canViewMap: () => false })).asSource.total).toBe(0);
     const hidden2 = (await maps.codeMappings(s1.lineId, 'A', { canView: (l) => l.line_id !== t1.lineId })).asSource.elements[0];
     expect([hidden2.scope.target, hidden2.targets[0].line]).toEqual([[], null]);
+    // the search results' counts: the same, for many codes at once (only those with some)
+    expect([...(await maps.codeMappingCounts(s1.lineId, ['A', 'C', 'nothing']))]).toEqual([['A', { asSource: 1, asTarget: 0 }], ['C', { asSource: 1, asTarget: 0 }]]);
+    expect([...(await maps.codeMappingCounts(t1.lineId, ['X', 'Y']))]).toEqual([['X', { asSource: 0, asTarget: 1 }], ['Y', { asSource: 0, asTarget: 1 }]]);
+    expect((await maps.codeMappingCounts(s1.lineId, ['A'], { canViewMap: () => false })).size).toBe(0);
+    expect((await maps.codeMappingCounts(s1.lineId, [])).size).toBe(0);
 
     // the version a group starts at can't go; the others can
     expect(await maps.versionInScope(s1.versionId)).toBe(true);
@@ -331,6 +336,93 @@ describe('mappings: the database', () => {
       expect(Number((await db.read(q => q.get(`SELECT COUNT(*) AS n FROM ${t}`))).n)).toBe(0);
     }
     expect(await maps.versionInScope(s1.versionId)).toBe(false);
+  });
+
+  test('the concept maps a terminology file defines: loaded with its version, read-only, one version\'s shown, deleted with it', async () => {
+    const MappingsModule = require('../../mappings/mappings');
+    const { ProposalStore } = require('../../mappings/proposal-store');
+    const maps = new ConceptMapStore(db);
+    // the module's own glue, on these stores
+    const m = { store, maps, refreshMapList: async () => {} };
+    const task = { task_id: null, user_id: null, user_login: null };
+    const ctx = { progress: async () => {}, params: {} };
+    const url = 'http://example.org/filemaps';
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mappings-filemaps-'));
+    const load = async (version) => {
+      const file = path.join(dir, `fm-${version}.db`);
+      makeV2File(file, { url, version, maps: true });
+      const source = v2Source(file);
+      try {
+        const r = await store.loadVersion(source, {});
+        r.conceptMaps = await MappingsModule.prototype.loadFileMaps.call(m, task, ctx, source, r);
+        // (again: already loaded, so skipped, and the version is still loaded)
+        r.again = await MappingsModule.prototype.loadFileMaps.call(m, task, ctx, source, r);
+        return r;
+      } finally {
+        source.close();
+      }
+    };
+    try {
+      const v1 = await load('1.0');
+      expect(v1.conceptMaps.map(x => [x.url, x.version, x.loaded, x.elements])).toEqual([
+        ['http://example.org/cm/other', '1.0', true, 2], [`${url}?fhir_cm=A`, '1.0', true, 1]]);
+      expect(v1.again.map(x => [x.loaded, /already loaded/.test(x.reason)])).toEqual([[false, true], [false, true]]);
+      const [other, assoc] = v1.conceptMaps.map(x => x.mapId);
+      const row = await maps.map(other);
+      expect([row.defined_by, row.visibility]).toEqual([v1.versionId, 'public']);
+      expect(await maps.owners(other)).toEqual([]);
+      expect((await db.read(q => q.all('SELECT kind FROM cm_commit WHERE map_id = ?', [other]))).map(r => r.kind)).toEqual(['file']);
+      expect(await maps.definedBy(row)).toMatchObject({ version_id: v1.versionId, version: '1.0', line_id: v1.lineId, uri: url });
+      // the file's code system: that version only; a system not held here: no scope
+      const groups = await maps.groups(other);
+      expect(groups.map(g => [g.scope.source.map(x => [x.line_id, x.from_version_id, x.to_version_id]), g.scope.target.length])).toEqual([
+        [[[v1.lineId, v1.versionId, v1.versionId]], 0], [[[v1.lineId, v1.versionId, v1.versionId]], 0]]);
+      expect((await maps.groups(assoc))[0].scope.target.map(x => [x.from_version_id, x.to_version_id])).toEqual([[v1.versionId, v1.versionId]]);
+      // its own maps don't stop the version being deleted
+      expect(await maps.versionInScope(v1.versionId)).toBe(false);
+      expect((await maps.mapsDefinedBy(v1.versionId)).map(x => x.map_id)).toEqual([other, assoc]);
+      // no proposals: not offered for a new mapping from its codes, and the group says it is read-only
+      const proposals = new ProposalStore(db, maps);
+      expect(await proposals.groupsFrom(v1.lineId)).toEqual([]);
+      expect((await proposals.group(groups[0].group_id)).defined_by).toBe(v1.versionId);
+
+      // another version: its own maps
+      const v2 = await load('2.0');
+      expect(v2.conceptMaps.map(x => [x.url, x.version, x.loaded])).toEqual([
+        ['http://example.org/cm/other', '2.0', true], [`${url}?fhir_cm=A`, '2.0', true]]);
+      // a code's page: the version shown's (default: the current one), not every version's
+      const shownFor = async (code, shownVersionId) => {
+        const r = await maps.codeMappings(v1.lineId, code, { shownVersionId });
+        return { from: r.asSource.elements.map(e => [e.map_url, e.map_version, e.defined_by_version]), to: r.asTarget.elements.map(e => [e.map_url, e.map_version]) };
+      };
+      expect(await shownFor('A', v1.versionId)).toEqual({ from: [['http://example.org/cm/other', '1.0', '1.0']], to: [] });
+      expect(await shownFor('A', v2.versionId)).toEqual({ from: [['http://example.org/cm/other', '2.0', '2.0']], to: [] });
+      expect(await shownFor('A', null)).toEqual({ from: [['http://example.org/cm/other', '2.0', '2.0']], to: [] });
+      expect(await shownFor('B', v1.versionId)).toEqual({ from: [['http://example.org/cm/other', '1.0', '1.0']], to: [[`${url}?fhir_cm=A`, '1.0']] });
+      // the search results' counts: the version shown's file maps too
+      expect((await maps.codeMappingCounts(v1.lineId, ['B'], { shownVersionId: v1.versionId })).get('B')).toEqual({ asSource: 1, asTarget: 1 });
+      const card = (await maps.codeMappings(v1.lineId, 'D', { shownVersionId: v1.versionId })).asSource.elements[0];
+      expect([card.defined_by, card.defined_by_line, card.defined_by_title, card.defined_by_version]).toEqual([v1.versionId, v1.lineId, 'Example', '1.0']);
+      expect((await maps.maps()).filter(x => x.defined_by_line === v1.lineId).map(x => [x.url, x.defined_by_version])).toEqual([
+        ['http://example.org/cm/other', '1.0'], ['http://example.org/cm/other', '2.0'], [`${url}?fhir_cm=A`, '1.0'], [`${url}?fhir_cm=A`, '2.0']]);
+
+      // the settings page's count of each version's maps from its file
+      expect((await store.versions(v1.lineId)).map(v => [v.version, Number(v.file_map_count)])).toEqual([['1.0', 2], ['2.0', 2]]);
+
+      // visible as the code system is
+      await store.updateLine(v1.lineId, { visibility: 'login' });
+      expect((await maps.map(other)).visibility).toBe('login');
+      await store.updateLine(v1.lineId, { visibility: 'public' });
+
+      // deleting a version deletes its maps, not the other version's
+      for (const v of [v1, v2]) {
+        await MappingsModule.prototype.runDelete.call({ ...m, refreshLineList: async () => {} }, task, { progress: async () => {}, params: { versionId: v.versionId } });
+      }
+      expect(await maps.map(other)).toBeFalsy();
+      expect((await maps.maps()).filter(x => x.url.startsWith(url) || x.url === 'http://example.org/cm/other')).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('concept maps loaded before their code systems get their scope when the code systems are loaded', async () => {

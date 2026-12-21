@@ -11,10 +11,21 @@ body.mappings-resizing { cursor: col-resize; user-select: none; }
 .mappings-left .mappings-all { display: block; font-weight: normal; margin: 4px 0 8px 0; }
 .mappings-results { list-style: none; padding: 0; margin: 0; max-height: 70vh; overflow-y: auto; }
 .mappings-results li { padding: 2px 4px; border-bottom: 1px solid #f0f0f0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* a code with mappings: the count at the right (the code and display shortened to make room) */
+.mappings-results li:has(.mappings-code-count) { display: flex; align-items: center; }
+.mappings-results li:has(.mappings-code-count) .cs-code-link { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mappings-results code { font-size: 11px; }
+.mappings-code-head-count { margin-left: 8px; }
+.mappings-code-head .mappings-code-count { font-size: 13px; padding-left: 0; }
+/* a user's score (as Stack Overflow shows a reputation), after their name */
+.mappings-score { display: inline-block; padding: 0 6px; border-radius: 9px; background-color: #2f6fd6; color: #fff; font-size: 11px; font-weight: 700; font-style: normal; line-height: 17px; vertical-align: 1px; }
+a.mappings-score, a.mappings-score:hover, a.mappings-score:focus { color: #fff; text-decoration: none; }
+.mappings-score-nav { margin-left: 4px; }
+.mappings-code-count { flex: none; margin-left: auto; padding-left: 6px; color: #800000; font-weight: 700; font-size: 11px; }
 .mappings-results li.mappings-active { background-color: #eef4fb; }
 .mappings-old, .mappings-old a { color: #888; }
 .mappings-hint { color: #777; font-style: italic; }
+.mappings-abbr { color: #1f5f8b; font-weight: 600; cursor: help; }
 .mappings-system { color: #888; font-size: smaller; }
 /* the code's details (right): a line about the code, then tabs (switched by browser.js; without
    it, every panel shows, with its title) */
@@ -85,6 +96,7 @@ tr.mappings-active td { background-color: #eef3f9; }
 .mappings-card-head { background-color: #f7f9fb; border-bottom: 1px solid #ddd; padding: 3px 8px; }
 .mappings-card-group { color: #777; font-size: 11px; margin-left: 4px; }
 .mappings-card-group code { font-size: 11px; }
+.mappings-card-defined-by { color: #777; font-size: 11px; margin-left: 4px; }
 .mappings-card-element { width: 100%; }
 .mappings-card-element td { padding: 3px 8px; vertical-align: top; border-top: 1px solid #eee; }
 .mappings-card-element tr:first-child td { border-top: none; }

@@ -1,7 +1,8 @@
 // Tables that sort by a column and filter by text (mappings/pages.js): a table.mappings-sortable
 // sorts on a click on a column's heading (again: the other way): text ignoring case (and numbers
 // in it by their value), and cells with data-sort by that number. With data-filter="{key}" it has
-// a filter box above it, kept in localStorage under that key.
+// a filter box above it, kept in localStorage under that key; a row matches on its text and its
+// data-filter-text.
 (function () {
   'use strict';
   var collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -86,7 +87,8 @@
       var words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
       var shown = 0;
       rows.forEach(function (r) {
-        var text = r.textContent.toLowerCase();
+        // (and the row's data-filter-text: a URL the row shows contracted)
+        var text = (r.textContent + ' ' + (r.getAttribute('data-filter-text') || '')).toLowerCase();
         var ok = words.every(function (w) { return text.indexOf(w) >= 0; });
         r.style.display = ok ? '' : 'none';
         shown += ok ? 1 : 0;
