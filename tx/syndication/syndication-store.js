@@ -40,7 +40,6 @@ const FETCH_TIMEOUT_MS = 120000;
 const BINARY_TERMS = {
   ndc: 'NDC_DB',
   unii: 'UNII_DB',
-  omop: 'OMOP_DB',
   icd11: 'ICD11_DB',
   // one format for every terminology (tx/sqlite-v2, tx-terminology/1): the entry's identifier
   // says which code system a file holds
@@ -50,7 +49,8 @@ const BINARY_TERMS = {
   'rxnorm-v2': 'TX_TERMINOLOGY_DB',
   'ndc-v2': 'TX_TERMINOLOGY_DB',
   'unii-v2': 'TX_TERMINOLOGY_DB',
-  'cpt-v2': 'TX_TERMINOLOGY_DB'
+  'cpt-v2': 'TX_TERMINOLOGY_DB',
+  'omop-v2': 'TX_TERMINOLOGY_DB'
 };
 const SNOMED_TYPES = new Set(['snomed-v2']);
 const SNOMED_SYSTEM = 'http://snomed.info/sct';

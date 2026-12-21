@@ -172,9 +172,11 @@ describe('mappings: reading a terminology file', () => {
   });
 
   test('OMOP: the Maps to maps, within OMOP and between two vocabularies through it', async () => {
-    const { importOmopV2FromClassic } = require('../../tx/importers/import-omop-v2-classic.module');
+    const { importOmopV2FromAthena } = require('../../tx/importers/import-omop-v2.module');
+    const { FIXTURE, writeAthena } = require('../helpers/omop-athena');
     const file = path.join(dir, 'omop-v2.db');
-    await importOmopV2FromClassic({ source: path.resolve(__dirname, '../../tx/data/omop-fragment.db'), dest: file, overwrite: true, log: () => {} });
+    writeAthena(FIXTURE, path.join(dir, 'omop-athena'));
+    await importOmopV2FromAthena({ source: path.join(dir, 'omop-athena'), dest: file, overwrite: true, log: () => {} });
     const CM = 'https://fhir-terminology.ohdsi.org/ConceptMap/';
     const s = v2Source(file);
     try {

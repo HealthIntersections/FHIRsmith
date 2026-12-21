@@ -15,14 +15,12 @@
  */
 
 const fs = require('fs');
-const path = require('path');
 const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const { OperationContext } = require('../../tx/operation-context');
 const { TestUtilities } = require('../test-utilities');
 const { FhirCodeSystemFactory, FhirCodeSystemProvider } = require('../../tx/cs/cs-cs');
 const { CodeSystem } = require('../../tx/library/codesystem');
 const { ICD11ServicesFactory } = require('../../tx/cs/cs-icd11');
-const { OMOPServicesFactory } = require('../../tx/cs/cs-omop');
 const { SnomedV2Factory } = require('../../tx/sqlite-v2/snomed');
 const { tmpDir, importSnomedTestEdition } = require('../helpers/sqlite-v2-test-helpers');
 
@@ -246,28 +244,4 @@ describe('ICD-11 ancestorsOf', () => {
     expect(counts.subsumes).toBeGreaterThan(100);
     expect(counts['subsumed-by']).toBeGreaterThan(100);
   }, 300000);
-});
-
-// -- code systems without a hierarchy: every known code sits under nothing ------------------
-
-const flat = [
-  ['OMOP', () => new OMOPServicesFactory(opContext.i18n, path.resolve(__dirname, '../../tx/data/omop-fragment.db')),
-    path.resolve(__dirname, '../../tx/data/omop-fragment.db'), 'SELECT concept_id AS code FROM Concepts LIMIT 20']
-].filter(([, , file]) => file && fs.existsSync(file));
-
-describe.each(flat)('%s ancestorsOf', (label, makeFactory, file, sql) => {
-  test('a known code has an empty set, an unknown one none; pairs agree with subsumesTest', async () => {
-    const factory = makeFactory();
-    if (factory.load) {
-      await factory.load();
-    }
-    const provider = await factory.build(opContext, []);
-    const codes = (await dbAll(file, sql)).map(r => String(r.code));
-    for (const c of codes) {
-      expect([...(await provider.ancestorsOf(c))]).toEqual([]);
-    }
-    expect(await provider.ancestorsOf('no-such-code-xyz')).toBeNull();
-    const pairs = codes.flatMap(a => codes.slice(0, 5).map(b => [a, b]));
-    await agree(provider, pairs);
-  }, 120000);
 });

@@ -403,8 +403,9 @@ describe('mappings: the database', () => {
       expect((await maps.codeMappingCounts(v1.lineId, ['B'], { shownVersionId: v1.versionId })).get('B')).toEqual({ asSource: 1, asTarget: 1 });
       const card = (await maps.codeMappings(v1.lineId, 'D', { shownVersionId: v1.versionId })).asSource.elements[0];
       expect([card.defined_by, card.defined_by_line, card.defined_by_title, card.defined_by_version]).toEqual([v1.versionId, v1.lineId, 'Example', '1.0']);
+      // in the list's order: by title or name ('Ex Alpha Concept Map' before 'Ex other Concept Map'), then url and version
       expect((await maps.maps()).filter(x => x.defined_by_line === v1.lineId).map(x => [x.url, x.defined_by_version])).toEqual([
-        ['http://example.org/cm/other', '1.0'], ['http://example.org/cm/other', '2.0'], [`${url}?fhir_cm=A`, '1.0'], [`${url}?fhir_cm=A`, '2.0']]);
+        [`${url}?fhir_cm=A`, '1.0'], [`${url}?fhir_cm=A`, '2.0'], ['http://example.org/cm/other', '1.0'], ['http://example.org/cm/other', '2.0']]);
 
       // the settings page's count of each version's maps from its file
       expect((await store.versions(v1.lineId)).map(v => [v.version, Number(v.file_map_count)])).toEqual([['1.0', 2], ['2.0', 2]]);

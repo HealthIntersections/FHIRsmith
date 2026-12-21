@@ -738,7 +738,8 @@ concept-level rows: the subject is the second concept), and `in` may mix `CUI:`
 and `AUI:` values. A file built without the option has no `AUI:` rows: such values are not understood.
 
 UNII (above, `unii-v2-classic`) and the other systems are converted from the classic databases upstream's providers read
-(`ndc-v2-classic`, `cpt-v2-classic`, `omop-v2-classic`, `icd11-v2-classic`; see "Importers"):
+(`ndc-v2-classic`, `cpt-v2-classic`, `icd11-v2-classic`; see "Importers"), or, for OMOP, imported from the Athena download
+as the classic OMOP provider reads it (`omop-v2`):
 
 | | NDC | CPT | OMOP | ICD-11 MMS, ICF | ICD-11 Foundation |
 |---|---|---|---|---|---|
@@ -848,8 +849,7 @@ node tx/importers/tx-import.js ndc-v2-classic import -s ndc-20261117.db -d ndc-v
 node tx/importers/tx-import.js unii-v2-classic import -s unii_20240622.db -d unii-2024-06-22.db
 node tx/importers/tx-import.js cpt-v2 import -s <CPT release dir> -d cpt-2027.db -v 2027
 node tx/importers/tx-import.js cpt-v2-classic import -s CodeSystem-cpt-2023.db -d cpt-2023.db
-node tx/importers/tx-import.js omop-v2 import -s <Athena download dir> -d omop-20260202.db
-node tx/importers/tx-import.js omop-v2-classic import -s omop_v20240716.db -d omop-20240716.db
+node tx/importers/tx-import.js omop-v2 import -s <Athena download dir> -d omop-20260829.db [--seeds <seed list> -v <label>]
 node tx/importers/tx-import.js icd11-v2-classic import -s icd11-2026-01.db -d icd11-mms-2026-01.db --system mms|icf|foundation
 ```
 

@@ -33,24 +33,6 @@ function runChild(body) {
 }
 
 describe('a throw inside a sqlite query handler', () => {
-  test('an OMOP lookup whose handler throws rejects', () => {
-    const r = runChild(`
-      const { OMOPServices, OMOPConcept } = require(repo + '/tx/cs/cs-omop');
-      const db = new SqliteDatabase(':memory:');
-      db.exec(\`CREATE TABLE Concepts (concept_id TEXT, concept_class_id TEXT, domain_id TEXT, vocabulary_id INTEGER,
-          valid_start_date TEXT, valid_end_date TEXT, concept_code TEXT, invalid_reason TEXT, concept_name TEXT);
-        CREATE TABLE ConceptSynonyms (concept_id TEXT, concept_synonym_name TEXT, language_concept_id TEXT);
-        INSERT INTO Concepts VALUES ('1', 'Clinical Finding', 'Condition', 44819097, NULL, NULL, '123', NULL, 'x');\`);
-      const provider = new OMOPServices(new OperationContext(new Languages(null)), [], db, { _version: '1' });
-      // adding a property to a frozen array throws
-      await provider.extendLookup(new OMOPConcept('1', 'x', 'Condition', 'Clinical Finding', 'S', 44819097),
-        ['vocabulary-concept-id'], Object.freeze([]));
-    `);
-    expect(r.stderr).not.toMatch(/FATAL/);
-    expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/rejected: .*object is not extensible/);
-  });
-
   test('a UNII lookup under way when the provider is closed does not abort', () => {
     const r = runChild(`
       const { UniiServices } = require(repo + '/tx/cs/cs-unii');

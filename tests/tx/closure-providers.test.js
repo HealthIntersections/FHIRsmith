@@ -16,7 +16,6 @@
  */
 
 const fs = require('fs');
-const path = require('path');
 const { SqliteDatabase } = require('../../library/sql/node-sqlite');
 const ClosureWorker = require('../../tx/workers/closure');
 const { ClosureStore } = require('../../tx/closure/closure-store');
@@ -25,7 +24,6 @@ const { TestUtilities } = require('../test-utilities');
 const { FhirCodeSystemFactory } = require('../../tx/cs/cs-cs');
 const { CodeSystem } = require('../../tx/library/codesystem');
 const { ICD11ServicesFactory } = require('../../tx/cs/cs-icd11');
-const { OMOPServicesFactory } = require('../../tx/cs/cs-omop');
 const { SnomedV2Factory } = require('../../tx/sqlite-v2/snomed');
 const { tmpDir, importSnomedTestEdition } = require('../helpers/sqlite-v2-test-helpers');
 
@@ -293,35 +291,4 @@ describe('$closure with ICD-11 ancestorsOf', () => {
     const adds = batches(rng(41), codes, SIZES);
     expect(await sameBothWays(provider, adds)).toBeGreaterThan(20);
   }, 300000);
-});
-
-// -- code systems without a hierarchy -----------------------------------------------------------
-
-const flat = [
-  ['OMOP', () => new OMOPServicesFactory(opContext.i18n, path.resolve(__dirname, '../../tx/data/omop-fragment.db')),
-    path.resolve(__dirname, '../../tx/data/omop-fragment.db'), 'SELECT concept_id AS code FROM Concepts LIMIT 60']
-].filter(([, , file]) => fs.existsSync(file));
-
-describe.each(flat)('$closure with %s ancestorsOf', (label, makeFactory, file, sql) => {
-  test('no entries, with and without the hook', async () => {
-    const factory = makeFactory();
-    if (factory.load) {
-      await factory.load();
-    }
-    const provider = await factory.build(opContext, []);
-    try {
-      const codes = dbAll(file, sql).map(r => String(r.code));
-      const pairwise = await run(provider, batches(rng(51), codes, SIZES), false);
-      const hooked = await run(provider, batches(rng(51), codes, SIZES), true);
-      expect(hooked.responses).toEqual(pairwise.responses);
-      expect(hooked.resync).toEqual([]);
-      expect(pairwise.calls.subsumesTest).toBeGreaterThan(0);
-      expect(hooked.calls.subsumesTest).toBe(0);
-    } finally {
-      provider.close();
-      if (factory.close) {
-        await factory.close();
-      }
-    }
-  });
 });

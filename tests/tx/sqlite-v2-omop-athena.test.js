@@ -2,9 +2,8 @@
 
 // Athena OMOP download -> terminology file (import-omop-v2.module.js), and OMOP's own maps.
 // The OMOP fixture (tx/data/omop-fragment.db) is written out as an Athena download, with two Maps
-// to predicates in CONCEPT_RELATIONSHIP_METADATA (and the same in a copy of the classic db), and
-// imported both ways: the two files must be the same. Then the maps the Maps to rows make are
-// asked for over HTTP: OMOP to OMOP (maps-to, maps-to-value), and between two vocabularies through
+// to predicates in CONCEPT_RELATIONSHIP_METADATA, and imported. Then the maps the Maps to rows make
+// are asked for over HTTP: OMOP to OMOP (maps-to, maps-to-value), and between two vocabularies through
 // OMOP (ICD-10-CM to SNOMED CT, LOINC to SNOMED CT).
 
 const fs = require('fs');
@@ -14,9 +13,8 @@ const request = require('supertest');
 const Database = require('../../library/sql/better-sqlite3');
 const { getTestApp, getTxModule, shutdownTestApp } = require('./setup');
 const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
-const { importOmopV2FromClassic } = require('../../tx/importers/import-omop-v2-classic.module');
-const { importOmopV2FromAthena } = require('../../tx/importers/import-omop-v2.module');
-const { diffFiles } = require('../../tx/importers/sqlite-v2/diff');
+const { importOmopV2FromAthena, releaseVersion } = require('../../tx/importers/import-omop-v2.module');
+const { FIXTURE, writeAthena } = require('../helpers/omop-athena');
 
 const URI = 'https://fhir-terminology.ohdsi.org';
 const CM = `${URI}/ConceptMap/`;
@@ -31,62 +29,9 @@ const METADATA = [[1576196, 4148407, 'Maps to', 'exactMatch'], [3033733, 4208938
 
 let app, tx, dir, summary, v2;
 
-/** the classic db as an Athena download (tab-separated, names for keys) */
-function writeAthena(classic, out) {
-  fs.mkdirSync(out);
-  const db = new Database(classic, { readonly: true });
-  const write = (name, cols, rows) => {
-    const text = [cols.join('\t'), ...rows.map((r) => cols.map((c) => (r[c] == null ? '' : String(r[c]))).join('\t'))].join('\n') + '\n';
-    fs.writeFileSync(path.join(out, `${name}.csv`), text);
-  };
-  write('VOCABULARY', ['vocabulary_id', 'vocabulary_name', 'vocabulary_reference', 'vocabulary_version', 'vocabulary_concept_id'],
-    db.prepare('SELECT * FROM Vocabularies ORDER BY rowid').all());
-  write('DOMAIN', ['domain_id', 'domain_name', 'domain_concept_id'], db.prepare('SELECT * FROM Domains ORDER BY rowid').all());
-  write('CONCEPT_CLASS', ['concept_class_id', 'concept_class_name', 'concept_class_concept_id'], db.prepare('SELECT * FROM ConceptClasses ORDER BY rowid').all());
-  write('RELATIONSHIP', ['relationship_id', 'relationship_name', 'is_hierarchical', 'defines_ancestry', 'reverse_relationship_id', 'relationship_concept_id'],
-    db.prepare('SELECT * FROM Relationships ORDER BY rowid').all());
-  write('CONCEPT', ['concept_id', 'concept_name', 'domain_id', 'vocabulary_id', 'concept_class_id', 'standard_concept', 'concept_code',
-    'valid_start_date', 'valid_end_date', 'invalid_reason'],
-  db.prepare(`SELECT c.concept_id, c.concept_name, d.domain_id, v.vocabulary_id, x.concept_class_id, c.standard_concept, c.concept_code,
-      c.valid_start_date, c.valid_end_date, c.invalid_reason FROM Concepts c LEFT JOIN Domains d ON d.domain_concept_id = c.domain_id
-      LEFT JOIN Vocabularies v ON v.vocabulary_concept_id = c.vocabulary_id LEFT JOIN ConceptClasses x ON x.concept_class_concept_id = c.concept_class_id
-      ORDER BY c.rowid`).all());
-  write('CONCEPT_SYNONYM', ['concept_id', 'concept_synonym_name', 'language_concept_id'], db.prepare('SELECT * FROM ConceptSynonyms ORDER BY rowid').all());
-  write('CONCEPT_RELATIONSHIP', ['concept_id_1', 'concept_id_2', 'relationship_id', 'valid_start_date', 'valid_end_date', 'invalid_reason'],
-    db.prepare(`SELECT r.concept_id_1, r.concept_id_2, l.relationship_id, r.valid_start_date, r.valid_end_date, r.invalid_reason
-      FROM ConceptRelationships r JOIN Relationships l ON l.relationship_concept_id = r.relationship_id ORDER BY r.rowid`).all());
-  // CONCEPT_ANCESTOR: the transitive closure of Is a (the fixture has no ancestor table)
-  const parents = new Map();
-  for (const r of db.prepare(`SELECT r.concept_id_1 c, r.concept_id_2 p FROM ConceptRelationships r
-      JOIN Relationships l ON l.relationship_concept_id = r.relationship_id WHERE l.relationship_id = 'Is a'`).all()) {
-    if (!parents.has(r.c)) parents.set(r.c, []);
-    parents.get(r.c).push(r.p);
-  }
-  const ancestorRows = [];
-  for (const c of parents.keys()) {
-    const seen = new Set();
-    const walk = (x) => { for (const p of parents.get(x) || []) if (!seen.has(p)) { seen.add(p); walk(p); } };
-    walk(c);
-    for (const a of seen) ancestorRows.push({ ancestor_concept_id: a, descendant_concept_id: c, min_levels_of_separation: 1, max_levels_of_separation: 1 });
-  }
-  write('CONCEPT_ANCESTOR', ['ancestor_concept_id', 'descendant_concept_id', 'min_levels_of_separation', 'max_levels_of_separation'], ancestorRows);
-  write('CONCEPT_RELATIONSHIP_METADATA', ['concept_id_1', 'concept_id_2', 'relationship_id', 'relationship_predicate_id', 'relationship_group',
-    'mapping_source', 'confidence', 'mapping_tool', 'mapper', 'reviewer'],
-  METADATA.map(([a, b, r, p]) => ({ concept_id_1: a, concept_id_2: b, relationship_id: r, relationship_predicate_id: p })));
-  db.close();
-}
-
 beforeAll(async () => {
   dir = fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), 'omop-athena-'));
-  const classic = path.join(dir, 'classic.db');
-  fs.copyFileSync(path.resolve(__dirname, '../../tx/data/omop-fragment.db'), classic);
-  writeAthena(classic, path.join(dir, 'athena'));
-  const db = new Database(classic);
-  db.exec('CREATE TABLE ConceptRelationshipMetadata (concept_id_1 bigint, concept_id_2 bigint, relationship_id varchar(20), relationship_predicate_id varchar(20))');
-  const add = db.prepare('INSERT INTO ConceptRelationshipMetadata VALUES (?, ?, ?, ?)');
-  for (const m of METADATA) add.run(...m);
-  db.close();
-  await importOmopV2FromClassic({ source: classic, dest: path.join(dir, 'from-classic.db'), overwrite: true, log: () => {} });
+  writeAthena(FIXTURE, path.join(dir, 'athena'), { metadata: METADATA });
   summary = await importOmopV2FromAthena({ source: path.join(dir, 'athena'), dest: path.join(dir, 'omop.db'), overwrite: true, log: () => {} });
   app = await getTestApp();
   tx = getTxModule();
@@ -122,16 +67,34 @@ async function translate(parameter) {
 
 const from = (system, code, target) => [{ name: 'sourceSystem', valueUri: system }, { name: 'sourceCode', valueCode: code }, { name: 'targetSystem', valueUri: target }];
 
-test('the download makes the same file as the classic db', () => {
+test('the download: every concept, the release from the None vocabulary', () => {
   expect(summary.concepts).toBe(1146);
   expect(summary.importer.notLocatable).toBe(0);
   expect(summary.staged).toEqual({ conceptsWithUnknownKeys: 0, relationshipsWithUnknownName: 0 });
   expect(v2.version()).toBe('20240716');
-  const r = diffFiles(path.join(dir, 'omop.db'), path.join(dir, 'from-classic.db'));
-  for (const [table, f] of Object.entries(r.facts)) {
-    expect({ table, onlyA: f.onlyA, onlyB: f.onlyB }).toEqual({ table, onlyA: 0, onlyB: 0 });
-  }
-  expect(r.sets.identicalNumbering).toBe(true);
+});
+
+test('the release version: the None vocabulary\'s date, else OMOP Extension\'s version', () => {
+  const of = (rows) => {
+    const db = new Database(':memory:');
+    db.exec('CREATE TABLE Vocabularies (vocabulary_id text, vocabulary_version text)');
+    for (const r of rows) db.prepare('INSERT INTO Vocabularies VALUES (?, ?)').run(...r);
+    try { return releaseVersion(db); } finally { db.close(); }
+  };
+  const ext = ['OMOP Extension', 'OMOP Extension 20260202'];
+  // Athena's v20260829: OMOP Extension was not refreshed in that release
+  expect(of([['None', 'v5.0 29-AUG-26'], ext])).toBe('20260829');
+  expect(of([['None', 'v5.0 1-feb-2027'], ext])).toBe('20270201');
+  // a cut's label (the OMOP test extract)
+  expect(of([['None', '20240716'], ext])).toBe('20240716');
+  expect(of([['None', 'v5.0'], ext])).toBe('20260202');
+  expect(of([ext])).toBe('20260202');
+  expect(of([['None', 'v5.0 MAR-26']])).toBeNull();
+});
+
+test('a version that is not the release is refused', async () => {
+  await expect(importOmopV2FromAthena({ source: path.join(dir, 'athena'), dest: path.join(dir, 'x.db'), version: '20990101', overwrite: true, log: () => {} }))
+    .rejects.toThrow('version 20990101 given, but the download is release 20240716');
 });
 
 test('Maps to rows: one for each Maps to and Maps to value row other than a concept to itself', () => {

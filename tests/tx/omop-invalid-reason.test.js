@@ -1,12 +1,17 @@
 /**
  * OMOP concepts with invalid_reason D (deleted) or U (replaced by an update) are inactive (#475).
- * In the fixture: 3000483 is valid, 40485492 has D, 44790758 has U
+ * In the fixture: 3000483 is valid, 40485492 has D, 44790758 has U. The fixture is written out as an
+ * Athena download and imported (tx-import omop-v2).
  */
 
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const request = require('supertest');
 const { getTestApp, getTxModule, shutdownTestApp } = require('./setup');
-const { OMOPServicesFactory } = require('../../tx/cs/cs-omop');
+const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
+const { importOmopV2FromAthena } = require('../../tx/importers/import-omop-v2.module');
+const { FIXTURE, writeAthena } = require('../helpers/omop-athena');
 
 const OMOP = 'https://fhir-terminology.ohdsi.org';
 const VALID = '3000483';
@@ -19,11 +24,14 @@ describe('OMOP invalid_reason (#475)', () => {
   let factories;
   let keys;
   let previous;
+  let dir;
 
   beforeAll(async () => {
     app = await getTestApp();
-    factory = new OMOPServicesFactory(getTxModule().i18n, path.join(__dirname, '..', '..', 'tx', 'data', 'omop-fragment.db'), { readOnly: true });
-    await factory.load();
+    dir = fs.mkdtempSync(path.join(process.env.SQLITE_V2_TEST_TMP || os.tmpdir(), 'omop-invalid-'));
+    writeAthena(FIXTURE, path.join(dir, 'athena'));
+    await importOmopV2FromAthena({ source: path.join(dir, 'athena'), dest: path.join(dir, 'omop.db'), overwrite: true, log: () => {} });
+    factory = await loadSqliteV2Factory(getTxModule().i18n, path.join(dir, 'omop.db'));
     factories = getTxModule().endpoints[0].provider.codeSystemFactories;
     // the system and system|version, as the library registers a provider
     keys = [OMOP, OMOP + '|' + factory.version()];
@@ -41,10 +49,13 @@ describe('OMOP invalid_reason (#475)', () => {
         factories.delete(k);
       }
     }
-    if (factory && factory.close) {
-      await factory.close();
+    if (factory) {
+      factory.store.close();
     }
     await shutdownTestApp();
+    if (dir) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   async function post(op, parameter) {

@@ -631,10 +631,14 @@ class Provider {
     }
 
     // Ask each code system version once: an implicit map can belong to one version
-    // only (a SNOMED CT edition's maps are named by its edition URI)
+    // only (a SNOMED CT edition's maps are named by its edition URI). A version used only
+    // when named (library `?`) answers only when the map's version is given
     let uris = new Set();
     for (let csp of this.codeSystemFactories.values()) {
       const key = csp.system() + '|' + csp.version();
+      if (csp.namedOnly && !version) {
+        continue;
+      }
       if (!uris.has(key)) {
         uris.add(key);
         let cm = await csp.findImplicitConceptMap(url, version);
@@ -707,7 +711,15 @@ class Provider {
       const vs = await chosen.buildKnownValueSet(url, version);
       return vs != null ? new ValueSet(vs) : null;
     }
-    for (let csp of this.codeSystemFactories.values()) {
+    // A version the request names for its system (system-version and the like) is asked first,
+    // so the value set is that version's (an OMOP domain value set, say); a version used only
+    // when named (library `?`) answers only when the value set's version or system-version names it
+    const named = (csp) => systemVersionFor != null && systemVersionFor(csp.system()) === csp.version();
+    const factories = [...new Set(this.codeSystemFactories.values())];
+    for (let csp of [...factories.filter(named), ...factories.filter(csp => !named(csp))]) {
+      if (csp.namedOnly && version !== csp.version() && !named(csp)) {
+        continue;
+      }
       let vs = await csp.buildKnownValueSet(url, version);
       if (vs != null) {
         return new ValueSet(vs);
@@ -737,12 +749,25 @@ class Provider {
       // matches every version of it the server holds; it means the one it resolves to, as it
       // does everywhere else - asking each would give the same translation once per release
       const chosen = sourceVersion ? this.codeSystemFactories.get(sourceSystem + '|' + sourceVersion) : null;
+      // the same for a version given with the target system (targetSystem|version) - except
+      // within one system when the source names a version: the source's version answers, and
+      // says what it has in the target version (one SNOMED CT edition to another)
+      const targetVersion = bar < 0 ? null : targetSystem.substring(bar + 1);
+      const chosenTarget = targetVersion && !(chosen && targetBase === sourceSystem)
+        ? this.codeSystemFactories.get(targetBase + '|' + targetVersion) : null;
       const baseFindImplicit = CodeSystemFactoryProvider.prototype.findImplicitConceptMaps;
       for (let csp of this.codeSystemFactories.values()) {
         if (asked.has(csp) || csp.findImplicitConceptMaps === baseFindImplicit) {
           continue;
         }
         if (chosen && csp !== chosen && csp.system() === sourceSystem) {
+          continue;
+        }
+        if (chosenTarget && csp !== chosenTarget && csp.system() === targetBase) {
+          continue;
+        }
+        // a version used only when named (library `?`): only when the source or target names it
+        if (csp.namedOnly && csp !== chosen && csp !== chosenTarget) {
           continue;
         }
         if (csp.system() === sourceSystem || csp.system() === targetBase || !uris.has(csp.system())) {
@@ -1096,6 +1121,12 @@ class Provider {
     }
     if (this.codeSystemFactories && this.codeSystemFactories.has(u)) {
       return 'provider';
+    }
+    // a code system held only in versions used when named (library `?`) has no default entry
+    for (const csp of this.codeSystemFactories ? this.codeSystemFactories.values() : []) {
+      if (csp.namedOnly && csp.system() === u) {
+        return 'provider';
+      }
     }
     return null;
   }
