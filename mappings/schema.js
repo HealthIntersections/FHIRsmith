@@ -50,7 +50,9 @@
  *                deleted). Not cm_group, which is a group of a map's elements
  *   cm_attr_def  the properties and additional attributes a map declares
  *   cm_group     a source system -> target system group: the URLs, and the versions the map
- *                named (export gives one version; what the group applies to is its scope)
+ *                named (export gives one version; what the group applies to is its scope).
+ *                element_count: how many current elements it has, set when the load finishes
+ *                (the lists of maps show it); whatever adds or ends elements must set it again
  *   cm_group_scope  the lines (code systems, or SNOMED CT editions) each side of a group applies
  *                to, and the range of their versions: from / to version_id, NULL for open; the
  *                lines of one side share a URL
@@ -80,7 +82,7 @@
  * @module mappings/schema
  */
 
-const SCHEMA_VERSION = 10;
+const SCHEMA_VERSION = 11;
 
 /** whether a table has a column (MySQL can't add or drop a column only if it is or isn't there) */
 async function hasColumn(q, table, column) {
@@ -487,6 +489,15 @@ const STEPS = [
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci`,
     // what was done before scores were kept
     async (q) => require('./scores').backfillScores(q, require('./tasks').TASK_KINDS)
+  ],
+  [
+    async (q) => {
+      // how many current elements each group has (counting them for the lists of maps took seconds)
+      if (!await hasColumn(q, 'cm_group', 'element_count')) {
+        await q.run('ALTER TABLE cm_group ADD COLUMN element_count INT NOT NULL DEFAULT 0');
+      }
+      await q.run(`UPDATE cm_group g SET element_count = (SELECT COUNT(*) FROM cm_element e WHERE e.group_id = g.group_id AND e.valid_to IS NULL)`);
+    }
   ]
 ];
 

@@ -256,7 +256,12 @@ class ConceptMapStore {
           }
         }
       }
-      await this.db.write(q => q.run('UPDATE concept_map SET state = ? WHERE map_id = ?', [STATE.READY, mapId]));
+      await this.db.write(async (q) => {
+        // (kept, so the lists of maps don't count millions of elements each time: schema.js)
+        await q.run(`UPDATE cm_group g SET element_count = (SELECT COUNT(*) FROM cm_element e WHERE e.group_id = g.group_id AND e.valid_to IS NULL)
+          WHERE g.map_id = ?`, [mapId]);
+        await q.run('UPDATE concept_map SET state = ? WHERE map_id = ?', [STATE.READY, mapId]);
+      });
     } catch (e) {
       await this.discardMap(mapId);
       throw e;
@@ -489,7 +494,7 @@ class ConceptMapStore {
     return this.db.read(q => q.all(`SELECT m.map_id, m.url, m.version, m.name, m.title, m.status, m.visibility, m.created, m.defined_by,
         dl.line_id AS defined_by_line, dl.uri AS defined_by_uri, dl.edition AS defined_by_edition, dl.title AS defined_by_title, dv.version AS defined_by_version,
         (SELECT COUNT(*) FROM cm_group g WHERE g.map_id = m.map_id) AS group_count,
-        (SELECT COUNT(*) FROM cm_element e JOIN cm_group g ON g.group_id = e.group_id WHERE g.map_id = m.map_id AND e.valid_to IS NULL) AS element_count
+        (SELECT CAST(COALESCE(SUM(g.element_count), 0) AS SIGNED) FROM cm_group g WHERE g.map_id = m.map_id) AS element_count
       FROM concept_map m LEFT JOIN cs_version dv ON dv.version_id = m.defined_by LEFT JOIN cs_line dl ON dl.line_id = dv.line_id
       WHERE m.state = ? ORDER BY LOWER(COALESCE(NULLIF(m.title, ''), NULLIF(m.name, ''), m.url)), m.url, m.version`, [STATE.READY]));
   }
@@ -527,6 +532,29 @@ class ConceptMapStore {
     ];
   }
 
+  /**
+   * The ids of the owners of each of the maps, as ownerIds gives them, in one query a side (per
+   * 1,000 maps)
+   * @param {number[]} mapIds
+   * @returns {Promise<Map<number, object[]>>} map_id -> its owners (every map asked for is there)
+   */
+  async ownerIdsOf(mapIds) {
+    const result = new Map(mapIds.map(id => [id, []]));
+    await this.db.read(async (q) => {
+      for (let i = 0; i < mapIds.length; i += 1000) {
+        const ids = mapIds.slice(i, i + 1000);
+        const marks = ids.map(() => '?').join(',');
+        for (const r of await q.all(`SELECT map_id, user_id FROM cm_owner WHERE map_id IN (${marks})`, ids)) {
+          result.get(r.map_id).push({ user_id: r.user_id });
+        }
+        for (const r of await q.all(`SELECT map_id, auth_group_id FROM cm_owner_group WHERE map_id IN (${marks})`, ids)) {
+          result.get(r.map_id).push({ auth_group_id: r.auth_group_id });
+        }
+      }
+    });
+    return result;
+  }
+
   /** Make a group of users (its id in the auth store) an owner of a map @returns {Promise<boolean>} whether it wasn't one */
   async addOwnerGroup(mapId, authGroupId) {
     return this.db.write(async (q) => {
@@ -549,8 +577,7 @@ class ConceptMapStore {
    */
   async groups(mapId) {
     return this.db.read(async (q) => {
-      const groups = await q.all(`SELECT g.*, (SELECT COUNT(*) FROM cm_element e WHERE e.group_id = g.group_id AND e.valid_to IS NULL) AS element_count
-        FROM cm_group g WHERE g.map_id = ? ORDER BY g.seq`, [mapId]);
+      const groups = await q.all('SELECT g.* FROM cm_group g WHERE g.map_id = ? ORDER BY g.seq', [mapId]);
       const scopes = await q.all(`SELECT s.*, l.uri, l.edition, l.visibility, l.title AS line_title, fv.version AS from_version, tv.version AS to_version
         FROM cm_group_scope s JOIN cm_group g ON g.group_id = s.group_id JOIN cs_line l ON l.line_id = s.line_id
         LEFT JOIN cs_version fv ON fv.version_id = s.from_version_id LEFT JOIN cs_version tv ON tv.version_id = s.to_version_id

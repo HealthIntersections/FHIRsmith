@@ -1157,13 +1157,12 @@ class MappingsModule {
 
   /** The ready maps the user may see */
   async visibleMaps(user) {
-    const maps = [];
-    for (const m of await this.maps.maps()) {
-      if (m.visibility === 'public' || m.visibility === 'login' ? this.canViewMap(user, m, []) : this.canViewMap(user, m, await this.maps.owners(m.map_id))) {
-        maps.push(m);
-      }
-    }
-    return maps;
+    const all = await this.maps.maps();
+    // the owners matter only for a private map that a terminology file didn't define, and only to
+    // someone logged in: theirs, all in one go
+    const owned = user ? all.filter(m => m.defined_by == null && m.visibility !== 'public' && m.visibility !== 'login').map(m => m.map_id) : [];
+    const owners = owned.length ? await this.maps.ownerIdsOf(owned) : new Map();
+    return all.filter(m => this.canViewMap(user, m, owners.get(m.map_id) || []));
   }
 
   async mapsList(req, res) {
