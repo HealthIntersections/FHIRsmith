@@ -16324,7 +16324,7 @@ describe('icd-11', () => {
 });
 
 describe('regex-bad', () => {
-  // Bad Regex - checking defences against denial of service attack. These are unusual because servers have the option to succeed, or to refuse the request
+  // Bad Regex - checking defences against denial of service attack. These are unusual because servers have the option to succeed, or to refuse the request. Also a regex that is not valid: an error in the request, whatever the filter is on
 
   it("expand-regex-bad" + 'R5', async () => {
     await runTest({"suite":"regex-bad","test":"expand-regex-bad"}, "5.0");
@@ -16356,6 +16356,46 @@ describe('regex-bad', () => {
 
   it("validate-regex-bad-2" + 'R4', async () => {
     await runTest({"suite":"regex-bad","test":"validate-regex-bad-2"}, "4.0");
+  });
+
+  it("expand-regex-invalid" + 'R5', async () => {
+    await runTest({"suite":"regex-bad","test":"expand-regex-invalid"}, "5.0");
+  });
+
+  it("expand-regex-invalid" + 'R4', async () => {
+    await runTest({"suite":"regex-bad","test":"expand-regex-invalid"}, "4.0");
+  });
+
+  it("expand-regex-invalid-prop" + 'R5', async () => {
+    await runTest({"suite":"regex-bad","test":"expand-regex-invalid-prop"}, "5.0");
+  });
+
+  it("expand-regex-invalid-prop" + 'R4', async () => {
+    await runTest({"suite":"regex-bad","test":"expand-regex-invalid-prop"}, "4.0");
+  });
+
+  it("expand-regex-invalid-status" + 'R5', async () => {
+    await runTest({"suite":"regex-bad","test":"expand-regex-invalid-status"}, "5.0");
+  });
+
+  it("expand-regex-invalid-status" + 'R4', async () => {
+    await runTest({"suite":"regex-bad","test":"expand-regex-invalid-status"}, "4.0");
+  });
+
+  it("validate-regex-invalid" + 'R5', async () => {
+    await runTest({"suite":"regex-bad","test":"validate-regex-invalid"}, "5.0");
+  });
+
+  it("validate-regex-invalid" + 'R4', async () => {
+    await runTest({"suite":"regex-bad","test":"validate-regex-invalid"}, "4.0");
+  });
+
+  it("validate-regex-invalid-prop" + 'R5', async () => {
+    await runTest({"suite":"regex-bad","test":"validate-regex-invalid-prop"}, "5.0");
+  });
+
+  it("validate-regex-invalid-prop" + 'R4', async () => {
+    await runTest({"suite":"regex-bad","test":"validate-regex-invalid-prop"}, "4.0");
   });
 
 });
@@ -26815,7 +26855,7 @@ describe('icd-11', () => {
 });
 
 describe('regex-bad', () => {
-  // Bad Regex - checking defences against denial of service attack. These are unusual because servers have the option to succeed, or to refuse the request
+  // Bad Regex - checking defences against denial of service attack. These are unusual because servers have the option to succeed, or to refuse the request. Also a regex that is not valid: an error in the request, whatever the filter is on
 
   it("expand-regex-bad" + 'R5-cached', async () => {
     await runTest({"suite":"regex-bad","test":"expand-regex-bad"}, "5.0");
@@ -26831,6 +26871,26 @@ describe('regex-bad', () => {
 
   it("validate-regex-bad-2" + 'R5-cached', async () => {
     await runTest({"suite":"regex-bad","test":"validate-regex-bad-2"}, "5.0");
+  });
+
+  it("expand-regex-invalid" + 'R5-cached', async () => {
+    await runTest({"suite":"regex-bad","test":"expand-regex-invalid"}, "5.0");
+  });
+
+  it("expand-regex-invalid-prop" + 'R5-cached', async () => {
+    await runTest({"suite":"regex-bad","test":"expand-regex-invalid-prop"}, "5.0");
+  });
+
+  it("expand-regex-invalid-status" + 'R5-cached', async () => {
+    await runTest({"suite":"regex-bad","test":"expand-regex-invalid-status"}, "5.0");
+  });
+
+  it("validate-regex-invalid" + 'R5-cached', async () => {
+    await runTest({"suite":"regex-bad","test":"validate-regex-invalid"}, "5.0");
+  });
+
+  it("validate-regex-invalid-prop" + 'R5-cached', async () => {
+    await runTest({"suite":"regex-bad","test":"validate-regex-invalid-prop"}, "5.0");
   });
 
 });

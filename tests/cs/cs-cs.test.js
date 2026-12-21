@@ -1695,6 +1695,61 @@ describe('FHIR CodeSystem Provider', () => {
         });
       });
 
+      // An invalid regex is refused (422 INVALID_REGEX) whatever the filter is on: code / concept
+      // (_handleConceptFilter), a property the code system declares (_handlePropertyFilter) or a
+      // built-in property (_handleKnownPropertyFilter). The property ones used to match nothing
+      describe('An invalid regex', () => {
+        const invalidRegex = expect.objectContaining({ cause: 'invalid', msgId: 'INVALID_REGEX', statusCode: 422 });
+
+        test('on code: refused with 422 INVALID_REGEX', async () => {
+          await expect(simpleProvider.filter(filterContext, true, 'code', 'regex', '[unclosed(regex'))
+            .rejects.toEqual(invalidRegex);
+        });
+
+        test('on concept: refused with 422 INVALID_REGEX, as for code', async () => {
+          await expect(simpleProvider.filter(filterContext, true, 'concept', 'regex', '[unclosed(regex'))
+            .rejects.toEqual(invalidRegex);
+        });
+
+        test('on a declared property: a valid regex matches (control)', async () => {
+          const results = await simpleProvider.filter(filterContext, true, 'prop', 'regex', 'ol[d]');
+          expect(results.findConceptByCode('code1')).toBeDefined();
+        });
+
+        test('on a declared property: refused with 422 INVALID_REGEX', async () => {
+          await expect(simpleProvider.filter(filterContext, true, 'prop', 'regex', 'ol[d'))
+            .rejects.toEqual(invalidRegex);
+        });
+
+        test('on a built-in property (status): a valid regex matches (control)', async () => {
+          const results = await simpleProvider.filter(filterContext, true, 'status', 'regex', 'ret[i]red');
+          expect(results.findConceptByCode('code2')).toBeDefined();
+        });
+
+        test('on a built-in property (status): refused with 422 INVALID_REGEX', async () => {
+          await expect(simpleProvider.filter(filterContext, true, 'status', 'regex', 'ret[ired'))
+            .rejects.toEqual(invalidRegex);
+        });
+
+        test('on a built-in property (inactive): refused with 422 INVALID_REGEX', async () => {
+          const valid = await simpleProvider.filter({filters: []}, true, 'inactive', 'regex', 'fals[e]');
+          expect(valid.size()).toBeGreaterThan(0); // control: every concept has a value for inactive
+          await expect(simpleProvider.filter(filterContext, true, 'inactive', 'regex', 'fals[e'))
+            .rejects.toEqual(invalidRegex);
+        });
+
+        test('the message says which regex, and why', async () => {
+          await expect(simpleProvider.filter(filterContext, true, 'prop', 'regex', 'ol[d'))
+            .rejects.toThrow('The regex \'ol[d\' is not valid: error parsing regexp: missing closing ]: `[d)$`');
+        });
+
+        test('is accepted by doesFilter, so it is refused when the filter runs, not in the pre-flight check', async () => {
+          expect(await simpleProvider.doesFilter('code', 'regex', '[unclosed(regex')).toBe(true);
+          expect(await simpleProvider.doesFilter('prop', 'regex', 'ol[d')).toBe(true);
+          expect(await simpleProvider.doesFilter('status', 'regex', 'ret[ired')).toBe(true);
+        });
+      });
+
       describe('Child Existence Filter', () => {
         test('should find concepts with children', async () => {
           const results = await simpleProvider.filter(filterContext, true, 'child', 'exists', 'true');

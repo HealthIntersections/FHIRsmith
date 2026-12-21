@@ -1,3 +1,4 @@
+const { describeCodeRegexFilter } = require('../helpers/code-regex-filter');
 const { OperationContext } = require('../../tx/operation-context');
 const { USStateFactoryProvider } = require('../../tx/cs/cs-usstates');
 const { Languages } = require('../../library/i18n/languages');
@@ -380,4 +381,5 @@ describe('USStateServices', () => {
     });
   });
 
+  describeCodeRegexFilter(() => provider, { pattern: 'N[DE]', expected: ['ND', 'NE'], prefix: 'N' });
 });

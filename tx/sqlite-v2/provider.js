@@ -1307,6 +1307,9 @@ class SqliteV2Provider extends BaseCSServices {
       // isn't understood, where $expand gives the reason
       // and so does a value that can't be what the filter takes (SNOMED CT: a concept id that isn't
       // an SCTID, an expressions value that isn't true or false)
+      // a regex filter whose value isn't a valid regex is understood: filter() refuses it
+      // (INVALID_REGEX, 422), as main's providers do
+      if (e.invalidRegex) return true;
       if (e.nonConceptRefSet || e.badConceptId || e.badBoolean) {
         throw this.filterError(e, prop, op, value);
       }
@@ -1363,6 +1366,7 @@ class SqliteV2Provider extends BaseCSServices {
   /** errors as the upstream provider reports them; a grammar may wrap them (SNOMED ECL) */
   filterError(e) {
     if (e.unsupported) return new Error(`The filter is not supported: ${e.message}`);
+    if (e.invalidRegex) return this.invalidRegexIssue(...e.invalidRegex);
     if (e.notUnderstood) {
       // a filter no filter row understands: a 4xx, as main's providers since #383
       return new Issue('error', 'not-supported', null, 'FILTER_NOT_UNDERSTOOD',

@@ -1,8 +1,8 @@
-const { CodeSystemProvider, FilterExecutionContext } = require('./cs-api');
+const { FilterExecutionContext } = require('./cs-api');
+const { BaseCSServices } = require('./cs-base');
 const assert = require('assert');
 const { CodeSystem } = require("../library/codesystem");
 const {CodeSystemFactoryProvider} = require("./cs-api");
-const regexUtilities = require("../../library/utils/regex-utilities");
 const { Issue } = require('../library/operation-outcome');
 
 class CountryCodeConcept {
@@ -65,7 +65,7 @@ class CountryCodeConceptFilter {
   }
 }
 
-class CountryCodeServices extends CodeSystemProvider {
+class CountryCodeServices extends BaseCSServices {
   constructor(opContext, supplements, codes, codeMap) {
     super(opContext, supplements);
     this.codes = codes || [];
@@ -263,21 +263,8 @@ class CountryCodeServices extends CodeSystemProvider {
 
     if (prop === 'code' && op === 'regex') {
       const result = new CountryCodeConceptFilter();
-
-      try {
-        // anchored to the whole code
-        const regex = regexUtilities.compile('^(?:' + value + ')$'); // the whole value: a|b is ^(?:a|b)$, not ^a|b$
-
-        for (const concept of this.codes) {
-          if (regex.test(concept.code)) {
-            result.list.push(concept);
-          }
-        }
-
-        filterContext.filters.push(result);
-      } catch (error) {
-        throw new Error(`Invalid regex pattern: ${value}`);
-      }
+      result.list = this._regexFilterList(value, this.codes); // cs-base.js
+      filterContext.filters.push(result);
     } else {
       throw new Issue('error', 'not-supported', null, 'FILTER_NOT_UNDERSTOOD',
         this.opContext.i18n.translate('FILTER_NOT_UNDERSTOOD', this.opContext.langs, [prop, op, value]), 'vs-invalid', 422);

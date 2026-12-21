@@ -275,6 +275,11 @@ describe('mappings: URLs contracted in the lists', () => {
     expect(text('https://www.cms.gov/Medicare/x')).toBe('[CMS]/x');
     expect(text('http://terminology.hl7.org/fhir/CodeSystem/x')).toBe('[THO]/x');
     expect(text('http://hl7.org/fhir/ConceptMap/sc-account-status')).toBe('[FHIR]/sc-account-status');
+    expect(text('https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code')).toBe('[AIR]/air-vaccine-code');
+    expect(text('https://www.cdc.gov/nhsn/cdaportal/terminology/codesystem/hsloc.html')).toBe('[CDC]/hsloc.html');
+    expect(text('http://www.cms.gov/Medicare/Coding/ICD10')).toBe('[CMS]/ICD10');
+    expect(text('http://fhir.org/packages/fhir.tx.support/CodeSystem/x')).toBe('[FHIR-TX]/x');
+    expect(text('https://fhir-terminology.ohdsi.org/ConceptMap/maps-to')).toBe('[OHDSI]/maps-to');
     // only a whole path segment; others as they are (escaped)
     expect(shown('http://hl7.org/fhirpath/x')).toBe('<code>http://hl7.org/fhirpath/x</code>');
     expect(shown('urn:x<y')).toBe('<code>urn:x&lt;y</code>');

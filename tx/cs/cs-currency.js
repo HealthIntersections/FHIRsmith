@@ -1,4 +1,5 @@
-const { CodeSystemProvider, FilterExecutionContext, CodeSystemFactoryProvider} = require('./cs-api');
+const { FilterExecutionContext, CodeSystemFactoryProvider} = require('./cs-api');
+const { BaseCSServices } = require('./cs-base');
 const assert = require('assert');
 const { CodeSystem } = require("../library/codesystem");
 const { Issue } = require('../library/operation-outcome');
@@ -20,7 +21,7 @@ class CurrencyConceptFilter {
   }
 }
 
-class Iso4217Services extends CodeSystemProvider {
+class Iso4217Services extends BaseCSServices {
   constructor(opContext, supplements, codes, codeMap) {
     super(opContext, supplements);
     this.codes = codes || [];
@@ -180,7 +181,7 @@ class Iso4217Services extends CodeSystemProvider {
     assert(op != null && typeof op === 'string', 'op must be a non-null string');
     assert(value != null && typeof value === 'string', 'value must be a non-null string');
 
-    return prop === 'decimals' && op === '=';
+    return (prop === 'decimals' && op === '=') || (prop === 'code' && op === 'regex');
   }
 
   async filter(filterContext, forIteration, prop, op, value) {
@@ -198,6 +199,10 @@ class Iso4217Services extends CodeSystemProvider {
           result.list.push(concept);
         }
       }
+      filterContext.filters.push(result);
+    } else if (prop === 'code' && op === 'regex') {
+      const result = new CurrencyConceptFilter();
+      result.list = this._regexFilterList(value, this.codes); // cs-base.js
       filterContext.filters.push(result);
     } else {
       throw new Issue('error', 'not-supported', null, 'FILTER_NOT_UNDERSTOOD',

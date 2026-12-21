@@ -443,10 +443,11 @@ describe('CountryCodeServices', () => {
       ).rejects.toMatchObject({ cause: 'not-supported', message: 'The filter "code equals US" is not understood or supported', msgId: 'FILTER_NOT_UNDERSTOOD', statusCode: 422 });
     });
 
-    test('should throw error for invalid regex', async () => {
+    test('should refuse an invalid regex: 422 INVALID_REGEX, not a 500 (#547)', async () => {
       await expect(
-        provider.filter(await provider.getPrepContext(false), true, 'code', 'regex', '[invalid')
-      ).rejects.toThrow('Invalid regex pattern');
+        provider.filter(await provider.getPrepContext(false), true, 'code', 'regex', '[unclosed(regex')
+      ).rejects.toMatchObject({ cause: 'invalid', msgId: 'INVALID_REGEX', statusCode: 422,
+        message: expect.stringContaining('The regex \'[unclosed(regex\' is not valid: ') });
     });
 
     test('should search the names and codes (text filter)', async () => {
