@@ -29,8 +29,13 @@ module.exports = {
   workerIdleMemoryLimit: '4GB',
   // Transform fast-xml-parser for Jest compatibility if needed
   transform: {
-    "node_modules/fast-xml-parser/.*\\.js$": "babel-jest"
+    "node_modules/fast-xml-parser/.*\\.js$": "babel-jest",
+    // parse5 8 and the entities 9 it uses are ES modules only. Node 24 require()s them (the server
+    // does), but jest's module loader doesn't, so jest turns them into CommonJS
+    "node_modules/(parse5|entities)/dist/.*\\.js$": ["babel-jest", { plugins: ["@babel/plugin-transform-export-namespace-from", "@babel/plugin-transform-modules-commonjs"] }]
   },
+  // jest transforms nothing in node_modules unless it's let through here
+  transformIgnorePatterns: ["/node_modules/(?!(parse5|entities)/)"],
   // Make sure Jest can resolve the fast-xml-parser module
   moduleNameMapper: {
     "^fast-xml-parser$": "<rootDir>/node_modules/fast-xml-parser"
