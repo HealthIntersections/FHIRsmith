@@ -1,3 +1,4 @@
+const { describeCodeRegexFilter } = require('../helpers/code-regex-filter');
 const { OperationContext } = require('../../tx/operation-context');
 const { Iso4217FactoryProvider } = require('../../tx/cs/cs-currency');
 const { Languages } = require('../../library/i18n/languages');
@@ -735,4 +736,6 @@ describe('Iso4217Services', () => {
       await expect(provider.filterFinish(ctxt)).resolves.not.toThrow();
     });
   });
+
+  describeCodeRegexFilter(() => provider, { pattern: 'EUR|USD', expected: ['EUR', 'USD'], prefix: 'US' });
 });

@@ -235,6 +235,13 @@ app.use((req, res, next) => {
   res.once('close', finished);
   next();
 });
+// Single, app-level CORS policy for all modules, driven by config.server.cors.
+// This also handles OPTIONS preflight, so modules must NOT set their own
+// Access-Control-* headers (doing so stacks a second CORS layer and produces
+// duplicate, conflicting headers that browsers reject). Before anything that may answer
+// without going on (the memory guard's 503, the pre-body refusals, a body too big): a browser
+// client sees those answers, not a CORS failure (#546). It doesn't read the body.
+app.use(cors(config.server.cors));
 // Refuse new requests (503) while memory is near the limit - first, so a refused request
 // doesn't even have its body parsed. /dashboard stays reachable so the state can be seen.
 app.use(memoryGuard.middleware({ log: serverLog, exempt: ['/dashboard'],
@@ -271,11 +278,6 @@ app.use((req, res, next) => {
   next();
 });
 
-// Single, app-level CORS policy for all modules, driven by config.server.cors.
-// This also handles OPTIONS preflight, so modules must NOT set their own
-// Access-Control-* headers (doing so stacks a second CORS layer and produces
-// duplicate, conflicting headers that browsers reject).
-app.use(cors(config.server.cors));
 
 // Who is logged in, for every module's pages: the session when the browser sent its cookie,
 // and the request, for the user's name (or Login) at the right of every page's top menu

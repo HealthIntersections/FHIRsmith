@@ -569,8 +569,8 @@ memory; the other languages keep the stored index.
 
 | member | values | default | meaning |
 |---|---|---|---|
-| `match` | `exact`, `prefix` | `exact` | a requested version matches the file's when equal, or (`prefix`) when the file's starts with it (`2.8` matches `2.81`); no other rule (a file without `version` matches exactly, whatever `versionAlgorithm` its stored CodeSystem resource declares) |
-| `partial` | a separator | none | a request whose version does not contain the separator names this file when the file's version starts with it followed by the separator (SNOMED CT: `http://snomed.info/sct/731000124108` names `.../version/20250901`); such a version is "less detailed" |
+| `match` | `exact`, `prefix` | `exact` | a requested version matches the file's when equal, or (`prefix`) when the file's starts with it and it ends where one of the file's parts does: before a `.`, or before the `partial` separator (`2` and `2.81` match `2.81`, `2.8` doesn't; with `partial` `-`, `2027` matches `2027-1`; without it, `20260829` doesn't match `20260829-test`); no other rule (a file without `version` matches exactly, whatever `versionAlgorithm` its stored CodeSystem resource declares) |
+| `partial` | a separator | none | a request whose version does not contain the separator names this file when the file's version starts with it followed by the separator (SNOMED CT: `http://snomed.info/sct/731000124108` names `.../version/20250901`; CPT, `-`: `2027` names `2027-1`); such a version is "less detailed" |
 | `describe` | `release-date` | none | the version is described to people by `code_system.release_date` as `DD-Mon YYYY` (RxNorm `03022026` -> `02-Mar 2026`) |
 
 ## Implicit value sets

@@ -138,10 +138,15 @@ function mapCountCell(l) {
  * is not the start of http://hl7.org/fhirpath)
  */
 const URL_CONTRACTIONS = [
+  ['https://www.humanservices.gov.au/organisations/health-professionals/enablers', 'AIR'],
+  ['https://www.cdc.gov/nhsn/cdaportal/terminology/codesystem', 'CDC'],
+  ['http://fhir.org/packages/fhir.tx.support/CodeSystem', 'FHIR-TX'],
+  ['https://fhir-terminology.ohdsi.org/ConceptMap', 'OHDSI'],
   ['http://terminology.hl7.org/CodeSystem/', 'THO'],
   ['http://terminology.hl7.org/ConceptMap/', 'THO'],
   ['http://terminology.hl7.org/fhir/CodeSystem', 'THO'],
   ['https://www.cms.gov/Medicare/Coding', 'CMS'],
+  ['http://www.cms.gov/Medicare/Coding', 'CMS'],
   ['http://snomed.info/sct?fhir_cm=', 'SCT'],
   ['http://hl7.org/fhir/ConceptMap', 'FHIR'],
   ['https://www.cms.gov/Medicare', 'CMS'],

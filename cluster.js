@@ -53,6 +53,7 @@
  */
 
 const http = require('http');
+const cors = require('cors');
 const path = require('path');
 const { spawn } = require('child_process');
 const { checkInstanceCode, bindAddress, connectAddress, ROLE_TRIM_ALLOCATOR, READY, workerModules, jobsProcess, FRONT_DOOR_ENV } = require('./library/cluster/role');
@@ -243,6 +244,8 @@ function loadSettings(argv, env, config, cpu = {}) {
     workerDecision,
     headroomBytes: Number(cluster.memoryHeadroomGB ?? HEADROOM_GB) * 2 ** 30,
     memory: (config.server && config.server.memory) || {},
+    // the server's CORS policy (server.cors), for the launcher's own answers (corsThen)
+    cors: (config.server && config.server.cors) || null,
     fastLaneExtra: Number(cluster.fastLaneExtra ?? FAST_LANE_EXTRA),
     fastLaneMaxBytes: Number(cluster.fastLaneMaxBytes ?? FAST_LANE_MAX_BYTES),
     normalMinSlots: Number(cluster.normalMinSlots ?? NORMAL_MIN_SLOTS),
@@ -510,6 +513,12 @@ function createLauncher(settings) {
   const recycleMs = settings.recycleMs ?? RECYCLE_MS; // 0: never
   // (tests give their own)
   const memory = settings.memorySampler || memorySampler(settings.memory);
+  // The launcher's own answers (a cache lost to a restart, its 503s) have the CORS headers the
+  // processes' answers have (server.js: cors before anything that answers early), so a browser
+  // client sees them, not a CORS failure (#546). then: once the headers are set (a preflight too:
+  // preflightContinue, so the launcher's status stands, not the cors package's 204)
+  const corsPolicy = settings.cors ? cors({ ...settings.cors, preflightContinue: true }) : null;
+  const corsThen = (req, res, then) => (corsPolicy && req ? corsPolicy(req, res, then) : then());
   const headroom = settings.headroomBytes ?? HEADROOM_GB * 2 ** 30;
   const fastLaneExtra = settings.fastLaneExtra ?? FAST_LANE_EXTRA; // 0: no fast lane
   const fastLaneMaxBytes = settings.fastLaneMaxBytes ?? FAST_LANE_MAX_BYTES;
@@ -871,17 +880,19 @@ function createLauncher(settings) {
     const id = String(w.req.headers['x-cache-id']);
     const messageId = 'CACHE_ID_LOST_TO_RESTART';
     const text = englishMessage(messageId, [id, formatDuration(Date.now() - (owner.exitedAt || Date.now()))]);
-    // (not sent on to a process, so nothing was added to the cache: see X-Cache-Added in tx/operation-context.js)
-    w.res.writeHead(404, { 'Content-Type': 'application/fhir+json', 'X-Cache-Added': 'false', ...(stopping ? { Connection: 'close' } : {}) });
-    w.res.end(JSON.stringify({
-      resourceType: 'OperationOutcome',
-      issue: [{
-        severity: 'error', code: 'not-found',
-        details: { text, coding: [{ system: TX_ISSUE_TYPE, code: 'cache-id-unknown' }] },
-        diagnostics: `instance '${owner.code}', which issued it, is restarting`,
-        extension: [{ url: MESSAGE_ID_EXTENSION, valueString: messageId }]
-      }]
-    }));
+    corsThen(w.req, w.res, () => {
+      // (not sent on to a process, so nothing was added to the cache: see X-Cache-Added in tx/operation-context.js)
+      w.res.writeHead(404, { 'Content-Type': 'application/fhir+json', 'X-Cache-Added': 'false', ...(stopping ? { Connection: 'close' } : {}) });
+      w.res.end(JSON.stringify({
+        resourceType: 'OperationOutcome',
+        issue: [{
+          severity: 'error', code: 'not-found',
+          details: { text, coding: [{ system: TX_ISSUE_TYPE, code: 'cache-id-unknown' }] },
+          diagnostics: `instance '${owner.code}', which issued it, is restarting`,
+          extension: [{ url: MESSAGE_ID_EXTENSION, valueString: messageId }]
+        }]
+      }));
+    });
     return true;
   }
 
@@ -1206,12 +1217,14 @@ function createLauncher(settings) {
   // process may have added to the cache before it failed or the launcher gave up: these don't say
   function fail(res, status, text, close = false, code = 'transient') {
     const notAdded = status === 503 && res.req && res.req.headers['x-cache-id'] ? { 'X-Cache-Added': 'false' } : {};
-    res.writeHead(status, { 'Content-Type': 'application/fhir+json', 'Retry-After': '5', ...notAdded, ...(stopping || close ? { Connection: 'close' } : {}) });
-    const details = status === 503 || status === 504 ? { text, coding: [{ system: TX_ISSUE_TYPE, code: 'too-costly' }] } : { text };
-    res.end(JSON.stringify({
-      resourceType: 'OperationOutcome',
-      issue: [{ severity: 'error', code, details, diagnostics: text }]
-    }));
+    corsThen(res.req, res, () => {
+      res.writeHead(status, { 'Content-Type': 'application/fhir+json', 'Retry-After': '5', ...notAdded, ...(stopping || close ? { Connection: 'close' } : {}) });
+      const details = status === 503 || status === 504 ? { text, coding: [{ system: TX_ISSUE_TYPE, code: 'too-costly' }] } : { text };
+      res.end(JSON.stringify({
+        resourceType: 'OperationOutcome',
+        issue: [{ severity: 'error', code, details, diagnostics: text }]
+      }));
+    });
   }
 
   async function start() {

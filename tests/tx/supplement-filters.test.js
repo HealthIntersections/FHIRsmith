@@ -1,6 +1,9 @@
 // Filters on properties that a supplement defines (catalog X2): evaluated from the supplement,
 // whatever the code system
 const { SupplementPropertyFilter, splitFilters } = require('../../tx/workers/supplement-filters');
+const { CodeSystemProvider } = require('../../tx/cs/cs-api');
+const { OperationContext } = require('../../tx/operation-context');
+const { TestUtilities } = require('../test-utilities');
 
 const supplement = {
   url: 'http://example.org/supp',
@@ -51,5 +54,17 @@ describe('SupplementPropertyFilter', () => {
 
     const owns = { supplements: [supplement], doesFilter: async () => true };
     expect((await splitFilters(owns, [{ property: 'group', op: '=', value: 'red' }])).supplement).toEqual([]);
+  });
+
+  test('splitFilters: an invalid regex on a supplement\'s property is refused, 422 INVALID_REGEX', async () => {
+    const opContext = new OperationContext('en', await TestUtilities.loadTranslations());
+    const cs = { supplements: [supplement], doesFilter: async () => false, opContext,
+      compileFilterRegex: CodeSystemProvider.prototype.compileFilterRegex,
+      invalidRegexIssue: CodeSystemProvider.prototype.invalidRegexIssue };
+    await expect(splitFilters(cs, [{ property: 'group', op: 'regex', value: 'r[e' }]))
+      .rejects.toMatchObject({ cause: 'invalid', msgId: 'INVALID_REGEX', statusCode: 422 });
+    // control: a valid one is the supplement's filter
+    expect((await splitFilters(cs, [{ property: 'group', op: 'regex', value: 'r.*' }])).supplement.map(sf => sf.toString()))
+      .toEqual(['group regex r.*']);
   });
 });

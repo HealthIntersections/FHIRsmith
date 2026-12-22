@@ -9,6 +9,7 @@ const {validateParameter, validateArrayParameter} = require("../../library/utils
 const {I18nSupport} = require("../../library/i18n/i18nsupport");
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const { Issue } = require("../library/operation-outcome");
+const regexUtilities = require("../../library/utils/regex-utilities");
 const { SupplementTextIndex } = require("../library/supplement-text-index");
 const { NameIndex } = require("../library/text-match");
 
@@ -1125,6 +1126,36 @@ class CodeSystemProvider {
    * @returns {boolean} true if suppoted
    * */
   async doesFilter(prop, op, value) { return false; }
+
+  /**
+   * The value of a regex filter, compiled to match the whole of a value: 'a|b' is ^(?:a|b)$,
+   * not ^a|b$. A value that isn't a valid regex is refused (422 INVALID_REGEX), whatever the
+   * filter is on - code, a property of the code system's own, a built-in property, or a
+   * property a supplement defines - rather than the filter matching nothing
+   *
+   * @param {String} value - the filter's value
+   * @returns {Object} the compiled regex (test(s) is true when s matches)
+   */
+  compileFilterRegex(value) {
+    try {
+      return regexUtilities.compile('^(?:' + value + ')$');
+    } catch (error) {
+      throw this.invalidRegexIssue(value, error.message);
+    }
+  }
+
+  /**
+   * The refusal of a regex filter whose value isn't a valid regex: 422 INVALID_REGEX. For a
+   * provider that compiles the regex itself (sqlite-v2); others use compileFilterRegex
+   *
+   * @param {String} value - the filter's value
+   * @param {String} reason - why it isn't valid (the regex engine's message)
+   * @returns {Issue}
+   */
+  invalidRegexIssue(value, reason) {
+    return new Issue('error', 'invalid', null, 'INVALID_REGEX',
+      this.opContext.i18n.translate('INVALID_REGEX', this.opContext.langs, [value, reason]), 'vs-invalid', 422);
+  }
 
   /**
    * The codes of this code system that an include filter names: the workers check each is there

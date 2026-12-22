@@ -1263,7 +1263,9 @@ class Provider {
   /** cs, which takes precedence, takes its url|version from v (what has it now, if anything) */
   static #takeVersion(p, cs, v) {
     if (v && v.takesPrecedence && !cs.takesPrecedence) {
-      // one that takes precedence for its version yields to one that takes precedence
+      // one that takes precedence for its version yields to one that takes precedence: kept aside,
+      // in place of any it updates, to be back when that one goes (#546)
+      Provider.#shadowedVersionOnly(p).set(cs.vurl, cs);
       return;
     }
     if (v && v !== cs && !v.takesPrecedence && !v.versionPrecedence) {
@@ -1336,6 +1338,11 @@ class Provider {
       } else {
         this.codeSystems.delete(cs.vurl);
       }
+    }
+    const atUrl = this.codeSystems.get(cs.url);
+    if (atUrl && atUrl !== cs && atUrl.vurl !== cs.vurl) {
+      // another version is the default: it stays (one with no version has only that entry: #546)
+      return;
     }
     this.codeSystems.delete(cs.url);
     // If other versions of the SAME url survive, re-point the unversioned [url]

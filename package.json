@@ -59,7 +59,7 @@
     "node-cron": "^4.6.0",
     "nodemailer": "^10.2.0",
     "pako": "^2.1.0",
-    "parse5": "^7.3.0",
+    "parse5": "^8.1.1",
     "properties-file": "^3.6.4",
     "qrcode-generator": "^2.0.4",
     "re2js": "^2.8.0",
@@ -72,6 +72,8 @@
     "koffi": "^3.3.6"
   },
   "devDependencies": {
+    "@babel/plugin-transform-export-namespace-from": "^7.29.17",
+    "@babel/plugin-transform-modules-commonjs": "^7.29.17",
     "@typescript-eslint/eslint-plugin": "^8.54.0",
     "@typescript-eslint/parser": "^8.54.0",
     "ajv": "^8.20.0",
@@ -105,8 +107,18 @@
   "author": "Health Intersections Pty Ltd",
   "license": "BSD-3-Clause",
   "overrides": {
-    "@istanbuljs/load-nyc-config": {
-      "js-yaml": "^4.1.0"
+    "@jest/reporters": {
+      "glob": "^14.0.6"
+    },
+    "jest-config": {
+      "glob": "^14.0.6"
+    },
+    "jest-runtime": {
+      "glob": "^14.0.6"
+    },
+    "test-exclude": {
+      "glob": "^14.0.6",
+      "minimatch": "^11.0.8"
     }
   },
   "bin": {

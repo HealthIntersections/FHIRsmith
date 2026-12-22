@@ -243,6 +243,22 @@ class Compiler {
    * FILTER_NOT_UNDERSTOOD.
    */
   filter(prop, op, value) {
+    const node = this._filter(prop, op, value);
+    // a regex filter this file understands, whose value isn't a valid regex: INVALID_REGEX (422),
+    // as main's providers (cs-api.js compileFilterRegex), here rather than when the regex is first
+    // used, which some reads leave to evaluation (evaluate.js compileRe). A filter that isn't
+    // understood is that, whatever its value
+    if (op === 'regex') {
+      try {
+        regexUtilities.compile('^(?:' + value + ')$');
+      } catch (e) {
+        throw new FilterError(`The regex '${value}' is not valid: ${e.message}`, { invalidRegex: [String(value), e.message] });
+      }
+    }
+    return node;
+  }
+
+  _filter(prop, op, value) {
     const hits = this.store.filterRows(prop, op);
     const nu = () => notUnderstood(this.grammar.filterName ? this.grammar.filterName(this, prop) : prop, op, value);
     if (!hits.length) {

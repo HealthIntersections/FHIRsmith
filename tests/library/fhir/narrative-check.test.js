@@ -76,6 +76,12 @@ describe('checkNarrative: active content', () => {
   test('a narrative that is not a string', () => {
     expect(checkNarrative({ div: 'x' })).toMatch(/not a string/);
   });
+
+  // GHSA-wp8c-jm64-5g84: parse5 before 8.1.1 decoded two low surrogates as a pair and threw a
+  // RangeError (JSON can carry lone surrogates as \udc00 escapes)
+  test('two lone low surrogates', () => {
+    expect(checkNarrative(div('a\uDC00\uDC00b'))).toBeNull();
+  });
 });
 
 describe('checkResourceNarratives', () => {

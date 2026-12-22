@@ -25,13 +25,18 @@ describe('mappings: who may see what', () => {
 
   test('the code systems page counts the maps from and to each code system that the user may see', async () => {
     const hm = new MappingsModule(null);
+    const asked = [];
     hm.store = { lines: async () => [
       { line_id: 1, uri: 'http://example.org/a', title: 'A', visibility: 'public', version_count: 1 },
       { line_id: 2, uri: 'http://example.org/b', title: 'B', visibility: 'public', version_count: 1 },
       { line_id: 3, uri: 'http://example.org/c', title: 'C', visibility: 'public', version_count: 1 }] };
     hm.maps = {
       maps: async () => [{ map_id: 10, visibility: 'public' }, { map_id: 11, visibility: 'public' }, { map_id: 12, visibility: 'login' }, { map_id: 13, visibility: 'managers' }],
-      owners: async () => [],
+      // 13's owner: user 7 (asked for once, for the maps whose owners matter)
+      ownerIdsOf: async (ids) => {
+        asked.push(ids);
+        return new Map(ids.map(id => [id, id === 13 ? [{ user_id: 7 }] : []]));
+      },
       // 10: A -> B (two groups); 11: B -> A; 12 (logged in users): A -> C; 13 (owners and mappers): C -> A
       mapLines: async () => [{ map_id: 10, line_id: 1, side: 'source' }, { map_id: 10, line_id: 2, side: 'target' },
         { map_id: 10, line_id: 1, side: 'target' }, { map_id: 11, line_id: 2, side: 'source' }, { map_id: 11, line_id: 1, side: 'target' },
@@ -58,6 +63,23 @@ describe('mappings: who may see what', () => {
     }
     expect(row('A')).toContain('>4</a> <span class="mappings-hint"><a href="/mappings/maps?cs=1&amp;side=source">2 from</a>, <a href="/mappings/maps?cs=1&amp;side=target">3 to</a></span>');
     expect(row('C')).toContain('>2</a> <span class="mappings-hint"><a href="/mappings/maps?cs=3&amp;side=source">1 from</a>, <a href="/mappings/maps?cs=3&amp;side=target">1 to</a></span>');
+    // so does the owner of the private map (13: C -> A), and someone else logged in doesn't
+    const owner = jest.spyOn(auth, 'currentUser').mockReturnValue(user(7));
+    try {
+      await hm.home({}, {});
+    } finally {
+      owner.mockRestore();
+    }
+    expect(row('C')).toContain('>2</a> <span class="mappings-hint"><a href="/mappings/maps?cs=3&amp;side=source">1 from</a>, <a href="/mappings/maps?cs=3&amp;side=target">1 to</a></span>');
+    const other = jest.spyOn(auth, 'currentUser').mockReturnValue(user(8));
+    try {
+      await hm.home({}, {});
+    } finally {
+      other.mockRestore();
+    }
+    expect(row('C')).toContain('>1</a> <span class="mappings-hint"><a href="/mappings/maps?cs=3&amp;side=target">1 to</a></span>');
+    // the owners were asked for only the private map, and not for someone not logged in
+    expect(asked).toEqual([[13], [13], [13]]);
 
     // the list they link to
     hm.maps.maps = async () => [{ map_id: 10, url: 'http://x/10', visibility: 'public' }, { map_id: 11, url: 'http://x/11', visibility: 'public' },

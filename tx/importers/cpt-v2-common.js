@@ -165,7 +165,7 @@ async function writeCptTerminology(b, version, concepts, extra = {}, options = {
     meta: {
       order: { literals: ['stored'] },
       expansionLimits: { maxCodes: 1000 },
-      version: { match: 'prefix' },
+      version: { match: 'prefix', partial: '-' },
       grammar: 'cpt',
       compatibility: { lookupListsCopyright: true },
     },

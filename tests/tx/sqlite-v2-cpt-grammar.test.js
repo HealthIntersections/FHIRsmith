@@ -16,6 +16,7 @@ const { getTestApp, getTxModule, shutdownTestApp } = require('./setup');
 const { TerminologyBuilder } = require('../../tx/importers/sqlite-v2/builder');
 const { CPT, USE_SYSTEM, writeCptTerminology, copyrightOf } = require('../../tx/importers/cpt-v2-common');
 const { loadSqliteV2Factory } = require('../../tx/sqlite-v2');
+const { checkExpression, CptPart } = require('../../tx/sqlite-v2/cpt');
 const { OperationContext } = require('../../tx/operation-context');
 
 let app, tx, dir, factory, saved;
@@ -51,7 +52,8 @@ beforeAll(async () => {
   tx = getTxModule();
   factory = await loadSqliteV2Factory(tx.i18n, file);
   const factories = tx.endpoints[0].provider.codeSystemFactories;
-  saved = [CPT, CPT + '|2027-1'].map((k) => [k, factories.has(k), factories.get(k)]);
+  // (as the library registers it: under its system, its version and its partial version, the year)
+  saved = [CPT, CPT + '|2027-1', CPT + '|' + factory.getPartialVersion()].map((k) => [k, factories.has(k), factories.get(k)]);
   for (const [k] of saved) factories.set(k, factory);
 }, 60000);
 
@@ -124,6 +126,40 @@ describe('expressions', () => {
     }
   });
 
+  test('#546: the ranges of the physical status modifiers and of 63 are of Category I codes', () => {
+    const part = (code, kind, flags = []) => new CptPart({ code }, kind, new Set(flags));
+    const p1 = part('P1', 'mod', ['mod-aps']);
+    const m63 = part('63', 'mod', ['mod-cat-I-and-III']);
+    const errors = (code, kind, m) => [code, m.code, checkExpression([part(code, kind), m]).length];
+    // Category III, II, PLA and AMAAA codes that fall in the ranges alphabetically
+    for (const [code, kind] of [['0042T', 'cat-III'], ['0123U', 'pla'], ['0012M', 'amaaa'], ['0150F', 'cat-II']]) {
+      expect(errors(code, kind, p1)).toEqual([code, 'P1', 1]);
+    }
+    for (const [code, kind] of [['3006F', 'cat-II'], ['2010T', 'cat-III'], ['5000U', 'pla']]) {
+      expect(errors(code, kind, m63)).toEqual([code, '63', 1]);
+    }
+    // Category I codes in the ranges, and the codes 63 may also be used with
+    expect(errors('00100', 'cat-I', p1)).toEqual(['00100', 'P1', 0]);
+    expect(errors('01999', 'cat-I', p1)).toEqual(['01999', 'P1', 0]);
+    expect(errors('02000', 'cat-I', p1)).toEqual(['02000', 'P1', 1]);
+    expect(errors('20100', 'cat-I', m63)).toEqual(['20100', '63', 0]);
+    expect(errors('69990', 'cat-I', m63)).toEqual(['69990', '63', 0]);
+    expect(errors('93312', 'cat-I', m63)).toEqual(['93312', '63', 0]);
+    expect(errors('70010', 'cat-I', m63)).toEqual(['70010', '63', 1]);
+  });
+
+  test('#546: the CPT statement (X-Copyright-Statement) for a valid expression, not for one the rules refuse', async () => {
+    const statement = async (code) => {
+      const res = await post('CodeSystem/$validate-code', [{ name: 'system', valueUri: CPT }, { name: 'code', valueCode: code }]);
+      return [code, res.body.parameter.find((p) => p.name === 'result').valueBoolean, !!res.headers['x-copyright-statement']];
+    };
+    expect(await statement('23040:52')).toEqual(['23040:52', true, true]);
+    expect(await statement('23040')).toEqual(['23040', true, true]);
+    expect(await statement('23040:P1')).toEqual(['23040:P1', false, false]);
+    expect(await statement('23040:LT:LT')).toEqual(['23040:LT:LT', false, false]);
+    expect(await statement('99999')).toEqual(['99999', false, false]);
+  });
+
   test('the display is the parts\' displays joined by " | ", and is accepted as the display', async () => {
     expect((await validate('23040:52:LT')).display).toBe('Opening a joint | Reduced Services | Left side');
     expect((await validate('45378:43200:51')).display).toBe('Looking up the other way | Looking down the throat | Multiple Procedures');
@@ -140,8 +176,19 @@ describe('expressions', () => {
     await no('0095T:1P', /The modifier 1P is a Category II modifier that can only be used with Category II codes/);
     await no('23040:P1', /The modifier P1 is a physical status modifier that can only be used with codes in the range 00100 - 01999/);
     await no('0001F:51', /The modifier 51 cannot be used with Category II codes/);
+    // (#546: Category III codes that fall between 00100 and 01999 alphabetically)
+    await no('0042T:P1', /The modifier P1 is a physical status modifier/);
+    await no('0095T:P1', /The modifier P1 is a physical status modifier/);
     await no('23040:25:59', /There can only be one modifier in the set 25, 57, 59 but found 25, 59/);
     await no('23040:52:73', /There can only be one modifier in the set 52, 53, 73, 74/);
+    // (#546: a modifier used twice with a code, whether or not it is one of a set)
+    await no('23040:LT:LT', /The modifier LT is used more than once with the code 23040/);
+    await no('23040:51:52:51', /The modifier 51 is used more than once with the code 23040/);
+    const twice = await validate('23040:52:52');
+    expect(twice.message).toMatch(/The modifier 52 is used more than once with the code 23040/);
+    expect(twice.message).not.toMatch(/There can only be one modifier in the set/);
+    // (with each code once: 51 for the second code too)
+    expect((await validate('45378:51:43200:51')).result).toBe(true);
     await no('LT:52', /The modifier LT cannot start an expression/);
     await no('23040:ZZ', /Modifier CPT code 'ZZ' not found/);
     await no('23040:99999', /CPT code '99999' not found/);
@@ -229,6 +276,27 @@ describe('codes and modifiers', () => {
     expect(cs.versionMatches('2026')).toBe(false);
     expect(cs.versionMatches('2027-2')).toBe(false);
     expect((await validate('23040', null, null, '2027-1')).result).toBe(true);
+  });
+
+  test('#546: a request that names the year gets the update; check-system-version needs the whole year', async () => {
+    expect(factory.getPartialVersion()).toBe('2027');
+    const r = await validate('23040', null, null, '2027');
+    expect(r.result).toBe(true);
+    expect((await validate('23040', { version: '2027' })).result).toBe(true);
+    expect((await expand({ version: '2027', concept: [{ code: '23040' }] })).codes).toEqual(['23040']);
+    const sv = await post('ValueSet/$expand', [{ name: 'valueSet', resource: vs({ concept: [{ code: '23040' }] }) },
+      { name: 'system-version', valueCanonical: `${CPT}|2027` }]);
+    expect(sv.status).toBe(200);
+    expect(sv.body.expansion.parameter.filter((x) => x.name === 'used-codesystem').map((x) => x.valueUri)).toEqual([`${CPT}|2027-1`]);
+    const check = async (v) => {
+      const res = await post('ValueSet/$expand', [{ name: 'valueSet', resource: vs({ concept: [{ code: '23040' }] }) },
+        { name: 'check-system-version', valueCanonical: `${CPT}|${v}` }]);
+      return res.status;
+    };
+    expect(await check('2027')).toBe(200);
+    expect(await check('2027-1')).toBe(200);
+    expect(await check('202')).toBe(400);
+    expect(await check('2')).toBe(400);
   });
 
   test('codes are case sensitive', async () => {

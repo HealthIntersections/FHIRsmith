@@ -482,6 +482,27 @@ describe('sqlite-v2 provider (cs-api contract)', () => {
     expect(ds.designations.map((d) => d.value)).toEqual(expect.arrayContaining(['display F', 'effervescent thing']));
   });
 
+  test('an invalid regex on a regex filter the file has: understood, and refused by filter() with 422 INVALID_REGEX', async () => {
+    const p = await factory.build(op, []);
+    // code (the concept), a literal property, a concept-valued property, the display: the regex
+    // is compiled at different times for these, but each is refused the same way
+    for (const prop of ['code', 'colour', 'laterality', 'display']) {
+      expect([prop, await p.doesFilter(prop, 'regex', '[unclosed(regex')]).toEqual([prop, true]);
+      await expect(p.filter(await p.getPrepContext(true), true, prop, 'regex', '[unclosed(regex'))
+        .rejects.toMatchObject({ cause: 'invalid', msgId: 'INVALID_REGEX', statusCode: 422,
+          message: 'The regex \'[unclosed(regex\' is not valid: error parsing regexp: missing closing ]: `[unclosed(regex)$`' });
+    }
+    // control: a valid one is a filter
+    await expect(p.filter(await p.getPrepContext(true), true, 'colour', 'regex', 'bl.*')).resolves.toBeNull();
+  });
+
+  test('an invalid regex on a filter the file does not have is not understood, as any value is', async () => {
+    const p = await factory.build(op, []);
+    expect(await p.doesFilter('designation', 'regex', '[unclosed(regex')).toBe(false);
+    await expect(p.filter(await p.getPrepContext(true), true, 'designation', 'regex', '[unclosed(regex'))
+      .rejects.toMatchObject({ msgId: 'FILTER_NOT_UNDERSTOOD', statusCode: 422 });
+  });
+
   test('prefetchCodes: another provider of the file answers from the handle (a batch\'s entries)', async () => {
     const t = countingTracer();
     op.tracer = t;

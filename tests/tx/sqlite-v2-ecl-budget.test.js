@@ -97,6 +97,26 @@ describe('EclBudget', () => {
     expect(e.place).toBe('here');
   });
 
+  test('#546: the message names the expression running when the budget runs out, not the request\'s first', () => {
+    const { tick, op } = clock();
+    op.i18n = { translate: (id, langs, params) => `${id}: ${params.join(' | ')}` };
+    const b = new EclBudget(op, 1000);
+    b.begin('<< 1 (quick)');
+    tick(5);
+    b.end();
+    b.begin('<< 2 (slow)');
+    // (a nested section, an expression inside it, doesn't change it)
+    b.begin('<< 3 (inside)');
+    tick(2000);
+    expect(() => b.check()).toThrow('ECL_TOO_COSTLY_TIME: 1 | << 2 (slow)');
+    b.end();
+    b.end();
+    // (an outer section with no expression: the first nested one's)
+    b.begin();
+    b.begin('<< 4 (nested)');
+    expect(() => b.check()).toThrow('ECL_TOO_COSTLY_TIME: 1 | << 4 (nested)');
+  });
+
   test('no limit: 0 or Infinity', () => {
     const { tick, op } = clock();
     for (const limit of [0, Infinity]) {

@@ -6,7 +6,6 @@ const { validateOptionalParameter, getValuePrimitive, validateArrayParameter} = 
 const {Issue} = require("../library/operation-outcome");
 const {Extensions} = require("../library/extensions");
 const {BaseCSServices} = require("./cs-base");
-const regexUtilities = require("../../library/utils/regex-utilities");
 const { NameIndex } = require("../library/text-match");
 const { TextIndexStore } = require("../library/text-index-store");
 
@@ -1707,20 +1706,16 @@ class FhirCodeSystemProvider extends BaseCSServices {
     }
     else if (op === 'regex') {
       // Regular expression match
-      try {
-        const regex = regexUtilities.compile('^(?:' + value + ')$'); // the whole value: a|b is ^(?:a|b)$, not ^a|b$
-        const allCodes = this.codeSystem.getAllCodes();
-        for (const code of allCodes) {
-          this.opContext.deadCheck('cs:conceptFilter:regex');
-          if (regex.test(code)) {
-            const concept = this.codeSystem.getConceptByCode(code);
-            if (concept) {
-              results.add(concept, 0);
-            }
+      const regex = this.compileFilterRegex(value);
+      const allCodes = this.codeSystem.getAllCodes();
+      for (const code of allCodes) {
+        this.opContext.deadCheck('cs:conceptFilter:regex');
+        if (regex.test(code)) {
+          const concept = this.codeSystem.getConceptByCode(code);
+          if (concept) {
+            results.add(concept, 0);
           }
         }
-      } catch (error) {
-        throw new Issue('error', 'exception', null, 'INVALID_REGEX', this.opContext.i18n.translate('INVALID_REGEX', this.opContext.langs, [value, error.message]), 'vs-invalid', 422);
       }
     } else {
       throw new Issue('error', 'not-supported', null, 'FILTER_NOT_UNDERSTOOD',
@@ -1842,10 +1837,11 @@ class FhirCodeSystemProvider extends BaseCSServices {
   async _handlePropertyFilter(filterContext, propertyDef, op, value) {
     const results = new FhirCodeSystemProviderFilterContext();
     const allConcepts = this.codeSystem.getAllConcepts();
+    const regex = op === 'regex' ? this.compileFilterRegex(value) : null;
 
     for (const concept of allConcepts) {
       this.opContext.deadCheck('cs:propertyFilter');
-      if (this._conceptMatchesPropertyFilter(concept, propertyDef, op, value)) {
+      if (this._conceptMatchesPropertyFilter(concept, propertyDef, op, value, regex)) {
         results.add(concept, 0);
       }
     }
@@ -1859,10 +1855,11 @@ class FhirCodeSystemProvider extends BaseCSServices {
    * @param {Object} propertyDef - Property definition
    * @param {string} op - Filter operator
    * @param {string} value - Filter value
+   * @param {Object|null} regex - for op regex, the value compiled (compileFilterRegex)
    * @returns {boolean} True if concept matches filter
    * @private
    */
-  _conceptMatchesPropertyFilter(concept, propertyDef, op, value) {
+  _conceptMatchesPropertyFilter(concept, propertyDef, op, value, regex) {
     // A concept without a property element simply has no values for this property:
     // it must still match not-in and exists=false.
     const allProperties = Array.isArray(concept.property) ? concept.property : [];
@@ -1891,12 +1888,7 @@ class FhirCodeSystemProvider extends BaseCSServices {
       return !properties.some(p => values.includes(this._getPropertyValue(p)));
     }
     else if (op === 'regex') {
-      try {
-        const regex = regexUtilities.compile('^(?:' + value + ')$'); // the whole value: a|b is ^(?:a|b)$, not ^a|b$
-        return properties.some(p => regex.test(this._getPropertyValue(p)));
-      } catch (error) {
-        return false;
-      }
+      return properties.some(p => regex.test(this._getPropertyValue(p)));
     }
 
     return false;
@@ -1988,14 +1980,7 @@ class FhirCodeSystemProvider extends BaseCSServices {
     const allConcepts = this.codeSystem.getAllConcepts();
     const hasValue = value !== null && value !== undefined;
     const values = (op === 'in' || op === 'not-in') && hasValue ? String(value).split(',').map(v => v.trim()) : null;
-    let regex = null;
-    if (op === 'regex' && hasValue) {
-      try {
-        regex = regexUtilities.compile('^(?:' + value + ')$'); // the whole value: a|b is ^(?:a|b)$, not ^a|b$
-      } catch (error) {
-        regex = null; // an invalid regex matches nothing, as for the code system's own properties
-      }
-    }
+    const regex = op === 'regex' && hasValue ? this.compileFilterRegex(value) : null;
 
     for (const concept of allConcepts) {
       this.opContext.deadCheck('cs:knownPropertyFilter');

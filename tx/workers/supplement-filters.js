@@ -118,6 +118,9 @@ async function supplementFilter(cs, fc) {
   if (await cs.doesFilter(fc.property, fc.op, fc.value)) {
     return null;
   }
+  if (fc.op === 'regex') {
+    cs.compileFilterRegex(fc.value); // an invalid regex: 422 INVALID_REGEX, as on the code system's own properties
+  }
   return new SupplementPropertyFilter(fc.property, fc.op, fc.value, supplements);
 }
 

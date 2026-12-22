@@ -512,6 +512,7 @@ class ECLLexer {
  *
  * MAX_ECL_VALUES limits the number of values in one string (or time) value set, such as
  * mapTarget = ("A01" "A02" ...): each is a value to look for, and the set is a query, not a list of data.
+ * Likewise the token sets of description filters (language, type, id), dialect sets and acceptability sets.
  */
 const MAX_ECL_DEPTH = 100;
 const MAX_ECL_TERMS = 500;
@@ -930,6 +931,13 @@ class ECLParser {
     return node;
   }
 
+  /** a set (of values, dialects, acceptabilities) already has MAX_ECL_VALUES: refuse another (#546) */
+  checkSetSize(values) {
+    if (values.length >= MAX_ECL_VALUES) {
+      this.error(`The value set has more than ${MAX_ECL_VALUES} values`);
+    }
+  }
+
   // token / "(" token* ")" where each token is an identifier matching `pattern`
   parseTokenSet(pattern, what) {
     const values = [];
@@ -944,6 +952,7 @@ class ECLParser {
     if (this.match(ECLTokenType.LPAREN)) {
       this.advance();
       do {
+        this.checkSetSize(values);
         readOne();
       } while (!this.match(ECLTokenType.RPAREN) && !this.match(ECLTokenType.EOF));
       this.expect(ECLTokenType.RPAREN);
@@ -976,6 +985,7 @@ class ECLParser {
       this.advance();
       const dialects = [];
       while (!this.match(ECLTokenType.RPAREN) && !this.match(ECLTokenType.EOF)) {
+        this.checkSetSize(dialects);
         const d = readAlias();
         if (this.match(ECLTokenType.LPAREN)) d.acceptability = this.parseAcceptabilitySet();
         dialects.push(d);
@@ -988,6 +998,7 @@ class ECLParser {
       this.advance();
       const dialects = [];
       while (!this.match(ECLTokenType.RPAREN) && !this.match(ECLTokenType.EOF)) {
+        this.checkSetSize(dialects);
         const d = { expression: { type: ECLNodeType.SUB_EXPRESSION_CONSTRAINT, operator: null, focus: this.parseEclFocusConcept() } };
         if (this.match(ECLTokenType.LPAREN)) d.acceptability = this.parseAcceptabilitySet();
         dialects.push(d);
@@ -1003,6 +1014,7 @@ class ECLParser {
     this.expect(ECLTokenType.LPAREN);
     const values = [];
     while (!this.match(ECLTokenType.RPAREN) && !this.match(ECLTokenType.EOF)) {
+      this.checkSetSize(values);
       if (this.match(ECLTokenType.SCTID) && /^(prefer|preferred|accept|acceptable)$/i.test(this.current.value)) {
         values.push(/^pref/i.test(this.current.value) ? 'preferred' : 'acceptable');
         this.advance();
@@ -1247,9 +1259,7 @@ class ECLParser {
     if (this.match(ECLTokenType.LPAREN)) {
       this.advance();
       do {
-        if (values.length >= MAX_ECL_VALUES) {
-          this.error(`The value set has more than ${MAX_ECL_VALUES} values`);
-        }
+        this.checkSetSize(values);
         readOne();
       } while (!this.match(ECLTokenType.RPAREN) && !this.match(ECLTokenType.EOF));
       this.expect(ECLTokenType.RPAREN);

@@ -1,3 +1,4 @@
+const { describeCodeRegexFilter } = require('../helpers/code-regex-filter');
 const { OperationContext } = require('../../tx/operation-context');
 const { AreaCodeFactoryProvider } = require('../../tx/cs/cs-areacode');
 const { Languages } = require('../../library/i18n/languages');
@@ -382,4 +383,6 @@ describe('AreaCodeServices', () => {
       }).not.toThrow();
     });
   });
+
+  describeCodeRegexFilter(() => provider, { pattern: '00[12]', expected: ['001', '002'], prefix: '00' });
 });

@@ -20,7 +20,7 @@
 const { SqliteV2Provider, SqliteV2Factory } = require('./provider');
 const { uniqSorted } = require('./engine/compile');
 const { CodeSystem } = require('../library/codesystem');
-const { CPT_STATEMENT } = require('../library/client-statements');
+const { statementForSystem } = require('../library/client-statements');
 
 const CODE_KINDS = new Set(['cat-I', 'cat-II', 'cat-III', 'pla', 'amaaa']);
 const FLAGS = ['mod-cat-I-and-III', 'mod-cat-II', 'mod-aps', 'mod-hou'];
@@ -33,7 +33,7 @@ const MODIFIER_63_CODES = new Set(['92920', '92928', '92953', '92960', '92986', 
   '93598', '93615', '93616']);
 // modifier 92 (alternative laboratory platform testing): the codes it may be used with
 const MODIFIER_92_CODES = new Set(['86701', '86702', '86703', '87389']);
-// modifiers of which a code takes at most one
+// modifiers of which a code takes at most one (and a code takes any modifier at most once: #546)
 const EXCLUSIVE = [['25', '57', '59'], ['52', '53', '73', '74'], ['76', '77', '78', '79'], ['93', '95']];
 
 /** a part of an expression: its concept (a V2Concept), kind and the mod-* properties it has */
@@ -69,7 +69,8 @@ function checkExpression(parts) {
   let modifiers = [];
   const exclusive = () => {
     for (const group of EXCLUSIVE) {
-      const used = modifiers.filter((m) => group.includes(m.code)).map((m) => m.code);
+      // (each once: a modifier used twice is said to be repeated, below)
+      const used = [...new Set(modifiers.filter((m) => group.includes(m.code)).map((m) => m.code))];
       if (used.length > 1) errors.push(`There can only be one modifier in the set ${group.join(', ')} but found ${used.join(', ')}`);
     }
   };
@@ -80,17 +81,22 @@ function checkExpression(parts) {
       modifiers = [];
       continue;
     }
+    if (modifiers.some((x) => x.code === m.code)) {
+      errors.push(`The modifier ${m.code} is used more than once with the code ${code.code}`);
+    }
     modifiers.push(m);
     if (m.flags.has('mod-cat-II') && code.kind !== 'cat-II') {
       errors.push(`The modifier ${m.code} is a Category II modifier that can only be used with Category II codes`);
     }
-    if (m.flags.has('mod-aps') && (code.code < '00100' || code.code > '01999')) {
+    // (the ranges are of Category I codes, which are all digits: a code of another kind with a
+    // letter at the end can fall between their ends alphabetically, 0042T between 00100 and 01999)
+    if (m.flags.has('mod-aps') && !(code.kind === 'cat-I' && code.code >= '00100' && code.code <= '01999')) {
       errors.push(`The modifier ${m.code} is a physical status modifier that can only be used with codes in the range 00100 - 01999`);
     }
     if ((m.code === '50' || m.code === '51') && code.kind === 'cat-II') {
       errors.push(`The modifier ${m.code} cannot be used with Category II codes`);
     }
-    if (m.code === '63' && !(code.code >= '20100' && code.code <= '69990') && !MODIFIER_63_CODES.has(code.code)) {
+    if (m.code === '63' && !(code.kind === 'cat-I' && code.code >= '20100' && code.code <= '69990') && !MODIFIER_63_CODES.has(code.code)) {
       errors.push(`The modifier ${m.code} cannot be used with the code ${code.code}`);
     }
     if (m.code === '92' && !MODIFIER_92_CODES.has(code.code)) {
@@ -120,7 +126,7 @@ function admitsExpressions(f) {
 }
 
 class CptV2Provider extends SqliteV2Provider {
-  clientStatement() { return CPT_STATEMENT; }
+  clientStatement() { return statementForSystem('http://www.ama-assn.org/go/cpt'); }
 
   _plainListedCode(code) { return super._plainListedCode(code) && !isExpression(code); }
 
@@ -152,10 +158,12 @@ class CptV2Provider extends SqliteV2Provider {
     const parts = codes.map((x) => {
       const row = rows.get(x);
       const facts = byId.get(row.concept_id);
-      return new CptPart(this._concept(row.concept_id, row), facts.kind, facts.flags);
+      return new CptPart(this._concept(row.concept_id, row, false), facts.kind, facts.flags);
     });
     const errors = checkExpression(parts);
     if (errors.length) return { context: null, message: errors.join(', ') };
+    // (only a valid expression is CPT content handed out: #546)
+    this._noteContent();
     return { context: new CptExpression(code, parts), message: null };
   }
 

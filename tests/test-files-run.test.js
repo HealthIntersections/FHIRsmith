@@ -13,6 +13,7 @@ const ROOT = path.join(__dirname, '..');
 
 // files whose describe()/test() calls are made by the test files that use them
 const HELPERS = [
+  'tests/helpers/code-regex-filter.js',
   'tests/packages/npm-registry-checks.js',
   'tests/utils/openapi-helpers.js'
 ];

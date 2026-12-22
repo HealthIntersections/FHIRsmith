@@ -833,8 +833,12 @@ describe('versions, implicit value sets and maps, expansion limits, lookup name'
     const f = fixture((b) => { b.systems[0].version = '2.81'; b.systems[0].releaseDate = '2026-03-02'; },
       { reading: { meta: { version: { match: 'prefix', describe: 'release-date' } } } });
     const { f: fac, p } = await provider(f);
-    expect(p.versionMatches('2.8')).toBe(true);
+    // (prefix: a start that ends where a part does)
+    expect(p.versionMatches('2')).toBe(true);
+    expect(p.versionMatches('2.81')).toBe(true);
+    expect(p.versionMatches('2.8')).toBe(false);
     expect(p.versionMatches('2.9')).toBe(false);
+    expect(p.versionMatches('2.81.1')).toBe(false);
     expect(p.versionIsMoreDetailed('2.8', '2.81')).toBe(false);
     expect(fac.getPartialVersion()).toBeNull();
     expect(fac.describeVersion('2.81')).toBe('02-Mar 2026');
@@ -842,6 +846,21 @@ describe('versions, implicit value sets and maps, expansion limits, lookup name'
     const { f: gf, p: gp } = await provider(g);
     expect(gf.getPartialVersion()).toBe('http://e.org/7');
     expect(gp.versionIsMoreDetailed('http://e.org/7', 'http://e.org/7/version/2025')).toBe(true);
+    // a '-' is a part's end only where it is the partial separator (#546: OMOP's test cut is not
+    // its release; a CPT update is its year's)
+    const dated = fixture((b) => { b.systems[0].version = '20260829-test'; }, { reading: { meta: { version: { match: 'prefix' } } } });
+    const { p: dp } = await provider(dated);
+    expect(dp.versionMatches('20260829')).toBe(false);
+    expect(dp.versionMatches('2026')).toBe(false);
+    expect(dp.versionMatches('20260829-test')).toBe(true);
+    const update = fixture((b) => { b.systems[0].version = '2027-1'; }, { reading: { meta: { version: { match: 'prefix', partial: '-' } } } });
+    const { f: uf, p: up } = await provider(update);
+    expect(uf.getPartialVersion()).toBe('2027');
+    expect(up.versionMatches('2027')).toBe(true);
+    expect(up.versionMatches('202')).toBe(false);
+    expect(up.versionMatches('2')).toBe(false);
+    expect(up.versionMatches('2027-')).toBe(false);
+    expect(up.versionIsMoreDetailed('2027', '2027-1')).toBe(true);
   });
 
   test('implicitValueSets: the first template whose url and v match; mustBeCode; include with {v}; enumerate in the filter\'s order', async () => {

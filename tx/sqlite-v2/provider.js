@@ -156,11 +156,18 @@ class SqliteV2Provider extends BaseCSServices {
   versionAlgorithm() { return this.f.versionAlgorithm(); }
   /**
    * Whether a requested version (criteria) matches the file's (meta version.match): exact, or with
-   * prefix any non-empty start of it
+   * prefix a start of it that ends where one of its parts does - before a '.', or before the
+   * separator of meta version.partial (CPT: 2027 matches 2027-1; 2 and 202 don't, and OMOP's
+   * 20260829 doesn't match 20260829-test, which has no partial separator)
    */
   versionMatches(criteria, version = this.version()) {
     if (criteria === version) return true;
-    return this.store.versionRule.match === 'prefix' && !!criteria && String(version).startsWith(criteria);
+    if (this.store.versionRule.match !== 'prefix' || !criteria || version == null) return false;
+    const v = String(version);
+    if (!v.startsWith(criteria)) return false;
+    const rest = v.substring(criteria.length);
+    const sep = this.store.versionRule.partial;
+    return rest.startsWith('.') || (!!sep && rest.startsWith(sep));
   }
   /**
    * A requested version is less detailed than the file's only where meta version.partial says so:
@@ -255,9 +262,10 @@ class SqliteV2Provider extends BaseCSServices {
 
   // ---- concepts ---------------------------------------------------------------------------
 
-  _concept(id, row) {
+  /** (note: false, for a concept looked at but not yet handed out: CPT's expression parts, before the rules) */
+  _concept(id, row, note = true) {
     // a concept from this code system is being used: its statement, if it has one (SNOMED CT, CPT)
-    this._noteContent();
+    if (note) this._noteContent();
     let c = this.concepts.get(id);
     if (!c) {
       c = new V2Concept(id, row ? row.code : null, row || null);
@@ -1215,7 +1223,11 @@ class SqliteV2Provider extends BaseCSServices {
 
   /** $translate over an implicit map (implicit-resources.js) */
   async getTranslations(map, coding, target, reverse) {
-    return getTranslations(this, map, coding, target, reverse);
+    const translations = getTranslations(this, map, coding, target, reverse);
+    // this code system's maps are its content too (SNOMED CT's associations, say): its statement,
+    // when they give a translation (#546). (A target in another code system: translate.js)
+    if (translations.some((t) => t.code)) this._noteContent();
+    return translations;
   }
 
   // ---- filters --------------------------------------------------------------------------------
@@ -1307,6 +1319,9 @@ class SqliteV2Provider extends BaseCSServices {
       // isn't understood, where $expand gives the reason
       // and so does a value that can't be what the filter takes (SNOMED CT: a concept id that isn't
       // an SCTID, an expressions value that isn't true or false)
+      // a regex filter whose value isn't a valid regex is understood: filter() refuses it
+      // (INVALID_REGEX, 422), as main's providers do
+      if (e.invalidRegex) return true;
       if (e.nonConceptRefSet || e.badConceptId || e.badBoolean) {
         throw this.filterError(e, prop, op, value);
       }
@@ -1363,6 +1378,7 @@ class SqliteV2Provider extends BaseCSServices {
   /** errors as the upstream provider reports them; a grammar may wrap them (SNOMED ECL) */
   filterError(e) {
     if (e.unsupported) return new Error(`The filter is not supported: ${e.message}`);
+    if (e.invalidRegex) return this.invalidRegexIssue(...e.invalidRegex);
     if (e.notUnderstood) {
       // a filter no filter row understands: a 4xx, as main's providers since #383
       return new Issue('error', 'not-supported', null, 'FILTER_NOT_UNDERSTOOD',

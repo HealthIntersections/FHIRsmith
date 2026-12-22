@@ -1,4 +1,5 @@
-const { CodeSystemProvider, CodeSystemFactoryProvider, FilterExecutionContext } = require('./cs-api');
+const { CodeSystemFactoryProvider, FilterExecutionContext } = require('./cs-api');
+const { BaseCSServices } = require('./cs-base');
 const assert = require('assert');
 const { CodeSystem } = require("../library/codesystem");
 
@@ -16,7 +17,7 @@ class USStateConceptFilter {
   }
 }
 
-class USStateServices extends CodeSystemProvider {
+class USStateServices extends BaseCSServices {
   constructor(opContext, supplements, codes, codeMap) {
     super(opContext, supplements);
     this.codes = codes || [];
@@ -162,6 +163,25 @@ class USStateServices extends CodeSystemProvider {
       return concept;
     }
     return null;
+  }
+
+  // Filtering: code regex only (cs-base.js _regexFilterList)
+  async doesFilter(prop, op, value) {
+    assert(prop != null && typeof prop === 'string', 'prop must be a non-null string');
+    assert(op != null && typeof op === 'string', 'op must be a non-null string');
+    assert(value != null && typeof value === 'string', 'value must be a non-null string');
+    return prop === 'code' && op === 'regex';
+  }
+
+  async filter(filterContext, forIteration, prop, op, value) {
+    assert(filterContext && filterContext instanceof FilterExecutionContext, 'filterContext must be a FilterExecutionContext');
+    if (prop === 'code' && op === 'regex') {
+      const result = new USStateConceptFilter();
+      result.list = this._regexFilterList(value, this.codes);
+      filterContext.filters.push(result);
+    } else {
+      await super.filter(filterContext, forIteration, prop, op, value); // FILTER_NOT_UNDERSTOOD
+    }
   }
 
   // Text filter ($expand filter): the codes, displays (CodeSystemProvider._searchConceptList)
