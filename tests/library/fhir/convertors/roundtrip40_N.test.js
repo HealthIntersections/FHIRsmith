@@ -17,9 +17,8 @@
  * (and the same for r6). For each case, the conversion must be what converted/X.json says,
  * converting it back must be what returned/X.json says, and that must be the source.
  *
- * Every case in the folder's manifest.json is run. Without a fhir-test-cases clone
- * ($FHIR_TEST_CASES, or ../test-cases beside FHIRsmith) they're downloaded into test-cache
- * (tests/helpers/fhir-test-cases.js). RoundTrip40_NTest in core checks the manifest is current.
+ * Every case in the folder's manifest.json is run. The cases are found by
+ * tests/helpers/fhir-test-cases.js (a fhir-test-cases clone, or an archive downloaded into test-cache). RoundTrip40_NTest in core checks the manifest is current.
  */
 
 const fs = require('fs');

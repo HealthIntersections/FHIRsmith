@@ -65,8 +65,10 @@ See `.claude/rules/` for the details on each.
 - tx-ecosystem test cases come from the hl7.fhir.uv.tx-ecosystem package (CI uses a PR build of the
   IG when its branch has the same name as this one). Terminology behaviour is defined by those test
   cases; a behaviour change gets a test case there (HL7/fhir-tx-ecosystem-ig), not only a jest test.
-- fhir-test-cases (FHIRPath, VCL, conversion round trips, SQL on FHIR): set `FHIR_TEST_CASES` to a
-  clone (`tests/helpers/fhir-test-cases.js`).
+- fhir-test-cases (FHIRPath, VCL, conversion round trips, SQL on FHIR, snapshot generation) are found
+  by `tests/helpers/fhir-test-cases.js`: a clone (`FHIR_TEST_CASES`, or `fhirTestCasesPath` in
+  `~/.fhir/fhir-settings.json`), or else the archive of the fhir-test-cases branch with the same name
+  as this one (master if there isn't one), downloaded into `test-cache`.
 - Sibling checkouts are found by git remote, not folder name: scan the folders next to this repo
   (`for d in ../*/; do git -C "$d" remote -v; done`) for HL7/fhir-tx-ecosystem-ig,
   FHIR/fhir-test-cases and hapifhir/org.hl7.fhir.core. If one isn't there, ask.

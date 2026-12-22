@@ -4,7 +4,8 @@
 // provider.js stays focused on lifecycle, concept handles, filters, and selection orchestration.
 
 const { pidsOf } = require('./engine/compile');
-const { cmpCodeNumber, cmpBinary } = require('./text-index');
+const { cmpCodeNumber, cmpBinary, sortG } = require('./text-index');
+const { settings } = require('./settings');
 
 /** two sort keys (linkKey, literalKey) compared element by element */
 function cmpKeys(a, b) {
@@ -172,6 +173,19 @@ function lookupRanks(store, lits) {
  * @returns {Array<{d, rank, kind, key: Array, name, text, emit: function(params)}>}
  */
 function collectPropertyValues(provider, c, props, forExpansion) {
+  const g = collectPropertyValuesG(provider, c, props, forExpansion);
+  let r = g.next();
+  while (!r.done) r = g.next();
+  return r.value;
+}
+
+/**
+ * collectPropertyValues with a bare yield (a pause point) every settings.lookupChunk values: reading the
+ * links to the concept and their targets' rows, and sorting (sortG). For $lookup (provider
+ * _extendLookup), which runs it with the request's pauses: LOINC's LP248770-2 has 31,000
+ * children, and its $lookup held tx.fhir.org's event loop for 0.3-4 s.
+ */
+function* collectPropertyValuesG(provider, c, props, forExpansion) {
   const S = provider.store;
   const st = provider._stats();
   const rows = [...S.catalog.values()].filter((d) => reportsDef(d, props, forExpansion));
@@ -199,8 +213,17 @@ function collectPropertyValues(provider, c, props, forExpansion) {
   const links = byPid.size ? S.linksFrom([c.id], new Set(byPid.keys()), true, st).map((l) => ({ ...l, other: l.t })) : [];
   const inverseRows = rows.filter((d) => d.reverses);
   const inverse = [];
-  for (const d of inverseRows) for (const l of S.linksToOf(c.id, d.reverses.map((r) => r.id), st)) inverse.push({ d, l: { ...l, other: l.s } });
-  const targets = S.conceptRows([...new Set([...links.map((l) => l.other), ...inverse.map((x) => x.l.other)])], st);
+  for (const d of inverseRows) {
+    for (const l of yield* S.linksToOfG(c.id, d.reverses.map((r) => r.id), st)) inverse.push({ d, l: { ...l, other: l.s } });
+  }
+  const targetIds = [...new Set([...links.map((l) => l.other), ...inverse.map((x) => x.l.other)])];
+  const chunk = settings.lookupChunk;
+  const targets = new Map();
+  for (let i = 0; i < targetIds.length; i += chunk) {
+    if (i > 0) yield;
+    for (const [id, row] of S.conceptRows(targetIds.slice(i, i + chunk), st)) targets.set(id, row);
+  }
+  yield;
   const linkEntries = [];
   const pushLink = (d, l) => {
     const t = targets.get(l.other);
@@ -208,10 +231,15 @@ function collectPropertyValues(provider, c, props, forExpansion) {
     linkEntries.push({ d, t, rank: rankOf(d), key: linkKey(S, d, l, t.code) });
   };
   for (const l of links) for (const d of byPid.get(l.p) || []) pushLink(d, l);
-  for (const { d, l } of inverse) pushLink(d, l);
-  linkEntries.sort((a, b) => (a.rank - b.rank) || cmpKeys(a.key, b.key) || cmpBinary(a.d.name, b.d.name) || cmpBinary(a.t.code, b.t.code));
+  for (let i = 0; i < inverse.length; i++) {
+    if (i > 0 && i % chunk === 0) yield;
+    pushLink(inverse[i].d, inverse[i].l);
+  }
+  const sortedLinks = yield* sortG(linkEntries, (a, b) => (a.rank - b.rank) || cmpKeys(a.key, b.key) || cmpBinary(a.d.name, b.d.name) || cmpBinary(a.t.code, b.t.code));
   const seen = new Set();
-  for (const { d, t, key } of linkEntries) {
+  let n = 0;
+  for (const { d, t, key } of sortedLinks) {
+    if (++n % chunk === 0) yield;
     // a property lists a target once, keeping the earliest link in `order.links`
     const k = d.id + '|' + t.code;
     if (seen.has(k)) continue;
@@ -267,8 +295,7 @@ function collectPropertyValues(provider, c, props, forExpansion) {
     const has = d.code === 'inactive' ? !c.row.active : !!(S.statusSet(d.code, st) || { has: () => false }).has(c.id);
     if (has) add(d, 5, [], 'true', (params) => params.push({ name: 'property', part: [{ name: 'code', valueCode: d.name }, { name: 'value', valueBoolean: true }] }));
   }
-  out.sort((a, b) => (a.rank - b.rank) || (a.kind - b.kind) || cmpKeys(a.key, b.key) || cmpBinary(a.name, b.name) || cmpBinary(a.text, b.text));
-  return out;
+  return yield* sortG(out, (a, b) => (a.rank - b.rank) || (a.kind - b.kind) || cmpKeys(a.key, b.key) || cmpBinary(a.name, b.name) || cmpBinary(a.text, b.text));
 }
 
 /**
@@ -346,6 +373,6 @@ function propertyDefinitionsFor(store) {
 
 module.exports = {
   cmpKeys, propertyNames, reportsDef, literalValue, propertyDisplay, addReported,
-  linkKey, literalKey, lookupRanks, collectPropertyValues, appendNotSelectable,
+  linkKey, literalKey, lookupRanks, collectPropertyValues, collectPropertyValuesG, appendNotSelectable,
   typedDesignations, formatExpansionProperties, propertyDefinitionsFor,
 };

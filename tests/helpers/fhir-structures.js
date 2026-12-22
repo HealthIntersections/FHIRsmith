@@ -20,7 +20,7 @@ const PACKAGE_SERVERS = ['https://packages2.fhir.org/packages', 'https://package
 
 const PACKAGES = {
   r4: ['hl7.fhir.r4.core#4.0.1'],
-  r6: ['hl7.fhir.r6.core#6.0.0-snapshot1', 'hl7.fhir.uv.extensions#5.2.0']
+  r6: ['hl7.fhir.r6.core#6.0.0-snapshot1', 'hl7.fhir.uv.extensions#5.4.1']
 };
 
 /**

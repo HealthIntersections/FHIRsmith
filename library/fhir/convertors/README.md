@@ -33,7 +33,8 @@ const v = convertor.convertTypeToR6({ type: 'Coding', v: { system, code } });
 `conversion/roundtrip40_N` (the cases the Java `RoundTrip40_NTest` runs: the conversion, and the
 conversion back, must be what Java produced), and `conv40_N.test.js` has the ports of the other
 Java convertor tests, and checks what the JS API promises. The cases come from a fhir-test-cases
-clone (`$FHIR_TEST_CASES`, or `../test-cases`), or are downloaded into `test-cache`.
+clone (`$FHIR_TEST_CASES`, or `fhirTestCasesPath` in `~/.fhir/fhir-settings.json`), or are downloaded
+into `test-cache` (`tests/helpers/fhir-test-cases.js`).
 
 ## When the Java changes
 

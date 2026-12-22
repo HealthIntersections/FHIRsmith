@@ -1,5 +1,6 @@
 module.exports = {
   testEnvironment: 'node',
+  globalSetup: '<rootDir>/tests/global-setup.js',
   setupFiles: ['<rootDir>/tests/ocl/ocl-test-setup.js'],
   setupFilesAfterEnv: [
     '<rootDir>/tests/setup.js',

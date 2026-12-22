@@ -18,8 +18,8 @@
  *     except for the R6-only elements in R6_ONLY)
  *   - converting from R5 doesn't change the stored resource (it's copy on write)
  *
- * Without a fhir-test-cases clone ($FHIR_TEST_CASES, or ../test-cases beside FHIRsmith) the cases
- * are downloaded into test-cache (tests/helpers/fhir-test-cases.js).
+ * The cases are found by tests/helpers/fhir-test-cases.js (a fhir-test-cases clone, or an archive
+ * downloaded into test-cache).
  */
 
 const fs = require('fs');

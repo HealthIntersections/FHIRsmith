@@ -57,7 +57,7 @@ const { PortEvaluator } = require('./port-evaluator');
 const PACKAGE_SERVERS = ['https://packages2.fhir.org/packages', 'https://packages.fhir.org'];
 /** as the Java tests' shared context (standalone TestingUtilities): R6 core, and the extensions */
 const CORE_PACKAGE = 'hl7.fhir.r6.core#6.0.0-snapshot1';
-const EXTENSIONS_PACKAGE = 'hl7.fhir.uv.extensions#5.2.0';
+const EXTENSIONS_PACKAGE = 'hl7.fhir.uv.extensions#5.4.1';
 
 /** the hacker group's time limit (ms), as Java's, and the hard timeout on each of its tests */
 const HACKER_MAX_MILLIS = 1000;
