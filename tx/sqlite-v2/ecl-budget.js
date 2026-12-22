@@ -33,7 +33,7 @@ class EclBudget {
     this.spent = 0; // compute time in ECL sections closed so far
     this.depth = 0; // ECL sections open (they nest: an expression's evaluation inside a compile)
     this.since = 0; // when the outermost open section began
-    this.text = null; // the first expression, for the message
+    this.text = null; // the expression of the outermost section open (or last open), for the message
   }
 
   /** the request's budget (made on first use), or null without a request */
@@ -53,8 +53,14 @@ class EclBudget {
 
   /** open an ECL section (text: the expression, for the message) */
   begin(text = null) {
-    if (this.depth++ === 0) this.since = this.now();
-    if (text && !this.text) this.text = String(text);
+    // (the outermost section's expression: the one running when the budget runs out, not the
+    // request's first, which may have been quick: #546)
+    if (this.depth++ === 0) {
+      this.since = this.now();
+      this.text = text ? String(text) : null;
+    } else if (text && !this.text) {
+      this.text = String(text);
+    }
   }
 
   /** close one */

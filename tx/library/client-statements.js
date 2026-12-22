@@ -24,6 +24,24 @@ const CPT_STATEMENT = 'This response includes content from CPT, which is copyrig
   + 'Association, and distributed by agreement between AMA and HL7. AMA and CPT are registered trademarks of '
   + 'the American Medical Association.';
 
+// the statement for each code system that has one: what its provider asks for (clientStatement),
+// and what $translate says for its codes when a map from elsewhere gives them (an OMOP mapping to
+// SNOMED CT, say), without its provider
+const STATEMENTS_BY_SYSTEM = new Map([
+  ['http://snomed.info/sct', SNOMED_CT_STATEMENT],
+  ['http://www.ama-assn.org/go/cpt', CPT_STATEMENT],
+]);
+
+/**
+ * The statement to make for content from a code system: null when it has none
+ *
+ * @param {string} system - the url, without a version
+ * @returns {string|null}
+ */
+function statementForSystem(system) {
+  return STATEMENTS_BY_SYSTEM.get(system) || null;
+}
+
 const HEADER_NAME = 'X-Copyright-Statement';
 
 /**
@@ -83,6 +101,7 @@ function statementsHtml(statements) {
 module.exports = {
   SNOMED_CT_STATEMENT,
   CPT_STATEMENT,
+  statementForSystem,
   HEADER_NAME,
   headerValue,
   setStatementHeaders,

@@ -423,6 +423,27 @@ describe('the launcher, with fake processes', () => {
     expect((await slow).json.code).toBe(busy);
   });
 
+  test('#546: the launcher\'s own answers have the CORS headers (server.cors), as the processes\' do', async () => {
+    expect(loadSettings([], {}, { server: { cors: { origin: true } }, modules: { tx: { enabled: true } } }).cors).toEqual({ origin: true });
+    expect(loadSettings([], {}, { server: {}, modules: { tx: { enabled: true } } }).cors).toBeNull();
+    launcher = createLauncher({ ...settings(true), cors: { origin: true, exposedHeaders: ['X-Copyright-Statement', 'X-Cache-Added'] } });
+    await launcher.start();
+    await until(() => launcher.procs.every(p => p.ready));
+    const tx1 = launcher.procs.find(p => p.code === 'tx1');
+    const old = tx1.child;
+    old.kill('SIGKILL');
+    await until(() => !tx1.ready);
+    // a cache lost to the restart: 404
+    const lost = await get(PORT, '/r4/metadata', { 'X-Cache-Id': 'tx1.x', Origin: 'https://other.example' });
+    expect(lost.status).toBe(404);
+    expect(lost.headers['access-control-allow-origin']).toBe('https://other.example');
+    expect(lost.headers['access-control-expose-headers']).toBe('X-Copyright-Statement,X-Cache-Added');
+    expect(lost.headers['x-cache-added']).toBe('false');
+    // (no Origin: no CORS headers, as the cors package does)
+    expect((await get(PORT, '/r4/metadata', { 'X-Cache-Id': 'tx1.x' })).headers['access-control-allow-origin']).toBeUndefined();
+    await until(() => tx1.ready && tx1.child !== old);
+  });
+
   test('a process that exits is started again', async () => {
     launcher = createLauncher(settings(true));
     await launcher.start();
@@ -950,6 +971,20 @@ describe('the launcher, with fake processes', () => {
       expect((await Promise.all(slow)).map(x => x.status)).toEqual([200, 200]);
       await stopped;
       launcher = null;
+    });
+
+    test('#546: a refusal (503, over capacity) has the CORS headers', async () => {
+      launcher = createLauncher({ ...queued(200), cors: { origin: true, exposedHeaders: ['X-Cache-Added'] } });
+      await launcher.start();
+      await until(() => launcher.procs.every(p => p.ready));
+      const slow = await busy(2);
+      const refused = await get(PORT, '/r4/ValueSet/$expand', { Origin: 'https://other.example' });
+      expect(refused.status).toBe(503);
+      expect(refused.headers['access-control-allow-origin']).toBe('https://other.example');
+      expect(refused.headers['access-control-expose-headers']).toBe('X-Cache-Added');
+      // (no Origin: none, as the cors package does)
+      expect((await get(PORT, '/r4/ValueSet/$expand')).headers['access-control-allow-origin']).toBeUndefined();
+      await Promise.all(slow);
     });
   });
 

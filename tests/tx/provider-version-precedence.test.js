@@ -159,3 +159,51 @@ describe('Provider.addCodeSystem - precedence for url|version only (the mappings
     expect(p.codeSystems.get(GENDER + '|5.0.0')).toBe(core);
   });
 });
+
+describe('#546: updates under a rest endpoint\'s, and a code system with no version', () => {
+  test('a mappings version updated while a rest endpoint\'s has its url|version: the update is back when that goes', () => {
+    const m1 = mapped('http://example.org/cs', '1');
+    const r = rest('http://example.org/cs', '1');
+    const m2 = mapped('http://example.org/cs', '1');
+    const p = newProvider(m1, r, m2);
+    expect(p.codeSystems.get('http://example.org/cs|1')).toBe(r);
+    p.deleteCodeSystem(r);
+    expect(p.codeSystems.get('http://example.org/cs|1')).toBe(m2);
+    expect(p.codeSystems.get('http://example.org/cs')).toBe(m2);
+  });
+
+  test('a mappings version added after a rest endpoint\'s with its url|version is back when that goes', () => {
+    const r = rest('http://example.org/cs', '1');
+    const m = mapped('http://example.org/cs', '1');
+    const p = newProvider(r, m);
+    expect(p.codeSystems.get('http://example.org/cs|1')).toBe(r);
+    p.deleteCodeSystem(r);
+    expect(p.codeSystems.get('http://example.org/cs|1')).toBe(m);
+    expect(p.codeSystems.get('http://example.org/cs')).toBe(m);
+  });
+
+  test('the updated version can go first, and the old one is not back', () => {
+    const m1 = mapped('http://example.org/cs', '1');
+    const r = rest('http://example.org/cs', '1');
+    const m2 = mapped('http://example.org/cs', '1');
+    const p = newProvider(m1, r, m2);
+    p.deleteCodeSystem(m2);
+    p.deleteCodeSystem(r);
+    expect(p.codeSystems.get('http://example.org/cs|1')).toBeUndefined();
+    expect(p.codeSystems.get('http://example.org/cs')).toBeUndefined();
+  });
+
+  test('deleting a version that is not the default leaves the default with no version where it is', () => {
+    const a = cs('http://example.org/cs', undefined, 'some.package#1.0.0');
+    const b = cs('http://example.org/cs', '1.0', 'other.package#1.0.0');
+    // (not more recent than one with no version: CanonicalResource.isMoreRecent, when neither has a later date)
+    a.isMoreRecent = () => false;
+    b.isMoreRecent = () => false;
+    const p = newProvider(a, b);
+    expect(p.codeSystems.get('http://example.org/cs')).toBe(a);
+    expect(p.codeSystems.get('http://example.org/cs|1.0')).toBe(b);
+    p.deleteCodeSystem(b);
+    expect(p.codeSystems.get('http://example.org/cs')).toBe(a);
+    expect(p.codeSystems.has('http://example.org/cs|1.0')).toBe(false);
+  });
+});

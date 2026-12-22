@@ -22,6 +22,7 @@ const {debugLog} = require("../operation-context");
 const {ValueSetChecker, ValidationCheckMode} = require("./validate");
 const {ValueSetExpander} = require("./expand");
 const {SearchFilterText} = require("../library/designations");
+const { statementForSystem } = require('../library/client-statements');
 
 // The most codes a value set in a ConceptMap (target.valueSet, unmapped.valueSet, and in reverse,
 // element.valueSet) is expanded to. A map that says "all the codes in this value set" for more
@@ -1059,10 +1060,14 @@ class TranslateWorker extends TerminologyWorker {
     let prov = await factory.build(this.opContext, []);
     this.opContext.registerProvider(prov);
 
-    output.push({
-      name: 'used-system',
-      valueUri: prov.system() + '|' + prov.version()
-    });
+    // once, however many of its implicit maps are consulted (OMOP's maps-to and maps-to-value: #546)
+    const usedSystem = prov.system() + '|' + prov.version();
+    if (!output.some(o => o.name === 'used-system' && o.valueUri === usedSystem)) {
+      output.push({
+        name: 'used-system',
+        valueUri: usedSystem
+      });
+    }
 
     let translations = await prov.getTranslations(cm, coding, target, reverse);
 
@@ -1074,16 +1079,9 @@ class TranslateWorker extends TerminologyWorker {
 
     if (translations.length > 0) {
       result = true;
-      const usedMaps = new Set();
-
       for (const t of translations) {
-        if (t.map && !usedMaps.has(t.map)) {
-          usedMaps.add(t.map);
-          output.push({
-            name: 'used-conceptmap',
-            valueUri: t.map
-          });
-        }
+        // (once in the response, as for the maps of other calls)
+        this.recordUsedConceptMap(output, t.map);
 
         const outcome = {
           system: t.system,
@@ -1514,6 +1512,7 @@ class TranslateWorker extends TerminologyWorker {
       if (targetScope && !reverse) {
         droppedByScope = await this.holdToTargetScope(result, targetScope, params);
       }
+      this.noteTargetStatements(result);
       const translated = added && result.some(p => p.name === 'match' && this.isPositiveMatch(p));
       if (!translated && !reverse) {
         this.addMapIssues(result, [...scopeIssues, ...this.whyNoTranslation(maps, coding, targetScope, targetSystem, translatedBy, droppedByScope)]);
@@ -1664,6 +1663,23 @@ class TranslateWorker extends TerminologyWorker {
       }
     }
     result.push(...errors);
+  }
+
+  /**
+   * The statements (licence notices: tx/library/client-statements.js) for the code systems of the
+   * matches' targets. A target a map gives from elsewhere (an OMOP mapping to SNOMED CT or CPT) is
+   * given without its code system's provider, which would otherwise ask for it (#546)
+   */
+  noteTargetStatements(result) {
+    for (const match of result) {
+      if (match.name !== 'match' || !Array.isArray(match.part)) {
+        continue;
+      }
+      const concept = match.part.find(p => p.name === 'concept')?.valueCoding;
+      if (concept && concept.system && concept.code) {
+        this.opContext.addClientStatement(statementForSystem(concept.system));
+      }
+    }
   }
 
   /**

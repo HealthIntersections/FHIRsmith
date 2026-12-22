@@ -144,6 +144,22 @@ test('between two vocabularies, through OMOP\'s Maps to', async () => {
   expect(back).toEqual([]);
 });
 
+test('#546: SNOMED CT codes from OMOP\'s maps come with the SNOMED CT statement; OMOP codes with none', async () => {
+  const { SNOMED_CT_STATEMENT } = require('../../tx/library/client-statements');
+  const statements = async (parameter) => {
+    for (const e of tx.endpoints) e.expansionCache.clearAll();
+    const r = await request(app).post('/tx/r5/ConceptMap/$translate').send({ resourceType: 'Parameters', parameter });
+    expect(r.status).toBe(200);
+    return (r.headers['x-copyright-statement'] || '').split(',').filter(Boolean).map((x) => decodeURIComponent(x.trim()));
+  };
+  expect(await statements(from(ICD10CM, 'Z82.4', SCT))).toEqual([SNOMED_CT_STATEMENT]);
+  expect(await statements([{ name: 'url', valueUri: `${CM}to-44819097` }, { name: 'sourceSystem', valueUri: URI }, { name: 'sourceCode', valueCode: '4208938' }]))
+    .toEqual([SNOMED_CT_STATEMENT]);
+  expect(await statements(from(URI, ICD_Z824, URI))).toEqual([]);
+  // (no translation: none)
+  expect(await statements(from(ICD10CM, 'Z82.4', LOINC))).toEqual([]);
+});
+
 test('the maps are found by URL', async () => {
   const r = await translate([{ name: 'url', valueUri: `${CM}44819098-maps-to-44819097` }, { name: 'sourceSystem', valueUri: ICD10CM }, { name: 'sourceCode', valueCode: 'Z82.4' }]);
   expect(r.matches.map((m) => m.code)).toEqual(['266894000']);

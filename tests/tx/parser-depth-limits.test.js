@@ -217,6 +217,28 @@ describe('ECL parser limits', () => {
     // and in a description term filter
     expect(thrown(() => parse(`< 404684003 {{ term = (${values(MAX_ECL_VALUES + 1)}) }}`)).message).toMatch(/values/);
   });
+
+  test('#546: token, dialect and acceptability sets have at most MAX_ECL_VALUES values too', () => {
+    const many = (n, v) => Array.from({ length: n }, (_, i) => v(i)).join(' ');
+    const sets = {
+      language: (n) => `< 404684003 {{ language = (${many(n, () => 'en')}) }}`,
+      type: (n) => `< 404684003 {{ type = (${many(n, () => 'syn')}) }}`,
+      id: (n) => `< 404684003 {{ id = (${many(n, (i) => String(1000000 + i))}) }}`,
+      dialect: (n) => `< 404684003 {{ dialect = (${many(n, () => 'en-us')}) }}`,
+      dialectId: (n) => `< 404684003 {{ dialectId = (${many(n, () => '900000000000509007')}) }}`,
+      acceptability: (n) => `< 404684003 {{ dialect = en-us (${many(n, () => 'prefer')}) }}`,
+    };
+    for (const [name, ecl] of Object.entries(sets)) {
+      let ok = null;
+      try {
+        parse(ecl(MAX_ECL_VALUES));
+      } catch (e) {
+        ok = e.message;
+      }
+      expect([name, ok]).toEqual([name, null]);
+      expect([name, thrown(() => parse(ecl(MAX_ECL_VALUES + 1))).message]).toEqual([name, expect.stringMatching(new RegExp(`more than ${MAX_ECL_VALUES} values`))]);
+    }
+  });
 });
 
 describe('SNOMED CT expression parser limits', () => {

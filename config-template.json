@@ -22,10 +22,11 @@
     // "unavailablePages": "/var/www/fhirsmith-unavailable",
     // Any site's scripts may call the APIs. Not "credentials": true - that lets other sites'
     // scripts read what a logged in user sees; API clients send tokens in a header instead.
-    // exposedHeaders: the headers other sites' scripts may read (the tx module's licence notices)
+    // exposedHeaders: the headers other sites' scripts may read (the tx module's licence notices,
+    // and whether a request added its resources to a client side cache)
     "cors": {
       "origin": true,
-      "exposedHeaders": ["X-Copyright-Statement"]
+      "exposedHeaders": ["X-Copyright-Statement", "X-Cache-Added"]
     }
     // The largest request body accepted, in MB (bigger: 413). Optional; this is the default.
     // "maxBodyMB": 50,

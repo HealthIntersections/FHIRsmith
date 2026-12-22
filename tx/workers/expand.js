@@ -4610,9 +4610,7 @@ class ExpandWorker extends TerminologyWorker {
     }
     const key = expansionCache.computeKey(valueSet, params, [], this.externalLimit, true);
     let first = expansionCache.getScoped(key, this.additionalResources || []);
-    if (first) {
-      this.restoreStatements(first);
-    }
+    const cached = !!first;
     if (!first && isUnsliced(key)) {
       return null;
     }
@@ -4647,6 +4645,10 @@ class ExpandWorker extends TerminologyWorker {
       // past the end: an empty page says nothing about the codes it doesn't have (the properties
       // they use), so it is expanded on its own, as before
       return null;
+    }
+    if (cached) {
+      // (only for a page it gives: #546)
+      this.restoreStatements(first);
     }
     this.log.debug(`Page ${offset}+${count} from the whole expansion`);
     return slicePage(first, offset, count);

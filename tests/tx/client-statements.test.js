@@ -232,6 +232,36 @@ describe('client statements over HTTP (SNOMED CT)', () => {
     expect(op.clientStatements()).toEqual([SNOMED_CT_STATEMENT]);
   });
 
+  test('#546: $translate over a SNOMED CT association map: the statement, from the map', async () => {
+    // a relation (an association reference set) with an active record between two concepts
+    const S = factory.store;
+    const sql = 'SELECT subject_id FROM record WHERE relation_id = ? AND active = 1 AND target_id IS NOT NULL'
+      + ' AND EXISTS (SELECT 1 FROM concept WHERE id = record.subject_id) AND EXISTS (SELECT 1 FROM concept WHERE id = record.target_id) LIMIT 1';
+    const assoc = (factory.store.implicitMapsSpec.associations || []).find((a) => {
+      const rel = S.relations.get(S.idOf(a.relation));
+      return rel && S.db.prepare(sql).get(rel.id);
+    });
+    expect(assoc).toBeTruthy();
+    const row = S.db.prepare(sql).get(S.relations.get(S.idOf(assoc.relation)).id);
+    const code = S.conceptRows([row.subject_id]).get(row.subject_id).code;
+    const op = new OperationContext('en', tx.i18n);
+    const p = await factory.build(op, []);
+    const cm = { vurl: `${SCT}?fhir_cm=${assoc.relation}`, jsonObj: { association: assoc } };
+    const { result, statements } = await op.recordClientStatements(async () => p.getTranslations(cm, { system: SCT, code }, null, false));
+    expect(result.length).toBeGreaterThan(0);
+    expect(statements).toEqual([SNOMED_CT_STATEMENT]);
+    // (none when it gives nothing: a code with no record)
+    const none = await op.recordClientStatements(async () => p.getTranslations(cm, { system: SCT, code: '138875005' }, null, false));
+    expect(none.result).toEqual([]);
+    expect(none.statements).toEqual([]);
+    // and over HTTP
+    const res = await post('ConceptMap/$translate', [{ name: 'url', valueUri: `${SCT}?fhir_cm=${assoc.relation}` },
+      { name: 'sourceCoding', valueCoding: { system: SCT, code } }]);
+    expect(res.status).toBe(200);
+    expect(res.body.parameter.find(x => x.name === 'result').valueBoolean).toBe(true);
+    expect(statementsOf(res)).toEqual([SNOMED_CT_STATEMENT]);
+  });
+
   test('a page: the statement at its foot, and in the header', async () => {
     const res = await post('ValueSet/$expand', [{ name: 'valueSet', resource: valueSet(sctIsA) }], 'text/html');
     expect(res.status).toBe(200);

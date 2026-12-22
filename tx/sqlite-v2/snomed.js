@@ -14,7 +14,7 @@ const { Issue } = require('../library/operation-outcome');
 const { ECLLexer, ECLParser } = require('../sct/ecl');
 const { ConceptMap } = require('../library/conceptmap');
 const N = require('./implicit-map-names');
-const { SNOMED_CT_STATEMENT } = require('../library/client-statements');
+const { statementForSystem } = require('../library/client-statements');
 const { editionName, snomedCodeLink, noteLoadedRelease, heldReleaseVersion, sctCatalogName } = require('../sct/editions');
 const { formatDateMMDDYYYY } = require('../../library/utils/utilities');
 
@@ -71,7 +71,7 @@ class NativeExprContext {
 
 class SnomedV2Provider extends SqliteV2Provider {
   name() { return `SNOMED CT ${editionName(this.f.edition()) || 'Unknown Edition'}`; }
-  clientStatement() { return SNOMED_CT_STATEMENT; }
+  clientStatement() { return statementForSystem(SCT); }
   isNotClosed() { return true; }
   hasMultiHierarchy() { return true; }
 
@@ -709,9 +709,13 @@ class SnomedV2Provider extends SqliteV2Provider {
   }
 
   async getTranslations(map, coding, target, reverse) {
-    if (map && map.jsonObj.identifierMap) return this._nativeByIdentifier(map, coding, target);
-    if (map && map.jsonObj.editionTranslation) return reverse ? [] : this._nativeToEdition(map, coding);
-    return super.getTranslations(map, coding, target, reverse);
+    let native = null;
+    if (map && map.jsonObj.identifierMap) native = await this._nativeByIdentifier(map, coding, target);
+    else if (map && map.jsonObj.editionTranslation) native = reverse ? [] : await this._nativeToEdition(map, coding);
+    else return super.getTranslations(map, coding, target, reverse);
+    // (SNOMED CT content: the statement, as for its other maps, #546)
+    if (native.some((t) => t.code)) this._noteContent();
+    return native;
   }
 }
 
