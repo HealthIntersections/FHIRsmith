@@ -666,5 +666,5 @@ const search = (...a) => runSync(searchG(...a));
 module.exports = {
   FORMAT, WordIndex, SplitTextIndex, eachSearchName, searchNamesOf, searchNamesSelection, searchCandidates,
   computeTextIndexFrom, textIndexOf, primaryLanguage, countsFromLE, countsToLE, usableLanguages,
-  search, searchG, textLanguages, tieOrdinal, tieComparator, cmpCodeNumber, cmpBinary,
+  search, searchG, textLanguages, tieOrdinal, tieComparator, cmpCodeNumber, cmpBinary, sortG,
 };

@@ -603,6 +603,55 @@ describe('LOINC v2 provider filter API', () => {
     expect(params.some((x) => x.part.some((q) => q.name === 'code' && q.valueCode === 'RELATEDNAMES2'))).toBe(true);
   });
 
+  test('$lookup works a concept\'s values out a chunk at a time, with the request\'s pauses, to the same answer', async () => {
+    // LOINC's LP248770-2 has 31,000 children: its $lookup held tx.fhir.org's event loop for up to 4 s
+    const { settings } = require('../../tx/sqlite-v2/settings');
+    const lookup = async (code, props, chunk) => {
+      const saved = settings.lookupChunk;
+      settings.lookupChunk = chunk;
+      try {
+        const op = new OperationContext('en', tx.i18n);
+        const pauses = jest.spyOn(op, 'checkAndYield');
+        const p = await v2.build(op, []);
+        const params = [];
+        await p.extendLookup((await p.locate(code)).context, props, params);
+        return { params, pauses: pauses.mock.calls.length };
+      } finally {
+        settings.lookupChunk = saved;
+      }
+    };
+    // the fixture's concept with the most children (links to it from its children: reported as child)
+    const db = new Database(path.join(dir, 'v2.db'), { readonly: true });
+    let code;
+    try {
+      code = db.prepare("SELECT c.code FROM main.link l JOIN main.concept c ON c.id = l.target_id JOIN main.property p ON p.id = l.property_id WHERE l.active = 1 AND p.code = 'parent' GROUP BY l.target_id ORDER BY COUNT(*) DESC, c.code LIMIT 1").pluck().get();
+    } finally {
+      db.close();
+    }
+    const best = { code, n: (await lookup(code, [], 2000)).params.length };
+    expect(best.n).toBeGreaterThan(4); // several chunks of 2
+    for (const props of [[], ['*'], ['child', 'parent']]) {
+      const whole = await lookup(best.code, props, 2000);
+      const chunked = await lookup(best.code, props, 2);
+      expect(chunked.params).toEqual(whole.params);
+      // a pause at least every other value read, sorted and emitted
+      expect(chunked.pauses).toBeGreaterThan(whole.pauses + chunked.params.length / 2);
+    }
+    // and expansions (the sync form) say the same as before
+    const { collectPropertyValues } = require('../../tx/sqlite-v2/properties');
+    const c = (await p2.locate(best.code)).context;
+    const saved = settings.lookupChunk;
+    settings.lookupChunk = 2;
+    try {
+      const chunked = collectPropertyValues(p2, await p2._ensure(c), ['*'], true).map((v) => v.name + '=' + v.text);
+      settings.lookupChunk = 2000;
+      const whole = collectPropertyValues(p2, await p2._ensure(c), ['*'], true).map((v) => v.name + '=' + v.text);
+      expect(chunked).toEqual(whole);
+    } finally {
+      settings.lookupChunk = saved;
+    }
+  });
+
   async function run(p, prop, opr, value) {
     const prep = await p.getPrepContext(true);
     await p.filter(prep, true, prop, opr, value);

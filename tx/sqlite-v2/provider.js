@@ -31,7 +31,7 @@ const { SupplementTextIndex } = require('../library/supplement-text-index');
 const { languageByte, languageCode, languageBytesFor } = require('../sct/languages');
 const {
   cmpKeys, propertyNames, reportsDef, literalValue, propertyDisplay, addReported,
-  linkKey, literalKey, collectPropertyValues, appendNotSelectable, typedDesignations,
+  linkKey, literalKey, collectPropertyValues, collectPropertyValuesG, appendNotSelectable, typedDesignations,
   formatExpansionProperties, propertyDefinitionsFor,
 } = require('./properties');
 const {
@@ -1188,7 +1188,14 @@ class SqliteV2Provider extends BaseCSServices {
     if (this.store.copyright != null) this._addStringProperty(params, 'property', 'copyright', this.store.copyright);
     // compatibility.typedDesignationsInLookup: each item with a use again, as a designation with its use's code
     if (this.store.compat.typedDesignationsInLookup) this._typedDesignations(c, props, params);
-    for (const v of this._propertyValues(c, props, false)) v.emit(params);
+    // worked out, and emitted, with the request's pauses: a concept can have tens of thousands
+    // of values (LOINC's LP248770-2: 31,000 children)
+    const values = await this._pausing(collectPropertyValuesG(this, c, props, false));
+    const pause = this._pause();
+    for (let i = 0; i < values.length; i++) {
+      if (pause && i > 0 && i % settings.lookupChunk === 0) await pause();
+      values[i].emit(params);
+    }
     this._appendNotSelectable(c, props, params);
   }
 

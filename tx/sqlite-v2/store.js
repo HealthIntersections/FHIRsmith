@@ -1226,6 +1226,17 @@ class Store {
    * its subjects) and their link rows
    */
   linksToOf(id, pids, stats) {
+    const g = this.linksToOfG(id, pids, stats);
+    let r = g.next();
+    while (!r.done) r = g.next();
+    return r.value;
+  }
+
+  /**
+   * linksToOf with a bare yield (a pause point) between the reads: a property's subjects are read
+   * settings.lookupChunk at a time. A LOINC Part can be the parent of 31,000 terms.
+   */
+  * linksToOfG(id, pids, stats) {
     const out = [];
     for (const pid of pids) {
       const d = this.propsById.get(pid);
@@ -1241,9 +1252,13 @@ class Store {
       if (!subjects.length) continue;
       const q = this.stmt(`SELECT subject_id AS s, property_id AS p, group_id AS g, seq AS q FROM main.link
         WHERE subject_id IN (SELECT value FROM json_each(?)) AND property_id = +? AND target_id = +? AND active = 1`);
-      const rows = q.all(json(subjects), pid, id);
-      if (stats) count(stats, this, q, rows.length);
-      out.push(...rows);
+      const { lookupChunk } = require('./settings').settings;
+      for (let i = 0; i < subjects.length; i += lookupChunk) {
+        if (i > 0) yield;
+        const rows = q.all(json(subjects.slice(i, i + lookupChunk)), pid, id);
+        if (stats) count(stats, this, q, rows.length);
+        for (const r of rows) out.push(r);
+      }
     }
     return out.filter((r) => r.s <= this.hi);
   }
