@@ -40,8 +40,8 @@ async function loadContext() {
   c.seeAll(readStructureDefinitions(path.isAbsolute(name) ? name : path.join(cache, name)), { id: 'hl7.fhir.r5.core', version: '5.0.0' });
   // as Java's FHIRPathTests (TestingUtilities.getSharedWorkerContext): the extensions pack too, so
   // the extensions the tests use are known
-  const ext = await new PackageManager(['https://packages2.fhir.org/packages', 'https://packages.fhir.org'], cache).fetch('hl7.fhir.uv.extensions', '5.2.0');
-  c.seeAll(readStructureDefinitions(path.isAbsolute(ext) ? ext : path.join(cache, ext)), { id: 'hl7.fhir.uv.extensions', version: '5.2.0' });
+  const ext = await new PackageManager(['https://packages2.fhir.org/packages', 'https://packages.fhir.org'], cache).fetch('hl7.fhir.uv.extensions', '5.4.1');
+  c.seeAll(readStructureDefinitions(path.isAbsolute(ext) ? ext : path.join(cache, ext)), { id: 'hl7.fhir.uv.extensions', version: '5.4.1' });
   return c;
 }
 

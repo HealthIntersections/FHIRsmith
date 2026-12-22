@@ -9,7 +9,7 @@
  * core's org.hl7.fhir.standalone SnapShotGenerationTests runs them, against the port of the
  * generator (library/fhir/snapshot):
  *
- *  - the context is the R6 core package, the extensions package (5.2.0) and SDC (4.0.0, R4,
+ *  - the context is the R6 core package, the extensions package (5.4.1) and SDC (4.0.0, R4,
  *    converted to R6), as the Java tests' shared context has, generating snapshots on demand
  *  - the tests run in the manifest's order, sharing that context: a test's output is added to it
  *    for the tests after it (and a base is looked for among the tests' expected outputs first)
@@ -39,13 +39,13 @@ const { ProfileUtilities, SnapshotWorkerContext, snapshotGenerator } = require('
 const { BindingResolution, ProfileKnowledgeProvider } = require('../../../library/fhir/snapshot/profile-classes');
 const XV = require('../../../library/fhir/snapshot/xver-extension-manager');
 const M = require('../../../library/fhir/snapshot/model-utils');
-const { testCaseFile, readTestCase } = require('../../helpers/fhir-test-cases');
+const { findTestCaseFile, readTestCase } = require('../../helpers/fhir-test-cases');
 const { conversionModels } = require('./convertors/convertor-test-support');
 
 const FOLDER = 'r6/snapshot-generation/';
 const PACKAGES = [
   { id: 'hl7.fhir.r6.core', version: '6.0.0-snapshot1', fhirVersion: '6.0.0-snapshot1' },
-  { id: 'hl7.fhir.uv.extensions', version: '5.2.0', fhirVersion: '5.0.0' },
+  { id: 'hl7.fhir.uv.extensions', version: '5.4.1', fhirVersion: '5.0.0' },
   // Java's runner loads SDC with no loader (loadFromPackage(npm, null)): its R4 resources are read
   // as R6, skipping what R6 doesn't have, and not converted
   { id: 'hl7.fhir.uv.sdc', version: '4.0.0', fhirVersion: '4.0.1', readAsR6: true },
@@ -90,12 +90,7 @@ let models = null;
 
 /** a file in the test folder, if it's there (in a clone, or downloaded) */
 function findFile(name) {
-  try {
-    const f = testCaseFile(FOLDER + name);
-    return fs.existsSync(f) ? f : null;
-  } catch (e) {
-    return null;
-  }
+  return findTestCaseFile(FOLDER + name);
 }
 
 /**
@@ -184,28 +179,49 @@ function readValueSets(folder) {
   return result;
 }
 
+// Setup timing: set SNAPSHOT_TEST_TIMING=1 to see how long each step of the setup takes (on stderr)
+const TIMING = !!process.env.SNAPSHOT_TEST_TIMING;
+let timingStart = 0;
+let timingLast = 0;
+
+function timing(step) {
+  if (!TIMING) {
+    return;
+  }
+  const now = performance.now();
+  process.stderr.write(`[snapshot setup] ${step}: ${Math.round(now - timingLast)}ms (total ${Math.round(now - timingStart)}ms)\n`);
+  timingLast = now;
+}
+
 async function setUp() {
+  timingStart = timingLast = performance.now();
   models = await conversionModels();
+  timing('conversion models');
   const packageManager = new PackageManager(['https://packages2.fhir.org/packages', 'https://packages.fhir.org'], folders.subDir('terminology-cache'));
   structures = new StructureDefinitionContext({ convertor: new VersionConvertor_40_N(models), snapshotGenerator: snapshotGenerator() });
   for (const p of PACKAGES) {
+    const pid = `${p.id}#${p.version}`;
     const name = await packageManager.fetch(p.id, p.version);
     const folder = path.isAbsolute(name) ? name : path.join(packageManager.cacheFolder, name);
+    timing(`${pid} fetch`);
+    const sds = readStructureDefinitions(folder);
+    timing(`${pid} read ${sds.length} StructureDefinitions`);
     if (p.readAsR6) {
       const convertor = structures.convertor;
       structures.convertor = null;
-      const sds = readStructureDefinitions(folder);
       for (const sd of sds) {
         dropUnknown(sd, 'StructureDefinition');
       }
       structures.seeAll(sds, p);
       structures.convertor = convertor;
     } else {
-      structures.seeAll(readStructureDefinitions(folder), p);
+      structures.seeAll(sds, p);
     }
+    timing(`${pid} register`);
   }
   // Java's shared test context has the value sets from hl7.terminology.r5 (the latest)
   const tho = await packageManager.fetch('hl7.terminology.r5', THO_VERSION);
+  timing(`hl7.terminology.r5#${THO_VERSION} fetch`);
   const valueSets = readValueSets(path.isAbsolute(tho) ? tho : path.join(packageManager.cacheFolder, tho));
   worker = new SnapshotWorkerContext(structures, {
     valueSets: (url, version) => {
@@ -213,9 +229,11 @@ async function setUp() {
       return vs && (!version || vs.version === version) ? vs : null;
     }
   });
+  timing(`hl7.terminology.r5#${THO_VERSION} read ${valueSets.size} ValueSets`);
   for (const t of TESTS) {
     load(t);
   }
+  timing(`load ${TESTS.length} test cases`);
 }
 
 /** Java's TestPKP */

@@ -10,8 +10,8 @@ Writing tests:
   `npx jest tests/<area>/<file>.test.js` and report the result.
 - Tests don't print (`no-console`): say it with an assertion. The few that print on purpose carry an
   eslint-disable comment giving the reason.
-- Tests that need fhir-test-cases use `tests/helpers/fhir-test-cases.js` (set `FHIR_TEST_CASES` to a
-  clone); don't hard-code paths.
+- Tests that need fhir-test-cases use `tests/helpers/fhir-test-cases.js` (set `FHIR_TEST_CASES`, or
+  `fhirTestCasesPath` in `~/.fhir/fhir-settings.json`, to a clone); don't hard-code paths.
 - `tests/tx/test-cases.test.js` is generated (see `.claude/rules/generated.md`): don't edit it.
 - Terminology behaviour belongs in the tx-ecosystem test cases (HL7/fhir-tx-ecosystem-ig); a jest test
   alone isn't enough when the behaviour is one other servers should share.
