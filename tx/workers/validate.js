@@ -1321,12 +1321,19 @@ class ValueSetChecker {
           let m = this.worker.i18n.translate('Coding_has_no_system_or_code__cannot_validate', this.params.HTTPLanguages, []);
           msg(m);
           op.addIssue(new Issue('warning', 'invalid', path, 'Coding_has_no_system_or_code__cannot_validate', m, 'invalid-data'));
-        } else {
-          let m = c.system
-            ? `Coding has no code for system ${c.system} and cannot be validated`
-            : `Coding has no code and cannot be validated`;
+        } else if (c.system) {
+          // as core's ValueSetValidator.noCodeProvided: the code system as it was found (or as
+          // the coding names it, when it wasn't), with its version if there is one
+          const ncSystem = csd ? csd.system() : c.system;
+          const ncVersion = csd ? csd.version() : c.version;
+          const mid = ncVersion ? 'NO_CODE_PROVIDED_VERSION' : 'NO_CODE_PROVIDED';
+          let m = this.worker.i18n.translate(mid, this.params.HTTPLanguages, [ncSystem, ncVersion]);
           msg(m);
-          op.addIssue(new Issue('warning', 'invalid', path, null, m, 'invalid-data'));
+          op.addIssue(new Issue('warning', 'invalid', path, mid, m, 'invalid-data'));
+        } else {
+          let m = this.worker.i18n.translate('Coding_has_no_code__cannot_validate', this.params.HTTPLanguages, []);
+          msg(m);
+          op.addIssue(new Issue('warning', 'invalid', path, 'Coding_has_no_code__cannot_validate', m, 'invalid-data'));
         }
         noCode = true;
         break;
@@ -2555,7 +2562,10 @@ class ValueSetChecker {
         unknownSystems.add(vn);
       }
     }
-    messages.push(msg);
+    // said once, however many includes name it (as the issue is)
+    if (!messages.includes(msg)) {
+      messages.push(msg);
+    }
     if (bAdd) {
       op.addIssue(new Issue('error', 'not-found', addToPath(path, 'system'), mid, msg, 'not-found'));
     }
@@ -2722,7 +2732,7 @@ class ValidateWorker extends TerminologyWorker {
       mode = {mode: null};
       coded = this.extractCodedValue(params, true, mode, txp);
       if (!coded) {
-        throw new Issue('error', 'invalid', null, null, 'Unable to find code to validate (looked for coding | codeableConcept | code in parameters)', null, 400).handleAsOO(400);
+        throw new Issue('error', 'invalid', null, null, this.opContext.i18n.translate('VALIDATE_NO_CODE_CS', this.opContext.HTTPLanguages, []), null, 400).handleAsOO(400);
       }
 
       // Get the CodeSystem - from parameter or by url, else from the codings
@@ -2855,7 +2865,7 @@ class ValidateWorker extends TerminologyWorker {
       const coded = this.extractCodedValue(params, true, mode, txp);
       if (!coded) {
         return res.status(400).json(this.operationOutcome('error', 'invalid',
-          'Unable to find code to validate (looked for coding | codeableConcept | code in parameters =codingX:Coding)'));
+          this.opContext.i18n.translate('VALIDATE_NO_CODE_CS', this.opContext.HTTPLanguages, [])));
       }
 
       // Perform validation
@@ -2907,7 +2917,7 @@ class ValidateWorker extends TerminologyWorker {
     let mode = { mode : null };
     const coded = this.extractCodedValue(params, false, mode, txp);
     if (!coded) {
-      throw new Issue("error", "invalid", null, null, 'Unable to find code to validate (looked for coding | codeableConcept | code+system | code+inferSystem in parameters', null, 422);
+      throw new Issue("error", "invalid", null, null, this.opContext.i18n.translate('VALIDATE_NO_CODE_VS', this.opContext.HTTPLanguages, []), null, 422);
     }
 
     // Perform validation
@@ -2947,7 +2957,7 @@ class ValidateWorker extends TerminologyWorker {
       const coded = this.extractCodedValue(params, false, mode, txp);
       if (!coded) {
         return res.status(400).json(this.operationOutcome('error', 'invalid',
-          'Unable to find code to validate (looked for coding | codeableConcept | code in parameters =codingX:Coding)'));
+          this.opContext.i18n.translate('VALIDATE_NO_CODE_VS', this.opContext.HTTPLanguages, [])));
       }
 
       // Perform validation
