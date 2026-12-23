@@ -5,6 +5,32 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.4] - 2026-mm-dd
+
+### Security
+
+- 
+
+### Added
+
+- 
+
+### Changed
+
+- 
+
+### Fixed
+
+- 
+
+### Removed
+
+-
+
+### Tx Conformance Statement
+
+(paste)
+
 ## [1.2.3] - 2026-12-24
 
 ### Changed
@@ -15,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- tx: a terminology file whose download didn't finish is no longer opened as if it were whole. The server downloaded straight into `terminology-cache`, so a download that was stopped (the server killed or restarted, a start that timed out, a dropped connection) left a short file that every later start used: tx.fhir.org didn't start after upgrading to 1.2.2 (`database disk image is malformed`, from a partly downloaded 6 GB OMOP file). While a file downloads there is a `{file}.downloading` beside it, and a file with one is deleted and downloaded again at the next start; a download that stops early or doesn't match its `Content-Length` fails and leaves no file. A short file left by 1.2.2 or earlier has no marker: delete it by hand
 - tx: the test.fhir.org library (`configurations/test.fhir.org.yml`) names the sqlite-v2 OMOP file (`omop-20260829.db`). It still named the classic OMOP database, which 1.2.2 no longer reads, so the configuration check failed and test.fhir.org didn't start after upgrading
 
 ### Tx Conformance Statement

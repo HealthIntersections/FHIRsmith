@@ -1016,7 +1016,8 @@ const NOT_NAMED_ONLY = ['internal', 'npm', 'npm/cs', 'url', 'url/cs', 'folder', 
  */
 /**
  * A library file that's in the terminology cache, where a sqlite-v2 terminology file is expected,
- * and isn't one (one that isn't there yet is downloaded at start-up: nothing to check)
+ * and isn't one (one that isn't there yet, or is only partly downloaded, is downloaded at
+ * start-up: nothing to check)
  */
 function checkSqliteV2File(type, details, cacheDir, here, report) {
   const { classicFileHint, isNotV2FileError } = require('../../tx/library/terminology-file-sources');
@@ -1026,6 +1027,10 @@ function checkSqliteV2File(type, details, cacheDir, here, report) {
     return;
   }
   const file = path.join(cacheDir, name);
+  if (fs.existsSync(file + '.downloading')) {
+    // what a download that didn't finish left (Library.getOrDownloadFile): fetched again at start-up
+    return;
+  }
   let db = null;
   try {
     const Database = require('../sql/better-sqlite3');

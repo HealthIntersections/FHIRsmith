@@ -17,6 +17,7 @@ const {UcumService} = require("./library/ucum-service");
 const {readFileSync} = require("fs");
 const https = require('https');
 const http = require('http');
+const { pipeline } = require('stream');
 const {NdcServicesFactory} = require("./cs/cs-ndc");
 const {UniiServicesFactory} = require("./cs/cs-unii");
 const {ICD11ServicesFactory} = require("./cs/cs-icd11");
@@ -78,6 +79,9 @@ async function folderSize(dir) {
 const memoryGuard = require('../library/monitor/memory-guard');
 const { SQLITE_V2_SYSTEMS, SQLITE_V2_ALIASES, classicFileHint, isNotV2FileError, parseSourceType } = require('./library/terminology-file-sources');
 const { ModifierScan } = require('./library/modifier-scan');
+
+// beside a terminology file in the cache folder while it is being downloaded (getOrDownloadFile)
+const DOWNLOADING = '.downloading';
 
 class Library {
   /**
@@ -1403,7 +1407,7 @@ class Library {
           continue;
         }
         await fs.rm(file, { force: true });
-        for (const suffix of ['-wal', '-shm', '-journal']) {
+        for (const suffix of ['-wal', '-shm', '-journal', DOWNLOADING]) {
           await fs.rm(file + suffix, { force: true });
         }
         deleted.push(entry.name);
@@ -1505,7 +1509,7 @@ class Library {
       fileName = fileName.substring(fileName.indexOf("|")+1);
 
       const firstPath = path.join(this.cacheFolder, firstName);
-      if (await this.fileExists(firstPath)) {
+      if (await this.fileExists(firstPath) && !(await this.fileExists(firstPath + DOWNLOADING))) {
         this.#usedCacheFiles.add(path.basename(firstPath));
         return firstPath;
       }
@@ -1513,8 +1517,18 @@ class Library {
     const filePath = path.join(this.cacheFolder, fileName);
     this.#usedCacheFiles.add(path.basename(filePath));
 
-    // Check if file already exists
-    if (await this.fileExists(filePath)) {
+    // <file>.downloading is there from before a download starts until the whole file has arrived:
+    // a file with one is what a download that was stopped (the process killed, a start that took
+    // too long) left behind. It is fetched again, not opened
+    const marker = filePath + DOWNLOADING;
+    if (await this.fileExists(marker)) {
+      if (this.packageCachesReadOnly) {
+        // a tx-worker: the files are the master's
+        throw new Error(`${fileName} in the terminology cache is from a download that didn't finish (${marker}): the master downloads it again as it starts`);
+      }
+      this.log.warn(`${fileName} in the terminology cache is from a download that didn't finish: downloading it again`);
+      await fs.rm(filePath, { force: true });
+    } else if (await this.fileExists(filePath)) {
       return filePath;
     }
 
@@ -1523,12 +1537,22 @@ class Library {
 
     const downloadUrl = this.baseUrl.endsWith('/') ? this.baseUrl + fileName : this.baseUrl + '/' + fileName;
 
+    await fs.writeFile(marker, `${downloadUrl}\n${new Date().toISOString()}\n`);
     try {
       await this.downloadFile(downloadUrl, filePath);
-      return filePath;
     } catch (error) {
+      // nothing partial is left under the file's name. If it can't be deleted the marker stays,
+      // and says what it is
+      try {
+        await fs.rm(filePath, { force: true });
+        await fs.rm(marker, { force: true });
+      } catch (e) {
+        this.log.warn(`Unable to delete the partly downloaded ${filePath}: ${e.message}`);
+      }
       throw new Error(`Failed to download file ${fileName} from ${downloadUrl}: ${error.message}`);
     }
+    await fs.rm(marker, { force: true });
+    return filePath;
   }
 
   /**
@@ -1560,19 +1584,27 @@ class Library {
   }
 
   /**
-   * Download a file from URL to local path
+   * Download a file from URL to local path. It is all there, or this fails: the connection
+   * closing early, the bytes not adding up to the Content-Length, or no data for 30 seconds
+   * (what is left in filePath is the caller's to delete - getOrDownloadFile)
    * @param {string} url - URL to download from
    * @param {string} filePath - Local path to save file
+   * @param {number} [redirects] - redirects that may still be followed
    * @returns {Promise<void>}
    */
-  async downloadFile(url, filePath) {
+  async downloadFile(url, filePath, redirects = 5) {
     return new Promise((resolve, reject) => {
       const protocol = url.startsWith('https:') ? https : http;
 
       const request = protocol.get(url, (response) => {
         // Handle redirects
         if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
-          this.downloadFile(response.headers.location, filePath)
+          response.resume();
+          if (redirects <= 0) {
+            reject(new Error('Too many redirects'));
+            return;
+          }
+          this.downloadFile(new URL(response.headers.location, url).toString(), filePath, redirects - 1)
             .then(resolve)
             .catch(reject);
           return;
@@ -1580,37 +1612,36 @@ class Library {
 
         // Check for successful response
         if (response.statusCode !== 200) {
+          response.resume();
           reject(new Error(`HTTP ${response.statusCode}: ${response.statusMessage}`));
           return;
         }
 
-        // Create write stream
+        const stated = response.headers['content-length'];
+        const expected = stated === undefined ? NaN : Number(stated);
+        const of = Number.isFinite(expected) ? ` of ${expected}` : '';
         const fileStream = require('fs').createWriteStream(filePath);
 
-        // Handle stream errors
-        fileStream.on('error', (error) => {
-          reject(new Error(`Failed to write file: ${error.message}`));
+        // pipeline: an error on either side, or the response closing before its end, is an error
+        // here (pipe() alone leaves the file as far as it got, and never says)
+        pipeline(response, fileStream, (error) => {
+          if (error) {
+            reject(new Error(`the download stopped after ${fileStream.bytesWritten}${of} bytes: ${error.message}`));
+          } else if (Number.isFinite(expected) && fileStream.bytesWritten !== expected) {
+            reject(new Error(`the download is incomplete: ${fileStream.bytesWritten}${of} bytes`));
+          } else {
+            this.totalDownloaded = this.totalDownloaded + fileStream.bytesWritten;
+            resolve();
+          }
         });
-
-        // Handle download completion
-        fileStream.on('finish', () => {
-          fileStream.close();
-          const statsFs = require('fs').statSync(filePath);
-          this.totalDownloaded = this.totalDownloaded + statsFs.size;
-          resolve();
-        });
-
-        // Pipe response to file
-        response.pipe(fileStream);
-
       }).on('error', (error) => {
         reject(new Error(`Download request failed: ${error.message}`));
       });
 
       // Set timeout for request
       request.setTimeout(30000, () => {
+        reject(new Error('Download timeout (30 seconds with no data)'));
         request.destroy();
-        reject(new Error('Download timeout (30 seconds)'));
       });
     });
   }

@@ -314,6 +314,16 @@ describe('config-check', () => {
     expect(messages[2]).not.toContain('classic format');
   });
 
+  test('the library: a file in the terminology cache whose download didn\'t finish is not checked (it is downloaded again at start-up)', () => {
+    const cache = path.join(tmp, 'terminology-cache');
+    fs.mkdirSync(cache, { recursive: true });
+    fs.writeFileSync(path.join(cache, 'omop-partial.db'), Buffer.from('the first part of a download'.repeat(40)));
+    const config = txConfig({ librarySource: library('base:\n  url: https://example.org\nsources:\n  - omop:omop-partial.db\n') });
+    expect(check(config).errors.map(e => e.message)).toEqual([expect.stringContaining('omop-partial.db')]);
+    fs.writeFileSync(path.join(cache, 'omop-partial.db.downloading'), 'x');
+    expect(check(config).errors).toEqual([]);
+  });
+
   test('the library: sqlite-v2, ndc-v2, unii-v2, and cpt-v2 source types are accepted', () => {
     const report = check(txConfig({ librarySource: library('base:\n  url: https://example.org\nsources:\n  - sqlite-v2:omop.db\n  - ndc-v2!:ndc.db\n  - unii-v2:unii.db\n  - cpt-v2:cpt.db\n') }));
     expect(report.errors).toEqual([]);
