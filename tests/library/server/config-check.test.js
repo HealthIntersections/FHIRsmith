@@ -371,6 +371,31 @@ describe('runCheck', () => {
     expect(text).toContain('config.json: doesn\'t exist');
   });
 
+  test('a failed check is added to the server log, when the log folder is there', () => {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    const logFile = path.join(tmp, 'logs', `server-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}.log`);
+    fs.rmSync(path.join(tmp, 'logs'), { recursive: true, force: true });
+    // no log folder: none is made
+    expect(run({ server: { port: 0 }, servr: {} }).code).toBe(1);
+    expect(fs.existsSync(path.join(tmp, 'logs'))).toBe(false);
+    fs.mkdirSync(path.join(tmp, 'logs'));
+    // a check that passes logs nothing
+    run({ server: { port: 3000 } });
+    const before = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '';
+    expect(before).not.toContain('--check');
+    expect(run({ server: { port: 0 }, servr: {} }).code).toBe(1);
+    const lines = fs.readFileSync(logFile, 'utf8').substring(before.length).split('\n').filter(l => l);
+    expect(lines.some(l => /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} error {3}Configuration: server\.port: must be at least 1, not 0$/.test(l))).toBe(true);
+    expect(lines.some(l => l.includes(' warn    Configuration: servr: '))).toBe(true);
+    expect(lines[lines.length - 1]).toContain('server.js --check of');
+    expect(lines[lines.length - 1]).toContain('this is why the server didn\'t start');
+    // log: false
+    const size = fs.statSync(logFile).size;
+    run({ server: { port: 0 } }, ['--check'], { log: false });
+    expect(fs.statSync(logFile).size).toBe(size);
+  });
+
   test('config.json that isn\'t JSON', () => {
     const { code, text } = run('{ "server": ');
     expect(code).toBe(1);

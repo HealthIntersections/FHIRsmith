@@ -861,6 +861,10 @@ class TXModule {
     // the text indexes of the code systems and supplements just loaded: kept in SQLite from
     // one run to the next, and built now if they aren't there (tx-caches.js)
     this.textIndexStore = await prepareTextIndexes(this);
+    // the packages' resources checked for modifier extensions in the background, so that the
+    // first request to use a big one doesn't walk it (library/modifier-scan.js); the master keeps
+    // the record of what passed, so an unchanged package isn't walked again next time
+    void this.library.modifierScan.start({ folder: this.library.cacheFolder, write: !this.library.packageCachesReadOnly });
     // every cache, for the caches page and the memory guard
     this.caches = registerCaches(this);
     // the caches page asks every process, under the launcher (library/cluster/cluster-caches.js)
@@ -2621,6 +2625,9 @@ class TXModule {
 
   async shutdown() {
     this.log.info('Shutting down TX module');
+    if (this.library && this.library.modifierScan) {
+      this.library.modifierScan.stop();
+    }
     for (const timer of this.timers) {
       clearInterval(timer);
     }

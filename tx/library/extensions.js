@@ -9,6 +9,126 @@ const checkedAnywhere = new WeakSet();
 // that left out a code the other version requires
 const IMPLICIT_RULES_UNDERSTOOD = 'https://hl7.org/fhir/implicit-rules/omitted-mandatory-interversion-code';
 
+// objects walked between pauses (checkNoModifiersAnywhereAsync)
+const WALK_CHUNK = 5000;
+
+/**
+ * The walk of checkNoModifiersAnywhere, shared by its two forms: what is at one object of the
+ * resource. Throws the Issue for a modifier extension on it that isn't known; otherwise the
+ * properties to go into (all but extensions and contained resources: they are not the resource's
+ * own elements, and contained resources are checked when they're used).
+ */
+class ModifierWalk {
+  constructor(obj, msgId, kind, id, known) {
+    this.type = obj.resourceType || 'Resource';
+    this.msgId = msgId;
+    this.kind = kind;
+    this.id = id;
+    this.known = known;
+    // where the walk is: the property names and array indexes from the resource down. The path
+    // is only made when something is found (a string for every element of a value set listing
+    // 100,000 codes was most of what the walk cost)
+    this.at = [];
+  }
+
+  pathHere(indexes) {
+    let path = this.type;
+    for (const step of this.at) {
+      if (typeof step !== 'number') {
+        path += '.' + step;
+      } else if (indexes) {
+        path += '[' + step + ']';
+      }
+    }
+    return path;
+  }
+
+  /** an object (not an array): checked, and whether to skip its concepts (stored-concepts.js) */
+  check(o) {
+    if (Array.isArray(o.modifierExtension)) {
+      const element = this.pathHere(false);
+      const unknown = o.modifierExtension.filter(e => !this.known.some(([where, url]) => where === element && url === e.url));
+      if (unknown.length > 0) {
+        const path = this.pathHere(true);
+        const urls = [...new Set(unknown.map(e => e.url))];
+        throw new Issue('error', 'business-rule', path, this.msgId,
+          `The ${this.kind} ${this.id || ''} can't be processed: ${path} has a modifier extension that isn't understood (${urls.join(', ')})`,
+          'vs-invalid', 422).handleAsOO(422);
+      }
+    }
+    // the concepts of an include held in a database (stored-concepts.js) aren't read: the
+    // provider only stores the list when none of them has a modifier extension
+    return o[STORED_CONCEPTS] !== undefined;
+  }
+
+  /** whether a property of an object is passed over, by its name (before its value is read) */
+  static skip(k, stored) {
+    return k === 'extension' || k === 'modifierExtension' || k === 'contained' || k.startsWith('_') || (stored && k === 'concept');
+  }
+
+  /** the whole walk, straight through (plain recursion: three times quicker than walkG's) */
+  walk(o) {
+    if (Array.isArray(o)) {
+      for (let i = 0; i < o.length; i++) {
+        this.at.push(i);
+        this.walk(o[i]);
+        this.at.pop();
+      }
+      return;
+    }
+    if (!o || typeof o !== 'object') {
+      return;
+    }
+    const stored = this.check(o);
+    for (const k of Object.keys(o)) {
+      if (ModifierWalk.skip(k, stored)) {
+        continue;
+      }
+      const v = o[k];
+      if (v && typeof v === 'object') {
+        this.at.push(k);
+        this.walk(v);
+        this.at.pop();
+      }
+    }
+  }
+
+  /** the whole walk, with a bare yield every WALK_CHUNK objects */
+  * walkG(o) {
+    let walked = 0;
+    const self = this;
+    function* go(x) {
+      if (Array.isArray(x)) {
+        for (let i = 0; i < x.length; i++) {
+          self.at.push(i);
+          yield* go(x[i]);
+          self.at.pop();
+        }
+        return;
+      }
+      if (!x || typeof x !== 'object') {
+        return;
+      }
+      if (++walked % WALK_CHUNK === 0) {
+        yield;
+      }
+      const stored = self.check(x);
+      for (const k of Object.keys(x)) {
+        if (ModifierWalk.skip(k, stored)) {
+          continue;
+        }
+        const v = x[k];
+        if (v && typeof v === 'object') {
+          self.at.push(k);
+          yield* go(v);
+          self.at.pop();
+        }
+      }
+    }
+    yield* go(o);
+  }
+}
+
 const Extensions = {
 
   list(object, url) {
@@ -116,63 +236,41 @@ const Extensions = {
     if (checkedAnywhere.has(obj)) {
       return;
     }
-    const type = obj.resourceType || 'Resource';
-    // where the walk is: the property names and array indexes from the resource down. The path
-    // is only made when something is found (a string for every element of a value set listing
-    // 100,000 codes was most of what the walk cost)
-    const at = [];
-    const pathHere = (indexes) => {
-      let path = type;
-      for (const step of at) {
-        if (typeof step !== 'number') {
-          path += '.' + step;
-        } else if (indexes) {
-          path += '[' + step + ']';
-        }
-      }
-      return path;
-    };
-    const walk = (o) => {
-      if (Array.isArray(o)) {
-        for (let i = 0; i < o.length; i++) {
-          at.push(i);
-          walk(o[i]);
-          at.pop();
-        }
-        return;
-      }
-      if (!o || typeof o !== 'object') {
-        return;
-      }
-      if (Array.isArray(o.modifierExtension)) {
-        const element = pathHere(false);
-        const unknown = o.modifierExtension.filter(e => !known.some(([where, url]) => where === element && url === e.url));
-        if (unknown.length > 0) {
-          const path = pathHere(true);
-          const urls = [...new Set(unknown.map(e => e.url))];
-          throw new Issue('error', 'business-rule', path, msgId,
-            `The ${kind} ${id || ''} can't be processed: ${path} has a modifier extension that isn't understood (${urls.join(', ')})`,
-            'vs-invalid', 422).handleAsOO(422);
-        }
-      }
-      // the concepts of an include held in a database (stored-concepts.js) aren't read: the
-      // provider only stores the list when none of them has a modifier extension
-      const stored = o[STORED_CONCEPTS] !== undefined;
-      for (const k of Object.keys(o)) {
-        // extensions and contained resources are not the resource's own elements
-        if (k === 'extension' || k === 'modifierExtension' || k === 'contained' || k.startsWith('_') || (stored && k === 'concept')) {
-          continue;
-        }
-        const v = o[k];
-        if (v && typeof v === 'object') {
-          at.push(k);
-          walk(v);
-          at.pop();
-        }
-      }
-    };
-    walk(obj);
+    new ModifierWalk(obj, msgId, kind, id, known).walk(obj);
     checkedAnywhere.add(obj);
+  },
+
+  /**
+   * checkNoModifiersAnywhere with a turn of the event loop between pieces of the walk (pause: a
+   * function returning a promise, called every WALK_CHUNK objects walked). For the server's own
+   * resources, checked in the background at startup (modifier-scan.js), so that the first request
+   * to use a big one doesn't walk it: ICD-10-CM's 98,000 concepts held tx.fhir.org for 1.7 s.
+   * Throws as checkNoModifiersAnywhere does.
+   */
+  async checkNoModifiersAnywhereAsync(resource, msgId, kind, id, known = [], pause = () => new Promise(resolve => setImmediate(resolve))) {
+    if (!resource) {
+      return;
+    }
+    const obj = resource.jsonObj || resource;
+    if (checkedAnywhere.has(obj)) {
+      return;
+    }
+    const g = new ModifierWalk(obj, msgId, kind, id, known).walkG(obj);
+    while (!g.next().done) {
+      await pause();
+    }
+    checkedAnywhere.add(obj);
+  },
+
+  /**
+   * A resource taken as passed by checkNoModifiersAnywhere, without walking it: it passed when it
+   * was last walked, with the same known modifier extensions, and hasn't changed since
+   * (modifier-scan.js)
+   */
+  markCheckedAnywhere(resource) {
+    if (resource) {
+      checkedAnywhere.add(resource.jsonObj || resource);
+    }
   },
 
   /**

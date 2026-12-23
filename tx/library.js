@@ -77,6 +77,7 @@ async function folderSize(dir) {
 // the one the file names
 const memoryGuard = require('../library/monitor/memory-guard');
 const { SQLITE_V2_SYSTEMS, SQLITE_V2_ALIASES, classicFileHint, isNotV2FileError, parseSourceType } = require('./library/terminology-file-sources');
+const { ModifierScan } = require('./library/modifier-scan');
 
 class Library {
   /**
@@ -297,6 +298,9 @@ class Library {
     this.restProviderSets = new Map();
     this.oclConfig = {};
     this.ignored = new Set();
+    // the packages' resources, checked for modifier extensions in the background once everything
+    // is loaded (modifier-scan.js; started by the tx module)
+    this.modifierScan = new ModifierScan({ log });
 
     // Create package manager for FHIR packages
     this.cacheFolder = folders.subDir('terminology-cache');  // <-- CHANGE
@@ -1096,6 +1100,9 @@ class Library {
       const cm = new PackageConceptMapProvider(contentLoader, { readOnly: this.packageCachesReadOnly });
       await cm.initialize();
       this.conceptMapProviders.push(cm);
+      this.modifierScan.addPackage(contentLoader, { codeSystems: cp.codeSystems, valueSets: vs, conceptMaps: cm });
+    } else {
+      this.modifierScan.addPackage(contentLoader, { codeSystems: cp.codeSystems });
     }
 
     this.#logPackage(contentLoader.id(), contentLoader.version(), csc, vs ? vs.vsCount() : 0);
@@ -1476,6 +1483,7 @@ class Library {
     const cm = new PackageConceptMapProvider(contentLoader, { readOnly: this.packageCachesReadOnly });
     await cm.initialize();
     this.conceptMapProviders.push(cm);
+    this.modifierScan.addPackage(contentLoader, { codeSystems: cp.codeSystems, valueSets: vs, conceptMaps: cm });
 
     this.#logPackage(contentLoader.id(), contentLoader.version(), csc, vs.vsCount());
   }
@@ -1644,7 +1652,7 @@ class Library {
     // Load FHIR packages - these will be added to valueSetProviders first
     for (const packageId of fhirPackages) {
       const contentLoader = await provider.loadNpm(this.packageManager, this.cacheFolder, packageId, false, "npm",
-        { readOnly: this.packageCachesReadOnly });
+        { readOnly: this.packageCachesReadOnly, onLoaded: (loader, parts) => this.modifierScan.addPackage(loader, parts) });
       // the core packages are the only version specific content in the syndication store
       this.syndicatePackage(contentLoader, { fhirVersion: VersionUtilities.getMajMin(String(fhirVersion)) });
     }
