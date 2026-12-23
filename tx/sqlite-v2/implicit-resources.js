@@ -108,6 +108,7 @@ function buildImplicitMap(factory, lm) {
     // (versioned where implicitMaps.used is set, as a translation names it: OMOP; LOINC's maps are not)
     ...(factory.store.implicitMapsSpec.used !== undefined ? { version: factory.version() } : {}),
     name: N.mapsName(factory.name(), lm.key),
+    title: N.mapsTitle(factory.name(), me, lm.system),
     description: N.mapsDescription(factory.name(), factory.version(), lm.system),
     status: 'active', group: groups
   });
@@ -122,7 +123,7 @@ function buildAssociationMap(factory, a) {
   return new ConceptMap({
     resourceType: 'ConceptMap', internalSource: factory, association: a, id: a.relation,
     url: N.associationUrl(factory.system(), a.relation), version: factory.version(),
-    name: N.associationName(factory.name(), what), description: N.associationDescription(what),
+    name: N.associationName(factory.name(), what), title: N.associationTitle(factory.name(), factory.system(), what), description: N.associationDescription(what),
     ...(r && r.copyright ? { copyright: r.copyright } : {}),
     status: 'active',
     sourceScopeUri: `${factory.system()}?fhir_vs`,
@@ -138,6 +139,7 @@ function buildWithinMap(factory, w) {
   return new ConceptMap({
     resourceType: 'ConceptMap', internalSource: factory, withinMap: w, url: N.withinUrl(spec, w.key), version: factory.version(),
     name: N.withinName(factory.name(), w.key),
+    title: N.withinTitle(factory.name(), me, w.key),
     description: N.withinDescription(factory.name(), factory.version(), w.property),
     status: 'active', group: [{ source: me, target: me }]
   });
@@ -157,6 +159,7 @@ function buildThroughMap(factory, from, to) {
   return new ConceptMap({
     resourceType: 'ConceptMap', internalSource: factory, throughMap: { from, to }, url: throughUrl(spec, from, to), version: factory.version(),
     name: N.throughName(factory.name(), spec, from.key, to.key),
+    title: N.throughTitle(factory.name(), factory.system(), spec, from.system, to.system),
     description: N.throughDescription(factory.name(), factory.version(), spec, from.system, to.system),
     status: 'active', group: [{ source: from.system, target: to.system }]
   });

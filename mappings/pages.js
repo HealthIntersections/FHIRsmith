@@ -148,6 +148,7 @@ const URL_CONTRACTIONS = [
   ['https://www.cms.gov/Medicare/Coding', 'CMS'],
   ['http://www.cms.gov/Medicare/Coding', 'CMS'],
   ['http://snomed.info/sct?fhir_cm=', 'SCT'],
+  ['http://hl7.org/fhir/CodeSystem', 'FHIR'],
   ['http://hl7.org/fhir/ConceptMap', 'FHIR'],
   ['https://www.cms.gov/Medicare', 'CMS'],
   ['http://loinc.org/cm/', 'LOINC'],
@@ -254,6 +255,17 @@ function scorePage(name, total, history) {
 }
 
 /** The concept maps */
+/**
+ * The code systems on one side of a map, in the list of maps: each one held here (and visible) by
+ * its name, linked to it (a SNOMED CT edition each); any other by its URL, contracted
+ * @param {Array<{uri: string, lines: Object[]}>} [systems]
+ */
+function mapSystemsCell(systems) {
+  return (systems || []).map(s => (s.lines.length ?
+    s.lines.map(l => `<a href="${csUrl(l.line_id)}" title="${escape(s.uri)}">${escape(lineLabel(l))}</a>`).join('<br>') :
+    contractedUrl(s.uri))).join('<br>');
+}
+
 function mapsPage(maps, { canUpload, filter = null }) {
   let h = '<p>Concept maps between the code systems: choose one to see its groups and elements.</p>';
   if (canUpload) {
@@ -270,11 +282,13 @@ function mapsPage(maps, { canUpload, filter = null }) {
   } else if (!maps.length) {
     return h + '<p><i>No concept maps have been loaded yet.</i></p>';
   }
-  h += '<table class="grid mappings-sortable" data-filter="concept-maps"><tr><th>Concept Map</th><th>URL</th><th>Version</th><th>Status</th><th>Groups</th><th>Elements</th><th>Visible to</th></tr>';
+  // (the map's URL is on its own page; here it is the name's tooltip, and what the filter also searches)
+  h += '<table class="grid mappings-sortable" data-filter="concept-maps"><tr><th>Concept Map</th><th>Source</th><th>Target</th><th>Version</th><th>Status</th><th>Groups</th><th>Elements</th><th>Visible to</th></tr>';
   for (const m of maps) {
     const by = rowDefinedBy(m);
-    h += `<tr data-filter-text="${escape(m.url)}"><td><a href="${BASE}/maps/${m.map_id}">${escape(m.title || m.name || m.url)}</a>${by ? `<div class="mappings-hint">${definedByText(by)}</div>` : ''}</td>` +
-      `<td>${contractedUrl(m.url)}</td>` +
+    const uris = [...(m.sources || []), ...(m.targets || [])].map(s => s.uri);
+    h += `<tr data-filter-text="${escape([m.url, ...new Set(uris)].join(' '))}"><td><a href="${BASE}/maps/${m.map_id}" title="${escape(m.url)}">${escape(m.title || m.name || m.url)}</a>${by ? `<div class="mappings-hint">${definedByText(by)}</div>` : ''}</td>` +
+      `<td>${mapSystemsCell(m.sources)}</td><td>${mapSystemsCell(m.targets)}</td>` +
       `<td>${contractedVersion(m.version)}</td><td>${escape(m.status || '')}</td><td data-sort="${Number(m.group_count)}">${Number(m.group_count)}</td>` +
       `<td data-sort="${Number(m.element_count)}">${Number(m.element_count).toLocaleString()}</td><td>${escape(MAP_VISIBILITY_LABELS[m.visibility] || m.visibility)}</td></tr>`;
   }
@@ -846,7 +860,7 @@ function size(n) {
 function filesPage(files, { csrf, canDownload }) {
   let h = '<p>Terminology files (sqlite-v2) on this server, in the terminology cache' +
     (canDownload ? ', and those the terminology server\'s library names that aren\'t here yet (these are downloaded first, then removed once loaded)' : '') +
-    '. Loading one runs as a task; a version that is already loaded is refused.</p>';
+    '. Loading one runs as a task (one that is waiting for its turn says Queued); a version that is already loaded is refused.</p>';
   if (!files.length) {
     return h + '<p><i>No terminology files.</i></p>';
   }
@@ -855,7 +869,10 @@ function filesPage(files, { csrf, canDownload }) {
     const x = f.header;
     let action;
     let maps = '';
-    if (f.loaded) {
+    if (f.task && !(f.loaded && f.loaded.state === 'ready')) {
+      // asked for: waiting for its turn, or being loaded
+      action = taskStatus(f.task);
+    } else if (f.loaded) {
       action = f.loaded.state === 'ready' ? `<a href="${csUrl(f.loaded.line_id, { version: f.loaded.version_id })}">Loaded</a>` : '<i>loading</i>';
       // the concept maps the file defines, for the version loaded from it (as on the code system's Manage page)
       maps = f.loaded.state === 'ready' ? fileMapsCell({ line_id: f.loaded.line_id }, f.loaded, csrf, f.header ? f.header.fileMaps : null) : '';
@@ -953,6 +970,16 @@ function fileMapsResult(maps) {
  * @param {string} csrf
  * @param {number|null} defined - how many the file defines (its header's fileMaps); null: not known (the file isn't here)
  */
+/**
+ * A task that was asked for and hasn't finished: Queued (waiting for its turn) or Loading (with
+ * how far the task says it is), linked to the task
+ */
+function taskStatus(task) {
+  const running = task.state === 'running';
+  return `<a href="${BASE}/tasks/${Number(task.task_id)}">${running ? 'Loading' : 'Queued'}</a>` +
+    (running && task.progress ? `<div class="mappings-hint">${escape(task.progress)}</div>` : '');
+}
+
 function fileMapsCell(line, v, csrf, defined = null) {
   if (!v.source) {
     return '';
@@ -962,6 +989,10 @@ function fileMapsCell(line, v, csrf, defined = null) {
   }
   const n = Number(v.file_map_count || 0);
   const of = defined === null ? '' : ` of ${defined.toLocaleString()}`;
+  if (v.file_maps_task) {
+    // asked for (v.file_maps_task: the task): no button until it has finished
+    return `${n ? `${n.toLocaleString()}${of} loaded ` : ''}${taskStatus(v.file_maps_task)}`;
+  }
   if (defined !== null && n >= defined) {
     return `${n.toLocaleString()}${of} loaded`;
   }
@@ -994,6 +1025,6 @@ function settingsPage(line, versions, { csrf }) {
 }
 
 module.exports = {
-  elementCard, RELATIONSHIP_LABELS, took, homePage, mapsPage, mapPage, filesPage, browserHeading, browserPage, resultsFragment, detailFragment,
+  size, elementCard, RELATIONSHIP_LABELS, took, homePage, mapsPage, mapPage, filesPage, browserHeading, browserPage, resultsFragment, detailFragment,
   uploadPage, tasksPage, taskPage, settingsPage, csUrl, lineLabel, contractedUrl, contractedVersion, scoreBadge, userLabel, scorePage, ASSET_VERSION, BASE
 };

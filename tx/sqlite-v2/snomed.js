@@ -1053,6 +1053,7 @@ class SnomedV2Factory extends SqliteV2Factory {
     return new ConceptMap({
       resourceType: 'ConceptMap', internalSource: this, identifierMap: { module: moduleId, schemes },
       url: N.identifierUrl(this.version(), moduleId), name: N.identifierName(moduleName),
+      title: N.identifierTitle(moduleName, systems),
       description: N.identifierDescription(this.version(), moduleId, moduleName, systems),
       status: 'active',
       group: [...systems.map((x) => ({ source: SCT, target: x })), ...systems.map((x) => ({ source: x, target: SCT }))]

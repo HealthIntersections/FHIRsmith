@@ -118,6 +118,16 @@ describe('mappings: reading a terminology file', () => {
       expect(maps.map(m => [m.header.url, m.header.version, m.header.name])).toEqual([
         ['http://example.org/cm/other', '1.0', 'Ex other Concept Map'],
         ['http://example.org/v2?fhir_cm=A', '1.0', 'Ex Alpha Concept Map']]);
+      // what people read: a system with no label is its URL, and the file's own its name
+      expect(maps.map(m => m.header.title)).toEqual(['Ex to http://other.org', 'Ex: Alpha']);
+      expect(JSON.parse(maps[0].header.resource).title).toBe('Ex to http://other.org');
+      // the titles alone (for the maps loaded before they had them): every map the file plans, without reading its rows
+      const titles = require('../../mappings/cs-v2').readV2MapTitles(file);
+      expect(titles).toEqual(expect.arrayContaining([
+        { url: 'http://example.org/cm/other', version: '1.0', title: 'Ex to http://other.org' },
+        { url: 'http://example.org/v2?fhir_cm=A', version: '1.0', title: 'Ex: Alpha' }]));
+      expect(await require('../../mappings/cs-v2').readV2MapTitlesOffThread(file)).toEqual(titles);
+      expect(require('../../mappings/cs-v2').readV2MapTitles(path.join(dir, 'missing.db'))).toBeNull();
       const [other, assoc] = maps;
       // a group for each version the rows name; the file's equivalences as R5 relationships from its side
       expect(other.groups.map(g => [g.seq, g.source, g.target])).toEqual([
@@ -147,6 +157,7 @@ describe('mappings: reading a terminology file', () => {
       // as the tx server serves it (tx/sqlite-v2/snomed.js _identifierMap): <version>?fhir_cm=<module>
       expect(maps.map(m => [m.header.url, m.header.version, m.header.name])).toEqual([
         ['http://snomed.info/sct/M/version/20260101?fhir_cm=M', 'http://snomed.info/sct/M/version/20260101', 'SNOMED CT Mod Concept Map']]);
+      expect(maps[0].header.title).toBe('SNOMED CT Mod to http://other.org');
       // the module's concepts only (not B), the scheme with a system only (not D's), equivalent
       expect(maps[0].groups.map(g => [g.source, g.target, g.elements.map(e => [e.code, e.targets.map(t => [t.code, t.relationship])])])).toEqual([
         [{ uri: 'http://snomed.info/sct', version: 'http://snomed.info/sct/M/version/20260101' }, { uri: 'http://other.org', version: null },
@@ -244,6 +255,29 @@ describe('mappings: reading a terminology file', () => {
   });
 });
 
+describe('mappings: the titles of the maps a terminology file defines', () => {
+  const N = require('../../tx/sqlite-v2/implicit-map-names');
+  const OMOP = 'https://fhir-terminology.ohdsi.org';
+  const spec = { base: `${OMOP}/ConceptMap/`, through: { key: 'maps-to', property: 'maps-to' } };
+  test('systems by what people call them, not the file\'s keys', () => {
+    // (the name is OMOP_Concepts 44819098 maps-to 44819097 Concept Map)
+    expect(N.throughName('OMOP_Concepts', spec, '44819098', '44819097')).toBe('OMOP_Concepts 44819098 maps-to 44819097 Concept Map');
+    expect(N.throughTitle('OMOP_Concepts', OMOP, spec, 'http://hl7.org/fhir/sid/icd-10-cm', 'http://snomed.info/sct'))
+      .toBe('ICD-10-CM to SNOMED CT (through OMOP "Maps to")');
+    expect(N.mapsTitle('OMOP_Concepts', OMOP, 'http://snomed.info/sct')).toBe('OMOP to SNOMED CT');
+    expect(N.mapsTitle('LOINC', 'http://loinc.org', 'http://snomed.info/sct')).toBe('LOINC to SNOMED CT');
+    expect(N.withinTitle('OMOP_Concepts', OMOP, 'maps-to-value')).toBe('OMOP "Maps to value" (OMOP to OMOP)');
+    expect(N.associationTitle('SNOMED_CT', 'http://snomed.info/sct', 'REPLACED BY')).toBe('SNOMED CT: REPLACED BY');
+    expect(N.identifierTitle('LOINC Extension module', ['http://loinc.org'])).toBe('SNOMED CT LOINC Extension module to LOINC');
+  });
+  test('a system with no label: its URL, and the file\'s own its name', () => {
+    expect(N.mapsTitle('Ex', 'http://example.org/v2', 'http://other.org')).toBe('Ex to http://other.org');
+    // (not a property of Object.prototype)
+    expect(N.systemLabel('constructor')).toBe('constructor');
+    expect(N.systemLabel('toString', 'Mine')).toBe('Mine');
+  });
+});
+
 describe('mappings: closure and SNOMED CT version order', () => {
   test('closure: every ancestor once, safe with cycles', () => {
     const pairs = [...closureOf([[3, 2], [2, 1], [3, 1], [4, 3]])].map(p => p.join('>')).sort();
@@ -285,6 +319,41 @@ describe('mappings: terminology files on the server', () => {
     expect(safeName('a/b')).toBe(false);
     expect(safeName('.hidden')).toBe(false);
     await expect(files.download('other.db', path.join(dir, 'x'), async () => {})).rejects.toThrow(/not a file the tx library names/);
+  });
+
+  test('headers are read once, several files at a time, and warm() reads them ahead', async () => {
+    const cache = path.join(dir, 'cache-warm');
+    fs.mkdirSync(cache);
+    const names = ['a', 'b', 'c', 'd', 'e', 'f'].map(n => `sct_${n}-v2.cache`);
+    names.forEach((n, i) => makeV2File(path.join(cache, n), { url: 'http://snomed.info/sct', version: `http://snomed.info/sct/${i}/version/20260101`, edition: String(i) }));
+    const past = new Date(Date.now() - 10 * 60 * 1000);
+    names.forEach(n => fs.utimesSync(path.join(cache, n), past, past));
+    const library = path.join(dir, 'library-warm.yml');
+    // (a file named twice is listed, and read, once)
+    fs.writeFileSync(library, ['sources:', ...names.map(n => `  - snomed-v2:${n}`), `  - snomed:${names[0]}`, ''].join('\n'));
+    const files = new ServerFiles({ cacheDir: cache, librarySource: library });
+    let reads = 0, running = 0, most = 0;
+    const read = files.headerOf.bind(files);
+    files.headerOf = (name, stat) => {
+      const cached = files.headers.has(name);
+      const header = read(name, stat);
+      if (!cached) {
+        reads++;
+        most = Math.max(most, ++running);
+        header.then(() => running--, () => running--);
+      }
+      return header;
+    };
+    files.warm();
+    // a request while the headers are being read waits for the same reads
+    const list = await files.list();
+    expect(list.map(f => f.name)).toEqual(names);
+    expect(list.map(f => f.header.edition)).toEqual(['0', '1', '2', '3', '4', '5']);
+    expect(reads).toBe(names.length);
+    expect(most).toBeGreaterThan(1);
+    expect(most).toBeLessThanOrEqual(4);
+    await files.list();
+    expect(reads).toBe(names.length);
   });
 
   test('start-up: the tx server named, and every terminology file loaded is in the library', async () => {

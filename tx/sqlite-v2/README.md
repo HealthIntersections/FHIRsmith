@@ -635,6 +635,9 @@ So `http://loinc.org/vs/LL6136-7` is the list's answers, enumerated in sequence;
   `equivalence` and R5 `relationship`. `$translate` of `307530000` with
   `http://snomed.info/sct?fhir_cm=900000000000526001` gives its REPLACED BY target.
 
+Each of these maps has a `name` made of the keys above, and a `title` for people, which names the
+systems (`implicit-map-names.js`: `ICD-10-CM to SNOMED CT (through OMOP "Maps to")`).
+
 The `snomed` grammar also has maps that no meta key names (`snomed.js`), from the content:
 
 - `<edition version>?fhir_cm=<module>`: for each module whose concepts have alternate identifiers
