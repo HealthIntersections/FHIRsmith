@@ -34,7 +34,7 @@ const { migrate } = require('./schema');
 const { TaskManager, TASK_KINDS } = require('./tasks');
 const { CodeSystemStore, VISIBILITY, SEARCH_LIMIT } = require('./cs-store');
 const { parseResource, readCodeSystem, extractVersion, contentSource, FHIR_VERSIONS } = require('./cs-content');
-const { v2Source } = require('./cs-v2');
+const { v2Source, readV2MapTitlesOffThread } = require('./cs-v2');
 const { ServerFiles, safeName } = require('./server-files');
 const { ConceptMapStore } = require('./cm-store');
 const { parseMapResource, resourceTypeOf, readConceptMap, extractMap } = require('./cm-content');
@@ -59,6 +59,8 @@ const UPLOAD_NAME = /^[0-9a-f]{32}\.upload$/;
 const MAX_SOURCE = 60 * 1024 * 1024;
 // the largest upload, and the largest file read from a package, unless modules.mappings.maxUploadMB says
 const DEFAULT_MAX_UPLOAD_MB = 256;
+// how often the database's size (in the pages' footer) is read again: MySQL's own figures are up to a day old
+const DB_SIZE_MS = 6 * 60 * 60 * 1000;
 
 class UploadTooBig extends Error {
 }
@@ -113,6 +115,8 @@ class MappingsModule {
     this.db = null;
     this.tasks = null;
     this.store = null;
+    this.dbSize = null; // bytes (null: not known yet)
+    this.dbSizeTimer = null;
   }
 
   /**
@@ -186,6 +190,12 @@ class MappingsModule {
 
     this.setupRoutes();
     this.tasks.start();
+    // (in the background: the first page that lists the terminology files would wait seconds for it)
+    this.serverFiles.warm();
+    this.fileMapTitles();
+    this.refreshDbSize();
+    this.dbSizeTimer = setInterval(() => this.refreshDbSize(), DB_SIZE_MS);
+    this.dbSizeTimer.unref();
     this.log.info('mappings: ready');
   }
 
@@ -240,7 +250,64 @@ class MappingsModule {
     }
   }
 
+  /**
+   * Titles for the maps that terminology files defined and that were loaded before such maps had
+   * titles (a map's name is made of the file's keys: OMOP's vocabulary concept ids): from the
+   * file each came from, where the server still has it as that version. In the background, at
+   * start-up; once every such map has its title there is nothing to do
+   */
+  fileMapTitles() {
+    this.titleFileMaps().then((n) => {
+      if (n) {
+        this.log.info(`mappings: ${n} concept map(s) that terminology files defined given their titles`);
+      }
+    }, (e) => this.log.warn(`mappings: giving the terminology files' concept maps their titles: ${e.message}`));
+  }
+
+  /** @returns {Promise<number>} how many maps were given a title */
+  async titleFileMaps() {
+    const untitled = await this.maps.untitledFileMaps();
+    if (!untitled.length) {
+      return 0;
+    }
+    const files = new Map((await this.serverFiles.list()).filter(f => f.header).map(f => [f.name, f]));
+    let done = 0;
+    for (const source of new Set(untitled.map(u => u.source))) {
+      const mine = untitled.filter(u => u.source === source);
+      const file = files.get(source);
+      // (the file must still be the version the maps came from)
+      if (!file || file.header.url !== mine[0].uri || file.header.version !== mine[0].cs_version) {
+        continue;
+      }
+      const titles = new Map((await readV2MapTitlesOffThread(this.serverFiles.pathOf(source)) || []).map(t => [`${t.url}|${t.version}`, t.title]));
+      for (const u of mine) {
+        const title = titles.get(`${u.url}|${u.version}`);
+        if (title) {
+          await this.maps.setTitle(u.map_id, title);
+          done++;
+        }
+      }
+    }
+    if (done) {
+      await this.refreshMapList();
+    }
+    return done;
+  }
+
+  /**
+   * Read the database's size, for the pages' footer, in the background: a failure is logged, and
+   * the footer keeps what it had
+   */
+  refreshDbSize() {
+    this.db.size().then((bytes) => {
+      this.dbSize = bytes;
+    }, (e) => this.log.warn(`mappings: reading the database's size: ${e.message}`));
+  }
+
   async shutdown() {
+    if (this.dbSizeTimer) {
+      clearInterval(this.dbSizeTimer);
+    }
     if (this.tasks) {
       this.tasks.stop();
     }
@@ -417,6 +484,7 @@ class MappingsModule {
     const processingTime = res.locals.mappingsStart ? Date.now() - res.locals.mappingsStart : 0;
     let html = htmlServer.renderPage(TEMPLATE, title, content, { contextLink, processingTime });
     html = this.withNavScore(html, res.req);
+    html = this.withDbSize(html);
     // the template's marker follows its </h2>, which the (escaped) title can't produce, and comes
     // before the content; a function, so $ in the heading is taken literally
     html = html.replace('</h2>[%mappings-heading%]', () => '</h2>' + heading);
@@ -424,6 +492,15 @@ class MappingsModule {
       html = html.replace('</head>', '<meta http-equiv="refresh" content="3"></head>');
     }
     res.status(status).type('html').send(html);
+  }
+
+  /**
+   * The footer's database size (the template's marker is in a span of its own, which escaped
+   * content can't produce): nothing while it isn't known
+   */
+  withDbSize(html) {
+    const text = this.dbSize === null || this.dbSize === undefined ? '' : ` &nbsp;|&nbsp; Database: ${pages.size(this.dbSize)}`;
+    return html.replace('<span id="mappings-db">[%mappings-db%]</span>', () => text);
   }
 
   /**
@@ -744,6 +821,11 @@ class MappingsModule {
     }
     const versions = await this.store.versions(line.line_id);
     if (versions.some(v => v.source)) {
+      // a load of a version's concept maps asked for: queued, or running
+      const mapLoads = await this.fileMapLoads();
+      for (const v of versions) {
+        v.file_maps_task = mapLoads.get(v.version_id) || null;
+      }
       // how many concept maps each version's terminology file defines (a file not here: not known)
       const files = new Map((await this.serverFiles.list()).filter(f => f.header).map(f => [f.name, f.header]));
       for (const v of versions) {
@@ -806,6 +888,11 @@ class MappingsModule {
     }
     if (!v.source) {
       return this.sendError(res, 409, `Version ${v.version} wasn't loaded from a terminology file`);
+    }
+    // asked for already (a second click, or another manager): that task
+    const asked = (await this.fileMapLoads()).get(v.version_id);
+    if (asked) {
+      return res.redirect(303, `/mappings/tasks/${asked.task_id}`);
     }
     const taskId = await this.tasks.submit(TASK_LOAD_FILE_MAPS, `Load the concept maps of ${v.source} (${line.uri}|${v.version})`,
       { versionId: v.version_id, name: v.source }, { id: req.user.id, login: req.user.login }, line.uri);
@@ -988,11 +1075,48 @@ class MappingsModule {
 
   // ---- terminology files on the server ----
 
+  /**
+   * The tasks of a kind that are queued or running, by one of their parameters (the oldest, if
+   * somehow more than one has the same)
+   * @param {string} kind
+   * @param {string} param - the parameter's name
+   * @param {string} type - what it must be ('string', 'number')
+   * @returns {Promise<Map<*, Object>>}
+   */
+  async activeBy(kind, param, type) {
+    const found = new Map();
+    for (const t of await this.tasks.active(kind)) {
+      let value = null;
+      try {
+        value = JSON.parse(t.params || '{}')[param];
+      } catch (e) {
+        value = null;
+      }
+      if (typeof value === type && !found.has(value)) {
+        found.set(value, t);
+      }
+    }
+    return found;
+  }
+
+  /** The tasks that are loading terminology files, or waiting to: file name -> task */
+  fileLoads() {
+    return this.activeBy(TASK_LOAD_FILE, 'name', 'string');
+  }
+
+  /** The tasks that are loading the concept maps of a version's terminology file, or waiting to: version id -> task */
+  fileMapLoads() {
+    return this.activeBy(TASK_LOAD_FILE_MAPS, 'versionId', 'number');
+  }
+
   async filesPage(req, res) {
     const files = (await this.serverFiles.list()).filter(f => this.isManager(req.user, f.uri));
+    const loads = await this.fileLoads();
+    const mapLoads = await this.fileMapLoads();
     const loaded = new Map();
     const fromFile = new Map();
     for (const v of await this.store.allVersions()) {
+      v.file_maps_task = mapLoads.get(v.version_id) || null;
       loaded.set(`${v.uri}|${v.edition}|${v.version}`, v);
       if (v.source && v.uri) {
         fromFile.set(`${v.uri}|${v.source}`, v);
@@ -1001,6 +1125,8 @@ class MappingsModule {
     for (const f of files) {
       // a file that was downloaded to load it, and removed after, has no header now: the version loaded from it
       f.loaded = (f.header ? loaded.get(`${f.header.url}|${f.header.edition}|${f.header.version}`) : fromFile.get(`${f.uri}|${f.name}`)) || null;
+      // a load asked for: queued, or running (the version isn't there until the load has read the file's header)
+      f.task = loads.get(f.name) || null;
     }
     this.render(res, 'Terminology Files on the Server', pages.filesPage(files, { csrf: res.locals._csrf, canDownload: !!this.serverFiles.librarySource }),
       { contextLink: this.navFor(req.user) });
@@ -1015,6 +1141,11 @@ class MappingsModule {
     }
     if (!this.isManager(req.user, file.uri)) {
       return this.sendError(res, 403, `You don't manage ${file.uri}`);
+    }
+    // asked for already (a second click, or another manager): that task
+    const asked = (await this.fileLoads()).get(file.name);
+    if (asked) {
+      return res.redirect(303, `/mappings/tasks/${asked.task_id}`);
     }
     const visibility = VISIBILITY.includes(req.body.visibility) ? req.body.visibility : 'public';
     const taskId = await this.tasks.submit(TASK_LOAD_FILE, `${file.present ? 'Load' : 'Download and load'} ${file.name}`,
@@ -1165,9 +1296,43 @@ class MappingsModule {
     return all.filter(m => this.canViewMap(user, m, owners.get(m.map_id) || []));
   }
 
+  /**
+   * The code systems each map is from and to, for the list: m.sources and m.targets, each
+   * [{uri, lines}] in the URIs' order, where lines are the code systems held here that the map's
+   * groups apply to on that side (their scope) and the user may see (none: the URI is all there is)
+   * @param {Object[]} maps
+   * @param {Array<{map_id: number, line_id: number, side: string}>} scoped - cm-store.js mapLines
+   */
+  async fillMapSystems(maps, scoped, user) {
+    const lines = new Map((await this.store.lines()).filter(l => this.canView(user, l)).map(l => [l.line_id, l]));
+    const sides = new Map(maps.map(m => [m.map_id, { source: new Map(), target: new Map() }]));
+    for (const g of await this.maps.mapSystems()) {
+      const s = sides.get(g.map_id);
+      for (const [side, uri] of s ? [['source', g.source_uri], ['target', g.target_uri]] : []) {
+        if (uri && !s[side].has(uri)) {
+          s[side].set(uri, []);
+        }
+      }
+    }
+    for (const r of scoped) {
+      const s = sides.get(r.map_id);
+      const line = lines.get(r.line_id);
+      const held = s && line && s[r.side] ? s[r.side].get(line.uri) : null;
+      if (held && !held.includes(line)) {
+        held.push(line);
+      }
+    }
+    const listOf = (side) => [...side.keys()].sort().map(uri => ({ uri, lines: side.get(uri).sort((a, b) => a.line_id - b.line_id) }));
+    for (const m of maps) {
+      m.sources = listOf(sides.get(m.map_id).source);
+      m.targets = listOf(sides.get(m.map_id).target);
+    }
+  }
+
   async mapsList(req, res) {
     const user = auth.currentUser(req);
     let maps = await this.visibleMaps(user);
+    const scoped = await this.maps.mapLines();
     // ?cs=<line>: the maps from or to a code system (&side=source: from it; target: to it)
     let filter = null;
     if (req.query && req.query.cs !== undefined) {
@@ -1177,10 +1342,11 @@ class MappingsModule {
         return this.sendError(res, 404, 'No such code system');
       }
       const side = req.query.side === 'source' || req.query.side === 'target' ? req.query.side : null;
-      const ids = new Set((await this.maps.mapLines()).filter(r => r.line_id === lineId && (!side || r.side === side)).map(r => r.map_id));
+      const ids = new Set(scoped.filter(r => r.line_id === lineId && (!side || r.side === side)).map(r => r.map_id));
       maps = maps.filter(m => ids.has(m.map_id));
       filter = { line, side };
     }
+    await this.fillMapSystems(maps, scoped, user);
     this.render(res, 'Concept Maps', pages.mapsPage(maps, { canUpload: this.isMapper(user), filter }), { contextLink: this.navFor(user) });
   }
 

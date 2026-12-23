@@ -189,6 +189,18 @@ class MappingsDatabase {
     }
   }
 
+  /**
+   * How big the database is: its tables' data and indexes, in bytes, as MySQL's catalogue has it
+   * (an estimate: MySQL keeps these figures for up to a day, information_schema_stats_expiry)
+   * @returns {Promise<number|null>} null: not known
+   */
+  async size() {
+    const row = await this.read(q => q.get('SELECT SUM(data_length + index_length) AS bytes FROM information_schema.tables WHERE table_schema = DATABASE()'));
+    // (a SUM is a DECIMAL: a string)
+    const bytes = row && row.bytes !== null && row.bytes !== undefined ? Number(row.bytes) : NaN;
+    return Number.isFinite(bytes) ? bytes : null;
+  }
+
   async close() {
     if (this.pool) {
       await this.pool.end();

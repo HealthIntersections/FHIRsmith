@@ -90,7 +90,22 @@ describe('mappings: who may see what', () => {
       await hm.mapsList({ query }, {});
       return ['10', '11', '12', '13'].filter(id => shown.includes(`href="/mappings/maps/${id}"`));
     };
+    // the code systems each map's groups name; 10 also names one that isn't held here
+    hm.maps.mapSystems = async () => [{ map_id: 10, source_uri: 'http://example.org/a', target_uri: 'http://example.org/b' },
+      { map_id: 10, source_uri: 'http://example.org/a', target_uri: 'http://example.org/a' }, { map_id: 10, source_uri: null, target_uri: 'http://elsewhere.org/z' },
+      { map_id: 11, source_uri: 'http://example.org/b', target_uri: 'http://example.org/a' },
+      { map_id: 12, source_uri: 'http://example.org/a', target_uri: 'http://example.org/c' }, { map_id: 99, source_uri: 'http://example.org/a', target_uri: null }];
     expect(await listed({ cs: '1' })).toEqual(['10', '11']);
+    const cell = (line, uri, title) => `<a href="/mappings/cs/${line}" title="${uri}">${title}</a>`;
+    // 10: from A; to A, B and (not held here) its URL, in the URLs' order
+    expect(shown).toContain(`<td>${cell(1, 'http://example.org/a', 'A')}</td><td><code>http://elsewhere.org/z</code><br>` +
+      `${cell(1, 'http://example.org/a', 'A')}<br>${cell(2, 'http://example.org/b', 'B')}</td>`);
+    expect(shown).toContain(`<td>${cell(2, 'http://example.org/b', 'B')}</td><td>${cell(1, 'http://example.org/a', 'A')}</td>`);
+    // a code system the user may not see: its URL only
+    hm.canView = (u, l) => l.line_id !== 2;
+    await listed({ cs: '1' });
+    expect(shown).toContain(`<td><code>http://example.org/b</code></td><td>${cell(1, 'http://example.org/a', 'A')}</td>`);
+    delete hm.canView;
     expect(await listed({ cs: '1', side: 'source' })).toEqual(['10']);
     expect(await listed({ cs: '1', side: 'target' })).toEqual(['10', '11']);
     expect(shown).toContain('The concept maps to <a href="/mappings/cs/1">A</a>');
@@ -220,7 +235,7 @@ describe('mappings: who may see what', () => {
       const errors = [];
       fm.sendError = (res, status, message) => errors.push([status, message]);
       const submitted = [];
-      fm.tasks = { submit: async (...args) => { submitted.push(args); return 42; } };
+      fm.tasks = { submit: async (...args) => { submitted.push(args); return 42; }, active: async () => [] };
       const res = { redirect: (status, to) => submitted.push(to) };
       const managerOf = user(2, [manager('http://example.org/v2')]);
 
@@ -236,7 +251,9 @@ describe('mappings: who may see what', () => {
       // the files page: each file's version, also one downloaded to load it and removed after (by its name)
       fm.serverFiles = { list: async () => [
         { name: 'ex-v2.db', present: true, uri: 'http://example.org/v2', header: { url: 'http://example.org/v2', edition: '', version: '1.0', title: 'Ex', conceptCount: 4 } },
-        { name: 'gone-v2.db', present: false, uri: 'http://example.org/v2', header: null }], librarySource: 'x' };
+        { name: 'gone-v2.db', present: false, uri: 'http://example.org/v2', header: null },
+        { name: 'new-v2.db', present: true, uri: 'http://example.org/v2', header: { url: 'http://example.org/v2', edition: '', version: '3.0', title: 'Ex', conceptCount: 4 } }], librarySource: 'x' };
+      fm.serverFiles.find = async (name) => (await fm.serverFiles.list()).find(f => f.name === name) || null;
       fm.store.allVersions = async () => [{ uri: 'http://example.org/v2', edition: '', line_id: 3, version_id: 7, version: '1.0', state: 'ready', source: 'ex-v2.db', file_map_count: 0 },
         { uri: 'http://example.org/v2', edition: '', line_id: 3, version_id: 8, version: '2.0', state: 'ready', source: 'gone-v2.db', file_map_count: 2 }];
       let shown = null;
@@ -248,6 +265,34 @@ describe('mappings: who may see what', () => {
       expect(shown).toContain('action="/mappings/cs/3/versions/7/file-maps"');
       // (gone-v2.db isn't here: how many it defines isn't known)
       expect(shown).toContain('2 loaded <form method="post" action="/mappings/cs/3/versions/8/file-maps"');
+      // a file with no load asked for has the button; once asked for, it says so from then on
+      // (before the load starts), and asking again goes to that task instead of queuing another
+      expect(shown).toContain('<input type="hidden" name="name" value="new-v2.db">');
+      const kinds = [];
+      fm.tasks.active = async (kind) => {
+        kinds.push(kind);
+        return [{ task_id: 55, state: 'queued', params: JSON.stringify({ name: 'new-v2.db' }) }, { task_id: 56, state: 'queued', params: 'not json' }];
+      };
+      await fm.filesPage({ user: managerOf }, { locals: { _csrf: 'c' } });
+      expect(kinds).toEqual(['cs-load-file', 'cm-load-file-maps']);
+      expect(shown).toContain('<a href="/mappings/tasks/55">Queued</a>');
+      expect(shown).not.toContain('value="new-v2.db"');
+      const before = submitted.length;
+      const went = [];
+      await fm.loadFile({ body: { name: 'new-v2.db' }, user: managerOf }, { redirect: (status, to) => went.push([status, to]) });
+      expect(went).toEqual([[303, '/mappings/tasks/55']]);
+      expect(submitted.length).toBe(before);
+      // the same for a version's concept maps: by the version, whichever page asked
+      fm.tasks.active = async (kind) => kind === 'cm-load-file-maps' ? [{ task_id: 57, state: 'running', progress: 'Map 1', params: JSON.stringify({ versionId: 7, name: 'ex-v2.db' }) }] : [];
+      await fm.filesPage({ user: managerOf }, { locals: { _csrf: 'c' } });
+      expect(shown).toContain('<a href="/mappings/tasks/57">Loading</a><div class="mappings-hint">Map 1</div>');
+      expect(shown).not.toContain('/versions/7/file-maps');
+      expect(shown).toContain('/versions/8/file-maps');
+      went.length = 0;
+      await fm.loadVersionFileMaps({ params: { line: '3', version: '7' }, user: managerOf }, { redirect: (status, to) => went.push([status, to]) });
+      expect(went).toEqual([[303, '/mappings/tasks/57']]);
+      expect(submitted.length).toBe(before);
+      fm.tasks.active = async () => [];
 
       // the task: the file must still be that version
       fm.serverFiles = { find: async (name) => ({ name, present: true }), pathOf: () => file };
@@ -292,5 +337,88 @@ describe('mappings: who may see what', () => {
     expect(owner).toContain('action="/mappings/maps/5/owners/groups/3/remove"');
     expect(owner).toContain('action="/mappings/maps/5/owners/groups"');
     expect(owner).toContain('<option value="9">Mine</option>');
+  });
+});
+
+describe('mappings: the database size in the footer', () => {
+  test('shown once it is known, where the template has its marker', async () => {
+    const fs = require('fs');
+    const path = require('path');
+    const MappingsModule = require('../../mappings/mappings');
+    const { MappingsDatabase } = require('../../mappings/db');
+    const template = fs.readFileSync(path.join(__dirname, '../../mappings/mappings-template.html'), 'utf8');
+    const marker = '<span id="mappings-db">[%mappings-db%]</span>';
+    expect(template.split(marker).length).toBe(2);
+    const m = new MappingsModule(null);
+    // not known yet: nothing (and the marker is gone)
+    const page = `<p>[%mappings-db%]</p><footer>(3 ms)${marker}</footer>`;
+    expect(m.withDbSize(page)).toBe('<p>[%mappings-db%]</p><footer>(3 ms)</footer>');
+    m.dbSize = 14.2e9;
+    expect(m.withDbSize(page)).toBe('<p>[%mappings-db%]</p><footer>(3 ms) &nbsp;|&nbsp; Database: 14.2 GB</footer>');
+    m.dbSize = 3e6;
+    expect(m.withDbSize(page)).toContain('Database: 3 MB');
+
+    // reading it: the catalogue's sum (a DECIMAL, so a string); an empty database has no sum
+    const db = Object.create(MappingsDatabase.prototype);
+    let answer = { bytes: '15032385536' };
+    db.read = async (fn) => fn({ get: async () => answer });
+    expect(await db.size()).toBe(15032385536);
+    answer = { bytes: null };
+    expect(await db.size()).toBeNull();
+
+    // the module: a failure keeps what it had
+    const warned = [];
+    m.log = { warn: (text) => warned.push(text) };
+    m.db = { size: async () => 5e9 };
+    m.refreshDbSize();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(m.dbSize).toBe(5e9);
+    m.db = { size: async () => { throw new Error('gone away'); } };
+    m.refreshDbSize();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(m.dbSize).toBe(5e9);
+    expect(warned).toEqual(['mappings: reading the database\'s size: gone away']);
+  });
+});
+
+describe('mappings: titles for the file maps loaded before they had them', () => {
+  test('from the file each came from, while the server has it as that version', async () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const { makeV2File } = require('./v2-file');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mappings-titles-'));
+    try {
+      makeV2File(path.join(dir, 'ex-v2.db'), { url: 'http://example.org/v2', version: '1.0', maps: true });
+      const m = new MappingsModule(null);
+      const header = { url: 'http://example.org/v2', version: '1.0' };
+      m.serverFiles = { list: async () => [{ name: 'ex-v2.db', header }, { name: 'old-v2.db', header: { url: 'http://example.org/v2', version: '3.0' } }],
+        pathOf: (name) => path.join(dir, name) };
+      const from = (source, cs_version) => ({ source, uri: 'http://example.org/v2', cs_version });
+      const untitled = [
+        { map_id: 1, url: 'http://example.org/cm/other', version: '1.0', ...from('ex-v2.db', '1.0') },
+        // a map the file doesn't define (any more): left
+        { map_id: 2, url: 'http://example.org/cm/gone', version: '1.0', ...from('ex-v2.db', '1.0') },
+        // the file is another version now, and a file the server doesn't have: left
+        { map_id: 3, url: 'http://example.org/cm/other', version: '2.0', ...from('old-v2.db', '2.0') },
+        { map_id: 4, url: 'http://example.org/cm/other', version: '0.9', ...from('removed-v2.db', '0.9') }];
+      const set = [];
+      m.maps = { untitledFileMaps: async () => untitled, setTitle: async (id, title) => set.push([id, title]) };
+      let refreshed = 0;
+      m.refreshMapList = async () => {
+        refreshed++;
+      };
+      expect(await m.titleFileMaps()).toBe(1);
+      expect(set).toEqual([[1, 'Ex to http://other.org']]);
+      expect(refreshed).toBe(1);
+      // nothing untitled: the files aren't read
+      m.maps.untitledFileMaps = async () => [];
+      m.serverFiles.list = async () => {
+        throw new Error('not read');
+      };
+      expect(await m.titleFileMaps()).toBe(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -220,22 +220,63 @@ function readV2Header(file) {
  * @returns {Promise<Object|null>} the header (null: not a terminology file this reads)
  */
 function readV2HeaderOffThread(file) {
+  return offThread('readV2Header', file);
+}
+
+/**
+ * One of this module's functions of a file (by its exported name), run in a worker thread: what
+ * it returns, or null if the worker fails
+ * @returns {Promise<*>}
+ */
+function offThread(fn, file) {
   const { Worker } = require('worker_threads');
   return new Promise((resolve) => {
     let done = false;
-    const finish = (header) => {
+    const finish = (answer) => {
       if (!done) {
         done = true;
-        resolve(header);
+        resolve(answer);
       }
     };
     const worker = new Worker(
-      'const { parentPort, workerData } = require(\'worker_threads\'); parentPort.postMessage(require(workerData.module).readV2Header(workerData.file));',
-      { eval: true, workerData: { module: __filename, file } });
+      'const { parentPort, workerData } = require(\'worker_threads\'); parentPort.postMessage(require(workerData.module)[workerData.fn](workerData.file));',
+      { eval: true, workerData: { module: __filename, fn, file } });
     worker.once('message', finish);
     worker.once('error', () => finish(null));
     worker.once('exit', () => finish(null));
   });
+}
+
+/**
+ * The titles of the concept maps a file defines: [{url, version, title}] (also of a map that turns
+ * out to have no rows, which isn't loaded), or null if it isn't a v2 file. For the maps loaded
+ * before they had titles (mappings.js fileMapTitles)
+ * @param {string} file
+ */
+function readV2MapTitles(file) {
+  let db;
+  try {
+    db = open(file);
+    const header = headerOf(db, file, { countMaps: false });
+    const out = [];
+    for (const plan of mapPlansOf(db, header, metaOf(db))) {
+      if (plan.title) {
+        out.push({ url: plan.url, version: header.version, title: cut(plan.title, 1024) });
+      }
+    }
+    return out;
+  } catch (e) {
+    return null;
+  } finally {
+    if (db) {
+      db.close();
+    }
+  }
+}
+
+/** readV2MapTitles in a worker thread (finding OMOP's through maps is a query that takes seconds) */
+function readV2MapTitlesOffThread(file) {
+  return offThread('readV2MapTitles', file);
 }
 
 /**
@@ -381,9 +422,9 @@ function v2Source(file, name) {
 const cut = (text, n) => (text === null || text === undefined ? null : String(text).slice(0, n));
 
 /** a map's header, as cm-content.js extractMap gives it */
-function mapHeader(header, { url, name, description }) {
-  const resource = { resourceType: 'ConceptMap', url, version: header.version, name, status: 'active', description };
-  return { url, version: header.version, name: cut(name, 1024), title: null, status: 'active', publisher: null, description,
+function mapHeader(header, { url, name, title = null, description }) {
+  const resource = { resourceType: 'ConceptMap', url, version: header.version, name, ...(title ? { title } : {}), status: 'active', description };
+  return { url, version: header.version, name: cut(name, 1024), title: cut(title, 1024), status: 'active', publisher: null, description,
     sourceScope: null, targetScope: null, resource: JSON.stringify(resource) };
 }
 
@@ -432,7 +473,7 @@ function* mapPlansOf(db, header, meta) {
     const q = db.prepare(`SELECT c.code AS s, c.display AS sd, i.value AS t ${from} AND p.value_system = ? ORDER BY c.code, i.value`);
     const name = m.display || m.module;
     yield {
-      url: N.identifierUrl(header.version, m.module), name: N.identifierName(name),
+      url: N.identifierUrl(header.version, m.module), name: N.identifierName(name), title: N.identifierTitle(name, systems),
       description: N.identifierDescription(header.version, m.module, name, systems),
       groups: systems.map(system => ({ source: me, target: { uri: system, version: null },
         rows: () => rowsOf(q, [m.moduleProp, m.moduleConcept, system], r => ({ s: r.s, sd: r.sd, t: r.t, td: null, rel: 'equivalent' })) }))
@@ -458,6 +499,7 @@ function* mapPlansOf(db, header, meta) {
       yield {
         url: N.mapsUsedUrl(spec, key),
         name: N.mapsName(csName, key),
+        title: N.mapsTitle(csName, header.url, system),
         description: N.mapsDescription(csName, header.version, system),
         groups: vs.map(v => ({ source: me, target: { uri: system, version: v || null }, rows: () => rowsOf(q, [system, header.csId, v], mapped) }))
       };
@@ -467,7 +509,7 @@ function* mapPlansOf(db, header, meta) {
     const q = db.prepare(`SELECT c.code AS s, c.display AS sd, m.code AS t, m.display AS td, m.relationship AS eq
       FROM mapping m JOIN concept c ON c.id = m.concept_id WHERE m.system = ? AND m.property_id = ? AND c.cs_id = ? ORDER BY c.code, m.code`);
     yield {
-      url: N.withinUrl(spec, w.key), name: N.withinName(csName, w.key),
+      url: N.withinUrl(spec, w.key), name: N.withinName(csName, w.key), title: N.withinTitle(csName, header.url, w.key),
       description: N.withinDescription(csName, header.version, w.property),
       groups: [{ source: me, target: me, rows: () => rowsOf(q, [header.url, w.propertyId, header.csId], mapped) }]
     };
@@ -485,6 +527,7 @@ function* mapPlansOf(db, header, meta) {
     yield {
       url: N.throughUrl(spec, p.from[1], p.to[1]),
       name: N.throughName(csName, spec, p.from[1], p.to[1]),
+      title: N.throughTitle(csName, header.url, spec, p.from[0], p.to[0]),
       description: N.throughDescription(csName, header.version, spec, p.from[0], p.to[0]),
       groups: vs.map(v => ({ source: { uri: p.from[0], version: null }, target: { uri: p.to[0], version: v || null }, rows: () => rowsOf(q, [...params, v], mapped) }))
     };
@@ -502,7 +545,7 @@ function* mapPlansOf(db, header, meta) {
       }
       const what = rel.display || a.relation;
       yield {
-        url: N.associationUrl(header.url, a.relation), name: N.associationName(csName, what),
+        url: N.associationUrl(header.url, a.relation), name: N.associationName(csName, what), title: N.associationTitle(csName, header.url, what),
         description: N.associationDescription(what),
         groups: [{ source: me, target: me, rows: () => rowsOf(q, [rel.id], r => ({ ...r, rel: a.relationship })) }]
       };
@@ -674,4 +717,4 @@ async function* fileMapsOffThread(file) {
   }
 }
 
-module.exports = { readV2Header, readV2HeaderOffThread, v2Source, serveFileMaps, FORMAT };
+module.exports = { readV2Header, readV2HeaderOffThread, readV2MapTitles, readV2MapTitlesOffThread, v2Source, serveFileMaps, FORMAT };

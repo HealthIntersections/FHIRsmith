@@ -80,6 +80,15 @@ class TaskManager {
     return this.db.read(q => q.get('SELECT * FROM task WHERE task_id = ?', [taskId]));
   }
 
+  /**
+   * The tasks of a kind that are queued or running, oldest first
+   * @param {string} kind
+   * @returns {Promise<Object[]>}
+   */
+  async active(kind) {
+    return this.db.read(q => q.all('SELECT * FROM task WHERE state IN (?, ?) AND kind = ? ORDER BY task_id', [STATES.QUEUED, STATES.RUNNING, kind]));
+  }
+
   async list(limit = 100) {
     return this.db.read(q => q.all('SELECT * FROM task ORDER BY task_id DESC LIMIT ?', [limit]));
   }

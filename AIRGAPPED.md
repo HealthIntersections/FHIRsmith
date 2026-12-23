@@ -181,6 +181,10 @@ host as described in the [README](README.md#data-directory).
 Start the server and read its log. Every source should load, and nothing should be downloaded:
 
 - `Downloading: {file}` means a terminology file is missing from `terminology-cache`
+- `{file} in the terminology cache is from a download that didn't finish` means there is a
+  `{file}.downloading` beside it: the server leaves one while it downloads a file, and a file with
+  one is deleted and downloaded again. If you replace such a file by hand, delete its
+  `.downloading` file too
 - `Error looking for {package} on {server}` means the package server couldn't be reached, or
   doesn't have that package. It's followed by `No package server resolved {package}: using
   {version}, from the cache` when the cache had it (expected, if you have no package server)

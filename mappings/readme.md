@@ -198,7 +198,14 @@ them too, after the code system (`cs-v2.js` `maps()`), and the task's result lis
   OMOP release's `maps-to` has about 1.8 million mappings
 
 Each has the file's version (a SNOMED CT version URI names the edition, so the editions' maps are
-different maps), and `concept_map.defined_by` is the code system version. Such a map:
+different maps), and `concept_map.defined_by` is the code system version. Its name is made of the
+file's own keys (`OMOP_Concepts 44819098 maps-to 44819097 Concept Map`: OMOP's are vocabulary
+concept ids), so each also has a title, which is what the pages show: the systems by what people
+call them (`ICD-10-CM to SNOMED CT (through OMOP "Maps to")`, `OMOP to SNOMED CT`,
+`SNOMED CT: REPLACED BY`), from `tx/sqlite-v2/implicit-map-names.js` (the tx server gives its
+copy of the map the same name and title; a system that file has no label for is shown by its URL).
+A map loaded before these maps had titles is given its title at start-up, from the file it came
+from, if the server still has that file as that version. Such a map:
 
 - applies, on each side that is that code system, to that version only (from and to it); its other
   systems are scoped as an uploaded map's are

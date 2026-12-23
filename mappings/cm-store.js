@@ -423,6 +423,37 @@ class ConceptMapStore {
   }
 
   /**
+   * The maps terminology files defined that have no title (loaded before such maps had one), with
+   * the file each came from: its version's source, code system and version
+   * @returns {Promise<Array<{map_id: number, url: string, version: string, source: string, uri: string, cs_version: string}>>}
+   */
+  async untitledFileMaps() {
+    return this.db.read(q => q.all(`SELECT m.map_id, m.url, m.version, v.source, l.uri, v.version AS cs_version
+      FROM concept_map m JOIN cs_version v ON v.version_id = m.defined_by JOIN cs_line l ON l.line_id = v.line_id
+      WHERE m.state = ? AND (m.title IS NULL OR m.title = '') AND v.source IS NOT NULL ORDER BY m.map_id`, [STATE.READY]));
+  }
+
+  /** Give a map a title, in its row and in the resource kept for it */
+  async setTitle(mapId, title) {
+    await this.db.write(async (q) => {
+      const row = await q.get('SELECT resource FROM concept_map WHERE map_id = ? FOR UPDATE', [mapId]);
+      if (!row) {
+        return;
+      }
+      let resource = row.resource;
+      try {
+        const r = JSON.parse(row.resource);
+        if (r && typeof r === 'object' && !Array.isArray(r)) {
+          resource = JSON.stringify({ ...r, title });
+        }
+      } catch (e) {
+        // not a resource that can be read: left as it is
+      }
+      await q.run('UPDATE concept_map SET title = ?, resource = ? WHERE map_id = ?', [title, resource, mapId]);
+    });
+  }
+
+  /**
    * What defined a map: the code system version (its line, title and version), or null for one
    * that was uploaded
    * @param {Object} map - with defined_by
@@ -500,6 +531,15 @@ class ConceptMapStore {
   }
 
   /** Which code systems (lines) each ready map's groups have on each side: [{map_id, line_id, side}] */
+  /**
+   * The code systems each ready map's groups are from and to (as the groups name them)
+   * @returns {Promise<Array<{map_id: number, source_uri: string|null, target_uri: string|null}>>}
+   */
+  async mapSystems() {
+    return this.db.read(q => q.all(`SELECT DISTINCT g.map_id, g.source_uri, g.target_uri FROM cm_group g
+      JOIN concept_map m ON m.map_id = g.map_id WHERE m.state = ?`, [STATE.READY]));
+  }
+
   async mapLines() {
     return this.db.read(q => q.all(`SELECT DISTINCT g.map_id, s.line_id, s.side FROM cm_group_scope s
       JOIN cm_group g ON g.group_id = s.group_id JOIN concept_map m ON m.map_id = g.map_id WHERE m.state = ?`, [STATE.READY]));

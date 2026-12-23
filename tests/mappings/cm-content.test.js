@@ -209,16 +209,40 @@ describe('mappings: the maps a terminology file defined, on the pages', () => {
       // downloaded to load it, and removed after: the version loaded from it
       { name: 'sct_intl_20260701.db', present: false, size: null, uri: 'http://snomed.info/sct', header: null,
         loaded: { state: 'ready', line_id: 4, version_id: 20, version: 'http://snomed.info/sct/900000000000207008/version/20260701', source: 'sct_intl_20260701.db', file_map_count: 0 } },
-      { name: 'rxnorm.db', present: true, size: 10, uri: 'http://rx', header: { url: 'http://rx', title: 'Rx', version: '1', conceptCount: 5 }, loaded: null }
+      { name: 'rxnorm.db', present: true, size: 10, uri: 'http://rx', header: { url: 'http://rx', title: 'Rx', version: '1', conceptCount: 5 }, loaded: null },
+      // asked for: waiting, and being loaded (before the version is there, and once it is)
+      { name: 'queued.db', present: true, size: 10, uri: 'http://q', header: { url: 'http://q', title: 'Q', version: '1', conceptCount: 5 }, loaded: null,
+        task: { task_id: 71, state: 'queued', progress: null } },
+      { name: 'running.db', present: false, size: null, uri: 'http://r', header: null, loaded: null,
+        task: { task_id: 72, state: 'running', progress: 'Downloading <running.db>: 50 MB' } },
+      { name: 'started.db', present: true, size: 10, uri: 'http://s', header: { url: 'http://s', title: 'S', version: '1', conceptCount: 5 },
+        loaded: { state: 'loading', line_id: 6, version_id: 40, version: '1', source: 'started.db', file_map_count: 0 }, task: { task_id: 73, state: 'running', progress: 'Concepts' } }
     ], { csrf: 'c', canDownload: true });
+    expect(files).toContain('<td><a href="/mappings/tasks/71">Queued</a></td>');
+    expect(files).toContain('<a href="/mappings/tasks/72">Loading</a><div class="mappings-hint">Downloading &lt;running.db&gt;: 50 MB</div>');
+    expect(files).toContain('<a href="/mappings/tasks/73">Loading</a><div class="mappings-hint">Concepts</div>');
+    // only the file nobody asked for has the button
+    expect((files.match(/files\/load/g) || []).length).toBe(1);
     expect(files).toContain('11 of 12 loaded <form method="post" action="/mappings/cs/3/versions/12/file-maps"');
     // a file that defines none: no button
     expect(files).toContain('The file defines none');
     expect(files).not.toContain('/versions/30/file-maps');
     expect(files).toContain('action="/mappings/cs/4/versions/20/file-maps"');
     expect(files).toContain('>20260701</td>');
-    expect(files).not.toContain('not downloaded');
+    // (only running.db, which is still being downloaded: not the one loaded and removed)
+    expect((files.match(/not downloaded/g) || []).length).toBe(1);
     expect((files.match(/file-maps/g) || []).length).toBe(2);
+
+    // a load of a version's concept maps that was asked for: its state in place of the button, on both pages
+    const version = { version_id: 11, version: '2.82', source: 'loinc-2.82.db', file_map_count: 3, file_maps_defined: 12, concept_count: 1, pin_count: 0 };
+    const waiting = pages.settingsPage(line, [{ ...version, file_maps_task: { task_id: 81, state: 'queued', progress: null } }], { csrf: 'c' });
+    expect(waiting).toContain('3 of 12 loaded <a href="/mappings/tasks/81">Queued</a>');
+    expect(waiting).not.toContain('/versions/11/file-maps');
+    expect(pages.settingsPage(line, [version], { csrf: 'c' })).toContain('/versions/11/file-maps');
+    const busy = pages.filesPage([{ name: 'loinc-2.82.db', present: true, size: 10, uri: 'http://loinc.org', header: { url: 'http://loinc.org', title: 'LOINC', version: '2.82', conceptCount: 5, fileMaps: 12 },
+      loaded: { state: 'ready', line_id: 3, version_id: 11, version: '2.82', source: 'loinc-2.82.db', file_map_count: 0, file_maps_task: { task_id: 82, state: 'running', progress: 'Map 4 of 12' } } }], { csrf: 'c', canDownload: true });
+    expect(busy).toContain('<td><a href="/mappings/tasks/82">Loading</a><div class="mappings-hint">Map 4 of 12</div></td>');
+    expect(busy).not.toContain('file-maps');
 
     const task = pages.taskPage({ title: 'Load', state: 'done', result: JSON.stringify(result) });
     expect(task).toContain('<a href="/mappings/maps/5">http://loinc.org/cm/sct</a></td><td>6,987</td>');
@@ -275,6 +299,8 @@ describe('mappings: URLs contracted in the lists', () => {
     expect(text('https://www.cms.gov/Medicare/x')).toBe('[CMS]/x');
     expect(text('http://terminology.hl7.org/fhir/CodeSystem/x')).toBe('[THO]/x');
     expect(text('http://hl7.org/fhir/ConceptMap/sc-account-status')).toBe('[FHIR]/sc-account-status');
+    expect(text('http://hl7.org/fhir/CodeSystem/example')).toBe('[FHIR]/example');
+    expect(text('http://hl7.org/fhir/CodeSystems')).toBe('[FHIR]/CodeSystems');
     expect(text('https://www.humanservices.gov.au/organisations/health-professionals/enablers/air-vaccine-code')).toBe('[AIR]/air-vaccine-code');
     expect(text('https://www.cdc.gov/nhsn/cdaportal/terminology/codesystem/hsloc.html')).toBe('[CDC]/hsloc.html');
     expect(text('http://www.cms.gov/Medicare/Coding/ICD10')).toBe('[CMS]/ICD10');
@@ -302,6 +328,19 @@ describe('mappings: URLs contracted in the lists', () => {
     expect(home).toContain('[LOINC]</span></code>');
     const maps = pagesModule.mapsPage([{ map_id: 4, url: 'http://loinc.org/cm/sct', name: 'X', visibility: 'public', group_count: 1, element_count: 1 }], { canUpload: false });
     expect(maps).toContain('<tr data-filter-text="http://loinc.org/cm/sct">');
-    expect(maps).toContain('[LOINC]</span>sct</code>');
+    // the URL isn't a column: it is the name's tooltip
+    expect(maps).toContain('<a href="/mappings/maps/4" title="http://loinc.org/cm/sct">X</a>');
+    expect(maps).not.toContain('<th>URL</th>');
+    expect(maps).toContain('<th>Concept Map</th><th>Source</th><th>Target</th><th>Version</th>');
+    expect(maps).toContain('<td></td><td></td>');
+    // the code systems each side: one held here by its name (an edition each), any other by its URL
+    const sided = pagesModule.mapsPage([{ map_id: 4, url: 'http://loinc.org/cm/sct', name: 'X', visibility: 'public', group_count: 1, element_count: 1,
+      sources: [{ uri: 'http://loinc.org', lines: [{ line_id: 1, uri: 'http://loinc.org', title: 'LO<INC' }] }],
+      targets: [{ uri: 'http://snomed.info/sct', lines: [{ line_id: 2, uri: 'http://snomed.info/sct', title: 'SCT Intl' }, { line_id: 3, uri: 'http://snomed.info/sct', title: 'SCT US' }] },
+        { uri: 'http://terminology.hl7.org/CodeSystem/x', lines: [] }] }], { canUpload: false });
+    expect(sided).toContain('<tr data-filter-text="http://loinc.org/cm/sct http://loinc.org http://snomed.info/sct http://terminology.hl7.org/CodeSystem/x">');
+    expect(sided).toContain('<td><a href="/mappings/cs/1" title="http://loinc.org">LO&lt;INC</a></td>');
+    expect(sided).toContain('<td><a href="/mappings/cs/2" title="http://snomed.info/sct">SCT Intl</a><br><a href="/mappings/cs/3" title="http://snomed.info/sct">SCT US</a><br>' +
+      '<code title="http://terminology.hl7.org/CodeSystem/x"><span class="mappings-abbr" title="http://terminology.hl7.org/CodeSystem/">[THO]</span>x</code></td>');
   });
 });

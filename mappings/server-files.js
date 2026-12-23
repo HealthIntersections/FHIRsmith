@@ -35,11 +35,30 @@ const TYPE_URIS = Object.freeze(Object.fromEntries(Object.values(SQLITE_V2_ALIAS
 const SETTLE_MS = 60 * 1000;
 // a download that receives nothing for this long is given up
 const STALL_MS = 120 * 1000;
+// how many files' headers are read at once (each read is a worker thread with the file open)
+const HEADER_READS = 4;
 
 /** a plain file name: no folders, nothing hidden */
 function safeName(name) {
   return typeof name === 'string' && name.length > 0 && name.length <= 255 && path.basename(name) === name &&
     !name.startsWith('.') && !name.includes('\\') && !name.includes('\0');
+}
+
+/**
+ * fn(item) for each item, at most `limit` at a time; the results in the items' order
+ * @returns {Promise<Array>}
+ */
+async function inParallel(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  const run = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
+  return out;
 }
 
 class ServerFiles {
@@ -117,19 +136,16 @@ class ServerFiles {
   }
 
   /**
-   * The files that can be loaded
+   * The files that can be loaded. The headers of the files in the cache are read HEADER_READS at
+   * a time (each in its own worker thread: headerOf)
    * @returns {Promise<Array<{name: string, present: boolean, size: number|null, uri: string, header: Object|null}>>}
    */
   async list() {
-    const out = [];
-    const seen = new Set();
     const { baseUrl, sources } = await this.library();
+    const seen = new Set();
+    const wanted = sources.filter(s => !seen.has(s.name) && seen.add(s.name));
     const now = Date.now();
-    for (const s of sources) {
-      if (seen.has(s.name)) {
-        continue;
-      }
-      seen.add(s.name);
+    const entries = await inParallel(wanted, HEADER_READS, async (s) => {
       let stat = null;
       try {
         stat = await fs.promises.stat(path.join(this.cacheDir, s.name));
@@ -139,14 +155,24 @@ class ServerFiles {
       if (stat && stat.isFile()) {
         // (one changed this recently may still be being written: a tx download)
         const header = now - stat.mtimeMs < SETTLE_MS ? null : await this.headerOf(s.name, stat);
-        if (header) {
-          out.push({ name: s.name, present: true, size: stat.size, uri: header.url, header });
-        }
-      } else if (baseUrl) {
-        out.push({ name: s.name, present: false, size: null, uri: s.uri, header: null });
+        return header ? { name: s.name, present: true, size: stat.size, uri: header.url, header } : null;
       }
-    }
-    return out.sort((a, b) => a.uri.localeCompare(b.uri) || a.name.localeCompare(b.name));
+      return baseUrl ? { name: s.name, present: false, size: null, uri: s.uri, header: null } : null;
+    });
+    return entries.filter(Boolean).sort((a, b) => a.uri.localeCompare(b.uri) || a.name.localeCompare(b.name));
+  }
+
+  /**
+   * Read the headers of the files in the cache now, in the background, so that the first page
+   * that lists them (the files page, a code system's Manage page) doesn't wait for them: at
+   * start-up. A request that comes while they are read waits for the same reads (headerOf)
+   */
+  warm() {
+    this.list().catch((e) => {
+      if (this.log) {
+        this.log.warn(`mappings: reading the terminology files' headers: ${e.message}`);
+      }
+    });
   }
 
   /** The entry for a name, if it is on the list */
