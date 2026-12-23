@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- tx: a supplement in a request with the url of the code system it supplements is an error when an operation looks up that code system: the operation is refused (422, `CODESYSTEM_CS_SUPP_SAME_URL`), and the error names the supplement. It was a warning, and the operation went ahead. A supplement needs a canonical url of its own
 - tx: the server's own code systems, value sets and concept maps (from its packages and local sources, and each endpoint's core packages) are checked for modifier extensions in the background at startup, biggest first and with pauses, so that the first request to use a big one doesn't walk it: the first use of ICD-10-CM (98,000 concepts) after a restart held tx.fhir.org's event loop for 1.7 s. What passed is kept, by package, in `modifier-extension-scan.json` in the terminology cache (written by the master; workers read it): a package whose terminology files haven't changed isn't walked again. A resource with a modifier extension that isn't understood is refused when it is used, as before
 - server: a `--check` that fails (`server.js` or `cluster.js`) also writes its errors and warnings to the server's log file, when the log folder exists: when the check runs as systemd's `ExecStartPre` and stops the server starting, the reason was only in the journal, and the server's log said nothing
 

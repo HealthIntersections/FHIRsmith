@@ -3336,12 +3336,6 @@ class ValueSetExpander {
         new Issue('warning', 'code-invalid', null, u.msgId,
           this.worker.i18n.translate(u.msgId, this.params.HTTPLanguages, u.params), 'invalid-code')));
     }
-    // a request supplement with the url of the code system it supplements (see
-    // TerminologyWorker.noteSupplementsWithCodeSystemUrl)
-    const sameUrl = this.worker.sameUrlSupplementIssues();
-    if (sameUrl.length > 0) {
-      this.addExpansionIssue(result, exp, sameUrl);
-    }
     if (this.capCut) {
       this.addExpansionIssue(result, exp, new Issue('warning', 'business-rule', null, 'VALUESET_EXPANSION_CODESYSTEM_LIMITED',
         this.worker.i18n.translate('VALUESET_EXPANSION_CODESYSTEM_LIMITED', this.params.httpLanguages, [this.capCut.system, this.capCut.limit]), 'business-rule'));

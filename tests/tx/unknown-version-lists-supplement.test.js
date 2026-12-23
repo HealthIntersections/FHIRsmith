@@ -1,15 +1,9 @@
 /**
- * A request that carries a supplement with the same url as the code system it supplements, and
- * its own version (dk.ehealth.sundhed.fhir.ig.core does this for data-absent-reason, version
- * 11.0.2), and a value set that asks for that version of the code system. There is no such
- * version of the code system, and the message says so - but then listed it among the valid
- * versions ("version '2.0.0' could not be found ... Valid versions: 1.0.0 or 2.0.0"): the
- * supplement's version was counted as a version of the code system.
- *
- * Such a supplement is invalid (a supplement needs a url of its own: with the code system's,
- * url|version claims to be a version of the code system), but it is in a published package, so
- * it is not refused: an operation that looks up the code system it has the url of says so with a
- * warning (CODESYSTEM_CS_SUPP_SAME_URL), whether or not the operation fails.
+ * A request that carries a supplement with the same url as the code system it supplements (as
+ * dk.ehealth.sundhed.fhir.ig.core does for data-absent-reason). A supplement needs a url of its
+ * own: with the code system's, url|version claims to be a version of the code system. An
+ * operation that looks up the code system is refused, with an error that names the supplement
+ * (CODESYSTEM_CS_SUPP_SAME_URL), whatever version of the code system it asks for.
  */
 
 const request = require('supertest');
@@ -27,20 +21,21 @@ const SUPPLEMENT = {
 // the same supplement, with a url of its own
 const OWN_URL_SUPPLEMENT = { ...SUPPLEMENT, url: 'http://example.org/fhir/CodeSystem/supplement-with-its-own-url' };
 
-const WARNING = `The supplement '${SYS}|2.0.0' has the url of the code system it supplements, so it claims to be a version of that code system. A supplement needs a canonical url of its own`;
+const OTHER = { ...CS, url: 'http://example.org/fhir/CodeSystem/not-supplemented' };
 
-const sameUrlWarnings = (oo) => (oo && oo.issue ? oo.issue : []).filter(i =>
-  (i.extension || []).some(e => e.valueString === 'CODESYSTEM_CS_SUPP_SAME_URL'));
+const ERROR = `The supplement '${SYS}|2.0.0' has the url of the code system it supplements, so it claims to be a version of that code system. A supplement needs a canonical url of its own`;
 
-const expectWarning = (oo) => {
-  const found = sameUrlWarnings(oo);
-  expect(found).toHaveLength(1);
-  expect(found[0].severity).toBe('warning');
-  expect(found[0].code).toBe('invalid');
-  expect(found[0].details.text).toBe(WARNING);
+const expectRefused = (res) => {
+  expect(res.status).toBe(422);
+  expect(res.body.resourceType).toBe('OperationOutcome');
+  expect(res.body.issue).toHaveLength(1);
+  expect(res.body.issue[0].severity).toBe('error');
+  expect(res.body.issue[0].code).toBe('invalid');
+  expect(res.body.issue[0].details.text).toBe(ERROR);
+  expect(res.body.issue[0].extension[0].valueString).toBe('CODESYSTEM_CS_SUPP_SAME_URL');
 };
 
-describe('a supplement with the url of its code system is not a version of the code system', () => {
+describe('a supplement with the url of its code system is an error when the code system is used', () => {
   let app;
 
   beforeAll(async () => {
@@ -52,7 +47,7 @@ describe('a supplement with the url of its code system is not a version of the c
   });
 
   const post = (op, supplement, ...parameters) => request(app)
-    .post('/tx/r5/ValueSet/' + op)
+    .post('/tx/r5/' + op)
     .set('Content-Type', 'application/json')
     .send({ resourceType: 'Parameters', parameter: [
       ...parameters,
@@ -63,59 +58,46 @@ describe('a supplement with the url of its code system is not a version of the c
   const valueSet = (version) => ({ name: 'valueSet', resource: { resourceType: 'ValueSet', status: 'active',
     compose: { include: [{ system: SYS, version, concept: [{ code: 'a' }] }] } } });
 
-  // the expansion's warnings: the OperationOutcomes its expansion-issue extensions refer to
-  const expansionIssues = (vs) => ({ issue: (vs.expansion.extension || [])
-    .filter(e => e.url === 'http://hl7.org/fhir/StructureDefinition/expansion-issue')
-    .flatMap(e => vs.contained.find(r => '#' + r.id === e.valueReference.reference).issue) });
+  const coding = (version, code = 'a') => ({ name: 'coding', valueCoding: { system: SYS, version, code } });
 
-  test('$expand: the version asked for is not among the valid versions, and the supplement is warned about', async () => {
-    const res = await post('$expand', SUPPLEMENT, valueSet('2.0.0'));
-    expect(res.status).toBe(422);
-    expect(res.body.issue[0].details.text).toBe(
-      `A definition for CodeSystem '${SYS}' version '2.0.0' could not be found, so the value set cannot be expanded. Valid versions: 1.0.0`);
-    expectWarning(res.body);
+  test.each(['1.0.0', '2.0.0', undefined])('$expand is refused, asking for version %s', async (version) => {
+    expectRefused(await post('ValueSet/$expand', SUPPLEMENT, valueSet(version)));
   });
 
-  test('$validate-code: the same', async () => {
-    const res = await post('$validate-code', SUPPLEMENT, valueSet('2.0.0'), { name: 'coding', valueCoding: { system: SYS, version: '2.0.0', code: 'a' } });
+  test('$expand is refused when it asks for the supplement', async () => {
+    expectRefused(await post('ValueSet/$expand', SUPPLEMENT, valueSet('1.0.0'),
+      { name: 'useSupplement', valueCanonical: SYS + '|2.0.0' }, { name: 'displayLanguage', valueCode: 'da' }));
+  });
+
+  test('$expand is refused when the code system is only in an exclude', async () => {
+    expectRefused(await post('ValueSet/$expand', SUPPLEMENT, { name: 'valueSet', resource: { resourceType: 'ValueSet', status: 'active',
+      compose: { include: [{ system: OTHER.url }], exclude: [{ system: SYS, concept: [{ code: 'a' }] }] } } }, { name: 'tx-resource', resource: OTHER }));
+  });
+
+  test.each(['1.0.0', '2.0.0', undefined])('$validate-code is refused, asking for version %s', async (version) => {
+    expectRefused(await post('ValueSet/$validate-code', SUPPLEMENT, valueSet(version), coding(version)));
+    expectRefused(await post('CodeSystem/$validate-code', SUPPLEMENT, coding(version)));
+    expectRefused(await post('ValueSet/$validate-code', SUPPLEMENT, valueSet(version),
+      { name: 'codeableConcept', valueCodeableConcept: { coding: [coding(version).valueCoding] } }));
+  });
+
+  test('$batch-validate-code: only the codes from the code system are refused', async () => {
+    const entry = (c) => ({ name: 'validation', resource: { resourceType: 'Parameters', parameter: [c] } });
+    const res = await post('CodeSystem/$batch-validate-code', SUPPLEMENT, { name: 'tx-resource', resource: OTHER },
+      entry(coding('1.0.0')), entry({ name: 'coding', valueCoding: { system: OTHER.url, code: 'a' } }));
     expect(res.status).toBe(200);
-    const message = res.body.parameter.find(p => p.name === 'message').valueString;
-    expect(message).toContain(`CodeSystem '${SYS}' version '2.0.0' could not be found, so the code cannot be validated. Valid versions: 1.0.0`);
-    expect(message).not.toContain('1.0.0 or 2.0.0');
-    // a warning: not part of the message, which lists the errors
-    expect(message).not.toContain('claims to be a version');
-    expectWarning(res.body.parameter.find(p => p.name === 'issues').resource);
+    const answers = res.body.parameter.filter(p => p.name === 'validation').map(p => p.resource);
+    expect(answers).toHaveLength(2);
+    expect(JSON.stringify(answers[0])).toContain('claims to be a version of that code system');
+    expect(answers[1].parameter.find(p => p.name === 'result').valueBoolean).toBe(true);
   });
 
-  test('the version the code system does have still expands, with the warning', async () => {
-    const res = await post('$expand', SUPPLEMENT, valueSet('1.0.0'));
+  test('a supplement with a url of its own is fine', async () => {
+    const res = await post('ValueSet/$expand', OWN_URL_SUPPLEMENT, valueSet('1.0.0'));
     expect(res.status).toBe(200);
     expect(res.body.expansion.contains.map(c => c.code)).toEqual(['a']);
-    expectWarning(expansionIssues(res.body));
-  });
-
-  test('the supplement is still used when asked for, with the warning', async () => {
-    const res = await post('$expand', SUPPLEMENT, valueSet('1.0.0'),
-      { name: 'useSupplement', valueCanonical: SYS + '|2.0.0' }, { name: 'displayLanguage', valueCode: 'da' });
-    expect(res.status).toBe(200);
-    expect(res.body.expansion.contains.map(c => c.display)).toEqual(['A (da)']);
-    expect(res.body.expansion.parameter).toContainEqual({ name: 'used-supplement', valueUri: SYS + '|2.0.0' });
-    expectWarning(expansionIssues(res.body));
-  });
-
-  test('$validate-code of a code the code system has: valid, with the warning', async () => {
-    const res = await post('$validate-code', SUPPLEMENT, valueSet('1.0.0'), { name: 'coding', valueCoding: { system: SYS, version: '1.0.0', code: 'a' } });
-    expect(res.status).toBe(200);
-    expect(res.body.parameter.find(p => p.name === 'result').valueBoolean).toBe(true);
-    expectWarning(res.body.parameter.find(p => p.name === 'issues').resource);
-  });
-
-  test('a supplement with a url of its own is not warned about', async () => {
-    const res = await post('$expand', OWN_URL_SUPPLEMENT, valueSet('1.0.0'));
-    expect(res.status).toBe(200);
-    expect(sameUrlWarnings(expansionIssues(res.body))).toHaveLength(0);
-    const vc = await post('$validate-code', OWN_URL_SUPPLEMENT, valueSet('1.0.0'), { name: 'coding', valueCoding: { system: SYS, version: '1.0.0', code: 'a' } });
-    const issues = vc.body.parameter.find(p => p.name === 'issues');
-    expect(sameUrlWarnings(issues ? issues.resource : null)).toHaveLength(0);
+    const vc = await post('ValueSet/$validate-code', OWN_URL_SUPPLEMENT, valueSet('1.0.0'), coding('1.0.0'));
+    expect(vc.status).toBe(200);
+    expect(vc.body.parameter.find(p => p.name === 'result').valueBoolean).toBe(true);
   });
 });

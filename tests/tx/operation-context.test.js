@@ -124,7 +124,6 @@ describe('OperationContext.copy()', () => {
     ctx.cacheMaxConcepts = 500000;
     ctx.cacheMaxConceptsLoggedIn = 500000;
     ctx.anonymousMaxRows = 50;
-    ctx.noteSameUrlSupplement('http://example.org/supp|1');
     ctx.batchPrefetch = { marker: true };
 
     const copy = ctx.copy({ ownProviders: true });
@@ -144,7 +143,6 @@ describe('OperationContext.copy()', () => {
     expect(copy.anonymousMaxRows).toBe(50);
 
     // Entry-scoped fields stay unshared
-    expect(copy.sameUrlSupplements).toBeNull();
     expect(copy.batchPrefetch).toBeNull();
     expect(copy._providers).not.toBe(ctx._providers);
     expect(copy._clock).toBe(ctx._clock);
