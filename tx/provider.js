@@ -519,6 +519,7 @@ class Provider {
     await contentLoader.initialize();
 
     const resources = await contentLoader.getResourcesByType("CodeSystem");
+    const added = [];
     let i = 0;
     // the index has the urls as they are in the package; the version is taken out of the url
     // when the code system is loaded (see normalizeVersionedCanonicals in package-manager.js)
@@ -549,6 +550,7 @@ class Provider {
       }
       applyIdPrefix(cs, CORE_PREFIX);
       this.addCodeSystem(cs);
+      added.push(cs);
     }
     const vs = new PackageValueSetProvider(contentLoader, { readOnly: !!options.readOnly });
     await vs.initialize();
@@ -558,6 +560,10 @@ class Provider {
     await cm.initialize();
     cm.assignIds(CORE_PREFIX);
     this.conceptMapProviders.push(cm);
+    if (typeof options.onLoaded === 'function') {
+      // (the library's modifier extension scan: library/modifier-scan.js)
+      options.onLoaded(contentLoader, { codeSystems: added, valueSets: vs, conceptMaps: cm });
+    }
     return contentLoader;
   }
 

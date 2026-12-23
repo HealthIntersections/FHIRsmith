@@ -1,8 +1,10 @@
 /**
  * Checks a FHIRsmith configuration without starting anything: `node server.js --check` (or
  * -t, as nginx has it), and `node cluster.js --check`. Synchronous, and with no side effects:
- * no folder is made, nothing is logged to the log files, no database is opened, nothing is
- * fetched.
+ * no folder is made, no database is opened, nothing is fetched. One exception: a check that
+ * fails (run from the command line: runCheck) adds its errors and warnings to the server's log
+ * file, if the log folder is there - as systemd's ExecStartPre the check is why the server didn't
+ * start, and the server's log is where that is looked for.
  *
  * What is checked:
  *  - config.json reads (JSON with comments: library/utils/config-reader.js)
@@ -1370,7 +1372,8 @@ function checkConfigFile(options = {}) {
  *
  * @param {string[]} argv - process.argv.slice(2)
  * @param {Object} [env] - process.env
- * @param {{cluster?: boolean, loadSettings?: Function, out?: function(string)}} [options]
+ * @param {{cluster?: boolean, loadSettings?: Function, out?: function(string), log?: boolean}} [options]
+ *   log: false - don't add a failed check to the server's log file
  * @returns {number}
  */
 function runCheck(argv, env = process.env, options = {}) {
@@ -1431,7 +1434,42 @@ function runCheck(argv, env = process.env, options = {}) {
     }
   }
   out(report.format(configPath));
+  if (!report.ok && options.log !== false) {
+    logFailedCheck(report, configPath, config, env, options.cluster ? 'cluster.js' : 'server.js');
+  }
   return report.ok ? 0 : 1;
+}
+
+/**
+ * Add a failed check's errors and warnings to today's server log (the Logger's file and line
+ * format - library/server/logger.js - but not the Logger: it makes folders, rotates and purges).
+ * Only when the log folder is already there, and whatever goes wrong is ignored: the report has
+ * been printed.
+ */
+function logFailedCheck(report, configPath, config, env, program) {
+  try {
+    const logDir = isObject(config) && isObject(config.logging) && typeof config.logging.logDir === 'string' && config.logging.logDir
+      ? path.resolve(config.logging.logDir) : path.join(dataDir(env), 'logs');
+    if (!fs.statSync(logDir).isDirectory()) {
+      return;
+    }
+    const d = new Date();
+    const p = (n, l = 2) => String(n).padStart(l, '0');
+    const date = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+    const ts = `${date} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
+    // one line each: a message from a file (a yml, a certificate) could have line breaks in it
+    const line = (level, text) => `${ts} ${level.padEnd(7)} ${String(text).replace(/[\r\n]+/g, ' ')}\n`;
+    const item = (e) => `Configuration: ${e.where ? e.where + ': ' : ''}${e.message}`;
+    const text = [
+      ...report.errors.map(e => line('error', item(e))),
+      ...report.warnings.map(e => line('warn', item(e))),
+      line('error', `Configuration: ${program} --check of ${configPath} failed (${report.errors.length} error${report.errors.length === 1 ? '' : 's'}` +
+        `, ${report.warnings.length} warning${report.warnings.length === 1 ? '' : 's'}): as a pre-start check, this is why the server didn't start`)
+    ].join('');
+    fs.appendFileSync(path.join(logDir, `server-${date}.log`), text);
+  } catch (_) {
+    // no log folder, or it can't be written: the check says so itself
+  }
 }
 
 /** Whether the command line asks for a check */

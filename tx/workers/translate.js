@@ -13,10 +13,7 @@ const { Parameters } = require('../library/parameters');
 const { Issue, OperationOutcome, buildOperationOutcome, outcomeFromError } = require('../library/operation-outcome');
 const {ConceptMap} = require("../library/conceptmap");
 const {Extensions} = require("../library/extensions");
-const { equivalenceOf, EXT_OLD_CONCEPTMAP_EQUIVALENCE } = require("../library/conceptmap");
-
-// the modifier extensions $translate understands, and the one element each is understood on
-const CONCEPTMAP_KNOWN_MODIFIERS = [['ConceptMap.group.element.target', EXT_OLD_CONCEPTMAP_EQUIVALENCE]];
+const { equivalenceOf, CONCEPTMAP_KNOWN_MODIFIERS } = require("../library/conceptmap");
 const {VersionUtilities} = require("../../library/fhir/version-utilities");
 const {debugLog} = require("../operation-context");
 const {ValueSetChecker, ValidationCheckMode} = require("./validate");

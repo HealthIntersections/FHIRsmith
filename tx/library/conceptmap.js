@@ -12,6 +12,10 @@ const {conceptMapToR5, conceptMapFromR5} = require("../xversion/xv-conceptmap");
 // extension the tx module understands: $translate reports it as the equivalence
 const EXT_OLD_CONCEPTMAP_EQUIVALENCE = 'http://hl7.org/fhir/1.0/StructureDefinition/extension-ConceptMap.element.target.equivalence';
 
+// the modifier extensions a concept map may carry that are understood ($translate), and the one
+// element each is understood on (Extensions.checkNoModifiersAnywhere)
+const CONCEPTMAP_KNOWN_MODIFIERS = [['ConceptMap.group.element.target', EXT_OLD_CONCEPTMAP_EQUIVALENCE]];
+
 /**
  * A target's R4 equivalence: target.equivalence (an R4 map - the internal form keeps it), or the
  * Java convertors' modifier extension (an R5 map converted from R4)
@@ -526,4 +530,4 @@ class ConceptMap extends CanonicalResource {
 }
 
 
-module.exports = { ConceptMap, equivalenceOf, EXT_OLD_CONCEPTMAP_EQUIVALENCE };
+module.exports = { ConceptMap, equivalenceOf, EXT_OLD_CONCEPTMAP_EQUIVALENCE, CONCEPTMAP_KNOWN_MODIFIERS };

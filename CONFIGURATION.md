@@ -54,6 +54,10 @@ it also checks what the role makes of the configuration. `node cluster.js --chec
 the configuration as the master and each worker will have it, and reports the ports and the
 number of workers it would start (see [cluster.md](cluster.md)).
 
+A check that fails also adds its errors and warnings to the server's log file
+(`logs/server-{date}.log` in the data folder), when the log folder is there: when the check is
+what stopped the server starting, the reason is in the server's own log, not only in the journal.
+
 As it starts, the server logs the same errors and warnings (`Configuration: ...`) and goes on:
 what it can't run with, it refuses as it starts, as it always has.
 
@@ -61,7 +65,8 @@ Where to run it:
 
 - by hand, after editing `config.json`, before restarting the server
 - under systemd, as `ExecStartPre=/usr/bin/node server.js --check` (or `cluster.js --check`): a
-  configuration with errors then stops the start, and `systemctl status` shows why
+  configuration with errors then stops the start, and `systemctl status` shows why (the journal
+  has the whole report: `journalctl -u fhirsmith --no-pager -n 30`)
 - with Docker, against the mounted data folder before replacing the running container:
   `docker run --rm -e FHIRSMITH_DATA_DIR=/app/data -v /path/to/data:/app/data ghcr.io/healthintersections/fhirsmith:latest node server.js --check`,
   or inside the running one: `docker exec fhirsmith node server.js --check`

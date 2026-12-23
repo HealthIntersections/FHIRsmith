@@ -5,6 +5,33 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.3] - 2026-mm-dd
+
+### Security
+
+- 
+
+### Added
+
+- 
+
+### Changed
+
+- tx: the server's own code systems, value sets and concept maps (from its packages and local sources, and each endpoint's core packages) are checked for modifier extensions in the background at startup, biggest first and with pauses, so that the first request to use a big one doesn't walk it: the first use of ICD-10-CM (98,000 concepts) after a restart held tx.fhir.org's event loop for 1.7 s. What passed is kept, by package, in `modifier-extension-scan.json` in the terminology cache (written by the master; workers read it): a package whose terminology files haven't changed isn't walked again. A resource with a modifier extension that isn't understood is refused when it is used, as before
+- server: a `--check` that fails (`server.js` or `cluster.js`) also writes its errors and warnings to the server's log file, when the log folder exists: when the check runs as systemd's `ExecStartPre` and stops the server starting, the reason was only in the journal, and the server's log said nothing
+
+### Fixed
+
+- 
+
+### Removed
+
+-
+
+### Tx Conformance Statement
+
+(paste)
+
 ## [1.2.2] - 2026-12-23
 
 ### Security
