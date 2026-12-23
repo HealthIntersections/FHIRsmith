@@ -1705,11 +1705,6 @@ class ValueSetChecker {
         msg(iss.message);
       }
     }
-    // a request supplement with the url of the code system it supplements (see
-    // TerminologyWorker.noteSupplementsWithCodeSystemUrl): only ever a warning
-    for (const iss of this.worker.sameUrlSupplementIssues()) {
-      op.addIssue(iss, true);
-    }
     result.addParamBool('result', valid);
     if (psys) {
       result.addParamUri('system', psys);
@@ -3013,6 +3008,7 @@ class ValidateWorker extends TerminologyWorker {
     if (!version && fromCoded) {
       version = coded.version;
     }
+    this.checkNoSupplementWithCodeSystemUrl(url);
     version = this.determineVersionBase(url, version, txParams);
 
     // First check additional resources. Either way, the supplements are the ones that fit the
@@ -3370,7 +3366,7 @@ class ValidateWorker extends TerminologyWorker {
     const unknown = [error, ...error.issues].filter(i => i.unknownSystem);
     const unknownSystems = [...new Set(unknown.map(i => i.unknownSystem))];
     const extra = this.ecosystemIssues(unknownSystems, error.level === 'error' ? 'error' : 'warning');
-    for (const iss of [...extra, ...this.sameUrlSupplementIssues()]) {
+    for (const iss of extra) {
       op.addIssue(iss);
     }
     let p = new Parameters();

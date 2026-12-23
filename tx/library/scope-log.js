@@ -274,7 +274,7 @@ function versionsIn(resources, url, check = null) {
 }
 
 /**
- * Supplements with the url of the code system they supplement (noteSupplementsWithCodeSystemUrl)
+ * Supplements with the url of the code system they supplement (checkNoSupplementWithCodeSystemUrl)
  * @returns {string[]} their url|version (or url)
  */
 function sameUrlSupplementsIn(resources, url) {

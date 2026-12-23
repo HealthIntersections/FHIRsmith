@@ -227,7 +227,7 @@ class TerminologyWorker {
     if (!url) {
       return null;
     }
-    this.noteSupplementsWithCodeSystemUrl(url);
+    this.checkNoSupplementWithCodeSystemUrl(url);
 
     if (!noVParams) {
       version = this.determineVersionBase(url, version, params);
@@ -1563,49 +1563,31 @@ class TerminologyWorker {
 
   /**
    * A supplement needs a canonical url of its own. One with the url of the code system it
-   * supplements claims, with url|version, to be a version of that code system. Such supplements
-   * are in published packages, so a request that carries one is not failed, but when the
-   * operation looks up that code system it is told so (see sameUrlSupplementIssues). The
-   * supplement is otherwise used as any other (and is not a version of the code system: listVersions)
+   * supplements claims, with url|version, to be a version of that code system, which it isn't. So
+   * that nothing takes it for the code system, an operation that looks up the code system is
+   * refused, with an error that says which supplement is wrong (as the Java core library does)
    *
    * @param {string} url - the code system the operation is looking up
    */
-  noteSupplementsWithCodeSystemUrl(url) {
+  checkNoSupplementWithCodeSystemUrl(url) {
     const { resources, log } = this.#scope();
     const found = sameUrlSupplementsIn(resources, url);
     if (log) {
       log.record('same-url-supplements', [url], found.join(','));
     }
-    for (const vurl of found) {
-      this.opContext.noteSameUrlSupplement(vurl);
+    if (found.length > 0) {
+      throw new Issue('error', 'invalid', null, 'CODESYSTEM_CS_SUPP_SAME_URL',
+        this.i18n.translate('CODESYSTEM_CS_SUPP_SAME_URL', this.opContext.HTTPLanguages, [found[0]]), 'version-error').handleAsOO(422);
     }
   }
 
   /**
-   * The warnings for the supplements noted by noteSupplementsWithCodeSystemUrl
-   * @returns {Issue[]}
-   */
-  sameUrlSupplementIssues() {
-    const result = [];
-    for (const vurl of (this.opContext && this.opContext.sameUrlSupplements) || []) {
-      result.push(new Issue('warning', 'invalid', null, 'CODESYSTEM_CS_SUPP_SAME_URL',
-        this.i18n.translate('CODESYSTEM_CS_SUPP_SAME_URL', this.opContext.HTTPLanguages, [vurl]), 'version-error'));
-    }
-    return result;
-  }
-
-  /**
-   * The OperationOutcome an operation that failed answers with: the error, and the warnings
-   * of sameUrlSupplementIssues (the failure may well be because of the supplement)
+   * The OperationOutcome an operation that failed answers with
    * @param {Error} error
    * @returns {Object} OperationOutcome json
    */
   errorOutcome(error) {
-    const oo = new OperationOutcome(outcomeFromError(error));
-    for (const iss of this.sameUrlSupplementIssues()) {
-      oo.addIssue(iss);
-    }
-    return oo.jsonObj;
+    return new OperationOutcome(outcomeFromError(error)).jsonObj;
   }
 
   presentVersionList(items) {
