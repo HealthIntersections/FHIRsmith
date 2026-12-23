@@ -5,15 +5,7 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.2.3] - 2026-mm-dd
-
-### Security
-
-- 
-
-### Added
-
-- 
+## [1.2.3] - 2026-12-24
 
 ### Changed
 
@@ -23,15 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- 
-
-### Removed
-
--
+- tx: the test.fhir.org library (`configurations/test.fhir.org.yml`) names the sqlite-v2 OMOP file (`omop-20260829.db`). It still named the classic OMOP database, which 1.2.2 no longer reads, so the configuration check failed and test.fhir.org didn't start after upgrading
 
 ### Tx Conformance Statement
 
-(paste)
+FHIRsmith v1.2.3 passed all 6839 HL7 terminology service tests (modes tx.fhir.org+omop+general+snomed+mimetypes+icd-11+icf+closure+loinc, tests v1.12.1-SNAPSHOT, runner v7.0.10)
 
 ## [1.2.2] - 2026-12-23
 
