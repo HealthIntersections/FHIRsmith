@@ -5,35 +5,35 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.2.4] - 2026-mm-dd
-
-### Security
-
-- 
+## [1.2.4] - 2026-12-25
 
 ### Added
 
-- 
+- tx (sqlite-v2): the concept maps a terminology file defines have a `title` as well as a `name`, naming the systems as people call them (`ICD-10-CM to SNOMED CT (through OMOP "Maps to")`, `OMOP to SNOMED CT`, `SNOMED CT: REPLACED BY`): the name is made of the file's own keys (OMOP's are vocabulary concept ids: `OMOP_Concepts 44819098 maps-to 44819097 Concept Map`). A system without a label is named by its URL
+- mappings: the concept maps list has Source and Target columns in place of the URL: the code systems held here (that the user may see) by name, linked, and any other by its URL. The map's URL is the name's tooltip, and the filter searches all of them
+- mappings: the pages' footer says how big the database is (MySQL's own figure, read every 6 hours)
+- mappings: a terminology file, or a version's concept maps, that has been asked to load says Queued or Loading (with how far it is), linked to the task
 
 ### Changed
 
 - tx: the resources in a large request body (`asyncParseMB` or more) are worked through with a pause every 10 ms: each one under `asyncParseMB` was parsed in one go, and nothing else ran between them, so a body of hundreds of `tx-resource`s ran as one piece. A `$validate-code` with WHO ICHI resources held tx.fhir.org's event loop for 1.3 s
 - tx: what each code system supplement has in the way of displays (whether any concept has one, and the languages of its display designations) is gathered as the supplement is loaded, and kept with it: each check walked every concept of every supplement in use, parsing the language of each designation, and a text filter's choice of language checks once for each language the request names. An `$expand` of LOINC with a big supplement held tx.fhir.org's event loop for 1.2 s
-- tx (sqlite-v2, SNOMED CT): an ECL description filter on many concepts - a refinement such as `(<< 404684003) {{ term = wild:"*insomnia*" }}` - first cuts them to the concepts with a designation that contains the term's text (the trigram text index), then tests those as before: every candidate's designations were read and tested. A picker sending such ECL as the user typed (`count=8`) held tx.fhir.org's event loop in 233 of 245 stalls in a day; each request took 2-30 s, and now takes milliseconds. A term with no piece of 3 or more characters (`wild:"*a*"`), and `!=`, still read every candidate. The threshold is `descNarrowMin` in the sqlite-v2 settings (1,000 candidates)
+- tx (sqlite-v2, SNOMED CT): an ECL description filter on many concepts - a refinement such as `(<< 404684003) {{ term = wild:"*insomnia*" }}` - first cuts them to the concepts with a designation that contains the term's text (the trigram text index), then tests those as before: every candidate's designations were read and tested. A picker sending such ECL as the user typed (`count=8`) held tx.fhir.org's event loop in 233 of 245 stalls in a day; each request took 2-30 s, and now takes milliseconds. A term with no piece of 3 or more characters (`wild:"*a*"`), and `!=`, can't use the index (the next entry). The threshold is `descNarrowMin` in the sqlite-v2 settings (1,000 candidates)
 - tx (sqlite-v2, SNOMED CT): an ECL description filter whose term has no piece of 3 or more characters (`wild:"*q*"`, `wild:"a*"`), or is a `!=`, on most of the concepts (a refinement of more than 20,000, as `<< 404684003`) is worked out by SQL over the designations, a slice at a time with pauses: it read every concept's designations into JavaScript and tested them, 2.0-2.3 s. SQL decides the designations of ASCII text (its `LIKE` folds the case of ASCII letters only); the others are tested as before. On the International edition, `*q*` and `*zz*` take about 0.3 s, a `dialect` filter 1 s (it was 5 s), and `*a*`, which matches 120,000 concepts, 1.2 s. The settings are `descScanShare` (15% of the concepts) and `descScanChunk` (50,000 designations)
+- mappings: the concept maps loaded from terminology files before such maps had titles are given their titles at start-up, in the background, from the file each came from, if the server still has it as that version
+- mappings: the headers of the terminology files in the cache are read in the background at start-up, a few at a time: the first page that listed them (the files page, a code system's Manage page) waited seconds for them
+- library: the R4 <-> R6 convertors follow org.hl7.fhir.core as of [#2940](https://github.com/hapifhir/org.hl7.fhir.core/pull/2940): a `ValueSet.expansion.property` without a uri no longer becomes a `uri` sub-extension with no value in R4, and an R4 expansion that has one (or a `code` with no value) converts: it threw
 - server: the SQLite pool's warnings about large results and results slow to reach the main thread aren't logged while the server starts: a result is late then because the main thread is loading everything else, and only the total start time matters
 
 ### Fixed
 
-- 
-
-### Removed
-
--
+- tx: a terminology file whose download didn't finish is no longer opened as if it were whole. The server downloaded straight into `terminology-cache`, so a download that was stopped (the server killed or restarted, a start that timed out, a dropped connection) left a short file that every later start used: tx.fhir.org didn't start after upgrading to 1.2.2 (`database disk image is malformed`, from a partly downloaded 6 GB OMOP file). While a file downloads there is a `{file}.downloading` beside it, and a file with one is deleted and downloaded again at the next start; a download that stops early or doesn't match its `Content-Length` fails and leaves no file. Redirects are followed 5 deep at most, and a relative one is resolved. `--check` doesn't test a file that has a `.downloading` beside it. A short file left by 1.2.3 or earlier has no marker: delete it by hand
+- mappings: asking a second time to load a terminology file, or a version's concept maps (a second click, or another manager), goes to the task that is already queued or running: it started another
+- library: converting an R6 Bundle to R4 restores `Bundle.signature` when meta has more than one signature extension (the last that holds a Signature), and leaves an extension that doesn't hold a Signature on meta: it failed on that one
 
 ### Tx Conformance Statement
 
-(paste)
+FHIRsmith v1.2.4 passed all 6839 HL7 terminology service tests (modes tx.fhir.org+omop+general+snomed+mimetypes+icd-11+icf+closure+loinc, tests v1.12.1-SNAPSHOT, runner
 
 ## [1.2.3] - 2026-12-24
 
@@ -45,7 +45,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- tx: a terminology file whose download didn't finish is no longer opened as if it were whole. The server downloaded straight into `terminology-cache`, so a download that was stopped (the server killed or restarted, a start that timed out, a dropped connection) left a short file that every later start used: tx.fhir.org didn't start after upgrading to 1.2.2 (`database disk image is malformed`, from a partly downloaded 6 GB OMOP file). While a file downloads there is a `{file}.downloading` beside it, and a file with one is deleted and downloaded again at the next start; a download that stops early or doesn't match its `Content-Length` fails and leaves no file. A short file left by 1.2.2 or earlier has no marker: delete it by hand
 - tx: the test.fhir.org library (`configurations/test.fhir.org.yml`) names the sqlite-v2 OMOP file (`omop-20260829.db`). It still named the classic OMOP database, which 1.2.2 no longer reads, so the configuration check failed and test.fhir.org didn't start after upgrading
 
 ### Tx Conformance Statement
