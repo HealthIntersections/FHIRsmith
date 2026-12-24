@@ -877,10 +877,16 @@ class Compiler {
     for (const f of prepared) {
       if (f.field === 'term' && !f.neg && f.matchers.length === 1 && f.matchers[0].words) words.push(...f.matchers[0].words.filter((w) => w.length >= 3));
     }
+    // and, for any term filter (wild: too, and a list of terms), the pre-selection as a query: a
+    // concept with a designation passing the block passes it (the first term filter that has one)
+    let fts = null;
+    for (const f of prepared) {
+      if (!fts) fts = termFtsQuery(f);
+    }
     void S;
     // descriptions named by id: their concepts are the candidates (item external_id)
     const byId = prepared.find((f) => f.field === 'id' && !f.neg);
-    return { t: 'descFilter', filters: prepared, words, ...(byId ? { ids: byId.ids } : {}), label: 'description filter' };
+    return { t: 'descFilter', filters: prepared, words, fts, ...(byId ? { ids: byId.ids } : {}), label: 'description filter' };
   }
 
   /**
@@ -1154,7 +1160,28 @@ function termMatcher(v) {
     return words.every((w) => tw.some((x) => x.startsWith(w)));
   };
   m.words = words;
+  m.pieces = words;
   return m;
+}
+
+/**
+ * A description term filter's full-text pre-selection (the trigram index of the designations,
+ * ix_text_item: every designation's text): an FTS query that every designation matching one of
+ * its terms matches - one of the terms (OR), all of its pieces (AND): the literal text a matching
+ * term contains (a match: term's words, a wild: term's text between the '*'s), of 3 characters or
+ * more. null when a term has no such piece, or the filter is a !=. A piece whose lower case isn't
+ * one to one (ß, İ) is passed over: the index folds case its own way.
+ */
+function termFtsQuery(f) {
+  if (f.field !== 'term' || f.neg || !f.matchers || !f.matchers.length) return null;
+  const simple = (p) => [...p].every((c) => c.toUpperCase().toLowerCase() === c);
+  const terms = [];
+  for (const m of f.matchers) {
+    const pieces = (m.pieces || []).filter((p) => p.length >= 3 && simple(p));
+    if (!pieces.length) return null;
+    terms.push('(' + pieces.map((p) => '"' + p.replace(/"/g, '""') + '"').join(' AND ') + ')');
+  }
+  return terms.join(' OR ');
 }
 
 function collectIds(n, out) {
@@ -1166,4 +1193,4 @@ function collectIds(n, out) {
   }
 }
 
-module.exports = { Compiler, FilterError, Unsupported, notUnderstood, isEnumerableLayer, splitList, uniqSorted, litSets, pidsOf };
+module.exports = { Compiler, FilterError, Unsupported, notUnderstood, isEnumerableLayer, splitList, uniqSorted, litSets, pidsOf, termFtsQuery };

@@ -1,7 +1,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { SqliteDatabase, SqliteWorkerPool, SummarisedWarning, bigResults, lateResults } = require('../../../library/sql/node-sqlite');
+const { SqliteDatabase, SqliteWorkerPool, SummarisedWarning, bigResults, lateResults, setResultLogging } = require('../../../library/sql/node-sqlite');
 
 // a good part of a second of work for SQLite, on one connection
 const SLOW_COUNT = 12000000;
@@ -487,6 +487,36 @@ describe('SqliteWorkerPool', () => {
       expect((await busy).n).toBe(20000);
       expect(warnings.some(w => /took \d+ ms to reach the main thread \(get\): SELECT COUNT/.test(w))).toBe(true);
     } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('while the server starts, large and late results are not logged (setResultLogging)', async () => {
+    const logger = require('../../../library/server/logger').getInstance();
+    const warnings = [];
+    const spy = jest.spyOn(logger, '_log').mockImplementation((level, m) => { if (level === 'warn') warnings.push(String(m)); });
+    bigResults.until = 0;
+    lateResults.until = 0;
+    setResultLogging(false);
+    try {
+      const f = path.join(dir, 'big-quiet.db');
+      const db = new SqliteDatabase(f);
+      db.exec('CREATE TABLE big (id INTEGER PRIMARY KEY)');
+      db.exec('WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000) INSERT INTO big SELECT i FROM n');
+      db.close();
+      pool = await SqliteWorkerPool.open(f, { size: 1 });
+      expect((await pool.all('SELECT id FROM big')).length).toBe(20000);
+      const busy = pool.get('SELECT COUNT(*) AS n FROM big');
+      const until = Date.now() + 400;
+      while (Date.now() < until) { /* holding the main thread, as loading does */ }
+      expect((await busy).n).toBe(20000);
+      expect(warnings).toEqual([]);
+      // listening: logged again
+      setResultLogging(true);
+      expect((await pool.all('SELECT id FROM big')).length).toBe(20000);
+      expect(warnings.some(w => /20000 rows came back in one message/.test(w))).toBe(true);
+    } finally {
+      setResultLogging(true);
       spy.mockRestore();
     }
   });

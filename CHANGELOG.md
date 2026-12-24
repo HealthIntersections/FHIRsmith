@@ -17,7 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- 
+- tx: what each code system supplement has in the way of displays (whether any concept has one, and the languages of its display designations) is gathered as the supplement is loaded, and kept with it: each check walked every concept of every supplement in use, parsing the language of each designation, and a text filter's choice of language checks once for each language the request names. An `$expand` of LOINC with a big supplement held tx.fhir.org's event loop for 1.2 s
+- tx (sqlite-v2, SNOMED CT): an ECL description filter on many concepts - a refinement such as `(<< 404684003) {{ term = wild:"*insomnia*" }}` - first cuts them to the concepts with a designation that contains the term's text (the trigram text index), then tests those as before: every candidate's designations were read and tested. A picker sending such ECL as the user typed (`count=8`) held tx.fhir.org's event loop in 233 of 245 stalls in a day; each request took 2-30 s, and now takes milliseconds. A term with no piece of 3 or more characters (`wild:"*a*"`), and `!=`, still read every candidate. The threshold is `descNarrowMin` in the sqlite-v2 settings (1,000 candidates)
+- tx (sqlite-v2, SNOMED CT): an ECL description filter whose term has no piece of 3 or more characters (`wild:"*q*"`, `wild:"a*"`), or is a `!=`, on most of the concepts (a refinement of more than 20,000, as `<< 404684003`) is worked out by SQL over the designations, a slice at a time with pauses: it read every concept's designations into JavaScript and tested them, 2.0-2.3 s. SQL decides the designations of ASCII text (its `LIKE` folds the case of ASCII letters only); the others are tested as before. On the International edition, `*q*` and `*zz*` take about 0.3 s, a `dialect` filter 1 s (it was 5 s), and `*a*`, which matches 120,000 concepts, 1.2 s. The settings are `descScanShare` (15% of the concepts) and `descScanChunk` (50,000 designations)
+- server: the SQLite pool's warnings about large results and results slow to reach the main thread aren't logged while the server starts: a result is late then because the main thread is loading everything else, and only the total start time matters
 
 ### Fixed
 

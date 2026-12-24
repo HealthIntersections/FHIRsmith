@@ -22,6 +22,54 @@ const FROM_CACHED = Symbol('CodeSystem.fromCached');
  * Represents a FHIR CodeSystem resource with version conversion support
  * @class
  */
+/**
+ * What a supplement has in the way of displays (CodeSystemProvider._hasAnySupplementDisplays):
+ * whether any concept has a display, and the distinct languages of its display designations (a
+ * designation without a language is in the supplement's). Gathered as the supplement's maps are
+ * built, and kept with it; size is the concept count it was gathered for
+ */
+class SupplementDisplays {
+  constructor(suppLang) {
+    this.suppLang = suppLang || null;
+    this.anyDisplay = false;
+    this.codes = new Set();
+    this.size = 0;
+    this._languages = null;
+  }
+
+  /** Note what a concept has */
+  add(concept) {
+    if (concept.display) {
+      this.anyDisplay = true;
+    }
+    if (concept.designation) {
+      for (const designation of concept.designation) {
+        if (CodeSystem.isUseADisplay(designation.use)) {
+          const lang = designation.language || this.suppLang;
+          if (lang) {
+            this.codes.add(lang);
+          }
+        }
+      }
+    }
+  }
+
+  /** the languages of its display designations, parsed (once) */
+  languages() {
+    return this._languages ??= [...this.codes].map((code) => new Language(code));
+  }
+
+  /** What the concepts of a supplement have, gathered now (a supplement whose maps weren't built) */
+  static of(supplement, size) {
+    const summary = new SupplementDisplays(supplement.jsonObj && supplement.jsonObj.language);
+    for (const concept of supplement.getAllConcepts()) {
+      summary.add(concept);
+    }
+    summary.size = size;
+    return summary;
+  }
+}
+
 class CodeSystem extends CanonicalResource {
 
   /**
@@ -45,6 +93,7 @@ class CodeSystem extends CanonicalResource {
       this.parentToChildrenMap = jsonObj.parentToChildrenMap;
       this.childToParentsMap = jsonObj.childToParentsMap;
       this.hasMultiHierarchy = jsonObj.hasMultiHierarchy;
+      this.supplementDisplays = jsonObj.supplementDisplays;
       // On the FROM_CACHED path, `deferChecks` carries `asTemplate`: a cached template
       // must not retain the request-1 wrapper it was cloned from, while per-request shells
       // point back to the cached template so lazy codeMapNC builds once and is shared.
@@ -434,6 +483,9 @@ class CodeSystem extends CanonicalResource {
     this.displayMap.clear();
     this.parentToChildrenMap.clear();
     this.childToParentsMap.clear();
+    // a supplement: what it has in the way of displays, gathered in the same pass (cs-api.js)
+    const displays = this.jsonObj.content === 'supplement' ? new SupplementDisplays(this.jsonObj.language) : null;
+    this.supplementDisplays = displays;
 
     if (!this.jsonObj.concept) {
       return;
@@ -452,7 +504,13 @@ class CodeSystem extends CanonicalResource {
       if (concept.display) {
         this.displayMap.set(concept.display, concept);
       }
+      if (displays) {
+        displays.add(concept);
+      }
       yield;
+    }
+    if (displays) {
+      displays.size = this.codeMap.size;
     }
 
     // Second pass: build hierarchy maps
@@ -898,4 +956,4 @@ class CodeSystem extends CanonicalResource {
   }
 }
 
-module.exports = { CodeSystem, CodeSystemContentMode };
+module.exports = { CodeSystem, CodeSystemContentMode, SupplementDisplays };

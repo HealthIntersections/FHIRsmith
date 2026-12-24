@@ -1,7 +1,7 @@
 /* eslint-disable no-unused-vars */
 
 const assert = require('assert');
-const {CodeSystem, CodeSystemContentMode} = require("../library/codesystem");
+const {CodeSystem, CodeSystemContentMode, SupplementDisplays} = require("../library/codesystem");
 const {Languages, Language, LanguageDefinitions} = require("../../library/i18n/languages");
 const { OperationContext } = require("../operation-context");
 const {Extensions} = require("../library/extensions");
@@ -16,6 +16,33 @@ const { NameIndex } = require("../library/text-match");
 // the text index of each in-memory concept list (_searchConceptList): built once, on the first
 // text filter, and kept as long as the list is
 const CONCEPT_LIST_INDEXES = new WeakMap();
+
+// tx.fhir.org, 2026-12: _hasAnySupplementDisplays walked every concept of every supplement on each
+// call, parsing the language of each display designation, and searchLanguage calls it once for
+// each language a request names: an $expand of LOINC with a big supplement held the event loop
+// for 1.2 s. What a supplement has is gathered as its maps are built (CodeSystem
+// supplementDisplays); for one whose maps weren't, or that has changed size since, it's gathered
+// here once and kept with it
+const SUPPLEMENT_DISPLAYS = new WeakMap();
+
+function supplementSize(supplement) {
+  return supplement.codeMap instanceof Map ? supplement.codeMap.size : supplement.getAllConcepts().length;
+}
+
+/** What a supplement has in the way of displays, worked out once */
+function supplementDisplays(supplement) {
+  const size = supplementSize(supplement);
+  const built = supplement.supplementDisplays;
+  if (built && built.size === size) {
+    return built;
+  }
+  let summary = SUPPLEMENT_DISPLAYS.get(supplement);
+  if (!summary || summary.size !== size) {
+    summary = SupplementDisplays.of(supplement, size);
+    SUPPLEMENT_DISPLAYS.set(supplement, summary);
+  }
+  return summary;
+}
 
 /**
  * For documentation, see cs-api.md
@@ -521,34 +548,19 @@ class CodeSystemProvider {
   _hasAnySupplementDisplays(languages) {
     // Check if any supplements have displays in the requested languages
     if (this.supplements) {
-      // displays have preference
-      for (const supplement of this.supplements) {
-        // Check if supplement language matches and has displays
-        if (this.resourceLanguageMatches(supplement.jsonObj, languages, false)) {
-          // Check if any concept has a display
-          const allConcepts = supplement.getAllConcepts();
-          if (allConcepts.some(c => c.display)) {
-            return true;
-          }
+      const summaries = this.supplements.map((s) => supplementDisplays(s));
+      // displays have preference: a supplement in the language with any display
+      for (let i = 0; i < this.supplements.length; i++) {
+        if (summaries[i].anyDisplay && this.resourceLanguageMatches(this.supplements[i].jsonObj, languages, false)) {
+          return true;
         }
       }
-      // Check concept designations for display uses
-      for (const supplement of this.supplements) {
-        const allConcepts = supplement.getAllConcepts();
-        for (const concept of allConcepts) {
-          if (concept.designation) {
-            for (const designation of concept.designation) {
-              if (CodeSystem.isUseADisplay(designation.use)) {
-                const lang = designation.language || supplement.jsonObj.language;
-                if (lang) {
-                  const designationLang = new Language(lang);
-                  for (const requestedLang of languages) {
-                    if (designationLang.matchesForDisplay(requestedLang)) {
-                      return true;
-                    }
-                  }
-                }
-              }
+      // then the languages of designations with a display use
+      for (const summary of summaries) {
+        for (const designationLang of summary.languages()) {
+          for (const requestedLang of languages) {
+            if (designationLang.matchesForDisplay(requestedLang)) {
+              return true;
             }
           }
         }
@@ -1751,5 +1763,6 @@ module.exports = {
   cannotDetermineSubsumption,
   filterConceptCodes,
   UNKNOWN_CONCEPT_FILTER_PROPS,
-  UNKNOWN_CONCEPT_FILTER_OPS
+  UNKNOWN_CONCEPT_FILTER_OPS,
+  supplementDisplays
 };

@@ -68,6 +68,10 @@ const { createHtmlBotChallenge } = require('./library/security/html-bot-challeng
 const Mailer = require('./library/utils/mailer');
 const DailyReport = require('./library/server/daily-report');
 const BlockMonitor = require('./library/server/block-monitor');
+// the SQLite pool's large and late result warnings are about serving: none while starting, when a
+// result is late because the main thread is loading everything else (library/sql/node-sqlite.js)
+const sqlitePool = require('./library/sql/node-sqlite');
+sqlitePool.setResultLogging(false);
 const { maxBodyBytes, FHIR_RAW_JSON_TYPES, FHIR_RAW_XML_TYPES } = require('./library/server/body-limit');
 
 // Load configuration (from the data directory)
@@ -1217,6 +1221,7 @@ async function startServer() {
     const listening = () => {
       stats.markStarted(packageJson.version);
       blockMonitor.start();
+      sqlitePool.setResultLogging(true);
       // the event loop held for logging.stallReportSeconds: its stack goes to a file in the logs
       try {
         stallWatchdog = startStallWatchdog({

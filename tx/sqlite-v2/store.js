@@ -1065,6 +1065,38 @@ class Store {
     return r;
   }
 
+  /** the lowest and highest item ids (the range the description scan works through) */
+  itemIdRange() {
+    return this._itemIdRange ??= this.stmt('SELECT min(id) AS lo, max(id) AS hi FROM main.item').get() || { lo: null, hi: null };
+  }
+
+  /**
+   * The description scan (evaluate.js _descScan): over the served system's designations with item
+   * ids lo..hi, the distinct [concept id, item] of select (SQL over the item columns, with params):
+   * item is null for a row the scan decided, else the item id of a row to be tested
+   */
+  scanDesignations(lo, hi, select, where, params, stats) {
+    const q = this.stmt(`SELECT DISTINCT concept_id, ${select} FROM main.item WHERE id BETWEEN ? AND ? AND cs_id = ${this.csId} AND (kind = 0 OR use_id IS NOT NULL) AND (${where})`).raw(true);
+    const r = q.all(lo, hi, ...params);
+    if (stats) count(stats, this, q, r.length);
+    return r;
+  }
+
+  /** designations by item id, as designationRows gives them: Map(concept id -> list) */
+  designationRowsOfItems(itemIds, stats) {
+    const out = new Map();
+    if (!itemIds.length) return out;
+    const q = this.stmt('SELECT id, concept_id, language, use_id, text, active, preferred, rank FROM main.item WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id').raw(true);
+    const rows = q.all(json(itemIds));
+    for (const r of rows) {
+      let l = out.get(r[1]);
+      if (!l) out.set(r[1], l = []);
+      l.push({ id: r[0], language: r[2], use: r[3] != null ? this.uses.get(r[3]) : null, term: r[4], active: !!r[5], preferred: !!r[6], acc: null, rank: r[7] });
+    }
+    if (stats) count(stats, this, q, rows.length);
+    return out;
+  }
+
   conceptColumn(col, a, b) {
     return this.stmt(`SELECT id, ${col === 'code' ? 'code' : 'display'} AS v FROM main.concept WHERE id BETWEEN ? AND ?`).raw().all(a, b);
   }

@@ -2472,11 +2472,19 @@ function wildTermMatcher(value) {
   const parts = value.toLowerCase().split(/\*+/);
   const first = parts[0];
   const last = parts[parts.length - 1];
+  // the literal text a matching term contains (lower case): for a full-text pre-selection
+  const pieces = parts.filter(p => p.length > 0);
+  // the same pattern as an SQL LIKE (ESCAPE '\\'): the same answer for a term of ASCII text, where
+  // LIKE folds case as toLowerCase does (sqlite-v2's description scan)
+  const like = parts.map(p => p.replace(/[\\%_]/g, c => '\\' + c)).join('%');
   if (parts.length === 1) {
-    return (term) => term.toLowerCase() === first;
+    const whole = (term) => term.toLowerCase() === first;
+    whole.pieces = pieces;
+    whole.like = like;
+    return whole;
   }
   const middle = parts.slice(1, -1).filter(p => p.length > 0);
-  return (term) => {
+  const m = (term) => {
     const t = term.toLowerCase();
     if (t.length < first.length + last.length || !t.startsWith(first)) {
       return false;
@@ -2491,6 +2499,9 @@ function wildTermMatcher(value) {
     }
     return t.length - pos >= last.length && t.endsWith(last);
   };
+  m.pieces = pieces;
+  m.like = like;
+  return m;
 }
 
 module.exports = {

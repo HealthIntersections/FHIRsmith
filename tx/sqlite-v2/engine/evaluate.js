@@ -31,6 +31,7 @@ const { settings, TooCostly } = require('../settings');
 const PROBE_MAX = 20000;      // probe a costly input when the candidates are at most this many
 const SCAN_CHUNK = 4096;      // lazy evaluation: candidates examined per chunk
 const ROW_CHUNK = 5000;       // rows read and tested per statement between pauses (scans, probes)
+const DESC_CHUNK = 1000;      // concepts whose descriptions are read and tested between pauses (_descFilter)
 
 // Cooperative evaluation. The evaluation steps are generators: a bare `yield` marks a pause
 // point between chunks of a long read, `yield*` runs a sub-step. runSync drives one straight
@@ -282,10 +283,14 @@ class Evaluator {
           for (const v of node.ids) for (const r of S.itemsByExternalId(v)) cand.add(r.concept);
           return yield* this._descFilter(node, cand);
         }
+        if (node.fts && S.hasFts) {
+          // full-text pre-selection (compile.js termFtsQuery), then the exact test on the candidates
+          return yield* this._descFilter(node, this._ftsConcepts(node.fts), true);
+        }
         if (node.words.length) {
           // full-text pre-selection, then the exact test on the candidates
           const q = node.words.map((w) => '"' + w.replace(/"/g, '""') + '"').join(' AND ');
-          return yield* this._descFilter(node, new RoaringBitmap32(S.ftsDesignationConcepts(q, st)));
+          return yield* this._descFilter(node, new RoaringBitmap32(S.ftsDesignationConcepts(q, st)), true);
         }
         this.spend(S.conceptCount * 3, 'description scan');
         return yield* this._descFilter(node, S.all(st, this.local));
@@ -515,22 +520,80 @@ class Evaluator {
     }
   }
 
-  /** concepts in cand with one description that passes every filter of the block */
-  * _descFilter(node, cand) {
+  /** the concepts with a designation the full-text query matches (the trigram index) */
+  _ftsConcepts(query) {
+    return new RoaringBitmap32(this.store.ftsDesignationConcepts(query, this.stats));
+  }
+
+  /**
+   * concepts in cand with one description that passes every filter of the block. Many candidates
+   * (a refinement: (<< 404684003) {{ term = wild:"..." }}) are first cut to those with a
+   * designation the term filter's full-text query matches (compile.js termFtsQuery): every
+   * candidate's designations read and tested was 2-30 s a request on tx.fhir.org, for a handful of
+   * matches. The descriptions are then read DESC_CHUNK concepts at a time, with a pause between.
+   */
+  * _descFilter(node, cand, narrowed = false) {
     const S = this.store;
     const out = new RoaringBitmap32();
-    const ids = cand.toArray();
     const filters = yield* this._descFilters(node.filters);
+    if (!narrowed && node.fts && S.hasFts && cand.size > settings.descNarrowMin) {
+      cand = RoaringBitmap32.and(cand, this._ftsConcepts(node.fts));
+      yield;
+    } else if (!narrowed && !node.fts && cand.size > Math.max(settings.descNarrowMin, S.conceptCount * settings.descScanShare)) {
+      // a term with no text the index can look for (wild:"*a*"): the description scan
+      const plan = descScanPlan(filters, S.uses);
+      if (plan && plan.exact) return yield* this._descScan(plan, cand);
+      if (plan) cand = RoaringBitmap32.and(cand, yield* this._descScan(plan, null));
+    }
+    const ids = cand.toArray();
     node = { ...node, filters };
     const activeFilter = node.filters.find((f) => f.field === 'active');
     // a dialect filter reads the acceptability rows (a file with designation.rank does not read them
     // otherwise)
     const opts = { withAcc: node.filters.some((f) => f.field === 'dialect' || f.field === 'dialectid'), withExternalId: node.filters.some((f) => f.field === 'id') };
-    for (let i = 0; i < ids.length; i += ROW_CHUNK) {
+    for (let i = 0; i < ids.length; i += DESC_CHUNK) {
       if (i) yield;
-      const rows = S.designationRows(ids.slice(i, i + ROW_CHUNK), this.stats, opts);
+      const rows = S.designationRows(ids.slice(i, i + DESC_CHUNK), this.stats, opts);
       for (const [id, list] of rows) {
         if (list.some((d) => (activeFilter || d.active) && node.filters.every((f) => descMatches(d, f)))) out.add(id);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * The description scan (descScanPlan): SQL works through every designation, settings.descScanChunk
+   * item ids at a time with a pause between. Exact (plan.exact): the concepts in cand with a
+   * designation that passes every filter - SQL decides for the rows of ASCII text and language, and
+   * the others are read and tested here. Otherwise: the concepts with a designation the term filters
+   * could match (a superset), for _descFilter to test as before. tx.fhir.org, 2026-12: a term with
+   * no piece of 3 or more characters (wild:"*q*") read every candidate's designations - 2.1-2.3 s
+   * for << 404684003, nearly all of it SQLite handing rows to JavaScript; SQLite tests all 1.7M
+   * designations of the International edition in about 200 ms.
+   * @returns {RoaringBitmap32}
+   */
+  * _descScan(plan, cand) {
+    const S = this.store;
+    const out = new RoaringBitmap32();
+    const { lo, hi } = S.itemIdRange();
+    if (lo == null) return out;
+    const step = Math.max(1, settings.descScanChunk);
+    for (let a = lo; a <= hi; a += step) {
+      if (a !== lo) yield;
+      if (this.budget) this.budget.check('description scan');
+      const b = Math.min(hi, a + step - 1);
+      const items = [];
+      for (const [id, item] of S.scanDesignations(a, b, plan.select, plan.where, plan.params, this.stats)) {
+        if (cand && !cand.has(id)) continue;
+        if (item == null) out.add(id);
+        else items.push(item);
+      }
+      if (items.length) {
+        // the rows LIKE can't decide (it folds the case of ASCII letters only): tested here
+        for (const [id, list] of S.designationRowsOfItems(items, this.stats)) {
+          if (out.has(id)) continue;
+          if (list.some((d) => (plan.activeFilter || d.active) && plan.filters.every((f) => descMatches(d, f)))) out.add(id);
+        }
       }
     }
     return out;
@@ -879,6 +942,111 @@ function memberTest(S, f, set) {
   return (r, codes) => r.f[i] != null && r.f[i] !== '' && cmp(String(codeOf(r.f[i], codes)), f.op, f.values, str);
 }
 
+// a row whose text and language are ASCII (as many characters as bytes): LIKE folds the case of
+// ASCII letters only, so only these are decided in SQL (a GLOB for any other character was 4 times
+// slower)
+const ASCII = "length(text) = length(CAST(text AS BLOB)) AND length(coalesce(language, '')) = length(CAST(coalesce(language, '') AS BLOB))";
+// a designation's language as descMatches has it (String(d.language || 'en').toLowerCase())
+const LANG = "lower(coalesce(nullif(language, ''), 'en'))";
+
+/**
+ * A description filter block (its filters, with their expressions evaluated) as SQL over the item
+ * rows, for the description scan (Evaluator._descScan); null when the block has no term filter, or
+ * nothing the scan could cut. Exact (every filter is one SQL can decide: wild: terms, active,
+ * language, type): where selects the rows of ASCII text and language that pass every filter, as
+ * descMatches would, and the rest, which select marks (their item id) to be tested by descMatches.
+ * Otherwise (a match: term, dialect, id): where selects a superset - the rows the block's term
+ * filters could match, and the rows LIKE can't decide.
+ */
+function descScanPlan(filters, uses) {
+  if (!filters.some((f) => f.field === 'term' && f.matchers && f.matchers.length)) return null;
+  const activeFilter = filters.some((f) => f.field === 'active');
+  const base = activeFilter ? '' : 'active = 1 AND ';
+  const exact = [];
+  const exactParams = [];
+  let isExact = true;
+  const superset = [];
+  const supersetParams = [];
+  for (const f of filters) {
+    const e = descFilterSql(f, uses);
+    if (e) {
+      exact.push(e.sql);
+      exactParams.push(...e.params);
+    } else {
+      isExact = false;
+    }
+    if (f.field === 'term' && !f.neg) {
+      const s = termSupersetSql(f);
+      if (s) {
+        superset.push(s.sql);
+        supersetParams.push(...s.params);
+      }
+    }
+  }
+  // the term's LIKEs come first, so the ASCII test is mostly made on the rows they match
+  if (isExact) {
+    return {
+      exact: true, filters, activeFilter,
+      select: `CASE WHEN ${ASCII} THEN NULL ELSE id END`,
+      where: `${base}((${exact.join(' AND ')} AND ${ASCII}) OR NOT (${ASCII}))`, params: exactParams
+    };
+  }
+  if (!superset.length) return null;
+  return {
+    exact: false, filters, activeFilter,
+    select: 'NULL',
+    where: `${base}(${superset.join(' AND ')} OR NOT (${ASCII}))`, params: supersetParams
+  };
+}
+
+/** one description filter as SQL over an item row, with the answer descMatches gives; null if SQL can't */
+function descFilterSql(f, uses) {
+  let e;
+  switch (f.field) {
+    case 'term':
+      if (!f.matchers || !f.matchers.length || !f.matchers.every((m) => typeof m.like === 'string')) return null;
+      e = { sql: '(' + f.matchers.map(() => "text LIKE ? ESCAPE '\\'").join(' OR ') + ')', params: f.matchers.map((m) => m.like) };
+      break;
+    case 'active':
+      if (typeof f.value !== 'boolean') return null;
+      e = { sql: 'active = ?', params: [f.value ? 1 : 0] };
+      break;
+    case 'language':
+      if (!Array.isArray(f.values)) return null;
+      // String(d.language || 'en').toLowerCase().split('-')[0]
+      e = { sql: `(CASE WHEN instr(${LANG}, '-') > 0 THEN substr(${LANG}, 1, instr(${LANG}, '-') - 1) ELSE ${LANG} END) IN (SELECT value FROM json_each(?))`, params: [JSON.stringify(f.values)] };
+      break;
+    case 'type': case 'typeid': {
+      if (!f.uses) {
+        e = { sql: '1', params: [] };
+        break;
+      }
+      const ids = [...uses.values()].filter((u) => f.uses.includes(u.code)).map((u) => u.id);
+      e = { sql: 'coalesce(use_id IN (SELECT value FROM json_each(?)), 0)', params: [JSON.stringify(ids)] };
+      break;
+    }
+    default:
+      return null;
+  }
+  return f.neg ? { sql: `NOT ${e.sql}`, params: e.params } : e;
+}
+
+/**
+ * The rows a term filter could match, as SQL (for the rows of ASCII text: a wild: term's own
+ * pattern, a match: term's words found anywhere); null when that is every row (wild:"*")
+ */
+function termSupersetSql(f) {
+  const terms = [];
+  const params = [];
+  for (const m of f.matchers) {
+    const pieces = typeof m.like === 'string' ? [m.like] : (m.words || []).map((w) => '%' + w.replace(/[\\%_]/g, (c) => '\\' + c) + '%');
+    if (!pieces.length || pieces.every((p) => /^%*$/.test(p))) return null;
+    terms.push('(' + pieces.map(() => "text LIKE ? ESCAPE '\\'").join(' AND ') + ')');
+    params.push(...pieces);
+  }
+  return { sql: '(' + terms.join(' OR ') + ')', params };
+}
+
 function descMatches(d, f) {
   let r;
   switch (f.field) {
@@ -927,4 +1095,4 @@ function compileRe(src) {
   }
 }
 
-module.exports = { Evaluator, Unsupported, key, label, compileRe, PROBE_MAX, FREE, runSync, runAsync };
+module.exports = { Evaluator, Unsupported, key, label, compileRe, PROBE_MAX, FREE, runSync, runAsync, descScanPlan };

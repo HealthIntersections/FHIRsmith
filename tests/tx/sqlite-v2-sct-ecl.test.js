@@ -71,6 +71,154 @@ describe('SNOMED CT ECL description filters and compound ECL', () => {
   });
 });
 
+// tx.fhir.org, 2026-12: a picker's ECL - (<< 404684003) {{ term = (wild:"...") }}, count=8 - read
+// and tested every candidate's designations: 1,357 requests in a day, 2-30 s each, 233 stalls. A
+// description filter on many candidates now cuts them first to the concepts with a designation the
+// term's text is in (the trigram index: compile.js termFtsQuery), then tests those as before.
+describe('description filters: the full-text pre-selection', () => {
+  const { termFtsQuery } = require('../../tx/sqlite-v2/engine/compile');
+  const { wildTermMatcher } = require('../../tx/sct/ecl');
+  const { settings } = require('../../tx/sqlite-v2/settings');
+  const matchTerm = (v) => { const words = v.toLowerCase().split(/\s+/); const m = () => true; m.words = words; m.pieces = words; return m; };
+  const term = (...matchers) => ({ field: 'term', neg: false, matchers });
+
+  test('the query: the pieces of 3+ characters each term must contain; any of the terms', () => {
+    expect(termFtsQuery(term(wildTermMatcher('offered a course of pharmacotherapy')))).toBe('("offered a course of pharmacotherapy")');
+    expect(termFtsQuery(term(wildTermMatcher('*ectomy of *')))).toBe('("ectomy of ")');
+    expect(termFtsQuery(term(wildTermMatcher('chronic*kid*')))).toBe('("chronic" AND "kid")');
+    expect(termFtsQuery(term(matchTerm('heart fail')))).toBe('("heart" AND "fail")');
+    expect(termFtsQuery(term(wildTermMatcher('*insomnia*'), matchTerm('sleep')))).toBe('("insomnia") OR ("sleep")');
+    expect(termFtsQuery(term(wildTermMatcher('a "quoted" term')))).toBe('("a ""quoted"" term")');
+    // a piece of 1 or 2 characters is passed over; a term with none left can't be pre-selected
+    expect(termFtsQuery(term(wildTermMatcher('*ab*cde*')))).toBe('("cde")');
+    expect(termFtsQuery(term(wildTermMatcher('*ab*')))).toBeNull();
+    expect(termFtsQuery(term(wildTermMatcher('*heart*'), wildTermMatcher('*a*')))).toBeNull();
+    // nor a piece whose lower case isn't one to one
+    expect(termFtsQuery(term(wildTermMatcher('*straße*')))).toBeNull();
+    expect(termFtsQuery(term(wildTermMatcher('ménière*')))).toBe('("ménière")');
+    // nor a != , nor another field
+    expect(termFtsQuery({ ...term(wildTermMatcher('*heart*')), neg: true })).toBeNull();
+    expect(termFtsQuery({ field: 'language', values: ['en'] })).toBeNull();
+  });
+
+  test.each([
+    '<< 404684003 {{ term = wild:"*disorder*" }}',
+    '<< 404684003 {{ term = (wild:"*disorder*" wild:"*finding*") }}',
+    '<< 138875005 {{ term = wild:"*dietitian*" }}',
+    '<< 138875005 {{ term = "dietitian", dialect = en-us }}',
+    '<< 138875005 {{ term = wild:"*a*" }}',
+    '<< 138875005 {{ term != wild:"*disorder*" }}',
+    '<< 138875005 {{ term = wild:"*disorder*", active = false }}',
+    '<< 138875005 {{ term = wild:"*disorder*", type = fsn, language = en }}',
+    '<< 138875005 {{ term = "pain" }} {{ term = wild:"*o*" }}'
+  ])('%s: the same concepts, whether cut first or not', async (text) => {
+    const saved = settings.descNarrowMin;
+    const fts = jest.spyOn(engine.store, 'ftsDesignationConcepts');
+    try {
+      settings.descNarrowMin = Infinity;
+      const whole = (await v2(text)).sort();
+      fts.mockClear();
+      settings.descNarrowMin = 0;
+      const cut = (await v2(text)).sort();
+      expect(cut).toEqual(whole);
+      // cut by the index when the term has text to look for
+      const cuttable = /term = (wild:"[^"]*[^*"]{3}|\(|"\w{3})/.test(text) && !/!=|"\*a\*"|"\*o\*"/.test(text);
+      if (cuttable) expect(fts).toHaveBeenCalled();
+    } finally {
+      settings.descNarrowMin = saved;
+      fts.mockRestore();
+    }
+  });
+});
+
+// tx.fhir.org, 2026-12: a term with no piece of 3 or more characters (wild:"*q*") read the
+// designations of every candidate - every concept, when a refinement has more than 20,000 - in
+// 2.0-2.3 s. SQL now works through the designations (evaluate.js descScanPlan, _descScan): it
+// decides the rows of ASCII text, and the others are tested as before.
+describe('description filters: the description scan', () => {
+  const { descScanPlan } = require('../../tx/sqlite-v2/engine/evaluate');
+  const { wildTermMatcher } = require('../../tx/sct/ecl');
+  const { settings } = require('../../tx/sqlite-v2/settings');
+  const wild = (...v) => ({ field: 'term', neg: false, matchers: v.map(wildTermMatcher) });
+  const words = (v) => { const w = v.split(' '); const m = () => true; m.words = w; m.pieces = w; return m; };
+
+  test('the plan: exact where SQL can decide every filter, else a superset; none without a term', () => {
+    const uses = engine.store.uses;
+    expect(descScanPlan([wild('*q*')], uses).exact).toBe(true);
+    expect(descScanPlan([wild('*q*'), { field: 'active', value: false }, { field: 'language', values: ['en'] }, { field: 'type', uses: ['900000000000013009'] }], uses).exact).toBe(true);
+    expect(descScanPlan([{ ...wild('*q*'), neg: true }], uses).exact).toBe(true);
+    const dialect = descScanPlan([wild('*q*'), { field: 'dialect', dialects: [] }], uses);
+    expect(dialect.exact).toBe(false);
+    expect(dialect.where).toMatch(/LIKE/);
+    expect(descScanPlan([{ field: 'term', neg: false, matchers: [words('q')] }], uses).exact).toBe(false);
+    // nothing to cut: no term, a != with a dialect, a term that matches everything with a dialect
+    expect(descScanPlan([{ field: 'language', values: ['en'] }], uses)).toBeNull();
+    expect(descScanPlan([{ ...wild('*q*'), neg: true }, { field: 'dialect', dialects: [] }], uses)).toBeNull();
+    expect(descScanPlan([wild('*'), { field: 'dialect', dialects: [] }], uses)).toBeNull();
+  });
+
+  test.each([
+    '<< 138875005 {{ term = wild:"*q*" }}',
+    '<< 138875005 {{ term = wild:"*a*" }}',
+    '<< 138875005 {{ term = wild:"a*" }}',
+    '<< 138875005 {{ term = wild:"*ab*", type = syn, language = en }}',
+    '<< 138875005 {{ term = wild:"*ab*", type = fsn }}',
+    '<< 138875005 {{ term = wild:"*ab*", language = es }}',
+    '<< 138875005 {{ term = wild:"*ab*", active = false }}',
+    '<< 138875005 {{ term = wild:"*ab*", active = true }}',
+    '<< 138875005 {{ term != wild:"*a*" }}',
+    '<< 138875005 {{ term = (wild:"*q*" wild:"*zz*") }}',
+    '<< 138875005 {{ term = wild:"*ab*", dialect = en-gb }}',
+    '<< 138875005 {{ term = "ab" }}',
+    '<< 138875005 {{ term = wild:"*" }}',
+    // what LIKE treats as its own, and text that isn't ASCII: LIKE leaves those to the test
+    '<< 138875005 {{ term = wild:"*%*" }}',
+    '<< 138875005 {{ term = wild:"*_*" }}',
+    '<< 138875005 {{ term = wild:"*ü*" }}',
+    '<< 138875005 {{ term = wild:"*É*" }}',
+    '<< 138875005 {{ term = wild:"*é*" }}',
+    '<< 138875005 {{ term != wild:"*é*" }}',
+    '<< 138875005 {{ term = wild:"*-*" }}',
+    '* {{ term = wild:"*q*" }}',
+    '* {{ term = wild:"*é*" }}',
+    '* {{ term = wild:"*É*" }}',
+    '* {{ term != wild:"*É*" }}',
+    '* {{ term = wild:"*ü*", active = false }}',
+    '* {{ term = wild:"*ü*" }}'
+  ])('%s: the same concepts, scanned or read', async (text) => {
+    const saved = { ...settings };
+    const scan = jest.spyOn(engine.store, 'scanDesignations');
+    try {
+      settings.descNarrowMin = Infinity;
+      const read = (await v2(text)).sort();
+      expect(scan).not.toHaveBeenCalled();
+      settings.descNarrowMin = 0;
+      settings.descScanShare = 0;
+      settings.descScanChunk = 500;
+      const scanned = (await v2(text)).sort();
+      expect(scanned).toEqual(read);
+      expect(scan).toHaveBeenCalled();
+    } finally {
+      Object.assign(settings, saved);
+      scan.mockRestore();
+    }
+  });
+
+  test('text that isn\'t ASCII is found, as the test finds it', async () => {
+    const saved = { ...settings };
+    try {
+      settings.descNarrowMin = 0;
+      settings.descScanShare = 0;
+      // Westphal-Strümpell syndrome (an inactive description), de Toni-Debré-Fanconi syndrome
+      expect(await v2('* {{ term = wild:"*ü*", active = false }}')).toEqual(['88518009']);
+      expect(await v2('* {{ term = wild:"*É*" }}')).toContain('61598006');
+      expect(await v2('* {{ term = wild:"*é*" }}')).toContain('61598006');
+    } finally {
+      Object.assign(settings, saved);
+    }
+  });
+});
+
 // tx.fhir.org, 2026-12: {{ + HISTORY }} on the US and UK editions held the event loop for
 // 2.4-6.3 s: each evaluation read the whole of each association refset. The index is built once
 // per file, in ranges with a pause between (store.historyIndexG), and kept
