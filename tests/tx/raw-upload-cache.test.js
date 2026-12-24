@@ -86,6 +86,39 @@ describe('RawUploadCache LRU and byte budget', () => {
 });
 
 describe('parseParametersBufferAsync', () => {
+  // tx.fhir.org, 2026-12: a $validate-code with many resources held the event loop for 1.3 s: those
+  // under asyncParseBytes were parsed one after another with nothing else let run between them
+  test('a body of many resources lets other work run while they are worked through', async () => {
+    const cache = new RawUploadCache({ minBodyBytes: 1024, minSliceBytes: 1024, budgetBytes: 256 * 1024 * 1024, maxEntries: 10000 });
+    const resources = Array.from({ length: 400 }, (_, i) => bigCodeSystem('many-' + i, 60));
+    const buf = makeParamsBuffer('C0001', resources);
+    const busy = (ms) => { const until = performance.now() + ms; while (performance.now() < until) { /* parsing */ } };
+    const convertResource = async (obj) => { busy(1); return obj; };
+    let pauses = 0;
+    let longest = 0;
+    let since = performance.now();
+    const pause = () => new Promise((resolve) => setImmediate(() => {
+      pauses++;
+      resolve();
+    }));
+    const ticking = setInterval(() => {
+      const now = performance.now();
+      longest = Math.max(longest, now - since);
+      since = now;
+    }, 1);
+    try {
+      const r = await parseParametersBufferAsync(buf, { fhirVersion: '4.0.1', cache, convertResource, pause });
+      expect(r).not.toBeNull();
+      expect(r.body.parameter.length).toBe(402);
+      expect(r.body.parameter[401].resource.url).toBe(resources[399].url);
+    } finally {
+      clearInterval(ticking);
+    }
+    // 400 ms of work, with a pause at least every 10 ms or so
+    expect(pauses).toBeGreaterThanOrEqual(20);
+    expect(longest).toBeLessThan(150);
+  });
+
   test('reuses cached tx-resource across requests with different query codes (both key orders)', async () => {
     const cache = new RawUploadCache({ minBodyBytes: 1024, minSliceBytes: 1024 });
     const cs = bigCodeSystem('reuse', 120);

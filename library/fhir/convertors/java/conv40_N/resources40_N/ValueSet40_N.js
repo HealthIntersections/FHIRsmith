@@ -660,11 +660,11 @@ function convertValueSetExpansionComponent$1(src) {
     if ($J.m(VersionConvertorConstants.EXT_VS_EXP_PROP, "equals", t.getUrl())) {
       let tt = tgt.addProperty();
       $J.context('40_N').getVersionConvertor_40_N().copyElement(t, tt, "code", "uri");
-      if (t.hasExtension("code")) {
+      if (t.hasExtension("code") && t.getExtensionByUrl("code").hasValue()) {
         tt.setCode(t.getExtensionString("code"));
         $J.context('40_N').getVersionConvertor_40_N().copyElement(t.getExtensionByUrl("code").getValue(), tt.getCodeElement());
       }
-      if (t.hasExtension("uri")) {
+      if (t.hasExtension("uri") && t.getExtensionByUrl("uri").hasValue()) {
         tt.setUri(t.getExtensionString("uri"));
         $J.context('40_N').getVersionConvertor_40_N().copyElement(t.getExtensionByUrl("uri").getValue(), tt.getUriElement());
       }
@@ -701,8 +701,12 @@ function convertValueSetExpansionComponent$2(src) {
   for (let t of $J.iter(src.getPropertyList())) {
     let ext = tgt.addExtension().setUrl(VersionConvertorConstants.EXT_VS_EXP_PROP);
     $J.context('40_N').getVersionConvertor_40_N().copyElement(t, ext);
-    ext.addExtension().setUrl("code").setValue($J.context('40_N').getVersionConvertor_40_N().convertType(t.getCodeElement()));
-    ext.addExtension().setUrl("uri").setValue($J.context('40_N').getVersionConvertor_40_N().convertType(t.getUriElement()));
+    if (t.hasCode()) {
+      ext.addExtension().setUrl("code").setValue($J.context('40_N').getVersionConvertor_40_N().convertType(t.getCodeElement()));
+    }
+    if (t.hasUri()) {
+      ext.addExtension().setUrl("uri").setValue($J.context('40_N').getVersionConvertor_40_N().convertType(t.getUriElement()));
+    }
   }
   for (let t of $J.iter(src.getContainsList())) {
     tgt.addContains(convertValueSetExpansionContainsComponent$2(t));

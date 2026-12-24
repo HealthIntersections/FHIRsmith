@@ -2916,7 +2916,7 @@ module.exports = {
   "org.hl7.fhir.model.tools.CDSHooksResponse.CDSIndicatorCodesVS": {
     "INFO": "info",
     "WARNING": "warning",
-    "ERROR": "error"
+    "CRITICAL": "critical"
   },
   "org.hl7.fhir.model.tools.CDSHooksResponse.CDSLinkTypeCodesVS": {
     "ABSOLUTE": "absolute",

@@ -19,6 +19,11 @@ const DEFAULT_BUDGET_BYTES = 64 * 1024 * 1024; // 64 MB of raw JSON bytes (~135 
 const DEFAULT_MAX_ENTRIES = 16384; // matches budgetBytes / minSliceBytes at 64 MB / 4 KB
 const DEFAULT_MIN_BODY_BYTES = 32 * 1024; // 32 KB: small bodies go straight to JSON.parse
 const DEFAULT_MIN_SLICE_BYTES = 4 * 1024; // 4 KB: small inline resources aren't worth hashing
+// the resources of a body are worked through with a pause once this long has gone since the last
+// (ms): those under asyncParseBytes are parsed in one go, and an await on one under 1 MB settles
+// without letting other work run, so a body of hundreds of resources ran as one piece -
+// tx.fhir.org, 2026-12: 1.3 s, for a $validate-code with WHO ICHI resources
+const SLICE_PAUSE_MS = 10;
 const DEFAULT_MAX_PREFIX_CANDIDATES = 8; // cap SHA-256 probes per slice to prevent prefix-collision DoS
 const PREFIX_BYTES = 64;
 
@@ -697,7 +702,8 @@ async function parseParametersBufferAsync(buf, {
   convertResource = convertResourceToR5Async,
   findDuplicates = fhirJson.findDuplicatesAsync,
   parseJson = parseJsonAsync,
-  asyncParseBytes = Infinity
+  asyncParseBytes = Infinity,
+  pause = defaultPause
 }) {
   if (!cache || !Buffer.isBuffer(buf) || buf.byteLength < cache.minBodyBytes) {
     return null;
@@ -785,7 +791,12 @@ async function parseParametersBufferAsync(buf, {
   }
 
   const preConverted = new Set();
+  let paused = Date.now();
   for (const span of spans) {
+    if (Date.now() - paused >= SLICE_PAUSE_MS) {
+      await pause();
+      paused = Date.now();
+    }
     let r5Obj;
     if (span.cachedEntry) {
       // Touch LRU & hit count
@@ -845,6 +856,10 @@ async function parseParametersBufferAsync(buf, {
   }
 
   return { body, preConverted };
+}
+
+function defaultPause() {
+  return new Promise(resolve => setImmediate(resolve));
 }
 
 module.exports = {
