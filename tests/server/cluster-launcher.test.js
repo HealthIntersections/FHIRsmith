@@ -55,6 +55,34 @@ function post(port, urlPath, size, headers = {}) {
   });
 }
 
+// the ports these tests' launchers and fake processes listen on: one held by anything else (a
+// fake process left by a run that was stopped) made every launcher test wait out its 30 s
+// timeout, failing with EADDRINUSE in the processes' output. They're checked first, so the tests
+// fail at once and say which
+const PORTS = [20010, 20011, 20012, 20013, 20190, 20191, 20192, 20700, 20701, 20702, 20703];
+
+/** the ports something is listening on (as the processes listen: on every address) */
+async function portsInUse(ports) {
+  const used = [];
+  for (const port of ports) {
+    const free = await new Promise((resolve) => {
+      const server = require('net').createServer();
+      server.once('error', () => resolve(false));
+      server.listen(port, () => server.close(() => resolve(true)));
+    });
+    if (!free) used.push(port);
+  }
+  return used;
+}
+
+beforeAll(async () => {
+  const used = await portsInUse(PORTS);
+  if (used.length) {
+    throw new Error(`these tests need ports ${PORTS.join(', ')}, and something is listening on ${used.join(', ')} ` +
+      `(a fake process left by a run that was stopped?): lsof -nP -iTCP:${used[0]} -sTCP:LISTEN`);
+  }
+});
+
 async function until(fn, ms = 10000) {
   const t0 = Date.now();
   while (!fn()) {
