@@ -27,7 +27,9 @@ const DEFAULT_POSTS_PER_HOUR = 20;
 const SAVE_DELAY_MS = 5000;
 
 // What a server posts (TrackerPoster.submission): anything else is refused
-const KEYS = ['magic', 'id', 'version', 'hostName', 'modules', 'requestsPerDay', 'forecast', 'administratorEmail'];
+// (requests, cluster and vulnerabilities are not sent by servers before 1.2.5)
+const KEYS = ['magic', 'id', 'version', 'hostName', 'modules', 'requestsPerDay', 'forecast', 'administratorEmail',
+  'requests', 'cluster', 'vulnerabilities'];
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(-[A-Za-z0-9.]{1,30})?$/;
 // a host name, optionally with a port, as config.hostName has it
@@ -35,6 +37,8 @@ const HOST_NAME = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,252})(:\d{1,5})?$/;
 const MODULE = /^[a-z][a-z0-9-]{0,39}$/;
 const MAX_MODULES = 40;
 const MAX_REQUESTS_PER_DAY = 1e10;
+const MAX_REQUESTS = 1e12;
+const MAX_TOTAL_REQUESTS = 1e15;
 
 /**
  * Checks a submission is what a FHIRsmith server posts.
@@ -77,6 +81,14 @@ function validateSubmission(data) {
   if (typeof data.forecast !== 'boolean') {
     errors.push('forecast must be true or false');
   }
+  if (data.requests !== undefined && (!Number.isInteger(data.requests) || data.requests < 0 || data.requests > MAX_REQUESTS)) {
+    errors.push('requests must be a whole number');
+  }
+  for (const flag of ['cluster', 'vulnerabilities']) {
+    if (data[flag] !== undefined && typeof data[flag] !== 'boolean') {
+      errors.push(`${flag} must be true or false`);
+    }
+  }
   if (data.administratorEmail !== undefined && data.administratorEmail !== null && !str(data.administratorEmail, EMAIL)) {
     errors.push('administratorEmail must be an email address');
   }
@@ -90,6 +102,25 @@ function ago(time, now) {
   }
   const hours = Math.floor(mins / 60);
   return `${hours} hour${hours === 1 ? '' : 's'} ago`;
+}
+
+/** A count as people say it: 950, 2k, 1.5k, 4M, 1.2B (three figures at most) */
+function compact(value) {
+  let n = Number(value);
+  if (!Number.isFinite(n) || n < 0) {
+    return '';
+  }
+  const units = ['', 'k', 'M', 'B', 'T'];
+  let u = 0;
+  while (n >= 999.5 && u < units.length - 1) {
+    n /= 1000;
+    u++;
+  }
+  if (u === 0) {
+    return String(Math.round(n));
+  }
+  const text = n < 99.95 ? n.toFixed(1) : String(Math.round(n));
+  return (text.endsWith('.0') ? text.substring(0, text.length - 2) : text) + units[u];
 }
 
 function formatDate(time) {
@@ -138,11 +169,19 @@ class TrackerModule {
     // (the server's own body parsers skip /tracker: a submission is small)
     const body = express.json({ limit: '8kb', type: () => true });
     this.router.post('/', ...(postsPerHour > 0 ? [limiter] : []), body, (req, res) => this.handleSubmission(req, res));
-    this.router.get('/', (req, res) => this.handlePage(req, res));
+    // (the session's CSRF token, for an administrator's delete buttons)
+    this.router.get('/', rateLimit(auth.credentialLimits()), ...auth.web, (req, res) => this.handlePage(req, res));
+    // an administrator takes a defunct server off the list
+    this.router.post('/delete', rateLimit(auth.credentialLimits()), auth.sameOrigin, auth.session, auth.form, auth.csrf,
+      auth.requireAdmin(), (req, res) => this.handleDelete(req, res));
     this.router.get('/servers.json', (req, res) => this.handleJson(req, res));
     // a body that isn't JSON, or is too big: the client's problem, not the server log's
     // eslint-disable-next-line no-unused-vars
     this.router.use((err, req, res, next) => {
+      if (req.path === '/delete') {
+        // (a form post: the server's own error page)
+        return next(err);
+      }
       res.status(err.status && err.status < 500 ? err.status : 400).json({ error: 'the submission must be a JSON object' });
     });
   }
@@ -168,6 +207,13 @@ class TrackerModule {
         modules: [...data.modules].sort(),
         requestsPerDay: data.requestsPerDay,
         forecast: data.forecast,
+        // what the server has said it served, post by post (null: it has never said)
+        totalRequests: data.requests === undefined ? (existing ? existing.totalRequests ?? null : null)
+          : Math.min(MAX_TOTAL_REQUESTS, ((existing && existing.totalRequests) || 0) + data.requests),
+        cluster: data.cluster ?? null,
+        // npm audit has found known vulnerabilities (null: not said). Shown only to this server's
+        // logged-in administrators: a public list of servers with known vulnerabilities is a list of targets
+        vulnerabilities: data.vulnerabilities ?? null,
         // shown only to this server's logged-in administrators (isAdministrator)
         administratorEmail: data.administratorEmail || null,
         firstSeen: existing ? existing.firstSeen : now,
@@ -212,8 +258,8 @@ class TrackerModule {
         keepHours: this.keepMs / HOUR_MS,
         servers: this.current(now).map(s => ({
           hostName: s.hostName, version: s.version, modules: s.modules, requestsPerDay: s.requestsPerDay,
-          forecast: s.forecast, firstSeen: new Date(s.firstSeen).toISOString(), lastSeen: new Date(s.lastSeen).toISOString(),
-          ...(admin ? { administratorEmail: s.administratorEmail || null } : {})
+          forecast: s.forecast, totalRequests: s.totalRequests ?? null, cluster: s.cluster ?? null, firstSeen: new Date(s.firstSeen).toISOString(), lastSeen: new Date(s.lastSeen).toISOString(),
+          ...(admin ? { vulnerabilities: s.vulnerabilities ?? null, administratorEmail: s.administratorEmail || null } : {})
         }))
       });
     } finally {
@@ -226,7 +272,7 @@ class TrackerModule {
     try {
       const now = Date.now();
       const admin = this.isAdministrator(req);
-      const html = htmlServer.renderPage(TEMPLATE_NAME, 'FHIRsmith Servers', this.renderList(this.current(now), now, { admin }),
+      const html = htmlServer.renderPage(TEMPLATE_NAME, 'FHIRsmith Servers', this.renderList(this.current(now), now, { admin, csrf: res.locals._csrf }),
         { processingTime: Date.now() - start });
       res.setHeader('Content-Type', 'text/html');
       // (an administrator's page has the email addresses: never kept by a cache)
@@ -240,17 +286,40 @@ class TrackerModule {
     }
   }
 
-  renderList(servers, now, { admin = false } = {}) {
+  /**
+   * An administrator takes a server off the list because it is defunct. (One that isn't will be
+   * back when it next posts, with its counts starting again.)
+   */
+  handleDelete(req, res) {
+    const start = Date.now();
+    try {
+      const id = req.body && typeof req.body.id === 'string' ? req.body.id : '';
+      const server = ID.test(id) ? this.servers.get(id) : null;
+      if (server) {
+        this.servers.delete(id);
+        this.scheduleSave();
+        trackerLog.info(`Server ${server.hostName || '(no host name)'} (${id}) deleted as defunct by ${req.user ? req.user.login : 'an administrator'}`);
+      }
+      res.redirect(303, '/tracker');
+    } finally {
+      this.stats.countRequest('delete', Date.now() - start);
+    }
+  }
+
+  renderList(servers, now, { admin = false, csrf = '' } = {}) {
     const hours = Math.round(this.keepMs / HOUR_MS);
     const n = (v) => Number(v).toLocaleString('en-US');
     let html = `<p>The FHIRsmith servers that have posted in the last ${hours} hours: ${n(servers.length)}. ` +
       'Each server posts an hour after it starts and then daily, unless its administrator has turned that off ' +
       '(<a href="https://github.com/HealthIntersections/FHIRsmith/blob/main/CONFIGURATION.md#server-tracker">how</a>). ' +
       'Requests a day are over the time since the server\'s last post, or forecast from the time it has been up when that is less than a day. ' +
+      'Total requests are what the server has told the tracker of, post by post, since the tracker first heard from it ' +
+      '(nothing for a server older than 1.2.5, which doesn\'t say). ' +
       'The links are to the servers as their host names say, by https: not every server answers there, or to everyone. ' +
       'Also as <a href="/tracker/servers.json">JSON</a>.</p>';
     if (admin) {
-      html += '<p><strong>Administrators only:</strong> the Administrator column has the address each server gives for its administrator ' +
+      html += '<p><strong>Administrators only:</strong> the npm audit column says whether the server\'s own check has found known ' +
+        'vulnerabilities in its packages, and Delete takes a server that is defunct off the list (one that isn\'t will be back when it next posts). The Administrator column has the address each server gives for its administrator ' +
         '(<code>server.administratorEmail</code>). It is sent solely so the FHIRsmith team can contact them about operational or security problems: ' +
         'use it for nothing else, and don\'t pass it on.</p>';
     }
@@ -259,10 +328,12 @@ class TrackerModule {
     }
     const total = servers.reduce((t, s) => t + s.requestsPerDay, 0);
     html += '<table class="grid">';
-    html += `<caption>${n(servers.length)} server${servers.length === 1 ? '' : 's'}, ${n(total)} requests a day between them</caption>`;
+    const count = (v) => `<span title="${n(v)}">${compact(v)}</span>`;
+    html += `<caption>${n(servers.length)} server${servers.length === 1 ? '' : 's'}, ${count(total)} requests a day between them</caption>`;
     html += '<thead><tr><th scope="col">Host name</th><th scope="col">Version</th><th scope="col">Modules</th>' +
-      '<th scope="col">Requests a day</th><th scope="col">Last heard from</th><th scope="col">First heard from</th>' +
-      (admin ? '<th scope="col">Administrator</th>' : '') + '</tr></thead><tbody>';
+      '<th scope="col">Cluster</th><th scope="col">Requests a day</th><th scope="col">Total requests</th>' +
+      '<th scope="col">Last heard from</th><th scope="col">First heard from</th>' +
+      (admin ? '<th scope="col">npm audit</th><th scope="col">Administrator</th><th scope="col">Delete</th>' : '') + '</tr></thead><tbody>';
     for (const s of servers) {
       html += '<tr>';
       // a link to the server, as its host name says: https, though not every server answers it
@@ -270,11 +341,19 @@ class TrackerModule {
       html += `<td>${s.hostName ? `<a href="https://${escape(s.hostName)}/" rel="nofollow noopener noreferrer">${escape(s.hostName)}</a>` : '<em>(none given)</em>'}</td>`;
       html += `<td>${escape(s.version)}</td>`;
       html += `<td>${s.modules.length ? s.modules.map(m => escape(m)).join(', ') : '<em>(none)</em>'}</td>`;
-      html += `<td style="text-align: right">${n(s.requestsPerDay)}${s.forecast ? ' <em>(forecast)</em>' : ''}</td>`;
+      html += `<td>${s.cluster ? 'yes' : ''}</td>`;
+      html += `<td style="text-align: right">${count(s.requestsPerDay)}${s.forecast ? ' <em>(forecast)</em>' : ''}</td>`;
+      html += `<td style="text-align: right">${Number.isFinite(s.totalRequests) ? count(s.totalRequests) : ''}</td>`;
       html += `<td>${ago(s.lastSeen, now)}</td>`;
       html += `<td>${escape(formatDate(s.firstSeen))}</td>`;
       if (admin) {
+        html += `<td>${s.vulnerabilities === true ? '<strong style="color: #b00">vulnerabilities</strong>' : (s.vulnerabilities === false ? 'none known' : '')}</td>`;
         html += `<td>${s.administratorEmail ? `<a href="mailto:${escape(s.administratorEmail)}">${escape(s.administratorEmail)}</a>` : '<em>(none given)</em>'}</td>`;
+        const name = s.hostName || 'this server';
+        html += `<td><form method="post" action="/tracker/delete" style="display: inline" data-confirm="${escape(`Delete ${name} as defunct?`)}" ` +
+          'onsubmit="return confirm(this.dataset.confirm)">' +
+          `<input type="hidden" name="_csrf" value="${escape(csrf || '')}"/><input type="hidden" name="id" value="${escape(s.id || '')}"/>` +
+          `<button type="submit" class="btn btn-sm btn-danger" aria-label="${escape(`Delete ${name}`)}">Delete</button></form></td>`;
       }
       html += '</tr>';
     }
@@ -358,6 +437,10 @@ class TrackerModule {
     const servers = this.current(now);
     const fresh = servers.filter(s => s.firstSeen > since).length;
     const sentences = [`${plural(servers.length, 'server')} heard from in the last ${Math.round(this.keepMs / HOUR_MS)} hours, ${fresh} of them new.`];
+    const vulnerable = servers.filter(s => s.vulnerabilities === true).length;
+    if (vulnerable) {
+      sentences.push(`${plural(vulnerable, 'server')} with known vulnerabilities (npm audit).`);
+    }
     if (this.stats) {
       const counts = this.stats.countsSince(since, now);
       sentences.push(`${plural(counts.operations.submit || 0, 'submission')} received.`);
@@ -381,3 +464,4 @@ class TrackerModule {
 
 module.exports = TrackerModule;
 module.exports.validateSubmission = validateSubmission;
+module.exports.compact = compact;

@@ -5,6 +5,33 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.5] - 2026-mm-dd
+
+### Security
+
+- 
+
+### Added
+
+- Server tracker: a server's post also says how many requests it has served since its last post, whether it runs as a cluster, and whether its npm audit check has found known vulnerabilities in its packages (yes or no; nothing when the check is off)
+- tracker: the page shows each server's total requests (what it has reported, added up) and whether it is a cluster; administrators logged in to the tracker's server also see which servers have known vulnerabilities, and can delete a server that is defunct
+
+### Changed
+
+- tracker: requests a day and total requests are shown as 2k, 4M (the exact number is the tooltip)
+
+### Fixed
+
+- 
+
+### Removed
+
+-
+
+### Tx Conformance Statement
+
+(paste)
+
 ## [1.2.4] - 2026-12-25
 
 ### Added
