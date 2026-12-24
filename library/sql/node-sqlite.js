@@ -71,6 +71,16 @@ const LOG_ROWS = 20000;
 // the main thread unpacking it (or busy with something else)
 const LOG_DELIVERY_MS = 250;
 
+// whether those results are logged: server.js turns it off while it starts (a result is late then
+// because the main thread is loading everything else, and only the total start time matters), and
+// on once it's listening. On for everything else (tools, importers, tests)
+let resultLogging = true;
+
+/** Turn the logging of large and late results on or off (server.js: off until it's listening) */
+function setResultLogging(on) {
+  resultLogging = !!on;
+}
+
 // after a warning is logged, the same warning is only counted for this long, then summarised
 const SUMMARY_MS = 10000;
 
@@ -619,10 +629,10 @@ class SqliteWorkerPool {
     if (msg.error) {
       job.reject(rebuildError(msg.error, job.sql));
     } else {
-      if (job.method === 'all' && msg.result.length >= LOG_ROWS) {
+      if (resultLogging && job.method === 'all' && msg.result.length >= LOG_ROWS) {
         bigResults.warn(`a query's ${msg.result.length} rows came back in one message (use iterate()): ${sqlForLog(job.sql)}`, msg.result.length);
       }
-      if (delivery >= LOG_DELIVERY_MS) {
+      if (resultLogging && delivery >= LOG_DELIVERY_MS) {
         lateResults.warn(`a query's result took ${delivery} ms to reach the main thread (${job.method}${Array.isArray(msg.result) ? ', ' + msg.result.length + ' rows' : ''}): ${sqlForLog(job.sql)}`, delivery);
       }
       // rows arrive as ordinary objects (structured clone); a BLOB arrives as a Uint8Array
@@ -899,4 +909,4 @@ if (!isMainThread && workerData && workerData[WORKER_MARK]) {
   runWorker(workerData);
 }
 
-module.exports = { SqliteDatabase, SqliteStatement, SqliteWorkerPool, ITERATE_CHUNK, SummarisedWarning, bigResults, lateResults };
+module.exports = { SqliteDatabase, SqliteStatement, SqliteWorkerPool, ITERATE_CHUNK, SummarisedWarning, bigResults, lateResults, setResultLogging };

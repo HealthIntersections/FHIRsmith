@@ -15,6 +15,7 @@ const {
 } = require('../../mappings/proposal-content');
 const pp = require('../../mappings/proposal-pages');
 const pages = require('../../mappings/pages');
+const { testMysqlConfig } = require('../helpers/mysql-config');
 
 const BASE = {
   code: 'A', display: 'Apple', noMap: false, comment: null, valueSet: null,
@@ -118,15 +119,7 @@ describe('mappings: what a proposal says', () => {
   });
 });
 
-function mysqlConfig() {
-  const v = process.env.FHIRSMITH_TEST_MAPPINGS_MYSQL;
-  if (!v) {
-    return null;
-  }
-  const m = /^([^:/]+)(?::(\d+))?\/([^:]+):(.+)$/.exec(v);
-  return { host: m[1], port: m[2] ? Number(m[2]) : 3306, database: m[3], user: m[4], passwordEnv: 'FHIRSMITH_TEST_MAPPINGS_MYSQL_PASSWORD' };
-}
-const cfg = mysqlConfig();
+const cfg = testMysqlConfig('FHIRSMITH_TEST_MAPPINGS_MYSQL');
 
 // a literal describe (not cfg ? describe : describe.skip), so that IDEs find the tests in it
 describe('mappings: proposals in the database', () => {

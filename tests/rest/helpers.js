@@ -20,20 +20,15 @@ const express = require('express');
 const RestModule = require('../../rest/rest');
 const { TABLES } = require('../../rest/database/schema');
 const { testStructures } = require('../helpers/fhir-structures');
+const { testMysqlConfig } = require('../helpers/mysql-config');
+const { mysqlConnectionOptions } = require('../../library/sql/mysql-connection');
 
 const DEFINITIONS = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'rest', 'r4-definitions.json'), 'utf8'));
 const FHIR_JSON = 'application/fhir+json';
 
 function mysqlConfig() {
-  const v = process.env.FHIRSMITH_TEST_MYSQL;
-  if (!v) {
-    return null;
-  }
-  const m = /^([^:/]+)(?::(\d+))?\/([^:]+):(.+)$/.exec(v);
-  if (!m) {
-    throw new Error('FHIRSMITH_TEST_MYSQL is host:port/database:user');
-  }
-  return { type: 'mysql', host: m[1], port: m[2] ? Number(m[2]) : 3306, database: m[3], user: m[4], passwordEnv: 'FHIRSMITH_TEST_MYSQL_PASSWORD' };
+  const cfg = testMysqlConfig('FHIRSMITH_TEST_MYSQL');
+  return cfg && { type: 'mysql', ...cfg };
 }
 
 let warned = false;
@@ -52,7 +47,7 @@ function engines() {
 
 async function emptyMysql(cfg) {
   const mysql = require('mysql2/promise');
-  const conn = await mysql.createConnection({ host: cfg.host, port: cfg.port, user: cfg.user, password: process.env[cfg.passwordEnv], database: cfg.database });
+  const conn = await mysql.createConnection({ ...mysqlConnectionOptions(cfg), user: cfg.user, password: process.env[cfg.passwordEnv], database: cfg.database });
   try {
     await conn.query('SET FOREIGN_KEY_CHECKS = 0');
     for (const t of [...TABLES.map(x => x.name), 'TextIndex', 'Contained', 'ParamConcepts', 'ValueSets', 'ValueSetMembers', 'PackageLoads',

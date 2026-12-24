@@ -39,6 +39,18 @@
 //                     statement, with a pause between: 25,000 (a few thousand rows of a map like the
 //                     ICD-10-CM one). Compiling reads none (engine/compile.js eclMemberFilter).
 //   memberSubjectsChunk  and, for given concepts (a probe's candidates), this many per statement: 500.
+//   descNarrowMin     an ECL description filter on more candidates than this (a refinement:
+//                     (<< 404684003) {{ term = wild:"..." }}) first cuts them to the concepts with a
+//                     designation its term's text is in (the trigram index): 1,000. Every
+//                     candidate's designations were read instead: 2-30 s a request (tx.fhir.org, 2026-12)
+//   descScanShare,    an ECL description filter whose term has no text the index can look for
+//   descScanChunk     (wild:"*a*"), on more candidates than this share of the concepts (and
+//                     descNarrowMin), is worked out by SQL over every designation, descScanChunk
+//                     item ids at a time: 15% and 50,000. Every candidate's designations were read
+//                     and tested instead: 2.0-2.3 s when the candidates were all the concepts (a
+//                     refinement of more than 20,000, as << 404684003), where the scan is
+//                     300-450 ms (the International edition). The scan costs about what reading a
+//                     sixth of the concepts' designations does: reading 20,000 or fewer is 70 ms or less
 //   lookupChunk       a concept's property values worked on (the links to it read, their targets'
 //                     rows, the values emitted) this many at a time, with a pause between: 2,000
 //                     (properties.js collectPropertyValuesG). LOINC's LP248770-2 has 31,000
@@ -50,7 +62,7 @@
 //                     sends reads beyond it through pread() into the 2 MiB page cache, which a
 //                     SNOMED CT file (700+ MiB) misses on most requests.
 
-const settings = { maxScanRows: 5000000, eclTimeLimitMs: 10000, memberRangeChunk: 25000, memberSubjectsChunk: 500, lookupChunk: 2000, supplementLayerCacheMB: 64, setCacheMB: 256, propInChunk: 500, prefetchChunk: 500, sqliteCacheKB: 2048, mmapMB: 2047 };
+const settings = { maxScanRows: 5000000, eclTimeLimitMs: 10000, memberRangeChunk: 25000, memberSubjectsChunk: 500, lookupChunk: 2000, descNarrowMin: 1000, descScanShare: 0.15, descScanChunk: 50000, supplementLayerCacheMB: 64, setCacheMB: 256, propInChunk: 500, prefetchChunk: 500, sqliteCacheKB: 2048, mmapMB: 2047 };
 
 class TooCostly extends Error {
   constructor(message) {
