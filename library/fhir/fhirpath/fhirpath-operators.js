@@ -1109,6 +1109,8 @@ const methods = {
       return false;
     } else if (hasType(left, ...DATE_TYPES) && hasType(right, ...DATE_TYPES)) {
       return asDateTime(left).equalsUsingFhirPathRules(asDateTime(right));
+    } else if (hasType(left, 'time') && hasType(right, 'time')) {
+      return timesEqual(left, right);
     } else if (hasType(left, 'decimal') || hasType(right, 'decimal')) {
       return decEqual(left.primitiveValue(), right.primitiveValue());
     } else if (left.isPrimitive() && right.isPrimitive()) {
@@ -1125,7 +1127,8 @@ const methods = {
    * (and never empty): a decimal's key is its number written canonically (1e2, 100.0 and 100 are
    * all 100), and the collection has to go pair by pair if it has a decimal and any other item whose
    * text isn't already its canonical number (e.g. the string '1.0', which equals the decimal 1 but
-   * not the string '1'), or a decimal too big to compare as a number.
+   * not the string '1'), or a decimal too big to compare as a number. A time's key has its seconds
+   * written canonically; times to the minute, or with other types, go pair by pair.
    * (FHIRsmith uses it for union, intersect(), exclude(), subsetOf() and supersetOf() too: they
    * are pairwise doEquals() in Java)
    * @param {Element[]} focus
@@ -1134,6 +1137,7 @@ const methods = {
   equalityKeys(focus) {
     const keys = new Array(focus.length);
     let hasDecimal = false;
+    let times = 0;
     for (let i = 0; i < focus.length; i++) {
       const b = focus[i];
       if (b == null || !b.isPrimitive() || makeQuantity(b) != null || hasType(b, ...DATE_TYPES)) {
@@ -1149,8 +1153,17 @@ const methods = {
         if (v == null) {
           return null;
         }
+      } else if (hasType(b, 'time')) {
+        times++;
+        v = timeKey(v);
+        if (v == null) {
+          return null;
+        }
       }
       keys[i] = v;
+    }
+    if (times > 0 && times < focus.length) {
+      return null;
     }
     if (hasDecimal) {
       for (let i = 0; i < focus.length; i++) {
@@ -1243,7 +1256,10 @@ const methods = {
     if (hasType(left, ...NUMBER_TYPES) && hasType(right, ...NUMBER_TYPES)) {
       return equivalentNumber(left.primitiveValue(), right.primitiveValue());
     }
-    if (hasType(left, ...DATE_TYPES, 'time') && hasType(right, ...DATE_TYPES, 'time')) {
+    if (hasType(left, 'time') && hasType(right, 'time')) {
+      return timesEqual(left, right) === true;
+    }
+    if (hasType(left, ...DATE_TYPES) && hasType(right, ...DATE_TYPES)) {
       return asDateTime(left).equalsUsingFhirPathRules(asDateTime(right)) === true;
     }
     if (hasType(left, ...FHIR_TYPES_STRING) && hasType(right, ...FHIR_TYPES_STRING)) {
@@ -1428,6 +1444,38 @@ function compareTimeElements(l, r) {
     return null;
   }
   return left.getSecond() < right.getSecond() ? -1 : left.getSecond() > right.getSecond() ? 1 : 0;
+}
+
+const TIME_TEXT = /^\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
+
+/**
+ * Times compared by precision: true, false, or null when one stops at minutes and the other goes
+ * on. Seconds are compared exactly, as decimals. Text that isn't a time is compared as text
+ */
+function timesEqual(l, r) {
+  const lv = l.primitiveValue();
+  const rv = r.primitiveValue();
+  if (lv == null || rv == null || !TIME_TEXT.test(lv) || !TIME_TEXT.test(rv)) {
+    return sameString(lv, rv);
+  }
+  if (lv.substring(0, 5) !== rv.substring(0, 5)) {
+    return false;
+  }
+  const ls = lv.substring(6);
+  const rs = rv.substring(6);
+  if (ls === '' || rs === '') {
+    return ls === rs ? true : null;
+  }
+  return decEqual(ls, rs);
+}
+
+/** A key that two times with seconds share exactly when timesEqual() is true, or null */
+function timeKey(v) {
+  if (!TIME_TEXT.test(v) || v.length < 8) {
+    return null;
+  }
+  const seconds = canonicalNumber(v.substring(6));
+  return seconds == null ? null : v.substring(0, 6) + seconds;
 }
 
 function install(FHIRPathEngine) {

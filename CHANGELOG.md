@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- 
+- FHIRPath: `=`, `!=`, `~` and `!~` on Time values compare by precision, as they do for DateTime: seconds and milliseconds are one precision (`@T10:30:00 = @T10:30:00.0` is true; it was false, though `<=` and `>=` were both true), a time to the minute against one to the second is empty for `=` and false for `~` (`@T10:30 = @T10:30:00` was false), and `~` on two times is no longer an error (`@T12:00 ~ @T12:00` stopped with `Invalid date/time format: "12:00"`). `in`, `contains`, `|`, `distinct()` and `isDistinct()` follow
 
 ### Removed
 
