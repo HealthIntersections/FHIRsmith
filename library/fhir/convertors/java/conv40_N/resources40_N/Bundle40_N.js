@@ -79,9 +79,8 @@ function convertBundle$2(src) {
     e.setResource($J.context('40_N').getVersionConvertor_40_N().convertResource(src.getIssues()));
     e.getSearch().setMode("outcome");
   }
-  if (src.hasMeta() && src.getMeta().hasExtension(EXT_SIGNATURE)) {
-    tgt.setSignature(Signature40_N.convertSignature$2($J.cast(src.getMeta().getExtensionByUrl(EXT_SIGNATURE).getValue(), 'r6', 'Signature')));
-    $J.m(tgt.getMeta().getExtension(), "removeIf", (ext) => $J.m(EXT_SIGNATURE, "equals", ext.getUrl()));
+  if (tgt.hasMeta()) {
+    restoreSignature(tgt);
   }
   return tgt;
 }
@@ -95,6 +94,18 @@ function convertBundle(...a) {
   }
   throw new $J.IllegalArgumentException('No overload of convertBundle for ' + $J.describeArgs(a));
 }
+function restoreSignature(tgt) {
+  let signature;
+  let extensions = tgt.getMeta().getExtension();
+  for (let i = $J.m(extensions, "size") - 1; i >= 0; i--) {
+    if ($J.m(EXT_SIGNATURE, "equals", $J.m(extensions, "get", i).getUrl()) && ($J.isInstance((signature = $J.m(extensions, "get", i).getValue()), 'r4', 'Signature'))) {
+      tgt.setSignature(signature);
+      $J.m(extensions, "remove", i);
+      return;
+    }
+  }
+}
+
 function isIssues(e) {
   if (((!($J.isInstance(e.getResource(), 'r4', 'OperationOutcome'))) || !e.hasSearch()) || (e.getSearch().getMode() !== "outcome")) {
     return false;
@@ -617,6 +628,7 @@ Object.assign(module.exports, {
   convertBundle,
   convertBundle$1,
   convertBundle$2,
+  restoreSignature,
   isIssues,
   convertBundleType,
   convertBundleType$1,

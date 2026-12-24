@@ -24,6 +24,7 @@ What changes:
 - new X() of a model class becomes $J.create(version, type) - $J.prim() for primitives,
   $J.enumeration() for Enumerations
 - instanceof and casts to model classes are checked ($J.isInstance, $J.cast)
+- a pattern variable (x instanceof T t) becomes a variable of the method, assigned as the test is made
 - the Java methods whose meaning depends on what they're called on (equals, contains, size, get,
   isEmpty...) go through $J.m()
 
@@ -61,6 +62,29 @@ def _parse_primary(self, _orig=_jp.Parser.parse_primary):
 
 
 _jp.Parser.parse_primary = _parse_primary
+
+
+def _parse_expression_2_rest(self):
+    # as javalang's, with the pattern variable of Java 16's instanceof (x instanceof T t), which it doesn't
+    # know: the name is kept on the type (pattern_name)
+    parts = list()
+    token = self.tokens.look()
+    while token.value in _jp.Operator.INFIX or token.value == 'instanceof':
+        if self.try_accept('instanceof'):
+            self.try_accept('final')
+            comparison_type = self.parse_type()
+            if isinstance(self.tokens.look(), _jp.Identifier):
+                comparison_type.pattern_name = self.tokens.next().value
+            parts.extend(('instanceof', comparison_type))
+        else:
+            operator = self.parse_infix_operator()
+            expression = self.parse_expression_3()
+            parts.extend((operator, expression))
+        token = self.tokens.look()
+    return parts
+
+
+_jp.Parser.parse_expression_2_rest = _parse_expression_2_rest
 
 # ---------------------------------------------------------------------------------------------
 # what we know
@@ -741,7 +765,11 @@ class FileTranspiler:
                 params.append(self.vname(p.name))
         self.cur_method = m
         self.cur_return = self.jtype(m.return_type) if m.return_type else None
-        body = pre + self.stmts(m.body or [], scope)
+        self.pattern_vars = []
+        body = self.stmts(m.body or [], scope)
+        # the pattern variables of instanceof: Java scopes them by flow, so they are variables of the method here
+        body = pre + ['let ' + n + ';' for n in self.pattern_vars] + body
+        self.pattern_vars = None
         if in_class:
             head = ('static ' if static else '') + jsname + '(' + ', '.join(params) + ') {'
         else:
@@ -1307,7 +1335,19 @@ class FileTranspiler:
         op = e.operator
         if op == 'instanceof':
             jt = self.jtype(e.operandr)
-            return self.instanceof(self.sub(e.operandl, scope), jt)
+            v = self.sub(e.operandl, scope)
+            name = getattr(e.operandr, 'pattern_name', None)
+            if name:
+                if getattr(self, 'pattern_vars', None) is None:
+                    self.note('pattern variable ' + name + ' outside a method')
+                else:
+                    if name in scope and self.vname(name) not in self.pattern_vars:
+                        self.note('pattern variable ' + name + ' has the name of another variable')
+                    scope[name] = jt
+                    if self.vname(name) not in self.pattern_vars:
+                        self.pattern_vars.append(self.vname(name))
+                    v = '(' + self.vname(name) + ' = ' + v + ')'
+            return self.instanceof(v, jt)
         l = self.sub(e.operandl, scope)
         r = self.sub(e.operandr, scope)
         if op in ('==', '!='):
