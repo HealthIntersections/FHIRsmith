@@ -1109,6 +1109,8 @@ const methods = {
       return false;
     } else if (hasType(left, ...DATE_TYPES) && hasType(right, ...DATE_TYPES)) {
       return asDateTime(left).equalsUsingFhirPathRules(asDateTime(right));
+    } else if (hasType(left, 'time') && hasType(right, 'time')) {
+      return timesEqual(left, right);
     } else if (hasType(left, 'decimal') || hasType(right, 'decimal')) {
       return decEqual(left.primitiveValue(), right.primitiveValue());
     } else if (left.isPrimitive() && right.isPrimitive()) {
@@ -1136,7 +1138,7 @@ const methods = {
     let hasDecimal = false;
     for (let i = 0; i < focus.length; i++) {
       const b = focus[i];
-      if (b == null || !b.isPrimitive() || makeQuantity(b) != null || hasType(b, ...DATE_TYPES)) {
+      if (b == null || !b.isPrimitive() || makeQuantity(b) != null || hasType(b, ...DATE_TYPES, 'time')) {
         return null;
       }
       let v = b.primitiveValue();
@@ -1243,7 +1245,10 @@ const methods = {
     if (hasType(left, ...NUMBER_TYPES) && hasType(right, ...NUMBER_TYPES)) {
       return equivalentNumber(left.primitiveValue(), right.primitiveValue());
     }
-    if (hasType(left, ...DATE_TYPES, 'time') && hasType(right, ...DATE_TYPES, 'time')) {
+    if (hasType(left, 'time') && hasType(right, 'time')) {
+      return timesEqual(left, right) === true;
+    }
+    if (hasType(left, ...DATE_TYPES) && hasType(right, ...DATE_TYPES)) {
       return asDateTime(left).equalsUsingFhirPathRules(asDateTime(right)) === true;
     }
     if (hasType(left, ...FHIR_TYPES_STRING) && hasType(right, ...FHIR_TYPES_STRING)) {
@@ -1428,6 +1433,22 @@ function compareTimeElements(l, r) {
     return null;
   }
   return left.getSecond() < right.getSecond() ? -1 : left.getSecond() > right.getSecond() ? 1 : 0;
+}
+
+const TIME_TEXT = /^\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
+
+/**
+ * Times compared by precision: true, false, or null when one stops at minutes and the other goes
+ * on. Text that isn't a time is compared as text
+ */
+function timesEqual(l, r) {
+  const lv = l.primitiveValue();
+  const rv = r.primitiveValue();
+  if (lv == null || rv == null || !TIME_TEXT.test(lv) || !TIME_TEXT.test(rv)) {
+    return sameString(lv, rv);
+  }
+  const c = compareTimeElements(l, r);
+  return c == null ? null : c === 0;
 }
 
 function install(FHIRPathEngine) {
