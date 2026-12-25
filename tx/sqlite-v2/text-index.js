@@ -34,7 +34,11 @@ const { RoaringBitmap32 } = require('roaring-js');
 const { TextQuery, words: textWords, stem: stemOf, languageOf, stemmerName } = require('../library/text-match');
 
 const FORMAT = 'text-match/1';
-const SEARCH_CACHE = 8;
+// the searches a file keeps (cached): the last 1,024, in 8 MB at most (a search is 1-50 KB; 183
+// KB for LOINC "blood"). tx.fhir.org, 2026-12: it kept 8, and a LOINC type-ahead client sent 20,000
+// searches a day in bursts of 100 over 60-70 filters; 8 answered 16% of them, 256 would answer 66%
+const SEARCH_CACHE = 1024;
+const SEARCH_CACHE_BYTES = 8 * 1024 * 1024;
 // pause points (evaluate.js runAsync): concepts whose names are read and ranked per statement,
 // and comparisons per sort step
 const NAMES_CHUNK = 500;
@@ -443,12 +447,26 @@ function* cached(store, key, fn) {
     const hit = cache.get(key);
     cache.delete(key);
     cache.set(key, hit);
-    return hit;
+    return hit.result;
   }
   const result = yield* fn();
-  cache.set(key, result);
-  while (cache.size > SEARCH_CACHE) cache.delete(cache.keys().next().value);
+  if (cache.has(key)) return result; // another request kept it while this one worked
+  const bytes = searchBytes(result);
+  if (bytes > SEARCH_CACHE_BYTES) return result;
+  cache.set(key, { result, bytes });
+  store._textSearchBytes = (store._textSearchBytes || 0) + bytes;
+  while (cache.size > SEARCH_CACHE || store._textSearchBytes > SEARCH_CACHE_BYTES) {
+    const [oldest, entry] = cache.entries().next().value;
+    cache.delete(oldest);
+    store._textSearchBytes -= entry.bytes;
+  }
   return result;
+}
+
+/** about the memory a kept search takes */
+function searchBytes(result) {
+  if (!result) return 64;
+  return 64 + (result.ids ? result.ids.byteLength : 0) + (result.bm ? result.bm.getSerializationSizeInBytes('portable') : 0);
 }
 
 /** the concepts whose code is in one of the ranges [low, high): [id, code] in code order */

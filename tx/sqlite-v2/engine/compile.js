@@ -76,6 +76,32 @@ function stringEquals(S, rid, filters) {
   return out;
 }
 
+// the characters whose order (String.localeCompare, the filters' comparison) is SQLite's (the
+// bytes'): '.' before the digits before the capital letters. Not so for '_', lower case and others
+const RANGE_CHARS = /^[A-Z0-9.]+$/;
+
+/**
+ * The `column < "string"` (<=, >, >=) member filters that SQL can choose rows by
+ * (store.refsetMemberRows fieldRanges): on a string column other than the target, with a value of
+ * capital letters, digits and '.', which SQL orders as the filter does. SQL returns the rows whose
+ * value is such text in range, and every row with any other value (for the filter to decide).
+ * tx.fhir.org, 2026-12: ^ 447562003 {{ M mapTarget >= "I50", mapTarget < "I51" }} read and decoded
+ * the whole ICD-10 map for each term of an expression: 1.6 s each, 10.6 s for one with 46
+ */
+function stringRanges(S, rid, filters) {
+  const out = [];
+  if (typeof S.refsetFieldIndex !== 'function') return out;
+  for (const fl of filters) {
+    if (fl.valueType !== 'string' || !['<', '<=', '>', '>='].includes(fl.operator) || !Array.isArray(fl.values) || !fl.values.length) continue;
+    const v = fl.values[0];
+    if (typeof v !== 'string' || !RANGE_CHARS.test(v)) continue;
+    const col = S.refsetFieldIndex(rid, fl.field);
+    if (!col || col.type !== 's') continue;
+    out.push({ index: col.index, op: fl.operator, value: v });
+  }
+  return out;
+}
+
 class Compiler {
   /**
    * @param {object} term { store, grammar (the grammar's filter rules, or none), layers: [{store, ...}] }
@@ -879,9 +905,10 @@ class Compiler {
     }
     // and, for any term filter (wild: too, and a list of terms), the pre-selection as a query: a
     // concept with a designation passing the block passes it (the first term filter that has one)
+    // (a query a term: evaluate.js runs them with a pause between)
     let fts = null;
     for (const f of prepared) {
-      if (!fts) fts = termFtsQuery(f);
+      if (!fts) fts = termFtsQueries(f);
     }
     void S;
     // descriptions named by id: their concepts are the candidates (item external_id)
@@ -1060,6 +1087,8 @@ class Compiler {
     if (onTarget >= 0) node.targetFilter = onTarget;
     const fieldEquals = stringEquals(S, rid, filters);
     if (fieldEquals.length) node.fieldEquals = fieldEquals;
+    const fieldRanges = stringRanges(S, rid, filters);
+    if (fieldRanges.length) node.fieldRanges = fieldRanges;
     if (opts.subjects) node.subjects = opts.subjects;
     return node;
   }
@@ -1173,6 +1202,16 @@ function termMatcher(v) {
  * one to one (ß, İ) is passed over: the index folds case its own way.
  */
 function termFtsQuery(f) {
+  const queries = termFtsQueries(f);
+  return queries ? queries.join(' OR ') : null;
+}
+
+/**
+ * termFtsQuery as a query for each of the filter's terms: a concept with a designation a term
+ * matches is in the answer of one of them. tx.fhir.org, 2026-12: one query ORing 18 terms held the
+ * event loop for 1 s; a query a term costs the same in all, and each piece a tenth as long
+ */
+function termFtsQueries(f) {
   if (f.field !== 'term' || f.neg || !f.matchers || !f.matchers.length) return null;
   const simple = (p) => [...p].every((c) => c.toUpperCase().toLowerCase() === c);
   const terms = [];
@@ -1181,7 +1220,7 @@ function termFtsQuery(f) {
     if (!pieces.length) return null;
     terms.push('(' + pieces.map((p) => '"' + p.replace(/"/g, '""') + '"').join(' AND ') + ')');
   }
-  return terms.join(' OR ');
+  return terms;
 }
 
 function collectIds(n, out) {

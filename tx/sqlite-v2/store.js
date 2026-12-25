@@ -1223,6 +1223,12 @@ class Store {
     return out;
   }
 
+  /** literalRows for some concepts (subject ids) */
+  literalRowsOf(pids, ids) {
+    return this.stmt(`SELECT subject_id AS concept_id, property_id, group_id, value FROM main.literal WHERE active = 1
+      AND property_id IN (SELECT value FROM json_each(?)) AND subject_id IN (SELECT value FROM json_each(?))`).all(json(pids), json(ids));
+  }
+
   literalRows(pids) {
     return this.stmt(`SELECT subject_id AS concept_id, property_id, group_id, value FROM main.literal WHERE active = 1
       AND property_id IN (SELECT value FROM json_each(?)) AND subject_id <= ?`).all(json(pids), this.hi);
@@ -1456,7 +1462,7 @@ class Store {
         rows = rows.concat(this.stmt(`SELECT i.concept_id, r.target_id, r.fields FROM main.item i JOIN main.record r ON r.relation_id = ? AND r.subject_id = i.id
           WHERE i.concept_id = ? AND r.active = 1 ORDER BY i.id, r.seq`).raw().all(rel.id, subjectId));
       }
-    } else if (opts.subjects || (opts.fieldEquals && opts.fieldEquals.length) || (opts.concepts && opts.targetIn)) {
+    } else if (opts.subjects || (opts.fieldEquals && opts.fieldEquals.length) || (opts.fieldRanges && opts.fieldRanges.length) || (opts.concepts && opts.targetIn)) {
       // the rows of some concepts (opts.subjects, sorted ids), and/or whose string columns have one
       // of some values (opts.fieldEquals: [{index, values}], index the column's place in the fields
       // JSON, refsetFieldIndex), with opts.targetIn too: chosen in SQL, so only those are decoded (a
@@ -1473,6 +1479,16 @@ class Store {
         if (!Number.isInteger(fe.index) || fe.index < 0) throw new Error('fieldEquals: a column index is required');
         where.push(`json_extract(fields, '$[${fe.index}]') IN (SELECT value FROM json_each(?))`);
         args.push(JSON.stringify(fe.values.map(String)));
+      }
+      // opts.fieldRanges: [{index, op, value}], value capital letters, digits and '.' (compile.js
+      // stringRanges): the rows whose column is such text in range, or anything else (a number, a
+      // node, other characters, which the filter orders differently), for the filter to decide
+      for (const fr of opts.fieldRanges || []) {
+        if (!Number.isInteger(fr.index) || fr.index < 0) throw new Error('fieldRanges: a column index is required');
+        if (!['<', '<=', '>', '>='].includes(fr.op)) throw new Error('fieldRanges: an operator is required');
+        const v = `json_extract(fields, '$[${fr.index}]')`;
+        where.push(`(${v} ${fr.op} ? OR json_type(fields, '$[${fr.index}]') IS NOT 'text' OR ${v} GLOB '*[^A-Z0-9.]*')`);
+        args.push(String(fr.value));
       }
       const subjects = opts.subjects ? JSON.stringify(opts.subjects) : null;
       const range = opts.concepts || null;

@@ -285,7 +285,7 @@ class Evaluator {
         }
         if (node.fts && S.hasFts) {
           // full-text pre-selection (compile.js termFtsQuery), then the exact test on the candidates
-          return yield* this._descFilter(node, this._ftsConcepts(node.fts), true);
+          return yield* this._descFilter(node, yield* this._ftsConcepts(node.fts), true);
         }
         if (node.words.length) {
           // full-text pre-selection, then the exact test on the candidates
@@ -520,9 +520,18 @@ class Evaluator {
     }
   }
 
-  /** the concepts with a designation the full-text query matches (the trigram index) */
-  _ftsConcepts(query) {
-    return new RoaringBitmap32(this.store.ftsDesignationConcepts(query, this.stats));
+  /**
+   * the concepts with a designation one of the full-text queries matches (the trigram index: one a
+   * term, compile.js termFtsQueries), with a pause between the queries
+   */
+  * _ftsConcepts(queries) {
+    const out = new RoaringBitmap32();
+    for (let k = 0; k < queries.length; k++) {
+      if (k) yield;
+      if (this.budget) this.budget.check('full-text query');
+      out.addMany(this.store.ftsDesignationConcepts(queries[k], this.stats));
+    }
+    return out;
   }
 
   /**
@@ -537,7 +546,7 @@ class Evaluator {
     const out = new RoaringBitmap32();
     const filters = yield* this._descFilters(node.filters);
     if (!narrowed && node.fts && S.hasFts && cand.size > settings.descNarrowMin) {
-      cand = RoaringBitmap32.and(cand, this._ftsConcepts(node.fts));
+      cand = RoaringBitmap32.and(cand, yield* this._ftsConcepts(node.fts));
       yield;
     } else if (!narrowed && !node.fts && cand.size > Math.max(settings.descNarrowMin, S.conceptCount * settings.descScanShare)) {
       // a term with no text the index can look for (wild:"*a*"): the description scan
@@ -637,6 +646,7 @@ class Evaluator {
     for (let k = 0; k < node.filters.length; k++) sets.push(node.filters[k].node ? yield* this.matG(node.filters[k].node) : null);
     const base = { raw: true };
     if (node.fieldEquals) base.fieldEquals = node.fieldEquals;
+    if (node.fieldRanges) base.fieldRanges = node.fieldRanges;
     if (node.targetFilter != null && sets[node.targetFilter].size <= 10000) base.targetIn = sets[node.targetFilter].toArray();
     const tests = node.filters.map((f, k) => memberTest(S, f, sets[k]));
     const needCode = [...new Set(node.filters.filter((f) => f.needCode).map((f) => f.i))];

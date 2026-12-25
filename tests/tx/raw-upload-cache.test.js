@@ -88,6 +88,30 @@ describe('RawUploadCache LRU and byte budget', () => {
 describe('parseParametersBufferAsync', () => {
   // tx.fhir.org, 2026-12: a $validate-code with many resources held the event loop for 1.3 s: those
   // under asyncParseBytes were parsed one after another with nothing else let run between them
+  // tx.fhir.org, 2026-12: JSON.parse of one resource of nearly 10 MB (under asyncParseMB) held the
+  // event loop for 1.3 s
+  test('a resource of 1 MB or more is parsed a piece at a time, under asyncParseBytes too', async () => {
+    const cache = new RawUploadCache({ minBodyBytes: 1024, minSliceBytes: 1024, budgetBytes: 256 * 1024 * 1024 });
+    const big = bigCodeSystem('big-slice', 12000);
+    const small = bigCodeSystem('small-slice', 60);
+    const buf = makeParamsBuffer('C0001', [big, small]);
+    expect(Buffer.byteLength(JSON.stringify(big))).toBeGreaterThan(1024 * 1024);
+    const { parseJsonAsync } = require('../../library/fhir/json-async-parse');
+    const parseJson = jest.fn(parseJsonAsync);
+    const r = await parseParametersBufferAsync(buf, { fhirVersion: '4.0.1', cache, parseJson, asyncParseBytes: 10 * 1024 * 1024 });
+    expect(r).not.toBeNull();
+    expect(r.body.parameter[2].resource.concept.length).toBe(12000);
+    expect(r.body.parameter[3].resource.url).toBe(small.url);
+    // the big one alone: the shell and the small one are under the thresholds
+    expect(parseJson).toHaveBeenCalledTimes(1);
+    expect(parseJson.mock.calls[0][0].length).toBeGreaterThan(1024 * 1024);
+    // asyncParseMB 0 (never): JSON.parse, whatever the size
+    const parseNever = jest.fn(parseJsonAsync);
+    const again = await parseParametersBufferAsync(makeParamsBuffer('C0002', [bigCodeSystem('big-never', 12000)]), { fhirVersion: '4.0.1', cache, parseJson: parseNever });
+    expect(again).not.toBeNull();
+    expect(parseNever).not.toHaveBeenCalled();
+  });
+
   test('a body of many resources lets other work run while they are worked through', async () => {
     const cache = new RawUploadCache({ minBodyBytes: 1024, minSliceBytes: 1024, budgetBytes: 256 * 1024 * 1024, maxEntries: 10000 });
     const resources = Array.from({ length: 400 }, (_, i) => bigCodeSystem('many-' + i, 60));

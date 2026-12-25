@@ -204,6 +204,23 @@ describe('description filters: the description scan', () => {
     }
   });
 
+  // tx.fhir.org, 2026-12: one full-text query ORing 18 terms held the event loop for 1 s
+  test('the full-text pre-selection: a query a term, with a pause between', async () => {
+    const saved = { ...settings };
+    const fts = jest.spyOn(engine.store, 'ftsDesignationConcepts');
+    try {
+      settings.descNarrowMin = Infinity;
+      const whole = (await v2('<< 138875005 {{ term = ("fracture" "pain" "disorder of") }}')).sort();
+      settings.descNarrowMin = 0;
+      fts.mockClear();
+      expect((await v2('<< 138875005 {{ term = ("fracture" "pain" "disorder of") }}')).sort()).toEqual(whole);
+      expect(fts.mock.calls.map((c) => c[0])).toEqual(['("fracture")', '("pain")', '("disorder")']);
+    } finally {
+      Object.assign(settings, saved);
+      fts.mockRestore();
+    }
+  });
+
   test('text that isn\'t ASCII is found, as the test finds it', async () => {
     const saved = { ...settings };
     try {
@@ -246,6 +263,62 @@ describe('SNOMED CT ECL member filters read only the rows they need', () => {
     ]) {
       expect([text, (await v2(text)).sort()]).toEqual([text, want]);
     }
+  });
+
+  // tx.fhir.org, 2026-12: ^ 447562003 {{ M mapTarget >= "I50", mapTarget < "I51" }}, a range of
+  // ICD-10 codes, read and decoded the whole map for each term of an expression (1.6 s each)
+  test('a string column < (<=, >, >=) "...": the rows in range, in SQL, when SQL orders the value as the filter does', async () => {
+    const S = engine.store;
+    const reads = jest.spyOn(S, 'refsetMemberRows');
+    const texts = [
+      [`^ ${R} {{ M mapTarget >= "S36", mapTarget < "S37" }}`, ['262797004', '262798009']],
+      [`^ ${R} {{ M mapTarget >= "Y" }}`, ['262797004']],
+      [`^ ${R} {{ M mapTarget > "S36.115", mapTarget < "S36.2" }}`, ['262798009']],
+      [`^ ${R} {{ M mapTarget <= "S36.115" }}`, ['262797004']],
+      [`^ ${R} {{ M mapTarget < "A" }}`, []],
+      [`^ ${R} {{ M mapGroup = #1, mapTarget >= "S36.116" }}`, ['262798009']],
+      [`(^ ${R} {{ M mapTarget >= "S36", mapTarget < "S36.116" }}) OR (^ ${R} {{ M mapTarget >= "Y92", mapTarget < "Y93" }})`, ['262797004']],
+      // not in SQL: lower case, '_' (the filter orders them otherwise)
+      [`^ ${R} {{ M mapTarget >= "s36" }}`, null],
+      [`^ ${R} {{ M mapTarget >= "S36_" }}`, null]
+    ];
+    try {
+      for (const [text, want] of texts) {
+        reads.mockClear();
+        const got = (await v2(text)).sort();
+        if (want) expect([text, got]).toEqual([text, want]);
+        const ranges = reads.mock.calls.flatMap((c) => (c[2] && c[2].fieldRanges) || []);
+        if (want) expect(ranges.length).toBeGreaterThan(0);
+        else expect(ranges).toEqual([]);
+      }
+    } finally {
+      reads.mockRestore();
+    }
+    // the same answers with every row read and tested
+    const original = S.refsetMemberRows.bind(S);
+    const all = jest.spyOn(S, 'refsetMemberRows').mockImplementation((rid, subject, opts = {}) => {
+      const rest = { ...opts };
+      delete rest.fieldRanges;
+      return original(rid, subject, rest);
+    });
+    try {
+      for (const [text, want] of texts) {
+        if (want) expect([text, (await v2(text)).sort()]).toEqual([text, want]);
+      }
+    } finally {
+      all.mockRestore();
+    }
+  });
+
+  test('a range on a string column: the store returns every row SQL can\'t order, for the filter to decide', () => {
+    const S = engine.store;
+    const rid = S.idOf(R);
+    const col = S.refsetFieldIndex(rid, 'mapTarget');
+    const concepts = (ranges) => [...new Set(S.refsetMemberRows(rid, null, { raw: true, fieldRanges: ranges }).map((r) => S.codeOf ? S.codeOf(r.concept_id) : r.concept_id))].sort();
+    // S36.116 (262798009) and Y92.9 (262797004); S36.115 (262797004) is not in range
+    expect(concepts([{ index: col.index, op: '>=', value: 'S36.116' }]).length).toBe(2);
+    expect(S.refsetMemberRows(rid, null, { raw: true, fieldRanges: [{ index: col.index, op: '>=', value: 'S36.116' }] }).length).toBe(2);
+    expect(concepts([{ index: col.index, op: '<', value: 'A' }])).toEqual([]);
   });
 
   test('X AND ^ R {{ M ... }}: the rows about X alone; a string column = "...": the rows with it, in SQL', async () => {
