@@ -869,9 +869,12 @@ class Library {
         break;
       }
       case "hgvs" : {
-        const hgvs = new HGVSServicesFactory(this.i18n);
+        // the answers NLM's service gives are kept in the cache folder (cs-hgvs.js), by every
+        // process (the workers too: SQLite in WAL mode takes their writes)
+        const hgvs = new HGVSServicesFactory(this.i18n, this.cacheFolder, this.log);
         await hgvs.load();
         this.registerProvider('internal', hgvs);
+        this.externalSources.push(hgvs);
         break;
       }
       case "urls" : {

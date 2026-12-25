@@ -5,6 +5,39 @@ All notable changes to Health Intersections FHIRsmith will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.5] - 2026-mm-dd
+
+### Security
+
+- 
+
+### Added
+
+- Server tracker: a server's post also says how many requests it has served since its last post, whether it runs as a cluster, and whether its npm audit check has found known vulnerabilities in its packages (yes or no; nothing when the check is off)
+- tracker: the page shows each server's total requests (what it has reported, added up) and whether it is a cluster; administrators logged in to the tracker's server also see which servers have known vulnerabilities, and can delete a server that is defunct
+
+### Changed
+
+- tx: HGVS codes: each answer NLM's validation service gives (valid or not, with its message) is kept in `hgvs-answers.db` in the terminology cache folder, by every process, and the service is only asked about a code that isn't there; requests asking about the same code at the same time share one call. The timeout is 30 s (it was 5). A failure (a timeout, an HTTP error, a page that isn't JSON, an `OperationOutcome`) isn't kept, and says what went wrong. The source has an info page (`/info/hgvs`): what is kept, this process's calls and last failure, and for the server's administrators a button to empty it. On tx.fhir.org, 15 validations a day failed with HTTP 500 when the service timed out or sent back HTML
+- tracker: requests a day and total requests are shown as 2k, 4M (the exact number is the tooltip)
+- tx (sqlite-v2, SNOMED CT): an ECL member filter with a range on a string column, `^ 447562003 {{ M mapTarget >= "I50", mapTarget < "I51" }}`, chooses the rows in SQL when the value is capital letters, digits and `.` (which SQL orders as the filter does); the filter still tests what SQL returns, and every row SQL can't order. Each term read and decoded the whole ICD-10 map: 1.6 s each on tx.fhir.org, 10.6 s for an expression of 46, and blocks of 1 s; it's now about 4 times faster, in pieces of 25 ms
+- tx (sqlite-v2, SNOMED CT): an ECL description filter's full-text pre-selection runs a query for each of its terms, with a pause between: one query ORing 18 terms held tx.fhir.org's event loop for 1 s
+- tx (sqlite-v2, SNOMED CT): an ECL refinement with a concrete value (`#160`) that SNOMED's own ECL evaluates (a role group, `<!`) reads the concrete values of each chunk of candidates with their other rows: each request read the whole edition's into a map, 1-3.6 s a request on the UK edition, holding tx.fhir.org's event loop for up to 2 s. On the International edition, `< 763158003 : { 762949000 = 387517004, 1142135004 = #500 }` went from 1,080 ms to 54 ms
+- tx (sqlite-v2): a file keeps its last 1,024 text searches (in 8 MB at most), not 8: a LOINC type-ahead client sends tx.fhir.org 20,000 searches a day, in bursts of about 100 over 60-70 filters, so nearly every one was searched again, and a burst held the processes' event loops for 1-2 s. 8 answered 16% of that day's searches; 256 would answer 66%
+- tx: a resource of 1 MB or more in a large request body is parsed a piece at a time (unless `asyncParseMB` is 0), as the body is: `JSON.parse` of one of nearly 10 MB held tx.fhir.org's event loop for 1.3 s
+
+### Fixed
+
+- 
+
+### Removed
+
+-
+
+### Tx Conformance Statement
+
+(paste)
+
 ## [1.2.4] - 2026-12-25
 
 ### Added

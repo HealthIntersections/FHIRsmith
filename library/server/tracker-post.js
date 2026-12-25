@@ -2,7 +2,9 @@
 // Every FHIRsmith server says it exists to the server tracker (tracker/, running at
 // https://www.healthintersections.com.au/tracker), an hour after it starts and then once a
 // day: its FHIRsmith version, its host name, which modules it runs, roughly how many
-// requests a day it serves, and server.administratorEmail if it is set - solely so the FHIRsmith
+// requests a day it serves and how many since its last post, whether it runs as a cluster,
+// whether npm audit has found known vulnerabilities in its packages, and
+// server.administratorEmail if it is set - solely so the FHIRsmith
 // team can contact the server's administrator about operational or security problems; the
 // tracker shows it only to its own logged-in administrators. Nothing else - no other
 // configuration, no addresses, no content.
@@ -96,6 +98,9 @@ class TrackerPoster {
    * @param {string|null} [options.administratorEmail] - config.server.administratorEmail
    * @param {() => string[]} options.modules - the modules running, at the time of a post
    * @param {() => number} options.requestCount - requests served since startup (the cluster's, on the master)
+   * @param {boolean} [options.cluster] - whether this server runs as a cluster (under the launcher)
+   * @param {() => (boolean|null)} [options.vulnerabilities] - whether npm audit has found known vulnerabilities,
+   *   at the time of a post; null when that isn't known (the check is off, or hasn't run)
    * @param {string} options.idFile - where this server's tracker id is kept
    * @param {Function} [options.httpPost] - (url, body, options) => Promise, axios.post by default
    */
@@ -108,6 +113,8 @@ class TrackerPoster {
       ? options.administratorEmail.trim() : null;
     this.modules = options.modules;
     this.requestCount = options.requestCount;
+    this.cluster = Boolean(options.cluster);
+    this.vulnerabilities = options.vulnerabilities || (() => null);
     this.idFile = options.idFile;
     this.httpPost = options.httpPost || ((url, body, opts) => axios.post(url, body, opts));
     this.url = this.config.url || DEFAULT_URL;
@@ -134,7 +141,7 @@ class TrackerPoster {
     }
     this.since = Date.now();
     this.countThen = this.requestCount();
-    this.log.info(`Server tracker: this server's version, host name, modules and request rate${this.administratorEmail ? ', and server.administratorEmail,' : ''} will be posted to ${this.url} ` +
+    this.log.info(`Server tracker: this server's version, host name, modules, request rate and count, whether it is a cluster and whether npm audit has found vulnerabilities${this.administratorEmail ? ', and server.administratorEmail,' : ''} will be posted to ${this.url} ` +
       'in an hour, then daily ("tracker": {"post": false} in config.json turns this off - see CONFIGURATION.md)');
     const first = setTimeout(() => void this.post(), FIRST_POST_MS);
     const repeat = setInterval(() => void this.post(), DAY_MS);
@@ -161,6 +168,7 @@ class TrackerPoster {
     }
     const elapsed = Math.max(now - this.since, 60 * 1000);
     const count = Math.max(0, this.requestCount() - this.countThen);
+    const vulnerabilities = this.vulnerabilities();
     return {
       magic: magicNumber(),
       id: this.id,
@@ -169,6 +177,11 @@ class TrackerPoster {
       modules: [...new Set(this.modules())].sort(),
       requestsPerDay: Math.round(count * DAY_MS / elapsed),
       forecast: elapsed < FULL_DAY_MS,
+      // the requests since the last post that got through: the tracker adds them up
+      requests: count,
+      cluster: this.cluster,
+      // npm audit has found known vulnerabilities (left out when the check is off, or hasn't run)
+      ...(typeof vulnerabilities === 'boolean' ? { vulnerabilities } : {}),
       // for contacting the administrator about operational or security problems only
       ...(this.administratorEmail ? { administratorEmail: this.administratorEmail } : {})
     };

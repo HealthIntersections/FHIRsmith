@@ -179,6 +179,23 @@ describe('SNOMED sqlite-v2 ECL refinement hardening and batched evaluation', () 
       expect(await evalCodes('* : { [1..1] 1142135004 <= #5 }')).toEqual(['100001005']);
     });
 
+    // tx.fhir.org, 2026-12: each request with a concrete value read the whole edition's concrete
+    // values (the UK edition: 1-3.6 s, holding the event loop for up to 2 s)
+    test('concrete values: those of the candidates are read, a chunk at a time, not the edition\'s', async () => {
+      const whole = jest.spyOn(store, 'literalRows');
+      const some = jest.spyOn(store, 'literalRowsOf');
+      try {
+        expect(await evalCodes('* : { 1142135004 > #5 }')).toEqual(['100001004']);
+        expect(await evalCodes('* : { [1..1] 1142135004 <= #5 }')).toEqual(['100001005']);
+        expect(whole).not.toHaveBeenCalled();
+        expect(some).toHaveBeenCalled();
+        for (const [, ids] of some.mock.calls) expect(ids.length).toBeLessThanOrEqual(store.conceptCount);
+      } finally {
+        whole.mockRestore();
+        some.mockRestore();
+      }
+    });
+
     test('avoids N+1 per-concept SQLite queries on wildcard refinements', async () => {
       const conceptRowsSpy = jest.spyOn(store, 'conceptRows');
       const linksFromSpy = jest.spyOn(store, 'linksFrom');

@@ -604,7 +604,7 @@ function servicesFor(factory, opContext = null) {
   sv.activeConceptCount = () => store.active().size;
   // read when first used
   lazyField(sv, ['identifiersByConcept', 'conceptsByIdentifier', 'identifierModules'], () => loadIdentifiers(sv, v));
-  lazyField(sv, ['concreteValues'], () => loadConcreteValues(sv, v));
+  sv.concreteValues = new ConcreteValues(v);
   return sv;
 }
 
@@ -647,28 +647,50 @@ function loadIdentifiers(sv, v) {
   }
 }
 
-/** main's #loadConcreteValues, from the concept literals of attribute properties */
-function loadConcreteValues(sv, v) {
-  sv.concreteValues = new Map();
-  const S = v.store;
-  if (!v.literalAttrProps.size) return;
-  const pids = [...v.literalAttrProps.keys()];
-  const rows = S.literalRows(pids);
-  for (let i = 0; i < rows.length; i++) {
-    if (v.opContext && (i & 4095) === 0) v.opContext.deadCheck('sqlite-v2:main-ecl:concreteValues');
-    const r = rows[i];
-    const type = v.conceptId(v.literalAttrProps.get(r.property_id));
-    if (!type) continue;
-    let value;
-    if (typeof r.value === 'number') value = { kind: 'number', value: r.value, decimal: !Number.isInteger(r.value) };
-    else if (/^#-?\d+(\.\d+)?$/.test(String(r.value))) value = { kind: 'number', value: Number(String(r.value).substring(1)), decimal: String(r.value).includes('.') };
-    else if (/^(true|false)$/i.test(String(r.value))) value = { kind: 'boolean', value: String(r.value).toLowerCase() === 'true' };
-    else value = { kind: 'string', value: String(r.value).replace(/^"(.*)"$/, '$1') };
-    const src = v.idx(r.concept_id);
-    const list = sv.concreteValues.get(src) || [];
-    list.push({ relType: v.idx(type), group: r.group_id || 0, concrete: value });
-    sv.concreteValues.set(src, list);
+/**
+ * main's concreteValues (concept index -> [{relType, group, concrete}]), from the concept literals of
+ * attribute properties, read for the concepts asked about: get(idx) for one, ofIds(ids) for a chunk
+ * of the refinement's candidates (v2EvalRefinedIds). The whole edition's were read into a map for
+ * each request: tx.fhir.org, 2026-12: an ECL with a concrete value on the UK edition (dm+d
+ * strengths), 1-3.6 s a request, holding the event loop for up to 2 s
+ */
+class ConcreteValues {
+  constructor(v) {
+    this.v = v;
+    this.pids = [...v.literalAttrProps.keys()];
   }
+
+  /** store concept id -> [{relType, group, concrete}], for some store concept ids (one statement) */
+  ofIds(ids) {
+    const out = new Map();
+    if (!this.pids.length || !ids.length) return out;
+    for (const r of this.v.store.literalRowsOf(this.pids, ids)) {
+      const cv = concreteValue(this.v, r);
+      if (!cv) continue;
+      let list = out.get(r.concept_id);
+      if (!list) out.set(r.concept_id, list = []);
+      list.push(cv);
+    }
+    return out;
+  }
+
+  /** for a concept index, as main's map */
+  get(idx) {
+    const id = this.v.idOf(idx);
+    return id == null ? undefined : this.ofIds([id]).get(id);
+  }
+}
+
+/** one concept literal of an attribute property as main has a concrete value; null if the attribute isn't known */
+function concreteValue(v, r) {
+  const type = v.conceptId(v.literalAttrProps.get(r.property_id));
+  if (!type) return null;
+  let value;
+  if (typeof r.value === 'number') value = { kind: 'number', value: r.value, decimal: !Number.isInteger(r.value) };
+  else if (/^#-?\d+(\.\d+)?$/.test(String(r.value))) value = { kind: 'number', value: Number(String(r.value).substring(1)), decimal: String(r.value).includes('.') };
+  else if (/^(true|false)$/i.test(String(r.value))) value = { kind: 'boolean', value: String(r.value).toLowerCase() === 'true' };
+  else value = { kind: 'string', value: String(r.value).replace(/^"(.*)"$/, '$1') };
+  return { relType: v.idx(type), group: r.group_id || 0, concrete: value };
 }
 
 /**
@@ -1029,7 +1051,7 @@ async function v2EvalRefinedIds(sv, v, baseIsWildcard, baseIdsBm, baseSize, refi
   // Fast path B: batched SQL over explicit candidate concept_ids
   const candIds = (candBm || S.all()).toArray();
   const out = new RoaringBitmap32();
-  const concreteMap = needs.concrete ? sv.concreteValues : null;
+  const concrete = needs.concrete ? sv.concreteValues : null;
   const wantOutPids = scope.outPids;
   const wantInPids = scope.inPids;
   const skipOut = wantOutPids !== null && wantOutPids.size === 0;
@@ -1039,6 +1061,7 @@ async function v2EvalRefinedIds(sv, v, baseIsWildcard, baseIdsBm, baseSize, refi
     await pauseIfNeeded(opContext, 'ecl:refined');
     const chunk = candIds.slice(i, i + REFINE_CHUNK);
     const byId = new Map();
+    const concreteMap = concrete ? concrete.ofIds(chunk) : null;
     if (!skipOut) {
       const rows = S.activeLinksFromRaw(chunk, wantOutPids, scope.onlyGroupedOut);
       for (let j = 0; j < rows.length; j++) {
@@ -1069,7 +1092,7 @@ async function v2EvalRefinedIds(sv, v, baseIsWildcard, baseIdsBm, baseSize, refi
       const id = chunk[j];
       let rels = byId.get(id);
       if (concreteMap) {
-        const cvs = concreteMap.get(v.idx(id));
+        const cvs = concreteMap.get(id);
         if (cvs && cvs.length) {
           rels = rels ? rels.slice() : [];
           for (let k = 0; k < cvs.length; k++) {

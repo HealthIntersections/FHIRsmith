@@ -1276,6 +1276,9 @@ async function startServer() {
         administratorEmail: config.server?.administratorEmail,
         modules: () => Object.keys(config.modules || {}).filter(m => config.modules[m]?.enabled),
         requestCount: () => requestCounts().count,
+        cluster: Boolean(role && role.role === 'master' && process.send),
+        // npm audit has found known vulnerabilities; not known when the check is off or hasn't run
+        vulnerabilities: () => (npmAudit && npmAudit.enabled && npmAudit.checkedAt ? npmAudit.findings.length > 0 : null),
         idFile: folders.filePath('tracker-id')
       });
       trackerPoster.start();
